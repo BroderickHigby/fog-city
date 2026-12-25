@@ -64,6 +64,7 @@ import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
 import { CONTACT_LINES } from './contact-lines.mjs';
+import { turnsKept } from './meet-traffic.mjs';
 import { leavesForRace, yieldToRacers, trafficAhead, courseKeepOut, raceKeepOut, onCourse } from './race-traffic.mjs';
 import { startTumble, TUMBLE } from '../suspension.mjs';
 import { track } from '../analytics.mjs';
@@ -403,13 +404,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // The race corridor is a closed course in M1: traffic cars within 30 m of the route leave the
   // street for the race and come back where they were afterwards.
   function clearCourse(car) {
+    const many = entries.length >= CHASE.cars;
     for (const v of traffic?.vehicles ?? []) {
       if (v.taken || hidden.has(v)) continue;
       const c = v.state;
       if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;
       const near = route.nearest(c.x, c.z);
-      // (race-traffic.mjs: thinned by half, the start and the pinch kept clear; the rest stays in the race)
-      if (!trailerTraffic && !leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening), keep: course.keepClear })) continue;
+      // (race-traffic.mjs: thinned by half, the start, the pinch and for a big field the sharp turns kept clear; the rest stays in the race)
+      if (!trailerTraffic && !leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening), keep: many ? [...(course.keepClear ?? []), ...turnsKept(route, course.start, finish)] : course.keepClear })) continue;
       hidden.set(v, c);
       v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
       v.active = false;

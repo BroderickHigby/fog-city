@@ -39,3 +39,21 @@ export function streetCap(near, { route, obstacles }, v, lane, across) {
   }
   return cap;
 }
+
+const KEPT = new WeakMap(), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/**
+ * The stretches [from, to] (route metres) round every sharp turn of a course that cars of the street leave for a race of a big field: one car
+ * that stood just before or after a turn shut half the street, and the field queued behind it for 5 to 11 s (18th St, Filbert St, 2026-12-25).
+ */
+export function turnsKept(route, from, to) {
+  if (KEPT.has(route)) return KEPT.get(route);
+  const K = TURNS, out = [];
+  for (let s = from; s < to; s += K.step) {
+    if (Math.abs(wrap(route.at(s + K.reach).heading - route.at(s - K.reach).heading)) < K.sharp) continue;
+    const last = out.at(-1);
+    if (last && s - K.before <= last[1]) last[1] = s + K.after; else out.push([s - K.before, s + K.after]);
+  }
+  KEPT.set(route, out);
+  return out;
+}
+export const TURNS = Object.freeze({ step: 5, reach: 12, sharp: .9, before: 60, after: 50 });

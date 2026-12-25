@@ -16,10 +16,10 @@ export const PLACES = Object.freeze([
   Object.freeze({ id: 'wharf', name: 'Beach St at Polk St', course: 'wharf', x: -2500, z: -1217, r: 90 }),
   Object.freeze({ id: 'lombard-top', name: 'Hyde St at Lombard St', course: 'lombard', x: -2285, z: -735, r: 90 }),
 ]);
-/** A hit within this long before a flip caused it (s); a car under `slow` m/s stands. */
-export const RULES = Object.freeze({ hit: 1, slow: .5, moves: 1.5, near: 6.5 });
+/** A hit within this long before a flip caused it (s); a car under `slow` m/s stands until it is `spot` m from there. */
+export const RULES = Object.freeze({ hit: 1, slow: .5, spot: 3, near: 6.5 });
 
-/** One race: { finished, cars, flips: [{ key, t, m, x, z, cause: 'car' | 'street' | 'wall' | 'none' }], stands: [{ key, t, m, x, z, s }], mean (s, the rivals' mean time) }. */
+/** One race: { finished, cars, flips: [{ key, t, m, x, z, cause: 'car' | 'street' | 'wall' | 'none' }], stands: [{ key, t, m, x, z, s }], lost: [{ key, t, m, x, z, v }], mean (s, the rivals' mean time) }. */
 export function watchCorners(city, courseId, n, size, traffic = 0) {
   const course = city.courses.find((c) => c.id === courseId), lap = course.closed ? course.lapLength : Infinity;
   const seen = new Map(), flips = [], stands = [];
@@ -43,13 +43,20 @@ export function watchCorners(city, courseId, n, size, traffic = 0) {
         }
         s.flipped = flipped;
         const v = movedSpeed(it.d, 1 / 60);
-        if (v < RULES.slow) s.still += 1 / 60;
-        else if (v > RULES.moves) { if (s.still > 1) stands.push({ ...at, s: +s.still.toFixed(1) }); s.still = 0; }
+        Object.assign(s, { at, v });
+        // (a car that rocks to and fro against a post has not gone on: it stands until it is RULES.spot m further)
+        if (v < RULES.slow && !s.spot) s.spot = { x: c.x, z: c.z };
+        const on = !s.spot || Math.hypot(c.x - s.spot.x, c.z - s.spot.z) > RULES.spot;
+        if (!on) s.still += 1 / 60;
+        else { if (s.still > 1) stands.push({ ...at, s: +s.still.toFixed(1) }); s.still = 0; s.spot = null; }
       }
     } });
+  // (a car that stands when the race ends has stood too; `lost`: the rivals that did not finish, where they were at the end)
+  const out = new Set(result.order.filter((o) => o.at === null).map((o) => o.key)), lost = [];
+  for (const [key, s] of seen) if (out.has(key)) { lost.push({ ...s.at, v: +(s.v ?? 0).toFixed(1), put: result.resetLog.filter((r) => r.key === key).length }); if (s.still > 1) stands.push({ ...s.at, s: +s.still.toFixed(1) }); }
   const times = result.order.filter((o) => o.key !== 'player' && o.at !== null).map((o) => o.at);
   return { course: courseId, seed: n, finished: result.order.filter((o) => o.at !== null).length, cars: result.order.length, player: result.player, resets: result.resetLog.length,
-    mean: +(times.reduce((a, b) => a + b, 0) / times.length).toFixed(1), flips, stands };
+    mean: +(times.reduce((a, b) => a + b, 0) / times.length).toFixed(1), flips, stands, lost };
 }
 
 /** Races `seeds` of each course, `workers` at once. */
@@ -75,8 +82,8 @@ if (!isMainThread) {
   for (const course of courses) {
     const rows = races.filter((r) => r.course === course), flips = rows.flatMap((r) => r.flips), stands = rows.flatMap((r) => r.stands);
     const count = (cause) => flips.filter((f) => f.cause === cause).length;
-    console.log(`${course}: ${flips.length} flips in ${rows.length} races (car ${count('car')}, street car ${count('street')}, wall ${count('wall')}, no hit ${count('none')}), ${rows.reduce((a, r) => a + r.resets, 0)} put back, ${stands.filter((s) => s.s > 5).length} stood over 5 s, ${stands.reduce((a, s) => a + s.s, 0).toFixed(0)} car-seconds stood, finished ${rows.map((r) => r.finished)} of ${rows[0].cars}, test driver ${rows.map((r) => r.player)}, rivals' mean time ${(rows.reduce((a, r) => a + r.mean, 0) / rows.length).toFixed(1)} s`);
+    console.log(`${course}: ${flips.length} flips in ${rows.length} races (car ${count('car')}, street car ${count('street')}, wall ${count('wall')}, no hit ${count('none')}), ${rows.reduce((a, r) => a + r.resets, 0)} put back, ${stands.filter((s) => s.s > 5).length} stood over 5 s, ${stands.filter((s) => s.s > 3).length} over 3 s, ${stands.reduce((a, s) => a + s.s, 0).toFixed(0)} car-seconds stood, finished ${rows.map((r) => r.finished)} of ${rows[0].cars}, test driver ${rows.map((r) => r.player)}, rivals' mean time ${(rows.reduce((a, r) => a + r.mean, 0) / rows.length).toFixed(1)} s`);
     for (const p of PLACES.filter((q) => q.course === course)) console.log(`  ${p.name}: ${near(p, flips).length} flips, longest stand ${Math.max(0, ...near(p, stands).map((s) => s.s))} s`);
-    if (process.argv.includes('--list')) for (const r of rows) for (const e of [...r.flips.map((f) => ({ ...f, what: 'flip, ' + f.cause })), ...r.stands.filter((s) => s.s > 5).map((s) => ({ ...s, what: 'stood ' + s.s + ' s' }))]) console.log(`    ${r.seed} ${e.t} s ${e.key} metre ${e.m} (${e.x}, ${e.z}) ${e.what}`);
+    if (process.argv.includes('--list')) for (const r of rows) for (const e of [...r.flips.map((f) => ({ ...f, what: 'flip, ' + f.cause })), ...r.lost.map((s) => ({ ...s, what: `did not finish, ${s.v} m/s, put back ${s.put} times` })), ...r.stands.filter((s) => s.s > 3).map((s) => ({ ...s, what: 'stood ' + s.s + ' s' }))]) console.log(`    ${r.seed} ${e.t} s ${e.key} metre ${e.m} (${e.x}, ${e.z}) ${e.what}`);
   }
 }

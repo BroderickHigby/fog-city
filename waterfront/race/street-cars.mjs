@@ -1,14 +1,18 @@
 // Cars of the street for a race without a browser (street-corners.mjs `traffic`): the rivals of a big field flipped at street
 // cars in the running game (2026-12-25), and a race without them did not show it. Simple cars on the course: one every `apart` m each way,
 // two in three of them on the move, and as in the game each one stops for a racer who comes near. Pure.
+import { turnsKept } from './meet-traffic.mjs';
 import { CAR } from '../../src/sim/car.ts';
 
-export const STREET_CARS = Object.freeze({ after: 200, speed: 9, holds: 22, stop: 6, go: 2.5, see: 95, mass: 1600 });
+export const STREET_CARS = Object.freeze({ after: 340, speed: 9, holds: 22, stop: 6, go: 2.5, see: 95, mass: 1600 });
 
 /** { step(t, racers), near(point) -> circles with a body, as the street gives them, hit(x, z, r) }. */
 export function streetCarsOn(course, apart) {
   const K = STREET_CARS, from = course.start + K.after, span = course.finish - 100 - course.start, r = CAR.halfWidth, cars = [];
   for (let s = from, i = 0; s < from + span; s += apart / 2, i++) cars.push({ key: 'street' + i, s, way: i % 2 ? -1 : 1, top: i % 3 ? K.speed : 0, v: i % 3 ? K.speed : 0 });
+  // (none on the blocks the game keeps clear of them, nor one that comes against a one-way street)
+  const turns = turnsKept(course.route, course.start, course.finish);
+  const away = (c) => [...(course.keepClear ?? []), ...turns].some(([a, b]) => c.s > a && c.s < b) || (c.way < 0 && course.route.street(c.s).oneway);
   const place = (c) => {
     const w = course.route.street(c.s).width / 2, p = course.route.at(c.s, c.way * Math.min(w - 1.2, Math.max(1.4, w / 2)));
     const heading = p.heading + (c.way < 0 ? Math.PI : 0), fx = Math.sin(heading), fz = -Math.cos(heading), along = CAR.halfLength - r;

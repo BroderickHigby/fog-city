@@ -5,14 +5,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PLACES, near, watchCourses } from './street-corners.mjs';
+import { COURSES } from './courses.mjs';
 import { DAX_DRIVE, MEET, jumpCap, meetCap } from './rival-driver.mjs';
-import { STREET_CAR, streetCap } from './meet-traffic.mjs';
+import { STREET_CAR, streetCap, turnsKept } from './meet-traffic.mjs';
 
 /** The most flips in five races of a course: a third of the count of 2026-12-24 (145, 79, 53, 68) or less. */
 const MOST = { hills: 45, ggp: 25, wharf: 17, lombard: 22 };
 const races = await watchCourses(Object.keys(MOST), [1, 2, 3, 4, 5]);
 /** With cars of the street on the wharf course: 13 flips in two races before the rivals braked for them (2026-12-25). */
 const withTraffic = await watchCourses(['wharf'], [1, 2], { workers: 2, traffic: 160 });
+/** The task's goal (2026-12-25), on every course with street traffic: 20 stands over 3 s in 24 races before STAND (rival-driver.mjs), up to 8.1 s. */
+const everyCourse = await watchCourses(COURSES.map((c) => c.id), [1], { traffic: 160 });
 
 for (const place of PLACES) test(`${place.name}: no flip without a hit, and no car stands longer than 5 s`, () => {
   const rows = races.filter((r) => r.course === place.course);
@@ -29,6 +32,11 @@ test('the wharf with street traffic: at most half the flips of before, and nobod
   const flips = withTraffic.flatMap((r) => r.flips);
   assert.ok(flips.length <= 6, `${flips.length} flips in two races`);
   assert.deepEqual(withTraffic.flatMap((r) => r.stands).filter((s) => s.s > 5), []);
+});
+for (const r of everyCourse) test(`${r.course} with street traffic: nobody stands longer than 3 s, at most one flip without a hit, and every rival finishes`, () => {
+  assert.deepEqual(r.stands.filter((s) => s.s > 3), []);
+  assert.ok(r.flips.filter((f) => f.cause === 'none').length <= 1);
+  assert.deepEqual(r.lost.filter((s) => s.key !== 'player'), []);
 });
 test('Russian Hill: at least 20 of 24 cars finish', () => {
   for (const r of races.filter((q) => q.course === 'hills')) assert.ok(r.cars === 24 && r.finished >= 20, `race ${r.seed}: ${r.finished} of ${r.cars}`);
@@ -67,4 +75,12 @@ test('a rival brakes for a car of the street in his lane, not for one beside it 
   assert.ok(cap(streetCar(22, 0, 0), 5) < 40, 'no time to go round');
   assert.equal(cap(streetCar(STREET_CAR.ahead + 30, 0, 0)), Infinity);
   assert.equal(cap([{ x: 0, z: 40, r: .3, person: true }]), Infinity, 'people have their own rule');
+});
+test('street cars leave the course round its sharp turns only', () => {
+  // (1,000 m north, a right angle at metre 500, then east)
+  const course = { at: (s) => ({ x: Math.max(0, s - 500), z: -Math.min(s, 500), heading: s < 500 ? 0 : Math.PI / 2 }) };
+  const kept = turnsKept(course, 0, 1000);
+  assert.equal(kept.length, 1);
+  assert.ok(kept[0][0] > 400 && kept[0][0] < 460 && kept[0][1] > 540 && kept[0][1] < 580, `${kept[0]}`);
+  assert.deepEqual(turnsKept(street(), 0, 1000), []);
 });
