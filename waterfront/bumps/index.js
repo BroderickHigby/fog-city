@@ -42,7 +42,9 @@ const CSS = `
 #bump-meter.hit .face{animation:bump-shake .45s ease-out}
 #bump-meter.hit[data-wild] .face{animation-name:bump-hop}
 #bump-meter.hit :is(.hits,.tip){animation:bump-pop .35s ease-out}
-@media (max-width:400px){.money-row{gap:5px}#bump-meter{gap:5px;padding:0 7px 0 4px;font-size:16px}#bump-meter :is(.face,.hits i){width:21px;height:21px}}
+@media (max-width:400px){.money-row{gap:4px}#bump-meter{gap:3px;padding:0 5px 0 3px;font-size:16px}#bump-meter .face{width:20px;height:20px}#bump-meter .hits{gap:2px}#bump-meter .hits i{width:18px;height:18px}
+  /* (ten bumps and more on a narrow phone: the number has been seen beside its sign often enough) */
+  #bump-meter .hits.many i{display:none}}
 @keyframes bump-fly{0%{opacity:0;transform:translateY(0) scale(.7)}18%{opacity:1;transform:translateY(20px) scale(1.15)}70%{opacity:1;transform:translateY(34px)}100%{opacity:0;transform:translateY(42px)}}
 @keyframes bump-shake{20%{transform:translateX(-4px) rotate(-12deg)}45%{transform:translateX(4px) rotate(10deg)}70%{transform:translateX(-2px) rotate(-5deg)}}
 @keyframes bump-hop{30%{transform:translateY(-7px) scale(1.25) rotate(8deg)}60%{transform:translateY(1px) scale(.95)}}
@@ -85,7 +87,7 @@ export function attachBumps(ctx) {
     put('wild', wild, (v) => { root.toggleAttribute('data-wild', v); what.textContent = signed(v ? BUMPS.step : -BUMPS.step); });
     put('deal', deal, (v) => root.classList.toggle('deal', v));
     put('face', faceOf(wild, count.n), (v) => { face.innerHTML = faceSvg(v); face.style.color = FACE_COLORS[v]; root.dataset.face = v; root.style.borderColor = FACE_COLORS[v] + '99'; });
-    put('hits', count.n, (v) => { hits.textContent = v; });
+    put('hits', count.n, (v) => { hits.textContent = v; hits.parentNode.classList.toggle('many', v > 9); });
     put('tip', dollars(cents), (v) => { tip.textContent = v; });
     put('label', deal ? dealText(wild) : count.n + (count.n === 1 ? ' bump, tip ' : ' bumps, tip ') + dollars(cents), (v) => root.setAttribute('aria-label', v));
     put('hidden', false, (v) => { root.hidden = v; });
