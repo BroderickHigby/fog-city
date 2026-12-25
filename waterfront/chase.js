@@ -27,9 +27,14 @@ export function createChase(camera, world) {
     const boom = (5.3 + 2.45 * t + Math.max(0, 1.35 - camera.aspect) * 2.65) * rig.boom + 0.6 * kick;
     return { t, back: boom * Math.cos(pitch), rise: (2.06 + t * 0.50) * rig.rise + boom * Math.sin(pitch) };
   }
-  /** Its point r metres from the car's middle, on the far side of the compass bearing `bearing`. Close in it goes up, over the car's own roof. */
-  const boomPoint = (car, bearing, { back, rise }, r) => ({ x: car.x - Math.sin(bearing) * r, z: car.z + Math.cos(bearing) * r,
-    y: eyeHeight + 1.25 + ((rise - 1.25) * r) / back + Math.max(0, 1.8 - r) * 0.8 });
+  /**
+   * Its point r metres from the car's middle, on the far side of the compass bearing `bearing`. Close in it goes up, over the car's own
+   * roof and over what its long tail carries: with a rival on the bumper it stood among the rockets on the rear deck, 2 m back and 1.3 m up.
+   */
+  const boomPoint = (car, bearing, { back, rise }, r) => {
+    const long = Math.abs(Math.cos(bearing - car.heading)), over = Math.min(1.04, Math.max(0, 1.8 + 1.2 * long - r) * 0.8);
+    return { x: car.x - Math.sin(bearing) * r, z: car.z + Math.cos(bearing) * r, y: eyeHeight + 1.25 + ((rise - 1.25) * r) / back + over };
+  };
   /** The first of its points (m) that is in a wall, or Infinity. */
   function wallOn(at, back) {
     for (let r = 0.65; r < back; r += 0.45) { const p = at(r); if (circleBlockedBand(world, p.x, p.z, 0.22, p.y - 0.2, p.y + 0.2)) return r; }
