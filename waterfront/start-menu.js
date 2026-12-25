@@ -102,9 +102,9 @@ export function fillControlGuide(container, raceTune, guns = false) {
     ],
     Controller: [
       ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], [raceTune ? 'Drift' : 'Brake','RB'],
-      ['Boost',raceTune ? 'LB / R3' : 'R3'], ['Sound horn','A'], ['Get out','B'], ['Find a fare','X'],
-      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Jump on foot',guns ? 'A' : 'Y'],
-      ...(guns ? [['Pull a gun','Y'], ['Shoot','RT on foot / LB in the car'], ['Change guns','D-pad ← / →']] : []),
+      ['Boost',raceTune ? 'LB / R3' : 'R3'], ['Sound horn','A'], ['Get out, or in','Y'], ['Find a fare','X'],
+      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Jump on foot','A'],
+      ...(guns ? [['Pull a gun','D-pad →'], ['Put the gun away','D-pad ↓'], ['Shoot','RT on foot / LB in the car'], ['Change guns','D-pad ← / →']] : []),
     ],
     'Controller menu': [
       ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],

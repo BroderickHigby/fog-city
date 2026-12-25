@@ -21,7 +21,7 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | S / ↓ | Brake while moving forward, then reverse |
 | A, D / ←, → | Steer |
 | Space | Apply the handbrake for a deliberate drift |
-| J / touch Jump / standard gamepad Y | Jump while grounded |
+| J / touch Jump / standard gamepad A | Jump while grounded |
 | Drag the view / right stick | Look around, then release to recenter |
 | Hold Q / click the left stick | Look behind the cab |
 | H / bottom gamepad face button | Sound the cab horn |

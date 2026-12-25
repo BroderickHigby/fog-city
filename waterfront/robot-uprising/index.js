@@ -201,16 +201,16 @@ export function createGunplay(o) {
     waves.events.length = 0;
   }
 
-  /** The controller: Y pulls the gun and puts it away, the D-pad's sides change it. Returns true when Y was used. */
+  /** The controller: the D-pad's sides pull the gun and change it, down puts it away (Y is the car door: pad-buttons.mjs). */
   function padButtons(p, menu) {
     pad = p; const b = (i) => Boolean(p?.buttons[i]?.pressed), pressed = (i) => { const now = b(i), edge = now && !padHeld[i]; padHeld[i] = now; return edge && !menu; };
-    const y = pressed(3), left = pressed(14), right = pressed(15), up = pressed(12);
+    const away = pressed(13), left = pressed(14), right = pressed(15), up = pressed(12);
     // (a controller that is connected counts from the start; a key of ours gives the words back to the keyboard until it is used)
     if (!p) padSeen = false; else if (!hadPad || p.buttons.some((x) => x.pressed) || Math.abs(p.axes[0]) > .3) padSeen = true;
     hadPad = Boolean(p);
-    if (y && (gun || o.allowed())) toggle(gun ?? last);
+    if (gun && away) toggle(gun);
+    else if (left || right) { if (gun) pull(GUNS[(GUNS.indexOf(gun) + (right ? 1 : GUNS.length - 1)) % GUNS.length]); else if (o.allowed()) toggle(last); }
     if (gun && up) turnKind();
-    if (gun && (left || right)) pull(GUNS[(GUNS.indexOf(gun) + (right ? 1 : GUNS.length - 1)) % GUNS.length]);
   }
 
   /** One fixed step. `held`: the fire key. */
