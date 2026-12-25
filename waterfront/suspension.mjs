@@ -14,8 +14,14 @@ export const wheelOffsets = [
 const gravity = 9.81;
 const hubMass = 38;
 const sprungMass = CAR.mass - 4 * hubMass;
-const springRate = 29500,
-  damperRate = 2350;
+// (owner, 2026-12-24: "the cars are bouncing around too much", "the suspension is too light and loose". It was 29,500 and 2,350:
+// a stop or a landing rocked the body five or six times. Now firm and heavy: one move, and it sits.)
+const springRate = 48000,
+  damperRate = 5500;
+// A wheel that is knocked up faster than this (m/s) by a curb blows its damper open: the car stays firm on the road, and
+// a curb at 11 mph does not throw it into the air.
+const BLOW_OFF = 1.2;
+const quickWheel = (v) => (v > BLOW_OFF ? BLOW_OFF + (v - BLOW_OFF) * .15 : v);
 const tireRate = 188000,
   tireDamping = 900;
 const staticSpring = (sprungMass * gravity) / 4;
@@ -433,7 +439,7 @@ function stepSprings(car, previous, contact, dt, before) {
       // At full bump or droop the stops progressively carry the additional load.
       const stop = Math.max(0, travel - 0.115) * 135000 + Math.min(0, travel + 0.15) * 95000;
       const spring =
-        staticSpring + springRate * travel + damperRate * (s.wheelVelocity[i] - bodySpeed) + stop;
+        staticSpring + springRate * travel + damperRate * (quickWheel(s.wheelVelocity[i]) - bodySpeed) + stop;
       const road = previous.supports[i] + ((supports[i] - previous.supports[i]) * sub) / steps;
       const compression = road - s.wheels[i] + staticTire / tireRate;
       const tire =

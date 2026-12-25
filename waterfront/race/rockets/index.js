@@ -8,7 +8,7 @@
 // back on the course (it only flipped) or out of the race (it exploded). At most `loose` cars are thrown
 // at once (fewer on phones); past that a blast only shoves. A blast on the player: his own car's tumble
 // (suspension.mjs) and a lift, so the race's own reset puts him back.
-import { createArsenal, stepArsenal, launcherHud, verdict, ROCKET } from './arsenal.mjs';
+import { createArsenal, stepArsenal, launcherHud, verdict, playerBlast, ROCKET } from './arsenal.mjs';
 import { loadEngine, loadedEngine, createWreckWorld, rotate } from '../../physics/engine.mjs';
 import { createRocketView } from './view.js';
 import { createRocketHud } from './hud.js';
@@ -50,12 +50,13 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
   hudParent = globalThis.document?.body, camera = null, renderer = null, seed = 1, enabled = true, everywhere = false }) {
   if (!enabled || !race?.onTick || !race?.raceCars) return null;
   let arsenal = createArsenal({ seed });
+  let over = false; // (the player is in: a rocket still in the air only shoves his car)
   let idle = 0, wrecks = null, wanting = false, triggered = false, pendingPlayer = null, pendingBump = null, view = null, hud = null, audio = null;
   const loose = new Map(); // key -> { t, outcome, rest, prev, now, root }
   const stats = { launches: 0, bursts: 0, pops: 0, exploded: 0, flipped: 0, shoved: 0, playerHits: 0, released: 0, settled: 0 };
   const wreckage = new Map(); // key -> the same, for a car that is out: still in the wreck world, so what runs into it moves it
   const taken = new Map(), outs = new Set(); // (this race: direct hits by car, the cars out)
-  let fieldSize = 0, spare = 0; // (spare: s left in which no rival aims at the player)
+  let fieldSize = 0, spare = 0; // (spare: s left in which no rival aims at the player, and any blast only shoves him)
   const maxLoose = small ? ROCKETS.loose.small : ROCKETS.loose.big;
   const ensureView = () => (view ??= createRocketView({ scene, small, ground }));
   const ensureHud = () => (hud ??= createRocketHud({ parent: hudParent, onFire: () => trigger() }));
@@ -142,7 +143,8 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     audio?.boom(1);
   }
 
-  function applyBlast(b, byKey) {
+  function applyBlast(b0, byKey) {
+    const b = b0.key === 'player' ? playerBlast(b0, spare > 0 || over) : b0;
     if (b.key === 'player') {
       // (the player's own car: a lift and a roll; the race's reset puts him back if he lands on his roof)
       const cur = pendingPlayer;
@@ -175,6 +177,7 @@ export function createRockets({ race, scene, ground = () => 0, world = null, pla
     // (the race was left or ended with cars still loose: its cars are gone, so the wrecks go too)
     if ((loose.size || wreckage.size) && race.active && !race.active()) { closeWorld(); return; }
     const racing = phase === 'racing';
+    over = racePhase === 'banner' || racePhase === 'result';
     if (phase === 'grid' || phase === 'countdown' || racing) { want(); ensureHud().show(true); }
     else { ensureHud?.()?.show(false); if (!loose.size) closeWorld(); }
     if (!racing && !loose.size && !arsenal.rockets.length) {
