@@ -154,7 +154,8 @@ export function attachSilly(ctx) {
     was = { x: player.x, z: player.z };
     look2 -= dt;
     if (look2 <= 0 && dt > 0) {
-      look2 = 0.35;
+      // (just arrived: all of it within half a second, before the player has looked around)
+      look2 = arrived > 0 ? 0.05 : 0.35;
       for (const [id, l] of live) { l.near = Math.hypot(l.it.mid.x - player.x, l.it.mid.z - player.z); if (l.near > DROP) drop(id); }
       for (const [id, s] of refused) if (Math.hypot(s.x - player.x, s.z - player.z) > DROP) { refused.delete(id); spots.left(id); }
       if (player.free) {
