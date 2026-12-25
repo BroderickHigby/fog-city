@@ -3,19 +3,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MOODS, boarded, settleFare, startShift } from '../sticky/fare-run.mjs';
 import { createShow, rateRide, stepShow } from '../lively-fares/show.mjs';
+import { makeCar } from '../../src/sim/car.ts';
+import { buildWorld } from '../../src/sim/world.ts';
+import { DT } from '../../src/sim/contract.ts';
+import { restingSuspension, wheelSupports } from '../suspension.mjs';
+import { carLimits, stepCarBody } from '../race/car-step.mjs';
+import { createKerbCars } from '../street-life/kerb-cars.mjs';
 import { BUMPS, WILD, changeOf, countBumps, createCount, dealText, faceOf, isCar, isPleased, isWild, ratingOf, resultLine, signed, tipOf } from './rules.mjs';
 
 /** The player drives north (z falls) at `v` m/s and touches a car ahead of the hood: the normal points back to the player. */
 const ahead = (key) => ({ key, nx: 0, nz: 1, speed: 5 });
-const car = (v) => ({ vx: 0, vz: -v });
+const car = (speed, lateral = 0) => ({ heading: 0, speed, lateral });
 
 test('a scrape of three seconds along one car is one bump, and the car next to it is another', () => {
   const count = createCount();
   let fresh = 0;
-  for (let tick = 0; tick < 180; tick++) fresh += countBumps(count, [{ key: 'kerb-7', nx: 1, nz: 0, speed: .4 }], { vx: -.4, vz: -9 }, tick);
+  for (let tick = 0; tick < 180; tick++) fresh += countBumps(count, [{ key: 'kerb-7', nx: 1, nz: 0, speed: .4 }], car(9, -.4), tick);
   assert.equal(fresh, 1);
   assert.equal(count.n, 1);
-  assert.equal(countBumps(count, [{ key: 'kerb-8', nx: 1, nz: 0, speed: .4 }], { vx: -.4, vz: -9 }, 180), 1);
+  assert.equal(countBumps(count, [{ key: 'kerb-8', nx: 1, nz: 0, speed: .4 }], car(9, -.4), 180), 1);
   assert.equal(count.n, 2);
 });
 
@@ -43,7 +49,38 @@ test('a car that runs into the player is not the player\'s bump, whether the tax
   assert.equal(countBumps(count, [{ key: 'traffic-2', nx: 1, nz: 0, speed: 6 }], car(0), 2), 0, 'standing');
   assert.equal(count.n, 0);
   // (still touching it, the player steers into it: now it is)
-  assert.equal(countBumps(count, [{ key: 'traffic-2', nx: 1, nz: 0, speed: 1 }], { vx: -1, vz: -4 }, 20), 1);
+  assert.equal(countBumps(count, [{ key: 'traffic-2', nx: 1, nz: 0, speed: 1 }], car(4, -1), 20), 1);
+});
+
+/** The game's own car runs north at `v` m/s (`aside`: so far beside the middle of what stands there) for `seconds`; what the meter makes of each tick. */
+function drive({ v, aside = 0, throttle = 0, cars, seconds = 3 }) {
+  const kerb = createKerbCars(), count = createCount(), at = [];
+  let me = { ...makeCar(aside, 12, 0), speed: v }, suspension = restingSuspension(wheelSupports(me, () => 0));
+  for (let tick = 1; tick <= seconds * 60; tick++) {
+    const contacts = [], before = me;
+    ({ car: me, suspension } = stepCarBody({ world: FLAT, car: me, input: { throttle, steer: 0, brake: 0, actions: 0 }, contacts, suspension, roadFeel: ROAD, tireHeight: () => 0, dt: DT,
+      obstacles: cars.flatMap((c) => circlesOf(kerb, c)), limits: carLimits(me, suspension, ROAD.wheels, 0, { manual: true }) }));
+    if (countBumps(count, contacts, before, tick)) at.push({ tick, touched: contacts.length });
+    kerb.hit(contacts); kerb.step(FLAT, DT, () => cars, () => []);
+  }
+  return { n: count.n, at, me };
+}
+const FLAT = buildWorld([{ tileId: 'flat', buildings: [], ground: null }]);
+const ROAD = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: ['pavement', 'pavement', 'pavement', 'pavement'] };
+const standing = (x, z, angle = Math.PI / 2) => ({ x, y: 0, z, angle, half: 2.4, r: 0.9, type: 'sedan', pitch: 0, sx: 1, sy: 1, sz: 1 });
+const circlesOf = (kerb, c) => [-1.5, 0, 1.5].map((a) => ({ x: c.x + Math.sin(c.angle) * a, z: c.z + Math.cos(c.angle) * a, r: c.r, person: false, body: kerb.body(c) }));
+
+test('in the game\'s own physics: running into a standing car counts in the tick of the hit, at a crawl and at 45 mph', () => {
+  for (const v of [2.5, 6, 13, 20]) {
+    const r = drive({ v, throttle: v < 5 ? .3 : 0, cars: [standing(0, 0)], seconds: 4 });
+    assert.ok(r.n >= 1 && r.n <= 2, v + ' m/s: ' + r.n + ' bumps'); assert.ok(r.at[0].touched > 0, 'it was touching then');
+  }
+  assert.equal(drive({ v: 13, cars: [standing(6, 0)] }).n, 0, 'past it is no bump');
+});
+
+test('in the game\'s own physics: clipping one car and running into the next are two bumps', () => {
+  const r = drive({ v: 22, throttle: 1, cars: [standing(-2.9, 0), standing(-8, -24)], seconds: 4 });
+  assert.equal(r.n, 2, r.at.map((o) => o.tick).join(', '));
 });
 
 test('several cars in one tick each count', () => {

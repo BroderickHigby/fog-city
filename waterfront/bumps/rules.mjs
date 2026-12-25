@@ -26,8 +26,15 @@ export const isCar = (key) => /^(?:traffic-|kerb-|parked:|race:)/.test(String(ke
 /** A fresh count: `n` bumps, and when each car was touched last. */
 export const createCount = () => ({ n: 0, touched: new Map() });
 
-/** How fast the player's car moves toward what it touches (m/s): the contact's normal points from there to the car. */
-export const toward = (car, contact) => -((car?.vx ?? 0) * contact.nx + (car?.vz ?? 0) * contact.nz);
+/**
+ * How fast the player's car moves toward what it touches (m/s): the contact's normal points from there to the car.
+ * `car` is the game's own car (src/sim/car.ts): its speed ahead and across, and its compass heading.
+ */
+export function toward(car, contact) {
+  if (!car) return 0;
+  const s = Math.sin(car.heading), c = Math.cos(car.heading), across = car.lateral ?? 0;
+  return -((s * car.speed + c * across) * contact.nx + (s * across - c * car.speed) * contact.nz);
+}
 
 /**
  * One tick of the drive. `contacts` is what the player's car touched in it, `car` the player's car before the

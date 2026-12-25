@@ -14,7 +14,7 @@ const standIn = `
   const heard = [], sound = { context: null, output: null, audible: () => false };
   const bumps = attachBumps({ get: () => game, sound: () => sound, mood: (trip) => trip.split(':')[0] });
   let tick = 0;
-  const north = { vx: 0, vz: -12 }; // (12 m/s, north is -z)
+  const north = { heading: 0, speed: 12, lateral: 0 }; // (the game's own car: 12 m/s to the north, which is -z)
   window.__ride = {
     game, bumps,
     aboard(trip) { game.fare = trip ? { tripId: trip, phase: 'drop' } : null; this.go(3); },
