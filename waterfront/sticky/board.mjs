@@ -10,7 +10,9 @@ import { OPENING_COURSE } from './opening-course.mjs';
 // saves use that ID for Pier 39 → Ferry Building, the opposite direction.
 export const OPENING_RECORD = Object.freeze({ id: 'opening-ferry-marina-v3', shared: false });
 export function courseRecord(id) {
-  return id === OPENING_COURSE.id ? OPENING_RECORD : { id, shared: true };
+  if (id === OPENING_COURSE.id) return OPENING_RECORD;
+  // (an opening race away from the Ferry Building, race/opening-race.mjs: its field is a new player's, so its times stay on this device)
+  return { id, shared: !String(id).startsWith(OPENING_COURSE.id + '-') };
 }
 
 const ADJECTIVES = ['Foggy', 'Salty', 'Golden', 'Breezy', 'Misty', 'Sunny', 'Hilly', 'Speedy', 'Mellow', 'Rolling', 'Bright', 'Windy'];
