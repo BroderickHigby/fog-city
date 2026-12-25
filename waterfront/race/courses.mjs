@@ -22,10 +22,10 @@ import { FILLMORE_GRADE, FILLMORE_JUMPS } from './fillmore.mjs';
 import { OPENING_COURSE } from '../sticky/opening-course.mjs'; // (S0, the opening race: waterfront/sticky)
 
 export const COURSES = Object.freeze([
-  Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, pace: 1.02, north: true }),
+  Object.freeze({ id: 'north', name: 'Ferry Building to the Marina', short: 'Embarcadero · Beach · Bay · Marina', laps: 1, pace: 1.052, north: true }),
   OPENING_COURSE,
   Object.freeze({
-    id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, level: 5, pace: .99, start: 50, runOut: 150,
+    id: 'wharf', name: 'Fisherman\'s Wharf sprint', short: 'Pier 39 · Jefferson · Aquatic Park · Bay', laps: 1, level: 5, pace: 1.005, start: 50, runOut: 150,
     // (no street car on Hyde St from Jefferson St to past the turn onto Beach St in a race, route metres: they
     // queue there by the cable car turn, and the race's respawn puts a stopped car behind the same queue;
     // race-traffic.mjs, playthrough races F3. courses.spec-node.mjs checks that the block is still Hyde St)
@@ -61,7 +61,7 @@ export const COURSES = Object.freeze([
     jumps: Object.freeze([Object.freeze({ s: 1306, name: 'Fulton St at Alamo Square' })]),
   }),
   Object.freeze({
-    id: 'hills', name: 'Russian Hill', short: 'Bay · Polk · Filbert over Hyde · Taylor', laps: 1, level: 6, pace: 1.08, closed: true, start: 40, runOut: 180, grade: HILLS_GRADE, jumps: HILLS_JUMPS,
+    id: 'hills', name: 'Russian Hill', short: 'Bay · Polk · Filbert over Hyde · Taylor', laps: 1, level: 6, pace: 1.09, closed: true, start: 40, runOut: 180, grade: HILLS_GRADE, jumps: HILLS_JUMPS,
     // (the line on Bay St west of Taylor St, 700 m of flat wide street to the first turn; across Hyde St
     // (the cable car line), south up Polk St, east up Filbert St, over the crest at Hyde St (the cable car
     // line again) and down the steepest block in the city to Leavenworth St, on down to Taylor St, and down
@@ -79,7 +79,7 @@ export const COURSES = Object.freeze([
       ['n27795000', '41st Ave'], ['n27798000', 'Irving St']]),
   }),
   Object.freeze({
-    id: 'south-beach', name: 'South Beach sprint', short: 'Embarcadero · Ballpark · 3rd · Folsom', laps: 1, level: 8, pace: 1.025, start: 50, runOut: 150,
+    id: 'south-beach', name: 'South Beach sprint', short: 'Embarcadero · Ballpark · 3rd · Folsom', laps: 1, level: 8, pace: 1.045, start: 50, runOut: 150,
     bounds: Object.freeze([-800, 1000, 0, 2400]),
     stops: Object.freeze([['n23597000', 'The Embarcadero at Brannan St'], ['n23592000', 'King St'], ['n23799000', 'Ballpark'],
       ['n24583000', '3rd St at Folsom St'], ['n24545000', 'Folsom St']]),
@@ -117,7 +117,8 @@ export const COURSES = Object.freeze([
     // the ground lattice is the hill over it; not from Columbus Ave, which meets Lombard St at a hairpin)
     // (graded to Telegraph Hill Blvd only: the boulevard keeps its own grade, city-surfaces/telegraph, and its
     // switchbacks throw a car at race pace, so the finish comes before them)
-    grade: Object.freeze({ to: 2078 }),
+    // [from, to, sigma]: the crossing where the hill gives way under a car at 120 mph, softer
+    grade: Object.freeze({ to: 2078, crests: Object.freeze([Object.freeze([500, 575, 24])]) }),
     bounds: Object.freeze([-1800, -700, -1100, 1000]),
     stops: Object.freeze([['n24660000', 'Grant Ave'], ['n54155000', 'Grant Ave'], ['n24661000', 'Grant Ave'], ['n24663000', 'Grant Ave'], ['n24662000', 'Grant Ave'], ['n24741000', 'Dragon Gate'], ['n24747000', 'Grant Ave'], ['n24752000', 'Grant Ave'], ['n24751000', 'Grant Ave'], ['n24749000', 'Chinatown'],
       ['n24986000', 'Grant Ave'], ['n30770000', 'Grant Ave'], ['n24781000', 'Grant Ave'], ['n25030000', 'Grant Ave'], ['n25032000', 'Grant Ave'], ['n25031000', 'Grant Ave'], ['n25060000', 'Broadway'],
@@ -165,8 +166,8 @@ export const COURSES = Object.freeze([
     // through downtown with the Ferry Building's clock tower at the end of the street)
     // (it starts past Clayton St and Eagle St: the grade of the starting field would fold those streets, city-surfaces/road-folds.mjs)
     // (its grade ends before Steuart St, whose ground the small phone race has baked)
-    // (`clear`: off the curb corner at Octavia St, and `aside`: off the houses on the right lane of upper Market St)
-    id: 'market', name: 'Market Street', short: 'Twin Peaks · the Castro · Civic Center · Ferry Building', laps: 1, level: 11, pace: 1.1, start: 205, runOut: 150, straight: true, grade: Object.freeze({ from: 140, spare: 8, to: 6170, bank: .05, kerb: 5, most: 6 }), clear: Object.freeze({ c8759101: [1, [-2602.5, 2614]] }), aside: Object.freeze({ c8774103: 1.5, c8773101: 3, c8772103: 3, c8772102: 2, c8772101: 1 }),
+    // (`corner`: off the curb corner at Octavia St, and `aside`: off the houses on the right lane of upper Market St)
+    id: 'market', name: 'Market Street', short: 'Twin Peaks · the Castro · Civic Center · Ferry Building', laps: 1, level: 11, pace: 1.1, start: 205, runOut: 150, straight: true, grade: Object.freeze({ from: 140, spare: 8, to: 6170, bank: .05, kerb: 5, most: 6 }), corner: Object.freeze({ c8759101: [1, [-2602.5, 2614]] }), aside: Object.freeze({ c8774103: 1.5, c8773101: 3, c8772103: 3, c8772102: 2, c8772101: 1 }),
     bounds: Object.freeze([-4700, 200, 0, 4700]),
     stops: Object.freeze([['n26152000', 'Market St'], ['n26180000', 'Market St'], ['n26185000', 'Market St'], ['n33567000', 'Market St'], ['n32920000', 'Market St'], ['n26175000', 'Market St'], ['n26165000', 'Market St'],
       ['n32923000', 'Market St'], ['n32922000', 'Market St'], ['n25829000', 'Market St'], ['n25830000', 'Market St'], ['n25827000', 'Market St'], ['n25820000', 'Market St'], ['n25814000', 'The Castro'],
@@ -303,11 +304,11 @@ const JOG = 9, JOG_OVER = 40;
  * `itinerary` with each one-way carriageway of a divided street run straight over its junctions. The road graph gives both
  * carriageways of Market St one node at each cross street, on the middle line, so a route on it would swerve 7 m to the left and
  * back at every junction. The node moves onto the line between the points before and after it.
- * `clear`: { edge id: [index, point] or a list of them }, points of the road graph moved clear of a curb corner.
+ * `corner`: { edge id: [index, point] or a list of them }, points of the road graph moved clear of a curb corner.
  * `aside`: { edge id: metres to the left }, a street whose houses stand on its right lane (the survey's width is more than the street's).
  */
-export function straightened(itinerary, clear = {}, aside = {}) {
-  const moved = (id, i) => { const c = clear[id]; return c && (Array.isArray(c[0]) ? c : [c]).find((m) => m[0] === i)?.[1]; };
+export function straightened(itinerary, corner = {}, aside = {}) {
+  const moved = (id, i) => { const c = corner[id]; return c && (Array.isArray(c[0]) ? c : [c]).find((m) => m[0] === i)?.[1]; };
   const edges = itinerary.edges.map((e) => ({ ...e, points: e.points.map((p, i) => [...(moved(e.id, i) ?? p)]) }));
   for (const e of edges) {
     const by = aside[e.id], was = by && e.points.map((p) => [...p]);
@@ -353,7 +354,7 @@ export function buildCourse(roads, def, { north = null } = {}) {
   }
   // (`only`: the streets the course may use, where the route builder would leave it for one it prefers)
   const own = def.only ? { ...roads, edges: roads.edges.filter((e) => def.only.includes(e.name)) } : roads;
-  const found = buildItinerary(own, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.clear, def.aside) : found;
+  const found = buildItinerary(own, def.stops, def.bounds ?? COURSE_RULES.bounds), it = def.straight ? straightened(found, def.corner, def.aside) : found;
   let route;
   if (def.closed) route = unrolled(it, def.laps, def.runOut ?? 80);
   else route = windowedRoute(makeRoute(it));

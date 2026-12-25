@@ -51,7 +51,8 @@ export function balance(rows) {
 }
 
 if (!isMainThread) {
-  runRaces(workerData.seeds, workerData.course, workerData.paceBase).then((rows) => parentPort.postMessage(rows));
+  // (a worker of another tool that takes loadRaceCity from here has no seeds for this table)
+  if (workerData?.seeds) runRaces(workerData.seeds, workerData.course, workerData.paceBase).then((rows) => parentPort.postMessage(rows));
 } else if (import.meta.url === new URL(process.argv[1], 'file://').href) {
   const [count = 10, from = 1, course = 'north', workers = 5, paceBase = 1] = process.argv.slice(2).map((v, i) => (i === 2 ? v : Number(v)));
   const t0 = Date.now();

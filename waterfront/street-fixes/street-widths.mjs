@@ -1,4 +1,6 @@
-// Two streets whose carriageway met the walls beside it: Bay Street, and Marine Drive at its bend.
+// Streets whose carriageway is wider in the road graph than in the city: Bay Street and Marine Drive at its
+// bend, where it met the walls beside it, and the Great Highway, whose two halves overlapped (great-highway.mjs),
+// and the streets on two levels (two-level.mjs).
 //
 // BAY STREET, Kearny St to Van Ness Ave. The fault. The road graph gives this street 18 m of carriageway (a class default: 4 lanes). The
 // surveyed footprints stand 19.6 to 21 m apart, and the graph's centre line runs about 1.5 m south
@@ -20,9 +22,11 @@
 // station buildings the 11 m carriageway ran 0.5 m over their corners. The correction: 9.8 m wide,
 // still two lanes, on the same line.
 //
-// For both: the baked road ribbons in the tiles follow (street-width-ribbons.js, called by city.js for
+// For all: the baked road ribbons in the tiles follow (street-width-ribbons.js, called by city.js for
 // each tile). Junction paint, signals and corner posts: street-widths.json (street-widths-make.mjs).
 import detail from './street-widths.json' with { type: 'json' };
+import { HIGHWAY_FIXES } from './great-highway.mjs';
+import { TWO_LEVEL_FIXES } from './two-level.mjs';
 
 export const BAY_STREET = Object.freeze({
   widthM: 15, was: 18, shift: 1.5,
@@ -87,10 +91,12 @@ export const MARINE_BEND = Object.freeze({
   points: Object.freeze([[-6850.36, -1444.21], [-6826.17, -1438.62], [-6805.31, -1423.83], [-6796.8, -1397.52], [-6790.96, -1371.82], [-6775.74, -1341.68], [-6762.03, -1320.11], [-6738.99, -1296.09], [-6709.99, -1272.2], [-6686.33, -1250.19], [-6669.02, -1211.93]]),
 });
 
-/** Every corrected edge: its line and width in roads.json, and after the correction. */
+/** Every corrected edge: its line and width in roads.json, and after the correction (`lanesTo`: its lanes too, where they change). */
 export const WIDTH_FIXES = Object.freeze([
   ...BAY_STREET.edges.map((id) => Object.freeze({ id, lanes: 4, was: BAY_STREET.was, before: BAY_BEFORE[id], widthM: BAY_STREET.widthM, after: BAY_AFTER[id] })),
   Object.freeze({ id: MARINE_BEND.edge, lanes: 2, was: MARINE_BEND.was, before: MARINE_BEND.points, widthM: MARINE_BEND.widthM, after: MARINE_BEND.points }),
+  ...HIGHWAY_FIXES,
+  ...TWO_LEVEL_FIXES,
 ]);
 
 const same = (p, q) => p.length === q.length && p.every((v, i) => Math.abs(v[0] - q[i][0]) <= 0.01 && Math.abs(v[1] - q[i][1]) <= 0.01);
@@ -115,7 +121,7 @@ export function correctStreetWidths(roads) {
     nodes: roads.nodes.map((n) => (BAY_NODES[n.id] ? { ...n, x: BAY_NODES[n.id][0], z: BAY_NODES[n.id][1] } : n)),
     edges: roads.edges.map((e) => {
       const f = fixes.get(e.id);
-      if (f) return { ...e, points: f.after.map((p) => [...p]), widthM: f.widthM };
+      if (f) return { ...e, points: f.after.map((p) => [...p]), widthM: f.widthM, lanes: f.lanesTo ?? f.lanes };
       return BAY_NODES[e.a] || BAY_NODES[e.b] ? { ...e, points: [end(e.a, e.points[0]), ...e.points.slice(1, -1), end(e.b, e.points.at(-1))] } : e;
     }),
   };

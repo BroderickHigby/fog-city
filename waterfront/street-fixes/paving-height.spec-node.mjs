@@ -9,9 +9,12 @@ import { meshGroundHeight } from '../../src/sim/world.ts';
 import { medianBlocks, medianTop } from '../marina-boulevard/median.mjs';
 import { gradeHarborWorld, harborSurfaces } from '../harbor-grade/grade.mjs';
 import { plantedBedTop } from '../pier39/site.js';
+import { FITS_FILE, applyStreetFits } from './street-fits.mjs';
 import { createJunctionTop, createRoadTop, createPaving, harborTop } from './paving-height.mjs';
 
-const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
+const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), plain = (f) => JSON.parse(read(f));
+// (with the fitted widths over the tables, as the game loads them: the streets are level for those)
+const fits = plain(FITS_FILE), file = (n) => applyStreetFits(n + '.json', plain(n + '.json'), fits);
 const { route, world, roads } = prepareWorld(read('world.colliders.bin'), file('roads'), file('boundary'));
 const { markings, furniture, signs } = prepareStreetDetail({ markings: file('street-markings'), furniture: file('street-furniture'), signs: file('street-signs') });
 const curbs = makeCurbs(route, roads, world), hood = createNeighborhoodCurbs(roads, world, { route, markings });

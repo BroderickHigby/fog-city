@@ -9,6 +9,7 @@ export function createVoicePlayer(ctx, bus, clipUrl) {
   let current = null, ticket = 0, played = 0, missing = 0, last = null;
   function stop() {
     ticket++;
+    if (last?.state === 'loading') last.state = 'dropped';
     if (!current) return;
     const { source, level } = current;
     current = null;
@@ -27,9 +28,9 @@ export function createVoicePlayer(ctx, bus, clipUrl) {
   /** Says `text` in `voice` at `gain` (pan -1..1). Returns true when a recording exists and is on its way. */
   function play(voice, text, { gain = .8, pan = 0, onEnd = () => {} } = {}) {
     const id = lineId(text), url = clipUrl(voice, id);
+    if (url) stop();
     last = { voice, id, text, recorded: Boolean(url), state: url ? 'loading' : 'caption' };
     if (!url) { missing++; return false; }
-    stop();
     const mine = ++ticket, line = last;
     load(url).then(buffer => {
       if (mine !== ticket || ctx.state !== 'running') { line.state = 'dropped'; return; }

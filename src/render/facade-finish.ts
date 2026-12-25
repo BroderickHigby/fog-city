@@ -63,3 +63,20 @@ export function parcelFinish(id: string, family: FacadeFamily, source: readonly 
     sash: choices.sash[Math.floor(rand01(id, 67) * choices.sash.length)]!,
   };
 }
+
+/** Inside the Presidio: west of Lyon Street, north of the West Pacific Avenue wall, east of the bridge's toll plaza. */
+export const inPresidio = (x: number, z: number): boolean => x < -4690 + 0.12 * z && x > -7500 && z > -1350 && z < 250;
+
+/** The five barracks of 1895 to 1897 on Montgomery Street, at the west side of the Main Post parade ground: red brick. */
+const BRICK_BARRACKS = new Set(["201006.0001569", "201006.0002027", "201006.0002089", "201006.0002093", "201006.0002101"]);
+// "A consistent white paint and red roof scheme" (Presidio Trust, West Letterman design guidelines, 2024).
+const ARMY_WHITE = [0xeee8da, 0xeee8da, 0xe9e2d0, 0xe4dcc7, 0xf0ece1];
+
+/** Walls of an Army building in the Presidio: white or cream paint, multi-light wood sash; the Montgomery Street barracks are brick. */
+export function armyFinish(id: string, source: readonly number[]): { wall: RGB; sash: number } {
+  const brick = BRICK_BARRACKS.has(id);
+  const tone = srgb(brick ? 0x94503a : ARMY_WHITE[Math.floor(rand01(id, 41) * ARMY_WHITE.length)]!);
+  const light = (source[0]! * .2126 + source[1]! * .7152 + source[2]! * .0722) * .06;
+  const channel = (i: number) => tone[i]! * .94 + light;
+  return { wall: [channel(0), channel(1), channel(2)], sash: brick || rand01(id, 67) < .6 ? SIX_OVER_SIX : SIX_OVER_ONE };
+}

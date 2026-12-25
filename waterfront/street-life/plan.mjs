@@ -10,6 +10,8 @@
 // A placement: { piece, far, x, y, z, angle, pitch, sx, sy, sz, color: [r, g, b] (linear), r, id }.
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
 import { inPresidio } from '../city-air/hip-roof.mjs';
+import { carFree } from '../car-free.mjs';
+import { carLook, CURB_SHARE, OPEN_APART_M, OPEN_END_M, OPEN_GAP_M, OPEN_SHARE, OPEN_SHIFT_M, OPEN_STEP_M, OPEN_STREETS } from '../parked-share.mjs';
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
 import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -378,7 +380,9 @@ export function pointGrid(points, cell = 20) {
 
 // Convert once for the linear instance colours shared by the kerb and its far tier.
 const CAR_PAINT = STREET_COLORS.map(hex => lin(parseInt(hex.slice(1), 16)));
-const CAR_SHARE = [30, 14, 22, 7, 6, 21]; // sedan, hatch, suv, pickup, van, wagon
+const CAR_SHARE = [36, 14, 22, 7, 3.5, 21]; // sedan, hatch, suv, pickup, van, wagon
+/** At most one van in this many places of a row. */
+const VAN_EVERY = 12;
 function weighted(list, w, r) {
   const total = w.reduce((s, v) => s + v, 0);
   let t = r * total;
@@ -427,7 +431,7 @@ export const bothKerbsReserved = edge => reserved.has(edge.id);
 
 /** Which kerb sides of an edge may hold parked cars, and how full they are. */
 export function kerbSides(e, rules) {
-  if (bothKerbsReserved(e) || !['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
+  if (bothKerbsReserved(e) || carFree(e) || !['residential', 'collector', 'arterial', 'other'].includes(e.kind) || !(e.widthM >= 8.5)) return [];
   const lanes = Math.max(1, e.lanes ?? (e.oneway ? 1 : 2));
   const spare = e.widthM - lanes * 3.15;
   const sides = spare >= 3.6 ? ['R', 'L'] : spare >= 1.9 ? ['R'] : [];
@@ -445,7 +449,9 @@ export function kerbSides(e, rules) {
  * Parked cars and street-tree infill for the part of the road graph inside a box [x0, z0, x1, z1].
  * ctx: { roads, rules (Map 'edge/side' -> Set of kinds), degree (Map node -> edges), ground,
  * hydrants, noPark, garages, trees (pointGrids), occupied(x, z), district(x, z), buildings: [{pts, box}],
- * water(x, z), skipTrees(x, z) }. `buildings` are the footprints the city draws (box: [x0, x1, z0, z1]):
+ * water(x, z), skipTrees(x, z), looks(x, z, reach) (the looks of the mapped cars there, a Set),
+ * level (0 to 1: the part of the rows that stands; the game passes parkedLevel(), none today),
+ * packed (tests: the full rows of before parked-share.mjs, the hardest case for stops and for the rules below) }. `buildings` are the footprints the city draws (box: [x0, x1, z0, z1]):
  * every one that reaches the planned box, the neighbouring tiles' too. `water` is the ground's water mask.
  */
 // A kerb car belongs to its own street's parking lane. Where its street meets or runs beside another
@@ -630,7 +636,24 @@ export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
 // Marina Blvd junction) the car at the turn's inside stood at the old angle across the next piece's travel
 // lane, a metre from its centre line, and Ride Along's driver met it end on. No car is planned whose middle
 // or either end is more than KERB_BEND_M nearer its street's line than the kerb row is.
-export const KERB_BEND_M = 0.25;
+export const KERB_BEND_M = 0.5;
+// And none beside the bend itself: a driver cuts the inside of a sharp one by half a metre, and Ride Along's brushed a
+// car whose tail stood at that same bend of Avila St (2026-12-24). No car's end is within KERB_CUT_M of it.
+export const KERB_CUT_M = 6;
+const SHARP = Math.sin(38 * Math.PI / 180);
+/** Where a street's line turns by more than 38 degrees: [{ s (m along), side: 'R' | 'L' (the inside) }]. */
+export function sharpBends(pts) {
+  const out = [];
+  let s = 0;
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const ax = pts[i][0] - pts[i - 1][0], az = pts[i][1] - pts[i - 1][1], bx = pts[i + 1][0] - pts[i][0], bz = pts[i + 1][1] - pts[i][1];
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    s += la;
+    const turn = (ax * bz - az * bx) / (la * lb || 1);
+    if (Math.abs(turn) > SHARP || ax * bx + az * bz < 0) out.push({ s, side: turn > 0 ? 'R' : 'L' });
+  }
+  return out;
+}
 /** The distance from a point to a polyline [[x, z], ...]. */
 export function lineDistance(pts, x, z) {
   let best = Infinity;
@@ -659,7 +682,7 @@ const KERB_CROSS_FALL = 0.3;
 const KERB_PAIR_M = 8;
 
 export function planKerb(box, ctx) {
-  const [bx0, bz0, bx1, bz1] = box, planned = [], trees = [];
+  const [bx0, bz0, bx1, bz1] = box, planned = [], trees = [], level = ctx.level ?? 1;
   const inBox = (x, z, by = 0) => x >= bx0 - by && x < bx1 + by && z >= bz0 - by && z < bz1 + by;
   const nodes = ctx.nodes ?? new Map();
   const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
@@ -686,30 +709,46 @@ export function planKerb(box, ctx) {
       }
       return null;
     };
-    const taper = narrowingEnds(ctx.roads).get(e.id);
-    for (const { side, fill } of kerbSides(e, ctx.rules)) {
+    const taper = narrowingEnds(ctx.roads).get(e.id), bends = sharpBends(pts);
+    for (const { side, fill } of level > 0 ? kerbSides(e, ctx.rules) : []) {
       if (side === 'L' && medianEdges(ctx.roads).has(e.id)) continue;
+      // (nor beside the median where the two halves of the boulevard come together and that list ends)
+      if (side === 'L' && e.oneway && !ctx.packed && OPEN_STREETS.has(e.name)) continue;
       const dir = side === 'R' ? 1 : -1, seed = String(e.id) + side;
-      let s = startGap + rand(seed, 1) * 3, slot = 0;
+      const open = !ctx.packed && OPEN_STREETS.has(e.name);
+      // (some stretches of four places are fuller and some nearly empty: a real row has gaps, not a pattern)
+      const share = (slot) => ctx.packed ? fill : open ? OPEN_SHARE * level : level * fill * CURB_SHARE * (0.4 + 1.2 * rand(seed + '|' + (slot >> 2), 7));
+      let s = startGap + rand(seed, 1) * 3, slot = 0, vanSlot = -VAN_EVERY, last = null, before = null;
       while (s < total - endGap) {
         const key = seed + ':' + slot++;
-        const type = weighted(CAR_TYPES, CAR_SHARE, rand(key, 1));
+        // (never the look of the car before it or of a mapped car beside it, and no two long vans close together)
+        const here = at(Math.min(s + 2.4, total)), beside = here && ctx.looks?.(here.x - here.tz * e.widthM / 2 * dir, here.z + here.tx * e.widthM / 2 * dir);
+        let free = CAR_TYPES.filter((t) => carLook(t.id) !== last && !beside?.has(carLook(t.id)) && (t.id !== 'van' || slot - vanSlot >= VAN_EVERY));
+        // (beside a full lot every look can be taken)
+        if (!free.length) free = CAR_TYPES.filter((t) => t.id !== 'van' && carLook(t.id) !== last);
+        const type = weighted(free, free.map((t) => CAR_SHARE[CAR_TYPES.indexOf(t)]), rand(key, 1));
         const L = type.L * (0.96 + rand(key, 2) * 0.08), half = L / 2;
-        const mid = s + half;
+        const mid = (open ? startGap + (slot - 1) * OPEN_STEP_M + rand(key, 3) * OPEN_SHIFT_M : s) + half;
         if (mid + half > total - endGap) break;
-        s += L + 0.7 + rand(key, 3) * 1.8;
-        if (rand(key, 4) > fill) continue;
+        s += open ? OPEN_STEP_M : L + 0.7 + rand(key, 3) * 1.8;
+        if (rand(key, 4) > share(slot)) continue;
         const p = at(mid);
         if (!p) break;
+        if (bends.some((b) => b.side === side && Math.abs(b.s - mid) < half + KERB_CUT_M)) continue;
         const off = (e.widthM / 2 - type.W / 2 - 0.3) * dir;
         if (taper) {
           const fromA = mid - half, fromB = total - mid - half, inner = e.widthM / 2 - type.W - 0.3;
           if ((fromA < KERB_TAPER_M && taper['a' + side] > inner) || (fromB < KERB_TAPER_M && taper['b' + side] > inner)) continue;
         }
         const x = p.x - p.tz * off, z = p.z + p.tx * off;
-        if (!inBox(x, z, KERB_PAIR_M)) continue;
+        // (round a corner the inside of the row is shorter than the street)
+        const near = open && before && Math.hypot(x - before.x, z - before.z) < OPEN_GAP_M + half + before.half;
+        before = { x, z, half };
+        if (near) continue;
+        // (a car of the next tile still counts for the looks and the vans of this row)
+        if (!inBox(x, z, KERB_PAIR_M)) { last = carLook(type.id); if (last === 'van') vanSlot = slot; continue; }
         if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
-        if (ctx.occupied?.(x, z)) continue;
+        if (open && (ctx.looks?.(x, z, OPEN_APART_M).size || mid - half < OPEN_END_M || total - mid - half < OPEN_END_M)) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
         const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
         const reach = half * 0.9;
@@ -731,6 +770,10 @@ export function planKerb(box, ctx) {
         // on a hillside street. (nose at +z, so its +x side is at (fz, -fx); on a bank no car parks)
         const sideways = ctx.ground(x + fz * halfW, z - fx * halfW) - ctx.ground(x - fz * halfW, z + fx * halfW);
         if (!Number.isFinite(sideways) || Math.abs(sideways) > halfW * 2 * KERB_CROSS_FALL) continue;
+        last = carLook(type.id);
+        if (last === 'van') vanSlot = slot;
+        // (last, so a mapped car that was pushed away or back does not change the rest of the row)
+        if (ctx.occupied?.(x, z)) continue;
         const color = CAR_PAINT[Math.floor(rand(key, 5) * CAR_PAINT.length)];
         planned.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
           pitch: -Math.atan2(yf - yb, 2 * k), roll: Math.atan2(sideways, 2 * halfW), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });

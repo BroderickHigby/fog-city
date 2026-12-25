@@ -21,6 +21,7 @@ import { blocksBand, groundHeight, nearbyBuildings, pointInPolygon } from '../..
 import { REPLACED_JUNCTIONS as PRESIDIO } from '../../waterfront/presidio/street-detail.mjs';
 import { createHydrantSpot } from '../../waterfront/street-fixes/hydrant-spots.mjs';
 import { createJunctionTop } from '../../waterfront/street-fixes/paving-height.mjs';
+import { useStations } from '../../waterfront/road-level/index.mjs';
 import { FITS_FILE } from '../../waterfront/street-fixes/street-fits.mjs';
 import { WIDTH_FIXES } from '../../waterfront/street-fixes/street-widths.mjs';
 import { loadCity, objectsInLanes, solidsInLanes, streetsOf } from '../qa/waterfront/route-audit/city-lanes.mjs';
@@ -366,6 +367,8 @@ export function clearPosts(fits) {
 const write = (fits) => '{\n' + Object.entries(fits).map(([file, lists]) => `"${file}": {\n` + Object.entries(lists).map(([list, rows]) => `"${list}": [\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]`).join(',\n') + '\n}').join(',\n') + '\n}\n';
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  // (on the ground as surveyed: the leveling of the streets, road-level/bake.mjs, is worked out from these widths)
+  useStations('');
   const { counts, fits } = fitRecords(fitStreets(openBridges(loadCity({ fits: null })), JSON.parse(text('roads.json')))), posts = clearPosts(fits), out = write(fits), url = new URL(FITS_FILE, dir);
   console.log(JSON.stringify({ ...counts, ...posts }));
   if (!process.argv.includes('--check')) fs.writeFileSync(url, out);

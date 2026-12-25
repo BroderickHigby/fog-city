@@ -36,9 +36,15 @@ test('each loop event has its cue; a new street block and the older events have 
   assert.deepEqual(cueOfEvent({ type: 'angel', kind: 'exit', cents: 9000, mult: 0.4 }), ['gig', 0]);
   assert.deepEqual(cueOfEvent({ type: 'angel', kind: 'exit', cents: 60000, mult: 3 }), ['gig', 1]);
   assert.deepEqual(cueOfEvent({ type: 'angel', kind: 'exit', cents: 400000, mult: 10 }), ['district', 1]);
+  assert.deepEqual(cueOfEvent({ type: 'coldchain', run: 'dough', delivered: true, grade: 'B', cents: 5000 }), ['gig', 0]);
+  assert.deepEqual(cueOfEvent({ type: 'coldchain', run: 'bricks', delivered: true, grade: 'A', cents: 9000 }), ['gig', 1], 'grade A is fuller');
+  assert.equal(cueOfEvent({ type: 'coldchain', run: 'dough', delivered: false, grade: null, cents: 0 }), null, 'a lost run makes no sound');
+  assert.deepEqual(cueOfEvent({ type: 'mixer', escaped: true, unseen: false, cents: 2500 }), ['gig', 0]);
+  assert.deepEqual(cueOfEvent({ type: 'mixer', escaped: true, unseen: true, cents: 8000 }), ['gig', 1], 'never seen is fuller');
+  assert.equal(cueOfEvent({ type: 'mixer', escaped: false, cornered: 3, cents: 0 }), null, 'a cornered mixer makes no sound');
   for (const type of ['street', 'fare', 'race', 'challenge', 'postcard', 'daily', 'relic']) assert.equal(cueOfEvent({ type }), null, type);
   assert.equal(cueOfEvent(null), null);
-  for (const type of ['rank', 'gig', 'district', 'flow', 'relic']) assert.ok(GAME_EVENTS.includes(type), type + ' is a game event');
+  for (const type of ['rank', 'gig', 'district', 'flow', 'relic', 'coldchain', 'mixer']) assert.ok(GAME_EVENTS.includes(type), type + ' is a game event');
 });
 
 test('a relic is a find, or a set when it filled one, and the fullest when it was the last of fifty', () => {
