@@ -258,6 +258,13 @@ class PackedHouses {
 
 const packedTiles = new WeakMap<TileCollider, PackedHouses>();
 
+/** A tile whose houses are made when somebody asks. (Its getter stands here because one that is written in packSteps holds the whole pack.) */
+function packedTile(tileId: string, ix: number, iz: number, houses: PackedHouses, ground: PackedTile["ground"]): PackedTile {
+  const tile: PackedTile = { tileId, ix, iz, get buildings() { return houses.list(); }, ground };
+  packedTiles.set(tile, houses);
+  return tile;
+}
+
 /** Is this a tile of an opened pack, whose houses are made when somebody asks for them? */
 export function housesPacked(tile: TileCollider): boolean {
   return packedTiles.has(tile);
@@ -416,10 +423,7 @@ function* packSteps(bytes: Uint8Array, packed: boolean): Generator<void, Collide
       for (let bi = first; bi < first + count; bi++) buildings.push(reader.house(bi));
       return { tileId, ix, iz, buildings, ground };
     }
-    const houses = new PackedHouses(reader, first, count);
-    const tile: PackedTile = { tileId, ix, iz, get buildings() { return houses.list(); }, ground };
-    packedTiles.set(tile, houses);
-    return tile;
+    return packedTile(tileId, ix, iz, new PackedHouses(reader, first, count), ground);
   };
   const tiles: PackedTile[] = [];
   for (let ti = 0; ti < tileCount; ti++) {
