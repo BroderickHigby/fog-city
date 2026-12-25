@@ -119,8 +119,10 @@ function mouth(k, c, dir) { // dir: which way it looks along the road
   const face = (o0, y0, o1, y1) => { for (const [d, s] of [[.5, 1], [back, -1]]) k.stone.quadFacing(at(o0, y0, d), at(o1, y0, d), at(o1, y1, d), at(o0, y1, d), CONCRETE[0], look.map(v => v * s)); };
   face(L, -1, l, TOP); face(r, -1, R, TOP); face(l, ROOM, r, TOP);
   const strip = (o0, o1, y, dirY, color) => k.stone.quadFacing(at(o0, y, .5), at(o1, y, .5), at(o1, y, back), at(o0, y, back), color, [0, dirY, 0]);
-  strip(L, R, TOP, 1, CONCRETE[2]); strip(l, r, ROOM, -1, UNDER);
-  for (const [o, s] of [[l, 1], [r, -1], [L, -1], [R, 1]]) k.stone.quadFacing(at(o, -1, .5), at(o, -1, back), at(o, o === l || o === r ? ROOM : TOP, back), at(o, o === l || o === r ? ROOM : TOP, .5), CONCRETE[1], [-c.dz * s, 0, c.dx * s]);
+  // (the frame stands an inch in front of the tunnel's own walls and ceiling: in one plane the two flicker)
+  const PROUD = .03;
+  strip(L, R, TOP, 1, CONCRETE[2]); strip(l, r, ROOM - PROUD, -1, UNDER);
+  for (const [o, s, top] of [[l + PROUD, 1, ROOM], [r - PROUD, -1, ROOM], [L, -1, TOP], [R, 1, TOP]]) k.stone.quadFacing(at(o, -1, .5), at(o, -1, back), at(o, top, back), at(o, top, .5), CONCRETE[1], [-c.dz * s, 0, c.dx * s]);
   // a dark line under the coping
   k.stone.quadFacing(at(L, TOP - .55, .53), at(R, TOP - .55, .53), at(R, TOP - .4, .53), at(L, TOP - .4, .53), UNDER, look);
 }
