@@ -137,3 +137,10 @@ test('a driver brakes for a person moving into its lane and releases after the p
   assert.equal(pedestrianSpeedLimit(car,[{...w,z:10}],15),15);
   assert.equal(pedestrianSpeedLimit(car,[{...w,x:0,z:-3}],15),0);
 });
+
+test('a body that is only a place stops a car it stands in front of, not one that it stands beside',()=>{
+  const car={x:0,z:0,heading:0,speed:12};
+  assert.equal(pedestrianSpeedLimit(car,[{x:4,z:-10}],15),15);
+  assert.equal(pedestrianSpeedLimit(car,[{x:-4,z:-10}],15),15);
+  assert.ok(pedestrianSpeedLimit(car,[{x:.5,z:-10}],15)<15);
+});

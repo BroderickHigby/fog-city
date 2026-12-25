@@ -30,7 +30,7 @@ function kitOf({ scene, ground, world, renderer, camera }) {
   veil.style.cssText = 'position:fixed;inset:0;background:#05080c;pointer-events:none;opacity:0;z-index:19;transition:opacity .7s ease-in';
   document.body.append(veil);
   // (in the boat: no street map, and nothing to press that only a car has)
-  addStyle('heist', `body.heist-boat :is(#navcard,#nos,#touch [data-key="shift"],#touch [data-key="drift"]){display:none!important}`);
+  addStyle('heist', `body.heist-boat :is(#navcard,#race-boost,#race-nos-hint,#touch [data-key="shift"],#touch [data-key="drift"]){display:none!important}`);
   kit = { fleet: null, road: null, deck: null, bay: null, bridge: null, ready: false, last: null,
     /** A cut: dark at once, then the new place comes up. */
     cut() { veil.style.transition = 'none'; veil.style.opacity = 1; void veil.offsetWidth; setTimeout(() => { veil.style.transition = ''; veil.style.opacity = 0; }, 180); },

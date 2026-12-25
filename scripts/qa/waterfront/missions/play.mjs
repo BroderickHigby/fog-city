@@ -321,6 +321,13 @@ const STEPS = {
     const e = await drives('heist-bridge', 'heist', {}, 200, { hunted: '(m, i) => i.car.z < -1300 && m.info.hunters.some((h) => h.on && h.gap < 14)', deck: '(m, i) => i.car.z < -2300' }); check('and it can be won there', e.out?.won, JSON.stringify(e.out));
     await press('#mission-result .x'); await go(3); const b = await st(); check('the car is back on the streets', b.at[1] > -1100, JSON.stringify(b.at)); await picture('heist-after');
   },
+  /** The screen of the boat only. */
+  async 'heist-boat'() {
+    await page.evaluate(async () => { const { MISSIONS } = await import('/waterfront/missions/table.mjs'); window.__fogMissions.stop(); window.__fogMissions.test.run.begin(MISSIONS.find((r) => r.id === 'heist'), 0, { stage: 1 }); });
+    await go(12, 'stand', {}, LIVE); await go(7, 'heist'); await picture('heist-boat');
+    const shown = await page.evaluate(() => ['#navcard', '#race-boost', '#touch [data-key="shift"]', '#touch [data-key="drift"]'].filter((q) => document.querySelector(q)?.getClientRects().length));
+    check('no street map and no buttons of the car in the boat', !shown.length, shown.join(' '));
+  },
   async 'heist-ring'() {
     await page.evaluate(() => window.__fogMissions.stop()); await go(0.5);
     await page.evaluate(() => { const r = window.__fogMissions.places().find((q) => q.mission === 'heist').start; window.__waterfront.placeCar(r.x - Math.sin(r.heading) * 34, r.z + Math.cos(r.heading) * 34, r.heading, 0); }); await go(0.6); await picture('heist-ring');
