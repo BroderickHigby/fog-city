@@ -44,6 +44,21 @@ test('a ten-minute drive: at least nine lines, never 80 s of silence, 25 s betwe
   assert.ok(new Set(list.map((x) => x.line.speaker)).size >= 4);
 });
 
+test('short rides, one after another: riders speak, and the story still goes on between them', () => {
+  // (30 s aboard, 20 s to the next one; every rider has a voice)
+  const list = drive(createStoryVoices(), 10, (t) => ({ rider: t % 50 < 30 ? 'rider-' + (1 + Math.floor(t / 50) % 3) : null }));
+  const riders = list.filter((x) => x.line.when === 'rider').length, story = list.filter((x) => x.line.when === 'story').length;
+  assert.ok(riders >= 2 && story >= 4, riders + ' riders, ' + story + ' of the story');
+  assert.ok(list.length <= 16 && Math.min(...gaps(list, 600).slice(1, -1)) >= 25, String(list.length));
+  list.forEach((x, i) => assert.ok(x.line.when !== 'rider' || ![list[i - 1], list[i - 2]].some((o) => o?.line.when === 'rider'), 'riders too often'));
+});
+
+test('a line that another voice cut off comes again, once', () => {
+  const v = createStoryVoices(), first = [];
+  for (let i = 0; first.length < 3 && i < 2000; i++) { const line = v.step({ dt: 0.25, on: true, chapter: 'getaway' }); if (line) { v.said(line); first.push(line.id); v.cutOff(line); } }
+  assert.equal(first[0], first[1]); assert.notEqual(first[1], first[2]);
+});
+
 test('a chapter is told in its order, with something light between', () => {
   const list = drive(createStoryVoices(), 20), story = list.filter((x) => x.line.when === 'story');
   assert.deepEqual(story.map((x) => x.line.order), story.map((_, i) => i));

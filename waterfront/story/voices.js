@@ -1,6 +1,6 @@
 // The voices of the story in the game: joins voices.mjs (when, and which line) to what happens, and to the player of the recordings.
 //
-// The player is globalThis.__fogStoryVoices (story-voices/): { say(id) → true when it will be heard, has(id), speaking() (any voice of the
+// The player is globalThis.__fogStoryVoices (story-voices/): { say(id, { onEnd(whole) }) → true when it will be heard, has(id), speaking() (any voice of the
 // game), seconds?(id) (its length) }. While it is not there, nothing is said. ?story=off is without the voices too; ?voices=off only without
 // them. globalThis.__fogStory.info(), for the computer drivers: { chapter (the one that is on), next, played, said: [{ t (s, the game's own
 // time), id, speaker, text, seconds }] }.
@@ -34,7 +34,7 @@ export function attachStoryVoices(ctx) {
     ask.has = (line) => player.has(line.id);
     const line = voices.step(ask);
     ask.dt = 0;
-    if (!line || !player.say(line.id)) return;
+    if (!line || !player.say(line.id, { onEnd: (whole) => { if (!whole) voices.cutOff(line); } })) return;
     voices.said(line);
     log.push({ t: +((f.g.simTick ?? 0) / 60).toFixed(1), id: line.id, speaker: line.speaker, text: line.text, seconds: player.seconds?.(line.id) ?? +airTime(line.text).toFixed(1) });
     if (log.length > 200) log.shift();

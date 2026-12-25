@@ -9,6 +9,7 @@ import { STORY_VOICE_LINES } from './voice-lines.mjs';
 export const TIMES = Object.freeze({
   first: 9,      // s of driving until the first line
   quiet: 47,     // s without any voice, then the next line: with the line itself, about one a minute
+  rider: 27,     // s without any voice, then a rider on board has a word: the rides are short (short-rides.mjs), and two other lines come between two riders
   event: 25,     // s without a line of ours, then what has just happened may be spoken about
   after: 6,      // s of quiet after every other voice (a mission, a race, the radio)
   breath: 1.5,   // s at the wheel before anybody says anything
@@ -26,8 +27,8 @@ export function createStoryVoices({ store = null, lines = STORY_VOICE_LINES, tim
   let heard = new Set();
   try { const kept = JSON.parse(store?.getItem(KEY) ?? 'null'); if (Array.isArray(kept)) heard = new Set(kept.filter((id) => lines.some((l) => l.id === id))); } catch { /* it begins again */ }
   const write = () => { try { store?.setItem(KEY, JSON.stringify([...heard])); } catch { /* this session only */ } };
-  let clock = 0, silent = Infinity, mine = Infinity, since = 0, started = false, told = 0, speaker = null, rode = false, event = null;
-  const last = new Map(), saidAt = new Map(); // (kind of event, and id of a line: when, by this clock)
+  let clock = 0, silent = Infinity, mine = Infinity, since = 0, started = false, told = 0, between = 2, speaker = null, event = null;
+  const cut = new Set(), last = new Map(), saidAt = new Map(); // (kind of event, and id of a line: when, by this clock)
 
   /** The first line of a group that can be heard and was not yet; for the light ones, by somebody else than the last speaker when there is one. */
   function unheard(key, has, mixed) {
@@ -48,8 +49,9 @@ export function createStoryVoices({ store = null, lines = STORY_VOICE_LINES, tim
       if (line) return line;
       event = null;
     }
+    if (rider && started && silent >= times.rider && between >= 2) { const line = light('rider', (l) => l.speaker === rider && has(l)); if (line) return line; }
     if (started ? silent < times.quiet : since < times.first) return null;
-    if (rider && !rode) { const line = light('rider', (l) => l.speaker === rider && has(l)); if (line) return line; }
+    if (rider && between >= 2) { const line = light('rider', (l) => l.speaker === rider && has(l)); if (line) return line; }
     const story = chapter ? unheard('story:' + chapter, has, false) : null;
     return (told % 3 !== 2 && story) || light('free', has) || story;
   }
@@ -69,16 +71,17 @@ export function createStoryVoices({ store = null, lines = STORY_VOICE_LINES, tim
       if (event && clock - event.at > times.keep) event = null;
       silent = talking ? 0 : silent + dt;
       since = on ? since + dt : 0;
-      if (!rider) rode = false;
       // (fresh out of a race, a mission or a menu: a breath first, but not the whole wait again)
       return on && !talking && since >= times.breath && silent >= times.after ? pick({ chapter, rider, has }) : null;
     },
     /** The line is on the air. */
     said(line) {
       heard.add(line.id); saidAt.set(line.id, clock); write();
-      if (event && line.when === event.kind) { last.set(event.kind, clock); event = null; } else { told++; rode = line.when === 'rider'; }
+      if (event && line.when === event.kind) { last.set(event.kind, clock); event = null; } else if (line.when === 'rider') between = 0; else { told++; between++; }
       started = true; silent = 0; mine = 0; speaker = line.speaker;
     },
+    /** Another voice took the air from it: it comes again later, once. */
+    cutOff(line) { if (cut.has(line.id)) return; cut.add(line.id); heard.delete(line.id); saidAt.delete(line.id); write(); },
     /** The story begins again: so do its lines. */
     again() { heard = new Set(); told = 0; write(); },
     info: () => ({ clock: Math.round(clock), silent: Number.isFinite(silent) ? Math.round(silent) : null, told, heard: heard.size, event: event?.kind ?? null, speaker }),
