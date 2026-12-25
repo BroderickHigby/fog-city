@@ -59,3 +59,9 @@ test('the orders are short', () => {
   for (const id of ['out', 'draw', 'shoot']) for (const t of CALLS[id]) assert.ok(t.split(' ').length <= 8, t);
   for (const t of CALLS.coming) assert.ok(readTime(t) < 5);
 });
+
+test('a gun drawn in the car is as good as getting out, and "shoot" waits until there is a robot to shoot at', () => {
+  const s = createCalls(); beginCalls(s, false, 2);
+  const said = run(s, 14, (t) => ({ onFoot: false, gun: true, shot: false, robots: t > 9 }));
+  assert.deepEqual(said.map((e) => e.id), ['coming', 'shoot']); assert.ok(said[0].t >= 2 && said[1].t > 9);
+});

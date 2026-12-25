@@ -6,7 +6,7 @@ gun, then have everyone turn into a zombie robot, and then attack them, kind of 
 **Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. Y on a
 controller pulls the last gun and puts it away, D-pad left and right change it. Mouse or right stick aims. Click or X
 shoots; RT on foot, LB in the car. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
-robot in front. `R` (X on a controller) changes the drum; an empty gun does it by itself. At no health "They got you" shows the count and the best, and everyone turns back. No cash is won or lost.
+robot in front. `R` (X on a controller) changes the drum; an empty gun does it by itself. At no health "They got you" shows the count and the best, and everyone turns back. No cash is lost.
 `?guns=0` turns it all off. Not offered in the Apple apps (`inApp()`; age rating) or on a touch screen.
 
 **Ray gun.** The heavy gun, `public/models/robot-uprising/raygun.glb` (1.3 MB, 11,160 triangles, fetched when a gun is first in hand or once
@@ -18,6 +18,20 @@ the next one, never a beam. The sixth hit breaks a fresh robot. The trigger stay
 hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot: fast
 rounds, one heavy charged round, a spread. Shots drain the drum; it charges by itself, and packs that float about the city
 (`packs.mjs`) fill it. Parts come off a robot as it is hit; the last hit throws the rest.
+
+**Robot night.** After 30 minutes of play, a minute more or less, it comes by itself (`nightfall.mjs`; the count goes on from
+visit to visit): a slow tune, the sky borrows the weather `night` in 2.5 s, robots after 6 s, for three minutes, whether a gun
+is out or not. Then the light and everyone come back, and "You made it" says how many he beat and what they paid. It waits
+for a race, a mission, a rider in the car or a tram to end and for 20 s after that; a race or a mission that begins ends it.
+"Start Robot night" in the side list of the city map begins it at once (`map-layer.js`).
+
+**Money.** Each robot he beats pays $50, by gun or by car, once a person a wave (`pay.mjs`). It goes to the wallet at once under
+a line id of its own (`happening:robots-...`), and what is owed is kept, so that a closed page neither loses nor doubles it.
+
+**The radio calls it.** The first time, up to four lines, each only while it is still to do: they come, get out, the ray gun,
+shoot (`calls.mjs`), with the key on the caption. From the second time only the first line, and only by night. The voice is
+recorded (`voice/`, `call-voice.js`): in the car over its radio, on foot plain. A line that is not loaded is silent and its
+caption stands. No tone of a real emergency alert is used, and none may be added.
 
 **The change.** The first wave begins with up to five people near him and in the picture, one after another: they stop, bend,
 shake, are pulled straight, and the plates run over them (2.7 s each, phase `change` in `waves.mjs`). The rest change
@@ -70,6 +84,8 @@ still turning aside, and at the end every person walks on. Children, dogs, rider
 | `explosions.js`, `boom-*.webp`, `make-explosions.py` | the fireballs, their pictures, and what makes them |
 | `blast.js` | smoke, dust, sparks, burnt patches: fixed pools |
 | `waves.mjs` | change, stare, attack, rest |
+| `nightfall.mjs`, `map-layer.js`, `pay.mjs` | when Robot night comes; its button on the map; the money for each robot. The first and last are pure |
+| `calls.mjs`, `call-voice.js`, `voice/` | which line comes when (pure); its recording; the twelve recordings |
 | `index.js` | `createGunplay`: joins them; `main.js` calls it |
 
 **The seam with the crowd.** This module never writes to a person's record. While a person is a robot, `robots.has(id)` is

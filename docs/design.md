@@ -1382,6 +1382,11 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   attacks. The robots sprint at 19 to 22 mph. The drum runs empty and is changed in 1.4 s (`R`, X on a controller, or by
   itself). A robot that is beaten goes up in a fireball two to three times its height, drawn from our own simulation; only
   that robot is hurt by it, and the person walks on whole.
+- 2026-12-25 · **Robot night comes by itself and pays** (the owner: "maybe it gets dark like every 30 minutes ... the robot
+  zombies come out, and then they start attacking my car"; "we need to have some narration at the start"). Every 30 minutes
+  of play it gets dark for three minutes and robots come; the map starts it too. It never begins in a race, in a mission or
+  with a rider in the car. Each beaten robot pays $50. A recorded radio voice says the first time what to do, one short line
+  at a time, only what is still to be done; later only that they come. Never the tones of a real emergency alert.
 - 2026-12-24: on foot in the Waterfront game (the owner: "I'm just walking too slow unless I press shift", "a full out
   sprint", "my feet are still going through the ground", "it's not very easy to run upstairs"). Forward runs at once with
   no key (16 mph), Shift sprints (25 mph, reached in half a second). Stairs and hills do not slow him. The sprint opens the

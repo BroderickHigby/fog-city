@@ -17,15 +17,16 @@ export const readTime = (text) => 1 + text.split(' ').length * .26;
 /** `last`: which of the three was said last, by line, so that it is never the same twice in a row. */
 export const createCalls = (last = {}) => ({ on: false, only: false, said: new Set(), now: null, rest: 0, missing: 0, want: null, last: { ...last }, events: [] });
 
-/** The robots come. `only`: just the first line (from the second time on). */
-export function beginCalls(s, only = false) { if (s.on) return; Object.assign(s, { on: true, only, now: null, rest: 0, missing: 0, want: null }); s.said.clear(); }
+/** The robots come. `only`: just the first line (from the second time on); `after`: s before it. */
+export function beginCalls(s, only = false, after = 0) { if (s.on) return; Object.assign(s, { on: true, only, now: null, rest: after, missing: 0, want: null }); s.said.clear(); }
 export function endCalls(s) { if (!s.on) return; if (s.now) s.events.push({ type: 'quiet' }); s.on = false; s.now = null; }
 
-/** What he still has to do. at: { onFoot, gun, shot }. */
+/** What he still has to do. at: { onFoot, gun, shot, robots (false: nothing to shoot at yet) }. */
 function missing(s, at) {
   if (!s.said.has('coming')) return 'coming';
   if (s.only) return null;
-  const next = !at.onFoot && !at.shot ? 'out' : at.shot ? null : !at.gun ? 'draw' : 'shoot';
+  // (a gun out of the car's window is as good)
+  const next = at.shot ? null : at.gun ? (at.robots === false ? null : 'shoot') : at.onFoot ? 'draw' : 'out';
   return next && !s.said.has(next) ? next : null;
 }
 

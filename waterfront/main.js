@@ -1974,6 +1974,7 @@ async function start() {
     carry: () => !walking.riding && !document.body.classList.contains('mission-live') && !document.body.classList.contains('mixer-held'),
     // (Robot night does not come in a mission, at the mixer or with a rider; a mission that begins ends it)
     mission: () => document.body.classList.contains('mission-live'), waits: () => document.body.classList.contains('mission-live') || document.body.classList.contains('mixer-held') || Boolean(fareTarget(fare)) || lettingRiderOut(),
+    onAir: (on) => { if (on) radio?.cancelBreak?.(true); radio?.duck?.(on); carSound?.duck?.(on); },
     nightSky, wallet: meter, map: () => globalThis.__fogPlayground ?? null,
     standAt: (x, z, heading) => walking.stand(x, z, heading),
     rayGun: () => new GLTFLoader().loadAsync(CITY_ASSET_ROOT + 'models/robot-uprising/raygun.glb'),

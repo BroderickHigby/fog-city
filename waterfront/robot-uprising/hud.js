@@ -32,6 +32,11 @@ const CSS = `
 #gun-alarm { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 34%, #3a0004b0 78%, #d2140cd8 128%); }
 #gun-hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 58%, #b3140c 150%); }
 #gun-over { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); padding: 12px 22px; border-radius: 8px; background: rgba(15, 20, 24, .86); color: #ffe9d5; text-align: center; pointer-events: none; font: 700 24px/1.25 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; }
+/* (what the radio calls, for him who does not hear it: over the lower edge, clear of the map, the sight and the car's line) */
+#gun-call { position: absolute; left: 50%; bottom: calc(var(--pad-bottom, 24px) + 12vh); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: max-content; max-width: min(46vw, 560px); padding: 9px 16px; border-radius: 8px; background: rgba(15, 20, 24, .88); color: #fff; pointer-events: none; text-wrap: balance; font: 700 20px/1.25 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; }
+#gun-call[hidden], #gun-call [hidden] { display: none; }
+#gun-call kbd { flex: none; min-width: 26px; box-sizing: border-box; padding: 5px 8px; border-radius: 6px; background: #ff9a3c; color: #241202; font: 700 17px/1 Menlo, monospace; text-align: center; } #gun-call kbd.pad { border-radius: 50%; background: #f2c14e; }
+@media (max-width: 900px) { #gun-call { max-width: 52vw; font-size: 16px; padding: 7px 12px; } }
 #gun-over small { display: block; font-size: 14px; font-weight: 600; color: #f0c493; letter-spacing: 0; }
 /* (the loops' cards on the left begin under this line) */
 @media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 62px; } }
@@ -49,12 +54,13 @@ export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
   const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${[...GUNS].sort((a, b) => a.key - b.key).map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="kinds" hidden><kbd>Z</kbd>${KINDS}</span><span class="life" aria-label="Health"><b></b></span><span class="charge" aria-label="Charge"><b></b></span></div><div id="gun-hint"><kbd>3</kbd><span>Pull a gun</span></div>`);
-  const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('')), hurt = el('div', 'gun-hurt'), alarm = el('div', 'gun-alarm'), over = el('div', 'gun-over');
+  const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('')), hurt = el('div', 'gun-hurt'), alarm = el('div', 'gun-alarm'), over = el('div', 'gun-over'), said = el('div', 'gun-call', '<kbd></kbd><span></span>'), saidKey = said.querySelector('kbd');
+  let callKeys = null; said.hidden = true; said.setAttribute('role', 'status');
   const counts = el('div', 'gun-count', '<span><b class="kills">0</b><small>Robots</small></span><span><b class="wave">1</b><small>Wave</small></span>'), big = el('div', 'gun-wave'), money = el('span', 'gun-pay');
   money.hidden = true; counts.append(money);
   counts.hidden = big.hidden = true; counts.setAttribute('aria-label', 'Robots beaten and wave'); big.setAttribute('role', 'status');
   sight.hidden = over.hidden = true; over.setAttribute('role', 'status');
-  (hud.querySelector('header') ?? hud).append(box); hud.append(alarm, hurt, sight, over, counts, big);
+  (hud.querySelector('header') ?? hud).append(box); hud.append(alarm, hurt, sight, over, said, counts, big);
   const hint = box.querySelector('#gun-hint'), hintKey = hint.querySelector('kbd'), hintText = hint.querySelector('span'), armedBox = box.querySelector('#gun-box'), life = box.querySelector('.life'), bar = life.querySelector('b'), charge = box.querySelector('.charge'), level = charge.querySelector('b'), kills = counts.querySelector('.kills'), waveText = counts.querySelector('.wave'), keys = [...box.querySelectorAll('[data-gun]')], kinds = box.querySelector('.kinds'), looks = [...kinds.querySelectorAll('svg')], kindKey = kinds.querySelector('kbd');
   const was = {}; const put = (k, v, f) => { if (was[k] !== v) { was[k] = v; f(v); } };
   let alarmAt = 0, alarmOf = 0, overFor = 0, hitFor = 0, bigFor = 0, fullFor = 0, paidFor = 0, paidSum = 0, always = false;
@@ -81,6 +87,7 @@ export function createGunHud(hud) {
         put('target', Boolean(view.target), (v) => sight.classList.toggle('on', v));
         put('at', `translate(${Math.round(view.x)}px,${Math.round(view.y)}px)`, (v) => { sight.style.transform = v; });
       }
+      if (callKeys) put('callKey', callKeys[view.pad ? 1 : 0], (v) => { saidKey.textContent = v; saidKey.classList.toggle('pad', Boolean(view.pad)); });
       put('fight', Boolean(view.fight && view.wave), (v) => { counts.hidden = !v; });
       if (view.fight) { put('kills', view.broken, (v) => { kills.textContent = v; }); put('wave', view.wave, (v) => { waveText.textContent = v; }); }
       if (bigFor > 0 && ((bigFor -= dt) <= 0 || (!view.fight && !always))) { bigFor = 0; big.hidden = true; }
@@ -95,6 +102,8 @@ export function createGunHud(hud) {
       if (overFor > 0 && (overFor -= dt) <= 0) over.hidden = true;
     },
     hit() { hitFor = .09; },
+    /** A call and its keys ([keyboard, controller] or none); null: it has been said. */
+    call(text, keys = null) { said.hidden = text === null; callKeys = keys; saidKey.hidden = !keys; was.callKey = undefined; if (text !== null) said.querySelector('span').textContent = text; },
     /** An attack comes in `seconds`. */
     alarm(seconds) { alarmAt = 0; alarmOf = seconds; },
     /** The start of a wave, large, for less than 2 s. */
@@ -109,6 +118,6 @@ export function createGunHud(hud) {
     filled() { fullFor = .7; },
     over(broken, best) { card('They got you', `${robots(broken)} · best ${best}`); },
     clearOver() { over.hidden = true; overFor = 0; },
-    dispose() { for (const n of [box, sight, alarm, hurt, over, counts, big]) n.remove(); },
+    dispose() { for (const n of [box, sight, alarm, hurt, over, said, counts, big]) n.remove(); },
   };
 }
