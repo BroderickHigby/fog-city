@@ -37,7 +37,6 @@ export function prepareOnline($, eligible, cancel) {
   }
   if (!eligible) { load(); return null; }
   const platforms = $('platforms');
-  $('play-iphone').onclick = () => $('phone-play').showModal();
   $('start-options').addEventListener('click', load, { once: true });
   return {
     mount(box) { box.append(platforms); platforms.hidden = !appsHelp(globalThis.navigator?.userAgent); },

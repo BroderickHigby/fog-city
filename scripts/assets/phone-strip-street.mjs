@@ -8,13 +8,15 @@ import { looseParts, openStreet } from './phone-street-file.mjs';
 import { cut, readPicture, shore } from './phone-ground-cut.mjs';
 import { replaced } from '../../waterfront/phone-race/looks/fronts-kit.mjs';
 import { thingReplaced } from '../../waterfront/phone-race/looks/things-shape.mjs';
+import { NOW } from './phone-course.mjs';
 import { ferryBollards, findThings } from './phone-street-things.mjs';
 
 const [dir, out] = process.argv.slice(2);
 if (!dir || !out || dir === out) throw new Error('usage: phone-strip-street.mjs STREET_DIR OUT_DIR (another folder)');
-// Pictures from the air laid over Fort Mason, the Marina Green and Crissy Field: from a car they are a tan blur. The ground draws its own grass.
-const FROM_THE_AIR = new Set([1, 2, 3, 223]);
-const BRAND = 140; // the letters of a chocolate maker's roof sign: no real brands in the app
+// `air`: pictures from the air laid over Fort Mason, the Marina Green and Crissy Field: from a car they are a tan blur. The ground draws its own grass.
+// `brand`: the letters of a chocolate maker's roof sign: no real brands in the app. (Numbers of the first course's pictures; another
+// course leaves such shapes out by their names, before its pictures get numbers: `out` in phone-course.mjs.)
+const { air: FROM_THE_AIR, brand: BRAND } = NOW.pictures;
 await MeshoptEncoder.ready;
 const { list, load } = await openStreet(dir), old = fs.readFileSync(`${dir}/street-shapes.bin`);
 const things = thingReplaced(await findThings(dir)); // (where the bake has them; some stand elsewhere now: phone-bay-street.mjs)
@@ -52,7 +54,7 @@ let at = 0, before = 0, after = 0;
 const put = (bytes) => { const start = at, pad = (4 - bytes.length % 4) % 4; blocks.push(bytes, new Uint8Array(pad)); at += bytes.length + pad; return [start, bytes.length]; };
 const result = { ...list, classes: {}, trees: { ...list.trees, places: [...list.trees.places, ...places], kinds: structuredClone(list.trees.kinds) } };
 // The middle shape of this round tree lost its trunk when it was made smaller, and its crown hung in the air: it stands on the trunk of the far shape.
-result.trees.kinds['0.4'][0].bark = result.trees.kinds['0.4'][1].bark;
+if (NOW.bay) result.trees.kinds['0.4'][0].bark = result.trees.kinds['0.4'][1].bark;
 const dry = shore(readPicture(new URL('../../waterfront/fishermans-wharf/shore-mask.png', import.meta.url)));
 /** The ground without what lies in the water. New corners go to the end; every piece keeps its place in the list. */
 function cutGround(entry, { streams, index }) {
@@ -84,7 +86,7 @@ for (const [cls, entry] of Object.entries(list.classes)) {
   const kept = [], chunks = [];
   for (const [start, n, ...rest] of entry.chunks) {
     const first = kept.length;
-    for (let i = start; i < start + n; i += 3) if ((cls === 'decal' && FROM_THE_AIR.has(streams.m[index[i] * 4])) || (cls === 'leaf' && streams.m[index[i] * 4] === BRAND)) continue; else if (hit && hit[index[i]] && hit[index[i + 1]] && hit[index[i + 2]]) continue; else if (cls !== 'solid' || !isTwin(p, index.slice(i, i + 3))) kept.push(index[i], index[i + 1], index[i + 2]);
+    for (let i = start; i < start + n; i += 3) if ((cls === 'decal' && FROM_THE_AIR.includes(streams.m[index[i] * 4])) || (cls === 'leaf' && streams.m[index[i] * 4] === BRAND)) continue; else if (hit && hit[index[i]] && hit[index[i + 1]] && hit[index[i + 2]]) continue; else if (cls !== 'solid' || !isTwin(p, index.slice(i, i + 3))) kept.push(index[i], index[i + 1], index[i + 2]);
     if (kept.length > first || !strip) chunks.push([first, kept.length - first, ...rest]);
   }
   const place = new Int32Array(entry.corners).fill(-1), from = [];
