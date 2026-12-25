@@ -1382,6 +1382,13 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   attacks. The robots sprint at 19 to 22 mph. The drum runs empty and is changed in 1.4 s (`R`, X on a controller, or by
   itself). A robot that is beaten goes up in a fireball two to three times its height, drawn from our own simulation; only
   that robot is hurt by it, and the person walks on whole.
+- 2026-12-25 · **The robots can win, and whoever he shoots at was a robot** (the owner: "when they die, I should fall down ... I
+  should respawn"; "I should be able to shoot the people that should explode"). With no health left he goes down like a rag
+  doll, unhurt, under one big word of our own, and stands beside his car three seconds later, whole; it costs no cash. A shot
+  at somebody on the street harms no person: the skin tears off, there is metal under it, and that robot blows up. Never a
+  child, an animal, or anyone seated or with a walking aid. Three hits break a robot, its parts fly far and bang off cars, up
+  to four robots shoot at a time. On a controller the D-pad pulls and changes the gun, X reloads, RT half pressed raises it and
+  helps the aim (a switch in the menu turns the help off). This replaces the falls of earlier the same day.
 - 2026-12-25 · **A fair time to shoot the robots.** While they stare, the robots step back to 65 ft; then each gets its turn to run, at full sprint, so that they do not all arrive together. From a robot's first sight to its first blow a player has at least 3 s, the first blow of a wave comes 3 s or more after the attack begins, and at most three strike in one second. The wave number and the robots beaten stay at the top right for the whole fight. `waterfront/robot-uprising/fair-time.spec-node.mjs` holds the times.
 - 2026-12-25 · **Robot night comes by itself and pays** (the owner: "maybe it gets dark like every 30 minutes ... the robot
   zombies come out, and then they start attacking my car"; "we need to have some narration at the start"). Every 30 minutes

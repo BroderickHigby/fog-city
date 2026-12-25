@@ -3,10 +3,10 @@
 Owner, 2026-12-24: "add in shooting, add some guns, make it more fun ... press 1 to pull a gun, or Y ... if they pull a
 gun, then have everyone turn into a zombie robot, and then attack them, kind of like iRobot", with "a morphing animation".
 
-**Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. Y on a
-controller pulls the last gun and puts it away, D-pad left and right change it. Mouse or right stick aims. Click or X
+**Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. On a
+controller D-pad left and right pull and change it, down puts it away (Y is for the car). Mouse or right stick aims. Click or X
 shoots; RT on foot, LB in the car. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
-robot in front. `R` (X on a controller) changes the drum; an empty gun does it by itself. At no health "They got you" shows the count and the best, and everyone turns back. No cash is lost.
+robot in front. `R` (X on a controller) changes the drum; an empty gun does it by itself. With no health left he is beaten (below).
 `?guns=0` turns it all off. Not offered in the Apple apps (`inApp()`; age rating) or on a touch screen.
 
 **Ray gun.** The heavy gun, `public/models/robot-uprising/raygun.glb` (1.3 MB, 11,160 triangles, fetched when a gun is first in hand or once
@@ -14,7 +14,7 @@ the drive runs quietly; until it is there, and if it fails, the owner's own `ray
 `heavy-model.js` adds what a picture cannot hold: the sky on the steel at its real strength, the blue fire and the light it
 throws on the gun, and the drum that comes out. No light is added to the scene. In first person his own body is drawn without
 its head, so that his arms hold the gun. Hold click or X: six rounds a second, each a separate blue dash that is gone before
-the next one, never a beam. The sixth hit breaks a fresh robot. The trigger stays down from one robot to the next. A round
+the next one, never a beam. The third hit breaks a fresh robot, one heavy round does it alone. The trigger stays down from one robot to the next. A round
 hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot: fast
 rounds, one heavy charged round, a spread. Shots drain the drum; it charges by itself, and packs that float about the city
 (`packs.mjs`) fill it. Parts come off a robot as it is hit; the last hit throws the rest.
@@ -38,7 +38,7 @@ shake, are pulled straight, and the plates run over them (2.7 s each, phase `cha
 farther off. Nobody strikes before the last of the five is done.
 
 **The sprint.** 8.3 to 10 m/s (19 to 22 mph) until they are close, never two of them in step, some distance apart; at most
-three stand still to shoot at one time, and none in the first 2.4 s.
+four stand still to shoot at one time, the first about a second after the attack begins. They shoot also while they wait for their turn to run.
 
 **The explosion.** `explosions.js` draws one of three sheets of pictures (48 moments each: heat, sky light, cover), larger
 about once in eight, never the same kind twice in a row. `effects.js` adds the flash, ring, dust, burning metal, sparks
@@ -50,9 +50,19 @@ with the first load; until then the older fire shows.
 **Every attack is announced.** Before the robots strike they stop, all turn to him, tilt their heads together, their eyes
 glare, and the edges of the picture beat red (`state.stare`, 0 to 1 in 3.4 s, `#gun-alarm`). Then they sprint.
 
-**Too many robots bring him down.** Four within about 6 ft for 1.2 s, or no health left, and he falls with weight, lies,
-and stands up again in about three seconds (`fall.js`; the body model is that of the skateboard falls). The third fall in
-one wave ends the fight. In the car there is no fall: at no health it ends.
+**When the robots win.** No health left, and he goes down like a rag doll (`fall.js`), unhurt: time runs slow, the picture turns
+gray under one big word of our own, and three seconds later he stands beside his car, whole, every gun charged, nobody a robot
+(`defeat.mjs` holds the times and the places it tries beside the car; `main.js` `comeBack` takes the first that is free).
+Beaten at the wheel he stays at the wheel. Nothing begins for the next 6 s. It costs no cash.
+
+**Whoever he shoots at was a robot.** A shot that meets somebody on the street (`strollers` in `main.js`: walkers, people at the
+stops, visitors, the run club, whoever stands in a park) harms no person: `show()` in `uprising.mjs` tears the skin off in an
+eighth of a second, there is metal under it, and that robot blows up at .2 s. Later they are that person again. It works in a wave and between
+waves. Never a child, an animal, or anyone seated or with a walking aid (`canShow`). The sight never helps to find a person.
+
+**Aim help.** On a controller a half press of RT raises the gun: the picture comes nearer, the stick turns less, the aim finds the
+nearest robot and goes along with it a little (`aim.js`); a stick pushed hard has its will. "Aim help" in the menu's
+settings turns it off. `aim.spec-node.mjs` plays an average hand: it must hit at least twice as often as without.
 
 **How he holds it.** `HOLD` in `pose.js`: the stock against the jacket at his right shoulder, anchored to the chest bone and
 not to the shoulder joint, which swings as he runs. `ray-hands.mjs` holds the hands fitted to this gun, written by
@@ -64,7 +74,7 @@ variations combine the heavy report and the electric crack. Other cues cover eac
 explosion with fire and bouncing metal, and the recharge. `tracers.json` holds start frames and frame counts at
 48 kHz for `tracers.mp3`. The sprite loads once per audio context and plays through the game's sound bus.
 
-**No person is hurt.** A person is never a target: only a finished robot (`morph > .6`) can be hit, a car pushes one who is
+**No person is hurt.** What a shot hits is metal: a robot, or one who shows to be a robot before it breaks (above); a car pushes one who is
 still turning aside, and at the end every person walks on. Children, dogs, riders, seated people and park groups
 (`park-life/`) do not change.
 
@@ -72,6 +82,7 @@ still turning aside, and at the end every person walks on. Children, dogs, rider
 | --- | --- |
 | `uprising.mjs` | the robots: wave, change, chase, blows, breaking, mending, going home. Pure, seeded, stepped at DT |
 | `fair-time.spec-node.mjs` | holds the time a player has to shoot: `TUNE.start/backing/fair/turnOf/strikes` in `uprising.mjs`, `front` in `waves.mjs` |
+| `defeat.mjs`, `fall.js` | how he is beaten and comes back: the times and places (pure), and the rag doll |
 | `guns.mjs` | the three guns as data, and what a shot meets. Pure |
 | `skin.js` | the change, in the crowd's own shaders: plates by plates from the chest out, no second model, no extra draw |
 | `pose.js` | arms, head and hands moved over the clip that played, and put back before the next |
