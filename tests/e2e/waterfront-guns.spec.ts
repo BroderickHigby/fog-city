@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Guns and robots in the shipped game (waterfront/robot-uprising): press 3 (Y on a controller) to pull a gun, the
+// Guns and robots in the shipped game (waterfront/robot-uprising): press 3 (right on a controller's cross) to pull a gun, the
 // people nearby turn into robots and attack, shots break them, and it ends with everyone a person again.
 // The sim is run by window.__waterfront.advance.
 
-type Info = { gun: string | null; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
+type Info = { gun: string | null; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; beaten: number | null; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
 type Hooks = {
-  info(): { mode: string; car: { speed: number } };
+  info(): { mode: string; car: { speed: number; x: number; z: number }; onFoot: { x: number; y: number; z: number } | null };
   advance(n: number): number;
   guns: { info(): Info | null; key(k: string): boolean; fire(): void; hurt(n: number): void; night(s?: number): boolean };
 };
@@ -54,10 +54,13 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   }, { message: "shots break robots", timeout: 120_000 }).toBeGreaterThan(1);
 
   await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
-  await expect(page.locator("#gun-over")).toContainText("They got you", FRAMES);
-  const lost = (await guns(page))!;
-  expect(lost.gun, "the gun is away").toBeNull();
-  expect(lost.best).toBeGreaterThan(1);
+  await expect(page.locator("#gun-beaten"), "one big word").toHaveText("FLATTENED", FRAMES);
+  expect((await guns(page))!.best).toBeGreaterThan(1);
+  await expect.poll(async () => { await advance(page, 30); return (await guns(page))!.beaten; }, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
+  const back = (await guns(page))!;
+  expect(back.health, "whole again").toBe(100);
+  expect(back.gun, "the gun is away").toBeNull();
+  expect(back.robots, "and no robot is near").toBe(0);
   await advance(page, 60 * 25);
   expect((await guns(page))!.robots, "everyone is a person again").toBe(0);
   await expect(page.locator("#gun-hint"), "on the road the hint goes once a gun has been pulled").toBeHidden();
@@ -112,7 +115,43 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
   await expect(sky, "his own sky is back").toHaveValue(own, FRAMES);
 });
 
-test("a controller: the hint says Y, and Y pulls the gun", async ({ page }) => {
+test("on foot: beaten, he is back on his feet beside his car, and can walk; and whoever he shoots at turns out to be a robot", async ({ page }) => {
+  test.setTimeout(900_000);
+  await drive(page, URL_);
+  const foot = () => page.evaluate(() => { const i = (window as unknown as W).__waterfront.info(); return i.onFoot ? { x: i.onFoot.x, z: i.onFoot.z, feet: Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z) * 3.281 } : null; });
+  await page.keyboard.press("f");
+  await expect.poll(async () => { await advance(page, 30); return Boolean(await foot()); }, { message: "out of the car", timeout: 120_000 }).toBe(true);
+  await page.keyboard.press("3");
+  await expect.poll(async () => (await guns(page))!.gun, FRAMES).toBe("ray");
+  await advance(page, 60);
+  await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
+  await expect(page.locator("#gun-beaten")).toHaveText("FLATTENED", FRAMES);
+  await expect.poll(async () => { await advance(page, 30); return (await guns(page))!.beaten; }, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
+  const back = (await foot())!;
+  expect(back.feet, "beside his car").toBeLessThan(100);
+  expect((await guns(page))!.health).toBe(100);
+  await page.keyboard.down("w");
+  await expect.poll(async () => { await advance(page, 30); const f = (await foot())!; return Math.hypot(f.x - back.x, f.z - back.z); }, { message: "he walks again", timeout: 60_000 }).toBeGreaterThan(1.5);
+  await page.keyboard.up("w");
+
+  // (two seconds after he pulls it: most people have not changed yet, and those are the ones to shoot at)
+  await expect.poll(async () => { await advance(page, 60); await page.evaluate(() => (window as unknown as W).__waterfront.guns.key("3")); return (await guns(page))!.gun; }, FRAMES).toBe("ray");
+  await advance(page, 30);
+  const shown = await page.evaluate(() => {
+    const h = (window as unknown as W).__waterfront; let shot = 0, broke = 0;
+    for (const p of h.guns.people().slice(0, 12)) {
+      const me = h.info().onFoot!, before = h.guns.info()!.broken;
+      const at = h.guns.people().find((q) => q.id === p.id); if (!at || at.feet > 150) continue;
+      h.guns.aim(Math.atan2(at.x - me.x, -(at.z - me.z)), Math.atan2(at.y - me.y, at.feet / 3.281)); shot++;
+      h.guns.show(p.id); h.advance(20); if (h.guns.info()!.broken > before) broke++;
+    }
+    return { shot, broke };
+  });
+  expect(shown.shot).toBeGreaterThan(2);
+  expect(shown.broke, "nobody ignores a shot").toBe(shown.shot);
+});
+
+test("a controller: the D-pad pulls, changes and puts away the gun, and Y does not", async ({ page }) => {
   test.setTimeout(900_000);
   await page.addInitScript(() => {
     const pad = { connected: true, id: "test pad", index: 0, mapping: "standard", timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
@@ -121,13 +160,16 @@ test("a controller: the hint says Y, and Y pulls the gun", async ({ page }) => {
   });
   await drive(page, URL_);
   const press = (i: number, on: boolean) => page.evaluate(([i, on]) => { const b = (window as unknown as { __pad: { buttons: { pressed: boolean; value: number }[] } }).__pad.buttons[i as number]!; b.pressed = Boolean(on); b.value = on ? 1 : 0; }, [i, on] as const);
-  await expect(page.locator("#gun-hint")).toHaveText("YPull a gun");
-  await press(3, true); await advance(page, 2); await press(3, false); await advance(page, 2);
+  await expect(page.locator("#gun-hint")).toHaveText("D-pad →Pull a gun");
+  const tap = async (i: number) => { await press(i, true); await advance(page, 2); await press(i, false); await advance(page, 2); };
+  await tap(15);
   expect((await guns(page))!.gun).toBe("ray");
-  await press(15, true); await advance(page, 2); await press(15, false); await advance(page, 2);
+  await tap(15);
   expect((await guns(page))!.gun, "the D-pad changes the gun").toBe("shotgun");
-  await press(3, true); await advance(page, 2); await press(3, false); await advance(page, 2);
-  expect((await guns(page))!.gun, "Y puts it away").toBeNull();
+  await tap(13);
+  expect((await guns(page))!.gun, "down puts it away").toBeNull();
+  await tap(3);
+  expect((await guns(page))!.gun, "Y is for the car").toBeNull();
 });
 
 test("?guns=0: no hint and no gun", async ({ page }) => {

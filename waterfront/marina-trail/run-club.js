@@ -147,9 +147,11 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
     return footprint(pose?.x??it.x,pose?.z??it.z,yaw,it.size??weightOf(it.kind).size).map(c=>({...c,...(knocks?{knock:it.key}:{})}));
   });
   let loaded=false,attempt=0,clock=0,props=false;
+  // Everyone of the club as a person of the street (robot-uprising/): one who is a robot now is not drawn here.
+  const members=[], still=[];
   return {
-    update(dt,camera) {
-      social.update(dt,camera);
+    update(dt,camera,taken=()=>false) {
+      social.update(dt,camera,taken);
       clock+=dt;
       group.visible=Math.hypot(camera.x-bench[0],camera.z-bench[1])<265;
       if(!group.visible)return;
@@ -170,11 +172,15 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
             const mixer=new T.AnimationMixer(model);
             mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;
             group.add(anchor);actors.push(mixer);
+            members.push({id:760300+i,x:p.x,y:anchor.position.y,z:p.z,heading:-anchor.rotation.y});still.push(anchor);
           }
         }).catch(err=>{loaded=false;console.warn('Marina Run Club',err);});
       }
       for(const mixer of actors)mixer.update(dt);
+      for(const [i,m] of members.entries())still[i].visible=!taken(m.id);
     },
+    /** Everyone who stands near a point: {id, x, y, z, heading}. */
+    people:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<140?[...members,...social.people(p)]:social.people(p),
     nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...obstacles,...contacts(),...social.nearby(p)]:social.nearby(p),
     info:()=>({runners:actors.length?actors.length-1:0, leader:actors.length>0,visible:group.visible,social:social.info()})
   };

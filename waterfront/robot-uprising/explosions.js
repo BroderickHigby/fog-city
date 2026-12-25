@@ -25,7 +25,7 @@ export function createPicker(random = Math.random) {
     const kind = last < 0 ? Math.floor(random() * KINDS.length) : (last + 1 + Math.floor(random() * (KINDS.length - 1))) % KINDS.length;
     last = kind;
     const huge = ++since >= 4 && random() < .22 || since >= 13; if (huge) since = 0;
-    return { kind, huge, size: huge ? 1.75 : 1.08 + random() * .24, mirror: random() < .5 };
+    return { kind, huge, size: huge ? 2.3 : 1.42 + random() * .3, mirror: random() < .5 };
   };
 }
 /** The picture shown `t` s after the start: its number and how far it has gone over into the next one. */

@@ -6,7 +6,7 @@ const CSS = `
 #gun-hud[hidden], #gun-hud [hidden], #gun-sight[hidden], #gun-over[hidden] { display: none; }
 #gun-hint, #gun-box { display: flex; align-items: center; gap: 7px; width: fit-content; padding: 5px 10px 5px 6px; border-radius: 5px; background: rgba(15, 26, 29, .78); }
 #gun-hud kbd { min-width: 17px; box-sizing: border-box; padding: 3px 5px; border-radius: 4px; background: #ffffff24; color: #fff; font: 700 12px/1 Menlo, monospace; text-align: center; }
-#gun-hint kbd.pad { border-radius: 50%; background: #f2c14e; color: #22190a; }
+#gun-hint kbd.pad { border-radius: 999px; background: #f2c14e; color: #22190a; }
 #gun-box:not([hidden]) + #gun-hint { margin-top: 5px; }
 #gun-box { padding: 6px 10px 6px 6px; }
 #gun-box .kinds { display: flex; gap: 3px; align-items: center; color: #8d9a9c; } #gun-box .kinds svg { display: block; width: 22px; height: 14px; } #gun-box .kinds svg.on { color: #7fd0ff; }
@@ -35,8 +35,17 @@ const CSS = `
 /* (what the radio calls, for him who does not hear it: over the lower edge, clear of the map, the sight and the car's line) */
 #gun-call { position: absolute; left: 50%; bottom: calc(var(--pad-bottom, 24px) + 12vh); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: max-content; max-width: min(46vw, 560px); padding: 9px 16px; border-radius: 8px; background: rgba(15, 20, 24, .88); color: #fff; pointer-events: none; text-wrap: balance; font: 700 20px/1.25 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; }
 #gun-call[hidden], #gun-call [hidden] { display: none; }
-#gun-call kbd { flex: none; min-width: 26px; box-sizing: border-box; padding: 5px 8px; border-radius: 6px; background: #ff9a3c; color: #241202; font: 700 17px/1 Menlo, monospace; text-align: center; } #gun-call kbd.pad { border-radius: 50%; background: #f2c14e; }
+#gun-call kbd { flex: none; min-width: 26px; box-sizing: border-box; padding: 5px 8px; border-radius: 6px; background: #ff9a3c; color: #241202; font: 700 17px/1 Menlo, monospace; text-align: center; } #gun-call kbd.pad { border-radius: 999px; background: #f2c14e; }
 @media (max-width: 900px) { #gun-call { max-width: 52vw; font-size: 16px; padding: 7px 12px; } }
+/* The robots have won: one big word, that comes down and is flattened on the screen; then the picture goes dark and he is back. */
+#gun-beaten { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+#gun-beaten b { padding: .16em .5em .1em; background: #ff8a2a; color: #18110c; font: 900 clamp(48px, 11vw, 168px)/.9 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; letter-spacing: -.02em; transform-origin: 50% 100%; animation: gun-flat .62s cubic-bezier(.3, 0, .3, 1) both; }
+#gun-beaten::after { content: ''; position: absolute; inset: 0; background: #000; opacity: 0; animation: gun-dark .42s ease-in 2.55s forwards; }
+#gun-beaten.back b { display: none; } #gun-beaten.back::after { animation: gun-light .45s ease-out both; }
+#gun-beaten[hidden] { display: none; }
+@keyframes gun-flat { 0% { opacity: 0; transform: rotate(-3deg) translateY(-60vh) scale(.8, 2.1); } 45% { opacity: 1; transform: rotate(-3deg) scale(.86, 1.7); } 62% { transform: rotate(-3deg) scale(1.16, .5); } 100% { transform: rotate(-3deg) scale(1.06, .74); } }
+@keyframes gun-dark { to { opacity: 1; } } @keyframes gun-light { from { opacity: 1; } to { opacity: 0; } }
+body.gun-beaten #hud > :not(#gun-beaten) { visibility: hidden; }
 #gun-over small { display: block; font-size: 14px; font-weight: 600; color: #f0c493; letter-spacing: 0; }
 /* (the loops' cards on the left begin under this line) */
 @media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 62px; } }
@@ -52,18 +61,18 @@ body.sticky-run-card #gun-hud { display: none; }
 /** The three kinds of shot, as they look: short streaks in a row, one large, a fan. */
 const KINDS = ['<path d="M1 7h5M9 7h5M17 7h4"/>', '<path stroke-width="5" d="M4 7h13"/>', '<path d="M2 7h5M10 5l9-3M10 7h10M10 9l9 3"/>'].map((d) => `<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">${d}</svg>`).join('');
 /** One short line, what to do and with what: on the keys, on a controller. */
-const TIPS = { pull: ['Pull a gun', '3', 'Y'], raise: ['Raise your gun', 'Click', 'Y'], away: ['Put it away', '', 'Y'], reload: ['Reload', 'R', 'X'] }; // (away: the number of the gun that is out)
+const TIPS = { pull: ['Pull a gun', '3', 'D-pad →'], raise: ['Raise your gun', 'Click', 'RT'], away: ['Put it away', '', 'D-pad ↓'], reload: ['Reload', 'R', 'X'] }; // (away: the number of the gun that is out)
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
   const box = el('div', 'gun-hud', `<div id="gun-box" hidden><span class="guns">${[...GUNS].sort((a, b) => a.key - b.key).map((g) => `<kbd data-gun="${g.id}">${g.key}</kbd>`).join('')}</span><span class="kinds" hidden><kbd>Z</kbd>${KINDS}</span><span class="life" aria-label="Health"><b></b></span><span class="charge" aria-label="Charge"><b></b></span></div><div id="gun-hint"><kbd>3</kbd><span>Pull a gun</span></div>`);
   const sight = el('div', 'gun-sight', [0, 90, 180, 270].map((a) => `<i style="--a:${a}deg"></i>`).join('')), hurt = el('div', 'gun-hurt'), alarm = el('div', 'gun-alarm'), over = el('div', 'gun-over'), said = el('div', 'gun-call', '<kbd></kbd><span></span>'), saidKey = said.querySelector('kbd');
   let callKeys = null; said.hidden = true; said.setAttribute('role', 'status');
-  const counts = el('div', 'gun-count', '<span><b class="kills">0</b><small>Robots</small></span><span><b class="wave">1</b><small>Wave</small></span>'), big = el('div', 'gun-wave'), money = el('span', 'gun-pay');
+  const counts = el('div', 'gun-count', '<span><b class="kills">0</b><small>Robots</small></span><span><b class="wave">1</b><small>Wave</small></span>'), big = el('div', 'gun-wave'), money = el('span', 'gun-pay'), beaten = el('div', 'gun-beaten', '<b></b>'); beaten.hidden = true; beaten.setAttribute('role', 'status'); let beatenFor = 0;
   money.hidden = true; counts.append(money);
   counts.hidden = big.hidden = true; counts.setAttribute('aria-label', 'Robots beaten and wave'); big.setAttribute('role', 'status');
   sight.hidden = over.hidden = true; over.setAttribute('role', 'status');
-  (hud.querySelector('header') ?? hud).append(box); hud.append(alarm, hurt, sight, over, said, counts, big);
+  (hud.querySelector('header') ?? hud).append(box); hud.append(alarm, hurt, sight, over, said, counts, big, beaten);
   const hint = box.querySelector('#gun-hint'), hintKey = hint.querySelector('kbd'), hintText = hint.querySelector('span'), armedBox = box.querySelector('#gun-box'), life = box.querySelector('.life'), bar = life.querySelector('b'), charge = box.querySelector('.charge'), level = charge.querySelector('b'), kills = counts.querySelector('.kills'), waveText = counts.querySelector('.wave'), keys = [...box.querySelectorAll('[data-gun]')], kinds = box.querySelector('.kinds'), looks = [...kinds.querySelectorAll('svg')], kindKey = kinds.querySelector('kbd');
   const was = {}; const put = (k, v, f) => { if (was[k] !== v) { was[k] = v; f(v); } };
   let alarmAt = 0, alarmOf = 0, overFor = 0, hitFor = 0, bigFor = 0, fullFor = 0, paidFor = 0, paidSum = 0, always = false;
@@ -102,6 +111,7 @@ export function createGunHud(hud) {
         alarmAt += dt; const k = alarmAt / alarmOf; if (k >= 1.12 || !view.fight) alarmOf = 0;
         put('alarm', alarmOf ? Math.round((k < 1 ? Math.min(1, k * 4) * (.42 + .58 * Math.max(0, Math.sin(26 * k * k + 6 * k))) : 1 - (k - 1) / .12) * 25) / 25 : 0, (v) => { alarm.style.opacity = v; });
       }
+      if (beatenFor > 0 && (beatenFor -= dt) <= 0) beaten.hidden = true;
       if (overFor > 0 && (overFor -= dt) <= 0) over.hidden = true;
     },
     hit() { hitFor = .09; },
@@ -119,8 +129,10 @@ export function createGunHud(hud) {
     done(broken, cents) { card('You made it', broken ? `${robots(broken)} · ${dollars(cents)}` : 'The robots are gone'); },
     /** A battery pack has filled the gun. */
     filled() { fullFor = .7; },
-    over(broken, best) { card('They got you', `${robots(broken)} · best ${best}`); },
+    /** The robots have won: the word; and he is back. */
+    beaten(word) { beaten.className = ''; beaten.querySelector('b').textContent = word; beaten.hidden = false; beatenFor = 0; doc.body.classList.add('gun-beaten'); },
+    back() { if (beaten.hidden) return; beaten.className = 'back'; beatenFor = .6; doc.body.classList.remove('gun-beaten'); },
     clearOver() { over.hidden = true; overFor = 0; },
-    dispose() { for (const c of ['robots-out', 'gun-calls']) doc.body.classList.toggle(c, false); for (const n of [box, sight, alarm, hurt, over, said, counts, big]) n.remove(); },
+    dispose() { for (const c of ['robots-out', 'gun-calls', 'gun-beaten']) doc.body.classList.toggle(c, false); for (const n of [box, sight, alarm, hurt, over, said, counts, big, beaten]) n.remove(); },
   };
 }

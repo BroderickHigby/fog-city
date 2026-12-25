@@ -1966,6 +1966,7 @@ async function start() {
     player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
     people: peopleBy,
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
+  let robotSpot = null;
   if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store,
     // (not in a race, its grid or its countdown, on a streetcar, in the water or while the menu's own runs hold the car)
     allowed: () => mode === 'driver' && !race.locked() && !race.racing() && !multiplayer?.racing() && !riding?.tram && waterCrash.info().phase === 'driving' && !document.body.classList.contains('pg-live'),
@@ -1976,12 +1977,21 @@ async function start() {
     mission: () => document.body.classList.contains('mission-live'), waits: () => document.body.classList.contains('mission-live') || document.body.classList.contains('mixer-held') || Boolean(fareTarget(fare)) || lettingRiderOut(),
     onAir: (on) => { if (on) radio?.cancelBreak?.(true); radio?.duck?.(on); carSound?.duck?.(on); },
     nightSky, wallet: meter, map: () => globalThis.__fogPlayground ?? null,
-    standAt: (x, z, heading) => walking.stand(x, z, heading),
+    // (the robots have won: beside his car, or where the nearest street has room)
+    comeBack(places) {
+      let at = null;
+      for (const p of places) if ((at = walking.standAt(car, p.x, p.z, p.heading))) break;
+      for (let i = 0; !at && i < 12; i++) { const p = robotSpot(car, Math.random); at = p && walking.standAt(car, p.x, p.z, car.heading); }
+      if (!at) return;
+      walking.begin(at); syncWalkingControls();
+    },
     rayGun: () => new GLTFLoader().loadAsync(CITY_ASSET_ROOT + 'models/robot-uprising/raygun.glb'),
     walker: () => walking.player, shown: () => walking.shown ?? walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
     people: () => promenade.state.people.concat(guests.filter((p) => !transitPeople.includes(p) && !trailLife.fliers.includes(p))),
+    // (whoever a shot can meet: the crowd, the people at the stops, the visitors of the green, the run club and the groups in the parks)
+    strollers: (at, reach) => promenade.state.people.concat(guests, runClub.people(at), window.__parkLife?.membersNear?.(at.x, at.z, reach) ?? []),
     ground: robotGround, sees: (a, b) => { const y = Math.min(a.y, b.y); return !segmentBlocked(world, a.x, a.z, b.x, b.z, { bottom: y, top: y + .3 }); },
-    spot: createStreetSpots({ edges: roads.edges, ground: robotGround, solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .6, y + .3, y + 1.7) || circleBlocked(world, x, z, .6) || groundWater(world, x, z), cars: (at) => [...parked.nearby(at), ...city.streetLife.nearby(at, {}), ...strayNearby(at)] }),
+    spot: robotSpot = createStreetSpots({ edges: roads.edges, ground: robotGround, solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .6, y + .3, y + 1.7) || circleBlocked(world, x, z, .6) || groundWater(world, x, z), cars: (at) => [...parked.nearby(at), ...city.streetLife.nearby(at, {}), ...strayNearby(at)] }),
     solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .3, y + .35, y + 1.7) || (groundWater(world, x, z) && footSupportHeight(x, z, y) == null),
     wallAt: (x, y, z) => circleBlockedBand(footWorld, x, z, .2, y - .2, y + .2),
     things: (p) => { const at = { x: p.x, z: p.z }; return [...parked.nearby(at), ...traffic.nearby(at), ...strayNearby(at), ...city.streetLife.nearby(at, {}), ...(walking.player ? carCircles(car) : [])]; },
@@ -2446,7 +2456,7 @@ async function start() {
     if (grabPad && !grabPadHeld) requestGrab();
     grabPadHeld = grabPad;
     const farePad = !!pad?.buttons[2]?.pressed;
-    if (farePad && !farePadHeld && !gunplay?.gun?.cell) requestRider(); // (X changes the drum of the ray gun that is out)
+    if (farePad && !farePadHeld && !gunplay?.armed) requestRider(); // (with a gun out X changes its drum)
     farePadHeld = farePad;
     if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
@@ -2876,7 +2886,7 @@ async function start() {
     if (actPrompt.action && action.textContent !== touchLabel) action.textContent = touchLabel;
     // What Space does on foot right now (jump on, jump down, climb up, let go), above the F prompt.
     const moves = walking.player && !busy ? walking.prompt() : { jump: '', grab: '' };
-    movePromptLabel = [moves.jump, moves.grab].filter(Boolean).join('   ');
+    movePromptLabel = [moves.jump, moves.grab].filter(Boolean).join('   '); if (gamepadDriving) movePromptLabel = movePromptLabel.replace('Space ·', 'A ·');
     movePromptView.hidden = !movePromptLabel;
     if (movePromptView.textContent !== movePromptLabel) movePromptView.textContent = movePromptLabel;
     const button = $('walk');
@@ -3015,7 +3025,7 @@ async function start() {
     cityLamps?.update(camera.position);
     pier41Landings.update(camera.position);
     curbs.updateWet(dt);
-    runClub.update(dt,camera.position);
+    runClub.update(dt,camera.position,gunplay?.taken);
     wharfWest.update();
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
@@ -3271,7 +3281,7 @@ async function start() {
       raceTest: (options) => race.test(options),
       // (rockets in races: what they did, and the fire button for a test)
       // (guns and robots: what is going on, the keys, a shot, and where the sight points)
-      guns: Object.freeze({ info: () => gunplay?.info() ?? null, key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,
+      guns: Object.freeze({ info: () => gunplay?.info() ?? null, people: () => gunplay?.test.people() ?? [], key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,
         robots: () => (gunplay ? [...gunplay.test.state.robots.values()].map((r) => ({ id: r.id, x: r.x, y: r.y, z: r.z, phase: r.phase, morph: r.morph, hp: r.hp, lost: r.lost, fire: r.fire })) : []) }),
       rockets: Object.freeze({ info: () => rockets?.info() ?? null, fire: () => rockets?.trigger() }),
       // The tyre contact the car step reads at points [x, z]: ground, tireHeight and its parts (the

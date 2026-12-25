@@ -120,7 +120,7 @@ export function createEffects(scene, random = Math.random) {
     spark(x, y, z, 26, { speed: 7, up: 4, life: .6, floor: r.y, dir: { x: -fz * out, y: 1, z: fx * out } });
   }
   /** It blows up: gives back which explosion it was (explosions.js), null for a quiet one. */
-  function broke(r, vx, vz, quiet = false) {
+  function broke(r, vx, vz, quiet = false, things = []) {
     const wreck = wreckOf(r);
     // (what was shot off before lies where it fell; everything else goes now)
     wreck.parts = wreck.parts.map((p, i) => (r.lost && p && Object.assign(p, { old: true })) || loose(i, r, vx, vz, 11, 2.6, .3));
@@ -131,12 +131,12 @@ export function createEffects(scene, random = Math.random) {
     let lit = 0;
     for (const p of wreck.parts) {
       if (p.old) continue; p.old = true;
-      const a = random() * Math.PI * 2, out = (4 + random() * 9) * S;
-      p.v.x = p.v.x * .5 + Math.cos(a) * out; p.v.z = p.v.z * .5 + Math.sin(a) * out; p.v.y = (3.5 + random() * 8) * Math.sqrt(S); p.hot = 1.25;
+      const a = random() * Math.PI * 2, out = (6 + random() * 12) * S; p.things = things; // (what it can fly against: cars, other robots)
+      p.v.x = p.v.x * .5 + Math.cos(a) * out; p.v.z = p.v.z * .5 + Math.sin(a) * out; p.v.y = (4 + random() * 9.5) * Math.sqrt(S); p.hot = 1.25;
       if (lit < 12 && random() < .8) { lit++; p.burn = 2.4 + random() * 1.4; p.trail = true; }
     }
     // First the flash, and for a moment the street is as bright as the fire.
-    blasts.puff('flash', x, y + 2.4, z, { life: .13, size: 9 * S, to: 6 * S });
+    blasts.puff('flash', x, y + 2.4, z, { life: .15, size: 13 * S, to: 8 * S });
     blasts.puff('flash', x, y + 1.3, z, { life: .07, size: 4 * S, to: 5 * S });
     for (const far of [13, 8, 5]) blasts.puff('glow', x, y + .05, z, { life: .9, size: far * S, to: far * .7 * S });
     blasts.puff('scorch', x, y + .03, z, { life: 14, size: 4.6 * S, to: 4.65 * S, wait: .3 });
@@ -148,8 +148,12 @@ export function createEffects(scene, random = Math.random) {
       blasts.puff('dust', x + Math.cos(a) * 1.1, y + .3 + random() * .25, z + Math.sin(a) * 1.1, { vx: Math.cos(a) * far, vy: .35 + random() * .5, vz: Math.sin(a) * far, life: 1.3 + random() * .9, size: .5, to: (1.7 + random() * 1.5) * S, wait: .02 });
     }
     // Sparks: some fine and fast, some heavy, that rain down and jump.
-    spark(x, y + 1.2, z, Math.round(170 * S), { speed: 15 * S, up: 6, floor: y, life: .75 });
+    spark(x, y + 1.2, z, Math.round(200 * S), { speed: 17 * S, up: 6, floor: y, life: .75 });
     spark(x, y + 1.2, z, Math.round(110 * S), { speed: 7.5 * S, up: 9, floor: y, life: 1.9, tint: [5, 2, .5] });
+    // A second later its battery goes too: a smaller burst out of what is left, and black smoke that climbs out of it.
+    for (let i = 0; i < 9; i++) blasts.puff('fire', x + (random() - .5), y + .5, z + (random() - .5), { vx: (random() - .5) * 7, vy: 4 + random() * 6, vz: (random() - .5) * 7, life: .3 + random() * .25, size: .5, to: 2 + random(), wait: .24 + random() * .06 });
+    blasts.puff('flash', x, y + 1.2, z, { life: .1, size: 6 * S, to: 4 * S, wait: .24 });
+    for (let i = 0; i < 7; i++) blasts.puff('soot', x + (random() - .5) * .8, y + .8, z + (random() - .5) * .8, { vx: .5, vy: 2.4 + random() * 1.6, life: 3 + random() * 2, size: .9, to: 4.4 + random() * 1.6, wait: .7 + i * .22 });
     return boom;
   }
   /** Scrap for a robot that was nobody: its parts, lying about the place where it will stand. */
@@ -276,6 +280,12 @@ export function createEffects(scene, random = Math.random) {
           moving = true; p.hot = Math.max(0, p.hot - dt * .55);
           if (p.trail && wreck.t < 1.6) { spark(p.at.x, p.at.y, p.at.z, 1, { speed: .5, up: .2, life: .45, floor: p.floor }); if (!p.burn && random() < dt * 24 && Math.hypot(p.at.x - wreck.r.x, p.at.z - wreck.r.z) > 3) blasts.puff('soot', p.at.x, p.at.y, p.at.z, { vy: .3, life: .9, size: .16, to: .7 }); }
           p.v.y -= 9.81 * dt; p.at.addScaledVector(p.v, dt);
+          if (p.things && p.at.y < p.floor + 1.8) for (const c of p.things) { // (it bangs off a car or another robot, with sparks)
+            const cx = p.at.x - c.x, cz = p.at.z - c.z, d = Math.hypot(cx, cz), into = p.v.x * cx + p.v.z * cz;
+            if (d > c.r || into >= 0 || p.at.y > p.floor + (c.high ?? 1.4)) continue;
+            const k = 1.5 * into / (d * d || 1); p.v.x -= cx * k; p.v.z -= cz * k; p.v.y += 1.2;
+            spark(p.at.x, p.at.y, p.at.z, 9, { speed: 4.5, up: 2.5, life: .4, floor: p.floor }); break;
+          }
           q.setFromEuler(e.set(p.spin.x * dt, p.spin.y * dt, p.spin.z * dt)); p.rot.premultiply(q);
           if (p.at.y < p.floor) {
             p.at.y = p.floor;

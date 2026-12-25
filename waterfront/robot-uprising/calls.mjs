@@ -8,7 +8,7 @@ export const CALLS = Object.freeze({
   shoot: ['Now blast those robots!', 'Light them up!', 'Fire! Fire! Fire!'],
 });
 /** The key of a line: [on the keyboard and mouse, on a controller]. */
-export const CALL_KEYS = Object.freeze({ coming: null, out: ['F', 'B'], draw: ['3', 'Y'], shoot: ['Click', 'X'] });
+export const CALL_KEYS = Object.freeze({ coming: null, out: ['F', 'Y'], draw: ['3', 'D-pad →'], shoot: ['Click', 'RT'] });
 const ORDER = ['coming', 'out', 'draw', 'shoot'];
 const GAP = .45, SOON = { coming: 0, out: .2, draw: .35, shoot: .5 }; // s: between two lines; how long a thing must be missing before it is said
 /** How long a line stands with no recording (s): time to read it. */

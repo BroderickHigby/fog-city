@@ -10,9 +10,9 @@ const LOOKS = Object.freeze({
   spread: Object.freeze({ light: BLUE, flight: 1 / 12, size: .55 }),
 });
 /** The kinds of shot of the ray gun (Z or the mouse wheel, on a controller up on the cross). uses: what it takes out of the cell. charge: s the trigger is held before it goes. burn: how much of a robot it sets on fire (0..1). */
-const RAY = { id: 'ray', name: 'Ray gun', key: 3, auto: true, ray: true, long: true, cell: 24, cells: 7, reload: 1.4, empty: .35, trickle: 2.4, burst: 12 };
+const RAY = { id: 'ray', name: 'Ray gun', key: 3, auto: true, ray: true, long: true, cell: 18, cells: 7, reload: 1.4, empty: .35, trickle: 2.4, burst: 12 };
 const RAY_SHOTS = Object.freeze([
-  Object.freeze({ ...RAY, kind: 'rapid', every: 1 / 6, pellets: 1, spread: 0, damage: .8, range: 90, push: .92, kick: .55, climb: .004, uses: 1, burn: .34, look: LOOKS.rapid }),
+  Object.freeze({ ...RAY, kind: 'rapid', every: 1 / 6, pellets: 1, spread: 0, damage: .8, range: 90, push: .92, kick: .55, climb: .004, uses: 1, burn: .5, look: LOOKS.rapid }),
   Object.freeze({ ...RAY, kind: 'heavy', charge: .6, every: .35, pellets: 1, spread: 0, damage: 6, range: 110, push: 9, kick: 1.5, climb: .035, uses: 6, burn: 1, look: LOOKS.heavy }),
   Object.freeze({ ...RAY, kind: 'spread', every: .45, pellets: 8, spread: .065, damage: .65, range: 32, push: 5, kick: .9, climb: .014, uses: 4, burn: .25, look: LOOKS.spread }),
 ]);

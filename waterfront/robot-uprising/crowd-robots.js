@@ -38,7 +38,7 @@ export function createCrowdRobots() {
       effects?.beginEyes();
       for (const r of state.robots.values()) {
         const b = r.body; b.x = r.x; b.y = r.y - r.drop - (r.v > .5 && (r.lost & 48) && !r.drop ? .07 * Math.abs(Math.sin(time * 8 + r.id)) : 0); b.z = r.z; b.sunk = r.drop; b.heading = r.heading; b.v = b.groundSpeed = r.v;
-        b.visible = r.phase !== 'down'; b.stare = r.phase === 'hunt' ? state.stare ?? 0 : 0; b.still = (state.t < state.quietTo || r.go > state.t) && !state.fall && r.v < .8;
+        b.visible = r.phase !== 'down'; b.stare = r.phase === 'hunt' ? state.stare ?? 0 : 0; b.still = (state.t < state.quietTo || r.go > state.t) && !state.beaten && r.v < .8;
         // The gun in the arm: it opens in a third of a second and closes when the shots are done; each shot throws it up.
         const last = r.phase === 'aim' && r.fired ? r.t - TUNE.aim - (r.fired - 1) * TUNE.between : 9;
         b.open = Math.max(0, Math.min(1, (b.open ?? 0) + (r.phase === 'aim' && r.fired < TUNE.shots || last < .3 ? dt * 3.4 : -dt * 3)));

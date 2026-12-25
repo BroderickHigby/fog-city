@@ -15,7 +15,7 @@ function wave(n, seed, car) {
   rise(s); w.n = n - 1; w.phase = 'rest'; w.t = 99;
   for (let t = 0; t < 40; t += DT) {
     stepWaves(w, s, DT, ctx); step(s, DT, ctx); if (w.n !== n) break;
-    s.health = 100; s.fall = null; s.falls = s.press = 0; // (he stands through it all)
+    s.health = 100; s.beaten = null; // (he stands through it all)
     if (s.events.some((e) => e.type === 'attack')) attack ??= t; s.events.length = w.events.length = 0;
     for (const r of s.robots.values()) {
       if (!seen.has(r.id) && (r.phase === 'hunt' || (r.phase === 'turn' && r.morph > .6))) seen.set(r.id, t);

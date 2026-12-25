@@ -6,7 +6,7 @@ import { TUNE, coming, raid, warn } from './uprising.mjs';
 export const WAVE = Object.freeze({
   first: 7, more: 4,            // robots in wave 1, and how many more in each one after it
   at: 6, atMore: 2, most: 26,   // how many at once, and the most there ever are
-  pace: .12, tougher: .3, toughFrom: 3, toughest: 7.5, // added to their pace; to their strength from wave 3 on
+  pace: .12, tougher: .16, toughFrom: 3, toughest: 4, // added to their pace; to their strength from wave 3 on
   every: .7, quicker: .92,      // s between two that arrive, and how much shorter that gets each wave
   rest: 5.2,                    // s from the last robot beaten to the next wave
   near: 26, far: 58,           // m from the player where scrap comes together: never nearer than 85 ft, so that he sees them run
@@ -46,7 +46,7 @@ export function place(w, { player, car, ground, solid, sees, view: ctxView }) {
   }
   return null;
 }
-function begin(w, s, n) { w.n = n; w.phase = 'change'; w.t = 0; w.sent = 0; w.last = 0; s.takes = s.strays = 0; s.falls = 0; s.apart = WAVE.apart; s.wave = Math.max(s.wave, WAVE.reach); w.events.push({ type: 'wave', n }); }
+function begin(w, s, n) { w.n = n; w.phase = 'change'; w.t = 0; w.sent = 0; w.last = 0; s.takes = s.strays = 0; s.apart = WAVE.apart; s.wave = Math.max(s.wave, WAVE.reach); w.events.push({ type: 'wave', n }); }
 
 /** One tick, before uprising.mjs step(). ctx: as there. */
 export function stepWaves(w, s, dt, ctx) {

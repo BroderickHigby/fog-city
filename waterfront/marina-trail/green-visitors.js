@@ -49,7 +49,7 @@ export function createGreenVisitors(scene,ground,seed){
           const head=bones.Head;
           const headHeight=actor.headHeight??(head?actor.root.worldToLocal(head.getWorldPosition(new T.Vector3())).y:1.55);
           const anchor=new T.Group();anchor.add(actor.root);
-          return {actor,role,anchor,bones,headHeight,model:site.actors[role].model};
+          return {id:761000+site.id*2+role,actor,role,anchor,bones,headHeight,model:site.actors[role].model};
         });
         if(pair.some(member=>!member)){for(const member of pair)member?.actor.dispose();return;}
         if(site.paired&&pair.every(member=>member.actor.supports('kiss'))){
@@ -74,7 +74,7 @@ export function createGreenVisitors(scene,ground,seed){
     ready=[];sites=[];
   }
 
-  function update(dt,camera){
+  function update(dt,camera,taken=()=>false){
     const distance=Math.hypot(camera.x-CENTRE[0],camera.z-CENTRE[1]);
     if(started&&distance>LEAVE)end();
     if(!started&&distance<ENTER)start();
@@ -94,7 +94,8 @@ export function createGreenVisitors(scene,ground,seed){
         const partnerHeightDelta=other?other.anchor.position.y+other.headHeight-anchor.position.y-member.headHeight:0;
         const {activity,intensity}=state;
         member.performed=member.actor.update({...state,dt,partnerHeightDelta});
-        shadows.add(state.x,anchor.position.y,state.z,state.heading,.56,activity==='pushup' ? .55+intensity*.95 : .50);
+        anchor.visible=!taken(member.id);
+        if(anchor.visible)shadows.add(state.x,anchor.position.y,state.z,state.heading,.56,activity==='pushup' ? .55+intensity*.95 : .50);
       }
     }
     shadows.end();
@@ -115,7 +116,10 @@ export function createGreenVisitors(scene,ground,seed){
     }
     return hit;
   }
-  return {update,nearby,info:()=>({seed:session,visit,time,planned:sites.length,
+  /** Who stands on the green near a point (never one who does push-ups): {id, x, y, z, heading}. */
+  const people=p=>!started||Math.hypot(p.x-CENTRE[0],p.z-CENTRE[1])>140?[]:ready.flatMap(({pair})=>pair.filter(m=>m.state&&m.performed!=='pushup')
+    .map(m=>({id:m.id,x:m.state.x,y:m.anchor.position.y,z:m.state.z,heading:m.state.heading})));
+  return {update,nearby,people,info:()=>({seed:session,visit,time,planned:sites.length,
     groups:ready.map(({site,pair})=>({id:site.id,center:[site.x,site.z],kissDistance:site.kissDistance,members:pair.filter(m=>m.state).map(m=>({
       model:m.model,activity:m.performed,role:m.role,phase:m.state.phase,intensity:m.state.intensity,
       x:m.state.x,y:m.anchor.position.y,z:m.state.z,heading:m.state.heading,

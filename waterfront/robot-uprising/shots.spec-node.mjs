@@ -32,8 +32,8 @@ test('a blast pushes the robots beside it, and none further off', () => {
 
 test('a robot that is hit is on fire: more with each hit, all of it before it breaks, and out when it is a person again', () => {
   const { s, ctx } = row(1, 1), r = s.robots.get(0), shot = shotOf(RAY, 0); let last = 0;
-  for (let i = 0; i < 3; i++) { hit(s, r, shot.damage, undefined, null, shot.burn); assert.ok(r.fire > last); last = r.fire; }
-  assert.ok(r.fire >= .95, 'wrapped in it after three: ' + r.fire);
+  for (let i = 0; i < 2; i++) { hit(s, r, shot.damage, undefined, null, shot.burn); assert.ok(r.fire > last); last = r.fire; }
+  assert.ok(r.fire >= .95, 'wrapped in it after two: ' + r.fire);
   for (let i = 0; i < 60; i++) step(s, DT, ctx); assert.ok(r.fire > .8, 'still burning a second later');
   for (let i = 0; i < 60 * 12; i++) step(s, DT, ctx); assert.equal(r.fire, 0);
   hit(s, r, .1, undefined, null, 1); hit(s, r, 99); for (let i = 0; i < (TUNE.down + .2) * 60; i++) step(s, DT, ctx);
@@ -48,7 +48,7 @@ test('three kinds of shot, and none is a steady beam: a round is gone for as lon
 test('the three do different things', () => {
   const [rapid, heavy, spread] = RAY.shots;
   assert.ok(rapid.auto && rapid.every <= .17, 'automatic: ' + 1 / rapid.every);
-  assert.equal(Math.ceil(TUNE.hp / rapid.damage), 6, 'the sixth round breaks a robot');
+  assert.equal(Math.ceil(TUNE.hp / rapid.damage), 3, 'the third round breaks a robot (half a second)');
   assert.ok(heavy.damage >= TUNE.hp, 'one is enough'); assert.ok(heavy.charge >= .4 && heavy.look.size >= 2 * rapid.look.size);
   assert.ok(spread.pellets >= 6 && spread.range < rapid.range / 2 && spread.look.size < rapid.look.size);
   assert.ok(heavy.kick > spread.kick && spread.kick > rapid.kick, 'the heavier the shot, the harder the kick');

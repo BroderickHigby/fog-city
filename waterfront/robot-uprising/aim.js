@@ -42,12 +42,18 @@ export function createAim(canvas, { armed, ready = () => false, wheel = () => {}
     aim, hold, free, locked,
     /** True once after a click that raises the gun. */
     click() { const was = clicked; clicked = false; return was; },
-    /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. */
-    step(dt, pad, slow = false) {
+    /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. `held`: 0..1, how far the gun is
+     * raised to aim: the stick turns less. `to`: {yaw, pitch}, how far off the nearest robot's chest is, or null: a held aim goes there. */
+    step(dt, pad, slow = false, held = 0, to = null, fresh = false) {
       aim.idle += dt;
       const axis = (i) => { const v = pad?.axes[i] ?? 0; return Math.abs(v) > .14 ? Math.sign(v) * ((Math.abs(v) - .14) / .86) ** 1.6 : 0; };
-      const x = axis(2), y = axis(3), k = slow ? .55 : 1;
+      const x = axis(2), y = axis(3), k = (slow ? .55 : 1) * (1 - .45 * held);
       if (x || y) { aim.yaw = wrap(aim.yaw + x * dt * 3.1 * k); aim.pitch = clamp(aim.pitch - y * dt * 1.9 * k, LOW, HIGH); aim.idle = 0; aim.pad = true; }
+      // (quickly as the gun comes up, then only gently, and never against the stick)
+      if (held > 0 && to && (fresh || !(x * to.yaw < 0 || Math.abs(x) + Math.abs(y) > .5))) {
+        const near = Math.hypot(to.yaw, to.pitch), rate = fresh ? 16 : near < .13 ? 4 : 0, go = -Math.expm1(-rate * dt);
+        aim.yaw = wrap(aim.yaw + to.yaw * go); aim.pitch = clamp(aim.pitch + to.pitch * go, LOW, HIGH); if (go) aim.idle = 0;
+      }
     },
     set(yaw, pitch = 0) { aim.yaw = wrap(yaw); aim.pitch = pitch; aim.button = false; },
     dispose() { globalThis.removeEventListener?.('blur', blur); doc.removeEventListener('wheel', roll); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerdown', down); doc.removeEventListener('pointerup', up); free(); },
