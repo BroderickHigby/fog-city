@@ -89,5 +89,13 @@ function fill(edges, every) {
 fill(roads.edges.filter((e) => MAIN_STREETS.has(e.name)), MAIN);
 fill(roads.edges.filter((e) => !MAIN_STREETS.has(e.name) && CITY[e.kind] === BUSY), BUSY);
 fill(roads.edges.filter((e) => !MAIN_STREETS.has(e.name) && CITY[e.kind] === QUIET), QUIET);
+// 3. Later groups filled the gaps between the earlier ones, so doubles came close to each other: everybody takes the
+// kind with the fewest and farthest doubles around (a place for a run is long enough for a spot too).
+for (let sweep = 0; sweep < 8; sweep++) for (const g of out) {
+  const crowd = KINDS.map((_, k) => (isRun(k) && g.radius < SILLY_RUN.half ? Infinity : 0));
+  for (const o of out) { const d = Math.hypot(o.x - g.x, o.z - g.z); if (o !== g && d < VARIED) crowd[o.kind] += Math.exp(-d / 110); }
+  const best = crowd.indexOf(Math.min(...crowd));
+  if (crowd[best] < crowd[g.kind] - 1e-6) g.kind = best;
+}
 fs.writeFileSync(new URL('./silly-acts.json', import.meta.url), '[\n' + out.map((g) => JSON.stringify([g.kind, +g.x.toFixed(1), +g.z.toFixed(1), +g.heading.toFixed(2)])).join(',\n') + '\n]\n');
 console.log(out.length, 'places: drive, main, busy, quiet', counts.join(' '), '\n' + KINDS.map((k, i) => k + ' ' + out.filter((g) => g.kind === i).length).join(', '));

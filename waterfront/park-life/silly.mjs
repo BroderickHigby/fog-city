@@ -25,9 +25,23 @@ export function lap(s, half = REACH, r = TURN_R) {
   return { x: -half - r * Math.sin(a), z: r * Math.cos(a), heading: Math.PI * 1.5 + a };
 }
 
+/**
+ * Arms that swing past shoulder height go round the front: straight out to both sides they look like a figure that
+ * has no pose at all. Smooth, so nothing jumps.
+ */
+export function roundTheFront(pose) {
+  const l = pose.handL?.c, r = pose.handR?.c;
+  if (!l || !r) return pose;
+  const out = (x) => clamp((Math.abs(x) - 0.12) / 0.1, 0, 1), level = (y) => clamp((0.32 - Math.abs(y)) / 0.14, 0, 1);
+  const k = out(l[0]) * out(r[0]) * level(l[1]) * level(r[1]);
+  if (!k) return pose;
+  const front = ([x, y, z]) => ({ c: [x * (1 - 0.35 * k), y, mix(z, Math.min(z, -0.45), k)] });
+  return { ...pose, handL: { ...pose.handL, ...front(l) }, handR: { ...pose.handR, ...front(r) } };
+}
+
 /** `kit`: activities.mjs def, ACTIVITIES, adult, cyc, pulse, face, skateStride. */
 export function addSillyActs({ def, ACTIVITIES, adult, cyc, pulse, face, skateStride }) {
-  const act = (key, label, half, cast, frame) => def(key, { label, radius: half, stare: 'look', fixed: true, silly: true, cast, frame });
+  const act = (key, label, half, cast, frame) => def(key, { label, radius: half, stare: 'look', fixed: true, silly: true, cast, frame: (...a) => { const f = frame(...a); for (const st of f.members) st.pose = roundTheFront(st.pose); return f; } });
   const spot = (key, label, cast, frame) => act(key, label, SILLY_SPOT.half, cast, frame);
   const route = (key, label, cast, frame) => act(key, label, SILLY_RUN.half, cast, frame);
   const many = (role, n, o = {}) => Array.from({ length: n }, (_, i) => adult(role, { slot: i, ...o }));

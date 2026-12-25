@@ -5,7 +5,7 @@ export const DISTRICTS = { Mission: ['Mission St', -2450, 3300], Castro: ['Castr
   'North Beach': ['Columbus Ave', -1300, -400], Sunset: ['Irving St', -7352, 3545], Richmond: ['Clement St', -6300, 1050], Fillmore: ['Fillmore St', -3400, 500],
   Bayview: ['3rd St', 200, 6500], 'Noe Valley': ['24th St', -3300, 4400], 'Union Square': ['Powell St', -1400, 900], 'Civic Center': ['Market St', -2000, 1700] };
 
-/** The points of such a drive, 8 m apart. */
+/** The points of such a drive, 8 m apart, in the order in which a car passes them (the streets file lists the blocks in no order). */
 export function districtDrive(roads, [street, x, z]) {
   const line = [];
   for (const e of roads.edges) if (e.name === street) for (let i = 1; i < e.points.length; i++) {
@@ -13,5 +13,7 @@ export function districtDrive(roads, [street, x, z]) {
     for (let k = 0; k < n; k++) line.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
   }
   const c = line.reduce((m, p) => (Math.hypot(p[0] - x, p[1] - z) < Math.hypot(m[0] - x, m[1] - z) ? p : m));
-  return line.filter((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) < 535);
+  const drive = line.filter((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) < 535);
+  const far = drive.reduce((m, p) => (Math.hypot(p[0] - c[0], p[1] - c[1]) > Math.hypot(m[0] - c[0], m[1] - c[1]) ? p : m)), along = (p) => (p[0] - far[0]) * (c[0] - far[0]) + (p[1] - far[1]) * (c[1] - far[1]);
+  return drive.sort((a, b) => along(a) - along(b));
 }
