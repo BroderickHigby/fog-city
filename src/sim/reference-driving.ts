@@ -83,6 +83,12 @@ export interface TireContact {
    * and the race wall, contact and landing rules in car.ts. Absent: today's handling, bit for bit.
    */
   race?: RaceTune;
+  /**
+   * The player's waterfront car slips past a corner it only catches by this much sideways, m: the step between two house
+   * fronts, the edge of a stoop, a post at the end of the bumper (owner, 2026-12-24: "better like scraping"). Without it a 12 cm
+   * step in a row of houses stopped a car dead from 60 mph. Absent: such a corner is a wall, bit for bit.
+   */
+  slip?: number;
 }
 /** One signed pedal step: opposite throttle brakes first; a tiny crawl cannot lock reverse. */
 export function referenceDriveSpeed(speed: number, throttle: number, brake: number, dt: number, kickdown = false, quickReverse = false, arcadeCab = false): number {

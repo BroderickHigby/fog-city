@@ -209,6 +209,11 @@ export const RACE_CONTACT = {
   landingGrip: 0.9,
 } as const;
 
+/** A corner slipped past (TireContact.slip): sideways steps tried, m; the share of the speed a metre of overlap costs (on
+ * another car it goes into that car), and turns `aside`; slowest car, m/s. */
+const NO_CIRCLES: readonly Circle[] = [];
+const SLIP = { step: 0.06, cost: 0.25, minSpeed: 4, aside: 0.5 } as const;
+
 export const CAR_MAX_DV_PER_S =
   CAR.gripAccel * (1 + CAR.maxTransfer) * 1.5 + Math.max(CAR.brakeDecel, CAR.accel) + CAR.aero * CAR.speedCap * CAR.speedCap + CAR.rolling + CAR.understeerScrub + CAR.gravity;
 
@@ -451,6 +456,25 @@ export function sampleGround(
 }
 
 /**
+ * A car that runs into the end face of something it overlaps by at most `slip` metres sideways: the place beside it,
+ * nearest first, or null when the hit is not such a corner (a face met at a flat angle has its own rule, a real wall none).
+ */
+function slipPast(world: World, box: Readonly<Box>, vx: number, vz: number, nx: number, nz: number, slip: number, y: number, top: number, obstacles: readonly Circle[], ref: Readonly<Pick<Box, "x" | "z" | "heading">>, other: Readonly<Box> | null = null): { x: number; z: number; by: number; side: number } | null {
+  const v = Math.sqrt(vx * vx + vz * vz);
+  if (v < SLIP.minSpeed || -(vx * nx + vz * nz) / v < RACE_CONTACT.steepSin) return null;
+  const sx = -vz / v;
+  const sz = vx / v;
+  for (let by = SLIP.step; by <= slip + 1e-9; by += SLIP.step) {
+    for (const side of [1, -1]) {
+      const at = { ...box, x: box.x + sx * by * side, z: box.z + sz * by * side };
+      if (other && boxContact(at, other)) continue;
+      if (!boxBlocked(world, at, y, obstacles, top) && !boxCrossedWall(world, at, ref)) return { x: at.x, z: at.z, by, side };
+    }
+  }
+  return null;
+}
+
+/**
  * Advance one car by one tick. `obstacles` are circles the car cannot pass through (robots,
  * other cars), positioned as of the previous tick. Since v4 step() never passes people or
  * animals here: they are not obstacles to a car (they dive out of its way, src/sim/dodge.ts). A
@@ -621,6 +645,7 @@ export function stepCar(
   // Speed removed into walls and buildings this tick (their normal impulse, per unit mass).
   let scrape = 0;
   let pushLeft: number = CAR.maxPush;
+  const slip = tireContact?.slip ?? 0;
   for (let i = 0; i < n; i++) {
     const lastX = x;
     const lastZ = z;
@@ -632,9 +657,20 @@ export function stepCar(
     // (Where the body met what it hit, before the push: v25's box contact is taken there.)
     const metX = x;
     const metZ = z;
+    touched = true;
+    const slipped = slip > 0 && !res.person && !res.circle?.body ? slipPast(world, { x, z, heading, hl: dimensions.halfLength, hw: dimensions.halfWidth }, vx, vz, res.nx, res.nz, slip, colY, topY, obstacles, ref) : null;
+    if (slipped) {
+      x = slipped.x;
+      z = slipped.z;
+      const keep = 1 - SLIP.cost * slipped.by;
+      vx *= keep;
+      vz *= keep;
+      impact = Math.max(impact, SLIP.cost * slipped.by * Math.sqrt(vx * vx + vz * vz));
+      impactSin = Math.min(impactSin, RACE_CONTACT.glancingSin / 2);
+      continue;
+    }
     x = res.x;
     z = res.z;
-    touched = true;
     if (boxCrossedWall(world, { x, z, heading, hl: dimensions.halfLength, hw: dimensions.halfWidth }, ref)) {
       // Wedged where the pushes cannot clear a wall (a sharp corner): undo this step, and the
       // turn too if even the last place is across a wall with the new heading. No point of the
@@ -671,6 +707,26 @@ export function stepCar(
       const nx = box ? box.nx : res.nx;
       const nz = box ? box.nz : res.nz;
       const hit = contacts.find((k) => k.key === body.key);
+      // The end of a parked car caught by a hand's width: the car goes by, and what it loses goes into the other one.
+      const by = slip > 0 && box && body.box && body.breakSpeed === undefined
+        ? slipPast(world, { x: metX, z: metZ, heading, hl: dimensions.halfLength, hw: dimensions.halfWidth }, vx - body.vx, vz - body.vz, nx, nz, slip, colY, topY, NO_CIRCLES, ref, { x: body.x, z: body.z, ...body.box }) : null;
+      if (by) {
+        x = by.x;
+        z = by.z;
+        const ux = vx - body.vx, uz = vz - body.vz, sx = -uz * by.side, sz = ux * by.side;
+        const lost = SLIP.cost * by.by, aside = SLIP.aside * by.by;
+        const jx = sx * aside - ux * lost, jz = sz * aside - uz * lost;
+        vx += jx;
+        vz += jz;
+        const u = Math.sqrt(sx * sx + sz * sz), jn = u * aside, dv = Math.sqrt(jx * jx + jz * jz);
+        if (dv > impact) {
+          impact = dv;
+          impactPerson = false;
+        }
+        impactSin = Math.min(impactSin, RACE_CONTACT.glancingSin / 2);
+        if (!hit) contacts.push({ key: body.key, j: jn * CAR.mass, nx: sx / u, nz: sz / u, jt: u * lost * CAR.mass, tx: -ux / u, tz: -uz / u, x: box!.x, z: box!.z, speed: dv, bx: body.x, bz: body.z });
+        continue;
+      }
       const bv = hit ? bodyAfter(body, hit) : body;
       const rvx = vx - bv.vx;
       const rvz = vz - bv.vz;

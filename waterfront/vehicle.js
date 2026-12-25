@@ -13,6 +13,8 @@ import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
+import { createDents } from './wrecks/dents.mjs';
+import { dentPaint, dentUniforms, setDents } from './wrecks/dent-shader.js';
 import { fitHeadlight } from './taxi-lighting/lens.js';
 import { setShadeWeather, skyShadeOn, skyShadeQuad } from './car-finish/sky-shade.mjs';
 import { headPools, setOwnPool, setPoolWeather } from './night-lights/head-pools.mjs';
@@ -161,6 +163,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const paints = [];
   // Marks a hit leaves in the paint (car-finish/scuffs.mjs; race/index.js adds them), read by the paint's shader.
   const scuffs = body.userData.scuffs = createScuffs(SCUFFS), scuffed = scuffUniforms();
+  // Bent metal from a big crash (wrecks/ adds it).
+  const dents = body.userData.dents = createDents(), dented = dentUniforms();
   // Lamp points come from the model when it carries them (cab.extras.lampPoints, right side, model frame).
   // The old numbers are the fallback, so a cab without them still works. A sports car brings its own.
   const lampPoints = (!ride && convertible && cabNode.userData.lampPoints) || {};
@@ -189,6 +193,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       material.clearcoat = 0.87;
       material.clearcoatRoughness = 0.12;
       if (ride?.paint) Object.assign(material, ride.paint.finish);
+      if (!material.map) body.userData.paintColor = '#' + material.color.getHexString(); // (for the parts that fly off)
+      dentPaint(material, dented);
       streetShine(material, scuffed, ride?.paint?.street);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
@@ -352,6 +358,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
         scuffed.fcToCar.value.copy(body.matrixWorld).invert();
       }
       scuffed.fcScuff.value.forEach((v, i) => { const k = scuffs.list[i]; if (k) v.set(k.x, k.y, k.z, k.w); else v.w = 0; });
+      setDents(dented, dents, body);
       placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift);
     },
   };

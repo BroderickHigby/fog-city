@@ -88,6 +88,9 @@ export function holdStanding(car, input, limits, traction, dt) {
   return { ...car, lateral: Math.sign(car.lateral) * Math.max(0, Math.abs(car.lateral) - less) };
 }
 
+/** The player's car slides past a corner it catches by at most this much sideways, m (reference-driving.ts `slip`): half of half its width. */
+const SLIP_M = .48;
+
 /**
  * The car and its springs one tick on: the sim's car step with these limits, then soft-ground
  * drag and the suspension. Returns { car, suspension, advanced } (`advanced`: the sim's car
@@ -102,7 +105,7 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   const raceRules = Boolean(limits?.race) && !player;
   const before = car;
   const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
-  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits, rideSurface), controls, limits, suspension.traction, dt);
+  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, player && limits ? { ...limits, slip: SLIP_M } : limits, rideSurface), controls, limits, suspension.traction, dt);
   // (the ground itself, for the flight, the landing and a rollover: a truck's ramp too)
   const ground = (x, z) => { const h = surfaceHeight(world, x, z, car.y + ROOF_STEP_M); return rideSurface ? rideSurface({ h, slopeF: 0, slopeR: 0 }, x, z, car.heading, car.y).h : h; };
   const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, { ground, player, closed: Boolean(dimensions) });
