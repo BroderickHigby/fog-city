@@ -19,7 +19,9 @@ function sheet([w, h, d], cells, bend, bare = false) {
   g.computeVertexNormals();
   return g;
 }
-const fold = (x, z) => .5 * Math.sin(x * 5.1 + z * 3.7) + .3 * Math.sin(x * 9.3 - z * 7.9 + 1);
+// (creases, not waves: a sharp fold here and there on a sheet that is nearly flat)
+const crease = (v) => 1 - Math.min(1, Math.abs(v) * 2.6);
+const fold = (x, z) => .75 * crease(x + .6 * z - .3) - .6 * crease(z - .5 * x + .45) + .12 * Math.sin(x * 9.3 - z * 7.9 + 1);
 const SHAPES = {
   // (a bumper wraps round both corners and hangs bent on one side)
   bumper: () => sheet(KINDS.bumper.size, [16, 3, 2], (x, y, z) => [0, .05 * fold(x, y * 6) + .07 * Math.max(0, x) ** 2, .26 * Math.abs(x) ** 4 + .05 * fold(x * 1.4, y * 8)]),

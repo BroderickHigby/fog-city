@@ -1,6 +1,7 @@
 // Big crashes: the parts that fly off (parts.mjs), the bent metal on the player's car (dents.mjs) and the slow-motion
 // moment (slow.mjs), put together for main.js. For show only: it reads the car and its contacts, and changes neither.
 import { hitClosing } from '../race/car-step.mjs';
+import { collisionDv } from '../contact-effects/jolt.mjs';
 import { hitBetween } from '../car-finish/scuffs.mjs';
 import { createParts, PARTS } from './parts.mjs';
 import { createPartsView } from './parts-view.js';
@@ -22,7 +23,8 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
       parts.step(dt);
       const dents = body?.userData.dents;
       if (dents?.list.length && Math.hypot(advanced.x - before.x, advanced.z - before.z) > MOVED) dents.list.length = 0;
-      const speed = hitClosing(before, advanced, contacts);
+      // (the change in his speed too: the sim counts no second hit within half a second, and a wall behind a tree is one)
+      const speed = Math.max(hitClosing(before, advanced, contacts), Math.hypot(...collisionDv(before, advanced, contacts)));
       if (speed > 1) {
         const hit = hitBetween(before, { ...advanced, impactSpeed: Math.max(speed, 1.01) });
         if (hit) {

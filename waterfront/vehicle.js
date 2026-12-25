@@ -193,7 +193,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       material.clearcoat = 0.87;
       material.clearcoatRoughness = 0.12;
       if (ride?.paint) Object.assign(material, ride.paint.finish);
-      if (!material.map) body.userData.paintColor = () => '#' + material.color.getHexString(); // (for the parts that fly off)
+      body.userData.paintColor = () => (material.map ? (ride ? '#d9531c' : '#eceae4') : '#' + material.color.getHexString()); // (for the parts that fly off)
       dentPaint(material, dented);
       streetShine(material, scuffed, ride?.paint?.street);
     }
