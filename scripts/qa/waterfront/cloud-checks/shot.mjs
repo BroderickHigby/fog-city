@@ -1,0 +1,11 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await b.newPage({ viewport: { width: 800, height: 500 } }); const bad = [];
+page.on('pageerror', e => bad.push(e.message)); page.on('console', m => m.type() === 'error' && bad.push(m.text()));
+await page.goto('http://127.0.0.1:4191/?view=ferry&perf=1&weather=clear&quality=medium');
+await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
+await page.waitForTimeout(25000); await page.screenshot({ path: '/tmp/w/menu.png' });
+await page.evaluate(() => document.getElementById('tour').click());
+await page.waitForFunction(() => window.__waterfront.info().mode !== 'intro', null, { timeout: 200000 });
+await page.waitForTimeout(20000); await page.screenshot({ path: '/tmp/w/tour.png' });
+console.log(JSON.stringify(bad.slice(0, 6))); await b.close();

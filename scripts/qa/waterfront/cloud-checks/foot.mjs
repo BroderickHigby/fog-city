@@ -1,0 +1,22 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await b.newPage({ viewport: { width: 640, height: 400 } }); const bad = []; page.on('pageerror', e => bad.push(e.stack.slice(0, 400))); page.on('console', m => ['error', 'warning'].includes(m.type()) && bad.push(m.text().slice(0, 300)));
+await page.addInitScript(() => { const P = WebGL2RenderingContext.prototype, at = new WeakMap(), ge = P.getExtension, gp = P.getProgramParameter, lp = P.linkProgram;
+  P.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 0x91B1 } : ge.call(this, n); };
+  P.getProgramParameter = function (p, k) { return k === 0x91B1 ? performance.now() - (at.get(p) ?? 0) > 120 : gp.call(this, p, k); };
+  P.linkProgram = function (p) { at.set(p, performance.now()); return lp.call(this, p); }; });
+await page.goto('http://127.0.0.1:4191/?view=ferry&perf=1&weather=clear&quality=' + (process.argv[3] ?? 'medium') + '&opening=0' + (process.argv[2] ?? ''));
+await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
+await page.waitForTimeout(8000); await page.evaluate(() => (document.getElementById('drive') ?? document.getElementById('tour')).click());
+await page.waitForFunction(() => window.__waterfront.info().mode !== 'intro', null, { timeout: 250000 });
+await page.evaluate(() => window.__waterfront.placeCar);
+
+const hits = async (tag) => { return; console.log(tag, await page.evaluate(() => { const { scene, camera, T } = window.__dbg; const r = new T.Raycaster(); const out = [];
+  for (const y of [-.95, -.7, -.45, -.3]) { r.setFromCamera(new T.Vector2(.1, y), camera); const list = [];
+    scene.traverseVisible((o) => { if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh || !o.geometry?.attributes?.position) return; const h = []; try { o.raycast(r, h); } catch {} if (h.length) list.push([+h[0].distance.toFixed(1), (o.parent?.name || '') + '/' + (o.name || o.material?.name || o.material?.type), +h[0].point.y.toFixed(2), o.material?.transparent ? 't' : '']); });
+    out.push(y + ': ' + list.sort((a, b) => a[0] - b[0]).slice(0, 5).map(x => x.join(' ')).join(' | ')); } return '\n' + out.join('\n'); })); };
+const st = () => page.evaluate(() => { const i = window.__waterfront.info(); return JSON.stringify({ mode: i.mode,  eye: i.camera, air: (({ready,shaderGate:g})=>({near:ready?.near,tiles:ready?.tiles,q:g?.skipped,pace:g?.pace,sh:g?.shadows}))(window.__airPerf.info()), w: i.walking && { x: i.walking.x?.toFixed(1), z: i.walking.z?.toFixed(1), s: i.walking.speed }, car: [i.car.x | 0, i.car.z | 0, +i.car.speed.toFixed(1)] }); });
+await page.keyboard.down('ArrowUp'); await page.waitForTimeout(25000); await page.keyboard.down('n'); await page.waitForTimeout(9000); await page.screenshot({ path: '/tmp/w/boost.png', timeout: 200000 }); await page.keyboard.up('n'); await page.keyboard.up('ArrowUp'); console.log(await st());
+await page.keyboard.press('f', { delay: 1500 }); await page.waitForTimeout(6000); console.log(await st()); await page.screenshot({ path: '/tmp/w/foot1.png', timeout: 200000 });
+for (const n of ['a','b','c']) { await page.waitForTimeout(4000); await page.screenshot({ path: `/tmp/w/s-${n}.png`, timeout: 200000 }); await hits(n); } await page.keyboard.down('w'); await page.waitForTimeout(20000); console.log(await st()); await page.screenshot({ path: '/tmp/w/foot2' + (process.argv[2] ? 'b' : '') + '.png', timeout: 200000 }); await page.keyboard.up('w');
+await hits('foot2'); await page.waitForTimeout(5000); await page.screenshot({ path: '/tmp/w/foot3' + (process.argv[2] ? 'b' : '') + '.png', timeout: 200000 }); console.log(JSON.stringify(await page.evaluate(() => { const g = window.__airPerf.info().shaderGate; return [g.pace, g.shadows, g.timedOut, g.skipped]; }))); console.log(JSON.stringify(bad.slice(0, 8))); await b.close();
