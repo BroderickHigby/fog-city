@@ -1,0 +1,47 @@
+// Objects of the survey stand on the sidewalk, not in it. Run: node --test waterfront/street-fixes/paving-height.spec-node.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { prepareWorld, prepareStreetDetail } from '../world.mjs';
+import { makeCurbs, stoneTopIn } from '../curbs.mjs';
+import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
+import { meshGroundHeight } from '../../src/sim/world.ts';
+import { createPavingHeight } from './paving-height.mjs';
+
+const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
+const { route, world, roads } = prepareWorld(read('world.colliders.bin'), file('roads'), file('boundary'));
+const { markings, signs } = prepareStreetDetail({ markings: file('street-markings'), furniture: file('street-furniture'), signs: file('street-signs') });
+const curbs = makeCurbs(route, roads, world), hood = createNeighborhoodCurbs(roads, world, { route, markings });
+const ground = (x, z) => meshGroundHeight(world, x, z);
+const routeTop = (x, z) => stoneTopIn(curbs.segments.filter((s) => Math.hypot(s.a.x - x, s.a.z - z) < 12), x, z);
+
+test('a sign on a sidewalk stands on its top, also where the cab has not been', () => {
+  const standing = createPavingHeight(ground, [routeTop, hood.plannedStoneTop]);
+  const near = signs.curb.filter((s) => { const p = route.nearest(s.x, s.z); return p.dist < 60; });
+  let raised = 0;
+  for (const s of near) {
+    const lift = standing(s.x, s.z) - ground(s.x, s.z);
+    assert(lift === 0 || (lift > 0.3 && lift < 0.55), `sign ${s.id} stands ${lift.toFixed(2)} m over the terrain`);
+    if (lift > 0) raised++;
+  }
+  assert(near.length > 100 && raised > near.length * 0.6, `${raised} of ${near.length} signs stand on a sidewalk`);
+  assert.equal(hood.liveChunks().length, 0, 'asking for a height puts no chunk in the scene');
+});
+
+test('a chunk asked for ahead goes live as the same stone, made once', () => {
+  const stream = createNeighborhoodCurbs(roads, world, { route, markings }), plain = createNeighborhoodCurbs(roads, world, { route, markings });
+  const at = signs.curb.find((s) => route.nearest(s.x, s.z).dist > 80 && route.nearest(s.x, s.z).dist < 200 && plain.plannedStoneTop(s.x, s.z) !== null);
+  const top = stream.plannedStoneTop(at.x, at.z), car = { x: at.x, z: at.z, heading: 0, speed: 0, lateral: 0 };
+  stream.prime(car); plain.prime(car);
+  assert.equal(stream.stoneTop(at.x, at.z), top);
+  const key = (c) => [c.key, c.segments.length, c.segments.map((s) => s.a.y).join()];
+  assert.deepEqual(stream.liveChunks().map(key).sort(), plain.liveChunks().map(key).sort());
+});
+
+test('the first paved surface that answers stands, and each place is worked out once', () => {
+  let asked = 0;
+  const h = createPavingHeight(() => 1, [() => { asked++; return null; }, (x) => (x > 0 ? 2 : null), () => 3]);
+  assert.deepEqual([h(1, 0), h(-1, 0), h(1, 0)], [2, 3, 2]);
+  assert.equal(asked, 2);
+  assert.equal(createPavingHeight(() => 1, [() => undefined])(0, 0), 1);
+});

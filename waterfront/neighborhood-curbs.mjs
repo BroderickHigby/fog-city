@@ -410,6 +410,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
       edges:[...new Set(segments.map(s=>s.edge))],geometry(){return curbGeometry(this.segments);}};
   }
 
+  /** Chunks made ahead of their turn (plannedAround); one of these goes live without being made again. */
+  const plannedChunks=new Map();
   function activate(rec){
     for(const seg of rec.chunk.segments){
       const {a,b}=seg,r=seg.width+.3,box=[Math.min(a.x,b.x)-r,Math.min(a.z,b.z)-r,Math.max(a.x,b.x)+r,Math.max(a.z,b.z)+r];
@@ -419,7 +421,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     rec.active=true;liveSegments+=rec.chunk.segments.length;
   }
   function load(cx,cz){
-    const chunk=generate(cx,cz),rec={chunk,handle:null,active:false,cells:new Set()};
+    const planned=chunkKey(cx,cz),chunk=plannedChunks.get(planned)??generate(cx,cz),rec={chunk,handle:null,active:false,cells:new Set()};
+    plannedChunks.delete(planned);
     counters.generated++;counters.candidates+=chunk.tally.candidates;counters.peakChunkMs=Math.max(counters.peakChunkMs,chunk.ms);
     live.set(chunk.key,rec);
     if(chunk.segments.length){
@@ -544,11 +547,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
       }
     return true;
   }
-  // Dispatch can inspect a distant drop-off without changing the visible chunks.
-  const plannedChunks = new Map();
-  function plannedContact(x,z) {
-    if (ready(x,z)) return contact(x,z);
-    let height=0;
+  // Dispatch can inspect a distant drop-off, and a tree or a sign its sidewalk, without changing the visible chunks.
+  function plannedAround(x,z,read) {
     for(let cx=Math.floor((x-CURB_REACH_M)/CHUNK_M);cx<=Math.floor((x+CURB_REACH_M)/CHUNK_M);cx++){
       for(let cz=Math.floor((z-CURB_REACH_M)/CHUNK_M);cz<=Math.floor((z+CURB_REACH_M)/CHUNK_M);cz++){
         const id=chunkKey(cx,cz);
@@ -558,13 +558,24 @@ export function createNeighborhoodCurbs(roads,world,options={}){
           if(plannedChunks.size>=24)plannedChunks.delete(plannedChunks.keys().next().value);
           plannedChunks.set(id,chunk);
         }
-        height=Math.max(height,binHeight(chunk.segments,x,z));
+        read(chunk.segments);
       }
     }
+  }
+  function plannedContact(x,z) {
+    if (ready(x,z)) return contact(x,z);
+    let height=0;
+    plannedAround(x,z,segments=>{height=Math.max(height,binHeight(segments,x,z));});
     return height;
   }
+  /** The top of the sidewalk at a place whose chunk need not be live, or null: where a street tree or a sign stands. */
+  function plannedStoneTop(x,z) {
+    let top=null;
+    plannedAround(x,z,segments=>{const y=stoneTopIn(segments,x,z);if(y!==null&&(top===null||y>top))top=y;});
+    return top;
+  }
   return {
-    update,prime,reset,dispose,contact,ready,plannedContact,refreshMarkings,
+    update,prime,reset,dispose,contact,ready,plannedContact,plannedStoneTop,refreshMarkings,
     stoneTop:(x,z)=>stoneTopIn(cells.get(curbCellKey(x,z)),x,z),
     /** Route curbs and side-street curbs as one contact: (x, z) => the higher strip. */
     contactWith:routeContact=>(x,z)=>Math.max(routeContact(x,z),contact(x,z)),

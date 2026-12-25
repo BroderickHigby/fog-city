@@ -205,6 +205,8 @@ export function createStreetLife(parent, options = {}) {
   const degree = new Map();
   for (const e of roads.edges ?? []) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   const ground = options.ground ?? (() => 0);
+  /** What its trees stand on: the sidewalk where one is drawn. */
+  const standing = options.standing ?? ground;
   const groundReady = options.groundReady ?? (() => true);
   let occupied = options.occupied ?? null;
   // Kerb cars keep out of buildings and off the water: the tile colliders (Map tileId -> { buildings }) give
@@ -459,7 +461,7 @@ export function createStreetLife(parent, options = {}) {
       if (Math.hypot(t.box[0] + 250 - cx, t.box[1] + 250 - cz) > TREE_RADIUS + 360) continue;
       for (const tr of t.trees) if (Math.hypot(tr[1] - cx, tr[2] - cz) < TREE_RADIUS) list.push(tr);
     }
-    const placements = foliagePlacements(list, AIR_TREE_CLASSES, ground);
+    const placements = foliagePlacements(list, AIR_TREE_CLASSES, standing);
     foliage.setPlacements('street-life', placements);
     shown.trees = placements.length;
     treeX = cx; treeZ = cz; treesDirty = false;

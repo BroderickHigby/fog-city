@@ -121,7 +121,7 @@ function fixtureEmission(style) {
     polygonOffset:true,polygonOffsetFactor:-1,opacity:0});
 }
 
-export function createRoadside(scene, route, world, curbs, roads, knocks = null) {
+export function createRoadside(scene, route, world, curbs, roads, knocks = null, paving = () => null) {
   const fixtures = [], lamps = { mast: [], lantern: [], ferry: [] };
   const bySegment = new Map();
   const obstruction = (x, z, r) => {
@@ -295,7 +295,7 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
     const m4 = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), pos = new T.Vector3(), one = new T.Vector3(1, 1, 1);
     const fill = (parts, list) => {
       for (const inst of parts) {
-        list.forEach((p, i) => inst.setMatrixAt(i, m4.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw), one).multiply(inst.userData.local)));
+        list.forEach((p, i) => inst.setMatrixAt(i, m4.compose(pos.set(p.x, p.top ??= paving(p.x, p.z) ?? meshGroundHeight(world, p.x, p.z) ?? p.y, p.z), q.setFromAxisAngle(up, p.yaw), one).multiply(inst.userData.local)));
         inst.count = list.length;
         inst.visible = list.length > 0;
         inst.instanceMatrix.needsUpdate = true;
