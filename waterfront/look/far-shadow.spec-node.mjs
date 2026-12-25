@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CELL, PASSES, FAR_SHADOW_GLSL, sunStep, sweepLine } from './far-shadow.js';
+import { CELL, PASSES, FAR_SHADOW_GLSL, createFarShadow, setCityMask, sunStep, sweepLine } from './far-shadow.js';
 import { lookSettings } from './settings.js';
 
 test('a step is one texel on its longer side and climbs with the sun', () => {
@@ -48,4 +48,28 @@ test('nothing is shaded twice: the shadow map keeps its box, the far city leaves
   assert.match(FAR_SHADOW_GLSL, /uCastNear/);
   const far = readFileSync(new URL('../far-city/shader.js', import.meta.url), 'utf8');
   assert.match(far, /fcFarCast > 0\.5 \) fcFarSunVis/);
+});
+
+test('nothing is drawn before the graphics program is made, and then one pass a frame', () => {
+  let made = false, target = null, asked = 0;
+  const drawn = [];
+  const renderer = {
+    extensions: { has: () => true }, getRenderTarget: () => target, setRenderTarget: (to) => { target = to; },
+    compile: () => { assert.ok(target, 'asked for with the picture it draws into'); asked++; },
+    properties: { get: () => ({ currentProgram: { isReady: () => made } }) },
+    render: () => drawn.push(target),
+  };
+  const shade = createFarShadow(renderer), sun = { x: 0.48, y: 0.6, z: 0.64 };
+  setCityMask({ isTexture: true, version: 1 });
+  for (let i = 0; i < 40; i++) assert.equal(shade.update(sun), null);
+  assert.equal(drawn.length, 0);
+  assert.equal(asked, 40);
+  assert.equal(target, null, 'the picture of the game is the target again');
+  made = true;
+  for (let i = 1; i < PASSES; i++) { assert.equal(shade.update(sun), null); assert.equal(drawn.length, i); }
+  const got = shade.update(sun);
+  assert.equal(got.texture, drawn.at(-1).texture);
+  shade.update(sun);
+  assert.equal(drawn.length, PASSES, 'once for this sun');
+  setCityMask(null); shade.dispose();
 });
