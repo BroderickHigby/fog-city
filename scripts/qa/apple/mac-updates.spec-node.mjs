@@ -6,11 +6,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, verify } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { checkLive } from '../../mac-app/check-live.mjs';
 import { appKeys, FOLDER, gameFiles, insideList, OLDEST_APP, privateKeyFrom, publicText, PURPOSE, siteVersion, writeSignedList } from '../../mac-app/game-list.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -60,6 +63,30 @@ test('the website signs its list, and the list has every file of the game with i
   await assert.rejects(asTheApp(generateKeyPairSync('ed25519').publicKey), /not signed/);
 });
 
+test('after a release: the check of the live website passes only for the right commit, key and files', async () => {
+  const { privateKey } = generateKeyPairSync('ed25519');
+  await writeSignedList(site, privateKey, { time: TIME });
+  const asked = [];
+  let wrong = '';
+  const server = http.createServer(async (request, response) => {
+    const { pathname, search } = new URL(request.url, 'http://local');
+    asked.push(pathname + search);
+    const bytes = await fs.readFile(path.join(site, pathname)).catch(() => null);
+    response.writeHead(bytes ? 200 : 404).end(pathname === wrong ? 'something else' : bytes);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const live = (revision, key = privateKey) => checkLive(`http://127.0.0.1:${server.address().port}/`, revision, { keys: [publicText(key)], patience: 0, pause: 0 });
+  try {
+    assert.deepEqual(await live(REVISION), { revision: REVISION, files: Object.keys(GAME).length, checked: Object.keys(GAME).length });
+    assert(asked.every((address) => address.includes('?')), 'Each address has a query of its own, so that no old copy on the way answers');
+    await assert.rejects(live('0'.repeat(40)), /does not name/);
+    await assert.rejects(live(REVISION, generateKeyPairSync('ed25519').privateKey), /not signed by a key/);
+    wrong = '/assets/game-a1b2c3.js';
+    await assert.rejects(live(REVISION), /is not the file of the list/);
+  } finally { server.close(); }
+});
+
 test('the list inside the app names the same files, with the commit and its time', async () => {
   const list = JSON.parse(await insideList(site, { time: TIME }));
   assert.deepEqual([list.revision, list.time], [REVISION, TIME]);
@@ -89,9 +116,42 @@ test('without the key a release makes no list, and a key that the app does not k
   assert.match(without.stdout, /MAC_UPDATE_KEY is not set/);
   const strange = run(generateKeyPairSync('ed25519').privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'));
   assert.notEqual(strange.status, 0);
-  assert.match(strange.stderr, /not the key that the app knows/);
+  assert.match(strange.stderr, /not a key that the app knows/);
   await assert.rejects(fs.access(path.join(site, FOLDER, 'version.txt')), 'No list in either case');
   assert.throws(() => privateKeyFrom(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64')), /Ed25519/);
+});
+
+test('the owner\'s script makes one key, shows only its public half, and never puts the private half where another program can see it', async () => {
+  // (a stand-in for each program that it calls: it notes its arguments and keeps what comes in, in files)
+  const bin = path.join(folder, 'bin'), kept = path.join(folder, 'keychain'), github = path.join(folder, 'github'), calls = path.join(folder, 'calls'), own = path.join(folder, 'own');
+  await fs.mkdir(bin);
+  await fs.mkdir(own);
+  await fs.copyFile(path.join(root, 'macos/make-update-key.command'), path.join(own, 'make-update-key.command'));
+  await fs.writeFile(path.join(bin, 'security'), `#!/bin/bash
+echo "security $*" >> '${calls}'
+if [[ $1 == -i ]]; then read -r line; echo "\${line##* }" > '${kept}'; else cat '${kept}' 2> /dev/null; fi`, { mode: 0o755 });
+  await fs.writeFile(path.join(bin, 'gh'), `#!/bin/bash
+echo "gh $*" >> '${calls}'
+if [[ $2 == list ]]; then [[ -e '${folder}/signed-out' ]] && { echo "no sign-in" >&2; exit 4; }; [[ -e '${github}' ]] && echo "MAC_UPDATE_KEY	today"; exit 0; fi
+cat > '${github}'`, { mode: 0o755 });
+  const run = () => spawnSync(path.join(own, 'make-update-key.command'), { encoding: 'utf8', env: { ...process.env, PATH: bin + ':' + process.env.PATH, FOG_CITY_REPOSITORY: 'example/none' } });
+  const first = run(), secret = (await fs.readFile(github, 'utf8')).trim();
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  const key = privateKeyFrom(secret);
+  assert.equal((await fs.readFile(kept, 'utf8')).trim(), secret, 'The keychain has the same key');
+  assert.equal((await fs.readFile(path.join(own, 'public-key.txt'), 'utf8')).trim(), publicText(key));
+  assert(first.stdout.includes(publicText(key)));
+  const again = run();
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.equal((await fs.readFile(github, 'utf8')).trim(), secret, 'A second run gives GitHub the same key');
+  for (const text of [await fs.readFile(calls, 'utf8'), first.stdout, first.stderr, again.stdout, again.stderr]) assert(!text.includes(secret), 'The private half shows nowhere');
+  assert.deepEqual((await fs.readdir(own)).sort(), ['make-update-key.command', 'public-key.txt']);
+  await fs.rm(kept);
+  const lost = run();
+  assert.notEqual(lost.status, 0, 'GitHub has a key and this Mac has not: it makes no second one');
+  assert.equal((await fs.readFile(github, 'utf8')).trim(), secret);
+  await fs.writeFile(path.join(folder, 'signed-out'), '');
+  assert.match(run().stdout, /gh auth login/);
 });
 
 test('the direct download knows the website, the keys, and is new enough for the game of today', async () => {

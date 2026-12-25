@@ -76,6 +76,15 @@ jobs:
           name: artifact-game-latency
           path: ${{ runner.temp }}/artifact-probe
           if-no-files-found: ignore
+      # The Mac app of fogcity.fun/mac gets this release by itself, from this list (macos/README.md, "The newest game").
+      # Before the next step, so that the list holds only files of this build. When it fails, the website goes on without the
+      # list, the Mac app keeps the game it has, and the last step of `live` is red.
+      - name: Sign the list of files for the Mac app
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          MAC_UPDATE_KEY: ${{ secrets.MAC_UPDATE_KEY }}
+        run: node scripts/mac-app/game-list.mjs "$RUNNER_TEMP/site"
       # (one release of main runs at a time, so the live site cannot change between this step and `publish`)
       - name: Keep the files of the last day's builds for pages that are still open
         run: node scripts/qa/waterfront/keep-old-builds.mjs "$RUNNER_TEMP/site" https://fogcity.fun/
@@ -211,3 +220,6 @@ jobs:
         with:
           name: public-game-latency
           path: ${{ runner.temp }}/public-probe
+      - name: The Mac app gets this release too
+        if: ${{ !cancelled() }}
+        run: node scripts/mac-app/check-live.mjs https://fogcity.fun/ "$GITHUB_SHA"

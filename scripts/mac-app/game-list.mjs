@@ -122,7 +122,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log('::notice title=Mac app::MAC_UPDATE_KEY is not set: the Mac app does not get this release.');
   } else {
     const key = privateKeyFrom(process.env.MAC_UPDATE_KEY);
-    assert((await appKeys()).includes(publicText(key)), 'MAC_UPDATE_KEY is not the key that the app knows (macos/Info.plist, FogCityUpdateKeys)');
+    assert((await appKeys()).includes(publicText(key)),
+      `MAC_UPDATE_KEY is not a key that the app knows. Its public half for macos/Info.plist, FogCityUpdateKeys: ${publicText(key)}`);
     const made = await writeSignedList(path.resolve(site), key, { time });
     console.log(`Mac app: signed game ${made.revision.slice(0, 7)}, ${made.files} files, ${(made.bytes / 1e6).toFixed(1)} MB (${made.list}).`);
   }
