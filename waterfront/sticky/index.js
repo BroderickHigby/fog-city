@@ -301,6 +301,18 @@ export function attachSticky(ctx) {
     return playSecond(missions, retry);
   }
   // ------------------------------------------------------------ the Presidio run
+  /**
+   * The player goes somewhere else by the city map (main.js letGo): the run and the shift end here, with no card, no note
+   * and no new rider. The shift's total counts.
+   */
+  function letGo() {
+    againUntil = 0; race.retryWith?.(null);
+    run = runOff(run); runFare = null;
+    if (shift.on) { document.body.classList.remove('sticky-shift'); store.shift(shift.cents, shift.fares.length); }
+    shift = createShift();
+    clearCard();
+    finishNote?.remove(); finishNote = null;
+  }
   function runFrame(g, onOpening, dt) {
     runT += dt;
     againFrame(g);
@@ -666,7 +678,8 @@ export function attachSticky(ctx) {
     if (!on && !farePanel.hidden) { farePanel.hidden = true; farePanel.dataset.key = ''; }
     const target = g.target, cur = shift.current;
     // (with a rider in the car, the whole ride, on the road and off it: goal-arrow.mjs. A pickup has its light and no arrow)
-    arrow.hidden = !(target && g.mode === 'driver' && (g.fare?.phase === 'drop' || g.fare?.parkRide)) || Boolean(card || mission || finishNote?.isConnected);
+    // (the point the player set on the map leads: its purple arrow stands here, playground/index.js)
+    arrow.hidden = document.body.classList.contains('pg-goal') || !(target && g.mode === 'driver' && (g.fare?.phase === 'drop' || g.fare?.parkRide)) || Boolean(card || mission || finishNote?.isConnected);
     if (!arrow.hidden) {
       const car = g.walking ?? g.car;
       const { bearing, metres: d } = goalDirection(target, car, g.view ?? car.heading);
@@ -714,7 +727,7 @@ export function attachSticky(ctx) {
     shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, row: shift.row, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },
     card: card?.dataset.kind ?? null, name, stalls, gaveUp: shift.gaveUp ?? 0, againMs: seen.againMs, firstFareMs: seen.firstFareMs, pickupDist: seen.pickupDist.slice(), store: store.read(),
     raceButton: !raceBtn.hidden, marker: next.hidden ? null : next.textContent }),
-    startOpening, beginShift, leaveRace,
+    startOpening, beginShift, leaveRace, letGo,
     /** The rides in a row behind the player: the next one's length and pay (short-rides.mjs). */
     row: () => (shift.on && !shift.done ? shift.row : 0),
     /** The player let the rider out: the shift ends without a card, and nobody new is called. */

@@ -9,6 +9,8 @@ const marinaPickup = 'Pick up on Marina Boulevard';
 const parkDrop = 'Drop off at Fort Point';
 // "Green in 5 s", behind the note of the drive when there is one (a shift's drop-off has none).
 export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');
+// The line of the map card for the player's own goal: the place and how far, in a straight line as the arrow points.
+const goalLine = ({ label, metres }) => label + ' · ' + formatDistance(metres);
 export function createInstruments(outbound, geography) {
   let route=outbound;
   function setRoute(next) {
@@ -34,7 +36,7 @@ export function createInstruments(outbound, geography) {
     const box = canvas.getBoundingClientRect(), button = document.getElementById('pg-open')?.getBoundingClientRect(), kx = canvas.width / box.width, ky = canvas.height / box.height;
     keep = button?.width && box.width ? [{ x0: (button.left - box.left) * kx, x1: (button.right - box.left) * kx, y0: (button.top - box.top) * ky, y1: (button.bottom - box.top) * ky }] : [];
   }
-  function drawMap(car, position, target, street = null) {
+  function drawMap(car, position, target, street = null, ownGoal = false) {
     const w = canvas.width,
       h = canvas.height,
       scale = 1.12,
@@ -46,8 +48,9 @@ export function createInstruments(outbound, geography) {
     ctx.scale(scale, scale);
     ctx.rotate(-heading);
     map.draw(ctx, car);
+    // (the player's own goal has its purple line over this map, playground/index.js: no second line then)
     ctx.beginPath();
-    const from = Math.max(0, position.s - 260),
+    const from = ownGoal ? Infinity : Math.max(0, position.s - 260),
       to = Math.min(route.length, position.s + 290);
     for (let s = from; s <= to; s += 3) {
       const p = route.at(s);
@@ -79,7 +82,8 @@ export function createInstruments(outbound, geography) {
     ctx.strokeStyle = '#16272b';
     ctx.stroke();
   }
-  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = false) {
+  /** `goal`: the point the player set on the city map, while it leads: { label, metres, bearing } (playground/index.js goal()). */
+  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = false, goal = null) {
     const s = pos.s,
       street = route.street(s);
     const detached = pos.dist > Math.max(25, street.width * 0.5 + 10);
@@ -135,8 +139,8 @@ export function createInstruments(outbound, geography) {
     else if (finished) note = 'Arrived at ' + destination;
     else if (fare?.phase === 'complete') note = 'Fare complete';
     else if (fare?.phase === 'expired') note = 'Fare expired';
-    else if (mode === 'autopilot') note = 'Driving you to the waypoint · steer to take over';
     else if (mode === 'tour') note = 'Riding along · steer to take over';
+    if (goal) { dir = goalLine(goal); arrow = mapArrow(goal.bearing); }
     if(signalWait && !(receipt && note)) note = greenNote(fare?.phase==='drop' ? note : '', signalWait);
     el('turn').textContent = arrow;
     el('street').textContent = here ?? place;
@@ -149,19 +153,19 @@ export function createInstruments(outbound, geography) {
     el('notice').classList.toggle('fare-receipt', Boolean(receipt && !target));
     el('notice').hidden = !note;
     el('notice').textContent = note;
-    drawMap(car, pos, target, here);
+    drawMap(car, pos, target, here, Boolean(goal));
   }
-  function walking(player, cab, canEnter, place) {
+  function walking(player, cab, canEnter, place, goal = null) {
     const distance = Math.hypot(player.x - cab.x, player.z - cab.z);
     el('place').textContent = place ?? map.placeAt(player);
-    el('direction').textContent = 'On foot';
+    el('direction').textContent = goal ? goalLine(goal) : 'On foot';
     const { here } = map.streets(player, false);
     el('street').textContent = here ?? el('place').textContent;
-    el('turn').textContent = '●';
+    el('turn').textContent = goal ? mapArrow(goal.bearing) : '●';
     el('notice').classList.remove('marina-pickup', 'park-drop', 'fare-receipt');
     el('notice').hidden = false;
     el('notice').textContent = canEnter ? withKey('Get back in', 'F') : 'Your car · ' + formatDistance(distance);
-    drawMap(player, route.nearest(player.x, player.z), cab, here);
+    drawMap(player, route.nearest(player.x, player.z), cab, here, Boolean(goal));
   }
   return { paint, walking, setRoute, placeAt: map.placeAt, districtAt: map.districtAt, refreshWorld: map.refresh, info: map.info };
 }

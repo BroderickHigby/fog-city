@@ -13,7 +13,7 @@
 // ahead and pays its share of the leg (no medal): the player chose to start there, and the rest of the leg is still a
 // fair test, but only a full leg is comparable for a medal and a best. Under 15 % of the leg it scores nothing. Still at
 // the grip on the turntable at the end, the next leg's run begins (a full one). Off the grip before the turntable (got
-// off, a menu choice or a race that took the player away, a reset of the line): no pay, a short note.
+// off, a menu choice or a race that took the player away, a reset of the line): no pay, and nothing said.
 //
 // The pay line is 'grip:<serial>' (the record keeps it owed until the wallet has it: a reload pays it once); the event
 // is ctx.emit('grip', { id, title, stops, score, cents, xp, leg, medal, full, letgos, letgoCount, bells, bellCount, hard }), once a
@@ -25,7 +25,7 @@
 import { LEGS, cornerName, legAt, legGoals } from './goals.mjs';
 import { createRun, endRun, lateSeconds, nextGoal, result, scoreNow, stepRun } from './run.mjs';
 import { PREFIX, createRecord } from './record.mjs';
-import { caption, controlsText, cueText, earlyLine, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
+import { caption, cueText, resultLine, resultTitle, scoreLine, tableText } from './text.mjs';
 import { createCard } from './card.js';
 import { createPage } from './page.js';
 import { money } from '../loops/ui.js';
@@ -91,10 +91,7 @@ export function attachGripman(ctx) {
     run.live = p.mode !== 'table'; // (a run that waits on its turntable is told of once the car rolls off)
     // (still at the grip after a leg: the next leg's run follows quietly; the result keeps the card and the notes)
     if (after?.car === tram.id && now - after.t < 3) return;
-    const L = LEGS[leg];
     say(p.mode === 'table' ? 'table' : run.full ? 'start' : 'pickup');
-    // (how to work the grip, until a first run is done: the card says the rest, with the key of each step)
-    if (record.totals().runs === 0) ctx.notes?.note?.({ label: 'Cable car', title: 'At the grip · ' + (run.full ? L.title : 'to ' + L.end), line: controlsText(touch()) + '.', kind: 'grip', tone: 'gold', glyph: '●', key: 'gripman', priority: 1, ms: 6000 });
   }
   function finish() {
     const r = result(run), L = LEGS[run.leg];
@@ -113,6 +110,7 @@ export function attachGripman(ctx) {
     ended++;
     record.flush();
   }
+  /** The player let go of the grip, or the line was set again: the run is over, and nothing is said of it. */
   function leave(why) {
     if (!run) return;
     const r0 = run;
@@ -122,7 +120,6 @@ export function attachGripman(ctx) {
     const r = result(r0);
     record.early({ serial: r0.serial, leg: r0.leg, served: r.served, called: r.called, moved: r.moved, letgos: r.letgos, bells: r.bells });
     voice.line = caption('early', r0.serial, voice.n++);
-    ctx.notes?.note?.({ label: 'Cable car', title: 'Run over · no pay', line: earlyLine(why), kind: 'grip', tone: 'blue', glyph: '·', key: 'gripman', priority: 0, ms: 4200 });
     last = { ...r, title: LEGS[r0.leg].title, early: true, why };
     shown = null;
     ended++;

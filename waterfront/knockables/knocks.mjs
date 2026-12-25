@@ -211,6 +211,7 @@ export function createKnocks({ floor = null, blocked = null, people = null } = {
   return {
     /** A source: { near(point, reach) => items }. */
     add(source) { sources.push(source); return source; },
+    remove(source) { const i = sources.indexOf(source); if (i >= 0) sources.splice(i, 1); },
     knocked: (key) => loose.has(key),
     /** A loose item's body (body.mjs: center of mass x, y, z, turn q, cy its height over the base), or null. */
     pose: (key) => loose.get(key) ?? null,
@@ -283,6 +284,8 @@ export function createKnocks({ floor = null, blocked = null, people = null } = {
         .sort((a, b) => a.d - b.d).slice(0, 12) : undefined;
       return { knocked, moving, standing, loose: [...loose].slice(-16).map(([key, s]) => ({ key, kind: s.kind, kg: s.kg, x: +s.x.toFixed(2), z: +s.z.toFixed(2), y: +(span(s)[0] - s.floor).toFixed(2), tilt: +tiltOf(s).toFixed(2), v: +Math.hypot(s.vx, s.vy, s.vz).toFixed(1), rest: s.rest })) };
     },
+    /** These are no longer in the street (a street event is over and takes its things along). */
+    forget(keys) { for (const key of keys) loose.delete(key); changes++; },
     reset() { loose.clear(); knocked = 0; changes++; },
   };
 }

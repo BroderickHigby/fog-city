@@ -147,7 +147,6 @@ export const LINES = Object.freeze({
   all: 'That\'s the whole view. I was right about most of it.',
   unpaid: 'A minute of sky. Bold. I kept the quarter.',
   few: 'Barely looked. I kept the quarter.',
-  left: 'You walked off. I kept the quarter.',
 });
 /** The same lines cut short for a phone's one line (a name is said as the name alone). */
 export const SHORT = Object.freeze({
@@ -162,7 +161,6 @@ export const SHORT = Object.freeze({
   all: 'That\'s the whole view.',
   unpaid: 'I kept the quarter.',
   few: 'I kept the quarter.',
-  left: 'I kept the quarter.',
 });
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A line with {name} (as said mid-sentence) and {Name} (at the start) filled in. */
@@ -228,7 +226,9 @@ function end(look, reason, out) {
   if (look.claim) stand(look, out);
   look.done = reason;
   const paid = pays(look);
-  const key = reason === 'left' ? 'left' : !paid ? (look.named.length ? 'few' : 'unpaid') : reason === 'all' ? 'all' : 'time';
+  // (whoever walks away hears nothing more)
+  if (reason === 'left') { out.push({ type: 'end', reason, paid }); return; }
+  const key = !paid ? (look.named.length ? 'few' : 'unpaid') : reason === 'all' ? 'all' : 'time';
   say(look, LINES[key], 'end', SHORT[key]);
   out.push({ type: 'end', reason, paid });
 }
@@ -323,7 +323,7 @@ export function lookResult(look) {
 
 /** The line for the end note: what was caught and missed, and one miss told right. */
 export function endLine(result) {
-  if (!result.paid) return result.reason === 'left' ? 'The viewer kept your quarter.' : 'Fewer than ' + NAMED_TO_PAY + ' names heard and none caught: no pay.';
+  if (!result.paid) return 'Fewer than ' + NAMED_TO_PAY + ' names heard and none caught: no pay.';
   const parts = [result.caught + ' caught', result.missed + ' missed'];
   if (result.falseFlags) parts.push(result.falseFlags + ' wrong flag' + (result.falseFlags > 1 ? 's' : ''));
   const miss = result.misses[0];

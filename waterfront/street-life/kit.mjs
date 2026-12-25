@@ -362,7 +362,7 @@ export const CAR_TYPES = Object.freeze([
   { id: 'suv', L: 4.75, W: 1.90, belt: 1.05, roof: 1.77, cab: [0.04, 0.08, 0.62, 0.72], nose: 0.08, tail: 0.03 },
   { id: 'pickup', L: 5.35, W: 2.0, belt: 1.12, roof: 1.72, cab: [0.40, 0.42, 0.62, 0.70], nose: 0.06, tail: 0.0, bed: true },
   { id: 'van', L: 5.0, W: 1.98, belt: 1.05, roof: 2.06, cab: [0.02, 0.03, 0.80, 0.88], nose: 0.06, tail: 0.02 },
-  { id: 'wagon', L: 4.6, W: 1.8, belt: 1.05, roof: 2.033, rack: 1.77, cab: [0.05, 0.10, 0.60, 0.70], nose: 0.1, tail: 0.04 },
+  { id: 'wagon', L: 4.6, W: 1.8, belt: 1.05, roof: 1.77, cab: [0.05, 0.10, 0.60, 0.70], nose: 0.1, tail: 0.04 },
 ]);
 
 /** A wheel: an octagonal tyre with a hub face, axis along x, centre (cx, r, cz). */
@@ -402,7 +402,7 @@ const axleOffset = t => t.L / 2 - Math.max(0.8, t.L * 0.17);
 /** A near car (about 150 triangles): body, glasshouse, wheels, lights. Paint = body. */
 export function carPiece(t) {
   const G = new Geo();
-  const L = t.L, W = t.W, hl = L / 2, hw = W / 2, sill = 0.36, belt = t.belt, roof = t.rack ?? t.roof;
+  const L = t.L, W = t.W, hl = L / 2, hw = W / 2, sill = 0.36, belt = t.belt, roof = t.roof;
   const z = (s) => -hl + s * L;
   // Lower body side profile (counter-clockwise from +x, z forward): sill, nose, hood, deck, tail.
   // Lower body to the shoulder line at full width, its bumper ends chamfered; then the upper body
@@ -439,15 +439,6 @@ export function carPiece(t) {
     const q = [[x, sill, -e], [x, sill, e], [x, sill + 0.13, e], [x, sill + 0.13, -e]];
     G.poly(sx > 0 ? q : [...q].reverse(), PLASTIC);
   }
-  if (t.rack) {
-    // The surf wagon has an SUV cabin, two crossbars and two surfboards.
-    for (const z of [-1.14, -.08])
-      G.quad([-.72,roof,z], [.72,roof,z], [.72,t.roof-.08,z], [-.72,t.roof-.08,z], PLASTIC);
-    for (const [x, a, b, color] of [[-.62, -1.81, .55, STUCCO], [.65, -1.98, .86, lin(0x6fd3cb)]]) {
-      G.quad([0,t.roof,b], [x,t.roof,b], [x,t.roof,a], [0,t.roof,a], color);
-      G.quad([x,t.roof,b], [x,t.roof-.1,b-.16], [x,t.roof-.1,a+.16], [x,t.roof,a], color);
-    }
-  }
   // Pickup bed walls.
   if (t.bed) {
     const zb0 = -hl + 0.05, zb1 = z(c0) - 0.05;
@@ -481,14 +472,13 @@ export function carFarPiece(t) {
   const hl = t.L / 2, hw = t.W / 2, z = (s) => -hl + s * t.L;
   for (const side of [-1, 1]) {
     const axle = side * axleOffset(t);
-    G.box(-hw, 0, axle - .31, hw, .36, axle + .31, TYRE, 0, t.rack ? 'tbkf' : side > 0 ? 'tbk' : 'tbf');
+    G.box(-hw, 0, axle - .31, hw, .36, axle + .31, TYRE, 0, t.id === 'wagon' ? 'tbkf' : side > 0 ? 'tbk' : 'tbf');
   }
   G.quad([-hw, .015, hl], [hw, .015, hl], [hw, .015, -hl], [-hw, .015, -hl], scale(TYRE, .9));
   prismX(G, [[-hl, 0.36], [hl, 0.36], [hl - t.nose * t.L, t.belt], [-hl, t.belt]], -hw, hw, WHITE, WHITE, 1, 1);
-  const roof = t.rack ?? t.roof;
+  const roof = t.roof;
   const cab = [[z(t.cab[0]), t.belt], [z(t.cab[3]), t.belt], [z(t.cab[2]), roof], [z(t.cab[1]), roof]];
   prismX(G, cab, -hw + 0.1, hw - 0.1, WHITE, CAR_GLASS, 0, 1, [1, 3]);
-  if (t.rack) G.box(-.62, roof, -1.98, .65, t.roof, .86, STUCCO, 0, 'bfk');
   return G;
 }
 

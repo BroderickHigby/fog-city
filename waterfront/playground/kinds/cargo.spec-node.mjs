@@ -227,7 +227,7 @@ test('six runs, each on streets with a local reason, in its own place, with a fa
     assert.equal(cityDistrict(c.start.x, c.start.z), CITY_ID[c.district] ?? c.district, c.id);
     near(c.start.heading, c.course.route.at(c.course.start).heading, 1e-9, c.id + ' faces along its route');
     assert.ok(c.course.length / c.par > 8 && c.course.length / c.par < 20, `${c.id}: par ${c.par} s for ${c.course.length.toFixed(0)} m`);
-    assert.equal(cargo.goal(c, 'card'), `Par ${parClock(c.par)} · gold: slosh under half`);
+    assert.equal(cargo.goal(c, 'card'), 'Gold: slosh under half');
     assert.equal(cargo.goal(c, 'map'), `Par ${parClock(c.par)} · ${miles(c.course.length)} mi`);
   }
   // (the brief: at least two in the west or the south of the city, beyond the race's streets)

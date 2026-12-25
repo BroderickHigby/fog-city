@@ -1,0 +1,262 @@
+// The missions' table, and one mission from its start card to its result, without a page: what starts one, what ends one, what it may
+// write and pay, and which one comes next. (The missions themselves are played on the real streets in their own specs.)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { makeIntersections } from '../intersections.mjs';
+import { createTraffic } from '../traffic.mjs';
+import { prepareStreetDetail, prepareWorld } from '../world.mjs';
+import { circleBlocked } from '../../src/sim/world.ts';
+import { ICONS } from './icons.mjs';
+import { createSpeaker, LINES, missionLines, SPEAKERS } from './lines.mjs';
+import { attachRowSpots, bestOffer, createRecord, nearestSpot, nextAfter } from './offers.mjs';
+import { createRun, RUN } from './run.mjs';
+import { createStarts, STARTS } from './starts.mjs';
+import { LIMITS, MISSIONS, ringRoom } from './table.mjs';
+
+const DT = 1 / 60, tick = () => new Promise((done) => setTimeout(done, 0));
+
+// ---------------------------------------------------------------- what is said out loud
+test('every spoken line is short and has somebody who says it, and the radio can call out every mission', () => {
+  for (const r of MISSIONS) assert.equal(LINES[r.id]?.call?.[0], 'Bay FM', r.id + ' has a call');
+  const all = missionLines();
+  assert.equal(new Set(all.map((l) => l.who + '|' + l.text)).size, all.length, 'no line twice');
+  for (const l of all) {
+    assert.ok(l.who in SPEAKERS, l.who); assert.ok(MISSIONS.some((r) => r.id === l.mission), l.mission);
+    assert.ok(l.text.split(/\s+/).length <= 12, l.text); assert.match(l.text, /[.!?]$/);
+    assert.doesNotMatch(l.text, /[0-9]|\b(km|kilomet|meters?|metres?|kill|shoot|die)\b/i, 'numbers are words, and nobody is hurt');
+  }
+});
+test('one speaks at a time: the first and the last words cut in, the others are left out; without a recording nobody speaks', () => {
+  const heard = [], speaker = createSpeaker((voice, text) => { heard.push(voice + ': ' + text); return true; }, () => 'b');
+  assert.equal(speaker.say('getaway', 'call'), true); assert.match(heard[0], /^bayfm-b: /);
+  assert.equal(speaker.say('getaway', 'beside'), false, 'the host is still speaking');
+  assert.equal(speaker.say('getaway', 'in'), true); assert.match(heard[1], /^passenger: Drive! Drive! Drive!$/);
+  speaker.step(9);
+  assert.equal(speaker.say('getaway', 'beside'), true); speaker.step(9);
+  assert.equal(speaker.say('getaway', 'beside'), true); assert.notEqual(heard[2], heard[3], 'they take turns');
+  assert.equal(speaker.say('getaway', 'no-such-moment'), false); assert.equal(speaker.say('nothing', 'call'), false);
+  assert.equal(heard.length, 4);
+  let asked = 0; const mute = createSpeaker(() => { asked++; return false; });
+  assert.equal(mute.say('bomb', 'slow'), false); assert.equal(mute.say('bomb', 'slow'), false); assert.equal(asked, 2, 'what was not heard does not keep others from speaking');
+});
+
+// ---------------------------------------------------------------- the table
+test('every row is easy to read: a name, a goal of at most eight words, a place', () => {
+  assert.ok(MISSIONS.length >= 1);
+  assert.equal(new Set(MISSIONS.map((r) => r.id)).size, MISSIONS.length, 'one row each');
+  for (const r of MISSIONS) {
+    assert.match(r.id, /^[a-z][a-z0-9-]*$/);
+    assert.ok(r.name.length <= LIMITS.name, r.name); assert.ok(r.goal.length <= LIMITS.goal, r.goal);
+    assert.ok(r.goal.split(/\s+/).length <= LIMITS.words, r.goal);
+    assert.ok((r.go ?? '').length <= LIMITS.go); assert.match(r.color, /^#[0-9a-f]{6}$/);
+    assert.ok(ICONS[r.icon], 'its sign: ' + r.icon); assert.ok(r.pay > 0 && r.pay <= 1000);
+    assert.ok(r.guns === undefined || r.guns === true, 'the ray gun only where the row says so');
+    assert.ok(r.spots.length); assert.equal(typeof r.load, 'function');
+    for (const s of r.spots) { assert.ok(s.place && s.place.length <= LIMITS.place, s.place); assert.ok([s.x, s.z, s.heading].every(Number.isFinite)); }
+    // (feet and miles, never meters; nobody is hurt in any of them)
+    assert.doesNotMatch(r.name + ' ' + r.goal, /\b(km|kilomet|meters?|metres?|kill|shoot|die)\b/i);
+  }
+});
+
+test('every mission starts on a street with room, and no car is parked on its ring', () => {
+  const read = (f) => readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), json = (f) => JSON.parse(read(f));
+  const { route, world, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
+  const { furniture, markings } = prepareStreetDetail({ furniture: json('street-furniture.json'), markings: json('street-markings.json'), signs: json('street-signs.json') });
+  const traffic = createTraffic(world, route, roads, makeIntersections(roads, json('signals.json'), markings, furniture), { ambientCars: 0 });
+  for (const p of attachRowSpots(MISSIONS)) {
+    const name = p.id + ' ' + p.place;
+    assert.ok(!circleBlocked(world, p.x, p.z, 1.6), name + ': clear of walls');
+    assert.ok(traffic.wayAt(p.x, p.z, p.heading, 14), name + ': along a street, the way its traffic goes');
+    for (let m = 2; m <= 24; m += 2) assert.ok(!circleBlocked(world, p.x + Math.sin(p.heading) * m, p.z - Math.cos(p.heading) * m, 1), name + ': ' + m + ' m ahead is free');
+  }
+  const kept = ringRoom();
+  assert.equal(kept.length, MISSIONS.reduce((n, r) => n + r.spots.length, 0));
+  assert.ok(kept.every((k) => k.r >= 6));
+});
+
+// ---------------------------------------------------------------- a mission, from its start card to its result
+/** A run with a screen that remembers, and a mission whose steps the test writes. */
+function stage(file, more = {}) {
+  const seen = [], told = [], paid = [], dropped = [];
+  const put = (what) => (...args) => { seen.push([what, ...args]); };
+  const hud = Object.fromEntries(['card', 'go', 'goal', 'live', 'bar', 'signs', 'target', 'flash', 'over', 'result', 'clear'].map((k) => [k, put(k)]));
+  const run = createRun({ hud, warn() {}, told: (e) => told.push(e), done: (row, out, from) => { paid.push({ id: row.id, cents: out.cents, from }); return {}; },
+    street: { env: () => ({}), along: (a, b) => b, drop: (me) => dropped.push(me.row.id), chase: () => ({ end() { dropped.push('chase'); } }) } });
+  const row = { id: 'test', name: 'Test', goal: 'Do it!', pay: 100, color: '#ffffff', icon: 'getaway', spots: [{ x: 0, z: 0, heading: 0, place: 'Here' }], load: async () => file, ...more };
+  return { run, row, seen, told, paid, dropped, count: (what) => seen.filter((s) => s[0] === what).length };
+}
+const still = { x: 0, y: 0, z: 0, heading: 0, speed: 0 };
+const go = (run, seconds, car = still) => { for (let i = 0; i < Math.round(seconds / DT); i++) run.step(1, car, car, null, {}); };
+
+test('the start card holds the car, GO lets it go, and the result comes after the end was seen', async () => {
+  const steps = []; let ends = 0, m = null;
+  const s = stage({ start(hands) { m = hands; return { step: (dt, f) => { steps.push(f.t); if (f.t >= 2 && !f.over) m.finish({ title: 'Done!', stars: 3, cash: 250, line: 'One line' }); }, end() { ends++; } }; } });
+  s.run.begin(s.row, 0, { from: 'ring' });
+  await tick();
+  assert.equal(s.run.live(), 'test'); assert.equal(s.run.holds(), true);
+  assert.deepEqual(s.told[0], { type: 'start', id: 'test', from: 'ring', retry: false });
+  go(s.run, RUN.cardS - 0.05); assert.equal(s.count('go'), 0); assert.ok(steps.length && steps.every((t) => t < 0), 'it builds its scene under the card');
+  go(s.run, 0.1); assert.equal(s.count('go'), 1); assert.equal(s.run.holds(), false, 'the player drives');
+  go(s.run, 2.1); assert.equal(s.run.phase(), 'over'); assert.equal(s.count('result'), 0); assert.equal(s.paid.length, 0);
+  go(s.run, RUN.tailS + 0.05); assert.equal(s.run.phase(), 'result'); assert.equal(s.run.holds(), true); assert.equal(s.count('result'), 1);
+  assert.deepEqual(s.paid, [{ id: 'test', cents: 10000, from: 'ring' }], 'never more than the row says');
+  assert.deepEqual([s.told[1].type, s.told[1].stars, s.told[1].cash], ['finish', 3, 100]);
+  go(s.run, 1); assert.equal(s.paid.length, 1, 'paid once');
+  s.run.close('close'); s.run.close('close');
+  assert.equal(ends, 1, 'ended once'); assert.equal(s.run.live(), null); assert.deepEqual(s.dropped, ['test']); assert.equal(s.told.length, 2, 'closing the result is no cancel');
+});
+
+test('Stop ends it at once, at any time, and it costs nothing', async () => {
+  for (const at of [0.5, 3, 5]) {
+    let ended = null, m = null;
+    const s = stage({ start(hands) { m = hands; hands.chase(); return { step() {}, end(why) { ended = why; } }; } });
+    s.run.begin(s.row); await tick(); go(s.run, at);
+    assert.equal(s.run.close('cancel'), true);
+    assert.equal(ended, 'cancel'); assert.equal(s.paid.length, 0); assert.equal(s.count('result'), 0); assert.equal(s.run.holds(), false);
+    assert.deepEqual(s.dropped, ['chase', 'test'], 'its cars go, and the street is as before');
+    assert.equal(s.told.at(-1).type, 'cancel');
+    const n = s.seen.length; m.flash('Late'); m.finish({ cash: 50 }); assert.equal(s.seen.length, n, 'one that has ended writes nothing');
+  }
+});
+
+test('one press ends it at once; one that is won already goes on to its result, and is paid', async () => {
+  let m = null;
+  const s = stage({ start(hands) { m = hands; return { step() {} }; } });
+  s.run.begin(s.row); await tick(); go(s.run, 1);
+  assert.equal(s.run.leave(), true); assert.equal(s.run.live(), null, 'under its start card'); assert.equal(s.told.at(-1).type, 'cancel');
+  s.run.begin(s.row); await tick(); go(s.run, 4); s.run.leave(); assert.equal(s.run.live(), null, 'on the way'); assert.equal(s.paid.length, 0); assert.equal(s.count('result'), 0, 'and no card about it');
+  s.run.begin(s.row); await tick(); go(s.run, 4); m.finish({ cash: 50, stars: 2 }); s.run.leave(); go(s.run, 0.1);
+  assert.equal(s.run.phase(), 'result', 'the end is not waited for'); assert.deepEqual(s.paid.map((p) => p.cents), [5000]);
+  s.run.leave(); assert.equal(s.run.live(), null); assert.equal(s.told.at(-1).type, 'finish', 'closing the result takes nothing back');
+  assert.equal(s.run.leave(), false, 'nothing is on');
+});
+
+test('a car that still rolls comes to a stand before GO; the ten-minute loop\'s mission stops nothing and shows no card', async () => {
+  const s = stage({ start: () => ({ step() {} }) }), fast = { ...still, speed: 30 };
+  s.run.begin(s.row); await tick(); go(s.run, 4, fast); assert.equal(s.count('go'), 0, 'it waits');
+  go(s.run, 1.5); assert.equal(s.count('go'), 1);
+  s.run.close();
+  let m = null;
+  const l = stage({ start(hands, at) { m = hands; assert.equal(at.rolling, true); return { step() {} }; } });
+  l.run.begin(l.row, 0, { from: 'loop', rolling: true, pose: { x: 5, z: 6, heading: 1 } }); await tick();
+  assert.equal(l.run.holds(), false); go(l.run, RUN.cardS + 0.1, fast); assert.equal(l.count('go'), 1);
+  m.finish({ stars: 2, cash: 80 }); go(l.run, RUN.tailS + 0.1);
+  assert.equal(l.count('result'), 0); assert.equal(l.run.live(), null);
+  assert.deepEqual(l.told.at(-1), { type: 'finish', id: 'test', from: 'loop', stars: 2, cash: 80, cents: 8000, seconds: 0 });
+  assert.deepEqual(l.run.again().pose, { x: 5, z: 6, heading: 1, spot: 0, retry: false, stage: 0, rolling: true }, 'Retry: from where it began');
+});
+
+test('Retry plays from the part it was lost in; a mission that was won begins anew', async () => {
+  let m = null;
+  const s = stage({ start(hands) { m = hands; return { step() {} }; } });
+  s.run.begin(s.row); await tick(); go(s.run, 3); m.stage(2); m.fail({ title: 'Oh no' }); go(s.run, 2);
+  assert.equal(s.told.at(-1).type, 'fail'); assert.equal(s.paid[0].cents, 0); assert.equal(s.run.again().stage, 2);
+  s.run.begin(s.row, 0, { stage: 2, retry: true }); await tick(); go(s.run, 3); m.finish({ stars: 1 }); go(s.run, 2);
+  assert.equal(s.run.again().stage, 0);
+});
+
+test('a mission that throws, has nothing to play or never loads ends without pay, and the game goes on', async () => {
+  for (const file of [{ start() { throw Error('no'); } }, { start: () => null }, { start: () => ({ step(dt, f) { if (f.t > 1) throw Error('late'); } }) }, { start: () => ({ step() {}, draw() { throw Error('drawn'); } }) }]) {
+    const s = stage(file); s.run.begin(s.row); await tick();
+    for (let i = 0; i < 400; i++) { s.run.step(1, still, still); s.run.draw(DT, still); }
+    assert.equal(s.run.live(), null); assert.equal(s.paid.length, 0); assert.equal(s.told.at(-1).why, 'broken');
+  }
+  const lost = stage(null, { load: () => Promise.reject(Error('offline')) }); lost.run.begin(lost.row); await tick(); assert.equal(lost.run.live(), null);
+  const slow = stage(null, { load: () => new Promise(() => {}) }); slow.run.begin(slow.row); await tick(); go(slow.run, RUN.cardS + RUN.loadS - 0.5); assert.equal(slow.run.live(), 'test'); go(slow.run, 1); assert.equal(slow.run.live(), null, 'not forever');
+});
+
+// ---------------------------------------------------------------- what starts one
+const spot = { id: 'a', spot: 0, x: 0, z: 0 }, there = (o = {}) => ({ dt: 0.1, free: true, foot: false, x: 0, z: 0, speed: 2, spots: [spot], pick: () => null, ...o });
+
+test('driving slowly or walking into the ring starts it, once; racing past does not', () => {
+  // (they come to it, 5 m a step)
+  const drive = (s, from, to, more = {}) => { let o = null; for (let x = from; Math.abs(x - to) > 1e-6; x += Math.sign(to - x) * Math.min(5, Math.abs(to - x))) o = s.step(there({ x, ...more })); return o; };
+  const s = createStarts(); let out = null;
+  drive(s, 40, 0, { speed: 20 }); for (let i = 0; i < 20; i++) out = s.step(there({ speed: 20 })); assert.equal(out.start, null, 'at 45 mph');
+  s.step(there()); out = s.step(there()); assert.equal(out.start, spot); s.used(spot);
+  for (let i = 0; i < 50; i++) assert.equal(s.step(there()).start, null, 'not again before the player has left it');
+  drive(s, 0, STARTS.rearmM + 1); drive(s, STARTS.rearmM + 1, 0, { speed: 20 }); s.step(there()); assert.equal(s.step(there()).start, spot);
+  const f = createStarts(); drive(f, 30, 5, { foot: true }); f.step(there({ foot: true, speed: 0 })); assert.equal(f.step(there({ foot: true, speed: 0 })).start, spot, 'on foot');
+  const b = createStarts(); drive(b, 40, 10); for (let i = 0; i < 20; i++) assert.equal(b.step(there({ free: false })).start, null, 'something else is on');
+});
+
+test('whoever drives through a ring too fast, or stops just past it, gets it as an offer: once each time they come by', () => {
+  const s = createStarts(), run = (from, to, speed) => { const seen = []; for (let x = from; x > to; x -= speed / 60) seen.push({ x, ...s.step(there({ x, speed, dt: 1 / 60 })) }); return seen; };
+  let seen = run(60, -60, 22); // (50 mph)
+  assert.ok(seen.every((o) => o.start === null && o.call === null), 'neither a start nor a radio call'); assert.equal(seen.find((o) => o.offer)?.offer, spot);
+  assert.ok(seen.find((o) => o.offer).x <= STARTS.passM); assert.equal(seen.at(-1).offer, spot, 'it still stands there further on');
+  s.away(); assert.equal(s.step(there({ x: -61, speed: 22 })).offer, null);
+  seen = run(60, 8, 22); assert.equal(seen.at(-1).offer, spot, 'the next time it is there again');
+  s.away(); for (let i = 0; i < 100; i++) assert.equal(s.step(there({ x: -7, speed: 0 })).offer, null, 'waved off: not again while the player stands there');
+  const past = createStarts(); for (let x = -40; x <= -7; x++) past.step(there({ x, speed: 3 })); assert.equal(past.step(there({ x: -7, speed: 0 })).offer, spot, 'stopped just short of it');
+  const foot = createStarts(); for (let x = 40; x >= 7; x--) assert.equal(foot.step(there({ x, foot: true, speed: 0 })).offer, null, 'nobody on foot');
+});
+
+test('a jump on the map into a ring does not start its mission: the player leaves it and comes back for that', () => {
+  const s = createStarts(); s.step(there({ x: 900 }));
+  for (let i = 0; i < 100; i++) assert.equal(s.step(there()).start, null, 'put down in it');
+  for (let x = 0; x <= STARTS.rearmM + 5; x += 5) assert.equal(s.step(there({ x })).start, null);
+  let out = null; for (let x = STARTS.rearmM + 3; x > -STARTS.carM; x -= 4) out = s.step(there({ x })).start ?? out;
+  assert.equal(out, spot);
+  const first = createStarts(); for (let i = 0; i < 100; i++) assert.equal(first.step(there()).start, null, 'the game began in it');
+});
+
+test('the radio calls one out to a player who drives about, now and then, and an offer goes by itself', () => {
+  const s = createStarts(), far = there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }) }); let calls = [], offered = 0;
+  for (let t = 1; t <= 400; t++) { const o = s.step(far); if (o.call) calls.push(t); if (o.offer) offered++; }
+  assert.equal(calls[0], STARTS.firstS); assert.ok(calls.length >= 2 && calls.length <= 4, calls.join(' ')); assert.ok(calls[1] - calls[0] >= STARTS.nextS);
+  assert.ok(offered / calls.length <= STARTS.offerS + 1);
+  const none = createStarts(); for (let t = 0; t < 300; t++) assert.equal(none.step(there({ x: 9000, dt: 1, pick: () => ({ ...spot, meters: 9000 }) })).call, null, 'none that is far away');
+});
+
+test('the quiet minute after a game (issue 491): nothing comes by itself, and what the player goes to is there', () => {
+  const calling = (o) => there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }), ...o }), rest = { rest: true };
+  const s = createStarts(); let calls = 0;
+  for (let t = 0; t < 200; t++) if (s.step(calling(rest)).call) calls++;
+  assert.equal(calls, 0); assert.equal(s.step(calling()).call?.id, spot.id, 'after it');
+  assert.equal(s.step(calling(rest)).offer, null, 'an offer from before does not stand over into it');
+  // (past a ring too fast: an offer only at the one that the player was on their way to)
+  const past = (goal) => { const m = createStarts(); let seen = null; for (let x = 60; x > -20; x -= 0.4) seen = m.step(there({ x, speed: 22, rest: true, goal })).offer ?? seen; return seen; };
+  assert.equal(past(null), null); assert.equal(past(spot), spot);
+  // (slowly into the ring: that is what the player came for)
+  const slow = createStarts(); let out = null; for (let x = 40; x > 0; x -= 0.5) out = slow.step(there({ x, ...rest })).start ?? out; assert.equal(out, spot);
+});
+
+test('after a race its next offer comes at once, also in the quiet minute: one, and it goes like any other', () => {
+  const at = (o) => there({ x: 500, dt: 0.5, rest: true, pick: () => ({ ...spot, meters: 500 }), ...o }), s = createStarts();
+  s.soon(1); assert.equal(s.step(at()).call, null); assert.equal(s.step(at()).call?.id, spot.id);
+  let stood = 0; for (let t = 0; t < 400; t++) { const o = s.step(at()); assert.equal(o.call, null, 'no second one'); if (o.offer) stood += 0.5; }
+  assert.ok(Math.abs(stood - STARTS.offerS) <= 1, stood + ' s');
+  // (one that is up already stays, with all of its seconds)
+  const up = createStarts(); while (!up.step(at({ rest: false })).offer); up.soon(0.5); stood = 0; while (up.step(at()).offer) stood += 0.5; assert.ok(Math.abs(stood - STARTS.offerS) <= 1, stood + ' s');
+});
+
+test('an offer that stands behind something does not run out unseen', () => {
+  const s = createStarts(), at = (o) => there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }), ...o });
+  while (!s.step(at()).offer);
+  for (let t = 0; t < 60; t++) assert.ok(s.step(at({ seen: false })).offer, 'behind a note');
+  let stood = 0; while (s.step(at()).offer) stood++; assert.ok(stood >= STARTS.offerS - 2, stood + ' s');
+});
+
+// ---------------------------------------------------------------- which one
+const rows = ['a', 'b', 'c'].map((id, i) => ({ id, spots: [{ x: i * 1000, z: 0, heading: 0, place: id }, { x: i * 1000, z: 5000, heading: 0, place: id }] }));
+test('the offer: one not done yet first, then the nearest, never the one just played; Next goes down the table', () => {
+  const done = { b: { done: true, stars: 3 } }, of = (id) => done[id] ?? null, at = { x: 1000, z: 10 };
+  assert.equal(bestOffer(rows, of, at).row.id, 'a'); assert.equal(bestOffer(rows, () => null, at).row.id, 'b');
+  assert.equal(bestOffer(rows, () => null, at, { not: ['b'] }).row.id === 'b', false);
+  assert.equal(bestOffer(rows, of, at, { within: 100 })?.row.id ?? null, 'b');
+  assert.equal(nearestSpot(rows[0], { x: 0, z: 4000 }).spot, 1);
+  assert.equal(nextAfter(rows, of, 'a', at).row.id, 'c', 'b is done'); assert.equal(nextAfter(rows, () => ({ done: true, stars: 1 }), 'a', at).row.id, 'b');
+  assert.equal(nextAfter([rows[0]], () => null, 'a', at), null, 'there is no other');
+});
+
+test('what is done is kept, the best of it, and a damaged store does no harm', () => {
+  const kept = {}, store = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } };
+  const r = createRecord(store);
+  assert.deepEqual(r.add('a', { won: false }), { first: false, best: false });
+  assert.deepEqual(r.add('a', { won: true, stars: 2, cents: 500 }), { first: true, best: false });
+  assert.deepEqual(r.add('a', { won: true, stars: 1, cents: 700 }), { first: false, best: true });
+  assert.deepEqual(createRecord(store).of('a'), { done: true, stars: 2, best: 700, plays: 3 }); assert.equal(createRecord(store).count(), 1);
+  assert.equal(createRecord({ getItem: () => '{broken' }).of('a'), null); assert.equal(createRecord(null).of('a'), null);
+});

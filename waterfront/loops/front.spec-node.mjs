@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CARDS, NOTES, arrange, handsOn, leads, placeOf } from './front.mjs';
+import { CARDS, NOTES, arrange, goesOn, handsOn, leads, placeOf } from './front.mjs';
 
 /** Things of the column: 'id' or 'id.class', up; a leading '-' makes one that has nothing to say. */
 const column = (...names) => names.map((n) => {
@@ -9,66 +9,102 @@ const column = (...names) => names.map((n) => {
   return { id, up: !n.startsWith('-'), has: (c) => c === cls, behind: null };
 });
 /** What shows of `names`, in their order. */
-const shown = (names, strip = false, note = null) => { const all = column(...names); arrange(all, strip, note); return all.filter((t) => t.up && !t.behind).map((t) => t.id); };
+const shown = (names, { note = null, quiet = false, talk = false } = {}) => { const all = column(...names); arrange(all, note, quiet, talk); return all.filter((t) => t.up && !t.behind).map((t) => t.id); };
+/** The one card in front (the notes' layer is always there: a note that comes is seen at once). */
+const front = (...args) => shown(...args).filter((id) => id !== NOTES);
 const GIGS = 'gigs-tracker.one';
+const is = (c) => (x) => x === c;
 
-test('one card shows beside the gig line and the notes, whatever is up', () => {
-  assert.deepEqual(shown([GIGS, 'lost-line', 'hap-card', 'relic-radar', NOTES]), ['gigs-tracker', 'hap-card', NOTES]);
-  assert.deepEqual(shown([GIGS, 'lost-line', 'relic-radar', NOTES]), ['gigs-tracker', 'lost-line', NOTES]);
-  assert.deepEqual(shown([GIGS, 'relic-radar', NOTES]), ['gigs-tracker', 'relic-radar', NOTES]);
-  assert.deepEqual(shown([GIGS, NOTES]), ['gigs-tracker', NOTES]);
+test('one thing shows at a time, whatever is up, on every screen', () => {
+  assert.deepEqual(shown([GIGS, 'lost-line', 'hap-card', 'relic-radar', NOTES]), ['hap-card', NOTES]);
+  assert.deepEqual(shown([GIGS, 'lost-line', 'relic-radar', NOTES]), ['lost-line', NOTES]);
+  assert.deepEqual(shown([GIGS, 'relic-radar', NOTES]), ['gigs-tracker', NOTES]);
+  assert.deepEqual(shown(['-gigs-tracker', 'relic-radar', NOTES]), ['relic-radar', NOTES]);
+  assert.deepEqual(shown(['gigs-tracker', 'relic-radar', NOTES]), ['relic-radar', NOTES], 'the gig line has nothing now');
+  assert.deepEqual(shown([NOTES]), [NOTES]);
   assert.deepEqual(shown([]), []);
-  // every pair of cards: one of them
-  const kinds = CARDS.filter((c) => !c.strip).map((c) => c.id + (c.with ? '.' + c.with : ''));
+  // every pair of cards: one of them, with a note as well
+  const kinds = CARDS.map((c) => c.id + (c.with ? '.' + c.with : ''));
   for (const a of kinds) for (const b of kinds) {
     if (a.split('.')[0] === b.split('.')[0]) continue;
-    const s = shown([GIGS, a, b, NOTES]);
-    assert.equal(s.length, 3, a + ' and ' + b + ': ' + s);
-    assert.deepEqual(shown([GIGS, b, a, NOTES]).sort(), s.sort(), 'the order in the column does not matter');
+    const s = front([a, b, NOTES]);
+    assert.equal(s.length, 1, a + ' and ' + b + ': ' + s);
+    assert.deepEqual(front([b, a, NOTES]), s, 'the order in the column does not matter');
+    assert.equal(shown([a, b, NOTES], { note: 'up' }).length, 1, a + ', ' + b + ' and a note');
   }
 });
 
-test('the order: hands on, the rider, a slow zone, right here, somewhere in the city', () => {
-  assert.deepEqual(shown(['request-card', 'hap-card.pass']), ['request-card'], 'a rider asks in a slow zone: six seconds');
-  assert.deepEqual(shown(['-request-card', 'hap-card.pass', 'lost-line']), ['hap-card'], 'then the limit is back');
-  assert.deepEqual(shown(['viewer-card', 'hap-card']), ['viewer-card'], 'a coin viewer in reach has a key: it shows');
-  assert.deepEqual(shown(['viewer-card.look', 'request-card']), ['viewer-card']);
-  assert.deepEqual(shown(['viewer-card', 'hap-card.pass']), ['hap-card'], 'in a slow zone the limit goes before an offer');
-  assert.deepEqual(shown(['grip-card', 'viewer-card', 'hap-card']), ['grip-card']);
+test('the order: hands on, the rider, a delivery, right here, somewhere in the city', () => {
+  assert.deepEqual(front(['request-card', 'cold-card.run']), ['request-card'], 'a rider asks in a delivery: six seconds');
+  assert.deepEqual(front(['-request-card', 'cold-card.run', 'hap-card']), ['cold-card'], 'then the delivery is back');
+  assert.deepEqual(front(['cold-card', 'hap-card', 'lost-line']), ['cold-card'], 'an offer at the pickup');
+  assert.deepEqual(front(['viewer-card', 'hap-card']), ['viewer-card'], 'a coin viewer in reach has a key: it shows');
+  assert.deepEqual(front(['viewer-card.look', 'cold-card.run']), ['viewer-card']);
+  assert.deepEqual(front(['mixer-card', 'hap-card', 'relic-radar']), ['mixer-card'], 'an offer at the bar');
+  assert.deepEqual(front(['viewer-card', 'hap-card.pass']), ['hap-card'], 'in a slow zone the limit goes before an offer');
+  assert.deepEqual(front(['cold-card.run', 'hap-card.pass']), ['cold-card'], 'a delivery through it goes first');
+  assert.deepEqual(front(['mixer-card.run', 'viewer-card', 'cold-card']), ['mixer-card']);
+  assert.deepEqual(front(['grip-card', 'viewer-card', 'hap-card']), ['grip-card']);
+  assert.deepEqual(front(['mission-offer', 'pg-offer', 'cold-card', 'hap-card']), ['mission-offer'], 'the radio calls a mission');
+  assert.deepEqual(front(['pg-offer', 'hap-card.mine', GIGS]), ['pg-offer'], 'at a challenge\'s marker');
+  assert.deepEqual(front(['pg-offer', 'cold-card.run']), ['cold-card'], 'on a delivery nothing else is offered');
 });
 
-test('a phone held sideways: one thing in the strip, the gig line too', () => {
-  // (the notes' layer is empty now: it stays, so a note that comes is seen at once)
-  assert.deepEqual(shown([GIGS, 'lost-line', 'hap-card', 'relic-radar', NOTES], true), ['hap-card', NOTES]);
-  assert.deepEqual(shown([GIGS, 'relic-radar', NOTES], true), ['gigs-tracker', NOTES]);
-  assert.deepEqual(shown(['-gigs-tracker', 'relic-radar', NOTES], true), ['relic-radar', NOTES]);
-  assert.deepEqual(shown(['gigs-tracker', 'relic-radar', NOTES], true), ['relic-radar', NOTES], 'the gig line has nothing now');
-  assert.deepEqual(shown([NOTES], true), [NOTES]);
-});
-
-test('a note in the strip goes before every card but one the hands are on (or one that says what just happened)', () => {
-  assert.deepEqual(shown([GIGS, 'hap-card', NOTES], true, 'up'), [NOTES]);
-  assert.deepEqual(shown([GIGS, 'request-card', NOTES], true, 'up'), [NOTES]);
-  assert.deepEqual(shown([GIGS, NOTES], true, 'up'), [NOTES]);
-  for (const hands of ['grip-card', 'viewer-card.look', 'hap-card.pass']) assert.deepEqual(shown([GIGS, hands, 'lost-line', NOTES], true, 'up'), [hands.split('.')[0]]);
+test('a note goes before every card but one the hands are on (or one that says what just happened)', () => {
+  assert.deepEqual(shown([GIGS, 'hap-card', NOTES], { note: 'up' }), [NOTES]);
+  assert.deepEqual(shown([GIGS, 'request-card', NOTES], { note: 'up' }), [NOTES]);
+  assert.deepEqual(shown(['pg-offer', NOTES], { note: 'up' }), [NOTES]);
+  assert.deepEqual(shown(['mission-offer', 'pg-offer', NOTES], { note: 'up' }), ['mission-offer'], 'the next game goes before the news of a new rank');
+  assert.deepEqual(shown([GIGS, 'cold-card.run', NOTES], { note: 'up' }), [NOTES]);
+  assert.deepEqual(shown([GIGS, 'cold-card.urgent', NOTES], { note: 'up' }), ['cold-card'], 'too hot: the gauge stays');
+  assert.deepEqual(shown([GIGS, NOTES], { note: 'up' }), [NOTES]);
+  for (const hands of ['grip-card', 'viewer-card.look', 'mixer-card.run', 'hap-card.pass']) assert.deepEqual(shown([GIGS, hands, 'lost-line', NOTES], { note: 'up' }), [hands.split('.')[0]]);
   // it fades out: only the regular, who waited for it, is back at once
-  assert.deepEqual(shown([GIGS, 'hap-card', NOTES], true, 'going'), [NOTES]);
-  assert.deepEqual(shown([GIGS, 'regular-card', NOTES], true, 'up'), [NOTES]);
-  assert.deepEqual(shown([GIGS, 'regular-card', NOTES], true, 'going'), ['regular-card', NOTES]);
-  // on a wider screen a note has its own place
-  assert.deepEqual(shown([GIGS, 'hap-card', NOTES], false, 'up'), ['gigs-tracker', 'hap-card', NOTES]);
+  assert.deepEqual(shown([GIGS, 'hap-card', NOTES], { note: 'going' }), [NOTES]);
+  assert.deepEqual(shown([GIGS, 'regular-card', NOTES], { note: 'up' }), [NOTES]);
+  assert.deepEqual(shown([GIGS, 'regular-card', NOTES], { note: 'going' }), ['regular-card', NOTES]);
 });
 
-test('hands on: the cards that hold the notes back in the strip', () => {
-  const is = (c) => (x) => x === c;
+test('hands on: the cards that hold the notes back', () => {
   assert.equal(handsOn('viewer-card', is('look')), true);
   assert.equal(handsOn('viewer-card', is('')), false);
-  assert.equal(handsOn('hap-card', is('pass')), true);
-  assert.equal(handsOn('hap-card', is('')), false);
+  assert.equal(handsOn('mixer-card', is('run')), true);
+  assert.equal(handsOn('mixer-card', is('')), false);
+  assert.equal(handsOn('cold-card', is('run')), false);
+  assert.equal(handsOn('cold-card', is('urgent')), true);
   assert.equal(handsOn('grip-card', is('')), true);
   assert.equal(handsOn(NOTES, is('')), false);
-  assert.equal(handsOn('gigs-tracker', is('paid'), true), true, 'a gig paid, in the strip');
-  assert.equal(handsOn('gigs-tracker', is('paid')), false);
+  assert.equal(handsOn('gigs-tracker', is('paid')), true, 'a gig paid');
+  assert.equal(handsOn('gigs-tracker', is('one')), false);
+});
+
+test('the quiet minute after a game: what comes by itself from the city waits; what the player has come to does not', () => {
+  const quiet = { quiet: true };
+  for (const far of [GIGS, 'relic-radar', 'hap-card', 'lost-line', 'lost-line.news']) assert.deepEqual(shown([far, NOTES], quiet), [NOTES], far);
+  for (const here of ['mission-offer', 'pg-offer', 'viewer-card', 'mixer-card', 'cold-card', 'grip-card', 'request-card', 'regular-card', 'cold-card.run', 'hap-card.pass', 'hap-card.mine', 'lost-line.mine', 'lost-line.over', 'gigs-tracker.paid']) {
+    assert.deepEqual(front([here, NOTES], quiet), [here.split('.')[0]], here);
+  }
+  // one that waits does not stand in the way of the next
+  assert.deepEqual(front(['hap-card', 'pg-offer', GIGS], quiet), ['pg-offer']);
+  assert.deepEqual(shown(['hap-card', NOTES], { quiet: true, note: 'up' }), [NOTES]);
+});
+
+test('while Dax or Bay FM is talking nothing is offered at all, and what goes on stays', () => {
+  const talk = { talk: true };
+  for (const c of CARDS.filter((c) => c.offer)) assert.deepEqual(shown([c.id + (c.with ? '.' + c.with : ''), NOTES], talk), [NOTES], c.id);
+  for (const c of CARDS.filter((c) => !c.offer)) assert.deepEqual(front([c.id + (c.with ? '.' + c.with : ''), NOTES], talk), [c.id], c.id);
+  assert.deepEqual(front(['pg-offer', 'cold-card.run'], talk), ['cold-card']);
+});
+
+test('something that the player took up is on until it has said how it went: the quiet minute begins then', () => {
+  for (const on of ['grip-card', 'viewer-card.look', 'viewer-card.over', 'mixer-card.run', 'mixer-card.over', 'cold-card.run', 'cold-card.urgent', 'cold-card.over', 'hap-card.pass', 'hap-card.over', 'lost-line.over']) {
+    const [id, cls] = on.split('.');
+    assert.equal(goesOn(id, is(cls ?? '')), true, on);
+  }
+  for (const not of ['viewer-card', 'mixer-card', 'cold-card', 'mission-offer', 'pg-offer', 'hap-card', 'hap-card.mine', 'lost-line', GIGS, 'gigs-tracker.paid', 'request-card', 'relic-radar', NOTES]) {
+    const [id, cls] = not.split('.');
+    assert.equal(goesOn(id, is(cls ?? '')), false, not);
+  }
 });
 
 test('every card a module puts in the left column has its line in the list', () => {
@@ -86,46 +122,49 @@ test('every card a module puts in the left column has its line in the list', () 
       if (id) found.push(id);
     }
   }
-  assert.ok(found.length >= 8, 'found ' + found.join(', '));
-  for (const id of found) assert.ok(placeOf(id, () => true, true) >= 0, id + ' has no line in CARDS');
+  assert.ok(found.length >= 10, 'found ' + found.join(', '));
+  for (const id of [...found, 'mission-offer', 'pg-offer']) assert.ok(placeOf(id, () => true) >= 0, id + ' has no line in CARDS');
 });
 
 test('each thing is told once: a card in front (or that would be) needs no note', () => {
-  const says = (names, id, cls = null, strip = false) => leads(column(...names), id, cls, strip);
+  const says = (names, id, cls = null, quiet = false, talk = false) => leads(column(...names), id, cls, quiet, talk);
   assert.equal(says(['hap-card', 'lost-line'], 'hap-card'), true);
   assert.equal(says(['hap-card', 'lost-line'], 'lost-line'), false, 'behind the happening: a note says it');
   assert.equal(says(['-hap-card', 'lost-line'], 'lost-line'), true);
   // a card with nothing to say yet, asked with the class it will have
   assert.equal(says(['-viewer-card', 'request-card'], 'viewer-card'), false, 'a rider is asking');
   assert.equal(says(['-viewer-card', 'request-card'], 'viewer-card', 'over'), true, 'how the look went goes first');
+  assert.equal(says(['cold-card.run', 'request-card'], 'cold-card', 'over'), false, 'a rider is asking');
+  assert.equal(says(['cold-card.run', 'viewer-card', 'hap-card'], 'cold-card', 'over'), true);
   // how it ended goes before the news and the way there of another thing
   assert.equal(says(['hap-card', 'lost-line'], 'lost-line', 'over'), true);
   assert.equal(says(['hap-card.news', 'lost-line'], 'lost-line', 'news'), false);
   assert.equal(says(['hap-card.over', 'lost-line'], 'lost-line', 'over'), false);
-  // the gig line has its own place beside the one card; only in the strip it stands in the list
-  assert.equal(says([GIGS, 'hap-card'], 'gigs-tracker', 'one'), true);
-  assert.equal(says([GIGS, 'hap-card'], 'gigs-tracker', 'one', true), false);
-  assert.equal(says([GIGS, 'relic-radar'], 'gigs-tracker', 'one', true), true);
-  assert.equal(says([GIGS, 'hap-card'], 'gigs-tracker', 'paid', true), true, 'a gig paid: before the way to a happening');
-  assert.equal(says([GIGS, 'hap-card.pass'], 'gigs-tracker', 'paid', true), false);
+  // the gig line stands in the list as every other
+  assert.equal(says([GIGS, 'hap-card'], 'gigs-tracker', 'one'), false);
+  assert.equal(says([GIGS, 'relic-radar'], 'gigs-tracker', 'one'), true);
+  assert.equal(says([GIGS, 'hap-card'], 'gigs-tracker', 'paid'), true, 'a gig paid: before the way to a happening');
+  assert.equal(says([GIGS, 'cold-card.run'], 'gigs-tracker', 'paid'), false);
+  // one that waits for the quiet minute can not say it, and one that waits behind it does not count
+  assert.equal(says(['hap-card'], 'hap-card', null, true), false);
+  assert.equal(says(['hap-card', 'lost-line'], 'lost-line', 'mine', true), true);
+  assert.equal(says(['pg-offer'], 'pg-offer', null, false, true), false, 'Dax is talking');
   // a node that is no card of this column (the chain's card on the right)
   assert.equal(says(['hap-card'], 'flow-chain'), true);
 });
 
-test('how a thing went stays in front for its few seconds, and the notes wait for it in the strip', () => {
-  const is = (c) => (x) => x === c;
-  for (const id of ['viewer-card', 'hap-card', 'lost-line']) {
+test('how a thing went stays in front for its few seconds, and the notes wait for it', () => {
+  for (const id of ['viewer-card', 'mixer-card', 'cold-card', 'hap-card', 'lost-line']) {
     assert.equal(handsOn(id, is('over')), true, id);
-    assert.deepEqual(shown([GIGS, id + '.over', ...['hap-card', 'lost-line', 'relic-radar'].filter((x) => x !== id), NOTES], true, 'up'), [id], id);
+    assert.deepEqual(shown([GIGS, id + '.over', ...['hap-card', 'lost-line', 'relic-radar'].filter((x) => x !== id), NOTES], { note: 'up' }), [id], id);
   }
   // its news too: a stop made, what was left in the cab
   for (const id of ['hap-card', 'lost-line']) {
-    assert.deepEqual(shown([GIGS, id + '.news', NOTES], true, 'up'), [id], id);
-    assert.deepEqual(shown([GIGS, id, NOTES], true, 'up'), [NOTES], id + ': the way there waits for a note');
+    assert.deepEqual(shown([GIGS, id + '.news', NOTES], { note: 'up' }), [id], id);
+    assert.deepEqual(shown([GIGS, id, NOTES], { note: 'up' }), [NOTES], id + ': the way there waits for a note');
   }
-  // a gig paid: the strip shows its row alone (on another screen the gig line has its own place)
-  assert.deepEqual(shown(['gigs-tracker.paid', 'hap-card', 'lost-line', NOTES], true, 'up'), ['gigs-tracker']);
-  assert.deepEqual(shown(['gigs-tracker.paid', 'hap-card', NOTES], false, 'up'), ['gigs-tracker', 'hap-card', NOTES]);
-  assert.deepEqual(shown(['viewer-card.over', 'request-card']), ['viewer-card']);
-  assert.deepEqual(shown(['request-card', 'hap-card.over']), ['request-card']);
+  // a gig paid: its row alone
+  assert.deepEqual(shown(['gigs-tracker.paid', 'hap-card', 'lost-line', NOTES], { note: 'up' }), ['gigs-tracker']);
+  assert.deepEqual(front(['mixer-card.over', 'request-card']), ['mixer-card']);
+  assert.deepEqual(front(['request-card', 'cold-card.over']), ['request-card']);
 });

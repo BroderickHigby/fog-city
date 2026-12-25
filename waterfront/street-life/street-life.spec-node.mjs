@@ -14,6 +14,8 @@ const index = roadIndex(roads);
 const district = districtLookup(json('districts.json'));
 const flat = () => 50;
 
+import { hasBoards } from '../car-finish/car-number.mjs';
+
 test('parking and building fronts reuse the default grid only for the same street graph', () => {
   const block = {edges: roads.edges.slice(0, 16)};
   const cached = sharedRoadIndex(block);
@@ -115,7 +117,7 @@ test('kerb plan: cars keep off hydrants, driveways and corners; trees keep off b
   const hydrantPts = json('hydrants.json').hydrants.map((h) => [h.x, h.z]);
   const garagePts = [[-3700, 2200, 2.2]];
   const { cars, trees } = planKerb(box, { roads, rules, degree, ground: flat, hydrants: pointGrid(hydrantPts), garages: pointGrid(garagePts), trees: pointGrid([]), district, buildings: [] });
-  assert.ok(cars.length > 500, String(cars.length));
+  assert.ok(cars.length > 280, String(cars.length));
   for (const c of cars) {
     assert.ok(c.x >= box[0] && c.x < box[2] && c.z >= box[1] && c.z < box[3]);
     for (const h of hydrantPts) assert.ok(Math.hypot(h[0] - c.x, h[1] - c.z) >= c.half + 2.2 - 1e-6);
@@ -219,7 +221,7 @@ test('no kerb car anywhere in the city stands in another road: not in a junction
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const e of roads.edges) for (const [x, z] of e.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings: [], cameras: [] });
+  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings: [], cameras: [], packed: true });
   assert.ok(cars.length > 250000, String(cars.length));
   const index = roadIndex(roads), own = new Map(roads.edges.map((e, i) => [String(e.id), i]));
   for (const c of cars) {
@@ -232,17 +234,52 @@ test('no kerb car anywhere in the city stands in another road: not in a junction
   assert.ok(!cars.some((c) => /^c1254[89][12]01L:/.test(c.id)), 'no cars along The Embarcadero median');
 });
 
+test('no curb car anywhere in the city stands in the lanes of a divided street that goes straight over a crossing', () => {
+  // (Van Ness Ave at Broadway, 2026-12-25: the mission's driver kept to his lane at 77 mph and hit a parked sedan in the middle of the crossing)
+  const box = roads.edges.reduce((b, e) => { for (const [x, z] of e.points) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], z); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], z); } return b; }, [Infinity, Infinity, -Infinity, -Infinity]);
+  const degree = new Map();
+  for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+  const { cars } = planKerb([box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [], packed: true });
+  assert.ok(cars.length > 250000, String(cars.length));
+  const cells = new Map(), cell = (x, z) => Math.floor(x / 20) + ',' + Math.floor(z / 20);
+  for (const c of cars) { const k = cell(c.x, c.z); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
+  // One carriageway goes on as the next: the same name, one way, and the other carriageway goes the same way back.
+  const oneWay = roads.edges.filter((e) => e.oneway && e.name && e.points.length > 2), pairs = new Set(oneWay.map((e) => e.name + e.a + '>' + e.b));
+  const divided = oneWay.filter((e) => pairs.has(e.name + e.b + '>' + e.a));
+  let crossings = 0;
+  const bad = [];
+  for (const e of divided) for (const before of divided) {
+    if (before.b !== e.a || before.name !== e.name || before.a === e.b) continue;
+    const [ax, az] = before.points.at(-2), [bx, bz] = e.points[1], l = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / l, uz = (bz - az) / l;
+    const [px, pz] = before.points.at(-3), [nx, nz] = e.points[2];
+    if ((ax - px) * ux + (az - pz) * uz < 0.88 * Math.hypot(ax - px, az - pz) || (nx - bx) * ux + (nz - bz) * uz < 0.88 * Math.hypot(nx - bx, nz - bz)) continue; // (it turns here)
+    crossings++;
+    // (the middle of each of its lanes, and a car's half width beside it)
+    const lanes = Math.max(1, e.lanes ?? 1), w = Math.min(3.5, Math.min(before.widthM, e.widthM) / lanes);
+    for (let lane = 0; lane < lanes; lane++) for (let s = 0; s <= l; s += 1) {
+      const d = (lane + 0.5 - lanes / 2) * w, x = ax + ux * s - uz * d, z = az + uz * s + ux * d;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of cells.get(cell(x + i * 20, z + j * 20)) ?? []) {
+        const fx = Math.sin(c.angle), fz = Math.cos(c.angle), dx = x - c.x, dz = z - c.z;
+        if (Math.abs(dx * fx + dz * fz) < c.half && Math.abs(dx * fz - dz * fx) < c.r + 0.4) bad.push(`${c.id} (${c.x.toFixed(0)}, ${c.z.toFixed(0)}) ${e.name}`);
+      }
+    }
+  }
+  assert.ok(crossings > 800, String(crossings));
+  assert.deepEqual([...new Set(bad)], []);
+  assert.ok(!cars.some((c) => Math.hypot(c.x + 2628.3, c.z + 19.9) < 3), 'Van Ness Ave at Broadway');
+});
+
 test('no kerb car anywhere in the city stands across its own street\'s lane on the inside of a bend', async () => {
   // (2026-12-04: Ride Along's driver, turning off Marina Blvd down Avila St on its first fare from the Marina
   // start, met a parked hatch end on. Avila St's line swings 43 degrees 17 m short of the junction, and
   // the car at the inside of the turn stood at the old angle, a metre from the next piece's centre line:
   // about 1,600 of the city's 291,000 kerb cars stood so, most on hill roads (Twin Peaks Blvd).)
-  const { lineDistance, KERB_BEND_M } = await import('./plan.mjs');
+  const { lineDistance, sharpBends, KERB_BEND_M, KERB_CUT_M } = await import('./plan.mjs');
   const degree = new Map();
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const e of roads.edges) for (const [x, z] of e.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [] });
+  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [], packed: true });
   assert.ok(cars.length > 250000, String(cars.length));
   const edges = new Map(roads.edges.map((e) => [String(e.id), e])), widths = new Map(CAR_TYPES.map((t) => [t.id, t.W]));
   const astray = [];
@@ -259,13 +296,20 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
   // A street bent 40 degrees in the middle: the inside of the turn is left open, the outside and the straights keep their cars.
   const bend = [[0, 0], [0, -120], [120 * Math.sin(0.7), -120 - 120 * Math.cos(0.7)]];
   const one = { nodes: [], edges: [{ id: 'bent', a: 'n1', b: 'n2', name: 'Bent St', kind: 'residential', widthM: 11, lanes: 2, oneway: false, points: bend }] };
-  const planned = planKerb([-400, -400, 400, 400], { roads: one, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [] }).cars;
+  const planned = planKerb([-400, -400, 400, 400], { roads: one, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [], packed: true }).cars;
   assert.ok(planned.length > 45, String(planned.length));
   for (const c of planned) {
     const fx = Math.sin(c.angle), fz = Math.cos(c.angle);
     for (const a of [0, c.half, -c.half]) assert.ok(lineDistance(bend, c.x + fx * a, c.z + fz * a) > 3.6, `${c.id} reaches ${lineDistance(bend, c.x + fx * a, c.z + fz * a).toFixed(2)} m from the line`);
   }
   assert.ok(planned.some((c) => Math.hypot(c.x, c.z + 120) < 9), 'the outside of the turn keeps a car');
+  // (nor a tail at the bend itself on its inside: the cab cuts it by half a metre and brushed one on Avila St, 2026-12-24)
+  assert.deepEqual(sharpBends(bend), [{ s: 120, side: 'R' }]);
+  for (let i = 0; i < 40; i++) { // (each id has a row of its own)
+    const roads = { nodes: [], edges: [{ ...one.edges[0], id: 'bent' + i }] };
+    const { cars } = planKerb([-400, -400, 400, 400], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [], packed: true });
+    for (const c of cars) if (/R:/.test(c.id)) assert.ok(Math.hypot(c.x, c.z + 120) - c.half > KERB_CUT_M - 1, `${c.id} stands beside the bend`);
+  }
 });
 
 test('no kerb car anywhere in the city stands in a building or over open water', () => {
@@ -295,7 +339,7 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const e of roads.edges) for (const [x, z] of e.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings, water, cameras: [] });
+  const { cars } = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads, rules, degree, ground: flat, buildings, water, cameras: [], packed: true });
   assert.ok(cars.length > 250000, String(cars.length));
   // The check is this test's own: a 50 m grid of the footprints and an even-odd point test.
   const cell = 50, grid = new Map();
@@ -342,8 +386,8 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   assert.equal(onWater.length, 0, `${onWater.length} kerb cars stand on open water: ${onWater.slice(0, 5).join('; ')}`);
   // Quane St: a car stood inside the house at the street's north end (footprint 201006.0016508).
   assert.ok(!cars.some((c) => Math.hypot(c.x + 2758.2, c.z - 4320.4) < 2), 'no car in the house on Quane St');
-  // The streets keep their cars.
-  assert.ok(cars.length > 280000, String(cars.length));
+  // The streets keep their cars. (280,250 before 2026-12-25; 750 of those stood in the lanes of a divided street over a crossing.)
+  assert.ok(cars.length > 279250, String(cars.length));
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
@@ -431,7 +475,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
   const camera = { position: new T.Vector3(-3750, 90, 2250) };
   life.update(camera);
   const cars = life.standingCars([-4000, 2000, -3500, 2500]).filter(c => c.slot);
-  const wagon = cars.find(c => c.type === 'wagon');
+  const wagon = cars.find(c => c.type === 'wagon' && !hasBoards(c.id));
   camera.position.set(wagon.x, 4, wagon.z);
   life.update(camera);
   const nearby = p => life.nearby(p, { onFoot: true });
@@ -452,7 +496,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
 
   // Longer parking slots must not stretch the vertical axis of the detailed mesh.
   for (const t of CAR_TYPES) {
-    const c = cars.find(c => c.type === t.id);
+    const c = cars.find(c => c.type === t.id && !hasBoards(c.id));
     camera.position.set(c.x, 4, c.z);
     life.update(camera);
     await Promise.resolve();
@@ -461,6 +505,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
     const bounds = new T.Box3(), matrix = new T.Matrix4();
     for (const mesh of rec.meshes) {
       mesh.getMatrixAt(i, matrix);
+      if (!matrix.elements[0] && !matrix.elements[2]) { assert.ok(mesh.userData.board); continue; } // (a wagon with no boards)
       bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(matrix));
     }
     const { body } = kerbCar(c);

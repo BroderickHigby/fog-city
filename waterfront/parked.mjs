@@ -17,6 +17,7 @@ import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
+import { carLook, CURB_SHARE } from './parked-share.mjs';
 import { keepOutLookup } from './street-life/keep-out.mjs';
 import { sharedRoadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
 
@@ -77,13 +78,19 @@ export function createParked(world, roads, route, parking) {
         )
       )
         continue;
-      const seed = hash(edge.id + side);
+      const seed = hash(edge.id + side), share = .6 * CURB_SHARE;
+      let last = null;
       for (let s = 23 + (seed % 19), slot = 0; s < path.len - 21; s += 21 + (seed % 11), slot++) {
         const id = 'parked:' + edge.id + ':' + side + ':' + slot,
           h = hash(id);
-        if (h % 5 < 2) continue;
-        const model = parkedModel(h, specs, sportsVehicles),
-          p = pathPoint(path, s);
+        if ((h % 1000) / 1000 >= share) continue;
+        let model = parkedModel(h, specs, sportsVehicles);
+        // (never the same look as the car before it, and no van in its stead: vans are rare)
+        if (carLook(model.id) === last) {
+          const others = specs.filter((m) => carLook(m.id) !== last && carLook(m.id) !== 'van');
+          model = others[(h >>> 5) % others.length];
+        }
+        const p = pathPoint(path, s);
         const offset = (edge.widthM / 2 - model.totalWidthM / 2 - 0.22) * direction;
         const x = p.x - p.tz * offset,
           z = p.z + p.tx * offset;
@@ -99,7 +106,7 @@ export function createParked(world, roads, route, parking) {
               (o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + 0.1,
             ),
         );
-        if (!blocked) cars.push(v);
+        if (!blocked) { cars.push(v); last = carLook(model.id); }
       }
     }
   }
@@ -156,6 +163,12 @@ export function createParked(world, roads, route, parking) {
         Math.hypot(v.state.x - x, v.state.z - z) < clearance,
     );
   }
+  /** The looks (parked-share.mjs) of the cars planned within `reach` m of a place (a car shoved away still counts, so a row is planned the same twice). */
+  function looks(x, z, reach = 11) {
+    const out = new Set();
+    for (const v of cars) if (Math.abs(v.home.x - x) < reach && Math.abs(v.home.z - z) < reach) out.add(carLook(v.model.id));
+    return out;
+  }
   /**
    * Take out the mapped cars whose ids `keep` refuses, for good (the full world after a start-area world:
    * load-time/start-area.mjs). The renderer keeps its batches; a taken car is not drawn.
@@ -178,6 +191,7 @@ export function createParked(world, roads, route, parking) {
     nearby,
     update,
     open,
+    looks,
     reset() {
       for (const v of cars) {
         v.state = v.home;

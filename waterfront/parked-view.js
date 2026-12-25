@@ -8,15 +8,22 @@ import { parkedTint } from './sports-cars.mjs';
 import { CulledSet, passCullFor } from '../src/render/pass-cull.ts';
 import { warm } from './load-time/warm.js';
 import { pageQuality } from './load-time/quality.js';
+import { boardColor, boardRole, hasBoards, plateBoxes, plateColor, plateMaterial, plateOf, platesOn } from './car-finish/plates.js';
 import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
 
 export { STREET_COLORS as PARKED_COLORS };
+/** Cars in their distance body are drawn to PARKED_END_M from the eye and dissolve before it (distance-cars.js FADE_M), as the
+ *  street-life kerb cars beside them do; without that file, to PLAIN_END_M. What is drawn is chosen again every STEP_M. */
+export const PARKED_END_M = 380, PLAIN_END_M = 175;
+const STEP_M = 8;
 export async function createParkedView(scene, parked, vehicleSurface) {
   const shade = parkingShade(scene, parked.cars.length);
   const models = new Map(),
     pose = new T.Object3D(),
     transform = new T.Matrix4(),
-    color = new T.Color();
+    color = new T.Color(),
+    code = new T.Color(); // a plate's number or a board's color
+  const whiteBoard = (material) => { const m = material.clone(); m.color.setRGB(1, 1, 1); return m; };
   for (const v of parked.cars) {
     if (!models.has(v.model.id)) models.set(v.model.id, []);
     models.get(v.model.id).push(v);
@@ -35,7 +42,8 @@ export async function createParkedView(scene, parked, vehicleSurface) {
     root.traverse((o) => {
       if (!o.isMesh) return;
       const paint = o.material.name === 'paint';
-      const mat = parkedFinish(o.material);
+      const plates = platesOn ? plateBoxes(o) : null, board = boardRole(o);
+      const mat = plates ? plateMaterial(o.material, plates) : board === 'board' ? whiteBoard(o.material) : parkedFinish(o.material);
       const mesh = new T.InstancedMesh(o.geometry, mat, size);
       mesh.castShadow = !mat.transparent;
       mesh.receiveShadow = true;
@@ -43,7 +51,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
       mesh.count = 0;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       scene.add(mesh);
-      parts.push({ local: o.matrixWorld.clone(), mesh, paint });
+      parts.push({ local: o.matrixWorld.clone(), mesh, board, tint: paint ? 'paint' : plates ? 'plate' : board === 'board' ? 'board' : null });
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       bounds.union(partBox.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
     });
@@ -52,7 +60,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
     for (const clear of [false, true]) {
       const own = parts.filter((p) => p.mesh.material.transparent === clear);
       if (!own.length) continue;
-      const set = new CulledSet(own.map((p) => p.mesh), size, own.map((p) => p.paint));
+      const set = new CulledSet(own.map((p) => p.mesh), size, own.map((p) => p.tint !== null));
       own.forEach((p, k) => { p.set = set; p.k = k; });
       culled.push(set);
     }
@@ -87,15 +95,15 @@ export async function createParkedView(scene, parked, vehicleSurface) {
   // Far cars wear their family's distance body, all in one draw; on Low, and until the file is here, the far mesh.
   let bodies = null;
   const sizeOf = new Map();
-  if (distanceCarsOn && pageQuality.level !== 'low') void distanceBodies().then((shapes) => {
+  if (distanceCarsOn && !pageQuality.handheld) void distanceBodies().then((shapes) => {
     if (!shapes) return;
-    const layer = createDistanceCars(scene, shapes, { families: [...models.keys()], capacity: parked.cars.length, name: 'parked:distance' });
+    const layer = createDistanceCars(scene, shapes, { families: [...models.keys()], capacity: parked.cars.length, end: PARKED_END_M, name: 'parked:distance' });
     layer.mesh.visible = false;
     return warm(layer.mesh).then(() => { bodies = layer; seenX = Infinity; });
   });
   if (passCull) passCull.add({ flush: (views) => { for (const set of culled) set.flush(views); } });
   return function render(car, force = false) {
-    if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < 8 && !parked.cars.some((v) => v.awake))
+    if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < STEP_M && !parked.cars.some((v) => v.awake))
       return;
     seenX = car.x;
     seenZ = car.z;
@@ -107,7 +115,9 @@ export async function createParkedView(scene, parked, vehicleSurface) {
         const c = v.state;
         if (v.taken) { tierOf.delete(v); continue; }
         const d2 = (c.x - car.x) ** 2 + (c.z - car.z) ** 2;
-        if (d2 > (v.drawRange ?? 175) ** 2) {
+        // (measured from the player's car: the eye is up to some 8 m from it)
+        const range = bodies?.has(v.model.id) ? PARKED_END_M + 2 * STEP_M : v.drawRange ?? PLAIN_END_M;
+        if (d2 > range ** 2) {
           tierOf.delete(v);
           continue;
         }
@@ -124,10 +134,13 @@ export async function createParkedView(scene, parked, vehicleSurface) {
           bodies.put(v.model.id, size, pose.matrix, color);
           continue;
         }
-        for (const { local, paint, set: own, k } of set.parts) {
+        for (const { local, tint, board, set: own, k } of set.parts) {
           transform.multiplyMatrices(pose.matrix, local);
+          if (board && !hasBoards(v.id)) transform.makeScale(0, 0, 0);
           own.setMatrix(k, set.count, transform);
-          if (paint) own.setColor(k, set.count, color);
+          if (tint === 'paint') own.setColor(k, set.count, color);
+          else if (tint === 'plate') own.setColor(k, set.count, plateColor(plateOf(v.id), code));
+          else if (tint === 'board') own.setColor(k, set.count, code.setRGB(...boardColor(v.id)));
         }
         centre.copy(set.sphere.center).applyMatrix4(pose.matrix);
         for (const own of set.sets) own.setSphere(set.count, centre.x, centre.y, centre.z, set.sphere.radius);
