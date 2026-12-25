@@ -99,9 +99,9 @@ for (let sweep = 0; sweep < 8; sweep++) for (const g of out) {
   const best = crowd.indexOf(Math.min(...crowd));
   if (crowd[best] < crowd[g.kind] - 1e-6) g.kind = best;
 }
-// 4. Nobody stands so near to the park's race that they would have to leave for it.
+// 4. Nobody stands so near to the races in the parks that they would have to leave for them.
 const raced = [...out];
-holdParkGroups({ groups: raced }, buildCourse(roads, COURSES.find((c) => c.id === 'ggp')));
+for (const id of ['ggp', 'alamo']) holdParkGroups({ groups: raced }, buildCourse(roads, COURSES.find((c) => c.id === id)));
 out.splice(0, out.length, ...out.filter((g) => raced.includes(g)));
 fs.writeFileSync(new URL('./silly-acts.json', import.meta.url), '[\n' + out.map((g) => JSON.stringify([g.kind, +g.x.toFixed(1), +g.z.toFixed(1), +g.heading.toFixed(2)])).join(',\n') + '\n]\n');
 console.log(out.length, 'places: drive, main, busy, quiet', counts.join(' '), '\n' + KINDS.map((k, i) => k + ' ' + out.filter((g) => g.kind === i).length).join(', '));
