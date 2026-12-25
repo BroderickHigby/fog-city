@@ -1,7 +1,7 @@
 // What the start draws of the city's transit data: the N Judah's track along the Embarcadero (metro/route.mjs) and the
 // F line's two terminals (streetcar/alignment.mjs). start-transit.json holds those records and is part of the game's code.
-// The whole file (tiles/sf/muni.json, 0.13 MB on the line) is for the tables near the stops (patio-layer.js), which come
-// after the first picture. When muni.json, the line or a stop changes: node waterfront/load-time/start-transit.mjs
+// Nothing in the game reads the whole file (tiles/sf/muni.json, 0.13 MB on the line): the café tables near the stops are
+// planned ahead too (patio-plan.mjs). When muni.json, the line or a stop changes: node waterfront/load-time/start-transit.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { METRO_RECORDS } from '../metro/route.mjs';

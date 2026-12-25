@@ -118,7 +118,7 @@ const REST_TICKS = 45;
 /**
  * A car that was just put down, at rest: leaning as its street leans, its springs still. makeCar puts it down flat, at the
  * height of the street under its middle, and in the game it would then drop and roll onto its springs for half a second:
- * 24 cars at once at the start of a race, in full view (Broderick, 2026-12-24: "the cars are bouncing around too much").
+ * 24 cars at once at the start of a race, in full view (the owner, 2026-12-24: they bounce around too much).
  */
 export function standStill({ world, car, suspension, tireHeight = () => 0, dt = 1 / 60 }) {
   const input = { throttle: 0, steer: 0, brake: 1, actions: 0 };

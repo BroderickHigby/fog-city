@@ -1,40 +1,75 @@
 // After the first frame the near street's files go before everything else, and the loading picture waits for no others.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import { FIRST_M, NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
-import { makeClassifier } from './policy.mjs';
+import fs, { readFileSync } from 'node:fs';
+import { FIRST_M, NEAR_ALONE_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst } from './near-first.mjs';
+import { distanceTo, makeClassifier } from './policy.mjs';
+import { usedAt } from './used-at.mjs';
+import { OPENING } from './opening-plan.mjs';
 
 const policy = JSON.parse(fs.readFileSync(new URL('./policy.json', import.meta.url), 'utf8'));
-const base = 'http://127.0.0.1:4173/', rules = makeClassifier(policy, { base });
-const city = (key) => `${base}city-assets/${key}`;
+const rules = makeClassifier(policy, { base: 'http://127.0.0.1:4173/' });
 const FERRY = { x: -30, y: 4, z: -60 }, MARINA = { x: -4078, y: 4, z: -999 };
 function bench(at = FERRY) {
-  const alarms = [];
-  const street = createNearFirst({ policy, rules, base, viewer: () => at, after: (fn, ms) => alarms.push([fn, ms]) });
-  return { street, alarms };
+  const alarms = [], clock = { ms: 0 };
+  const street = createNearFirst({ policy, rules, viewer: () => at, after: (fn, ms) => alarms.push([fn, ms]), now: () => clock.ms });
+  return { street, alarms, clock };
 }
+const turn = () => new Promise((r) => setImmediate(r));
 
-test('the trees and the lamps of the street go first, the detailed cars and the wall pictures do not', () => {
+test('the trees, the lamps and the parked cars down the street go first, the detailed cars and the wall pictures do not', () => {
   const { street } = bench();
-  for (const key of ['models/vegetation/palm-feather-a_lod1.glb', 'models/street/lamp-promenade_lod1.glb']) {
+  for (const key of ['models/vegetation/palm-feather-a_lod1.glb', 'models/street/lamp-promenade_lod1.glb', 'models/waterfront-fleet/distance-bodies.glb']) {
     assert.ok(fs.existsSync(new URL('../../public/' + key, import.meta.url)), key + ' is missing');
-    assert.equal(street.is(city(key)), true, key);
+    assert.equal(street.is(key), true, key);
   }
-  for (const key of ['models/waterfront-fleet/sedan.lod0.glb', 'textures/surfaces/road-paint_albedo.webp', 'models/not-in-the-policy.glb']) assert.equal(street.is(city(key)), false, key);
-  const kinds = fs.readdirSync(new URL('../../public/models/', import.meta.url)).map((name) => `models/${name}`);
-  for (const pattern of policy.first) assert.ok(kinds.some((key) => new RegExp(pattern).test(key + '/')), pattern + ' names no folder');
-  for (const pattern of policy.standIn) assert.ok(kinds.some((key) => new RegExp(pattern).test(key)), pattern + ' names no file');
+  for (const key of ['models/waterfront-fleet/sedan.lod0.glb', 'textures/surfaces/road-paint_albedo.webp', 'models/not-in-the-policy.glb']) assert.equal(street.is(key), false, key);
+  const files = fs.readdirSync(new URL('../../public/models/', import.meta.url), { recursive: true }).map((name) => `models/${name}`);
+  for (const pattern of [...policy.first, ...policy.standIn]) assert.ok(files.some((key) => new RegExp(pattern).test(key)), pattern + ' names no file');
 });
 
 test('a file that is used right here goes first, unless something stands in for it', () => {
-  const statue = city('models/r-evolution.glb'), palace = city('models/palace-of-fine-arts.glb'), ferry = city('models/ferry-building.glb');
+  const statue = 'models/r-evolution.glb', palace = 'models/palace-of-fine-arts.glb', ferry = 'models/ferry-building.glb';
   assert.equal(bench().street.is(statue), true);
   assert.equal(bench(MARINA).street.is(statue), false, 'miles away it waits like the others');
   assert.equal(bench().street.is(palace), false);
   assert.equal(bench({ x: -4819 + FIRST_M - 10, y: 4, z: -824 }).street.is(palace), true);
   assert.equal(bench().street.is(ferry), false, 'its preview has the same shape');
+  const copied = createNearFirst({ policy, rules, viewer: () => FERRY, standIn: (key) => key === statue });
+  assert.deepEqual([copied.is(statue), copied.is('models/vegetation/palm-feather-a_lod1.glb')], [false, true], 'the city is built with a small copy of it');
   assert.equal(bench(null).street.is(statue), false, 'no camera yet');
+  assert.equal(bench().street.is(null), false, 'an address without a key');
+});
+
+test('a part of the game tells where it uses a file: only what is drawn in the near street goes first', () => {
+  const { street } = bench(), v = FERRY, near = [v.x + 60, v.z], far = [v.x, v.z + 5000];
+  const light = 'models/street/test-bench_lod1.glb', full = 'models/street/test-bench.glb', pine = 'models/vegetation/test-pine.glb';
+  assert.equal(street.is(light), true, 'nothing told: the kind of file decides');
+  const held = rules.placesFor(light);
+  assert.equal(held, null);
+  usedAt([light], [far, near]);
+  usedAt([full], [far, near], { reach: 32 });
+  assert.equal(street.is(light), true);
+  assert.equal(street.is(full), false, 'the full model is drawn within 32 m, and the nearest bench stands 60 m away');
+  const beside = bench({ x: near[0] + 20, y: 4, z: near[1] }).street;
+  assert.equal(beside.is(full), true, 'after a jump next to a bench');
+  const stood = 'models/street/test-lamp.glb';
+  usedAt([stood], [near], { reach: 32, light: true });
+  assert.equal(beside.is(stood), false, 'the light model stands there until the full one comes');
+  assert.equal(distanceTo(rules.placesFor(stood), { x: near[0] + 20, z: near[1] }), 20, 'and it still comes before what is farther away');
+  // Thousands of trees: only the metres to the nearest one. Several parts may plant one kind.
+  usedAt([pine], 4603, { reach: 4700 });
+  assert.equal(street.is(pine), false);
+  const place = rules.placesFor(pine);
+  assert.equal(distanceTo(place, v), 4603);
+  usedAt([pine], Infinity);
+  assert.equal(distanceTo(place, v), 4603);
+  usedAt([pine], 120, { reach: 110 });
+  assert.equal(distanceTo(place, v), 120, 'a file that already waits is sorted by what is told later');
+  assert.equal(street.is(pine), false, 'this one is drawn from 110 m on');
+  usedAt([pine], 400);
+  assert.equal(street.is(pine), true);
+  assert.equal(distanceTo(rules.placesFor(full), null), Infinity, 'no camera yet');
 });
 
 test('everything else goes when the near city is in, or after a while on a line that takes too long', () => {
@@ -60,14 +95,56 @@ test('everything else goes when the near city is in, or after a while on a line 
   assert.equal(early.alarms.length, 0);
 });
 
+test('at the first race the dog and the detailed far body wait for the near street: nobody walks a dog there, and few people are near', async () => {
+  const { street } = bench();
+  let in_ = false;
+  street.opened.then(() => { in_ = true; });
+  await turn();
+  assert.equal(in_, false);
+  street.finish(); await turn();
+  assert.equal(in_, true);
+  const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  const main = read('../main.js'), view = read('../promenade/view.js');
+  assert.match(main, /const afterStreet = startPick\?\.opening \? afterNearStreet\(\) : null;/);
+  assert.match(main, /extras\?\.walks\?\.\(cityFiles, afterStreet\)/);
+  assert.match(main, /loadPromenadeAssets\(CITY_ASSET_ROOT, walks, \{ after: afterStreet \}\)/);
+  assert.match(view, /const behind = load => after \? \{later:after\.then\(load\)\} : load\(\);/);
+  assert.match(view, /meta, behind\(\(\)=>animation\(0\)\), animation\(1\)/);
+  assert.match(view, /behind\(\(\)=>loader\.loadAsync\(walkingDogUrl\)/);
+  // The page asks for the packed files itself: the detailed one (the first) after the near street, the light one with the city's files.
+  assert.match(read('../build.mjs'), /walks: \(after, detailed\) => [^]*?if \(i \|\| !detailed\) return Promise\.resolve\(after\)[^]*?const load = late\(file, size\);\s+return detailed\.then\(\(\) => load\(\)\);/);
+  assert.ok(OPENING.late.includes('assets/walk-1-*.bin') && ![...OPENING.first, ...OPENING.late].some((file) => /walk-0|walking-dog/.test(file)), 'the bar counts what the first frame waits for');
+});
+
+test('the rest of the city goes a few files at a time, and not beside a file of the near street', async () => {
+  const { street, clock } = bench();
+  assert.equal(street.room, false, 'the near street is not in');
+  street.finish();
+  const ends = [];
+  for (; street.room; ) street.track(new Promise((r) => ends.push(r)), false);
+  assert.equal(ends.length, REST_AT_ONCE);
+  assert.equal(street.flying, 0, 'the picture does not wait for them');
+  let near;
+  street.track(new Promise((r) => { near = r; })); // (a bench on the player's sidewalk, asked for a little later)
+  ends[0](); await turn();
+  assert.equal(street.rest, REST_AT_ONCE - 1);
+  assert.equal(street.room, false, 'the bench has the line');
+  near(); await turn();
+  assert.equal(street.room, true);
+  street.track(new Promise(() => {})); // (one that never comes)
+  assert.equal(street.room, false);
+  clock.ms += NEAR_STUCK_MS + 1;
+  assert.equal(street.room, true);
+});
+
 test('the picture waits for the files that are still on the line', async () => {
   const { street } = bench();
   let land, lose;
   street.track(new Promise((r) => { land = r; }));
   street.track(new Promise((_, r) => { lose = r; })).catch(() => {});
   assert.equal(street.flying, 2);
-  land(); await new Promise((r) => setImmediate(r));
+  land(); await turn();
   assert.equal(street.flying, 1);
-  lose(new Error('gone')); await new Promise((r) => setImmediate(r));
+  lose(new Error('gone')); await turn();
   assert.equal(street.flying, 0, 'a file that does not come does not hold it');
 });

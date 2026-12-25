@@ -1,5 +1,5 @@
-// Does the game show itself only when it is ready? Pass or fail, on a built site. (Broderick, 2026-12-24: "if the game's not
-// ready, just don't show the load screen. Just show the Fog City loading poster"; "the cars are bouncing around too much".)
+// Does the game show itself only when it is ready? Pass or fail, on a built site. (The owner, 2026-12-24: only the loading
+// poster while the game is not ready, and no cars that bounce when it shows.)
 //
 //   node scripts/qa/waterfront/reveal.mjs <built site> [out folder]
 //
@@ -11,16 +11,18 @@
 //   count   the countdown's first digit comes when the picture is gone, not before
 //   wait    the game waits behind the picture for 12 s at most (and one long frame)
 //   black   no dark screen at any time; when the picture comes back, the old place stands under it until it is opaque
+//   late    no building, street, tree or other still thing comes into that view later (start-view.mjs says what counts)
 //
 // Environment: DRAW=0 leaves out the drawing itself (much faster without a graphics chip; everything else runs), LINE=12 the
 // speed of the download line in Mbit/s, GPU="Apple M5 Max" plays that graphics chip's quality, COURSE=wharf the second race
-// (COURSE=0: none), JUMP=0 no jump, CHANNEL=chrome the installed browser, SIZE=960x600, SHOTS=1 a picture of each start as
+// (COURSE=0: none), JUMP=0 no jump, LATE_S=12 when the view is looked at again, CHANNEL=chrome the installed browser, SIZE=960x600, SHOTS=1 a picture of each start as
 // it shows.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 import { createLine } from './line.mjs';
+import { installStartView } from './start-view.mjs';
 
 const MOVE_M = .001, TURN_RAD = .05 * Math.PI / 180, NEAR_M = 60, WAIT_MS = 12000;
 /** The picture fades in this long when it comes back (style.css photo-in), and a car that nobody drives stands this long after a jump. */
@@ -76,12 +78,12 @@ function record({ gpu, draw }) {
   addEventListener('click', (e) => { if (e.target?.closest?.('#early-race')) pressed = true; }, true);
   // (an option in the address would switch the early start off, so the game is told its test options only after the press)
   const { get, has } = URLSearchParams.prototype;
-  URLSearchParams.prototype.get = function (k) { return k === 'gpu' && gpu ? gpu : k === 'readyHold' ? '1' : (k === 'perf' || k === 'opening') && pressed ? '1' : get.call(this, k); };
+  URLSearchParams.prototype.get = function (k) { return k === 'gpu' && gpu ? gpu : k === 'readyHold' ? 'player' : (k === 'perf' || k === 'opening') && pressed ? '1' : get.call(this, k); };
   URLSearchParams.prototype.has = function (k) { return k === 'perf' && pressed ? true : has.call(this, k); };
   let draws = 0;
   for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
     const real = WebGL2RenderingContext.prototype[k];
-    WebGL2RenderingContext.prototype[k] = function (...a) { draws++; if (draw) real.apply(this, a); };
+    WebGL2RenderingContext.prototype[k] = function (...a) { draws++; if (draw || window.__drawNow) real.apply(this, a); };
   }
   const frames = (window.__reveal = []);
   const visible = (el) => Boolean(el && !el.hidden && getComputedStyle(el).display !== 'none' && +getComputedStyle(el).opacity > .05);
@@ -108,6 +110,7 @@ function record({ gpu, draw }) {
       game: Boolean(canvas) && getComputedStyle(canvas).visibility === 'visible', draws };
     draws = 0;
     if (state === 'on' && (n++ % 10 === 0 || was !== 'on')) f.covered = onTop(el);
+    if (was === 'on' && state !== 'on') window.__startView.keep();
     was = state;
     for (const id of ['early-count', 'race-count']) { const node = document.getElementById(id); if (visible(node) && node.textContent) f.digit = node.textContent; }
     if (f.built && w && view) {
@@ -138,24 +141,38 @@ async function main() {
   await mkdir(outDir, { recursive: true });
   const [width, height] = (process.env.SIZE ?? '960x600').split('x').map(Number), course = process.env.COURSE ?? 'wharf';
   const server = await serveDir(dist, 0, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/, ...(process.env.LINE ? { line: createLine({ mbps: Number(process.env.LINE) }) } : {}) });
-  const software = !process.env.CHANNEL;
+  const software = !process.env.CHANNEL, lateMs = Number(process.env.LATE_S ?? 12) * 1000;
   const browser = await chromium.launch({ channel: process.env.CHANNEL, executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ['--mute-audio', '--ignore-gpu-blocklist', ...(software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])] });
   const page = await (await browser.newContext({ viewport: { width, height } })).newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(`window.__startView = (${installStartView})()`);
   await page.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0' });
   const cut = () => page.evaluate(() => window.__reveal.splice(0));
   const phase = (want, ms = 300000) => page.waitForFunction((p) => window.__waterfront?.info().race.phase === p, want, { timeout: ms });
   const reports = [];
   /** Out of the race. */
   const leave = () => page.evaluate(() => new Promise((done) => { const step = () => { const p = window.__waterfront.info().race.phase; if (p === 'idle') { clearInterval(timer); done(); } else document.getElementById('race-back').click(); }; const timer = setInterval(step, 500); }));
+  /** What came into the view of the last start since the picture began to go. */
+  async function late() {
+    await page.waitForTimeout(lateMs);
+    await page.evaluate(() => { window.__late = window.__startView.late(); });
+    await page.waitForTimeout(1000);
+    return page.evaluate(() => {
+      const view = window.__startView, look = (before) => { window.__drawNow = true; const rows = view.seen(view.late(before)); window.__drawNow = false; return rows; };
+      const rows = look(window.__late);
+      view.forget(/\/tile:/); // (as if the streets had not been there: the rule must see them)
+      return look().length ? rows : [['the rule sees nothing', 1, 0, 0]];
+    });
+  }
   async function start(name, { race = true } = {}) {
     if (race) await phase('racing');
     else await page.waitForFunction(() => { const f = window.__reveal, i = f.findIndex((x) => x.front === 'on'); return i >= 0 && f.at(-1).front === null; }, null, { timeout: 300000 });
     if (process.env.SHOTS) await page.screenshot({ path: path.join(outDir, name + '.png') });
     await page.waitForTimeout(race ? 6000 : 3000);
-    const frames = await cut(), result = judge(frames, { race });
+    const frames = await cut(), result = judge(frames, { race }), came = await late();
+    result.late = came.length ? came.map(([what, share, meters, count]) => `${count} x ${what.replace('/Scene/', '')} (${(share * 100).toFixed(2)} % of the view, ${meters} m)`).join(', ') : null;
     await writeFile(path.join(outDir, name + '.json'), JSON.stringify(frames));
     reports.push([name, result]);
     console.log(name, JSON.stringify(result.info ?? {}), await page.evaluate(() => JSON.stringify(window.__fcCurtain?.info() ?? null)));

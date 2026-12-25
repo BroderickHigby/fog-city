@@ -252,7 +252,7 @@ export function auditStartWorld(world, area = START_AREA) {
 // within TABLE_MARGIN_M of the start area come first, the others after the
 // first frame.
 export const TABLE_MARGIN_M = 100;
-/** [table, list, bounds of a record [x0, z0, x1, z1]] */
+/** [table, list, bounds of a record [x0, z0, x1, z1] (null: the record is about nothing in the tables)] */
 export const TABLE_SPLITS = [
   ['street-markings.json', 'junctions', r => [r.x, r.z, r.x, r.z]],
   ['street-furniture.json', 'signals', r => [r.x, r.z, r.x, r.z]],
@@ -260,7 +260,17 @@ export const TABLE_SPLITS = [
   ['street-trees.json', 'trees', r => [r[1], r[2], r[1], r[2]]],
   ['street-signs.json', 'corners', r => [r.x, r.z, r.x, r.z]],
   ['street-signs.json', 'curb', r => [r.x, r.z, r.x, r.z]],
+  ['storefronts.json', 'storefronts', r => [r.x, r.z, r.x, r.z]],
+  // (by shop: { <shop id>: { name } }, each with its shop)
+  ['storefront-names.json', 'names', ([id], tables) => { const shop = shopsOf(tables).get(id); return shop ? [shop.x, shop.z, shop.x, shop.z] : null; }],
+  ['hydrants.json', 'hydrants', r => [r.x, r.z, r.x, r.z]],
 ];
+const shops = new WeakMap();
+function shopsOf(tables) {
+  const list = tables['storefronts.json']?.storefronts ?? [];
+  if (!shops.has(list)) shops.set(list, new Map(list.map(shop => [shop.id, shop])));
+  return shops.get(list);
+}
 // (lawns stay whole: 0.3 MB, and the grass layer and the driving surface index them citywide at start)
 function reaches([x0, z0, x1, z1], area = START_AREA, m = TABLE_MARGIN_M) {
   return x1 >= area.ix0 * 500 - m && x0 <= (area.ix1 + 1) * 500 + m && z1 >= area.iz0 * 500 - m && z0 <= (area.iz1 + 1) * 500 + m;
@@ -270,25 +280,27 @@ function reaches([x0, z0, x1, z1], area = START_AREA, m = TABLE_MARGIN_M) {
  * Split the parsed street tables ({ file: table }) into start tables (same
  * shape, only the records near the start area) and the rest: { runs, records }.
  * runs[file][list] are run lengths, start records first, then rest records, and
- * so on, so mergeTables puts every record back in its place.
+ * so on, so mergeTables puts every record back in its place. (A list may be an
+ * object: its entries are the records.)
  */
 export function splitTables(tables, area = START_AREA) {
   const start = { ...tables }, rest = { runs: {}, records: {} };
   for (const [file, list, bounds] of TABLE_SPLITS) {
-    const table = tables[file], items = table?.[list];
-    if (!Array.isArray(items)) continue;
+    const table = tables[file], whole = table?.[list], named = plain(whole);
+    if (!named && !Array.isArray(whole)) continue;
+    const items = named ? Object.entries(whole) : whole;
     const kept = [], others = [], runs = [];
     let first = true, run = 0;
     for (const item of items) {
-      const near = reaches(bounds(item), area);
+      const at = bounds(item, tables), near = at !== null && reaches(at, area);
       if (near !== first) { runs.push(run); run = 0; first = near; }
       run++;
       (near ? kept : others).push(item);
     }
     runs.push(run);
-    start[file] = { ...(start[file] === table ? table : start[file]), [list]: kept };
+    start[file] = { ...(start[file] === table ? table : start[file]), [list]: named ? Object.fromEntries(kept) : kept };
     (rest.runs[file] ??= {})[list] = runs;
-    (rest.records[file] ??= {})[list] = others;
+    (rest.records[file] ??= {})[list] = named ? Object.fromEntries(others) : others;
   }
   return { start, rest };
 }
@@ -299,14 +311,15 @@ export function mergeTables(start, rest) {
   for (const [file, lists] of Object.entries(rest.runs)) {
     const table = { ...out[file] };
     for (const [list, runs] of Object.entries(lists)) {
-      const near = table[list], far = rest.records[file][list], items = [];
+      const named = plain(table[list]), records = part => named ? Object.entries(part) : part;
+      const near = records(table[list]), far = records(rest.records[file][list]), items = [];
       let a = 0, b = 0;
       runs.forEach((run, i) => {
         const from = i % 2 ? far : near;
         for (let k = 0; k < run; k++) items.push(i % 2 ? from[b++] : from[a++]);
       });
       if (a !== near.length || b !== far.length) throw Error('Street table ' + file + ' ' + list + ' does not match its rest');
-      table[list] = items;
+      table[list] = named ? Object.fromEntries(items) : items;
     }
     out[file] = table;
   }

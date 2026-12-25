@@ -12,8 +12,9 @@
 // are shared (no Range or other request headers). The shared request carries no caller's abort
 // signal, so one caller giving up does not fail the others. A failed or non-ok answer is not kept:
 // the next caller asks the server again.
-// (the hydrants: the street's furniture and its people both want them after the first frame)
-export const SHARED_FILES = /\/(?:models\/crowd\/[^/?#]+\.glb|tiles\/sf\/hydrants\.json)(?:$|[?#])/;
+// (the hydrants: the street's furniture and its people both want them after the first frame; the trees: the streets and the
+// forests of the parks draw the same models, 3 MB that came twice in one millisecond on 2026-12-25)
+export const SHARED_FILES = /\/(?:models\/(?:crowd|vegetation)\/[^/?#]+\.glb|tiles\/sf\/hydrants\.json)(?:$|[?#])/;
 export const SHARE_KEEP_MS = 15000;
 
 function plainGet(input, init) {

@@ -872,24 +872,25 @@ html[data-fog-city-shell='ios'], html[data-fog-city-shell='ios'] body { backgrou
 #load-bar.done { opacity: 0; transition: opacity .3s ease-out .3s; }
 #load-status[data-percent]::after { content: ' ' attr(data-percent); }
 #game-recovery {
-  max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #788985;
-  border-radius: 8px; background: #17282d; color: #fff8e5;
+  max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #f3cf91;
+  border-radius: 8px; background: #17282d; color: #fff8e5; font-size: 1.15rem; text-align: center;
 }
 #script-help {
   position: absolute; inset: 0; z-index: 2; overflow: auto;
   text-align: center; padding: max(24px, 14dvh) 20px; background: #0c1b24;
 }
 body:has(#script-help) #intro { display: none; }
-#script-help a, #recovery-mac { display: block; margin-top: 1rem; color: var(--gold); }
+#script-help a, #recovery-mac { display: block; margin-top: 1rem; font-size: 1rem; color: var(--gold); }
 #game-recovery::backdrop { background: #0e1b22b8; }
 #recovery-message { margin: 0 0 1rem; }
-#game-recovery.graphics { width: min(30rem, 92vw); max-width: none; padding: 1.6rem 1.8rem 1.4rem; border-color: #f3cf91; text-align: center; }
+#game-recovery.graphics { width: min(30rem, 92vw); max-width: none; padding: 1.6rem 1.8rem 1.4rem; }
 .graphics-help h2 { margin: 0 0 1rem; font-size: 1.55rem; line-height: 1.2; color: #f3cf91; }
 .graphics-help h3 { margin: 0 0 .9rem; font-size: 1.15rem; color: #fff8e5; }
 .graphics-help section { min-height: 9.5rem; }
-.graphics-text { margin: .7rem 0 0; color: #d5dddb; }
-.graphics-primary, #game-recovery.graphics #retry-game { padding: .8rem 1.4rem; font: inherit; font-size: 1.1rem; font-weight: 700; background: #f3cf91; color: #17282d; border: 0; border-radius: 8px; cursor: pointer; }
+.graphics-text { margin: .7rem 0 1rem; font-size: 1rem; color: #d5dddb; }
+.graphics-primary, #game-recovery #retry-game { padding: .8rem 1.4rem; font: inherit; font-size: 1.1rem; font-weight: 700; background: #f3cf91; color: #17282d; border: 0; border-radius: 8px; cursor: pointer; }
 .graphics-primary.copied { background: #9fd8a8; }
+#game-recovery.graphics #retry-game.graphics-quiet { padding: .5rem .8rem; font-size: 1rem; font-weight: 600; background: none; color: #f3cf91; border: 1px solid #f3cf9166; }
 .graphics-keys { margin: 1rem 0 0; opacity: .35; transition: opacity .3s; }
 .graphics-keys.show { opacity: 1; }
 .graphics-keys kbd { display: inline-block; min-width: 2.2em; padding: .3rem .5rem; border: 1px solid #f3cf91; border-bottom-width: 3px; border-radius: 6px; background: #0e1b22; font: 600 1rem system-ui, sans-serif; }

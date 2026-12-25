@@ -11,6 +11,8 @@ import { encodeCrowdPack } from './load-time/crowd-pack.mjs';
 import { writeOpeningCab } from './load-time/cab-pack.mjs';
 import { writeGridFleet } from './load-time/grid-fleet.mjs';
 import { writeWalkingDog } from './load-time/dog-pack.mjs';
+import { packPictures } from './load-time/small-pictures.mjs';
+import { smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { OPENING_START, STILL_SIZES, startStill } from './menu-starts/pick.mjs';
 import { DEFAULT_CAR, PLAYER_CARS } from './player-car.mjs';
@@ -135,6 +137,10 @@ const walks = await Promise.all([0, 1].map(async i => {
 // The promenade's walking dog, packed (load-time/dog-pack.mjs): the same model and walk frames in 0.18 MB of
 // gzip, not 0.67 MB. promenade/view.js imports the source file; the build hands it this one instead.
 const walkingDog = await writeWalkingDog(path.join(outDir, 'assets'));
+// Small copies of the pictures that the start view wears (load-time/small-pictures.mjs): the full ones come after the first frame.
+const pictures = await smallPictures(), picturePack = packPictures(pictures);
+const pictureFile = 'small-pictures-' + createHash('sha256').update(picturePack).digest('hex').slice(0, 8) + '.bin';
+await fs.writeFile(path.join(outDir, 'assets', pictureFile), picturePack);
 const dogImport = '../assets/walking-dog.glb?url', dogModule = '\0packed-walking-dog';
 let dogSwapped = false;
 // Every import() of the game goes through Vite's preload helper. There, a module that does not arrive is asked for
@@ -149,6 +155,7 @@ await build({
   define: {
     __OPENING_CAB__: JSON.stringify(await writeOpeningCab(path.join(outDir, 'assets'))),
     __GRID_FLEET__: JSON.stringify(await writeGridFleet(source, path.join(outDir, 'assets'))),
+    __SMALL_PICTURES__: JSON.stringify({ file: './assets/' + pictureFile, keys: pictures.map(([key]) => key) }),
   },
   plugins: [{
     name: 'packed-walking-dog',
@@ -313,8 +320,8 @@ await build({
             const tables = inflate(get(pick('./assets/${tableName}')), ${encoded.length}, pick('assets/${tableName}'));
             window.__fcOpeningExtras = () => ({
               tables,
-              // The other street tiles and records: asked for at the city mark (with priority low: the near street's own files
-              // come first), or at once by starts away from the Ferry Building.
+              // The other street tiles and records: asked for once the near street is in (main.js upgradeWorld), or at once by
+              // starts away from the Ferry Building.
               rest: late('${restName}', ${restColliders.length}),
               restTables: late('${restTableName}', ${restTables.length}),
               // The walkers' animation, asked for once 'after' resolves (the taxi and the sky picture are in). With

@@ -143,23 +143,24 @@ test('the standalone Ferry Building retains every mesh and image byte within hos
   }
 });
 
-test('the Ferry Building and crowd bodies ship as checked web copies with the same rig, nodes and picture sizes', async t => {
-  const {WEB_MODEL_FILES, readManifest, sha256, METHOD} = await import('../scripts/assets/web-models.mjs');
+test('the Ferry Building, crowd bodies and small street models ship as checked web copies with the same rig and nodes', async t => {
+  const {WEB_MODEL_FILES, FAR_PICTURES, readManifest, sha256, METHOD} = await import('../scripts/assets/web-models.mjs');
   const manifest = readManifest();
   assert.equal(manifest.method, METHOD);
   assert.deepEqual(Object.keys(manifest.files).sort(), [...WEB_MODEL_FILES].sort());
   const inventory = (await readFile(new URL('./public-assets.txt', import.meta.url), 'utf8')).trim().split('\n');
   await MeshoptDecoder.ready;
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder': MeshoptDecoder});
-  const look = async bytes => {
+  const look = async (bytes, most = Infinity) => {
     const root = (await io.readBinary(bytes)).getRoot();
+    const pixels = size => size?.map(side => Math.round(side * Math.min(1, most / Math.max(...size)))).join('x') ?? null;
     return {
       nodes: root.listNodes().map(node => node.getName()),
       clips: root.listAnimations().map(clip => clip.getName()),
       materials: root.listMaterials().map(m => m.getName()),
-      // Pictures by material slot: the same size in pixels.
+      // Pictures by material slot: the same size in pixels (or no side longer than `most`).
       maps: root.listMaterials().map(m => [m.getBaseColorTexture(), m.getNormalTexture(), m.getMetallicRoughnessTexture(),
-        m.getOcclusionTexture(), m.getEmissiveTexture()].map(tex => tex?.getSize()?.join('x') ?? null)),
+        m.getOcclusionTexture(), m.getEmissiveTexture()].map(tex => pixels(tex?.getSize()))),
     };
   };
   let before = 0, after = 0;
@@ -170,7 +171,7 @@ test('the Ferry Building and crowd bodies ship as checked web copies with the sa
     // Made from the source in this checkout: run node scripts/assets/web-models.mjs after changing a model.
     assert.equal(manifest.files[file].source, sha256(src), file + ' web copy is out of date');
     assert.equal(manifest.files[file].web, sha256(web));
-    assert.deepEqual(await look(web), await look(src), file);
+    assert.deepEqual(await look(web), await look(src, FAR_PICTURES[file]), file);
     before += src.length; after += web.length;
   }
   assert(after < before * .5, `web copies ${after} of ${before} bytes`);

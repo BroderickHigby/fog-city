@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {SEATS,CABIN,STEERING_WHEEL,WHEEL,GRIP,HEADROOM,seatCharacter,pose,gripAngles,rimTurn,rimPoint,palmPoint,
   passengerSeatFor,floorPanAt,cushionTopAt,ceilingAt,backZAt,REAR_BACK,FRONT_BACK,eachVertex} from './seat-pose.mjs';
 import {RIDER_FILES,DRIVER_FILE,riderFileFor,createOccupants,waitedFor} from './index.js';
@@ -274,6 +275,33 @@ test('createOccupants: the hands follow car.steer on the rim node, and the rider
   }finally{
     occupants.dispose();body.remove(cab);turnWheel(0);
   }
+});
+
+test('the still driver sits where the real one will sit, and goes when that one is in',async()=>{
+  const read=file=>fs.readFileSync(new URL('waterfront/assets/cab/'+file,root)),car=read('foschia-spider.glb');
+  const {cabin}=JSON.parse(car.subarray(20,20+car.readUInt32LE(12))).nodes.find(node=>node.name==='cab').extras;
+  const headTop=Number(/'foschia-spider': \{[^]*?headTop: ([\d.]+)/.exec(fs.readFileSync(new URL('waterfront/vehicle.js',root),'utf8'))[1]);
+  const still=(await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(withoutImages(read('foschia-driver.glb')),'')).scene;
+  still.updateMatrixWorld(true);
+  const seatBox=new T.Box3().setFromObject(still,true);
+  const occupants=createOccupants({
+    cabin,headTop,still,
+    bytes:async p=>new Uint8Array(withoutImages(fs.readFileSync(new URL('public/'+p,root)))),
+    compact:async scene=>{let skin;scene.traverse(o=>{if(!skin&&o.isSkinnedMesh)skin=o;});return skin;},
+  });
+  const names=()=>occupants.group.children.filter(o=>o.visible&&/^occupant/.test(o.name)).map(o=>o.name);
+  try{
+    assert.deepEqual(names(),['occupant:still']);
+    occupants.update(1/60,{driverSeated:false});assert.deepEqual(names(),[],'he is out of the car');
+    occupants.update(1/60);assert.deepEqual(names(),['occupant:still']);
+    assert.equal(await occupants.ready,true);
+    assert.equal(still.parent,null);
+    occupants.group.updateMatrixWorld(true);
+    const box=new T.Box3();eachVertex(occupants.driverBody().root,v=>box.expandByPoint(v));
+    // (the still one has no lower legs: the cabin hides them)
+    for(const [side,axis] of [['min','x'],['max','x'],['max','y'],['max','z']])
+      near(seatBox[side][axis],box[side][axis],.03,`${side} ${axis}: bake him again (assets/cab/foschia/phone-driver.mjs)`);
+  }finally{occupants.dispose();}
 });
 
 test('the two-seat roadster carries the fare alongside the driver on the actual open asset', async()=>{

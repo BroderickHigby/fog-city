@@ -107,8 +107,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   const humans=initialFocus
     ? new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})
     : new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true});
-  const opening=initialFocus && warmPeople(state,initialFocus,humans,nearM);
-  if(opening){
+  if(initialFocus && warmPeople(state,initialFocus,humans,nearM).length){
     bytes(PLAYER_DODGE_FILE);
     bytes(MIXAMO_DODGE_FILE);
   }
@@ -408,5 +407,5 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       distance:d,skinned:seen.has(w.id),gesture:activity?.activity,runnerOutfit:w.jog?runnerOf(w).id:undefined,
     }))};
   }
-  return {group,render,stats,dispose,visiblePeople,openingPeople:opening?.ready,horn(){if(time-hornAt>4.5)hornAt=time;}};
+  return {group,render,stats,dispose,visiblePeople,horn(){if(time-hornAt>4.5)hornAt=time;}};
 }

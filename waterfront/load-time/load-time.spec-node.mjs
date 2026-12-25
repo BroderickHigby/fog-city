@@ -1,6 +1,6 @@
 // The load gate's policy (waterfront/load-time/) and the quality levels.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
 import { assetKey, distanceTo, inReach, makeClassifier } from './policy.mjs';
 import { LEVELS, qualityLevel, qualitySource } from './quality.js';
@@ -39,16 +39,30 @@ test('the start sequence never waits on a held file: what it awaits is let throu
   // Each of these is awaited before the menu is playable (main.js, vehicle.js, promenade/view.js,
   // city.js); holding one stops the start (found with ?noStall=1 on the built copy, 2026-11-30).
   for (const p of ['tiles/sf/world.colliders.bin', 'tiles/sf/t-1_-1.glb', 'models/waterfront-fleet/sedan.lod2.glb', 'models/waterfront-fleet/cargo-van.lod2.glb', 'models/humanoid-crowd.glb',
-    'models/humanoid-vat-adult-lod0.bin', 'models/pigeon.glb', 'models/crowd/Male_Adult_10.glb', 'models/crowd/driver.glb']) {
+    'models/humanoid-vat-adult-lod0.bin', 'models/pigeon.glb']) {
     assert.equal(classify(city(p)), 'start', p);
   }
   assert.equal(classify('http://127.0.0.1:4173/assets/ferry-preview-CQ9XdEQ2.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:5173/waterfront/south-waterfront/ferry-preview.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/cab-cross-open-B4Jq80Up.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/walking-dog-Dh24DXR8.glb'), 'start');
+  assert.equal(classify('http://127.0.0.1:4173/assets/foschia-driver-Dh24DXR8.glb'), 'start');
   assert.equal(classify('http://127.0.0.1:4173/assets/reflection-nPYQad1B.webp'), 'start');
   assert.equal(classify('http://127.0.0.1:5173/waterfront/phone-race/looks/reflection.webp'), 'start');
-  assert.equal(classify(city('tiles/sf/roads.json')), 'start', 'JSON is never held');
+  assert.equal(classify(city('tiles/sf/roads.json')), 'start', 'plain data is not held');
+  assert.equal(classify('data:model/gltf-buffer;base64,AAAA%'), 'start');
+});
+
+test('what the near street does not need waits like a model, plain data too', () => {
+  assert.equal(classify(city('models/anim/mixamo-crowd.json')), 'ready');
+  // The still driver sits at the wheel until the one who moves is in: that one comes first of all that waits.
+  const bodies = ['models/crowd/driver.glb', 'models/waterfront-fleet/sedan.lod0.glb', 'models/crowd/Male_Adult_10.glb'];
+  for (const p of bodies) {
+    assert.equal(classify(city(p)), 'ready', p);
+    assert.ok(existsSync(new URL('../../public/' + p, import.meta.url)), p + ' is missing');
+  }
+  assert.deepEqual(bodies.map((p) => distanceTo(placesFor(p), { x: 0, y: 2, z: 0 })), [0, 250, 260]);
+  for (const pattern of policy.rest) assert.ok(readdirSync(new URL('../../public/models/anim/', import.meta.url)).some((name) => new RegExp(pattern).test('models/anim/' + name)), pattern + ' names no file');
 });
 
 test('landmarks seen from far come right after the menu; small local models wait for the viewer', () => {

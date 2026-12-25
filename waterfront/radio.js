@@ -176,7 +176,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     if (!player.src) {
       const url = broadcasts[index][1];
       if (musicByDefault && !isMuted()) {
-        const shown = () => document.body.classList.contains('city-ready');
+        const shown = () => document.body.classList.contains('city-shown'); // (the loading picture is gone)
         const byAddress = position => {
           cancelStream = null;
           playing = false;

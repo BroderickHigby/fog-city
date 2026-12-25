@@ -81,7 +81,7 @@
     </script>
     <dialog id="game-recovery" aria-labelledby="recovery-message">
       <p id="recovery-message"></p>
-      <button id="retry-game" type="button">Reload game</button>
+      <button id="retry-game" type="button">Try again</button>
       <a id="recovery-mac" href="./mac/" hidden>Get the Mac app</a>
     </dialog>
     <noscript>
@@ -92,19 +92,20 @@
       </section>
     </noscript>
     <script>
-      // This must work even when a cached page refers to a grid module that
-      // is no longer on the server. A successful grid either offers Play or
-      // consumes the template immediately for a direct start.
-      window.__fcDownloadFailed = () => {
+      // These work without any other file of the game: a cached page can name a file that is no longer on the server.
+      {
         const dialog = document.getElementById('game-recovery');
-        document.getElementById('recovery-message').textContent = 'The game download was interrupted. Check your connection and try again.';
+        dialog.addEventListener('cancel', event => event.preventDefault());
         document.getElementById('retry-game').onclick = () => location.reload();
         document.getElementById('recovery-mac').hidden = !/^https?:$/.test(location.protocol) || /Android/.test(navigator.userAgent);
-        dialog.addEventListener('cancel', event => event.preventDefault());
-        if (!dialog.open) dialog.showModal();
-      };
+        window.__fcShowFailure = (message = 'The game could not load. Check your internet connection, then try again.') => {
+          document.getElementById('recovery-message').textContent = message;
+          if (!dialog.open) dialog.showModal();
+        };
+      }
+      // (a menu that came offers Play or has used the template at once for a direct start)
       document.addEventListener('DOMContentLoaded', () => {
-        if (document.getElementById('play-assets') && !document.getElementById('early-race')) window.__fcDownloadFailed();
+        if (document.getElementById('play-assets') && !document.getElementById('early-race')) window.__fcShowFailure();
       });
     </script>
     <dialog id="phone-play" aria-labelledby="phone-title">
@@ -288,7 +289,7 @@
     <output id="perf" hidden></output>
     <script type="module" src="./menu-starts/index.js"></script>
     <script type="module" src="./menu-postcards/deck.js"></script>
-    <script type="module" src="./main.js"></script>
+    <script type="module" src="./main.js" onerror="__fcShowFailure()"></script>
     <script type="module" src="./credits/index.js"></script>
   </body>
 </html>

@@ -18,8 +18,8 @@
 //   longest stop     the longest time the fill did not move between two frames, in seconds
 //   fill and model   how far the fill was from the model's value at the same moment, in points
 //   at the end       where the bar was when the game showed, before it ran to the end
-//   held             on a slow start: the files the gate kept until the first frame
-//                    (waterfront/load-time/after-frame.mjs), and when the last of them was in
+//   near street      seconds after the first frame until the files of the street near the car were in
+//                    (waterfront/load-time/near-first.mjs): most of the picture's last wait on a slow line
 // and once, the plan against the load: the files of waterfront/load-time/opening-plan.mjs that the
 // start did not fetch, and the files it fetched that the plan does not list. Keep that list in
 // step with the start (a throttled run shows best which files each part waits for).
@@ -50,7 +50,6 @@
 // or --max-gap.
 import { serveDir } from '../../serve-waterfront.mjs';
 import { createLine } from './line.mjs';
-import { AFTER_FRAME } from '../../../waterfront/load-time/after-frame.mjs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { writeFileSync } from 'node:fs';
@@ -155,14 +154,8 @@ try {
       break;
     }
     await page.waitForTimeout(2000);
-    // (the bar must be gone now, 2 s after the frame: read before the wait for the held files)
+    // (the bar must be gone now, 2 s after the picture)
     const left = await page.evaluate(() => ({ barLeft: Boolean(document.querySelector('#load-bar')), percentLeft: document.querySelector('#load-status')?.dataset.percent ?? null }));
-    // (the files a slow start holds until the frame: give them time to come in; the run names those
-    // that did not come in this time)
-    await page.waitForFunction((files) => {
-      const names = performance.getEntriesByType('resource').map((r) => r.name.split('?')[0]);
-      return !window.__loadGate?.stats().later || files.every((file) => names.some((name) => name.endsWith('/' + file)));
-    }, AFTER_FRAME, { timeout: 30_000 }).catch(() => {});
     const got = await page.evaluate(() => ({
       samples: window.__barSamples, readyAt: window.__barReadyAt, frameAt: window.__barFrameAt, atFrame: window.__barAtFrame, curtain: window.__fcCurtain?.info().log ?? null,
       marks: window.__fcLoad?.info().detail.marks ?? [], bar: window.__fcLoadBar?.info() ?? null,
@@ -199,9 +192,6 @@ try {
     const shownFrom = before[0]?.[0] ?? frame;
     if (shownFrom / frame > Math.abs(worst)) { worst = -shownFrom / frame; worstAt = shownFrom; }
     const s = (ms) => (ms === undefined ? null : +(ms / 1000).toFixed(2));
-    const isHeld = (name, file) => name.split('?')[0].endsWith('/' + file);
-    const heldIn = got.fetched.filter(([name]) => AFTER_FRAME.some((file) => isHeld(name, file)));
-    const heldMissing = got.gate?.later ? AFTER_FRAME.filter((file) => !heldIn.some(([name]) => isHeld(name, file))) : [];
     const run = {
       visit, shownS: s(frame), firstFrameS: s(got.frameAt - origin), behindPicture: got.curtain, playOnlineAtS: origin ? s(origin) : null, samples: before.length,
       stageTimesS: { first: s(marks.world), streets: s(marks.streets - marks.world), city: s(marks.city - marks.streets), built: s(marks.built - marks.city), playable: s(got.frameAt - origin - marks.built), shown: s(got.readyAt - got.frameAt) },
@@ -209,25 +199,13 @@ try {
       shownFromS: s(shownFrom), worstGapPoints: +(worst * 100).toFixed(1), worstAtS: s(worstAt), wentBack, longestStopS: s(stop),
       fillFromModelPoints: +(apart * 100).toFixed(1), atFirstFrame: got.atFrame === null ? null : +(got.atFrame * 100).toFixed(1),
       removedAfter: !got.barLeft && got.percentLeft === null, stored: got.stored,
-      heldUntilFrame: got.gate?.later ?? 0,
-      // (the line's speed the gate read from the start's downloads when it chose: load-time/line-rate.mjs)
-      lineMBps: got.gate?.lineRate > 0 ? +(got.gate.lineRate / 1e6).toFixed(2) : null,
-      // (when the last of them was in, against the frame: only when all of them came)
-      heldInAfterFrameS: got.gate?.later && !heldMissing.length ? s(Math.max(...heldIn.map(([, end]) => end)) - got.readyAt) : null,
-      heldMissing,
+      nearStreetAfterFrameS: marks['near-in'] === undefined ? null : s(marks['near-in'] - (got.frameAt - origin)),
     };
     runs.push({ ...run, raw: got.samples });
     console.log(`visit ${visit}: the game shows at ${run.shownS} s, first frame ${run.firstFrameS} s${origin ? ` after Play Online (pressed ${run.playOnlineAtS} s after the page opened)` : ''}; bar on the page from ${run.shownFromS} s; worst gap ${run.worstGapPoints} points at ${run.worstAtS} s; went back ${wentBack}; longest stop ${run.longestStopS} s; fill within ${run.fillFromModelPoints} points of the model; at ${run.atFirstFrame}% when the frame came`);
     console.log(`  stage times (s): ${JSON.stringify(run.stageTimesS)}; device ${JSON.stringify(run.device)}`);
     console.log(`  stored for the next visit: ${got.stored}`);
-    // (a negative time is no fault: the hold lets its files go before the frame when the line is free, IDLE_RELEASE_MS)
-    const heldLine = heldMissing.length
-      ? `${AFTER_FRAME.length - heldMissing.length} of the ${AFTER_FRAME.length} files in 32 s after it, not in: ${heldMissing.join(', ')}`
-      : run.heldInAfterFrameS > 0
-        ? `all in ${run.heldInAfterFrameS} s after it`
-        : `all in ${-run.heldInAfterFrameS} s before it (the line was free, so the hold let them go early)`;
-    const lineRead = run.lineMBps === null ? '' : `; the gate read the line at ${run.lineMBps} MB/s`;
-    console.log(run.heldUntilFrame ? `  held until the first frame: ${run.heldUntilFrame} files, ${heldLine}${lineRead}` : `  held until the first frame: nothing (not a slow start${lineRead})`);
+    console.log(run.nearStreetAfterFrameS === null ? '  the near street was not in 2 s after the picture' : `  the near street was in ${run.nearStreetAfterFrameS} s after the first frame`);
     if (!before.length) errors.push(`visit ${visit}: no loading bar on the page`);
     if (wentBack) errors.push(`visit ${visit}: the bar went back ${wentBack} times`);
     if (!run.removedAfter) errors.push(`visit ${visit}: the bar was still there 2 s after the first frame`);
@@ -236,7 +214,6 @@ try {
       const planned = new Map();
       for (const [table, when] of [[got.plan.first, 'first'], [got.plan.late, 'late']]) for (const file of Object.keys(table ?? {})) planned.set(file, when);
       if (got.plan.pack) planned.set(got.plan.pack[0], 'first');
-      const notWaitedFor = new Set(AFTER_FRAME.map((key) => 'city-assets/' + key)); // (asked for at the start, never waited for)
       // What the start waited for: in before the 'world' mark (first), or between it and 'city' (late).
       // (the marks count from Play Online: so does `at`; a file in before it is the menu's own, first)
       const inTime = new Map(); // file -> [part, bytes]
@@ -248,7 +225,7 @@ try {
       planReport = {
         listedNotFetched: [...planned.keys()].filter((file) => !inTime.has(file)),
         otherPart: [...planned].filter(([file, when]) => inTime.has(file) && inTime.get(file)[0] !== when).map(([file, when]) => `${file} (listed ${when}, came ${inTime.get(file)[0]})`),
-        fetchedNotListed: [...inTime].filter(([file, [when, bytes]]) => !planned.has(file) && !notWaitedFor.has(file) && when !== 'after' && bytes >= 64e3).sort((a, b) => b[1][1] - a[1][1]).map(([file, [when, bytes]]) => `${file} (${when}, ${Math.round(bytes / 1000)} kB)`),
+        fetchedNotListed: [...inTime].filter(([file, [when, bytes]]) => !planned.has(file) && when !== 'after' && bytes >= 64e3).sort((a, b) => b[1][1] - a[1][1]).map(([file, [when, bytes]]) => `${file} (${when}, ${Math.round(bytes / 1000)} kB)`),
       };
     }
   }

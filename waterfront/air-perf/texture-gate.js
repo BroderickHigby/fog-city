@@ -49,6 +49,9 @@
 //   - a picture nothing in the scene wears (a shader's own uniform, a model not placed yet), an object
 //     three does not cull by its bounds, and a skinned mesh are always near.
 // ?texFar=0 turns it off; ?texFar=<metres> sets FAR_M (NEAR_M follows at 7/9).
+// Small copies come with the start (2026-12-25, load-time/small-pictures.mjs): a texture whose file is a Blob with full()
+// is worn at once, like a far picture that is small. full() gives the whole file later, and the texture takes it then: worn
+// by an object near by or read by a shader's own uniform, one a frame, else once an object that wears it comes near.
 // Large pictures go up in strips (2026-12-23, `strips`): a few rows a frame inside the budget, one picture at a
 // time, while the texture still counts as waiting (strip-upload.mjs). ?texStrips=0 turns it off.
 // Phones are capped (2026-12-23). iPhone Safari stops a page near 2 GB, and decoded pictures and the copies on the
@@ -237,6 +240,7 @@ export function gated(texture, minBitmapPixels = MIN_BITMAP_PIXELS) {
   const isBitmap = typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap;
   if (!isImg && !isBitmap) return false;
   if (isImg && (!img.complete || !img.naturalWidth)) return false;
+  if (isImg && img.__fcBlob?.full) return true; // (a small copy: its full picture comes later)
   return (img.width || img.naturalWidth) * (img.height || img.naturalHeight) >= (isImg ? MIN_PIXELS : minBitmapPixels);
 }
 
@@ -269,7 +273,7 @@ export function waitForSurfaceMaps(maps) {
 export function installTextureGate({ renderer = null, enabled = true, halve = false, evict = false, far = false, farM = FAR_M, capPx = 0, dataPx = capPx, strips = false,
   keepMs = capPx > 0 ? PHONE_EVICT_AFTER_MS : EVICT_AFTER_MS, openMB = capPx > 0 ? PHONE_OPEN_MB : Infinity } = {}) {
   const minPixels = capPx > 0 ? PHONE_MIN_PIXELS : EVICT_MIN_PIXELS;
-  const stats = { on: false, stripped: 0, sharedUploads: 0, halve, evict, far: Boolean(far && evict), farM, capPx, dataPx, keepMs, capped: 0, lateClosed: 0, open: 0, openMB: 0, decodingMB: 0, openPeakMB: 0, shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
+  const stats = { on: false, stripped: 0, sharedUploads: 0, halve, evict, far: Boolean(far && evict), farM, capPx, dataPx, keepMs, capped: 0, lateClosed: 0, open: 0, openMB: 0, decodingMB: 0, openPeakMB: 0, copies: 0, shrunk: 0, grown: 0, growing: 0, placed: 0, evicted: 0, evictedMB: 0, restored: 0, halved: 0, held: 0, decoded: 0, released: 0, failed: 0, shared: 0, waiting: 0, queued: 0, ready: 0, inflight: 0, frames: 0, uploadMs: 0, uploaded: 0, wanted: 0, decodeMs: 0, fromBlob: 0, refetched: 0, forced: 0, skippedDraws: 0, workerHalves: 0 };
   if (!enabled || typeof window === 'undefined' || typeof createImageBitmap !== 'function') return stats;
   const proto = T.Texture.prototype;
   const desc = Object.getOwnPropertyDescriptor(proto, 'needsUpdate');
@@ -356,11 +360,13 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const kept = new Set(); // sources whose picture is still open, after an upload
   const hooked = new WeakSet(), refs = new WeakMap(); // (a texture that is collected before its upload does not hold its picture)
   const refOf = (texture) => { let r = refs.get(texture); if (!r) refs.set(texture, (r = new WeakRef(texture))); return r; };
-  const recordFor = (source) => {
+  // (texture: a small copy whose decode failed goes up as its <img>, and still takes its full picture later)
+  const recordFor = (source, texture = null) => {
     let rec = records.get(source);
     if (!rec) {
-      const o = isBitmap(source.data) ? origin.get(source.data) : null;
-      if (!o || source.data.width * source.data.height < minPixels) return null;
+      const img = source.data, copy = texture && !isBitmap(img) ? img?.__fcBlob : null;
+      const o = isBitmap(img) ? origin.get(img) : copy?.full ? { blob: copy, opts: bitmapOptions(texture, sameColor(texture)), full: 0 } : null;
+      if (!o || (!o.blob.full && source.data.width * source.data.height < minPixels)) return null;
       records.set(source, (rec = { origin: o, base: o, small: false, w: source.data.width, h: source.data.height, keys: new Set(), owed: new Set(), at: 0, gone: false, restoring: null }));
     }
     return rec;
@@ -368,8 +374,9 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   /** Before a texture is marked for upload: its picture must stay until three has uploaded it. */
   const owe = (texture) => {
     if (!evict) return;
-    const source = texture.source, rec = source && recordFor(source);
+    const source = texture.source, rec = source && recordFor(source, texture);
     if (!rec) return;
+    if (rec.base.blob.full) awaitFull(texture, rec.base.blob);
     if (!rec.keys.has(uploadKey(texture))) rec.owed.add(refOf(texture));
     if (hooked.has(texture)) return;
     hooked.add(texture);
@@ -569,7 +576,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       const rec = records.get(source);
       if (!rec || rec.moving || rec.restoring || rec.fixed) continue;
       if (rec.small) { if (e.d < nearM && rec.keys.size) grow.push([source, e, rec]); } // (a small copy still waiting for its first upload grows after it)
-      else if (e.d > farM && e.d < Infinity && rec.keys.size && farSize(rec.w, rec.h, minPixels) && !owes(rec, source)) shrink.push([source, e, rec]); // (at Infinity its set is empty for the moment: a hydrant's close model between two hydrants keeps its picture)
+      else if (e.d > farM && e.d < Infinity && rec.keys.size && !rec.base.blob.full && farSize(rec.w, rec.h, minPixels) && !owes(rec, source)) shrink.push([source, e, rec]); // (at Infinity its set is empty for the moment: a hydrant's close model between two hydrants keeps its picture)
     }
     stats.growing = grow.length + swaps.filter((w) => !w.small).length;
     grow.sort((a, b) => a[1].d - b[1].d);
@@ -608,10 +615,47 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (small) stats.shrunk++; else stats.grown++;
     if (!rec.keys.size && !owes(rec, from)) closePicture(from, rec); // (a texture that still wears it decodes it again when it next uploads)
   }
+  // --- small copies that came with the start (see the head of this file) ---
+  const copies = new Map(); // a small copy's Blob -> { textures: Set(WeakRef(texture)) that wear it, file: the whole file's Blob, once it is in, half }
+  function awaitFull(texture, blob) {
+    let copy = copies.get(blob);
+    if (!copy) {
+      copies.set(blob, (copy = { textures: new Set(), file: null, half: null }));
+      blob.full().then(async (file) => {
+        const size = halve ? imageSizeFromBytes(new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer())) : null;
+        copy.half = size && halvedSize(...size); // (Low: as bitmapSource does)
+        copy.file = file;
+      }).catch(() => {}); // (it does not come: the copy stays)
+    }
+    copy.textures.add(refOf(texture));
+  }
+  /** Copies whose whole file is in: from now on they are the far copies of their pictures. */
+  function takeFull() {
+    for (const [blob, copy] of copies) {
+      if (!copy.textures.size) copies.delete(blob); // (all of them have it; one that comes later asks again)
+      if (!copy.file) continue;
+      const wearers = new Map(); // TextureSource -> [texture]
+      for (const ref of copy.textures) {
+        const texture = ref.deref(), source = texture?.source;
+        if (records.get(source)?.base.blob !== blob) copy.textures.delete(ref);
+        else if (wearers.has(source)) wearers.get(source).push(texture);
+        else wearers.set(source, [texture]);
+      }
+      for (const [source, textures] of wearers) {
+        if (moving >= MAX_MOVING) return;
+        const rec = records.get(source);
+        if (rec.moving || rec.restoring || !rec.keys.size || textures.some((t) => waiting.has(t))) continue; // (not on the graphics chip yet)
+        const half = copy.half && { resizeWidth: copy.half[0], resizeHeight: copy.half[1], resizeQuality: 'medium' };
+        rec.base = { ...rec.base, blob: copy.file, opts: { ...rec.base.opts, ...half } };
+        rec.small = true;
+        if (!(placed.get(source)?.d >= nearM)) resize(source, rec, textures, false); // (else resizePlaced does it when its wearer is near)
+      }
+    }
+  }
   /** Before its first upload: true when the texture now waits for its small copy instead. */
   function shrinkFirst(texture, at) {
     const source = texture.source, rec = again(source);
-    if (!rec || rec.small || rec.gone || rec.fixed || rec.keys.size || !farSize(rec.w, rec.h, minPixels)) return false;
+    if (!rec || rec.small || rec.base.blob.full || rec.gone || rec.fixed || rec.keys.size || !farSize(rec.w, rec.h, minPixels)) return false;
     const at0 = placed.get(source), d = Math.min(at0?.d ?? Infinity, drawn.get(source) ?? Infinity);
     if (!(d > farM) || (d === Infinity && !at0)) return false; // (worn by nothing in the scene: a shader's own uniform keeps its size)
     let p = smalls.get(source);
@@ -626,7 +670,11 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   }
   /** A decoded picture nothing in the scene wears yet: its model may be placed in a moment. */
   // (at least two readings of the scene since it was decoded, and PLACE_WAIT_MS: a slow machine reads the scene less often)
-  const unplaced = (r, now) => farOn && !r.sized && (now - r.at < PLACE_WAIT_MS || scans - (r.scans ??= scans) < 2) && !placed.has(r.texture.source) && Boolean(again(r.texture.source)) && !records.get(r.texture.source).small;
+  const unplaced = (r, now) => {
+    if (!farOn || r.sized || !(now - r.at < PLACE_WAIT_MS || scans - (r.scans ??= scans) < 2) || placed.has(r.texture.source)) return false;
+    const rec = again(r.texture.source);
+    return Boolean(rec) && !rec.small && !rec.base.blob.full;
+  };
 
   const release = (texture) => { waiting.delete(texture); stats.released++; owe(texture); plainSet.call(texture, true); };
   /** A waiting texture's turn: false when it must first wait for other pixels (a small copy, or a picture closed meanwhile). */
@@ -862,11 +910,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         job.resize = true; // (its strips start next frame)
       }
       scan(t0);
+      if (copies.size) takeFull();
     }
     // (after the camera jumps, the sizes it needs are not known until the scene has been read from there)
     const camera = farOn && playable ? phase.view?.camera : null;
     stats.stale = camera && !(here.setFromMatrixPosition(camera.matrixWorld).distanceTo(doneEye) <= (farM - nearM) / 2) ? 1 : 0;
-    stats.waiting = waiting.size + (farOn ? stats.growing + stats.stale + (job?.resize ? 1 : 0) : 0); stats.queued = decodeQueue.length; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
+    stats.waiting = waiting.size + (farOn ? stats.growing + stats.stale + (job?.resize ? 1 : 0) : 0); stats.queued = decodeQueue.length; stats.copies = copies.size; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
     // (maps a draw near the viewer is waiting for: a start waits for these, not for the far ones)
     let near = 0;
     for (const t of wanted) if (!((drawn.get(t.source) ?? 0) > WANT_NEAR_M)) near++;
@@ -907,6 +956,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     return out.sort((a, b) => a.d - b.d);
   };
   globalThis.__fcBlobImages = true;
+  globalThis.__fcFullLater = farOn; // (small copies may come first: load-time/index.js)
   requestAnimationFrame(frame);
   return stats;
 }

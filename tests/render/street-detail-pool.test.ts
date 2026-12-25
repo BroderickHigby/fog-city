@@ -288,4 +288,30 @@ describe("street detail reload", () => {
     settle(fresh, 1100);
     expect(l.info()).toEqual(fresh.info());
   });
+
+  it("is settled only when nothing near is missing (the loading picture waits for it), and stays so while it reads again", async () => {
+    const files = docs(), signs = structuredClone(files["w/s.json"]) as { corners: { x: number }[] };
+    let arrive: Array<() => void> = [];
+    const json = <T>(path: string) => new Promise<T>(done => arrive.push(() => done(files[path] as T)));
+    /** Every file asked for arrives, one after the other. */
+    const all = async (work: Promise<void>) => { let over = false; void work.then(() => { over = true; }); while (!over) { arrive.splice(0).forEach(go => go()); await Promise.resolve(); } };
+    const l = new StreetDetailLayer({ base: "w/", json, ground: () => 2, materials: createSharedMaterials() });
+    const loading = l.load();
+    l.update(100, 100);
+    expect(l.settled()).toBe(false); // the records are still on the way
+    await all(loading);
+    expect(l.settled()).toBe(false); // they are here, but no cell of them is looked for yet
+    settle(l, 100);
+    const posts = l.info().signPosts;
+    // The citywide tables: one post more in the first cell.
+    signs.corners.push({ ...signs.corners[0]!, x: 135 });
+    files["w/s.json"] = signs;
+    const again = l.reload();
+    l.update(100, 100);
+    expect(l.settled()).toBe(true); // what stood still stands
+    await all(again);
+    expect(l.settled()).toBe(false); // the changed cell is taken down
+    settle(l, 100);
+    expect(l.info().signPosts).toBe(posts + 1);
+  });
 });

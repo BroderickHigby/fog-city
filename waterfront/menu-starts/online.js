@@ -30,7 +30,7 @@ export function prepareOnline($, eligible, cancel) {
     const graph = document.importNode(assets.content, true);
     graph.querySelector('script').addEventListener('error', () => {
       cancel();
-      window.__fcDownloadFailed();
+      window.__fcShowFailure();
     });
     window.__fcStartPacks();
     document.head.append(graph);

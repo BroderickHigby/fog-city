@@ -57,7 +57,7 @@ test('Play and Options start one download, exclude chooser time and silence audi
   };
   globalThis.window = {
     __fcStartPacks() { events.push('streets'); },
-    __fcDownloadFailed() { events.push('reload'); },
+    __fcShowFailure() { events.push('reload'); },
   };
   t.after(() => { delete globalThis.document; delete globalThis.window; });
   const now = t.mock.method(performance, 'now', () => 30_000);

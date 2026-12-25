@@ -61,6 +61,8 @@ export const SPORTS_RIDES = {
   'foschia-spider': {
     name: 'Foschia Spider',
     url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
+    // Its driver as a still figure (assets/cab/foschia/phone-driver.mjs), a tenth of the bytes: at the wheel until the one who moves is in.
+    stillDriver: new URL('./assets/cab/foschia-driver.glb', import.meta.url).href,
     bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
     shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
@@ -123,6 +125,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   scene.add(chassis);
   chassis.add(body);
   const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);
+  const still = ride?.stillDriver ? createGltfLoader(renderer).loadAsync(ride.stillDriver).then((g) => g.scene, () => null) : null;
   const { scene: model, maps } = await loadCabModel(createGltfLoader(renderer), url, openingPack);
   body.add(model);
   const cabNode = model.getObjectByName('cab');
@@ -134,7 +137,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const interior = createCabInterior(interiorFrame, cabNode.userData.displays, interiorFrame.position);
   // The cluster and taxi meter displays sit where the taxi dashboard is.
   if (ride) interiorFrame.visible = false;
-  const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop });
+  const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop, still: await still });
   let airLift = null;
   body.add(occupants.group);
   const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');

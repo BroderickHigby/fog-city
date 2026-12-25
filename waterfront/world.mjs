@@ -126,6 +126,9 @@ export function prepareStreetDetail(source) {
   return { ...detail, furniture, signs: { ...detail.signs, corners } };
 }
 
+/** roads.json as the game uses it. */
+export const correctRoads = sourceRoads => correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))));
+
 // bytes: an FCWC pack, or its decoded tiles (start-area merge). `again` passes
 // the roads, shore and route of an earlier pass, so the full world built after a
 // start-area world keeps the same road objects (load-time/start-area.mjs).
@@ -147,7 +150,7 @@ function* eachTile(tiles, change) {
 // The same steps with pauses between them, so the full world after a start-area world does not stop the
 // game for the whole build: whoever runs them (air-perf/start-queue.js) does a few milliseconds of it after a frame.
 function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
-  const roads = again?.roads ?? correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))));
+  const roads = again?.roads ?? correctRoads(sourceRoads);
   const packTiles = bytes instanceof Uint8Array ? (yield* decodeColliderPackSteps(bytes)).tiles : bytes;
   let tiles = (yield* replaceLandmarkWorldSteps(packTiles, 'sf')).tiles;
   yield;
@@ -252,6 +255,8 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   const restTables = () => Promise.resolve().then(() => (startArea ?? tableArea).restTables?.())
     .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes)))).catch(() => null);
   let partTables = null; // the start tables while the rest is still to come
+  // The tables that the world itself does not use: citywide in the objects that the layers hold.
+  const wholeShops = all => { for (const file of ['storefronts.json', 'storefront-names.json', 'hydrants.json']) adopt(partTables[file], all[file]); };
   if (openingTables) {
     const restNow = tableArea?.now ? restTables() : null;
     const tables = Promise.resolve(openingTables)
@@ -315,6 +320,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
     ({ 'street-markings.json': rawMarkings, 'street-furniture.json': rawFurniture, 'street-trees.json': streetTrees,
       'street-signs.json': rawSigns, 'street-grass.json': rawLawns } = all);
+    wholeShops(all);
     partTables = null;
   }
   const result = prepareWorld(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore);
@@ -364,6 +370,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       Object.assign(propIndex(result.world), index);
       tables.intersections.forRoute = next.intersections.forRoute;
       clearTrees = next.clearTreeSite;
+      wholeShops(all);
       partTables = null;
     }
     delete result.world.startArea;

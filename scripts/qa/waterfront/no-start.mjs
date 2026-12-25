@@ -1,0 +1,83 @@
+// What does the page say when the game cannot start? Pass or fail, on a built site (issue 485). For each fault: within
+// LIMIT_S after the press the page says in plain words that the game cannot load, and offers one button to try again, which
+// loads the page anew. (Or the game starts without that file.)
+//
+//   node scripts/qa/waterfront/no-start.mjs <built site, or the address of a running game>       ONLY=three-script,no-3d  some of the faults
+import { chromium, devices } from '@playwright/test';
+import { serveDir } from '../../serve-waterfront.mjs';
+
+const LIMIT_S = 20, AT_ONCE = 2;
+/** The files that do not come ("refused"), or a browser without 3D graphics. */
+const FAULTS = {
+  'no-3d': { no3d: true },
+  'no-3d-phone': { no3d: true, phone: true },
+  'grid-script': { refused: /\/assets\/grid-[^/]*\.js/ },
+  'game-script': { refused: /\/assets\/game-[^/]*\.js|\/waterfront\/main\.js/ },
+  'three-script': { refused: /\/assets\/three-[^/]*\.js/ },
+  'late-script': { refused: /\/assets\/atmosphere-[^/]*\.js/ },
+  'street-pack': { refused: /\/assets\/streets-(start|rest)-/ },
+  'street-tables': { refused: /\/assets\/street-tables-(start|rest)-|\/city-assets\/tiles\/sf\/[a-z-]+\.json/ },
+  models: { refused: /\.glb(\?|$)/ },
+  everything: { refused: /\/(assets|city-assets)\//, afterPress: true },
+};
+/** Words a player does not know. */
+const JARGON = /web ?gl|gpu|script|module|shader|error|http|json|fetch|console|exception|undefined|null|context|asset|server|status/i;
+
+const [dist] = process.argv.slice(2);
+if (!dist) throw Error('node scripts/qa/waterfront/no-start.mjs <built site>');
+const server = /^https?:/.test(dist) ? null : await serveDir(dist, 0, { compress: /\.(html|js|mjs|css|json|svg|bin)$/ });
+const origin = server ? `http://127.0.0.1:${server.address().port}/` : dist;
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+
+async function tryStart({ no3d, phone, refused, afterPress }) {
+  const context = await browser.newContext(phone ? { ...devices['Pixel 7 landscape'] } : { viewport: { width: 1280, height: 720 } });
+  try {
+    const page = await context.newPage(), broken = [];
+    let pressed = false;
+    if (no3d) await page.addInitScript(() => { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...a) { return /webgl/.test(kind) ? null : real.call(this, kind, ...a); }; });
+    // (the drawing itself is not the question here)
+    else await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) WebGL2RenderingContext.prototype[k] = () => {}; });
+    if (refused) await page.route((url) => refused.test(url.pathname) && (pressed || !afterPress), (route) => route.abort('failed'));
+    await page.goto(origin, { waitUntil: 'domcontentloaded' });
+    const button = page.locator('#early-race'), dialog = page.locator('#game-recovery');
+    await Promise.race([button.waitFor({ timeout: 30000 }), dialog.waitFor({ timeout: 30000 })]);
+    const from = Date.now();
+    pressed = true;
+    if (!(await dialog.isVisible())) await button.click();
+    const end = await page.waitForFunction(() => (document.getElementById('game-recovery').open ? 'told' : document.body.classList.contains('city-shown') ? 'started' : null), null, { timeout: LIMIT_S * 4000 })
+      .then((h) => h.jsonValue(), () => null);
+    const seconds = (Date.now() - from) / 1000;
+    if (end === 'started') return { seconds, text: 'The game started without it.', broken: [] };
+    if (!end) return { seconds, broken: ['no message, last stage: ' + await page.evaluate(() => window.__fcLoad?.info?.().detail?.marks?.at(-1)?.[0])] };
+    if (seconds > LIMIT_S) broken.push(`the message took ${seconds.toFixed(0)} s`);
+    await page.waitForTimeout(300);
+    const text = (await dialog.innerText()).replace(/\s+/g, ' ').trim();
+    if (!/can't load|could not load/i.test(text)) broken.push('it does not say that the game cannot load');
+    if (JARGON.test(text)) broken.push(`it says "${JARGON.exec(text)[0]}"`);
+    // (the button is seen when nothing stands in front of it)
+    const again = page.getByRole('button', { name: 'Try again' }), many = await again.count();
+    if (many !== 1) broken.push(`${many} buttons to try again`);
+    else {
+      const loaded = page.waitForEvent('domcontentloaded', { timeout: 10000 }).then(() => true, () => false);
+      await again.click({ timeout: 3000 }).catch(() => broken.push('the button cannot be pressed'));
+      if (!(await loaded)) broken.push('the button does not load the page anew');
+    }
+    return { seconds, text, broken };
+  } finally { await context.close(); }
+}
+
+const names = Object.keys(FAULTS).filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name)), results = new Map();
+const queue = [...names];
+await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+  for (let name; (name = queue.shift());) results.set(name, await tryStart(FAULTS[name]).catch((error) => ({ broken: [String(error.message).split('\n')[0]] })));
+}));
+await browser.close();
+server?.close();
+let failed = 0;
+for (const name of names) {
+  const { seconds, text, broken } = results.get(name);
+  failed += Boolean(broken.length);
+  console.log(`${broken.length ? 'FAIL' : 'pass'} ${name}${seconds === undefined ? '' : ` (${seconds.toFixed(1)} s)`}${broken.length ? ': ' + broken.join('; ') : ''}${text ? `\n     "${text}"` : ''}`);
+}
+console.log(failed ? `FAIL: ${failed} of ${names.length}` : `PASS: ${names.length} faults, each with a plain message and one way to try again`);
+process.exit(failed ? 1 : 0);

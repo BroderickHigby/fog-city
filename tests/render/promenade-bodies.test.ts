@@ -1,5 +1,5 @@
-// At the first race the detailed far body's animation (3 MB, 0.6 on the line) comes behind the first picture
-// (waterfront/promenade/view.js, load-time/first-picture.mjs). Until then the light far body stands in for it.
+// At the first race the detailed far body's animation (3 MB, 0.6 on the line) comes after the near street
+// (waterfront/promenade/view.js, load-time/near-first.mjs). Until then the light far body stands in for it.
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as T from "three";

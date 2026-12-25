@@ -20,6 +20,7 @@ import {PROP_SPECS} from '../../src/sim/props.ts';
 import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import { frame, planSouthWaterfront, CLEAR_ROAD_M } from './plan.mjs';
 import {
   Builder, addDeck, addStrip, addRail, lampGeometries, addBench, pileGeometry, bollardGeometry, rockGeometry, addFacade, addSkin,
@@ -322,6 +323,8 @@ export function createSouthWaterfront(scene, { world = null, ground = null, road
     for (const p of plan.bollards) (Math.abs(p.y - groundAt(p.x, p.z)) < 0.05 ? pipe : cast).push(p);
     const loader = createGltfLoader(), root = CITY_ASSET_ROOT + 'models/street/';
     const castFile = cast.length > 60 ? 'bollard-cast_lod1.glb' : 'bollard-cast.glb';
+    usedAt(['models/street/bollard-pipe.glb'], pipe.map((p) => [p.x, p.z]));
+    usedAt(['models/street/' + castFile], cast.map((p) => [p.x, p.z]));
     Promise.all([loader.loadAsync(root + 'bollard-pipe.glb'), loader.loadAsync(root + castFile)]).then(([pipeGltf, castGltf]) => {
       if (disposed) return;
       const meshes = [];

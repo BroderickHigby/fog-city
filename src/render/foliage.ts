@@ -69,7 +69,11 @@ export interface CrownSet {
   castShadow?: boolean;
   /** With soft pictures (setCards): show only the pictures, because better crowns are on their way. */
   waiting?: boolean;
+  /** The full models come later (addHeroes): the near crowns cast no shadow then either, so no shadow goes when they come. */
+  heroesLater?: boolean;
 }
+/** What every level of a variant shares. */
+interface CrownLook { bark: THREE.Material; leaves: THREE.Material; depth: THREE.Material; casts: boolean; receives: boolean }
 
 function rng(seed: number): () => number {
   let n = seed >>> 0;
@@ -424,6 +428,8 @@ export class FoliageLayer {
   /** Near and hero levels cast shadows (true or "near"); only `true` also receives (integration merge of broadleaf + x-tree-shadows). */
   private readonly nearCasts: boolean;
   private readonly crownMaterials = new Map<number, THREE.Material[]>();
+  /** species -> variant -> the materials that setCrowns gave it, for a level that comes later (addHeroes). */
+  private readonly crownLooks = new Map<number, CrownLook[]>();
   private heroCount = 0;
   /** species -> variant -> { heights, widthScale } from setCrowns. */
   private readonly variantRules: Array<Array<{ heights?: [number, number]; widthScale?: number }>> = [];
@@ -522,7 +528,7 @@ export class FoliageLayer {
     const bark = barkFor(set.barkMap, set.barkNormalMap);
     leaves.forceSinglePass = true;
     leaves.userData.fcGpuKind = "foliage-leaf"; depth.userData.fcGpuKind = "foliage-depth";
-    const farCapacity = species === 5 ? 12 : species === 2 ? 32 : species >= 3 ? 768 : FOLIAGE_FAR_LIMIT;
+    const looks: CrownLook[] = [];
     this.variantRules[species] = set.variants.map(variant => ({ heights: variant.heights, widthScale: variant.widthScale }));
     this.tiers[species] = set.variants.map((variant, v) => {
       const levels = [variant.near, variant.far, ...(variant.hero ? [variant.hero] : [])];
@@ -534,51 +540,72 @@ export class FoliageLayer {
         variantLeaves.onBeforeCompile = leaves.onBeforeCompile; variantLeaves.customProgramCacheKey = leaves.customProgramCacheKey;
         made.push(variantLeaves);
       }
-      const tiers: Tier[] = levels.map((prototype, level) => {
-        const capacity = level === 1 ? farCapacity : level === 2 ? (rings ? SOFT_HERO_LIMIT : FOLIAGE_HERO_LIMIT) : species === 5 ? 12 : species === 2 ? 32 : FOLIAGE_NEAR_LIMIT;
-        const barkMesh = new THREE.InstancedMesh(prototype.bark, variantBark, capacity);
-        const leafMesh = new THREE.InstancedMesh(bendLeafNormals(prototype.leaves, { amount: level === 1 ? 0.45 : 0.6, occlusion: level === 1 ? 0.2 : 0.35 }), variantLeaves, capacity);
-        const id = v ? `${species}.${v}` : `${species}`;
-        barkMesh.name = `sf:foliage:${id}:${level}:bark`; leafMesh.name = `sf:foliage:${id}:${level}:leaves`;
-        leafMesh.customDepthMaterial = depth;
-        for (const mesh of [barkMesh, leafMesh]) {
-          mesh.count = 0; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
-          // Shade comes from the hero level when a set has one (at most FOLIAGE_HERO_LIMIT crowns in the shadow pass), else from the near level.
-          mesh.castShadow = (levels.length > 2 ? level === 2 : level === 0) && (set.castShadow ?? this.nearCasts);
-          mesh.receiveShadow = this.shadows || level !== 1 && !!set.castShadow;
-        }
-        this.group.add(barkMesh, leafMesh);
-        return { bark: barkMesh, leaves: leafMesh, capacity, set: new CulledSet([barkMesh, leafMesh], capacity, [true, true]) };
-      });
+      // Shade comes from the hero level when a set has one (at most FOLIAGE_HERO_LIMIT crowns in the shadow pass), else from the near level.
+      const casts = set.castShadow ?? this.nearCasts, heroCasts = levels.length > 2 || !!set.heroesLater;
+      const look: CrownLook = { bark: variantBark, leaves: variantLeaves, depth, casts, receives: !!set.castShadow };
+      looks.push(look);
+      const tiers: Tier[] = levels.map((prototype, level) => this.crownTier(species, v, level, prototype, look, casts && level === (heroCasts ? 2 : 0)));
       const picture = rings && pictures[v];
       if (picture) tiers.push(picture);
       return tiers;
     });
+    this.crownLooks.set(species, looks);
     if (rings) {
       rings.restart(set.waiting ? null : [set.leafMap, set.barkMap, ...set.variants.map(variant => variant.barkMap)]);
-      this.soften(species);
+      for (const levels of this.tiers[species]!) levels.forEach((tier, level) => this.soften(species, tier, level));
     }
     this.dirty = true;
   }
 
-  /** Give every level of a species its share of the fade: a level hides where the next finer one shows. */
-  private soften(species: PlacementSpecies): void {
-    const rings = this.rings[species]!, made = this.crownMaterials.get(species)!;
-    for (const levels of this.tiers[species]!) levels.forEach((tier, level) => {
-      const band = tier.card || level === 1 ? rings.outer : level === 2 ? rings.inner : rings.middle;
-      tier.set.band = band;
-      if (tier.card) return;
-      for (const mesh of [tier.bark, tier.leaves]) {
-        const source = mesh.material as THREE.Material, soft = ringsFade(rings.shared(source, band, () => {
-          const copy = source.clone(); copy.onBeforeCompile = source.onBeforeCompile; copy.customProgramCacheKey = source.customProgramCacheKey;
-          // The near level casts no shadow on itself as the full model does: a darker leaf keeps the two alike.
-          if (band === rings.middle && mesh === tier.leaves) (copy as THREE.MeshStandardMaterial).color.multiplyScalar(SELF_SHADE);
-          made.push(copy);
-          return copy;
-        }), band);
-        mesh.material = soft;
-      }
+  /** One level of a species' variant (0 near, 1 far, 2 hero): its two meshes, still without trees. */
+  private crownTier(species: PlacementSpecies, variant: number, level: number, prototype: Prototype, look: CrownLook, castShadow: boolean): Tier {
+    const capacity = level === 1 ? (species === 5 ? 12 : species === 2 ? 32 : species >= 3 ? 768 : FOLIAGE_FAR_LIMIT)
+      : level === 2 ? (this.rings[species] ? SOFT_HERO_LIMIT : FOLIAGE_HERO_LIMIT) : species === 5 ? 12 : species === 2 ? 32 : FOLIAGE_NEAR_LIMIT;
+    const bark = new THREE.InstancedMesh(prototype.bark, look.bark, capacity);
+    const leaves = new THREE.InstancedMesh(bendLeafNormals(prototype.leaves, { amount: level === 1 ? 0.45 : 0.6, occlusion: level === 1 ? 0.2 : 0.35 }), look.leaves, capacity);
+    const id = variant ? `${species}.${variant}` : `${species}`;
+    bark.name = `sf:foliage:${id}:${level}:bark`; leaves.name = `sf:foliage:${id}:${level}:leaves`;
+    leaves.customDepthMaterial = look.depth;
+    for (const mesh of [bark, leaves]) {
+      mesh.count = 0; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+      mesh.castShadow = castShadow; mesh.receiveShadow = this.shadows || level !== 1 && look.receives;
+    }
+    this.group.add(bark, leaves);
+    return { bark, leaves, capacity, set: new CulledSet([bark, leaves], capacity, [true, true]) };
+  }
+
+  /**
+   * The full models of a species whose crowns came first without them (CrownSet heroesLater): one for each variant, in the
+   * order of setCrowns(). The nearest trees change to them, in a soft species outward from the eye. False: not used.
+   */
+  addHeroes(species: PlacementSpecies, heroes: readonly Prototype[]): boolean {
+    const variants = this.tiers[species], looks = this.crownLooks.get(species);
+    if (this.disposed || !variants || looks?.length !== heroes.length || variants.some(levels => levels[2] && !levels[2].card)) return false;
+    variants.forEach((levels, v) => {
+      const tier = this.crownTier(species, v, 2, heroes[v]!, looks[v]!, looks[v]!.casts);
+      if (this.rings[species]) this.soften(species, tier, 2);
+      levels.splice(2, 0, tier);
     });
+    this.dirty = true;
+    return true;
+  }
+
+  /** Give a level of a soft species its share of the fade: a level hides where the next finer one shows. */
+  private soften(species: PlacementSpecies, tier: Tier, level: number): void {
+    const rings = this.rings[species]!, made = this.crownMaterials.get(species)!;
+    const band = tier.card || level === 1 ? rings.outer : level === 2 ? rings.inner : rings.middle;
+    tier.set.band = band;
+    if (tier.card) return;
+    for (const mesh of [tier.bark, tier.leaves]) {
+      const source = mesh.material as THREE.Material, soft = ringsFade(rings.shared(source, band, () => {
+        const copy = source.clone(); copy.onBeforeCompile = source.onBeforeCompile; copy.customProgramCacheKey = source.customProgramCacheKey;
+        // The near level casts no shadow on itself as the full model does: a darker leaf keeps the two alike.
+        if (band === rings.middle && mesh === tier.leaves) (copy as THREE.MeshStandardMaterial).color.multiplyScalar(SELF_SHADE);
+        made.push(copy);
+        return copy;
+      }), band);
+      mesh.material = soft;
+    }
   }
 
   /**
@@ -600,7 +627,7 @@ export class FoliageLayer {
       levels.push({ bark: mesh, leaves: mesh, capacity, card, set: new CulledSet([mesh], capacity, [true]) });
       this.hasCards = true;
     });
-    if (options.soft) this.soften(species);
+    if (options.soft) for (const levels of this.tiers[species]!) levels.forEach((tier, level) => this.soften(species, tier, level));
     this.dirty = true;
   }
 

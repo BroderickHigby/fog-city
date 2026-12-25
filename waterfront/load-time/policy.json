@@ -2,21 +2,21 @@
  "start": [
   "^tiles/",
   "^(asset:|waterfront/south-waterfront/)ferry-preview\\.glb$",
-  "^(waterfront/assets/cab/|asset:cab-|asset:foschia-spider\\.glb$)",
-  "^asset:grid-fleet\\.glb$",
+  "^(waterfront/assets/cab/|asset:cab-|asset:foschia-(spider|driver)\\.glb$)",
+  "^asset:(grid-fleet\\.glb|small-pictures\\.bin)$",
   "^(waterfront/phone-race/looks/|asset:)reflection\\.webp$",
-  "^models/waterfront-fleet/(?!.*\\.lod0\\.glb$)(?!(bay-crossover|bay-fastback|cargo-van|cargo-van-rack|compact-hatch|longshore-roadster|riptide-spider|sedan|service-van|short-pickup|surf-wagon|utility-suv)\\.glb$)",
+  "^models/waterfront-fleet/(?!.*\\.lod0\\.glb$)(?!(distance-bodies|bay-crossover|bay-fastback|cargo-van|cargo-van-rack|compact-hatch|longshore-roadster|riptide-spider|sedan|service-van|short-pickup|surf-wagon|utility-suv)\\.glb$)",
   "^models/humanoid-",
   "^models/pigeon\\.glb$",
-  "walking-dog",
-  "^models/crowd/(Male_Adult_10|driver)\\.glb$"
+  "walking-dog"
  ],
- "early": [
-  "^models/[^/]+\\.glb$"
+ "rest": [
+  "^models/anim/mixamo-"
  ],
  "first": [
   "^models/vegetation/",
-  "^models/street/"
+  "^models/street/",
+  "^models/waterfront-fleet/distance-bodies\\.glb$"
  ],
  "standIn": [
   "^models/ferry-building\\.glb$"
@@ -26,7 +26,9 @@
  ],
  "soon": {
   "^asset:taxi-": 0,
-  "^models/waterfront-fleet/": 250
+  "^models/crowd/driver\\.glb$": 0,
+  "^models/waterfront-fleet/": 250,
+  "^models/(crowd|anim)/": 260
  },
  "seen": {
   "models/palace-of-fine-arts.glb": [

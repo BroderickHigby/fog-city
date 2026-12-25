@@ -24,7 +24,7 @@ test('the N Judah and the F line are the same from them', () => {
   assert.equal(buildAlignment(roads, start, ground).stops.south.source.length, 2);
 });
 
-test('the start asks for the whole file only for the tables near the stops', () => {
+test('the start does not ask for the whole file', () => {
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.ok(!main.includes('muni.json'), 'main.js would wait for 0.13 MB again');
   assert.match(main, /createEmbarcaderoMetro\(scene, startTransit, ground\)/);

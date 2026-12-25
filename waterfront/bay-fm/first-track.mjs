@@ -11,11 +11,11 @@ export function nativeMusic({ vendor = '', userAgent = '' } = {}) {
 /**
  * Stream the first song through MediaSource. Returns a cancel function, or null when the native player
  * should play the URL itself (on an early press the game plays it from memory there: memory-song.mjs).
- * `early`: the press came before the street was on screen.
- * `shown()`: is the street on screen (the first frame is in)? `pollMs`: how often an early stream checks.
+ * `early`: the press came while the city loads.
+ * `shown()`: does the player see the game? `pollMs`: how often an early stream checks.
  */
 export function startFirstTrack(player, url, fallback, early = false,
-  { shown = () => Boolean(globalThis.document?.body?.classList.contains('city-ready')), pollMs = 500 } = {}) {
+  { shown = () => Boolean(globalThis.document?.body?.classList.contains('city-shown')), pollMs = 500 } = {}) {
   let stream, src, timer;
   const controller = new AbortController();
   const { signal } = controller;
@@ -37,7 +37,7 @@ export function startFirstTrack(player, url, fallback, early = false,
 
   // An early press only needs the opening of the 192 kbps track while the street loads: its first
   // 16 s, then 10.7 s more each time less than AHEAD_S seconds are left in the decoder. Once the
-  // street is on screen, the rest in one request. All in the same decoder, byte for byte. (Before
+  // loading picture is gone, the rest in one request. All in the same decoder, byte for byte. (Before
   // 2026-12-23: the first 32 s, then the whole rest 15 s later, which on a phone still loading the city
   // took 2.5 MB of its line.)
   const prefix = 384 * 1024, part = 256 * 1024, AHEAD_S = 6;

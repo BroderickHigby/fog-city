@@ -76,8 +76,9 @@ if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefine
 
 export function readyHoldAllowed(params) {
   if (params.get('readyHold') === '0' || params.has('trailer') || pageQuality.cinema) return false;
-  if (params.get('readyHold') === '1') return true;
-  // (?perf and ?view: the repo's QA scripts click a start and expect it at once; ?readyHold=1 keeps the hold for runs)
+  // (?perf and ?view: the repo's QA scripts click a start and expect it at once. ?readyHold=player keeps the hold as a player
+  // has it; ?readyHold=1 waits for every part within DRIVE_NEAR_M too, so that a measurement begins with a built city)
+  if (['1', 'player'].includes(params.get('readyHold'))) return true;
   for (const key of ['sight', 'photo', 'reviewCamera', 'buildingId', 'postcard', 'perf', 'view']) if (params.has(key)) return false;
   return params.get('fly') !== '1';
 }

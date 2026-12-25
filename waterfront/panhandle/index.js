@@ -8,6 +8,7 @@
 import * as T from 'three';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
@@ -266,11 +267,14 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
   }
 
   // --- trees -----------------------------------------------------------------------------------
-  async function loadTrees() {
+  async function loadTrees(eye) {
+    // (the start does not wait for them: a player at the Ferry Building is miles away)
+    const names = ['conifer-cypress', 'conifer-pine', 'broadleaf-spreading', 'broadleaf-round'], nearest = Math.min(...trees.map((t) => Math.hypot(t[0] - eye.x, t[1] - eye.z)));
+    usedAt(names.flatMap((n) => [`models/vegetation/${n}.glb`, `models/vegetation/${n}_lod1.glb`]), nearest);
     const fetchTree = (name) => fetch(CITY_ASSET_ROOT + 'models/vegetation/' + name + '.glb').then((r) => { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); }).then(readTreeGlb);
     const levels = ['', '_lod1'];
     const model = async (name) => Promise.all(levels.map((l) => fetchTree(name + l)));
-    const [cypress, pine, spread, round] = await Promise.all(['conifer-cypress', 'conifer-pine', 'broadleaf-spreading', 'broadleaf-round'].map(model));
+    const [cypress, pine, spread, round] = await Promise.all(names.map(model));
     // tree-leaves (2026-11-30): the shared leaf look (src/render/leaf-look.ts): light through the leaf, little sky
     // sheen, alpha to coverage, crown-volume normals. A softer normal map: the crown normal carries the shading.
     const leafMat = (file, normal, tint, look = {}) => { const m = leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), { grade: leafGrade(file), ...look }); m.forceSinglePass = true; return m; };
@@ -467,7 +471,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
     () => paths(),
     () => courts(),
     () => features(),
-    () => { loadTrees().catch((e) => console.warn('[panhandle] trees', e)); },
+    (eye) => { loadTrees(eye).catch((e) => console.warn('[panhandle] trees', e)); },
     () => { loadFurniture().catch((e) => console.warn('[panhandle] furniture', e)); },
   ];
   let lampsWanted = false;
@@ -477,7 +481,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
       const d = Math.hypot(eye.x - CENTRE[0], eye.z - CENTRE[1], Math.max(0, eye.y - 100) * 0.5);
       if (!built && d > BUILD_M) return;
       if (!built) { scene.add(root); built = true; }
-      if (stage < steps.length) { steps[stage++](); info.stage = stage; }
+      if (stage < steps.length) { steps[stage++](eye); info.stage = stage; }
       root.visible = d < BUILD_M + 300;
       if (!root.visible) return;
       const now = performance.now();

@@ -462,9 +462,13 @@ export class StreetDetailLayer {
     return want.map((w) => w.cell);
   }
 
-  /** True when every cell near the camera is built. */
+  /**
+   * True when every cell near the camera is built. Records that are still being read are missing too, and so are cells that
+   * update() has not looked for yet. (While the layers are read again, everything that stood still stands.)
+   */
   settled(): boolean {
-    return !this.job && this.queue.length === 0 && this.treeQueue.length === 0 && this.grass.settled();
+    const looked = this.reloading || (!this.loadingNow && Number.isFinite(this.lastX));
+    return looked && !this.job && this.queue.length === 0 && this.treeQueue.length === 0 && this.grass.settled();
   }
 
   info(): StreetDetailInfo {

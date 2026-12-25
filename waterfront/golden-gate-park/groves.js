@@ -22,6 +22,7 @@ import infill from '../ggp-ground/grove-infill.json' with { type: 'json' };
 import { groveSpread, plantPark } from '../ggp-ground/tree-plan.mjs';
 import { treeClear } from '../ggp-ground/site.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { eucalyptus } from '../panhandle/eucalyptus.mjs';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
@@ -44,6 +45,7 @@ export function parkDrives() {
   });
 }
 
+const TREE_NAMES = ['conifer-cypress', 'conifer-pine', 'broadleaf-round', 'broadleaf-spreading'], TREE_LEVELS = ['', '_lod1', '_lod2'];
 /** The tree models, their materials and their cards: [{ bark, leaves, barkMat, leafMat }] by level, per species and variant. */
 let modelsPromise = null;
 function treeModels(low) { return modelsPromise ??= loadModels(low).catch((e) => { modelsPromise = null; throw e; }); }
@@ -59,8 +61,8 @@ async function loadModels(low) {
     return tex.get(file);
   };
   const fetchTree = (name) => fetch(CITY_ASSET_ROOT + 'models/vegetation/' + name + '.glb').then((r) => { if (!r.ok) throw new Error(name + ' ' + r.status); return r.arrayBuffer(); }).then(readTreeGlb);
-  const model = (name) => Promise.all(['', '_lod1', '_lod2'].map((l) => fetchTree(name + l)));
-  const [cypress, pine, round, spreading] = await Promise.all(['conifer-cypress', 'conifer-pine', 'broadleaf-round', 'broadleaf-spreading'].map(model));
+  const model = (name) => Promise.all(TREE_LEVELS.map((l) => fetchTree(name + l)));
+  const [cypress, pine, round, spreading] = await Promise.all(TREE_NAMES.map(model));
   // tree-leaves (2026-11-30): the shared leaf look (src/render/leaf-look.ts), as on the Panhandle
   const leafMat = (file, normal, tint, look = {}) => leafLook(new T.MeshStandardMaterial({ map: vegTex(file, true, false), normalMap: vegTex(normal, false, false), normalScale: new T.Vector2(0.45, 0.45), vertexColors: true, alphaTest: 0.42, side: T.DoubleSide, roughness: 0.9, color: tint }), { grade: leafGrade(file), comb: low ? '' : file.includes('conifer') ? 'needles' : 'leaves', sky: 3, wrap: 0.9, ...look });
   const fills = new Map();
@@ -136,7 +138,11 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
   }
 
   // --- the models: loaded once for all forests, on the first update near one ---
-  async function load() {
+  async function load(eye) {
+    // (the start does not wait for the models of a forest miles away)
+    let nearest = Infinity;
+    for (const t of trees) nearest = Math.min(nearest, Math.hypot(t.x - eye.x, t.z - eye.z));
+    usedAt(TREE_NAMES.flatMap((n) => TREE_LEVELS.map((l) => `models/vegetation/${n}${l}.glb`)), nearest);
     const { sets, fillMat, cardOf } = await treeModels(low);
     // Room for each model: all its trees as pictures, but only the most that can stand within MID_M as solid trees.
     const cap = new Map(), solid = new Map(), reach = Math.ceil(MID_M / TILE);
@@ -247,7 +253,7 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
       const near = Math.hypot(Math.max(0, Math.abs(eye.x - center[0]) - half[0]), Math.max(0, Math.abs(eye.z - center[1]) - half[1])) < edgeM + 200;
       root.visible = near;
       if (!near) return;
-      if (!models && !loading) { loading = true; load().catch((e) => console.warn('[forest]', name, e)); }
+      if (!models && !loading) { loading = true; load(eye).catch((e) => console.warn('[forest]', name, e)); }
       const now = performance.now();
       if (!lastEye || Math.hypot(eye.x - lastEye.x, eye.y - lastEye.y, eye.z - lastEye.z) > 8 || now - lastAt > 1000 || (models && !info.bucketedModels)) {
         lastEye = eye.clone(); lastAt = now; bucket(eye); if (models) info.bucketedModels = true;
