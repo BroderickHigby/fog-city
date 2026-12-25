@@ -4,6 +4,7 @@ import { startPick } from './index.js';
 import { offerPlatforms, prepareOnline } from './online.js';
 import { earlyRace } from './early-race.mjs';
 import cues from '../race/start-cues.json' with { type: 'json' };
+import { gridBeep, soundBank } from '../sound-bank.mjs';
 import { startChime } from '../race/start-chime.mjs';
 import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
@@ -52,6 +53,7 @@ export const earlyGrid = opening
           try {
             const { audioContext, bus } = gridAudio(true);
             if (isMuted() || document.hidden) return;
+            if (gridBeep(audioContext, bus, cue)) return;
             const samples = startChime(cue, audioContext.sampleRate);
             const voice = audioContext.createBufferSource();
             voice.buffer = audioContext.createBuffer(1, samples.length, audioContext.sampleRate);
@@ -84,6 +86,7 @@ document.documentElement.classList.remove('menu-coming');
 
 function openRadio(opening) {
   const audioContext = earlySound();
+  soundBank(audioContext);
   const bus = audioContext.createGain();
   bus.gain.value = isMuted() ? 0 : 0.48;
   bus.connect(audioContext.destination);

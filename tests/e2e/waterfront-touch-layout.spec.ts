@@ -37,7 +37,7 @@ async function wholeMenu(page: Page, pad = false) {
       import { attachMenuClean } from '/waterfront/menu-clean/index.js';
       import { fillControlGuide } from '/waterfront/start-menu.js';
       attachMenuClean();
-      fillControlGuide(document.getElementById('pause-keys'), true, ${pad});
+      fillControlGuide(document.getElementById('pause-keys'), true, false, ${pad});
       document.getElementById('intro').hidden = true;
       document.getElementById('hud').hidden = document.getElementById('options').hidden = false;
       document.querySelectorAll('#options details').forEach(fold => { fold.open = true; });

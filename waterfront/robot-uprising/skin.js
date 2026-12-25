@@ -1,0 +1,113 @@
+// The look of the change, in the crowd's own shaders: the skin splits along panel lines, each plate lifts, glows at
+// its edge and settles as metal, from the chest outward. No second model and no extra draw: the same body, the same
+// clothes, so you see that person become a robot. Some plates never turn: a sleeve, half a face.
+//
+// `robot` runs 0 (a person) to 1. The near bodies carry it in a uniform of their own material (robotMaterial), the
+// far crowd in its instance attribute (vatLook.w, robotCrowd). `position` is the body at rest in metres, y up.
+
+const VERTEX_HEAD = /* glsl */`
+varying vec3 vRobotRest;
+varying float vRobot;
+float robotHash(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+const vec3 ROBOT_GRID = vec3(9., 7.5, 9.);
+float robotStart(vec3 p, vec3 cell) { return clamp(length((p - vec3(0., 1.2, 0.)) * vec3(1., .75, 1.)) / 1.05, 0., 1.) * .58 + robotHash(cell) * .24; }
+`;
+const VERTEX_BODY = /* glsl */`
+vRobotRest = position;
+if (vRobot > .001) {
+  vec3 robotCell = floor(position * ROBOT_GRID + 20.);
+  float robotRun = clamp((vRobot - robotStart(position, robotCell)) / .18, 0., 1.);
+  transformed += normalize(objectNormal) * (.026 * sin(robotRun * 3.14159) + .006 * robotRun);
+}
+`;
+const FRAGMENT_HEAD = /* glsl */`
+varying vec3 vRobotRest;
+varying float vRobot;
+uniform float robotTime;
+float robotMetal = 0., robotRough = .4;
+vec3 robotGlow = vec3(0.);
+float robotHash(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+const vec3 ROBOT_GRID = vec3(9., 7.5, 9.);
+float robotStart(vec3 p, vec3 cell) { return clamp(length((p - vec3(0., 1.2, 0.)) * vec3(1., .75, 1.)) / 1.05, 0., 1.) * .58 + robotHash(cell) * .24; }
+`;
+const FRAGMENT_COLOR = /* glsl */`
+vec3 robotDx = dFdx(vRobotRest), robotDy = dFdy(vRobotRest); // (outside the branch: derivatives inside one are undefined)
+if (vRobot > .001) {
+  vec3 rp = vRobotRest, rq = rp * ROBOT_GRID + 20., cell = floor(rq), f = fract(rq);
+  vec3 rn = abs(normalize(cross(robotDx, robotDy) + 1e-9));
+  float h = robotHash(cell + 7.3), run = (vRobot - robotStart(rp, cell)) / .18;
+  float turned = smoothstep(0., .55, run);
+  // the panel lines: a plane through the body draws a line only where the surface does not lie along it
+  vec3 gap = min(f, 1. - f) / ROBOT_GRID + step(.72, rn) * 1.;
+  float edge = min(gap.x, min(gap.y, gap.z)), px = max(length(abs(robotDx) + abs(robotDy)), 1e-4);
+  float seam = (1. - smoothstep(.0028, .0028 + px, edge)) * clamp(.006 / px, 0., 1.);
+  // the joints are black cable: neck, waist, elbows, knees, ankles
+  float side = abs(rp.x);
+  float joint = max(max(1. - smoothstep(.02, .045, abs(rp.y - 1.5)), side < .24 ? 1. - smoothstep(.022, .045, abs(rp.y - 1.03)) : 0.), max(side < .24 ? 1. - smoothstep(.03, .055, abs(rp.y - .5)) : 0., 1. - smoothstep(.055, .085, length(vec2(side - .42, rp.y - 1.13)))));
+  float cable = .5 + .5 * sin(rp.y * 520.);
+  float keeps = step(.87, h) * (1. - joint);
+  float metal = turned * (1. - keeps * .92);
+  vec3 cloth = diffuseColor.rgb, grey = vec3(dot(cloth, vec3(.3, .55, .15)));
+  vec3 plate = mix(vec3(.26, .275, .29), vec3(.50, .515, .53), robotHash(cell + 2.1));
+  plate = mix(plate, cloth * .8 + .08, step(.70, h) * .55); // (a painted plate, in the color of their clothes)
+  float rust = smoothstep(.52, .8, (.5 + .5 * sin(rp.x * 61. + 2. * sin(rp.y * 37.)) * sin(rp.y * 53. + 2. * sin(rp.z * 41.))) * .35 + robotHash(cell + 4.) * .6);
+  plate = mix(plate, vec3(.27, .13, .06), rust * .45);
+  plate = mix(plate, vec3(.03) + .035 * cable, joint);
+  plate *= 1. + .5 * (1. - smoothstep(.004, .010, edge)) * (1. - joint); // (a worn bright rim)
+  plate *= 1. - .92 * seam;
+  diffuseColor.rgb = mix(mix(cloth, mix(cloth, grey, .5) * .62, keeps * turned), plate, metal);
+  robotMetal = metal * mix(.82, .1, joint) * (1. - rust * .5);
+  robotRough = mix(.30, .62, max(joint, rust));
+  // the front of the change burns along the plate's edge; after it the lines keep a dim pulse
+  float front = clamp(1. - abs(run - .35) / .5, 0., 1.);
+  float hot = 1. - smoothstep(.0, .022, edge);
+  robotGlow = vec3(2.6, .75, .14) * front * (hot * hot + .03) + vec3(1.9, .12, .04) * seam * turned * (.03 + .4 * pow(.5 + .5 * sin(robotTime * 4. - rp.y * 5.), 10.)) * (1. - joint);
+  // a core in the chest shows between the plates
+  robotGlow += vec3(2.2, .22, .06) * turned * (1. - smoothstep(.018, .034, length(rp.xy - vec2(.0, 1.27)))) * step(rp.z, 0.);
+}
+`;
+const FRAGMENT_ROUGH = /* glsl */`
+roughnessFactor = mix(roughnessFactor, robotRough, robotMetal);`;
+const FRAGMENT_METAL = /* glsl */`
+metalnessFactor = mix(metalnessFactor, 1., robotMetal);`;
+const FRAGMENT_GLOW = /* glsl */`
+totalEmissiveRadiance += robotGlow;`;
+
+/** One clock for every robot's glow. */
+export const robotTime = { value: 0 };
+
+function patch(shader, start) {
+  shader.uniforms.robotTime = robotTime;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\n' + VERTEX_HEAD)
+    .replace(/(#include <begin_vertex>|vec3 transformed = vatPosition;)/, `$1\nvRobot = ${start};\n${VERTEX_BODY}`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\n' + FRAGMENT_HEAD)
+    // (after every color the crowd's own shaders give: the palette, the dyes, the prints)
+    .replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\n' + FRAGMENT_COLOR)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + FRAGMENT_ROUGH)
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FRAGMENT_METAL)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + FRAGMENT_GLOW);
+}
+
+/** The far crowd: its one material always knows both looks, so pulling the gun compiles nothing. */
+export function robotCrowd(material) {
+  const own = material.onBeforeCompile, key = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => { own.call(material, shader, renderer); patch(shader, 'vatLook.w'); };
+  material.customProgramCacheKey = () => key + ':robot';
+  return material;
+}
+
+/** A robot's own copy of a near body's material: the same pictures and clothes, and `robot` to run it. */
+export function robotMaterial(from) {
+  const m = from.clone(), own = from.onBeforeCompile, key = from.customProgramCacheKey(), robot = { value: 0 };
+  m.onBeforeCompile = (shader, renderer) => {
+    own.call(from, shader, renderer);
+    shader.uniforms.robotTurn = robot;
+    shader.vertexShader = 'uniform float robotTurn;\n' + shader.vertexShader;
+    patch(shader, 'robotTurn');
+  };
+  m.customProgramCacheKey = () => key + ':robot';
+  m.userData = { robot, from };
+  return m;
+}

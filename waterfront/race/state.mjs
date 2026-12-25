@@ -38,7 +38,6 @@ export const LINES = Object.freeze({
     'Nice cab. Does it come in fast? One thousand says no.',
     'A honk! Finally, some inbound interest. Want to race?',
   ],
-  daxOffers: ['Ferry Building to the Marina. Loser pays a grand. Honk if you\'re funded.'],
   menuOffer: ['This is Dax. Pink Spider, Ferry Building, extremely bored. Want to race?'],
   fare: ['Drop your customer first. I don\'t race with witnesses.', 'Finish your fare. I can wait. I\'m between ventures.'],
   decline: ['Thought so.', 'Smart. Protect your downside.', 'No? Fine. I\'ll go disrupt someone else.'],
@@ -85,7 +84,7 @@ export const LOCKED = Object.freeze(['grid', 'countdown', 'racing', 'banner']);
 export function createRaceState() {
   return {
     phase: 'idle', t: 0, tick: 0,
-    firstInputAt: null, narrated: false, noticeUntil: -1, daxOffered: false,
+    firstInputAt: null, narrated: false, noticeUntil: -1,
     cooldownUntil: 0, fareLineAt: -Infinity, offerCount: 0, declines: 0,
     raceId: 0, openingRun: false, races: 0, wins: 0, losses: 0,
     startTick: 0, leader: null, pendingLeader: null, pendingSince: 0, leadChanges: 0,
@@ -135,6 +134,7 @@ export function stepRace(state, input = {}) {
   if (s.firstInputAt === null && driving && !blocked) s.firstInputAt = s.tick;
   switch (s.phase) {
     case 'idle': {
+      // (Dax does not make the offer by himself: his card stood over the road 45 s into a free drive, unasked.)
       if (!s.narrated && s.firstInputAt !== null && s.tick - s.firstInputAt >= TIMING.narrateAfter && !blocked) {
         s = { ...s, narrated: true, noticeUntil: s.tick + TIMING.notice };
         line(events, 'Bay FM', LINES.narrator, 0);
@@ -148,11 +148,6 @@ export function stepRace(state, input = {}) {
           line(events, 'Dax', LINES.challenge, s.offerCount - 1);
           events.push({ type: 'offer', by: 'honk' });
         }
-      } else if (s.narrated && !s.daxOffered && s.races === 0 && s.tick >= s.noticeUntil && !blocked) {
-        // Nobody honked in 45 s: Dax makes the offer himself, one time.
-        s = { ...to(s, 'offered'), daxOffered: true, offerCount: s.offerCount + 1 };
-        line(events, 'Dax', LINES.daxOffers, 0);
-        events.push({ type: 'offer', by: 'dax' });
       }
       break;
     }

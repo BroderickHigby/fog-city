@@ -3,6 +3,7 @@ import { startAnalytics } from './analytics.mjs';
 import { DEFAULT_START, WATERFRONT_STARTS, pickStart } from './menu-starts/pick.mjs';
 import { onTouch } from './key-names.mjs';
 import { hintDevice } from './race/nos-hint-view.js';
+import { inApp } from './online-safety/accounts.mjs';
 // The neighborhood selector uses the same mapped starting streets as dispatch.
 export function bindStartMenu({ cityStarts, params, sights }) {
   const area = document.querySelector('#intro-location');
@@ -62,14 +63,17 @@ export function bindStartMenu({ cityStarts, params, sights }) {
   };
 }
 
+// Share the game's decision with the entry and pause guides, including the controller bindings.
+export const gunControlsAvailable = (params) => params.get('guns') !== '0' && !inApp() && !onTouch();
+
 // Keep the entry guide and pause menu on the same bindings. Each row names one action.
 // A touch screen has its controls on the screen, each with its name: there the guide says only what a controller does.
 // The controller's part shows only while one is plugged in (owner, 2026-12-24, at his keyboard: "How do you actually start
 // a race? It says view. That doesn't make sense").
-export function fillControlGuide(container, raceTune, pad = hintDevice() === 'pad') {
-  const made = raceTune + (pad ? ' pad' : '');
-  if (container.dataset.tune === made) return;
-  container.dataset.tune = made;
+export function fillControlGuide(container, raceTune, guns = false, pad = hintDevice() === 'pad') {
+  const layout = [raceTune, guns, onTouch(), pad].join('-');
+  if (container.dataset.layout === layout) return;
+  container.dataset.layout = layout;
   const sections = {
     Driving: [
       ['Accelerate','W / ↑'], ['Steer left','A / ←'], ['Steer right','D / →'],
@@ -84,6 +88,9 @@ export function fillControlGuide(container, raceTune, pad = hintDevice() === 'pa
       ['Jump or vault','Space / J'], ['Grab or release','G'], ['Get in a car','F'],
       ['Drive a nearby car','E'],
     ],
+    Guns: guns && [
+      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Put it away','Same number'],
+    ],
     'Camera & sound': [
       ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],
       ['Bay FM','B'], ['Weather','V'], ['Sound','M'], ['Menu','Esc'],
@@ -91,17 +98,18 @@ export function fillControlGuide(container, raceTune, pad = hintDevice() === 'pa
     Controller: [
       ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], [raceTune ? 'Drift' : 'Brake','RB'],
       ['Boost',raceTune ? 'LB / R3' : 'R3'], ['Sound horn','A'], ['Get out','B'], ['Find a fare','X'],
-      ['Return to route','D-pad ↑'], ['Start a race','View'],
+      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Jump on foot',guns ? 'A' : 'Y'],
+      ...(guns ? [['Pull a gun','Y'], ['Shoot','RT on foot / LB in the car'], ['Change guns','D-pad ← / →']] : []),
     ],
     'Controller menu': [
       ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],
     ],
   };
   const guide = document.createDocumentFragment();
-  // (words that are not keys: "H twice when Dax calls" is one key, the honks only count while Dax's call is on screen, race/state.mjs)
-  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls']);
+  // (words that are not keys: "H twice when Dax calls" is one key, the honks only count while Dax's call is open, race/state.mjs)
+  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls', 'on', 'foot', 'in', 'the', 'car', 'Same', 'number']);
   for (const [title, bindings] of Object.entries(sections)) {
-    if (title.startsWith('Controller') ? !pad : onTouch()) continue;
+    if (!bindings || (title.startsWith('Controller') ? !pad : onTouch())) continue;
     const section = document.createElement('section');
     const heading = document.createElement('h3');
     heading.textContent = title;
