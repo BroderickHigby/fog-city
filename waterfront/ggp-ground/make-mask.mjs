@@ -108,8 +108,12 @@ writeFileSync(path.join(HERE, 'grove-infill.json'), JSON.stringify(infill));
 const trees = primary.concat(infillTrees(infill));
 // valley.js plants the Conservatory valley's beds itself, narrower than they are mapped, so the ground round
 // the flowers is lawn too: as aerial it showed as pale patches. (After the infill: no tree stands in a bed.)
-const valleyBed = (a) => a.what === 'landuse:flowerbed' && a.rings[0].every(([x, z]) => x > -5915 && x < -5790 && z > 2570 && z < 2650);
+const valleyBed = (a) => a.what === 'landuse:flowerbed' && a.rings[0].every(([x, z]) => x > -5915 && x < -5790 && z > 2560 && z < 2650);
 for (const a of data.areas) if (a.kind === 'keep' && valleyBed(a)) rasterPolygon(a.rings, (i) => { keep[i] = 0; });
+// The garage of the Music Concourse is mapped as two parking areas along its drives, but it is under the ground: up
+// here the strip behind the sidewalk is lawn, not a bare gray piece of the aerial.
+const garage = (a) => a.what === 'amenity:parking' && [[-6460, 2825], [-6555, 2710]].some(([x, z]) => insidePolygon(x, z, a.rings[0]));
+for (const a of data.areas) if (a.kind === 'keep' && garage(a)) rasterPolygon(a.rings, (i) => { keep[i] = 0; });
 const smooth = (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 for (const t of trees) {
   const R = t.crown * 1.1 + 1;

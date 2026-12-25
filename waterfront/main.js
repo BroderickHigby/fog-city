@@ -37,6 +37,7 @@ import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
+import { propsNear } from '../src/sim/props.ts';
 import { createNosSound } from './nos-sound.mjs';
 import { BUS_LEVEL } from './mix.mjs';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, groundWater, meshGroundHeight, segmentBlocked, surfaceHeight } from '../src/sim/world.ts';
@@ -197,8 +198,6 @@ import { photoSight } from './landmark-studies/photo-sight.mjs';
 import { artStreetStart } from './public-art/loop-views.mjs';
 import { createPublicArt } from './public-art/index.js';
 import { fortMasonStart } from './landscape/fort-mason/spawns.mjs';
-import { createGoldenGatePark } from './golden-gate-park/index.js';
-import { createPresidioForest } from './presidio/forest.js';
 // (load-time T2: park life and the Panhandle load their code at the first frame, not with the start's script.
 // Its groups are asleep while the camera is far from every park; it starts on the frame after its code arrives.)
 let parkLifeCode = null, parkLifeLoad = null;
@@ -209,6 +208,11 @@ function parkLife(...args) {
 }
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
+import { runSteps } from './air-perf/steps.mjs';
+import { setParkGround } from './ggp-ground/kerbs.js';
+import { parkWalkMaterials } from './ggp-ground/walk-material.js';
+import { RADIO_HOUSE } from './twin-peaks/site.mjs';
+import { HUTS, parkDrawLift } from './city-parks/site.mjs';
 import {
   createDrivingSurface,
   rollingResistance,
@@ -249,7 +253,8 @@ import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
 import { createCrowdRobots, createGunplay } from './robot-uprising/index.js';
 import { createStreetSpots } from './robot-uprising/street-spots.mjs';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
-import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
+import { createNeighborhoodWalkers, halvesOf } from './promenade/neighborhood-walks.mjs';
+import { innerSides } from './sidewalk-gardens/plan.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
@@ -375,6 +380,11 @@ addEventListener('unhandledrejection', (event) => {
 });
 const gunControls = gunControlsAvailable(params);
 keepControlGuide(() => fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab') ?? ownCar)), gunControls));
+/** Houses that the parks and Twin Peaks draw themselves (city-places.js). */
+const PARK_HOUSES = new Set([RADIO_HOUSE, ...HUTS.map((h) => h.id)]);
+/** A start farther than this from the Ferry Building has the parks and gardens before its first picture. */
+const PLACES_FAR_M = 1200;
+
 async function start() {
   const low = params.get('quality') === 'low';
   const budget = browserFrame(onlineStartMs, pageQuality, navigator);
@@ -442,7 +452,7 @@ async function start() {
   // Cab models load alongside the city. They only sample its decks at render time.
   const vehicleSurface = {
     deckAt: wheelDeck,
-    drawLift: bakeryDrawLift,
+    drawLift: (x, z) => bakeryDrawLift(x, z) ?? parkDrawLift(x, z),
     // Only the signed runout past the physical apron can lie under a level deck.
     apron: (x, z) => forecourt.height(x, z) == null ? forecourt.tireHeight(x, z) : null,
     ground: (x, z) => ground(x, z),
@@ -723,8 +733,7 @@ async function start() {
     routeSegments: routeCurbs.segments, stream: curbs.stream, assetRoot: CITY_ASSET_ROOT, shadows: !low,
   });
   const surface = createDrivingSurface(roads, lawns);
-  const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
-  const presidioForest = createPresidioForest(scene, terrainGround);
+  setParkGround(scene, terrainGround, () => parkWalkMaterials(renderer)); // (the curbs of the park's roads ask for it: ggp-ground/kerbs.js)
   southWaterfront.registerGrass(groundCover);
   const metro = createEmbarcaderoMetro(scene, startTransit, ground);
   const streetcars = createStreetcars(scene, {
@@ -855,7 +864,7 @@ async function start() {
   startQueue.later('japan-center', LATE_SITES.japantown, (m) => m.japanCenterSteps(scene, world, { quality }), r => { japanCenter = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite, knocks }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
-  const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
+  const replacedIds = new Set([...PARK_HOUSES, ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   const museumParc=addMuseumParc(scene,world,startupFocus);
   const footPavement=createFootPavement();
@@ -883,12 +892,38 @@ async function start() {
     },
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
+  groundCover.addCityLawns(city.lawnTest);
+  // The parks, forests, hills, planted strips, gardens and paintings (city-places.js): their code comes after the first frame when
+  // the game starts by the Ferry Building, where none of them can be seen. ?medians=0 shows the middle strips as bare
+  // stone, ?gardens=0 leaves the sidewalks bare, ?paint=0 the walls.
+  const cityPlaces = { parts: null, load: null }; // (fields: the frame loop reads what a wait of seconds has set)
+  const placesFirst = Math.hypot(startupFocus.x, startupFocus.z) > PLACES_FAR_M;
+  const loadCityPlaces = () => (cityPlaces.load ??= import('./city-places.js').then(async ({ cityPlacesSteps }) => {
+    const steps = cityPlacesSteps(scene, terrainGround, {
+      clearTreeSite, roads, quality, renderer, low, addCover: groundCover.addParkCover, paint: !low && params.get('paint') !== '0',
+      radioRing: () => buildingRecords(world.tiles, new Set([RADIO_HOUSE]))[0]?.footprint, // (asked when the hill is built: the start's world may lack it)
+      medians: params.get('medians') === '0' ? null : {
+        // (a strip at the border of a chunk may belong to the next one)
+        bare: (x, z) => curbs.stream.stoneTop(x, z) == null && [-3, 3].every((a) => [-3, 3].every((b) => curbs.stream.chunkAt(x + a, z + b))) },
+      gardens: low || params.get('gardens') === '0' ? null : {
+        stone: (x, z) => curbs.stream.stoneTop(x, z), houses: city.streetLife.houses, things: () => furniture?.items() ?? [],
+        // (the kits' circles are read once for each street side, not at each step along it)
+        clear() {
+          const kits = [streetFurniture, bikeShare, patio].flatMap((layer) => layer?.footprints?.() ?? []);
+          return (x, z, r) => !(circleBlocked(world, x, z, 2) || propsNear(world, x, z, r + 0.9).some((p) => Math.hypot(p.x - x, p.z - z) < r + Math.max(0.3, p.r))
+            || cityLamps?.obstacles({ x, z }, r + 0.3).length || kits.some((f) => Math.hypot(f.x - x, f.z - z) < f.reach + r));
+        },
+      },
+    });
+    cityPlaces.parts = placesFirst ? runSteps(steps) : await startQueue.job('city places', steps);
+  }).catch((error) => console.warn('[city places]', error)));
+  if (placesFirst) await loadCityPlaces();
   markLoad('city');
   // The square of soil around each street tree (not on phones).
   const treeWells = low ? null : createTreeWells(scene, { trunks: (x, z, reach) => city?.trunksNear(x, z, reach) ?? [], paving: pavement.pavingAt, version: () => pavement.strips + ':' + city?.treesPlaced() });
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
-    apronHeight: forecourt.height,
+    apronHeight: forecourt.height, halves: halvesOf(roads, innerSides(roads)),
     fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
   });
   // The first frame looks at the car from behind, at its start. The camera stands there now: the programs of what
@@ -998,7 +1033,7 @@ async function start() {
   footChase.rig.fast = false; // (chase.js: on foot the view stays where it was)
   const chase = createChase(camera, world),
     markers = createMarkers(scene, ground, !promenade),
-    instruments = createInstruments(route, { world, roads, districts, boundary }),
+    instruments = createInstruments(route, { world, roads, districts, boundary, lawns }),
     districtName = createDistrictName($('hud'));
   if (navigation !== route) { // (any start off the waterfront route: the place name and next turn read the route the car is on)
     pos = navigation.nearest(car.x,car.z);
@@ -3412,8 +3447,7 @@ async function start() {
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
     if (mode === 'flight' || (mode === 'intro' && surveyViewer)) curbs.stream.update(sceneryViewer);
     groundCover.update(sceneryViewer,camera.position.y);
-    goldenGatePark.update(camera.position);
-    presidioForest.update(camera.position);
+    if (cityPlaces.parts) cityPlaces.parts.update(sceneryViewer, camera.position); else loadCityPlaces();
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks });
     alamoSquare?.update();
     spill.update();
@@ -3997,6 +4031,9 @@ async function start() {
     if (footWorld !== world) yield* walkingWorldSteps(world, footSites, footWorld);
     yield;
     yield* instruments.refreshWorld();
+    yield;
+    // (the parks' small houses have models of their own; the start's world did not have them)
+    city.hideBuildings(PARK_HOUSES, buildingRecords(world.tiles, PARK_HOUSES));
     yield;
     race?.worldChanged();
     yield;

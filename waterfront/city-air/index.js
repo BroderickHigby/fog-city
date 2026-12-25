@@ -4,27 +4,37 @@
 //   onUnload(group) { ...; air.unload(group); }
 //   air.attach(streamer, { foliage, ground, roads, streetJson });   // after the streamer
 //   air.update(camera); air.info(); air.dispose();
-// Roofs: one mesh per tile (roof-detail.mjs), one draw call, its small items drawn only within
-// NEAR_ITEMS_M of the camera (a draw range, no second draw). Parcels a landmark or a fitted
+// Roofs: one mesh per tile (roof-detail.mjs), one draw call: parapets and huts always, cornices within
+// CROWNS_M of the camera and small items within NEAR_ITEMS_M (a draw range, no second draw). Parcels a landmark or a fitted
 // front replaces are collapsed, as the streamer collapses their shells.
 import * as THREE from 'three';
-import { buildRoofsSteps, RoofBuffers } from './roof-detail.mjs';
+import { parcelWall } from '../../src/render/building-character.ts';
+import { buildRoofsSteps } from './roof-detail.mjs';
 import { installCityAir, installFarAir } from './shaders.js';
 import { AIR_TREE_CLASSES, airTrees } from './trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
 
 /** Small roof items (vents, skylights, decks, solar, chimneys, tanks) show within this distance of the camera. */
 export const NEAR_ITEMS_M = 420;
+/** Cornices show within this distance: at 1,200 feet from the nearest house they are thinner than a pixel. */
+export const CROWNS_M = 700;
 
-function concat(a, b) {
+/** One geometry of several buffers, in order. */
+function concat(...parts) {
   const g = new THREE.BufferGeometry();
-  const nv = a.vertexCount;
-  g.setAttribute('position', new THREE.Float32BufferAttribute([...a.pos, ...b.pos], 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute([...a.nrm, ...b.nrm], 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute([...a.col, ...b.col], 3));
-  const idx = new Uint32Array(a.idx.length + b.idx.length);
-  idx.set(a.idx, 0);
-  for (let i = 0; i < b.idx.length; i++) idx[a.idx.length + i] = b.idx[i] + nv;
+  const count = parts.reduce((n, b) => n + b.vertexCount, 0);
+  for (const [name, key] of [['position', 'pos'], ['normal', 'nrm'], ['color', 'col']]) {
+    const all = new Float32Array(count * 3);
+    let at = 0;
+    for (const b of parts) { all.set(b[key], at); at += b[key].length; }
+    g.setAttribute(name, new THREE.BufferAttribute(all, 3));
+  }
+  const idx = new Uint32Array(parts.reduce((n, b) => n + b.idx.length, 0));
+  let at = 0, first = 0;
+  for (const b of parts) {
+    for (let i = 0; i < b.idx.length; i++) idx[at + i] = b.idx[i] + first;
+    at += b.idx.length; first += b.vertexCount;
+  }
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
@@ -37,11 +47,18 @@ function collapsed(index, first, count) {
   return true;
 }
 
+/** The middle of a footprint's box, as building-character.ts takes it. */
+function middle(ring) {
+  const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: (Math.min(...zs) + Math.max(...zs)) / 2 };
+}
+
 export function createCityAir(shared) {
   const shaders = installCityAir(shared);
   const material = new THREE.MeshStandardMaterial({ name: 'fc:roof-detail', vertexColors: true, roughness: 0.86, metalness: 0 });
   const tiles = new Map(); // group -> { meshes: [{mesh, ranges, baseCount, total, cx, cz}] }
   const hidden = new Set();
+  const paints = new Map(); // parcel id -> the paint of its walls, linear, while its tile is loaded
   let streamer = null, foliage = null, trees = 0, triangles = 0, nearShown = 0;
   let plant = null, records = null, replantAt = Infinity, clock = 0;
 
@@ -49,9 +66,9 @@ export function createCityAir(shared) {
     const index = entry.mesh.geometry.getIndex();
     const arr = index.array;
     let touched = false;
-    for (const [id, bi, bc, ni, nc] of entry.ranges) {
+    for (const [id, bi, bc, ni, nc, ci, cc] of entry.ranges) {
       if (!ids.has(id)) continue;
-      for (const [first, count] of [[bi, bc], [entry.baseCount + ni, nc]]) {
+      for (const [first, count] of [[bi, bc], [entry.baseCount + ci, cc], [entry.crownCount + ni, nc]]) {
         if (count <= 0) continue;
         const v = arr[first];
         for (let i = first; i < first + count; i++) arr[i] = v;
@@ -74,14 +91,17 @@ export function createCityAir(shared) {
       const index = geometry.getIndex();
       const ids = new Set();
       for (const [id, first, count] of ranges) if (typeof id === 'string' && !collapsed(index, first, count)) ids.add(id);
+      const spans = new Map(ranges.map((r) => [r[0], r]));
+      const paintOf = (b) => parcelWall(geometry, b.id, spans.get(b.id)[1], spans.get(b.id)[2], { ...middle(b.footprint), height: b.topY - b.baseY });
+      const wallOf = (b) => { const paint = paintOf(b); if (paint) paints.set(b.id, paint); return paint; };
       const list = [];
       for (const id of ids) { const r = records.get(id); if (r) list.push(r); }
       if (!list.length) return;
       const hiddenBefore = hidden.size;
-      const { base, near, ranges: parcels } = yield* buildRoofsSteps(list, (id) => hidden.has(id));
+      const { base, crowns, near, ranges: parcels } = yield* buildRoofsSteps(list, (id) => hidden.has(id), 6, wallOf);
       yield;
-      if (!base.idx.length && !near.idx.length) return;
-      const g = concat(base, near ?? new RoofBuffers());
+      if (!base.idx.length && !near.idx.length && !crowns.idx.length) return;
+      const g = concat(base, crowns, near);
       g.computeBoundingSphere();
       const mesh = new THREE.Mesh(g, material);
       mesh.name = 'roof-detail';
@@ -90,7 +110,7 @@ export function createCityAir(shared) {
       // World-space vertices: undo the glb root's transform, as the street-span pieces do.
       if (matrix && !matrix.equals(new THREE.Matrix4())) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(group.matrixWorld).invert(); }
       group.add(mesh);
-      const entry = { mesh, ranges: parcels, baseCount: base.idx.length, total: base.idx.length + near.idx.length, cx: g.boundingSphere.center.x, cz: g.boundingSphere.center.z, r: g.boundingSphere.radius, tile: tileId };
+      const entry = { mesh, ranges: parcels, baseCount: base.idx.length, crownCount: base.idx.length + crowns.idx.length, total: g.getIndex().count, cx: g.boundingSphere.center.x, cz: g.boundingSphere.center.z, r: g.boundingSphere.radius, tile: tileId };
       g.setDrawRange(0, entry.total);
       if (!tiles.has(group)) tiles.set(group, []);
       tiles.get(group).push(entry);
@@ -99,9 +119,12 @@ export function createCityAir(shared) {
       triangles += entry.total / 3;
       if (records) replantAt = Math.min(replantAt, clock + 1.5);
     },
+    /** The paint of a loaded parcel's walls (linear), or null. */
+    paintOf(id) { return paints.get(id) ?? null; },
     unload(group) {
       const list = tiles.get(group);
       if (!list) return;
+      for (const e of list) for (const [id] of e.ranges) paints.delete(id);
       for (const e of list) { e.mesh.removeFromParent(); e.mesh.geometry.dispose(); triangles -= e.total / 3; }
       tiles.delete(group);
     },
@@ -144,8 +167,8 @@ export function createCityAir(shared) {
       nearShown = 0;
       for (const entries of tiles.values()) for (const e of entries) {
         // Tile centre, not its edge: a 500 m tile's small items show only while the camera is over it.
-        const near = Math.hypot(e.cx - p.x, e.cz - p.z, Math.max(0, p.y - 20)) < NEAR_ITEMS_M;
-        e.mesh.geometry.setDrawRange(0, near ? e.total : e.baseCount);
+        const d = Math.hypot(e.cx - p.x, e.cz - p.z, Math.max(0, p.y - 20)), near = d < NEAR_ITEMS_M;
+        e.mesh.geometry.setDrawRange(0, near ? e.total : d < CROWNS_M ? e.crownCount : e.baseCount);
         if (near) nearShown++;
       }
     },

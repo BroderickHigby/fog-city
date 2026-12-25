@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { correctEmbarcaderoRoads } from './junctions.mjs';
 import { createTrackLine, across, EDGE, START } from './track-line.mjs';
-import { addTrackBed, polePlaces, trackGeometry, trackProfile } from './track-bed.js';
+import { addTrackBed, overheadGeometry, polePlaces, trackGeometry, trackProfile } from './track-bed.js';
 import { MEDIAN_PALMS } from './median-palms.mjs';
 import { LAYOUT } from '../streetcar/layout.mjs';
+import { TRACK_RGB } from '../streetcar/track-view.js';
 
 const roads = correctEmbarcaderoRoads(JSON.parse(readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url))));
 const line = createTrackLine(roads);
@@ -63,3 +64,13 @@ test('tires stand on the bed, cars meet the poles, and Low has neither', () => {
 });
 
 test('another map has no tracks', () => assert.equal(createTrackLine({ edges: [] }), null));
+
+test('rail heads are steel, not paint, and the wires are as thin as wires', () => {
+  const light = (c) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+  assert.ok(light(TRACK_RGB.rail) < light(TRACK_RGB.slab) * 1.15 && light(TRACK_RGB.rail) > light(TRACK_RGB.groove) * 5);
+  const wires = overheadGeometry(line, rows, [], 0, 40).p;
+  assert.ok(wires.length > 0);
+  // The two ends of a wire's first triangle: across a wire no point is farther than its width from the next.
+  const [a, b] = [wires.slice(0, 3), wires.slice(3, 6)];
+  assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 0.025);
+});

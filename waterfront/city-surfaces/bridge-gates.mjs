@@ -62,10 +62,12 @@ export function bridgeGates(roads,height) {
   add('Bay Bridge','c19369000',false,18);
   return gates;
 }
-export function addGateColliders(tiles,gates) {
+export const addGateColliders=(tiles,gates)=>addColliders(tiles,gates.map(gate=>gate.collider));
+/** The tiles with these solids too, each in the tile that holds its first corner. */
+export function addColliders(tiles,colliders) {
   const additions=new Map();
-  for(const {x,z,collider} of gates){
-    const id='t'+Math.floor(x/500)+'_'+Math.floor(z/500);
+  for(const collider of colliders){
+    const [x,z]=collider.footprint[0], id='t'+Math.floor(x/500)+'_'+Math.floor(z/500);
     if(!additions.has(id)) additions.set(id,[]);
     additions.get(id).push(collider);
   }

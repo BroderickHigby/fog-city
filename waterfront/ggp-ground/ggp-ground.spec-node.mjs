@@ -128,6 +128,13 @@ test('the mask is the data: paths, their widths, the areas that keep the aerial'
   assert.ok(all > 3 && wet === all, `lakes keep the aerial: ${wet} of ${all}`);
 });
 
+test('lawn, not a gray strip, lies over the underground garage of the Music Concourse', () => {
+  const garage = data.areas.filter((a) => a.what === 'amenity:parking' && [[-6460, 2825], [-6555, 2710]].some(([x, z]) => insidePolygon(x, z, a.rings[0])));
+  assert.equal(garage.length, 2);
+  // (behind the sidewalk of both drives, where the bare strip was)
+  for (const [x, z] of [[-6501, 2681], [-6503, 2684], [-6500, 2690], [-6460, 2825], [-6555, 2710]]) assert.ok(px(x, z)[2] >= KEEP_BELOW, `${x}, ${z} is drawn as lawn or path`);
+});
+
 test('the trees: the same plan for the bake and the game, trunks off the drives and the paths', () => {
   const samples = read('../golden-gate-park/trees.json');
   const a = plantPark(samples, treeClear(drives), infill), b = plantPark(samples, treeClear(drives), infill);

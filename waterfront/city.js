@@ -1,3 +1,5 @@
+import { lawnBlades, LAWN_BLADES_GLSL } from './landscape/lawn-blades.js';
+import { MOWN_PARS, mownTone } from './landscape/mown-lawn.mjs';
 import { lombardRibbonDrop } from './lombard/site.mjs';
 import { createBatteryRestaurant } from './embarcadero/battery-restaurant.js';
 import {createPierNineteenGate} from './embarcadero/pier-nineteen-gate.js';
@@ -158,6 +160,8 @@ import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
 import { createFirstLandmarks } from './city/first-landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
+import { paintedSides } from './painted-walls/plan.mjs';
+import { WALLS } from './painted-walls/walls.mjs';
 import { parkedLevel } from './parked-share.mjs';
 import { createFarCity } from './far-city/index.js';
 
@@ -302,9 +306,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
   const air = createCityAir(shared);
   // Bays, cornices, garages, stairs, shopfronts, parked cars and street trees (street-life/).
-  const life = createStreetLife(root, { parkedLevel: parkedLevel(), groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, looks: options.parkedLooks, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
+  const search = new URLSearchParams(globalThis.location?.search ?? ''), painted = search.get('quality') === 'low' || search.get('paint') === '0' ? undefined : paintedSides(WALLS);
+  const life = createStreetLife(root, { parkedLevel: parkedLevel(), painted, paintOf: (id) => air.paintOf(id), yards: new URLSearchParams(globalThis.location?.search ?? '').get('yards') !== '0', groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, looks: options.parkedLooks, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
-  const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
+  const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells, grassToWalk: new URLSearchParams(globalThis.location?.search ?? '').get('verge') !== '0' });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
   if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low',
@@ -318,6 +323,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const detail = foliage && new StreetDetailLayer({
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
+    // The mapped lawns: turf from landscape/mown-lawn.mjs, standing blades from the shared field (park-blades.js).
+    look: { key: 'mown-v1', uniforms: { lawnBladesMap: lawnBlades() }, pars: LAWN_BLADES_GLSL + MOWN_PARS, tone: mownTone, blades: new URLSearchParams(globalThis.location?.search ?? '').get('quality') === 'low' },
     foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight,
     materials:shared, roads:options.roads, signals:options.intersections.controls,
     // Boudin's street face supplies its own fascia and awnings.
@@ -438,6 +445,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     // and trees would duplicate the route's own furniture.
     roads: null,
     ground: terrain.height,
+    plainSide: painted,
     hillWindows: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low',
     materials: shared,
     night: createNightMaterials(),
@@ -847,6 +855,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       if (near && !marked.near) { marked.near = true; markLoad('near-in'); nearStreetIn(); } // (every file of it is here)
       return near && Object.values(nearParts()).every(Boolean);
     },
+    /** Where the mapped lawns grow, for the blade field (landscape/ground.js addCityLawns). */
+    lawnTest: (box) => (detail ? detail.grass.lawnTest(box) : null),
     lookFrom,
     /** Loading and budget counters, for overlays and tests. */
     info() {

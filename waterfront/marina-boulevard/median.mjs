@@ -50,15 +50,15 @@ export function lanePaint(block) {
   return out;
 }
 
-/** Plants on the island of one block: a low shrub, a flax or an agave every three metres or so, in bark mulch. */
+/** Plants on the island of one block: a low shrub, a flax or an agave every metre and a half or so, in bark mulch, on both sides of the middle. */
 export function medianPlants(block, index = 0) {
   if (!block.island) return [];
   const out = [], rand = (n) => { const v = Math.sin((index + 1) * 91.7 + n * 12.9898) * 43758.5453; return v - Math.floor(v); };
   const from = MEDIAN.setback + 1.2, to = block.length - MEDIAN.setback - 1.2, turn = Math.atan2(-block.along[1], block.along[0]);
-  for (let s = from + .4, i = 0; s < to - .4; s += 2.7 + rand(i) * 1.5, i++) {
+  for (let s = from + .4, i = 0; s < to - .4; s += 1.1 + rand(i) * .8, i++) {
     const r = rand(i + 40), kind = r < .34 ? 'shrub-flax' : r < .74 ? 'shrub-evergreen' : r < .9 ? 'shrub-flowering' : 'shrub-agave';
-    const scale = kind === 'shrub-flax' ? .5 + rand(i + 160) * .14 : kind === 'shrub-agave' ? .5 : .4 + rand(i + 160) * .16;
-    out.push({ kind, s, t: (rand(i + 80) - .5) * .3, turn: turn + rand(i + 120) * 6.283, scale });
+    const scale = kind === 'shrub-flax' ? .55 + rand(i + 160) * .2 : kind === 'shrub-agave' ? .55 : .5 + rand(i + 160) * .24;
+    out.push({ kind, s, t: (i % 2 ? .26 : -.26) + (rand(i + 80) - .5) * .2, turn: turn + rand(i + 120) * 6.283, scale });
   }
   return out;
 }

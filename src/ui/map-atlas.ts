@@ -15,6 +15,7 @@ export interface MapShore extends Base { readonly kind:"shore"; readonly points:
 export type MapFeature=MapRoad|MapPolygon|MapGround|MapShore;
 export const MAP_COLORS={land:"#151a20",water:"#0a1520",park:"#20372b",parkEdge:"#34513b",building:["#242c35","#2d3743","#35414f"],buildingEdge:"#151c24",street:"#495563",streetEdge:"#202833",highway:"#a5864b",shore:"#516575",route:"#ffc83d"} as const;
 const CELL=256,MAX_CELLS=256;
+const MIN_LAWN_M2=200;
 /** One number for a cell (|x|, |z| < 32768: some 5,000 miles of map). */
 const cellKey=(x:number,z:number):number=>(x+32768)*65536+(z+32768);
 /** Tiles and roads indexed between two pauses of MapAtlas.inSteps. */
@@ -56,6 +57,9 @@ export class MapAtlas {
     else{const byId=new Map(nodes.map(n=>[n.id,n]));for(const edge of edges){if(edge.reversed)continue;const from=byId.get(edge.from),to=byId.get(edge.to),points=edge.points??(from&&to?[[from.x,from.z],[to.x,to.z]] as Point[]:[]);const b=bounds(points);if(b)add({kind:"road",points,bounds:b,width:Math.max(3,Math.min(40,edge.widthM??7)),name:edge.name??"",highway:edge.kind==="freeway"||edge.kind==="ramp"});}}
     const districts=(geography?.districts as {districts?:Array<{name?:string;polygons?:readonly (readonly Ring[])[]}>}|null)?.districts;
     for(const district of Array.isArray(districts)?districts:[]){if(!PARK_NAMES.has(district.name??"")||!Array.isArray(district.polygons))continue;for(const rings of district.polygons){const b=rings[0]&&bounds(rings[0]);if(b&&rings[0]!.length>=3)add({kind:"park",rings,bounds:b,shade:0});}}
+    for(const ring of geography?.parks??[]){const b=bounds(ring);if(b&&ring.length>=3)add({kind:"park",rings:[ring],bounds:b,shade:0});}
+    // Lawns are cut at the tile borders: they are filled with no edge line (shade 1).
+    for(const lawn of geography?.lawns??[]){const rings=lawn.rings.map(flat=>{const ring:[number,number][]=[];for(let i=0;i+1<flat.length;i+=2)ring.push([flat[i]!,flat[i+1]!]);return ring;}),b=rings[0]&&bounds(rings[0]);if(b&&rings[0]!.length>=3&&(b[2]-b[0])*(b[3]-b[1])>=MIN_LAWN_M2)add({kind:"park",rings,bounds:b,shade:1});}
     for(const ring of geography?.inlandWater??[]){const b=bounds(ring);if(b&&ring.length>=3)add({kind:"water",rings:[ring],bounds:b,shade:0});}
     for(const shore of geography?.boundary?.shore??[]){const b=bounds(shore.points);if(b)add({kind:"shore",points:shore.points as Ring,bounds:b});}
     this.hasGround=ground;this.features=count;
@@ -134,11 +138,11 @@ export function* paintAtlasSteps(c:CanvasRenderingContext2D,atlas:MapAtlas,cente
       if(from+step<rows.length||pass<passes.length-1)yield;
     }
   };
-  for(const kind of ["park","water","building"] as const)for(let shade=0;shade<(kind==="building"?3:1);shade++){
+  for(const kind of ["park","water","building"] as const)for(let shade=0;shade<(kind==="building"?3:kind==="park"?2:1);shade++){
     const rows=features.filter((f):f is MapPolygon=>f.kind===kind&&f.shade===shade&&(kind==="park"||(f.bounds[2]-f.bounds[0])*scale>=.8&&(f.bounds[3]-f.bounds[1])*scale>=.8));if(!rows.length)continue;
     yield* pieces(rows,(target,f)=>f.rings.forEach((ring,index)=>polygon(target,ring,index>0)),[
       path=>{c.fillStyle=kind==="park"?MAP_COLORS.park:kind==="water"?MAP_COLORS.water:MAP_COLORS.building[shade]!;if(path)c.fill(path);else c.fill();},
-      path=>{c.strokeStyle=kind==="park"?MAP_COLORS.parkEdge:kind==="water"?MAP_COLORS.shore:MAP_COLORS.buildingEdge;c.lineWidth=1/scale;if(path)c.stroke(path);else c.stroke();},
+      ...(kind==="park"&&shade===1?[]:[(path:Path2D|null)=>{c.strokeStyle=kind==="park"?MAP_COLORS.parkEdge:kind==="water"?MAP_COLORS.shore:MAP_COLORS.buildingEdge;c.lineWidth=1/scale;if(path)c.stroke(path);else c.stroke();}]),
     ]);
     yield;
   }

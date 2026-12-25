@@ -1,6 +1,7 @@
 // Finishes for ordinary city parcels. The surveyed parcel ID keeps both halves of
 // a building, its streamed copies, and its fallback geometry in the same livery.
 import { rand01 } from "./hash.ts";
+import { HOME_TALLEST_M, HOME_WEIGHT, homePaint } from "./home-paint.ts";
 import { srgb, type RGB } from "./tile-geometry.ts";
 
 export type FacadeFamily = 0 | 1 | 2 | 3 | 4;
@@ -50,10 +51,12 @@ const FINISHES = [
 /** How much of a wall is the finish; the rest is how light the wall is in the tile. */
 const WEIGHT = [.72, .72, .78, .88, .72] as const;
 
-export function parcelFinish(id: string, family: FacadeFamily, source: readonly number[]): { wall: RGB; sash: number } {
+/** `place`: the middle of the parcel and its height, m. Without it a home gets the city's own paint. */
+export function parcelFinish(id: string, family: FacadeFamily, source: readonly number[], place?: { x: number; z: number; height: number }): { wall: RGB; sash: number } {
   const choices = FINISHES[family];
-  const tone = srgb(choices.colors[Math.floor(rand01(id, 41) * choices.colors.length)]!);
-  const weight = WEIGHT[family];
+  const home = family === 3 && place && place.height < HOME_TALLEST_M ? homePaint(place.x, place.z) : null, colors = home ?? choices.colors;
+  const tone = srgb(colors[Math.floor(rand01(id, 41) * colors.length)]!);
+  const weight = home ? HOME_WEIGHT : WEIGHT[family];
   // The tile's own hue is a guess, often lavender or blue-gray: only a modern tower keeps it, other walls get a warm gray.
   const light = source[0]! * .2126 + source[1]! * .7152 + source[2]! * .0722;
   const rest = family === 4 ? source : [light * 1.08, light, light * .86];

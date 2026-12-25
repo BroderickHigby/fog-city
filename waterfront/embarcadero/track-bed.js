@@ -119,15 +119,15 @@ export function overheadGeometry(line, rows, poles, from, to) {
     const end = at(r, r.tracks[0] - 0.6, 0);
     b.tube([foot[0], arm, foot[2]], [end[0], arm, end[2]], 0.05, TRACK_RGB.pole, 6);
     b.tube([foot[0], arm + 0.45, foot[2]], [foot[0] + (end[0] - foot[0]) * 0.5, arm, foot[2] + (end[2] - foot[2]) * 0.5], 0.022, TRACK_RGB.pole, 4);
-    for (const d of r.tracks) { const w = at(r, d, WIRE_M); b.tube([w[0], arm, w[2]], w, 0.018, TRACK_RGB.wire, 4); }
+    for (const d of r.tracks) { const w = at(r, d, WIRE_M); b.tube([w[0], arm, w[2]], w, 0.012, TRACK_RGB.wire, 4); }
   }
   // The wires go straight over the dips at the crossings.
   const last = Math.min(to, rows.length - 1);
-  for (let i = from; i < last; i += 4) {
-    const p = rows[i], q = rows[Math.min(last, i + 4)];
+  for (let i = from; i < last; i += 2) {
+    const p = rows[i], q = rows[Math.min(last, i + 2)];
     for (const k of [0, 1]) {
       const h = (r) => WIRE_M - (r.up ? 0 : ROAD_RAIL - CURB_HEIGHT - LIFT);
-      b.tube(at(p, p.tracks[k], h(p)), at(q, q.tracks[k], h(q)), 0.02, TRACK_RGB.wire, 3);
+      b.tube(at(p, p.tracks[k], h(p)), at(q, q.tracks[k], h(q)), 0.012, TRACK_RGB.wire, 3);
     }
   }
   return b;

@@ -30,7 +30,7 @@ import { STREET_DETAIL_INDEX, buildMarkingMeshes, decodeJunction, type MarkingJu
 import type { GroundFn } from "./types.ts";
 import type { RoadGraph } from "./types.ts";
 import type { TileCollider } from "../sim/world.ts";
-import { GrassLayer } from "./grass.ts";
+import { GrassLayer, type LawnLook } from "./grass.ts";
 import type { TrafficSignalControls } from "../sim/traffic-signals.ts";
 import { supplementalSignals } from "./signal-placement.ts";
 
@@ -129,6 +129,8 @@ interface Cell {
 
 export interface StreetDetailOptions {
   grassDetail?: THREE.Texture;
+  /** The look of the mapped lawns (grass.ts LawnLook). */
+  look?: LawnLook;
   /** Optional site finish for paint cells. The caller owns the returned material. */
   paintForCell?: (junctions: readonly MarkingJunction[], base: THREE.MeshStandardMaterial) => THREE.Material;
   base: string;

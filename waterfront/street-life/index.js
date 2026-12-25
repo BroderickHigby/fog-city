@@ -21,7 +21,7 @@
 import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
 import { buildKit } from './kit.mjs';
-import { planBuilding, planKerb, sharedRoadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
+import { planBuilding, planKerb, sharedRoadIndex, districtLookup, pointGrid, footprintsNear, builtAt } from './plan.mjs';
 import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -40,6 +40,7 @@ import { whenDrawn } from '../air-perf/hand-over.js';
 import { phase } from '../air-perf/ready.js';
 import { overlapsVehicleHeight, rockLift } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
+import { openings } from './openings.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
 /** 3D distances (camera to piece) at which each form shows. */
@@ -279,31 +280,31 @@ export function createStreetLife(parent, options = {}) {
     const start = performance.now();
     const garages = [];
     t.pieces = [];
-    const ctx = { index, ground, district: data.district, shops: data.shops, groundFloors: options.groundFloors === true };
-    const buildings = [];
+    const ctx = { index, ground, district: data.district, shops: data.shops, groundFloors: options.groundFloors === true, painted: options.painted, paintOf: options.paintOf };
+    const buildings = [], box = t.box;
     for (const id of t.ids) {
-      const b = t.records.get(id);
-      if (!b) continue;
-      const pts = cleanRing(b.footprint);
-      if (pts) {
-        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-        for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-        buildings.push({ pts, box: [x0, x1, z0, z1] });
-      }
-      if (skip(id)) continue;
-      const { pieces, garages: g } = planBuilding(b, ctx);
-      t.pieces.push(...pieces);
-      garages.push(...g);
+      const b = t.records.get(id), pts = b && cleanRing(b.footprint);
+      if (!pts) continue;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      buildings.push({ id, pts, box: [x0, x1, z0, z1] });
     }
-    t.garages = garages;
-    const box = t.box;
-    // A car or a tree at the tile's edge stands beside the next tile's buildings.
+    // A front, a car or a tree at the tile's edge stands beside the next tile's buildings.
     const m = /^t(-?\d+)_(-?\d+)$/.exec(t.tileId);
     if (m && colliders) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         if (dx || dz) buildings.push(...footprintsNear(box, colliders.get(`t${Number(m[1]) + dx}_${Number(m[2]) + dz}`)?.buildings));
       }
     }
+    if (options.yards !== false) ctx.built = builtAt(buildings);
+    for (const id of t.ids) {
+      const b = t.records.get(id);
+      if (!b || skip(id)) continue;
+      const { pieces, garages: g } = planBuilding(b, ctx);
+      t.pieces.push(...pieces);
+      garages.push(...g);
+    }
+    t.garages = garages;
     const nb = NORTH_BEACH_BOX;
     const { cars, trees } = planKerb(box, {
       roads, rules: data.rules, degree, ground, hydrants: data.hydrants, noPark: data.noPark,
@@ -323,6 +324,7 @@ export function createStreetLife(parent, options = {}) {
       clearwayLeftOut += all - t.cars.length;
     }
     t.trees = trees;
+    t.openings = null;
     t.planned = true;
     // Obstacles: a 20 m grid of the tile's cars.
     for (const c of t.cars) indexCar(c);
@@ -381,10 +383,12 @@ export function createStreetLife(parent, options = {}) {
     if (bodies) {
       c.body = bodySize(carPixels(d), c.body);
       const at = placeBody(c);
-      if (shade && d < SHADE_M && shaded < SHADE_MAX) shade.place(shaded++, at, 2 * c.r, 2 * c.half);
+      const soft = shade && d < SHADE_M && shaded < SHADE_MAX;
+      if (soft) shade.place(shaded++, at, 2 * c.r, 2 * c.half);
       const i = bodies.put(REAL_CAR_MODELS[c.type], c.body, at, col.setRGB(c.color[0], c.color[1], c.color[2]));
       c.slot = { body: true, i, gen: drawGen };
-      if (d < RANGES.carNear) { put(near, c.patch, c); count(near, c.patch); }
+      // (the flat patch has a hard edge: only where there is no soft shade)
+      if (!soft && d < RANGES.carNear) { put(near, c.patch, c); count(near, c.patch); }
       return;
     }
     const piece = d < RANGES.carNear ? c.piece : c.far;
@@ -448,7 +452,7 @@ export function createStreetLife(parent, options = {}) {
     close.sort((a, b) => a[0] - b[0]);
     const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX, (c) => c.realD);
     for (const [d, c] of close) {
-      if (drawn.has(c)) { put(near, c.patch, c); count(near, c.patch); c.body = 1; if (bodies) c.slot = null; } else putCar(c, d);
+      if (drawn.has(c)) { if (!skyShadeOn) { put(near, c.patch, c); count(near, c.patch); } c.body = 1; if (bodies) c.slot = null; } else putCar(c, d);
     }
     finish(near, beforeNear); finish(far, beforeFar);
     if (plain) finish(plain, beforePlain);
@@ -676,6 +680,28 @@ export function createStreetLife(parent, options = {}) {
         if (cell !== c.cell) { unindexCar(c); indexCar(c); }
         moveDrawn(c);
       }
+    },
+    /**
+     * What a sidewalk garden (sidewalk-gardens/) must know of the houses: the district of a point (undefined while the
+     * table loads), and for a street line a test `(x, z, r)`: does a garage door, a stair or a shop front open there?
+     * That is null while a tile along the line is not planned.
+     */
+    houses: {
+      district: (x, z) => (data.ready ? data.district?.(x, z) ?? null : undefined),
+      doors(points) {
+        const along = new Set();
+        for (let i = 1; i < points.length; i++) {
+          const [ax, az] = points[i - 1], [bx, bz] = points[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 100) || 1;
+          for (let k = 0; k <= n; k++) for (const [ox, oz] of [[14, 14], [14, -14], [-14, 14], [-14, -14]]) along.add(`t${Math.floor((ax + (bx - ax) * k / n + ox) / 500)}_${Math.floor((az + (bz - az) * k / n + oz) / 500)}`);
+        }
+        const open = [];
+        for (const id of along) {
+          const t = tiles.get(id);
+          if (!t?.planned) { if (isBare(id)) continue; return null; }
+          open.push(t.openings ??= openings(t.pieces, t.trees));
+        }
+        return (x, z, r) => open.some((o) => o(x, z, r));
+      },
     },
     info() {
       let pieces = 0, cars = 0, trees = 0, planned = 0;

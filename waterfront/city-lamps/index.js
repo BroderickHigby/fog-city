@@ -43,6 +43,17 @@ export function farPostGeometry() {
   return merged;
 }
 
+/** North Beach: the lamp posts of Columbus Avenue wear painted bands in green, white and red. */
+const onColumbus = (roads) => (l) => l.bands ??= roads.edges[l.edge]?.name === 'Columbus Ave' && l.z < -150 && l.z > -960;
+export function bandGeometry() {
+  const rings = ['#1f6b43', '#d9d6cb', '#a8322c'].map((color, i) => {
+    const g = new T.CylinderGeometry(0.128, 0.128, 0.42, 12, 1, true).translate(0, 3.42 - i * 0.42, 0), c = new T.Color(color);
+    return g.setAttribute('color', new T.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3));
+  });
+  const merged = mergeGeometries(rings);
+  for (const g of rings) g.dispose();
+  return merged;
+}
 /** The wooden pole: shaft, two crossarms with insulators, a yellow band, and the lamp on a gray arm (local -z). */
 export function woodPoleGeometry() {
   const parts = [];
@@ -81,6 +92,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
   scene.add(group);
   const passCull = scene.isScene ? passCullFor(scene) : null;
   const farParts = [{ name: 'far', geometry: farPostGeometry(), material: new T.MeshStandardMaterial({ name: 'city-lamp-far', color: METAL, metalness: 0.45, roughness: 0.5 }) }];
+  const bandParts = [{ name: 'bands', geometry: bandGeometry(), material: new T.MeshStandardMaterial({ name: 'city-lamp-bands', vertexColors: true, roughness: 0.6 }) }], banded = onColumbus(roads);
   let nearParts = null, light = null, disposed = false, dirty = true, startArea = Boolean(world.startArea);
   let lastX = Infinity, lastZ = Infinity, shown = { near: 0, far: 0 };
   const fallen = new Set(), moving = new Set();
@@ -105,7 +117,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     return mesh;
   }
   const build = (parts, tier, count) => parts.map((p) => part(p, tier, count));
-  const tiers = { near: [], far: build(farParts, 'far', 192), wood: wires ? build(woodParts, 'wood', 96) : [], dragon: wires ? build(dragonParts, 'dragon', 32) : [] };
+  const tiers = { near: [], far: build(farParts, 'far', 192), wood: wires ? build(woodParts, 'wood', 96) : [], dragon: wires ? build(dragonParts, 'dragon', 32) : [], bands: low ? [] : build(bandParts, 'bands', 48) };
   Promise.resolve(model).then((parts) => {
     if (!parts?.length || disposed) return;
     nearParts = parts;
@@ -128,7 +140,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     const meshes = tiers[tier];
     if (meshes.length && list.length > meshes[0].instanceMatrix.count) {
       for (const mesh of meshes) { group.remove(mesh); mesh.dispose(); }
-      tiers[tier] = build({ near: nearParts, far: farParts, wood: woodParts, dragon: dragonParts }[tier], tier, Math.ceil(list.length * 1.5));
+      tiers[tier] = build({ near: nearParts, far: farParts, wood: woodParts, dragon: dragonParts, bands: bandParts }[tier], tier, Math.ceil(list.length * 1.5));
     }
     list.forEach((l, i) => {
       pose(l, (l.x - eye.x) ** 2 + (l.z - eye.z) ** 2);
@@ -164,6 +176,7 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     for (const l of posts.near(eye.x, eye.z, range.far)) if (!isWood(l) && !(wires && l.dragon)) ((l.x - eye.x) ** 2 + (l.z - eye.z) ** 2 < r2 ? near : far).push(l);
     fill('near', near, eye);
     fill('far', far, eye);
+    fill('bands', [...near, ...far].filter(banded), eye);
     lastX = eye.x; lastZ = eye.z; dirty = false;
   }
 
@@ -214,9 +227,10 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
     info: () => ({ ...shown, fallen: fallen.size, model: Boolean(nearParts) }),
     dispose() {
       disposed = true;
-      for (const mesh of [...tiers.near, ...tiers.far, ...tiers.wood, ...tiers.dragon]) mesh.dispose();
+      for (const mesh of [...tiers.near, ...tiers.far, ...tiers.wood, ...tiers.dragon, ...tiers.bands]) mesh.dispose();
       lanterns?.dispose(); dragonParts[0].geometry?.dispose(); dragonParts[0].material?.dispose();
       wires?.dispose(); woodParts[0].geometry?.dispose(); woodParts[0].material?.dispose();
+      bandParts[0].geometry.dispose(); bandParts[0].material.dispose();
       farParts[0].geometry.dispose(); farParts[0].material.dispose();
       scene.remove(group);
     },

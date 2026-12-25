@@ -1,7 +1,8 @@
-// Soft distance levels for instanced trees. A tree stands in two levels at once near a switch distance, and the
-// two share its pixels: a fine dither pattern gives each pixel to one of them, more and more to the next level as
-// the distance grows. No blending, no sorting, and no per-tree state: a level's share depends only on the distance
-// from the eye to the trunk and on two radii.
+// Soft distance levels for instanced trees. A tree stands in two levels at once near a switch distance: over the
+// first half of the change the next level comes in through a fine dither pattern while the old one is still whole,
+// and over the second half the old one goes. So one of the two is always whole: with their pixels shared out instead,
+// the sky showed through wherever only one of them had a leaf, and the tree looked like a screen door. No blending,
+// no sorting, and no per-tree state: it depends only on the distance from the eye to the trunk and on two radii.
 //
 // The radii also start at 0 and grow: when a model arrives after the start, it spreads outward from the eye
 // over the pictures that stood there from the first frame.
@@ -21,8 +22,8 @@ export class Band {
   get to(): number { return this.outer.value; }
   /** The part of a tree's pixels (as [from, to) of the dither) this level draws at a distance; the shader's sum. */
   share(distance: number): [number, number] {
-    const kept = (radius: number, width: number): number => 1 - THREE.MathUtils.smoothstep(distance, radius - width, radius);
-    return [kept(this.inner.value, this.innerWidth), kept(this.outer.value, this.outerWidth)];
+    return [1 - THREE.MathUtils.smoothstep(distance, this.inner.value - this.innerWidth, this.inner.value - this.innerWidth / 2),
+      1 - THREE.MathUtils.smoothstep(distance, this.outer.value - this.outerWidth / 2, this.outer.value)];
   }
 }
 
@@ -74,7 +75,7 @@ const VERTEX = /* glsl */ `
     fcFoot = ( modelMatrix * vec4( instanceMatrix[3].xyz, 1.0 ) ).xyz;
   #endif
   float fcFlat = distance( fcFoot.xz, cameraPosition.xz );
-  vFcShare = 1.0 - vec2( smoothstep( fcInner - fcWidths.x, fcInner, fcFlat ), smoothstep( fcOuter - fcWidths.y, fcOuter, fcFlat ) );
+  vFcShare = 1.0 - vec2( smoothstep( fcInner - fcWidths.x, fcInner - fcWidths.x * 0.5, fcFlat ), smoothstep( fcOuter - fcWidths.y * 0.5, fcOuter, fcFlat ) );
 }`;
 const FRAGMENT = /* glsl */ `
 {
@@ -98,7 +99,7 @@ export function ringsFade<M extends THREE.Material>(material: M, band: Band): M 
       .replace("#include <common>", "#include <common>\nflat varying vec2 vFcShare;")
       .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>" + FRAGMENT);
   };
-  material.customProgramCacheKey = () => key() + "|tree-fade-v1";
+  material.customProgramCacheKey = () => key() + "|tree-fade-v2";
   material.userData.fcRings = true;
   material.needsUpdate = true;
   return material;

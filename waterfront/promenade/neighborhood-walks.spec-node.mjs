@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadWorld } from '../world.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
-import { RESIDENT_BLOCKS, residentRoutes, localRoutes, createNeighborhoodWalkers } from './neighborhood-walks.mjs';
+import { innerSides } from '../sidewalk-gardens/plan.mjs';
+import { RESIDENT_BLOCKS, residentRoutes, localRoutes, sidewalksOnly, halvesOf, createNeighborhoodWalkers } from './neighborhood-walks.mjs';
 import { carBox } from '../../src/sim/car.ts';
 import { circleInBoxes } from '../../src/sim/collide.ts';
 import { circleBlockedBand } from '../../src/sim/world.ts';
@@ -157,6 +158,31 @@ test('a resident slows for a pedestrian, stops clear and eases back into stride'
   assert.ok(resumed > 0 && resumed < .04);
 });
 
+
+test('nobody strolls on the strip between the halves of a street', () => {
+  const halves = halvesOf(roads, innerSides(roads)), edges = halves;
+  /** Metres from the middle line of the edge to its right. */
+  const right = (e, x, z) => {
+    let best = Infinity, off = 0;
+    for (let i = 1; i < e.points.length; i++) {
+      const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], l = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / l, tz = (bz - az) / l;
+      const t = Math.max(0, Math.min(l, (x - ax) * tx + (z - az) * tz)), d = Math.hypot(x - ax - tx * t, z - az - tz * t);
+      if (d < best) { best = d; off = (z - az) * tx - (x - ax) * tz; }
+    }
+    return off;
+  };
+  let before = 0, after = 0, kept = 0;
+  // Geary Boulevard and its neighbors in the Richmond.
+  for (let x = -128; x < -88; x++) for (let z = 22; z < 30; z++) {
+    const chunk = stream.inspectChunk(x, z), strip = r => { const s = r.segments[0], e = edges.get(s.edge); return halves.has(s.edge) && right(e, s.a.x, s.a.z) < 0; };
+    before += localRoutes(chunk, world).filter(strip).length;
+    const now = localRoutes(sidewalksOnly(chunk, halves), world);
+    after += now.filter(strip).length; kept += now.length;
+  }
+  assert.ok(before > 5, before + ' on the strip without the rule');
+  assert.equal(after, 0);
+  assert.ok(kept > 100, kept + ' on the sidewalks');
+});
 
 test('thousands of distinct residents have continuous sidewalk routes without loading the city', () => {
   // Sample a band across the western and central neighborhoods. This is an

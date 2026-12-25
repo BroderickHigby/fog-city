@@ -5,7 +5,7 @@ import {metroModels} from './model.js';
 
 const rgb=h=>new T.Color(h).toArray();
 const rail=rgb('#abb1b3'),slot=rgb('#282c2c'), concrete=rgb('#777771'), steel=rgb('#394247'), wire=rgb('#2a2929'), edge=rgb('#d4b65c');
-function trackGeometry(route,ground){
+export function trackGeometry(route,ground){
   const mesh=new Mesh(), p=route.path;
   function point(s,dir,offset,lift){
     const v=railPoint(p,s,dir,offset);
@@ -13,18 +13,20 @@ function trackGeometry(route,ground){
   }
   const sections=Math.ceil(p.len/3);
   for(const direction of [-1,1]){
-    function strip(lo,hi,lift,color){
+    function strip(lo,hi,lift,color,poured=false){
       let a=point(0,direction,lo,lift), b=point(0,direction,hi,lift);
       for(let i=1;i<=sections;i++){
         const s=p.len*i/sections,c=point(s,direction,lo,lift),d=point(s,direction,hi,lift);
-        mesh.quad(a,c,d,b,color,[0,1,0],[0,1,0],[0,1,0],[0,1,0]);a=c;b=d;
+        // (poured concrete: every slab has its own gray)
+        const tone=poured?.84+.2*((i*(direction+3)*.618034)%1):1;
+        mesh.quad(a,b,d,c,poured?color.map(v=>v*tone):color,[0,1,0],[0,1,0],[0,1,0],[0,1,0]);a=c;b=d;
       }
     }
-    // Slightly stagger the surface layers where the two track centres converge.
-    strip(-1.44,1.44,.201+direction*.001,concrete);
+    // Above the paint of a crossing (.218, src/render/street-markings.ts); staggered where the two tracks come together.
+    strip(-1.44,1.44,.225+direction*.001,concrete,true);
     for(const side of [-1,1]){
-      strip(side*.716-.102,side*.716+.102,.214+direction*.001,slot);
-      strip(side*.716-.036,side*.716+.036,.226+direction*.001,rail);
+      strip(side*.716-.102,side*.716+.102,.238+direction*.001,slot);
+      strip(side*.716-.036,side*.716+.036,.250+direction*.001,rail);
     }
     for(const stop of route.stops.slice(1)){
       const ds=stop.s,side=direction;

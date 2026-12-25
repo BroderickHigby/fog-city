@@ -1,4 +1,5 @@
 import {sandShader} from './sand-detail.js';
+import { LAWN_OLIVE_GLSL } from './lawn-olive.mjs';
 import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 // The coastal ground shader: three.js MeshStandardMaterial chunks for the photographed
 // ground (ground.js). A separate module, so the node tests can check that every patch point
@@ -9,12 +10,12 @@ import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 // grassWet (the city's surface wetness).
 
 // Keep the shadows and thin patches in the photograph, but give the summer
-// grass a live green base. Both the turf and its near blades use linear RGB.
-export const TURF_COLOR = /* glsl */ `
+// grass an olive base (lawn-olive.mjs). Both the turf and its near blades use linear RGB.
+export const TURF_COLOR = /* glsl */ `${LAWN_OLIVE_GLSL}
 vec3 turfColor( vec3 photo, float luma ) {
   float dry = smoothstep( -0.09, 0.055, photo.r - photo.g );
-  vec3 leaf = mix( vec3( 0.32, 0.94, 0.21 ), vec3( 0.42, 0.83, 0.185 ), dry );
-  return mix( leaf * min( luma, 0.26 ), photo, 0.34 );
+  vec3 leaf = mix( vec3( 0.75, 0.8, 0.29 ), vec3( 0.88, 0.76, 0.32 ), dry );
+  return mix( leaf * min( luma, 0.26 ), lawnOlive( photo, dry ), 0.34 );
 }
 `;
 const FRAGMENT_PARS = /* glsl */ `

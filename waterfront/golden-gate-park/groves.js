@@ -27,6 +27,7 @@ import { createStandIns } from '../air-perf/hand-over.js';
 import { usedAt } from '../load-time/used-at.mjs';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { eucalyptus } from '../panhandle/eucalyptus.mjs';
+import { innerFoliage } from './inner-foliage.mjs';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 
 export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, CARD_M = 230, LOW_CARD_M = 120, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;
@@ -84,7 +85,7 @@ async function loadModels(low) {
     const key = sp + v;
     if (!cards.has(key)) {
       const [full, light] = sets[sp][v], parts = [{ geometry: full.bark, material: full.barkMat, shade: 0.6 }, { geometry: full.leaves, material: full.leafMat }];
-      if (sp !== 'eucalyptus') parts.push({ geometry: light.leaves.clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -height * 0.05, 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.9), new T.Vector3(0.84, 0.92, 0.84))), material: fillMat(full.leafMat) });
+      if (sp !== 'eucalyptus') parts.push({ geometry: innerFoliage(light.leaves, sp, height).clone().applyMatrix4(new T.Matrix4().compose(new T.Vector3(0, -height * 0.05, 0), new T.Quaternion().setFromAxisAngle(new T.Vector3(0, 1, 0), 1.9), new T.Vector3(0.84, 0.92, 0.84))), material: fillMat(full.leafMat) });
       cards.set(key, createTreeCard(parts, { name: `forest ${sp}.${v}`, size: low ? 96 : 192, tone: 1, look: { through: 1, wrap: 0.5, sky: sp === 'cypress' || sp === 'pine' ? 4.4 : 3 } }));
     }
     return cards.get(key);
@@ -98,10 +99,11 @@ export function createGroves(scene, groundFn, clearTreeSite, { low = false } = {
 }
 
 /**
- * A forest: trees [{ x, z, species, height, seed }] in the rectangle center +- half, drawn out to `edge` metres.
+ * A forest: trees [{ x, z, species, height, seed }] in the rectangle center +- half, drawn out to `edge` metres,
+ * with the light model out to `near` metres and the lightest beyond.
  * Forests share their models, materials and cards.
  */
-export function createForest(scene, groundFn, trees, { name, center, half, low = false, edge: edgeM = EDGE_M }) {
+export function createForest(scene, groundFn, trees, { name, center, half, low = false, edge: edgeM = EDGE_M, near: nearM = NEAR_M }) {
   const passCull = scene?.isScene ? passCullFor(scene) : null;
   const cull = (m) => { if (passCull) cullInstances(m, passCull); return m; };
   const root = new T.Group(); root.name = name + ' trees';
@@ -171,7 +173,7 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
           for (const m of [bark, leaves]) { m.count = 0; m.name = `${name} tree ${sp}.${v} level ${level}`; m.castShadow = level < 2; root.add(m); cull(m); }
           let fill = null;
           if (sp !== 'eucalyptus' && level < 2) {
-            fill = new T.InstancedMesh(lods[1].leaves, fillMat(lod.leafMat), near);
+            fill = new T.InstancedMesh(innerFoliage(lods[1].leaves, sp, variant.height), fillMat(lod.leafMat), near);
             fill.count = 0; fill.name = bark.name + ' fill'; root.add(fill); cull(fill);
           }
           return { bark, leaves, fill };
@@ -220,7 +222,7 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
       for (const t of tile.trees) {
         const y = ground(t), d = Math.hypot(t.x - eye.x, y + t.height * 0.4 - eye.y, t.z - eye.z);
         if (d > edgeM) continue;
-        const level = d < HERO_M ? 0 : d < NEAR_M ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;
+        const level = d < HERO_M ? 0 : d < nearM ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;
         const variant = models?.[t.species][t.seed % models[t.species].length];
         const card = d > cardM && variant?.card?.ready() && usesCard(eye.y, y, t.height, Math.hypot(t.x - eye.x, t.z - eye.z));
         if (!card && (level > 2 || !variant?.levels.length)) { farTree(t, y, d); counts[Math.max(3, level)]++; continue; }

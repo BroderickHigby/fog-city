@@ -26,6 +26,7 @@ import { buildWorld, meshGroundHeight } from '../../src/sim/world.ts';
 import { replaceLandmarkWorld } from '../../src/io/landmark-world.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { REGION, MASK_M } from './region.mjs';
+import { OUTLINE, DRIFT_AT, drift, trailEdge } from '../twin-peaks/plan.mjs';
 
 export { REGION, MASK_M };
 
@@ -35,9 +36,7 @@ export const FOREST_OUTLINE = Object.freeze([
 ]);
 export const TOWER = Object.freeze([-5210.21, 4468.51]);
 /** Twin Peaks open space: dry grass with drifts of coastal scrub (coyote brush), no trees. */
-export const TWIN_PEAKS_OUTLINE = Object.freeze([
-  [-4950, 4330], [-4600, 4300], [-4430, 4500], [-4420, 4900], [-4560, 5150], [-4800, 5170], [-4980, 4900], [-5020, 4600],
-]);
+export const TWIN_PEAKS_OUTLINE = OUTLINE;
 /** The steep open slopes round Twin Peaks and the tower hill (Corona Heights, Clarendon Heights). */
 export const HILLSIDE_OUTLINE = Object.freeze([[-5300, 3950], [-4350, 3950], [-4350, 5200], [-5300, 5200]]);
 /** The west flank of the north peak, under Twin Peaks Boulevard: cypress and pine (the dark crowns
@@ -76,7 +75,7 @@ export function noise2(x, z) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 /** Where scrub drifts stand on open ground: the same pattern the ground shader darkens. */
-export const scrubDrift = (x, z) => Math.sin(x * .021 + Math.sin(z * .017) * 2) + Math.sin(z * .013 - x * .009);
+export const scrubDrift = drift;
 const r1 = (v) => Math.round(v * 10) / 10;
 
 /** A 50 m bucket index over segments or rings, for nearest-distance queries. */
@@ -220,9 +219,11 @@ export function bakeForest(root = new URL('../../', import.meta.url)) {
   // 4. Scrub in drifts: on Twin Peaks where the slow pattern says so, and on open hillside.
   const treeNear = bucketIndex([...gum, ...conifer], (t) => [t[0] - 9, t[2] - 9, t[0] + 9, t[2] + 9]);
   const underTree = (x, z) => { for (const t of treeNear(x, z, 0)) if (Math.hypot(t[0] - x, t[2] - z) < 0.2 * t[3] + 2) return true; return false; };
-  grid(boxOf(TWIN_PEAKS_OUTLINE, 0), 7, (x, z, n) => {
-    if (!inside(TWIN_PEAKS_OUTLINE, x, z) || scrubDrift(x, z) <= 0.1 || underTree(x, z) || !clear(x, z, 1.5, 4)) return;
-    emit(scrub, x, z, 0.9 + 1.7 * rand(n, 5), n);
+  grid(boxOf(TWIN_PEAKS_OUTLINE, 0), 5.2, (x, z, n) => {
+    // Thick inside a drift, single bushes at its edge.
+    const thick = Math.min(1, (scrubDrift(x, z) - DRIFT_AT) / 0.7);
+    if (!inside(TWIN_PEAKS_OUTLINE, x, z) || thick <= 0 || rand(n, 7) > 0.45 + 0.55 * thick || trailEdge(x, z) < 2.2 || underTree(x, z) || !clear(x, z, 1.8, 14)) return;
+    emit(scrub, x, z, 0.7 + 1.6 * rand(n, 5) ** 1.3, n);
   });
   grid(boxOf(HILLSIDE_OUTLINE, 0), 10, (x, z, n) => {
     if (!inside(HILLSIDE_OUTLINE, x, z) || inside(FOREST_OUTLINE, x, z) || inside(TWIN_PEAKS_OUTLINE, x, z) || scrubDrift(x * 1.4, z * 1.4) <= -0.2) return;

@@ -159,7 +159,8 @@ const MARK = Object.freeze({ 0.5: 'gold is gone', 0.75: 'at the rim' });
 
 /**
  * The challenges (par: the game's car driven quick but smooth on each route in Node, cargo.spec-node.mjs;
- * the fastest of those drives that kept the meter under 30 %, plus 8 %, rounded up to 5 s).
+ * the fastest of those drives that kept the meter under 30 % (Dolores St 34 %, since its lanes swing round the ends of
+ * the palm strip), plus 8 %, rounded up to 5 s).
  */
 const CHALLENGES = [
   { id: 'cargo-california', kind: 'cargo', district: 'nob', name: 'Nob Hill to the Ferry Building', par: 90,
@@ -178,7 +179,7 @@ const CHALLENGES = [
   { id: 'cargo-seventeenth', kind: 'cargo', district: 'castro-upper-market', name: 'Twin Peaks to the Castro', par: 110,
     line: 'Take a starter in stealth mode down 17th St to the Castro. Stealth ends if it hits the seat.',
     stops: [['n26199000', 'Clayton St at Carmel St'], ['n26200000', 'Clayton St at 17th St'], ['n26205000', '17th St at Roosevelt Way'], ['n26162000', '17th St at Douglass St'], ['n25814000', 'Castro St']] },
-  { id: 'cargo-dolores', kind: 'cargo', district: 'noe-valley', name: 'Over Dolores Heights', par: 90,
+  { id: 'cargo-dolores', kind: 'cargo', district: 'mission', name: 'Over Dolores Heights', par: 105,
     line: 'Take the starter over the hump on Dolores St to a picnic in the park. It is pre-revenue and pre-lid.',
     stops: [['n25614000', 'Dolores St at 24th St'], ['n25631000', 'Dolores St at 22nd St'], ['n25679000', 'Dolores St at 20th St'], ['n25684000', 'Dolores Park']] },
 ].map((c) => Object.freeze(c));

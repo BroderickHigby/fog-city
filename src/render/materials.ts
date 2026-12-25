@@ -233,6 +233,8 @@ const BUILDING_FRAGMENT = /* glsl */ `
   vec3 fcLightCol = vec3( 1.0, 0.72, 0.42 );
   float fcGlaze = vFcFacade.y;
   float fcWallDetail = 1.0;
+  // Apartment houses of three floors and more, not brick or glass ones: about two in three have a stone street floor.
+  float fcStreetBase = ( fcHome + fcStone + fcDeco ) * step( 2.6 * fcBaseGrid.y, vFcBuilding.z ) * step( fract( fcSeed * 7.31 ), 0.66 );
   // The finish is parcel-stable. Leave the original roof and unclassified wall colors intact.
   diffuseColor.rgb *= mix( 1.0, 0.965 + fcSeed * 0.07, fcCharacter );
   if ( vFcFacade.w < 0.5 ) {
@@ -257,6 +259,19 @@ const BUILDING_FRAGMENT = /* glsl */ `
     float rain = fcNoise( vec2( vFcUv.x * 1.3, vFcUv.y * 0.08 ) );
     diffuseColor.rgb *= 1.0 - lowerWall * 0.075 - ( rain - 0.4 ) * 0.04;
     fcRelief = -mortar * masonry * 0.003;
+    // The street floor of an apartment house: a tone of its own under the band, scored like stone.
+    float fcStreetY = vFcBuildingWorld.y - vFcBuilding.y;
+    float fcStreetFloor = fcStreetBase * ( 1.0 - smoothstep( 0.0, max( fcPixelM, 0.001 ), fcStreetY - fcBaseGrid.y ) );
+    vec2 fcScore = vec2( vFcUv.x / 1.24, fcStreetY / 0.46 );
+    fcScore.x += mod( floor( fcScore.y ), 2.0 ) * 0.5;
+    vec2 fcScoreAt = min( fract( fcScore ), 1.0 - fract( fcScore ) ) * vec2( 1.24, 0.46 );
+    float fcScoreLine = 1.0 - smoothstep( 0.011, 0.011 + fcPixelM * 1.5, min( fcScoreAt.x, fcScoreAt.y ) );
+    fcScoreLine *= fcArchitectureDetail * fcStreetFloor;
+    float fcBaseLight = dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+    vec3 fcBaseTone = mix( vec3( 0.50, 0.46, 0.39 ), vec3( 0.33, 0.30, 0.26 ), step( 0.30, fcBaseLight ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb, fcBaseTone, 0.62 ) * ( 0.97 + 0.06 * fcHash( floor( fcScore ) ) ), fcStreetFloor );
+    diffuseColor.rgb *= 1.0 - fcScoreLine * 0.34;
+    fcRelief -= fcScoreLine * 0.006;
   }
   if ( vFcFacade.w < 0.5 && fcGlaze > 0.04 ) {
     vec4 win = fcBaseWin;
@@ -448,6 +463,7 @@ const BUILDING_FRAGMENT = /* glsl */ `
       float plinth = fcBand( 0.0, 0.65, localY, fcPixelM );
       float ornament = max( course * ( fcStone * 0.55 + fcDeco * 0.8 + fcHome * 0.25 ), pier * ( fcStone * 0.3 + fcDeco * 0.75 ) );
       ornament = max( ornament, cornice * ( fcStone + fcDeco + fcHome * 0.5 ) );
+      ornament = max( ornament, fcBand( 0.0, 0.30, localY - fcBaseGrid.y, fcPixelM ) * fcStreetBase );
       ornament *= fcArchitectureDetail;
       diffuseColor.rgb = mix( diffuseColor.rgb, fcTrimColor, clamp( ornament, 0.0, 1.0 ) );
       diffuseColor.rgb *= 1.0 - plinth * fcArchitectureDetail * ( 0.10 + fcBrick * 0.1 );
@@ -655,9 +671,10 @@ const ROAD_UV_FRAGMENT = (freeway: boolean): string => /* glsl */ `
   {
     vec2 ruv = vFcRoadUv;
     // Metres per unit of u (the ribbon's width) from screen-space derivatives: solve
-    // dP = P_u du + P_v dv for P_u. Clamped, since it is noisy at grazing angles.
-    vec3 dpx = dFdx( vFcWorld );
-    vec3 dpy = dFdy( vFcWorld );
+    // dP = P_u du + P_v dv for P_u. Clamped, since it is noisy at grazing angles. Measured from the
+    // camera: a world place 5 km from the origin has steps of half a millimeter, and a ragged line.
+    vec3 dpx = dFdx( vViewPosition );
+    vec3 dpy = dFdy( vViewPosition );
     vec2 dux = dFdx( ruv );
     vec2 duy = dFdy( ruv );
     float det = dux.x * duy.y - duy.x * dux.y;
@@ -714,7 +731,7 @@ function roadMaterial(name: string, patch: (s: THREE.WebGLProgramParametersWithU
   // before applying scanned normals and environment reflections.
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, flatShading: true, name });
   m.onBeforeCompile = patch;
-  m.customProgramCacheKey = () => `${name}:v2`;
+  m.customProgramCacheKey = () => `${name}:v3`;
   m.polygonOffset = true;
   m.polygonOffsetFactor = -1;
   m.polygonOffsetUnits = -2;
@@ -726,11 +743,11 @@ export function createSharedMaterials(): SharedMaterials {
   const building = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, name: "fc:building" });
   Object.assign(building, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   building.onBeforeCompile = patchBuildingShader;
-  building.customProgramCacheKey = () => "fc:building:v12";
+  building.customProgramCacheKey = () => "fc:building:v13";
   const buildingFlat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, flatShading: true, name: "fc:building-flat" });
   Object.assign(buildingFlat, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   buildingFlat.onBeforeCompile = patchBuildingShader;
-  buildingFlat.customProgramCacheKey = () => "fc:building:v12";
+  buildingFlat.customProgramCacheKey = () => "fc:building:v13";
 
   const ground = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, name: "fc:ground" });
   ground.onBeforeCompile = patchGrainShader(0.12, 0.16);

@@ -1,6 +1,6 @@
 // Pure layout for the street repairs: stripes {a, b, width, color, kind, lift}, convex polygons
 // {points, color, kind, lift}, posts [{x, z}] and hedge stations [{x, z, turn}]. No three.js here.
-import { NB_EMBARCADERO, BIKE_LANE, SB_BIKE_LANE, DON_CHEE_POCKET, PIER35_CROSSWALK, RAILS, PIER5_HEDGE, JEFFERSON_SETTS, ROAD_WEAR } from './sites.mjs';
+import { NB_EMBARCADERO, BIKE_LANE, SB_BIKE_LANE, DON_CHEE_POCKET, PIER35_CROSSWALK, RAILS, PIER5_HEDGE, JEFFERSON_SETTS, ROAD_WEAR, CASTRO_RAINBOW } from './sites.mjs';
 
 /** An edge polyline as a frame: at(s, lateral) with lateral positive to the right of travel. */
 export function edgeFrame(points) {
@@ -374,4 +374,21 @@ export function redKerbs(segments, o = ROAD_WEAR) {
     }
   }
   return stripes;
+}
+
+/** The four rainbow crosswalks of Castro and 18th Streets: bars side by side from curb to curb, in six colors by turns. */
+export function castroCrosswalks(roads, o = CASTRO_RAINBOW) {
+  const out = [];
+  for (const id of o.edges) {
+    const e = edgeOf(roads, id), pts = e.points, near = Math.hypot(pts[0][0] - o.at[0], pts[0][1] - o.at[1]) < 1;
+    const [p, q] = near ? [pts[0], pts[1]] : [pts.at(-1), pts.at(-2)], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], width = e.widthM - 2 * o.gutter, n = o.colors.length * o.repeats, bar = width / n;
+    const at = (t, v) => [p[0] + u[0] * t - u[1] * v, p[1] + u[1] * t + u[0] * v];
+    // (each bar in two pieces: the street climbs, and a long flat piece would leave the road)
+    for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) {
+      const v = -width / 2 + (i + 0.5) * bar, t0 = o.from + (o.to - o.from) * k / 2, t1 = o.from + (o.to - o.from) * (k + 1) / 2;
+      out.push({ a: at(t0, v), b: at(t1, v), width: bar, color: o.colors[i % o.colors.length], kind: 'rainbow', lift: o.lift });
+    }
+  }
+  return out;
 }

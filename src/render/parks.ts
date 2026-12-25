@@ -11,9 +11,10 @@ import type { PavementMask } from "./pavement.ts";
 /** District names (districts.json `name`) whose ground is park. */
 export const PARK_DISTRICTS: readonly string[] = ["Golden Gate Park", "Presidio", "McLaren Park", "Lincoln Park"];
 
-/** Linear-space grass colours, mixed per vertex for a little variation. */
-const GRASS_A = new THREE.Color(0x4a8a36).convertSRGBToLinear();
-const GRASS_B = new THREE.Color(0x5e9842).convertSRGBToLinear();
+/** Linear-space grass colours, mixed per vertex for a little variation: the olive of the drawn lawns
+ * (waterfront/landscape/lawn-olive.mjs), so that the strips beside them do not shine lime green. */
+const GRASS_A = new THREE.Color(0x66783a).convertSRGBToLinear();
+const GRASS_B = new THREE.Color(0x748444).convertSRGBToLinear();
 /** How far a park vertex moves toward the grass colour. */
 const TINT = 0.9;
 /** Vertices this close to sea level are water or beach: left alone. */

@@ -18,11 +18,14 @@ import { heightOnField } from '../../src/sim/world.ts';
 import { gradedSource, gradeUnder } from './index.mjs';
 import { LAND_AIR } from '../art/air.js';
 import { addBridgeDetail } from './bridge-detail.js';
+import { addRoadLamps } from './bridge-lamps.js';
 
 const COARSE_M = 10;
 const ROAD_LIFT = [-0.2, 1];
 /** Tower panel glow per unit of NightLights intensity, as a fraction of the paint colour. */
 const FLOODLIT = 0.32;
+/** Night light on the tower steel: its share of the baked map, and how it falls to `top` between two heights (m). */
+export const TOWER_LIGHT = Object.freeze({ share: 0.42, top: 0.22, from: 60, to: 215 });
 const stats = { tiles: {}, landmarks: {} };
 
 const inField = (f, x, z) => x >= f.x0 && z >= f.z0 && x <= f.x0 + (f.nx - 1) * f.cellSizeM && z <= f.z0 + (f.nz - 1) * f.cellSizeM;
@@ -357,12 +360,17 @@ mat3 ggFrame(vec3 eye, vec3 n, vec2 uv) {
           + ggFrame(-vViewPosition, normal, ggUz) * nz * ggW.z;
         normal = normalize(mix(normal, normalize(ggPert), ggReady));
       }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      #ifdef GG_TOWER
+      // The lamps stand at the piers and the roadway and aim up: the light thins out toward the saddles.
+      totalEmissiveRadiance *= ${TOWER_LIGHT.share.toFixed(2)} * mix(1.0, ${TOWER_LIGHT.top.toFixed(2)}, smoothstep(${TOWER_LIGHT.from.toFixed(1)}, ${TOWER_LIGHT.to.toFixed(1)}, vGgPos.y));
+      #endif`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
       reflectedLight.indirectDiffuse *= mix(1.0, ggO.r, ggReady);
       reflectedLight.indirectSpecular *= mix(1.0, ggO.r, ggReady);`)
       .replace('#include <opaque_fragment>', AIR_MIX));
   };
-  material.customProgramCacheKey = () => tower ? 'gg-tower-paint-v4' : 'gg-span-paint-v4';
+  material.customProgramCacheKey = () => tower ? 'gg-tower-paint-v5' : 'gg-span-paint-v4';
   material.userData.bridgeSteel = true;
   material.needsUpdate = true;
 }
@@ -374,7 +382,7 @@ mat3 ggFrame(vec3 eye, vec3 n, vec2 uv) {
  */
 export function correctMarineDriveLandmark(model) {
   if (!model || !/golden-gate-bridge/.test(model.name ?? '')) return null;
-  const out = { strips: 0, paint: null, detail: null };
+  const out = { strips: 0, paint: null, detail: null, lamps: 0 };
   let paint = null;
   model.traverse((o) => {
     if (!o.isMesh) return;
@@ -406,6 +414,7 @@ export function correctMarineDriveLandmark(model) {
   out.paint = paint ? '#' + paint.color.getHexString() : null;
   // Ropes and cables that hold together at shore distance, and the near tower and cable detail.
   out.detail = addBridgeDetail(model, paint, { uniforms: airUniforms(), pars: AIR_PARS, mix: AIR_MIX, fog: bridgeFog, frame: bridgeFrame });
+  out.lamps = addRoadLamps(model);
   stats.landmarks[model.name] = out;
   return out;
 }

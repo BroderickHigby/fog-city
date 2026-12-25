@@ -95,6 +95,16 @@ test('a broken post falls and its light goes out; a new shift stands it up again
   lamps.dispose();
 });
 
+test('the posts of Columbus Avenue wear painted bands, and no others do', () => {
+  const lamps = layer(), bands = () => lamps.group.children.find((m) => m.name === 'city-lamps-bands');
+  lamps.update({ x: -1300, y: 20, z: -400 });
+  const shown = createLampPosts({ roads, world }).near(-1300, -400, RANGE.high.far).filter((l) => roads.edges[l.edge].name === 'Columbus Ave' && l.z < -150);
+  assert.ok(shown.length >= 10, String(shown.length));
+  assert.equal(bands().count, shown.length);
+  lamps.update(mission);
+  assert.equal(bands().count, 0);
+});
+
 test('the Sunset has wooden poles on one side of a street, with wires that clear the road and reach the houses', () => {
   const districts = JSON.parse(read('districts.json')), eye = { x: -8700, y: 40, z: 3600 };
   const lamps = layer({ districts });

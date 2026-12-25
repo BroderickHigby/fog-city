@@ -135,9 +135,12 @@ varying float vGrassVar;
 const FRAGMENT_COLOR = /* glsl */ `
 // A park gives the exact colour that its ground shader draws, marked by a negative red.
 bool park = vGrass.r < 0.0;
-vec3 leafColor = park ? abs( vGrass ) : turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );
-vec3 grassRoot = leafColor * ( park ? vec3( 0.86, 0.9, 0.84 ) : vec3( 0.72, 0.79, 0.71 ) );
-vec3 grassTip = leafColor * mix( vec3( 1.08, 1.28, 0.98 ), vec3( 1.62, 1.44, 0.88 ), vGrassVar );
+vec3 leafColor = park ? lawnOlive( abs( vGrass ), 0.0 ) : turfColor( vGrass, dot( vGrass, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+// The drawn park lawn is lighter than its base color: straw, sunlit tips and the sky's reflection are in it. The
+// blades take that light too, or they stand on it as single dark spikes.
+if ( park ) leafColor *= 1.5;
+vec3 grassRoot = leafColor * ( park ? vec3( 0.9, 0.92, 0.88 ) : vec3( 0.72, 0.79, 0.71 ) );
+vec3 grassTip = leafColor * mix( vec3( 1.2, 1.24, 0.96 ), vec3( 1.62, 1.44, 0.88 ), vGrassVar );
 diffuseColor.rgb = mix( grassRoot, grassTip, smoothstep( 0.0, 0.85, vGrassT ) ) * ( 0.86 + 0.28 * vGrassVar ) * ( 1.0 - 0.14 * grassWet );
 `;
 // Grass is a diffuse surface. With mostly upward normals seen from the side, the sky's Fresnel
@@ -195,7 +198,7 @@ export function createBladeField(scene, { ground, quality = 'high', wet = { valu
     Object.assign(shader.uniforms, uniforms);
     patchBladeShader(shader);
   };
-  material.customProgramCacheKey = () => 'coastal-grass-blades:v6';
+  material.customProgramCacheKey = () => 'coastal-grass-blades:v8';
   const mesh = new T.Mesh(geometry, material);
   mesh.name = 'Coastal grass blades';
   mesh.frustumCulled = false;

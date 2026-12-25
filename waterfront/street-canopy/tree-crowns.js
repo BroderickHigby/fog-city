@@ -17,6 +17,7 @@ import { streetCrownV2 } from '../../src/render/foliage-crowns.ts';
 import { FOLIAGE_HERO_M, FOLIAGE_LEVEL_HOLD_M, createFoliagePrototype } from '../../src/render/foliage.ts';
 import { usedAt } from '../load-time/used-at.mjs';
 import { treeCardFromFiles, usesCard } from '../landscape/tree-cards.js';
+import { closedCrown } from '../golden-gate-park/inner-foliage.mjs';
 import PICTURES from './pictures.json' with { type: 'json' };
 
 const TEXTURES = 'textures/vegetation/';
@@ -163,12 +164,17 @@ export function installStreetCrowns(foliage, root, options = {}) {
     await places;
     // The full models are the largest files and only the nearest trees show them: they are asked for with the others and
     // added when they are in.
-    const full = Promise.all(names.map(tree));
+    const full = Promise.all(names.map(async (name) => {
+      const [hero, near] = await Promise.all([tree(name), tree(name + '_lod1')]);
+      return { bark: hero.bark, leaves: closedCrown(hero.leaves, near.leaves, hero.extras.species, hero.extras.height) };
+    }));
     full.catch(() => {}); // (told below)
     const variants = await Promise.all(names.map(async (name) => {
       const [near, far, own] = await Promise.all([tree(name + '_lod1'), tree(name + '_lod2'), ownWood(name) ? tree(name) : null]);
+      // (a street's pines and cypresses carry closed crowns, like the park's)
+      const closed = ({ leaves }) => closedCrown(leaves, leaves, near.extras.species, near.extras.height);
       return {
-        near: { bark: (own ?? near).bark, leaves: near.leaves }, far: { bark: far.bark, leaves: far.leaves },
+        near: { bark: (own ?? near).bark, leaves: closed(near) }, far: { bark: far.bark, leaves: closed(far) },
         barkMap: map(near.images.bark.map, true, true), barkNormalMap: map(near.images.bark.normalMap, false, true),
         leafFile: near.images.leaves,
         heights: TREE_HEIGHTS[name], leafColor: leafColor(name),
@@ -181,7 +187,7 @@ export function installStreetCrowns(foliage, root, options = {}) {
       frontAndBackFaces: true, castShadow, heroesLater: true,
     });
     // (without them the near models stay)
-    await full.then((heroes) => foliage.addHeroes(Number(species), heroes.map(({ bark, leaves }) => ({ bark, leaves }))),
+    await full.then((heroes) => foliage.addHeroes(Number(species), heroes),
       (error) => console.warn(`[trees] full models not used (${error instanceof Error ? error.message : String(error)})`));
   }).map((job, i) => job.catch((error) => {
     // Without its models a species keeps the generated crowns, near and far.

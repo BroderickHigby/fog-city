@@ -4,6 +4,7 @@
 // paths along the park's slopes.
 import * as T from 'three';
 import {createGroves} from './groves.js';
+import {createUndergrowth} from './undergrowth.js';
 import {createValleyGardens} from './valley.js';
 import {createMusicConcourse} from '../ggp-concourse/index.js';
 import {createParkGroundMaterial} from '../ggp-ground/ground-material.js';
@@ -27,7 +28,10 @@ export function createGoldenGatePark(scene,ground,renderer,clearTreeSite) {
   patches.push({id:'concourse',bounds:[-6790,2550,-6250,2990],detail:true});
   const concourse=createMusicConcourse(scene,ground,renderer);
   const parkGround=setParkGround(scene,ground,()=>parkWalkMaterials(renderer));
-  const groves=createGroves(scene,ground,clearTreeSite,{low:new URLSearchParams(globalThis.location?.search??'').get('quality')==='low'});
+  const query=new URLSearchParams(globalThis.location?.search??''), low=query.get('quality')==='low';
+  const groves=createGroves(scene,ground,clearTreeSite,{low});
+  // ?undergrowth=0 shows the woods without bushes.
+  const undergrowth=query.get('undergrowth')==='0'?null:createUndergrowth(scene,ground,{low});
   let gardens;
   function request(p,key){
     const slot=key==='far'?'farTexture':'nearTexture';
@@ -43,7 +47,7 @@ export function createGoldenGatePark(scene,ground,renderer,clearTreeSite) {
     const now=performance.now();
     if(now-lastUpdate<240 && Math.hypot(eye.x-lastX,eye.z-lastZ,eye.y-lastY)<30)return;
     lastUpdate=now;lastX=eye.x;lastZ=eye.z;lastY=eye.y;
-    groves.update(eye);concourse.update(eye);parkGround.update(eye);
+    groves.update(eye);concourse.update(eye);parkGround.update(eye);undergrowth?.update(eye);
     for(const p of patches){
       const [x0,z0,x1,z1]=p.bounds, d=Math.hypot(Math.max(x0-eye.x,eye.x-x1,0),Math.max(z0-eye.z,eye.z-z1,0),Math.max(0,eye.y-150));
       if(d>(p.detail?680:1150)){if(p.mesh)p.mesh.visible=false;continue;}

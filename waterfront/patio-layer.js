@@ -20,7 +20,7 @@ import { CURB_HEIGHT } from './curbs.mjs';
 import { PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';
 import PLAN from './patio-plan.json';
 
-const LAMP_DAY = 0.4, LAMP_NIGHT = 3.2;
+const LAMP_DAY = 0.4, LAMP_NIGHT = 3.2, TOWN_MS = 12_000;
 
 /** A shape's corners as plain x, y, z numbers (the packed files store them as short integers, some interleaved). */
 function plain(attribute) {
@@ -62,6 +62,16 @@ export function createPatioLayer(scene, { sidewalk, blocked = null, assetRoot = 
     plan = PLAN;
     dirty = true;
   }).catch((error) => console.warn('patio: no plan (' + error.message + ')'));
+
+  // The other shopping streets are a file of their own. It comes TOWN_MS after the first frame, behind the start's own files.
+  let first = 0, town = false;
+  function townTables() {
+    first ||= performance.now();
+    if (town || !kit || performance.now() - first < TOWN_MS) return;
+    town = true;
+    import('./patio-plan-town.json').then((more) => { if (!disposed) { plan = PLAN.concat(more.default); dirty = true; } },
+      (error) => console.warn('patio: no tables on the other streets (' + error.message + ')'));
+  }
 
   function meshesFor(parts, far) {
     return parts.map(({ geometry, material, cast }, i) => {
@@ -178,7 +188,11 @@ export function createPatioLayer(scene, { sidewalk, blocked = null, assetRoot = 
     for (const p of plan) {
       const d2 = (p.x - position.x) ** 2 + (p.z - position.z) ** 2;
       if (d2 > PATIO_HIDE_M ** 2) continue;
-      if (!placed.has(p.key) || placed.get(p.key) === false) { placed.set(p.key, level(p)); }
+      if (!placed.has(p.key) || placed.get(p.key) === false) {
+        let y = level(p);
+        if (y === false && p.or && inWall(p)) { placed.delete(p.key); Object.assign(p, p.or, { or: null }); y = level(p); }
+        placed.set(p.key, y);
+      }
       const y = placed.get(p.key);
       if (y === false) continue;
       if (!models.has(p.kind)) load(p.kind);
@@ -218,6 +232,7 @@ export function createPatioLayer(scene, { sidewalk, blocked = null, assetRoot = 
     group,
     update(position) {
       if (disposed || !plan.length) return;
+      townTables();
       if (knocks && seen !== knocks.changes()) {
         seen = knocks.changes(); dirty = true;
         // (all put back: the groups are drawn whole again)

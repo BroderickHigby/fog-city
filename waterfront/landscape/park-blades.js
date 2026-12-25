@@ -1,7 +1,7 @@
 // The park lawns' part of the grass blade field (blades.js): loads what each park's lawn rule needs
 // (park-turf.mjs) when the viewer comes near, then adds the park to the shared field. The field keeps
 // its one draw and its tuft limit, so a park costs what the Marina Green costs.
-import { LAWN_REACH_M, parkRaster, goldenGateGrass, panhandleGrass, alamoGrass, GGP_BOUNDS, PANHANDLE_BOUNDS, ALAMO_BOUNDS } from './park-turf.mjs';
+import { LAWN_REACH_M, parkRaster, goldenGateGrass, panhandleGrass, alamoGrass, cityGrass, GGP_BOUNDS, PANHANDLE_BOUNDS, ALAMO_BOUNDS } from './park-turf.mjs';
 import { boxWithin } from './turf.mjs';
 import { MASK } from '../ggp-ground/mask-codec.mjs';
 
@@ -50,13 +50,24 @@ const PARKS = [
   } },
 ];
 
+/** All of San Francisco in the game's metres. */
+const CITY_BOUNDS = Object.freeze([-11000, -6000, 5000, 11000]);
 /** A park whose data did not arrive is asked for again after this long, this many times in all. */
 export const RETRY_MS = 15000, MAX_TRIES = 4;
 
 export function createParkBlades(field, { parks = PARKS, now = () => performance.now() } = {}) {
   const started = new Set(), failed = new Map();
+  let city = null;
   return {
+    /** The city's other lawns: `lawnTest` as in park-turf.mjs cityGrass (undefined until it is ready), `coast` the boxes of the photographed coast. */
+    addCity(lawnTest, coast = []) { city = { lawnTest, coast }; },
+    /** The planted ground of one park (city-parks/cover.mjs): `cover` as a rule of park-turf.mjs. */
+    addCover(id, bounds, cover) { field.addSite(parkRaster(id, bounds, cover)); },
     update(viewer) {
+      if (city && city.lawnTest([viewer.x, viewer.z, viewer.x, viewer.z]) !== undefined) {
+        field.addSite(parkRaster('city-lawns', CITY_BOUNDS, cityGrass({ lawnTest: city.lawnTest, except: [...parks.map((p) => p.bounds), ...city.coast] })));
+        city = null;
+      }
       for (const park of parks) {
         if (started.has(park.id) || now() < (failed.get(park.id)?.next ?? 0) || !boxWithin(park.bounds, viewer.x, viewer.z, LAWN_REACH_M)) continue;
         started.add(park.id);

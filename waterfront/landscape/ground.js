@@ -103,7 +103,7 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       Object.assign(shader.uniforms, field.uniforms, { blades: { value: grassTexture }, beachGrain:{value:beachSandTexture()}, turfMap: { value: turfTexture } });
       patchCoastalGround(shader);
     };
-    mat.customProgramCacheKey = () => 'coastal-ground:v6';
+    mat.customProgramCacheKey = () => 'coastal-ground:v7';
     return mat;
   }
   function turfTextureOf(raster) {
@@ -191,6 +191,10 @@ export function createCoastalGround(scene, ground, renderer, bikeClearance=[]) {
       raster.ground=height;
       field.addSite(raster);
     },
+    /** The city's mapped lawns grow the same blades (city.js cityLawns); once, when its grass data is there. */
+    addCityLawns(lawnTest) { parks?.addCity(lawnTest, surfaces.map((spec) => spec.bounds)); },
+    /** Ground cover and small lawns of a city park (city-parks/index.js). */
+    addParkCover(id, bounds, cover) { parks?.addCover(id, bounds, cover); },
     update,
     info: () => sites.filter((s) => s.mesh?.visible).map((s) => s.spec.id),
     /** Blade field counters: tufts drawn, chunks cached and built, capacity and radius. */

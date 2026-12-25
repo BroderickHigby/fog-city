@@ -90,3 +90,23 @@ test('the eucalyptus: tall, a clear trunk, foliage high up, and cheap at distanc
     assert.deepEqual(eucalyptus(v, 'near', 36).leaves.position, near.leaves.position, 'deterministic');
   }
 });
+
+test('the eucalyptus bark faces out, the bole is closed at the fork and every limb leaves from inside it', () => {
+  for (const v of [0, 1, 2]) for (const level of ['hero', 'near', 'far']) {
+    const { position: p, normal: n, index, color } = eucalyptus(v, level, 36).bark;
+    let inward = 0;
+    const edges = new Map(), key = (i) => [0, 1, 2].map((k) => Math.round(p[i * 3 + k] * 200)).join();
+    for (let i = 0; i < index.length; i += 3) {
+      const t = [index[i], index[i + 1], index[i + 2]], [a, b, c] = t.map((q) => [p[q * 3], p[q * 3 + 1], p[q * 3 + 2]]);
+      if (color[t[0] * 3] !== color[t[0] * 3 + 1]) continue;   // the shed strips in the litter show both sides
+      const u = b.map((q, k) => q - a[k]), w = c.map((q, k) => q - a[k]);
+      const f = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      if (t.reduce((sum, q) => sum + f[0] * n[q * 3] + f[1] * n[q * 3 + 1] + f[2] * n[q * 3 + 2], 0) < -1e-9) inward++;
+      for (const [q, r] of [[0, 1], [1, 2], [2, 0]]) { const e = [key(t[q]), key(t[r])].sort().join('|'); edges.set(e, (edges.get(e) ?? 0) + 1); }
+    }
+    assert.equal(inward, 0, `tree ${v} ${level}: ${inward} triangles face in`);
+    // an open ring round the bole between 1 m and the crown would show the inside of the trunk
+    const trunkR = 36 * 0.03, open = [...edges].filter(([e, k]) => k === 1 && e.split('|').every((q) => { const [x, y, z] = q.split(',').map((c) => c / 200); return y > 1 && y < 36 * 0.5 && Math.hypot(x, z) > trunkR * 0.75 && Math.hypot(x, z) < trunkR * 1.6; }));
+    assert.ok(open.length === 0, `tree ${v} ${level}: ${open.length} open edges at the bole`);
+  }
+});

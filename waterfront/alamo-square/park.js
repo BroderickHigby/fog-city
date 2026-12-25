@@ -3,6 +3,7 @@
 // pine and broadleaf, three detail levels, instanced), concrete edge walls and steps where the lawn stands above
 // the sidewalk, the grand stair at Fulton and Steiner, the playground, the restroom, the tennis court, the flower
 // bed, park lamps, benches and bins. Also the round street trees in front of Postcard Row.
+import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import * as T from 'three';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -11,6 +12,7 @@ import survey from './park-survey.json' with { type: 'json' };
 import { parkRing, streetPoint, ALONG, TOWARD } from './site.mjs';
 import { PLAYGROUND, RESTROOM, TENNIS, BEDS, gridPoint, parkSides, pathEdgeSites, keptCrowns } from './park-plan.mjs';
 import { Mesher, rgb, tone } from './mesher.js';
+import { COL, wallRun, parkLamp } from './park-kit.js';
 import { PAT, buildMeshes } from './materials.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { conifersSteps, squareTrunkRadius } from './conifers.js';
@@ -181,7 +183,7 @@ export function createGround(terrain, renderer) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 parkXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nparkXZ = position.xz - vec2(-3600., 2120.);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec2 parkXZ; uniform sampler2D parkGrain, parkPaths;
-      ${LAWN_BLADES_GLSL}
+      ${LAWN_BLADES_GLSL}${LAWN_OLIVE_GLSL}
       float pgHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float pgNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
         return mix(mix(pgHash(i), pgHash(i + vec2(1, 0)), f.x), mix(pgHash(i + vec2(0, 1)), pgHash(i + vec2(1, 1)), f.x), f.y); }`).replace('#include <map_fragment>', `#include <map_fragment>
@@ -205,6 +207,7 @@ export function createGround(terrain, renderer) {
       // Close up, the turf gets its own blades: painted blades and dark gaps between them (lawn-blades.js).
       float b3 = pgNoise(parkXZ * 4.3 + 3.);
       diffuseColor.rgb *= 1. + green * lawnBlades(parkXZ) * 1.15 + green * fine * (b3 - .5) * .14;
+      diffuseColor.rgb = mix(diffuseColor.rgb, lawnOlive(diffuseColor.rgb, .7 * dry), green);
       // The asphalt paths, drawn from the distance field: crisp edges, a worn darker margin, aggregate, patches.
       float sd = (texture2D(parkPaths, vMapUv).r * 255. - 128.) / 20.;
       float aa = fwidth(sd) * .8 + .015, onPath = 1. - smoothstep(-aa, aa, sd);
@@ -216,39 +219,13 @@ export function createGround(terrain, renderer) {
       }
       diffuseColor.rgb *= mix(1., .88, smoothstep(.6, 0., sd) * (1. - onPath)); // the grass is trodden at the path edge`);
   };
-  mat.customProgramCacheKey = () => 'alamo-park-ground-v7';
+  mat.customProgramCacheKey = () => 'alamo-park-ground-v8';
   const mesh = new T.Mesh(geo, mat);
   mesh.name = 'Alamo Square ground'; mesh.receiveShadow = true;
   return mesh;
 }
 
 // ------------------------------------------------------------------------------------------- built things
-const COL = {
-  concrete: rgb('#b3ada2'), coping: rgb('#c6c0b4'), stone: rgb('#8d8478'), iron: rgb('#1f2224'), fenceGreen: rgb('#22302a'),
-  stucco: rgb('#bdb8ad'), roofEdge: rgb('#6d6a64'), door: rgb('#4c5a55'), wood: rgb('#8a6a48'), red: rgb('#a3412f'), blue: rgb('#3f6f9a'),
-  yellow: rgb('#d9b23a'), green: rgb('#4b7d3a'), white: rgb('#ecebe6'), globe: rgb('#f4ead2'), net: rgb('#1d1f1e'),
-};
-
-/** A run of wall along points [[x, z, bottom, top]], thickness t, with a coping. Faces outward (toward `out`). */
-function wallRun(m, pts, t, col, capCol, pat = PAT.stone) {
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [ax, az, ab, at] = pts[i], [bx, bz, bb, bt] = pts[i + 1];
-    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz); if (len < 0.01) continue;
-    const nx = -dz / len * t / 2, nz = dx / len * t / 2;
-    for (const s of [1, -1]) m.paint.quadFacing([ax + nx * s, ab, az + nz * s], [bx + nx * s, bb, bz + nz * s], [bx + nx * s, bt, bz + nz * s], [ax + nx * s, at, az + nz * s], col, [nx * s, 0, nz * s], pat);
-    // Coping: a slab a little wider than the wall.
-    const cx = nx * 1.35, cz = nz * 1.35;
-    m.paint.quadFacing([ax + cx, at + 0.1, az + cz], [bx + cx, bt + 0.1, bz + cz], [bx - cx, bt + 0.1, bz - cz], [ax - cx, at + 0.1, az - cz], capCol, [0, 1, 0], PAT.stone);
-    for (const s of [1, -1]) m.paint.quadFacing([ax + cx * s, at, az + cz * s], [bx + cx * s, bt, bz + cz * s], [bx + cx * s, bt + 0.1, bz + cz * s], [ax + cx * s, at + 0.1, az + cz * s], capCol, [nx * s, 0, nz * s], PAT.plain);
-  }
-  // End caps.
-  for (const [p, q] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {
-    if (!q) continue;
-    const dx = p[0] - q[0], dz = p[1] - q[1], len = Math.hypot(dx, dz) || 1, nx = -dz / len * t * 0.675, nz = dx / len * t * 0.675;
-    m.paint.quadFacing([p[0] - nx, p[2], p[1] - nz], [p[0] + nx, p[2], p[1] + nz], [p[0] + nx, p[3] + 0.1, p[1] + nz], [p[0] - nx, p[3] + 0.1, p[1] - nz], col, [dx, 0, dz], PAT.stone);
-  }
-}
-
 /** A straight stair from (x, z) at height y0 rising along (dx, dz) to height y1: width w, with cheek walls. */
 function stair(m, x, z, dx, dz, y0, y1, w, terrain, col = COL.concrete) {
   const rise = y1 - y0, n = Math.max(2, Math.round(rise / 0.165)), r = rise / n, run = 0.34;
@@ -270,14 +247,6 @@ function stair(m, x, z, dx, dz, y0, y1, w, terrain, col = COL.concrete) {
     wallRun(m, pts, 0.3, col, COL.coping);
   }
   return n;
-}
-
-/** A classic park lamp: fluted foot, slim post, a white globe that lights at night. */
-function parkLamp(m, x, y, z) {
-  m.metal.lathe(x, z, [[0.2, y], [0.2, y + 0.12], [0.15, y + 0.2], [0.13, y + 0.75], [0.09, y + 0.9], [0.065, y + 1.1], [0.055, y + 3.3], [0.09, y + 3.38], [0.11, y + 3.5]], COL.iron, 8);
-  // Light 2 marks the globe as a lamp (materials.js): a soft glow by day, bright at night.
-  m.glass.lathe(x, z, [[0.0, y + 3.5], [0.17, y + 3.58], [0.23, y + 3.78], [0.2, y + 3.98], [0.1, y + 4.08], [0.0, y + 4.1]], COL.globe, 10, PAT.plain, 2);
-  m.metal.lathe(x, z, [[0.05, y + 4.08], [0.06, y + 4.18], [0.0, y + 4.3]], COL.iron, 6);
 }
 
 function playground(m, terrain) {

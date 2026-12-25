@@ -99,6 +99,32 @@ export const PIER5_HEDGE = Object.freeze({
 });
 
 /**
+ * The trees behind that hedge, seen over it in the same photograph: [id, x, z, form (2 = spreading), height, width].
+ * Our own spacing (about 35 ft), clear of the walls; world.mjs adds them to the street tree table.
+ */
+export const PIER5_TREES = [
+  [6105501, -362.19, -386.20, 2, 8.4, 5.7],
+  [6105502, -338.04, -350.47, 2, 9.9, 7.2],
+  [6105503, -331.87, -343.28, 2, 10.8, 7.6],
+  [6105504, -325.53, -334.37, 2, 9.8, 6.6],
+  [6105505, -319.53, -326.30, 2, 11.2, 7.5],
+  [6105506, -313.34, -317.13, 2, 10.1, 7.5],
+  [6105507, -308.29, -308.66, 2, 8.8, 6.1],
+  [6105508, -301.94, -301.66, 2, 10.1, 7.4],
+  [6105509, -296.89, -294.17, 2, 9.9, 7.3],
+  [6105510, -292.53, -285.78, 2, 9.9, 6.6],
+  [6105511, -285.04, -277.17, 2, 8.5, 6.3],
+  [6105512, -278.58, -267.70, 2, 8.4, 5.5],
+  [6105513, -272.65, -258.72, 2, 10.7, 8.0],
+  [6105514, -266.99, -249.63, 2, 8.1, 5.8],
+  [6105515, -260.21, -239.78, 2, 10.2, 7.4],
+  [6105516, -253.26, -231.52, 2, 9.2, 6.9],
+  [6105517, -247.01, -222.12, 2, 10.7, 7.9],
+  [6105518, -241.76, -213.70, 2, 10.1, 6.9],
+  [6105519, -236.78, -206.16, 2, 9.5, 7.1],
+];
+
+/**
  * Road wear on the same streets (street-repairs-2): asphalt patches, manholes, drain grates at the kerb, a faint
  * oil line in each lane, faded old paint at two crossings, red kerbs at corners and hydrants, a stop line at Pier 35.
  */
@@ -129,4 +155,10 @@ export const JEFFERSON_SETTS = Object.freeze({
   /** Lateral bands measured in from the kerb line: gutter 0.30 pale, setts to 2.70, pale band to 3.15. */
   gutter: 0.3, setts: 2.7, band: 3.15,
   lift: 0.271, liftBand: 0.273,
+});
+
+/** Castro and 18th Streets, node n25813000: the four crosswalks lie 6.35 to 9.35 m from it (street-markings.json). */
+export const CASTRO_RAINBOW = Object.freeze({
+  at: Object.freeze([-3637.59, 3841.57]), edges: Object.freeze(['c891000', 'c3791000', 'c892000', 'c3790000']),
+  from: 6.3, to: 9.4, gutter: 0.35, repeats: 3, lift: 0.285, colors: Object.freeze(['rainbowRed', 'orange', 'yellow', 'rainbowGreen', 'blue', 'violet']),
 });

@@ -65,7 +65,7 @@ export function greenLaneMaterial() {
 
 /** Granite setts; uv = (metres along the kerb, metres in from the kerb). Two sett sets, a tone per sett, no repeat. */
 export function settsMaterial() {
-  const m = new T.MeshStandardMaterial({ name: 'fc:jefferson-setts-v2', color: '#ffffff', roughness: 0.9, metalness: 0,
+  const m = new T.MeshStandardMaterial({ name: 'fc:jefferson-setts-v3', color: '#ffffff', roughness: 0.9, metalness: 0,
     polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   m.onBeforeCompile = (shader) => {
     worldVarying(shader);
@@ -83,21 +83,21 @@ float srJoint = 0.;
   float col = floor((p.x + shift) / size.x);
   vec2 cell = vec2(col, row);
   vec2 f = vec2(fract((p.x + shift) / size.x) * size.x, fract(p.y / size.y) * size.y);
-  float jw = .012 + .006 * srHash(cell + 7.);
+  float jw = .0045 + .003 * srHash(cell + 7.);   // joints 9 to 15 mm wide, filled with sand
   vec2 dEdge = min(f, size - f);
   float d = min(dEdge.x, dEdge.y);
   vec2 fw = fwidth(p);
   float aa = max(max(fw.x, fw.y), 1e-4);
   float stone = smoothstep(jw - aa, jw + aa, d);
   float far = smoothstep(.015, .06, aa);
-  float tone = .6 + .75 * srHash(cell + zone * 13.);
+  float tone = .8 + .36 * srHash(cell + zone * 13.);
   // Repair round: x1.9 on the round-2 tone (read 85,80,76; target 120-140,112-130,104-120 through ACES).
   vec3 greyA = vec3(.285, .266, .238), greyB = vec3(.342, .276, .209);
   vec3 c = mix(greyA, greyB, zone) * tone;
   c *= .92 + .12 * srNoise(p * 37.);
   // Worn crown of each stone is a little lighter; the joints hold dirt.
   c *= 1. + .08 * smoothstep(.02, .05, d);
-  vec3 joint = vec3(.035, .033, .03);
+  vec3 joint = vec3(.092, .084, .072);
   vec3 near = mix(joint, c, stone);
   vec3 mean = mix(greyA, greyB, zone) * .86;
   // Grime: oil and dirt pools, darker toward the kerb gutter.
@@ -118,7 +118,7 @@ float srJoint = 0.;
   normal = normalize(normal - (mat3(viewMatrix) * grad) * 1.5);
 }`);
   };
-  m.customProgramCacheKey = () => 'fc-street-repairs-setts-v2';
+  m.customProgramCacheKey = () => 'fc-street-repairs-setts-v3';
   return m;
 }
 

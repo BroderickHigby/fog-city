@@ -14,6 +14,9 @@ import { parkRing, parkBounds } from '../alamo-square/site.mjs';
 import { onFeature, classAt } from '../alamo-square/park-plan.mjs';
 import { MASK, KEEP_BELOW, SHADE_BASE, SHADE_SPAN, decodeDistance } from '../ggp-ground/mask-codec.mjs';
 import { insidePolygon } from '../ggp-ground/site.mjs';
+import { groundNoise, groundFbm } from './park-noise.mjs';
+import { mownTone } from './mown-lawn.mjs';
+export { groundNoise, groundFbm };
 
 /** A park's lawn data loads when the viewer is this near its bounds. */
 export const LAWN_REACH_M = 250;
@@ -21,22 +24,6 @@ export const LAWN_REACH_M = 250;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (a, b, v) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
-
-/** The lattice hash of src/render/grass-noise.ts, so the blades follow the ground shader's own patches. */
-function cellHash(x, z) {
-  let h = Math.imul(x | 0, 0x27d4eb2d) ^ Math.imul(z | 0, 0x165667b1);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
-}
-export function groundNoise(x, z) {
-  const i = Math.floor(x), k = Math.floor(z), fx = x - i, fz = z - k, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
-  return mix(mix(cellHash(i, k), cellHash(i + 1, k), u), mix(cellHash(i, k + 1), cellHash(i + 1, k + 1), u), v);
-}
-export function groundFbm(x, z) {
-  let sum = 0, a = 0.5;
-  for (let i = 0; i < 4; i++) { sum += a * groundNoise(x, z); x = x * 2.07 + 13.7; z = z * 2.07 + 13.7; a *= 0.5; }
-  return sum;
-}
 
 function tuftHash(ix, iz, salt) {
   let h = Math.imul(ix | 0, 0x27d4eb2d) ^ Math.imul(iz | 0, 0x165667b1) ^ Math.imul(salt, 0x9e3779b9);
@@ -178,6 +165,29 @@ export function alamoGrass({ survey, classes, trunks = [] }) {
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (classAt(survey, classes, x + dx * cell, z + dz * cell) === 1) open++;
       const dry = smooth(0.4, 0.7, groundFbm(x * 0.12, z * 0.12)), tone = 0.86 + 0.28 * groundNoise(x * 0.6 + 7, z * 0.6);
       return { share: open === 4 ? 1 : 0.3 + 0.12 * open, low: 0.05, high: mix(0.13, 0.18, dry), lift: 0.03, color: [mix(0.066, 0.13, dry) * tone, mix(0.165, 0.18, dry) * tone, mix(0.045, 0.05, dry) * tone] };
+    };
+  };
+}
+
+// ------------------------------------------------------------------------- every other lawn of the city
+
+/** Drawn elsewhere, with their own blades: the parks above and the photographed coast. */
+const keptOut = (boxes, x, z) => boxes.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
+/**
+ * lawnTest(box): the city's own inside test for that box (GrassLayer.lawnTest in src/render/grass.ts), or
+ * null where it has no lawn. The turf there takes its color from mownTone, so the blades do too.
+ */
+export function cityGrass({ lawnTest, except = [] }) {
+  const color = [0, 0, 0];
+  return (box) => {
+    if (except.some(([x0, z0, x1, z1]) => box[0] >= x0 && box[2] <= x1 && box[1] >= z0 && box[3] <= z1)) return null;
+    const on = lawnTest(box);
+    if (!on) return null;
+    return (x, z) => {
+      if (keptOut(except, x, z) || !on(x, z)) return null;
+      const patchy = groundNoise(x * 0.17 + 5, z * 0.17 + 5), k = 0.84 + 0.32 * patchy;
+      mownTone(x, z, color);
+      return { share: 0.82 + 0.18 * patchy, low: 0.035, high: 0.075 + 0.05 * patchy, lift: 0, color: [color[0] * k, color[1] * k, color[2] * k] };
     };
   };
 }

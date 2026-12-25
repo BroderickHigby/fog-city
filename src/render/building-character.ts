@@ -37,6 +37,20 @@ export function buildingFamily(height:number,glazing:number,year:number|null,col
   return 1;
 }
 
+/** The paint a parcel's walls get in characterizeSteps, for what is built on top of them (roof edges). Null without a wall. */
+export function parcelWall(geo:THREE.BufferGeometry,id:string,first:number,count:number,place:{x:number;z:number;height:number}):RGB|null{
+  const index=geo.getIndex(),facade=geo.getAttribute("_facade"),color=geo.getAttribute("color");
+  if(!index||!facade)return null;
+  for(let at=first;at<Math.min(first+count,index.count);at+=3){
+    const i=index.getX(at);
+    if(facade.getW(i)>=.5)continue;
+    const date=facade.getZ(i),source:RGB=color?[color.getX(i),color.getY(i),color.getZ(i)]:[.55,.52,.47];
+    if(inPresidio(place.x,place.z))return armyFinish(id,source).wall;
+    return parcelFinish(id,buildingFamily(place.height,facade.getY(i),date>.01?1840+date*190:null,source),source,place).wall;
+  }
+  return null;
+}
+
 const position=new THREE.Vector3();
 /** Metres of rising ground one step of `_ground` holds: a byte reaches 25.5 m up a wall. */
 export const WALL_GROUND_STEP_M=.1;
@@ -108,7 +122,7 @@ export function* characterizeSteps(geo:THREE.BufferGeometry,matrix:THREE.Matrix4
     if(!code||!Number.isFinite(baseY)||!Number.isFinite(maxY)||maxY-baseY<=.5)continue;
     const height=collider?collider.topY-baseY:maxY-baseY;
     const seed=unit(hashString(id)),army=inPresidio(minX,minZ),family=army?3:buildingFamily(height,code.glazing,code.year,wall);
-    const finish=army?armyFinish(id,wall):parcelFinish(id,family,wall);
+    const finish=army?armyFinish(id,wall):parcelFinish(id,family,wall,{x:(minX+maxX)/2,z:(minZ+maxZ)/2,height});
     const channels=finish.wall.map(v=>Math.round(Math.min(1,Math.max(0,v))*255));
     for(let at=first;at<end;at++){
       const i=index.getX(at);if(i>=pos.count||done[i]===mark)continue; // (triangles share corners)
