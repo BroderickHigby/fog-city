@@ -617,3 +617,27 @@ test('Grant Avenue from the Dragon Gate to Broadway is shop beside shop under de
   assert.ok(deep.length > 60 && deep.every((p) => p.sz * 1.25 <= 1.951));
   assert.equal(low.filter((p) => p.piece === 'awning').length, 0);
 });
+
+test('no home door, stairs, garage or low bay window stands over a surveyed shop or its name board', () => {
+  const byBuilding = new Map();
+  for (const s of json('storefronts.json').storefronts) byBuilding.set(String(s.buildingId), [...(byBuilding.get(String(s.buildingId)) ?? []), s]);
+  const HALF = { door: 0.6, stairs: 0.75, garage: 1.3 }, bad = [];
+  let shops = 0, bays = 0, doors = 0;
+  for (const tile of ['t-6_0', 't-5_-1', 't-6_5', 't-8_4', 't-3_-1', 't-3_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    const own = byBuilding.get(String(b.id));
+    if (!own || EXCLUDED_IDS.has(b.id)) continue;
+    shops += own.length;
+    const { pieces } = planBuilding(b, { index, ground: () => b.baseY, district, shops: byBuilding, groundFloors: true });
+    for (const s of own) for (const p of pieces) {
+      const bay = p.piece.startsWith('bay-'), half = bay ? 1.2 : HALF[p.piece];
+      if (!half) continue;
+      if (p.piece === 'door') doors++;
+      const fx = Math.sin(s.heading), fz = -Math.cos(s.heading), dx = p.x - s.x, dz = p.z - s.z;
+      if (Math.abs(dx * fx + dz * fz) > 2 || Math.abs(dz * fx - dx * fz) > half + 1.9) continue;
+      if (bay) { bays++; if (p.y > b.baseY + 4) continue; }
+      bad.push(`${s.id} ${p.piece}`);
+    }
+  }
+  assert.ok(shops > 100 && bays > 10 && doors > 10, `${shops} ${bays} ${doors}`);
+  assert.deepEqual(bad.slice(0, 5), [], `${bad.length} pieces over ${shops} shops`);
+});

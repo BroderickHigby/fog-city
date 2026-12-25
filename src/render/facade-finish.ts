@@ -37,12 +37,14 @@ const HOUSES = [
   0xa04c2a, 0x826a48, // brick red, brown shingle
 ] as const;
 
+// Downtown fronts, from the same kind of photos: cream and buff terra cotta, tan sandstone, brick, white, and only
+// some gray granite. Neighbors draw from many clearly different colors, so a row does not read as one block.
 const FINISHES = [
-  { colors: [0xc9b594, 0xd9cdb2, 0xc2b19c, 0xbeb9aa, 0xd6c4a6], sash: [DOUBLE_HUNG, SIX_OVER_ONE, PAIRED_CASEMENT, TRANSOM, SIX_OVER_SIX] },
-  { colors: [0xd8c4a4, 0xb9b5a6, 0xd2bf9f, 0xc4b5a2, 0xcac5b8], sash: [DECO, TRANSOM, PICTURE, PAIRED_CASEMENT] },
-  { colors: [0xa9603a, 0xb0764f, 0xba985e, 0xb8ad9a, 0x9c8a74, 0x945230], sash: [INDUSTRIAL, INDUSTRIAL_PIVOT, SIX_OVER_SIX, DECO] },
+  { colors: [0xe0cda2, 0xcfae7c, 0xc0976a, 0x9c5a40, 0xb67d56, 0xeae2cf, 0xb7b1a2, 0xd8bd92, 0x8f7a60], sash: [DOUBLE_HUNG, SIX_OVER_ONE, PAIRED_CASEMENT, TRANSOM, SIX_OVER_SIX] },
+  { colors: [0xdcc498, 0xe9dfc6, 0xc6a273, 0xb4815c, 0xbab4a4, 0xd3b98d, 0xa2674c, 0x94836a], sash: [DECO, TRANSOM, PICTURE, PAIRED_CASEMENT] },
+  { colors: [0xa9603a, 0xb0764f, 0xba985e, 0xc7ab7d, 0x9c8a74, 0x945230, 0x8a4a38], sash: [INDUSTRIAL, INDUSTRIAL_PIVOT, SIX_OVER_SIX, DECO] },
   { colors: HOUSES, sash: [DOUBLE_HUNG, SIX_OVER_ONE, SIX_OVER_SIX, PAIRED_CASEMENT, PICTURE, TRANSOM] },
-  { colors: [0x7d8d8c, 0xc2bbab, 0xafada5, 0x958e80, 0xa9a08f], sash: [RIBBON, AWNING, SINGLE, PICTURE] },
+  { colors: [0x7d8d8c, 0xcdbb9a, 0xb09a78, 0x8c7a62, 0xddd2ba, 0xa9a08f], sash: [RIBBON, AWNING, SINGLE, PICTURE] },
 ] as const;
 
 /** How much of a wall is the finish; the rest is how light the wall is in the tile. */

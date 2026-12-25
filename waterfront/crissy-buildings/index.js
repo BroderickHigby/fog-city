@@ -6,6 +6,7 @@ import { addResidentialLighting, addScanStucco, residentialKit } from '../marina
 import { runSteps } from '../air-perf/steps.mjs';
 import { LOTS } from './plans.mjs';
 import { buildLot } from './model.js';
+import { brickMaterial } from './brick.js';
 
 /** The lots in two parts, so that each is drawn only when it is in view: the west end with the Coast Guard, and Mason Street. */
 const PARTS = [
@@ -14,19 +15,23 @@ const PARTS = [
 ];
 const SHELL_M = 3200, NEAR_M = 420, NEAR_LOW_M = 220;
 
-export function* crissyBuildingsSteps(scene, world, { quality = 'high' } = {}) {
-  const low = quality === 'low', records = buildingRecordMap(world.tiles, LOTS.map((l) => l.id));
+export function crissyBuildingsSteps(scene, world, { quality = 'high' } = {}) { return lotSiteSteps(scene, world, { quality, lots: LOTS, parts: PARTS }); }
+
+/** Any set of lots in the form of plans.mjs (Pier 70 and the Japan Center use it too: waterfront/real-halls). */
+export function* lotSiteSteps(scene, world, { quality = 'high', lots, parts: PLACES }) {
+  const low = quality === 'low', records = buildingRecordMap(world.tiles, lots.map((l) => l.id));
   const materials = {
     matte: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.87, envMapIntensity: 0.42 }),
     glass: new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.27, metalness: 0.12, envMapIntensity: 0.92, emissive: '#657785', emissiveIntensity: 0.12 }),
   };
+  if (lots.some((l) => l.brick)) materials.brick = brickMaterial();
   const setWeather = addResidentialLighting(materials.glass);
   addScanStucco(materials.matte);
   const parts = [], replacedIds = [];
   let triangles = 0, draws = 0;
-  for (const part of PARTS) {
+  for (const part of PLACES) {
     const shellKit = residentialKit(materials), nearKit = residentialKit(materials);
-    for (const lot of LOTS) {
+    for (const lot of lots) {
       if (!part.holds(lot.frame[0]) || !records.has(lot.id)) continue;
       buildLot(shellKit, nearKit, lot);
       replacedIds.push(lot.id, ...(lot.tower ? [`${lot.id}-tower`] : []));
@@ -37,13 +42,13 @@ export function* crissyBuildingsSteps(scene, world, { quality = 'high' } = {}) {
     triangles += yield* shellKit.buildSteps(shell, shell.name, { shadows: !low });
     triangles += yield* nearKit.buildSteps(near, near.name, { shadows: false });
     draws += shell.children.length + near.children.length;
-    parts.push({ shell, near, lots: LOTS.filter((l) => part.holds(l.frame[0])).map((l) => l.frame) });
+    parts.push({ shell, near, frames: lots.filter((l) => part.holds(l.frame[0])).map((l) => l.frame) });
   }
   for (const { shell, near } of parts) scene.add(shell, near);
   function update(viewer) {
-    for (const { shell, near, lots } of parts) {
+    for (const { shell, near, frames } of parts) {
       let d = Infinity;
-      for (const [x, z] of lots) d = Math.min(d, Math.hypot(viewer.x - x, viewer.z - z));
+      for (const [x, z] of frames) d = Math.min(d, Math.hypot(viewer.x - x, viewer.z - z));
       shell.visible = d < SHELL_M; near.visible = d < (low ? NEAR_LOW_M : NEAR_M);
     }
   }

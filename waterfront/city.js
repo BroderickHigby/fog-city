@@ -137,6 +137,7 @@ import { DEMOLISHED } from './street-fixes/demolished.mjs';
 import { replaceBallparkCollider } from './ballpark/records.mjs';
 import { replaceFortPointCollider } from './fort-point/index.mjs';
 import { addJapantown } from './district-landmarks/japantown.js';
+import { addPeacePlaza } from './real-halls/peace-plaza.js';
 import { addBazaars, addDragonGateTablet } from './district-landmarks/chinatown.js';
 import { attachFortPoint } from './fort-point/render.js';
 import { finishGoldenGateSet } from './golden-gate-set/index.js';
@@ -491,6 +492,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   neighborhoodLandmarks.name='Chinatown and Japantown';
   const districtMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78,side:THREE.DoubleSide});
   addJapantown(neighborhoodLandmarks,groundHeight,districtMaterial);
+  addPeacePlaza(neighborhoodLandmarks,groundHeight,districtMaterial);
   addBazaars(neighborhoodLandmarks,groundHeight,landmarkSources,districtMaterial);
   setShadows(neighborhoodLandmarks);root.add(neighborhoodLandmarks);
   const mira=addMira(root);
