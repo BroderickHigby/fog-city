@@ -39,12 +39,23 @@ const SHAPES = {
     return g;
   },
   mirror: () => { const [w, h, d] = KINDS.mirror.size; return sheet([w, h * 2, d], [4, 4, 3], (x, y, z) => [0, 0, z > 0 ? -.03 * (x * x) : .02]); },
+  // (for a car that has no wheels and doors of its own to lose: a dark tire on a bright rim, a bent door)
+  wheel: () => {
+    const [w, h] = KINDS.wheel.size, g = new T.CylinderGeometry(h / 2, h / 2, w, 24, 1).toNonIndexed(), rim = new T.CylinderGeometry(h * .33, h * .33, w * 1.02, 16).toNonIndexed(), out = new T.BufferGeometry();
+    for (const name of ['position', 'normal']) out.setAttribute(name, new T.BufferAttribute(new Float32Array([...g.attributes[name].array, ...rim.attributes[name].array]), 3));
+    const colors = new Float32Array(out.attributes.position.count * 3).fill(.05); colors.fill(.8, g.attributes.position.count * 3);
+    out.setAttribute('color', new T.BufferAttribute(colors, 3));
+    return out.rotateZ(Math.PI / 2).translate(0, h / 2, 0);
+  },
+  door: () => { const [w, h, d] = KINDS.door.size; return sheet([w, h, d], [2, 8, 10], (x, y, z) => [.05 * fold(z, y * 3 - 1), 0, 0]); },
+  glass: () => sheet(KINDS.glass.size, [2, 1, 2], (x, y, z) => [0, .02 * x * z, 0], true),
 };
+const GLASS = new T.Color('#bfe0dc');
 const BARE = new T.Color('#a7adb2');
 
 export function createPartsView(scene, parts) {
   const material = new T.MeshStandardMaterial({ vertexColors: true, metalness: .25, roughness: .38 });
-  const meshes = new Map(), matrix = new T.Matrix4(), scale = new T.Matrix4(), color = new T.Color();
+  const meshes = new Map(), matrix = new T.Matrix4(), scale = new T.Matrix4(), color = new T.Color(), place = new T.Vector3(), turned = new T.Quaternion(), size = new T.Vector3();
   for (const kind of Object.keys(KINDS)) {
     const mesh = new T.InstancedMesh(SHAPES[kind](), material, PARTS.most);
     mesh.name = 'wreck:' + kind; mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
@@ -52,18 +63,29 @@ export function createPartsView(scene, parts) {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     scene.add(mesh); meshes.set(kind, mesh); void warm(mesh);
   }
-  let drawn = -1;
+  let drawn = -1, own = new Set(); // (own: the car's own wheel and door, drawn as they are)
   return {
     /** Once a frame. */
     update() {
       if (drawn === parts.changes()) return;
       drawn = parts.changes();
       for (const m of meshes.values()) m.count = 0;
+      const still = new Set();
       parts.each((p) => {
+        if (p.real) {
+          const b = p.body;
+          if (!own.has(p.real)) scene.add(p.real);
+          still.add(p.real);
+          p.real.matrix.compose(place.set(b.x, b.y, b.z), turned.fromArray(b.q), size.setScalar(Math.max(.001, p.size)));
+          p.real.matrixWorldNeedsUpdate = true;
+          return;
+        }
         const m = meshes.get(p.kind), i = m.count++;
         m.setMatrixAt(i, knockedMatrix(p.body, matrix).multiply(scale.makeScale(p.size, p.size, p.size)));
-        m.setColorAt(i, p.kind === 'cover' ? BARE : color.set(p.color));
+        m.setColorAt(i, p.kind === 'cover' || p.kind === 'wheel' ? BARE : p.kind === 'glass' ? GLASS : color.set(p.color));
       });
+      for (const o of own) if (!still.has(o)) scene.remove(o);
+      own = still;
       for (const m of meshes.values()) { m.visible = m.count > 0; if (m.count) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; } }
     },
   };

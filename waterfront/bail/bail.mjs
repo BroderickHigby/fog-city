@@ -46,10 +46,10 @@ export function exitKind(speed, grounded = true) {
   if (!grounded) return 'dive';
   return speed <= BAIL.still ? 'door' : speed <= BAIL.step ? 'step' : 'dive';
 }
-/** Did this tick's hit stop the car so hard that the driver is thrown out? before: the car at the start of the tick; advanced, contacts: car-step.mjs. */
+/** Did this tick's hit stop the car so hard that the driver is thrown out? (A car he goes on through, `felt` in car.ts, does not.) before: the car at the start of the tick; advanced, contacts: car-step.mjs. */
 export function thrownOut(before, advanced, contacts = []) {
   const lost = Math.max(hitClosing(before, advanced, contacts), Math.hypot(...collisionDv(before, advanced, contacts)));
-  return lost >= BAIL.thrown || lost >= BAIL.heavy && contacts.some((k) => !k.person && k.speed >= BAIL.met);
+  return lost >= BAIL.thrown || lost >= BAIL.heavy && contacts.some((k) => !k.person && k.felt === undefined && k.speed >= BAIL.met);
 }
 /**
  * The way a thrown driver flies ({ x, z }, m/s): on with the car's speed `v`, or past what stands there, on the clearest

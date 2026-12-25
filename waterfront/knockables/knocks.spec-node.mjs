@@ -32,11 +32,11 @@ test('one table: every kind has a real weight and size, and the furniture kinds 
   for (const [kind, { kg, size, low }] of Object.entries(WEIGHTS)) {
     // (a paper cup out of a bin weighs next to nothing)
     assert.ok(kg >= (kind.startsWith('spill-') ? 0.01 : 2) && kg <= 4500, kind);
-    assert.ok(size.length === 3 && size.every((m) => m > 0.05 && m < 7), kind);
+    assert.ok(size.length === 3 && size.every((m) => m > 0.05 && m < 8), kind);
     assert.ok(low > 0.1 && low < 0.9, kind);
   }
   for (const kind of KNOCKABLE_KINDS) assert.ok(WEIGHTS[kind], kind);
-  for (const fixed of ['planter-concrete', 'utility-cabinet', 'signal-cabinet', 'bus-shelter', 'hydrant']) assert.ok(!KNOCKABLE_KINDS.includes(fixed), fixed);
+  for (const fixed of ['bollard']) assert.ok(!KNOCKABLE_KINDS.includes(fixed), fixed);
 });
 
 test('from a creep to 110 mph every object moves, comes to rest on the ground, and never goes through it', () => {
@@ -150,6 +150,18 @@ test('a knocked object lying in the road is knocked on again by the next car thr
   assert.equal(r.knocks.info().knocked, 1, 'still one object');
 });
 
+test('a thing struck in the air as the car is gone lies on the ground when somebody comes back, and still where it fell', () => {
+  for (const kind of ['share-bike', 'litter-bin', 'bench', 'planter-concrete']) {
+    const r = run(kind, 40, { seconds: .4 }), before = r.pose; // (just struck: it flies)
+    assert.ok(before && !before.rest, kind + ' flies');
+    r.knocks.step({ ...makeCar(0, -400, 0, 0), speed: 40 }, DT);
+    const s = r.knocks.pose(r.it.key), x = s.x, z = s.z;
+    assert.ok(s.rest && Math.abs(span(s)[0] - s.floor) < .06, `${kind} hangs ${(span(s)[0] - s.floor).toFixed(2)} m over the road`);
+    for (let i = 0; i < 600; i++) r.knocks.step(makeCar(0, -400 + i * .6, 0, 0), DT);
+    const later = r.knocks.pose(r.it.key);
+    assert.ok(Math.hypot(later.x - x, later.z - z) < .01, kind);
+  }
+});
 test('the car step hears of heavy hits only, and its walls list loses what can be moved', () => {
   assert.equal(run('cone', 15).contacts.length, 0);
   const [hit] = run('ai-barista-kiosk', 15).contacts;

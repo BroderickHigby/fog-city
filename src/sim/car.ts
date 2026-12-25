@@ -217,6 +217,8 @@ export const RACE_CONTACT = {
  * widest angle at which a nose caught by a parked car's end is turned along it, rad; how far
  * the way past it must be free, m. */
 const NO_CIRCLES: readonly Circle[] = [];
+/** The player's car plows through a car only when it meets it at more than about 15 degrees (the sine); under that it slides along. */
+const PLOW_SIN = 0.25;
 const SLIP = { step: 0.06, cost: 0.2, minSpeed: 4, aside: 0.5, align: 0.8, turn: 0.1, nose: 0.3, on: 0.5 } as const;
 
 export const CAR_MAX_DV_PER_S =
@@ -250,6 +252,8 @@ export interface CarContact {
    */
   bx?: number;
   bz?: number;
+  /** The share of `j` and `jt` the striking car took itself, when it is not all of it (TireContact.plow). */
+  felt?: number;
 }
 
 const SINCE_CONTACT_CAP = 600;
@@ -663,6 +667,7 @@ export function stepCar(
   let scrape = 0;
   let pushLeft: number = CAR.maxPush;
   const slip = tireContact?.slip ?? 0;
+  const plow = race ? undefined : tireContact?.plow;
   let caught = false; // (the player's car touched another car, or slipped past a corner)
   for (let i = 0; i < n; i++) {
     const lastX = x;
@@ -768,9 +773,9 @@ export function stepCar(
         if (hit && rigid && body.breakSpeed === undefined) {
           // (the closing speed that is left goes into the body, so the two keep their momentum: before, the car lost it
           // and nothing got it, up to 39% of a race car's by where in the tick they met)
-          const j = -vn / (1 / CAR.mass + 1 / body.mass), at = contacts.indexOf(hit);
-          vx += (j / CAR.mass) * nx;
-          vz += (j / CAR.mass) * nz;
+          const j = -vn / (1 / CAR.mass + 1 / body.mass), at = contacts.indexOf(hit), felt = hit.felt ?? 1;
+          vx += ((j * felt) / CAR.mass) * nx;
+          vz += ((j * felt) / CAR.mass) * nz;
           const jx = hit.j * hit.nx + hit.jt * hit.tx + j * nx, jz = hit.j * hit.nz + hit.jt * hit.tz + j * nz;
           contacts[at] = { ...hit, j: jx * hit.nx + jz * hit.nz, jt: jx * hit.tx + jz * hit.tz };
         } else if (hit) {
@@ -793,6 +798,15 @@ export function stepCar(
             vx += (h.vx - vx) * k;
             vz += (h.vz - vz) * k;
             h.contact = { ...h.contact, j: h.contact.j * k, jt: h.contact.jt * k };
+          } else if (plow && body.box && body.breakSpeed === undefined && -vn > PLOW_SIN * Math.sqrt(rvx * rvx + rvz * rvz)) {
+            // The player's car plows on: it feels a share of the blow, the other car is thrown clear of its nose.
+            // (a light touch along the side of a car is no such blow: it slides past, as along a wall)
+            vx += (h.vx - vx) * plow.felt;
+            vz += (h.vz - vz) * plow.felt;
+            yawRate += h.kick * plow.felt;
+            // (and to the side it lies on, or the nose would push it along the street for a block)
+            const aside = (body.x - x) * h.contact.tx + (body.z - z) * h.contact.tz < 0 ? 1 : -1;
+            h.contact = { ...h.contact, j: h.contact.j * plow.throws, jt: h.contact.jt * plow.throws + aside * plow.aside * h.contact.j, felt: plow.felt / plow.throws };
           } else {
             vx = h.vx;
             vz = h.vz;
