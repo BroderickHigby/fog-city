@@ -275,6 +275,9 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
     const { cars } = planKerb([-400, -400, 400, 400], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [], packed: true });
     for (const c of cars) if (/R:/.test(c.id)) assert.ok(Math.hypot(c.x, c.z + 120) - c.half > KERB_CUT_M - 1, `${c.id} stands beside the bend`);
   }
+  // (and in the thinner rows the game plans: the spot the cab brushes at the top of Avila St is open)
+  const today = planKerb([-4140, -1200, -4040, -1090], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [] }).cars;
+  assert.ok(!today.some((c) => Math.hypot(c.x + 4078.7, c.z + 1159.0) < 4), 'the top of Avila St is open in the row as the game plans it');
 });
 
 test('no kerb car anywhere in the city stands in a building or over open water', () => {
@@ -352,7 +355,7 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   // Quane St: a car stood inside the house at the street's north end (footprint 201006.0016508).
   assert.ok(!cars.some((c) => Math.hypot(c.x + 2758.2, c.z - 4320.4) < 2), 'no car in the house on Quane St');
   // The streets keep their cars.
-  assert.ok(cars.length > 279000, String(cars.length)); // (none on the park's car-free streets: car-free.mjs)
+  assert.ok(cars.length > 278000, String(cars.length)); // (none on the park's car-free streets: car-free.mjs)
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
