@@ -8,6 +8,7 @@ import { prepareWorld } from '../world.mjs';
 import { pathPoint } from '../../src/sim/roads.ts';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { placeGroups } from '../park-life/places.mjs';
+import { TOWN } from '../park-life/town-acts.mjs';
 import { castGroup, ACTIVITIES } from '../park-life/activities.mjs';
 import { STYLES, bandsOf, createLiveMix, createStartle } from './bands.mjs';
 
@@ -138,4 +139,24 @@ test('a band is heard from 100 feet, louder as he comes near, from its own side;
     const { voices, radio } = drive2.step({ ...p, bands, dt: DT }), loud = [radio, ...voices.map((v) => v.level)].sort((a, b) => b - a);
     assert.ok(loud[0] < 0.75 || (loud[1] ?? 0) < 0.75, `at ${s.toFixed(0)} m: ${loud.map((l) => l.toFixed(2))}`);
   });
+});
+
+// "more fun things to especially like different boring parts" (owner, 2026-12-24): away from the waterfront too
+test('26 places all over the city have live music and a second act near the street', () => {
+  assert.ok(TOWN.length >= 26);
+  const tunes = new Set();
+  for (const { name, at: [x, z] } of TOWN) {
+    const near = acts.filter((g) => Math.hypot(g.x - x, g.z - z) < 260), music = bandsOf(near);
+    assert.ok(music.length >= 1 && near.length >= 2, `${name}: ${near.map((g) => g.activity)}`);
+    for (const b of music) tunes.add(b.tune);
+  }
+  assert.ok(tunes.size >= 7, [...tunes].join(', '));
+});
+
+test('past Pier 39 the drive has at least 9 kinds of acts and 6 kinds of music, never the same twice in a row', () => {
+  const s = (g) => route.nearest(g.x, g.z), rest = acts.filter((g) => { const n = s(g); return n.s > 2340 && n.dist < 45; }).sort((a, b) => s(a).s - s(b).s);
+  assert.ok(new Set(rest.map((g) => g.activity)).size >= 9);
+  const tunes = bandsOf(rest).map((b) => b.tune);
+  assert.ok(new Set(tunes).size >= 6, tunes.join(', '));
+  tunes.forEach((t, i) => i && assert.notEqual(t, tunes[i - 1]));
 });

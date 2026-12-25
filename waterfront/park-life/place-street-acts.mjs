@@ -10,6 +10,7 @@ import { propsFromStreetDetail, propsNear } from '../../src/sim/props.ts';
 import { buildAlignment, pathAt } from '../streetcar/alignment.mjs';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { ACTIVITIES } from './activities.mjs';
+import { TOWN } from './town-acts.mjs';
 import { PLAN, placeGroups } from './places.mjs';
 import { makeMarinaTrail, TRAIL_WIDTH } from '../marina-trail/alignment.mjs';
 
@@ -17,7 +18,7 @@ const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import
 const { world, route, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
 world.props = propsFromStreetDetail({ furniture: json('street-furniture.json'), trees: json('street-trees.json'), signs: json('street-signs.json') });
 /** Acts in the order they come along the drive, and how far apart (m along the route, about 8 s at 30 mph). */
-const ORDER = ['busker', 'tour-group', 'cart-line', 'street-dancers', 'steps-friends', 'busker-duo', 'cart-line', 'tour-group'];
+const ORDER = ['busker', 'tour-group', 'street-dancers', 'cart-line', 'brass-band', 'balloon-seller', 'busker-duo', 'steps-friends', 'bucket-drummers', 'tour-group', 'steel-pan', 'juggler'];
 const EVERY = 105, FROM = 2350, TO = 6980, MARKET = [100, 325];
 /** The first minutes, Ferry Building to Pier 39: closer together, and every second act plays (never one tune twice in a row). */
 const FIRST = ['brass-band', 'tour-group', 'bucket-drummers', 'juggler', 'busker-duo', 'balloon-seller', 'steel-pan', 'steps-friends',
@@ -96,6 +97,35 @@ for (let s0 = FROM; s0 < TO; s0 += EVERY) if (place(ORDER[k % ORDER.length], s0,
 const early = out.splice(0, first).sort((a, b) => a.s - b.s);
 out.unshift(...early.slice(0, FIRST_IN_FILE));
 out.push(...early.slice(FIRST_IN_FILE));
+// The rest of the city: the open ground nearest to each point of town-acts.mjs that a driver sees from the road, its players' backs away from it.
+/** The nearest road point of `list` and the way to it. */
+function toRoad(list, x, z) {
+  let best = null;
+  for (const { points } of list) for (let i = 1; i < points.length; i++) {
+    const [ax, , az] = P(points[i - 1]), [bx, , bz] = P(points[i]), dx = bx - ax, dz = bz - az;
+    const k = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), rx = ax + dx * k - x, rz = az + dz * k - z, d = Math.hypot(rx, rz);
+    if (!best || d < best.d) best = { d, x: rx / (d || 1), z: rz / (d || 1) };
+  }
+  return best;
+}
+for (const { name, at: [hx, hz], acts } of TOWN) {
+  const near = lines.filter(({ points }) => points.some((q) => { const [x, , z] = P(q); return Math.hypot(x - hx, z - hz) < 700; }));
+  for (const act of acts) {
+    const stall = act === 'market-stand', r = ACTIVITIES[act].radius, before = stall && out.findLast((o) => o.activity === act && Math.hypot(o.x - hx, o.z - hz) < 260);
+    // (the stalls of one market stand side by side)
+    const row = before ? [6.4, -6.4, 12.8, -12.8].map((k) => [before.x + Math.cos(before.heading) * k, before.z + Math.sin(before.heading) * k]) : null;
+    let done = false;
+    for (let i = 0; i < (row ? row.length : 2500) && !done; i++) {
+      const a = i * 2.39996, rr = Math.sqrt(i) * 4.4, [x, z] = row ? row[i] : [hx + Math.cos(a) * rr, hz + Math.sin(a) * rr], gap = lineGap(near, x, z);
+      if (gap < r + 0.4 || gap > r + (row ? 9 : 7) || !open(x, z, r, stall ? 0.3 : 2)) continue;
+      const to = toRoad(near, x, z);
+      // (a stall's open side is its -z, the players look along +z: both toward the road)
+      done = add(act, { x, z }, before ? before.heading : stall ? Math.atan2(to.x, -to.z) : Math.atan2(-to.x, to.z), null, 0);
+      out.at(-1).town = name;
+    }
+    if (!done) console.warn('no room for', act, 'at', name);
+  }
+}
 fs.writeFileSync(new URL('./street-acts.json', import.meta.url), '[\n' + out.map((g) => '  ' + JSON.stringify(g)).join(',\n') + '\n]\n');
 console.log(out.length, 'acts;', [...new Set(out.map((g) => g.activity))].map((a) => a + ' ' + out.filter((g) => g.activity === a).length).join(', '));
-console.log('s', out.map((g) => g.s * g.side).join(' '));
+console.log('s', out.filter((g) => !g.town).map((g) => g.s * g.side).join(' '));
