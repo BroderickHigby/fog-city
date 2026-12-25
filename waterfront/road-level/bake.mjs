@@ -8,7 +8,7 @@ import { findUneven, onGround } from '../city-surfaces/road-level.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { useStations } from './index.mjs';
 import { ungradeCourse } from '../city-surfaces/course-grade.mjs';
-import { GAPS, keeps, trackBed } from './keeps.mjs';
+import { GAPS, keeps, racedStreets, trackBed } from './keeps.mjs';
 import { CREST_KEPT, GROUND, solveStreets } from './solve.mjs';
 import { indexStations, levelHeights } from './surface.mjs';
 import { packStreets, unpackStreets } from './pack.mjs';
@@ -20,7 +20,8 @@ const { world, roads } = await loadRaceCity(), driven = (await loadRaceCity()).w
 // (a tile with level streets has no race course grade of its own any more: course-grade.mjs)
 for (const grade of [world.californiaCrest, world.hydeCrest, ...[...world.courseGrades].reverse(), world.courseGrade]) ungradeCourse(grade);
 const old = (x, z) => meshGroundHeight(world, x, z), graded = (x, z) => meshGroundHeight(driven, x, z);
-const solved = solveStreets(roads.edges.filter(onGround), old, keeps(world, roads), graded), first = findUneven(roads, old), own = new Set(first.streets.map(f => f.id)), lifted = [];
+const raced = racedStreets(roads), streets = roads.edges.filter(onGround).map(e => ({ ...e, raced: raced.has(e.id) }));
+const solved = solveStreets(streets, old, keeps(world, roads), graded), first = findUneven(roads, old), own = new Set(first.streets.map(f => f.id)), lifted = [];
 for (const [id, { moved, kept }] of solved) if (moved > .05 || kept.some(k => k >= CREST_KEPT)) own.add(id.split('/')[0]); // (beside a street that was: solve.mjs settle)
 // (a street whose corner is lifted or cut by a street that crosses it would keep an edge there)
 const LIFT = .08;

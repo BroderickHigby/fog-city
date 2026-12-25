@@ -2,6 +2,7 @@
 import { arcLengths, pointAt, smoothstep } from '../marine-drive/corridor.mjs';
 
 export const TILT = .02;   // steepest fall across, away from a corner (a real street drains at .02)
+const SETTLED = 3;        // stations from a corner over which a settled street's climb is read
 const SIGMA = 9, ROUND = 3; // smoothing along the street; rounding of the line itself (m)
 const SPACING = 5;
 
@@ -18,7 +19,7 @@ export function solveStreets(edges, base, keep = () => 0, driven = base) {
     return { e, cum, len: cum.at(-1), half: e.widthM / 2 };
   }).filter(r => r.len > 1);
   for (const r of all) { measure(r, base); r.was = [r.c, r.m]; }
-  // (twice: where the streets have settled they climb a corner otherwise than the ground did, and it lies as they do)
+  // (twice: where the smaller streets have settled they climb a corner otherwise than the ground did, and it lies as they do)
   const settled = level(all, base, keep, driven);
   return level(all, base, keep, driven, settled);
 }
@@ -32,7 +33,7 @@ function level(all, base, keep, driven, settled) {
     const p = pointAt(r.e.points, r.cum, end === 'a' ? 0 : r.len);
     // (seen from the corner: direction, climb along it, and rise to its left)
     const leg = { r, end, dx: p.dx * out, dz: p.dz * out, c: r.c[i], climb: (r.c[i + out * k] - r.c[i]) / (k * r.len / (r.n - 1)), left: r.m[i] * out };
-    if (settled) { const q = settled.get(r.e.id).points, j = end === 'a' ? 0 : q.length - 1, h = Math.min(2, q.length - 1), t = q[j + out * h]; leg.climb = (t[2] - q[j][2]) / (h * r.len / (q.length - 1)); }
+    if (settled && !PULL[r.e.kind]) { const q = settled.get(r.e.id).points, j = end === 'a' ? 0 : q.length - 1, h = Math.min(SETTLED, q.length - 1), t = q[j + out * h]; leg.climb = (t[2] - q[j][2]) / (h * r.len / (q.length - 1)); }
     const id = r.e[end]; corners.set(id, [...corners.get(id) ?? [], leg]);
   }
   for (const legs of corners.values()) meet(legs);
@@ -65,7 +66,8 @@ function level(all, base, keep, driven, settled) {
       const L = i === 0 || s < ta && s <= r.len - s ? [A, p0, r.e.a] : i === n || r.len - s < tb ? [B, p1, r.e.b] : null;
       if (L) held.push({ i, node: L[2], rise: L[0].wide ? L[0].gx * (points[i][0] - L[1].x) + L[0].gz * (points[i][1] - L[1].z) : 0, end: i === 0 || i === n, side: L[0].side });
     }
-    landings(r, points, held);
+    // (a large street bends sharply only where its two halves meet at a corner, which has its own plane)
+    if (!PULL[r.e.kind]) landings(r, points, held);
     const crest = (k, s) => sharp(driven, pointAt(r.e.points, r.cum, s), k - CREST_KEPT);
     const kept = points.map(([x, z], i) => {
       const a = points[Math.max(0, i - 1)], b = points[Math.min(n, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
@@ -78,28 +80,10 @@ function level(all, base, keep, driven, settled) {
       const s = r.len * (i + .5) / n, q = pointAt(r.e.points, r.cum, s);
       return [q.x, q.z, crest(kept[i], s), (points[i][3] + p[3]) / 2];
     });
-    out.set(r.e.id, { half: r.half, points, held, kept, mid, a: r.e.a, b: r.e.b });
+    out.set(r.e.id, { half: r.half, pull: PULL[r.e.kind] ?? 1, crest: r.e.kind === 'arterial' || r.e.raced ? FAST : CREST, points, was: points.map((_, i) => read(r.was[0], r.len * i / n)), held, kept, mid, a: r.e.a, b: r.e.b });
   }
-  underCrests(out);
   settle(out);
   return out;
-}
-
-// Where a street crosses a kept crest, it lies as the crest does there: on the level road before a lip, not on the hill's mean slope,
-// which would pull the lip down.
-function underCrests(out) {
-  const slopes = new Map();
-  for (const { points: q, kept, a, b } of out.values()) for (const [node, i, k] of [[a, 0, 1], [b, q.length - 1, q.length - 2]]) {
-    if (kept[i] < CREST_KEPT || kept[k] < CREST_KEPT) continue;
-    const dx = q[k][0] - q[i][0], dz = q[k][1] - q[i][1], l = Math.hypot(dx, dz) || 1, g = (q[k][2] - q[i][2]) / l;
-    slopes.set(node, [...slopes.get(node) ?? [], [g * dx / l, g * dz / l]]);
-  }
-  for (const { points: q, held, kept } of out.values()) for (const h of held) {
-    const s = slopes.get(h.node); if (!s || kept[h.i]) continue;
-    const gx = s.reduce((n, v) => n + v[0], 0) / s.length, gz = s.reduce((n, v) => n + v[1], 0) / s.length;
-    const u = q[Math.max(0, h.i - 1)], v = q[Math.min(q.length - 1, h.i + 1)], w = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1;
-    q[h.i][3] = gx * (v[1] - u[1]) / w - gz * (v[0] - u[0]) / w;
-  }
 }
 
 // Inside a sharp bend on a hill the curb climbs in a few metres what the street climbs in ten, so the lanes there
@@ -185,8 +169,10 @@ function meet(legs) {
   }
   let xx = 0, xz = 0, zz = 0, x = 0, z = 0;
   const put = (dx, dz, slope, w) => { xx += w * dx * dx; xz += w * dx * dz; zz += w * dz * dz; x += w * dx * slope; z += w * dz * slope; };
-  for (const l of legs) { put(l.dx, l.dz, l.climb, 1); put(l.dz, -l.dx, l.left, .15); }
-  const det = xx * zz - xz * xz, y = legs.reduce((v, l) => v + l.c, 0) / legs.length;
+  // (a larger street hardly bends for a smaller one that crosses it)
+  const w = l => 1 / (PULL[l.r.e.kind] ?? 1), all = legs.reduce((v, l) => v + w(l), 0);
+  for (const l of legs) { put(l.dx, l.dz, l.climb, w(l)); put(l.dz, -l.dx, l.left, .15 * w(l)); }
+  const det = xx * zz - xz * xz, y = legs.reduce((v, l) => v + w(l) * l.c, 0) / all;
   for (const l of legs) { l.y = y; l.gx = (x * zz - z * xz) / det; l.gz = (z * xx - x * xz) / det; l.wide = others(l); }
 }
 
@@ -197,10 +183,13 @@ function meet(legs) {
 //    ONE metres apart in height they come level, and from TWO on they stay two levels.
 // 2. A corner moves as one piece, with every street up to the curb it crosses.
 // 3. No street breaks over its hill faster than CREST (a change in grade per metre: 3% in 5 m), so that a car
-//    stays on it up to 90 mph and a crossing is a smooth rise.
-// 4. Everything else is drawn back to the surveyed hill (HOME per sweep). What is kept does not move at all.
+//    stays on it up to 90 mph and a crossing is a smooth rise. The large streets and those of a race (`raced`) are FAST: 1% in 5 m, for 150 mph.
+// 4. No street climbs much steeper than it did (STEEPER, over its own hill or over GENTLE): where a street runs beside a much
+//    higher one the two stay two levels, rather than one with a hump in it. Of two streets the larger one stays and the smaller one moves (PULL).
+// 5. Everything else is drawn back to the surveyed hill (HOME per sweep). What is kept does not move at all.
 const ONE = 1.5, TWO = 2.6, FAR = 4, ROOM = [2.6, 4.5], SWEEPS = 500, HOME = .01, SIDE = .1;
-export const CREST = .006;
+const STEEPER = .03, GENTLE = .1, PULL = { arterial: .15, collector: .4 };
+export const CREST = .006, FAST = .002;
 function settle(streets) {
   const cells = new Map(), key = (x, z) => Math.floor(x / 25) * 4096 + Math.floor(z / 25), flat = [], runs = [], corners = new Map();
   for (const [id, q] of streets) {
@@ -227,10 +216,12 @@ function settle(streets) {
   const nearest = new Map(), fall = new Float64Array(n), many = new Float64Array(n);
   for (const s of flat) for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const o of cells.get(key(s.x + i * 25, s.z + k * 25)) ?? []) {
     if (o.id === s.id) continue;
-    const px = s.x - o.x, pz = s.z - o.z, along = px * o.dx + pz * o.dz, left = px * o.dz - pz * o.dx, dot = s.dx * o.dx + s.dz * o.dz;
+    // (straight across means across both: where one bends away, a line across that one alone would tie two places of the other to one height)
+    const px = s.x - o.x, pz = s.z - o.z, dot = s.dx * o.dx + s.dz * o.dz, way = dot < 0 ? -1 : 1, mid = Math.sqrt(2 + 2 * Math.abs(dot));
+    const mx = (o.dx + way * s.dx) / mid, mz = (o.dz + way * s.dz) / mid, along = px * mx + pz * mz, left = px * mz - pz * mx;
     const over = o.half + s.half * Math.abs(dot) - Math.abs(left);
     if (Math.abs(along) > 2.6 || Math.abs(dot) < .7 || over < -ROOM[1] || together(s.i, o.i) || together(o.i, s.i)) continue;
-    const next = Math.max(o.first, Math.min(o.last, o.i + (along < 0 ? -1 : 1))), t = next === o.i ? 0 : Math.min(1, Math.abs(along) / gap(o.i, next));
+    const next = Math.max(o.first, Math.min(o.last, o.i + (along < 0 ? -1 : 1))), t = next === o.i ? 0 : Math.min(1, Math.abs(along) / gap(o.i, next) / (mid / 2));
     const high = Math.abs(y[o.i] + (y[next] - y[o.i]) * t - y[s.i]);
     const parallel = Math.abs(dot) > .9, share = (1 - smoothstep(FAR, FAR + 2, high)) * Math.max(parallel ? 1 - smoothstep(ROOM[0], ROOM[1], -over) : smoothstep(-.5, 1, over),
       parallel && over > -1.5 ? 1 - smoothstep(ONE, TWO, high) : 0);
@@ -239,30 +230,39 @@ function settle(streets) {
     const k2 = s.i + ' ' + o.id, near = Math.hypot(px, pz), found = nearest.get(k2);
     if (!found || near < found.near) nearest.set(k2, { near, s: s.i, o: o.i, next, t, share, turn: Math.sign(dot) });
   }
-  const pairs = [...nearest.values()];
+  const pairs = [...nearest.values()], pull = i => streets.get(flat[i].id).pull;
+  for (const p of pairs) { p.a = pull(p.s); p.b = pull(p.o); }
   // (one plane across both, as flat as the two are together)
   for (const { s, o, share, turn } of pairs) { fall[s] += share * m[o] * turn; many[s] += share; }
   for (let i = 0; i < n; i++) if (many[i] && !held[i]) m[i] = (m[i] + fall[i]) / (1 + many[i]) * (1 - Math.min(1, many[i]) * .5);
 
   // 3. along every street, and straight on through its corners
-  const triples = [];
-  for (const { first, last } of runs) for (let i = first + 1; i < last; i++) triples.push([i - 1, i, i + 1, 1 / gap(i - 1, i), 1 / gap(i, i + 1)]);
+  const triples = [], crest = i => streets.get(flat[i].id).crest;
+  for (const { first, last } of runs) for (let i = first + 1; i < last; i++) triples.push([i - 1, i, i + 1, 1 / gap(i - 1, i), 1 / gap(i, i + 1), crest(i)]);
+  const climbs = [];
+  for (const { q, first, last } of runs) for (let i = first; i < last; i++) climbs.push([i, i + 1, Math.max(Math.abs(q.was[i - first + 1] - q.was[i - first]), GENTLE * gap(i, i + 1)) + STEEPER * gap(i, i + 1)]);
   const groups = [...corners.values()].filter(l => l.length > 1);
   for (const l of groups) for (const { i, end } of l) for (const { i: k, end: too } of l) {
     if (i >= k || !end || !too || flat[i].id === flat[k].id) continue;
     const a = i === flat[i].first ? i + 1 : i - 1, b = k === flat[k].first ? k + 1 : k - 1;
     if (a > flat[i].last || b > flat[k].last || a < flat[i].first || b < flat[k].first) continue;
     const u = gap(a, i), v = gap(b, k);
-    if (((flat[a].x - flat[i].x) * (flat[b].x - flat[k].x) + (flat[a].z - flat[i].z) * (flat[b].z - flat[k].z)) / u / v < -.85) triples.push([a, i, b, 1 / u, 1 / v]);
+    if (((flat[a].x - flat[i].x) * (flat[b].x - flat[k].x) + (flat[a].z - flat[i].z) * (flat[b].z - flat[k].z)) / u / v < -.85) triples.push([a, i, b, 1 / u, 1 / v, Math.min(crest(i), crest(k))]);
   }
   for (let sweep = 0; sweep < SWEEPS; sweep++) {
     if (sweep < SWEEPS - 100) for (let i = 0; i < n; i++) y[i] += (home[i] - y[i]) * HOME * free[i];
-    for (const { s, o, next, t, share } of pairs) {
-      const k = share * (y[o] * (1 - t) + y[next] * t - y[s]) / (free[s] + free[o] * (1 - t) ** 2 + free[next] * t * t || 1);
-      y[s] += k * free[s]; y[o] -= k * (1 - t) * free[o]; y[next] -= k * t * free[next];
+    for (const { s, o, next, t, share, a, b } of pairs) {
+      const u = free[s] * a, v = free[o] * b, w = free[next] * b, k = share * (y[o] * (1 - t) + y[next] * t - y[s]) / (u + v * (1 - t) ** 2 + w * t * t || 1);
+      y[s] += k * u; y[o] -= k * (1 - t) * v; y[next] -= k * t * w;
     }
-    for (const [a, i, b, u, v] of triples) {
-      const turn = (y[b] - y[i]) * v - (y[i] - y[a]) * u, far = Math.abs(turn) - CREST * (1 / u + 1 / v) / 2;
+    for (const [a, b, most] of climbs) {
+      const rise = y[b] - y[a], far = Math.abs(rise) - most, both = free[a] + free[b];
+      if (far <= 0 || !both) continue;
+      const k = Math.sign(rise) * far / both;
+      y[a] += k * free[a]; y[b] -= k * free[b];
+    }
+    for (const [a, i, b, u, v, most] of triples) {
+      const turn = (y[b] - y[i]) * v - (y[i] - y[a]) * u, far = Math.abs(turn) - most * (1 / u + 1 / v) / 2;
       if (far <= 0) continue;
       const k = Math.sign(turn) * far / (free[a] * u * u + free[b] * v * v + free[i] * (u + v) ** 2 || 1);
       y[a] -= k * u * free[a]; y[i] += k * (u + v) * free[i]; y[b] -= k * v * free[b];
