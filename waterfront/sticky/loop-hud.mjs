@@ -29,12 +29,12 @@ const D = 'body.drive-hud';
 const H = 'body.loop-hud';
 export const LOOP_HUD_CSS = [
   // (gone for the whole loop)
-  `${H} #place, ${H} .shift-meter, ${H} #race-start, ${H} #pg-open, ${H} #pg-way, ${H} #album-photo-btn,`
+  `${H} #place, ${H} #race-start, ${H} #pg-open, ${H} #pg-way, ${H} #album-photo-btn,`
   + ` ${H} #sticky-next, ${H} #sticky-arrow, ${H} #caption-toggle, ${H} #bayfm-line, ${H} #notice, ${H} #act-prompt, ${H} #act-hint,`
   + ` ${H} #race-start-hint, ${H} #sticky-toast small, ${H} #sticky-toast b + *, ${H} #pg-toast, ${H} #sticky-finish-note small { display: none !important; }`,
   // (an ordinary fare or shift: one direction cue, the map card with its street, and the fare's own card)
-  `${D} #place, ${D} .shift-meter, ${D} #race-start, ${D} #pg-open, ${D} #album-photo-btn, ${D} #sticky-next,`
-  + ` ${D} #sticky-arrow, ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #race-start-hint, ${D} #notice:empty { display: none !important; }`,
+  `${D} #place, ${D} #race-start, ${D} #pg-open, ${D} #album-photo-btn, ${D} #sticky-next,`
+  + ` ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #race-start-hint, ${D} #notice:empty { display: none !important; }`,
   // (the fare: the clock only, not the price)
   `${H} #trip-meter > div:first-child { display: none !important; }`,
   // (the small map card: the street and the next turn, not the Find a fare button)

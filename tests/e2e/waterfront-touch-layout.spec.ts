@@ -652,7 +652,7 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   await expect(arrow).toBeHidden();
   await expect(page.locator("#notice")).toBeHidden();
   await expect(page.locator("#trip-meter")).toBeHidden();
-  await expect(page.locator(".shift-meter")).toBeHidden();
+  await expect(page.locator(".shift-meter")).toBeVisible();
   await checkLayout(note, page.locator("#mp-open"));
   await page.clock.fastForward(7000);
   await expect(note).toBeHidden();

@@ -637,7 +637,7 @@ button:active {
 .shift-label, #ride-count { font-size: 10px; line-height: 1.25; }
 .shift-label { color: #c3d1c2; }
 /* Few words while driving: an amount says that it is cash. The word comes only with a debt. */
-.shift-meter:not(.debt) .shift-label, .shift-meter.empty { display: none; }
+.shift-meter:not(.debt) .shift-label { display: none; }
 #earnings { color: #c9efaf; font: 650 17px/1.12 Menlo, monospace; letter-spacing: -.045em; }
 #ride-count { padding-left: 7px; border-left: 1px solid #adc6b94c; color: #c3d1c2; }
 body.playing #perf { top: 97px; }
@@ -1493,7 +1493,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 }
 .grid-keys kbd:first-child { grid-column: 2; color: #14262c; background: var(--gold); border-color: #ffd892; text-shadow: none; }
 .grid-keys kbd:nth-child(2) { grid-column: 1; }
-#hud.launching :is(.shift-meter,#hail,#act-hint,#bayfm-line,#caption-toggle) { display: none; }
+#hud.launching :is(#hail,#act-hint,#bayfm-line,#caption-toggle) { display: none; }
 @media (pointer: coarse) {
   #intro.grid-start:not(.grid-options) .grid-controls,
   #intro.grid-start:not(.grid-options) :is(#sticky-intro-race,#early-race:not(.waiting))::after { display: none; }
@@ -1536,20 +1536,15 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #hud-messages #sticky-finish-note :is(small, span) { display: none; }
   #hud-messages #sticky-finish-note b { font-size: 14px; color: var(--gold); }
   #hud-messages #sticky-finish-note i { margin-top: 2px; color: var(--ink); }
-  /* The static quote and wallet return with the route arrow. The timer starts on boarding. */
-  #hud:has(#sticky-finish-note) :is(.shift-meter, #trip-meter) { display: none; }
-  #hud:has(#trip-meter:not([hidden])):has(#sticky-finish-note) header { display: none; }
-  #hud:has(#trip-meter:not([hidden])):has(#sticky-finish-note) #navcard { top: var(--pad-top); }
-  #hud:has(#trip-meter:not([hidden])):has(#sticky-finish-note) #hud-messages {
-    top: calc(var(--pad-top) + 53px);
-  }
+  /* The static quote returns after the note. The timer starts on boarding. The money stays. */
+  #hud:has(#sticky-finish-note) #trip-meter { display: none; }
   #hud-messages #sticky-arrow {
-    position: static; display: flex; align-items: center; flex: none; gap: 6px;
+    position: static; display: flex; flex-direction: column; align-items: center; flex: none;
     width: fit-content; max-width: 100%; height: auto; margin: 0;
-    padding: 4px 8px; background: var(--panel); border-radius: 8px;
   }
-  #hud-messages #sticky-arrow svg { flex: none; width: 20px; height: 20px; }
-  #hud-messages #sticky-arrow span { position: static; transform: none; white-space: normal; text-wrap: balance; background: none; padding: 0; font-size: 12px; }
+  #hud-messages #sticky-arrow[hidden] { display: none; }
+  #hud-messages #sticky-arrow svg { flex: none; width: 54px; height: 46px; }
+  #hud-messages #sticky-arrow span { position: static; transform: none; padding: 1px 8px; font-size: 12px; }
   #hud-messages:has(#sticky-finish-note, #sticky-arrow:not([hidden])) #notice.marina-pickup { display: none; }
 
   /* In free drive Playground takes the empty fare slot. Once booked,

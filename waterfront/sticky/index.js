@@ -14,12 +14,14 @@
 import { buildCourse } from '../race/courses.mjs';
 import { openingSlot } from '../race/field.mjs';
 import { toLocal } from '../../src/geo/project.ts';
-import { fareDirection } from '../fare-arrows.mjs';
+import { GOAL_ARROW_SVG, goalDirection, turnArrow } from '../goal-arrow.mjs';
+import { CASH_CSS } from '../cash-counter.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS, SIGHT_SHOW, sightAt, openingWanted, needsGridPlace } from './opening-course.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from './combo.mjs';
 import { SHIFT, MOODS, startShift, createShift, payFor, tickShift, bookedFare, unbookFare, boarded, styleEvents, settleFare, dropFare, shiftDollars, clockText, mayAskRider, shiftCardFits, shiftCardLeaves } from './fare-run.mjs';
 import { createStore } from './store.mjs';
 import { autoName, pickBoard, cleanName, createLocalBoard, OPENING_RECORD } from './board.mjs';
+import { rowPay } from '../short-rides.mjs';
 import { countUp, createRideBox, RIDE_BOX_CSS } from './ride-box.mjs';
 import { priceFare } from '../taximeter.mjs';
 import { cardMission, takeMission, missionLive } from './mission-offer.mjs';
@@ -62,10 +64,10 @@ const CSS = `
 #sticky-fare .combo{font:800 26px/1 system-ui;color:#f7c774}#sticky-fare .combo.x1{color:#8b9a9a}
 #sticky-fare .mood{margin-top:6px;font-style:italic;color:#e9dcc0;font-size:13px}#sticky-fare small{color:#a9b6b3;text-transform:uppercase;letter-spacing:.1em;font-size:11px}
 #sticky-fare .moves{margin-top:4px;color:#96f3d1;font-size:13px}#sticky-fare .moves:empty{display:none}
-#sticky-arrow{position:absolute;left:50%;top:78px;width:48px;height:48px;margin-left:-24px;transition:opacity .3s}
-#sticky-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
-#sticky-arrow span{position:absolute;top:50px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
-@media(max-height:550px),(max-width:600px){#sticky-finish-note{top:68px;padding:6px 10px}#sticky-finish-note small,#sticky-finish-note span{display:none}#sticky-finish-note b{font-size:19px}#sticky-arrow{top:70px;width:34px;height:34px;margin-left:-17px}#sticky-arrow span{top:36px}}
+#sticky-arrow{position:absolute;left:50%;top:64px;width:84px;height:84px;margin-left:-42px;filter:drop-shadow(0 5px 0 #7a4300) drop-shadow(0 6px 8px rgba(0,0,0,.45))}
+#sticky-arrow svg{width:100%;height:100%;fill:#ffb21f;stroke:#fff6da}
+#sticky-arrow span{position:absolute;top:80px;left:50%;transform:translateX(-50%);white-space:nowrap;background:rgba(15,26,29,.8);padding:2px 10px;border-radius:999px;font-size:13px}
+@media(max-height:550px),(max-width:600px){#sticky-finish-note{top:68px;padding:6px 10px}#sticky-finish-note small,#sticky-finish-note span{display:none}#sticky-finish-note b{font-size:19px}#sticky-arrow{top:58px;width:58px;height:58px;margin-left:-29px}#sticky-arrow span{top:56px}}
 #sticky-pay{position:absolute;left:50%;top:30%;transform:translateX(-50%);text-align:center;font:800 30px/1.1 system-ui;text-shadow:0 3px 10px rgba(0,0,0,.6);transition:opacity .15s;opacity:0}#sticky-pay b{display:block;font:800 54px/1.05 system-ui;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:#ffd35c;text-shadow:0 0 26px #ffb52e99,0 3px 10px #000a;animation:ride-up .5s ease-out .85s}
 #sticky-pay small{display:block;font:500 15px/1.4 system-ui;color:#f7c774}#sticky-pay i{display:block;font:italic 500 15px/1.4 system-ui;color:#e9dcc0}
 .sticky-card{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:rgba(15,26,29,.95);border-radius:18px;padding:22px 22px 18px;text-align:center;box-shadow:0 14px 50px rgba(0,0,0,.55);pointer-events:auto}
@@ -109,7 +111,6 @@ body.sticky-finish #race-card,body.sticky-finish #race-count{display:none!import
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** The player's place on the opening race's grid (The Embarcadero by the Ferry Building): { x, z, heading }, or null without the course. */
 export function openingGrid(roads) {
@@ -132,7 +133,7 @@ export function attachSticky(ctx) {
   nameKeeper().on((n) => { name = n; store.setName(n); }); // (menu-clean: the name the player typed or kept)
 
   // ------------------------------------------------------------ the layer
-  document.head.append(el('style', { id: 'sticky-css', textContent: CSS + '\n' + RIDE_BOX_CSS + '\n' + LOOP_HUD_CSS }));
+  document.head.append(el('style', { id: 'sticky-css', textContent: CSS + '\n' + CASH_CSS + '\n' + RIDE_BOX_CSS + '\n' + LOOP_HUD_CSS }));
   const layer = el('div', { id: 'sticky-layer' });
   document.body.append(layer);
   // Free drive has no race overlay. Keep the no-stake start next to the wager
@@ -143,7 +144,8 @@ export function attachSticky(ctx) {
   const farePanel = el('div', { id: 'sticky-fare', hidden: true });
   const rideBox = createRideBox();
   const arrow = el('div', { id: 'sticky-arrow', hidden: true });
-  arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#f7c774" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><span></span>';
+  arrow.innerHTML = GOAL_ARROW_SVG + '<span></span>';
+  const arrowSvg = arrow.firstElementChild, arrowWords = arrow.lastElementChild;
   const payBox = el('div', { id: 'sticky-pay', role: 'status' });
   const next = el('div', { id: 'sticky-next', hidden: true });
   const takeBtn = $('sticky-take');
@@ -409,6 +411,17 @@ export function attachSticky(ctx) {
   let shift = createShift(), style = createStyle();
   const seen = { trip: null, phase: null, receipt: null, againAt: null, againMs: null, askAt: 0, asked: false, restAt: 0, firstFareMs: null, pickupDist: [] };
   let payUntil = 0;
+  // The next rider waits just ahead as soon as one is paid (owner, 2026-12-25: "just taking crazy taxi"). Nobody has to take
+  // them: a player who drives on loses nothing, and that rider goes away (pickup-left.mjs).
+  const NEXT_MS = 5000, NEXT_EVERY_MS = 300;
+  let nextUntil = 0, nextTry = 0;
+  function offerNext(g) {
+    const now = performance.now();
+    if (!nextUntil || now < nextTry) return;
+    nextTry = now + NEXT_EVERY_MS;
+    if (now > nextUntil || !shift.on || shift.done || g.target || missionLive(globalThis.__fogMissions)) { nextUntil = 0; return; }
+    if (mayAskRider(g)) act.nextRider?.();
+  }
   let toldTrip = null; // (the trip of a rider a game loop names: a regular)
   function beginShift(ask) {
     clearCard();
@@ -427,7 +440,8 @@ export function attachSticky(ctx) {
   /** One of the loops' sounds (loop-sounds/score.mjs), when they are on the page. */
   const cue = (id, p) => { globalThis.__fogLoops?.module?.('sounds')?.cue?.(id, p); };
   function showPay(pay) {
-    const parts = [];
+    const parts = [], times = pay.multiplier * pay.rowPay;
+    if (pay.row) parts.push(pay.row + 1 + ' in a row');
     if (pay.speedTip) parts.push('speed tip $' + (pay.speedTip / 100).toFixed(2));
     if (pay.styleTip) parts.push('style tip $' + (pay.styleTip / 100).toFixed(2));
     if (pay.calm) parts.push('smooth ride $' + (pay.calm / 100).toFixed(2));
@@ -435,7 +449,7 @@ export function attachSticky(ctx) {
     const money = el('b'), t0 = performance.now(), from = Math.min(pay.fare, pay.total);
     const count = () => {
       const t = (performance.now() - t0) / 900;
-      money.textContent = '+$' + (countUp(from, pay.total, t) / 100).toFixed(2) + (pay.multiplier > 1 ? '  ×' + pay.multiplier : '');
+      money.textContent = '+$' + (countUp(from, pay.total, t) / 100).toFixed(2) + (times > 1 ? '  ×' + times : '');
       if (t < 1 && money.isConnected) requestAnimationFrame(count);
     };
     payBox.replaceChildren(money,
@@ -502,6 +516,7 @@ export function attachSticky(ctx) {
             if (seen.firstFareMs === null) seen.firstFareMs = Math.round(performance.now());
           }
           seen.restAt = performance.now();
+          if (g.mode === 'driver' && !document.body.classList.contains('daily-on')) nextUntil = seen.restAt + NEXT_MS;
         }
       }
     }
@@ -513,6 +528,7 @@ export function attachSticky(ctx) {
     // (in Ride along the shift card waits until the rider is out: fare-run.mjs tickShift)
     if (!paused) shift = tickShift(shift, dt, { tour: g.mode === 'tour' });
     // A rider comes only when the player asks (E, the button, "Again"): owner, 2026-12-24. "Again" found nobody: ask again.
+    if (!paused) offerNext(g);
     if (g.target || trip) seen.asked = false;
     if (!paused && seen.asked && shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
     // (paid, and no new rider asked for: the shift is over, with no card in the way)
@@ -647,18 +663,18 @@ export function attachSticky(ctx) {
     const on = shift.on && !card && !mission;
     if (!on && !farePanel.hidden) { farePanel.hidden = true; farePanel.dataset.key = ''; }
     const target = g.target, cur = shift.current;
-    arrow.hidden = !((on || g.fare?.parkRide) && target && g.mode !== 'intro') || Boolean(finishNote?.isConnected);
+    // (with a rider in the car, the whole ride, on the road and off it: goal-arrow.mjs. A pickup has its light and no arrow)
+    arrow.hidden = !(target && g.mode === 'driver' && (g.fare?.phase === 'drop' || g.fare?.parkRide)) || Boolean(card || mission || finishNote?.isConnected);
     if (!arrow.hidden) {
       const car = g.walking ?? g.car;
-      const { bearing, metres: d } = g.fare?.streetRoute && !g.walking
-        ? fareDirection(g.fare.streetRoute, target, car)
-        : { bearing: wrap(Math.atan2(target.x - car.x, car.z - target.z) - car.heading), metres: Math.hypot(target.x - car.x, target.z - car.z) };
-      arrow.querySelector('svg').style.transform = 'rotate(' + (bearing * 180 / Math.PI).toFixed(1) + 'deg)';
-      arrow.querySelector('svg').style.visibility = d < 8 ? 'hidden' : '';
+      const { bearing, metres: d } = goalDirection(target, car, g.view ?? car.heading);
+      turnArrow(arrowSvg, bearing);
+      arrowSvg.style.visibility = d < 8 ? 'hidden' : '';
       const label = g.fare?.parkRide
         ? (g.fare.phase === 'drop' ? (g.fare.drop?.label ?? 'Fort Point') : 'Marina Blvd pickup')
         : (g.fare?.phase === 'drop' ? 'Drop-off' : 'Pick-up');
-      arrow.querySelector('span').textContent = label + ' · ' + distanceText(d);
+      const words = label + ' · ' + distanceText(d);
+      if (arrowWords.textContent !== words) arrowWords.textContent = words;
     }
     if (!on) return;
     const m = multiplier(shift.chain), mood = cur && cur.tripId !== toldTrip && MOODS.find((x) => x.id === cur.mood);
@@ -671,8 +687,8 @@ export function attachSticky(ctx) {
     // (a rider is in the car: the money and the time, ride-box.mjs)
     if (cur) {
       farePanel.hidden = false;
-      const cents = payFor(cur, priceFare(g.fare), shift.chain).total;
-      rideBox.paint(cur, { cents, cashText: shiftDollars(cents), clockText: clockText(cur.left), m, tick: (step) => cue('tick', step), move: moveNote && now < moveNote.until ? moveNote.text : '' });
+      const cents = payFor(cur, priceFare(g.fare), shift.chain, shift.row).total;
+      rideBox.paint(cur, { cents, cashText: shiftDollars(cents), clockText: clockText(cur.left), m: m * rowPay(shift.row), tick: (step) => cue('tick', step), move: moveNote && now < moveNote.until ? moveNote.text : '' });
       if (!rideBox.el.isConnected || farePanel.childElementCount > 1 + Number(moodOn)) farePanel.replaceChildren(rideBox.el);
       const told = farePanel.querySelector('.mood');
       if (moodOn && !told) farePanel.append(el('div', { className: 'mood', textContent: mood.name }));
@@ -693,10 +709,12 @@ export function attachSticky(ctx) {
     startGrid,
     info: () => ({ opening: { wanted: opening.wanted, raced: opening.raced, explore: opening.explore, result: opening.result, grid: opening.grid && { x: opening.grid.x, z: opening.grid.z },
       course: opening.course && { start: opening.course.start, finish: opening.course.finish, km: +(opening.course.length / 1000).toFixed(2) } },
-    shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },
+    shift: { on: shift.on, done: shift.done, t: +shift.t.toFixed(1), fares: shift.fares.length, cents: shift.cents, chain: shift.chain, row: shift.row, multiplier: multiplier(shift.chain), current: shift.current && { ...shift.current }, pays: shift.fares },
     card: card?.dataset.kind ?? null, name, stalls, gaveUp: shift.gaveUp ?? 0, againMs: seen.againMs, firstFareMs: seen.firstFareMs, pickupDist: seen.pickupDist.slice(), store: store.read(),
     raceButton: !raceBtn.hidden, marker: next.hidden ? null : next.textContent }),
     startOpening, beginShift, leaveRace,
+    /** The rides in a row behind the player: the next one's length and pay (short-rides.mjs). */
+    row: () => (shift.on && !shift.done ? shift.row : 0),
     /** The player let the rider out: the shift ends without a card, and nobody new is called. */
     stopShift: () => { if (shift.on) shift = createShift(); seen.asked = false; document.body.classList.remove('sticky-shift'); },
     /** Test hook: `seconds` are left of the ride that is on. */

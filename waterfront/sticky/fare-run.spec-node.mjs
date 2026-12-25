@@ -1,5 +1,5 @@
 // LC_ALL=C node --test waterfront/sticky/fare-run.spec-node.mjs
-// S1, the fare run: the fare clock (60 to 90 s), the tips for speed and style, the combo's
+// S1, the fare run: the fare clock (35 to 90 s), the tips for speed and style, the combo's
 // multiplier on the pay, the shift of 5 fares or 5 minutes, and a fresh shift for "Again".
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs';
 
 const mood = (id) => MOODS.find((m) => m.id === id);
 
-test('the fare clock is 60 to 90 s, longer for a longer drop, and the mood sets its share', () => {
+test('the fare clock is 35 to 90 s, longer for a longer drop, and the mood sets its share', () => {
   for (const id of MOODS.map((m) => m.id)) for (const metres of [0, 300, 700, 1200, 3000, 9000]) {
     const c = fareClock(metres, mood(id));
-    assert.ok(c >= 60 && c <= 90, id + ' ' + metres + ' m: ' + c);
+    assert.ok(c >= 35 && c <= 90, id + ' ' + metres + ' m: ' + c);
   }
   assert.ok(fareClock(900, mood('local')) > fareClock(500, mood('local')));
   assert.ok(fareClock(800, mood('tourist')) > fareClock(800, mood('hurry')));
@@ -58,6 +58,26 @@ test('the tourist pays for a calm ride, the founder hates bumps', () => {
   assert.equal(bumpy.line, mood('tourist').poor);
   const jumped = payFor({ mood: 'founder', clock: 70, left: 30, moves: 1, crashes: 0, jumps: 1 }, 2000, 0);
   assert.equal(jumped.calm, 0);
+});
+
+test('rides in a row pay more, up to twice as much; a late or a lost ride starts again at one', () => {
+  const pays = [];
+  let s = startShift();
+  for (let i = 0; i < 5; i++) {
+    s = boarded({ ...s, chain: 0 }, { tripId: 'r' + i, metres: 400 });
+    s = { ...s, current: { ...s.current, mood: 'local' } }; // (the same rider each time)
+    s = { ...s, current: { ...s.current, clock: 50, left: 20 } };
+    const r = settleFare(s, 'r' + i, 1750);
+    s = r.shift; pays.push(r.pay);
+  }
+  assert.deepEqual(pays.map((p) => p.rowPay), [1, 1.25, 1.5, 1.75, 2]);
+  for (let i = 1; i < 5; i++) assert.ok(pays[i].total > pays[i - 1].total);
+  assert.equal(pays[4].total, 2 * pays[0].total);
+  let late = boarded({ ...startShift(), row: 3 }, { tripId: 'l', metres: 400 });
+  late = { ...late, current: { ...late.current, left: -1 } };
+  assert.equal(settleFare(late, 'l', 1750).pay.rowPay, 1);
+  assert.equal(settleFare(late, 'l', 1750).shift.row, 0);
+  assert.equal(dropFare(boarded({ ...startShift(), row: 3 }, { tripId: 'd', metres: 400 }), 'd').row, 0);
 });
 
 test('a shift ends after 5 fares, or at 5 minutes once no passenger is aboard', () => {

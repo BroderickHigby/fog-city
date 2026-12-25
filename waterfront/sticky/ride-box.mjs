@@ -26,7 +26,7 @@ export const RIDE_BOX_CSS = `#sticky-fare .ride .row{align-items:center}
 #sticky-fare .ride .bar i{display:block;height:100%;border-radius:9px;transform-origin:left;transition:transform 1s linear,background-color .6s;background:#5fe3a1}
 #sticky-fare .ride[data-level=warm] .bar i{background:#ffc53d}#sticky-fare .ride:is([data-level=hot],[data-level=late]) .bar i{background:#ff5a47}
 #sticky-fare .ride:is([data-level=hot],[data-level=late]) .clock{color:#ff8a78}
-#sticky-fare .ride .combo:is(.x1){display:none}
+#sticky-fare .ride .combo[data-times="1"]{display:none}
 @keyframes ride-up{0%{transform:scale(1)}30%{transform:scale(1.28);color:#fff6cf}100%{transform:scale(1)}}
 @keyframes ride-down{0%,60%{transform:translateX(0);color:#ff6a57}15%{transform:translateX(-5px)}30%{transform:translateX(5px)}45%{transform:translateX(-3px)}}
 @keyframes ride-beat{50%{transform:scale(1.16)}}
@@ -45,7 +45,7 @@ export function createRideBox(doc = document) {
   const put = (n, text) => { if (n.textContent !== text) n.textContent = text; };
   return {
     el: box,
-    /** ride: { tripId, left, clock }, cents, cashText, clockText, m (the combo), move (the last move's words). */
+    /** ride: { tripId, left, clock }, cents, cashText, clockText, m (the combo and the rides in a row, 1 to 8), move (the last move's words). */
     paint(ride, { cents, cashText, clockText, m, move = '', tick }) {
       if (trip !== ride.tripId) { trip = ride.tripId; before = null; second = null; }
       // (a whole second of the last ten: one tick)
@@ -54,8 +54,8 @@ export function createRideBox(doc = document) {
       const look = rideLook({ left: ride.left, clock: ride.clock, cents, before });
       before = cents;
       if (look.pop) { cash.classList.remove('up', 'down'); void cash.offsetWidth; cash.classList.add(look.pop); }
-      put(cash, cashText); put(clock, clockText); put(combo, '×' + m); put(moves, move);
-      const cls = 'combo x' + m;
+      put(cash, cashText); put(clock, clockText); put(combo, '×' + m); combo.dataset.times = m; put(moves, move);
+      const cls = 'combo x' + Math.min(4, Math.floor(m));
       if (combo.className !== cls) combo.className = cls;
       if (box.dataset.level !== look.level) box.dataset.level = look.level;
       fill.style.transform = 'scaleX(' + look.share.toFixed(3) + ')';

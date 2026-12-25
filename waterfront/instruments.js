@@ -1,5 +1,4 @@
-import { fareDirection } from './fare-arrows.mjs';
-import { cardArrow, realTurns } from './turn-ahead.mjs';
+import { goalDirection, mapArrow } from './goal-arrow.mjs';
 import { createReceiptLine } from './fare-receipt.mjs';
 import { withKey } from './key-names.mjs';
 import { createStreetMap } from './street-map.js';
@@ -11,10 +10,9 @@ const parkDrop = 'Drop off at Fort Point';
 // "Green in 5 s", behind the note of the drive when there is one (a shift's drop-off has none).
 export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');
 export function createInstruments(outbound, geography) {
-  let route=outbound, turns;
+  let route=outbound;
   function setRoute(next) {
     route=next;
-    turns=realTurns(next); // (not each bend, and not each new street name: turn-ahead.mjs)
   }
   setRoute(outbound);
   const receiptLine = createReceiptLine();
@@ -82,8 +80,7 @@ export function createInstruments(outbound, geography) {
     ctx.stroke();
   }
   function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = false) {
-    const next = turns.find((e) => e.s > pos.s + 3),
-      s = pos.s,
+    const s = pos.s,
       street = route.street(s);
     const detached = pos.dist > Math.max(25, street.width * 0.5 + 10);
     const districtMetres=route===outbound ? s : outbound.nearest(car.x,car.z).s;
@@ -112,31 +109,24 @@ export function createInstruments(outbound, geography) {
     el('speed').textContent = Math.round(Math.hypot(car.speed, car.lateral) * 2.23694);
     el('trans').textContent = car.speed < -0.2 ? 'R' : 'D' + (gear + 1);
     el('rev').style.width = clamp((rpm / 4900) * 100, 0, 100) + '%';
-    // The card says where the player is, always: the street, large, and above it what comes next: a turn with its
-    // street, else the stop of the fare, else the next cross street (owner, 2026-12-24: "I don't have what street I'm
-    // coming up on"). The district has its own line, district-name/.
+    // The card says where the player is, always: the street, large, and above it what comes next: the stop of the
+    // fare, straight ahead of the arrow, else the next cross street (owner, 2026-12-24: "I don't have what street I'm
+    // coming up on"). No turn is told: the player finds the way (owner, 2026-12-25, goal-arrow.mjs). The district has its own line, district-name/.
     const { here, ahead } = map.streets(car, !target);
-    const turning = !detached && next && next.s - s < 175 ? next : null;
     let dir = ahead ? 'Next: ' + ahead.name : place,
       arrow = '↑';
-    if (turning) {
-      arrow = cardArrow({ turn: next, metres: next.s - s });
-      dir = next.name + ' · ' + formatDistance(next.s - s);
-    } else if ((finished || openingRace || mode === 'tour') && route === outbound && !detached && route.length - s < 150) dir = finished ? 'Arrived' : destination + ' · ' + formatDistance(route.length - s);
+    if ((finished || openingRace || mode === 'tour') && route === outbound && !detached && route.length - s < 150) dir = finished ? 'Arrived' : destination + ' · ' + formatDistance(route.length - s);
     let note = '';
     if (target) {
-      const { metres: distance, bearing: turn } = fareDirection(route, target, car, pos);
+      const { metres: distance, bearing: turn } = goalDirection(target, car);
       const pickup = fare.phase === 'pickup';
       const boarding = pickup && ['approaching','boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
       note = pickup ? (boarding ? 'Passenger boarding · stay stopped'
         : close ? 'Stop beside the rider' : fare.parkRide ? marinaPickup : '')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
-      if (!turning || close || boarding || next.s >= target.s) {
-        dir = boarding ? 'Passenger boarding' : close ? 'Hold the brake' : (pickup ? 'Pickup' : 'Drop-off') + ' · ' + formatDistance(distance);
-        // (on the route the car's own angle is not a turn: the arrow is for the road)
-        arrow = close ? '●' : detached ? (Math.abs(turn)>2.35 ? '↶' : Math.abs(turn)<.35 ? '↑' : turn>0 ? '↱' : '↰') : cardArrow({ facing: turn });
-      }
+      dir = boarding ? 'Passenger boarding' : close ? 'Hold the brake' : (pickup ? 'Pickup' : 'Drop-off') + ' · ' + formatDistance(distance);
+      arrow = close ? '●' : mapArrow(turn);
       if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
       // (owner, 2026-12-24: two hints under the car were too much; the drop-off arrow and the map card already say where)
     } else if (receipt) note = receiptLine(receipt, performance.now() / 1000);
