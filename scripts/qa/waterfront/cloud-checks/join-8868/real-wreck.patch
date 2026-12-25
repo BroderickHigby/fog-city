@@ -1,4 +1,4 @@
-From a50c5aab921abb709007e680057a590279b76592 Mon Sep 17 00:00:00 2001
+From 15f3b741dc959c7bea286f0ad6aa63af272a3462 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 02:43:31 +0000
 Subject: [PATCH] A real wreck crumples, loses a wheel and a door, then comes
@@ -44,7 +44,7 @@ index c122b4269..71961a284 100644
    if (shade) {
      shade.position.y = .015;
 diff --git a/waterfront/main.js b/waterfront/main.js
-index 9a1a35989..be274a61f 100644
+index 017551d7a..e949b0862 100644
 --- a/waterfront/main.js
 +++ b/waterfront/main.js
 @@ -1371,7 +1371,7 @@ async function start() {
