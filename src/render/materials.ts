@@ -286,6 +286,11 @@ const BUILDING_FRAGMENT = /* glsl */ `
     float avg = ( win.y - win.x ) * ( win.w - win.z ) - arch * 0.429204 * rx * ry;
     float far = smoothstep( 0.3, 0.75, max( fw.x, fw.y ) );
     w = mix( w, avg, far );
+    // From some 500 ft on a tower's panes are only a few pixels wide. A room, a blind and a tone for each
+    // of them makes a gray quilt there. Real towers settle into whole floors and bays: so do these, well
+    // before the panes themselves melt into an average.
+    float tower = ( shop ? 0.0 : 1.0 ) * fcCharacter * smoothstep( 24.0, 45.0, vFcBuilding.z );
+    float settled = tower * smoothstep( 0.07, 0.20, max( fw.x, fw.y ) );
     float floorMask = ( !shop && vFcUv.y < max( grid.w, 0.8 ) ) || vFcUv.y < 0.0 ? 0.0 : 1.0;
     w *= floorMask;
     fcWin = w;
@@ -300,6 +305,11 @@ const BUILDING_FRAGMENT = /* glsl */ `
     float litLevel = step( 1.0 - litFrac, h ) * mix( 0.4, 1.0, fract( h * 13.7 ) ) * ( office ? 0.47 : 1.0 );
     fcLit = mix( litLevel, ( shop ? 0.6 : grid.z ) * 0.14, far ) * w;
     float tone = fcHash( id * 1.7 + 3.1 + fcSeed * 29.0 );
+    // One value for a run of floors and bays: tenants, plant floors, blinds drawn on the sunny side.
+    float runs = 2.0 + floor( fcSeed * 5.0 );
+    float shared = 0.5 + ( fcHash( vec2( floor( id.y / runs ), fcSeed * 61.0 + 2.0 ) ) - 0.5 ) * 0.7
+                       + ( fcHash( vec2( floor( id.x / 6.0 ) + 9.0, fcSeed * 83.0 + 5.0 ) ) - 0.5 ) * 0.25;
+    tone = mix( tone, shared, settled );
     fcGlassVariation = tone;
     fcLightCol = tone > 0.82 ? vec3( 0.75, 0.86, 1.0 ) : ( tone > 0.55 ? vec3( 1.0, 0.85, 0.6 ) : vec3( 1.0, 0.7, 0.4 ) );
     if ( shop ) fcLightCol = vec3( 1.0, 0.82, 0.55 );
@@ -312,6 +322,14 @@ const BUILDING_FRAGMENT = /* glsl */ `
                * fcBand( win.z - reveal.y * 2.4, win.z - reveal.y * 0.5, f.y, fw.y )
                * ( 1.0 - far ) * floorMask * ( 1.0 - smoothstep( 0.7, 0.95, fcGlaze ) );
     vec3 frameColor = mix( diffuseColor.rgb * 0.54, fcTrimColor, fcCharacter );
+    // Between the panes: about half of the newer towers run their piers up the wall with dark panels under the
+    // windows, a third run their floors around it, and the rest keep a plain grid.
+    float rhythm = fcDeco > 0.5 ? 0.0 : fract( fcSeed * 7.31 + 0.13 );   // the stone towers of the twenties: piers
+    float between = rhythm < 0.52 ? fcBand( win.x, win.y, f.x, fw.x ) : ( rhythm < 0.84 ? fcBand( win.z, win.w, f.y, fw.y ) : 0.0 );
+    float betweenShare = rhythm < 0.52 ? win.y - win.x : ( rhythm < 0.84 ? win.w - win.z : 0.0 );
+    between = mix( between, betweenShare, far ) * tower * floorMask * ( fcModern * 0.52 + fcDeco * 0.2 );
+    diffuseColor.rgb *= 1.0 - between;
+    frameColor = mix( frameColor, diffuseColor.rgb * 0.82, settled );
     diffuseColor.rgb = mix( diffuseColor.rgb, frameColor, frame );
     diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb * 1.13, fcTrimColor * 1.08, fcCharacter ), sill );
 
@@ -331,7 +349,7 @@ const BUILDING_FRAGMENT = /* glsl */ `
     roomUv -= shift * vec2( 0.09, 0.065 ) * ( 1.0 - far );
     float roomBack = smoothstep( 0.02, 0.18, roomUv.x ) * ( 1.0 - smoothstep( 0.82, 0.98, roomUv.x ) );
     float blindLevel = mix( 0.12, 0.9, h );
-    float blind = smoothstep( blindLevel - 0.025, blindLevel + 0.025, roomUv.y ) * step( 0.62, tone );
+    float blind = smoothstep( blindLevel - 0.025, blindLevel + 0.025, roomUv.y ) * step( 0.62, tone ) * ( 1.0 - settled );
     float blindLines = 0.92 + 0.08 * cos( roomUv.y * 95.0 );
     blindLines = mix( blindLines, 0.96, smoothstep( 0.02, 0.055, fw.y ) );
     vec3 glass = mix( vec3( 0.038, 0.052, 0.065 ), vec3( 0.074, 0.087, 0.092 ), tone );
@@ -354,7 +372,7 @@ const BUILDING_FRAGMENT = /* glsl */ `
     vec2 fcRoomOpen = max( win.yw - win.xz, vec2( 0.05 ) );
     vec2 fcRoomScale = ( 1.0 - 2.0 * FC_ROOM_INSET ) / ( fcRoomGrid * fcRoomOpen );
     vec2 fcRoomDx = dFdx( vFcUv ) / cell * fcRoomScale, fcRoomDy = dFdy( vFcUv ) / cell * fcRoomScale;
-    if ( !shop && far < 0.99 && w > 0.001 ) {
+    if ( !shop && far < 0.99 && settled < 0.99 && w > 0.001 ) {
       float rh = fcHash( id * 2.31 + vec2( fcSeed * 53.0 + 11.7, floor( fcGlaze * 31.0 ) * 5.0 ) );
       float cellIx = floor( rh * fcRoomGrid * fcRoomGrid * 0.9999 );
       float depthM = mix( 0.4, 1.0, fract( rh * 31.7 ) );
@@ -368,7 +386,7 @@ const BUILDING_FRAGMENT = /* glsl */ `
       vec3 room = textureGrad( fcRoomDay, auv, fcRoomDx, fcRoomDy ).rgb * sideShade;
       // Indoor light is about a fifth of daylight; the parcel's glass stock tints it.
       vec3 stock = glass / max( max( glass.r, glass.g ), max( glass.b, 0.001 ) );
-      glass = mix( glass, room * 0.2 * mix( vec3( 1.0 ), stock, 0.45 ), 0.92 * ( 1.0 - far ) );
+      glass = mix( glass, room * 0.2 * mix( vec3( 1.0 ), stock, 0.45 ), 0.92 * ( 1.0 - far ) * ( 1.0 - settled ) );
       if ( fcNight > 0.001 && fcLit > 0.001 ) {
         vec3 lamp = textureGrad( fcRoomNight, auv, fcRoomDx, fcRoomDy ).rgb / fcRoomNightMean;
         fcLightCol = lamp * sideShade * mix( vec3( 1.0 ), fcLightCol, 0.35 );
@@ -398,11 +416,14 @@ const BUILDING_FRAGMENT = /* glsl */ `
     float oblique = 1.0 - clamp( abs( dot( eye, wallNormal ) ), 0.0, 1.0 );
     float coating = fcModern * ( shop ? 0.35 : 1.0 );
     float veil = ( 0.053 + 0.16 * coating + 0.24 * oblique * oblique * oblique ) * ( 1.0 - fcNight );
+    // High floors look over the roofs across the street and mirror more of the sky than low ones.
+    float above = clamp( ( vFcBuildingWorld.y - vFcBuilding.y ) / 150.0, 0.0, 1.0 );
+    veil += tower * ( 0.05 + 0.17 * above + 0.20 * oblique * oblique ) * ( 1.0 - fcNight );
     vec3 stockTint = mix( vec3( 1.0 ), glassTint * 10.0, 0.48 * coating );
     // Broad patches of sky stay coherent across floors. Small variations between
     // panes fade with the grid before they can sparkle at a distance.
     float skyLight = 0.72 + 0.49 * fcNoise( reflected.xz * 8.0 + reflected.y * 3.0 );
-    float transmission = 1.0 + ( tone - 0.5 ) * ( 1.0 - far ) * 0.16;
+    float transmission = 1.0 + ( tone - 0.5 ) * mix( ( 1.0 - far ) * 0.16, 0.42, settled );
     fcDayReflection = sky * stockTint * mix( 0.22, skyLight, skyline ) * transmission * veil;
     glass *= 1.0 - min( 0.82, veil * 2.35 );
     // Steel warehouse lights, painted double-hung sash, slender deco transoms and

@@ -84,7 +84,7 @@ vec2 fcAtlasUv( vec2 cell, vec2 pane, float lod ) {
 }
 `;
 
-// Runs inside the window block of BUILDING_FRAGMENT, where id, f, win, fw, far, shop, shift, eye, wallNormal, frame,
+// Runs inside the window block of BUILDING_FRAGMENT, where id, f, win, fw, far, settled, shop, shift, eye, wallNormal, frame,
 // litLevel, fcSeed and fcFamily are in scope. It replaces the flat glass colour before the reveal shade and the sash
 // bars are drawn over it.
 const DAY = /* glsl */ `
@@ -95,7 +95,7 @@ const DAY = /* glsl */ `
       // keeps its own colour and level as the cab comes near; it does not jump from a flat colour to a room.
       vec3 fcMeanNight = textureLod( fcWindowNight, vec2( fcCell.x + 0.5, FC_ATLAS_CELLS - 0.5 - fcCell.y ) / FC_ATLAS_CELLS, FC_ATLAS_MEAN_LOD ).rgb;
       fcAtlasOn = 1.0 - smoothstep( 0.9, 0.985, far );
-      fcAtlasMix = 1.0 - smoothstep( 0.45, 0.985, far );
+      fcAtlasMix = ( 1.0 - smoothstep( 0.45, 0.985, far ) ) * ( 1.0 - settled );   // a tower's panes share a tone from afar
       fcAtlasNight = fcMeanNight;
       fcAtlasSpill = fcMeanNight * 0.15 * litLevel * frame;
       if ( fcAtlasMix > 0.004 ) {

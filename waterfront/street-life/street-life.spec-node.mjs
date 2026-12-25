@@ -648,3 +648,15 @@ test('no home door, stairs, garage or low bay window stands over a surveyed shop
   assert.ok(shops > 100 && bays > 10 && doors > 10, `${shops} ${bays} ${doors}`);
   assert.deepEqual(bad.slice(0, 5), [], `${bad.length} pieces over ${shops} shops`);
 });
+
+test('downtown, offices and hotels meet the sidewalk with shops and lobbies in most bays', () => {
+  const uses = /^commercial (office|hotel)$/i;
+  let downtown = 0, other = 0;
+  for (const tile of ['t-3_-1', 't-3_0', 't-2_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    if (EXCLUDED_IDS.has(b.id) || !uses.test(b.meta?.use ?? '')) continue;
+    const fronts = (where) => planBuilding(b, { index, ground: () => b.baseY, district: () => where, shops: new Map(), groundFloors: true }).pieces.filter((p) => p.piece === 'shopfront').length;
+    downtown += fronts('Financial District/South Beach'); other += fronts('Mission');
+  }
+  assert.ok(other > 20, `${other} fronts`);
+  assert.ok(downtown > other * 1.5, `${downtown} downtown, ${other} elsewhere`);
+});
