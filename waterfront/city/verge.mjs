@@ -44,16 +44,16 @@ export function createVerge() {
     },
     /**
      * Whether a point lies on a bank: ground that rises or falls steeply away from the street (slope sx, sz), with
-     * no house within 8 m on its street side. Nobody paves a bank, so it is green up to the house behind it.
+     * no house between it and the street. Nobody paves a bank, so it is green up to the house behind it.
      */
     bank(x, z, sx, sz, building) {
       if (sx * sx + sz * sz < BANK ** 2) return false;
       const d = verge.distance(x, z);
-      if (d >= REACH) return !building(x, z);
+      if (d >= REACH) return true;
       const nx = verge.distance(x + 1, z) - verge.distance(x - 1, z), nz = verge.distance(x, z + 1) - verge.distance(x, z - 1), l = Math.hypot(nx, nz);
       if (l < 0.5 || Math.abs(sx * nx + sz * nz) / l < BANK) return false;
-      for (let k = 0; k < 8; k++) if (building(x - nx / l * 2 + Math.cos(k * Math.PI / 4) * 6, z - nz / l * 2 + Math.sin(k * Math.PI / 4) * 6)) return false;
-      return !building(x, z);
+      for (let m = 3; m < Math.max(4, d); m += 3) if (building(x - nx / l * m, z - nz / l * m)) return false;
+      return true;
     },
     /**
      * Whether grass may reach a paved point: no building or plaza within 14 m, and open land on at least two
