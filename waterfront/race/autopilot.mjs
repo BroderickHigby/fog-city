@@ -39,11 +39,12 @@ const EXIT = Object.freeze({ cut: .8, from: .2, to: .8 });
  * ready), firing (a burst fires), drifting (the drift holds), driftSpeed (m/s: a drift starts above it;
  * Dax's driver passes his own), lookMin (m: the nearest look-ahead; Dax's driver shortens it to go
  * round a car at a crawl), brakePlan (m/s^2 the speed plan brakes at: a late braker plans harder), grip
- * (the share of the lateral limit the plan corners at) }. Returns
+ * (the share of the lateral limit the plan corners at), turn (how much harder than a race tune the car turns: he moves the
+ * wheel that much less) }. Returns
  * { throttle, steer, brake, drift, boost, actions: 0 }.
  */
 export function raceAutopilot(route, car, near, ctx = {}) {
-  const { lateral = 16, cruise = 60, lane = null, drift: useDrift = true, boost: useBoost = true, pips = 0, firing = false, drifting = false, driftSpeed = AUTOPILOT.driftSpeed, lookMin = AUTOPILOT.lookMin, brakePlan = AUTOPILOT.brake, grip = AUTOPILOT.grip } = ctx;
+  const { lateral = 16, cruise = 60, lane = null, drift: useDrift = true, boost: useBoost = true, pips = 0, firing = false, drifting = false, driftSpeed = AUTOPILOT.driftSpeed, lookMin = AUTOPILOT.lookMin, brakePlan = AUTOPILOT.brake, grip = AUTOPILOT.grip, turn = 1 } = ctx;
   const s = near.s;
   const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
   const vx = fx * car.speed + rx * (car.lateral ?? 0), vz = fz * car.speed + rz * (car.lateral ?? 0);
@@ -75,7 +76,7 @@ export function raceAutopilot(route, car, near, ctx = {}) {
   const target = route.at(s + look, lane ?? route.lane(s + look));
   const bearing = Math.atan2(target.x - car.x, -(target.z - car.z));
   const error = wrap(bearing - chi);
-  let steer = clamp(error * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22), -1, 1);
+  let steer = clamp(error * (1.6 + .09 * v) - (drifting ? 0 : (car.yawRate ?? 0) * .22) / turn, -1, 1);
   // (the drift starts on a steer over 0.5 toward the corner)
   if (wantDrift && !drifting) steer = cornerSide * Math.max(.7, Math.abs(steer));
   const over = v - limit;

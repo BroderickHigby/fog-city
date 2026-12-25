@@ -15,6 +15,8 @@ const KNOWN = new Set([
   'bounce',
   // on purpose (owner, the same day: jumps must be more fun): the player's car kicks off the lip and falls a little slower
   'street-jump-time', 'street-jump-length', 'race-jump-time', 'race-jump-length',
+  // (and his wish the same day for a car that brakes and turns like no real one; race/driving-wishes.spec-node.mjs holds its limits)
+  'street-stop', 'street-braked-slide',
 ]);
 
 const list = await rows();

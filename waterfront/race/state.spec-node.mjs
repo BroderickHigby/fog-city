@@ -153,7 +153,7 @@ test('the banner lasts 3 s, the result card takes a rematch honk, or ends by its
   assert.ok(types(r.events).includes('end'));
 });
 
-test('stopping a race: before Go nothing is paid; after Go it is a forfeit and a loss', () => {
+test('stopping a race: before Go nothing is paid; after Go it is not won, and free as well', () => {
   const before = stopRace(raceStarted());
   assert.equal(before.state.phase, 'idle');
   assert.ok(!types(before.events).includes('finish'));
@@ -161,7 +161,8 @@ test('stopping a race: before Go nothing is paid; after Go it is a forfeit and a
   const after = stopRace(toGo());
   const f = after.events.find((e) => e.type === 'finish');
   assert.equal(f.how, 'forfeit');
-  assert.equal(f.deltaCents, -STAKE_CENTS);
+  assert.equal(f.deltaCents, 0);
+  assert.ok(!after.events.some((e) => e.type === 'line' && /thousand/.test(e.text)), 'nobody asks for money');
 });
 
 test('the menu offer works anywhere a race may start', () => {
@@ -282,4 +283,12 @@ test('"Honk to race Dax (H)" is not shown while a fare or the street blocks a ra
   assert.equal(noticeOpen(state, 'fare'), false);
   assert.equal(noticeOpen(state, 'foot'), false);
   assert.equal(noticeOpen(state, null), true);
+});
+
+test('Dax names a thousand only when the race was run for it', async () => {
+  const { lineAtTheEnd, LINES } = await import('./state.mjs');
+  for (const text of [...LINES.heWins, ...LINES.youWin]) {
+    assert.equal(lineAtTheEnd(text, true), text);
+    assert.doesNotMatch(lineAtTheEnd(text, false) ?? '', /thousand|grand/i);
+  }
 });

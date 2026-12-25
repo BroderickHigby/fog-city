@@ -48,8 +48,8 @@ test('the flip threshold: a small hit stays as it was; a big one across the car 
   }
 });
 
-test('a broadside into a wall at 25 m/s: the body rolls with its weight, slaps, slides, and rights itself where it lies', () => {
-  const tr = intoWall(25, 90, { tune: null });
+test('a broadside into a wall at 29 m/s: the body rolls with its weight, slaps, slides, and rights itself where it lies', () => {
+  const tr = intoWall(29, 90, { tune: null }); // (25 before the tires of 2026-12-24, which slow a sideways car more before the wall)
   const start = tr.findIndex((p) => p.tumble);
   assert.ok(start >= 0, 'it tumbles');
   // Weight: the body is never under the road; it turns past 90 degrees.

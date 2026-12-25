@@ -8,7 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 //
 // What it guards (owner, 2026-12-03: "make the race start in the daytime on a clear path and make
 // sure that people can actually race it"):
-//  - the game opens in daylight with no weather in the URL;
+//  - the game opens in golden hour, the sun still up, with no weather in the URL;
 //  - the Race button starts the race from the menu;
 //  - the turn boards and gates float: nothing but those two meshes is drawn for them (no posts);
 //  - the game starts where the menu shows it: the taxi is on the grid before Race is pressed and does not jump;
@@ -125,7 +125,7 @@ test("a new player races the first race from the menu to the finish with the key
   const race = page.locator("#sticky-intro-race");
   await expect(race).toBeEnabled({ timeout: 300_000 });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 300_000 });
-  expect((await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather))).toBe("clear");
+  expect((await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather))).toBe("golden");
 
   // The menu shows the taxi on the race's own street, by day: the place the game loaded on.
   const menu = await page.evaluate(() => {
@@ -269,7 +269,7 @@ test("a new player races the first race from the menu to the finish with the key
   expect(looks).toBeGreaterThan(700);
   expect([...inRoad], "cars standing in the course's road").toEqual([]);
   // Still daylight at the finish.
-  expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather)).toBe("clear");
+  expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather)).toBe("golden");
   expect(stuckLooks, `stopped on the course; slowest ${slowest.toFixed(1)} m/s`).toBeLessThanOrEqual(2);
   expect(seen.t).toBeLessThan(210);
   // The finish UI runs on the browser frame clock. Let it hand control back to

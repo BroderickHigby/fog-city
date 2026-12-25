@@ -8,8 +8,8 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre, gridPoses } from './course.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed } from './rival-driver.mjs';
-import { carView } from './field.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed, narrowsAhead, filesIn, freePlace } from './rival-driver.mjs';
+import { carView, parkingPlace, PARKING } from './field.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { roadGround } from '../crossings/streets.mjs';
@@ -415,4 +415,40 @@ test('a big T-bone flips him by the player\'s rule, and after 2 s at rest on his
   assert.equal(reset.why, 'flip');
   assert.ok(!d.susp.tumble && d.resets === 1, 'back on his wheels, on the course');
   assert.ok(Math.hypot(d.car.speed, d.car.lateral) >= 7, 'rolling');
+});
+
+test('where the street narrows a car at its side moves in before the walls do, on the brakes when it is late', async () => {
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const coit = (await loadRaceCity()).courses.find((c) => c.id === 'coit').route; // (Grant Ave: 11 m wide to s 211, then 7.8 m between houses)
+  const far = narrowsAhead({ world, route: coit }, { s: 140, d: -6 }, 40), late = narrowsAhead({ world, route: coit }, { s: 200, d: -8 }, 40), mid = narrowsAhead({ world, route: coit }, { s: 195, d: 0 }, 40);
+  assert.ok(far.left > -6 && far.right > 0, JSON.stringify(far));
+  assert.ok(late.cap < 25 && late.cap < far.cap, JSON.stringify(late));
+  assert.equal(mid.cap, Infinity);
+});
+
+test('two files into a sharp corner: the third car abreast lets two go first, on a straight nobody does', async () => {
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const lombard = (await loadRaceCity()).courses.find((c) => c.id === 'lombard').route; // (Bay St turns into Hyde St at s 295)
+  const cars = [{ s: 273, d: 3, speed: 15 }, { s: 272, d: 0, speed: 14 }], ctx = { route: lombard, pack: true, cars };
+  assert.equal(filesIn(ctx, { s: 270, d: -3 }), 12);
+  assert.equal(filesIn({ ...ctx, cars: cars.slice(1) }, { s: 270, d: -3 }), Infinity);
+  assert.equal(filesIn({ ...ctx, cars: cars.map((q) => ({ ...q, s: q.s - 150 })) }, { s: 120, d: -3 }), Infinity);
+  assert.equal(filesIn({ ...ctx, pack: false }, { s: 270, d: -3 }), Infinity);
+});
+
+test('past the line the cars of a big field park two by two, the first furthest, and leave the line free', () => {
+  const places = Array.from({ length: 23 }, (_, n) => parkingPlace({ length: 3000 }, 2700, n));
+  assert.equal(places[0].s, 2700 + PARKING.most);
+  assert.ok(places.every((p, n) => p.s >= 2700 + PARKING.least && (n < 2 || p.s < places[n - 2].s)));
+});
+
+test('seven cars put back at one spot stand clear of each other, on the road', async () => {
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const route = (await loadRaceCity()).courses.find((c) => c.id === 'coit').route, cars = [];
+  for (let i = 0; i < 7; i++) { const p = freePlace(route, 1163, () => 0, cars); cars.push({ s: p.s, d: p.off }); }
+  assert.deepEqual(cars[0], { s: 1163, d: 0 });
+  for (const [i, a] of cars.entries()) {
+    assert.ok(Math.abs(a.d) + .95 < route.street(a.s).width / 2, JSON.stringify(a));
+    for (const b of cars.slice(i + 1)) assert.ok(Math.abs(a.s - b.s) > 4.6 || Math.abs(a.d - b.d) > 2, JSON.stringify([a, b]));
+  }
 });

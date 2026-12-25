@@ -8,7 +8,7 @@ import { createDriverDoor } from './driver-door/index.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
-import { placeCabShadow, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
+import { placeCabShadow, thrownHeight, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
@@ -359,7 +359,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       }
       scuffed.fcScuff.value.forEach((v, i) => { const k = scuffs.list[i]; if (k) v.set(k.x, k.y, k.z, k.w); else v.w = 0; });
       setDents(dented, dents, body);
-      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift);
+      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift, thrownHeight(susp));
     },
   };
 }

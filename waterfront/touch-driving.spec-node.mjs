@@ -3,7 +3,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { makeCar } from '../src/sim/car.ts';
 import { stepReferenceDriving } from '../src/sim/reference-driving.ts';
-import { QUICK_ROAD } from './race/tune.mjs';
+import { QUICK_NOS, QUICK_ROAD } from './race/tune.mjs';
 import { bindRaceStart, bindTouchDriving, thumbTravel, thumbWalk, touchDrivingInput } from './touch-driving.mjs';
 
 const dt = 1/60;
@@ -58,19 +58,20 @@ test('a touch on a fine-pointer device starts the countdown without gas while th
 });
 
 test('touch gas is quick (0 to 60 mph in about 2 s) and holds 70 mph, eases into corners, and Boost goes faster', () => {
-  function simulate(steer, pedal) {
+  function simulate(steer, pedal, firing = false) {
     let car = makeCar(0,0,0), input = {steer:0,throttle:0};
     const down = new Set([pedal]);
     for (let tick=0; tick<12*60; tick++) {
-      input = touchDrivingInput(input, steer, down, car.speed, dt);
-      car = drive(car, input, {...grip,kickdown:input.kickdown});
+      input = touchDrivingInput(input, steer, down, car.speed, dt, false, false, 0, firing);
+      car = drive(car, input, firing ? {...grip,quick:QUICK_NOS[0]} : grip);
     }
     return car;
   }
-  const straight=simulate(0,'w'), corner=simulate(1,'w'), fast=simulate(0,'shift');
+  const straight=simulate(0,'w'), corner=simulate(1,'w'), fast=simulate(0,'shift',true), dry=simulate(0,'shift');
   assert.ok(straight.speed>28 && straight.speed<32);
   assert.ok(corner.speed>12 && corner.speed<15.5, corner.speed.toFixed(1));
   assert.ok(fast.speed>straight.speed*1.6);
+  assert.equal(dry.speed, 0, 'Boost with an empty meter is no gas pedal');
   let car = makeCar(0,0,0), input = {steer:0,throttle:0}, t60 = 0;
   for (let tick=1; !t60 && tick<300; tick++) {
     input = touchDrivingInput(input, 0, new Set(['w']), car.speed, dt);
@@ -106,7 +107,7 @@ test('the service brake retains steering and grip, and a released parking brake 
   }
   const start={...makeCar(0,0,0),speed:20};
   const braking=scenario(start,30,1,0,1,true);
-  assert.ok(braking.grip===1 && braking.heading>.09 && Math.abs(braking.lateral)<.7);
+  assert.ok(braking.grip===1 && braking.heading>.4 && Math.abs(braking.lateral)<1, JSON.stringify(braking));
   const sliding=scenario(start,30,1,0,1,false);
   assert.ok(sliding.grip===0 && Math.abs(sliding.lateral)>3);
   const recovered=scenario(sliding,60,.72,.56,0,true);

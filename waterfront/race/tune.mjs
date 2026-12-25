@@ -40,17 +40,39 @@ export const CURRENT_TUNES = Object.freeze({
 //    racer pays its skid bonus.
 // Very quick (owner, 2026-12-24: "it should go 0 to 60 in like 1.5 seconds or 2 seconds"): 1.6 g off the line, 120 mph on the
 // gas alone. The drive spends little of the side grip (driveUse), so full gas does not take the steering away.
-export const QUICK_RACE = Object.freeze({ power: 5, drive: 16.4, driveUse: .35, steerCut: .2, top: 47 });
-/** The same for the player's car outside a race (TireContact.quick, src/sim/reference-driving.ts). */
-export const QUICK_ROAD = Object.freeze({ pull: 16, full: 27, top: 50, kickdownTop: 58, brake: 4, grip: 1.12 });
+// (top: 139 mph on gas since the owner's play of 2026-12-24, "I really can't go above 99", then "I should be able to go
+// faster than 134"; it was 105)
+export const QUICK_RACE = Object.freeze({ power: 5.6, drive: 16.4, driveUse: .35, steerCut: .2, top: 62 });
+/**
+ * The same for the player's car outside a race (TireContact.quick, src/sim/reference-driving.ts): 150 mph on gas.
+ * `grip`: it steers as in a race. The opening race comes first and the fare after it, and the fare's old street grip
+ * (0.77 g at 60 mph against 1.75 g, half the turn in twice the time) felt like a broken car (owner, 2026-12-24: "the
+ * left-right turning is not great ... like it was when I first started driving").
+ */
+export const QUICK_ROAD = Object.freeze({ pull: 17, full: 38, top: 67, kickdownTop: 67, brake: 6, brakeRise: .32, grip: 3.1, gripRise: .012, slide: 2.2, turnIn: 1.9, follow: true });
+/** With a NOS burst outside a race (street-nos.mjs), up to 179 mph: [the burst, its first hard push]. */
+export const QUICK_NOS = Object.freeze([
+  Object.freeze({ ...QUICK_ROAD, pull: 24, full: 66, top: 80, kickdownTop: 80 }),
+  Object.freeze({ ...QUICK_ROAD, pull: 36, full: 66, top: 80, kickdownTop: 80 }),
+]);
 /** Ride along's driver (owner, 2026-12-24: the cab crawled at 13 to 18 mph): brisk away from a stop, 0 to 30 mph in about 1.7 s. */
 export const BRISK_TOUR = Object.freeze({ pull: 8, full: 16, top: 30, kickdownTop: 30, brake: 0, grip: 1 });
 const physics = Object.freeze({ aero: .006, driftReward: 'push', maxSpeed: BOOST.ceiling.riptide });
 export const RACE_TUNES = Object.freeze({
   taxi: Object.freeze({ ...CURRENT_TUNES.taxi, ...physics, brake: 16.5, ...QUICK_RACE, boostCeiling: BOOST.ceiling.taxi }),
-  longshore: Object.freeze({ ...CURRENT_TUNES.longshore, ...physics, brake: 16.8, ...QUICK_RACE, power: 5.2, drive: 16.8, top: 48, boostCeiling: BOOST.ceiling.longshore }),
-  riptide: Object.freeze({ ...CURRENT_TUNES.riptide, ...physics, brake: 17.0, ...QUICK_RACE, power: 5.4, drive: 17.2, top: 49, boostCeiling: BOOST.ceiling.riptide }),
+  longshore: Object.freeze({ ...CURRENT_TUNES.longshore, ...physics, brake: 16.8, ...QUICK_RACE, power: 5.8, drive: 16.8, top: 63, boostCeiling: BOOST.ceiling.longshore }),
+  riptide: Object.freeze({ ...CURRENT_TUNES.riptide, ...physics, brake: 17.0, ...QUICK_RACE, power: 6, drive: 17.2, top: 64, boostCeiling: BOOST.ceiling.riptide }),
 });
+/**
+ * The car the player drives turns much harder than its rivals (owner, 2026-12-24: "you need to be able to turn right and
+ * left faster ... it doesn't need to be as realistic"): about 3 g at road speed, where a real tire holds 1 g and the race
+ * tunes 1.75 g, and it answers in two thirds of the time. QUICK_ROAD gives the same turn outside a race.
+ * It brakes harder too, the more so at speed (the same day: "I'm going 100 miles per hour ... it should brake a little bit faster").
+ */
+export const SHARP = Object.freeze({ brake: 23, trail: .7, lateral: 29.3, turnCap: 34, maxYaw: 2.2, steer: 4.6, yaw: 5.4, yawAccel: 26, tire: 8, driftIn: 1.9, driftPivot: 1.35 });
+export const PLAYER_TUNES = Object.freeze(Object.fromEntries(Object.entries(RACE_TUNES).map(([key, tune]) => [key, Object.freeze({ ...tune, ...SHARP })])));
+/** The race test driver (autopilot.mjs) in that car: he trusts two thirds of its grip. */
+export const PLAYER_DRIVE = Object.freeze({ lateral: 20, turn: 1.7 });
 /**
  * ?tune=hot: a sharper tune on any car (more grip, harder brakes, quicker turn-in). Inside the 22 m/s^2
  * cap: its side grip is already near the cap, so the speed rise gives it at most +3.8% (to 20.75 m/s^2).
@@ -90,7 +112,7 @@ export function activeTune(switchValue, raceState, vehicleId) {
   if (switchValue === 'today') return null;
   if (switchValue === 'hot') return HOT_TUNE;
   if (switchValue === 'current') return CURRENT_TUNES[carClass(vehicleId)];
-  if (switchValue === 'race' || raceState) return RACE_TUNES[carClass(vehicleId)];
+  if (switchValue === 'race' || raceState) return PLAYER_TUNES[carClass(vehicleId)];
   return null;
 }
 

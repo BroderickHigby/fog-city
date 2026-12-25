@@ -259,6 +259,16 @@ export function blastAt(at, cars, struck = null, by = null, rand = seq(1)) {
   return out;
 }
 
+/**
+ * A blast on the player's own car. His own rocket, and any within ROCKET.spare s of the last one that threw him, only shoves
+ * it: a rocket fired at the green light threw him over at 1 s, and a rival's next door again 6 s after the last (2026-12-24).
+ */
+export function playerBlast(b, spared) {
+  if (b.outcome === 'shove' || !(spared || b.by === 'player')) return b;
+  const k = Math.min(1, .45 * BLAST.up.flip / Math.max(.1, b.kick.y)), by = (v) => ({ x: v.x * k, y: v.y * k, z: v.z * k });
+  return { ...b, outcome: 'shove', kick: by(b.kick), spin: by(b.spin) };
+}
+
 /** The player's launcher for the HUD: { rounds, most, reload (0 to 1 toward the next round), ready }. */
 export function launcherHud(a, key = 'player') {
   const l = a.launchers[key] ?? launcher('player');

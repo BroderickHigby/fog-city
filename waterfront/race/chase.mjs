@@ -99,7 +99,7 @@ export function stepChase(chase, input = {}) {
  * Dax's pace when he runs (race plan 2.3: 0.90 to 1.02, a band that keeps it close): he eases toward a
  * gap of `want` m, so a hunter who drives well closes on him; never over `most`.
  */
-export const CHASE_PACE = Object.freeze({ want: 4, base: .96, slope: .008, least: .9, most: 1, hunt: Object.freeze({ base: .95, slope: .003, at: 30, least: .9, most: .99 }) });
+export const CHASE_PACE = Object.freeze({ want: 4, base: .96, slope: .008, least: .9, most: 1, hunt: Object.freeze({ base: .88, slope: .003, at: 30, least: .83, most: .92 }) });
 export function chasePace(chase, gapM, base = CHASE_PACE.base) {
   const P = CHASE_PACE;
   return Math.min(P.most, Math.max(P.least, base - P.slope * (gapM - P.want)));

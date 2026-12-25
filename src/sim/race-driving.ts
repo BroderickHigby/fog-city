@@ -25,7 +25,7 @@
 //    A tune without these fields drives exactly as before.
 import { DT, type CarState, type SimInput } from "./contract.ts";
 import { clamp, dcos, dsin, dtan, datan, datan2, wrapAngle } from "./dmath.ts";
-import { REFERENCE_DRIVE, type ReferenceDrivingResult, type TireContact } from "./reference-driving.ts";
+import { REFERENCE_DRIVE, rearPivot, type ReferenceDrivingResult, type TireContact } from "./reference-driving.ts";
 
 /** One race tune (waterfront/race/tune.mjs holds the values per car). */
 export interface RaceTune {
@@ -59,6 +59,13 @@ export interface RaceTune {
   overdrive: number;
   /** Highest path yaw rate, rad/s. */
   maxYaw: number;
+  /** How much quicker a drift's tail steps out and comes back (1 when left out). */
+  driftIn?: number;
+  /** A drift turns the car about its front axle, this far ahead of its middle, m: the tail steps out and the nose keeps to the path. Absent: about its middle.
+   * With it the rear wheels also follow the front ones in a turn at town speeds (rearPivot). */
+  driftPivot?: number;
+  /** The hardest the path may turn, m/s^2, when it is not RACE_TURN_CAP. */
+  turnCap?: number;
   /** Hard speed clamp, m/s. */
   maxSpeed: number;
   // Milestone M3 (race plan 2.4, boost and drift). Optional and per tick: waterfront/race fills them
@@ -123,11 +130,10 @@ export const RACE_KICK_MAX = 9;
 
 /** The hardest the race tune lets a path turn: lateral force over the yaw limit (stability margin). */
 export const RACE_LATERAL_MARGIN = 1.06;
-/** No race tune may turn a path harder than this, m/s^2 (race plan 2.4, people safety). */
+/** The path's hardest turn, m/s^2 (race plan 2.4), for a tune that sets no `turnCap` of its own. */
 export const RACE_TURN_CAP = 22;
 /** The side grip rises from this speed up, m/s (the tune's `aero`), and never past the cap over the margin. */
 export const AERO_FROM = 25;
-const AERO_MOST = RACE_TURN_CAP / RACE_LATERAL_MARGIN;
 /** The lateral limit at speed `v` (m/s^2, full load): the arcade cab's corner gain, the speed rise, the caps. */
 export function raceLateral(race: Readonly<RaceTune>, v: number): number {
   const roadSpeed = Math.min(1, Math.abs(v) / 24);
@@ -137,7 +143,7 @@ export function raceLateral(race: Readonly<RaceTune>, v: number): number {
 export function aeroGain(race: Readonly<RaceTune>, v: number): number {
   if (!race.aero || Math.abs(v) <= AERO_FROM) return 1;
   const base = race.lateral * (1 + .9 * Math.min(1, Math.abs(v) / 24)) / 1.9;
-  return Math.min(Math.max(1, AERO_MOST / base), 1 + race.aero * (Math.abs(v) - AERO_FROM));
+  return Math.min(Math.max(1, (race.turnCap ?? RACE_TURN_CAP) / RACE_LATERAL_MARGIN / base), 1 + race.aero * (Math.abs(v) - AERO_FROM));
 }
 
 const H = DT / 2;
@@ -271,6 +277,7 @@ export function stepRaceDriving(c: Readonly<CarState>, input: Readonly<SimInput>
     if (planar > race.maxSpeed) { const k = race.maxSpeed / planar; speed *= k; lateral *= k; }
     if (Math.abs(input.throttle) < .05 && Math.abs(speed) < .3 && Math.abs(lateral) < .3) { speed = 0; lateral = 0; yawRate = 0; }
     dx += (nfx * speed + nrx * lateral) * H; dz += (nfz * speed + nrz * lateral) * H;
+    if (race.driftPivot && !handbrake) { const back = rearPivot(speed); dx += back * (nfx - fx); dz += back * (nfz - fz); }
   }
   return { heading, speed: speed + 0, lateral: lateral + 0, yawRate: yawRate + 0, steer: steer + 0, grip, dx, dz };
 }
@@ -325,13 +332,14 @@ export function stepRaceDrift(c: Readonly<CarState>, input: Readonly<SimInput>, 
     // The path: the drift's share of the lateral limit, inside the caps (and the slope's pull).
     const latLimit = raceLateral(race, v) * load * (race.lateralScale ?? 1);
     // (2% inside both caps: the half-tick steps and the speed the scrub takes off stay under them)
-    const aLat = Math.min(RACE_TURN_CAP * .98, latLimit * clamp(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
+    const aLat = Math.min((race.turnCap ?? RACE_TURN_CAP) * .98, latLimit * clamp(drift.line, 0, 1.5), Math.max(2, v) * race.maxYaw * .98);
     const sideways = gravityX * -cz + gravityZ * cx;
     const chiRate = (side * aLat + sideways) / Math.max(2, v);
     // The slip: a quick kick in at the start, held after, decayed on the exit.
     const target = drift.exit ? 0 : drift.slip;
     const most = drift.exit ? RACE_DRIFT.exitRate : age < .6 ? RACE_DRIFT.entryRate * Math.min(1, age / RACE_DRIFT.kickRamp) : RACE_DRIFT.holdRate;
-    const rate = clamp((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain), -most, most) * bite;
+    const swing = race.driftIn ?? 1;
+    const rate = clamp((target - beta) * (drift.exit ? RACE_DRIFT.exitGain : RACE_DRIFT.holdGain) * swing, -most * swing, most * swing) * bite;
     const betaNext = beta + rate * H;
     const chiNext = wrapAngle(chi + chiRate * H);
     heading = wrapAngle(chiNext + side * betaNext);
@@ -339,6 +347,10 @@ export function stepRaceDrift(c: Readonly<CarState>, input: Readonly<SimInput>, 
     speed = v * dcos(betaNext);
     lateral = -side * v * dsin(betaNext);
     dx += dsin(chiNext) * v * H; dz += -dcos(chiNext) * v * H;
+    if (race.driftPivot) {
+      const was = chiNext + side * beta;
+      dx += race.driftPivot * (dsin(was) - dsin(heading)); dz -= race.driftPivot * (dcos(was) - dcos(heading));
+    }
     // The front wheels point along the path (the counter-steer), a touch toward the player's steer.
     const lock = REFERENCE_DRIVE.steerLock;
     const want = clamp(-side * betaNext * RACE_DRIFT.counter + input.steer * .1, -lock, lock);

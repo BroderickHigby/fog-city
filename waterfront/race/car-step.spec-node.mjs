@@ -3,7 +3,7 @@ import test from 'node:test';
 import { makeCar } from '../../src/sim/car.ts';
 import { carLimits, stepCarBody, wholeCar } from './car-step.mjs';
 import { createRig } from './feel.mjs';
-import { RACE_TUNES } from './tune.mjs';
+import { PLAYER_TUNES, RACE_TUNES } from './tune.mjs';
 import { profileWorld } from '../physics-eval/rig.mjs';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 
@@ -14,23 +14,21 @@ function turn(speed, steer, tune = null) {
   return { x: rig.car.x, lateral: rig.stats.maxTurn };
 }
 
-test('free driving at 90 km/h allows fine corrections and limits a hard turn to road grip', () => {
+test('free driving at 90 km/h allows fine corrections and a hard turn is close to a race car\'s', () => {
   const right = turn(25, 1);
-  assert.ok(right.lateral > 6 && right.lateral < 8, 'peak lateral acceleration in m/s²');
-  assert.ok(right.x > 2 && right.x < 3, 'lateral travel in metres');
+  assert.ok(right.lateral > 25 && right.lateral < 32, 'peak lateral acceleration in m/s²');
+  assert.ok(right.x > 8 && right.x < 13, 'lateral travel in metres');
   assert.ok(Math.abs(right.x + turn(25, -1).x) < 1e-6);
   const small = turn(25, .2), medium = turn(25, .6);
   assert.ok(small.x > right.x * .2 && small.x < medium.x && medium.x < right.x);
 });
 
-test('city driving stays quick but inside a sport tire\'s 1.15 g, and the race tune keeps its own response', () => {
-  const city = turn(15, 1), race = turn(25, 1, RACE_TUNES.taxi);
-  // (3.7 m at 1.12 g before the road tires of 2026-12-24)
-  // (1.13 g on the quick car's tires, the same day)
-  assert.ok(city.x > 3.4 && city.x < 3.8, city.x.toFixed(2));
-  assert.ok(city.lateral > 10 && city.lateral < 11.6, city.lateral.toFixed(2));
-  // (6.23 m on the firm springs of 2026-12-24, 5.98 before: the body leans less and the tires bite sooner)
-  assert.ok(race.x > 5.9 && race.x < 6.4, race.x.toFixed(2));
+test('city driving is quick, and close to the race tune', () => {
+  const city = turn(15, 1), race = turn(25, 1, PLAYER_TUNES.taxi);
+  // (1.13 g until the owner's play of 2026-12-24: the car has to turn after a race as it does in one)
+  assert.ok(city.x > 5 && city.x < 9, city.x.toFixed(2));
+  assert.ok(city.lateral > 17 && city.lateral < 25, city.lateral.toFixed(2));
+  assert.ok(race.x > 8 && race.x < 13, race.x.toFixed(2));
 });
 
 test('a car that brakes to a stop across a slope stays there, driven by hand or by the game', () => {

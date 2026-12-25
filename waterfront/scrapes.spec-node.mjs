@@ -14,11 +14,11 @@ const SMOOTH = world([block('wall', 0, -900, 300)]);
 /** A row of houses 25 ft wide, their fronts up to 24 cm in or out, with gaps of a foot. */
 const HOUSES = world(Array.from({ length: 120 }, (_, i) => block('h' + i, (i * 7 % 3) * .12, -900 + i * 7.6, -900 + i * 7.6 + 7.3)));
 
-/** Into the wall at `deg`, the wheel held toward it, for 2 s after the first touch. */
-function along(where, setup, deg, start, cars = []) {
+/** Into the wall at `deg`, the wheel held toward it, for `seconds` after the first touch. */
+function along(where, setup, deg, start, cars = [], seconds = 2) {
   const rig = createRig({ setup, world: where, car: { ...startAt(start), x: -1.6, heading: deg / 57.2958 } });
   let touched = null, least = Infinity, worst = 0, over = false;
-  for (let i = 0; i < 6 * HZ && (touched === null || i - touched < 2 * HZ); i++) {
+  for (let i = 0; i < 6 * HZ && (touched === null || i - touched < seconds * HZ); i++) {
     const before = speedOf(rig.car), contacts = [];
     const obstacles = cars.flatMap((v) => { const body = vehicleBody(v); return vehicleCircles(v).map((c) => ({ ...c, body })); });
     rig.step({ throttle: .4, steer: .12 }, { obstacles, contacts });
@@ -58,9 +58,32 @@ test('the car slides along a row of parked cars', () => {
   }
 });
 
+// (in the running game the same light touches left a third of the speed: the nose went into the gap before the next car)
+test('a light touch on a real street, cars of every size and not quite in line, keeps at least 85% nearly every time', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const kinds = streetVehicles.filter((m) => m.lengthM < 6), empty = world([block('far', 5, -900, 300)]), kept = [];
+  for (const setup of ['street', 'race']) for (const deg of [2, 5, 8]) for (const mph of [30, 60, 90]) for (let n = 0; n < 6; n++) {
+    const row = Array.from({ length: 40 }, (_, i) => ({ id: 'p' + i, model: kinds[Math.floor(random() * kinds.length)], state: makeCar(1 + random() * .3, 10 - i * 6.6, (random() - .5) * .05) }));
+    const r = along(empty, setup, deg, mph / 2.237, row, 1);
+    if (r.touched !== null) kept.push(r.left);
+  }
+  const good = kept.filter((k) => k >= .85).length / kept.length;
+  assert.ok(kept.length > 90 && good >= .93, `${(good * 100).toFixed(0)}% of ${kept.length} touches; worst ${Math.min(...kept).toFixed(2)}`);
+});
+
 test('a real wall still stops the car: only a corner it catches by less than a third of its width is slipped past', () => {
   const end = (over) => world([{ id: 'end', footprint: [[CAR.halfWidth - over, -80], [9, -80], [9, -40], [CAR.halfWidth - over, -40]], baseY: 0, topY: 9 }]);
   const run = (over) => { const rig = createRig({ world: end(over), car: startAt(26.8) }); let least = Infinity; for (let i = 0; i < 3 * HZ; i++) { rig.step({ throttle: .3 }); least = Math.min(least, rig.car.speed); } return least / 26.8; };
   for (const over of [.1, .3, .55]) assert.ok(run(over) > .8, `${over} m: ${run(over).toFixed(2)}`);
   for (const over of [.8, 1.2]) assert.ok(run(over) < .2, `${over} m: ${run(over).toFixed(2)}`);
+});
+
+test('a wall met at a slant is a crash that counts, at every angle past 45 degrees', () => {
+  for (let deg = 0; deg <= 40; deg += 5) {
+    const face = buildWorld([{ tileId: 'f', buildings: [{ id: 'f', footprint: [[-90, -60], [90, -60], [90, -40], [-90, -40]], baseY: 0, topY: 9 }], ground: null }]);
+    const rig = createRig({ world: face, car: { ...startAt(26.8), z: -20, x: -10, heading: deg / 57.2958 } });
+    for (let i = 0; i < 2 * HZ && !rig.car.hits; i++) rig.step({ throttle: .3 });
+    assert.ok(rig.car.hits > 0 && rig.car.impactSpeed > 12, `${deg} degrees off straight in: ${rig.car.hits} hits, ${rig.car.impactSpeed} m/s`);
+  }
 });

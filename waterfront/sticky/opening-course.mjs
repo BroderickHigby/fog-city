@@ -1,7 +1,7 @@
 // The first 4.8 km of the northbound drive. Leave the rest of the first Marina
 // Boulevard straight clear beyond the line for the player's first passenger.
 // (1 until the race moves of 2026-12-23, race/moves.mjs: this keeps the first race as hard as it was, field-table.mjs)
-export const OPENING_PACE = 1.085;
+export const OPENING_PACE = 1.04;
 
 export const OPENING_COURSE = Object.freeze({
   id: 'opening', name: 'Ferry Building to Marina Boulevard', short: 'Ferry Building · Pier 39 · Marina Blvd',

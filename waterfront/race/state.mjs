@@ -74,9 +74,16 @@ export const LINES = Object.freeze({
     'I let you win. It\'s a retention strategy.',
     'One thousand. I\'m wiring it. Allow three to five business years.',
   ],
-  forfeit: ['Leaving early? I\'ll take that as a thousand.'],
   cancel: ['Race off. Nobody saw that.'],
 });
+/**
+ * Dax's line at the end of a race run without the $1,000 stake (a ladder prize, a rematch): the card says
+ * "You pay $500", so he must not say a thousand. Another of his recorded lines, or null: he says nothing.
+ */
+export function lineAtTheEnd(text, stake) {
+  if (stake || !/thousand|grand/i.test(text)) return text;
+  return LINES.heWins.includes(text) ? LINES.heLeads[1] : LINES.youWin.includes(text) ? LINES.youWin[2] : null;
+}
 const pick = (list, n) => list[((n % list.length) + list.length) % list.length];
 
 /** The phases from the offer to the result card in which F, E, fares and ride-along are locked. */
@@ -223,12 +230,13 @@ function accept(s, events, rematch = false) {
 function finish(s, events, winner, how) {
   // Only the guided start pays for completing the route, regardless of place.
   const deltaCents = s.openingRun ? (how === 'line' ? OPENING_REWARD_CENTS : 0)
+    : how === 'forfeit' ? 0 // (leaving is free: owner, 2026-12-24, "I shouldn't be stuck having to do this other mission")
     : winner === 'player' ? STAKE_CENTS : -STAKE_CENTS;
   const next = { ...to(s, 'banner'), winner, how, deltaCents, raceTicks: s.tick - s.startTick, races: s.races + 1,
     wins: s.wins + (winner === 'player' ? 1 : 0), losses: s.losses + (winner === 'dax' ? 1 : 0) };
   events.push({ type: 'finish', winner, how, deltaCents, raceId: s.raceId, seconds: next.raceTicks / HZ });
   if (s.openingRun) return next; // no wager or Dax payout line
-  const list = how === 'forfeit' ? LINES.forfeit : winner === 'player' ? LINES.youWin : LINES.heWins;
+  const list = how === 'forfeit' ? LINES.cancel : winner === 'player' ? LINES.youWin : LINES.heWins;
   return raceLine(next, events, list, s.raceId - 1, true);
 }
 
@@ -283,7 +291,7 @@ export function restartCountdown(state) {
 
 /**
  * The race stops from outside (the Restart button, the menu's "Back to the shift"). Before Go
- * nothing is paid; after Go it is a forfeit and the loss is booked. On the result card it closes the card.
+ * nothing happens; after Go it is a race left, which counts as not won and costs nothing. On the result card it closes the card.
  */
 export function stopRace(state) {
   const events = [];
