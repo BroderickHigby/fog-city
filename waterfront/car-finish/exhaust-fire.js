@@ -13,8 +13,8 @@ export const PIPES = Object.freeze({
   'foschia-spider': Object.freeze([.105, .3, 2.03, .05]), // (assets/cab/foschia/build_foschia.py, 'exhaust')
   other: Object.freeze([.42, .36, 2.28, .05]),
 });
-/** Seconds to light and to die out; the length (m) of a steady jet and of the first punch. */
-export const FIRE = Object.freeze({ light: .05, out: .22, length: 2.8, punch: 3.4, box: Object.freeze([.6, .66, 3.6]) });
+/** Seconds to light and to die out; the length (m) of a steady jet and of the first punch; the share of it that is blue. */
+export const FIRE = Object.freeze({ light: .05, out: .22, length: 2.8, blue: .06, punch: 3.4, box: Object.freeze([.6, .66, 3.6]) });
 const STEPS = pageQuality.level === 'low' ? 10 : 26;
 
 /** How hard the jet burns after `dt`: `on` 0, 1 (a boost) or 2 (its first punch). */
@@ -79,20 +79,22 @@ const fragmentShader = /* glsl */ `
       // the gas runs back fast; the noise it carries tears the edge more the farther it is from the pipe
       vec3 q = vec3(p.x * 1.2 + side, p.y * 1.2 + uSeed, back * .3 - uTime * 2.2);
       float slow = texture(tNoise, q).r - .5, fine = texture(tNoise, q * 2.3 + .31).r - .5;
-      vec2 off = vec2(abs(p.x) - uPipes.x, p.y - uPipes.y - .07 * t * t * jet);
-      off += vec2(slow, fine) * .3 * t;
-      float reach = mix(uPipes.w, .145, smoothstep(0.0, .28, t)) * (1.0 - t * .62);
-      float body = reach + (slow * .42 + fine * .24) * (.08 + t) * .7 - length(off) - .1 * t * t;
+      vec2 off = vec2(abs(p.x) - uPipes.x, p.y - uPipes.y - .09 * t * jet);
+      off += vec2(slow, fine) * (.04 * smoothstep(.02, .14, t) + .3 * t);
+      float reach = mix(uPipes.w, .168, smoothstep(0.0, .2, t)) * (1.0 - t * .62);
+      float body = reach + (slow * .42 + fine * .24) * (.16 * smoothstep(.02, .14, t) + t) * .7 - length(off) - .1 * t * t;
       float fire = smoothstep(0.0, .07, body);
       if (fire <= 0.0) continue;
-      float heat = clamp(body / .12, 0.0, 1.0) * (1.0 - .72 * t) + .2 * (1.0 - t);
+      float heat = clamp(body / .13, 0.0, 1.0) * (1.0 - .72 * t) + .2 * (1.0 - t);
+      heat = clamp(heat + (slow * 1.1 + fine * 1.5) * smoothstep(.03, .15, t), 0.0, 1.2); // (hot licks run down the jet)
       vec3 hue = mix(vec3(.75, .07, .01), vec3(1.0, .33, .035), smoothstep(.12, .42, heat));
-      hue = mix(hue, vec3(1.0, .74, .26), smoothstep(.4, .72, heat));
-      hue = mix(hue, vec3(1.0, .95, .8), smoothstep(.72, 1.0, heat));
-      // blue where the gas leaves the pipe, still clean
-      hue = mix(vec3(.12, .38, 1.0) * (.7 + heat), hue, smoothstep(.05, .27, t + slow * .16));
+      hue = mix(hue, vec3(1.0, .5, .1), smoothstep(.4, .72, heat));
+      hue = mix(hue, vec3(1.0, .84, .58), smoothstep(.72, 1.0, heat));
+      // blue where the gas leaves the pipe, still clean: only there, for the driving camera sees the first half metre of the jet
+      hue = mix(vec3(.12, .38, 1.0) * (.7 + heat), hue, smoothstep(.0, BLUE_END, t + slow * .05));
       float thick = 1.0 - exp(-fire * step * mix(20.0, 9.0, t));
-      sum += clear * thick * hue * (1.0 + 1.5 * heat);
+      // (only the white core is over 1: a bright orange loses its red to the screen's limit and glows green at night)
+      sum += clear * thick * hue * (.62 + .3 * heat + 1.5 * smoothstep(.72, 1.0, heat));
       clear *= 1.0 - thick * .85;
       if (clear < .03) break;
     }
@@ -115,7 +117,7 @@ export function createExhaustFire(seed = 0) {
   const group = new T.Group(), [wide, tall, long] = FIRE.box;
   const uniforms = { tNoise: { value: noiseTexture() }, uTime: { value: 0 }, uPower: { value: 0 }, uLength: { value: 1 }, uSeed: { value: seed }, uGain: { value: 1.5 },
     uPipes: { value: new T.Vector4() }, uLow: { value: new T.Vector3() }, uHigh: { value: new T.Vector3() } };
-  const box = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader: 'uniform float uGain;\n' + fragmentShader, defines: { STEPS }, transparent: true, depthWrite: false, toneMapped: false,
+  const box = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader: 'uniform float uGain;\n' + fragmentShader, defines: { STEPS, BLUE_END: FIRE.blue.toFixed(3) }, transparent: true, depthWrite: false, toneMapped: false,
     blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor }));
   const pool = new T.Mesh(new T.PlaneGeometry(3.4, 4.4).rotateX(-Math.PI / 2), poolMaterial());
   box.name = 'exhaust-fire'; pool.name = 'exhaust-fire:road';

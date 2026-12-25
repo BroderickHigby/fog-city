@@ -52,3 +52,8 @@ test('the fire leans, turns and flies with the drawn car', () => {
   assert.ok(fire.group.position.distanceTo(body.position) < 1e-6);
   assert.ok(fire.group.quaternion.angleTo(body.quaternion) < 1e-6);
 });
+
+test('the blue at the pipe ends within 25 cm: the driving camera sees little more than half a metre of the jet', () => {
+  assert.ok(FIRE.blue * FIRE.punch < .25, String(FIRE.blue * FIRE.punch));
+  assert.equal(createExhaustFire().box.material.defines.BLUE_END, FIRE.blue.toFixed(3));
+});
