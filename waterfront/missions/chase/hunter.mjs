@@ -52,7 +52,9 @@ export function drive(h, want, track, hands, dt) {
   h.s += h.v * dt; h.d += h.vd * dt;
   track.at(h.s, here);
   const c = Math.cos(here.heading), s = Math.sin(here.heading);
-  h.x = here.x + c * h.d; h.z = here.z + s * h.d;
+  // (the way beside a car that turns on the spot swings round it: whoever is there goes to its new place, it does not jump)
+  const dx = here.x + c * h.d - h.x, dz = here.z + s * h.d - h.z, far = Math.hypot(dx, dz), most = (h.v * 1.3 + 3) * dt, k = far > most ? most / far : 1;
+  h.x += dx * k; h.z += dz * k;
   const turn = angle(here.heading + Math.atan2(h.vd, Math.max(6, h.v)) * 0.8 - h.heading);
   h.heading = angle(h.heading + clamp(turn, -HUNT.turn * dt, HUNT.turn * dt));
   h.steer = clamp(turn * 2, -0.5, 0.5);

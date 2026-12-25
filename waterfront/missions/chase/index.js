@@ -18,6 +18,9 @@ import { BUMP, HONK, SCREECH } from './sounds.mjs';
 /** The models they drive, best first, and the paint. */
 const MODELS = Object.freeze(['utility-suv', 'bay-crossover', 'cargo-van', 'service-van', 'surf-wagon']), PAINT = '#0a0b0d';
 const AMBER = Object.freeze([4.2, 2.1, 0.15]), DARK = Object.freeze([0.35, 0.2, 0.05]);
+/** How heavy one is for the player's car (1,400 kg), and one that is out (kg): a ram shakes it and does not turn it round, and a wreck in
+ *  its way flies off. */
+const HUNTER_KG = 900, WRECK_KG = 350;
 /** Puffs of smoke for all of them, and how long one lives (s). */
 const PUFFS = 26, PUFF_S = 1.5;
 /** A wreck is taken away once it is this far off and unseen, or this far off (m). */
@@ -75,7 +78,7 @@ export function createChase(env, { tell = () => {}, models = MODELS, paint = PAI
     unseen: (x, z) => hiddenFrom(x, z) && !traffic.vehicles.some((o) => !o.gone && !o.taken && Math.hypot(o.state.x - x, o.state.z - z) < 7),
     take(pose, h) {
       for (const id of [...models, null]) {
-        const v = traffic.lend(car, { pose: { x: pose.x, z: pose.z, heading: pose.heading, y: pose.y }, speed: pose.v, drive: (rec, hit, player, tick) => ride(h, rec, hit, player, tick), wants: (o) => id === null || o.model.id === id });
+        const v = traffic.lend(car, { pose: { x: pose.x, z: pose.z, heading: pose.heading, y: pose.y }, speed: pose.v, mass: HUNTER_KG, drive: (rec, hit, player, tick) => ride(h, rec, hit, player, tick), wants: (o) => id === null || o.model.id === id });
         if (!v) continue;
         mine.set(h, { v, was: v.paint });
         v.paint = paint;
@@ -91,7 +94,7 @@ export function createChase(env, { tell = () => {}, models = MODELS, paint = PAI
     if (tick !== last) { last = tick; fresh = true; car = player; track.push(player, DT); }
     if (ended) { goHome(h, v, player, tick); return; }
     pack.tick(h, hit, DT);
-    if (h.mode === 'drive') brush(h, v);
+    if (h.mode === 'drive') brush(h, v); else if (h.gone && v.lent) v.lent.mass = WRECK_KG;
     v.braking = h.mode === 'drive' && h.v < h.was - 0.02; h.was = h.v;
     writeState(h, v.state);
     if (h.mode === 'wreck' || !h.on) maybeGone(h, v, player, tick);
@@ -159,6 +162,7 @@ export function createChase(env, { tell = () => {}, models = MODELS, paint = PAI
       else if (event.type === 'horn') sound.play(HONK, h);
       else if (event.type === 'knock') { sparks(event.x, h.y + 0.7, event.z, event.hard || event.gone ? 26 : 14); sound.play(BUMP, h, { gain: 1.4 }); sound.play(SCREECH, h, { after: 0.05 }); }
       else if (event.type === 'ram') sparks(event.x ?? h.x, h.y + 0.7, event.z ?? h.z, 8);
+      else if (event.type === 'shove') { sparks(event.x, h.y + 0.6, event.z, 14); sound.play(BUMP, h, { gain: 1.3 }); }
       else if (event.type === 'crash') { sparks(h.x, h.y + 0.5, h.z, 26); sound.play(BUMP, h, { gain: 1.6 }); }
       tell(event);
     },

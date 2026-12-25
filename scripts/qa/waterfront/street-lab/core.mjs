@@ -72,8 +72,17 @@ export async function createLab({ read, scene = new T.Scene(), camera = new T.Pe
     return makeRoute({ edges: parts.map((o) => ({ id: o.edge.id, name: o.edge.name, width: o.edge.widthM, lanes: o.edge.lanes, oneway: o.edge.oneway, points: o.points })), districts: [] });
   }
   let rig = null;
-  lab.start = ({ street = null, near: at = null, heading = null, mph = 35, seed: s = 1, metres = 8000, speed = null } = {}) => {
+  /** `pose` { x, z, heading }: the car stands there, and the drive goes on along that street. Else: somewhere on `street`, or `near` a place. */
+  lab.start = ({ street = null, near: at = null, heading = null, pose = null, mph = 35, seed: s = 1, metres = 8000, speed = null } = {}) => {
     const rand = rng(s);
+    if (pose) {
+      const way = traffic.wayAt(pose.x, pose.z, pose.heading, 16), first = way && (exits.get(way.from) ?? []).find((o) => o.edge === way.edge && o.to === way.to);
+      if (!first) throw Error('no street at ' + pose.x + ', ' + pose.z);
+      lab.drive = wander(first, metres, rand); lab.mph = mph;
+      rig = createRig({ world, car: { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed: speed ?? 0 } });
+      lab.car = rig.car; lab.wheel = 0;
+      return lab;
+    }
     const all = [...exits.values()].flat().filter((e) => DRIVE[e.edge.kind] && (exits.get(e.to) ?? []).length > 1 && (!street || e.edge.name === street));
     if (!all.length) throw Error('no such street: ' + street);
     const mid = (e) => e.points[Math.floor(e.points.length / 2)], far = (e) => (at ? Math.hypot(mid(e)[0] - at[0], mid(e)[1] - at[1]) : 0) + (heading === null ? 0 : 200 * Math.abs(angle(outOf(e) - heading)));

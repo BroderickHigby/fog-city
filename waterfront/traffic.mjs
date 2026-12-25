@@ -752,6 +752,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       if (!v.active || Math.hypot(player.x - c.x, player.z - c.z) > 12) continue;
       if (!overlapsVehicleHeight(v, player)) continue;
       v.body = vehicleBody(v);
+      if (v.lent?.mass) v.body.mass = v.lent.mass; // (as heavy as its scene says)
       for (const circle of vehicleCircles(v)) circles.push({ ...circle, body: v.body });
     }
     return circles;
@@ -1079,14 +1080,15 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
    * race may put it off the map, and the player may take its wheel (v.taken): then the scene is over.
    *
    * With `pose` { x, z, heading } and `drive` it stands there, and the scene moves it by itself, each tick: drive(v, hit, player,
-   * tick) writes v.state (`hit`: the contact with the player's car in this tick, or null). (missions/chase: cars that hunt you.)
+   * tick) writes v.state (`hit`: the contact with the player's car in this tick, or null). `mass` (kg): as heavy as this for the player's
+   * car, not as its model is; the scene may change v.lent.mass as it goes. (missions/chase: cars that hunt you.)
    */
-  function lend(player, { path, s, speed = 0, cruise = 10, lane = null, wants = () => true, pose = null, drive = null }) {
+  function lend(player, { path, s, speed = 0, cruise = 10, lane = null, wants = () => true, pose = null, drive = null, mass = 0 }) {
     const away = (v) => v.gone || (!offMap(v) && Math.hypot(v.state.x - player.x, v.state.z - player.z) > RESPAWN_HIDDEN);
     const v = vehicles.find((o) => !o.taken && !o.lent && wants(o) && away(o));
     if (!v) return null;
     if (drive) {
-      v.lent = { cruise: v.cruise, path: null, drive };
+      v.lent = { cruise: v.cruise, path: null, drive, mass };
       Object.assign(v, { gone: false, rules: [], ruleState: {}, deadEnd: false, away: 0, stuck: 0, wait: null, giving: false, blocker: null, hitTime: 0, braking: false, active: false, body: null, rock: null,
         state: { ...makeCar(pose.x, pose.z, pose.heading, pose.y ?? meshGroundHeight(world, pose.x, pose.z)), speed } });
       return v;

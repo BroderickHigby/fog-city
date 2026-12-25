@@ -1,7 +1,7 @@
 // Getaway driver (missions/table.mjs 'getaway'). Somebody in a hoodie runs out of an office, jumps into your cab with a bag of the
 // company's money and shouts "Drive!". Four black cars of the board's own security come after you. No timer, no drop-off, no way to
 // follow: drive as you like and get rid of them. Ram one twice, let it land badly behind your jump, or be out of its sight for five
-// seconds. Each time one of them rams you, money flies out of the window (rules.mjs).
+// seconds. Each time one of them rams you, money flies out of the window, and more of it goes while you stand still (rules.mjs).
 //
 // The hunt itself is missions/chase/; here is what goes with it: the stranger, the look back at the start, the bag, the words.
 //
@@ -19,22 +19,23 @@ const BILLS = Object.freeze(['#8fd694', '#6fbf78', '#c8efc4', '#eaf7e4']);
 
 export function start(m, at) {
   const { env } = m, who = 980000 + Math.floor(env.rand() * 1000);
-  const chase = m.chase({ tell, rules: { total: GAME.cars, held: true, startMin: at.rolling ? 34 : 58, startV: at.rolling ? 0 : 21 } });
+  const chase = m.chase({ tell, rules: { total: GAME.cars, held: true, startMin: at.rolling ? 34 : 58, startV: at.rolling ? 0 : 21, grab: true, catchS: GAME.grabS } });
   // (who: `in` 0 to 1, from the door to the seat; their body is fetched while the start card is up)
   const seat = { id: who, in: at.rolling ? 1 : 0 };
-  let runner = null, over = false, shot = false, bag = GAME.bag, hits = 0, horns = 0, rams = 0, car = null;
+  let runner = null, over = false, shot = false, bag = GAME.bag, by = 'ram', hits = 0, rams = 0, grabs = 0, stood = false, car = null;
   m.signs(chase.pack.cars());
   env.cast.rider(seat);
 
   const out = () => chase.pack.list.filter((h) => !h.on).length;
   function tell(event) {
     if (over) return;
-    if (event.type === 'horn') horns++;
-    else if (event.type === 'knock') hits++;
-    else if (event.type === 'ram') { rams++; bag = Math.max(0, bag - GAME.ram); if (car) bills(car, 16); }
-    const text = shout(event, { out: out(), hits, horns });
+    if (event.type === 'knock') hits++;
+    else if (event.type === 'ram') { rams++; pay(GAME.ram, 'ram', 14); }
+    else if (event.type === 'grab') { grabs++; pay(GAME.grab, 'grab', 40); }
+    const text = shout(event, { out: out(), hits });
     if (text) m.flash(text, event.type === 'ram' ? 0.7 : 1.1);
   }
+  function pay(dollars, how, n) { bag = Math.max(0, bag - dollars); by = how; if (car) bills(car, n); }
   /** Money out of the right rear window. */
   function bills(c, n) {
     const p = beside(c, 0.9, 0.6);
@@ -98,20 +99,22 @@ export function start(m, at) {
       if (seat.in < 1) run(dt, car);
       const how = chase.step(dt, f);
       if (over) return;
-      const end = how === 'free' || how === 'caught' ? how : bag <= 0 ? 'empty' : f.t >= GAME.mostS ? 'range' : null;
+      const end = how === 'free' ? how : bag <= 0 ? 'empty' : f.t >= GAME.mostS ? 'range' : null;
       if (end) {
         over = true;
-        const result = settle({ how: end, bag, seconds: f.t, out: out() });
+        const result = settle({ how: end, by, bag, seconds: f.t, out: out() });
         if (result.won) m.finish(result); else m.fail(result);
         return;
       }
+      // (one bar, and it is the bag. Who stands with one of them near hears it before it costs)
       const caught = chase.pack.caught();
+      if (caught > 0.25 && !stood) { stood = true; m.flash('Go, go, go!', 1.4); } else if (caught <= 0) stood = false;
       m.signs(chase.pack.cars());
-      if (caught > 0.08) { m.bar(1 - caught, { hot: true }); m.live('Go, go, go!'); } else { m.bar(bag / GAME.bag, { hot: bag <= GAME.bag * 0.3 }); m.live('$' + bag); }
+      m.bar(bag / GAME.bag, { hot: bag <= GAME.bag * 0.3 || caught > 0.25 }); m.live('$' + bag);
     },
     draw(dt) { chase.draw(dt); },
     end() { env.shot(null); env.cast.people([]); env.cast.rider(null); },
-    info: () => ({ bag, rams, hits, in: +seat.in.toFixed(2), shot, held: chase.pack.held(), cars: chase.pack.cars(), caught: +chase.pack.caught().toFixed(2), turn: chase.pack.turn()?.phase ?? null,
+    info: () => ({ bag, rams, grabs, hits, in: +seat.in.toFixed(2), shot, held: chase.pack.held(), cars: chase.pack.cars(), caught: +chase.pack.caught().toFixed(2), turn: chase.pack.turn()?.phase ?? null,
       hunters: chase.pack.list.map((h) => ({ on: h.on, how: h.how ?? null, mode: h.mode, gap: +(chase.track.car() - h.s).toFixed(1), d: +h.d.toFixed(1), v: +h.v.toFixed(1), hits: h.hits })) }),
   };
 }

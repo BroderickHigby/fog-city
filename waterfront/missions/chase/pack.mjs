@@ -28,8 +28,9 @@ export const PACK = Object.freeze({
   steer: 1.5, knock: 2.4, hard: 6, hits: 2,
   /** Seen: so near (m) with nothing between. Out of sight for so long (s): that one has lost you. */
   sightM: 120, blindS: 5,
-  /** Caught: one so near (m) while the player's car is slower than this (m/s), for so long (s). */
-  catchM: 9, slow: 2.6, catchS: 4,
+  /** Caught: one so near (m) while the player's car is slower than this (m/s), for so long (s). With `grab` that is not the end: it
+   *  tells of a 'grab' each time, and the mission says what it costs. */
+  catchM: 9, slow: 2.6, catchS: 4, grab: false,
   /** A jump of the player's of at least so long (s) in the air is a trap for the nearest car behind within this (m). */
   jumpS: 0.4, trapM: 75,
   /** In a street narrower than this they crawl (m/s): too wide for an alley. */
@@ -41,7 +42,7 @@ export const PACK = Object.freeze({
  *          people ahead of it allow), room(x, z) (nothing stands there), unseen(x, z) (the player cannot see that place),
  *          street(x, z, heading) (the street's heading there, or null),
  *          take(pose, hunter) -> a borrowed car or null, leave(hunter, how) }
- * tell(event): { type: 'start' | 'horn' | 'ram' | 'knock' | 'out' | 'lost' | 'crash' | 'caught', hunter, ... }
+ * tell(event): { type: 'start' | 'horn' | 'ram' | 'knock' | 'shove' | 'out' | 'lost' | 'crash' | 'jump' | 'grab' | 'free' | 'caught', hunter, ... }
  */
 export function createPack({ track, hands, tell = () => {}, rand = Math.random, rules = {} }) {
   const P = { ...PACK, ...rules }, list = []; // (all that have come so far)
@@ -103,7 +104,7 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
     if (!h.on || h.mode !== 'drive' || narrow || player.speed < 4) { done(); return; }
     if ((turn.look -= dt) <= 0) { turn.look = 0.2; if (!room(side)) { done(); return; } }
     if (turn.phase === 'close') {
-      if (Math.abs(track.car() + P.leadM - h.s) < 2.2 && Math.abs(h.d - side * P.sideM) < 0.5) { phase('horn'); tell({ type: 'horn', hunter: h }); }
+      if (Math.abs(track.car() + P.leadM - h.s) < 2.2 && Math.abs(h.d - side * P.sideM) < 0.5) { phase('horn'); tell({ type: 'horn', hunter: h, side }); }
       else if (turn.all > P.turnS) done();
     } else if (turn.phase === 'horn') { if (turn.t >= P.hornS) phase('ram'); }
     else if (turn.phase === 'ram') { if (turn.t >= P.ramS || turn.met) { turn.met = false; turn.rams++; phase('back'); } }
@@ -171,9 +172,19 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
     if (gone) out(h, 'knock');
   }
 
+  /** One that slides about or is out, and the player runs into it: it flies off, to the side it is on. */
+  function shoved(h) {
+    const dx = h.x - player.x, dz = h.z - player.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d;
+    const closing = (player.vx - h.vx) * ux + (player.vz - h.vz) * uz;
+    if (closing < 1.5) return;
+    const c = Math.cos(player.heading), s = Math.sin(player.heading), side = Math.sign(dx * c + dz * s) || 1, push = Math.min(15, 1.5 + closing * 0.8), hard = closing > 10;
+    loose(h, { vx: player.vx * 0.3 + ux * push + c * side * push * 0.7, vz: player.vz * 0.3 + uz * push + s * side * push * 0.7, spin: side * (1.4 + closing * 0.16), over: hard ? side * 5 : 0, hop: hard ? 2.6 : 0 });
+    tell({ type: 'shove', hunter: h, power: closing, x: h.x - ux, z: h.z - uz });
+  }
+
   // ---------------------------------------------------------------- a tick of one car
   function tick(h, hit, dt) {
-    if (hit) met(h, hit);
+    if (hit) { if (h.mode === 'drive') met(h, hit); else shoved(h); }
     if (h.mode === 'drive') {
       const w = wish(h), flew = drive(h, w, track, hands, dt);
       if (h.trap !== undefined && h.s > h.trap) {
@@ -238,9 +249,9 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
     if (list.length < P.total && active().length < many && (wait -= dt) <= 0 && !come()) wait = 0.5;
     if (held) return null;
     // caught?
-    const near = active().some((h) => h.mode === 'drive' && Math.hypot(h.x - car.x, h.z - car.z) < P.catchM);
+    const near = active().find((h) => h.mode === 'drive' && Math.hypot(h.x - car.x, h.z - car.z) < P.catchM);
     caught = clamp(caught + (near && Math.abs(car.speed) < P.slow ? dt : -dt * 0.6), 0, P.catchS);
-    if (caught >= P.catchS) over = 'caught';
+    if (caught >= P.catchS) { if (P.grab) { caught = 0; tell({ type: 'grab', hunter: near ?? active()[0] ?? null }); } else over = 'caught'; }
     else if (list.length >= P.total && !active().length) over = 'free';
     if (over) tell({ type: over });
     return over;
