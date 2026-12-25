@@ -7,8 +7,8 @@
 // (how long a message stays) run on sim ticks, like the rest of flow.
 import { addStyle, count, el } from '../loops/ui.js';
 
-/** How long things stay, in sim ticks: an end message, a move's first-time hint, the "flow is off" message. */
-export const VIEW = Object.freeze({ result: 150, teach: 330, off: 210 });
+/** How long things stay, in sim ticks: an end message, a move's name on a phone the first time, "Watch out for people". */
+export const VIEW = Object.freeze({ result: 150, first: 330, off: 210 });
 
 const BAR_STEPS = 40;
 const BAR = Array.from({ length: BAR_STEPS + 1 }, (_, k) => 'scaleX(' + (k / BAR_STEPS).toFixed(3) + ')');
@@ -28,8 +28,6 @@ const CSS = `
 #flow-chain.held .fl-bar i{background:#96f3d1}
 #flow-chain .fl-move{margin-top:7px;color:#96f3d1;font-weight:600;white-space:nowrap}
 #flow-chain .fl-move span{margin-left:6px;color:#d9e0dc;font-weight:500;font-variant-numeric:tabular-nums}
-#flow-chain .fl-how{display:none;margin-top:2px;max-width:236px;color:#a9b6b3;font-size:12px}
-#flow-chain.teach .fl-how:not(:empty){display:block}
 #flow-chain .fl-msg b{display:block;font:800 20px/1.15 system-ui,sans-serif;white-space:nowrap}
 #flow-chain .fl-msg span{display:block;margin-top:3px;color:#a9b6b3;font-size:12px}
 #flow-chain .fl-msg span:empty{display:none}
@@ -53,8 +51,7 @@ const CSS = `
   #flow-chain .fl-pts small{display:none}
   #flow-chain .fl-bar{height:3px;margin-top:6px}
   #flow-chain .fl-move{display:none;margin-top:5px}
-  #flow-chain.teach .fl-move{display:block}
-  #flow-chain.teach .fl-how:not(:empty){display:none}
+  #flow-chain.first .fl-move{display:block}
   #flow-chain .fl-msg b{font-size:15px}
   #flow-chain[data-state=off] .fl-msg b{font-size:13px}
   #flow-chain .fl-msg span{font-size:11px}
@@ -69,10 +66,9 @@ export function createFlowView(hud) {
   const bar = el('i');
   const moveName = el('b'), moveGain = el('span');
   const move = el('div', { class: 'fl-move' }, moveName, moveGain);
-  const how = el('div', { class: 'fl-how' });
   const live = el('div', { class: 'fl-live' },
     el('div', { class: 'fl-top' }, mult, el('span', { class: 'fl-pts' }, pts, el('small', { text: 'pts' }))),
-    el('div', { class: 'fl-bar' }, bar), move, how);
+    el('div', { class: 'fl-bar' }, bar), move);
   const msgTitle = el('b'), msgSub = el('span');
   const msg = el('div', { class: 'fl-msg' }, msgTitle, msgSub);
   // (the notes say what matters aloud; this card changes too often to be read out)
@@ -80,7 +76,7 @@ export function createFlowView(hud) {
   hud.slot('right', node);
 
   let state = '', shownMult = 0, shownPts = -1, shownBar = -1, shownHeld = false;
-  let msgLeft = 0, teachLeft = 0, teaching = false, popFlip = false, moveFlip = false;
+  let msgLeft = 0, firstLeft = 0, isFirst = false, popFlip = false, moveFlip = false;
 
   function set(next) {
     if (next === state) return;
@@ -88,10 +84,10 @@ export function createFlowView(hud) {
     if (next) node.dataset.state = next;
     node.hidden = !next;
   }
-  function teach(on) {
-    if (on === teaching) return;
-    teaching = on;
-    node.classList.toggle('teach', on);
+  function mark(on) {
+    if (on === isFirst) return;
+    isFirst = on;
+    node.classList.toggle('first', on);
   }
 
   return {
@@ -105,7 +101,7 @@ export function createFlowView(hud) {
         const k = chain.window > 0 ? Math.max(0, Math.min(BAR_STEPS, Math.ceil(chain.left / chain.window * BAR_STEPS))) : 0;
         if (k !== shownBar) { shownBar = k; bar.style.transform = BAR[k]; }
         if (held !== shownHeld) { shownHeld = held; node.classList.toggle('held', held); }
-        if (teachLeft > 0 && (teachLeft -= ticks) <= 0) teach(false);
+        if (firstLeft > 0 && (firstLeft -= ticks) <= 0) mark(false);
         return;
       }
       if (state === 'live') set('');
@@ -113,9 +109,9 @@ export function createFlowView(hud) {
     },
     /**
      * A move happened: its label, the points it added, whether the multiplier rose with it. `first`: the label
-     * was never shown before (it stays readable, on a phone too); `hint`: one line on how the move is done.
+     * was never shown before (a phone shows it then).
      */
-    move(label, gain, stepped, first = false, hint = '') {
+    move(label, gain, stepped, first = false) {
       moveName.textContent = label;
       moveGain.textContent = '+' + count(gain);
       move.classList.remove(moveFlip ? 'ma' : 'mb');
@@ -126,20 +122,19 @@ export function createFlowView(hud) {
         popFlip = !popFlip;
         mult.classList.add(popFlip ? 'pa' : 'pb');
       }
-      how.textContent = hint;
-      teach(first);
-      teachLeft = first ? VIEW.teach : 0;
+      mark(first);
+      firstLeft = first ? VIEW.first : 0;
     },
     /** The chain ended, or flow went off: `kind` 'bank', 'bust' or 'off', a title, a quiet second line, for `ticks`. */
     message(kind, title, sub = '', ticks = VIEW.result) {
       msgTitle.textContent = title;
       msgSub.textContent = sub;
       msgLeft = ticks;
-      teach(false); teachLeft = 0;
+      mark(false); firstLeft = 0;
       set(kind);
     },
     /** Take the card away now (a shift's own panel is about to stand here). */
-    clear() { set(''); msgLeft = 0; teach(false); teachLeft = 0; },
-    info: () => ({ shown: Boolean(state), state, multiplier: mult.textContent, points: pts.textContent, move: moveName.textContent, gain: moveGain.textContent, bar: shownBar / BAR_STEPS, held: shownHeld, teaching, title: msgTitle.textContent, sub: msgSub.textContent }),
+    clear() { set(''); msgLeft = 0; mark(false); firstLeft = 0; },
+    info: () => ({ shown: Boolean(state), state, multiplier: mult.textContent, points: pts.textContent, move: moveName.textContent, gain: moveGain.textContent, bar: shownBar / BAR_STEPS, held: shownHeld, first: isFirst, title: msgTitle.textContent, sub: msgSub.textContent }),
   };
 }

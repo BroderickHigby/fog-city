@@ -10,6 +10,7 @@ import { unstick } from '../kerb-physics.mjs';
 import { BRISK_TOUR, QUICK_NOS, QUICK_ROAD } from './tune.mjs';
 
 import { CAR } from '../../src/sim/car.ts';
+import { ROOF_STEP_M, surfaceHeight } from '../../src/sim/world.ts';
 
 const IDLE = Object.freeze({ throttle: 0, steer: 0, brake: 0, actions: 0 });
 /** A contact's body is heavy (a car, a post) when it changes the car's velocity by this share of the closing speed. */
@@ -84,6 +85,9 @@ export function holdStanding(car, input, limits, traction, dt) {
   return { ...car, lateral: Math.sign(car.lateral) * Math.max(0, Math.abs(car.lateral) - less) };
 }
 
+/** The player's car slides past a corner it catches by at most this much sideways, m (reference-driving.ts `slip`): a third of its width. */
+const SLIP_M = .6;
+
 /**
  * The car and its springs one tick on: the sim's car step with these limits, then soft-ground
  * drag and the suspension. Returns { car, suspension, advanced } (`advanced`: the sim's car
@@ -91,15 +95,19 @@ export function holdStanding(car, input, limits, traction, dt) {
  * The crash (suspension.mjs TUMBLE): a big hit this tick starts a tumble; while the car tumbles
  * the controls do nothing (the tyres hold nothing either: the suspension gives them no load).
  */
-export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false, rideSurface = undefined }) {
+export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false, wild = player, rideSurface = undefined }) {
   // (`player`: the car the player drives. In a race too it takes a car hit as its own change of speed and rights
   // itself where it lies, as outside a race (owner, 2026-12-04: "we shouldn't be so quick to press reset if you hit
   // a car"); the rivals keep the closing speed and the put-back on the course line.)
+  // (`wild`: that car slips past corners, flies crooked, lands heavy and rolls as a whole body. The small phone race turns
+  // it off: it throws its cars by itself.)
   const raceRules = Boolean(limits?.race) && !player;
   const before = car;
   const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
-  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, limits, rideSurface), controls, limits, suspension.traction, dt);
-  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before);
+  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, wild && limits ? { ...limits, slip: SLIP_M } : limits, rideSurface), controls, limits, suspension.traction, dt);
+  // (the ground itself, for the flight, the landing and a rollover: a truck's ramp too)
+  const ground = (x, z) => { const h = surfaceHeight(world, x, z, car.y + ROOF_STEP_M); return rideSurface ? rideSurface({ h, slopeF: 0, slopeR: 0 }, x, z, car.heading, car.y).h : h; };
+  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, player && !wild ? null : { ground, player: wild, closed: Boolean(dimensions) });
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);
   let springs = crashed(next.suspension, before, advanced, contacts, raceRules);

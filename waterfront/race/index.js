@@ -59,8 +59,8 @@ import { signedDollars } from '../taximeter.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from './pause.mjs';
 import { settleFinish } from './settle.mjs';
 import { createOpeningPrize } from './opening-prize.mjs';
-import { createMoves, stepMoves, settleMoves, moveText, moveRows, photoFinish } from './moves.mjs';
-import { gapRows, orderWindow } from './result-rows.mjs';
+import { createMoves, stepMoves, settleMoves, moveText, photoFinish } from './moves.mjs';
+import { orderWindow, resultCardRows } from './result-rows.mjs';
 import { BODY, createLoose, letGo, place as placeCar, poseOf, looseItem, isOut } from './loose-cars.mjs';
 import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
@@ -391,6 +391,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     spunNow = []; touchedRival = false; boostFired = null;
   }
   function gain(units, source) { car3 = { ...car3, boost: gainBoost(car3.boost, units, source) }; }
+  // The boost's own fire, speed lines and kick of the camera for a moment outside a race, with nothing in the meter
+  // (a mission pushes the car: main.js act.boost). flare: { t: s since it began, until: s }.
+  let flare = null;
+  const shownBoost = (b) => (flare && !tuneOn ? { ...b, t: flare.t, fresh: true } : b);
 
   function ensureView() {
     if (view || loading) return loading;
@@ -433,8 +437,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   function say(who, text) {
     const ticks = Math.round((2.6 + text.length * 0.045) * HZ);
-    caption = { who, text, until: state.tick + ticks };
-    story.said(who, text, state.tick);
+    // (few words on the screen: a line that is heard is not written there too)
+    caption = { who, text, until: state.tick + ticks, heard: story.said(who, text, state.tick) };
   }
   /** A line of the race story's script for an event (story.js), said when the voice queue allows. */
   function tell(trigger, hit = null) { const t = story.line(trigger, state.tick, state.tick, { cab: body?.cab?.() ?? true, hit }); if (t) say('Dax', t); }
@@ -721,7 +725,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     pendingHorn = false;
     speeds[state.tick % HZ] = Math.hypot(car.speed, car.lateral ?? 0);
     // (the player's car met a wall or a car on the last step: sparks off the side that went into it)
-    if (!walker && car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = { side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1, speed: car.impactSpeed, ...hitBetween(prevCar, car), tick: state.tick };
+    // (impactSpeed stays from the first touch: a car that then slides sparks by its speed, one held still against a wall not at all)
+    const freshHit = car.hits !== prevCar?.hits, sliding = Math.hypot(car.speed, car.lateral ?? 0);
+    const sparking = freshHit ? car.impactSpeed ?? 0 : sliding > 3 ? Math.min(car.impactSpeed ?? 0, sliding * .3) : 0;
+    if (!walker && car.sinceContact === 0 && sparking > 1) lastHit = { side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1, speed: sparking, ...hitBetween(prevCar, car), tick: state.tick };
     if (!walker && state.phase === 'racing' && car.sinceContact === 0 && (car.impactSpeed ?? 0) > 6) tell('youCrash', nearBodies().some((q) => Math.hypot(q.x - car.x, q.z - car.z) < 5.5) ? 'car' : null);
     prevLateral = car.lateral ?? 0;
     prevCar = walker ? null : car;
@@ -1001,7 +1008,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     pickupsView.update(dt, raceVisible && !trailerQuiet, (id) => pickups.ready[id] <= state.tick);
     waypoints.update(dt, { racing: !trailerQuiet && (state.phase === 'racing' || state.phase === 'countdown'), s: you.best, best: you.best, car: rendered,
       speed: rendered ? Math.hypot(rendered.speed ?? 0, rendered.lateral ?? 0) : 0 });
-    const b = meterNow(), driven = tuneOn || streetOn;
+    if (flare && (flare.t += dt) > flare.until) flare = null;
+    const b = shownBoost(meterNow()), driven = tuneOn || streetOn;
     const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;
     if (hit) lastHit = null;
     // (the player's paint keeps the mark of a hit until the car is put somewhere else)
@@ -1184,17 +1192,16 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         : won ? 'You beat Dax: he pays $1,000.' : 'Dax beat you: you owe him $1,000.'));
       el('race-card').classList.add('result');
       const lines = el('race-card-lines');
-      const want = [['Time', raceClock(state.raceTicks / HZ)], ...gapRows(state.gapM, rematch), ...bestRows(fieldResult?.best, raceClock),
-        ['Drift', car3.drift.total.toFixed(1) + ' s' + (car3.drift.best ? ' · best level ' + car3.drift.best : '')],
-        ['Boost', (pickups.taken.player ?? 0) + ' cells · ' + car3.boost.bursts + ' bursts'], ...moveRows(moves.stats),
-        ...(rematch ? [['Race', 'Rematch · no stake']] : ladder ? [['Prize', (fieldResult.prize >= 0 ? '+' : '−') + dollars(fieldResult.prize)]]
-          : [['Race', (won ? '+' : '−') + '$1,000'], ...story.resultRows(), ['Purse', fieldResult?.purse ? '+$' + (fieldResult.purse / 100).toFixed(0) : '$0']]), ['Balance', signedDollars(cents)],
-        // (the order they finished in: a big field's leaders and the cars round the player)
-        // (a car not yet in when the race ended: its gap to the winner, from its counted metre)
-        ...(fieldResult ? orderWindow(fieldResult.order.map((key) => ({ key, player: key === 'player' })), { top: 5 }).map(({ key: k, place }) => { const c = fieldResult.cars.get(k), g = fieldResult.rows.get(k)?.gapS;
-          return [place + '. ' + c.name, c.out ? 'out' : c.at !== null ? raceClock(c.at) : g !== null && g !== undefined ? '+' + g.toFixed(1) + ' s' : 'not in']; }) : []),
+      const want = resultCardRows({
+        money: rematch ? [['Race', 'Rematch · no stake']] : ladder ? [['Prize', (fieldResult.prize >= 0 ? '+' : '−') + dollars(fieldResult.prize)]]
+          : [['Race', (won ? '+' : '−') + '$1,000'], ...story.resultRows(), ...(fieldResult?.purse ? [['Purse', '+$' + (fieldResult.purse / 100).toFixed(0)]] : [])],
+        balance: signedDollars(cents), time: raceClock(state.raceTicks / HZ), best: bestRows(fieldResult?.best, raceClock),
+        // (the order they finished in: the winner and the cars round the player; a car not yet in when the race ended: its
+        // gap to the winner, from its counted metre)
+        order: fieldResult ? orderWindow(fieldResult.order.map((key) => ({ key, player: key === 'player' })), { top: 1, around: 1, all: 3 }).map(({ key: k, place }) => { const c = fieldResult.cars.get(k), g = fieldResult.rows.get(k)?.gapS;
+          return [place + '. ' + c.name, c.out ? 'out' : c.at !== null ? raceClock(c.at) : g !== null && g !== undefined ? '+' + g.toFixed(1) + ' s' : 'not in']; }) : [],
         // (waterfront/progress: the rivals' lines, a rematch offer, "Stock car" on a board run)
-        ...(progress()?.cardRows?.() ?? [])];
+        news: progress()?.cardRows?.() ?? [] });
       const text = want.map((w) => w.join(' ')).join('|');
       if (lines.dataset.text !== text) {
         lines.dataset.text = text;
@@ -1212,9 +1219,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     show('race-next', Boolean(next));
     if (next) setText('race-next', 'Next: Level ' + next.level + ' · ' + next.name);
     const capOn = Boolean(caption && tk < caption.until);
-    show('race-caption', capOn);
-    if (capOn) {
-      const box = el('race-caption');
+    const box = el('race-caption');
+    show('race-caption', capOn && !caption.heard);
+    if (box) box.dataset.air = capOn && caption.heard ? '1' : '';
+    if (capOn && !caption.heard) {
       const key = caption.who + '|' + caption.text;
       if (box.dataset.key !== key) {
         box.dataset.key = key;
@@ -1229,7 +1237,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // A tap can start the countdown before the first physics tick reads the controls.
     const touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches), onPad = !touch && startHint.device() === 'pad';
     if (countInDigit(pause)) return 'Get ready';
-    if (state.tick < refused) return 'Finish the race first';
+    if (state.tick < refused) return 'To leave the race: Menu, Leave race';
     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
     if (state.phase === 'grid' && arrival && !arrival.done) return (levelNow() && !rematch ? prizeLine(levelNow()) : 'Race Dax for ' + START.stake) + ' · here he comes';
@@ -1240,7 +1248,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : levelNow() ? prizeLine(levelNow()) : START.stake + ' on it') + ' · ' + (onPad ? 'RT gas · LT brake · B drift · A boost · D-pad ↑ reset' : touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
     if (state.phase === 'offered') return 'Honk again to race Dax (' + (onPad ? 'R3' : 'H') + ') · ' + Math.ceil((TIMING.offer - state.t) / HZ) + ' s';
     if (state.phase === 'result') return onPad ? (onward ? null : 'A for a rematch') : 'Honk for a rematch (H)';
-    if ((onPad || !touchKeys) && noticeOpen(state, lastBlocked)) return 'Honk to race Dax (' + (onPad ? 'R3' : 'H') + ')';
+    // (Dax's own call is heard, not written: the Start race button is on the screen all the time)
     return null;
   }
 
@@ -1388,12 +1396,16 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (state.tick >= graceUntil) return obstacles;
       return obstacles.filter((c) => c.person || !c.body || c.body.breakSpeed !== undefined);
     },
+    /** Outside a race: the look of a boost (fire, speed lines, the camera's kick) for the next `s` seconds. */
+    flare(s) { flare = { t: flare?.t ?? 0, until: (flare?.t ?? 0) + s }; },
     /** M3: this tick's race tune for the car step (see drive). */
     drive,
     streetNos,
     /** The player's NOS now, in a race and outside one (the sound reads it): `t` s into the burst, `fresh`: it began with the hard push; `bursts` and `empties` count up. */
     nos() { const b = meterNow(); return { firing: firing(b), t: Math.max(0, b.t), fresh: b.fresh, bursts: car3.boost.bursts + street.bursts, empties, units: b.units }; },
     /** Item 6: the drawn body of the player's race car leans out of a drift (main.js, before it is drawn). */
+    /** The end of a jump (touchdown.mjs): its dust and sparks, and whether the player asked for less motion. */
+    thump: (c, strength, wet) => fx.thump(c, strength, wet), calm: fx.reduced,
     lean: (susp, dt) => (tuneOn ? fx.lean(susp, car3.drift, dt) : susp),
     /**
      * Dax's car for the player's car and the walker: his contact circles, each carrying his body

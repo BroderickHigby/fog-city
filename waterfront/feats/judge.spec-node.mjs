@@ -255,16 +255,17 @@ test('districts: at the wheel in 20, and in every one', () => {
   assert.ok(r.done.has('city-districts-20') && r.done.has('city-districts-all'));
 });
 
-test('the events: fares, a fog fare, every weather, a long fare, a clean shift', () => {
+test('the events: fares, a fog fare, every weather, a mile in one shift, a clean shift', () => {
   const r = rig();
   r.place(0, 0, 10); r.go([[0, 0], [100, 0]]);
   r.event('fare', { mode: 'ride_along', metres: 9000 });
   assert.equal(r.rec.n.fares, 0, 'the game drove that one');
   r.facts.shift = true; r.step(5);
+  r.event('fare', { mode: 'drive', metres: 600 });
+  assert.ok(!r.done.has('cab-long'), 'not a mile yet');
   for (const w of WEATHERS) { r.facts.weather = w; r.event('fare', { mode: 'drive', metres: 900 }); }
   assert.ok(r.done.has('sky-fog-fare') && r.done.has('sky-all-weather'));
   assert.ok(r.done.has('cab-clean-shift'), 'six fares, no scrape');
-  r.event('fare', { mode: 'drive', metres: 5200 });
   assert.ok(r.done.has('cab-long'));
   while (r.rec.n.fares < 10) r.event('fare', { mode: 'drive', metres: 900 });
   assert.ok(r.done.has('cab-10') && !r.done.has('cab-50'));

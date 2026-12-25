@@ -23,7 +23,8 @@ import { createPuffs } from './puffs.js';
 import { createWildSound } from './sounds.mjs';
 import { createWildLayer } from './layer.js';
 import { WILD, wildById } from './table.mjs';
-import { circleBlockedBand, groundWater } from '../../src/sim/world.ts';
+import { createHands, newPlayer, readPlayer } from './hands.js';
+import { circleBlockedBand } from '../../src/sim/world.ts';
 
 /** An animal further than its wake distance by this share more is given back its place but not drawn. */
 const FAR = 1.25;
@@ -36,23 +37,7 @@ export function attachWild(ctx) {
   const wake = (globalThis.location && ctx.params?.get('quality') === 'low') ? 0.6 : 1;
   const puffs = createPuffs(ctx.scene, wake < 1 ? 80 : 150);
   const sound = createWildSound(() => { const a = ctx.audio?.(); return a ? { context: a.context, output: a.output, audible: a.audible } : null; });
-  // (a page has one id of its own, so a line of the wallet is never paid twice and never taken for an old one)
-  const page = Date.now().toString(36);
-  const player = { x: 0, z: 0, y: 0, heading: 0, speed: 0, up: false, car: false, free: false };
-  const hands = {
-    scene: ctx.scene, camera: ctx.camera, puffs, sound, roads: ctx.roads,
-    floor: (x, z) => ctx.ground(x, z) + 0.08,
-    // (no room for something as big as a truck: a building from the knee up, or open water)
-    blocked: (x, z) => { const h = ctx.ground(x, z); return circleBlockedBand(ctx.world, x, z, 2, h + 0.5, h + 5) || Boolean(groundWater(ctx.world, x, z)); },
-    // (what stands around a point, people too: circles)
-    near: (x, z) => ctx.act?.near?.({ x, y: ctx.ground(x, z), z }) ?? [],
-    people: (x, z) => (ctx.act?.near?.({ x, y: ctx.ground(x, z), z }) ?? []).some((o) => o.person && Math.hypot(o.x - x, o.z - z) < 14),
-    push: (p) => ctx.act?.push?.(p),
-    kick: (k) => ctx.act?.kick?.(k), jolt: (a) => ctx.act?.jolt?.(a),
-    ear: () => player,
-    say: (n) => { try { ctx.notes?.note?.({ kind: 'wild', label: 'Wild', glyph: '!', ms: 3200, ...n }); } catch { /* the notes are optional */ } },
-    pay: (id, dollars) => { try { Promise.resolve(ctx.meter?.adjust?.('happening:wild-' + page + '-' + id, Math.round(dollars * 100))).catch(() => {}); ctx.emit?.('wild', { id, dollars }); } catch { /* the wallet keeps its own errors */ } },
-  };
+  const player = newPlayer(), hands = createHands(ctx, { puffs, sound, player });
   const live = new Map(); // id -> { row, state: 'loading' | 'on' | 'failed', it, again }
   let went = !wildById(asked), layerAdded = false, nextTry = 0, t = 0;
 
@@ -78,9 +63,7 @@ export function attachWild(ctx) {
       try { const add = globalThis.__fogPlayground?.addMapLayer; if (typeof add === 'function') { add(layer); layerAdded = true; } } catch (error) { console.warn('[wild] map layer', error); layerAdded = true; }
     }
     if (!went && state.driving && !state.hold) went = go(asked) || t > 30;
-    player.x = body.x; player.z = body.z; player.y = body.y ?? 0; player.heading = body.heading ?? 0; player.speed = w ? 0 : g.car.speed ?? 0;
-    player.up = !w && g.car.grounded === false;
-    player.car = !w && state.driving; player.free = (state.roam || (state.onFoot && !state.fare)) && !state.quiet && !state.menu && !g.autopilot && !g.tram && !document.body.classList.contains('mission-live');
+    readPlayer(player, f);
     const dt = Math.min(0.25, f.ticks / 60);
     for (const row of WILD) {
       const d = Math.hypot(row.x - body.x, row.z - body.z), l = live.get(row.id);

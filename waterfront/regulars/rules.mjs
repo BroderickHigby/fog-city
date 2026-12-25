@@ -25,6 +25,8 @@ export const TUNE = Object.freeze({
   /** The first regular of a record, by the plain fares it has seen: 0, 1, 2 or more. */
   firstOdds: Object.freeze([0.5, 0.5, 1]),
   aloneGap: 4,
+  /** The shortest ride (m) a regular takes: four lines and a question need about 25 seconds. */
+  shortest: 500,
   askAfter: 270,
   pause: 75,
   askShare: 0.3,
@@ -78,13 +80,14 @@ export function openCast(states) {
  * The regular who rides this fare, or { id: null, why }.
  * facts: { tripId, driven (the player drives: not Ride along, not the autopilot), firstFare (a new player's very
  * first fare), gap (plain fares since the last regular, or since the record began), met (a regular has ridden
- * before), last (the last regular's id), open (openCast()), forced (a test's next(id)) }.
+ * before), metres (from the pickup to the drop-off), last (the last regular's id), open (openCast()), forced (a test's next(id)) }.
  */
-export function chooseRegular({ tripId = null, driven = true, firstFare = false, gap = 0, met = false, last = null, open = [], forced = null } = {}) {
+export function chooseRegular({ tripId = null, driven = true, firstFare = false, gap = 0, met = false, last = null, open = [], forced = null, metres = Infinity } = {}) {
   if (!tripId) return { id: null, why: 'no trip' };
   if (!driven) return { id: null, why: 'the game drives' };
   if (forced) return open.some((o) => o.id === forced) ? { id: forced, why: 'asked for' } : { id: null, why: 'no story open for ' + forced };
   if (firstFare) return { id: null, why: 'first fare' };
+  if (metres < TUNE.shortest) return { id: null, why: 'a short ride' };
   if (!open.length) return { id: null, why: 'no story open' };
   const g = Math.max(0, Math.floor(gap) || 0);
   const odds = met ? TUNE.odds[Math.min(g, TUNE.odds.length - 1)] : TUNE.firstOdds[Math.min(g, TUNE.firstOdds.length - 1)];

@@ -34,11 +34,12 @@
 //               price (dough: $ a slice) or utilization (bricks: %, the run's mean))
 //   mixer       { id, title, escaped, cornered, seconds, cents, xp }              mixer/, a slip out of the foggy mixer, at its end
 //               (also spotted, unseen, clean, how 'escaped' | 'caught' | 'late' | 'left', clock, weather, first)
+//   mission     { id, name, won, stars (0 to 3), cents, seconds, first, xp }      missions/, a mission at its end, won or lost
 // A module may add a type of its own; add it to this list so the next reader finds it.
 
 /** The event types the game emits today (documentation and a guard for tests). */
 export const GAME_EVENTS = Object.freeze(['fare', 'race', 'challenge', 'postcard', 'daily', 'flow', 'street', 'district', 'relic', 'gig', 'rank', 'request', 'happening', 'feat',
-  'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer']);
+  'regular', 'lost', 'grip', 'viewer', 'angel', 'coldchain', 'mixer', 'mission']);
 
 const KEEP = 60;
 

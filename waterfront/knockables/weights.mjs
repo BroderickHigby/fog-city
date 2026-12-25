@@ -19,6 +19,11 @@ const row = (kg, size, low = 0.45) => Object.freeze({ kg, size: Object.freeze(si
 export const WEIGHTS = Object.freeze({
   // Street furniture (street-furniture-kit, street-furniture-layer)
   'litter-bin': row(45, [0.62, 1.02, 0.62], 0.42),
+  // (what falls out of a struck bin: knocks.mjs spillOf, drawn by spill-view.js)
+  'spill-bag': row(1.6, [0.34, 0.26, 0.3], 0.4),
+  'spill-cup': row(0.02, [0.09, 0.13, 0.09], 0.5),
+  'spill-box': row(0.12, [0.3, 0.06, 0.3], 0.5),
+  'spill-paper': row(0.03, [0.14, 0.11, 0.12], 0.5),
   bench: row(70, [1.83, 0.84, 0.66], 0.45),
   'bench-city': row(65, [1.6, 0.84, 0.66], 0.45),
   'bench-promenade': row(90, [2.2, 0.84, 0.7], 0.45),
@@ -28,6 +33,10 @@ export const WEIGHTS = Object.freeze({
   'bike-rack-u': row(30, [0.8, 0.92, 0.1], 0.5),
   'bike-rack-ring': row(15, [0.45, 0.92, 0.1], 0.5),
   cone: row(3.6, [0.36, 0.72, 0.36], 0.25),
+  // A small delivery robot of the street events, about 30 lb, its battery low between the wheels (street-events/actors/robots.js)
+  'street-robot': row(14, [0.62, 0.78, 0.72], 0.38),
+  // The same robot in a 7 ft bowling pin costume of foam, its weight in the belly: struck at the foot it goes over the hood (actors/pins.js)
+  'street-pin': row(16, [0.8, 2.13, 0.8], 0.42),
   // Cafe patios (patio-layer)
   'bistro-set': row(45, [1.7, 0.87, 0.61], 0.5),
   'cafe-set': row(55, [1.65, 0.84, 1.65], 0.5),

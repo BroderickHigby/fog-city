@@ -106,7 +106,8 @@ export function createRecord(storage = null) {
         if (result.cents > 0) { s.cents += Math.min(PAY.most, result.cents); owe(result.id, Math.min(PAY.most, result.cents)); }
         else r.judged.push(result.id);
       } else {
-        s.lost++;
+        // (only spoiled cargo is lost; a run that the player let go counts for nothing)
+        if (result.why === 'ruined') s.lost++;
         r.judged.push(result.id);
       }
       if (r.judged.length > KEEP_JUDGED) r.judged.splice(0, r.judged.length - KEEP_JUDGED);
