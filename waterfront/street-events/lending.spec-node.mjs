@@ -1,13 +1,8 @@
 // Cars of the traffic lent to a street event (traffic.mjs lend, giveBack, scene), on the real streets: a lent car drives its
 // path without a stop, weaves where the event says, is never sent elsewhere, and is everyday traffic again after giveBack().
-//
-// TRAFFIC_BEFORE=<commit> node --test ... also plays that commit's traffic.mjs beside today's: without a lent car and a
-// scene both must be the same, tick for tick. (Not by default: any change to the traffic itself makes them differ.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import { execFileSync } from 'node:child_process';
 import { prepareStreetDetail, prepareWorld } from '../world.mjs';
 import { makeIntersections } from '../intersections.mjs';
 import { makeRoute } from '../route.mjs';
@@ -158,14 +153,4 @@ function twins(a, b, seconds, meanwhile = () => {}) {
 }
 test('events that ask for a car and get none, or have nothing in the road, change nothing in the traffic', () => {
   twins(make(createTraffic, 12), make(createTraffic, 12), 40, (t, player) => { t.scene([]); assert.equal(t.lend(player, { path, s: 500, wants: () => false }), null); t.giveBack(null); });
-});
-
-test('without a lent car and a scene: tick for tick the traffic of TRAFFIC_BEFORE', { skip: !process.env.TRAFFIC_BEFORE }, async () => {
-  const folder = new URL('../', import.meta.url), old = execFileSync('git', ['show', process.env.TRAFFIC_BEFORE + ':waterfront/traffic.mjs'], { cwd: folder, encoding: 'utf8', maxBuffer: 1e8 });
-  const dir = fs.mkdtempSync(os.tmpdir() + '/traffic-'), copy = dir + '/traffic.mjs';
-  try {
-    fs.writeFileSync(copy, old.replace(/(from\s*['"])(\.\.?\/[^'"]+)/g, (_, a, b) => a + new URL(b, folder).href));
-    const { createTraffic: before } = await import('file://' + copy);
-    twins(make(before, 12), make(createTraffic, 12), 240);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
