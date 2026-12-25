@@ -91,6 +91,16 @@ test('those that are made elsewhere: nobody reads them here, and a picture comes
   assert.deepEqual([c.asked, photo.ready()], [1, true]);
 });
 
+test('in a drive only what the last picture left out is read, and it is drawn once its program is linked', () => {
+  const { photo, log } = setup(), a = program('a', false), b = program('b');
+  photo.watch(a); photo.watch(b);
+  const next = () => { photo.picture(); photo.readAhead(4, undefined, []); return photo.draw('shadow', drawWith(a, log)); };
+  assert.deepEqual([next(), next(), a.asked], [false, false, 0]);
+  a.linked = true;
+  assert.deepEqual([next(), a.asked, b.asked, log], [true, 2, 0, ['a']]);
+  assert.equal(photo.stats.drawn, 1);
+});
+
 test('any other error of a draw goes on its way', () => {
   const { photo } = setup();
   assert.throws(() => photo.draw('view', () => { throw new Error('no shape'); }), /no shape/);

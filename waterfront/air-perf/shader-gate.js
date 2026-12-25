@@ -227,6 +227,8 @@ export function createReadAhead({ take, now = () => performance.now(), budgetMs 
 }
 /** Behind the photo: how long a frame reads programs ahead, and how many first draws are timed to learn what one costs. */
 const PHOTO_READ_MS = 40, PROBES = 5;
+/** In a drive: how long a frame reads the programs of shadows that the last picture left out. */
+const SHADOW_READ_MS = 4;
 /** An essential program that no draw could reach after this many tries does not keep the start waiting. */
 const TRIES = 40;
 const grounds = new WeakMap(); // geometry -> wide and low
@@ -338,6 +340,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const photoUp = () => { const c = globalThis.document?.documentElement?.classList; return Boolean(c?.contains('loading-photo') && !c.contains('loading-photo-again')); };
   let photo = pace && photoUp() && renderer.info?.programs && new URLSearchParams(globalThis.location?.search ?? '').get('photoWork') !== '0'
     ? createPhotoPrograms({ may: () => { if (!listed()) return pace.may(); pace.note(); return true; }, note: () => { if (live) pace.note(); } }) : null;
+  // The same for the shadows of the drive after it: one whose program is still being linked is left out for a few pictures. The page
+  // would wait for all that the browser links before it: 0.9 s, one second after the photo.
+  const later = photo ? createPhotoPrograms({ may: () => true }) : null;
   let drawing = null; // the scene that is being drawn, also while its shadow map is
   const drawn = new Counted(); // programs a scene draw has used
   const read = new WeakSet(); // programs whose uniforms three has read (a question to the graphics process)
@@ -363,13 +368,13 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
    *  The game's own are read then: that is the moment when a question is answered at once. */
   function makeMore(guess) {
     if (!photo || !photoUp()) return;
-    made.step({ most: Math.max(0, BESIDE.atOnce - links.flying), draws: BESIDE.draws, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); } });
+    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), draws: BESIDE.draws, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); } });
   }
   if (photo) {
     stats.photo = photo.stats; stats.links = links.stats;
     pace.guess(PHOTO_PRICE);
     // (one that the page made ahead of time and drew is ready for every draw: ready-made.mjs)
-    const adopt = (p, isNew) => { const ready = made?.adopt(p); if (ready) return isMade(p); if (isNew && ready === undefined) links.adopt(p); photo?.watch(p); };
+    const adopt = (p, isNew) => { const ready = made?.adopt(p); if (ready) return isMade(p); if (isNew && ready === undefined) links.adopt(p); (photo ?? later).watch(p); };
     for (const p of renderer.info.programs) adopt(p, false);
     renderer.info.programs.push = function (...programs) { for (const p of programs) adopt(p, true); return Array.prototype.push.apply(this, programs); };
     if (made) { made.onDrawn = isMade; stats.made = made.stats; }
@@ -579,9 +584,11 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       linkMore(idle, MOST);
       return;
     }
-    for (const p of renderer.info.programs) if (photo.isRead(p)) { read.add(p); linked.add(p); }
+    const open = [];
+    for (const p of renderer.info.programs) if (photo.isRead(p)) { read.add(p); linked.add(p); } else open.push(p);
     watch.tell(stored());
     photo.end(); photo = null;
+    for (const p of open) later.watch(p);
     if (made) { made.shown(); setTimeout(() => made.clear(), KEEP_MADE_MS); }
   }
   let photoPictures = 0, photoDrawn = 0; // (the pictures so far, and the programs that they drew)
@@ -680,9 +687,17 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     // (the shadow pass of a drive)
     if (pace && live && sc === null && material && !phase.settling && !renderer.debug.checkShaderErrors && shadows.isNew(material, object)) {
       if (!shadows.may(pace.clear() || pace.impatient())) { stats.shadowsHeld = (stats.shadowsHeld ?? 0) + 1; pace.hold(); return; }
-      const programs = renderer.info.programs?.length ?? 0;
-      const out = direct.call(this, cam, sc, geometry, material, object, group);
-      const madeOne = (renderer.info.programs?.length ?? 0) > programs;
+      const programs = renderer.info.programs?.length ?? 0, firsts = later?.stats.drawn;
+      let out;
+      const draw = () => { out = direct.call(this, cam, sc, geometry, material, object, group); };
+      if (!later) draw();
+      else if (!later.draw('shadow', () => links.making(draw))) {
+        stats.shadowsHeld = (stats.shadowsHeld ?? 0) + 1; pace.hold();
+        const program = props.get(material).currentProgram;
+        if (program && waits(program)) want(program, 0);
+        return;
+      }
+      const madeOne = later ? later.stats.drawn > firsts : (renderer.info.programs?.length ?? 0) > programs;
       shadows.drawn(material, object, madeOne);
       if (madeOne) pace.note();
       return out;
@@ -717,6 +732,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     shadows.picture();
     asker.frame();
     if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; readAhead.frame(!photo && phase.settling && pace.clear()); }
+    if (live && !photo && later) { later.picture(); if (pace.clear()) later.readAhead(SHADOW_READ_MS, undefined, []); }
     if (live && photo) photoFrame(); else if (live && links) linkMore(pace.clear(), document.body?.classList.contains('playing') ? MOST_IN_PLAY : MOST);
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;

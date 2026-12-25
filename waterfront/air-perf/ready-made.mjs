@@ -21,8 +21,9 @@ import { STORED_PRICE, STORED_READS } from './first-draw-pace.mjs';
 export const AT_ONCE = 60;
 /** So many are drawn in one go then: some 0.5 s of work for the graphics process. */
 export const DRAWS = 12;
-/** Behind the loading photo, when the game draws too: with the browser at once, and drawn in one go (what the page asks may wait for so many). */
-export const BESIDE = { atOnce: 24, draws: 10 };
+/** Behind the loading photo, when the game draws too: with the browser at once, and drawn in one go (what the page asks may wait for so many).
+ *  after: at once when the photo's part is done. It goes soon, and a question in the drive would wait for all that is with the browser then. */
+export const BESIDE = { atOnce: 24, after: 8, draws: 10 };
 /** So many programs that are not on the list may be with the browser meanwhile (link-queue.mjs). */
 export const OTHERS = 4;
 /** The texts of this browser are others (another chip, another quality) when three.js asked so often and most answers were no. */

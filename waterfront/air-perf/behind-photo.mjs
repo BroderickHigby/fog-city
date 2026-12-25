@@ -55,12 +55,12 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
         return false;
       } finally { asking = was; }
     },
-    /** Nothing is on its way: the uniforms of the linked programs are read, what the last picture left out first. skip(program): somebody else sees to it. */
-    readAhead(budgetMs, skip = () => false) {
+    /** Nothing is on its way: the uniforms of the linked programs are read, what the last picture left out first, then the `others`. skip(program): somebody else sees to it. */
+    readAhead(budgetMs, skip = () => false, others = own.keys()) {
       const t0 = now();
       reading = true;
       try {
-        for (const program of new Set([...lacks.view, ...lacks.shadow, ...own.keys()])) {
+        for (const program of new Set([...lacks.view, ...lacks.shadow, ...others])) {
           if (!own.has(program) || read.has(program)) continue;
           if (gone(program)) { own.delete(program); continue; }
           if (skip(program) || !program.isReady()) continue;
