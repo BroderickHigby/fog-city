@@ -98,7 +98,11 @@ for (const A of done.values()) A.points.forEach((p, i) => {
         // room on this side up to the other line's edge
         const toward = n.side > 0 ? -1 : 1; // A lies to the right of B: B is on A's left (same direction of travel)
         const same = heading(B.points, n.i)[0] * dx + heading(B.points, n.i)[1] * dz > 0 ? 1 : -1;
-        if (toward * same === side) draw = Math.min(draw, n.d - (n.side > 0 ? at(B, n.i, n.t, 'right') : at(B, n.i, n.t, 'left')));
+        if (toward * same === side) {
+          // (0.15 m under the other's edge, and out to it where a sliver of grass would lie between them)
+          const gap = n.d - (n.side > 0 ? at(B, n.i, n.t, 'right') : at(B, n.i, n.t, 'left')) + .15;
+          draw = draw >= mine && gap < mine + 1.2 && Math.abs(at(B, n.i, n.t, 'y') - A.y[i]) < .5 ? gap : Math.min(draw, gap);
+        }
         else if (n.d + mine < (n.side > 0 ? B.right[n.i] : B.left[n.i])) draw = Math.min(draw, -99);
       }
     }
