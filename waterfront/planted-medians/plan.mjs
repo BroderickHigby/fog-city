@@ -33,17 +33,21 @@ export const ROOM = Object.freeze([2.65, 4.65, 9]);
 const PLANTED = new Set(['Geary Blvd', 'Van Ness Ave', 'Webster St', 'Diamond Heights Blvd', 'Sunset Blvd', 'Junipero Serra Blvd', 'Evans Ave', 'Font Blvd', 'Mansell St', 'Monterey Blvd',
   'Alemany Blvd', 'Park Presidio Blvd', 'Sloat Blvd', 'Cesar Chavez St', 'Potrero Ave', 'Portola Dr', 'Lake Merced Blvd', "O'Shaughnessy Blvd", 'Laguna Honda Blvd', 'Lincoln Way', 'Geneva Ave', 'Cargo Way']);
 const STEP = 2.5;
+/** Wide corners whose asphalt reaches far past their node (street-markings.json): no bed there. [x, z, radius] */
+const OPEN = [[-2672, 6048, 19]];
 
 export function correctMedianRoads(roads) {
-  const halves = new Map(), narrow = new Map();
-  for (const e of roads.edges) if (e.oneway && WIDENED[e.name]?.was === e.widthM && e.points.length > 3) halves.set(e.name + e.a + '>' + e.b, e);
-  for (const e of halves.values()) {
-    const other = halves.get(e.name + e.b + '>' + e.a), rule = WIDENED[e.name];
-    if (!other) continue;
-    const mid = Math.floor(e.points.length / 2), x = (e.points[mid - 1][0] + e.points[mid][0]) / 2, z = (e.points[mid - 1][1] + e.points[mid][1]) / 2;
-    const far = onLine(other.points.slice(1, -1), x, z);
-    // Each half gives up as much as the strip lacks, at most down to two lanes and a row of parked cars.
-    const less = far ? Math.max(0, Math.min(rule.was - rule.least, (rule.gap - (far.d - rule.was)) / 2)) : 0;
+  const narrow = new Map(), byName = new Map(), moves = (e) => WIDENED[e.name].was === e.widthM && e.points.length > 3;
+  for (const e of roads.edges) if (e.oneway && WIDENED[e.name] && e.points.length > 1) { if (!byName.has(e.name)) byName.set(e.name, []); byName.get(e.name).push(e); }
+  for (const [name, halves] of byName) for (const e of halves) {
+    if (!moves(e)) continue;
+    const rule = WIDENED[name], mid = Math.floor(e.points.length / 2), [ax, az] = e.points[mid - 1], [bx, bz] = e.points[mid], l = Math.hypot(bx - ax, bz - az) || 1, x = (ax + bx) / 2, z = (az + bz) / 2;
+    let far = null, other = null;
+    for (const o of halves) { const f = o === e ? null : onLine(o.points, x, z); if (f && f.d < 30 && f.along((bx - ax) / l, (bz - az) / l) < -0.9 && (!far || f.d < far.d)) { far = f; other = o; } }
+    if (!far) continue;
+    // Each half gives up as much as the strip lacks, at most down to its lanes and a row of parked cars. A half that is
+    // cut in two within the block keeps its place, and the other one gives it all.
+    const less = Math.max(0, Math.min(rule.was - rule.least, (rule.gap - (far.d - (e.widthM + other.widthM) / 2)) / (moves(other) ? 2 : 1)));
     if (less > 0.01) narrow.set(e, less);
   }
   if (!narrow.size) return roads;
@@ -105,7 +109,7 @@ export function medianBeds(roads) {
       let far = null, other = null;
       for (const o of others) { const f = onLine(o.e.points, x, z); if (f && f.along(tx, tz) < -0.9 && (!far || f.d < far.d)) { far = f; other = o.e; } }
       const room = far ? far.d - (e.widthM + other.widthM) / 2 : 0;
-      if (!far || room < ROOM[0] || room > ROOM[2]) { flush(); continue; }
+      if (!far || room < ROOM[0] || room > ROOM[2] || OPEN.some(([a, b, r]) => Math.hypot(a - x, b - z) < r)) { flush(); continue; }
       // The middle of the stone between the two inner curbs, for halves of different width too.
       const nx = (far.x - x) / far.d, nz = (far.z - z) / far.d, wide = room < ROOM[1] ? CURB_WIDTH : room, at = e.widthM / 2 + wide / 2;
       const row = { s, x: x + nx * at, z: z + nz * at, nx, nz, half: wide / 2 - EDGE }, back = rows.at(-1);
@@ -136,7 +140,11 @@ export function medianPalms(beds) {
 export function registerDoloresPalms(inventory, roads) {
   const palm = inventory.classes.indexOf('palm');
   if (inventory.world !== 'sf' || palm < 0 || !roads) return inventory;
-  const own = medianPalms(medianBeds(roads)).map(([x, z, height], i) => [FIRST_ID + i, x, z, palm, height, 6.6, 0.6]);
+  const palms = medianPalms(medianBeds(roads).filter((b) => b.lawn)), xs = palms.map((p) => p[0]), zs = palms.map((p) => p[1]);
+  const x0 = Math.min(...xs) - 20, x1 = Math.max(...xs) + 20, z0 = Math.min(...zs) - 20, z1 = Math.max(...zs) + 20;
+  const near = roads.edges.filter((e) => e.points.some(([x, z]) => x > x0 && x < x1 && z > z0 && z < z1));
+  // (the last blocks run beside San Jose Avenue: no palm in a road)
+  const own = palms.filter(([x, z]) => !near.some((e) => Math.min(onLine(e.points, x, z)?.d ?? Infinity, ...e.points.map(([a, b]) => Math.hypot(a - x, b - z))) < e.widthM / 2 + 1.2)).map(([x, z, height], i) => [FIRST_ID + i, x, z, palm, height, 6.6, 0.6]);
   return { ...inventory, trees: inventory.trees.filter(([id]) => id < FIRST_ID || id >= FIRST_ID + own.length).concat(own) };
 }
 /** Low plants of the beds that are not grass: [x, z, height, wide, turn, green, light]; kept under 0.8 m, clear of `trunk(x, z)`. */
