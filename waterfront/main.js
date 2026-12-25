@@ -3403,6 +3403,7 @@ async function start() {
     // (no words while driving: F gets out at any speed, the F prompt shows once stopped; the menu has "Jump out")
     const idleHint = !walking.player && actPrompt.action === 'jump';
     if (navigating || idleHint || walking.riding) actPromptView.hide();
+    else if (walking.player && !busy && smallTalk?.prompt()) actPromptView.set([smallTalk.prompt(), actPrompt.action && actPrompt.label].filter(Boolean).map((t) => inHand(t)).join(' \u00a0\u00a0 '), true); // (one line for both keys)
     else actPromptView.set(inHand(actPrompt.label), Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action || actPrompt.action === 'jump';
