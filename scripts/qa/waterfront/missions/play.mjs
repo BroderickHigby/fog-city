@@ -280,7 +280,8 @@ const STEPS = {
     const x = (down) => page.evaluate((down) => window.__play.button(2, down), down), line = () => words('#hold-stop');
     await go(62, 'stand', {}, '() => !window.__fogLoops.resting()');
     await page.evaluate((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 0), await ahead('getaway', 150, SOMA)); await go(0.6);
-    await go(14, 'bold', { mph: 50 }, '(m) => m.up.offer || Boolean(m.id)'); await go(0.5, 'bold', { mph: 50 });
+    // (the offer waits for a line of the radio that is on the screen: one thing at a time)
+    await go(24, 'bold', { mph: 50 }, '(m) => Boolean(m.id) || (m.up.offer && document.getElementById("mission-offer").getClientRects().length > 0)'); await go(0.3, 'bold', { mph: 50 });
     const offer = await words('#mission-offer'); await picture('pad-offer');
     await x(true); await go(0.2, 'bold', { mph: 50 }); await x(false); await go(12, 'stand', {}, LIVE);
     const l = await st(); check('the controller\'s X takes the offer', l.id === 'getaway' && l.phase === 'live' && l.from === 'offer', JSON.stringify([offer, l.id, l.from]));

@@ -4,7 +4,8 @@
 //   again before the player has left the ring, and neither does one that the player was put down in (a jump on the city map, a reset):
 //   they come to a ring, it does not come to them. Whoever drives through one too fast, or stops just past it, gets it as an offer.
 //   The call: a player who drives about freely hears of one nearby: the first after 20 seconds, then one now and then. It stands on the
-//   screen as an offer for a few seconds and goes by itself. Whoever drives on has missed nothing.
+//   screen as an offer for a few seconds and goes by itself. Whoever drives on has missed nothing. An offer that cannot be taken now
+//   (a passenger has got in, the city map is open) is not on the screen.
 //   The quiet minute after a game (issue 491, loops/quiet.mjs createRest): no call and no offer comes by itself. What the player goes
 //   to is there (`goal`: the ring that their own point on the map stands at), and so is the one offer that the game before it asked
 //   for: after a race it comes at once, soon().
@@ -28,7 +29,7 @@ export const STARTS = Object.freeze({
  * something), foot, x, z, speed, spots: [{ id, spot, x, z }] (all that are open), goal (the one of them that the player's own point
  * stands at, or null), pick() (the mission to call out now: { id, spot, x, z, meters } or null) }.
  * Returns { near: the spot whose file to fetch, or null; start: the spot whose mission starts now, or null; call: the one to call out
- * now, or null; offer: the one that is on offer, or null }: one object, filled again.
+ * now, or null; offer: the one that is on offer and can be taken now, or null }: one object, filled again.
  */
 export function createStarts({ rules = {}, called = 0 } = {}) {
   const S = { ...STARTS, ...rules };
@@ -58,7 +59,7 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
         if (it && it.meters <= S.callM) { offer = it; wanted = asked; left = S.offerS; calls++; out.call = it; }
         asked = false;
       }
-      out.offer = offer;
+      out.offer = p.free ? offer : null;
       return out;
     },
     /** A mission has begun, or ended at `spot`: the ring there is shut until the player has left it, and the calls wait. */
