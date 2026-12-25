@@ -16,13 +16,13 @@ export function handOf(words) {
   if (words === 'Right stick') return 'right stick';
   if (words === 'D-pad') return [BUTTON['D-pad ↓'], BUTTON['D-pad ↑']];
   // ('RT on foot / LB in the car' names two buttons, 'D-pad ← / →' two sides of one, 'Hold L3' one that stays down, 'B + steer' one with the stick)
-  const list = words.split('/').map((w) => w.trim().replace(/^Hold /, '').replace(/ (\+ steer|on foot|in the car|with the ray gun)$/, '')).map((w) => BUTTON[w] ?? BUTTON['D-pad ' + w]);
+  const list = words.split('/').map((w) => w.trim().replace(/^Hold /, '').replace(/ (\+ steer|on foot|in the car|with the ray gun|with a gun out|half way)$/, '')).map((w) => BUTTON[w] ?? BUTTON['D-pad ' + w]);
   return list.length && list.every(Number.isInteger) ? list : null;
 }
 
 /** The rows that this robot presses: with the car (in the street, and again in a race: only the words of a row may change), and in the menu. */
 const CAR = Object.freeze(['Steer', 'Gas', 'Brake, then reverse', 'Boost', 'Drift', 'Get out, or in', 'Find a fare', 'Sound horn', 'Return to route', 'Start a race',
-  'Fire a rocket in a race', 'Jump on foot', 'Run on foot', 'Look around', 'Look back', 'Pull or change a gun', 'Put it away', 'Shoot', 'Change the shot']);
+  'Fire a rocket in a race', 'Jump on foot', 'Run on foot', 'Look around', 'Look back', 'Pull or change a gun', 'Put it away', 'Aim', 'Shoot', 'Change the shot', 'Reload']);
 export const KNOWN = Object.freeze({ street: CAR, race: CAR, menu: Object.freeze(['Open menu', 'Move focus', 'Choose', 'Close']) });
 /** What is wrong between the rows of a screen and the rows that the robot knows; '' when nothing is. */
 export function rowsWrong(rows, known) {
@@ -273,6 +273,8 @@ export const scenario = {
       await gunButtons(s, {
         pull: sides.slice(-1), change: sides, kinds: hand(street, 'Change the shot').map((b) => ({ name: street.get('Change the shot'), press: () => s.tap(b, 8) })),
         shoot: street.get('Shoot').split('/').map((words) => ({ name: words.trim(), hold: hold(handOf(words.trim())[0]), foot: /on foot/.test(words) })),
+        raise: { name: street.get('Aim'), hold: (on) => s.goal(on ? { kind: 'pad', buttons: { [one(street, 'Aim')]: .5 } } : { kind: 'idle' }) },
+        reload: { name: street.get('Reload'), press: () => s.tap(one(street, 'Reload'), 8) },
         away: { name: street.get('Put it away'), press: () => s.tap(away, 8) },
       }, () => s.tap(one(street, 'Get out, or in'), 8));
     }
