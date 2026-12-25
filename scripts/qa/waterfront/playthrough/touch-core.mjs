@@ -16,18 +16,24 @@ export function steerStick(steer, speed) {
 }
 
 /**
- * The drive stick (up: gas, down: brake, then reverse) and the held buttons for one input.
+ * On foot the left stick walks and turns with one thumb: how far across and how far up it goes for a turn and a walk.
+ * touch-driving.mjs thumbWalk takes a lean of up to a fifth of the way up off the turn, and turns slowly for a small
+ * one: turn = t * (.35 + .65 * t). This solves that for t.
+ */
+export function walkStick(steer, forward) {
+  const s = clamp(Number(steer) || 0, -1, 1), up = clamp(Number(forward) || 0, -1, 1), lean = Math.abs(up) * .2;
+  const t = (-.35 + Math.sqrt(.35 ** 2 + 4 * .65 * Math.abs(s))) / (2 * .65);
+  return { across: s ? Math.sign(s) * (lean + t * (1 - lean)) : 0, up };
+}
+
+/**
+ * The drive stick (up: gas, down: brake, then reverse) and the held buttons for one input in a car.
  * race: the race's auto gas is on (the game gives full gas with no thumb; a pull brakes).
  * tune: the race tune drives (its Drift button drifts and does not hold the car).
- * Returns { drive (-1 to 1), buttons: ['drift', 'shift', 'w', 's'] }.
+ * Returns { drive (-1 to 1), buttons: ['drift', 'shift'] }.
  */
 export function driveStick(input, speed, { race = false, tune = false } = {}) {
-  if (!input) return { drive: 0, buttons: [] };
-  if (input.foot) {
-    // On foot the sticks steer and the Walk and Back buttons go.
-    const f = Number(input.forward) || 0;
-    return { drive: 0, buttons: f > .1 ? ['w'] : f < -.1 ? ['s'] : [] };
-  }
+  if (!input || input.foot) return { drive: 0, buttons: [] };
   const throttle = clamp(Number(input.throttle) || 0, 0, 1), brake = clamp(Number(input.brake) || 0, 0, 1), reverse = clamp(Number(input.reverse) || 0, 0, 1);
   if (reverse > 0) return { drive: -Math.max(.35, reverse), buttons: [] };
   // (a pull at a standstill is reverse: to stand still the thumb lets go and holds Drift, the hand brake)
@@ -59,8 +65,12 @@ export function fingersFor(want, rects, { speed = 0, race = false, tune = false,
   const mid = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
   // (a finger already down moves from where the game saw it land, by the size the game took then)
   const st = starts.steer, dr = starts.drive;
-  if (rects.steer) { const m = st ?? mid(rects.steer); out.steer = { x: m.x + stickPixels(steer, st?.size ?? rects.steer.width), y: m.y, land: mid(rects.steer), value: steer }; }
-  // (on foot the drive stick still shows on some layouts: its thumb rests off it)
+  if (rects.steer) {
+    const m = st ?? mid(rects.steer), { across, up } = want.foot ? walkStick(want.steer, want.forward) : { across: steer, up: 0 };
+    out.steer = { x: m.x + stickPixels(across, st?.size ?? rects.steer.width), y: m.y - stickPixels(up, st?.height ?? rects.steer.height),
+      land: mid(rects.steer), value: across, ...(want.foot ? { up } : {}) };
+  }
+  // (on foot the drive stick is away)
   if (rects.drive && !want.foot) { const m = dr ?? mid(rects.drive); out.drive = { x: m.x, y: m.y - stickPixels(drive, dr?.size ?? rects.drive.height), land: mid(rects.drive), value: drive }; }
   for (const key of buttons) if (rects.buttons?.[key]) out['key:' + key] = mid(rects.buttons[key]);
   return out;
@@ -71,7 +81,7 @@ export function wantKey(want, speed, { race = false, tune = false } = {}) {
   if (!want) return 'none';
   const q = (v, step) => Math.round((Number(v) || 0) / step);
   const { drive, buttons } = driveStick(want, speed, { race, tune });
-  return [q(steerStick(want.steer, speed), .04), q(drive, .1), buttons.join('+'), want.foot ? 'foot' : 'car', race ? 'race' : '', tune ? 'tune' : ''].join('|');
+  return [q(steerStick(want.steer, speed), .04), q(drive, .1), buttons.join('+'), want.foot ? 'foot' + q(want.forward, .1) : 'car', race ? 'race' : '', tune ? 'tune' : ''].join('|');
 }
 
 /**
