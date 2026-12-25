@@ -34,9 +34,9 @@ function drive(id, { speed = 0, throttle = 1, steer = 0, ticks, until, each }) {
 }
 const top = (id) => drive(id, { ticks: 2400 }).car.speed;
 const toSixty = (id) => drive(id, { ticks: 1200, until: (c) => c.speed >= 26.82 }).seconds;
-/** The speed (m/s) at which the car's hardest turn holds a 30 m bend. */
-function corner(id) {
-  const { car } = drive(id, { speed: 25, throttle: .35, steer: 1, ticks: 45 });
+/** The speed (m/s) at which the car's hardest turn holds a 30 m bend, on a little gas or with the gas released. */
+function corner(id, throttle = .35) {
+  const { car } = drive(id, { speed: 25, throttle, steer: 1, ticks: 45 });
   return Math.sqrt(Math.abs(car.yawRate) * Math.hypot(car.speed, car.lateral) * 30);
 }
 
@@ -52,6 +52,7 @@ test('sports car, sedan, SUV and van are at least 10 percent apart, and the supe
     assert.ok(top(a) > top(b) * 1.1, `top speed ${a} ${b}`);
     assert.ok(toSixty(b) > toSixty(a) * 1.1, `0 to 60 ${a} ${b}`);
     assert.ok(corner(a) > corner(b) * 1.1, `corner ${a} ${b}: ${corner(a)} ${corner(b)}`);
+    assert.ok(corner(a, 0) > corner(b, 0) * 1.1, `corner, gas released, ${a} ${b}: ${corner(a, 0)} ${corner(b, 0)}`);
   }
 });
 
