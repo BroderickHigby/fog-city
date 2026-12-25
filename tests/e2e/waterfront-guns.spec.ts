@@ -20,6 +20,8 @@ async function drive(page: Page, url: string) {
   await page.waitForFunction(() => (window as unknown as W).__waterfront.info().mode === "driver", null, { timeout: 600_000 });
 }
 const guns = (page: Page) => page.evaluate(() => (window as unknown as W).__waterfront.guns.info());
+/** A key takes effect a frame or two later, and one frame of the whole game takes up to 3 s on a machine without a graphics card. */
+const FRAMES = { timeout: 60_000 };
 const advance = (page: Page, n: number) => page.evaluate((n) => { (window as unknown as W).__waterfront.advance(n); }, n);
 
 test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots break them, and it ends with people", async ({ page }) => {
@@ -32,9 +34,9 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   expect((await guns(page))!.robots, "nobody is a robot before that").toBe(0);
 
   await page.keyboard.press("3");
-  await expect.poll(async () => (await guns(page))!.gun).toBe("ray");
-  await expect(page.locator("#gun-box")).toBeVisible();
-  await expect(page.locator("#gun-hint"), "how to put it away, until that has been done once").toHaveText("3Put it away");
+  await expect.poll(async () => (await guns(page))!.gun, FRAMES).toBe("ray");
+  await expect(page.locator("#gun-box")).toBeVisible(FRAMES);
+  await expect(page.locator("#gun-hint"), "until they have put one away, the player is told how").toHaveText("3Put it away", FRAMES);
   await advance(page, 300);
   const risen = (await guns(page))!;
   expect(risen.robots, "the people nearby are robots").toBeGreaterThan(3);
@@ -46,7 +48,7 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   }, { message: "shots break robots", timeout: 120_000 }).toBeGreaterThan(1);
 
   await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
-  await expect(page.locator("#gun-over")).toContainText("They got you");
+  await expect(page.locator("#gun-over")).toContainText("They got you", FRAMES);
   const lost = (await guns(page))!;
   expect(lost.gun, "the gun is away").toBeNull();
   expect(lost.best).toBeGreaterThan(1);
