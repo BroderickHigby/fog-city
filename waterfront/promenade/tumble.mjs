@@ -1,10 +1,12 @@
 // A person on foot can never hold the player, in the car or on foot (owner's play notes, 2026-12-24):
 //   - at a walk, and from a standstill, they step aside and go back to where they were;
-//   - from a fast car they leap out of the way, with their whole body, land and roll;
-//   - and if it reaches them anyway they are knocked over, tumble down the street, get up, shake a fist or laugh, and go
-//     on. Slapstick: nobody is hurt (docs/design.md, decision log).
+//   - from a fast car they leap out of the way: they see it, bend the knees, push off, and land with a stumble, a hop or a
+//     roll, each in a way and at a moment of their own;
+//   - and if it reaches them anyway they are knocked over: a slow car makes them stagger and topple, a fast one throws
+//     them. Hands out, a slide, a rest, up by hands and knees; then they shake a fist or laugh, and go on. Slapstick:
+//     nobody is hurt (docs/design.md, decision log).
 // Pure: a person `w` ({ id, x, z, heading }) carries what happens to them in `w.fall`, one step a tick. The body in the air
-// is the fourteen joints of waterfront/skateboard/ragdoll.mjs; the view turns the drawn skeleton to `w.fall.points`.
+// is the fourteen joints of waterfront/skateboard/ragdoll.mjs, on its feet an actor of fall-moves.mjs; the view turns the drawn skeleton to `w.fall.points`.
 // { knockable: true } marks a person of another module; `rides: true` a cyclist, who swerves by himself and only falls;
 // `pointsNow()` may give the joints as drawn now (somebody who sits, rides or does push-ups).
 // Whoever moves the person (crowd.mjs, neighborhood-walks.mjs, crosswalks.mjs) leaves them alone while `w.fall` is set.
@@ -12,7 +14,8 @@ import { DT } from '../../src/sim/contract.ts';
 import { CAR } from '../../src/sim/car.ts';
 import { boxDistance } from '../../src/sim/dodge.ts';
 import { BODY, J, JOINTS, add, bend, mix } from '../skateboard/points.mjs';
-import { middleOf, rise, startFall, stepFall } from '../skateboard/ragdoll.mjs';
+import { middleOf, stepFall } from '../skateboard/ragdoll.mjs';
+import { ARMS, GRAVITY, brace, carry, clamp, createActor, drawActor, facing, fly, follow, gettingUp, letGo, settle, smooth, stepFeet, takeOff, thrown, turnActor, wheel } from './fall-moves.mjs';
 
 export const TUMBLE = Object.freeze({
   /** A car this fast (m/s; 3 is 7 mph) knocks people over; a slower one they step aside for. */
@@ -21,12 +24,15 @@ export const TUMBLE = Object.freeze({
   leapFrom: 8, leapWithin: 1.05,
   /** Contact, and how near a slow car or a player on foot comes before they step aside (m). */
   touch: .12, near: .5, foot: .62,
-  /** The step into a leap, lying still after a knock, getting up, and shaking a fist or laughing (s). */
-  windup: .13, lie: .45, up: .95, mood: 2.2,
+  /** From this speed (m/s; 14 mph) the car throws them; below it, as fast as they can run, they stagger ahead of it first. */
+  thrown: 6.2,
+  /** Bending the knees and pushing off for a leap; at most this long before that, to see the car (s). */
+  crouch: .2, push: .14, see: .32,
+  /** Lying still after a knock and after a dive (at least, and up to so much more), getting up, and shaking a fist or laughing (s). */
+  lie: .85, dazed: .8, roll: .2, up: 2.4, mood: 2.2,
   aside: 2.4, back: 1.35,
 });
 const hash = (n) => { let h = n >>> 0; h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const smooth = (t) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
 
 /** The joints of a person who stands at (x, y, z), arms down. `lean` 0..1: thrown forward into a leap, arms ahead. */
 export function standing(x, y, z, heading, lean = 0) {
@@ -84,6 +90,8 @@ export function createStandIns() {
 }
 
 export const clearOfCar = (w, car) => boxDistance(w.x, w.z, car.x, car.z, Math.sin(car.heading), -Math.cos(car.heading), CAR.halfLength, CAR.halfWidth);
+/** The hips of a person who stands (m over the ground). */
+const STANDS = BODY.ankle + (BODY.thigh + BODY.calf) * .985;
 const homeOf = (w) => w.fall?.home ?? { x: w.x, z: w.z, heading: w.heading };
 
 /** The car has reached them: thrown ahead of it and off to their side. Returns the fall. */
@@ -91,17 +99,29 @@ export function knockOver(w, car, y) {
   const sign = car.speed < 0 ? -1 : 1, v = Math.abs(car.speed), fx = Math.sin(car.heading) * sign, fz = -Math.cos(car.heading) * sign;
   const n = (w.falls = (w.falls ?? 0) + 1), pick = hash(w.id ^ n * 7919), rx = -fz, rz = fx;
   const side = Math.sign((w.x - car.x) * rx + (w.z - car.z) * rz) || (pick < .5 ? 1 : -1);
+  const begin = w.fall?.points ?? w.pointsNow?.() ?? null, hipsUp = begin ? middleOf(begin)[1] - y : 1, more = hash(w.id ^ n * 31337);
+  const f = w.fall = { kind: 'hit', phase: 'air', t: 0, home: homeOf(w), points: null, again: 24, push: [fx, fz], mood: pick < .4 ? 'fist' : pick < .7 ? 'hands' : 'laugh', dazed: more, floors: new Map(), lift: 0 };
+  if (v < TUMBLE.thrown && !w.rides && hipsUp > .6 && !(w.fall?.body)) {
+    // Shoved off balance: a few steps with the push, then over.
+    const go = 1.25 + v * .2, dx = fx + rx * side * .5, dz = fz + rz * side * .5, l = Math.hypot(dx, dz);
+    Object.assign(f, { phase: 'stagger', begin, dx: dx / l, dz: dz / l, side: [rx * side, rz * side], go, topple: .85 + more * .4, again: 90 });
+    return f;
+  }
   // (never as fast as the car: a throw of a few car lengths, whatever the speedometer says)
-  const along = Math.min(8.5, 1.4 + v * .5), off = 1.6 + Math.min(2.4, v * .12);
-  const body = startFall(w.fall?.points ?? w.pointsNow?.() ?? standing(w.x, y, w.z, w.heading), { vx: fx * along + rx * side * off, vy: .3 + Math.min(1.7, v * .07), vz: fz * along + rz * side * off, nx: 0, nz: 0, why: 'car' }, pick * 2 - 1);
-  return w.fall = { kind: 'hit', phase: 'air', t: 0, home: homeOf(w), body, points: body.p, again: 24, push: [fx, fz], mood: pick < .4 ? 'fist' : pick < .7 ? 'hands' : 'laugh', floors: new Map(), lift: 0 };
+  const along = Math.min(8, Math.max(1.4 + v * .42, v * 1.05)), off = 1.6 + Math.min(1.9, v * .1), up = w.rides && v < TUMBLE.thrown ? 1.2 : 2.2 + Math.min(1.4, (v - 6) * .08);
+  const P = begin ?? standing(w.x, y, w.z, w.heading), vx = fx * along + rx * side * off, vz = fz * along + rz * side * off, l = Math.hypot(vx, vz);
+  // Turned just so far, as it flies, that it comes down on the front (or, one in four, on the back).
+  const time = (up + Math.sqrt(up * up + 2 * GRAVITY * Math.max(.1, hipsUp - .25))) / GRAVITY, turns = (more < .25 ? -1.15 : 1.3 + pick * .5) / time;
+  f.body = thrown(P, [vx, up, vz], [vz / l * turns, (pick * 2 - 1) * 1.1, -vx / l * turns]); f.points = f.body.p;
+  return f;
 }
 
-/** Out of a fast car's way with a leap of `reach` metres along (dx, dz). */
-export function leapAway(w, dx, dz, reach) {
-  const l = Math.hypot(dx, dz) || 1, heading = Math.atan2(dx, -dz), v = Math.max(3.4, Math.min(6.2, reach / .6));
-  w.falls = (w.falls ?? 0) + 1;
-  return w.fall = { kind: 'leap', phase: 'windup', t: 0, home: homeOf(w), dx: dx / l, dz: dz / l, v, from: w.heading, heading, begin: w.pointsNow?.() ?? null, points: null, again: 0, mood: hash(w.id ^ w.falls * 104729) < .6 ? 'hands' : 'fist', floors: new Map(), lift: 0 };
+/** Out of a fast car's way with a leap of `reach` metres along (dx, dz); the car is there in `left` s. */
+export function leapAway(w, dx, dz, reach, left = .9) {
+  const l = Math.hypot(dx, dz) || 1, n = w.falls = (w.falls ?? 0) + 1, pick = hash(w.id ^ n * 104729), when = hash(w.id ^ n * 7907);
+  const move = left < .5 ? (pick < .6 ? 'dive' : 'leap') : pick < .5 ? 'leap' : pick < .75 && reach < 2.7 ? 'hop' : 'dive';
+  return w.fall = { kind: 'leap', move, phase: 'windup', t: 0, home: homeOf(w), dx: dx / l, dz: dz / l, reach, begin: w.pointsNow?.() ?? null, points: null, again: 0,
+    see: clamp(left - .66, 0, TUMBLE.see) * when, lead: when < .5 ? 0 : 1, dazed: when, mood: hash(w.id ^ n * 6971) < .6 ? 'hands' : 'fist', floors: new Map(), lift: 0 };
 }
 
 /** A slow car or a player on foot at (x, z) that goes along (fx, fz) wants to pass: aside, across its way. */
@@ -119,6 +139,18 @@ function walkTo(w, x, z, pace) {
   return false;
 }
 
+/** What is over the car stays over it: legs and arms go up onto the hood, not through it. (A very fast car is gone in a moment.) */
+function overHood(p, was, car, y) {
+  const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+  for (let i = 0; i < JOINTS; i++) {
+    const dx = p[i][0] - car.x, dz = p[i][2] - car.z, along = dx * fx + dz * fz, side = Math.abs(-dx * fz + dz * fx);
+    if (Math.abs(along) > CAR.halfLength || side > CAR.halfWidth) continue;
+    // (low at the nose, as high as the seats from the windshield back)
+    const up = y + .62 + .5 * smooth((CAR.halfLength - along) / 2) - p[i][1];
+    if (up > 0) { const k = Math.min(up, 3.6 * DT); p[i][1] += k; was[i][1] += k; }
+  }
+}
+
 /**
  * One tick of a person with `w.fall`. env: { height(x, z), wall(x, z) (true: nobody can be there), car, player, back (they
  * walk back to where they were: their own path goes on from there), tick }. Clears `w.fall` when they go on with their day.
@@ -132,6 +164,24 @@ export function stepTumble(w, env) {
   /** The car stands on the place they came from. */
   const taken = () => !!car && clearOfCar(f.home, car) < .4;
   const next = (phase) => { f.phase = phase; f.t = 0; };
+  /** The actor's joints for this tick; the pose they were in before all this fades out of it. */
+  const draw = () => {
+    f.before = f.points; f.points = drawActor(f.actor); w.x = f.actor.H[0]; w.z = f.actor.H[2]; w.heading = f.actor.heading; w.v = 0; w.groundSpeed = undefined;
+    if (f.begin) { const k = smooth((f.age = (f.age ?? 0) + DT) / .18); if (k < 1) f.points = f.points.map((p, i) => mix(f.begin[i], p, k)); else f.begin = null; }
+    if (f.before) f.points = follow(f.before, f.points, .15);
+  };
+  const actor = () => f.actor ??= createActor(w.x, w.z, w.heading, env.height);
+  /** The eyes go to the car, `k` of the way. */
+  const watch = (k) => {
+    if (!car || k <= 0) { f.look = null; return; }
+    const F = facing(w.heading), dx = car.x - w.x, dz = car.z - w.z, d = Math.hypot(dx, dz) || 1;
+    f.look = [F[0] + (dx / d - F[0]) * k, -.04, F[2] + (dz / d - F[2]) * k];
+  };
+  /** On their feet: a fist, the hands, a laugh. */
+  const cheer = () => {
+    next('mood');
+    w.thrill = { kind: f.mood, start: env.tick, end: env.tick + Math.round(TUMBLE.mood / DT), back: 0 };
+  };
   switch (f.phase) {
     case 'aside': {
       const there = env.wall(w.x + Math.sign(f.tx - w.x) * .25, w.z + Math.sign(f.tz - w.z) * .25) || walkTo(w, f.tx, f.tz, TUMBLE.aside);
@@ -148,41 +198,90 @@ export function stepTumble(w, env) {
       // (whose own place moves on, a runner or a rider, catches up)
       if (!env.back || f.t > 14 || walkTo(w, f.home.x, f.home.z, TUMBLE.back + Math.max(0, f.t - 4) * .6)) { if (env.back) { w.x = f.home.x; w.z = f.home.z; } w.v = 0; w.groundSpeed = undefined; w.heading = env.back ? f.home.heading : w.heading; w.fall = null; }
       break;
+    case 'stagger': {
+      // The push takes the hips, the shoulders come after; then they are ahead of the feet, and no step is quick enough.
+      const a = actor(), k = f.t / f.topple, touching = car && clearOfCar(w, car) < .32, most = 11 * DT;
+      // (as long as the bumper is at their legs they go as fast as it does, and off to the side)
+      const go = Math.max(f.go * (1 - .35 * k), touching ? Math.abs(car.speed) + .5 : 0), was = f.now ?? 0, now = f.now = go > was ? Math.min(go, was + 90 * DT) : Math.max(go, was - most);
+      const under = f.under = (f.under ?? 0) + ((touching ? 2.4 : 0) - (f.under ?? 0)) * (touching ? .2 : .06);
+      const [px, pz] = f.push, turn = smooth(f.t / .5), hx = px + (f.dx - px) * turn, hz = pz + (f.dz - pz) * turn;
+      a.V = [hx * now + f.side[0] * under, hz * now + f.side[1] * under];
+      const lean = -.3 * Math.sin(Math.PI * Math.min(1, f.t / .3)) + .74 * Math.max(0, k - .18) ** 2 / .67;
+      turnActor(a, Math.atan2(f.dx, -f.dz), Math.abs(Math.cos(a.heading - Math.atan2(f.dx, -f.dz)) + 1) < .6 ? 0 : 2.2);
+      carry(a, k < .65 ? wheel(a, ARMS.out, 1) : ARMS.ahead, [f.dx * lean, f.dz * lean], 14);
+      stepFeet(a, env, .84 - .16 * k * k, 1.35);
+      draw();
+      if (k >= 1 && f.before) { f.body = letGo(f.points, f.before); f.points = f.body.p; f.actor = null; next('air'); }
+      break;
+    }
     case 'windup': {
-      const k = smooth(f.t / TUMBLE.windup), turn = Math.atan2(Math.sin(f.heading - f.from), Math.cos(f.heading - f.from));
-      w.heading = f.from + turn * k; w.v = 0; w.groundSpeed = undefined;
-      f.points = standing(w.x, env.height(w.x, w.z), w.z, w.heading, k);
-      if (f.begin) f.points = f.points.map((p, i) => mix(f.begin[i], p, k));
-      if (f.t >= TUMBLE.windup) {
-        f.body = startFall(f.points, { vx: f.dx * f.v, vy: .75, vz: f.dz * f.v, nx: 0, nz: 0, why: 'leap' }, hash(w.id ^ f.v * 1000) - .5);
-        f.points = f.body.p; next('air');
+      const a = actor(), t = f.t - f.see, on = Math.atan2(f.dx, -f.dz), { crouch, push } = TUMBLE, speed = f.move === 'dive' ? clamp(f.reach / .62, 3, 4.6) : f.move === 'hop' ? clamp(f.reach / .72, 2.2, 3.4) : clamp(f.reach / .66, 2.6, 4.2);
+      const rise = f.move === 'dive' ? 1.7 : f.move === 'hop' ? 2.3 : 2.1;
+      f.at ??= [...a.H];
+      if (t < crouch) {
+        // Sees it (a start, the hands come up), then down in the knees, the weight to the side it goes.
+        const k = smooth(t / crouch);
+        if (f.move !== 'hop') turnActor(a, on, t < 0 ? 0 : 5.5);
+        carry(a, t < 0 ? ARMS.guard : ARMS.back, t < 0 ? [-f.dx * .1, -f.dz * .1] : [f.dx * .42 * k, f.dz * .42 * k], t < 0 ? 12 : 16);
+        a.H = [f.at[0] + f.dx * .1 * k, f.at[1] - .035 * smooth((f.t) / .12) - .19 * k, f.at[2] + f.dz * .1 * k];
+        watch(smooth(f.t / .12) * (1 - k));
+      } else {
+        // The push: from still to the speed of the leap, off the far leg.
+        const s = Math.min(push, t - crouch), k = s * s / (2 * push), far = f.move === 'hop' ? null : f.lead;
+        a.H = [f.at[0] + f.dx * (.1 + speed * k), f.at[1] - .225 + rise * k, f.at[2] + f.dz * (.1 + speed * k)];
+        if (far !== null) { const foot = a.home ??= [...a.feet[far]], u = smooth(s / push); a.feet[far] = [foot[0] + f.dx * .3 * u, foot[1] + .24 * u, foot[2] + f.dz * .3 * u]; }
+        carry(a, f.move === 'dive' ? ARMS.ahead : f.move === 'hop' ? ARMS.up : f.lead ? [ARMS.drive[1], ARMS.drive[0]] : ARMS.drive, [f.dx * (f.move === 'dive' ? .75 : .3), f.dz * (f.move === 'dive' ? .75 : .3)], 16);
+        watch(0);
+      }
+      draw();
+      if (t >= crouch + push) {
+        if (f.move === 'dive') {
+          const turns = 1.5; // (over the hands, onto the shoulder)
+          f.body = thrown(f.points, [f.dx * speed, rise, f.dz * speed], [f.dz * turns, (f.dazed - .5) * 2, -f.dx * turns]); f.points = f.body.p; f.actor = null;
+        } else takeOff(a, [f.dx * speed, f.dz * speed], rise, f.lead, env.height, f.move === 'hop');
+        next('air');
       }
       break;
     }
     case 'air': {
+      if (f.actor) {
+        const a = f.actor, u = a.fly.t / a.fly.time, x = a.H[0] + a.V[0] * .08, z = a.H[2] + a.V[1] * .08;
+        if (env.wall(x, z)) { a.fly.at[0] -= a.V[0] * DT; a.fly.at[2] -= a.V[1] * DT; }
+        carry(a, f.move === 'hop' ? (u < .6 ? ARMS.up : ARMS.out) : u < .45 ? (f.lead ? [ARMS.drive[1], ARMS.drive[0]] : ARMS.drive) : ARMS.out, [f.dx * .22, f.dz * .22], 9);
+        const down = fly(a); draw();
+        if (down) { a.V = a.V.map((v) => v * (f.move === 'hop' ? .45 : .8)); next('land'); }
+        break;
+      }
+      brace(f.body, env.height, f.kind === 'hit' && !f.dx ? smooth((f.t - .12) / .25) * (f.t < 1.6 ? 1 : 0) : f.t < 1.4 ? 1 : 0);
       stepFall(f.body, { wall: (x, z) => env.wall(x, z), height: (x, z) => env.height(x, z), things: [] });
+      if (car && f.kind === 'hit' && f.t < 1 && Math.abs(car.speed) < 16) overHood(f.body.p, f.body.was, car, env.height(car.x, car.z));
       f.points = f.body.p; lie(f.points); w.v = 0; w.groundSpeed = undefined;
       if (f.body.done) next('lie');
       break;
     }
+    case 'land': {
+      // The knees take the weight, a few steps take the speed, and they turn round to look at that car.
+      const a = f.actor, speed = Math.hypot(...a.V), slow = Math.max(0, speed - (f.move === 'hop' ? 4 : 3.6) * DT), k = smooth(f.t / .5), to = car ? Math.atan2(car.x - a.H[0], a.H[2] - car.z) : a.heading;
+      a.V = speed > .02 ? a.V.map((v) => v * slow / speed) : [0, 0];
+      const left = f.t > .22 ? turnActor(a, to, 3.2) : 9, much = Math.min(1, speed / 2);
+      carry(a, f.t < .7 && speed > .3 ? wheel(a, ARMS.out, much) : ARMS.down, [f.dx * .34 * (1 - k) + f.dx * speed * .05, f.dz * .34 * (1 - k) + f.dz * speed * .05], 8);
+      stepFeet(a, env, .72 + (STANDS - .72) * smooth((f.t - .15) / .5));
+      watch(smooth((f.t - .1) / .3));
+      draw();
+      if ((left < .35 && !a.swing && speed < .05 && f.t > .8) || f.t > 2.6) { f.points = f.actor = f.look = null; cheer(); }
+      break;
+    }
     case 'lie':
-      if (f.t > (f.kind === 'hit' ? TUMBLE.lie : .12) && !near(.9) || f.t > 6) {
-        f.down = f.points.map((p) => [...p]);
-        // Up on the spot, turned to the car that did it.
-        const to = car && Math.hypot(car.x - w.x, car.z - w.z) < 80 ? car : null;
-        if (to) w.heading = Math.atan2(to.x - w.x, w.z - to.z);
-        f.stand = standing(w.x, env.height(w.x, w.z), w.z, w.heading);
-        next('up');
-      }
+      if (f.t < .5 && f.body) { settle(f.body); stepFall(f.body, { wall: (x, z) => env.wall(x, z), height: (x, z) => env.height(x, z), things: [] }); f.points = f.body.p; lie(f.points); }
+      if (f.t > (f.kind === 'hit' ? TUMBLE.lie + TUMBLE.dazed * f.dazed : TUMBLE.roll + .3 * f.dazed) && !near(.9) || f.t > 6) { f.rise = gettingUp(f.points.map((p) => [...p]), env.height); f.heading0 = w.heading; next('up'); }
       break;
-    case 'up':
-      f.points = rise(f.down, f.stand, Math.min(1, f.t / TUMBLE.up));
-      if (f.t >= TUMBLE.up) {
-        f.points = null; f.body = f.down = f.stand = null; next('mood');
-        const ticks = Math.round(TUMBLE.mood / DT);
-        w.thrill = { kind: f.mood, start: env.tick, end: env.tick + ticks, back: 0 };
-      }
+    case 'up': {
+      const time = f.kind === 'hit' ? TUMBLE.up : TUMBLE.up * .85, u = Math.min(1, f.t / time);
+      f.points = follow(f.points, f.rise.at(u), .048, 1); lie(f.points); w.heading = f.rise.heading;
+      f.shoes = smooth((u - .55) / .3);
+      if (f.t >= time) { f.points = null; f.body = f.rise = null; cheer(); }
       break;
+    }
     case 'mood':
       w.v = 0;
       if (car) { const want = Math.atan2(car.x - w.x, w.z - car.z), turn = Math.atan2(Math.sin(want - w.heading), Math.cos(want - w.heading)); w.heading += Math.max(-4 * DT, Math.min(4 * DT, turn)); }

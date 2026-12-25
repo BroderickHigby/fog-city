@@ -658,7 +658,7 @@ function meetPlayer(state,w,car,v,player,hit){
       const reach=CAR.halfWidth+1.1-k*off,x=w.x+rx*k*reach,z=w.z+rz*k*reach;
       if(reach>5||solidAt(state.world,x,z,BODY_R)||solidAt(state.world,(x+w.x)/2,(z+w.z)/2,BODY_R)||Math.abs(state.surface(x,z,w.base??0)-state.surface(w.x,w.z,w.base??0))>.8)continue;
       // (a little ahead with the car's own way: nobody jumps square to what comes at them)
-      leapAway(w,rx*k+v.fx*.25,rz*k+v.fz*.25,Math.max(1.6,reach));w.dodge=null;w.thrill=null;state.stats.leaps++;return true;
+      leapAway(w,rx*k+v.fx*.25,rz*k+v.fz*.25,Math.max(1.6,reach),hit.t);w.dodge=null;w.thrill=null;state.stats.leaps++;return true;
     }
   }
   if(player){

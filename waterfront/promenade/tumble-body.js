@@ -29,8 +29,10 @@ export function createTumbleBody() {
       if (!f || !points || !root) return false;
       root.updateMatrixWorld(true);
       const ahead = [Math.sin(w.heading), 0, -Math.cos(w.heading)];
-      // (on their feet the shoes point ahead; in the air and on the ground they go with the shins)
-      return body.pose(root, points, null, f.phase !== 'air' && f.phase !== 'lie' ? [ahead, ahead] : null);
+      // (on their feet the shoes point ahead; in the air and on the ground they go with the shins, and as they get up
+      // from the one to the other)
+      const shoes = f.phase === 'air' || f.phase === 'lie' || (f.phase === 'up' && !(f.shoes > 0)) ? null : [ahead, ahead];
+      return body.pose(root, points, f.look ?? null, shoes);
     },
   };
 }
