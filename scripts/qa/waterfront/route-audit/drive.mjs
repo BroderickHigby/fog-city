@@ -11,8 +11,9 @@ import { firstRoute } from './route.mjs';
 const [url, ...rest] = process.argv.slice(2), opt = Object.fromEntries(rest.map((a) => a.replace(/^--/, '').split('=')));
 if (!url) { console.log('usage: drive.mjs URL [--side=right|left] [--past=-0.4] [--speed=13] [--out=file.jsonl]'); process.exit(2); }
 const side = opt.side === 'left' ? -1 : 1, past = Number(opt.past ?? -0.4), speed = Number(opt.speed ?? 13), PIECE = 16;
-/** Fails above these: metres above the road or sidewalk, m/s upward, and less than this many metres backed out. */
-const LIMIT = { lift: 0.5, up: 3, back: 2 };
+/** Fails above these: metres above the road or sidewalk, m/s upward with the car off the ground (a hill alone
+ * lifts a car at 5 m/s), and less than this many metres backed out. */
+const LIMIT = { lift: 0.5, up: 3, off: 0.25, back: 2 };
 
 /** In the page: one piece of the route. */
 async function drivePiece({ R, side, past, speed }) {
@@ -57,7 +58,7 @@ async function drivePiece({ R, side, past, speed }) {
 }
 
 const { route } = await firstRoute();
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
 const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
 page.setDefaultTimeout(400000);
 await page.goto(url + '?perf=1&view=ferry&readyHold=1&weather=clear&quality=low');
@@ -73,7 +74,7 @@ for (let i = 0; i < route.length - 2; i += PIECE) {
   const R = route.slice(i, i + PIECE + 1).filter((p) => p.leg === route[i].leg);
   if (R.length < 3) continue;
   const r = await page.evaluate(drivePiece, { R, side, past, speed });
-  const why = [!r.ok && 'not placed', r.lift > LIMIT.lift && 'thrown up', r.up > LIMIT.up && 'thrown up', r.stops.some((s) => s.back < LIMIT.back) && 'stuck'].filter(Boolean);
+  const why = [!r.ok && 'not placed', r.lift > LIMIT.lift && 'thrown up', r.up > LIMIT.up && r.lift > LIMIT.off && 'thrown up', r.stops.some((s) => s.back < LIMIT.back) && 'stuck'].filter(Boolean);
   pieces++;
   if (why.length) { failed++; console.log(why[0], JSON.stringify(r)); }
   if (opt.out) fs.appendFileSync(opt.out, JSON.stringify(r) + '\n');
