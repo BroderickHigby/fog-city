@@ -41,7 +41,7 @@ export const STUNT_LAYER = Object.freeze({
  */
 export const STUNT_FIELD = Object.freeze([
   { id: 'dax', delay: 1.25, v: 33, land: 4, roll: 2.5, yaw: 2 },
-  { id: 'priya', delay: 1.6, v: 30.5, land: 3.2, roll: -2, yaw: -1.5 },
+  { id: 'priya', delay: 1.6, v: 30.5, land: 2.6, roll: -2, yaw: -1.5 },
   { id: 'juno', delay: 2.05, v: 29, land: 3.5, roll: 1.5, yaw: 0 },
   // (the heavy one: fast and steep, it hits the road with its floor and the bumper: sparks)
   { id: 'moss', delay: 2.4, v: 31, land: 6.5, roll: -1, yaw: 1, hard: true },
