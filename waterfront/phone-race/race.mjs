@@ -103,8 +103,9 @@ export const RULES = Object.freeze({
   // well). From there on it is a crash like any other: it stands up and drives on.
   blast: Object.freeze({ up: 7.4, aside: 3.4, spin: 5.6, keep: .25, near: Object.freeze({ keep: .55, from: 6, to: 30, land: .5 }), clear: 5.5 }),
   // A hit wakes the others up, until the line: who is not where he wants to be (fightOf) has an engine that is stronger by up to this
-  // share. So the next one comes past the player, who has something to do again. More of it at every level (results.mjs).
-  answer: .04,
+  // share, and drives quicker by the part `quicker` of it, in the corners as well (there a strong engine alone is no help). So the next
+  // one comes past the player, who has something to do again. More of it at every level (results.mjs).
+  answer: .04, quicker: .5,
 });
 const PAVED = Object.freeze({ grip: 1, drag: 0, soft: 0, wheelDrag: null, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -237,7 +238,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const field = awake ? rivals.map((it) => { const tune = stronger(it.entry.tune, answer * chase(it)); return tune === it.d.tune ? it : { ...it, d: { ...it.d, tune } }; }) : rivals;
     const out = stepRivals(field, { pack: true, lanes: true, firm: RULES.firm, attack: (it) => (phase === 'race' ? rough.of(it.key) : null), route, world, dt: DT, racing, hold: !racing, finish, gates, targetOffset: aim, done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, player: at.has('player') ? null : { ...carView('player', car, near), boosts: firing(rc.boost) || seconds() < RULES.launch }, people: [], obstacles: () => [],
-      pace: (it) => (big ? pace * FIELD_PACE * keeps(it) : paceOf(pace * FIELD_PACE, lead(it), goal(it), left(it), form.value)) * (1 + RULES.chase.pace * chase(it)), chase, leadS: lead, cells: () => [] });
+      pace: (it) => (big ? pace * FIELD_PACE * keeps(it) : paceOf(pace * FIELD_PACE, lead(it), goal(it), left(it), form.value)) * (1 + (RULES.chase.pace + (awake ? answer * RULES.quicker : 0)) * chase(it)), chase, leadS: lead, cells: () => [] });
     const after = (it, i) => {
       const { d } = rivals[i], roll = it.d.susp.tumble;
       if (roll) return helpUp({ ...it, d: { ...it.d, ...(d.susp.tumble ? flown(d.car, d.susp, it.d.car, it.d.susp) : thrown(it.d.car, it.d.susp, Math.abs(roll.rate) / TUMBLE.rollGain, 0)) } });
