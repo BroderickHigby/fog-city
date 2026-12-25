@@ -66,6 +66,8 @@ export function start(m, at) {
       const how = chase.step(dt, f);
       if (over) return;
       const end = how === 'free' ? how : bag <= 0 ? 'empty' : f.t >= GAME.mostS ? 'range' : null;
+      // (at the end too: the sign of the last one stayed red under "You lost them!")
+      m.signs(chase.pack.cars());
       if (end) {
         over = true;
         const result = settle({ how: end, by, bag, seconds: f.t, out: out() });
@@ -76,7 +78,6 @@ export function start(m, at) {
       // (one bar, and it is the bag. Who stands with one of them near hears it before it costs)
       const caught = chase.pack.caught();
       if (caught > 0.25 && !stood) { stood = true; m.flash('Go, go, go!', 1.4); m.say('stood'); } else if (caught <= 0) stood = false;
-      m.signs(chase.pack.cars());
       m.bar(bag / GAME.bag, { hot: bag <= GAME.bag * 0.3 || caught > 0.25 }); m.live('$' + bag);
     },
     draw(dt) { chase.draw(dt); },

@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createLab } from '../../scripts/qa/waterfront/street-lab/core.mjs';
+import { createFilm } from '../../scripts/qa/waterfront/street-lab/film.mjs';
 import { doubled, playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
 import { LIMITS, MISSIONS } from '../missions/table.mjs';
 import { GAME, clock, settle, shout } from './rules.mjs';
@@ -24,17 +25,22 @@ const times = (r, type) => r.log.filter((l) => l.type === type).map((l) => l.t);
 
 test('who steers into them gets away with money; the first is beside the player within seconds of "Drive!"', async () => {
   // (a chase is chaotic: one parked car more turns a single run round. So nine are played, and what no run may do is asked of each)
-  const plays = [];
+  const plays = [], film = createFilm(lab), seen = [];
   for (let spot = 0; spot < 3; spot++) for (const seed of [2, 3, 9]) {
     const was = new Map(); let jump = 0, most = 0;
-    const r = await playMission(lab, row, { spot, seed, driver: fighter, each(m) {
+    film.cut();
+    const r = await playMission(lab, row, { spot, seed, driver: fighter, look: film.look, each(m) {
       const all = m.chases[0].pack.list;
+      if (m.run.on()?.t > 0 && m.run.phase() !== 'result') seen.push({ name: row.spots[spot].place + ' ' + seed + ' at ' + m.run.on().t.toFixed(1) + ' s', part: film.cover(all) });
       most = Math.max(most, all.filter((h) => h.on).length);
       for (const h of all) { const w = was.get(h); if (w) jump = Math.max(jump, Math.hypot(h.x - w.x, h.z - w.z)); was.set(h, { x: h.x, z: h.z }); }
     } });
     const name = row.spots[spot].place + ' ' + seed + ': ';
     assert.ok(r.out, name + 'it has an end'); assert.ok(r.seconds > 20 && r.seconds <= GAME.mostS + 0.1, name + r.seconds.toFixed(0) + ' s');
-    if (r.out.title === 'You lost them!') assert.equal(times(r, '.out').length + times(r, '.lost').length, GAME.cars, name + 'all four are out');
+    if (r.out.title === 'You lost them!') {
+      assert.equal(times(r, '.out').length + times(r, '.lost').length, GAME.cars, name + 'all four are out');
+      assert.equal(r.log.filter((l) => l.type === 'signs').at(-1).text, 'out out out out', name + 'and so say the four small signs');
+    }
     if (r.out.won) assert.ok(r.out.cents > 0 && r.out.cents <= row.pay * 100, name + r.out.cents);
     assert.deepEqual(doubled(r.log), [], name + 'one line for one thing: the last car is the win\'s');
     assert.ok(most <= 3, name + 'at most three at once'); assert.ok(jump < 2.2, name + 'none of them jumps: ' + jump.toFixed(1) + ' m in a frame');
@@ -47,6 +53,10 @@ test('who steers into them gets away with money; the first is beside the player 
   assert.ok(won.length >= 6, 'most of them are won: ' + said);
   assert.ok(won.reduce((n, p) => n + p.stars, 0) / won.length >= 2, 'with two stars or more: ' + said);
   assert.ok(plays.filter((p) => p.first < 4).length >= 7 && plays.every((p) => p.first < 12), 'the first one is there at once: ' + said);
+  // (they changed sides between the camera and the player's car, and one that did took a third of the picture. They do it behind the camera now)
+  const wide = seen.reduce((a, b) => (b.part > a.part ? b : a)), often = seen.filter((q) => q.part > 0.12).length / seen.length;
+  assert.ok(wide.part < 0.3, `a black car takes ${(wide.part * 100).toFixed(0)} % of the picture: ${wide.name}`);
+  assert.ok(often < 0.025, `in ${(often * 100).toFixed(1)} % of the time they take more than an eighth of the picture`);
 });
 
 test('who does nothing about them loses the bag after a while; who stands still loses it soon', async () => {
