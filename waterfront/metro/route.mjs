@@ -2,8 +2,13 @@
 // Shape points and stop positions come from the game's SFMTA muni.json snapshot.
 import {makePath, pathPoint, projectOnPath, offsetPoint} from '../../src/sim/roads.ts';
 
+const LINE = 'N-in', PORTAL = 's4520', FOURTH = 's5240';
+const PLATFORMS = [['Folsom','s4509'],['Brannan','s7447'],['2nd & King','s5236']];
+/** What metroRoute reads of muni.json: the start has only these records (load-time/start-transit.mjs). */
+export const METRO_RECORDS = { routes: [LINE], stops: [PORTAL, FOURTH, ...PLATFORMS.map(p => p[1])] };
+
 export function metroRoute(muni) {
-  const shape = muni.routes.find(r => r.id === 'N-in')?.paths[0];
+  const shape = muni.routes.find(r => r.id === LINE)?.paths[0];
   if (!shape) return null;
   // The full inbound route starts by Ocean Beach, where many points also
   // lie south of King Street. Locate the actual station anchors on the shape.
@@ -17,14 +22,13 @@ export function metroRoute(muni) {
     });
     return index;
   }
-  const portal = closestVertex('s4520');
-  const fourth = closestVertex('s5240');
+  const portal = closestVertex(PORTAL);
+  const fourth = closestVertex(FOURTH);
   if (portal < 0 || fourth <= portal) return null;
   const points = shape.slice(portal, fourth + 1);
   const path = makePath(points.map(p => p[0]), points.map(p => p[1]));
-  const platforms = [['Folsom','s4509'],['Brannan','s7447'],['2nd & King','s5236']];
   const stops = [{name:'Embarcadero portal', s:15}];
-  for (const [name,id] of platforms) {
+  for (const [name,id] of PLATFORMS) {
     const stop = muni.stops.find(s => s.id === id);
     if (stop) stops.push({name,s:projectOnPath(path,stop.x,stop.z).s});
   }

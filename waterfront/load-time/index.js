@@ -7,16 +7,17 @@
 // ImageBitmapLoader and TextureLoader goes through one of them). A model or texture request is:
 //   start   let through at once: what the first frame and the start sequence wait for
 //           (policy.json "start", and anything that is not a heavy file).
-//   ready   held until the start menu is playable (body.city-ready), then fetched in the order of
-//           the nearest place it is used, a few at a time.
+//   ready   held until the near street is in, then fetched in the order of the nearest place it is
+//           used, a few at a time.
 //   near    held until the viewer comes within its radius of a place it is used (district loading:
 //           a Marina house is fetched when the camera nears the Marina, from the street or the air).
-// On a slow start, a few "start" files that the first frame does not wait for are also kept until
-// the menu is playable, and then go before all the others (./after-frame.mjs).
+// The held files of the near street itself (./near-first.mjs) go first: the loading picture waits for
+// those, and for no others. Their turn comes as soon as the files of the first frame are in
+// (firstFrameFilesIn), at the latest with that frame.
 // policy.json is made by scripts/qa/waterfront/load-policy.mjs from a run that tags every loaded
 // model and texture with its URL and reads where the scene uses it. A request the policy does not
 // name is "ready". If the start sequence waits on a held file (nothing moves and the page is idle for 60 s before the
-// menu is playable), the held files are let through and named in __loadGate.stalled(), so the
+// first frame), the held files are let through and named in __loadGate.stalled(), so the
 // game never hangs on the gate; the policy should then list them under "start".
 //
 // The gate is on in the built game (vite build) and off on the dev server unless ?loadGate=1, so
@@ -34,12 +35,10 @@ import { unshuffleBytes } from '../../src/io/assets.ts';
 import { applyQuality, installQualityMenu, pageQuality } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
-import { openingRigFiles } from './opening-rigs.mjs';
-import { countBody, loadSignals } from './signals.mjs';
-import { afterFrame, createLaterHold } from './after-frame.mjs';
-import { FAST_LINE_BYTES_PER_S, lineRate } from './line-rate.mjs';
-import { cityLoadMs } from '../menu-starts/online.js';
-import { shareFetch } from './shared-fetch.mjs';
+import { countBody } from './signals.mjs';
+import { createNearFirst } from './near-first.mjs';
+import { shareFetch, shareLoad } from './shared-fetch.mjs';
+import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
@@ -50,53 +49,12 @@ const MODE = params.get('loadGate') ?? (PROD ? '1' : '0');
 const LEARN = MODE === 'learn';
 const ON = MODE === '1' && typeof window !== 'undefined';
 /**
- * Held files let through after the menu is playable all start at once, nearest first, and those within
- * NEAR_FIRST_M of the viewer (the spawn's landmark, the street fleet's tiers, the district) are fetched with
- * priority high, the rest low: the browser gives its connections to the near ones first, so the Ferry
- * Building (19 MB) is not split with the 250 other held files (2026-11-30: they were let through in no
- * order and it came 4 s after the menu was playable, at load 24). Fewer at a time was tried: the far files
- * then decoded during the first seconds of driving (about 45 -> 20 fps on Low for those seconds).
+ * Held files go nearest first once the near street is in, a few at a time (./near-first.mjs REST_AT_ONCE). Those within
+ * NEAR_FIRST_M of the viewer (the spawn's landmark, the street fleet's tiers, the district) are fetched with priority high,
+ * the others low. (Until 2026-12-25 all 250 started at once: a server that sends them side by side gave each a 250th of the
+ * line. What a file costs once it is here is spread over the frames: air-perf/deliveries.js.)
  */
 const NEAR_FIRST_M = 1500;
-/**
- * The spawn's landmark (a policy.json "early" file within this many metres of the camera: the Ferry
- * Building at the Ferry start) is fetched from the first second with priority low, and the start does not
- * wait for it: while the start is busy building the city the network is mostly idle, so on a fast line it
- * is in when the menu is playable (it showed as a plain stand-in box for some 2.5 s after that before), and
- * on a slow line it yields to the start's own files.
- */
-const EARLY_M = 400;
-// Start the warm-up budget when the city is requested. Taking time to choose a
-// platform must not defer the full landmark and walkers on a fast connection.
-const WARMUP_BUDGET_MS = 5200;
-// diagnosis: ?slowStart=1 makes every start a slow one, ?slowStart=0 none
-const FORCED_SLOW = params.get('slowStart') === '1' ? true : params.get('slowStart') === '0' ? false : null;
-let slowOpening = false, slowKnown = false;
-const mayHold = () => ON && !params.has('trailer') && !params.has('qa');
-const overBudget = () => mayHold() && (FORCED_SLOW ?? Boolean(navigator.connection?.saveData || cityLoadMs() > WARMUP_BUDGET_MS));
-/**
- * A slow start: past the budget, or on a slow line. The time the start's files take says as much about the
- * processor as about the line (a fast one brought 12 Mbit/s under the budget), so the line's speed is also
- * read from the downloads since Play Online themselves (./line-rate.mjs).
- */
-function slowNow() {
-  const rate = typeof performance === 'undefined' ? null
-    : lineRate(performance.getEntriesByType?.('resource') ?? [], performance.now() - cityLoadMs());
-  log.lineRate = rate === null ? null : Math.round(rate);
-  return overBudget() || (mayHold() && FORCED_SLOW === null && rate !== null && rate < FAST_LINE_BYTES_PER_S);
-}
-/** Once the start's own files are in (main.js): the choice for the rest of the start. */
-export function prioritizeStreet() {
-  slowOpening = slowNow();
-  slowKnown = true;
-  return slowOpening;
-}
-/**
- * A slow opening, also before main.js asks (the held files are asked for while the city is built, after the
- * choice; one asked for before it is held by the reading then, and goes at the first frame or once the line is free).
- */
-const slowStart = () => (slowKnown ? slowOpening : slowNow());
-const EARLY = (POLICY.early ?? []).map((s) => new RegExp(s));
 /** No request moving for this long before playable: the start waits on a held file. */
 const STALL_MS = 60000;
 
@@ -125,68 +83,97 @@ const SHUFFLED = typeof __FOGCITY_SHUFFLED__ !== 'undefined' && __FOGCITY_SHUFFL
 const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? undefined : location.href);
 
 // --- the gate -----------------------------------------------------------------------------------
-const held = []; // { url, kind, place, release }
-let playable = false, inflight = 0, inflightNear = 0, lastMove = 0, viewer = null;
-const stalled = [], log = { started: 0, held: 0, released: 0, early: 0, later: 0, lineRate: null };
-// On a slow start, what the first frame does not wait for comes after it (./after-frame.mjs).
-// The line is busy while a large file still arrives: the street pack and the data packs the page
-// fetches itself (build.mjs counts their bytes in the plan: the gate does not see those requests), and
-// the bodies the bar counts or the gate watches (./signals.mjs).
-let packGot = 0, packAt = 0;
-const later = createLaterHold({
-  busy: () => inflight,
-  idleFor: () => {
-    const now = performance.now(), plan = window.__fcOpeningPlan;
-    let got = plan?.got ?? 0;
-    for (const bytes of Object.values(plan?.seen ?? {})) got += bytes;
-    if (got !== packGot) { packGot = got; packAt = now; }
-    return now - Math.max(lastMove, packAt, loadSignals.streamedAt());
+const held = []; // { key, kind, place, release }
+let playable = false, ahead = false, inflight = 0, lastMove = 0, viewer = null;
+const stalled = [], log = { started: 0, held: 0, released: 0 };
+// The pictures of the start view come as small copies first (./small-pictures.mjs; not on a phone, whose pictures are small
+// anyway, nor where the texture gate cannot change a picture later).
+const SMALL = typeof __SMALL_PICTURES__ === 'undefined' ? null : __SMALL_PICTURES__; // { file, keys } (waterfront/build.mjs)
+const small = createSmallPictures({
+  keys: SMALL?.keys,
+  load: async () => {
+    const answer = await fetch(SMALL.file, { priority: 'low' });
+    if (!answer.ok) throw Error('Small pictures: ' + answer.status);
+    return answer.arrayBuffer();
   },
+  on: () => ON && !pageQuality.handheld && Boolean(globalThis.__fcFullLater),
 });
-/** A foreground rig from the opening pose or a policy "early" file near the camera. */
-function early(url) {
-  // The full Ferry Building and skinned walkers share bandwidth with the last
-  // street files. On a slow cold start let their existing preview and animated
-  // bodies cover the grid, then upgrade them as soon as the grid is playable.
-  if (slowOpening) return false;
-  const v = viewer?.(), key = assetKey(url);
-  return openingRigFiles.has(key) || Boolean(v && key && EARLY.some((r) => r.test(key)) && distanceTo(placesFor(key), v) <= EARLY_M);
-}
+/** A small copy of a picture (a Blob), or null when there is none or its full picture is in. `full()` gets the file's bytes. */
+export const smallPicture = (key, full) => (small.has(key)
+  ? small.get(key, async () => new Blob([await full()])).catch(full) : null);
+const street = createNearFirst({ policy: POLICY, rules, viewer: () => viewer?.(), standIn: small.has });
+/** The near city is in (city.js settledNear): the files that waited for it go. */
+export const nearStreetIn = () => { street.finish(); };
+/** Has the near street the line to itself (until it is in)? What is far away then waits (city.js). */
+export const nearStreetAlone = () => ON && !street.open;
+/** Resolves when the near street is in. Null where nothing is held: then nothing waits for it either. */
+export const afterNearStreet = () => (ON ? street.opened : null);
 
 /** The menu is playable: held files start, and later objects warm their shaders against the lit scene. */
 function becomePlayable() {
   if (playable) return;
-  playable = true;
+  playable = ahead = true;
   if (tracked) setWarmTarget(tracked);
-  // What a slow start kept back goes first, with the line to itself: the driver's seat is empty until then.
-  later.open(pump);
+  // The near street's own files go now, everything else once the near street is in.
+  street.begin(pump);
+}
+
+/** While the line has no room for the rest, the held files are looked through this often: the viewer may have come near one. */
+const LOOK_MS = 500;
+let lookedAt = 0;
+/** May this held file go at all, and is it one of the near street's? */
+function turnOf(h) {
+  const v = viewer?.();
+  return h.kind === 'near' && !inReach(h.place, v) ? null : { h, first: street.is(h.key), metres: distanceTo(h.place, v) };
+}
+function letGo({ h, first, metres }) {
+  held.splice(held.indexOf(h), 1);
+  h.release(first || metres <= NEAR_FIRST_M, first);
+}
+
+/**
+ * main.js: the files of the first frame are in. The line is free while that frame is built and drawn (2 s and more), so what
+ * the loading picture waits for next takes it now: the held files of the near street.
+ */
+export function firstFrameFilesIn() {
+  if (!ON || ahead) return;
+  ahead = true;
+  pump();
 }
 
 function pump() {
-  if (!playable || later.alone()) return;
-  const v = viewer?.();
-  const ready = held.filter((h) => h.kind === 'ready' || (h.kind === 'near' && inReach(h.place, v)));
-  if (!ready.length) return;
-  ready.sort((a, b) => distanceTo(a.place, v) - distanceTo(b.place, v));
-  for (const h of ready) {
-    held.splice(held.indexOf(h), 1);
-    h.release(distanceTo(h.place, v) <= NEAR_FIRST_M);
+  if (!ahead || !held.length) return;
+  const now = performance.now();
+  if (!street.room && now - lookedAt < LOOK_MS) return;
+  lookedAt = now;
+  const turns = held.map(turnOf).filter(Boolean).sort((a, b) => b.first - a.first || a.metres - b.metres);
+  for (const turn of turns) {
+    if (!turn.first && !street.room) break;
+    letGo(turn);
   }
 }
 
+/** The file's turn: { near: used near the viewer?, first: one of the near street's (near-first.mjs)?, until(p): on the line until `p` ends }. */
 function waitTurn(url, kind) {
   return new Promise((release) => {
+    const key = assetKey(url);
     log.held++;
-    held.push({ url, kind, place: placesFor(assetKey(url)), release: (near) => { log.released++; release({ near }); } });
-    pump();
+    const h = { key, kind, place: placesFor(key), release(near, first) {
+      log.released++;
+      let end;
+      street.track(new Promise((r) => { end = r; }), first, key); // (counted from now on: the next one looks for room before this one is asked for)
+      release({ near, first, until: (p) => { p.then(end, end); return p; } });
+    } };
+    held.push(h);
+    if (!ahead) return;
+    const turn = turnOf(h);
+    if (turn?.first) letGo(turn); else pump();
   });
 }
 
-/** `near`: a held file let through for a place near the viewer (a start waits for those: stats().inflightNear). */
-function track(promise, near = false) {
+function track(promise) {
   inflight++; lastMove = performance.now(); log.started++;
-  if (near) inflightNear++;
-  const done = () => { inflight--; if (near) inflightNear--; lastMove = performance.now(); pump(); };
+  const done = () => { inflight--; lastMove = performance.now(); pump(); };
   promise.then(done, done);
   return promise;
 }
@@ -210,56 +197,67 @@ if (ON || LEARN) {
           if (!r.ok || r.headers.get('content-type')?.includes('text/html')) return fetch0(input, init);
           const bytes = unshuffleBytes(new Uint8Array(await r.arrayBuffer()), 4);
           return new Response(bytes, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
-        }).catch(() => fetch0(input, init)), turn?.near === true);
+        }).catch(() => fetch0(input, init)));
       }
-      const p = track(fetch0(input, init), turn?.near === true);
-      // (the loading bar counts the start's large files as they arrive; the hold above watches the models and pictures)
-      if (!playable) p.then((r) => countBody(url, r, HEAVY.test(url)), () => {});
+      const p = track(fetch0(input, init));
+      // (the loading bar counts the start's large files as they arrive)
+      if (!playable) p.then((r) => countBody(url, r), () => {});
       if (LEARN && HEAVY.test(url)) p.then((r) => { const ab = r.arrayBuffer.bind(r); r.arrayBuffer = () => ab().then((b) => (learnUrls.set(b, url), b)); });
       return p;
     };
-    if (kind === 'start') {
-      if (!playable && afterFrame(assetKey(url)) && slowStart()) {
-        log.later++;
-        return later.wait().then((first) => (first ? whole(go({ near: true })).finally(later.arrived) : go({ near: true })));
-      }
-      return go();
-    }
-    if (!playable && kind === 'ready' && early(url)) { log.early++; return go({ near: false }); }
-    // Held files, and after the menu is playable any held kind, go through the queue: nearest first.
-    return waitTurn(url, kind).then(go);
+    if (kind === 'start') return go();
+    // Held files go through the queue: the near street's, then nearest first.
+    // (a file of the near street counts until all of it is here: stats().firstFlying)
+    return waitTurn(url, kind).then((turn) => turn.until(whole(go(turn))));
   };
   // Several parts of the game ask for the same crowd body at once: one download each (shared-fetch.mjs).
   if (ON && !params.has('noShare')) window.fetch = shareFetch(window.fetch);
   const imageLoad = T.ImageLoader.prototype.load;
+  // air-perf 2: with the texture gate on, a picture comes as bytes (kept on the <img> as __fcBlob), so the gate decodes it
+  // off the main thread without asking the server again (air-perf/texture-gate.js). Parts of the game that ask for the same
+  // picture at once share one <img>, and so one download, one decode and one copy on the graphics chip.
+  const file = async (url, init) => {
+    const answer = await fetch0(url, init);
+    if (!answer.ok) throw new Error(String(answer.status));
+    return answer.blob();
+  };
+  const element = async (blob, manager) => {
+    const u = URL.createObjectURL(blob);
+    try {
+      const img = await new Promise((resolve, reject) => imageLoad.call(new T.ImageLoader(manager), u, resolve, undefined, reject));
+      img.__fcBlob = blob;
+      return img;
+    } finally { URL.revokeObjectURL(u); }
+  };
+  const picture = shareLoad(async (url, init, manager) => element(await file(url, init), manager));
+  const priority = (turn) => ({ priority: turn.near ? 'high' : 'low' });
+  // (one <img> for all who ask for a small copy, and one request for its whole file)
+  const copies = new Map();
+  const copyOf = (url, key, manager) => {
+    if (!copies.has(key)) copies.set(key, small.get(key, () => waitTurn(url, classify(url))
+      .then((turn) => turn.until(track(file(url, priority(turn)))))).then((blob) => element(blob, manager)));
+    return copies.get(key);
+  };
   if (!params.has('noImg')) T.ImageLoader.prototype.load = function (url, onLoad, onProgress, onError) {
     const full = this.path ? this.path + url : url;
     const kind = ON ? classify(full) : 'start';
     const go = (turn) => {
       let settle;
       const p = new Promise((r) => { settle = r; });
-      track(p, turn?.near === true);
-      // air-perf 2: with the texture gate on, the file comes as bytes (kept on the <img> as __fcBlob), so the
-      // gate decodes it off the main thread without asking the server again (air-perf/texture-gate.js).
-      if (globalThis.__fcBlobImages && typeof full === 'string' && !/^(data|blob):/.test(full)) {
-        const plain = () => imageLoad.call(this, url, (img) => { settle(); onLoad?.(img); }, onProgress, (e) => { settle(); onError?.(e); });
-        fetch0(full, turn ? { priority: turn.near ? 'high' : 'low' } : undefined)
-          .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-          .then((blob) => {
-            const u = URL.createObjectURL(blob), path = this.path;
-            this.path = '';
-            try {
-              imageLoad.call(this, u, (img) => { img.__fcBlob = blob; URL.revokeObjectURL(u); settle(); onLoad?.(img); }, onProgress, (e) => { URL.revokeObjectURL(u); settle(); onError?.(e); });
-            } finally { this.path = path; }
-          }, plain);
-        return undefined;
-      }
-      return imageLoad.call(this, url, (img) => { settle(); onLoad?.(img); }, onProgress, (e) => { settle(); onError?.(e); });
+      track(p);
+      turn?.until(p);
+      const loaded = (img) => { settle(); onLoad?.(img); };
+      const plain = () => imageLoad.call(this, url, loaded, onProgress, (e) => { settle(); onError?.(e); });
+      if (!globalThis.__fcBlobImages || typeof full !== 'string' || /^(data|blob):/.test(full)) return plain();
+      picture(full, turn ? priority(turn) : undefined, this.manager).then(loaded, plain);
+      return undefined;
     };
     if (kind === 'start') return go();
     // Held: the caller gets its image through onLoad, as TextureLoader expects; the element itself
     // is returned only for a load that starts at once.
-    waitTurn(full, kind).then(go);
+    const key = assetKey(full), wait = () => { waitTurn(full, kind).then(go); };
+    if (small.has(key)) copyOf(full, key, this.manager).then((img) => onLoad?.(img), wait);
+    else wait();
     return undefined;
   };
   if (LEARN) {
@@ -294,7 +292,7 @@ if (ON || LEARN) {
       lastTick = now;
       if (!playable && playableNow()) becomePlayable();
       if (!playable && !noStall && held.length && inflight === 0 && now - lastMove > STALL_MS && now - lastBusy > STALL_MS) {
-        for (const h of held.splice(0, stepping ? 1 : held.length)) { stalled.push(assetKey(h.url)); h.release(); }
+        for (const h of held.splice(0, stepping ? 1 : held.length)) { stalled.push(h.key); h.release(false, false); }
         lastMove = now;
       }
       pump();
@@ -323,6 +321,7 @@ function tagGltf(gltf, url) {
 }
 
 const MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'displacementMap', 'specularMap'];
+const WIDE_M = 100;
 /** learn mode: where each tagged URL is used in the scene: points on a 50 m grid and the largest size. */
 function learn(scene) {
   const out = {};
@@ -342,9 +341,23 @@ function learn(scene) {
       if (!mat) continue;
       if (mat.userData?.src) keys.add(mat.userData.src);
       for (const k of MAPS) if (mat[k]?.userData?.src) keys.add(assetKey(mat[k].userData.src));
+      // (a picture that only the material's own shader reads: the mask that draws the park's paths)
+      for (const { value } of Object.values(tracked.renderer?.properties.get(mat).uniforms ?? {})) {
+        for (const t of [value].flat()) if (t?.isTexture && t.userData?.src) keys.add(assetKey(t.userData.src));
+      }
     }
     if (!keys.size || !o.geometry) return;
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    // (a long pier or a wall round a block: its middle says little, so its own corners do)
+    const corners = o.geometry.attributes.position;
+    if (!o.isInstancedMesh && !o.isBatchedMesh && o.geometry.boundingBox.getSize(s).length() > WIDE_M && corners) {
+      const size = Math.max(s.x, s.y, s.z);
+      for (let i = 0, step = Math.ceil(corners.count / 5000); i < corners.count; i += step) {
+        c.fromBufferAttribute(corners, i).applyMatrix4(o.matrixWorld);
+        for (const k of keys) add(k, c.x, c.z, size);
+      }
+      return;
+    }
     const count = o.isInstancedMesh ? o.count : 1;
     const step = Math.max(1, Math.floor(count / 400));
     for (let i = 0; i < count; i += step) {
@@ -369,14 +382,23 @@ let tracked = null;
 /** Start waits city.js keeps even with the gate on (their files are let through at once: policy.json start). */
 const DEFER_WAIT_EXCEPT = new Set(POLICY.keepWaits ?? []);
 const KEEP_WAITS = new Set((params.get('keepWaits') ?? '').split(',').filter(Boolean)); // diagnosis
+/** Waits whose pictures come with the start, as small copies: the street is built, and its programs are made, with them. */
+const SMALL_WAITS = { surfaces: 'textures/surfaces/asphalt_albedo.webp', facades: 'textures/facades/facade-kit-albedo-low.webp', windows: 'textures/facades/window-atlas-day.webp' };
 /** kind: 'landmarks' | 'surfaces' | 'facades' | 'palms' | 'windows'. */
 export function deferStartAssets(kind) {
-  return ON && !DEFER_WAIT_EXCEPT.has(kind) && !KEEP_WAITS.has(kind);
+  return ON && !DEFER_WAIT_EXCEPT.has(kind) && !KEEP_WAITS.has(kind) && !small.has(SMALL_WAITS[kind]);
 }
+/** Do the walls begin with their small strips (city.js)? */
+export const smallWallsFirst = () => small.has(SMALL_WAITS.facades);
 /** The one call from main.js: the viewer for district loading, the quality level's settings. */
 export function trackLoads({ scene, camera, renderer }) {
   tracked = { scene, camera, renderer };
-  viewer = () => camera.position;
+  // (near-first.mjs inPicture: what stands behind the player is not waited for)
+  viewer = () => {
+    const { x, y, z } = camera.position, e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements;
+    const over = Math.hypot(e[8], e[10]); // (the camera looks along its own -z)
+    return { x, y, z, dx: -e[8] / over, dz: -e[10] / over, side: over > .5 ? 1 / p[0] : Infinity };
+  };
   if (ON && playable) setWarmTarget(tracked);
   // The built copy does not read every shader's compile log on its first use (three's debug check: it
   // makes each program's compile synchronous). ?shaderErrors=1 turns the check back on.
@@ -389,9 +411,9 @@ if (typeof window !== 'undefined') {
   window.__loadGate = Object.freeze({
     on: ON, mode: MODE,
     pending: () => held.length + inflight,
-    held: () => held.map((h) => ({ key: assetKey(h.url), kind: h.kind })),
+    held: () => held.map(({ key, kind }) => ({ key, kind })),
     stalled: () => [...stalled],
-    stats: () => ({ ...log, held: held.length, laterHeld: later.held(), inflight, inflightNear, playable }),
+    stats: () => ({ ...log, held: held.length, inflight, firstLeft: street.left, firstFlying: street.flying, restLeft: street.rest, nearFirst: !street.open, playable }),
     learn: () => (tracked ? learn(tracked.scene) : null),
     // diagnosis: what the camera sees at a screen point (-1..1): object names and materials, nearest first
     pick: (nx, ny) => {

@@ -13,7 +13,7 @@
 //  - in front of a wall the drawn bank is pushed down to WATER_FLOOR, so the water meets the wall.
 import {pierCut,pierFloor} from './scott-pier.mjs';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
-import { meshGroundHeight, pointInPolygon, heightOnField, groundWater, cellKey as worldCellKey } from '../../src/sim/world.ts';
+import { meshGroundHeight, meshGroundReader, pointInPolygon, heightOnField, groundWater, cellKey as worldCellKey } from '../../src/sim/world.ts';
 import { TILE_SIZE_M } from '../../src/geo/project.ts';
 import { CURB_HEIGHT, CURB_BASE_LIFT, CURB_WIDTH } from '../curbs.mjs';
 import { GANGWAYS } from '../harbor/layout.mjs';
@@ -71,8 +71,8 @@ function segHit(ox, oz, dx, dz, ax, az, bx, bz) {
 
 /** The kerb lines (curb strip's road edge) of roads.json edges on one side, as polylines. */
 export function kerbLines(roads, ids, side) {
-  const byId = new Map(roads.edges.map((e) => [e.id, e]));
-  const lines = [];
+  const byId = new Map(), wanted = new Set(ids), lines = [];
+  for (const e of roads.edges) if (wanted.has(e.id)) byId.set(e.id, e);
   for (const id of ids) {
     const e = byId.get(id);
     if (!e) continue;
@@ -308,24 +308,36 @@ export function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
   return { sites: S, lots: L, landings, project, deckAt, lotAt, bankAt };
 }
 
-/** Is (x, z) on any street's pavement (within the half width less 0.3 m of a roads.json edge)? */
-export function streetTest(roads) {
+/** The model's ground with a margin past every deck, bank and lattice cell that is asked about: [x0, z0, x1, z1]. */
+export function harborBox(model, margin = 60) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { bbox } of [...model.sites, ...model.lots]) { b[0] = Math.min(b[0], bbox[0]); b[1] = Math.min(b[1], bbox[1]); b[2] = Math.max(b[2], bbox[2]); b[3] = Math.max(b[3], bbox[3]); }
+  return [b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin];
+}
+
+/**
+ * Is (x, z) on any street's pavement (within the half width less 0.3 m of a roads.json edge)? With a box
+ * [x0, z0, x1, z1] only for points inside it: the index then holds the few streets there, not the whole city's.
+ */
+export function streetTest(roads, box = null) {
   // Flat storage: 5 floats per segment (ax, az, dx, dz, hw) and a dense 20 m cell grid in CSR form
   // (start offsets per cell into one Int32Array of segment indices). Same answers as one object per
   // segment in string-keyed arrays, which held about 55 MB for the whole city; this holds about 6 MB.
-  let n = 0;
-  for (const e of roads.edges) n += Math.max(0, e.points.length - 1);
-  const seg = new Float64Array(n * 5);
-  let i = 0, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  const c0 = box ? [Math.floor(box[0] / CELL), Math.floor(box[1] / CELL), Math.floor(box[2] / CELL), Math.floor(box[3] / CELL)] : null;
+  const rows = [];
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (const e of roads.edges) {
     const pts = e.points, hw = (e.widthM ?? 8) / 2;
-    for (let j = 1; j < pts.length; j++, i++) {
-      const [ax, az] = pts[j - 1], [bx, bz] = pts[j];
-      seg[i * 5] = ax; seg[i * 5 + 1] = az; seg[i * 5 + 2] = bx - ax; seg[i * 5 + 3] = bz - az; seg[i * 5 + 4] = hw;
-      x0 = Math.min(x0, Math.floor((Math.min(ax, bx) - hw) / CELL)); x1 = Math.max(x1, Math.floor((Math.max(ax, bx) + hw) / CELL));
-      z0 = Math.min(z0, Math.floor((Math.min(az, bz) - hw) / CELL)); z1 = Math.max(z1, Math.floor((Math.max(az, bz) + hw) / CELL));
+    for (let j = 1; j < pts.length; j++) {
+      const a = pts[j - 1], b = pts[j], ax = a[0], az = a[1], bx = b[0], bz = b[1];
+      const sx0 = Math.floor((Math.min(ax, bx) - hw) / CELL), sx1 = Math.floor((Math.max(ax, bx) + hw) / CELL);
+      const sz0 = Math.floor((Math.min(az, bz) - hw) / CELL), sz1 = Math.floor((Math.max(az, bz) + hw) / CELL);
+      if (c0 && (sx1 < c0[0] || sx0 > c0[2] || sz1 < c0[1] || sz0 > c0[3])) continue;
+      rows.push(ax, az, bx - ax, bz - az, hw);
+      x0 = Math.min(x0, sx0); x1 = Math.max(x1, sx1); z0 = Math.min(z0, sz0); z1 = Math.max(z1, sz1);
     }
   }
+  const seg = Float64Array.from(rows), n = seg.length / 5;
   const W = n ? x1 - x0 + 1 : 0, H = n ? z1 - z0 + 1 : 0;
   const start = new Int32Array(W * H + 1);
   const visit = (k, fn) => {
@@ -375,9 +387,9 @@ function rectTouchesRing(x0, z0, x1, z1, ring) {
  * any curbs, props or harbor are built from the ground. Returns {model, changed, maxRaise, maxDrop}.
  */
 export function gradeHarborWorld(world, roads, options = {}) {
-  const original = (x, z) => meshGroundHeight(world, x, z);
+  const original = meshGroundReader(world); // (the heights are written after the last question)
   const model = options.model ?? buildGradeModel({ roads, ground: original, ...options });
-  const onStreet = streetTest(roads);
+  const onStreet = streetTest(roads, harborBox(model));
   const decide = (x, z, c) => {
     if (onStreet(x, z)) return null;
     const p = model.project(x, z);
@@ -390,7 +402,7 @@ export function gradeHarborWorld(world, roads, options = {}) {
     return null;
   };
   const edits = [];
-  const seen = new Map();
+  const seen = new Map(); // by z, then x
   const boxes = [...model.sites.map((s) => s.bbox), ...model.lots.map((l) => l.bbox)];
   // Decide every sample first (on the ungraded ground), then write: neighbouring tiles repeat
   // their border samples, and both copies must get the same value.
@@ -403,11 +415,16 @@ export function gradeHarborWorld(world, roads, options = {}) {
       if (b[2] + c < g.x0 || b[0] - c > gx1 || b[3] + c < g.z0 || b[1] - c > gz1) continue;
       const ix0 = Math.max(0, Math.floor((b[0] - c - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((b[2] + c - g.x0) / c));
       const iz0 = Math.max(0, Math.floor((b[1] - c - g.z0) / c)), iz1 = Math.min(g.nz - 1, Math.ceil((b[3] + c - g.z0) / c));
-      for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-        const x = g.x0 + ix * c, z = g.z0 + iz * c, key = x + ',' + z;
-        if (!seen.has(key)) seen.set(key, decide(x, z, c));
-        const value = seen.get(key);
-        if (value !== null) writes.push([g, iz * g.nx + ix, value]);
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const z = g.z0 + iz * c;
+        if (!seen.has(z)) seen.set(z, new Map());
+        const row = seen.get(z);
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const x = g.x0 + ix * c;
+          let value = row.get(x);
+          if (value === undefined) row.set(x, value = decide(x, z, c));
+          if (value !== null) writes.push([g, iz * g.nx + ix, value]);
+        }
       }
     }
   }

@@ -100,7 +100,8 @@ function installMeter({ draw }) {
 async function settle() {
   for (let i = 0, quiet = 0; i < 180 && quiet < 4; i++) {
     await page.waitForTimeout(500);
-    const r = await page.evaluate(() => window.__airPerf?.info().ready ?? null);
+    // (the rest of the city begins once the near street is in: load-time/start-area.mjs)
+    const r = await page.evaluate(() => (window.__fcStartArea?.info().pending ? null : window.__airPerf?.info().ready ?? null));
     quiet = r?.cityReady && r.near?.skyline && r.tiles?.pending === 0 && !r.far?.queued && !r.far?.loading ? quiet + 1 : 0;
   }
 }

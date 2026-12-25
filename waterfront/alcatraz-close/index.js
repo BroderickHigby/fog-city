@@ -2,7 +2,9 @@
 //
 // waterfront/art/landforms.js calls attachAlcatrazClose(mesh, uniforms) once. Nothing else is
 // needed: on the landforms' first render the layer joins the scene, and each frame it shows or
-// hides by the camera's distance and follows night and fog.
+// hides by the camera's distance and follows night and fog. What shows only within NEAR_M is made
+// when somebody comes near, one step a frame (2026-12-24: its pictures took 0.25 s of a slow
+// computer's first frame, for a start 4.3 km away).
 //   - cellhouse fronts: recessed tall windows with steel sash and bars, pilasters, cornice,
 //     weathered cream concrete (a few windows lit at night)
 //   - the 1969 occupation words round the water tower: PEACE AND FREEDOM . WELCOME .
@@ -15,10 +17,11 @@
 import * as T from 'three';
 import { ALCATRAZ_CENTRE } from '../art/alcatraz.js';
 import { cellhouseFacades, dockSign, towerBand, surfBand, seabirds, fogRing } from './parts.mjs';
-import { paintConcrete, paintWindows, paintTowerWords, paintDockSign, paintPuff } from './paint.js';
+import { concreteSteps, paintWindows, paintTowerWords, paintDockSign, paintPuff } from './paint.js';
 
 const WHITE = new T.Color(1, 1, 1);
 const NEAR_M = 950;      // facades, signs, birds: inside this distance from the island centre
+const MAKE_M = 1700;     // and they are made from here on (no street is nearer than 1,780 m)
 const SURF_M = 2600;
 const FOG_M = 3200;
 
@@ -127,14 +130,11 @@ function birdMaterial(clock) {
   return m;
 }
 
-function buildLayer() {
-  const root = new T.Group();
-  root.name = 'alcatraz-close';
-  const near = new T.Group(), parts = {};
-  root.add(near);
-
+/** The parts that show only within NEAR_M, in steps (air-perf/steps.mjs): added to `near`, named in `parts`. */
+function* closeSteps(near, parts, clock) {
   // Cellhouse fronts.
-  const concrete = paintConcrete(), windows = paintWindows();
+  const concrete = yield* concreteSteps(), windows = paintWindows();
+  yield;
   const wallMat = new T.MeshStandardMaterial({ map: texture(concrete.color, { repeat: true }), bumpMap: texture(concrete.bump, { srgb: false, repeat: true }), bumpScale: 1.4,
     roughness: .93, metalness: 0, vertexColors: true, ...PROUD });
   const glassMap = texture(windows.color, { aniso: 8 });
@@ -147,6 +147,7 @@ function buildLayer() {
     mesh.name = name; mesh.receiveShadow = true;
     near.add(mesh); parts[name] = mesh;
   }
+  yield;
 
   // The dock sign.
   const sign = dockSign();
@@ -156,26 +157,37 @@ function buildLayer() {
   const front = new T.Mesh(geometry(sign.front), signMat);
   body.name = 'dock-sign-body'; front.name = 'dock-sign';
   near.add(body, front); parts['dock-sign'] = front;
+  yield;
 
   // The water tower words.
   const words = new T.Mesh(geometry(towerBand()), new T.MeshStandardMaterial({ map: texture(paintTowerWords()), transparent: false, alphaTest: .45, roughness: .8, ...PROUD }));
   words.name = 'water-tower-words';
   near.add(words); parts['water-tower-words'] = words;
+  yield;
 
   // Gulls.
-  const clock = { value: 0 }, birds = seabirds(), total = birds.fly.length + birds.sit.length;
+  const birds = seabirds(), total = birds.fly.length + birds.sit.length;
   const gulls = new T.InstancedMesh(birdGeometry(), birdMaterial(clock), total);
   const flap = new Float32Array(total * 2);
   birds.fly.forEach((b, k) => { flap[k * 2] = 1; flap[k * 2 + 1] = b.phase; });
   birds.sit.forEach((b, k) => { const i = birds.fly.length + k; flap[i * 2] = 0; flap[i * 2 + 1] = b.heading; });
   gulls.geometry.setAttribute('aFlap', new T.InstancedBufferAttribute(flap, 2));
   gulls.name = 'alcatraz-gulls'; gulls.frustumCulled = false;
-  const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), s = new T.Vector3(), p = new T.Vector3();
   birds.sit.forEach((b, k) => {
     e.set(0, b.heading, 0); q.setFromEuler(e); s.setScalar(1.15); p.set(b.x, b.y + .12, b.z);
     gulls.setMatrixAt(birds.fly.length + k, m4.compose(p, q, s));
   });
   near.add(gulls); parts.gulls = gulls;
+  return { litMat, signMat, birds, gulls };
+}
+
+const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), s = new T.Vector3(), p = new T.Vector3();
+
+function buildLayer() {
+  const root = new T.Group();
+  root.name = 'alcatraz-close';
+  const near = new T.Group(), parts = {}, clock = { value: 0 };
+  root.add(near);
 
   // Surf.
   const surfMat = surfMaterial();
@@ -199,23 +211,33 @@ function buildLayer() {
   root.add(fogGroup); parts.fog = fogGroup;
 
   const centre = new T.Vector3(ALCATRAZ_CENTRE[0], 20, ALCATRAZ_CENTRE[1]);
-  let pinned = null;
+  let pinned = null, steps = null, made = false, close = null;
   const state = { visible: false, distance: Infinity, night: 0, fog: 0 };
   function update(camera, scene, uniforms) {
     const t = pinned ?? performance.now() / 1000;
     const dist = camera.position.distanceTo(centre);
     state.distance = dist;
+    if (!made && dist < MAKE_M) {
+      steps ??= closeSteps(near, parts, clock);
+      // (a camera that is already close, after a jump or for a picture, gets all of it at once)
+      let step;
+      do step = steps.next(); while (!step.done && dist < NEAR_M);
+      if (step.done) { made = true; close = step.value ?? null; }
+    }
     near.visible = dist < NEAR_M;
     surf.visible = dist < SURF_M;
     const sun = uniforms?.uSunLight?.value, g = sun ? (sun.g ?? sun.y) : 1;
     const night = 1 - Math.min(1, Math.max(0, (g - .12) / .78));
     state.night = night;
-    litMat.emissiveIntensity = .75 * night;
-    signMat.emissiveIntensity = .16 * night;          // the dock floodlight
+    if (close) {
+      close.litMat.emissiveIntensity = .75 * night;
+      close.signMat.emissiveIntensity = .16 * night;  // the dock floodlight
+    }
     surfMat.uniforms.uTime.value = t;
     surfMat.uniforms.uLight.value.setScalar(.35 + .65 * Math.min(1, g * 1.4));
     clock.value = t;
-    if (near.visible) {
+    if (near.visible && close) {
+      const { birds, gulls } = close;
       birds.fly.forEach((b, k) => {
         // Circling at angle a: the nose (-z) points along the motion, banked into the turn.
         const a = b.phase + t * b.speed, yaw = b.speed > 0 ? Math.PI - a : -a;

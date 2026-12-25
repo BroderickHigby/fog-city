@@ -296,13 +296,27 @@ export class BuildingDetailLayer {
   private readonly hidden=new Set<string>();
   private dirty=true;private key="";private x=Infinity;private z=Infinity;
   private pending:Generator<void,{mesh:MeshData;count:number;styles:number[]},void>|null=null;private count=0;private styles=[0,0,0,0,0];
+  private parts:MeshData["ranges"]=[]; // (what the mesh shows: a building, its first index, how many)
   private readonly parent:THREE.Object3D;
   private readonly ground:GroundFn|undefined;
   constructor(parent:THREE.Object3D,ground?:GroundFn){this.parent=parent;this.ground=ground;this.mesh=new THREE.Mesh(new THREE.BufferGeometry(),this.material);this.mesh.name="building-character-details";this.mesh.receiveShadow=true;this.mesh.castShadow=true;}
   register(tile:string,buildings:readonly BuildingCharacter[]):void{this.tiles.set(tile,buildings);this.dirty=true;}
-  unregister(tile:string):void{if(this.tiles.delete(tile)){this.clear();this.dirty=true;}}
-  hide(ids:Iterable<string>):void{for(const id of ids)this.hidden.add(id);this.clear();this.dirty=true;}
-  private clear():void{this.pending=null;this.key="";this.count=0;this.styles=[0,0,0,0,0];this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mesh.geometry=new THREE.BufferGeometry();}
+  unregister(tile:string):void{
+    const buildings=this.tiles.get(tile);
+    if(this.tiles.delete(tile))this.drop(new Set(buildings!.map(b=>b.id)));
+  }
+  hide(ids:Iterable<string>):void{const gone=new Set(ids);for(const id of gone)this.hidden.add(id);this.drop(gone);}
+  /** These buildings lose their details at once. The others keep theirs until the new set is built: all of them were bare until then. */
+  private drop(gone:ReadonlySet<string>):void{
+    const index=this.mesh.geometry.getIndex(),left=this.parts.filter(([id])=>!gone.has(id));
+    if(index&&left.length<this.parts.length){
+      if(left.length)for(const [id,start,count] of this.parts)if(gone.has(id))for(let i=start;i<start+count;i+=3){const at=index.getX(i);index.setX(i+1,at);index.setX(i+2,at);} // (a triangle of one point)
+      index.needsUpdate=true;
+      if(left.length)this.parts=left;else this.clear();
+    }
+    this.dirty=true;
+  }
+  private clear():void{this.pending=null;this.key="";this.count=0;this.parts=[];this.styles=[0,0,0,0,0];this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mesh.geometry=new THREE.BufferGeometry();}
   update(x:number,z:number,budgetMs=1):void{
     if(this.dirty||Math.hypot(x-this.x,z-this.z)>20){
       this.dirty=false;this.x=x;this.z=z;
@@ -311,7 +325,7 @@ export class BuildingDetailLayer {
       if(key!==this.key){this.key=key;const ground=this.ground;this.pending=(function*(){const mb=new MeshBuilder(),styles=[0,0,0,0,0];let count=0;for(const b of nearest){const before=mb.indexCount;mb.beginRange(b.id);addBuildingCharacter(mb,b,BUILDING_DETAIL_TRIANGLES,ground);mb.endRange();if(mb.indexCount>before){count++;styles[b.family]=styles[b.family]!+1;}yield;}return{mesh:mb.build(),count,styles};})();}
     }
     const start=performance.now();
-    while(this.pending){const next=this.pending.next();if(next.done){this.mesh.geometry.dispose();this.mesh.geometry=geometryFromMeshData(next.value.mesh);this.count=next.value.count;this.styles=next.value.styles;this.pending=null;if(next.value.mesh.indices.length)this.parent.add(this.mesh);else this.mesh.removeFromParent();break;}if(performance.now()-start>=budgetMs)break;}
+    while(this.pending){const next=this.pending.next();if(next.done){this.mesh.geometry.dispose();this.mesh.geometry=geometryFromMeshData(next.value.mesh);this.count=next.value.count;this.styles=next.value.styles;this.parts=next.value.mesh.ranges;this.pending=null;if(next.value.mesh.indices.length)this.parent.add(this.mesh);else this.mesh.removeFromParent();break;}if(performance.now()-start>=budgetMs)break;}
   }
   settled():boolean{return !this.dirty&&!this.pending;}
   stats():BuildingDetailStats{const triangles=(this.mesh.geometry.getIndex()?.count??0)/3;return{buildings:this.count,triangles,drawCalls:triangles>0?1:0,pending:!this.settled(),registered:[...this.tiles.values()].reduce((n,b)=>n+b.length,0),styles:Object.fromEntries(FAMILY_NAMES.map((name,i)=>[name,this.styles[i]!])) as BuildingDetailStats["styles"]};}
