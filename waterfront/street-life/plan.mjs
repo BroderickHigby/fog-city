@@ -606,6 +606,23 @@ export function insideAnotherRoad(index, own, x, z, limit = KERB_INTRUDE_M) {
 // lane, a metre from its centre line, and Ride Along's driver met it end on. No car is planned whose middle
 // or either end is more than KERB_BEND_M nearer its street's line than the kerb row is.
 export const KERB_BEND_M = 0.5;
+// And none beside the bend itself: a driver cuts the inside of a sharp one by half a metre, and Ride Along's brushed a
+// car whose tail stood at that same bend of Avila St (2026-12-24). No car's end is within KERB_CUT_M of it.
+export const KERB_CUT_M = 6;
+const SHARP = Math.sin(38 * Math.PI / 180);
+/** Where a street's line turns by more than 38 degrees: [{ s (m along), side: 'R' | 'L' (the inside) }]. */
+export function sharpBends(pts) {
+  const out = [];
+  let s = 0;
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const ax = pts[i][0] - pts[i - 1][0], az = pts[i][1] - pts[i - 1][1], bx = pts[i + 1][0] - pts[i][0], bz = pts[i + 1][1] - pts[i][1];
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+    s += la;
+    const turn = (ax * bz - az * bx) / (la * lb || 1);
+    if (Math.abs(turn) > SHARP || ax * bx + az * bz < 0) out.push({ s, side: turn > 0 ? 'R' : 'L' });
+  }
+  return out;
+}
 /** The distance from a point to a polyline [[x, z], ...]. */
 export function lineDistance(pts, x, z) {
   let best = Infinity;
@@ -645,7 +662,7 @@ export function planKerb(box, ctx) {
       }
       return null;
     };
-    const taper = narrowingEnds(ctx.roads).get(e.id);
+    const taper = narrowingEnds(ctx.roads).get(e.id), bends = sharpBends(pts);
     for (const { side, fill } of kerbSides(e, ctx.rules)) {
       if (side === 'L' && medianEdges(ctx.roads).has(e.id)) continue;
       const dir = side === 'R' ? 1 : -1, seed = String(e.id) + side;
@@ -668,6 +685,7 @@ export function planKerb(box, ctx) {
         if (rand(key, 4) > share(slot)) continue;
         const p = at(mid);
         if (!p) break;
+        if (bends.some((b) => b.side === side && Math.abs(b.s - mid) < half + KERB_CUT_M)) continue;
         const off = (e.widthM / 2 - type.W / 2 - 0.3) * dir;
         if (taper) {
           const fromA = mid - half, fromB = total - mid - half, inner = e.widthM / 2 - type.W - 0.3;
