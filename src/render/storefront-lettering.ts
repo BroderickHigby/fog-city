@@ -15,45 +15,126 @@ const palette = [
 const bayW = 256, bayH = 192;
 const displayMaterials = new Map<boolean, THREE.MeshStandardMaterial>();
 
+const rgb = (r: number, g: number, b: number, light = 1): string =>
+  `rgb(${[r, g, b].map(v => Math.min(255, Math.round(v*light))).join(",")})`;
+
+// Everything in a display is lit from above: a dark foot, a body and a light top.
+function dot(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, color: readonly number[], light = 1): void {
+  const [r, g, b] = color as [number, number, number];
+  for (const [lift, size, tone] of [[0, 1, .55], [.18, .82, .95], [.5, .34, 1.4]] as const) {
+    ctx.fillStyle = rgb(r, g, b, tone*light);
+    ctx.beginPath(); ctx.ellipse(x - rx*lift*.4, y - ry*lift, rx*size, ry*size, 0, 0, Math.PI*2); ctx.fill();
+  }
+}
+function box(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color: readonly number[]): void {
+  const [r, g, b] = color as [number, number, number];
+  ctx.fillStyle = rgb(r, g, b); ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = rgb(r, g, b, .6); ctx.fillRect(x + w - Math.max(1, w*.2), y, Math.max(1, w*.2), h);
+  ctx.fillStyle = rgb(r, g, b, 1.35); ctx.fillRect(x, y, w, 1);
+}
+
+const FRUIT = [[214,118,34],[176,38,30],[122,150,52],[222,186,58],[96,44,70],[70,104,44],[206,92,58],[168,176,84]] as const;
+
+/** Two steps of wooden crates, each crate heaped with one kind of fruit or greens. */
+function crates(ctx: CanvasRenderingContext2D, x: number, style: number): void {
+  for (const [step, top] of [106, 135].entries()) {
+    ctx.fillStyle = "#1d150f"; ctx.fillRect(x+3, top-3, 153, 34);
+    for (let c = 0; c < 4; c++) {
+      const left = x + 5 + c*38, fruit = FRUIT[(c*3 + step*5 + style) % FRUIT.length]!;
+      const leafy = (c + step + style) % 4 === 2, r = leafy ? 4.4 : 2.5 + (c + style)%2*.5;
+      for (let row = 0; row < (leafy ? 3 : 4); row++) {
+        for (let at = r + row%2*r; at < 35; at += r*1.9) {
+          const heap = 5*Math.sin(Math.PI*at/36), shade = .72 + .13*row + ((at*7 + row*3)%5)*.03;
+          dot(ctx, left + at, top - heap + row*r*1.15, leafy ? r*1.1 : r, leafy ? r*.7 : r, leafy ? FRUIT[row%2 ? 2 : 5]! : fruit, shade);
+        }
+      }
+      for (const [dy, tone] of [[9, 1], [15, .86], [21, .74]] as const) {
+        ctx.fillStyle = rgb(158, 116, 72, tone); ctx.fillRect(left - 1, top + dy, 37, 5);
+        ctx.fillStyle = rgb(92, 62, 36, tone); ctx.fillRect(left - 1, top + dy + 4, 37, 1);
+      }
+      // A price card stands in the heap.
+      ctx.fillStyle = "#efe9d6"; ctx.fillRect(left + 13, top - 1, 10, 7);
+      ctx.fillStyle = "#2f3a34"; ctx.fillRect(left + 15, top + 1, 6, 1); ctx.fillRect(left + 15, top + 3, 4, 1);
+    }
+  }
+}
+
+/** Tubs of cut flowers on two steps. */
+function flowers(ctx: CanvasRenderingContext2D, x: number, style: number): void {
+  const bloom = [[196,58,72],[232,196,92],[224,214,204],[172,96,150],[226,132,96],[120,98,168]] as const;
+  for (const [step, base] of [124, 158].entries()) {
+    ctx.fillStyle = "#6d5238"; ctx.fillRect(x+3, base, 153, 4);
+    for (let c = 0; c < 6; c++) {
+      const at = x + 16 + c*25 + step*4, color = bloom[(c*2 + step + style) % bloom.length]!;
+      box(ctx, at-6, base-15, 13, 15, c%2 ? [112,118,116] : [70,88,82]);
+      for (let k = 0; k < 13; k++) dot(ctx, at + ((k*5)%19) - 9, base - 17 - (k*7)%11, 3.6, 2.4, [66,96,52], .7 + k%3*.12);
+      for (let k = 0; k < 21; k++) dot(ctx, at + ((k*8)%21) - 10, base - 23 - (k*5)%14, 2.6, 2.4, color, .78 + k%4*.1);
+    }
+  }
+}
+
+/** One garment on its hanger, seen from the front. */
+function garment(ctx: CanvasRenderingContext2D, x: number, y: number, wide: number, long: number, color: readonly number[]): void {
+  const [r, g, b] = color as [number, number, number];
+  ctx.fillStyle = "#1c1a18"; ctx.fillRect(x-.5, y-7, 1, 5); ctx.fillRect(x - wide*.7, y-2, wide*1.4, 1);
+  for (const [from, to, tone] of [[-1, 1, 1], [-1, -.72, .62], [.62, 1, .5], [-.12, .06, .74]] as const) {
+    ctx.fillStyle = rgb(r, g, b, tone);
+    ctx.beginPath(); ctx.moveTo(x + wide*from*.72, y - 1 + Math.abs(from)*2); ctx.lineTo(x + wide*to*.72, y - 1 + Math.abs(to)*2);
+    ctx.lineTo(x + wide*to, y + long); ctx.lineTo(x + wide*from, y + long); ctx.closePath(); ctx.fill();
+  }
+}
+
 // Display contents are tied to the mapped business, independently of the painted frame.
 function displayInterior(ctx: CanvasRenderingContext2D, x: number, kind: number, style: number): void {
   if (kind === 1) { // Café seating and shaded pendant lights
-    for (const at of [28, 84, 135]) {
-      ctx.fillStyle = "#323330"; ctx.fillRect(x+at, 0, 1, 50);
-      ctx.fillStyle = "#bb9570"; ctx.beginPath(); ctx.ellipse(x+at+1,51,9,5,0,Math.PI,2*Math.PI); ctx.fill();
-      glow(ctx, x+at+1,53,18);
-      ctx.fillStyle = "#ffeeaf"; ctx.fillRect(x+at-6,51,14,2);
-      ctx.fillStyle = "#c69569"; ctx.fillRect(x+at-15,112,30,3); ctx.fillRect(x+at-1,114,3,67);
-      ctx.fillStyle = "#574d42"; for (const offset of [-22, 11]) {
-        const chair = x+at+offset;
-        ctx.fillRect(chair,129,13,4);
-        ctx.fillRect(chair,131,2,48); ctx.fillRect(chair+11,131,2,48);
-        ctx.fillRect(chair+(offset<0 ? 0 : 11),106,2,24);
+    for (const [n, at] of [28, 84, 135].entries()) {
+      const mid = x + at;
+      ctx.fillStyle = "#1b1b19"; ctx.fillRect(mid, 0, 1, 46);
+      ctx.fillStyle = ["#7d5a38","#33413c","#6e3328"][style%3]!;
+      ctx.beginPath(); ctx.moveTo(mid-2,44); ctx.lineTo(mid+3,44); ctx.lineTo(mid+10,54); ctx.lineTo(mid-9,54); ctx.closePath(); ctx.fill();
+      glow(ctx, mid+1, 57, 20);
+      ctx.fillStyle = "#fff0bd"; ctx.fillRect(mid-7, 54, 15, 2);
+      for (const side of [-1, 1]) { // Bentwood chairs turned to the table
+        const back = mid + side*24, seat = mid + side*17;
+        ctx.fillStyle = "#2a1c13";
+        ctx.fillRect(back, 104, 2, 78); ctx.fillRect(seat - side*7, 137, 2, 45);
+        ctx.fillRect(Math.min(back, back - side*3), 104, 5, 3); ctx.fillRect(Math.min(back, back - side*2), 117, 4, 2);
+        ctx.fillStyle = "#8a5b36"; ctx.fillRect(Math.min(back, seat - side*7), 133, 17, 4);
       }
+      ctx.fillStyle = "#2b2622"; ctx.fillRect(mid-1, 118, 3, 62); ctx.fillRect(mid-9, 179, 19, 3);
+      ctx.fillStyle = "#b98a5e"; ctx.fillRect(mid-16, 113, 33, 2);
+      ctx.fillStyle = "#6b4528"; ctx.fillRect(mid-16, 115, 33, 3);
+      box(ctx, mid-10, 107, 6, 6, [226,220,206]);
+      if ((n + style) % 2) { dot(ctx, mid+6, 104, 4, 4, [84,118,62]); box(ctx, mid+4, 107, 4, 6, [150,92,66]); }
+      else box(ctx, mid+4, 102, 3, 11, [70,96,74]);
     }
     return;
   }
-  if (kind === 2) { // Rail of jackets and dresses
-    ctx.fillStyle="#a69b83"; ctx.fillRect(x+8,70,141,2);
-    const cloth=["#a46958","#c6b7a6","#667775","#505969","#a38c63"];
-    for(let i=0;i<9;i++){
-      const px=x+16+i*15;
-      ctx.fillStyle=cloth[(i+style)%cloth.length]!;
-      ctx.beginPath(); ctx.moveTo(px,72); ctx.lineTo(px+6,77); ctx.lineTo(px+9,88);
-      ctx.lineTo(px+5,88); ctx.lineTo(px+6,109+(i%3)*5); ctx.lineTo(px-6,109+(i%3)*5);
-      ctx.lineTo(px-4,88); ctx.lineTo(px-8,89); ctx.lineTo(px-6,77); ctx.closePath(); ctx.fill();
-    }
+  if (kind === 2) { // A rail of clothes over folded stacks
+    const cloth = [[164,105,88],[206,192,170],[92,112,110],[62,72,98],[170,142,92],[116,46,48],[48,50,52]] as const;
+    ctx.fillStyle = "#c9bfa8"; ctx.fillRect(x+6, 42, 146, 2); ctx.fillRect(x+8, 42, 2, 140); ctx.fillRect(x+148, 42, 2, 140);
+    for (let i = 0; i < 8; i++) garment(ctx, x + 21 + i*17, 50, 8, 34 + (i*5 + style*3)%4*6, cloth[(i*3 + style)%cloth.length]!);
+    ctx.fillStyle = "#8b6a48"; ctx.fillRect(x+14, 146, 130, 4);
+    ctx.fillStyle = "#5e4630"; ctx.fillRect(x+18, 150, 3, 32); ctx.fillRect(x+137, 150, 3, 32);
+    for (let pile = 0; pile < 5; pile++) for (let k = 0; k < 3 + (pile + style)%3; k++)
+      box(ctx, x + 19 + pile*25, 142 - k*4, 19, 4, cloth[(pile*2 + k + style)%cloth.length]!);
     return;
   }
-  const stock = kind===3 ? ["#71874c","#ab8a50","#99684e","#8a975a"] : ["#867e67","#776658","#978475","#6b7572"];
-  for (const y of [114,142]) {
-    ctx.fillStyle="#302e28"; ctx.fillRect(x+5,y,150,3);
-    for (let i=0;i<10;i++){
-      const h=5+(i*7+style*3)%16;
-      ctx.fillStyle=stock[(i+style)%stock.length]!;
-      if(kind===3){
-        ctx.beginPath(); ctx.ellipse(x+13+14*i,y-5-h/4,6,5+h/4,0,0,Math.PI*2); ctx.fill();
-      } else ctx.fillRect(x+8+14*i,y-h,8+i%5,h);
+  if (kind === 3) { // Food shops show crates of fruit; every third one is a flower shop
+    if (style % 3 === 2) flowers(ctx, x, style); else crates(ctx, x, style);
+    return;
+  }
+  // Boxes, bottles and jars on two plinths
+  const goods = [[176,150,108],[96,112,104],[166,84,60],[206,196,178],[70,84,112],[128,142,88]] as const;
+  for (const [step, y] of [118, 148].entries()) {
+    ctx.fillStyle = "#a98760"; ctx.fillRect(x+4, y, 151, 3);
+    ctx.fillStyle = "#4a3626"; ctx.fillRect(x+6, y+3, 147, step ? 22 : 10);
+    for (let i = 0, at = x + 8; at < x + 144; i++) {
+      const color = goods[(i*5 + step*2 + style)%goods.length]!, w = 6 + (i*7 + style*3)%8, h = 9 + (i*11 + style*5 + step*4)%16;
+      box(ctx, at, y-h, w, h, color);
+      if (i % 3 === 1) box(ctx, at + w*.3, y-h-4, w*.4, 4, color); // the neck of a bottle
+      else { ctx.fillStyle = "#efe6cf"; ctx.fillRect(at+1, y-h*.6, w*.7, 3); }
+      at += w + 2 + i%4*2;
     }
   }
 }
@@ -197,7 +278,10 @@ export function shopWindows(shops: readonly StorefrontRecord[], ground: (x: numb
     if (!shop.name) continue;
     const nx = Math.sin(shop.heading), nz = -Math.cos(shop.heading);
     const y = ground(shop.x, shop.z);
-    const style = hashString(shop.id) % 6;
+    const seed = hashString(shop.id);
+    // The third and sixth food displays hold flowers, so only a florist gets them.
+    const style = shop.category === "florist" ? 2 + seed%2*3
+      : displayKinds[shop.category] === 3 ? seed%2 + (seed>>>1)%2*3 : seed % 6;
     const row = (displayKinds[shop.category] ?? 0) * 6 + style;
     const at = positions.length / 3;
     for (const [across,height] of [[-2.04,.04],[2.04,.04],[2.04,3.20],[-2.04,3.20]] as const) {
