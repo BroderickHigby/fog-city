@@ -58,3 +58,20 @@ test('the gym canopy projects beyond the window line and the restaurant has a ro
     assert.ok(glass && back && back.distance-glass.distance>1.0,'space behind actual display glass');
   }
 });
+
+test('the textured shell, 11.6 MB, is fetched by somebody near the house, not by a look over the city from Twin Peaks',()=>{
+  const world={tiles:[correctSomaCollider(tile)]}, home=streetXZ(36,-50), asked=[];
+  const start=(x,z)=>{const scene=new T.Scene();addMuseumParc(scene,world,{x,z},lod=>asked.push(lod.name));return scene.getObjectByName('Museum Parc · 300 Third');};
+  const look=(lod,x,y,z)=>{
+    const camera=new T.PerspectiveCamera();camera.position.set(x,y,z);camera.updateMatrixWorld();
+    for(const {object} of lod.levels)for(const mesh of object.children)mesh.onBeforeRender(null,null,camera);
+  };
+  const lod=start(-2300,-900); // (the Marina side of the city)
+  assert.equal(asked.length,0);
+  look(lod,-4663,285,4571);look(lod,home[0],40,home[1]-1500);
+  assert.equal(asked.length,0);
+  look(lod,home[0],40,home[1]-600);look(lod,home[0],40,home[1]-100);
+  assert.deepEqual(asked,[lod.name]);
+  start(home[0]+300,home[1]); // (a start near by has it at once)
+  assert.equal(asked.length,2);
+});
