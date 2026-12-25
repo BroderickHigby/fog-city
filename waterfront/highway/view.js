@@ -8,7 +8,8 @@ import { DECK, REPLACED, TUNNEL, highwayLines, highwayPillars, highwaysAt } from
 import { sections } from './sections.mjs';
 import { COVER_M, DECK_M } from './plan.mjs';
 
-const BLOCK = 400, SEEN_M = 2600;
+// (lane lines and the inside of the tunnels are too small to see from NEAR_M away: a far block is its road and its concrete)
+const BLOCK = 800, SEEN_M = 2300, NEAR_M = 500;
 const ASPHALT = rgb('#6f6e6a'), PAINT = { white: rgb('#eceada'), yellow: rgb('#e9b649') };
 const CONCRETE = [rgb('#b9b3a6'), rgb('#b2ac9f'), rgb('#bdb7ab')], UNDER = rgb('#8d887d'), FASCIA = rgb('#a9a396'), WALL = [rgb('#c0b5a2'), rgb('#bbb09d')];
 const TILE = rgb('#d9d6cc'), CEILING = rgb('#83827c'), LAMP = rgb('#fff1d2');
@@ -156,19 +157,26 @@ export function* highwaySteps(scene, world, { asphalt, shadows = true } = {}) {
   const groups = [];
   let triangles = 0;
   for (const k of blocks.values()) {
-    const group = new T.Group(); group.position.set(0, 0, 0);
+    const group = new T.Group(), fine = [];
     for (const [part, material, casts] of [[k.road, asphalt, false], [k.paint, paint, false], [k.stone, stone, true], [k.tiles, tiles, true], [k.lamps, lamps, true]]) {
       if (!part.p.length) continue;
       const mesh = new T.Mesh(part.geometry(), material);
       mesh.name = 'highway ' + material.name; mesh.receiveShadow = material !== lamps; mesh.castShadow = shadows && casts;
       triangles += part.p.length / 9; group.add(mesh);
+      if (part === k.paint || part === k.tiles || part === k.lamps) fine.push(mesh);
       yield;
     }
-    group.visible = false; root.add(group); groups.push({ x: k.x, z: k.z, group });
+    group.visible = false; root.add(group); groups.push({ x: k.x, z: k.z, group, fine });
   }
   return {
     root, replacedIds: REPLACED,
-    update({ x, z }) { for (const g of groups) g.group.visible = Math.hypot(g.x - x, g.z - z) < SEEN_M; },
+    update({ x, z }) {
+      for (const g of groups) {
+        const far = Math.hypot(Math.max(0, Math.abs(g.x - x) - BLOCK / 2), Math.max(0, Math.abs(g.z - z) - BLOCK / 2)); // (to the block's edge)
+        g.group.visible = far < SEEN_M;
+        for (const mesh of g.fine) mesh.visible = far < NEAR_M;
+      }
+    },
     setWeather() {},
     info: () => ({ blocks: groups.length, triangles: Math.round(triangles), shown: groups.filter(g => g.group.visible).length }),
   };
