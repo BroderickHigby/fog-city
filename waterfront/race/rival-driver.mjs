@@ -967,6 +967,8 @@ export function daxDrive(d0, ctx) {
     d.miss = mt.miss;
     if (mt.input) { input = mt.input; d.rejoin = null; d.reverse = 0; d.stuck = 0; d.watch = { best: d.progress?.best ?? near.s, t: d.clock }; }
   }
+  // (once stuck he gives real gas: 20 % at full lock does not move a car up Hyde Street's 21 % grade)
+  if (d.stuckTimes && moving < 2 && input.throttle > .15 && !caps.hold && caps.cap > 2 && !d.back) input = { ...input, throttle: Math.max(input.throttle, .7) };
   // (a nose against a wall at full lock gives only 20 % gas: it stood there for 12 s and never counted as stuck, 2026-12-25)
   const trying = input.throttle > .15 && !caps.hold && caps.cap > 2 && !d.back;
   d.stuck = trying && moving < DAX_DRIVE.stuck.speed ? d.stuck + dt : Math.max(0, d.stuck - dt * 2);
