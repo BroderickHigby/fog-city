@@ -6,6 +6,8 @@
 import { BODY, JOINTS, add, bend, unit } from '../skateboard/points.mjs';
 import { middleOf, rise, settleBy, speedOf, startFall, stepFall } from '../skateboard/ragdoll.mjs';
 import { gapTo } from '../skateboard/ride.mjs';
+import { collisionDv } from '../contact-effects/jolt.mjs';
+import { hitClosing } from '../race/car-step.mjs';
 
 export const BAIL = Object.freeze({
   /** Up to this speed the car stands (m/s: the door is used, driver-door/); up to the next one the driver steps out. */
@@ -16,6 +18,16 @@ export const BAIL = Object.freeze({
   out: 3.4, up: -0.6, most: 32, clear: 0.45,
   /** The tumble is over about this long after the dive (s), at any speed and on any hill; a long drop may take up to `tumble`. Then getting up (s). */
   stop: 2.5, tumble: 7, rise: 0.95,
+  /** After a flight the body is still about this long after it touches the street (s). */
+  land: 2,
+  /** In the air: the car has flown this long (s; a hop over a curb is not a jump). The leap: out and up (m/s, more than the car's own), and at least this much up. */
+  air: 0.15, leapOut: 2.6, leapUp: 1.6, leapLeast: 1.8,
+  /** A crash that takes this much of the car's speed (m/s, 45 mph) throws the driver out. So does a car or another heavy thing met at `met` (m/s, 54 mph) that takes `heavy` of it: it gives way, so the car keeps more. */
+  thrown: 20, met: 24, heavy: 9,
+  /** Thrown: this share of the speed, at most (m/s), and up. */
+  keep: 0.5, fastest: 15, throwUp: 3.4,
+  /** In a race the driver is back in the seat this long after coming out at the latest (s). */
+  back: 3.6,
 });
 export const ROLL = Object.freeze({
   /** The empty car: the brake after `coast` seconds, how fast it grows and its most (0 to 1). */
@@ -30,6 +42,25 @@ export const ROLL = Object.freeze({
 export function exitKind(speed, grounded = true) {
   if (!grounded) return 'dive';
   return speed <= BAIL.still ? 'door' : speed <= BAIL.step ? 'step' : 'dive';
+}
+/** Did this tick's hit stop the car so hard that the driver is thrown out? before: the car at the start of the tick; advanced, contacts: car-step.mjs. */
+export function thrownOut(before, advanced, contacts = []) {
+  const lost = Math.max(hitClosing(before, advanced, contacts), Math.hypot(...collisionDv(before, advanced, contacts)));
+  return lost >= BAIL.thrown || lost >= BAIL.heavy && contacts.some((k) => !k.person && k.speed >= BAIL.met);
+}
+/**
+ * The way a thrown driver flies ({ x, z }, m/s): on with the car's speed `v`, or past what stands there, on the clearest
+ * side; straight up when nothing is clear. free(x, z): a body fits there, high over the street.
+ */
+export function throwWay(car, v, free) {
+  const speed = Math.hypot(v.x, v.z), pace = Math.min(BAIL.fastest, speed * BAIL.keep), way = speed > 0.5 ? Math.atan2(v.x, -v.z) : car.heading;
+  for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3]) {
+    const x = Math.sin(way + turn), z = -Math.cos(way + turn), p = pace * (1 - Math.abs(turn) / 3.6);
+    let clear = true;
+    for (let d = 1; d <= 7 && clear; d += 0.75) clear = free(car.x + x * d, car.z + z * d);
+    if (clear) return { x: x * p, z: z * p };
+  }
+  return { x: 0, z: 0 };
 }
 /** The car's velocity over the ground ({ x, z }, m/s) from its speed and its slide to the side. */
 export function velocityOf(car) {
@@ -82,18 +113,21 @@ export function wayOut(car, halfWidth, free) {
 /**
  * A dive out of `car` ({ x, y, z, heading, speed, lateral, vy }), by the way `side` (wayOut).
  * space: { height(x, z, y), wall(x, z, y), things(point) } (skateboard/ride.mjs env); the car itself is the thing 'taxi'.
+ * how: 'dive' | 'leap' (out of a car in the air) | 'throw' (a crash; `fly`: throwWay).
  * Returns { step(dt) -> events, joints(), at(), phase }; phase: 'fall' | 'rise' | 'done'.
  */
-export function createDive(car, space, { side = -1, halfWidth = 0.95, roof = 1.5, spin = 0 } = {}) {
+export function createDive(car, space, { side = -1, halfWidth = 0.95, roof = 1.5, spin = 0, how = 'dive', fly = null } = {}) {
   let things = [];
   const env = { height: space.height, wall: space.wall, get things() { return things; } };
   const v = velocityOf(car), speed = Math.hypot(v.x, v.z), keep = speed > BAIL.most ? BAIL.most / speed : 1;
-  const out = beside({ x: 0, z: 0, heading: car.heading }, side * BAIL.out);
+  const out = beside({ x: 0, z: 0, heading: car.heading }, side * (how === 'leap' ? BAIL.leapOut : BAIL.out));
   const seat = beside(car, side * halfWidth * 0.62), y = side ? car.y + 0.18 : car.y + roof + 0.1;
   const hit = { vx: v.x * keep + out.x, vy: Math.max(0, car.vy ?? 0) + (side ? BAIL.up : 2.4), vz: v.z * keep + out.z, nx: 0, nz: 0, why: 'dive' };
+  if (how === 'leap') hit.vy = Math.max(BAIL.leapLeast, (car.vy ?? 0) + BAIL.leapUp);
+  if (how === 'throw') Object.assign(hit, { vx: fly.x, vy: BAIL.throwUp, vz: fly.z });
   const way = speed > 0.5 ? Math.atan2(v.x, -v.z) : car.heading;
   const fall = startFall(pose({ ...seat, y, heading: car.heading }, 'seat'), hit, spin, BAIL.tumble);
-  let phase = 'fall', up = null, clock = 0;
+  let phase = 'fall', up = null, clock = 0, down = null;
 
   /** A clear spot to stand on, as near as there is one. */
   function stand(m) {
@@ -110,9 +144,10 @@ export function createDive(car, space, { side = -1, halfWidth = 0.95, roof = 1.5
     const events = [], m = middleOf(fall.p);
     if (phase === 'fall') {
       things = space.things({ x: m[0], y: m[1], z: m[2] });
-      if (side && clock < BAIL.clear) things = things.filter((t) => t.key !== 'taxi');
+      if ((side || how === 'throw') && clock < BAIL.clear) things = things.filter((t) => t.key !== 'taxi');
       stepFall(fall, env);
-      settleBy(fall, BAIL.stop, space.height);
+      if (down === null && m[1] - space.height(m[0], m[2], m[1]) < 0.6 && (fall.hits || how === 'dive')) down = clock;
+      settleBy(fall, how === 'dive' ? BAIL.stop : (down ?? clock) + BAIL.land, space.height);
       if (fall.thud > 2) events.push({ type: 'thud', speed: fall.thud });
       if (fall.done) { up = { t: 0, from: fall.p.map((q) => [...q]), to: stand(middleOf(fall.p)) }; phase = 'rise'; }
     } else if ((up.t += dt) >= BAIL.rise) { phase = 'done'; events.push({ type: 'up' }); }

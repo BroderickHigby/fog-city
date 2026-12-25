@@ -8,7 +8,7 @@ type Info = { phase: string; s: number; d: number; length: number; clock: number
 type Result = { hill: string; points: number; stars: number; cash: number; falls: number; topMph: number; lines: string[] };
 type Game = {
   __waterfront: {
-    info(): { mode: string; onFoot: { x: number; y: number; z: number; speed: number } | null; car: { x: number; z: number; speed: number; lateral: number } };
+    info(): { mode: string; onFoot: { x: number; y: number; z: number; speed: number } | null; car: { x: number; z: number; speed: number; lateral: number; grounded: boolean } };
     advance(n?: number): number; film(o: { clock: boolean } | null): boolean; placeCar(x: number, z: number, heading: number, speed?: number): boolean;
   };
   __fogSkate: {
@@ -76,6 +76,22 @@ test("a hill run on the skateboard: down Hyde Street to the water, and back in t
   expect(end.driver).toBeGreaterThan(8);
   expect(end.car, "farther than the driver").toBeGreaterThan(end.driver);
   expect(Math.abs(end.speed) + end.rolling, "both at rest: " + JSON.stringify(end)).toBe(0);
+  // F while the car jumps over the first crossing: a leap out, down the street with the car's speed, on the feet again.
+  const leap = await page.evaluate((top) => {
+    const w = (window as unknown as Game).__waterfront;
+    w.placeCar(top.x, top.z, top.heading, 26.8);
+    let air = 0;
+    for (let i = 0; i < 300 && air < 16; i++) { w.advance(1); air = w.info().car.grounded ? 0 : air + 1; }
+    const from = w.info().car;
+    for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "f", bubbles: true }));
+    w.advance(1);
+    const out = Boolean(w.info().onFoot);
+    w.advance(360);
+    const last = w.info().onFoot;
+    return { air, out, far: last ? Math.hypot(last.x - from.x, last.z - from.z) : 0, speed: Math.abs(last?.speed ?? 9) };
+  }, top);
+  expect(leap).toMatchObject({ air: 16, out: true, speed: 0 });
+  expect(leap.far, "on with the car").toBeGreaterThan(20);
   // F on the moving board, one second into a run: a tumble, then on foot, and the run is over.
   const off = await page.evaluate(async () => {
     const w = window as unknown as Game;

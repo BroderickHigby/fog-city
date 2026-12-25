@@ -1,9 +1,10 @@
 // Out of a moving car: the choice, the way out, the tumble, getting up and the empty car, without a browser.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CAR } from '../../src/sim/car.ts';
 import { BODY, J, len, sub } from '../skateboard/points.mjs';
 import { gapTo } from '../skateboard/ride.mjs';
-import { BAIL, ROLL, beside, createDive, emptyInput, exitKind, pose, rollOn, velocityOf, wayOut } from './bail.mjs';
+import { BAIL, ROLL, beside, createDive, emptyInput, exitKind, pose, rollOn, throwWay, thrownOut, velocityOf, wayOut } from './bail.mjs';
 
 const DT = 1 / 60;
 const car = (speed, o = {}) => ({ x: 0, y: 0, z: 0, heading: 0, speed, lateral: 0, vy: 0, grounded: true, ...o });
@@ -80,4 +81,38 @@ test('the empty car coasts, then slows, and is parked at rest, never on its roof
   assert.ok(run(0.1, true) < 0.5);
   assert.ok(run(0.1, false) > 20 && run(10, true) > 20);
   assert.equal(run(10, true, ROLL.far + 1), 0);
+});
+test('out of a car in the air: up and away with its speed, and on the feet within four seconds of landing', () => {
+  for (const [speed, y, vy] of [[12, 1, 3], [25, 2, 5], [40, 4, 2], [25, 6, -4]]) {
+    const dive = createDive(car(speed, { y, vy, grounded: false }), street(), { how: 'leap', side: -1 }), from = dive.at();
+    let top = 0, landed = null, n = 0;
+    play(dive, (d) => { n++; const h = d.fall.p[J.hipL][1]; top = Math.max(top, h); if (landed === null && h < 0.6) landed = n * DT; });
+    if (vy > 0) assert.ok(top > y + 1, 'goes up from ' + y + ': ' + top);
+    assert.ok(landed && n * DT - landed <= 4, speed + ' m/s: up ' + (n * DT - landed).toFixed(2) + ' s after landing');
+    assert.ok(dive.at().z < from.z - Math.min(speed, 25) * 0.5 && dive.at().x < -1 && dive.at().y === 0, 'on with the car, to the side');
+  }
+});
+test('only a very hard crash throws the driver out', () => {
+  const hit = (from, to, o = {}) => thrownOut({ ...car(from), hits: 0 }, { ...car(to), hits: 1, sinceContact: 0, impactSpeed: from - to, ...o });
+  assert.ok(hit(27, 0) && hit(45, 5));
+  assert.ok(!hit(13.4, 0) && !hit(30, 22), 'a crash at 30 mph, a scrape');
+  const met = (speed, dv) => thrownOut({ ...car(speed), hits: 0 }, { ...car(speed - dv), hits: 1, sinceContact: 0, impactSpeed: speed }, [{ speed, j: dv * CAR.mass, nx: 0, nz: 1, jt: 0, tx: 1, tz: 0 }]);
+  assert.ok(met(27, 13) && !met(13.4, 7) && !met(27, 2), 'a parked car at 60 mph, not at 30, and not a bin');
+  assert.ok(!thrownOut({ ...car(40), hits: 0 }, { ...car(39.5), hits: 0, sinceContact: 9, impactSpeed: 40 }), 'no hit this tick');
+  assert.ok(!thrownOut({ ...car(30), hits: 0, vy: -14, grounded: false }, { ...car(29.8), hits: 0, sinceContact: 9, landingSpeed: 14 }), 'a hard landing');
+});
+test('thrown out: over what is low, past what is tall, on the feet again', () => {
+  const c = car(30), v = velocityOf(c), open = throwWay(c, v, () => true);
+  assert.ok(Math.abs(open.x) < 1e-9 && open.z < -10);
+  const past = throwWay(c, v, (x, z) => z > -2.5);
+  assert.ok(past.z > -2 && Math.abs(past.x) > 4, 'along the wall');
+  assert.deepEqual(throwWay(c, v, () => false), { x: 0, z: 0 });
+  for (const fly of [open, past, { x: 0, z: 0 }]) {
+    const wall = fly !== open, dive = createDive(c, street([box(c)], { wall: (x, z) => wall && z < -2.5 }), { side: 0, how: 'throw', fly });
+    let top = 0;
+    const took = play(dive, (d) => { top = Math.max(top, d.fall.p[J.hipL][1]); });
+    assert.ok(top > 2.8 && top < 6 && took < 5.5, 'up ' + top.toFixed(1) + ' m, ' + took.toFixed(1) + ' s');
+    assert.ok(!wall || dive.at().z > -2.5, 'on this side of the wall');
+    assert.equal(dive.at().y, 0);
+  }
 });

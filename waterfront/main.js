@@ -73,7 +73,7 @@ import { createCameraInput } from './camera-input.js';
 import { addLagoonWalk } from './fishermans-wharf/lagoon-walk.js';
 import { createOnFoot } from './on-foot.js';
 import { createBail } from './bail/index.js';
-import { ROLL, emptyInput, rollOn } from './bail/bail.mjs';
+import { ROLL, emptyInput, rollOn, thrownOut } from './bail/bail.mjs';
 import { TIMING as DRIVER_DOOR, walkToward, turnToward, worldXZ } from './driver-door/script.mjs';
 import { createWestBluff } from './marine-drive/west-bluff.js';
 import { addRestaurantDoors } from './soma-streets/golden-eye.js';
@@ -1338,7 +1338,8 @@ async function start() {
   function useKey() {
     if (mode === 'intro' || mode === 'flight') return false;
     // (in a race only to take Dax's car: out of the taxi beside it, and on foot to it or back in)
-    if (race.locked() && !walking.player && !race.canLeave(car)) { race.refuse(); return true; }
+    if (race.locked() && !walking.player && !race.canLeave(car)) { if (doorBusy() || rideLoading || !jumpOut()) race.refuse(); return true; }
+    if (empty?.race) return true;
     if (doorBusy() || staged || rideLoading) return true;
     if (riding && !walking.player) { leaveRide(); return true; }
     if (doorWalk) { doorWalk = null; unstageRide(); return true; }
@@ -1545,18 +1546,28 @@ async function start() {
   const taxiOrCar = () => car;
   const forcedDoor = params.get('driverDoor');
   // Out of a car that moves (waterfront/bail): the driver steps or dives out, and the car (`empty`) rolls on by itself.
-  let empty = null, jogOut = 0, bodyAsked = false;
+  // `empty.race`: in a race the driver is put back in the seat by the race's own reset. `flown`: how long the car is in the air (s).
+  let empty = null, jogOut = 0, bodyAsked = false, flown = 0;
   const bail = createBail({ walking, height: (x, z) => ground(x, z) + tireHeight(x, z), audio: () => streetAudio });
   const vehicleSize = () => ({ halfWidth: (riding?.view.family && riding.record.model.dimensions?.halfWidth) || CAR.halfWidth, roof: (riding && riding.record.model.dimensions?.bodyHeight) || CAR.bodyHeight });
   /** The driver leaves the car as it moves. False: it stands (the door), or it is not that kind of vehicle. */
   function jumpOut() {
-    if (riding?.tram || race.locked() || suspension.tumble || waterCrash.info().phase !== 'driving') return false;
-    const left = bail.leave(car, vehicleSize());
+    const inRace = race.racing() || Boolean(multiplayer?.racing());
+    if (riding?.tram || suspension.tumble || waterCrash.info().phase !== 'driving' || (race.locked() || inRace) && !(inRace && flown >= bail.BAIL.air)) return false;
+    return comeOut(bail.leave(car, vehicleSize(), flown), inRace);
+  }
+  /** Thrown out by this tick's crash (bail.mjs thrownOut); `before`: the car just before it. */
+  function throwOut(before) {
+    const inRace = race.racing() || Boolean(multiplayer?.racing());
+    if (mode !== 'driver' || walking.player || !walking.ready || riding?.tram || doorBusy() || race.locked() && !inRace) return;
+    comeOut(bail.thrown(before, vehicleSize()), inRace);
+  }
+  function comeOut(left, inRace) {
     if (!left) return false;
     if (mode === 'tour') chooseMode('driver');
     cancelDriverDoor();
     eyeLevel = false;
-    empty = { t: 0, still: 0, pull: simTick % 2 ? 1 : -1 };
+    empty = { t: 0, still: 0, pull: simTick % 2 ? 1 : -1, race: inRace };
     // The camera goes on from the car to the driver: no cut.
     footChase(car, 1, true, suspension.offset, cameraInput.sample(0, currentPad()));
     walking.begin(left.foot);
@@ -1577,6 +1588,13 @@ async function start() {
   /** After the empty car's step: at rest it is parked; on its roof it is set on its wheels; in the bay it comes back on a street. */
   function stepEmpty() {
     const p = walking.player;
+    if (empty.race) {
+      empty.t += DT;
+      if (walking.riding && empty.t < bail.BAIL.back && !crashReset(suspension) && !waterEntry(car, DT, levelAt)) return false;
+      recover();
+      if (empty) { empty = null; walking.enter(); syncWalkingControls(false); } // (no reset to be had: into the seat where the car stands)
+      return true;
+    }
     if (waterEntry(car, DT, levelAt) || crashReset(suspension)) {
       const wet = !suspension.tumble, at = (wet && recoveryPose(car, roads, world, ground, nearbyObjects)) || { x: car.x, z: car.z, heading: car.heading, y: ground(car.x, car.z) };
       if (wet) streetAudio?.waterBurst();
@@ -2621,7 +2639,9 @@ async function start() {
     if (driverDoorEvents.length) suspension = driverDoor.kick(suspension, driverDoorEvents);
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
-    if (empty) stepEmpty();
+    flown = car.grounded || walking.player ? 0 : flown + DT;
+    if (!walking.player && !aboard && thrownOut(before, advanced, contacts)) throwOut(before);
+    if (empty) { if (stepEmpty()) return; }
     else if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
     trails.tick(tires, DT);
