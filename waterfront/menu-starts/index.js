@@ -11,18 +11,31 @@ const POSTER = {
   wide: new URL('./poster.webp', import.meta.url).href,
   phone: new URL('./poster.phone.webp', import.meta.url).href,
 };
+/** The opening races with a photo of their own place; every other start has the Ferry Building's. */
+const POSTERS = {
+  'golden-gate': { wide: new URL('./posters/golden-gate.webp', import.meta.url).href, phone: new URL('./posters/golden-gate.phone.webp', import.meta.url).href },
+  'divisadero': { wide: new URL('./posters/divisadero.webp', import.meta.url).href, phone: new URL('./posters/divisadero.phone.webp', import.meta.url).href },
+  'golden-gate-park': { wide: new URL('./posters/golden-gate-park.webp', import.meta.url).href, phone: new URL('./posters/golden-gate-park.phone.webp', import.meta.url).href },
+  'california': { wide: new URL('./posters/california.webp', import.meta.url).href, phone: new URL('./posters/california.phone.webp', import.meta.url).href },
+  'market': { wide: new URL('./posters/market.webp', import.meta.url).href, phone: new URL('./posters/market.phone.webp', import.meta.url).href },
+  'twin-peaks': { wide: new URL('./posters/twin-peaks.webp', import.meta.url).href, phone: new URL('./posters/twin-peaks.phone.webp', import.meta.url).href },
+  'chinatown': { wide: new URL('./posters/chinatown.webp', import.meta.url).href, phone: new URL('./posters/chinatown.phone.webp', import.meta.url).href },
+  'fillmore': { wide: new URL('./posters/fillmore.webp', import.meta.url).href, phone: new URL('./posters/fillmore.phone.webp', import.meta.url).href },
+  'north-beach': { wide: new URL('./posters/north-beach.webp', import.meta.url).href, phone: new URL('./posters/north-beach.phone.webp', import.meta.url).href },
+};
 
 const params = new URLSearchParams(globalThis.location?.search ?? '');
 let storage = null;
 try { storage = globalThis.localStorage ?? null; } catch { storage = null; }
 /** { id, chosen, race } or null. The opening race is another one each time (sticky/opening-starts.mjs). */
-export const startPick = pickStart(params, () => openingStartFor(params, { storage, automated: Boolean(globalThis.navigator?.webdriver) }));
+// (the built page has drawn it before the first paint, for the photo: ./first-start.mjs)
+export const startPick = pickStart(params, () => globalThis.__fcStart ?? openingStartFor(params, { storage, automated: Boolean(globalThis.navigator?.webdriver) }));
 
 const doc = globalThis.document;
 const view = doc?.getElementById('loading-view');
 if (view) {
   // (phones take the smaller copy; index.html's first script has set the same one before the first paint)
-  const screen = globalThis.screen, src = POSTER[posterSize(Math.min(screen?.width ?? 0, screen?.height ?? 0))];
+  const screen = globalThis.screen, src = (POSTERS[startPick?.race] ?? POSTER)[posterSize(Math.min(screen?.width ?? 0, screen?.height ?? 0))];
   if (view.src !== src) view.src = src;
 }
 if (view && startPick) {

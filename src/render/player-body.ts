@@ -478,7 +478,7 @@ export class PlayerBodies {
     const [buffer, motions] = await Promise.all([bytes(file), file === PLAYER_BODY_FILE ? mixamoMotions(bytes) : Promise.resolve([] as THREE.AnimationClip[])]);
     const gltf = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
     try {
-      if (options.compactCrowd) await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT });
+      if (options.compactCrowd) await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT, side: THREE.FrontSide }); // (front faces only, as waterfront/promenade/portraits.mjs asks: from the first picture on)
     } catch (error) {
       disposeBodyPrototype(gltf.scene);
       throw error;

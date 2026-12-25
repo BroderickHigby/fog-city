@@ -253,3 +253,43 @@ test('a stored value that is not the bar\'s own is ignored', () => {
   }
   assert.deepEqual(recall('{"v":1,"built":0.5,"playable":900,"other":3}'), { built: 0.5 }, 'a time out of range is dropped alone');
 });
+
+/** A visit whose picture stays for `after` seconds after the first frame, for so many files and programs. Returns the bar every 0.2 s. */
+function longPicture({ rate, first = 9.8e6, late = 1.9e6, marks, end, files, programs, ahead = .6, firstVisit = true, learned = null }) {
+  const model = createLoadProgress({ first, late }, { cpu: 1.3, firstVisit, learned }), line = [], from = marks.playable;
+  for (let t = 0; t <= end + 1e-9; t += .2) {
+    for (const [name, at] of Object.entries(marks)) if (at <= t) model.mark(name, at);
+    model.bytes(Math.min(first + late, rate * t), t);
+    if (t >= from) {
+      const share = (t - from) / (end - from), whole = share >= ahead; // (the way of the first half minute is counted late)
+      const here = (all) => Math.round(all * share), left = (all) => Math.max(0, Math.round(all * (whole ? 1 : ahead)) - here(all));
+      model.left({ files: left(files), programs: left(programs), done: { files: 60 + here(files), programs: 110 + here(programs) }, whole }, t);
+    }
+    model.aim(t);
+    line.push([t, model.shown(t)]);
+  }
+  return line;
+}
+
+test('a first visit: behind the first frame the bar goes by what is still to come and never stands still', () => {
+  const visits = {
+    'the usual line': { rate: 1.5e6, marks: { world: 9, streets: 10.2, city: 11.5, built: 12.2, playable: 15.7 }, end: 33, files: 160, programs: 220 },
+    'a quick line': { rate: 12e6, marks: { world: 3, streets: 4.2, city: 5.2, built: 5.9, playable: 9 }, end: 22, files: 200, programs: 230 },
+    'a slow line': { rate: .8e6, marks: { world: 14, streets: 15.2, city: 17, built: 17.8, playable: 21 }, end: 55, files: 160, programs: 220 },
+  };
+  for (const [name, visit] of Object.entries(visits)) {
+    const line = longPicture(visit);
+    for (let i = 1; i < line.length; i++) assert.ok(line[i][1] >= line[i - 1][1] - 1e-9, `${name}: the bar never goes back`);
+    for (let i = 15; i < line.length; i++) assert.ok(line[i][1] - line[i - 15][1] > .004 || line[i][1] > .96, `${name}: still for 3 s at ${line[i][0].toFixed(1)} s, at ${line[i][1].toFixed(3)}`);
+    const off = Math.max(...line.map(([t, share]) => Math.abs(share - t / visit.end)));
+    assert.ok(off < .22, `${name}: ${(100 * off).toFixed(0)} points beside the share of the wait that is over`);
+    assert.ok(line.at(-1)[1] > .85, `${name}: at ${(100 * line.at(-1)[1]).toFixed(0)} percent when the game shows`);
+  }
+});
+
+test('the next visit does not take the end of the first one as its measure', () => {
+  const first = { first: 9, streets: 1.2, city: 1.3, built: .7, playable: 3.5, shown: 17, own: ['built', 'playable', 'shown'] };
+  const kept = remember(first, null);
+  assert.equal(kept.shown, undefined);
+  assert.equal(remember({ ...first, shown: 4 }, kept).shown, 4);
+});

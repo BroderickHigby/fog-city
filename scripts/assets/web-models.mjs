@@ -35,6 +35,9 @@ export const MANIFEST = path.join(WEB_MODELS_DIR, 'manifest.json');
 /** What stands along the street, as it is drawn from far. */
 const LIGHT_STREET_MODELS = ['bench-promenade', 'bench-promenade_b', 'litter-bin', 'lamp-cobra', 'bench-city', 'news-rack', 'bike-rack-u']
   .map((name) => `models/street/${name}_lod1.glb`);
+/** The three sizes of a bike share station, near and from far. All six hold the same pictures, 0.9 MB, three quarters of each file. */
+const BIKE_STATIONS = ['08', '12', '19'].map((n) => `models/bike-share/bike-station-${n}`);
+const LIGHT_BIKE_STATIONS = BIKE_STATIONS.map((name) => name + '_lod1.glb');
 /** Files (paths under public/) that get a web copy. The driver has its own (waterfront/assets/driver-web.glb). */
 export const WEB_MODEL_FILES = Object.freeze([
   'models/ferry-building.glb',
@@ -43,13 +46,18 @@ export const WEB_MODEL_FILES = Object.freeze([
   ...['02', '03', '04', '06', '08', '10', '12'].map((n) => `models/crowd/Male_Adult_${n}.glb`),
   'models/hydrant.glb', 'models/traffic-cone.glb', ...LIGHT_STREET_MODELS,
   'models/r-evolution.glb',
+  ...BIKE_STATIONS.map((name) => name + '.glb'), ...LIGHT_BIKE_STATIONS,
 ]);
 /**
  * Pixels on the longest side of a picture, for models that are drawn from far. The light hydrant stands 24 m away and more
  * (waterfront/roadside.js; closer by only until the detailed one is in): at 24 m it is about 40 pixels tall. A cone is as tall.
- * The light benches, bins and lamps stand 32 m away and more (waterfront/street-furniture-layer.js, the same way).
+ * The light benches, bins and lamps stand 32 m away and more (waterfront/street-furniture-layer.js, the same way). The light
+ * bike stations stand 45 m away and more (waterfront/bike-share-layer.js), up to 16 m long.
  */
-export const FAR_PICTURES = Object.freeze(Object.fromEntries(['models/hydrant.glb', 'models/traffic-cone.glb', ...LIGHT_STREET_MODELS].map((file) => [file, 256])));
+export const FAR_PICTURES = Object.freeze(Object.fromEntries([
+  ...['models/hydrant.glb', 'models/traffic-cone.glb', ...LIGHT_STREET_MODELS].map((file) => [file, 256]),
+  ...LIGHT_BIKE_STATIONS.map((file) => [file, 512]),
+]));
 /**
  * Models of thousands of small parts, with places in 16-bit steps of the model (0.2 mm on a statue of 14 m) and normals in 16
  * bits. `flat`: meshes made of plain faces. Their copy has no normals, which in glTF means: draw flat faces. So the faces that

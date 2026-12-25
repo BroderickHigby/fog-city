@@ -106,9 +106,13 @@ function photograph(renderer, card, size) {
   try { card.color = shoot(size, 0); card.normal = shoot(size / 2, 1); } finally {
     renderer.shadowMap.autoUpdate = before.shadow; renderer.autoClear = before.auto;
     renderer.setClearColor(before.clear, before.alpha); renderer.setRenderTarget(before.target);
+    // (one program takes every tree's pictures. It goes with the last material that wears it, and was made again for each tree,
+    // a stop of 50 ms each on a first visit: so one of them stays)
+    kept ??= made.shift()?.material;
     for (const m of made) m.material.dispose();
   }
 }
+let kept = null;
 
 const VERTEX_PARS = /* glsl */ `
 uniform vec3 tcBox;

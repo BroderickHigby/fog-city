@@ -91,7 +91,13 @@ describe("compact prototype preservation", () => {
     }
     expect(result[0]!.skeleton.bones.map(b => b.name)).toEqual(originals[0]!.skeleton.bones.map(b => b.name));
     expect(result[0]!.geometry.getAttribute("position").count).toBe(originals.reduce((sum, mesh) => sum + mesh.geometry.getAttribute("position").count, 0));
-    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...Object.keys(originals[0]!.geometry.attributes),"uv1","uv2"])].sort());
+    // (every body has colors at its vertices, so that all people share one graphics program: white where the file has none)
+    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...Object.keys(originals[0]!.geometry.attributes),"uv1","uv2","color"])].sort());
+    if (!originals[0]!.geometry.getAttribute("color")) {
+      const white = result[0]!.geometry.getAttribute("color");
+      expect(white.itemSize).toBe(4);
+      for (let i = 0; i < white.count; i++) for (let k = 0; k < 4; k++) expect(white.getComponent(i, k)).toBe(1);
+    }
     for (const attr of Object.keys(originals[0]!.geometry.attributes).filter(name=>!["uv","uv1","uv2"].includes(name))) {
       const merged = result[0]!.geometry.getAttribute(attr); let at = 0;
       for (const mesh of originals) { const a = mesh.geometry.getAttribute(attr);

@@ -48,11 +48,13 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
   return flag === null ? vendor.startsWith('Apple') : flag !== '0';
 }
 
-import { Frustum, Matrix4, Sphere, Vector3, Vector4 } from 'three';
+import { Frustum, Group, Matrix4, Sphere, Vector3, Vector4 } from 'three';
 import { phase } from './ready.js';
 import { COST_MS, MENU_COST_MS, SETTLE_COST_MS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
+import { toWay } from './first-stretch.mjs';
 import { isMissed, mayPrepare } from './look-around.js';
+import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
 import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
@@ -181,6 +183,10 @@ const ESSENTIAL = /^fc:(ground|road|building|freeway)/;
 const LANDMARK_M = 100;
 /** Any other one is sent out this often; then it stands no longer in front of the others (its object is not drawn there). */
 const MENU_TRIES = 3;
+/** What is drawn soon (first-stretch.mjs soonDrawn) is sent out in this many pictures; nobody waits longer for one of these programs. */
+const SOON_TRIES = 60;
+/** The scene is looked through for such things this often (hidden ones too), so many objects and so many new paints a picture. */
+const SOON_LOOK_MS = 400, SOON_READ = 2500, SOON_AT_ONCE = 6;
 /** Once nothing else is on the way, the start waits this long at most for the menu to draw the programs that are left.
  *  (Mac, first visit: 8 s of it took no more stops away than the first seconds did, and the player waits.)
  *  It gives up sooner when fewer than LEFT_A_SECOND go out a second: such a chip would not finish anyway. */
@@ -244,6 +250,54 @@ export function readyAhead(root) { if (takesAhead) root.traverse((o) => { if (o.
 /** main.js, once the start is built and before its first frame is drawn. */
 export function openShaderGate() { open?.(); }
 
+/** Does it go past the gate? What has no view test is an effect or stands in a picture of its own (a tree's card, a mirror) and must be
+ *  drawn when it is asked for. A person's body waits like the rest, and what says so itself (userData.inTurn: the parked cars, whose
+ *  simple bodies stand there until then). */
+export const goesFree = (object) => object.frustumCulled === false && object.userData.crowdCompact !== true && object.userData.inTurn !== true;
+
+/** The kinds of object that one depth material makes different programs for, as bits (src: three's WebGLPrograms.getParameters). */
+const kindOf = (o) => 1 << ((o.isBatchedMesh ? 1 : o.isInstancedMesh ? 2 : o.isSkinnedMesh ? 3 : 0) + (o.geometry?.morphAttributes?.position ? 4 : 0) + (o.isInstancedMesh && o.morphTexture ? 8 : 0));
+
+/** The shadow pass of a drive. Its programs are made at their first draw, and the page waits for each one behind all that is on its
+ *  way. So a picture makes one at most, and only while no other new one is on its way: that shadow comes a few pictures later. */
+export function createShadowTurns() {
+  const met = new WeakMap(); // depth material -> the kinds of object it was drawn for
+  let made = false; // (this picture made a program for a shadow)
+  return {
+    isNew: (material, object) => !((met.get(material) ?? 0) & kindOf(object)),
+    may: (lineIsFree) => !made && lineIsFree,
+    drawn(material, object, madeOne) { met.set(material, (met.get(material) ?? 0) | kindOf(object)); made ||= madeOne; },
+    picture() { made = false; },
+  };
+}
+
+/** What a new program is for: 0 what a drive cannot begin without (the player's own car, the ground, roads and
+ *  buildings of the city's tiles), 1 what is near or a person, or behind the poster what somebody would miss, 2 the rest.
+ *  In a drive a better version waits for its turn like the rest: the old one stands there until all of it is drawn (three
+ *  walls of the Ferry Building in one picture were a stop of 0.3 s, three seconds after the poster went).
+ *  now: { settling, leftOut, mine } (ready.js phase); missed: would somebody miss it in this view? */
+export function rankOf(object, material, camera, now, missed) {
+  if (!now.settling && now.leftOut?.better(object)) return 1;
+  if (ESSENTIAL.test(material?.name ?? '')) return 0;
+  const mine = now.mine?.();
+  if (mine) for (let o = object; o; o = o.parent) if (o === mine) return 0;
+  const bounds = object.boundingSphere ?? object.geometry?.boundingSphere;
+  if (!bounds || object.frustumCulled === false) return 1;
+  let landmark = false;
+  for (let o = object; o && !landmark; o = o.parent) landmark = o.name.startsWith('landmark:');
+  ball.copy(bounds).applyMatrix4(object.matrixWorld);
+  const d = near.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius;
+  // (a wide, low shape around the camera is ground or road: without it the bay shows through)
+  if ((d < 0 && isGround(object)) || (landmark && d < LANDMARK_M)) return 0;
+  return d < NEAR_M || (now.settling && missed(object, camera)) ? 1 : 2;
+}
+
+/** A WeakSet that knows how many went in. */
+class Counted extends WeakSet {
+  count = 0;
+  add(it) { if (!this.has(it)) this.count++; return super.add(it); }
+}
+
 /** lookAround: objects out of view reach the draw hooks (look-around.js), so the menu can draw them for their program. */
 export function installShaderGate({ renderer, enabled = true, lookAround: drawsOutOfView = true }) {
   const stats = { on: false, skipped: 0, compiled: 0, waited: 0, timedOut: 0, firstUses: 0, firstUseWaits: 0, primed: 0, late: 0 };
@@ -280,7 +334,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const pace = installFirstDrawPace(gl, { stored: watch.stored, safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
     costMs: () => document.body?.classList.contains('playing') ? COST_MS : phase.settling ? SETTLE_COST_MS : MENU_COST_MS });
   if (pace) stats.pace = pace.stats;
-  const drawn = new WeakSet(); // programs a scene draw has used
+  const drawn = new Counted(); // programs a scene draw has used
   const read = new WeakSet(); // programs whose uniforms three has read (a question to the graphics process)
   const linked = new WeakSet(); // programs known to be linked: no question is needed
   const mayAsk = () => !pace || pace.clear() || pace.impatient();
@@ -293,9 +347,10 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   };
   const met = new WeakSet(); // programs a scene draw has asked about (early first frame)
   let earlyUntil = 0, depthMs = 0, depthLeft = false; // the early start's end (0: not in it); spent on new depth programs in this frame
+  const shadows = createShadowTurns();
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
-    if (!live || object.frustumCulled === false || renderer.debug.checkShaderErrors) return;
+    if (!live || goesFree(object) || renderer.debug.checkShaderErrors) return;
     if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
     if (props.get(material).currentProgram === undefined) queue.add(object);
   };
@@ -303,22 +358,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const direct = renderer.renderBufferDirect;
   // First draws in the menu (menu-draws.mjs): these objects are drawn once for their program's sake, in view or not.
   const sent = new Map(); // object -> the program it is drawn for
-  /** What a new program is for: 0 what a drive cannot begin without (the player's own car, the ground, roads and
-   *  buildings of the city's tiles), 1 what is near or a person, or behind the poster what somebody would miss, 2 the rest. */
-  function rank(object, material = object.material) {
-    if (ESSENTIAL.test(material?.name ?? '')) return 0;
-    const mine = phase.mine?.();
-    if (mine) for (let o = object; o; o = o.parent) if (o === mine) return 0;
-    const bounds = object.boundingSphere ?? object.geometry?.boundingSphere;
-    if (!bounds || object.frustumCulled === false) return 1;
-    let landmark = false;
-    for (let o = object; o && !landmark; o = o.parent) landmark = o.name.startsWith('landmark:');
-    ball.copy(bounds).applyMatrix4(object.matrixWorld);
-    const d = near.setFromMatrixPosition(camera.matrixWorld).distanceTo(ball.center) - ball.radius;
-    // (a wide, low shape around the camera is ground or road: without it the bay shows through)
-    if ((d < 0 && isGround(object)) || (landmark && d < LANDMARK_M)) return 0;
-    return d < NEAR_M || (phase.settling && isMissed(object, camera)) ? 1 : 2;
-  }
+  const rank = (object, material = object.material) => rankOf(object, material, camera, phase, isMissed);
   const readAhead = createReadAhead({ take(program) { if (!read.has(program) && isReady(program)) { readProgram(program); read.add(program); } } });
   let cityWaited = false, cityMet = false; // (the start waits for the menu's own draws only until the city was ready once)
   let place = phase.place; // (main.js closeCurtain)
@@ -356,32 +396,105 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   }
   /** One draw into a single pixel, for the program only. The object's real draw comes later, through the gates. */
   function drawForProgram(cam, sc, geometry, material, object, group) {
-    const program = props.get(material).currentProgram;
-    if (program !== sent.get(object) || drawn.has(program)) return;
+    // (a stand-in's paint can have another object's program at hand: its own is known when it is drawn)
+    const staged = object.parent === stage, program = staged ? sent.get(object) : props.get(material).currentProgram;
+    if (staged ? undrawnOf(material)?.length === 0 : program !== sent.get(object) || drawn.has(program)) return;
     if (tries.has(program)) pace.note(); else if (!pace.may()) return;
-    readProgram(program); read.add(program); linked.add(program);
-    drawn.add(program); fresh.delete(program); pending.delete(program);
+    const goes = (p) => { readProgram(p); read.add(p); linked.add(p); drawn.add(p); fresh.delete(p); pending.delete(p); };
+    if (!staged) goes(program);
     stats.menuDraws = (stats.menuDraws ?? 0) + 1;
     const box = renderer.getRenderTarget()?.scissor ?? renderer.getScissor(corner), k = renderer.getRenderTarget() ? 1 : renderer.getPixelRatio();
     const was = renderer.getRenderTarget() ? renderer.getRenderTarget().scissorTest : renderer.getScissorTest();
     gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, 1, 1);
     renderer.__fcProgramOnly = true; // (look-around.js: the object itself is not ready by this)
     try { withStandIns(material, () => direct.call(renderer, cam, sc, geometry, material, object, group)); } finally { renderer.__fcProgramOnly = false; }
+    if (staged) { const own = props.get(material).currentProgram; if (own) goes(own); }
     renderer.state.useProgram(null); // (else a real draw of this material right after it keeps the stand-ins)
     if (!was) gl.disable(gl.SCISSOR_TEST);
     gl.scissor(Math.round(box.x * k), Math.round(box.y * k), Math.round(box.z * k), Math.round(box.w * k));
   }
+  // What is drawn soon and nobody sees yet (soon-programs.mjs): a stand-in of three points in the same paint is put on a stage that
+  // only the picture itself shows, and is drawn into a single pixel for its program, a few a picture as the pace allows.
+  const stage = new Group(), standIns = new Map(); // stand-in -> pictures it was sent out in
+  stage.name = 'air-perf:soon'; stage.visible = false;
+  let paintsMet = new WeakMap(), lookedAt = 0, stageOff = false;
+  let search = null; // (a look through the scene that goes on in the next picture)
+  const shapes = new Map(); // (three points of each shape that is on the stage)
+  const render = renderer.render;
+  renderer.render = function (sc, cam) {
+    if (sc !== stage.parent || !standIns.size) return render.call(this, sc, cam);
+    stage.visible = true;
+    // (one that cannot be drawn must not stop the pictures: the drive then makes these programs, as it did before)
+    try { return render.call(this, sc, cam); } catch (error) { stageOff = true; clearStage(); stats.soonError = String(error?.stack ?? error).slice(0, 600); throw error; } finally { stage.visible = false; }
+  };
+  const clearStage = () => { standIns.clear(); stage.clear(); shapes.clear(); search = null; phase.soon?.clear(); };
+  const metresToWay = (o) => {
+    if (o.frustumCulled === false) return 0; // (it says that it may be anywhere: the cars of the race, an effect)
+    const bounds = o.boundingSphere ?? o.geometry?.boundingSphere;
+    if (!bounds) return toWay(o.matrixWorld.elements[12], o.matrixWorld.elements[14]);
+    ball.copy(bounds).applyMatrix4(o.matrixWorld);
+    return toWay(ball.center.x, ball.center.z) - ball.radius * HIDDEN_LARGE;
+  };
+  /** The programs of a paint (one for each kind of object that wears it) that no draw has used yet; null: none is made yet. */
+  const undrawnOf = (material) => {
+    const programs = props.get(material).programs;
+    if (!programs?.size) return null;
+    const out = [];
+    for (const program of programs.values()) if (!drawn.has(program)) out.push(program);
+    return out;
+  };
+  function lookForSoon() {
+    const t0 = performance.now();
+    if (stage.parent !== scene) scene.add(stage);
+    const added = [], take = (o, material) => { const twin = standInFor(o, material, shapes); twin.visible = false; standIns.set(twin, 0); stage.add(twin); added.push(twin); };
+    for (const o of phase.soon ?? []) for (const material of [o.material].flat()) take(o, material);
+    phase.soon?.clear();
+    search ??= unseenPaints(scene, { met: paintsMet, away: metresToWay, skip: stage, rest: SOON_READ });
+    while (added.length < SOON_AT_ONCE) {
+      const { value, done } = search.next();
+      if (done) { search = null; lookedAt = t0; }
+      if (!value) break;
+      take(...value);
+    }
+    const t1 = performance.now();
+    if (added.length) compileNow(added);
+    const soon = stats.soon ??= { left: 0, met: 0, drawn: 0, looks: 0, lookMs: 0, compileMs: 0 };
+    soon.met += added.length; soon.looks++; soon.lookMs += Math.round(t1 - t0); soon.compileMs += Math.round(performance.now() - t1);
+  }
+  function soonOut() {
+    if (stageOff) return;
+    if (standIns.size < 2 * SOON_AT_ONCE && (search || performance.now() - lookedAt > SOON_LOOK_MS)) lookForSoon();
+    const most = Math.min(32, Math.max(1, pace.stats.allowance)), behind = pace.behind(), goes = new Set(); // (one stand-in a program: most paints share theirs)
+    for (const [twin, times] of standIns) {
+      twin.visible = false;
+      const left = undrawnOf(twin.material);
+      if (left?.length === 0 || times > SOON_TRIES) {
+        if (times >= 1 && times <= SOON_TRIES) stats.soon.drawn++;
+        standIns.delete(twin); stage.remove(twin);
+        continue;
+      }
+      if (left?.some((program) => goes.has(program))) continue;
+      if (left === null || behind || sent.size >= most || !left.every((program) => read.has(program) || ask(program))) { standIns.set(twin, times + .1); continue; }
+      standIns.set(twin, times + 1);
+      for (const program of left) goes.add(program);
+      sent.set(twin, left[0]); lookAround.add(twin); twin.visible = true;
+    }
+    stats.soon.left = standIns.size;
+  }
+  stats.programsDrawn = () => drawn.count;
+  /** While the race counts: is there a program along the way that is not made yet? */
+  stats.waitsSoon = () => picker !== null && phase.ahead === true && !stageOff && (!stats.soon || search !== null || standIns.size > 0 || Boolean(phase.soon?.size));
   /** look-around.js, before every other hook: true when the draw was only for the program. */
   renderer.__fcMenuDraw = (cam, sc, geometry, material, object, group) => {
     if (sent.size === 0 || sc === null || sc !== scene || !sent.has(object)) return false;
     // (in view after all: it goes the usual way, with its own pictures)
-    if (inView(cam, object)) return false;
+    if (object.parent !== stage && inView(cam, object)) return false;
     drawForProgram(cam, sc, geometry, material, object, group);
     return true;
   };
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
-    if (live && sc !== null && sc.isScene && (object.frustumCulled !== false || object.userData.crowdCompact === true) && material && !renderer.debug.checkShaderErrors) {
+    if (live && sc !== null && sc.isScene && !goesFree(object) && material && !renderer.debug.checkShaderErrors) {
       if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
       pictures++;
       const program = props.get(material).currentProgram;
@@ -462,6 +575,16 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         return out;
       }
     }
+    // (the shadow pass of a drive)
+    if (pace && live && sc === null && material && !phase.settling && !renderer.debug.checkShaderErrors && shadows.isNew(material, object)) {
+      if (!shadows.may(pace.clear() || pace.impatient())) { stats.shadowsHeld = (stats.shadowsHeld ?? 0) + 1; pace.hold(); return; }
+      const programs = renderer.info.programs?.length ?? 0;
+      const out = direct.call(this, cam, sc, geometry, material, object, group);
+      const madeOne = (renderer.info.programs?.length ?? 0) > programs;
+      shadows.drawn(material, object, madeOne);
+      if (madeOne) pace.note();
+      return out;
+    }
     if (!slowLog) return direct.call(this, cam, sc, geometry, material, object, group);
     // (?gateLog=1: every draw that took over 8 ms, with why the gate let it through)
     const had = material ? props.get(material).currentProgram : undefined;
@@ -489,13 +612,14 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     requestAnimationFrame(flush);
     firstUseMs = 0;
     depthMs = 0;
+    shadows.picture();
     asker.frame();
     if (live && pace) { const n = renderer.info.programs?.length ?? 0; pace.frame(n > programsBefore); programsBefore = n; readAhead.frame(phase.settling && pace.clear()); }
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
     // (behind the loading picture the player was put in another part of the city: what is new there is waited for as at the start)
-    if (place !== phase.place) { place = phase.place; cityWaited = cityMet = false; leftOver = createLeftOver(); }
+    if (place !== phase.place) { place = phase.place; cityWaited = cityMet = false; leftOver = createLeftOver(); paintsMet = new WeakMap(); search = null; stats.soon = undefined; }
     if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
     stats.stored = watch.stored();
     if (prime && !playing && !renderer.debug.checkShaderErrors) {
@@ -505,6 +629,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       if (picker && scene) sendOut();
     } else if (playing) {
       if (sent.size) callBack();
+      if (phase.ahead && picker && scene && !renderer.debug.checkShaderErrors) soonOut();
+      else if (standIns.size || phase.soon?.size) clearStage();
       bodyPictures.clear();
       ahead.length = 0;
     }

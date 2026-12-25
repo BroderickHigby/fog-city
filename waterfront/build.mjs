@@ -15,6 +15,8 @@ import { packPictures } from './load-time/small-pictures.mjs';
 import { smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
+import { firstStartText } from './menu-starts/first-start.mjs';
+import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -223,13 +225,18 @@ await build({
         if (missing.length) console.warn('Loading bar: the opening plan lists files this build does not have: ' + missing.join(', '));
         // The poster of the loading screen (menu-starts/pick.mjs), for the page's very first paint: its two sizes by name, and
         // a soft first view, 0.4 kB in the page itself, which is there before the file is.
-        const poster = Object.fromEntries(['wide', 'phone'].map(size => {
-          const name = size === 'wide' ? 'poster.webp' : 'poster.phone.webp';
-          const file = files.find(file => file.type === 'asset' && file.originalFileNames?.some(from => path.basename(from) === name));
-          if (!file) throw Error('The build has no ' + name);
-          return [size, './' + file.fileName];
-        }));
-        const preview = 'data:image/webp;base64,' + await fs.readFile(path.join(root, 'menu-starts/poster.preview.webp'), 'base64');
+        const posterFiles = async (stem) => {
+          const names = Object.fromEntries(['wide', 'phone'].map(size => {
+            const name = 'menu-starts/' + (size === 'wide' ? stem + '.webp' : stem + '.phone.webp');
+            const file = files.find(file => file.type === 'asset' && file.originalFileNames?.some(from => from.replaceAll('\\', '/').endsWith(name)));
+            if (!file) throw Error('The build has no ' + name);
+            return [size, './' + file.fileName];
+          }));
+          return { ...names, preview: 'data:image/webp;base64,' + await fs.readFile(path.join(root, 'menu-starts', stem + '.preview.webp'), 'base64') };
+        };
+        const { preview, ...poster } = await posterFiles('poster');
+        // An opening race has a photo of its own place. (window.__fcStart, drawn just before it: menu-starts/first-start.mjs)
+        const starts = Object.fromEntries(await Promise.all(DRAWN_STARTS.filter(id => id !== FERRY_START).map(async id => [id, await posterFiles('posters/' + id)])));
         // The iPhone and Mac apps read the names from opening-picture.json: they show the poster before their page does.
         await fs.writeFile(path.join(outDir, 'opening-picture.json'), JSON.stringify(poster) + '\n');
         // Brotli browsers fetch the .br.bin copies: the page swaps these names and sizes in.
@@ -239,7 +246,8 @@ await build({
         // the same origin. Share the actual request and consume its body once.
         return [{ tag: 'script', injectTo: 'head-prepend', attrs: { type: 'module', crossorigin: true, src: './' + grid.fileName } },
           { tag: 'script', injectTo: 'head', children:
-          `window.__fcPoster = ${JSON.stringify({ ...poster, preview })};
+          `${firstStartText()}
+          window.__fcPoster = ${JSON.stringify({ ...poster, preview, starts })};
           window.__fcOpeningPlan = ${JSON.stringify(plan)};
           window.__fcStartPacks = () => {
             if (typeof DecompressionStream === 'undefined') return;

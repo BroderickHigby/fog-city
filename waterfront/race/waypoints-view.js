@@ -5,6 +5,7 @@
 // cullStaticInstances(mesh, passCullFor(scene)). The HUD: the next turn ("Left · 120 m") and, off the
 // course, an arrow back to it.
 import * as T from 'three';
+import { soonDrawn } from '../air-perf/first-stretch.mjs';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { WAYPOINTS, courseCorners, cornerBoards, courseGates, turnWarning, backToCourse } from './waypoints.mjs';
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
@@ -42,7 +43,7 @@ function gateTexture() {
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
   return t;
 }
-const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, toneMapped: false, fog: false, depthWrite: false });
+const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, forceSinglePass: true, toneMapped: false, fog: false, depthWrite: false }); // (flat: one pass draws both sides, with one program)
 
 function hudElement(doc, id) {
   // Each course caches its own boards, but only one course owns the HUD at a time.
@@ -106,7 +107,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
   const drawn = [];
   for (const mesh of [boardMesh, gateMesh]) {
     mesh.castShadow = false; mesh.receiveShadow = false; mesh.visible = false; mesh.renderOrder = 3;
-    scene.add(mesh); drawn.push(mesh);
+    scene.add(mesh); drawn.push(mesh); soonDrawn(mesh);
     if (registry) cullStaticInstances(mesh, registry);
   }
   const doc = globalThis.document;

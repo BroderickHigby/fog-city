@@ -5,7 +5,7 @@ import * as T from 'three';
 import { FOLIAGE_FAR_M, FoliageLayer } from '../../src/render/foliage.ts';
 import { passCullFor } from '../../src/render/pass-cull.ts';
 import { DetailRings } from '../../src/render/tree-fade.ts';
-import { createTreeCard, treeCardCamera, treeCardFromFiles, usesCard } from './tree-cards.js';
+import { createTreeCard, photographTree, treeCardCamera, treeCardFromFiles, usesCard } from './tree-cards.js';
 
 const tree = () => [{ geometry: new T.CylinderGeometry(1, 1, 10, 6).translate(0, 5, 0), material: new T.MeshStandardMaterial() }];
 
@@ -141,4 +141,15 @@ test('the shares stay in order while the radii move toward a small, close pair',
     rings.ease(.1);
     for (let d = 0; d < 70; d += .5) { const [c, e] = rings.middle.share(d); assert.ok(e >= c - 1e-9, `step ${i} at ${d}: ${c} ${e}`); }
   }
+});
+
+test("one graphics program takes the pictures of every tree: the first tree's paint stays, the others go when they are done", () => {
+  const met = new Set(), gone = new Set();
+  const renderer = {
+    shadowMap: { autoUpdate: true }, autoClear: true, getRenderTarget: () => null, setRenderTarget() {}, getClearColor: (c) => c, setClearColor() {}, getClearAlpha: () => 1, clear() {},
+    render(scene) { scene.traverse((o) => { if (o.isMesh && !met.has(o.material)) { met.add(o.material); o.material.addEventListener('dispose', () => gone.add(o.material)); } }); },
+  };
+  for (let i = 0; i < 3; i++) photographTree(renderer, tree(), 16);
+  assert.equal(met.size, 3);
+  assert.deepEqual([...met].map((m) => gone.has(m)), [false, true, true]);
 });

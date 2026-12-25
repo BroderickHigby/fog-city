@@ -153,7 +153,7 @@ import { dressCathedral } from './city/grace-cathedral.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
 import { placeLandmark } from '../src/render/landmarks.ts';
-import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
+import { LIGHT_LANDMARKS, splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
 import { createFirstLandmarks } from './city/first-landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
@@ -162,6 +162,7 @@ import { createFarCity } from './far-city/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { deferStartAssets, nearStreetAlone, nearStreetIn, smallPicture, smallWallsFirst } from './load-time/index.js';
 import { FIRST_M } from './load-time/near-first.mjs';
+import { usedAt } from './load-time/used-at.mjs';
 export { CITY_ASSET_ROOT };
 const WORLD = 'sf';
 const TILE_DIR = `tiles/${WORLD}/`;
@@ -824,6 +825,26 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return near && Object.values(nearParts()).every(Boolean);
     },
     lookFrom,
+    /** The landmarks that the way of the first half minute shows (air-perf/first-stretch.mjs), and the start does not, are asked for now. */
+    lookAlong(way, camera) {
+      if (!options.landmarksInView || !camera) return;
+      const here = new Set(firstLandmarks.wanted), batch = [];
+      for (let i = 4; i < way.length; i += 4) {
+        const { x, z, heading } = way[i], sin = Math.sin(heading), cos = Math.cos(heading);
+        // (the camera behind the car, level, looks along the way)
+        const from = [x - sin * 7, terrain.height(x, z) + 3, z + cos * 7], view = { matrixWorld: { elements: [cos, 0, sin, 0, 0, 1, 0, 0, -sin, 0, cos, 0, ...from, 1] }, projectionMatrix: camera.projectionMatrix };
+        for (const site of options.landmarksInView(view, [...spawnLandmarks, ...laterLandmarks])) {
+          if (here.has(site.entry.id)) continue;
+          here.add(site.entry.id);
+          usedAt([LIGHT_LANDMARKS[site.entry.id] ?? site.entry.model], [[x, z]], { ahead: true });
+          batch.push(site);
+        }
+      }
+      const later = batch.filter((site) => laterLandmarks.includes(site));
+      if (!later.length) return;
+      laterLandmarks.splice(0, Infinity, ...laterLandmarks.filter((site) => !later.includes(site)));
+      void placeLandmarks(later).catch((err) => { console.warn('[city] landmarks along the way', err); });
+    },
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {

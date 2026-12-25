@@ -15,6 +15,7 @@
 //                         flight from the gate's count of its body (./signals.mjs), a data pack
 //                         the page fetches itself from the page's own count (plan.seen)
 //   the build stages      the marks main.js sets (./timings.js markLoad)
+//   the rest              what the picture still waits for after the first frame, counted by the game (./signals.mjs)
 //   the device            the length of the task that builds the world, and from the second visit
 //                         on, how long each stage took on this device the last time (localStorage)
 // The fill moves by a compositor animation, so it keeps moving while the page builds the city and
@@ -52,7 +53,8 @@ export function remember(result, before) {
   if (!result) return null;
   const out = { v: 1 };
   // Only the stages whose time was the device's own and not the downloads' (progress.mjs result).
-  const keys = result.own ?? ['built', 'playable', 'shown'];
+  // (the end of a first visit is no measure for the next: the browser keeps the files and the graphics programs)
+  const keys = (result.own ?? ['built', 'playable', 'shown']).filter((key) => key !== 'shown' || before);
   for (const key of ['first', ...STAGES.slice(1)]) {
     const old = before?.[key], now = keys.includes(key) ? result[key] : undefined;
     const value = now > 0 && old > 0 ? old + (now - old) * LEARN : now > 0 ? now : old;
@@ -157,6 +159,7 @@ function begin() {
     rate: downlink > 0 && downlink < 10 ? Math.max(1, downlink) * 125e3 : DEFAULT_RATE,
     profile: webkit ? WEBKIT : null,
     learned: saved,
+    firstVisit: saved === null,
   });
 
   // ---------------------------------------------------------------- drawing
@@ -188,6 +191,7 @@ function begin() {
     if (document.hidden) { wasHidden = true; return; }
     const t = seconds();
     model.bytes(received(), t);
+    model.left(loadSignals.left(), t);
     draw(model.aim(t), t);
     label(model.shown(t));
   }
