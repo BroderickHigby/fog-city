@@ -14,9 +14,9 @@ export const PURSE = [50000, 25000, 10000, 5000, 0, 0, 0, 0];
 const CHASE_MONEY = [0, 20000, 100000];
 /**
  * race/ladder.mjs PRIZE (the race ladder, PR 323): a course with a level pays by place alone, with no Dax stake
- * and no purse. 1st pays more on each level; 4th or worse the player pays; a forfeit costs what last place does.
+ * and no purse. 1st pays more on each level; 4th or worse the player pays; leaving a race costs nothing.
  */
-export const LADDER = Object.freeze({ first: 100000, firstStep: 25000, second: 50000, third: 20000, back: Object.freeze([-25000, -50000, -75000, -100000, -100000]), forfeit: -100000 });
+export const LADDER = Object.freeze({ first: 100000, firstStep: 25000, second: 50000, third: 20000, back: Object.freeze([-25000, -50000, -75000, -100000, -100000]), forfeit: 0 });
 
 /**
  * What a ladder race of `level` pays for `position` (1 is first) of `cars`, or for a forfeit: cents, negative is
@@ -333,7 +333,7 @@ scenarios.push({
       const v = await s.drive('15 s of racing', { kind: 'race' }, (v) => v.t > v0.t + 15 || v.race.phase !== 'racing', { sim: 25, progress: (v) => v.race.s, stall: 20 });
       return { metres: Math.round(v.race.s - v0.race.s) };
     });
-    const forfeit = await s.step('Forfeit: Menu, "Restart drive"', async () => {
+    const forfeit = await s.step('Leave the race: Menu, "Restart drive", free of charge', async () => {
       const before = (await s.view()).earnings.cents;
       await s.goal({ kind: 'brake' });
       await s.key('Escape');
@@ -341,11 +341,11 @@ scenarios.push({
       await s.quiet('moved', 10);
       await s.click('#restart');
       const v = await s.until('the race to end', (v) => !RACING.includes(v.race.phase), { sim: 10 });
-      const paid = await s.until('the loss on the meter', (w) => w.earnings.cents !== before, { sim: 5 }).catch(() => s.last);
+      const paid = await s.until('a loss on the meter', (w) => w.earnings.cents !== before, { sim: 5 }).catch(() => s.last);
       const gained = paid.earnings.cents - before;
       const out = { phase: v.race.phase, how: v.race.how, gained, card: v.extra.raceUi.card?.title ?? null, menuOpen: paid.menuOpen };
       if (v.race.how !== 'forfeit') throw new StepFailed(`The race ended "${v.race.how}", not as a forfeit`, out);
-      if (gained !== -100000) throw new StepFailed(`A forfeit cost ${dollars(-gained)}, not $1,000`, out);
+      if (gained !== 0) throw new StepFailed(`Leaving the race cost ${dollars(-gained)}; it is free (owner, 2026-12-24)`, out);
       return out;
     });
     if (forfeit.ok) {

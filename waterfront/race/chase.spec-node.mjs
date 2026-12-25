@@ -130,3 +130,14 @@ test('voice: the same seed gives the same order; every line has an id and text',
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(allLines().every((l) => l.text.length > 8 && !/[—–]/.test(l.text)));
 });
+
+test('Dax speaks of what happened: no lamp post after a hit on a car, no taxi when the player drives his own car', async () => {
+  const { lineFits, request, createVoice } = await import('./voice.mjs');
+  assert.ok(lineFits('Bold line. The lamp post disagreed.'));
+  assert.ok(!lineFits('Bold line. The lamp post disagreed.', { hit: 'car' }));
+  assert.ok(!lineFits('Curb rash on a taxi. It\'s a look.', { cab: false }));
+  for (let seed = 1; seed < 40; seed++) {
+    const { line } = request(createVoice(seed), 'youCrash', 0, 0, { cab: false, hit: 'car' });
+    assert.match(line.text, /on purpose/);
+  }
+});

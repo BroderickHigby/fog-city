@@ -10,6 +10,10 @@ const KNOWN = new Set([
   'race-stop', 'rival-stop', 'race-corner-40', 'race-corner-60', 'rival-corner-40', 'rival-corner-60', 'rival-grip',
   'street-corner-40', 'street-corner-60', 'tip-over', 'rollover-slide',
   'side-hit-spin-45', 'wall-5',
+  // on purpose (owner, 2026-12-24: the cars bounced too much, the springs felt light and loose)
+  'bounce',
+  // (and his wish the same day for a car that brakes and turns like no real one; race/driving-wishes.spec-node.mjs holds its limits)
+  'street-stop', 'street-braked-slide',
 ]);
 
 const list = await rows();

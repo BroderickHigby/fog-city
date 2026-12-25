@@ -8,6 +8,7 @@ import { wheelTravel } from '../driving-pose.mjs';
 import { createCaster } from './caster.js';
 import { coatMaterial, glowOf, oneShape } from './one-shape.js';
 import { bend, putDents, roomForDents } from './dents.js';
+import { fitPlate } from '../car-finish/california-plate.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import playerUrl from './car/foschia-spider.glb?url';
 import driverUrl from './car/foschia-driver.glb?url';
@@ -81,6 +82,7 @@ export async function createPlayerCar({ scene, renderer }, { url = playerUrl, dr
   }
   for (const o of [...model.getObjectByName('body').children]) if (o.isMesh && /^(paint|plate)$/.test(o.material.name)) {
     const mesh = roomForDents(drawn(o.geometry, bend(o.material, { paint: o.material.name === 'paint' }), 1, o.parent)); mesh.setMatrixAt(0, o.matrix); bent.push(mesh); o.removeFromParent();
+    if (o.material.name === 'plate') fitPlate(mesh); // (a California plate, drawn by the page: no download)
   }
   const axles = AXLES.map((pair) => pair.map((i) => wheels[i])).filter(([l, r]) => l && r).map((pair) => {
     const [parts] = pair.map(({ node }) => { const all = within(node); for (const { mesh } of all) mesh.removeFromParent(); return all; }), solid = parts.filter((it) => plain(it.mesh)), rest = parts.filter((it) => !plain(it.mesh));

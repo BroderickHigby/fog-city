@@ -303,7 +303,7 @@ test("a new player races the first race from the menu to the finish with the key
   });
   await page.keyboard.up("ArrowDown");
   expect(slowed.controls.throttle).toBeLessThan(0);
-  expect(slowed.controls.kickdown).toBe(false);
+  expect(slowed.controls.kickdown).toBeFalsy(); // (the kickdown is gone: an empty bottle does nothing)
   expect(slowed.braking).toBe(true);
   expect(slowed.speed).toBeLessThan(car.speed);
   const later = await page.evaluate(() => {
