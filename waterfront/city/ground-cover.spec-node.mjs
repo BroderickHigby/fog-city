@@ -113,7 +113,7 @@ test('no grass grows between a house and its sidewalk, and a lawn away from hous
   verge.addRoad(0, 0, 100, 0, 9);                                   // sidewalk's back at z = 9
   const house = (x, z) => x > 20 && x < 40 && z > 16 && z < 30;      // its wall 7 m behind it
   assert.ok(verge.front(30, 12, house));
-  assert.ok(!verge.front(80, 12, house), 'open ground beside the street');
+  assert.ok(!verge.front(60, 12, house), 'open ground beside the street');
   assert.ok(!verge.front(30, 36, house), 'the yard behind the house');
 });
 

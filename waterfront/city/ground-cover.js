@@ -35,6 +35,8 @@ const COVER_B = new THREE.Color(0x6a7b40);
 const TINT = 0.92;
 /** Building-index cell size of src/sim/world.ts (world.cells). */
 const CELL_M = 50;
+/** So many buildings in the 150 m round a point are city blocks; fewer are barracks on a lawn (the Presidio, Fort Mason). */
+const CITY_BLOCKS = 24;
 /** Linear mean of art/land-scrub.webp (measured with magick, 1 x 1 resize in linear RGB). */
 const SCRUB_MEAN = [0.1725, 0.1243, 0.0266];
 
@@ -128,7 +130,7 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
       // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
       // the ground under a building, which its walls hide, keeps its colour.
       if (feet && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz)) && !bank(i)) continue;
-      if (grassToWalk && feet && verge.front(_v.x, _v.z, building) && !bank(i)) continue;
+      if (grassToWalk && feet && buildingsNear(_v.x, _v.z) >= CITY_BLOCKS && verge.front(_v.x, _v.z, building) && !bank(i)) continue;
       _c.fromBufferAttribute(col, i);
       if (chroma(_c.r, _c.g, _c.b) > 0.3) continue; // already a park green or a painted surface
       _c.lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
