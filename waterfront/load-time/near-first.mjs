@@ -15,8 +15,8 @@
 // Those are also the only files that the picture waits for, and of them only what the camera may see: a shop front behind the
 // player comes first too, but nobody waits for it (stats().firstLeft, air-perf/governor.js busyNear). Nor for a file that is
 // asked for when the near city is built: it is for something farther away. (The piers half a mile up the street want the
-// pictures of a stone wall that also stands next to the player. The picture stayed 0.7 s longer for them on a fast Mac, and
-// up to 6 s on a slow computer; on a phone line they would have come last of all. 2026-12-25)
+// pictures of a stone wall that also stands next to the player. The picture stayed 2 to 4 s longer for them on a slow computer;
+// on a phone line they would have come last of all. 2026-12-25)
 //
 // The rest of the city, 200 files and 40 MB, then goes nearest first, REST_AT_ONCE at a time and never beside a file of the
 // near street. A server that sends everything at once (HTTP/2 and 3: fogcity.fun) gave each of the 200 its 200th part of the
