@@ -53,7 +53,7 @@ window.lab = {
     const door = dive.door?.();
     for (const [side, d] of Object.entries(now.doors)) d.node.rotation.y = door && (side === 'L') === (door.side < 0) ? d.openAngle * door.open : 0;
     bodies.begin(); rider.restore(); bodies.add('taxi-driver', mid[0], 0, mid[2], 0, 0, DT);
-    rider.pose(bodies.rootOf('taxi-driver'), P, dive.look?.() ?? null, dive.feet?.() ?? null); bodies.end();
+    rider.pose(bodies.rootOf('taxi-driver'), P, dive.look?.() ?? null, dive.feet?.() ?? null, dive.curl?.() ?? 0); bodies.end();
     const look = near ?? [mid[0], Math.max(0.5, mid[1] * 0.6), mid[2]];
     camera.fov = fov; camera.updateProjectionMatrix();
     camera.position.set(look[0] + from[0], look[1] + from[1], look[2] + from[2]); camera.lookAt(...look);
