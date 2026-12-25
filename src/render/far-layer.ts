@@ -52,6 +52,8 @@ export interface FarLayerOptions {
   load: (url: string) => Promise<GLTF>;
   /** Cells loaded at once. */
   maxConcurrent?: number;
+  /** Asked before each turn: only cells within this many metres load for now (Infinity: all of them). */
+  within?: () => number;
   /** CPU-renderer fallback only; omitted keeps the full native-GPU skyline. */
   budget?: FarBudget;
   /** Adjusts a cell's vertex colours once when it loads; `terrain` tells lattice vertices from hulls. */
@@ -572,10 +574,14 @@ export class FarLayer {
   private pump(): void {
     if (!this.started || this.disposed) return;
     if (!this.opts.budget && this.loaded + this.failed >= this.cells.length) return;
-    const queue = this.wanted().filter(cell => !this.roots.has(cell.id) && !this.loading.has(cell.id) && !this.failedIds.has(cell.id));
-    const waits = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
+    const within = this.opts.within?.() ?? Infinity, wanted = this.wanted();
+    const queue = (within < Infinity ? selectFarCells(wanted, this.focusX, this.focusZ, within) : wanted)
+      .filter(cell => !this.roots.has(cell.id) && !this.loading.has(cell.id) && !this.failedIds.has(cell.id));
+    // (three times as many behind the menu or the loading picture, as the tile streamer does)
+    const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
+    const most = (this.opts.maxConcurrent ?? 4) * (settling ? 3 : 1);
     for (const cell of queue) {
-      if (this.loading.size >= Math.max(this.opts.maxConcurrent ?? 4, waits ? 8 : 0)) break;
+      if (this.loading.size >= most) break;
       this.loading.add(cell.id);
       this.opts.load(this.opts.base + cell.glb).then(
         (gltf) => {

@@ -338,22 +338,21 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
         .catch((error) => { throw new StepFailed(`${input.againLabel[0].toUpperCase() + input.againLabel.slice(1)} did not start the race again (the focus was on "${before?.focus}"): ${error.message}`, { focus: before?.focus }); });
       if (v.race.course !== 'opening') throw new StepFailed(`Race again set the "${v.race.course}" course`);
       if (await s.eval(card)) throw new StepFailed('The results card stays up over the grid');
-      // Then the dark screen while the streets round the grid are built (race/index.js worldWait: "Getting the grid
-      // ready…" after half a second, at most 12 s), the fade in and the countdown. A picture in the dark and one of the
-      // grid once the countdown runs; the thumb rules on the grid as the player sees it.
+      // Then the loading picture while the streets round the grid are built (menu-starts/curtain.mjs, at most 40 s), and the
+      // countdown once it is gone. A picture of the wait and one of the grid once the countdown runs; the thumb rules on the
+      // grid as the player sees it.
       const gridAt = v.t;
-      const fadeNow = () => { const f = document.getElementById('race-fade'); return f ? { opacity: Number(f.style.opacity || 0), text: f.textContent.trim() } : null; };
       await s.until('a second and a half on the grid', (w) => w.t > gridAt + 1.5 || w.race.phase !== 'grid', { sim: 10, wall: 60 });
-      const dark = s.last.race.phase === 'grid' ? await s.eval(fadeNow) : null;
-      if (dark?.opacity > 0.5) await s.picture('grid-wait');
+      const covered = s.last.race.phase === 'grid' && await s.eval(() => document.documentElement.classList.contains('loading-photo'));
+      if (covered) await s.picture('grid-wait');
       const w = await s.until('the countdown again', (w) => w.race.phase === 'countdown' || w.race.phase === 'racing', { sim: 30, wall: 150 })
-        .catch((error) => { throw new StepFailed(`The race stayed on the grid after Race again: ${error.message}`, { dark }); });
+        .catch((error) => { throw new StepFailed(`The race stayed on the grid after Race again: ${error.message}`, { covered }); });
       // (what the grid waited for, air-perf/ready.js: 'city', 'districts' (only with the bots' ?readyHold=1) or the
       // drawing's own reason, each with the real seconds after the press when it began)
       const waits = await s.eval((since) => (window.__airPerf?.info?.()?.ready?.log ?? []).filter(([ms]) => ms >= since).map(([ms, why]) => [+((ms - since) / 1000).toFixed(1), why]), tapMs);
       await s.picture('grid-again');
       return { phase: w.race.phase, at: [Math.round(v.car.x), Math.round(v.car.z)], tapToGrid: +(gridAt - tapAt).toFixed(1), gridToCountdown: +(w.t - gridAt).toFixed(1),
-        dark, waits, layoutProblems: await look('grid again') };
+        covered, waits, layoutProblems: await look('grid again') };
     });
     if (!twice || !again.ok) return;
     // The loop after a finished one: the same race, the Fort Point fare again, and a second results card.

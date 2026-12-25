@@ -274,6 +274,26 @@ test('a staged start commits once and shows three immediately, then two, one and
   assert.equal(startNow(idle).state.phase, 'grid');
 });
 
+test('a staged start behind the loading picture sets the grid once and counts only when the picture is gone', () => {
+  const first = startNow(createRaceState(), null, true, false, false);
+  assert.deepEqual(types(first.events), ['accept', 'grid']);
+  assert.equal(first.state.phase, 'grid');
+  assert.equal(brakesHeld(first.state), true);
+  assert.deepEqual(startNow(first.state, null, true).events, []);
+  const behind = run(first.state, 20 * HZ, { gridReady: false });
+  assert.equal(behind.state.phase, 'grid');
+  assert.deepEqual(behind.events, [], 'the cars are not set out a second time, and nothing is counted or said');
+  const shown = stepRace(behind.state, {});
+  assert.equal(shown.state.phase, 'countdown');
+  assert.deepEqual(shown.events, [], 'no line to read');
+  assert.deepEqual(run(shown.state, TIMING.firstDigit - 1).events, [], 'the player sees the grid for a moment first');
+  assert.equal(run(shown.state, TIMING.firstDigit).events[0].n, 1);
+  const race = run(shown.state, GO_TICK - shown.state.t);
+  assert.deepEqual(race.events.map((e) => [e.type, e.n]), [['honk', 1], ['honk', 2], ['honk', 3], ['go', undefined]]);
+  assert.equal(race.state.phase, 'racing');
+  assert.equal(brakesHeld(race.state), false);
+});
+
 test('the opening drive rewards the finish once, including behind Dax, and leaves other starts alone', () => {
   const start = startNow(createRaceState(), null, true, true);
   const driving = run(start.state, GO_TICK).state;

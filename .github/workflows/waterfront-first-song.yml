@@ -1,0 +1,42 @@
+name: First song in Safari's engine
+# In Safari the game plays the first song itself, from memory (waterfront/bay-fm/memory-song.mjs). This starts it eight times on
+# a busy page in Safari's engine and listens (scripts/qa/waterfront/memory-song.mjs). An earlier way to start the song went
+# silent or stopped the page in about one start of five (2026-12-24), so one start proves nothing.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/waterfront-first-song.yml
+      - scripts/qa/waterfront/memory-song.*
+      - waterfront/bay-fm/**
+      - waterfront/radio.js
+  workflow_dispatch:
+
+concurrency:
+  group: waterfront-first-song-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    name: Start the first song in Safari's engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # A try that hangs is stopped and tried again after a pause (see the script).
+      - env:
+          PLAYWRIGHT_TRY_SECONDS: "300"
+        run: bash .github/scripts/playwright-install.sh install --with-deps webkit
+      # (in a window on a virtual screen: without one this engine froze on Linux, see waterfront-live-smoke.yml)
+      - name: Start the song eight times
+        env:
+          SMOKE_HEADED: '1'
+        run: xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/memory-song.mjs webkit 8 40

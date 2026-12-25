@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { footprint, parkedFinish, parkingShade } from './parked-detail.mjs';
+import { createLeftOut } from './air-perf/look-around.js';
+import { phase } from './air-perf/ready.js';
 import { createRealCars, mergeFleetModel } from './street-life/real-cars.js';
 
 test('the merged kerb and parked views keep the same mapped paint without changing the source', () => {
@@ -123,12 +125,49 @@ test('only the cars right beside the viewer wear the near body, and they keep it
   show(); await settle(); // the middle body
   show(); await settle(); // the near one
   assert.deepEqual(show(), [true, true, true, true, false, false]);
-  const batches = layer.group.children.filter(o => /real-car:/.test(o.name) && o.visible).map(o => o.count).sort();
-  assert.deepEqual(batches, [2, 4]);
+  const batches = [];
+  layer.group.traverse(o => { if (o.isInstancedMesh && /real-car:/.test(o.name) && o.visible) batches.push(o.count); });
+  assert.deepEqual(batches.sort(), [2, 4]);
   cars[0].d = 15; assert.equal(show()[0], true);
   cars[0].d = 17; assert.equal(show()[0], false);
   const plain = createRealCars(new T.Group(), { load: () => tiers, closeUp: false });
   plain.show(cars, 12, c => c.d); await settle(); plain.show(cars, 12, c => c.d);
   assert.ok(cars.every(c => !c.realClose));
   layer.dispose(); plain.dispose();
+});
+
+test('a parked car keeps the body it has until all of its better one was on the screen', async (t) => {
+  const before = phase.leftOut; phase.leftOut = createLeftOut(); t.after(() => { phase.leftOut = before; });
+  const body = (n) => { const g = new T.Group(); g.add(new T.Mesh(new T.BoxGeometry(2, 1.5, 4, n), new T.MeshStandardMaterial({ name: 'paint' }))); return g; };
+  const tiers = { near: body(5), mid: body(1) }, scene = new T.Scene(), told = [];
+  const layer = createRealCars(scene, { load: () => tiers, closeUp: true, whenIdle: () => Promise.resolve(), onReady: () => told.push('look again') });
+  t.after(() => layer.dispose());
+  const car = { x: 5, y: 0, z: 0, half: 2, angle: 0, type: 'sedan', color: [1, 1, 1] };
+  const settle = () => new Promise(r => setImmediate(r));
+  const count = (name) => { const mesh = scene.getObjectByName(name)?.children.find(o => o.isInstancedMesh); return mesh?.visible ? mesh.count : 0; };
+  /** One picture: which bodies does the car have? `late`: what the picture could not draw yet. */
+  const picture = (late = () => false) => {
+    const alone = layer.show([car], 12, () => 5).has(car);
+    scene.traverseVisible((o) => { if (!o.isInstancedMesh) return; phase.leftOut.asked(o); if (late(o.parent.name)) phase.leftOut.add(o); });
+    const has = [!alone && 'kit', count('street-life:real-car:sedan') && 'middle', count('street-life:real-car:sedan:close') && 'near'].filter(Boolean);
+    phase.leftOut.picture();
+    return has.join(' ');
+  };
+  assert.equal(picture(), 'kit');
+  await settle(); // (the middle body is in, and at 5 m the near one is asked for)
+  assert.equal(picture(() => true), 'kit middle'); // (its program is not ready: the kit car is what one sees)
+  await settle(); // (the near one is in too)
+  told.length = 0;
+  assert.deepEqual([picture(() => true), picture(n => n.endsWith(':close')), picture(n => n.endsWith(':close'))], ['kit middle near', 'kit middle near', 'middle near']);
+  assert.deepEqual(told, ['look again']); // (the street draws its list again when a body was seen: nothing else would)
+  // a car that is struck meanwhile takes all of its bodies along
+  layer.show([car], 12, () => 5); car.x = 6; layer.place(car);
+  const at = new T.Matrix4(), xs = [];
+  for (const name of ['street-life:real-car:sedan', 'street-life:real-car:sedan:close']) { scene.getObjectByName(name).children[0].getMatrixAt(0, at); xs.push(at.elements[12]); }
+  assert.deepEqual(xs, [6, 6]);
+  assert.deepEqual([picture(), picture(), picture()], ['middle near', 'near', 'near']);
+  // the next car of this kind has it at once
+  const other = { ...car, x: 7 };
+  assert.ok(layer.show([car, other], 12, () => 5).has(other));
+  assert.equal(count('street-life:real-car:sedan'), 0);
 });

@@ -172,12 +172,13 @@ export function refineStreetField(field, grade, spacing = FINE_M) {
   const heights = new Array(nx * nz), water = field.water ? new Array(nx * nz) : null;
   const changed = new Set();
   let moved = 0, maxCut = 0, maxFill = 0;
-  for (let k = 0; k < nz; k++) for (let i = 0; i < nx; i++) {
+  const column = water && Array.from({ length: nx }, (_, i) => Math.min(field.nx - 1, Math.floor(i / subdivisions + 0.5)));
+  for (let k = 0; k < nz; k++) for (let i = 0, row = water && Math.min(field.nz - 1, Math.floor(k / subdivisions + 0.5)) * field.nx; i < nx; i++) {
     const x = field.x0 + i * spacing, z = field.z0 + k * spacing;
     const base = heightOnField(field, x, z);
     const g = grade(x, z, base);
     heights[k * nx + i] = g.y;
-    if (water) water[k * nx + i] = field.water[Math.min(field.nz - 1, Math.floor(k / subdivisions + 0.5)) * field.nx + Math.min(field.nx - 1, Math.floor(i / subdivisions + 0.5))];
+    if (water) water[k * nx + i] = field.water[row + column[i]];
     const delta = g.y - base;
     if (Math.abs(delta) > 1e-6) {
       moved++;

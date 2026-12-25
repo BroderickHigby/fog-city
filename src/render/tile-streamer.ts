@@ -56,7 +56,7 @@ export interface StreamerOptions {
   night: NightMaterials;
   radius?: number;
   hysteresis?: number;
-  /** glb downloads in flight at once (twice as many and more while the game waits for the city: WAIT_CONCURRENT). */
+  /** glb downloads in flight at once (three times as many while the game waits for the city: startLoads). */
   maxConcurrent?: number;
   /** A failed glb is fetched once more after this many ms; 0 = no retry. Default GLB_RETRY_MS. */
   glbRetryMs?: number;
@@ -145,8 +145,6 @@ export interface NextPlace {
 }
 
 const RESELECT_M = 20;
-/** glb downloads in flight at once while the game waits for the city (a start, a jump on the map). */
-const WAIT_CONCURRENT = 8;
 /** Backoff before a failed glb's one retry. */
 export const GLB_RETRY_MS = 1500;
 
@@ -237,6 +235,7 @@ export class TileStreamer {
    * when it counted as "not settled" here, a wait for the near ones began again with each far one: 1.3 s of a jump.)
    */
   settledWithin(x: number, z: number, radius: number): boolean {
+    // (`dirty`, a tile that has just come or gone, asks for a new selection. It says nothing about these: each is looked at.)
     if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
     const r = Math.min(radius, this.radius);
     for (const bounds of this.bounds) {
@@ -247,6 +246,11 @@ export class TileStreamer {
       if (state !== "ready" && state !== "failed") return false;
     }
     return true;
+  }
+
+  /** The details of the nearest buildings stand. They follow the tiles, and are built anew when a landmark takes a building's place. */
+  detailsSettled(): boolean {
+    return this.characters.settled();
   }
 
   /** Street/terrain coverage for the first view, without waiting for distant scenery. */
@@ -296,7 +300,8 @@ export class TileStreamer {
     }
     this.startLoads();
     this.pump(budgetMs);
-    this.characters.update(x,z,Math.min(1,budgetMs));
+    // (1 ms of a drive's 3 or 4 a frame, and a third of a wider budget: while the game waits behind its poster, or on a slow computer)
+    this.characters.update(x,z,Math.max(Math.min(1,budgetMs),budgetMs/3));
   }
 
   buildingDetailInfo():BuildingDetailStats{return this.characters.stats();}
@@ -345,8 +350,10 @@ export class TileStreamer {
   }
 
   private startLoads(): void {
-    const waits = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
-    const max = Math.max(this.opts.maxConcurrent ?? 3, waits ? WAIT_CONCURRENT : 0);
+    // While the city is built behind the menu or the loading picture (the waterfront's air-perf/ready.js), three times as many
+    // at once: the tiles are small, so each turn would mostly wait for the line's answer.
+    const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
+    const max = (this.opts.maxConcurrent ?? 3) * (settling ? 3 : 1);
     while (this.queue.length > 0 && this.inFlight < max) {
       const id = this.queue.shift()!;
       if (this.records.has(id)) continue;

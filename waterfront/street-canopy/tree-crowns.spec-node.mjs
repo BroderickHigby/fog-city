@@ -1,0 +1,86 @@
+// The files of the street trees: the light models first, the full ones join them, and where the trees stand says when a file goes.
+// Run: node --test waterfront/street-canopy/tree-crowns.spec-node.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as T from 'three';
+import { TREE_MODELS, installStreetCrowns, nearestTrees } from './tree-crowns.js';
+import { toldPlace } from '../load-time/used-at.mjs';
+import { distanceTo } from '../load-time/policy.mjs';
+
+T.TextureLoader.prototype.load = () => new T.Texture(); // (this test needs no pictures)
+const file = (key) => fs.readFileSync(new URL('../../public/' + key, import.meta.url));
+const table = JSON.parse(file('tiles/sf/street-trees.json'));
+const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+/** installStreetCrowns with a layer that writes down what it gets, and a line on which the full models wait for `land(name)`. */
+function plant({ nearest, broken = [] } = {}) {
+  const got = [], asked = [], waiting = new Map();
+  const layer = {
+    setCrowns: (species, set) => got.push({ species, waiting: !!set.waiting, later: !!set.heroesLater, set }),
+    setCards: (species, cards) => got.push({ species, cards: cards.length }),
+    addHeroes: (species, heroes) => { got.push({ species, heroes: heroes.length }); return true; },
+  };
+  globalThis.fetch = (url) => {
+    const key = url.replace('/root/', '');
+    asked.push(key);
+    const answer = async () => {
+      const bytes = file(key);
+      return { ok: !broken.includes(key), status: 404, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+    };
+    return /_lod\d\.glb$/.test(key) ? answer() : new Promise((resolve) => waiting.set(key, () => resolve(answer())));
+  };
+  const done = installStreetCrowns(layer, '/root/', { nearest });
+  const land = async (...names) => { for (const name of names) waiting.get(`models/vegetation/${name}.glb`)(); await settled(); };
+  return { got, asked, done, land };
+}
+const all = [...new Set(Object.values(TREE_MODELS).flat())];
+
+test('the light models show without the full ones; those join when they are in', async () => {
+  const { got, asked, done, land } = plant();
+  await settled();
+  assert.equal(new Set(asked).size, asked.length, 'each file once');
+  assert.equal(asked.length, 3 * all.length);
+  const models = () => got.filter((g) => g.later).map((g) => g.species).sort(), full = () => got.filter((g) => g.heroes).map((g) => g.species).sort();
+  // (the magnolia's light model has another trunk: it waits for the full one's)
+  assert.deepEqual([models(), full()], [[1, 3, 4], []]);
+  await land('magnolia');
+  assert.deepEqual([models(), full()], [[0, 1, 3, 4], []]);
+  for (const { set, later } of got) if (later) for (const v of set.variants) assert.ok(v.near && v.far && !v.hero);
+  await land('conifer-cypress', 'conifer-pine');
+  assert.deepEqual(full(), [1]);
+  await land('broadleaf-round', 'broadleaf-spreading', 'broadleaf-upright', 'broadleaf-young');
+  assert.deepEqual(full(), [0, 1, 3, 4]);
+  assert.equal(await done, true);
+});
+
+test('a full model that does not come leaves the light ones; a light one that does not come leaves the first crowns', async () => {
+  const warn = console.warn, said = [];
+  console.warn = (text) => said.push(text);
+  try {
+    const one = plant({ broken: ['models/vegetation/conifer-pine.glb'] });
+    await settled(); await one.land(...all);
+    assert.equal(await one.done, true);
+    assert.deepEqual(one.got.filter((g) => g.heroes).map((g) => g.species).sort(), [0, 3, 4]);
+    assert.equal(said.length, 1);
+    const two = plant({ broken: ['models/vegetation/conifer-pine_lod1.glb'] });
+    await settled(); await two.land(...all);
+    assert.equal(await two.done, false);
+    const conifer = two.got.filter((g) => g.species === 1);
+    assert.deepEqual(conifer.map((g) => (g.cards ? 'pictures' : g.waiting ? 'waiting' : g.later ? 'models' : 'shown')), ['waiting', 'pictures', 'shown']);
+  } finally { console.warn = warn; }
+});
+
+test('each file is told how near its nearest tree stands, and a full model that only trees within its reach show it', async () => {
+  const ferry = nearestTrees(table, { x: 82.9, z: 150.2 });
+  assert.ok(ferry.broadleaf > 50 && ferry.broadleaf < 100, 'the start: ' + JSON.stringify(ferry));
+  assert.ok(ferry.conifer > 460, 'no conifer in the near street');
+  const { land, done } = plant({ nearest: Promise.resolve(ferry) });
+  await settled(); await land(...all); await done;
+  const uses = (name) => toldPlace(`models/vegetation/${name}.glb`).uses;
+  assert.deepEqual(uses('broadleaf-round_lod1'), [{ d: ferry.broadleaf, reach: Infinity, light: false }]);
+  assert.equal(distanceTo(toldPlace('models/vegetation/conifer-pine_lod2.glb'), null), ferry.conifer);
+  assert.ok(uses('broadleaf-round')[0].reach < ferry.broadleaf);
+  assert.equal(uses('broadleaf-round')[0].light, true, 'its light model stands there until it comes');
+  assert.deepEqual(uses('magnolia'), [{ d: ferry.broadleaf, reach: Infinity, light: false }], 'its trunk is in the light model too');
+});
