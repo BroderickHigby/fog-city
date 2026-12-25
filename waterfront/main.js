@@ -3270,7 +3270,7 @@ async function start() {
         sportsCars: parked.cars.filter(v => v.model.sports).map(v => ({ id: v.id, model: v.model.id, x: v.state.x, y: v.state.y, z: v.state.z, heading: v.state.heading, taken: Boolean(v.taken), show: Boolean(v.show), occupied: Boolean(v.occupied), seed: v.seed >>> 0, name: v.model.name ?? v.model.id })),
         takeover: {...takeover.info(), seated: takeover.seated(), staged: staged?.record.id ?? null, walkingToDoor: Boolean(doorWalk?.ride), rideDoor: riding?.view.driverDoor.info() ?? null},
         cameraMode,
-        fallenProps: street.breakables.count()+southWaterfront.fallenLamps(), knocks: knocks.info(car),
+        fallenProps: street.breakables.count()+southWaterfront.fallenLamps(), knocks: knocks.info(car), wrecks: wrecks.info(),
         weather,
         car: { ...car }, lostNumbers,
         rendered,

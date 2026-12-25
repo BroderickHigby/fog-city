@@ -29,7 +29,7 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
           if (dents) addDent(dents, { ...hit, speed });
           if (speed >= PARTS.from && ready('player')) {
             crashes++;
-            parts.crash({ ...advanced, y: advanced.y ?? 0, ...over(advanced), speed, at: hit, color: body?.userData.paintColor ?? PLAIN });
+            parts.crash({ ...advanced, y: advanced.y ?? 0, ...over(advanced), speed, at: hit, color: body?.userData.paintColor?.() ?? PLAIN });
             if (!calm) slow.crash(speed);
           }
         }
