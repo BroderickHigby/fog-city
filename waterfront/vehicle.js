@@ -284,6 +284,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     body,
     cabin,
     ride,
+    /** No roof: a driver in a hurry goes over the side (waterfront/bail). */
+    open: convertible,
     drive: model.getObjectByName('cab').userData.drive ?? null,
     setPaint(color) { for (const material of paints) material.color.set(color); },
     setVisible(visible) { chassis.visible = shadow.visible = visible; },

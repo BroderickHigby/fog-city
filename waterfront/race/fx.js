@@ -295,7 +295,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   // (a trailer launch burn-out, race test launchBurn: each car's burn while it is still slower than `top` m/s)
   const burnOf = (s, pose) => (s.burn > 0 && pose && Math.hypot(pose.speed ?? 0, pose.lateral ?? 0) < (s.burnTop ?? 14) ? s.burn : 0);
 
-  let leanRoll = 0;
+  let leanRoll = 0, thrownOver = false;
   return {
     /** Test hook (?perf, raceTest({ fxOwn: false })): leave out the player's own smoke and spray, to measure what they cover. */
     hideOwn(on) { smokeView.hideOwn(on); },
@@ -362,9 +362,11 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       sparks.userData.used = new Set(sparkList.map((_, n) => n));
       bits?.update(dt, ground);
       if (camera) q.copy(camera.quaternion);
-      if (car && s.boost > 1 && !lit) ignite(car);
+      // (a car thrown over by a rocket turns in the air: its flames would stand on the road beside it)
+      const own = thrownOver ? null : car;
+      if (own && s.boost > 1 && !lit) ignite(own);
       lit = s.boost > 1;
-      placeFlame(flames.player, car, s.boost);
+      placeFlame(flames.player, own, s.boost);
       placeFlame(flames.dax, s.dax, s.daxBoost);
       // The camera cue: blends with 0.5 s; the boost kick in over 0.25 s and out over 0.6 s.
       const toward = (v, target, inS, outS) => v + (target - v) * (1 - Math.exp(-dt * 3 / (target > v ? inS : outS)));
@@ -445,6 +447,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
      * roll to the outside of the drift, 2.5 to 5 degrees by the level, eased in and out. Render only.
      */
     lean(susp, drift, dt) {
+      thrownOver = Boolean(susp?.tumble);
       const want = drift?.phase === 'drift' ? -(drift.side ?? 0) * (FX.lean.base + FX.lean.perLevel * (drift.level ?? 0)) : 0;
       leanRoll += (want - leanRoll) * (1 - Math.exp(-dt * FX.lean.rate));
       if (Math.abs(leanRoll) < 1e-4 || !susp) return susp;

@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { WANT, scenarios, voiceFaults, voicesOf } from './story.mjs';
+
+const line = (t, o = {}) => ({ t, id: `line-${t}`, speaker: 'bayfm', text: 'Good news, San Francisco!', seconds: 6, ...o });
+/** Ten minutes from second 100 on: a line every `every` seconds, four speakers in turn. */
+const drive = (every) => Array.from({ length: Math.floor(600 / every) }, (_, n) => line(100 + every * (n + .5), { speaker: ['bayfm', 'dax', 'engineer', 'rider-1'][n % 4] }));
+
+test('a voice about once a minute, from four speakers, passes', () => {
+  const v = voicesOf(drive(60), 100, 700);
+  assert.deepEqual(v, { lines: 10, without: 54, quiet: 54, speakers: ['bayfm', 'dax', 'engineer', 'rider-1'], twice: [], longest: 4 });
+  assert.deepEqual(voiceFaults(v), []);
+});
+
+test('the time without a voice counts before the first line and after the last one too', () => {
+  assert.equal(voicesOf([line(190), line(250)], 100, 700).without, 444);
+  assert.equal(voicesOf([line(300)], 100, 310).without, 200);
+  assert.deepEqual(voicesOf([], 100, 700), { lines: 0, without: 600, quiet: null, speakers: [], twice: [], longest: 0 });
+  assert.equal(voicesOf([line(50), line(720)], 100, 700).lines, 0); // (before and after the drive)
+});
+
+test('two voices at once, too little quiet, a line said twice, one speaker and a long line are named', () => {
+  assert.match(voiceFaults(voicesOf([line(100), line(104)], 100, 160)).join('; '), /two voices at once/);
+  assert.match(voiceFaults(voicesOf([line(100), line(120)], 100, 160)).join('; '), /only 14 s of quiet/);
+  const bad = voiceFaults(voicesOf([line(100, { id: 'a' }), line(200, { id: 'a', text: 'word '.repeat(21) })], 100, 260)).join('; ');
+  for (const word of [/2 spoken lines in 10 minutes, not 9/, /94 s without a voice/, /said twice: a/, /only 1 speakers: bayfm/, /a line of 21 words/]) assert.match(bad, word);
+});
+
+test('the robot asks for what the issue asks for, and plays only in a game that has the voices', () => {
+  assert.deepEqual({ ...WANT }, { minutes: 10, lines: 9, without: 80, quiet: 25, speakers: 4, words: 20 });
+  assert.ok(scenarios.every((s) => s.task === '#573'));
+});
