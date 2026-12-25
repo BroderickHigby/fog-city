@@ -116,9 +116,10 @@ const ROUND = Object.freeze({ closing: 8, spare: 1.4 });
  * a car driven into the back of a slower one, street-corners.mjs). `closing` m/s faster than a car within `ahead` m and `seconds` s:
  * he works out where both will be across the street when he reaches it (it goes on across for `lead` s, at most `across` m/s) and
  * brakes when they come within `spare` m of a touch. `lookMax`: the steering aims this far ahead at most (m; at the test
- * driver's 26 m he swung from side to side at speed); `wall`: he slows for a wall that his slide meets within this many seconds.
+ * driver's 26 m he swung from side to side at speed); `wall`: he slows for a wall that his slide meets within this many seconds;
+ * `jump`: the most speed he leaves a lip with (m/s; off Hyde St at 60 he flew 130 m, with no brakes, into the cars that had landed).
  */
-export const MEET = Object.freeze({ ahead: 200, closing: 3, seconds: 5, lead: .8, across: 6, spare: .2, lookMax: 42, wall: 1.5 });
+export const MEET = Object.freeze({ ahead: 200, closing: 3, seconds: 5, lead: .8, across: 6, spare: .2, lookMax: 42, wall: 1.5, jump: 44 });
 /** Making way: from this far ahead of the player (m); a player this far off the street's middle (m) shows his side. */
 const WAY = Object.freeze({ ahead: 80, sure: .8 });
 /**
@@ -626,6 +627,13 @@ export function meetCap(near, ctx, v, lane) {
   return cap;
 }
 
+/** The speed for the next lip: a full field takes a jump at `MEET.jump` m/s at most. */
+export function jumpCap(near, { route }, v) {
+  if (!route.air || v <= MEET.jump) return Infinity;
+  for (let ds = 0; ds < MEET.ahead; ds += 10) if (route.air(near.s + ds, near.s + ds + 10) > 0) return Math.sqrt(MEET.jump ** 2 + 2 * DAX_DRIVE.stopBrake * Math.max(0, ds - 5));
+  return Infinity;
+}
+
 /** The speed he may drive with a car in his way (follow, or stop short of it) and with people ahead (stop short). */
 function speedCaps(d, near, ctx, block, v, round = false) {
   let cap = Infinity, hold = null;
@@ -813,7 +821,7 @@ export function daxDrive(d0, ctx) {
   d.press = press;
   // People and the player's car ahead: never into a person, never into the back of the player's car.
   const caps = speedCaps(d, near, ctx, line.block, v, line.why === 'round');
-  caps.cap = Math.min(caps.cap, sides.cap, filesIn(ctx, near), ctx.pack ? meetCap(near, ctx, v, d.lane) : Infinity);
+  caps.cap = Math.min(caps.cap, sides.cap, filesIn(ctx, near), ctx.pack ? Math.min(meetCap(near, ctx, v, d.lane), jumpCap(near, ctx, v)) : Infinity);
   if (v > caps.cap) {
     const over = v - caps.cap;
     input = { ...input, throttle: 0, brake: clamp(over * .5, .2, 1), drift: false, boost: false };
