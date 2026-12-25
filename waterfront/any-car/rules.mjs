@@ -37,13 +37,14 @@ export const TAXI_REF = Object.freeze({ mass: 1600, lengthM: 4.6, heightM: 1.5 }
 
 /**
  * Handling and camera numbers for a street family model ({ mass, lengthM, heightM, dimensions }):
- * heavier cars pull less hard and grip less; longer and taller cars set a longer, higher chase rig.
+ * heavier cars pull less hard and grip a little less; longer and taller cars set a longer, higher chase rig.
+ * The grip differs by 6% at most: every car turns quickly (owner, 2026-12-25; race/driving-wishes.spec-node.mjs).
  */
 export function familyDrive(model) {
   const mass = model.mass ?? TAXI_REF.mass;
   const length = model.lengthM ?? TAXI_REF.lengthM, height = model.heightM ?? TAXI_REF.heightM;
   const power = +clamp(Math.pow(TAXI_REF.mass / mass, 0.8), 0.55, 1.12).toFixed(3);
-  const grip = +clamp(1 - (mass - TAXI_REF.mass) / 3600, 0.8, 1.04).toFixed(3);
+  const grip = +clamp(1 - (mass - TAXI_REF.mass) / 12000, 0.94, 1.04).toFixed(3);
   const tall = clamp(height / TAXI_REF.heightM, 1, 1.6);
   return {
     mass, power, grip,

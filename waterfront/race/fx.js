@@ -12,7 +12,7 @@
 //  - Spray: in the wet, a sheet of mist off each tyre at speed, wide off the rear wheels in a drift.
 //  - A burst's first hard push (ignite): a flash, sparks and vapour from the exhausts, long flames, a hard camera shake.
 //  - Boost flame: two cones and a glow at the rear bumper while a burst fires (the player's and Dax's).
-//  - Speed lines: one screen layer, from 32 m/s up and on a boost.
+//  - Speed lines: one screen layer, from 50 mph up and on a boost.
 //  - The camera cue for waterfront/chase.js (follow.race): in a race the FOV and boom spread over
 //    0 to 62 m/s, and outside a race too (`driven`); a burst kicks the FOV up to 12 degrees in 0.1 s (out in 0.6 s) and the boom 1.4 m;
 //    a drift follows the velocity by 0.6 (capped at 0.45 rad), slides the camera 0.35 m to the
@@ -33,7 +33,9 @@ import { createSmokeView } from './tyre-smoke-view.js';
 import { createBits } from '../car-finish/bits-view.js';
 import { DUST, createDust, emitDust } from '../car-finish/dust.mjs';
 import { pageQuality } from '../load-time/quality.js';
+import { linesAt } from './speed-lines.mjs';
 import { createSpeedLinesView } from './speed-lines-view.js';
+import { createRoadRushView } from './road-rush-view.js';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { nightLevel } from '../night-lights/plan.mjs';
 // Drift visuals (trailer pass, 2026-11-30): the marks now stay and fade out over a minute, darker on a hard
@@ -48,9 +50,9 @@ export const FX = Object.freeze({
   smokeFar: 160,
   sparks: Object.freeze({ count: 120, life: .42, perHit: 26, speed: 9 }),
   lean: Object.freeze({ base: .044, perLevel: .015, rate: 5 }),
-  lines: Object.freeze({ from: 32, to: 62, most: .6, boost: 1 }),
+  lines: Object.freeze({ boost: 1 }),
   /** The camera's shake in degrees: it grows from `from` to `to` m/s; `boost` in a burst, `punch` in its first hard push. */
-  shake: Object.freeze({ from: 28, to: 62, most: .34, boost: .42, punch: 1.1 }),
+  shake: Object.freeze({ from: 24, to: 60, most: .42, boost: .42, punch: 1.1 }),
   grab: Object.freeze({ count: 6, life: .3, from: 2.6, to: 7, screen: .22, screenMost: .9, step: .05 }),
   /** The pickup's sparks (per bottle; a pool of `pool`), its vapour puff, and the camera push-in (degrees of FOV over chase.js's 7-degree kick). */
   // (repair 2026-11-30: small sharp heads, a trail of 4 points 0.03 s apart (0.12 s long), less white so the blue shows, a faster spray)
@@ -173,6 +175,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   const flames = { player: flameGroup('#5ad1ff'), dax: flameGroup('#ff5fb4') };
   scene.add(flames.player, flames.dax);
   const lines = createSpeedLinesView(); // (moving streaks: speed-lines.mjs)
+  const grit = scene?.isScene ? createRoadRushView(scene, ground) : null; // (the grit on the road at speed: road-rush.mjs)
   // NOS bottle flashes: a few additive sprites at the bottles taken; and the screen's edge glow.
   const G = FX.grab, flashTex = glowTexture();
   const flashes = Array.from({ length: G.count }, () => {
@@ -431,12 +434,13 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
         edge.style.opacity = o.toFixed(3);
         if (f >= 1) edgeAge = Infinity;
       }
-      // Speed lines: from 35 m/s in a race, and on any boost (the streaks fly outward: speed-lines.mjs).
+      // Speed lines: from 50 mph, and on any boost (the streaks fly outward: speed-lines.mjs).
       if (lines) {
         const L = FX.lines, v = Math.hypot(car?.speed ?? 0, car?.lateral ?? 0);
-        const want = ((quickDrive ? Math.max(0, Math.min(1, (v - L.from) / (L.to - L.from))) * L.most : 0) + (s.boost ? L.boost * Math.min(1, v / 25) : 0)) * (reduced ? .5 : 1);
-        lines.update(gdt, want, Boolean(s.boost));
+        const want = ((quickDrive ? linesAt(v) : 0) + (s.boost ? L.boost * Math.min(1, v / 25) : 0)) * (reduced ? .5 : 1);
+        lines.update(gdt, want, Boolean(s.boost), v);
       }
+      grit?.frame(gdt, quickDrive ? car : null, reduced ? 0 : 1, nightLevel(fcUniforms.fcNight.value));
     },
     /**
      * The drawn body's lean in a drift (main.js, before the car is drawn): its springs' roll plus a

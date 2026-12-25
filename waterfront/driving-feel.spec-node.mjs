@@ -53,13 +53,14 @@ test('the body leans 1.5 to 4 degrees for each g', () => {
   assert.ok(lean > 1.5 && lean < 4, lean.toFixed(1));
 });
 
-test('60 mph to a stop takes 20 to 26 m, 100 mph 48 to 58 m, and dips the nose; the start lifts it', () => {
+test('60 mph to a stop takes 11 to 15 m, 100 mph 28 to 35 m, and dips the nose; the start lifts it', () => {
   // (owner, 2026-12-24: "when I'm braking, it's so slow ... I'm going 100 miles per hour, but it should brake a little bit faster".
-  // It took 40 m and 104 m: the S key had only the plain foot brake. A good road car needs 30 m and 85 m.)
+  // It took 40 m and 104 m: the S key had only the plain foot brake. A good road car needs 30 m and 85 m. 2026-12-25, from
+  // his play of the live game: "it's better to overbrake it so it's easier to play". It is half of the 23 m and 51 m it had come to.)
   const fast = createRig({ car: { ...makeCar(0, 0, 0), speed: 100 * MPH } });
   let far = 0;
   for (let i = 0; i < 6 * HZ && fast.car.speed > .05; i++) { fast.step({ throttle: -1 }); far += fast.car.speed / HZ; }
-  assert.ok(far > 48 && far < 58, far.toFixed(1) + ' m');
+  assert.ok(far > 28 && far < 35, far.toFixed(1) + ' m');
   const rig = createRig({ car: { ...makeCar(0, 0, 0), speed: 60 * MPH } }), body = createBodyFilter();
   let metres = 0, dip = 0;
   for (let i = 0; i < 6 * HZ && rig.car.speed > .05; i++) {
@@ -67,7 +68,7 @@ test('60 mph to a stop takes 20 to 26 m, 100 mph 48 to 58 m, and dips the nose; 
     metres += rig.car.speed / HZ;
     dip = Math.min(dip, body.apply(rig.car, rig.suspension, 1 / HZ).pitch * DEG);
   }
-  assert.ok(metres > 20 && metres < 26, metres.toFixed(1) + ' m');
+  assert.ok(metres > 11 && metres < 15, metres.toFixed(1) + ' m');
   assert.ok(dip < -1.2 && dip > -4, dip.toFixed(1) + ' degrees');
   const off = createRig(), launch = createBodyFilter();
   let lift = 0;

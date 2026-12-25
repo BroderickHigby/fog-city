@@ -49,6 +49,8 @@ Also not on Low: every car near the camera shades the road under and around it (
 
 ## Driving and art
 
+**Streets cut into a hill.** The ground is a 10 m survey, so a steep hill beside a street can run over its lanes. `node waterfront/city-surfaces/road-folds.mjs` lists such streets, worst first. To repair one, add its id to `city-surfaces/road-bench-streets.mjs`, run `node waterfront/city-surfaces/bake-road-bench.mjs`, then `road-folds.mjs --write`. The test in `city-surfaces/road-bench.spec-node.mjs` fails when a street folds more than the list in `road-folds.json` allows.
+
 The cab uses the shared fixed-step vehicle model for steering, wheel slip, weight transfer, grade, walls and vehicle collisions. Four additional unsprung wheel masses meet the waterfront’s 16 cm sidewalk faces. Braking transfers load to the front tires. Cornering loads the outside tires. Turf, sand and soft marsh change grip and rolling resistance under individual tires. If only one side runs onto a soft shoulder, the drag on that side pulls the nose toward it. Each spring supports the chassis and pushes against its wheel. The side of the car that climbs the curb rises first. Under hard braking the left and right wheels can deliver different impulses. With one side on grass, the wheel on pavement can pull the nose toward that side. A front wheel needs contact to turn the car. Rolling tires leave impressions on soft ground and displace surface water on wet pavement.
 
 At the Ferry Building, stop and press **F** to get out. Walk under the clock tower through the middle arch and straight through the open doors to explore the market hall. Press **C** to see it at eye level. The hall is an imagined interior.
@@ -77,6 +79,7 @@ The hosted game can count unique visitors, sessions and a few game events in [Po
 | --- | --- |
 | `$pageview`, `$pageleave` | Sent by PostHog; every event also carries `platform` (`web-desktop`, `web-touch`, `mac-app`, `ios-app`), `quality` (`high`, `low`) and the release `revision` |
 | `game_start` | `mode` (`drive`, `ride_along`, `flight`), `area`, `picked` (chosen in the menu or the URL) |
+| `time_played` | `seconds` in sight since the first `game_start` of the visit: each minute, and when the page is hidden or left. The largest one of a session is its time played ([play-clock.mjs](./play-clock.mjs)) |
 | `fare_complete` | `mode`, `cents`, `metres` |
 | `race_start` | `course`, `rematch` |
 | `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |
