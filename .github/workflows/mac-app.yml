@@ -4,12 +4,6 @@
 name: Mac app
 
 on:
-  push:
-    branches: ['claude/mac-app-*']
-    paths:
-      - 'macos/**'
-      - 'scripts/mac-app/**'
-      - '.github/workflows/mac-app.yml'
   pull_request:
     paths:
       - 'macos/**'
@@ -20,7 +14,6 @@ on:
 permissions:
   contents: read
 
-# (a push to a branch with an open pull request starts two runs: the newer one replaces the other)
 concurrency:
   group: mac-app-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true

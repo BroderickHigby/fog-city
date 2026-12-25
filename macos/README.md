@@ -32,11 +32,13 @@ node macos/Tests/update-flow.mjs "$(mktemp -d)"
 10. A file that got damaged on the Mac is fetched again.
 11. On a slow line the game that is here opens after 8 seconds without a byte, and the new one at the next start.
 12. **Reload Game** opens the newest game in the running app, with its own files.
-13. A new game that cannot start gives way, and so does one that says nothing.
-14. The good game after them is taken.
-15. A game that needs a newer app is not taken.
-16. The player's progress goes on over all of these versions.
+13. A new game that cannot start gives way to the one before it, and is not tried again that day.
+14. A new game that says nothing gives way too, when its time is up.
+15. The good game after them is taken.
+16. A game that needs a newer app is not taken.
 17. Old versions leave the disk, and the app keeps the signature that we gave it.
+
+After each start they also check that the player's progress went on.
 
 **The key.** [make-update-key.command](./make-update-key.command) makes it once, on the owner's Mac. The private half is the secret `MAC_UPDATE_KEY` of the repository, the public half stands in [Info.plist](./Info.plist) (`FogCityUpdateKeys`). With no key there, the app plays the game that it carries and asks nothing. To change the key, first ship an app that knows both.
 

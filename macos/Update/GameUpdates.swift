@@ -329,6 +329,8 @@ final class GameUpdates {
         guard let layer = view.layer, let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width), pixelsHigh: Int(view.bounds.height),
                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
               let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext else { return nil }
+        context.translateBy(x: 0, y: view.bounds.height) // (the page counts from the top, the bitmap from the bottom)
+        context.scaleBy(x: 1, y: -1)
         layer.render(in: context)
         return bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.6])?.base64EncodedString()
     }
