@@ -34,6 +34,8 @@ const SHORE_Y = 1.5;
 const COVER_A = new THREE.Color(0x5c7a3a); // Color() already decodes sRGB hex to linear
 const COVER_B = new THREE.Color(0x6a7b40);
 const TINT = 0.92;
+/** A point and four more round it, metres: is there a building? */
+const AROUND = [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]];
 /** Building-index cell size of src/sim/world.ts (world.cells). */
 const CELL_M = 50;
 /** Linear mean of art/land-scrub.webp (measured with magick, 1 x 1 resize in linear RGB). */
@@ -99,12 +101,13 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     const feet = footprintMask(box.min.x - 2, box.min.z - 2, box.max.x + 2, box.max.z + 2);
     const paved = new Uint8Array(pos.count);
     const index = geo.index, count = index?.count ?? pos.count;
+    const A = [0, 0], B = [0, 0], D = [0, 0]; // (the mask reads them at once)
     for (let i = 0; i + 2 < count; i += 3) {
       const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, d = index ? index.getX(i + 2) : i + 2;
       _a.fromBufferAttribute(pos, a).applyMatrix4(matrixWorld);
       _b.fromBufferAttribute(pos, b).applyMatrix4(matrixWorld);
       _d.fromBufferAttribute(pos, d).applyMatrix4(matrixWorld);
-      const A = [_a.x, _a.z], B = [_b.x, _b.z], D = [_d.x, _d.z];
+      A[0] = _a.x; A[1] = _a.z; B[0] = _b.x; B[1] = _b.z; D[0] = _d.x; D[1] = _d.z;
       if (roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
       if (i % 1500 === 1497) yield;
     }
@@ -116,7 +119,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       if (_v.y < SHORE_Y) continue;
       // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
       // the ground under a building, which its walls hide, keeps its colour.
-      if (feet && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz))) continue;
+      if (feet && AROUND.some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz))) continue;
       _c.fromBufferAttribute(col, i);
       if (chroma(_c.r, _c.g, _c.b) > 0.3) continue; // already a park green or a painted surface
       _c.lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
