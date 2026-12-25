@@ -208,14 +208,18 @@ export function gradeCourse(world, route, options = {}) {
     if (!g) continue;
     // Level streets are smooth from curb to curb already, and the shaped jumps are baked into them (road-level/). Where the course
     // leaves them, their tile is graded at the same samples as the next tile, and what lies between follows (`between` below).
-    const level = levelSource(g), share = level && g.heights && level.share, c = level ? level.from.cellSizeM : g.cellSizeM, per = c / g.cellSizeM;
-    if (level && (!share || !Number.isInteger(per))) continue;
+    const level = levelSource(g), c = level ? level.from.cellSizeM : g.cellSizeM, per = c / g.cellSizeM;
+    if (level && !Number.isInteger(per)) continue;
     const nx = level ? level.from.nx : g.nx, nz = level ? level.from.nz : g.nz;
     const gx1 = g.x0 + (nx - 1) * c, gz1 = g.z0 + (nz - 1) * c;
     if (bx1 < g.x0 || bx0 > gx1 || bz1 < g.z0 || bz0 > gz1) continue;
     const ix0 = Math.max(0, Math.floor((bx0 - g.x0) / c)), ix1 = Math.min(nx - 1, Math.ceil((bx1 - g.x0) / c));
     const iz0 = Math.max(0, Math.floor((bz0 - g.z0) / c)), iz1 = Math.min(nz - 1, Math.ceil((bz1 - g.z0) / c));
     const mask = corridor && gradeMask({ x0: g.x0, z0: g.z0, cellSizeM: c, nx, nz }, corridor), moves = level && new Map();
+    // (the heights of a level tile are laid when they are first asked for: only for the tiles under the course)
+    if (level && mask && !mask.includes(1)) continue;
+    const share = level && g.heights && level.share;
+    if (level && !share) continue;
     for (let iz = iz0; iz <= iz1; iz++) {
       const z = g.z0 + iz * c, kept = options.append ? graded.get(z) : null;
       for (let ix = ix0; ix <= ix1; ix++) {

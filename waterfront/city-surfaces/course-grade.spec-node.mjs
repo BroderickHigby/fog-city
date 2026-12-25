@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { useStations } from '../road-level/index.mjs';
+import { stats as levelStats, useStations } from '../road-level/index.mjs';
 import { STATIONS } from '../road-level/stations.mjs';
 import { prepareWorld } from '../world.mjs';
 import { surfaceHeight, meshGroundHeight } from '../../src/sim/world.ts';
@@ -20,7 +20,7 @@ import { restingSuspension, wheelSupports } from '../suspension.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
 const load = () => prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
-const { world: level, route } = load();
+const { world: level, route } = load(), laidAtStart = levelStats.laid;
 let world = level;
 /** Route metres of the course on streets that are flat in reality (the hills are Mason St and Bay St). */
 // (route metres after the Embarcadero's median joins, 2026-11-29: 22.5 m shorter from metre 2,045)
@@ -109,4 +109,10 @@ test('the ungraded lattice (the surface the owner drove) fails both checks', () 
   } finally {
     world = level; useStations(STATIONS);
   }
+});
+
+test('the start lays the level ground of the tiles that need it, not of the whole city', () => {
+  const tiles = level.tiles.filter(t => t.ground?.cellSizeM === 2.5).length;
+  assert.ok(tiles > 150, `${tiles} level tiles`);
+  assert.ok(laidAtStart < tiles / 3, `${laidAtStart} of ${tiles} laid before the game starts`);
 });
