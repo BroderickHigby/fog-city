@@ -315,6 +315,22 @@ export function fitRecords(fits) {
   };
 }
 
+/**
+ * Buildings with a bridge over a street, whose record is solid down to the asphalt: the record is wrong there, not the
+ * street, so the street keeps its width. (src/io/street-spans.ts opens such records, a later change for these five.)
+ */
+export const BRIDGES = Object.freeze([
+  { id: '201006.0000792', name: 'Battery St', x: -576, z: 100 },
+  { id: '201006.0000664', name: 'Kearny St', x: -988, z: 47 },
+  { id: '201006.0000802', name: 'Howard St', x: -738, z: 1303 },
+  { id: '201006.0021341', name: 'Market St', x: -4176, z: 4347.5 },
+  { id: '201006.0006661', name: 'Webster St', x: -3312, z: 1155 },
+]);
+function openBridges(city) {
+  for (const { id, x, z } of BRIDGES) for (const b of nearbyBuildings(city.world, x, z, 12)) if (b.id === id) b.underY = b.topY;
+  return city;
+}
+
 /** The records that are not as shipped, and are in the shipped list. */
 function moved(shipped, records) {
   const before = new Map(shipped.map((r) => [r.id, JSON.stringify(r)]));
@@ -350,7 +366,7 @@ export function clearPosts(fits) {
 const write = (fits) => '{\n' + Object.entries(fits).map(([file, lists]) => `"${file}": {\n` + Object.entries(lists).map(([list, rows]) => `"${list}": [\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]`).join(',\n') + '\n}').join(',\n') + '\n}\n';
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { counts, fits } = fitRecords(fitStreets(loadCity({ fits: null }), JSON.parse(text('roads.json')))), posts = clearPosts(fits), out = write(fits), url = new URL(FITS_FILE, dir);
+  const { counts, fits } = fitRecords(fitStreets(openBridges(loadCity({ fits: null })), JSON.parse(text('roads.json')))), posts = clearPosts(fits), out = write(fits), url = new URL(FITS_FILE, dir);
   console.log(JSON.stringify({ ...counts, ...posts }));
   if (!process.argv.includes('--check')) fs.writeFileSync(url, out);
   else if (!fs.existsSync(url) || fs.readFileSync(url, 'utf8') !== out) { console.error(`${FITS_FILE} is not up to date: node scripts/assets/street-fit-widths.mjs`); process.exit(1); }

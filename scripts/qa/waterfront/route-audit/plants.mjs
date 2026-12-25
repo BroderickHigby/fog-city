@@ -25,7 +25,7 @@ async function look({ reach, probes }) {
   const W = window.__waterfront, { scene } = window.__fcFrameTest, c = W.info().car, plants = [], solid = [];
   const PLANT = /\b(tree|trees|bark|trunk|palm|broadleaf|cypress|pine|shrub|shrubs|hedge|eucalypt|conifer|grove|planter|bush|redwood|agave|succulent)|tree-card|foliage/i;
   const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
-  const nameOf = (o) => { const path = []; for (let p = o; p && p !== scene; p = p.parent) path.unshift(p.name || p.type); return path.join('/'); };
+  const nameOf = (o) => { const path = []; for (let p = o; p && p !== scene; p = p.parent) path.unshift((p.name || p.type).replace(/ \(.*\)/, '')); return path.join('/'); }; // (a group's list in brackets says nothing about one mesh)
   scene.updateMatrixWorld();
   const Matrix = scene.matrixWorld.constructor, m = new Matrix(), w = new Matrix();
   scene.traverse((o) => {

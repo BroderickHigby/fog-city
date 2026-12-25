@@ -1,15 +1,16 @@
-// node scripts/qa/waterfront/route-audit/drive.mjs URL [--side=right|left] [--past=-0.4] [--speed=13] [--out=file.jsonl]
+// node scripts/qa/waterfront/route-audit/drive.mjs URL [--side=right|left] [--past=-0.4] [--speed=13] [--streets=id,id] [--out=file.jsonl]
 // Drives the player's car along one curb of the whole first route in the running game, with the keys, and
 // fails when the ground throws it up or it cannot get free. URL: a served copy, e.g. http://127.0.0.1:5199/waterfront/
 //   --past   metres past the curb line that the driver steers for: -0.4 rubs the curb and the parked cars,
 //            1.2 runs with two wheels on the sidewalk, along the walls.
+//   --streets  drive these streets of roads.json (in this order, then back) in place of the first route.
 // The route comes in 80 m pieces. In front of an obstacle the driver backs out like a player, then goes round it.
 import fs from 'node:fs';
 import { chromium } from '@playwright/test';
-import { firstRoute } from './route.mjs';
+import { firstRoute, streetsRoute } from './route.mjs';
 
 const [url, ...rest] = process.argv.slice(2), opt = Object.fromEntries(rest.map((a) => a.replace(/^--/, '').split('=')));
-if (!url) { console.log('usage: drive.mjs URL [--side=right|left] [--past=-0.4] [--speed=13] [--out=file.jsonl]'); process.exit(2); }
+if (!url) { console.log('usage: drive.mjs URL [--side=right|left] [--past=-0.4] [--speed=13] [--streets=id,id] [--out=file.jsonl]'); process.exit(2); }
 const side = opt.side === 'left' ? -1 : 1, past = Number(opt.past ?? -0.4), speed = Number(opt.speed ?? 13), PIECE = 16;
 /** Fails above these: metres above the road or sidewalk, m/s upward with the car off the ground (a hill alone
  * lifts a car at 5 m/s), and less than this many metres backed out. */
@@ -58,7 +59,7 @@ async function drivePiece({ R, side, past, speed }) {
   return out;
 }
 
-const { route } = await firstRoute();
+const { route } = opt.streets ? streetsRoute(opt.streets.split(',')) : await firstRoute();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
 const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
 page.setDefaultTimeout(400000);

@@ -3,6 +3,8 @@ import { loadRaceCity } from '../../../../waterfront/race/field-table.mjs';
 import { createCityDispatch } from '../../../../waterfront/city-dispatch.mjs';
 import { PRESIDIO_DROP } from '../../../../waterfront/marina-fare.mjs';
 
+import { loadCity } from './city-lanes.mjs';
+
 export const STEP_M = 5;
 
 /** {city, route: [{leg, s, x, z, h (heading), name, w (carriageway width)}]} */
@@ -19,4 +21,20 @@ export async function firstRoute() {
   const fare = createCityDispatch(city.roads, city.world, [], undefined).routeTo({ x: at.x, z: at.z, heading: at.heading, speed: 0 }, PRESIDIO_DROP);
   add('fare', fare.route, fare.start, fare.stop.s + 30);
   return { city, route };
+}
+
+/** {route} over streets that join end to end: along them, then back. */
+export function streetsRoute(ids) {
+  const { roads } = loadCity(), there = [];
+  for (const id of ids) {
+    const e = roads.edges.find((r) => r.id === id);
+    if (!e) throw new Error(`no street ${id} in roads.json`);
+    const last = there.at(-1), far = ([x, z]) => (last ? Math.hypot(x - last.x, z - last.z) : 0), points = far(e.points[0]) > far(e.points.at(-1)) ? [...e.points].reverse() : e.points;
+    points.slice(1).forEach(([x, z], i) => {
+      const [ax, az] = points[i], d = Math.hypot(x - ax, z - az);
+      for (let s = 0; s < d; s += STEP_M) there.push({ x: ax + ((x - ax) * s) / d, z: az + ((z - az) * s) / d, h: Math.atan2(x - ax, az - z), name: e.name, w: e.widthM });
+    });
+  }
+  const back = there.toReversed().map((p) => ({ ...p, h: p.h + Math.PI }));
+  return { route: [...there.map((p, i) => ({ ...p, leg: 'there', s: i * STEP_M })), ...back.map((p, i) => ({ ...p, leg: 'back', s: i * STEP_M }))] };
 }
