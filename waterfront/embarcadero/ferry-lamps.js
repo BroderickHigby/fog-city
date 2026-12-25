@@ -1,15 +1,17 @@
-// Historic twin pendant streetlights along the Ferry Building approach.
-// Proportions and patinated green iron from DXR's south view and the
+// Historic twin pendant streetlights along The Embarcadero; at the Ferry Building they carry a banner.
+// Proportions from DXR's south view and the
 // KartaView run north of the market. The pennant is an original design.
+// The blue of the iron is measured on a sunlit post (53,103,135) in a photo of 2019 at Bay Street.
 // https://commons.wikimedia.org/wiki/File:Ferry_building,_San_Francisco,_South_view_20110804_1.jpg
 // https://kartaview.org/details/12017/2253/track
 import * as T from 'three';
 import {Builder} from '../south-waterfront/models.js';
+import {cullInstances} from '../../src/render/pass-cull.ts';
 import {createFallingLamps} from '../falling-lamps.js';
 
-export function ferryLampGeometry() {
+export function ferryLampGeometry({ banner = true } = {}) {
   const pole = new Builder(), glass = new Builder();
-  const iron = [.027,.085,.078], brass = [.30,.186,.07];
+  const iron = [.036,.132,.200], brass = [.30,.186,.07];
   // Cast plinth, turned collars and cap. Keep the fixture's origin at the
   // existing collision pivot. Local X runs down the curb.
   const profile = [
@@ -33,14 +35,18 @@ export function ferryLampGeometry() {
     pole.column(x,0,6.63,6.86,.07,.05,8,iron);
     pole.column(x,0,6.48,6.64,.247,.067,10,iron);
     pole.column(x,0,6.45,6.49,.24,.24,10,brass);
-    glass.column(x,0,6.04,6.46,.145,.195,10,[1,.95,.78]);
+    for(const [a,b,r0,r1] of [[6.01,6.1,.10,.19],[6.1,6.27,.19,.235],[6.27,6.46,.235,.20]])glass.column(x,0,a,b,r0,r1,10,[1,.96,.86]); // (an acorn globe)
     pole.column(x,0,5.94,6.05,.065,.164,10,iron);
     pole.column(x,0,5.84,5.95,.012,.056,8,brass);
     for(let j=0;j<4;j++){
       const a=j*Math.PI/2;
       const rib=(r,y)=>[x+r*Math.cos(a),y,r*Math.sin(a)];
-      pole.beam(rib(.146,6.04),rib(.198,6.46),.016,.016,iron);
+      pole.beam(rib(.196,6.1),rib(.203,6.46),.016,.016,iron);
     }
+  }
+  if (!banner) {
+    const frame=pole.geometry();frame.setAttribute('uv',new T.BufferAttribute(new Float32Array(frame.attributes.position.count*2).fill(.01),2));
+    return {frame,lens:glass.geometry()};
   }
   // The banner hangs perpendicular to the sidewalk and faces traffic.
   for(const y of [3.05,5.35])pole.box(0,y,.57,.05,.04,1.22,0,iron);
@@ -75,11 +81,11 @@ function bannerMap() {
   return map;
 }
 
-export function ferryLamps(points,batch,lightWash) {
-  const {frame,lens}=ferryLampGeometry();
+export function ferryLamps(points,batch,lightWash,{ banner = true, name = 'Ferry Building', passCull = null } = {}) {
+  const {frame,lens}=ferryLampGeometry({ banner });
   const place=(o,p)=>{o.position.set(p.x,p.y,p.z);o.rotation.y=Math.PI/2-p.heading;};
   const pole=batch(points,frame,new T.MeshStandardMaterial({
-    vertexColors:true,map:bannerMap(),roughness:.63,metalness:.18,
+    vertexColors:true,map:banner?bannerMap():null,roughness:.63,metalness:.18,
   }),place);
   const glass=new T.MeshStandardMaterial({vertexColors:true,emissive:0xffcf90,emissiveIntensity:0});
   const bulbs=batch(points,lens,glass,place);
@@ -87,8 +93,10 @@ export function ferryLamps(points,batch,lightWash) {
     o.position.set(p.x,p.y+.012,p.z);o.rotation.x=-Math.PI/2;
     o.rotation.z=Math.PI/2-p.heading;o.scale.set(6.5,4.2,1);
   });
-  pole.name='Ferry Building twin pendants';bulbs.name='Embarcadero glass';
+  pole.name=name+' twin pendants';bulbs.name=name+' lamp glass';
   pole.castShadow=true;
+  // (some 70 lamps in one long row: draw only those in view)
+  if(passCull)for(const mesh of [pole,bulbs,pool])cullInstances(mesh,passCull);
   return {...createFallingLamps(points,[pole,bulbs],[pool]),
     setWeather(id){glass.emissiveIntensity=id==='clear'?0:id==='fog'?.48:2.4;}};
 }

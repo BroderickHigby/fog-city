@@ -51,6 +51,15 @@ test('files of earlier builds stay for a day after the release that replaced the
   assert.deepEqual((await s.release({ 'assets/a-4.js': 'a4', 'assets/same-1.js': 's' }, { now: (10 + KEEP_HOURS) * HOUR })).assets, ['a-2.js', 'a-3.js', 'a-4.js', 'same-1.js']);
 });
 
+test('the small race on a phone keeps its files too, also when a release has no small race any more', async (t) => {
+  const s = await site(t), has = (name) => fs.readFile(path.join(s.live(), name), 'utf8').catch(() => null);
+  await s.release({ 'assets/a-1.js': 'a', 'race/index.html': 'race 1', 'race/assets/r-1.js': 'r1', 'race/street-0a1/street-more-shapes.bin': 'more', 'race/city-assets/road.webp': 'road' }, { now: 0 });
+  await s.release({ 'assets/a-1.js': 'a', 'race/index.html': 'race 2', 'race/assets/r-2.js': 'r2', 'race/street-0b2/street-more-shapes.bin': 'new' }, { now: HOUR });
+  assert.deepEqual(await Promise.all(['race/assets/r-1.js', 'race/assets/r-2.js', 'race/street-0a1/street-more-shapes.bin', 'race/index.html', 'race/city-assets/road.webp'].map(has)), ['r1', 'r2', 'more', 'race 2', null]);
+  assert.deepEqual((await s.release({ 'assets/a-1.js': 'a' }, { now: 2 * HOUR })).warnings, []);
+  assert.deepEqual(await Promise.all(['race/assets/r-2.js', 'race/street-0b2/street-more-shapes.bin', 'race/index.html'].map(has)), ['r2', 'new', null]);
+});
+
 test('a file that comes back in a new build counts as new again', async (t) => {
   const s = await site(t);
   await s.release({ 'assets/a-1.js': 'a1' }, { now: 0 });
@@ -69,10 +78,11 @@ test('over the size limit, the longest-replaced files go first', () => {
   assert.deepEqual(choose({ live, built: new Set(['assets/n.js']), builtBytes: 0, builtFiles: 9, now: 3, maxFiles: 10 }).kept.map(([name]) => name), ['assets/live.js'], 'the number of files has a limit too');
 });
 
-test('the live list cannot write outside assets/', () => {
+test('the live list cannot write outside its folders', () => {
   const f = { bytes: 1, replaced: null };
-  const live = { '../x.js': f, 'assets/../index.html': f, 'assets/..': f, '/etc/x': f, 'index.html': f, 'assets/ok-1.js': f };
-  assert.deepEqual(choose({ live, built: new Set(), builtBytes: 0, now: 0 }).kept.map(([name]) => name), ['assets/ok-1.js']);
+  const live = { '../x.js': f, 'assets/../index.html': f, 'assets/..': f, '/etc/x': f, 'index.html': f, 'assets/ok-1.js': f,
+    'race/index.html': f, 'race/assets/../index.html': f, 'race/street-../x.js': f, 'race/street-0a1/ok-2.bin': f };
+  assert.deepEqual(choose({ live, built: new Set(), builtBytes: 0, now: 0 }).kept.map(([name]) => name), ['assets/ok-1.js', 'race/street-0a1/ok-2.bin']);
 });
 
 test('a file that is damaged or gone is left out with a warning, and the release goes on', async (t) => {
