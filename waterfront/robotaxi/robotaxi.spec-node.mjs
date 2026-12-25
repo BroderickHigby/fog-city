@@ -69,17 +69,19 @@ function straight({ blocked = () => false, slow = undefined, player = { x: 3, z:
   return { flight, told, player, run(seconds, each = null) { for (let t = 0; t < seconds; t += DT) { flight.see(player); flight.tick(null, DT); each?.(t); } } };
 }
 
-test('a car across its way with no room beside it boxes it in: that costs it the most, and back it goes', () => {
-  const s = straight({ blocked: (x) => Math.abs(x) > 5 });
-  s.flight.go(); s.run(6); // (past the player, up the street)
-  const { h } = s.flight, before = s.flight.battery();
-  Object.assign(s.player, { x: h.x, z: h.z - 45, heading: Math.PI / 2, speed: 0 });
-  const wall = s.player.z; let least = Infinity;
-  const narrow = straight({ blocked: (x, z) => Math.abs(x - 3) > 2.2, player: s.player }).flight;
-  void narrow;
-  s.run(6, () => { least = Math.min(least, Math.hypot(h.x - s.player.x, h.z - s.player.z)); });
-  assert.ok(least > 2, 'it never drives into a car that stands: ' + least.toFixed(1) + ' m');
-  assert.ok(s.told.includes('boxed') || h.z < wall, 'past it, or boxed in'); assert.ok(s.flight.battery() < before);
+test('a car across its way: with room beside it, it goes by; without, it is boxed in, which costs it the most, and back it goes', () => {
+  for (const narrow of [false, true]) {
+    let walls = false;
+    const s = straight({ blocked: (x) => walls && Math.abs(x - 2.6) > 2.2 }), { h } = s.flight;
+    s.flight.go(); s.run(6); // (it has come past the player and is up the street)
+    const before = s.flight.battery(), at = h.z - 60; let least = Infinity;
+    walls = narrow;
+    Object.assign(s.player, { x: 2.6, z: at, heading: Math.PI / 2 });
+    s.run(8, () => { least = Math.min(least, Math.hypot(h.x - s.player.x, h.z - at)); });
+    assert.ok(least > 2.6, 'it never drives into a car that stands: ' + least.toFixed(1) + ' m');
+    assert.equal(s.told.includes('boxed'), narrow); assert.equal(before - s.flight.battery() > FLEE.boxed, narrow);
+    assert.ok(narrow ? h.z > at && Math.cos(h.heading) < 0 : h.z < at, narrow ? 'back it goes' : 'past it');
+  }
 });
 
 test('people ahead of it: it stops for them', () => {

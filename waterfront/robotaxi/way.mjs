@@ -49,6 +49,14 @@ export function createWay({ exits, into }, first, from, { rand = Math.random, fi
   let street = first, left = 0, on = 0, turnAfter = next(), carS = 0, begin = 0;
   const seen = new Map(), corners = [];
 
+  /** From the end of a street's lane on to where the next one begins: no point stands further from its neighbour than the others. */
+  function bridge(x, z, ux, uz) {
+    const q = raw.at(-1);
+    if (!q) return;
+    const dx = x - q.x, dz = z - q.z, n = Math.round(Math.hypot(dx, dz) / STEP_M);
+    if (dx * ux + dz * uz < -0.1) return; // (round a corner on its inside the two overlap: made round below)
+    for (let k = 1; k < n; k++) raw.push({ x: q.x + (dx * k) / n, z: q.z + (dz * k) / n });
+  }
   /** The points of a street from its metre `start` on. */
   function add(exit, start = 0) {
     const lane = laneOf(exit.edge), line = exit.points;
@@ -60,6 +68,7 @@ export function createWay({ exits, into }, first, from, { rand = Math.random, fi
       const [ax, az] = line[i - 1], [bx, bz] = line[i], l = Math.hypot(bx - ax, bz - az);
       if (l < 0.01) continue;
       const ux = (bx - ax) / l, uz = (bz - az) / l;
+      if (i === 1) bridge(ax + ux * (left - m) - uz * lane, az + uz * (left - m) + ux * lane, ux, uz);
       // (to the right of the way it goes)
       for (; left < m + l; left += STEP_M) raw.push({ x: ax + ux * (left - m) - uz * lane, z: az + uz * (left - m) + ux * lane });
       m += l;

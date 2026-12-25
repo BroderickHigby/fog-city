@@ -24,8 +24,9 @@ export const FLEE = Object.freeze({
   dashV: 8, dashS: 3.2,
   /** Followed this closely (m) it swerves: a new line every so many seconds, so fast across (m/s). */
   swerveM: 34, swerveS: [1.1, 2.2], swerveV: 3.2,
-  /** Somebody in its way: it goes by with so much between (m); where it cannot, it stops this far off (m), and is boxed in after (s). */
-  passM: 3.1, stopM: 5.8, stuckS: 0.7,
+  /** Somebody in its way, no more than so many seconds ahead: it goes by with so much between (m); where it cannot, it brakes (m/s2),
+   *  stops this far off (m), and is boxed in after (s). */
+  lookS: 1.6, passM: 3.1, brake: 9, stopM: 5.8, stuckS: 0.7,
   /** It has got away: so far off (m) for so long (s). The player hears of it from here on (m). */
   awayM: 260, awayS: 7, warnM: 165,
 });
@@ -116,12 +117,12 @@ export function createFlight({ streets, first, from, hands, tell = () => {}, ran
     }
     // the player in its way: past them, on the side that has the room
     const mine = player.vx * Math.sin(h.heading) - player.vz * Math.cos(h.heading);
-    if (ahead !== null && ahead > 1 && ahead < Math.max(11, h.v * 1.3) && mine < h.v + 0.5 && !over) {
+    if (ahead !== null && ahead > 1 && ahead < Math.max(11, h.v * F.lookS) && mine < h.v + 0.5 && !over) {
       const r = way.room(h.s + ahead);
       let to = null;
       for (const d of [p.d - F.passM, p.d + F.passM]) if (d >= r.left - 0.5 && d <= r.right + 0.5 && room(ahead, d) && (to === null || Math.abs(d - h.d) < Math.abs(to - h.d))) to = d;
       if (to !== null) { want.d = to; want.vd = 5; }
-      if (Math.abs(p.d - h.d) < 2.2) want.most = Math.min(want.most, Math.max(to === null ? 0 : 3.5, (ahead - F.stopM) * 1.7));
+      if (Math.abs(p.d - h.d) < 2.2) want.most = Math.min(want.most, Math.max(to === null ? 0 : 3.5, Math.max(0, mine) + Math.sqrt(2 * F.brake * Math.max(0, ahead - F.stopM))));
     }
     return want;
   }
