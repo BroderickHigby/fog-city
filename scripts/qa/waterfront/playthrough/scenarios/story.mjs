@@ -170,6 +170,7 @@ function chapterPlay(hand) {
       if (!open.length) return;
 
       let look = null; // (since when the player looks for the next button)
+      const wordy = []; // (a start card with too many words: the story is played on, and the step at its end says so)
       for (const [n, { id, end, times }] of endings(open).entries()) {
         const step = await s.step(`Chapter ${n + 1}, "${names[id]}": ${end === 'won' ? 'won' : `${end} ${times === 2 ? 'twice' : 'once'}`}, and the story goes on`, async () => {
           const seen = [];
@@ -183,7 +184,7 @@ function chapterPlay(hand) {
             await s.pass(.5);
             const texts = await s.eval(() => window.__pt.wordsNow()), faults = cardFaults({ why: card.why, texts });
             if (k === 0) await s.picture(`${id}-card`);
-            if (faults.length) throw new StepFailed(`The start card: ${faults.join('; ')}`, { pressed, texts });
+            if (faults.length && k === 0) wordy.push(`${names[id]}: ${faults.join('; ')}`);
             if (!await wait(s, (v) => v.phase === 'live' || v.live !== id, 30)) throw new StepFailed('The chapter does not begin', await tell(s));
             await s.pass(1.5);
             if (end === 'left') {
@@ -223,6 +224,10 @@ function chapterPlay(hand) {
         }
       }
 
+      await s.step('The start cards say why in one short line, with few words on the screen', () => {
+        if (wordy.length) throw new StepFailed(wordy.join(' / '));
+        return { cards: open.length };
+      });
       const raced = await s.step('The last race: Dax alone against the player, to the line', async () => {
         const name = (await s.eval((id) => globalThis.__fogMissions.list().find((m) => m.id === id)?.name ?? null, tale.LAST));
         const pressed = await take(s, tale.LAST, name, TOLD.seconds, look);

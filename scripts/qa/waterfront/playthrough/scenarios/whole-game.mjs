@@ -10,7 +10,7 @@ import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { driveFare } from './fares.mjs';
 import { RAY, fight, gunLook, padHands, wait } from './guns.mjs';
-import { INPUTS, dropFare, look } from './menus.mjs';
+import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { raceOnce } from './races.mjs';
 
 const game = await import('../../../../../waterfront/sticky/opening-starts.mjs').catch(() => null);
@@ -92,7 +92,7 @@ export const scenario = {
     }
 
     const list = await s.step('View opens the list of races, A starts the second one', async () => {
-      await closeCard(); await still(); await dropFare(s, INPUTS.pad);
+      await closeCard(); await still(); await mark(s); await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await INPUTS.pad.close(s);
       await s.tap(HAND.race, 12); await s.pass(.8);
       const v = await s.until('the list of races', (v) => v.extra.raceUi?.list, { sim: 5, wall: 30 });
@@ -118,7 +118,7 @@ export const scenario = {
     const pull = async () => { if ((await gunLook(s)).gun !== RAY.id) await hand.pull(RAY); };
     const tell = (a, b) => ({ broken: b.broken - a.broken, shots: b.shots - a.shots, health: [a.health, b.health], wave: b.wave });
     const seat = await s.step('The ray gun from the driver\'s seat: the people turn into robots, and three are beaten', async () => {
-      await closeCard(); await still(); await dropFare(s, INPUTS.pad);
+      await closeCard(); await still(); await mark(s); await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await INPUTS.pad.close(s);
       const a = await gunLook(s);
       await pull();
