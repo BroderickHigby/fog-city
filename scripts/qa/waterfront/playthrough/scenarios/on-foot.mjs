@@ -261,25 +261,26 @@ const walkAwayReset = {
   },
 };
 
+// (since pull request 604 a driver who gets out ends the ride: the rider gets out too, unpaid. The owner asked for a way to be done with a fare)
 const fareAboard = {
-  id: 'foot-fare-aboard', title: 'Get out during a fare with the rider aboard, walk, get back in, finish the fare', minutes: 35, page: PAGE,
+  id: 'foot-fare-aboard', title: 'Get out with the rider aboard: the ride is over, unpaid; then the next one from start to end', minutes: 35, page: PAGE,
   async run(s) {
     if (!(await open(s, 'marina')).ok) return;
     const rider = await s.step('Book a rider and take them aboard', () => takeRider(s));
     if (!rider.ok) return;
-    const trip = rider.result.trip;
     await s.step('Drive 150 m with the rider', async () => {
       const from = s.last.route.s;
       await s.drive('150 m', { kind: 'route' }, (v) => v.route.s > from + 150 || v.fare.phase !== 'drop', { sim: 90, progress: (v) => v.route.s, stall: 45 });
     });
-    let before = null;
-    const out = await s.step('Get out with the rider aboard (Y)', async () => {
-      before = { cents: s.last.earnings.cents, value: s.last.fare.value, left: s.last.fare.left };
+    let cents = null;
+    const out = await s.step('Get out with the rider aboard (Y): the rider gets out too', async () => {
+      cents = s.last.earnings.cents;
       const r = await getOut(s);
-      return { ...r, fare: s.last.fare.phase, passenger: s.last.fare.passenger, value: s.last.fare.value };
+      const v = await s.until('the rider to be out and the ride over', (v) => !['pickup', 'drop'].includes(v.fare.phase) && !['boarded', 'boarding'].includes(v.fare.passenger), { sim: 15 });
+      return { ...r, fare: v.fare.phase ?? null, passenger: v.fare.passenger };
     });
     if (!out.ok) return;
-    await s.step('Walk 15 m away for 20 s, and back', async () => {
+    await s.step('Walk 15 m away for 20 s, and back: no pay, and no new rider by itself', async () => {
       // (in the street, 15 m ahead of the cab and 2 m to the walker's side of its lane. A point 15 m straight out
       // from the door was in a hedge, a fence or a wall at some stops, and the walker stood stuck 6 to 9 m out, bot
       // runs 50405864043 and 50430874743; the sidewalk() points stopped at a house front 8 m on, on Avila St, bot run
@@ -287,13 +288,14 @@ const fareAboard = {
       const c = s.last.car;
       const a = await walk(s, '15 m away', await streetAhead(s, 0, 15, 5), { sim: 60 });
       await s.pass(20);
-      const mid = { fare: s.last.fare.phase, passenger: s.last.fare.passenger, value: s.last.fare.value, left: s.last.fare.left };
-      const back = await walkToCab(s, c);
-      if (s.last.fare.tripId !== trip || s.last.fare.phase !== 'drop') throw new StepFailed(`The fare is "${s.last.fare.phase}" after the walk`, { mid, before });
-      return { away: a, back, mid, before, valueAfter: s.last.fare.value };
+      const back = await walkToCab(s, c), v = s.last;
+      if (['pickup', 'drop'].includes(v.fare.phase)) throw new StepFailed(`A ride is on after the walk: "${v.fare.phase}"`, { fare: v.fare.phase, passenger: v.fare.passenger });
+      if (v.earnings.cents !== cents) throw new StepFailed(`The ride paid ${dollars(v.earnings.cents - cents)} although it was not finished`, { before: cents, after: v.earnings.cents });
+      return { away: a, back };
     });
     await s.step('Get back in (Y)', () => getIn(s, 'taxi'));
-    await s.step('Finish the fare', () => finishFare(s, trip));
+    const next = await s.step('Call the next rider and take them aboard', () => takeRider(s));
+    if (next.ok) await s.step('Finish that fare', () => finishFare(s, next.result.trip));
   },
 };
 
