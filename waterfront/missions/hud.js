@@ -55,7 +55,7 @@ const CSS = `
 #mission-result p{margin:4px 0 0;color:#cfd8dc}
 #mission-result p.dax{color:#ff7cbf;font:italic 700 18px/1.25 system-ui}
 #mission-result .steps{display:flex;justify-content:center;gap:7px;margin-top:12px}#mission-result .steps i{width:11px;height:11px;border-radius:50%;background:#39434d}#mission-result .steps i.done{background:#8df0b0}#mission-result .steps i.next{background:var(--n,#f7c774);box-shadow:0 0 0 3px rgba(255,255,255,.18)}
-#mission-result .row{display:grid;grid-template-columns:1fr 1.5fr;gap:10px;margin-top:16px}#mission-result .row.one{grid-template-columns:1fr}
+#mission-result .row{display:grid;grid-template-columns:1fr minmax(58%,auto);gap:10px;margin-top:16px}#mission-result .row.one{grid-template-columns:1fr}
 #mission-result .row button{min-height:52px;padding:6px 12px;border-radius:14px;border:2px solid #46525d;background:#232d37;color:#fff;font:800 17px/1.15 system-ui;cursor:pointer}
 #mission-result .row button:is(:hover,:focus-visible){border-color:#fff;outline:0}
 #mission-result .row button.main{border-color:var(--n,#f7c774);background:var(--n,#f7c774);color:#12171c}

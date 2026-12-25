@@ -61,7 +61,8 @@ export function createBigfoot(line, { seed = 9 } = {}) {
       if (!mine) vanish(); else if (d < BIG.stare || s.t > BIG.look) { enter('cross'); say('cross'); }
     } else if (s.mode === 'cross') {
       a = 4; b = -s.side * BIG.cross;
-      if (!mine) vanish(); else if (s.off * s.side <= -BIG.verge) { s.side = -s.side; enter('run'); }
+      // (something in the way for this long: back into the trees)
+      if (!mine || s.t > 7) vanish(); else if (s.off * s.side <= -BIG.verge) { s.side = -s.side; enter('run'); }
     } else if (s.mode === 'run') {
       // (he keeps a little ahead of the car, and lets it come nearer the longer it goes on)
       a = clamp((p?.speed ?? 0) + (along + BIG.lead * (1 - s.t / BIG.long)) * 0.7, 5, BIG.run); b = (s.side * BIG.verge - s.off) * 1.5;

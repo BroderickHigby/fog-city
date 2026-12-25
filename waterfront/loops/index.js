@@ -21,6 +21,7 @@
 //   story/voices.js  the voices that tell the story while the player drives, about one line a minute
 //   street-events/   things that happen in the street right ahead of the player, one every 30 to 60 seconds: seen, not read
 //   wild/            big wild surprises in one place each (the T. rex of the bison paddock)
+//   silly/           small silly things on every street: gnomes, balloons, hot air balloons, the Sasquatch in other woods
 //   hud-notes/       the one queue all of them speak through
 //
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections?, padCard?({ a, b, x }) } or null.
@@ -115,6 +116,7 @@ import { attachFinish } from '../finish/index.js';
 import { attachStreetEvents } from '../street-events/index.js';
 import { attachStoryVoices } from '../story/voices.js';
 import { attachWild } from '../wild/index.js';
+import { attachSilly } from '../silly/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -132,10 +134,10 @@ const MODULES = Object.freeze([
   // (the end of a race: the place, the crowd, the confetti)
   ['finish', attachFinish],
   // (the T. rex and its like: they live in the city and are loaded when the player is near)
-  ['wild', attachWild],
-  // (what happens in the street right ahead: last, so that it sees what the others say this frame. `?events=off`: a quiet
-  // street, for a test that measures a drive; `?events=<id>`: only that kind)
-  ['street', attachStreetEvents],
+  ['wild', attachWild], ['silly', attachSilly],
+  // (what happens in the street right ahead: last, so that it sees what the others say this frame. Only with `?events=on`, or
+  // one kind by its name, until all of them have been played in the whole game)
+  ['street', (ctx) => (ctx.params?.get?.('events') ? attachStreetEvents(ctx) : null)],
   // (Dax, his engineer, the radio and the riders tell the story while the player drives)
   ['voices', attachStoryVoices],
 ]);

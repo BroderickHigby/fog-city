@@ -876,7 +876,8 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
     text("#race-caption", "Bay FM. Next stop, the Ferry Building.");
     text("#touch-interact", "Get out");
     text("#sticky-take", "Take the wheel");
-    document.querySelector("#lively-tip")!.innerHTML = "+$33.37<small>Tip · fare $52.54</small>";
+    // (the longest result of the bump meter, waterfront/bumps: the whole pay, the face, the bumps and the tip)
+    document.querySelector("#lively-tip")!.innerHTML = "+$133.37<small class=\"bumps\"><i></i>12 bumps · Tip $20</small>";
     document.querySelector("#lively-rating")!.innerHTML = "<i>★★★★★</i> Stylish!";
   });
   await page.addStyleTag({ content: "#lively-layer * { transition: none !important; animation: none !important; }" });
@@ -1178,7 +1179,7 @@ test("Drive free restores the menu race once the last passenger has left", async
 test.describe("keyboard and mouse", () => {
   test.use({ isMobile: false, hasTouch: false });
 
-  for (const [device, key] of [["keys", "Shift"], ["pad", "LB"]] as const) {
+  for (const [device, key] of [["keys", "Shift"], ["pad", "A"]] as const) {
     test(`desktop races fold Bay FM while free driving keeps the full transcript (${key})`, async ({ page }) => {
       await mountRaceHud(page);
       await page.goto(`/waterfront/?boost=${device}&best=209`);

@@ -5,6 +5,7 @@
 // has a mood and one line. Pure: no DOM, no clock, no Math.random (moods come from the trip's id).
 import { multiplier, chainAfter } from './combo.mjs';
 import { rideSeconds, rowPay } from '../short-rides.mjs';
+import { isPleased, isWild } from '../bumps/rules.mjs';
 
 export const SHIFT = Object.freeze({ fares: 5, seconds: 300, nextWithin: 150, giveUp: 60 });
 export const CLOCK = Object.freeze({ min: 35, max: 90 });
@@ -129,8 +130,11 @@ export function styleEvents(shift, events) {
 
 /**
  * The pay for one fare (cents): { fare, speedTip, styleTip, calm, multiplier, extra (what the
- * combo and the tips add to the meter's own fare), total, late, mood, row, rowPay }.
+ * combo and the tips add to the meter's own fare), total, late, mood, tip (cents), row, rowPay }.
  * row: the rides in a row behind this one, each paid and on time (short-rides.mjs rowPay: up to twice the pay).
+ * A ride with the bump meter (waterfront/bumps: current.bumps, and current.tip in cents) has { bumps } too: its tip
+ * is paid as the meter shows it, late or not, nothing multiplies it, it stands in for the smooth ride's bonus, and
+ * the passenger's last line goes by it.
  */
 export function payFor(current, fareCents, chain, row = 0) {
   const mood = MOODS.find((m) => m.id === current.mood) ?? MOODS[3];
@@ -138,13 +142,15 @@ export function payFor(current, fareCents, chain, row = 0) {
   const share = late ? 0 : Math.min(1, current.left / current.clock);
   const speedTip = Math.round(fareCents * TIP.speed * share * mood.speed);
   const styleTip = Math.round(Math.min(TIP.moveCap, current.moves * TIP.perMove) * mood.style);
-  const calm = !late && current.crashes === 0 && current.jumps === 0 ? Math.round(TIP.calm * mood.calm) : 0;
+  const metered = Number.isFinite(current.bumps);
+  const calm = !metered && !late && current.crashes === 0 && current.jumps === 0 ? Math.round(TIP.calm * mood.calm) : 0;
   // (what a passenger adds of their own accord, in cents, never multiplied)
-  const tip = late ? 0 : Math.max(0, Math.round(current.tip ?? 0));
+  const tip = late && !metered ? 0 : Math.max(0, Math.round(current.tip ?? 0));
   const m = late ? 1 : multiplier(chain), inRow = late ? 1 : rowPay(row);
   const total = Math.round((fareCents + speedTip + styleTip + calm) * m * inRow) + tip;
+  const poor = metered ? !isPleased(isWild(mood.id), current.bumps) : late || current.crashes > 0;
   return { fare: fareCents, speedTip, styleTip, calm, tip, multiplier: m, extra: total - fareCents, total, late, mood: mood.id, row: late ? 0 : row, rowPay: inRow,
-    line: late || current.crashes > 0 ? mood.poor : mood.good };
+    ...(metered ? { bumps: current.bumps } : {}), line: poor ? mood.poor : mood.good };
 }
 
 /** The fare is paid (the meter settled `fareCents`): the tips and the combo, the shift total. */

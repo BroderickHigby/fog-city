@@ -2,7 +2,7 @@
 // The controller's buttons as the owner asked for them on 2026-12-25 (GitHub issue 518).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PAD, RACE_DOOR, cardPad, drivesOn, padBoost, padDrift, padHorn, padUp, padY } from './pad-buttons.mjs';
+import { PAD, RACE_DOOR, cardPad, cardTakes, drivesOn, padBoost, padDrift, padHorn, padUp, padY } from './pad-buttons.mjs';
 
 const pad = (...held) => ({ axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: held.includes(i), value: Number(held.includes(i)) })) });
 
@@ -70,4 +70,13 @@ test('up on the D-pad puts the car back; with the ray gun out it changes the sho
   assert.equal(padUp({ kinds: true }), 'shot');
   assert.equal(padUp({ kinds: true, asked: true }), 'reset');
   assert.equal(padUp({ asked: true }), 'reset');
+});
+
+test('under the shift\'s total only A, B and the D-pad are the card\'s: the car drives off, X calls a rider and Y gets out', () => {
+  const takes = (kind, ...held) => cardTakes(kind, (i) => held.includes(i));
+  for (const i of [PAD.a, PAD.b, PAD.up, PAD.down, PAD.left, PAD.right]) assert.equal(takes('sticky-shift-card', i), true, 'button ' + i);
+  for (const i of [PAD.x, PAD.y, PAD.lb, PAD.rb, PAD.lt, PAD.rt, PAD.r3]) assert.equal(takes('sticky-shift-card', i), false, 'button ' + i);
+  assert.equal(takes('sticky-shift-card'), false, 'the pedals and the stick stay the car\'s');
+  assert.equal(takes('sticky-run-card'), true, 'nothing is driven under a run\'s results');
+  assert.equal(takes(undefined, PAD.rt), true, 'nor under the sheet of the day');
 });

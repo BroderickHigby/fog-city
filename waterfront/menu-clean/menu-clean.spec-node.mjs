@@ -1,7 +1,8 @@
 // LC_ALL=C node --test waterfront/menu-clean/menu-clean.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { arrangeMenu, stepIndex, padEdges } from './model.mjs';
+import { readFileSync } from 'node:fs';
+import { arrangeMenu, cardPress, CHOICE_CARDS, stepIndex, padEdges } from './model.mjs';
 import { createNameKeeper, renameLocalRows, NAME_KEY } from './name.mjs';
 import { BOARD_KEY } from '../sticky/board.mjs';
 import { STORE_KEY } from '../sticky/store.mjs';
@@ -137,4 +138,22 @@ test('a results card takes no press that was meant for the car: only after .6 s 
   for (let t = 1400; t < 4000; t += 400) { q = cardQuiet(q.since, t, true); assert.equal(q.takes, false, t + ' ms'); }
   q = cardQuiet(q.since, 4100, false); assert.equal(q.takes, false);
   q = cardQuiet(q.since, 3800 + CARD_QUIET_MS, true); assert.equal(q.takes, true, 'and then one press is enough');
+});
+
+test('the run\'s results and the shift\'s total answer a controller: the d-pad moves, A chooses, B is the way back to the road', () => {
+  const none = { up: false, down: false, left: false, right: false, a: false, b: false }, three = { count: 3, at: 0, takes: true };
+  assert.equal(cardPress(none, three), null);
+  assert.deepEqual(cardPress({ ...none, right: true }, three), { focus: 1 });
+  assert.deepEqual(cardPress({ ...none, left: true }, three), { focus: 2 }, 'round the end');
+  assert.deepEqual(cardPress({ ...none, a: true }, { ...three, at: 1 }), { click: 1 });
+  assert.deepEqual(cardPress({ ...none, b: true }, three), { click: 2 }, '"Drive free" and "Keep driving" stand last');
+  assert.equal(cardPress({ ...none, a: true, b: true }, { ...three, takes: false }), null, 'a press of the drive itself, .6 s');
+  assert.equal(cardPress({ ...none, a: true }, { ...three, count: 0 }), null);
+});
+test('every card of the taxi loop is one that a controller answers, with the way back as its last button', () => {
+  const source = readFileSync(new URL('../sticky/index.js', import.meta.url), 'utf8');
+  const shown = [...source.matchAll(/showCard\('([^']+)'/g)].map((m) => m[1]);
+  assert.ok(shown.length >= 2, 'the cards are found in the source');
+  assert.deepEqual(shown.filter((kind) => !CHOICE_CARDS.includes(kind)), [], 'a new card: add it to CHOICE_CARDS');
+  assert.match(source, /className: 'choices' \}, again, race0, done\)/, 'the shift: "Drive free" is last');
 });

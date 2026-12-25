@@ -540,6 +540,9 @@ export function attachSticky(ctx) {
         if (g.receipt.depleted) shift = dropFare(shift, trip);
         else {
           if (style.sinceHit > 6) shift = styleEvents(shift, [{ type: 'stop' }]);
+          // (the bump meter's count and its tip, as they stood on the screen: waterfront/bumps)
+          const bumps = globalThis.__fogBumps?.count(trip) ?? null;
+          if (bumps !== null) shift = { ...shift, current: { ...shift.current, bumps, tip: globalThis.__fogBumps.tip(trip) } };
           const r = settleFare(shift, trip, g.receipt.amount);
           shift = r.shift;
           if (r.pay) {
@@ -759,6 +762,12 @@ export function attachSticky(ctx) {
     stopShift: () => { if (shift.on) shift = createShift(); seen.asked = false; document.body.classList.remove('sticky-shift'); },
     /** Test hook: `seconds` are left of the ride that is on. */
     leftForTest: (seconds) => { if (shift.current) shift = { ...shift, current: { ...shift.current, left: seconds } }; return shift.current?.left ?? null; },
+    /** Test hook: the shift ends now with these fares (cents), so its card stands on the road. */
+    endShiftForTest: (fares = [6406, 6390, 6204]) => {
+      shift = { ...createShift(), fares: fares.map((total) => ({ total, multiplier: 1 })), cents: fares.reduce((a, b) => a + b, 0), t: 310 };
+      endShift();
+      return card?.dataset.kind ?? null;
+    },
     /** Test hook: the finish card for a given result ({ field: { result }, raceSeconds }). */
     finishForTest: (info) => showFinish(info),
     /** The Presidio run now: { phase, race, fare, result, coach (the tutorial line's step id or null) }. */
