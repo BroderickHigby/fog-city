@@ -7,12 +7,6 @@ import { expect, test, type Page } from "@playwright/test";
 const LIMIT = 12;
 const NAMES = "#street, #direction, #place, #district-name";
 
-declare global {
-  interface Window {
-    __waterfront?: { advance(ticks: number): void; info(): { speed: number } };
-  }
-}
-
 /** The words that can be read on the screen now: { id: words }. */
 const words = (page: Page) => page.evaluate((names) => {
   const out: Record<string, string> = {}, walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -43,7 +37,7 @@ async function drive(page: Page) {
   await page.keyboard.down("w");
   const looks: Record<string, string>[] = [];
   for (let look = 0; look < 11; look++) {
-    await page.evaluate(() => { for (let i = 0; i < 4; i++) window.__waterfront!.advance(60); });
+    await page.evaluate(() => { for (let i = 0; i < 4; i++) (window as unknown as { __waterfront: { advance(ticks: number): void } }).__waterfront.advance(60); });
     await page.waitForTimeout(400);
     if (look >= 4) looks.push(await words(page));
   }
