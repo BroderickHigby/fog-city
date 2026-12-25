@@ -1,6 +1,6 @@
 // LC_ALL=C node waterfront/street-fixes/street-widths-make.mjs
-// Writes street-widths.json: the junction paint, signal poles and corner posts on Bay Street and at the
-// Marine Drive bend once the carriageways fit between the buildings (street-widths.mjs).
+// Writes street-widths.json: the junction paint, signal poles and corner posts on Bay Street, at the
+// Marine Drive bend and on the Great Highway once the carriageways have their real width (street-widths.mjs).
 //  - Junction paint and signals: the pipeline's own buildMarkings() and buildFurniture() on the
 //    corrected roads, with the facts read back from the shipped records (crosswalk style, stop bars).
 //    The same call on the shipped roads gives the shipped records: street-widths.spec-node.mjs checks it.
@@ -13,11 +13,12 @@ import { buildMarkings } from '../../pipeline/lib/street-markings.ts';
 import { correctPresidioRoads } from '../presidio/mason.mjs';
 import { correctEmbarcaderoRoads } from '../embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './hillstone-kerb.mjs';
+import { HIGHWAY_NODES } from './great-highway.mjs';
 import { BAY_NODES, BAY_STREET, MARINE_BEND, correctStreetWidths } from './street-widths.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const json = (f) => JSON.parse(fs.readFileSync(new URL(f, dir)));
-export const NODES = Object.freeze([...BAY_STREET.nodes, ...BAY_STREET.ends, ...MARINE_BEND.nodes]);
+export const NODES = Object.freeze([...BAY_STREET.nodes, ...BAY_STREET.ends, ...MARINE_BEND.nodes, ...HIGHWAY_NODES]);
 const r2 = (v) => Math.round(v * 100) / 100;
 
 /** The pipeline's junction and signal records at NODES on this road graph. */
