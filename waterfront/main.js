@@ -1,4 +1,3 @@
-import { createCaptions } from './captions.mjs';
 import { createAirTaxis } from './air-taxis/index.js';
 import { bathhouse, touringBaths } from './sutro-baths/entry.js';
 import { sutroWorld, sutroFloor, cliffFloor, SUTRO_VIEW, CLIFF_VIEW, CLIFF, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
@@ -2014,10 +2013,9 @@ async function start() {
   }
   let store;
   try { store=localStorage; } catch { store=null; }
-  const captions = createCaptions(store); // (Menu, Settings: the words of the voices)
   const meter=createTaximeter(store);
   // Race Dax (waterfront/race): honk for an offer, honk again to race him to Marina Green.
-  race = createRace({ captions, openingAt, courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
+  race = createRace({ openingAt, courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     spectators: { segments: awayStart ? routeCurbsOf(openingStart.route, roads, world).segments : northSegments, floor: footSupportHeight, low },
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
       // (Dax calls the player's car a cab only when it is one: race/voice.mjs lineFits)
@@ -2349,9 +2347,6 @@ async function start() {
     radio?.setHost(id);
   };
   $('mute').onclick = changeMute;
-  const showCaptions = () => { $('captions').textContent = captions.on() ? 'Captions on' : 'Captions off'; $('captions').setAttribute('aria-pressed', String(captions.on())); };
-  $('captions').onclick = () => { captions.toggle(); showCaptions(); };
-  showCaptions();
   $('menu').onclick = () => menu($('options').hidden);
   $('restart').onclick = () => {
     race.stop(car);
@@ -3726,7 +3721,7 @@ async function start() {
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
   const loadStoryVoices = () => import('./story-voices/index.js').then(m => {
-    storyVoices = m.attachStoryVoices({ audio: () => streetAudio, radio: () => radio, caption: { show: race.showLine, hide: race.hideLine }, busy: race.lineUp, clock: () => audioContext?.currentTime ?? 0 });
+    storyVoices = m.attachStoryVoices({ audio: () => streetAudio, radio: () => radio, caption: { show: race.showLine, hide: race.hideLine }, busy: race.lineUp, clock: () => performance.now() / 1000 });
   }).catch(error => console.warn('[story voices]', error));
   const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); storyVoicesWhenDriving(); };
   const storyVoicesWhenDriving = () => (mode === 'intro' ? setTimeout(storyVoicesWhenDriving, 1000) : loadStoryVoices());

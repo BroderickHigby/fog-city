@@ -153,7 +153,7 @@ function finishGate(route, s, ground) {
  * $ (getElementById). M4: body = { obstacles(point) (what a car meets there: main.js
  * nearbyObjects), feel(car, suspension) (the road under each wheel), tireHeight(x, z) }.
  */
-export function createRace({ captions = null, scene, route, ground, puddleAt, springs, createView, takeover, meter, audio, traffic, onGrid, $, world = null, crosswalks = [], chase = null, camera = null, body = null,
+export function createRace({ scene, route, ground, puddleAt, springs, createView, takeover, meter, audio, traffic, onGrid, $, world = null, crosswalks = [], chase = null, camera = null, body = null,
   roads = null, spectators = null, rivalView = null, vehicleSurface, parkLife = () => globalThis.__parkLife ?? null, onEnd = null,
   // (waterfront/progress, optional: the taxi upgrades for the race tune, the rival stories at the line and
   // the result card's extra rows; with none every race runs as before)
@@ -441,9 +441,9 @@ export function createRace({ captions = null, scene, route, ground, puddleAt, sp
     const guest = caption?.guest && state.tick < caption.until, heard = story.said(who, text, state.tick);
     if (heard || !guest) caption = { who, text, until: state.tick + ticks, heard };
   }
-  /** A line that others speak (story-voices): the race's caption shows it: who speaks when it is heard, else its words. */
-  function showLine(who, text, seconds, heard = true) {
-    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true, heard };
+  /** A line that others speak (story-voices): the race's caption shows it. text '': the speaker's name alone. */
+  function showLine(who, text, seconds) {
+    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true };
   }
   /** Words of the race are up. */
   const lineUp = () => Boolean(caption && !caption.guest && state.tick < caption.until);
@@ -1218,17 +1218,14 @@ export function createRace({ captions = null, scene, route, ground, puddleAt, sp
     if (next) setText('race-next', 'Next: Level ' + next.level + ' · ' + next.name);
     const capOn = Boolean(caption && tk < caption.until);
     const box = el('race-caption');
-    // (few words on the road: of a voice that is heard only the story's says who speaks; Menu, Captions writes the words of all)
-    const written = capOn && (!caption.heard || captions?.on()), named = capOn && !written && caption.guest;
-    show('race-caption', Boolean(written || named));
+    show('race-caption', capOn && !caption.heard);
     if (box) box.dataset.air = capOn && caption.heard ? '1' : '';
-    if (written || named) {
-      const key = caption.who + '|' + (written ? caption.text : '');
+    if (capOn && !caption.heard) {
+      const key = caption.who + '|' + caption.text;
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
-        box.classList.toggle('name-only', !written);
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), written ? caption.text : '');
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
       }
     }
     story.hud();
@@ -1594,8 +1591,8 @@ export function createRace({ captions = null, scene, route, ground, puddleAt, sp
       else others = others.map((it) => (it.key === key ? { ...it, d: again(it.d) } : it));
       return true;
     },
+    // (the caption, for the story's voices)
     showLine, hideLine, lineUp,
-    /** The player's NOS, for its sound (nos-sound.mjs). bursts and empties only count up. */
     /** Call fn({ tick, dt, phase }) on each fixed step of the race, after the rivals have moved. Returns the way to stop. */
     onTick(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /**

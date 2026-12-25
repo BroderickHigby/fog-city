@@ -1,6 +1,7 @@
 // The voices that tell the story while the player drives (owner, 2026-12-25): Dax on the car phone, his engineer, the Bay
-// FM host and riders. This part says a line, shows who speaks (its words are written when it cannot be heard: the sound is
-// off, or the recording does not come), and knows when somebody last spoke. Which line comes when is not decided here (waterfront/story does that).
+// FM host and riders. This part says a line, and knows when somebody last spoke. A line that is heard shows only the
+// speaker's name (the owner wants few words); its words show when the player turned captions on, and when the line
+// cannot be heard (sound off, no recording). Which line comes when is not decided here (waterfront/story does that).
 // The recordings play through the game's one voice player (street-audio.js voiceLine), so a line of the race or the
 // street takes the air from a story line, and the music and the engine step back under it (main.js).
 import { lineId } from '../voices/lines.mjs';
@@ -17,31 +18,36 @@ export const SPEAKERS = Object.freeze({
 
 /**
  * lines: [{ id, speaker, text }]. clipUrl(speaker, lineId(text)): the recording's address or null.
- * audio(): the game's street audio; radio(): Bay FM; caption: { show(name, text, seconds, heard), hide() };
- * busy(): somebody else's words are on the screen; clock(): seconds of the sound; now(): seconds that also run without it.
+ * audio(): the game's street audio; radio(): Bay FM; caption: { show(name, text, seconds), hide() }, text '' is the name alone;
+ * captions(): the player wants the words too;
+ * busy(): somebody else's words are on the screen; clock(): seconds.
  */
-export function createStoryVoices({ lines, clipUrl, audio, radio = () => null, caption = null, busy = () => false, clock, now = () => performance.now() / 1000 }) {
+export function createStoryVoices({ lines, clipUrl, audio, radio = () => null, caption = null, captions = () => false, busy = () => false, clock }) {
   const byId = new Map(lines.map((l) => [l.id, l]));
-  let mine = null, spokeAt = -Infinity, said = 0;
+  let mine = null, spokeAt = -Infinity, said = 0, written = 0;
   const fileOf = (l) => (l && SPEAKERS[l.speaker] ? clipUrl(l.speaker, lineId(l.text)) : null);
   const recorded = new Set(lines.filter(fileOf).map((l) => l.id));
   const has = (id) => recorded.has(id);
-  /** Any voice of the game: the race, the street, a story line, Bay FM's host. */
+  /** Any voice of the game: the race, the street, a story line (also one that is only written), Bay FM's host. */
   const speaking = () => Boolean(mine?.until || audio()?.speaking?.() || radio()?.onAir?.());
-  /** The words instead of the voice, for as long as they take to read. */
-  function write() { mine.until = now() + 2.6 + mine.text.length * 0.045; mine.shown = true; said++; caption?.show(mine.name, mine.text, mine.until - now(), false); }
   function over(heard) {
     const { onEnd } = mine;
     mine = null;
     caption?.hide();
     onEnd?.(heard);
   }
-  /** Says a line. True when it will be heard, or read because the sound is off: it has a recording, and nobody else speaks. onEnd(true) at its end, onEnd(false) when it was cut off. */
+  /** The line cannot be heard: its words stay up long enough to read. */
+  function write() {
+    const seconds = 2.6 + mine.text.length * 0.045;
+    mine.until = clock() + seconds; written++;
+    caption?.show(mine.name, mine.text, seconds + 0.5);
+  }
+  /** Says a line, or writes it when it cannot be heard. False: no such line, or somebody else speaks. onEnd(true) at its end, onEnd(false) when it was cut off. */
   function say(id, { onEnd } = {}) {
     const line = byId.get(id), file = fileOf(line), a = audio();
-    if (!file || mine || speaking() || busy()) return false;
+    if (!SPEAKERS[line?.speaker] || mine || speaking() || busy()) return false;
     const { name, gain } = SPEAKERS[line.speaker];
-    const heard = Boolean(a?.voiceLine(line.speaker, line.text, { gain, file }));
+    const heard = Boolean(file && a?.voiceLine(line.speaker, line.text, { gain, file }));
     mine = { id, onEnd, name, text: line.text, clip: heard ? a.voices().air : null, shown: false, until: 0 };
     if (!heard) write();
     return true;
@@ -55,13 +61,16 @@ export function createStoryVoices({ lines, clipUrl, audio, radio = () => null, c
   /** Once a frame. `hold`: a race begins, the story is quiet. */
   function frame(hold = false) {
     if (hold) stop();
-    if (mine?.until) { if (now() >= mine.until) over(true); }
-    else if (mine) {
-      const { clip } = mine, sound = audio()?.voices();
-      if (clip.state === 'playing' && sound?.air === clip && sound.speaking) {
-        if (!mine.shown) { mine.shown = true; said++; caption?.show(mine.name, mine.text, clip.seconds + 0.5, true); }
-      } else if (clip.state === 'failed' && sound?.air === clip) write();
-      else if (clip.state !== 'loading' || sound?.air !== clip) over(clip.state === 'ended');
+    if (mine?.until) {
+      if (clock() >= mine.until) over(true);
+      else if (audio()?.speaking?.()) over(false); // (a voice of the race or the street takes the air)
+    } else if (mine) {
+      const { clip } = mine, now = audio()?.voices();
+      if (clip.state === 'playing' && now?.air === clip && now.speaking) {
+        if (!mine.shown) { mine.shown = true; said++; caption?.show(mine.name, captions() ? mine.text : '', clip.seconds + 0.5); }
+      } else if (clip.state === 'failed') {
+        write();
+      } else if (clip.state !== 'loading' || now?.air !== clip) over(clip.state === 'ended');
     }
     if (speaking()) spokeAt = clock();
   }
@@ -70,6 +79,6 @@ export function createStoryVoices({ lines, clipUrl, audio, radio = () => null, c
     /** The clock's time when a voice was last on air (-Infinity: none yet), and the seconds since. */
     lastSpokeAt: () => spokeAt,
     quietFor: () => clock() - spokeAt,
-    info: () => ({ said, id: mine?.id ?? null, quietFor: Number.isFinite(spokeAt) ? clock() - spokeAt : null, lines: byId.size, recorded: recorded.size }),
+    info: () => ({ said, written, id: mine?.id ?? null, quietFor: Number.isFinite(spokeAt) ? clock() - spokeAt : null, lines: byId.size, recorded: recorded.size }),
   };
 }
