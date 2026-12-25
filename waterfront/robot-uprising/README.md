@@ -71,6 +71,7 @@ still turning aside, and at the end every person walks on. Children, dogs, rider
 | File | What |
 | --- | --- |
 | `uprising.mjs` | the robots: wave, change, chase, blows, breaking, mending, going home. Pure, seeded, stepped at DT |
+| `fair-time.spec-node.mjs` | holds the time a player has to shoot: `TUNE.start/backing/fair/turnOf/strikes` in `uprising.mjs`, `front` in `waves.mjs` |
 | `guns.mjs` | the three guns as data, and what a shot meets. Pure |
 | `skin.js` | the change, in the crowd's own shaders: plates by plates from the chest out, no second model, no extra draw |
 | `pose.js` | arms, head and hands moved over the clip that played, and put back before the next |

@@ -1382,6 +1382,7 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   attacks. The robots sprint at 19 to 22 mph. The drum runs empty and is changed in 1.4 s (`R`, X on a controller, or by
   itself). A robot that is beaten goes up in a fireball two to three times its height, drawn from our own simulation; only
   that robot is hurt by it, and the person walks on whole.
+- 2026-12-25 · **A fair time to shoot the robots.** While they stare, the robots step back to 65 ft; then each gets its turn to run, at full sprint, so that they do not all arrive together. From a robot's first sight to its first blow a player has at least 3 s, the first blow of a wave comes 3 s or more after the attack begins, and at most three strike in one second. The wave number and the robots beaten stay at the top right for the whole fight. `waterfront/robot-uprising/fair-time.spec-node.mjs` holds the times.
 - 2026-12-25 · **Robot night comes by itself and pays** (the owner: "maybe it gets dark like every 30 minutes ... the robot
   zombies come out, and then they start attacking my car"; "we need to have some narration at the start"). Every 30 minutes
   of play it gets dark for three minutes and robots come; the map starts it too. It never begins in a race, in a mission or
