@@ -14,6 +14,7 @@ const bench = [-4263,-1183], truck = [-4278.93,-1183.05];
 // What a car moves here (knockables/knocks.mjs): the truck and the two A-frame boards. The truck's own
 // board is part of its file; its middle in the file is TRUCK_BOARD.
 const TRUCK_YAW = -Math.PI/2, TRUCK_BOARD = [2.05,-1.315];
+const BENCH_KEY = 'kit:run-club-bench:bench-promenade';
 const loose = {
   truck:{ key:'run-club:truck', kind:'coffee-truck', x:truck[0], z:truck[1], yaw:TRUCK_YAW, lift:.02 },
   truckBoard:{ key:'run-club:truck-board', kind:'sandwich-board', x:truck[0]-TRUCK_BOARD[1], z:truck[1]+TRUCK_BOARD[0], yaw:TRUCK_YAW, lift:.02, size:[.62,.92,.43] },
@@ -75,6 +76,7 @@ function buildProps(group, ground, pieces, items) {
   }).catch(err=>console.warn('Marina Run Club coffee truck',err));
   const geom = mergeGeometries(boxes);boxes.forEach(g=>g.dispose());
   const mesh=new T.Mesh(geom,mat);mesh.castShadow=mesh.receiveShadow=true;group.add(mesh);
+  mesh.name='run club towel and bottles';
   function label(text,width,height,px,py,pz,angle=0,background='#493627',font='bold italic 78px Georgia') {
     const canvas=document.createElement('canvas'); canvas.width=512;canvas.height=128;
     const c=canvas.getContext('2d');c.fillStyle=background;c.fillRect(0,0,512,128);
@@ -100,8 +102,8 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
   // What the player's car does to them is promenade/tumble.mjs: a fall, or a step aside.
   const people=positions.map((p,i)=>({id:761000+i,x:p.x,z:p.z,v:0,type:'walker',knockable:true,
     y:ground(p.x,p.z)+.05,heading:p.leading?Math.PI/2:-Math.atan2(p.x-bench[0],p.z-bench[1])}));
-  const obstacles=[];
-  for(const dz of [-.7,0,.7])obstacles.push({x:bench[0],z:bench[1]+dz,r:.35});
+  // (the bench is the street furniture kit's, and a car knocks it away: a second, fixed one here stopped a car dead)
+  const benchGone=()=>!!knocks?.pose(BENCH_KEY);
   const items=Object.fromEntries(Object.entries(loose).map(([name,it])=>[name,{...it,y:ground(it.x,it.z)+it.lift}]));
   const movable=Object.values(items), pieces=createPieceView(group,'Marina Run Club loose things');
   knocks?.add({near:(p,reach)=>movable.filter(it=>Math.abs(it.x-p.x)<reach+4&&Math.abs(it.z-p.z)<reach+4)});
@@ -113,7 +115,7 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
     const yaw=Math.atan2(2*(qx*qz+qw*qy),1-2*(qx*qx+qy*qy));
     return footprint(pose?.x??it.x,pose?.z??it.z,yaw,it.size??weightOf(it.kind).size).map(c=>({...c,...(knocks?{knock:it.key}:{})}));
   });
-  let loaded=false,attempt=0,clock=0,props=false;
+  let loaded=false,attempt=0,clock=0,props=false,towel=null;
   return {
     update(dt,camera) {
       social.update(dt,camera);
@@ -122,6 +124,7 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
       if(!group.visible)return;
       if(!props){buildProps(group,ground,pieces,items);props=true;}
       pieces.update(knocks??{pose:()=>null});
+      const gone=benchGone();(towel??=group.getObjectByName('run club towel and bottles')).visible=!gone;
       if(!loaded && clock>=attempt){
         loaded=true;attempt=clock+15;
         Promise.all([...new Set(positions.map(p=>p.outfit))].map(async id=>{
@@ -149,11 +152,11 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
         a.mixer.update(dt);
         // (the leader comes down off the bench)
         const off=Math.min(1,Math.hypot(w.x-(a.homeX??=w.x),w.z-(a.homeZ??=w.z))/.4);
-        a.anchor.position.set(w.x,ground(w.x,w.z)+.05+a.stage*(1-off),w.z);a.anchor.rotation.y=-w.heading;
+        a.anchor.position.set(w.x,ground(w.x,w.z)+.05+(gone?0:a.stage)*(1-off),w.z);a.anchor.rotation.y=-w.heading;
         if(down)a.body.pose(a.model,w);
       }
     },
-    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...obstacles,...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),
+    nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...people.filter(w=>Math.hypot(p.x-w.x,p.z-w.z)<8).map(w=>({x:w.x,z:w.z,r:.33,person:true})),...contacts(),...social.nearby(p)]:social.nearby(p),
     people:()=>group.visible&&actors.length?people.concat(social.people()):social.people(),
     info:()=>({runners:actors.length?actors.length-1:0, leader:actors.length>0,visible:group.visible,social:social.info()})
   };
