@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createMoves, stepMoves, settleMoves, moveText, moveRows, photoFinish, SLING, SPINOUT, PASS, AIR, BURN } from './moves.mjs';
+import { createMoves, stepMoves, settleMoves, moveText, photoFinish, SLING, SPINOUT, PASS, AIR, BURN } from './moves.mjs';
 
 const DT = 1 / 60;
 const base = { sinceGo: 20, wake: null, speed: 40, grounded: true, upright: true, crash: 0, order: ['race:dax', 'player', 'race:juno'], spun: [], boost: { fired: null, firing: false } };
@@ -78,13 +78,11 @@ test('a reset drops what was half done and keeps what was paid', () => {
   assert.equal(run(60, () => ({}), m, r.tick).events.length, 0);
 });
 
-test('the words are short, and the card row leaves out what did not happen', () => {
+test('the words are short', () => {
   assert.equal(moveText({ type: 'spinout', units: 25 }, 'Juno'), 'You spun Juno · NOS +25');
   assert.equal(moveText({ type: 'pass', units: 0, place: 3 }, 'Juno'), 'Passed Juno · 3rd');
   assert.equal(moveText({ type: 'pass', units: 0, place: 1 }, 'Dax'), 'You lead the race');
   assert.equal(moveText({ type: 'air', units: 8, seconds: 1.21 }), 'Big air 1.2 s · NOS +8');
-  assert.deepEqual(moveRows(createMoves().stats), []);
-  assert.deepEqual(moveRows({ slings: 1, spinouts: 2, passes: 3, air: 1.2, burns: 0 }), [['Moves', '2 spinouts · 3 passes · 1 slingshot · 1.2 s air']]);
 });
 
 test('a photo finish is the nearest car within the time, ahead or behind', () => {

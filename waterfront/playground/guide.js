@@ -1,94 +1,35 @@
-// The waypoint in the world: a band of chevrons on the road along the way (they run toward the waypoint), and a
-// light column with a ring where it ends. Purple: no other marker in the game is (fares are green and gold, the
-// playground's own kinds have their colours).
+// The waypoint in the world: a light column with a ring where the player wants to go, seen over the roofs. Nothing on the road
+// leads there: one arrow at the top of the screen points straight at it (../goal-arrow.mjs). Purple: no other marker in the
+// game is (fares are green and gold, the playground's own kinds have their colours).
 import * as T from 'three';
 import { AIR_LITE } from '../air-perf/lite.js';
 import { beamGeometry, createBeam, updateBeam } from '../light-beam.js';
 
-const COLOUR = '#a56bff', STEP = 3, HALF = 1.15, AHEAD = 420, COLUMN_H = 80;
+const COLOUR = '#a56bff', COLUMN_H = 80;
 
-function chevrons() {
-  const c = document.createElement('canvas');
-  c.width = 64; c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = 'rgba(165,107,255,.34)'; g.fillRect(0, 0, 64, 128);
-  g.fillStyle = '#f1e6ff';
-  // (v runs along the way: the point of each chevron is toward the waypoint)
-  for (const y of [0, 64]) { g.beginPath(); g.moveTo(6, y + 40); g.lineTo(32, y + 8); g.lineTo(58, y + 40); g.lineTo(58, y + 58); g.lineTo(32, y + 26); g.lineTo(6, y + 58); g.closePath(); g.fill(); }
-  const tex = new T.CanvasTexture(c);
-  tex.colorSpace = T.SRGBColorSpace; tex.wrapT = T.RepeatWrapping; tex.anisotropy = 4;
-  return tex;
-}
-
-export function createRouteGuide(scene, ground) {
+export function createGoalColumn(scene, ground) {
   const root = new T.Group();
   root.name = 'playground-waypoint';
   root.visible = false;
   scene.add(root);
-  const tex = chevrons();
-  const bandMat = new T.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  let band = null, samples = [];
-  const end = new T.Group();
   const beam = createBeam(beamGeometry(COLUMN_H), COLOUR);
   const ring = new T.Mesh(new T.RingGeometry(4.2, 5.4, 48).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: COLOUR, transparent: true, opacity: 0.85, depthWrite: false, blending: T.AdditiveBlending, side: T.DoubleSide, fog: false, forceSinglePass: AIR_LITE }));
   ring.position.y = 0.15; ring.renderOrder = 5;
-  end.add(beam, ring);
-  root.add(end);
-  let clock = 0;
+  root.add(beam, ring);
+  let clock = 0, placed = false;
 
-  function clear() {
-    if (band) { root.remove(band); band.geometry.dispose(); band = null; }
-    samples = [];
-    root.visible = false;
-  }
-
-  /** The way: `route` { points, cum, length } from waypoint.mjs, ending at `at` { x, z }. */
-  function set(route, at) {
-    clear();
-    const { points, cum, length } = route, pos = [], uv = [], idx = [];
-    let seg = 1;
-    for (let s = 0; ; s = Math.min(length, s + STEP)) {
-      while (seg < points.length - 1 && cum[seg] < s) seg++;
-      const a = points[seg - 1], b = points[seg], l = cum[seg] - cum[seg - 1] || 1, t = (s - cum[seg - 1]) / l;
-      const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, tx = (b[0] - a[0]) / l, tz = (b[1] - a[1]) / l;
-      samples.push({ s, x, z, tx, tz });
-      if (s >= length) break;
-    }
-    // (corners: the band's sides follow the mean of the directions before and after, so it does not pinch)
-    for (let i = 0; i < samples.length; i++) {
-      const p = samples[i], q = samples[Math.min(samples.length - 1, i + 1)], o = samples[Math.max(0, i - 1)];
-      let tx = q.x - o.x, tz = q.z - o.z; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-      const y = ground(p.x, p.z) + 0.2;
-      pos.push(p.x + tz * HALF, y, p.z - tx * HALF, p.x - tz * HALF, y, p.z + tx * HALF);
-      uv.push(0, p.s / 7, 1, p.s / 7);
-      if (i) { const n = i * 2; idx.push(n - 2, n - 1, n, n - 1, n + 1, n); }
-    }
-    const geo = new T.BufferGeometry();
-    geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    band = new T.Mesh(geo, bandMat);
-    band.renderOrder = 4; band.frustumCulled = false;
-    root.add(band);
-    end.position.set(at.x, ground(at.x, at.z), at.z);
-    root.visible = true;
-  }
-
-  /** Each frame: `s` the car's metre along the way; `eye` the camera; `shown` false hides it (a run, a race, a fare); `from`: the band begins so far ahead [m]. */
-  function update(dt, s, eye, shown = true, from = 0) {
+  /** `at` { x, z }: where the column stands. */
+  function set(at) { root.position.set(at.x, ground(at.x, at.z), at.z); placed = true; }
+  function clear() { placed = root.visible = false; }
+  /** Each frame: `eye` the camera; `shown` false hides it (a run, a race, a fare). */
+  function update(dt, eye, shown = true) {
     clock += dt;
-    root.visible = shown && Boolean(band);
+    root.visible = shown && placed;
     if (!root.visible) return;
-    // (only the stretch from just before the car to a few blocks ahead is drawn: beside the car, close to the camera, it was a
-    // purple field over half the street)
-    const first = Math.min(samples.length - 1, Math.floor((s + from) / STEP)), last = Math.min(samples.length - 1, Math.ceil((s + AHEAD) / STEP));
-    band.geometry.setDrawRange(first * 6, Math.max(0, last - first) * 6);
-    tex.offset.y = -(clock * 0.9) % 1;
-    bandMat.opacity = 0.8 + 0.12 * Math.sin(clock * 3);
-    updateBeam(beam, end.position.distanceTo(eye));
+    updateBeam(beam, root.position.distanceTo(eye));
     ring.material.opacity = 0.6 + 0.3 * Math.sin(clock * 4);
   }
 
-  return { set, clear, update, root, info: () => ({ shown: root.visible, samples: samples.length, drawn: band ? band.geometry.drawRange.count / 6 : 0 }) };
+  return { set, clear, update, root, info: () => ({ shown: root.visible }) };
 }
