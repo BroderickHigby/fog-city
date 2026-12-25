@@ -18,7 +18,7 @@ import * as T from 'three';
 import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
-import { bindStartMenu, fillControlGuide } from './start-menu.js';
+import { bindStartMenu, fillControlGuide, gunControlsAvailable } from './start-menu.js';
 import { withKey } from './key-names.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
@@ -220,7 +220,6 @@ import { createInstruments } from './instruments.js';
 import { southWalks } from './promenade/places.mjs';
 import { firstPeople } from './promenade/warm-people.mjs';
 import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
-import { inApp } from './online-safety/accounts.mjs';
 import { createCrowdRobots, createGunplay } from './robot-uprising/index.js';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
 import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
@@ -345,7 +344,8 @@ addEventListener('unhandledrejection', (event) => {
   errorsReported++;
   try { track('js_error', failureReport('unhandled_rejection', event.reason, { stage: lastLoadMark() })); } catch { /* never throws */ }
 });
-fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab') ?? ownCar)));
+const gunControls = gunControlsAvailable(params);
+fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab') ?? ownCar)), gunControls);
 async function start() {
   const low = params.get('quality') === 'low';
   const budget = browserFrame(onlineStartMs, pageQuality, navigator);
@@ -746,7 +746,7 @@ async function start() {
   }
   const startupFocus = flightStart ?? surveyViewer ?? car;
   // Pull a gun and the people around turn into robots (robot-uprising/): with a mouse, keys or a controller, on the website; ?guns=0 turns it off.
-  const crowdRobots = params.get('guns') !== '0' && !inApp() && !matchMedia('(pointer: coarse)').matches ? createCrowdRobots() : null;
+  const crowdRobots = gunControls ? createCrowdRobots() : null;
   const transportViews = Promise.all([
     createTrafficView(scene, traffic, vehicleSurface),
     createParkedView(scene, parked, vehicleSurface),
@@ -1744,7 +1744,7 @@ async function start() {
     if (open) {
       touch.clear();
       updateStreetView();
-      fillControlGuide($('pause-keys'), Boolean(tuneNow()));
+      fillControlGuide($('pause-keys'), Boolean(tuneNow()), gunControls);
     }
     const was = !$('options').hidden;
     $('options').hidden = !open;
