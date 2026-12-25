@@ -169,7 +169,7 @@ export function createGunplay(o) {
         // (one that has its hands on him stands beside the line of the sight, over the shoulder: the gun finds it)
         ?? pickBearing(list, w, aim.yaw, { range: POINT_BLANK, cone: .95, clear: seen })
         // (nobody but robots draws the sight; somebody it stands right on is hit all the same)
-        ?? pickTarget(walkers(w, shotOf(gun, kind).range), eye, dir, { range: shotOf(gun, kind).range + behind, cone: .004, clear: seen });
+        ?? pickTarget(walkers(w, shotOf(gun, kind).range), eye, dir, { range: shotOf(gun, kind).range + behind, cone: aim.pad ? .04 : .012, clear: seen });
     }
     // (both hands on the keys: whoever is nearest in front; with a mouse or stick: what it points at)
     const free = aim.idle > 1.6, yaw = free ? me.heading : Math.atan2(dir.x, -dir.z);
@@ -533,6 +533,8 @@ export function createGunplay(o) {
       night(s = null) { if (s === null) return !nightWaits() && beginNight(night, 'map'); night.played = night.due - s; return true; },
       /** Everybody on the street whom a shot can meet now. */
       people() { const at = o.walker() ?? o.car(); return walkers(at, TUNE.reach).map(({ id, x, y, z }) => ({ id, x, y, z, feet: Math.hypot(x - at.x, z - at.z) * 3.281 })).sort((a, b) => a.feet - b.feet); },
+      /** The sight on a point, from where the eye is over his shoulder. */
+      lookAt(x, y, z) { for (let i = 0; i < 4; i++) { shoulder(); aim.yaw = Math.atan2(x - eye.x, -(z - eye.z)); aim.pitch = Math.atan2(y - eye.y, Math.hypot(x - eye.x, z - eye.z)); aim.idle = 0; } },
       /** One robot put at a place, whole again. */
       move(id, x, z) { const r = state.robots.get(id); if (r) { r.x = x; r.z = z; r.vx = r.vz = 0; r.probe = 0; if (r.phase !== 'down') { r.phase = 'hunt'; r.t = 0; } } },
       /** A hit on one part of one robot, from in front of it. */
