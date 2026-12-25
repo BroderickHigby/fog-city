@@ -21,8 +21,8 @@ function placesOver(streets) {
 }
 
 /** In the page: the plants around the car as [name, x, z], and what a ray from above meets first on each probe. */
-async function look({ reach, probes }) {
-  const W = window.__waterfront, { scene } = window.__fcFrameTest, c = W.info().car, plants = [], solid = [];
+async function look({ reach, near, probes }) {
+  const W = window.__waterfront, { scene } = window.__fcFrameTest, c = W.info().car, plants = [], solid = [], merged = new Map();
   const PLANT = /\b(tree|trees|bark|trunk|palm|broadleaf|cypress|pine|shrub|shrubs|hedge|eucalypt|conifer|grove|planter|bush|redwood|agave|succulent)|tree-card|foliage/i;
   const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
   const nameOf = (o) => { const path = []; for (let p = o; p && p !== scene; p = p.parent) path.unshift((p.name || p.type).replace(/ \(.*\)/, '')); return path.join('/'); }; // (a group's list in brackets says nothing about one mesh)
@@ -31,7 +31,20 @@ async function look({ reach, probes }) {
   scene.traverse((o) => {
     if (!o.isMesh || !o.geometry?.attributes?.position || !shown(o)) return;
     const material = Array.isArray(o.material) ? o.material[0] : o.material, name = nameOf(o) + ' <' + (material?.name ?? '') + '>';
-    if (!o.isInstancedMesh) { if (!o.isBatchedMesh && !o.geometry.attributes.roadDepth && o.name !== 'far' && material?.colorWrite !== false) solid.push(o); return; }
+    if (!o.isInstancedMesh) {
+      // (several plants baked into one shape: its corners, one for each half meter)
+      if (PLANT.test(name) && !o.isBatchedMesh && !o.isSkinnedMesh) {
+        const at = o.geometry.attributes.position, v = new scene.position.constructor();
+        for (let i = 0; i < at.count; i++) {
+          v.fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
+          if (Math.hypot(v.x - c.x, v.z - c.z) > near) continue;
+          const key = `${Math.round(v.x * 2)},${Math.round(v.z * 2)},${Math.round(v.y)}`;
+          if (!merged.has(key)) merged.set(key, [name, v.x, v.z, v.y]);
+        }
+      }
+      if (!o.isBatchedMesh && !o.geometry.attributes.roadDepth && o.name !== 'far' && material?.colorWrite !== false) solid.push(o);
+      return;
+    }
     if (!PLANT.test(name)) return;
     for (let i = 0; i < o.count; i++) {
       o.getMatrixAt(i, m); w.multiplyMatrices(o.matrixWorld, m);
@@ -43,7 +56,7 @@ async function look({ reach, probes }) {
   const T = await import(/* @vite-ignore */ three), ray = new T.Raycaster(), down = new T.Vector3(0, -1, 0);
   ray.camera = new T.PerspectiveCamera(); ray.far = 2.6;
   const tops = probes.map(([x, z]) => { ray.set(new T.Vector3(x, W.surfaceProbe([[x, z]])[0][0] + 1.6, z), down); const hit = ray.intersectObjects(solid, false)[0]; return hit ? hit.object.name || hit.object.parent?.name || '?' : ''; });
-  return { plants, tops };
+  return { plants, tops, merged: [...merged.values()] };
 }
 
 const city = loadCity(), streets = streetsOf(city.roads), depth = createRoadDepth(city.roads);
@@ -76,7 +89,10 @@ for (const [n, p] of places.entries()) {
       if (Math.hypot(x - p.x, z - p.z) < LAWN) probes.push([x, z]);
     }
   }
-  const { plants, tops } = await page.evaluate(look, { reach: REACH, probes }), rows = [];
+  const { plants, tops, merged } = await page.evaluate(look, { reach: REACH, near: LAWN, probes }), rows = [];
+  // A merged plant counts where it stands low over a lane: a crown above the traffic does not.
+  const over = merged.filter(([, x, z]) => depth(x, z) > INSIDE), ground = await page.evaluate((q) => q.map((p) => window.__waterfront.surfaceProbe([p])[0][0]), over.map(([, x, z]) => [x, z]));
+  over.forEach(([name, x, z, y], i) => { if (y > ground[i] + 0.2 && y < ground[i] + 1.8) rows.push({ kind: 'plant', name, x, z, in: depth(x, z) }); });
   for (const [name, x, z] of plants) { const d = depth(x, z); if (d > INSIDE) rows.push({ kind: 'plant', name, x, z, in: d }); }
   tops.forEach((name, i) => { if (/lawn|grass|turf|garden|meadow/i.test(name)) rows.push({ kind: 'lawn', name, x: probes[i][0], z: probes[i][1], in: depth(...probes[i]) }); });
   seen += plants.length;
