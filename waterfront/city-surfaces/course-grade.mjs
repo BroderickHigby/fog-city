@@ -157,25 +157,42 @@ export const SPARE = Object.freeze({ edge: 2 });
  * height on the hill beside it, and a street that runs there would fold across its lanes (road-folds.mjs).
  */
 export function otherStreets(roads, route, margin) {
-  const own = new Set(route.streets.map((s) => s.id)), CELL = 50, cells = new Map();
+  // The city's streets lie in blocks of 500 m; the pieces of street in a cell of 50 m are looked up when somebody first
+  // asks there: a course asks in a few hundred of the city's twenty thousand cells.
+  const own = new Set(route.streets.map((s) => s.id)), CELL = 50, BLOCK = 10, blocks = new Map(), cells = new Map();
+  const cell = (v) => Math.floor(v / CELL), block = (c) => Math.floor(c / BLOCK), key = (a, b) => (a + 4096) * 8192 + b + 4096;
   for (const e of roads.edges) {
     if (own.has(e.id) || e.pedestrian || e.tunnel || e.bridge) continue;
     const r = e.widthM / 2 + margin;
-    for (let i = 1; i < e.points.length; i++) {
-      const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], seg = [ax, az, bx - ax, bz - az, r];
-      for (let cx = Math.floor((Math.min(ax, bx) - r) / CELL); cx <= Math.floor((Math.max(ax, bx) + r) / CELL); cx++) {
-        for (let cz = Math.floor((Math.min(az, bz) - r) / CELL); cz <= Math.floor((Math.max(az, bz) + r) / CELL); cz++) {
-          const key = cx + ',' + cz;
-          if (!cells.has(key)) cells.set(key, []);
-          cells.get(key).push(seg);
-        }
-      }
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const [x, z] of e.points) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+    for (let bx = block(cell(x0 - r)); bx <= block(cell(x1 + r)); bx++) for (let bz = block(cell(z0 - r)); bz <= block(cell(z1 + r)); bz++) {
+      const list = blocks.get(key(bx, bz));
+      if (list) list.push(e); else blocks.set(key(bx, bz), [e]);
     }
   }
-  return (x, z) => (cells.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)) ?? []).some(([ax, az, dx, dz, r]) => {
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-    return Math.hypot(x - ax - dx * t, z - az - dz * t) < r;
-  });
+  const piecesIn = (cx, cz) => {
+    const pieces = [];
+    for (const e of blocks.get(key(block(cx), block(cz))) ?? []) {
+      const r = e.widthM / 2 + margin;
+      for (let i = 1; i < e.points.length; i++) {
+        const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i];
+        if (cx < cell(Math.min(ax, bx) - r) || cx > cell(Math.max(ax, bx) + r) || cz < cell(Math.min(az, bz) - r) || cz > cell(Math.max(az, bz) + r)) continue;
+        pieces.push([ax, az, bx - ax, bz - az, r]);
+      }
+    }
+    return pieces;
+  };
+  return (x, z) => {
+    const cx = cell(x), cz = cell(z), k = key(cx, cz);
+    let pieces = cells.get(k);
+    if (!pieces) cells.set(k, pieces = piecesIn(cx, cz));
+    for (const [ax, az, dx, dz, r] of pieces) {
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < r) return true;
+    }
+    return false;
+  };
 }
 
 /**

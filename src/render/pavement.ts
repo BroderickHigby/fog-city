@@ -31,10 +31,14 @@ function bounds(points: readonly Point[]): Bounds {
 }
 
 function onSegment(a: Point, b: Point, p: Point): boolean {
-  const tolerance = EPSILON * Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]));
-  return Math.abs(cross(a, b, p)) <= tolerance && p[0] >= Math.min(a[0], b[0]) - EPSILON && p[0] <= Math.max(a[0], b[0]) + EPSILON &&
-    p[1] >= Math.min(a[1], b[1]) - EPSILON && p[1] <= Math.max(a[1], b[1]) + EPSILON;
+  // (the box first: it answers for nearly every point, and the length is the slow part)
+  return p[0] >= Math.min(a[0], b[0]) - EPSILON && p[0] <= Math.max(a[0], b[0]) + EPSILON &&
+    p[1] >= Math.min(a[1], b[1]) - EPSILON && p[1] <= Math.max(a[1], b[1]) + EPSILON &&
+    Math.abs(cross(a, b, p)) <= EPSILON * Math.max(1, Math.hypot(b[0] - a[0], b[1] - a[1]));
 }
+
+/** Is the point in the box, or within the rounding of onSegment of it? Nothing outside can be in or on the shape in it. */
+const inBox = (p: Point, b: Bounds): boolean => p[0] >= b[0] - EPSILON && p[0] <= b[2] + EPSILON && p[1] >= b[1] - EPSILON && p[1] <= b[3] + EPSILON;
 
 function segmentsIntersect(a: Point, b: Point, c: Point, d: Point): boolean {
   const abC = cross(a, b, c), abD = cross(a, b, d), cdA = cross(c, d, a), cdB = cross(c, d, b);
@@ -99,17 +103,17 @@ class IndexedPavement implements PavementMask {
     // Point queries dominate park-vertex tinting; avoid constructing a candidate Set
     // and arrays for every vertex. Polygon buckets already include their boundaries.
     for (const polygon of this.buckets.get(key(Math.floor(x / CELL_M), Math.floor(z / CELL_M))) ?? []) {
-      if (inPolygon(p, polygon.points)) return true;
+      if (inBox(p, polygon.bounds) && inPolygon(p, polygon.points)) return true;
     }
-    for (const polygon of this.large) if (inPolygon(p, polygon.points)) return true;
+    for (const polygon of this.large) if (inBox(p, polygon.bounds) && inPolygon(p, polygon.points)) return true;
     return false;
   }
 
   intersectsTriangle(a: Point, b: Point, c: Point): boolean {
     if (!finite(a) || !finite(b) || !finite(c)) return false;
-    const triangle = [a, b, c] as const;
-    for (const polygon of this.candidates(bounds(triangle))) {
-      if (triangle.some(p => inPolygon(p, polygon.points)) || polygon.points.some(p => inTriangle(p, a, b, c))) return true;
+    const triangle = [a, b, c] as const, box = bounds(triangle);
+    for (const polygon of this.candidates(box)) {
+      if (triangle.some(p => inBox(p, polygon.bounds) && inPolygon(p, polygon.points)) || polygon.points.some(p => inBox(p, box) && inTriangle(p, a, b, c))) return true;
       for (let i = 0; i < polygon.points.length; i++) {
         const p = polygon.points[i]!, q = polygon.points[(i + 1) % polygon.points.length]!;
         if (segmentsIntersect(a, b, p, q) || segmentsIntersect(b, c, p, q) || segmentsIntersect(c, a, p, q)) return true;

@@ -41,7 +41,9 @@ export function gradeBenchTile(tile) {
   const delta = correction(tile.tileId);
   // (a tile that already has a finer lattice keeps it, when the correction fits on it)
   const spacing = Math.min(BENCH_M, ground.cellSizeM);
-  const { field, changed } = refineStreetField(ground, (x, z, base) => ({ y: base + heightOnField(delta, x, z) }), spacing);
+  // (on the correction's own lattice each node has its number in the table)
+  const { field, changed } = refineStreetField(ground, spacing === BENCH_M ? (x, z, base, i, k) => ({ y: base + delta.heights[k * NODES + i] })
+    : (x, z, base) => ({ y: base + heightOnField(delta, x, z) }), spacing);
   sources.set(field, { original: ground, changed });
   return { ...tile, ground: field };
 }

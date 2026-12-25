@@ -605,16 +605,15 @@ const leadsOn = (exits, exit, dead) => (exits.get(exit.to) ?? []).some((on) => o
 // The exits that lead nowhere: onto a blocked street, or to a node with no way on but back (a cul-de-sac, the
 // edge of the map), and every exit that leads only to those.
 export function deadExits(exits, blocked) {
-  const dead = new Set();
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const list of exits.values()) for (const exit of list) {
-      if (dead.has(exit)) continue;
-      if (!blocked.has(exit.edge.id) && leadsOn(exits, exit, dead)) continue;
-      dead.add(exit);
-      changed = true;
-    }
+  const dead = new Set(), into = new Map(), ask = [];
+  // An exit is asked about once, and again only when a way on from its far end has turned out dead.
+  const add = (exit) => { dead.add(exit); ask.push(exit); };
+  for (const list of exits.values()) for (const exit of list) {
+    if (!into.has(exit.to)) into.set(exit.to, []);
+    into.get(exit.to).push(exit);
+    if (blocked.has(exit.edge.id) || !leadsOn(exits, exit, dead)) add(exit);
   }
+  while (ask.length) for (const exit of into.get(ask.pop().from) ?? []) if (!dead.has(exit) && !leadsOn(exits, exit, dead)) add(exit);
   return dead;
 }
 /**
