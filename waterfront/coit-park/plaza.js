@@ -18,7 +18,6 @@ import {tyreSupport} from '../kerb-physics.mjs';
 import {fleetDrawLift} from '../vehicle-ground.mjs';
 import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {parkCars} from '../marina-landmarks/cars.js';
-import {standingCrowd} from '../park-life/near-crowd.js';
 import {personParts, CLOTHES, SKIN} from '../cable-car/model.js';
 import {coitPoint, STATUE} from './stair.mjs';
 import {addTowerDetail} from './tower-detail.js';
@@ -385,7 +384,6 @@ export function addCoitPlaza(scene, ground, options = {}) {
     scene.add(state.mesh);
     state.visitors = people(visitors(ground), ground);
     scene.add(state.visitors);
-    standingCrowd(scene, 'Coit Tower visitors near', visitors(ground).map((v, i) => ({x: v.x, y: v.y ?? ground(v.x, v.z), z: v.z, heading: v.yaw, seed: 41000 + i * 977})), TOWER, state.visitors);
     if (options.cars !== false && (typeof document !== 'undefined' || options.loadVehicle)) {
       const group = new T.Group();
       group.name = 'Coit Tower parked cars';

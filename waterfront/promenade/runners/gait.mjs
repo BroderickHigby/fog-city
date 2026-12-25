@@ -47,22 +47,11 @@ export const JOG={
 
 function hash01(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h>>>13),0xc2b2ae35);return ((h^(h>>>16))>>>0)/4294967296;}
 
-/** The people of one track, in their own order: sorted once a tick, for all joggers of the route together. */
-function onTrack(state,track){
-  const c=state.byTrack??={tick:-1,lists:[]};
-  if(c.tick!==state.tick){
-    c.tick=state.tick;
-    for(const l of c.lists)if(l)l.length=0;
-    for(const o of state.people)if(o.track>=0)(c.lists[o.track]??=[]).push(o);
-  }
-  return c.lists[track]??[];
-}
-
 /** The people around a jogger on its own track, as {along, u, vo, dog} (along its direction; vo its closing pace). */
 export function jogNeighbours(state,w,track,out=[]){
   out.length=0;
   const lo=w.s-(w.dir>0?2:JOG.look),hi=w.s+(w.dir>0?JOG.look:2);
-  for(const o of onTrack(state,w.track)){
+  for(const o of state.people){
     if(o===w||o.track!==w.track||o.onFare||o.s<lo||o.s>hi)continue;
     if(o.mode==='cross'||o.dodge)continue; // off the strip's line: the short-range check (blocked) sees them
     const along=(o.s-w.s)*w.dir;
