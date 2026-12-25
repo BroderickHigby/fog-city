@@ -107,7 +107,8 @@ test('the service brake retains steering and grip, and a released parking brake 
   }
   const start={...makeCar(0,0,0),speed:20};
   const braking=scenario(start,30,1,0,1,true);
-  assert.ok(braking.grip===1 && braking.heading>.4 && Math.abs(braking.lateral)<1, JSON.stringify(braking));
+  // (2026-12-25: brake and steer together turn the car in, so it turns twice as far here; the slide is held as an angle, under 6.5 degrees)
+  assert.ok(braking.grip===1 && braking.heading>.9 && Math.abs(braking.lateral/braking.speed)<.11, JSON.stringify(braking));
   const sliding=scenario(start,30,1,0,1,false);
   assert.ok(sliding.grip===0 && Math.abs(sliding.lateral)>3);
   const recovered=scenario(sliding,60,.72,.56,0,true);
