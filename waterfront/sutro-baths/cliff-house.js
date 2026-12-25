@@ -250,7 +250,7 @@ export function buildCliffHouse(root,boards,low) {
   course(0,0,1.42,1.5,27.86,.21,ridge);
   for(const s of turns) for(const t of turns) {
     const x=s*4.86,z=t*5.15;
-    taper(wood,x,17.19,z,1.24,7.12,1.24,8,1);
+    shell.kit.taper(wood,x,17.19,z,1.24,7.12,1.24,8,1);
     spire(x,z,20.28,1.74,3.54);
     beam(ridge,[s*5.49,20.6,t*5.77],[s*1.33,27.82,t*1.4],.15);
   }
