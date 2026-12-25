@@ -17,7 +17,14 @@ function placesOver(streets) {
   let left = streets.flatMap((e) => e.points.slice(1).map(([x, z], i) => ({ x: (x + e.points[i][0]) / 2, z: (z + e.points[i][1]) / 2, h: Math.atan2(x - e.points[i][0], e.points[i][1] - z), name: e.name })));
   const out = [], near = (p, q) => Math.hypot(p.x - q.x, p.z - q.z) < REACH;
   while (left.length) { const p = left[0]; out.push(p); left = left.filter((q) => !near(p, q)); }
-  return out;
+  // From each to the nearest one that is left: much of the city around it is loaded already.
+  const path = [out.shift()];
+  while (out.length) {
+    const at = path.at(-1); let best = 0;
+    out.forEach((q, i) => { if (Math.hypot(q.x - at.x, q.z - at.z) < Math.hypot(out[best].x - at.x, out[best].z - at.z)) best = i; });
+    path.push(out.splice(best, 1)[0]);
+  }
+  return path;
 }
 
 /** In the page: the plants around the car as [name, x, z], and what a ray from above meets first on each probe. */
