@@ -51,9 +51,10 @@ export async function jumpThere(s, id) {
   const before = s.last.car;
   await s.quiet('moved', 5);
   await s.click('#pg-map .sel button.jump');
-  const v = await s.until('the cab at the start', (v) => !pg(v).mapOpen && Math.hypot(v.car.x - before.x, v.car.z - before.z) > 1, { sim: 5, wall: 30,
+  // (a picture covers the game until the streets there are built, 53 s at most: playground/hop.mjs. The brakes hold for as long)
+  await s.until('the cab at the start', (v) => !pg(v).mapOpen && Math.hypot(v.car.x - before.x, v.car.z - before.z) > 1, { sim: 60, wall: 90,
     fail: (v) => (pg(v).toast && /first|No clear/i.test(pg(v).toast) ? `"Jump there" was refused: ${pg(v).toast}` : null) });
-  return v;
+  return s.until('the picture over the jump to go', (v) => !pg(v).hopping, { sim: 60, wall: 90 });
 }
 
 /** The thing's own start, read from the playground's list (for the line the bot drives). */
