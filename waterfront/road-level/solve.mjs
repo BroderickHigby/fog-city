@@ -80,8 +80,26 @@ function level(all, base, keep, driven, settled) {
     });
     out.set(r.e.id, { half: r.half, points, held, kept, mid, a: r.e.a, b: r.e.b });
   }
+  underCrests(out);
   settle(out);
   return out;
+}
+
+// Where a street crosses a kept crest, it lies as the crest does there: on the level road before a lip, not on the hill's mean slope,
+// which would pull the lip down.
+function underCrests(out) {
+  const slopes = new Map();
+  for (const { points: q, kept, a, b } of out.values()) for (const [node, i, k] of [[a, 0, 1], [b, q.length - 1, q.length - 2]]) {
+    if (kept[i] < CREST_KEPT || kept[k] < CREST_KEPT) continue;
+    const dx = q[k][0] - q[i][0], dz = q[k][1] - q[i][1], l = Math.hypot(dx, dz) || 1, g = (q[k][2] - q[i][2]) / l;
+    slopes.set(node, [...slopes.get(node) ?? [], [g * dx / l, g * dz / l]]);
+  }
+  for (const { points: q, held, kept } of out.values()) for (const h of held) {
+    const s = slopes.get(h.node); if (!s || kept[h.i]) continue;
+    const gx = s.reduce((n, v) => n + v[0], 0) / s.length, gz = s.reduce((n, v) => n + v[1], 0) / s.length;
+    const u = q[Math.max(0, h.i - 1)], v = q[Math.min(q.length - 1, h.i + 1)], w = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1;
+    q[h.i][3] = gx * (v[1] - u[1]) / w - gz * (v[0] - u[0]) / w;
+  }
 }
 
 // Inside a sharp bend on a hill the curb climbs in a few metres what the street climbs in ten, so the lanes there

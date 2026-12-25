@@ -22,9 +22,10 @@ import { LOTS, SITES } from '../harbor-grade/sites.mjs';
 
 const AUTHORED = .02, NEAR = 7.5; // metres the place moved the ground, and how near that must be
 const PAST = 60, ASIDE = 5; // metres of street past a crest, and beside its line
-const SHARPER = { california: 1, franklin: .5, hyde: .8, 'jump-steiner': .5 }; // (a car only just clears these)
-const HILL_RACES = ['california', 'fillmore', 'divisadero'], FRANKLIN = 887; // (California St's race metre at Franklin St)
+const SHARPER = { california: 1, franklin: 3, hyde: .8, 'jump-steiner': .5 }; // (a car only just clears these)
+const HILL_RACES = ['california', 'fillmore', 'divisadero', 'market'], FRANKLIN = 887; // (California St's race metre at Franklin St)
 const LIP = 12;                  // metres on each side of it
+const ENTRY = 24;                 // metres before Franklin St's: the level road there starts as sharply as the hill's did
 const AS_IS = { 'jump-pierce': [-66, -44] }; // metres from the crest: the step in the hill that this car leaves from
 /** Ground beside the streets that stays: steep blocks without a street that a car flies down: the ground there stays, though streets on both sides move. */
 export const GAPS = [{ half: 5.5, own: false, points: [[-2507, -788.8], [-2498, -790], [-2489, -791.2], [-2480, -792.4], [-2473, -793.4]] }]; // Chestnut St above Culebra Ter
@@ -59,7 +60,7 @@ export function keeps(world, roads) {
   // (the hill races of 2026-12-25: California, Fillmore and Divisadero Streets throw a car at their crossings)
   for (const c of [...COURSES, ...START_COURSES].filter(c => HILL_RACES.includes(c.id)).map(c => buildCourse(roads, c))) {
     const route = c.route.lap ?? c.route;
-    if (c.id === 'california') along(route, FRANKLIN - LIP, FRANKLIN + LIP, CREST_KEPT + SHARPER.franklin);
+    if (c.id === 'california') along(route, FRANKLIN - ENTRY, FRANKLIN + LIP, CREST_KEPT + SHARPER.franklin);
     along(route, c.grade?.from ?? 0, c.grade?.to ?? c.route.length);
   }
   // (sharper only at the lip itself: elsewhere the street's own bumps would grow with it)
