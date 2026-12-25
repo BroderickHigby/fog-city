@@ -1045,7 +1045,8 @@ async function start() {
     plainRig = next?.rig ? { ...chase.rig } : null;
     if (next?.rig) Object.assign(chase.rig, next.rig);
     outing = next ?? null;
-    if (next?.at && recoverCab(next.at)) { car = { ...car, speed: next.at.speed ?? 0 }; previousCar = car; }
+    // (a key or a thumb held through the cut goes on: nobody has to let go and press again)
+    if (next?.at && recoverCab(next.at, true)) { car = { ...car, speed: next.at.speed ?? 0 }; previousCar = car; }
   }
   const PAVED = Object.freeze({ wheels: ['pavement', 'pavement', 'pavement', 'pavement'], wheelDrag: null, drag: 0, grip: 1, soft: 0 }), levelRoad = () => 0;
   let cablecarJump = null; // the cable car jump: riders, ?trailer=cablecar-jump (waterfront/cablecar-jump)
@@ -1846,7 +1847,7 @@ async function start() {
     pos=next.nearest(car.x, car.z);
     instruments.setRoute(next);
   }
-  function recoverCab(safePose) {
+  function recoverCab(safePose, keepHeld = false) {
     const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
     if (!p) { menu(false); return false; }
     if (autopilot) chooseMode('driver');
@@ -1867,8 +1868,7 @@ async function start() {
     engine = undefined;
     ruleState = {};
     waitingFor = null;
-    keys.clear();
-    touch.clear();
+    if (!keepHeld) { keys.clear(); touch.clear(); }
     keySteer = 0;
     keyPedal = 0;
     cameraInput.clear();
@@ -2327,7 +2327,8 @@ async function start() {
       touch.clear();
       touchDriving = false;
     }
-    if (touchDriving) return { ...touch.sample(car.speed, DT, race.locked(), Boolean(tuneNow())), actions:0 };
+    // (in a mission's boat the gas is automatic, as in a race: one thumb steers)
+    if (touchDriving) return { ...touch.sample(car.speed, DT, race.locked() || Boolean(outing?.drive), Boolean(tuneNow())), actions:0 };
     if (tuneNow()) {
       const r = raceKeys(raceKeyState, { left: foot('a','arrowleft'), right: foot('d','arrowright'), gas: foot('w','arrowup','shift'),
         brake: foot('s','arrowdown'), handbrake: foot(' '), boost: foot('shift') }, pad, car.speed, DT);
