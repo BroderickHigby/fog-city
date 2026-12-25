@@ -116,6 +116,7 @@ import { createTileLoader } from '../src/render/gltf-loader.ts';
 import { loadPalmModels } from '../src/render/palm-models.ts';
 import { createNightMaterials } from '../src/render/props.ts';
 import { waitForSurfaceMaps } from './air-perf/texture-gate.js';
+import { handheldStreetMaps } from './device-profile.mjs';
 import { loadSurfaceTextures } from '../src/render/surface-textures.ts';
 import { loadFacadeTextures } from '../src/render/facade-textures.ts';
 import { NightLights } from '../src/render/lights.ts';
@@ -198,9 +199,10 @@ function setShadows(root) {
  * Start the shared street materials and files while the simulation is loading its road network.
  * after: a promise; the larger files the city first needs when it is built (the signal poles, the Ferry Building
  * preview) are asked for once it resolves, so they do not share the line with the files the world waits for
- * (load-time/after-downloads.mjs).
+ * (load-time/after-downloads.mjs). handheld: a phone or tablet at Low (load-time/quality.js) gets small street
+ * and wall pictures.
  */
-export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, after = null } = {}) {
+export function loadCityAppearance({ heightFog = false, streetDetail = true, ferryStart = false, handheld = false, after = null } = {}) {
   const later = load => after ? Promise.resolve(after).then(load) : load();
   setGpuMaterialsEnabled(false);
   const assets = looseAssets(CITY_ASSET_ROOT);
@@ -217,8 +219,12 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
   installNearCover(shared.ground);
   if (!low) installSteepGround(shared.ground);
   const transitPaint = installThirdStreetPaint(shared);
-  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy: 8, waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
-  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy: 8 });
+  // (a phone reads less for each pixel: anisotropy 2, and plain streets unless ?streetGrain=1 asks for their color
+  // pictures: device-profile.mjs)
+  const tier = handheld ? 'low' : 'high', anisotropy = handheld ? 2 : 8;
+  const surfaces = loadSurfaceTextures(shared, bytes, { anisotropy, tier, maps: handheld ? handheldStreetMaps(query) : 'all', waitForMaps: waitForSurfaceMaps, onAsphaltAlbedo: crosswalkFinish.setScan });
+  // (?wallPictures=0 leaves the painted walls: one build shows what the pictures of the walls cost a device)
+  const facadeKit = loadFacadeTextures(shared, bytes, { anisotropy, tier: query.get('wallPictures') === '0' ? 'none' : tier });
   void facadeKit.ready.then(r => { if (r.error) console.warn('[city] facade kit', r.error); });
   const windowAtlas = loadWindowAtlas(shared, bytes, { anisotropy: 8, tier: low ? 'low' : 'high' });
   const loader = createTileLoader();

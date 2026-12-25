@@ -372,3 +372,15 @@ export function withoutLoopPay(earnings, seen) {
   for (const cents of seen.values()) loops += cents;
   return { ...earnings, cents: earnings.cents - loops, total: earnings.cents, loops };
 }
+
+/**
+ * A press of a pad button. The game reads the pad at each step of its clock, but a card and a menu read it once a frame, after
+ * the frame's steps. So a press lasts for `polls` reads and for one whole frame of the game at least: a shorter one came and went
+ * between two looks of the results card ("A on the results card did not start the race again"). `frame`: the frames so far.
+ */
+export const pressFor = (polls, frame) => ({ left: polls, frame });
+/** One more read of the pad: is the button still down? `counts` false: the game runs on the real clock, without counted frames. */
+export function pressHeld(press, frame, counts = true) {
+  press.left--;
+  return press.left >= 0 || (counts && frame < press.frame + 2);
+}
