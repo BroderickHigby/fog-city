@@ -22,6 +22,7 @@ import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
 import { DEVICES } from '../touch-core.mjs';
 import { touchDevice, openByTouch, withHands } from './touch.mjs';
 import { CONTROLS, STEPS } from '../../../../../waterfront/sticky/coach.mjs';
+import { startBoard } from '../../../../../server/leaderboard/test/helpers.mjs';
 
 const CARD = '.sticky-card[data-kind="sticky-run-card"]';
 const card = () => {
@@ -142,6 +143,18 @@ async function crashFare(s) {
 }
 
 /**
+ * The loop with the game's own leaderboard server on this machine, alone for this play (a play never reaches a hosted
+ * service). Its clock is the page's: the server refuses a time that is longer than the time it has seen go by, and a
+ * robot's page does not keep the speed of a real clock.
+ */
+const withBoard = (run) => async (s, o) => {
+  const board = await startBoard(), t0 = board.clock.t;
+  Object.defineProperty(board.clock, 't', { get: () => t0 + (s.last?.clock?.virtualMs ?? 0) });
+  s.board = board;
+  try { return await run(s, o); } finally { await board.close(); }
+};
+
+/**
  * The loop with one input. `crash`: once the rider is in the cab, crash until the fare is gone (crashFare).
  * `twice`: after "Race again" the whole loop once more, to its second results card.
  */
@@ -151,7 +164,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
     const look = async (where) => (input.touch ? (await s.hands.look(where)).length : null);
     let savedBefore = null;
     const start = await s.step('Open the game at the Ferry Building', async () => {
-      const v = await input.open(s, input.query);
+      const v = await input.open(s, { ...input.query, board: '1', boardUrl: s.board.base });
       if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
       await s.picture('menu');
       const over = await s.eval(overStart);
@@ -275,7 +288,12 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
       const rowsWanted = [['race place', /^Race\b.*\d+(st|nd|rd|th) of \d+/i], ['fare', /^Fare\b.*\$\d/i], ['best loop', /^Best\b.*\d+:\d\d/i]];
       const missing = rowsWanted.filter(([, re]) => !c.rows.some((r) => re.test(r))).map(([name]) => name);
       if (missing.length) throw new StepFailed(`The card has no row for the ${missing.join(' or the ')}`, c);
-      return { stars: c.stars, rows: c.rows, focus: c.focus, loopGameSeconds: Math.round(s.simNow() - since), cents: s.last.earnings.cents, layoutProblems: problems };
+      // (the loop's time goes to the leaderboard, and its place there comes into the row of the best loop)
+      const online = () => /#(\d+) online/.exec(c?.rows.join(' ') ?? '')?.[1] ?? null;
+      for (let i = 0; i < 20 && !online(); i++) { await s.pass(.5); c = await s.eval(card) ?? c; }
+      const top = (await s.board.req('GET', '/courses/presidio-run/top')).data;
+      if (online() !== '1') throw new StepFailed(`The card shows ${online() ? 'place #' + online() : 'no place'} on the leaderboard, on a server where this is the only player`, { rows: c.rows, top, refused: s.board.logged });
+      return { stars: c.stars, rows: c.rows, top, focus: c.focus, loopGameSeconds: Math.round(s.simNow() - since), cents: s.last.earnings.cents, layoutProblems: problems };
     });
     if (!(await results()).ok) return;
 
@@ -330,7 +348,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
     // puts over the road while the player drives)
     page: [input.page ?? [], DAMAGE_PAGE, ROAD_PAGE].flat(),
     viewport: input.viewport, ...(input.context ? { context: input.context } : {}),
-    run: withWatches(input.touch ? withHands(body) : body),
+    run: withBoard(withWatches(input.touch ? withHands(body) : body)),
   };
 }
 
