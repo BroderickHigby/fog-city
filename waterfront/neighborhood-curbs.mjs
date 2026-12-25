@@ -40,6 +40,7 @@ import {makePath} from '../src/sim/roads.ts';
 import {groundWater,blocksBand,pointInPolygon,cellKey} from '../src/sim/world.ts';
 import {CURB_STEP,CURB_WIDTH,MARINA_WALK_WIDTH,CURB_BASE_LIFT,curbGround,curbSample,curbSegment,curbGeometry,stoneTopIn,binHeight,curbCellKey,insertCurbCell} from './curbs.mjs';
 import {harborCurbCut} from './harbor-grade/cuts.mjs';
+import {trailCurbCut} from './marina-trail/crossings.mjs';
 
 export const CHUNK_M=64;
 /** Streaming defaults (metres, counts). Every cap is deterministic except maxUpdateMs. */
@@ -327,6 +328,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     const [x0,z0,x1,z1]=box;
     // Harbor lot driveways (harbor-grade/cuts.mjs): the strip stops so cars enter at street level.
     if(harborCurbCut((quad[0]+quad[4])/2,(quad[1]+quad[5])/2)||harborCurbCut(quad[0],quad[1])||harborCurbCut(quad[2],quad[3])||harborCurbCut(quad[4],quad[5])||harborCurbCut(quad[6],quad[7])){tally.driveway++;return false;}
+    // The shore path crosses streets at road level.
+    if(trailCurbCut((quad[0]+quad[4])/2,(quad[1]+quad[5])/2)||trailCurbCut(quad[0],quad[1])||trailCurbCut(quad[2],quad[3])){tally.driveway++;return false;}
     for(let i=0;i<8;i+=2)if(groundWater(world,quad[i],quad[i+1])){tally.water++;return false;}
     if(groundWater(world,(quad[0]+quad[4])/2,(quad[1]+quad[5])/2)){tally.water++;return false;}
     mark++;
