@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 // people nearby turn into robots and attack, shots break them, and it ends with everyone a person again.
 // The sim is run by window.__waterfront.advance.
 
-type Info = { gun: string | null; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; beaten: number | null; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
+type Info = { gun: string | null; held: boolean; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; beaten: number | null; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
 type Hooks = {
   info(): { mode: string; car: { speed: number; x: number; z: number }; onFoot: { x: number; y: number; z: number } | null };
   advance(n: number): number;
@@ -127,6 +127,7 @@ test("on foot: beaten, he is back on his feet beside his car, and can walk; and 
   await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
   await expect(page.locator("#gun-beaten")).toHaveText("FLATTENED", FRAMES);
   await expect.poll(async () => { await advance(page, 30); return (await guns(page))!.beaten; }, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
+  expect((await guns(page))!.held, "both arms are free: no gun in his hands").toBe(false);
   const back = (await foot())!;
   expect(back.feet, "beside his car").toBeLessThan(100);
   expect((await guns(page))!.health).toBe(100);

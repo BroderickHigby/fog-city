@@ -48,7 +48,8 @@ export function createGunplay(o) {
   let best = 0; try { best = Number(o.storage?.getItem(BEST)) || 0; } catch { /* no storage: the best of this visit */ }
   // On foot the last gun hangs in the hand (owner, 2026-12-24: "when you get out of the car, maybe you get a gun"): nobody
   // minds it until it is raised. rest: s before a click can raise it again. Each hint goes once it has been done; how to pull a gun stays on foot, and leaves the road's few words alone.
-  let low = false, shown = null, rest = 0, heldBefore = false;
+  // (away: he put it away or was beaten: nothing in his hands until he takes a gun again, or gets out of the car the next time)
+  let low = false, away = false, shown = null, rest = 0, heldBefore = false;
   const defeat = createDefeat(); let zoom = 0, heldFor = 0;
   const did = (k) => { try { return Boolean(o.storage?.getItem(k)); } catch { return false; } }, learned = { [PULLED]: did(PULLED), [RAISED]: did(RAISED), [AWAY]: did(AWAY), [RELOADED]: did(RELOADED), [CALLED]: did(CALLED) };
   const learn = (k) => { if (learned[k]) return; learned[k] = true; try { o.storage?.setItem(k, '1'); } catch { /* known for this visit */ } };
@@ -120,7 +121,7 @@ export function createGunplay(o) {
       if (w) startBlend();
       attack(); drawn++;
     }
-    gun = last = next; wait = Math.max(wait, .22); target = null;
+    gun = last = next; away = false; wait = Math.max(wait, .22); target = null;
     guns.show(gun.id); if (gun.ray) voice()?.ray.charge(); else { sound?.ray.stopCharge(); voice()?.draw(); } pointer.hold(); charge = 0;
     return true;
   }
@@ -135,7 +136,7 @@ export function createGunplay(o) {
     if (!gun) return;
     if (o.walker()) startBlend();
     inFlight.length = seenShots.length = 0;
-    rest = 1.2; shown = null; gun = null; target = null; trigger = false; aim.button = false; guns.show(null); pointer.free(); sound?.ray.stopCharge(); voice()?.draw();
+    rest = 1.2; shown = null; gun = null; away = Boolean(o.walker()); target = null; trigger = false; aim.button = false; guns.show(null); pointer.free(); sound?.ray.stopCharge(); voice()?.draw();
   }
   /** The ray gun's model comes when a gun is first in hand, or once the drive runs quietly: never with the first load. */
   function fetchGun() { asked = true; if (!learned[CALLED]) callVoice()?.fetch(); guns.fetch().then((there) => { modelIn = there; }); }
@@ -327,7 +328,7 @@ export function createGunplay(o) {
     for (const c of cells.values()) c.step(dt);
     { const at = gun?.cell ? cells.get(gun.id).at : null; if (at !== null && !changing) { charge = 0; voice()?.reload(gun.reload); } changing = at !== null; }
     wait = Math.max(0, wait - dt); sinceShot += dt; rest = Math.max(0, rest - dt);
-    low = carries(); if ((low || gun) && !asked) fetchGun();
+    low = carries(); if (!o.walker()) away = false; if ((low || gun) && !asked) fetchGun();
     const press = held || (pad?.buttons[7]?.value ?? 0) > .35, clicked = pointer.click() && !state.beaten;
     if (low && playing && !rest && (clicked || (press && !heldBefore))) { learn(RAISED); trigger = true; pull(last); } // (this press raises it, the next one shoots)
     heldBefore = press;
@@ -441,7 +442,7 @@ export function createGunplay(o) {
     if (!playing && wasPlaying) pointer.free();
     wasPlaying = playing;
     let x = 0, y = 0;
-    const hang = low && !gun && !o.busy() && !o.eyeLevel() ? last.id : null;
+    const hang = low && !away && !gun && !o.busy() && !o.eyeLevel() ? last.id : null;
     if (!gun && shown !== hang) { shown = hang; guns.show(hang); }
     if (gun) shown = gun.id;
     if (hang) {
@@ -548,7 +549,7 @@ export function createGunplay(o) {
         const r = state.robots.get(id), side = part.endsWith('R') ? 1 : -1, right = part.startsWith('arm') ? .24 * side : part.startsWith('leg') ? .1 * side : 0, up = part === 'head' ? 1.6 : part.startsWith('leg') ? .5 : 1.25;
         if (r) wound(r, TUNE.tear, { x: -Math.sin(r.heading), y: 0, z: Math.cos(r.heading) }, 1, { x: r.x + Math.cos(r.heading) * right, y: r.y + up - r.drop, z: r.z + Math.sin(r.heading) * right });
       } },
-    info: () => ({ call: calls.now && { id: calls.now.id, text: calls.now.text }, voice: speaker?.info() ?? null, night: { phase: night.phase, t: night.t, left: nightLeft(night), next: night.due - night.played, nights: night.nights }, pay: { beaten: pay.beaten, cents: pay.cents, owed: pay.owed.length, each: ROBOT_CENTS }, gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), stare: state.stare ?? 0, beaten: state.beaten?.t ?? null, best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
+    info: () => ({ held: Boolean(shown), call: calls.now && { id: calls.now.id, text: calls.now.text }, voice: speaker?.info() ?? null, night: { phase: night.phase, t: night.t, left: nightLeft(night), next: night.due - night.played, nights: night.nights }, pay: { beaten: pay.beaten, cents: pay.cents, owed: pay.owed.length, each: ROBOT_CENTS }, gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), stare: state.stare ?? 0, beaten: state.beaten?.t ?? null, best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
     dispose() { helpButton?.remove(); if (isNight(night)) o.nightSky?.(false); save(NIGHTS, keepNight(night)); stow(); pointer.dispose(); hud.dispose(); effects.dispose(); sound?.ray.dispose(); speaker?.dispose(); guns.dispose(); crowd.dispose(); poser.begin(); },
   };
 }
