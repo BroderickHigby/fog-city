@@ -10,6 +10,8 @@ import { circleBlocked } from '../../src/sim/world.ts';
 import { BACK, createBack } from './back.mjs';
 import { dentAt } from './dents.mjs';
 import { createWrecks } from './index.js';
+import { staysWithCar } from './view.mjs';
+import { createChase } from '../chase.js';
 import { makeWheel, moveWheel } from './wheel.mjs';
 
 const wall = buildWorld([{ tileId: 'w', buildings: [{ id: 'a', footprint: [[-60, -60], [60, -60], [60, -40], [-60, -40]], baseY: 0, topY: 9 }], ground: null }]);
@@ -118,6 +120,33 @@ test('within 3 s of lying still the car is whole again; it blinks exactly three 
     assert.ok(log.lost >= 2 && log.whole);
     assert.equal(log.blinks, 3);
     assert.equal(log.wrecks.info().wrecks, 1);
+  }
+});
+
+test('the whole car is seen in the first frame back, and is never gone for longer than one short blink', () => {
+  const back = createBack(); back.step({ hit: 30, dt: DT }); back.whole();
+  assert.ok(back.seen(), 'an empty street in the first frame');
+  let gone = 0, most = 0, blinks = 0;
+  for (let i = 0; i < 4 * HZ; i++) { back.step({ dt: DT }); const seen = back.seen(); if (!seen && !gone) blinks++; gone = seen ? 0 : gone + DT; most = Math.max(most, gone); }
+  assert.equal(blinks, 3); assert.ok(most <= BACK.off + DT, `gone for ${most.toFixed(2)} s`);
+});
+
+test('thrown out of a wreck: the view stays with the car, and it stays in the picture on every screen until it is whole', () => {
+  assert.equal(staysWithCar({ thrown: true }, true), true);
+  for (const [empty, wrecked] of [[null, true], [{ thrown: true }, false], [{}, true]]) assert.equal(staysWithCar(empty, wrecked), false);
+  const open = { cells: new Map(), cellBoxes: new Map(), groundIndex: new Map(), heightfields: [], ground: [] };
+  // (off the wall it rolls back at 4 mph and slower, as in the game; and one that slides 20 m on)
+  for (const aspect of [16 / 9, 4 / 3, 9 / 19.5]) for (const after of [-1.8, 12]) for (const turn of [0, 2.5]) {
+    const camera = new T.PerspectiveCamera(56, aspect, .15, 1000), chase = createChase(camera, open), at = new T.Vector3();
+    let car = { x: 0, y: 0, z: 0, heading: 0, speed: 18, lateral: 0 };
+    chase(car, 0, true);
+    for (let i = 0; i < 6 * HZ; i++) {
+      const t = i * DT, speed = t < .5 ? 18 : after * Math.max(0, 1 - (t - .5) / 3.5), heading = t < .5 ? 0 : turn * Math.min(1, (t - .5) / 1.5);
+      car = { ...car, speed, heading, z: car.z - (t < .5 ? 18 : after * Math.max(0, 1 - (t - .5) / 3.5)) * DT };
+      chase(car, DT); camera.updateMatrixWorld();
+      at.set(car.x, .6, car.z).project(camera);
+      assert.ok(Math.abs(at.x) < .85 && Math.abs(at.y) < .85 && at.z < 1, `aspect ${aspect.toFixed(2)}, ${t.toFixed(1)} s: ${at.x.toFixed(2)} ${at.y.toFixed(2)}`);
+    }
   }
 });
 

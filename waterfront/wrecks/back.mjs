@@ -6,7 +6,7 @@
 export const BACK = Object.freeze({
   from: 18, turned: Math.PI, // m/s of speed lost at once (40 mph); rad rolled
   slow: 1, still: 1.2, most: 6, // m/s: it lies still; s it lies there; s after the crash at the latest
-  blinks: 3, off: .16, on: .24, // s gone and s seen, each time
+  blinks: 3, off: .16, on: .24, // s gone and s seen, each time (seen first: the whole car is there at once, no moment of an empty street)
   overlap: 3.2, longer: 2.5, // m: a car this near when the blinking ends still cannot hit it, for this many s at most
 });
 const SHOW = BACK.blinks * (BACK.off + BACK.on);
@@ -29,7 +29,7 @@ export function createBack() {
     /** It stands on the road again: it starts to blink, if it was a wreck. */
     whole() { if (phase === 'wreck') { phase = 'blink'; t = 0; } },
     /** Seen in this frame? */
-    seen: () => phase !== 'blink' || t >= SHOW || t % (BACK.off + BACK.on) >= BACK.off,
+    seen: () => phase !== 'blink' || t >= SHOW || t % (BACK.off + BACK.on) < BACK.on,
     /** The obstacles that can touch the car now: while it blinks, and while a car still stands in it, no car can. */
     clear(obstacles, car) {
       if (phase !== 'blink') return obstacles;
