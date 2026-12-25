@@ -108,6 +108,12 @@
     [400,1750]
    ]
   },
+  "models/conservatory-inside.glb": {
+   "r": 175,
+   "p": [
+    [-5850,2550]
+   ]
+  },
   "models/coit-telegraph-hill.glb": {
    "r": 1175,
    "p": [
