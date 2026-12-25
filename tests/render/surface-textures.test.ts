@@ -125,6 +125,37 @@ describe("optional surface scans", () => {
     expect((road.uniforms.fcSurfaceNormal!.value as THREE.Texture<ImageBitmap>).image.width).toBe(256);
   });
 
+  it("reads the colour picture alone when asked, and keeps the material's own relief and roughness", async () => {
+    images();
+    const materials = createSharedMaterials(), bytes = vi.fn(async (_path: string) => new Uint8Array([1]));
+    const plain = compile(materials.road), before = materials.road.customProgramCacheKey();
+    const controller = loadSurfaceTextures(materials, bytes, { maps: "albedo" });
+    active.push(controller);
+    expect(await controller.ready).toEqual({ loaded: ["asphalt", "concrete"], failed: [], disposed: false });
+    expect(bytes.mock.calls.map(call => call[0]).sort()).toEqual(["asphalt", "concrete"].map(kind => `textures/surfaces/${kind}_albedo.webp`));
+    const road = compile(materials.road), all = createSharedMaterials(), full = loadSurfaceTextures(all, bytes);
+    active.push(full);
+    await full.ready;
+    expect(road.fragmentShader).toContain("diffuseColor.rgb *= mix( vec3( 1.0 ), fcSurfaceRelative");
+    expect(road.fragmentShader).not.toMatch(/fcSurfaceNormal|fcSurfaceOrm|fcSurfaceData|fcSurfaceAo/);
+    expect(Object.keys(road.uniforms).filter(key => key.startsWith("fcSurface") && !(key in plain.uniforms)).sort())
+      .toEqual(["fcSurfaceAlbedo", "fcSurfaceMean", "fcSurfaceRepeatM"]);
+    // Two programs, so two keys: a material with all three pictures must not take the shorter one from three's cache.
+    expect(new Set([before, materials.road.customProgramCacheKey(), all.road.customProgramCacheKey()]).size).toBe(3);
+  });
+
+  it("loads nothing and changes no material when the caller wants plain streets", async () => {
+    const bitmaps = images(), materials = createSharedMaterials(), bytes = vi.fn(async () => new Uint8Array([1]));
+    const original = materials.road.onBeforeCompile, key = materials.road.customProgramCacheKey();
+    const controller = loadSurfaceTextures(materials, bytes, { maps: "none" });
+    active.push(controller);
+    expect(controller.state).toBe("ready");
+    expect(await controller.ready).toEqual({ loaded: [], failed: [], disposed: false });
+    expect([bytes.mock.calls.length, bitmaps.length]).toEqual([0, 0]);
+    expect(materials.road.onBeforeCompile).toBe(original);
+    expect(materials.road.customProgramCacheKey()).toBe(key);
+  });
+
   it("rejects oversized decoded scans and keeps the fallback", async () => {
     const close = vi.fn();
     vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 4096, height: 4096, close })));
