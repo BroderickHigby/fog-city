@@ -46,3 +46,15 @@ test('no change waits for ever, and the two passes of a see-through material go 
   glass.material.version = 2;
   assert.equal(r.draw(glass), 'stop');
 });
+
+test('while the new program is not ready, the record is the old one: other lights in it would make the next draw take the new program', () => {
+  const records = new Map(), drawn = new Set(['old']), linked = new Set(), material = { version: 1, transparent: false }, o = { material };
+  const props = (m) => { if (!records.has(m)) records.set(m, {}); return records.get(m); };
+  Object.assign(props(material), { currentProgram: 'old', __version: 1, lightsStateVersion: 7, uniforms: 'old uniforms', uniformsList: ['old'] });
+  const gate = createChanges({ props, ready: (p) => linked.has(p), may: () => true, first: (p) => drawn.add(p), isDrawn: (p) => drawn.has(p), now: () => 0,
+    compile: (_, m) => { Object.assign(props(m), { currentProgram: 'new', lightsStateVersion: 1, uniforms: 'new uniforms', uniformsList: null }); return 'new'; } });
+  material.version = 2; gate.before(o, material); gate.frame();
+  assert.deepEqual(props(material), { currentProgram: 'old', __version: 2, lightsStateVersion: 7, uniforms: 'old uniforms', uniformsList: ['old'] });
+  linked.add('new'); gate.before(o, material);
+  assert.deepEqual(props(material), { currentProgram: 'new', __version: 2, lightsStateVersion: 1, uniforms: 'new uniforms', uniformsList: null });
+});

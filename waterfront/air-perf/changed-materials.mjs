@@ -5,8 +5,8 @@
 // Here the old program goes on drawing while the new one is made beside the frame. Then the material changes over, a few a
 // frame as first-draw-pace.mjs allows. The change comes some frames late; nothing blinks and nothing is left out.
 //
-// Works on three's own record of a material (renderer.properties): `currentProgram`, `uniformsList` and `__version`, the
-// material.version that the program was made for.
+// Works on three's own record of a material (renderer.properties): `currentProgram`, `uniformsList`, the state of the lights,
+// and `__version`, the material.version that the program was made for.
 
 /** Materials that get their new program in one frame. */
 export const CHANGES_A_FRAME = 2;
@@ -38,7 +38,7 @@ export function createChanges({ props, compile, ready, may, first, isDrawn, now 
       if (it.program && p.currentProgram === it.program) { open.delete(material); return; }
       if (it.program && (isDrawn(it.program) || (ready(it.program) && may()))) {
         if (!isDrawn(it.program)) first(it.program);
-        p.currentProgram = it.program; p.uniformsList = null;
+        Object.assign(p, it.record, { currentProgram: it.program, uniformsList: null });
         open.delete(material); stats.changed++;
       } else if (over(it)) { open.delete(material); p.__version = -1; stats.late++; }
     },
@@ -49,10 +49,12 @@ export function createChanges({ props, compile, ready, may, first, isDrawn, now 
       for (const [material, it] of open) {
         if (it.program) continue;
         if (left-- === 0) break;
-        const p = props(material), old = p.currentProgram;
+        // (making the new program writes the whole record, the state of the lights too. With that left in place the next draw
+        // sees "other lights", asks for a program for the material as it is now, and takes the new one before it is ready)
+        const p = props(material), old = p.currentProgram, record = { ...p };
         const made = old && [it.object.material].flat().includes(material) ? compile(it.object, material) : null;
         if (!made || made === old) { open.delete(material); if (!made) p.__version = -1; continue; }
-        it.program = made; p.currentProgram = old; p.uniformsList = null;
+        it.program = made; it.record = { ...p }; Object.assign(p, record);
       }
     },
   };
