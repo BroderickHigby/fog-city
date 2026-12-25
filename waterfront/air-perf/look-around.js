@@ -12,6 +12,7 @@
 // (memory), with ?quality=cinema, ?trailer= or ?lookAround=0. window.__airPerf.info().lookAround has its counts.
 import * as T from 'three';
 import { installLookAround, lookAround } from '../../src/render/look-around.ts';
+import { toWay } from './first-stretch.mjs';
 import { phase } from './ready.js';
 
 export const RADIUS_M = 160;
@@ -51,13 +52,20 @@ const bytesOf = (geometry) => {
   return n;
 };
 
+const PLAY = { open: MAX_OPEN, each: NEW_PER_FRAME, bytes: SHAPE_BYTES, read: READ_PER_FRAME, restMs: REST_MS };
+/** While a race counts, the picture stands still: a little more a frame, for all that stands along the way (first-stretch.mjs). */
+export const COUNT = { open: 2 * MAX_OPEN, each: 2 * NEW_PER_FRAME, bytes: 2 * SHAPE_BYTES, read: 3 * READ_PER_FRAME, restMs: REST_MS / 3 };
+/** A large thing is seen from farther off: it counts within RADIUS_M and this many times its own size of the way. */
+export const LARGE = 6;
+
 /**
  * The picker, without a renderer (tests drive it). asked(o) and reached(o) come from the draw path: the renderer wanted
- * to draw a part of o, and the part got through the gates. frame(root, at, way) runs once a frame.
+ * to draw a part of o, and the part got through the gates. frame(root, at, way) runs once a frame. `away(sphere)`: another
+ * measure of how far off a thing is than the circle round the car (Infinity: it does not count).
  */
-export function createLookAround({ open = lookAround, now = () => performance.now() } = {}) {
-  const stats = { on: true, prepared: 0, gaveUp: 0, unasked: 0, open: 0, waiting: 0, readings: 0 };
-  const seen = new WeakSet(); // drawn at least once, in view or not
+export function createLookAround({ open = lookAround, now = () => performance.now(), limits = PLAY, away = null, seen = new WeakSet() } = {}) {
+  const stats = { on: true, prepared: 0, gaveUp: 0, unasked: 0, open: 0, waiting: 0, readings: 0, left: null };
+  // (seen: drawn at least once, in view or not)
   const work = new Map(); // object in the set -> { asked, reached, frames }
   const later = new WeakMap(); // object that gave up -> when it may be tried again
   let stack = null, found = [], list = [], restUntil = 0;
@@ -68,7 +76,7 @@ export function createLookAround({ open = lookAround, now = () => performance.no
       stack = [root]; found = [];
     }
     const x = at.x + way.x * AHEAD_S / 2, z = at.z + way.z * AHEAD_S / 2, r = RADIUS_M + Math.hypot(way.x, way.z) * AHEAD_S / 2;
-    for (let n = 0; n < READ_PER_FRAME && stack.length; n++) {
+    for (let n = 0; n < limits.read && stack.length; n++) {
       const o = stack.pop();
       if (!o.visible) continue;
       for (const c of o.children) stack.push(c);
@@ -76,12 +84,13 @@ export function createLookAround({ open = lookAround, now = () => performance.no
       const bounds = o.isInstancedMesh || o.isBatchedMesh ? o.boundingSphere : o.geometry.boundingSphere;
       if (!bounds) continue; // (three makes it at the first view test; the next reading finds it)
       sphere.copy(bounds).applyMatrix4(o.matrixWorld);
-      const d = Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius;
+      const d = away ? away(sphere) : Math.hypot(sphere.center.x - x, sphere.center.z - z) - sphere.radius;
       if (d < r) found.push({ o, d });
     }
     if (stack.length) return;
-    stack = null; restUntil = now() + REST_MS; stats.readings++;
+    stack = null; restUntil = now() + limits.restMs; stats.readings++;
     list = found.sort((a, b) => a.d - b.d); found = [];
+    stats.left = list.length;
   }
   return {
     stats, seen,
@@ -96,7 +105,7 @@ export function createLookAround({ open = lookAround, now = () => performance.no
         if (++w.frames > GIVE_UP_FRAMES) { leave(o); later.set(o, now() + 10000); stats.gaveUp++; }
       }
       read(root, at, way);
-      for (let n = 0, bytes = 0; n < NEW_PER_FRAME && list.length && work.size < MAX_OPEN && bytes < SHAPE_BYTES;) {
+      for (let n = 0, bytes = 0; n < limits.each && list.length && work.size < limits.open && bytes < limits.bytes;) {
         const { o } = list.shift();
         if (seen.has(o) || open.has(o) || !o.parent) continue;
         open.add(o); work.set(o, { asked: 0, reached: 0, frames: 0, unasked: 0 });
@@ -114,6 +123,10 @@ const STREET_M = 450;
 /** Whatever is this near counts, behind a house too. */
 const CLOSE_M = 40;
 const LANDMARK = /^landmark(-light)?:/;
+/** The landmark that it is a part of (its light version too), or null. */
+const landmarkOf = (object) => { for (let o = object; o; o = o.parent) if (LANDMARK.test(o.name)) return o.name.replace(LANDMARK, ''); return null; };
+/** Is it a part of a landmark that this start shows? The photo waits until all of its parts are drawn, small ones too. */
+export const ofShownLandmark = (object) => { const id = landmarkOf(object); return id !== null && phase.landmarks?.(id) === true; };
 /** A thing smaller than this part of the picture (as a disc) may come later. */
 const SMALL = 1e-3;
 /** Would somebody see that this part is missing? It is solid, not small, in the street or on a landmark that the start shows
@@ -126,12 +139,9 @@ export function isMissed(object, camera) {
   const d = eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(sphere.center), across = sphere.radius * camera.projectionMatrix.elements[5] / d;
   if (d <= sphere.radius) return true;
   if (across * across * Math.PI / 4 * camera.projectionMatrix.elements[0] / camera.projectionMatrix.elements[5] < SMALL) return false;
-  let reach = STREET_M;
-  for (let o = object; o; o = o.parent) if (LANDMARK.test(o.name)) {
-    const seen = phase.landmarks?.(o.name.replace(LANDMARK, ''));
-    if (seen !== undefined) return seen;
-    reach = Infinity;
-  }
+  const landmark = landmarkOf(object), shown = landmark === null ? undefined : phase.landmarks?.(landmark);
+  if (shown !== undefined) return shown;
+  const reach = landmark === null ? STREET_M : Infinity;
   const away = d - sphere.radius;
   return away < CLOSE_M || (away < reach && (phase.inSight?.(object, camera, reach) ?? true));
 }
@@ -151,7 +161,6 @@ export function createLeftOut({ now: clock = () => performance.now() } = {}) {
     waits.delete(w);
     for (const root of w.roots) { const all = byRoot.get(root); all.delete(w); if (!all.size) byRoot.delete(root); }
   };
-  /** Is this a part of a better version whose old one still stands there? */
   const isBetter = (object) => { for (let o = object; o; o = o.parent) if (byRoot.has(o)) return true; return false; };
   return {
     add(object) {
@@ -161,6 +170,8 @@ export function createLeftOut({ now: clock = () => performance.now() } = {}) {
     /** This picture asks for the object, whether it can be drawn or not. */
     asked(object) { if (waits.size) for (let o = object; o; o = o.parent) for (const w of byRoot.get(o) ?? none) w.seen = true; },
     get size() { return last.size; },
+    /** Is this a part of a better version whose old one still stands there? Then nothing is missing without it. */
+    better: isBetter,
     /** The parts themselves, for tests. */
     parts: () => [...last],
     /** Does the picture of this camera lack something that somebody would miss? */
@@ -172,7 +183,7 @@ export function createLeftOut({ now: clock = () => performance.now() } = {}) {
       [last, now] = [now, last]; now.clear();
       for (const w of [...waits]) {
         const { seen, late } = w;
-        w.seen = w.late = false;
+        w.seen = w.late = false; w.shown = seen;
         // (out of the view both stay: its programs would be drawn for the first time when the player looks there)
         if (seen) { w.since ??= clock(); w.pictures++; }
         const done = seen && w.pictures > 1 && (!late || clock() - w.since > HAND_OVER_MS);
@@ -181,6 +192,8 @@ export function createLeftOut({ now: clock = () => performance.now() } = {}) {
         w.leave();
       }
     },
+    /** Better versions that the last picture showed a part of, while the old ones still stand beside them. */
+    get handing() { let n = 0; for (const w of waits) if (w.shown) n++; return n; },
     /** A better version is in the scene: `leave` (it takes the old one away) runs once two pictures showed it and the last one had all of it. */
     whenDrawn(roots, leave) {
       const w = { roots, leave, pictures: 0, since: null, seen: false, late: false };
@@ -194,25 +207,30 @@ export function createLeftOut({ now: clock = () => performance.now() } = {}) {
 export function installLookAroundDraws({ renderer, enabled = true }) {
   const leftOut = createLeftOut();
   if (typeof requestAnimationFrame !== 'function') return { stats: { on: false }, leftOut, install() {} };
-  const picker = enabled ? createLookAround() : null;
-  if (picker) drawnOnce = picker.seen;
+  const seen = new WeakSet(), picker = enabled ? createLookAround({ seen }) : null;
+  if (picker) drawnOnce = seen;
+  // (while the race counts: all that stands along the way of the first half minute, first-stretch.mjs)
+  const ahead = enabled ? createLookAround({ seen, limits: COUNT, away: ({ center, radius }) => toWay(center.x, center.z) - radius * LARGE }) : null;
+  let active = picker;
   const inner = renderer.renderBufferDirect;
   let through = false;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     const out = inner.call(this, cam, sc, geometry, material, object, group); // (behind the loading photo it may stop here: behind-photo.mjs)
     through = true;
-    if (picker && sc !== null && sc.isScene && !renderer.__fcProgramOnly) picker.reached(object);
+    if (active && sc !== null && sc.isScene && !renderer.__fcProgramOnly) active.reached(object);
     return out;
   };
   return {
-    stats: picker?.stats ?? { on: false }, leftOut,
+    stats: picker?.stats ?? { on: false }, ahead: ahead?.stats, leftOut,
+    /** While the race counts: is a thing along the way not drawn yet? */
+    waitsAhead: () => ahead !== null && phase.ahead === true && (active !== ahead || ahead.stats.left !== 0 || ahead.stats.open > 0),
     install() {
       if (picker) installLookAround();
       const outer = renderer.renderBufferDirect;
       renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
         if (lookAround.size > 0 && sc !== null && sc.isScene) {
           if (renderer.__fcMenuDraw?.(cam, sc, geometry, material, object, group)) return;
-          picker?.asked(object);
+          active?.asked(object);
         }
         through = false;
         const seen = sc !== null && cam === phase.view?.camera;
@@ -226,9 +244,12 @@ export function installLookAroundDraws({ renderer, enabled = true }) {
       let last = 0;
       const tick = (t) => {
         requestAnimationFrame(tick);
-        const view = phase.view;
-        if (!view?.scene || !view.camera || !document.body.classList.contains('city-ready') || phase.settling) { picker.pause(); last = 0; return; }
+        const view = phase.view, ready = view?.scene && view.camera && document.body.classList.contains('city-ready');
+        const next = ready && phase.ahead ? ahead : picker;
+        if (next !== active) { active.pause(); active = next; next.stats.left = null; last = 0; }
+        if (!ready || (phase.settling && active !== ahead)) { active.pause(); last = 0; return; }
         at.setFromMatrixPosition(view.camera.matrixWorld);
+        if (active === ahead) { ahead.frame(view.scene, at); return; }
         const s = (t - last) / 1000;
         // (the camera's own way over the ground; a jump to another place is not a way)
         const k = last && s > 0 && at.distanceTo(before) < 60 * s + 1 ? Math.min(1, s * 3) : 0;

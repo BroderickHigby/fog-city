@@ -152,10 +152,14 @@ export function installAirPerf({ renderer, look }) {
   // programs and pictures, only what somebody would miss in this view: far and small things may follow.
   const viewLacks = () => phase.view?.camera !== undefined && phase.leftOut.lacks(phase.view.camera);
   state.busyNear = () => orPrograms((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busyNear?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().firstLeft ?? 0) > 0 ? 'files' : viewLacks() ? 'view' : null);
-  // (for the loading bar: graphics programs that were drawn for the first time, and those that still wait for it)
   state.programsDrawn = () => shaderGate.programsDrawn?.() ?? 0;
-  state.programsLeft = () => shaderGate.menuLeft ?? 0;
-  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
+  state.makesPrograms = () => shaderGate.makes?.() ?? false;
+  state.programsLeft = () => (shaderGate.menuLeft ?? 0) + (shaderGate.soon?.left ?? 0);
+  // What the start shows stands there in its full model, where the line brings these quickly (load-time/near-first.mjs waitsFull).
+  state.busyFull = () => ((window.__loadGate?.fullLeft?.() ?? 0) > 0 ? 'full models' : (phase.leftOut?.handing ?? 0) > 0 ? 'hand-over' : null);
+  // And along the way of the first half minute (first-stretch.mjs): its files, and each thing there drawn once out of view.
+  state.busyAhead = () => ((window.__loadGate?.aheadLeft?.() ?? 0) > 0 ? 'files' : around.waitsAhead?.() ? 'things' : shaderGate.waitsSoon?.() ? 'programs' : null);
+  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), ahead: { ...around.ahead }, pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
   // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
   // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
   const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });

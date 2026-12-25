@@ -16,7 +16,7 @@
 // Off with ?readyHold=0, ?trailer=, ?quality=cinema, ?perf and review cameras (see readyHoldAllowed).
 import { pageQuality } from '../load-time/quality.js';
 
-export const QUIET_MS = 350;
+export const QUIET_MS = 150;
 /** Reasons that the pictures themselves bring to an end: nothing new arrives with them, so the quiet time goes on. */
 const OWN = new Set(['shaders', 'view', 'programs']);
 export const MAX_HOLD_MS = 25000;

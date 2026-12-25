@@ -69,10 +69,10 @@ function boxOf(parts) {
 const bakeMaterial = (material = null, { shade = 1, mottled = false, grade = [1, 1, 1, 1] } = {}) => Object.assign(new T.ShaderMaterial({ vertexShader: BAKE_VERTEX, fragmentShader: BAKE_FRAGMENT, side: T.DoubleSide, uniforms: {
   map: { value: material?.map ?? whitePixel() }, base: { value: (material?.color.clone() ?? new T.Color()).multiplyScalar(shade) }, cut: { value: material?.alphaTest || 0 }, normals: { value: 0 }, grade: { value: new T.Vector4(...grade) }, mottled: { value: mottled ? 1 : 0 }, toEye: { value: new T.Vector3() },
 } }), { forceSinglePass: true });
-let kept = null;
+let kept = null; // (one of them stays: a program goes with the last material that wears it, and was made again for each tree)
 /**
- * The program that takes the pictures is asked for now, without a wait, and stays: each tree took its pictures with a program of
- * its own, asked for behind all the others of a start (Mac, first visit: the page stood still for 1.5 s, 0.3 s and 0.1 s).
+ * The program that takes the pictures is asked for now, without a wait. Asked for by the first tree, it stood behind all the
+ * others of a start, and the page stood still until those were linked (a first visit on a Mac: 1.5 s, and 10 s in slow motion).
  */
 export function warmTreePictures(renderer) {
   if (kept) return;
@@ -124,6 +124,7 @@ function photograph(renderer, card, size) {
   try { card.color = shoot(size, 0); card.normal = shoot(size / 2, 1); } finally {
     renderer.shadowMap.autoUpdate = before.shadow; renderer.autoClear = before.auto;
     renderer.setClearColor(before.clear, before.alpha); renderer.setRenderTarget(before.target);
+    kept ??= made.shift()?.material;
     for (const m of made) m.material.dispose();
   }
 }

@@ -1,6 +1,6 @@
 // A handful of 1970s looks. The choice belongs to the walker, never to its
 // position, animation, skin tone, or the order in which the meshes arrive.
-import { Color, SphereGeometry, Vector3 } from 'three';
+import { Color, SkinnedMesh, SphereGeometry, Vector3 } from 'three';
 
 const prints = [
   ['#d84917', '#ffb835', '#ffe7ac', '#742036', '#322539', '#281916'],
@@ -186,6 +186,12 @@ function printed(source, look) {
 export function discoWardrobe() {
   const cuts = new Map(), styles = new Map();
   return {
+    /** A printed shirt that nobody wears yet: the graphics program of all of them (air-perf/first-stretch.mjs soonDrawn). */
+    sample(mesh) {
+      const material = printed(mesh.material, prints[0]), shirt = new SkinnedMesh(mesh.geometry, material);
+      styles.set('sample', material);
+      return shirt.bind(mesh.skeleton, mesh.bindMatrix), shirt;
+    },
     fit(mesh, look, file) {
       if (!mesh.skeleton || !mesh.geometry.index) return;
       if (!cuts.has(mesh.geometry)) cuts.set(mesh.geometry, costume(mesh, file));

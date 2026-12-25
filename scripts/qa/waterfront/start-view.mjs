@@ -15,32 +15,38 @@
 export function installStartView() {
   const NEAR_M = 450, SAME_M = 1, MIN_SHARE = 2e-4, PUSHED_M = 12;
   /** What moves, shines or belongs to the race: it may come and go. */
-  const MOVES = /\brace\b|traffic|park.life|crowd|walker|people|visitor|figure|pigeon|gull|bird|\bdog|boat|\bship\b|sail|streetcar|cable.?car|\btrain|air taxi|occupant|pickup|glow|smoke|spark|spray|wake|\bwater\b|atmosphere|\bsky|cloud|\bfog\b|\bcab\b|driver|\bfans\b/i;
+  const MOVES = /\brace\b|traffic|park.life|crowd|walker|people|visitor|figure|pigeon|gull|bird|\bdog|boat|\bship\b|sail|streetcar|cable.?car|\btrain|air taxi|occupant|pickup|glow|smoke|spark|spray|wake|\bwater\b|atmosphere|\bsky|cloud|\bfog\b|\bcab\b|driver|\bfans\b|promenade:vat|car:bits/i;
   const STAND_IN = /\/landmark-fallback:/;
   const round = (v) => Math.round(v * 10) / 10;
   // Which things the game draws, each frame (frame() is called once a frame, drew() at every draw).
   const drawnAt = new WeakMap(), FRAMES = 3;
-  let frames = 0, now = null;
+  let frames = 0, now = null, drawing = null; // (drawing: [object, material, scene] of the draw that is going on, in any pass)
   function watch() {
     const r = window.__fcFrameTest?.renderer, view = globalThis.__fcAirPhase?.view;
     if (!r || !view || r.__startViewWatch) return;
     r.__startViewWatch = true;
     const real = r.renderBufferDirect;
     r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
-      const was = now;
+      const was = now, before = drawing;
       now = scene?.isScene && camera === globalThis.__fcAirPhase.view.camera ? object : null;
-      try { return real.call(this, camera, scene, geometry, material, object, group); } finally { now = was; }
+      drawing = [object, material, scene];
+      try { return real.call(this, camera, scene, geometry, material, object, group); } finally { now = was; drawing = before; }
     };
   }
   const solid = (o) => [o.material].flat().some((m) => m?.visible && !m.transparent && m.depthWrite && m.colorWrite); // (without color: a stand-in for the shadows, air-perf/shadow-proxy.js)
 
-  /** Every still thing in the camera's view: Map of its name and place to { o, i (its number, of many alike) and matrix, piece (its shape in a batch), at, r (its middle and size), d (meters away) }. */
-  function look(camera) {
-    const out = new Map(), e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, tan = [1 / p[0], 1 / p[5]];
-    const inView = ([x, y, z], r) => {
+  /** For the view of this camera: the meters to a ball that is in it, or null. */
+  function viewOf(camera) {
+    const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, tan = [1 / p[0], 1 / p[5]];
+    return ([x, y, z], r) => {
       const v = [x - e[12], y - e[13], z - e[14]], along = (k) => v[0] * e[k] + v[1] * e[k + 1] + v[2] * e[k + 2], ahead = -along(8);
       return ahead + r > .3 && [0, 4].every((k, n) => Math.abs(along(k)) <= Math.max(ahead, 0) * tan[n] + r * Math.hypot(1, tan[n])) ? Math.max(Math.hypot(...v) - r, 0) : null;
     };
+  }
+
+  /** Every still thing in the camera's view: Map of its name and place to { o, i (its number, of many alike) and matrix, piece (its shape in a batch), at, r (its middle and size), d (meters away) }. */
+  function look(camera) {
+    const out = new Map(), inView = viewOf(camera);
     const move = (m, [x, y, z]) => [0, 1, 2].map((k) => x * m[k] + y * m[k + 4] + z * m[k + 8] + m[k + 12]);
     const size = (m) => Math.max(Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10]));
     const both = (m, own) => [0, 4, 8].flatMap((k) => [...move(m, own.slice(k, k + 3)).map((v, n) => v - m[12 + n]), 0]).concat(move(m, own.slice(12, 15)), 1);
@@ -120,12 +126,13 @@ export function installStartView() {
   /** Where one of many alike stands: a tree's foot, when its middle is not above it. (A shape whose own place is miles away has none.) */
   const foot = ({ matrix, at, r }) => (matrix && Math.hypot(matrix[12] - at[0], matrix[14] - at[2]) < r ? [matrix[12], matrix[14]] : null);
   const spots = (thing) => [[thing.at[0], thing.at[2]], foot(thing)].filter(Boolean);
-  /** From these things: is there one at the place of another thing, about as large? (At any height: a palm's trunk is one piece from far and many from close by.) */
-  function places(things) {
+  /** From these things: is there one at the place of another thing, about as large? (At any height: a palm's trunk is one piece from far and many from close by.)
+   *  `same`: one of the same mesh counts too (a lamp post that is put a little higher when its paving is known). */
+  function places(things, same = false) {
     const stood = new Map(), cell = (x, z) => Math.floor(x / SAME_M) + ',' + Math.floor(z / SAME_M);
     for (const s of things) for (const [x, z] of spots(s)) (stood.get(cell(x, z)) ?? stood.set(cell(x, z), []).get(cell(x, z))).push([x, z, s]);
     return (t) => spots(t).some((spot) => [-1, 0, 1].some((i) => [-1, 0, 1].some((k) =>
-      stood.get(cell(spot[0] + i * SAME_M, spot[1] + k * SAME_M))?.some(([x, z, s]) => s.o !== t.o && Math.hypot(x - spot[0], z - spot[1]) < SAME_M && t.r < s.r * 4))));
+      stood.get(cell(spot[0] + i * SAME_M, spot[1] + k * SAME_M))?.some(([x, z, s]) => (same || s.o !== t.o) && Math.hypot(x - spot[0], z - spot[1]) < SAME_M && t.r < s.r * 4))));
   }
   /** Does the game show the simpler version of this body until it is ready (air-perf/hand-over.js createStandIns)? It says so; that one must be drawn, too. */
   const coming = (o) => { for (const bodies = globalThis.__fcAirPhase.coming; o; o = o.parent) if (bodies?.has(o)) return true; return false; };
@@ -133,6 +140,44 @@ export function installStartView() {
   /** The game's camera as it stands now. */
   const eye = () => { const c = globalThis.__fcAirPhase.view.camera.clone(); c.matrixWorldAutoUpdate = false; return c; };
   let camera = null, first = null, looks = [], known = null;
+
+  // The drive after the start (reveal.mjs RIDE_M). Asked in every frame: what the gates leave out of the picture although
+  // somebody would miss it (the game's own rule, air-perf/look-around.js isMissed). And twice a second: what stands near by
+  // now, at a place that was in the picture before with nothing there.
+  const RIDE_LOOK_MS = 500, RIDE_NEAR_M = 60, RIDE_SIZE = 1e-3, RIDE_HELD_MS = 100;
+  const drive = { held: new Map(), came: new Map(), before: null, from: null, lookAt: 0, frames: 0 };
+  const called = (o) => { const n = []; for (let p = o; p?.parent && n.length < 3; p = p.parent) if (p.name) n.unshift(p.name); return n.join('/') || o.type; };
+  /** One frame of the drive, `t` ms after the picture began to go. */
+  function ride(t) {
+    const { view, leftOut, inSight } = globalThis.__fcAirPhase, e = view.camera.matrixWorld.elements, n = ++drive.frames;
+    for (const o of leftOut?.missing(view.camera) ?? []) {
+      const was = drive.held.get(o), name = called(o);
+      if (MOVES.test(name)) continue;
+      if (was && n - was.frame < 4) { was.to = t; was.frame = n; } else if (!was) drive.held.set(o, { name, from: t, to: t, frame: n });
+    }
+    if (t < drive.lookAt) return;
+    const all = look(view.camera), size = view.camera.projectionMatrix.elements[5];
+    if (drive.before) {
+      const there = places([...drive.before.values()], true), was = viewOf(drive.from), stood = new Set([...drive.before.values()].map((thing) => thing.o));
+      for (const [key, thing] of all) {
+        const { o, i, at, r, d } = thing, across = r * size / Math.max(Math.hypot(at[0] - e[12], at[1] - e[13], at[2] - e[14]), r);
+        // (a mesh that is built anew while the car goes on, the details of the nearest houses, is the same thing)
+        if (drive.before.has(key) || (i === null && stood.has(o)) || d > RIDE_NEAR_M || across * across * Math.PI / 4 < RIDE_SIZE || was(at, r) === null || there(thing)) continue;
+        if (inSight && !inSight(o, view.camera, RIDE_NEAR_M)) continue;
+        // (a landmark's plain hull, much larger or smaller than its model, stood there: src/render/landmark-fallback.ts)
+        if (/\/landmark:/.test(thing.name)) continue;
+        const name = called(o), row = drive.came.get(name) ?? { name, n: 0, d: Infinity, from: t, to: t };
+        drive.came.set(name, { ...row, n: row.n + 1, d: Math.min(row.d, Math.round(d)), to: t });
+      }
+    }
+    drive.before = all; drive.from = eye(); drive.lookAt = t + RIDE_LOOK_MS;
+  }
+  /** { held: [[name, how many, ms at most, first time]], came: [[name, how many, meters, first and last time]] }, the longest and the most first. */
+  function rode() {
+    const held = new Map();
+    for (const { name, from, to } of drive.held.values()) if (to - from > RIDE_HELD_MS) { const row = held.get(name) ?? [name, 0, 0, from]; held.set(name, [name, row[1] + 1, Math.max(row[2], Math.round(to - from)), Math.min(row[3], from)]); }
+    return { held: [...held.values()].sort((a, b) => b[2] - a[2]), came: [...drive.came.values()].sort((a, b) => b.n - a.n).map(({ name, n, d, from, to }) => [name, n, d, from, to]) };
+  }
   /** Two cameras that see the same picture, nearly. */
   const alike = (a, b) => { const p = a.matrixWorld.elements, q = b.matrixWorld.elements; return Math.hypot(p[12] - q[12], p[13] - q[13], p[14] - q[14]) < .3 && p[8] * q[8] + p[9] * q[9] + p[10] * q[10] > .9999; };
   return {
@@ -160,6 +205,9 @@ export function installStartView() {
       }
       return [...out.values()].sort((a, b) => b[1] - a[1]);
     },
+    ride, rode,
+    /** What is being drawn right now: "parent/object: material (pass)". */
+    get drawing() { return drawing && `${called(drawing[0])}: ${drawing[1]?.name || drawing[1]?.type}${drawing[2]?.isScene ? '' : ' (shadow or screen)'}${drawing[0].frustumCulled === false ? ' (no view test)' : ''}`; },
     get looks() { return looks.length; },
     /** What each look found, by name: [[ms, the names]]. */
     notes: () => looks.map((l) => [Math.round(l.t), [...l.things.values()].map((thing) => thing.name.slice(-120))]),

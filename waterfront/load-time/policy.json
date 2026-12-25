@@ -17,11 +17,19 @@
  "first": [
   "^models/vegetation/",
   "^models/street/",
-  "^models/waterfront-fleet/distance-bodies\\.glb$"
+  "^models/waterfront-fleet/distance-bodies\\.glb$",
+  "^(asset:|waterfront/cloud-strip/)cumulus\\.webp$"
  ],
  "standIn": [
   "^models/ferry-building\\.glb$",
   "^models/(city-hall|coit-telegraph-hill|de-young|pier39-garage)\\.glb$"
+ ],
+ "bodies": [
+  "^models/waterfront-fleet/"
+ ],
+ "ahead": [
+  "^models/(crowd|anim)/",
+  "^(asset:|waterfront/bay-water/)shore-distance\\.png$"
  ],
  "shuffled": [
   "tiles/sf/world.colliders.bin"

@@ -167,9 +167,11 @@ function lineMesh(cabling, color, air) {
     shader.fragmentShader = 'varying float vGgCover;\n' + air.pars + (air.fog ? air.fog(lit) : lit);
   };
   m.customProgramCacheKey = () => 'gg-line-v2';
+  m.forceSinglePass = true; // (a line has no back: two passes were two programs for one picture)
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'gg-detail-lines';
   mesh.frustumCulled = false;
+  mesh.userData.inTurn = true;
   mesh.userData.ggLineUniforms = uniforms;
   return mesh;
 }

@@ -70,7 +70,7 @@ import { forestProps, hasForest } from './presidio/forest.mjs';
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
 import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
-import { decodeStreetPack } from './load-time/street-pack.mjs';
+import { decodeStreetPack, decodeStreetPackSteps } from './load-time/street-pack.mjs';
 import { runSteps } from './air-perf/steps.mjs';
 import { inOneCopy } from './foot-building.mjs';
 import { adopt, adoptSteps, mergeTiles, mergeTables } from './load-time/start-area.mjs';
@@ -257,8 +257,8 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   }
   const cache = new Map();
   let tableArea = startArea; // (startArea turns null when the street pack comes whole)
-  const restPack = () => Promise.resolve().then(() => startArea.rest())
-    .then(bytes => bytes && decodeStreetPack(new Uint8Array(bytes))).catch(() => null);
+  const restPack = (run = runSteps) => Promise.resolve().then(() => startArea.rest())
+    .then(bytes => bytes && run(decodeStreetPackSteps(new Uint8Array(bytes)))).catch(() => null);
   let restNow = startArea?.now ? restPack() : null;
   // With startArea, the opening tables hold only the records near the start
   // (splitTables) and startArea.restTables() the others.
@@ -342,7 +342,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   const upgrade = async () => {
     const run = startArea.run ?? (steps => runSteps(steps));
     // The files first: a download that fails here leaves the start-area world whole, and the retry begins from it.
-    const rest = await restPack();
+    const rest = await restPack(run);
     const bytes = rest ?? new Uint8Array(await read('world.colliders.bin', 'arrayBuffer')); // (the rest failed: every tile again)
     let all = null;
     if (partTables) {
