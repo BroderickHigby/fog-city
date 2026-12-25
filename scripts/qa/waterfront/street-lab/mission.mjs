@@ -61,7 +61,7 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
   const been = [];
   /** Whoever drives backs away from a wall, as people do: a second and a half in reverse, the wheel the other way round. */
   const backing = () => ({ throttle: -1, steer: lab.wheelBack, brake: 0, actions: 0 });
-  const m = { run, chases, hud: list.now, log, lab, places: hands.places };
+  const m = { run, chases, hud: list.now, log, lab, places: hands.places, blocked: hands.env.blocked };
   return {
     m,
     step() {

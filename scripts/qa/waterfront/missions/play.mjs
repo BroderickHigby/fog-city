@@ -50,7 +50,7 @@ await page.evaluate(async () => {
   let who = null, name = '', helped = 0;
   const been = [];
   // (what the lab's drivers look at, here in the game)
-  const seen = { get run() { return M.test.run; }, get chases() { return M.test.run.on()?.chases ?? []; }, hud: { get target() { return M.test.run.on()?.target ?? null; } }, places: M.test.places, lab: { traffic: M.test.traffic, ctx: { traffic: M.test.traffic } } };
+  const seen = { get run() { return M.test.run; }, get chases() { return M.test.run.on()?.chases ?? []; }, hud: { get target() { return M.test.run.on()?.target ?? null; } }, places: M.test.places, blocked: M.test.blocked, lab: { traffic: M.test.traffic, ctx: { traffic: M.test.traffic } } };
   const told = [], trace = []; M.on((e) => told.push(e));
   W.film({ clock: true });
   /** The everyday cars within 9 m: how far ahead / to the right (m), and which way they go. */

@@ -342,7 +342,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ({ ...run.state(), offer: starts.info(), rings: rings.info(), up: hud.up(), calls }),
     /** What a computer driver looks at (scripts/qa/waterfront/missions/). */
-    test: Object.freeze({ run, places: hands.places, traffic: ctx.traffic }),
+    test: Object.freeze({ run, places: hands.places, traffic: ctx.traffic, blocked: hands.env.blocked }),
   });
   globalThis.__fogMissions = api;
   return { frame, info: api.state, api };
