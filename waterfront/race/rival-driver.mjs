@@ -108,6 +108,14 @@ export const DAX_DRIVE = Object.freeze({
 
 /** Going round a car: from this closing speed (m/s) he checks that he has `spare` times the time he needs to move across. */
 const ROUND = Object.freeze({ closing: 8, spare: 1.4 });
+/**
+ * A big field (ctx.pack) looks further ahead, with 24 cars on one street at 100 mph (2026-12-24: 345 flips in 20 races, most of them
+ * a car driven into the back of a slower one, street-corners.mjs). `closing` m/s faster than a car within `ahead` m and `seconds` s:
+ * he works out where both will be across the street when he reaches it (it goes on across for `lead` s, at most `across` m/s) and
+ * brakes when they come within `spare` m of a touch. `lookMax`: the steering aims this far ahead at most (m; at the test
+ * driver's 26 m he swung from side to side at speed); `wall`: he slows for a wall that his slide meets within this many seconds.
+ */
+export const MEET = Object.freeze({ ahead: 200, closing: 3, seconds: 5, lead: .8, across: 6, spare: .2, lookMax: 42, wall: 1.5 });
 /** Making way: from this far ahead of the player (m); a player this far off the street's middle (m) shows his side. */
 const WAY = Object.freeze({ ahead: 80, sure: .8 });
 /**
@@ -292,14 +300,15 @@ export function filesIn(ctx, near) {
 }
 const FILES = Object.freeze({ turn: .9, before: 70, after: 12, ahead: 7, cars: 2, drop: 2, least: 8 });
 
-/** True when the way he slides now (not the way his nose points) meets a wall within WIDE.wall s, on a stretch without a bend. */
-function slidesToWall({ route, world }, near, c, v) {
+/** True when the way he slides now (not the way his nose points) meets a wall within WIDE.wall s (MEET.wall in a big field), on a stretch without a bend. */
+function slidesToWall({ route, world, pack }, near, c, v) {
   if (v <= WIDE.speed) return false;
+  const within = pack ? MEET.wall : WIDE.wall;
   const sin = Math.sin(c.heading), cos = Math.cos(c.heading), across = c.lateral ?? 0;
   const slide = wrap(Math.atan2(sin * c.speed + cos * across, cos * c.speed - sin * across) - route.at(near.s).heading);
-  if (Math.abs(slide) < WIDE.slide || Math.abs(slide) > 1 || slide * near.d <= 0 || Math.abs(turnOf(route, near.s, 0, v * WIDE.wall)) > .3) return false;
+  if (Math.abs(slide) < WIDE.slide || Math.abs(slide) > 1 || slide * near.d <= 0 || Math.abs(turnOf(route, near.s, 0, v * within)) > .3) return false;
   for (let i = 1; i <= 4; i++) {
-    const way = v * WIDE.wall * i / 4;
+    const way = v * within * i / 4;
     if (wallAt(world, route, near.s + way * Math.cos(slide), near.d + way * Math.sin(slide))) return true;
   }
   return false;
@@ -593,6 +602,27 @@ function pastCurb(route, s, q) {
   return Math.abs(d) > route.street(s).width / 2 + DAX_DRIVE.person.curb;
 }
 
+/**
+ * The speed at which he does not run into a car ahead on the way to his `lane`: both cars are taken to where they will be when he
+ * reaches it, so he brakes in time for one that drifts across, and for a way round he can not finish. No braking in the air.
+ */
+export function meetCap(near, ctx, v, lane) {
+  let cap = Infinity;
+  for (const P of carsOf(ctx)) {
+    const ds = P.s - near.s, bv = Math.max(0, P.speed ?? 0), closing = v - bv;
+    if (!(ds > 0 && ds < MEET.ahead && closing > MEET.closing)) continue;
+    const gap = Math.max(0, ds - 2 * CAR.halfLength), t = gap / closing;
+    if (t > MEET.seconds) continue;
+    const slip = wrap(P.heading - ctx.route.at(P.s).heading), drift = (P.speed ?? 0) * Math.sin(slip) + (P.lateral ?? 0) * Math.cos(slip);
+    const half = ctx.route.street(P.s).width / 2, his = clamp(P.d + clamp(drift, -MEET.across, MEET.across) * Math.min(t, MEET.lead), -half, half);
+    const reach = acrossRate(v) * t / ROUND.spare, mine = near.d + clamp(lane - near.d, -reach, reach);
+    if (Math.abs(mine - his) > 2 * CAR.halfWidth + .25 + MEET.spare) continue;
+    const air = ctx.route.air?.(near.s, P.s) ?? 0;
+    cap = Math.min(cap, Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - 1.5 - air)));
+  }
+  return cap;
+}
+
 /** The speed he may drive with a car in his way (follow, or stop short of it) and with people ahead (stop short). */
 function speedCaps(d, near, ctx, block, v, round = false) {
   let cap = Infinity, hold = null;
@@ -769,7 +799,7 @@ export function daxDrive(d0, ctx) {
     pips: pipsReady(b), firing: firing(b), drifting: d.rc.drift.phase === 'drift', driftSpeed: st.driftSpeed ?? DAX_DRIVE.driftSpeed,
     brakePlan: st.brake, grip: st.grip,
     // (going round a car at a crawl he looks close, so the car turns as tight as the way round needs)
-    lookMin: line.why === 'round' && v < 10 ? W.lookClose : undefined });
+    lookMin: line.why === 'round' && v < 10 ? W.lookClose : undefined, lookMax: ctx.pack ? MEET.lookMax : undefined });
   let input = { ...a, boost: false };
   // Boost: to pass, to answer a pass, to hold the player off, and on the long straights.
   const call = boostCall(d, near, v, ctx);
@@ -780,7 +810,7 @@ export function daxDrive(d0, ctx) {
   d.press = press;
   // People and the player's car ahead: never into a person, never into the back of the player's car.
   const caps = speedCaps(d, near, ctx, line.block, v, line.why === 'round');
-  caps.cap = Math.min(caps.cap, sides.cap, filesIn(ctx, near));
+  caps.cap = Math.min(caps.cap, sides.cap, filesIn(ctx, near), ctx.pack ? meetCap(near, ctx, v, d.lane) : Infinity);
   if (v > caps.cap) {
     const over = v - caps.cap;
     input = { ...input, throttle: 0, brake: clamp(over * .5, .2, 1), drift: false, boost: false };
