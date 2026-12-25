@@ -198,12 +198,13 @@ export function createWalkOffs(groundAt) {
       // The driver's side is the left: (-cos, -sin) in this frame (+x east, +z south).
       const x = car.x - c * out + s * 0.4, z = car.z - s * out - c * 0.4;
       list.push({ id: 880000 + next++, x, z, y: groundAt(x, z), heading: car.heading - Math.PI / 2, v: 0, base: undefined,
-        visible: true, t: 0, along: car.heading + Math.PI });
+        visible: true, knockable: true, t: 0, along: car.heading + Math.PI });
       return list[list.length - 1];
     },
     step(dt) {
       for (let i = list.length - 1; i >= 0; i--) {
         const p = list[i];
+        if (p.fall) continue; // (promenade/tumble.mjs)
         p.t += dt;
         // First a step away from the door, then a turn and a walk back down the street.
         const heading = p.t < 1.1 ? p.heading : p.along;
