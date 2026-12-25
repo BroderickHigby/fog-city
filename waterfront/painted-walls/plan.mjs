@@ -4,8 +4,8 @@
 /** Our own designs, in the order of the picture (make-paintings.mjs): two columns, four rows. */
 export const PAINTINGS = Object.freeze(['poppies', 'octopus', 'fog', 'marigolds', 'heron', 'whale', 'cactus', 'hills']);
 export const COLUMNS = 2, ROWS = 4;
-/** Meters. `apart`: from one wall to the next; `twin`: from one painting to the same one; `roof`: free under the roof edge. */
-export const WALL = Object.freeze({ leastLength: 8, mostLength: 34, leastHeight: 5.2, mostHeight: 11.5, mostSlope: 1.6, roof: 0.75, side: 0.25, out: 0.07, apart: 95, twin: 310 });
+/** Meters. `apart`: from one wall to the next; `twin`: from one painting to the same one; `roof`: free under the roof edge, behind the crown. */
+export const WALL = Object.freeze({ leastLength: 8, mostLength: 34, leastHeight: 5.2, mostHeight: 14.5, mostSlope: 1.6, roof: 0.12, side: 0.25, out: 0.07, apart: 95, twin: 310 });
 
 /**
  * One painting on its wall: { xyz (4 corners: low left, low right, top right, top left as seen from the street), uv, n }.

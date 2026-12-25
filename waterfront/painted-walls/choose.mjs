@@ -21,7 +21,7 @@ export function candidates({ world, meta, ground, index, district, shops, trees,
   const out = [];
   for (const tile of world.tiles) for (const b of tile.buildings) {
     const use = String(meta.get(b.id)?.use ?? '').toLowerCase();
-    if (skip(b.id) || b.underY !== undefined || String(b.id).endsWith('-tower') || !(b.topY - b.baseY > WALL.leastHeight) || b.topY - b.baseY > 24) continue;
+    if (skip(b.id) || b.underY !== undefined || String(b.id).endsWith('-tower') || !(b.topY - b.baseY > WALL.leastHeight) || b.topY - b.baseY > WALL.mostHeight) continue;
     if (!(use in GROUND_FLOOR) && !((meta.get(b.id)?.units ?? 1) >= 3)) continue;
     const pts = cleanRing(b.footprint);
     if (!pts || Math.abs(ringArea(pts)) < 90) continue;
@@ -44,7 +44,7 @@ export function candidates({ world, meta, ground, index, district, shops, trees,
       if ((byShop.get(b.id) ?? []).some((s) => Math.abs((s.x - f.mx) * f.nx + (s.z - f.mz) * f.nz) < 2.5 && Math.abs((s.x - f.mx) * f.ux + (s.z - f.mz) * f.uz) < f.len / 2 + 1)) continue;
       const heights = Array.from({ length: 9 }, (_, k) => ground(f.p[0] + (f.q[0] - f.p[0]) * k / 8 + f.nx * 0.3, f.p[1] + (f.q[1] - f.p[1]) * k / 8 + f.nz * 0.3));
       const low = Math.min(...heights), foot = Math.max(...heights), top = Math.min(b.topY - WALL.roof, low + WALL.mostHeight);
-      if (foot - low > WALL.mostSlope || top - foot < WALL.leastHeight - WALL.roof) continue;
+      if (b.topY - low > WALL.mostHeight || foot - low > WALL.mostSlope || top - foot < WALL.leastHeight - WALL.roof) continue;
       // Trees in front hide it: at most one for each 10 m of wall.
       let hidden = 0;
       for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) for (const [x, z] of cells.get((Math.floor(f.mx / CELL) + a) + ',' + (Math.floor(f.mz / CELL) + c)) ?? []) {

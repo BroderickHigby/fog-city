@@ -36,7 +36,7 @@ test('every painting lies on its own wall, faces a street with cars and stays un
     assert.ok(len >= 7.92, `${w.id} is ${len} m`); assert.ok(s.len < len);
     const street = streetFacing(index, mx, mz, (w.b[0] - w.a[0]) / len, (w.b[1] - w.a[1]) / len, s.n[0], s.n[2]);
     assert.ok(street, `${w.id} faces no street`); assert.ok(['arterial', 'collector', 'residential'].includes(roads.edges[street.edge].kind));
-    assert.ok(w.top <= b.topY - 0.7); assert.ok(w.top - w.foot > 4);
+    assert.ok(w.top <= b.topY - 0.1 && w.top > b.topY - 0.3, `${w.id}: windows show over the painting`); assert.ok(w.top - w.foot > 4);
     for (let k = 0; k <= 8; k++) {
       const x = w.a[0] + (w.b[0] - w.a[0]) * k / 8 + s.n[0] * 0.3, z = w.a[1] + (w.b[1] - w.a[1]) * k / 8 + s.n[2] * 0.3, g = meshGroundHeight(world, x, z);
       assert.ok(g >= w.low - 0.1 && g <= w.foot + 0.1, `${w.id}: the painting leaves the ground`);
