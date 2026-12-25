@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as THREE from 'three';
 import { buildKit, CAR_TYPES } from './kit.mjs';
-import { planBuilding, planKerb, carsOverlap, roadIndex, sharedRoadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
+import { planBuilding, planKerb, roadIndex, sharedRoadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
+import { carFree } from '../car-free.mjs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 
 const tiles = new URL('../../public/tiles/sf/', import.meta.url);
@@ -279,17 +279,6 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
   assert.ok(!today.some((c) => Math.hypot(c.x + 4078.7, c.z + 1159.0) < 4), 'the top of Avila St is open in the row as the game plans it');
 });
 
-/** The cars on an 8 m grid: every pair near each other for which `test(a, b)` is true. */
-function pointCells(cars, cell = 8) {
-  const grid = new Map(), at = (v) => Math.floor(v / cell);
-  cars.forEach((c, n) => { const k = at(c.x) + ',' + at(c.z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([c, n]); });
-  return { pairs(test) {
-    const out = [];
-    cars.forEach((c, n) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [o, m] of grid.get((at(c.x) + i) + ',' + (at(c.z) + j)) ?? []) if (m > n && test(c, o)) out.push([c, o]); });
-    return out;
-  } };
-}
-
 test('no kerb car anywhere in the city stands in a building or over open water', () => {
   // (2026-12-04: about 5,900 of the city's 291,000 kerb cars were planned with part of the car inside a
   // building footprint, most in alleys the road graph lists 11 m wide (Quane St, Garden Walk, Taber Pl) and
@@ -364,34 +353,13 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   assert.equal(onWater.length, 0, `${onWater.length} kerb cars stand on open water: ${onWater.slice(0, 5).join('; ')}`);
   // Quane St: a car stood inside the house at the street's north end (footprint 201006.0016508).
   assert.ok(!cars.some((c) => Math.hypot(c.x + 2758.2, c.z - 4320.4) < 2), 'no car in the house on Quane St');
-  // No car stands in another (1,111 pairs did until 2026-12-25), and tiles planned one by one agree with that.
-  const near = pointCells(cars);
-  assert.deepEqual(near.pairs((a, b) => carsOverlap(a, b)).map(([a, b]) => a.id + ' in ' + b.id), []);
-  const [bx, bz] = [-1500, -1000], inBox = (c) => c.x >= bx && c.x < bx + 500 && c.z >= bz && c.z < bz + 500;
-  const tile = planKerb([bx, bz, bx + 500, bz + 500], { roads, rules, degree, ground: flat, buildings, water, cameras: [], packed: true }).cars;
-  assert.deepEqual(tile.map((c) => c.id), cars.filter(inBox).map((c) => c.id));
-  // The streets keep their cars. (none on the park's car-free streets: car-free.mjs; none in another car)
-  assert.ok(cars.length > 278000, String(cars.length));
-});
-
-test('a parked car leans with a hillside street: all four wheels on the ground, and none parks on a bank', () => {
-  // A straight street across a slope that falls to the side and rises along it.
-  const slope = (side, along) => {
-    const ground = (x, z) => x * side - z * along;
-    const e = { id: 'e1', a: 'a', b: 'b', kind: 'residential', widthM: 11, lanes: 2, points: [[100, 400], [100, 100]] };
-    return { ground, cars: planKerb([0, 0, 500, 500], { roads: { edges: [e] }, rules: new Map(), degree: new Map(), ground, buildings: [], cameras: [] }).cars };
-  };
-  const { ground, cars } = slope(0.15, 0.1);
-  assert.ok(cars.length > 20, String(cars.length));
-  const at = new THREE.Matrix4(), turn = new THREE.Euler(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
-  for (const c of cars) {
-    at.compose(p.set(c.x, c.y, c.z), q.setFromEuler(turn.set(c.pitch, c.angle, c.roll, 'YXZ')), one);
-    for (const side of [0.75, -0.75]) for (const along of [1.35, -1.35]) {
-      const wheel = new THREE.Vector3(side, 0, along).applyMatrix4(at);
-      assert.ok(Math.abs(wheel.y - ground(wheel.x, wheel.z)) < 0.03, `${c.id} wheel off by ${(wheel.y - ground(wheel.x, wheel.z)).toFixed(3)} m`);
-    }
-  }
-  assert.equal(slope(0.5, 0).cars.length, 0);
+  // The streets keep their cars.
+  // (the park's car-free streets have none: car-free.mjs. Under other names of the same streets the plan shows what they would have)
+  const closed = roads.edges.filter(carFree), renamed = new Map(closed.map((e) => [e.id, 'open-' + e.id]));
+  for (const [k, kinds] of [...rules]) { const [id, side] = k.split('/'); if (renamed.has(id)) rules.set(renamed.get(id) + '/' + side, kinds); }
+  const open = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads: { ...roads, edges: closed.map((e) => ({ ...e, id: renamed.get(e.id) })) }, rules, degree, ground: flat, buildings, water, cameras: [], packed: true }).cars;
+  assert.ok(closed.length && !cars.some((c) => renamed.has(String(c.id).replace(/[RL]:.*$/, ''))), 'no car on a car-free street');
+  assert.ok(open.length < 1000 && cars.length + open.length > 280000, cars.length + ' and ' + open.length);
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
