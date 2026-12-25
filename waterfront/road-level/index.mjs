@@ -8,6 +8,7 @@ import { bryantShare, bryantSource } from '../bay-bridge/bryant-grade.mjs';
 import { unpackStreets } from './pack.mjs';
 import { LEVEL_M, indexStations, levelHeights } from './surface.mjs';
 import { STATIONS } from './stations.mjs';
+import { gradeHighway, gradesTile } from '../highway/index.mjs';
 
 let index = null;
 const tiles = () => index ??= indexStations(unpackStreets(STATIONS));
@@ -16,7 +17,7 @@ export const useStations = text => { index = indexStations(text ? unpackStreets(
 const sources = new WeakMap();
 /** {original, changed}: the shipped ground under a levelled field, and its 10 m cells that moved. */
 export const levelSource = field => sources.get(field);
-export const isLevelled = id => tiles().has(id);
+export const isLevelled = id => tiles().has(id) || gradesTile(id);
 export const tileIdAt = (x, z) => 't' + Math.floor(x / 500) + '_' + Math.floor(z / 500);
 export const stats = { laid: 0, ms: 0 };
 
@@ -35,7 +36,7 @@ export function shippedGround(ground) {
  * the ground the drawn mesh was made on, when that is not the tile's own.
  */
 export function levelTile(tile, shipped = null) {
-  const ground = tile?.ground, list = ground && tiles().get(tile.tileId);
+  const ground = tile?.ground, list = ground && (tiles().get(tile.tileId) ?? (gradesTile(tile.tileId) ? [] : null));
   if (!list || sources.has(ground)) return tile;
   // (bay-bridge/bryant-grade.mjs has two streets and the wall between them on a finer lattice: it keeps them, and
   // the change is laid over the rest)
@@ -50,6 +51,7 @@ export function levelTile(tile, shipped = null) {
       const change = { x0: ground.x0, z0: ground.z0, cellSizeM: LEVEL_M, nx: at, nz: at, heights: heights.map((h, j) => h - heightOnField(ground, x(j % at), z(Math.floor(j / at)))) };
       return Array.from(ground.heights, (h, j) => { const px = ground.x0 + j % n * M, pz = ground.z0 + Math.floor(j / n) * M; return h + (1 - bryantShare(px, pz)) * heightOnField(change, px, pz); });
     }
+    keepSmallNodes(gradeHighway(tile.tileId, heights, ground.x0, ground.z0, n, M), n, sizes); // (cut and fill beside the highway)
     field.sizes = sizes; // (surface.mjs flatten: how large the drawn triangles may be)
     stats.laid++; stats.ms += performance.now() - t;
     return heights;
@@ -84,12 +86,19 @@ export function levelTile(tile, shipped = null) {
 export function keepSmallWhere(field, more) {
   if (!sources.has(field) || field.checked) return false;
   Object.defineProperty(field, 'checked', { value: true });
-  const { heights, sizes, nx, x0, z0 } = field, half = (nx - 1) / 2;
+  const { heights, sizes, nx, x0, z0 } = field;
   if (!sizes) return true;
-  const moved = new Uint8Array(half * half);
+  const nodes = heights.map((h, j) => Math.abs(more(x0 + j % nx * LEVEL_M, z0 + Math.floor(j / nx) * LEVEL_M, h) - h) < 1e-4 ? 0 : 1);
+  keepSmallNodes(nodes, nx, sizes);
+  return true;
+}
+
+/** The cells that touch a marked node of the lattice get the smallest triangles. */
+function keepSmallNodes(nodes, nx, sizes) {
+  if (!nodes) return;
+  const half = (nx - 1) / 2, moved = new Uint8Array(half * half);
   for (let k = 0; k < nx; k++) for (let i = 0; i < nx; i++) {
-    const h = heights[k * nx + i], y = more(x0 + i * LEVEL_M, z0 + k * LEVEL_M, h);
-    if (Math.abs(y - h) < 1e-4) continue;
+    if (!nodes[k * nx + i]) continue;
     for (const a of [(i - 1) >> 1, i >> 1]) for (const b of [(k - 1) >> 1, k >> 1]) if (a >= 0 && b >= 0 && a < half && b < half) moved[b * half + a] = 1;
   }
   for (let c = 0; c < moved.length; c++) if (moved[c]) {
@@ -97,7 +106,6 @@ export function keepSmallWhere(field, more) {
     if (sizes[c] === 4) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) sizes[((k & ~1) + b) * half + (i & ~1) + a] = 1;
     else sizes[c] = 1;
   }
-  return true;
 }
 
 // (every field gets its late values through the same two functions, so that the engine sees one kind of object: cars, wheels and
