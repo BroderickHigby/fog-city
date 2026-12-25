@@ -1541,21 +1541,8 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #hud-messages #sticky-arrow span { position: static; transform: none; white-space: normal; text-wrap: balance; background: none; padding: 0; font-size: 12px; }
   #hud-messages:has(#sticky-finish-note, #sticky-arrow:not([hidden])) #notice.marina-pickup { display: none; }
 
-  /* In free drive Playground takes the empty fare slot. Once booked,
-     it moves under the map, above the sticks. */
-  body #pg-open {
-    bottom: auto; right: var(--pad-right); left: auto; top: calc(var(--pad-top) + 53px);
-  }
-  body:has(#trip-meter:not([hidden])) #pg-open {
-    left: var(--pad-left); right: auto; top: calc(var(--pad-top) + var(--map-height) + 112px);
-  }
-
-  body:has(#trip-meter:not([hidden])):has(#sticky-finish-note) #pg-open {
-    top: calc(var(--pad-top) + var(--map-height) + 59px);
-  }
-
-  /* Without a booking, Find a fare can fill the map's bottom row. Playground
-     takes the empty meter slot. Defer suggestions while the reward or Bay FM is up. */
+  /* Without a booking, Find a fare can fill the map's bottom row.
+     Defer suggestions while the reward or Bay FM is up. */
   body:has(#sticky-finish-note, #caption-toggle:not([hidden]), #notice:not([hidden], .fare-receipt), #trip-meter:not([hidden])) #sticky-next { display: none; }
   #hud:has(#trip-meter[hidden]):has(#race-status[hidden]) #hud-messages {
     top: calc(var(--pad-top) + var(--fare-message-offset, 103px));

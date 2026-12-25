@@ -1291,8 +1291,15 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     /** A course's street cleared of kerb-parked cars now (sticky: the start menu shows the opening grid). */
     clearKerbs(id) { const c = courses.find((it) => it.id === id); if (!c || !body?.kerbCars) return false; body.kerbCars(courseKeepOut(c)); return true; },
     courseList: () => (menu.isOpen() ? menu.items() : null),
+    /** Closes the course list (the city map opens: the list stood over the map's buttons and took their presses). */
+    closeList: () => menu.close(),
     courses: () => courses.map((c) => ({ id: c.id, name: c.name, km: +(c.length / 1000).toFixed(2), laps: c.laps, closed: c.closed, level: c.level ?? 0, pace: c.pace ?? 1, start: { x: c.startPose.x, z: c.startPose.z } })),
     stop(car = null) { worldPick = null; if (story.chasing()) { story.letGo(); return; } const r = stopRace(state); state = r.state; handle(r.events, car); },
+    /** All of it ends at once, whatever it is at (the player goes somewhere else by the map): a course that still loads, the grid, the race, the chase after it, its banner, its card. */
+    leave(car = null) {
+      worldPick = null; story.cancel();
+      for (let i = 0; i < 2 && state.phase !== 'idle'; i++) this.stop(car); // (a race under way ends on its banner first)
+    },
     /** R: the pose to put the car at (race respawn, grid slot), undefined for the street pose, or null (wait: the grid fades in). */
     reset() {
       const k = resetKind(state);
