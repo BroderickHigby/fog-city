@@ -28,6 +28,10 @@ const CLOSE = 120;
 const FAR = 205;
 const CONFETTI = ['#ff4d6d', '#ffd23f', '#3bceac', '#4ea8de', '#b388eb', '#ff8c42'];
 
+export function hideEncounters(state, missionLive) {
+  return Boolean(state.racing || state.run || state.mission || state.fare === 'drop' || missionLive);
+}
+
 export function attachSilly(ctx) {
   const asked = ctx.params?.get('silly') ?? null;
   if (asked === 'off' || asked === '0' || !ctx.roads?.edges?.length) return null;
@@ -149,9 +153,13 @@ export function attachSilly(ctx) {
     if (!readPlayer(player, f)) return;
     if (!spots.build(EDGES_A_FRAME)) return;
     if (!stage) { if (!loading && !f.state.intro) open(); return; }
-    const { g, state } = f, dt = Math.min(0.25, f.ticks / 60), out = state.racing || state.run || document.body.classList.contains('mission-live');
+    const { g, state } = f, dt = Math.min(0.25, f.ticks / 60), out = hideEncounters(state, document.body.classList.contains('mission-live'));
     stage.mesh.visible = !out;
-    if (out) { if (live.size || sky.size) { clear(); balloonsUp(0, false); } return; }
+    if (out) {
+      squatch.it?.show(false);
+      if (live.size || sky.size) { clear(); balloonsUp(0, false); }
+      return;
+    }
     ctx.camera.getWorldPosition(eye); ctx.camera.getWorldDirection(look);
     if (was && Math.hypot(player.x - was.x, player.z - was.z) > 90) { for (const [id, l] of live) if (Math.hypot(l.it.mid.x - player.x, l.it.mid.z - player.z) > DROP) drop(id); arrived = 8; }
     was = { x: player.x, z: player.z };
