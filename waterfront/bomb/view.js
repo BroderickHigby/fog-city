@@ -12,17 +12,19 @@ import { warm } from '../load-time/warm.js';
 import { findCar, measureCar, rearDeck } from '../loops/on-car.js';
 import { addStyle } from '../loops/ui.js';
 import { createPool } from '../street-events/actors/pool.js';
-import { flameGeometry } from '../street-events/actors/rocket.js';
 import { box, merged, paint, part } from '../street-events/actors/shapes.js';
 import { GATES } from './gates.mjs';
 
-const YELLOW = '#ffd23c', PALE = '#fff8dc', PINK = '#ff9ec4', CREAM = '#fff3dc', HALF_PI = Math.PI / 2;
+const YELLOW = '#ffd23c', PINK = '#ff9ec4', CREAM = '#fff3dc', HALF_PI = Math.PI / 2;
 /** The bomb: its radius (m); so much bigger when nothing of the fuse is left, and with each beat of its clock. */
 const BOMB = Object.freeze({ r: 0.34, swell: 0.5, beat: 0.09 });
 /** The gate: half its width inside, its posts, its tube (m); the arrows on the road before it: so many, the first so far from it, so far apart (m). */
 const GATE = Object.freeze({ wide: 2.75, post: 1.55, tube: 0.17, column: 26 }), ARROWS = Object.freeze({ n: 3, first: 4.5, gap: 4.2, run: 0.7 });
 /** The frosting on the car: so many blobs. Where they lie is asked one a frame while the bomb rides (measureCar looks at every triangle). */
 const BLOBS = 14;
+/** The bang: so many balls of white and pink cloud out of the trunk, for so long (s), so big (m), so far to the side and up (m). They stay
+ *  with the car, so that none comes through the camera behind it. */
+const CLOUD = Object.freeze({ n: 22, s: 1.15, small: 0.45, big: 1.05, side: 2.3, up: 2.5 });
 
 // ---------------------------------------------------------------- shapes
 function bombGeometry() {
@@ -119,15 +121,15 @@ function setFor(env) {
 
   const rig = new T.Group(), bomb = new T.Group(), clock = createClock(), face = new T.Mesh(new T.PlaneGeometry(0.42, 0.23), new T.MeshBasicMaterial({ map: clock.map, toneMapped: false }));
   const ball = new T.Mesh(bombGeometry(), skin), fuse = new T.Mesh(fuseGeometry(), cream), spark = new T.Sprite(new T.SpriteMaterial({ map: glowTexture(), blending: T.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false, fog: false }));
-  const cake = new T.Group(), layers = new T.Mesh(cakeGeometry(), cream), candles = new T.Mesh(candleGeometry(), light), blobs = new T.InstancedMesh(blobGeometry(), cream, BLOBS), jet = new T.Group(), flames = [-1, 1].map(() => new T.Mesh(flameGeometry(), light));
+  const cake = new T.Group(), layers = new T.Mesh(cakeGeometry(), cream), candles = new T.Mesh(candleGeometry(), light), blobs = new T.InstancedMesh(blobGeometry(), cream, BLOBS), cloud = new T.InstancedMesh(paint(new T.SphereGeometry(1, 18, 12), '#ffffff'), cream, CLOUD.n);
   rig.name = 'bomb on board'; face.position.set(0, BOMB.r, BOMB.r + 0.024); candles.position.y = CANDLE_Y; spark.renderOrder = 6;
-  blobs.frustumCulled = false; blobs.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  for (const o of [blobs, cloud]) { o.frustumCulled = false; o.instanceMatrix.setUsage(T.DynamicDrawUsage); }
   const tones = [PINK, '#ffffff', CREAM, '#ffc2da', '#ffffff'].map((c) => new T.Color(c));
   for (let i = 0; i < BLOBS; i++) blobs.setColorAt(i, tones[i % tones.length]);
-  for (const f of flames) { f.rotation.x = HALF_PI; jet.add(f); }
-  bomb.add(ball, face, fuse, spark); cake.add(layers, candles); rig.add(bomb, cake, blobs, jet);
+  for (let i = 0; i < CLOUD.n; i++) cloud.setColorAt(i, tones[i % tones.length]);
+  bomb.add(ball, face, fuse, spark); cake.add(layers, candles); rig.add(bomb, cake, blobs, cloud);
   if (env.actors.boxes.mesh.castShadow) for (const o of [ball, layers, blobs]) o.castShadow = true;
-  const set = { pools, beam, rig, bomb, skin, clock, fuse, spark, cake, candles, blobs, jet, flames, owner: null };
+  const set = { pools, beam, rig, bomb, skin, clock, fuse, spark, cake, candles, blobs, cloud, owner: null };
   sets.set(scene, set);
   void warm(rig); for (const p of Object.values(pools)) void warm(p.mesh); void warm(beam);
   return set;
@@ -150,10 +152,10 @@ const out = (k) => 1 - (1 - k) ** 3, pop = (k) => (k >= 1 ? 1 : 1 + 2.7 * (k - 1
 
 /** `gates`: gates.mjs; `carried`: the bomb is on the car from the start. */
 export function createView(env, gates, { carried = false } = {}) {
-  const set = setFor(env), me = (set.owner = {}), { rig, bomb, skin, clock, fuse, spark, cake, candles, blobs, jet, flames, beam, pools } = set, { rand } = env;
+  const set = setFor(env), me = (set.owner = {}), { rig, bomb, skin, clock, fuse, spark, cake, candles, blobs, cloud, beam, pools } = set, { rand } = env;
   const arches = pools.arch.take(GATES.most + 2), films = pools.film.take(GATES.most + 2), arrows = pools.arrow.take((GATES.most + 2) * ARROWS.n);
   const m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(0, 0, 0, 'YXZ'), at = new T.Vector3(), size = new T.Vector3(), HIDDEN = new T.Matrix4().makeScale(0, 0, 0);
-  let clockS = 0, look = 0, found = null, car = null, deck = null, seats = [], fly = carried ? 1 : null, from = null, flyS = 0.4, pulse = 0, boost = 0, gone = null, how = null, left = 0;
+  let clockS = 0, look = 0, found = null, car = null, deck = null, seats = [], fly = carried ? 1 : null, from = null, flyS = 0.4, pulse = 0, gone = null, how = null, left = 0;
 
   /** The car as it is drawn now, and once where on it things stand. */
   function seat(c) {
@@ -163,8 +165,7 @@ export function createView(env, gates, { carried = false } = {}) {
     if (!found) { rig.removeFromParent(); return; }
     if (car?.model !== found.model) { car = { model: found.model, ...measureCar(found) }; deck = rearDeck(car); seats = []; }
     if (rig.parent !== found.body) found.body.add(rig);
-    bomb.position.set(...deck); cake.position.set(...deck); jet.position.set(0, 0.34, car.box.max.z + 0.02);
-    flames.forEach((f, i) => { f.position.x = (i ? 1 : -1) * 0.52; });
+    bomb.position.set(...deck); cake.position.set(...deck);
   }
   /** Where one blob lies: most of them behind, on what can be seen from the chase camera. */
   function findSeat() {
@@ -217,10 +218,17 @@ export function createView(env, gates, { carried = false } = {}) {
       FUSE.getPoint(rest, spark.position); spark.visible = s.armed || fly < 1;
       spark.scale.setScalar((s.burning ? 0.85 : 0.42) * (0.7 + 0.6 * rand()) / big);
     }
-    jet.visible = boost > 0 && !over;
-    if (jet.visible) { boost -= dt; const k = Math.min(1, boost * 5); for (const f of flames) f.scale.set((1.2 + 0.4 * rand()) * k, (1.9 + 0.9 * rand()) * k, (1.2 + 0.4 * rand()) * k); }
     cake.visible = how === 'cake'; blobs.visible = how === 'boom';
     if (over) left += dt;
+    cloud.visible = blobs.visible && left < CLOUD.s;
+    if (cloud.visible) {
+      for (let i = 0; i < CLOUD.n; i++) {
+        // (out of the trunk in a ring, the outer ones low and the inner ones high; each swells, and is gone)
+        const a = i * 2.4, r = Math.sqrt((i + 0.5) / CLOUD.n), k = clamp((left - 0.006 * i) / (CLOUD.s - 0.006 * i)), open = out(k), big = CLOUD.small + (CLOUD.big - CLOUD.small) * (((i * 7) % 11) / 10);
+        cloud.setMatrixAt(i, k > 0 ? m.compose(at.set(deck[0] + Math.sin(a) * r * CLOUD.side * open, deck[1] + (0.25 + CLOUD.up * (1 - 0.75 * r)) * open, deck[2] + Math.cos(a) * r * 0.9 * open), q.identity(), size.setScalar(big * Math.min(1, open * 1.6) * (1 - k ** 4))) : HIDDEN);
+      }
+      cloud.instanceMatrix.needsUpdate = true;
+    }
     const leave = gone === null ? 1 : 1 - out(clamp(gone));
     if (cake.visible) { const k = pop(clamp(left / 0.35)) * leave; cake.scale.setScalar(Math.max(0.001, k)); cake.rotation.y = 0.4 * Math.sin(left * 1.3); candles.scale.set(1, 0.85 + 0.35 * rand(), 1); }
     if (blobs.visible) {
@@ -239,8 +247,6 @@ export function createView(env, gates, { carried = false } = {}) {
     toss(p, s) { fly = 0; flyS = s; from = { x: p.right, y: p.up, z: p.back }; },
     /** The clock on it ticks. */
     beat() { pulse = 1; },
-    /** Through a gate: fire from the exhausts for so long (s). */
-    boost(s) { boost = s; },
     /** Each frame. `c`: the car; `s`: { left (of the fuse, 0 to 1), burning, armed, seconds (left at this speed), line (mph) }. */
     frame(dt, c, s) {
       if (!mine()) return;
@@ -252,9 +258,9 @@ export function createView(env, gates, { carried = false } = {}) {
     },
     boom(c) {
       how = 'boom'; left = 0; while (car && seats.length < BLOBS) findSeat();
-      const { confetti, puffs } = env.actors, along = [Math.sin(c.heading) * c.speed * 0.7, -Math.cos(c.heading) * c.speed * 0.7], x = c.x - Math.sin(c.heading) * 1.8, z = c.z + Math.cos(c.heading) * 1.8;
-      confetti.burst(x, c.y + 1.2, z, { n: 100, up: 9, out: 7, along, size: 0.34, colors: [PINK, '#ffffff', CREAM, '#ffc2da'] });
-      void puffs; splat();
+      const { confetti } = env.actors, along = [Math.sin(c.heading) * c.speed * 0.7, -Math.cos(c.heading) * c.speed * 0.7], x = c.x - Math.sin(c.heading) * 1.8, z = c.z + Math.cos(c.heading) * 1.8;
+      confetti.burst(x, c.y + 1.2, z, { n: 120, up: 9, out: 7, along, size: 0.15, colors: [PINK, '#ffffff', '#ffc2da', '#ffffff'] });
+      splat();
     },
     cake(c) {
       how = 'cake'; left = 0;

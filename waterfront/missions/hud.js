@@ -36,6 +36,7 @@ const CSS = `
 #mission-hud .arrow svg{filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
 #mission-hud .arrow span{position:absolute;top:58px;left:50%;transform:translateX(-50%);padding:2px 10px;border-radius:999px;background:rgba(12,16,22,.82);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 #mission-hud .flash{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);font:900 italic 46px/1 system-ui;letter-spacing:-.02em;text-align:center;white-space:nowrap;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.45),0 6px 22px rgba(0,0,0,.6);opacity:0}
+#mission-hud .flash.end{top:17%}
 /* the start card and the result */
 #mission-card{position:fixed;left:50%;top:26%;z-index:34;transform:translate(-50%,-50%);display:flex;align-items:center;gap:18px;padding:16px 26px 16px 18px;border-radius:22px;background:rgba(12,16,22,.92);box-shadow:inset 0 0 0 3px var(--k),0 18px 50px rgba(0,0,0,.45);color:#fff;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
 #mission-card[hidden],#mission-result[hidden]{display:none}
@@ -63,15 +64,16 @@ body.mission-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,
 body.mission-live.mission-paid #hud header .shift-meter{display:flex!important}
 body.mission-paid #reset-hint{display:none!important}
 body:is(.mission-getaway,.mission-robotaxi,.mission-bomb) #touch-interact{display:none!important}
+/* Bomb on board is about one number, the speed: it is large, and red while it is too low (mission-hot: the bar is hot). */
+body.mission-bomb #hud #meter{transform-origin:100% 100%;scale:1.35}@media (pointer:coarse){body.mission-bomb #hud #meter{transform-origin:0 100%}}
+body.mission-bomb.mission-hot #hud #meter{background:#d8291a;border-color:#ff8a7a}body.mission-bomb.mission-hot #hud #meter :is(#speed,small){color:#fff}
 @media (pointer:coarse){
-  #mission-hud .box{left:var(--pad-left,12px);top:var(--pad-top,10px);max-width:250px;min-width:200px;padding:4px 2px 4px 8px}
-  #mission-hud .box .icon{width:30px;height:30px;padding:5px}#mission-hud .goal{font-size:17px}#mission-hud .under{min-height:16px}#mission-hud .live{font-size:13px}
-  #mission-hud .bar{height:6px;margin:3px 6px 1px 0}
+  /* (the small map begins 53 px under the top, held upright and sideways: the box is no higher than that) */
+  #mission-hud .box{left:var(--pad-left,12px);top:var(--pad-top,10px);min-width:0;max-width:none;padding:3px 0 5px 8px;gap:0 8px}
+  #mission-hud .box .icon{width:30px;height:30px;padding:5px}#mission-hud .goal{font-size:15px;white-space:nowrap}#mission-hud .under{min-height:15px}#mission-hud .live{font-size:13px}
+  #mission-hud .bar{height:5px;margin:2px 8px 0 0}#mission-hud .stop{margin:-5px 0}
 }
 @media (max-height:480px){
-  /* (held sideways the small map begins 63 px from the top: the box is one line high above it) */
-  #mission-hud .box{min-width:0;max-width:none;padding:3px 0 5px 8px;gap:0 8px}#mission-hud .goal{font-size:15px;white-space:nowrap}#mission-hud .under{min-height:15px}#mission-hud .bar{margin:2px 8px 0 0;height:5px}
-  #mission-hud .stop{margin:-5px 0}
   #mission-hud .arrow{width:42px;height:42px;margin-left:-21px}#mission-hud .arrow span{top:43px;font-size:12px}
   #mission-hud .flash{top:36%;font-size:34px}
   #mission-card{top:34%;gap:14px;padding:10px 20px 10px 12px}#mission-card .icon{width:62px;height:62px;padding:10px}#mission-card b{font-size:29px}#mission-card small{font-size:12px}
@@ -101,7 +103,7 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   const needle = drawing(ARROW), far = el('span'), arrow = el('div', { class: 'arrow', hidden: true }, needle, far);
   const flash = el('div', { class: 'flash' });
   const layer = el('div', { id: 'mission-hud', hidden: true }, box, arrow, flash);
-  const card = el('div', { id: 'mission-card', hidden: true }), sheet = el('div', { id: 'mission-result', hidden: true, attrs: { role: 'dialog', 'aria-label': 'How it went' } });
+  const order = el('b'), card = el('div', { id: 'mission-card', hidden: true }), sheet = el('div', { id: 'mission-result', hidden: true, attrs: { role: 'dialog', 'aria-label': 'How it went' } });
   doc.body.append(layer, card, sheet);
   // ---------------------------------------------------------------- the offer
   const offer = el('button', { id: 'mission-offer', type: 'button', hidden: true, class: 'lp-tap', on: { click: () => act.take() } });
@@ -111,9 +113,9 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   const body = doc.body.classList;
   const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   /** The words in the middle: they slam in, stand and go, on the browser's own clock. */
-  function say(text, seconds = 1.2, color = '#fff') {
+  function say(text, seconds = 1.2, color = '#fff', end = false) {
     flash.getAnimations().forEach((a) => a.cancel());
-    write(flash, text); flash.style.color = color;
+    write(flash, text); flash.style.color = color; flash.classList.toggle('end', end);
     const at = 'translate(-50%,-50%) ';
     flash.animate([{ opacity: 0, transform: at + 'scale(2.1)' }, { opacity: 1, transform: at + 'scale(.94)', offset: Math.min(0.4, 0.14 / seconds) }, { opacity: 1, transform: at + 'scale(1)', offset: Math.min(0.5, 0.22 / seconds) }, { opacity: 1, transform: at + 'scale(1)', offset: 0.82 }, { opacity: 0, transform: at + 'scale(1.08)' }],
       { duration: seconds * 1000, easing: 'ease-out' });
@@ -123,21 +125,22 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
     // ---------------------------------------------------------------- what run.mjs calls
     card(r) {
       dress(r); api.offer(null);
-      body.remove('mission-paid'); body.add('mission-live', 'mission-' + r.id);
+      body.remove('mission-paid', 'mission-hot'); bar.classList.remove('hot'); body.add('mission-live', 'mission-' + r.id);
       sheet.hidden = true; layer.hidden = false; box.hidden = true; arrow.hidden = true; to = null; bar.hidden = true; signs.replaceChildren(); sign = []; write(live, '');
-      card.replaceChildren(icon(r.icon), el('div', null, el('small', { text: r.name }), el('b', { text: r.goal })));
+      write(order, r.goal); card.replaceChildren(icon(r.icon), el('div', null, el('small', { text: r.name }), order));
       card.hidden = false;
       card.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.05)', offset: 0.6 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 320, easing: 'ease-out' });
     },
     go(word) { card.hidden = true; box.hidden = false; say(word ?? 'GO!', 0.9, row?.color); },
-    goal(text, loud) { write(goal, text); if (loud) say(text, 1.6); },
+    /** (While the start card is up it says the same: "Retry" of the last part may want another number.) */
+    goal(text, loud) { write(goal, text); if (!card.hidden) write(order, text); if (loud) say(text, 1.6); },
     live: (text) => write(live, text),
     bar(v, hot) {
       if ((v === null) !== bar.hidden) bar.hidden = v === null;
       if (v === null) return;
       const w = 'scaleX(' + v.toFixed(3) + ')';
       if (fill.style.transform !== w) fill.style.transform = w;
-      if (bar.classList.contains('hot') !== hot) bar.classList.toggle('hot', hot);
+      if (bar.classList.contains('hot') !== hot) { bar.classList.toggle('hot', hot); body.toggle('mission-hot', hot); }
     },
     /** Small signs, one each: 'next' (not here yet), 'on', 'blind' (it does not see you), 'out' (done). */
     signs(list) {
@@ -145,11 +148,12 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
       list.forEach((s, i) => { if (sign[i] !== s) { sign[i] = s; signs.children[i].className = s; } });
     },
     target(p) { to = p; if (!p) arrow.hidden = true; },
-    flash: say,
-    over(out) { say(out.title, 1.5, out.won ? '#8df0b0' : '#ff8a7a'); arrow.hidden = true; to = null; },
+    flash: (text, seconds, color) => say(text, seconds, color),
+    /** (How it ended, above what there is to see.) */
+    over(out) { say(out.title, 1.5, out.won ? '#8df0b0' : '#ff8a7a', true); arrow.hidden = true; to = null; },
     /** `more`: { next: the row that "Next" starts, best } */
     result(r, out, { next = null, best = false } = {}) {
-      layer.hidden = true; body.add('mission-paid');
+      layer.hidden = true; body.remove('mission-hot'); bar.classList.remove('hot'); body.add('mission-paid');
       const button = (text, key, fn, className = '') => el('button', { type: 'button', class: className, text: key ? withKey(text, key) : text, on: { click: fn } });
       const retry = button(next && out.won ? 'Again' : 'Retry', null, () => act.retry(), out.won ? '' : 'main'), go = next && button('Next: ' + next.name, null, () => act.next(), out.won ? 'main' : '');
       buttons = { retry, next: go };
@@ -169,7 +173,7 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
     clear() {
       layer.hidden = card.hidden = sheet.hidden = true; to = null; buttons = { retry: null, next: null };
       flash.getAnimations().forEach((a) => a.cancel());
-      if (row) body.remove('mission-live', 'mission-paid', 'mission-' + row.id);
+      bar.classList.remove('hot'); if (row) body.remove('mission-live', 'mission-paid', 'mission-hot', 'mission-' + row.id);
       row = null;
     },
     // ---------------------------------------------------------------- what index.js calls

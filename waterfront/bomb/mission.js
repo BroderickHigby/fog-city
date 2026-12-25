@@ -1,7 +1,7 @@
 // Bomb on board (missions/table.mjs 'bomb'). Somebody runs up with a round black bomb, throws it onto the back of your car, jumps in and
 // says: don't slow down! Stay above 50 and nothing happens. Slower than that and its fuse burns, the slower the faster (rules.mjs). Yellow
 // gates stand over the road ahead: each one gives the car a push and the fuse its full length back (gates.mjs). After forty seconds it wants
-// 55, then 60. Two minutes, and it opens by itself: it was a cake for a launch party all along. Too slow, and it is frosting everywhere.
+// 60, then 70. Two minutes, and it opens by itself: it was a cake for a launch party all along. Too slow, and it is frosting everywhere.
 //
 // No way to follow, no drop-off, nobody after you: a car, a street, and your right foot. How it looks is view.js.
 import { createHopIn } from '../missions/hop-in.mjs';
@@ -55,7 +55,8 @@ export function start(m, at) {
   function end(won, car) {
     over = true; gates.clear(); m.target(null); m.bar(won ? 1 : 0, { hot: !won });
     const result = settle({ won, gates: gates.passed() });
-    if (won) { m.finish(result); view?.cake(car); sound.play(PARTY); } else { m.fail(result); view?.boom(car); sound.play(BOOM); }
+    if (won) { m.finish(result); view?.cake(car); sound.play(PARTY); env.shot({ near: 1 }); } // (a close look at what it was)
+    else { m.fail(result); view?.boom(car); sound.play(BOOM); }
   }
 
   return {
@@ -67,7 +68,7 @@ export function start(m, at) {
       if (founder.in < 1) founder.step(dt, car); // (one at the door shuts it as the car leaves)
       const gate = gates.step(dt, car);
       if (over) return;
-      if (gate) { fuse.fill(); push = GATES.pushS; m.flash('+$' + GAME.gate, 0.8, GOOD); sound.play(WHOOSH); view?.boost(GATES.pushS); }
+      if (gate) { fuse.fill(); push = GATES.pushS; m.flash('+$' + GAME.gate, 0.8, GOOD); sound.play(WHOOSH); }
       if (push > 0) { push -= dt; env.push(GATES.push * dt, GATES.toMph * MPH); }
 
       const mph = mphOf(car), said = fuse.step(dt, mph, s.line);

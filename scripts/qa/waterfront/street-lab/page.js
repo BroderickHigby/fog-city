@@ -139,14 +139,21 @@ if (q.has('mission')) {
   const figure = new T.Group(), body = new T.Mesh(new T.CapsuleGeometry(0.24, 0.95, 4, 10), lambert('#e2583e')), head = new T.Mesh(new T.SphereGeometry(0.14, 12, 9), lambert('#c98f66'));
   body.position.y = 0.74; head.position.y = 1.62; figure.add(body, head); figure.visible = false; scene.add(figure);
   const cast = { people([p] = []) { figure.visible = Boolean(p); if (p) { figure.position.set(p.x, p.y, p.z); figure.rotation.y = -p.heading; } }, rider() {}, door: () => null, ready: () => true };
+  // (the game's speedometer, in the game's own style, and the fire of a push: race/index.js flare)
+  const [{ createRaceFx }] = await Promise.all([import('../../../../waterfront/race/fx.js'), import('../../../../waterfront/style.css')]);
+  document.body.classList.add('playing');
+  document.body.insertAdjacentHTML('beforeend', '<div id="hud"><div id="meter"><div class="speed-line"><span id="speed">0</span><small>MPH</small></div></div></div>');
+  const number = document.getElementById('speed'), fx = createRaceFx(scene, camera, lab.ground, {});
+  let lit = 0;
+  const shown = (dt) => { const v = lab.car.speed; lit = lab.pushed ? 0.12 : lit - dt; lab.pushed = false; number.textContent = String(Math.round(Math.abs(v) * 2.23694)); fx.update(dt, { racing: false, car: { ...lab.car, y: lab.car.y - 0.15 }, drift: null, boost: lit > 0 ? 2 : 0 }); chase.kick = fx.cue.kick; };
   const nothing = () => {}, hud = createHud({ act: { stop: nothing, retry: nothing, next: nothing, close: nothing, take: nothing } });
   let play = null;
   /** Begins it: { spot, driver: 'bold', mph, ... } (mission.mjs beginMission). Then lab.go(seconds) and lab.render(). */
   lab.begin = async ({ driver = 'bold', mph = 75, ...options } = {}) => {
     play?.end(); hud.clear();
-    play = await beginMission(lab, row, { mph, straight: true, ...options, driver: DRIVERS[driver]({ mph }), hud, cast, look(shot) { if (!shot) return; camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to.x, shot.to.y, shot.to.z); camera.updateMatrixWorld(); } });
+    play = await beginMission(lab, row, { mph, straight: true, ...options, driver: DRIVERS[driver]({ mph }), hud, cast, look(shot) { chase.near = T.MathUtils.damp(chase.near, shot?.near ?? 0, 5, TICKS * DT); if (!shot?.to) return; camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to.x, shot.to.y, shot.to.z); camera.updateMatrixWorld(); } });
     return play.m.run.state();
   };
-  lab.go = (seconds) => { for (let n = Math.round(seconds / (TICKS * DT)); n > 0; n--) { play.step(); hud.frame(lab.car, Math.atan2(camera.matrixWorld.elements[8] * -1, camera.matrixWorld.elements[10])); } return play.m.run.state(); };
+  lab.go = (seconds) => { for (let n = Math.round(seconds / (TICKS * DT)); n > 0; n--) { play.step(); shown(TICKS * DT); hud.frame(lab.car, Math.atan2(camera.matrixWorld.elements[8] * -1, camera.matrixWorld.elements[10])); } return play.m.run.state(); };
 }
 window.T = T; window.lab = lab; window.labReady = true;

@@ -4,6 +4,8 @@ import { boomRoom } from './chase-room.mjs';
 
 /** How fast the view follows the player's own look (mouse, finger, right stick), per second: 90 % of it in a tenth of a second. */
 const OWN_LOOK_RATE = 24;
+/** The view that shows what is on the car (follow.near): so long a boom (m), so narrow a view (degrees), at any speed. */
+const NEAR = Object.freeze({ boom: 4.7, fov: 52 });
 
 export function createChase(camera, world) {
   const aim = new T.Vector3(),
@@ -24,8 +26,8 @@ export function createChase(camera, world) {
   function boomFor(speed, pitch, on = 0, kick = 0) {
     // (a race spreads the FOV and boom range over 0 to 54 m/s; a boost adds 0.6 m of boom)
     const t = Math.min(1, Math.abs(speed) / (43 + 11 * on));
-    const boom = (5.3 + 2.45 * t + Math.max(0, 1.35 - camera.aspect) * 2.65) * rig.boom + 0.6 * kick;
-    return { t, back: boom * Math.cos(pitch), rise: (2.06 + t * 0.50) * rig.rise + boom * Math.sin(pitch) };
+    const far = (5.3 + 2.45 * t + Math.max(0, 1.35 - camera.aspect) * 2.65) * rig.boom + 0.6 * kick, boom = far + (Math.min(far, NEAR.boom) - far) * follow.near;
+    return { t, back: boom * Math.cos(pitch), rise: (2.06 + t * 0.50 * (1 - follow.near)) * rig.rise + boom * Math.sin(pitch) };
   }
   /**
    * Its point r metres from the car's middle, on the far side of the compass bearing `bearing`. Close in it goes up, over the car's own
@@ -68,7 +70,8 @@ export function createChase(camera, world) {
     const yawWas = orbitYaw, pitchWas = orbitPitch, orbitDelta = (look?.yaw ?? 0) - orbitYaw;
     orbitYaw += Math.atan2(Math.sin(orbitDelta), Math.cos(orbitDelta)) * -Math.expm1(-dt * lookRate);
     orbitPitch = T.MathUtils.damp(orbitPitch, look?.pitch ?? 0, lookRate, dt);
-    const kick = (race?.kick ?? 0) * on * (race?.reduced ? 0.5 : 1);
+    // (follow.kick: the same kick outside a race, when a mission pushes the car)
+    const kick = ((race?.kick ?? 0) * on + (follow.kick ?? 0)) * (race?.reduced ? 0.5 : 1);
     const boom = boomFor(car.speed, orbitPitch, on, kick), { t, back, rise } = boom;
     const fx = Math.sin(yaw + orbitYaw),
       fz = -Math.cos(yaw + orbitYaw);
@@ -114,7 +117,7 @@ export function createChase(camera, world) {
       aim.lerp(focus, -Math.expm1(-dt * 11));
     }
     carAt.x = car.x; carAt.z = car.z;
-    const fov = 56 + t * 11 + 7 * kick + (race?.fov ?? 0) * on;
+    const wide = 56 + t * 11 + 7 * kick + (race?.fov ?? 0) * on, fov = wide + (NEAR.fov - wide) * follow.near;
     if (Math.abs(fov - camera.fov) > 0.03) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -128,6 +131,8 @@ export function createChase(camera, world) {
     }
   }
   follow.rig = rig;
+  /** 0 to 1: how far the camera has come up to the car, to show what is on it. Still from behind, and the road stays in view (main.js sets it). */
+  follow.near = 0;
   // The cars near the player's own (chase-room.mjs carsAmong): main.js sets them each tick.
   follow.cars = [];
   /**

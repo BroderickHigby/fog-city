@@ -34,7 +34,7 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
   const film = () => {
     if (look) return look(shot);
     const c = lab.car;
-    if (shot) { cam.position.set(shot.x, shot.y, shot.z); cam.lookAt(shot.to.x, shot.to.y, shot.to.z); }
+    if (shot?.to) { cam.position.set(shot.x, shot.y, shot.z); cam.lookAt(shot.to.x, shot.to.y, shot.to.z); }
     else { cam.position.set(c.x - Math.sin(c.heading) * 8, c.y + 3, c.z + Math.cos(c.heading) * 8); cam.lookAt(c.x, c.y + 1, c.z); }
     cam.updateMatrixWorld();
   };
@@ -46,7 +46,7 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
     hud: screen, done: (r, out) => { log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: 'done', text: out.title }); return {}; },
     street: {
       env: (me) => ({ ...hands.of(me), place: () => true, shot(p) { shot = p; }, later: (fn) => { later.add(fn); }, cast: cast ?? { people() {}, rider() {}, door: () => null, ready: () => true },
-        push(dv, most) { if (!lab.car.grounded || lab.car.speed >= most) return false; lab.car = { ...lab.car, speed: Math.min(most, lab.car.speed + dv) }; return true; } }),
+        push(dv, most) { if (!lab.car.grounded || lab.car.speed >= most) return false; lab.car = { ...lab.car, speed: Math.min(most, lab.car.speed + dv) }; lab.pushed = true; return true; } }),
       along: hands.along, drop: (me) => { shot = null; hands.drop(me); },
       chase: (options, env) => { const c = createChase(env, { ...options, tell(e) { log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: '.' + e.type, text: (e.hunter ? e.hunter.n + ' ' : '') + (e.how ?? '') + (e.power ? ' ' + e.power.toFixed(1) : '') }); options.tell?.(e); } }); chases.push(c); return c; },
     },
