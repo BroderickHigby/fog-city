@@ -69,5 +69,9 @@ export default defineConfig({
   define: { __FOGCITY_RELAY_URL__: JSON.stringify(process.env.RELAY_URL ?? "") },
   server: { host: "127.0.0.1" },
   preview: { host: "127.0.0.1" },
+  // Before the first visit the dev server looks through all pages for the packages that they use. The phone's small race
+  // is left out: it is only ever built (waterfront/phone-race/build.mjs), with a module that this server does not know.
+  // One unknown module stops the search for every page, and then a page reloads itself at its first visit.
+  optimizeDeps: { entries: ["**/*.html", "!waterfront/phone-race/**"] },
   build: { target: "es2023", sourcemap: true, copyPublicDir: false, chunkSizeWarningLimit: 2000 },
 });

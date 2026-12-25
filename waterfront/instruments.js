@@ -1,5 +1,6 @@
 import { fareDirection } from './fare-arrows.mjs';
-import { dollars } from './taximeter.mjs';
+import { createReceiptLine } from './fare-receipt.mjs';
+import { withKey } from './key-names.mjs';
 import { createStreetMap } from './street-map.js';
 import { distanceText } from './units.mjs';
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -23,6 +24,7 @@ export function createInstruments(outbound, geography) {
     turns=next.streets.filter((seg,i)=>i>0 && seg.name!==next.streets[i-1].name);
   }
   setRoute(outbound);
+  const receiptLine = createReceiptLine();
   const el = (id) => document.getElementById(id),
     canvas = el('map'),
     ctx = canvas.getContext('2d');
@@ -148,7 +150,7 @@ export function createInstruments(outbound, geography) {
       }
       if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
       // (owner, 2026-12-24: two hints under the car were too much; the drop-off arrow and the map card already say where)
-    } else if (receipt) note = receipt.depleted ? 'Passenger bailed · $0.00' : 'Fare paid · ' + dollars(receipt.amount) + ' of ' + dollars(receipt.quote);
+    } else if (receipt) note = receiptLine(receipt, performance.now() / 1000);
     else if (fare?.depleted) note = 'Fare ran out · passenger getting out';
     else if (riderState==='exiting' || riderState==='alighting') note = 'Passenger getting out';
     else if (finished) note = 'Arrived at ' + destination;
@@ -156,7 +158,7 @@ export function createInstruments(outbound, geography) {
     else if (fare?.phase === 'expired') note = 'Fare expired';
     else if (mode === 'autopilot') note = 'Driving you to the waypoint · steer to take over';
     else if (mode === 'tour') note = 'Riding along · steer to take over';
-    if(signalWait && !receipt) note = greenNote(fare?.phase==='drop' ? note : '', signalWait);
+    if(signalWait && !(receipt && note)) note = greenNote(fare?.phase==='drop' ? note : '', signalWait);
     el('turn').textContent = arrow;
     el('street').textContent = name;
     el('direction').textContent = dir;
@@ -176,7 +178,7 @@ export function createInstruments(outbound, geography) {
     el('turn').textContent = '●';
     el('notice').classList.remove('marina-pickup', 'park-drop', 'fare-receipt');
     el('notice').hidden = false;
-    el('notice').textContent = canEnter ? 'Get back in · F or Menu' : 'Your car · ' + formatDistance(distance);
+    el('notice').textContent = canEnter ? withKey('Get back in', 'F') : 'Your car · ' + formatDistance(distance);
     drawMap(player, route.nearest(player.x, player.z), cab);
   }
   return { paint, walking, setRoute, placeAt: map.placeAt, refreshWorld: map.refresh, info: map.info };

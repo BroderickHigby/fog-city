@@ -6,7 +6,7 @@
 // On a page whose quality was chosen by the GPU class (no ?quality= flag and no saved menu choice,
 // load-time/quality.js), the watch measures the frame interval once the city is playable. When the
 // median frame takes longer than 22 ms (under some 45 fps) for three windows of 3 s in a row (after the
-// first 10 s and once no held file is loading), it steps down:
+// first 10 s, and up to 30 s while files are still loading), it steps down:
 //   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5). A phone or tablet goes from
 //      2 to 1.4 first (half the pixels), then to 1, and a step that did not make its frames shorter is taken back: the
 //      processor was the limit, or Low Power Mode, which holds every page to 30 frames a second;
@@ -21,6 +21,7 @@
 // ?quality=cinema are never touched. window.__airPerf.info() for tests.
 import { pageQuality, AUTO_KEY, LEVELS } from '../load-time/quality.js';
 import { installShaderGate } from './shader-gate.js';
+import { installUniformThrift } from './uniform-thrift.js';
 import { installTextureGate } from './texture-gate.js';
 import { installLookAroundDraws } from './look-around.js';
 import { Vector2 } from 'three';
@@ -29,6 +30,7 @@ import { saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
 import { installHiddenMatrixSkip } from './hidden-matrix.js';
+import { installSameWriteSkip } from './same-writes.mjs';
 import { sizeHandheld } from './handheld-frame.js';
 import { deliveryStats } from './deliveries.js';
 import { installFastSkinnedSphere } from '../../src/render/skinned-points.ts';
@@ -39,6 +41,12 @@ import { lookSettings } from '../look/settings.js';
 const WINDOW_MS = 3000;
 const SETTLE_MS = 10000;
 const SLOW_MEDIAN_MS = 22;
+/** How long a file on its way may put the first judgement off. A drive always has some on the way: without this
+ *  limit a computer at 13 frames a second was never helped (Mac at a quarter of its speed, 2026-12-24). */
+const LOADING_MS = 30000;
+
+/** Whether the watch may judge the frame rate now, `since` ms after the city is ready (pure, for the spec). */
+export const mayJudge = (since, loading) => since >= SETTLE_MS && (!loading || since >= LOADING_MS);
 
 /** The step the watch takes after `slowWindows` slow windows in a row (pure, for the spec). */
 export function nextStep({ step, slowWindows, pixelRatio }) {
@@ -112,9 +120,12 @@ export function installAirPerf({ renderer, look }) {
   const params = new URLSearchParams(location.search);
   const watch = pageQuality.source === 'auto' && !pageQuality.cinema && !params.has('trailer') && params.get('airWatch') !== '0';
   const state = { level: pageQuality.level, source: pageQuality.source, watching: watch, step: 0, steps: [], slowWindows: 0, fastWindows: 0, raised: false, wasRaised: false, lastMedian: 0 };
+  // (the innermost of the draw hooks: it sees only what the gates let through)
+  const thrift = installUniformThrift({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('thrift') !== '0', sort: params.get('programSort') !== '0' });
   // (what stands around the car is prepared before the camera turns to it: its counters sit inside and outside the two gates)
-  const around = installLookAroundDraws({ renderer, enabled: !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0' });
-  const shaderGate = installShaderGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
+  const looksAround = !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0';
+  const around = installLookAroundDraws({ renderer, enabled: looksAround });
+  const shaderGate = installShaderGate({ renderer, lookAround: looksAround, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
   const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', strips: stripsAllowed(params), // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
     farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
     halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
@@ -130,11 +141,13 @@ export function installAirPerf({ renderer, look }) {
   const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
   installFastSkinnedSphere();
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
+  installSameWriteSkip({ enabled: params.get('sameWrites') !== '0' }); // (texts and hidden states that did not change)
   // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
-  state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
+  const orPrograms = (why) => (shaderGate.leftOver?.(why !== null) ? 'programs' : why);
+  state.busy = () => orPrograms(textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
   // What is still arriving near the viewer (a start waits for this: ready.js), as busy() is for everything.
-  state.busyNear = () => ((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflightNear ?? 0) > 0 ? 'files' : null);
-  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
+  state.busyNear = () => orPrograms((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflightNear ?? 0) > 0 ? 'files' : null);
+  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
   // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
   // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
   const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });
@@ -209,9 +222,9 @@ export function installAirPerf({ renderer, look }) {
       prev = t;
       return;
     }
-    // (judged only once the start's held files are in: their decode and upload are not the steady frame rate)
+    // (the start's held files come first: their decode and upload are not the steady frame rate)
     const loading = (window.__loadGate?.pending?.() ?? 0) > 0;
-    if (t - readyAt < SETTLE_MS || document.hidden || loading) { prev = t; start = t; intervals.length = 0; return; }
+    if (document.hidden || globalThis.__fcAirPhase?.resting?.() || !mayJudge(t - readyAt, loading)) { prev = t; start = t; intervals.length = 0; return; }
     intervals.push(t - prev); prev = t;
     if (t - start < WINDOW_MS) return;
     state.lastMedian = +median(intervals).toFixed(1);

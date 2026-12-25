@@ -172,7 +172,7 @@ pt.frames = (n = 1) => new Promise((done) => { const step = () => (--n <= 0 ? do
 // ------------------------------------------------------------------ the gamepad
 const buttons = Array.from({ length: 17 }, () => ({ value: 0, pressed: false, touched: false }));
 const pad = { id: 'Fog City playthrough bot (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons, vibrationActuator: null };
-const padState = { on: false, polls: 0, taps: [] };
+const padState = { on: false, polls: 0 };
 function setPad(shape) {
   pad.axes = [shape.axes?.[0] ?? 0, shape.axes?.[1] ?? 0, shape.axes?.[2] ?? 0, shape.axes?.[3] ?? 0];
   for (let i = 0; i < buttons.length; i++) {
@@ -210,12 +210,13 @@ const bot = (pt.bot = {
   input: null, info: null, lastLook: -1e9, lastWatch: -1e9, looks: 0,
   stuck: createStuck(), backing: 0, backSteer: 0, backoffs: [], recovers: [], pullOuts: [], wobble: 0,
   offset: 0, plan: null, queueWait: 0, queueSeen: -1e9, jam: null, pushUntil: -1e9,
-  taps: new Map(),
+  taps: new Map(), letGo: false,
   /** Called on every poll of the pad (the game polls once a simulation step). */
   poll() {
     // (the game also reads the pad outside its simulation steps: while the clock is held no game time passes,
     // so the bot does not look, and its stuck watch does not count time that did not pass)
     if (warp.on && warp.hold) return;
+    for (const [button, press] of bot.taps) if (!pressHeld(press, warp.frames, warp.on)) { bot.taps.delete(button); bot.letGo = true; }
     const driving = bot.goal.kind !== 'idle';
     if (driving && (padState.polls - bot.lastLook >= bot.skill.react || !bot.input)) {
       // One look every `react` polls; the pad holds between looks.
@@ -228,7 +229,8 @@ const bot = (pt.bot = {
     }
     // (a scenario's own input on top of the driver's, every poll: keys held for the driver's input, page files)
     if (pt.inputHook) show(pt.inputHook(driving ? bot.input : null, bot.info, padState.polls), bot.info);
-    else if (bot.taps.size) show(bot.input, bot.info);
+    else if (bot.taps.size || bot.letGo) show(bot.input, bot.info);
+    bot.letGo = false;
   },
   /** Read the game once, and let the watch see it. */
   read() {
@@ -249,10 +251,7 @@ function show(input, i) {
   const shape = !input || input.pad === null ? { axes: [0, 0, 0, 0], buttons: {} }
     : input.pad ? { axes: [...(input.pad.axes ?? [0, 0, 0, 0])], buttons: { ...(input.pad.buttons ?? {}) } }
       : toPad(input, Boolean(i?.race?.raceTune), i?.car?.speed ?? 0);
-  for (const [button, until] of bot.taps) {
-    if (padState.polls > until) bot.taps.delete(button);
-    else shape.buttons[button] = 1;
-  }
+  for (const button of bot.taps.keys()) shape.buttons[button] = 1;
   setPad(shape);
 }
 /** The pad for an input: on foot the left stick walks (x turns, y forward) and R3 runs; in a car, bot-core's padFor. */
@@ -451,16 +450,16 @@ pt.setGoal = (goal) => { bot.goal = goal ?? { kind: 'idle' }; bot.input = null; 
   return true; };
 pt.setSkill = (profile, seed = 1) => { bot.random = seeded(seed); bot.profile = profile; bot.skill = varySkill(SKILLS[profile] ?? SKILLS.average, bot.random); bot.skill.react = (SKILLS[profile] ?? SKILLS.average).react; return bot.skill; };
 pt.padOn = (on) => { padState.on = Boolean(on); if (!on) setPad(NEUTRAL); return padState.on; };
-/** One button of the pad pressed for `polls` polls (a tap: 0 horn, 1 use, 2 fare, 3 jump, 4 grab, 9 menu). */
-pt.tap = (button, polls = 8) => { padState.on = true; bot.taps.set(button, padState.polls + polls); return true; };
+/** One button of the pad pressed for `polls` polls, and for one whole frame at least (a tap: 0 horn, 1 use, 2 fare, 3 jump, 4 grab, 9 menu). */
+pt.tap = (button, polls = 8) => { padState.on = true; bot.taps.set(button, pressFor(polls, warp.frames)); return true; };
 /** No finding of `type` for the next `seconds` of game time (a jump the scenario makes itself). */
 pt.quiet = (type, seconds = 3) => { quiet[type] = (bot.info?.simTick ?? 0) + seconds * HZ; return true; };
 pt.status = () => ({ goal: bot.goal.kind, input: bot.input, plan: bot.plan, error: bot.error, looks: bot.looks, polls: padState.polls, backoffs: bot.backoffs.length, recovers: bot.recovers.length, findings: pt.findings.length });
 
 // ------------------------------------------------------------------ the watch
 const quiet = {};
-const seen = { tick: -1, x: 0, z: 0, y: 0, speed: 0, vehicle: null, mode: null, onFoot: false, phase: null, tripId: null, crash: 'driving', tumble: false, lastTrace: -1e9,
-  waitKind: null, waitSince: 0, waitFired: false, airSince: null, airFired: false, respawns: 0, help: false, receipt: null, raceId: null };
+const seen = { tick: -1, x: 0, z: 0, y: 0, speed: 0, vehicle: null, mode: null, onFoot: false, phase: null, tripId: null, crash: 'driving', tumble: null, blasts: 0, blastAt: -1e9, lastTrace: -1e9,
+  waitKind: null, waitSince: 0, waitFired: false, airSince: null, airFired: false, respawns: 0, help: false, receipt: null, raceId: null, lost: 0 };
 function place(i) {
   const p = i.onFoot || i.car;
   return { x: +p.x.toFixed(1), z: +p.z.toFixed(1), y: +(p.y ?? 0).toFixed(1), heading: +(p.heading ?? 0).toFixed(2), street: document.getElementById('place')?.textContent ?? null };
@@ -489,10 +488,13 @@ function watch(i) {
   const dt = seen.tick < 0 ? 0 : (tick - seen.tick) / HZ;
   const p = i.onFoot || c, onFoot = Boolean(i.onFoot);
   // A number that is not a number: the car has left the world.
-  if (![c.x, c.z, c.y, c.speed, c.heading].every(Number.isFinite)) {
+  // (the game itself puts such a car back at a stand and counts it: lostNumbers)
+  const whole = [c.x, c.z, c.y, c.speed, c.heading].every(Number.isFinite), lost = i.lostNumbers ?? 0;
+  if (!whole || lost > seen.lost) {
+    seen.lost = lost;
     pt.findings.push({ type: 'not-a-number', tick, t: +(tick / HZ).toFixed(1), mode: i.mode, x: +seen.x.toFixed(1), z: +seen.z.toFixed(1), y: +seen.y.toFixed(1), car: JSON.stringify(c), step: pt.stepName ?? null });
     seen.tick = tick;
-    return;
+    if (!whole) return;
   }
   // A jump across the map between two looks: a reset, a rescue, a respawn (the game's own, or the player's R).
   const moved = Math.hypot(p.x - seen.x, p.z - seen.z);
@@ -510,10 +512,15 @@ function watch(i) {
   // Water.
   if (crash !== 'driving' && seen.crash === 'driving') finding('water', i, {});
   seen.crash = crash;
-  // Rolled over.
-  const tumble = Boolean(i.suspension?.tumble);
-  if (tumble && !seen.tumble) finding('rolled', i, {});
-  seen.tumble = tumble;
+  // Rolled over: past 60 degrees (a car that is thrown up and falls back on its wheels did not roll over), with what did it:
+  // a rocket's blast, what the car touched in the half second before, a wall, or only the turn.
+  const tumble = i.suspension?.tumble ?? null, blasts = i.race?.phase === 'racing' ? game()?.rockets?.info?.().playerHits ?? 0 : seen.blasts;
+  if (blasts !== seen.blasts) { seen.blasts = blasts; seen.blastAt = tick; }
+  if (tumble && !seen.tumble) {
+    const last = i.lastContact && i.lastContact.tick >= seen.tick - HZ / 2 ? i.lastContact : null, wall = (c.sinceContact ?? HZ) < HZ / 2;
+    seen.tumble = { by: tick - seen.blastAt < HZ / 2 ? 'rocket' : last?.key ?? (wall ? 'wall' : 'turn'), mph: Math.round(seen.speed * 2.237), closing: Math.round((last?.speed ?? (wall ? c.impactSpeed : 0) ?? 0) * 2.237) };
+  } else if (!tumble) seen.tumble = null;
+  if (tumble && !seen.tumble.told && Math.abs(tumble.angle) > Math.PI / 3) { const { by, mph, closing } = seen.tumble; seen.tumble.told = true; finding('rolled', i, { by, mph, closing }); }
   // Off the ground for a long time (falling through the world, or stuck on top of something).
   if (!onFoot && !c.grounded) {
     if (seen.airSince === null) { seen.airSince = tick; seen.airFired = false; }

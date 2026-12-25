@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeCar } from '../../src/sim/car.ts';
-import { carLimits, stepCarBody } from './car-step.mjs';
+import { carLimits, stepCarBody, wholeCar } from './car-step.mjs';
 import { createRig } from './feel.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { profileWorld } from '../physics-eval/rig.mjs';
@@ -48,4 +48,11 @@ test('a car that brakes to a stop across a slope stays there, driven by hand or 
     const slid = Math.hypot(car.x - stood.x, car.z - stood.z);
     assert.ok(slid < .15 && car.lateral === 0, `${manual ? 'by hand' : 'Ride along'}, ${grade * 100}% across, gas ${gas}: ${slid.toFixed(2)} m down the slope, still at ${car.lateral.toFixed(2)} m/s`);
   }
+});
+
+test('a car that lost a number is told from a whole one', () => {
+  const car = { ...makeCar(10, -20, 1), speed: 12 };
+  assert.ok(wholeCar(car));
+  assert.ok(wholeCar({ x: 1, z: 2, heading: 0, speed: 0 }), 'a car that names no height, slide or turn stands level and straight');
+  for (const key of ['x', 'y', 'z', 'heading', 'speed', 'lateral', 'yawRate', 'vy']) for (const lost of [NaN, Infinity]) assert.equal(wholeCar({ ...car, [key]: lost }), false, `${key} ${lost}`);
 });

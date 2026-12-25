@@ -33,6 +33,34 @@ test('a car close behind never hides the view: the camera stands in front of it 
   }
 });
 
+test('a rival on the bumper does not push the camera into the rockets on the rear deck', () => {
+  for (const kind of ['sedan', 'suv', 'truck']) for (const gap of [0, .15, .3, .5]) {
+    const at = look(FOSCHIA, [behind(kind, gap)]), what = `a ${kind} ${gap} m behind: the camera is ${at.z.toFixed(2)} m back and ${at.y.toFixed(2)} m up`;
+    // (the rocket pod, waterfront/race/rockets/view.js: 1 to 2 m back, its top at 1.25 m)
+    assert.ok(at.z > 2.5 || at.y > 1.75, what);
+    assert.ok(at.y < 2.6, what);
+  }
+});
+
+test('a rival on the bumper does not hide the view at speed either: the camera does not trail behind that car', () => {
+  for (const mps of [12, 22, 27, 40]) for (const gap of [.6, 1.5, 3]) for (const kind of ['sedan', 'suv']) {
+    const camera = new T.PerspectiveCamera(56, 16 / 9, .1, 400), chase = createChase(camera, flatWorld), what = `${mps} m/s, a ${kind} ${gap} m behind`;
+    Object.assign(chase.rig, FOSCHIA);
+    let worst = Infinity;
+    for (let i = 0; i < 240; i++) {
+      // (both drive north; the rival comes up in the first second and stays there)
+      const z = -mps * i / 60, now = Math.max(gap, 9 - i * .15), car = behind(kind, now, { z: z + HALF + now + 2.3 });
+      chase.cars = [car];
+      chase(player({ z, speed: mps }), 1 / 60, i === 0);
+      if (i < 90) continue;
+      const back = camera.position.z - z;
+      for (let k = 0; k < 1; k += .05) if (insideCar([car], 0, camera.position.y, z + HALF + (back - HALF) * k)) assert.fail(`${what}: it stands between the camera (${back.toFixed(1)} m back) and the player's car`);
+      worst = Math.min(worst, back);
+    }
+    assert.ok(worst > 2, `${what}: the camera is ${worst.toFixed(2)} m back`);
+  }
+});
+
 test('the camera goes back when the car behind has gone, and does not move for a car that is not in its way', () => {
   const free = look(FOSCHIA, []);
   for (const car of [behind('truck', 4.5), behind('truck', .5, { x: 3.4 }), { ...behind('truck', .5), y: -6 }]) {

@@ -4,17 +4,24 @@ import { startPick } from './index.js';
 import { offerPlatforms, prepareOnline } from './online.js';
 import { earlyRace } from './early-race.mjs';
 import cues from '../race/start-cues.json' with { type: 'json' };
+import { gridBeep, soundBank } from '../sound-bank.mjs';
 import { startChime } from '../race/start-chime.mjs';
 import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
 import { startAudioContext } from '../audio-start.mjs';
 import { createCabRadio } from '../radio.js';
+import { withKey } from '../key-names.mjs';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 attachMenuClean({ $ });
 
-let audio, isMuted = () => false;
+let audio, early, isMuted = () => false;
+/** The sound context, made while the menu shows: opening it took 120 ms of the click on Drive (Mac, 2026-12-24).
+ *  It stays silent and suspended; the click (gridAudio) starts it, as the browser wants. */
+export function earlySound() {
+  return audio?.audioContext ?? (early ??= new AudioContext());
+}
 export function gridAudio(opening, muted) {
   if (muted) isMuted = muted;
   if (!audio) audio = openRadio(opening);
@@ -46,6 +53,7 @@ export const earlyGrid = opening
           try {
             const { audioContext, bus } = gridAudio(true);
             if (isMuted() || document.hidden) return;
+            if (gridBeep(audioContext, bus, cue)) return;
             const samples = startChime(cue, audioContext.sampleRate);
             const voice = audioContext.createBufferSource();
             voice.buffer = audioContext.createBuffer(1, samples.length, audioContext.sampleRate);
@@ -77,7 +85,8 @@ export const earlyGrid = opening
 document.documentElement.classList.remove('menu-coming');
 
 function openRadio(opening) {
-  const audioContext = new AudioContext();
+  const audioContext = earlySound();
+  soundBank(audioContext);
   const bus = audioContext.createGain();
   bus.gain.value = isMuted() ? 0 : 0.48;
   bus.connect(audioContext.destination);
@@ -95,7 +104,7 @@ function openRadio(opening) {
 /** Menu Radio group: one on/off button, the track line, next track and the host voice. */
 function showRadio(state) {
   const on = state.enabled && !state.blocked;
-  $('radio').textContent = state.blocked ? 'Play Bay FM · B' : state.enabled ? 'Bay FM on · B' : 'Bay FM off · B';
+  $('radio').textContent = withKey(state.blocked ? 'Play Bay FM' : state.enabled ? 'Bay FM on' : 'Bay FM off', 'B');
   $('radio').setAttribute('aria-pressed', String(state.enabled));
   $('radio-track').textContent = state.blocked ? 'Tap to start the music' : !on ? 'Radio is off'
     : (state.playing ? 'Now playing: ' : 'Loading… ') + state.title;

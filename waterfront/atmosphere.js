@@ -90,7 +90,7 @@ export function resolvePreset(p) {
     lowLit: displayHexToScene(clouds.low.lit), lowShade: displayHexToScene(clouds.low.shade),
     high: [clouds.high.cover, clouds.high.altitude, clouds.high.softness, clouds.high.opacity],
     highLit: displayHexToScene(clouds.high.lit), highShade: displayHexToScene(clouds.high.shade),
-    strip: clouds.strip ?? 1,
+    strip: clouds.strip ?? 1, stripNear: clouds.near ?? 1,
     bankAmount: clouds.bank.amount, bankHeight: Math.sin(clouds.bank.height * RAD),
     bankAz: wrapAngle(clouds.bank.azimuth * RAD), bankHalfWidth: (clouds.bank.width / 2) * RAD,
     bankColor: displayHexToScene(clouds.bank.color), bankRim: clouds.bank.rim,
@@ -196,6 +196,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
     U.uLowLit.value.fromArray(s.lowLit);
     U.uLowShade.value.fromArray(s.lowShade);
     U.uStrip.value.x = s.strip * stripIn;
+    U.uStripNear.value = s.stripNear;
     U.uHigh.value.fromArray(s.high);
     U.uHighLit.value.fromArray(s.highLit);
     U.uHighShade.value.fromArray(s.highShade);
@@ -238,6 +239,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
     envId = id;
   }
 
+  let fogShown = null;
   // The scene fog colour: the display colour of the horizon across the camera's view.
   function updateFogColour(camera) {
     camera.getWorldDirection(tmp);
@@ -253,7 +255,12 @@ export function createAtmosphere(scene, renderer, options = {}) {
       const disp = aces ? acesFilmic(lin, exposure) : lin.map((x) => Math.min(1, x));
       r += linearToSrgb(disp[0]) * w; g += linearToSrgb(disp[1]) * w; b += linearToSrgb(disp[2]) * w; wsum += w;
     }
-    fog.color.setRGB(r / wsum, g / wsum, b / wsum, T.SRGBColorSpace);
+    r /= wsum; g /= wsum; b /= wsum;
+    // (a change of under a quarter of one color level is not sent: the fog color goes to every shader program)
+    const was = fogShown;
+    if (was && Math.max(Math.abs(r - was[0]), Math.abs(g - was[1]), Math.abs(b - was[2])) < 0.001 && fog.color.r === was[3]) return;
+    fog.color.setRGB(r, g, b, T.SRGBColorSpace);
+    fogShown = [r, g, b, fog.color.r];
   }
 
   function advance(s, ds) {

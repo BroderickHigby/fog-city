@@ -1,7 +1,7 @@
 // The playthrough bot's pure parts (bot-core.mjs) and the report (report.mjs): node --test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal, withoutLoopPay } from './bot-core.mjs';
+import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal, withoutLoopPay, pressFor, pressHeld } from './bot-core.mjs';
 import { places, failures, summarize, markdown } from './report.mjs';
 
 // A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
@@ -327,6 +327,17 @@ test('the browser reaches the game\'s own host and this machine only', async () 
   assert.match(addon, /^\(\(\) => \{\nconst pt = window\.__pt;\nif \(!pt \|\| \(pt\.addons \?\?= new Set\(\)\)\.has\("report\.mjs"\)\) return;/);
 });
 
+test('a run plays in the browser its machine asks for: a file, the machine\'s own Chrome, the cloud\'s, or Playwright\'s', async () => {
+  const { whichBrowser, browserName } = await import('./session.mjs');
+  const cloud = () => true, bare = () => false;
+  assert.deepEqual(whichBrowser({}, cloud), { executablePath: '/opt/pw-browsers/chromium' });
+  assert.deepEqual(whichBrowser({}, bare), {});
+  assert.deepEqual(whichBrowser({ PLAYTHROUGH_CHANNEL: 'chrome' }, cloud), { channel: 'chrome' });
+  assert.deepEqual(whichBrowser({ PLAYTHROUGH_CHROMIUM: '/x/chrome', PLAYTHROUGH_CHANNEL: 'chrome' }, cloud), { executablePath: '/x/chrome' });
+  assert.equal(browserName('158.0.1.2', { PLAYTHROUGH_CHANNEL: 'chrome' }), 'Google Chrome 158.0.1.2');
+  assert.equal(browserName('158.0.1.2', {}), 'Chromium for tests 158.0.1.2');
+});
+
 test('a rank or a gig that pays during a race or a fare is not the money of that race or fare', () => {
   const seen = new Map();
   assert.equal(withoutLoopPay(null, seen), null);
@@ -340,4 +351,22 @@ test('a rank or a gig that pays during a race or a fare is not the money of that
   assert.deepEqual(withoutLoopPay(own, new Map()), { ...own, total: 1950, loops: 0 });
   for (const id of ['race:7:stake', 'album:coit', 'daily:2026-12-24', 'shop:paint:teal', 'sticky:x']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 5, id);
   for (const id of ['flow:3', 'streets:district:marina:25', 'relic:7', 'relic-set:dotcom', 'request:x', 'happening:slow-2', 'regular:wen:1', 'lost:badge-1.k', 'grip:4', 'viewer:coit-1', 'angel:x:1']) assert.equal(withoutLoopPay({ cents: 5, recent: { [id]: 5 } }, new Map()).cents, 0, id);
+});
+
+test('a press of the pad lasts for one whole frame, however often the game reads the pad in it', () => {
+  // (a frame: six steps of the game's clock, each reads the pad; then the card's own look)
+  const looks = (polls, readsAFrame) => {
+    const press = pressFor(polls, 10), seen = [];
+    for (let frame = 11; frame < 16; frame++) {
+      for (let read = 0; read < readsAFrame; read++) pressHeld(press, frame);
+      seen.push(pressHeld(press, frame));
+    }
+    return seen;
+  };
+  assert.deepEqual(looks(8, 18), [true, false, false, false, false], 'eight reads are over in half a frame: the card still sees one press');
+  assert.deepEqual(looks(8, 6), [true, false, false, false, false]);
+  assert.deepEqual(looks(40, 6), [true, true, true, true, true], 'a long press stays long');
+  assert.deepEqual(looks(4, 0), [true, true, true, true, false], 'a menu that stands still counts its own looks');
+  const real = pressFor(2, 0);
+  assert.deepEqual([1, 2, 3].map(() => pressHeld(real, 0, false)), [true, true, false], 'without counted frames the reads alone count');
 });

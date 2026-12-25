@@ -10,6 +10,7 @@
 //   glow.*, sun.disc: scene radiance added on top of the sky (linear, before tone mapping).
 //   band: elevation in degrees over which the sky blends into the scene fog colour.
 //   clouds.strip: share of the low clouds drawn as heaped cumulus (cloud-strip/); 1 when left out.
+//   clouds.near: how much of the bank of big heaped clouds shows; 1 when left out, 0 leaves the small ones low down.
 //   wind: metres per second, +x east, +z south (west wind = [+v, 0]).
 //   fog.density: THREE.FogExp2 density for the whole scene.
 //   land.visibility: metres of clear air for the distant hills; land.fogScale: share of the scene
@@ -68,8 +69,8 @@ export const PRESETS = {
   // weather cumulus, thin cirrus, and the white marine layer still sitting offshore.
   clear: {
     sun: { azimuth: 232, elevation: 36, color: '#fff1df', intensity: 3.4, disc: 60, radius: 0.32 },
-    // shade is sky plus warm bounce from sunlit pavement, so it stays cool without going navy
-    hemi: { sky: '#b4c8e6', ground: '#8c7b66', intensity: 1.6 },
+    // shade on the ground is lit by the blue sky (photos: 81 100 141 on asphalt), walls get warm bounce from below
+    hemi: { sky: '#90bff8', ground: '#8c7b66', intensity: 1.75 },
     envIntensity: 0.5,
     sky: {
       zenith: '#285aad', mid: '#5b8ccc', horizon: '#b6cadc', horizonSun: '#d5dde0',
@@ -78,8 +79,9 @@ export const PRESETS = {
       band: [0, 0.8], ground: '#5d5852',
     },
     clouds: {
-      low: { cover: 0.2, altitude: 1400, softness: 0.16, opacity: 0.95, lit: '#f1f0eb', shade: '#8896ae' },
-      high: { cover: 0.24, altitude: 8500, softness: 0.3, opacity: 0.42, lit: '#ffffff', shade: '#c7d3e3' },
+      near: 0,    // photos of the piers: a calm deep blue, a few soft clouds low down, thin high cloud
+      low: { cover: 0.12, altitude: 1400, softness: 0.2, opacity: 0.82, lit: '#eef0f0', shade: '#a9b7cb' },
+      high: { cover: 0.38, altitude: 8500, softness: 0.8, opacity: 0.27, lit: '#ffffff', shade: '#d3deec' },
       bank: { amount: 0.85, height: 1.2, azimuth: 268, width: 62, color: '#dfe4e8', rim: 0.25 },
       wind: { low: [7, -1], high: [12, 3], bank: 0.0006 },
     },
@@ -102,11 +104,35 @@ PRESETS.morning = {
     glow: { tint: '#ffe2ad', wide: .19, mid: .48, tight: 2.4 }, band: [0, 1.4], ground: '#4e514e',
   },
   clouds: {
-    ...PRESETS.clear.clouds,
+    ...PRESETS.clear.clouds, near: 1,
     low: {cover:.22,altitude:1550,softness:.25,opacity:.80,lit:'#fff0d7',shade:'#9aa8bb'},
     high: {cover:.26,altitude:8200,softness:.28,opacity:.43,lit:'#fff3df',shade:'#afbcd1'},
   },
   fog: { density: .00013 },
+};
+
+// Golden hour: the sun nine degrees up in the west, about an hour before it sets. It comes down the east-west
+// streets and along the waterfront, warms every wall that faces it and throws shadows a block long; the sky
+// overhead is still blue. Dry roads and dark lamps, unlike the wet dusk after it.
+PRESETS.golden = {
+  ...PRESETS.clear,
+  sun: { azimuth: 281, elevation: 9, color: '#ffc27c', intensity: 3.5, disc: 40, radius: .38 },
+  hemi: { sky: '#9db4d8', ground: '#8f7152', intensity: 1.42 },
+  envIntensity: .48,
+  sky: {
+    zenith: '#2f5597', mid: '#6d93c0', horizon: '#aeb6c0', horizonSun: '#f3cd92',
+    haze: '#a3b6ca', hazeSun: '#f5d9a8', warmPow: 2.4, stops: [5, 24],
+    glow: { tint: '#ffcf8c', wide: .36, mid: .7, tight: 3.2 }, band: [0, 1.4], ground: '#4b4640',
+  },
+  clouds: {
+    ...PRESETS.clear.clouds, near: 1,
+    low: { cover: .24, altitude: 1500, softness: .2, opacity: .92, lit: '#ffe0b0', shade: '#7f86a3' },
+    high: { cover: .3, altitude: 8300, softness: .3, opacity: .5, lit: '#ffe2ba', shade: '#a9afc6' },
+    bank: { ...PRESETS.clear.clouds.bank, color: '#e6cfae', rim: .6 },
+  },
+  fog: { density: .00015 },
+  water: { ...PRESETS.clear.water, deep: '#1a3f4c', spec: 1.5, haze: 11000 },
+  land: { visibility: 34000, hazeHeight: 150, lowBoost: .75, fogScale: .3 },
 };
 
 // Cool diffuse skylight after sunset. Warm windows and streetlights carry the street
@@ -162,6 +188,7 @@ PRESETS.night = {
 export const WEATHER_CHOICES = Object.freeze({
   morning: {label:'Early morning', lamps:'clear', pavement:'clear', roadFilm:0},
   clear: {label:'Clear afternoon', lamps:'clear', pavement:'clear', roadFilm:0},
+  golden: {label:'Golden hour', lamps:'clear', pavement:'clear', roadFilm:0},
   dusk: {label:'Wet dusk', lamps:'dusk', pavement:'dusk', roadFilm:1},
   'blue-hour': {label:'Blue hour', lamps:'dusk', pavement:'clear', roadFilm:0},
   night: {label:'Night', lamps:'dusk', pavement:'clear', roadFilm:0},
@@ -184,10 +211,11 @@ export function sanFranciscoTimePreset(date = new Date()) {
 
 /**
  * The weather a page opens in (first-race polish 2026-12-03, owner: "make the race start in the daytime"): the one
- * its link names (`?weather=<id>`), the city's own clock for `?weather=auto`, and clear daylight for anything else,
- * so a first visit at night still meets the game, and its first race, by day.
+ * its link names (`?weather=<id>`), the city's own clock for `?weather=auto`, and golden hour for anything else (the
+ * ten-minute loop's light, 2026-12-24: a low sun, street lamps off), so a first visit at night still meets the game,
+ * and its first race, in sunlight.
  */
-export const OPENING_WEATHER = 'clear';
+export const OPENING_WEATHER = 'golden';
 export function startingWeatherFor(params, date = new Date()) {
   const asked = params?.get?.('weather') ?? null;
   if (asked !== null && Object.hasOwn(WEATHER_CHOICES, asked)) return asked;

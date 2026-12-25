@@ -21,7 +21,11 @@ import { sunriseFromParams, applySunrise, lowFogFromParams, installLowFog } from
 import { installAir } from './air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
-import { filterDepthComparisons } from './depth-filter.js';
+import { nearGate } from './gate-fog.js';
+import { createFarShadow, farCastUniform } from './far-shadow.js';
+import { roofMask, veilColors } from './open-air.js';
+import { bindWallSky } from '../city/wall-light.mjs';
+import { filterDepthComparisons, smoothShadowEdges } from './depth-filter.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
 import { createCinema } from './cinema.js';
 import { cinemaLights } from './cinema-lights.js';
@@ -41,7 +45,7 @@ function patchChunks(mipBias, edge = 0.06, manualShadows = false) {
       float lookEdge = min( min( shadowCoord.x, 1.0 - shadowCoord.x ), min( shadowCoord.y, 1.0 - shadowCoord.y ) );
       shadow = mix( 1.0, shadow, smoothstep( 0.0, LOOK_SHADOW_EDGE, lookEdge ) );
     `;
-    const filtered = manualShadows ? filterDepthComparisons(pcf, fade) : pcf.replace(anchor, fade + anchor);
+    const filtered = manualShadows ? filterDepthComparisons(pcf, fade) : smoothShadowEdges(pcf).replace(anchor, fade + anchor);
     T.ShaderChunk.shadowmap_pars_fragment = `#ifndef LOOK_SHADOW_EDGE\n#define LOOK_SHADOW_EDGE ${Math.max(0.001, Number(edge) || 0.06).toFixed(3)}\n#endif\n` + filtered;
   }
   if (mipBias) {
@@ -72,6 +76,9 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
   const post = createPost(renderer, () => s);
+  // (?farShadow=0: the street past the shadow map stays sunny, as before)
+  const farShadow = s.post && query?.get('farShadow') !== '0' ? createFarShadow(renderer) : null;
+  const openSkyOn = query?.get('openSky') !== '0', veilOn = query?.get('veil') !== '0';
   // the trailer finish (level `cinema`): made only when asked for, so other levels pay nothing
   let cinema = null, lights = null;
   if (s.cinema?.on) {
@@ -80,7 +87,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   }
   let scene = null, sky = null, sun = null, hemi = null, ground = null;
   let hooked = null, fogBase = null, fogWritten = null, lastFit = null, air = null;
-  const size = new T.Vector2(), sunAirColor = new T.Color(), mistDrift = new T.Vector2();
+  const size = new T.Vector2(), sunAirColor = new T.Color(), mistDrift = new T.Vector2(), shadeDrift = new T.Vector2(), gateDrift = new T.Vector2(), gateLit = new T.Color(), gateShade = new T.Color();
   let noise = null;
   const stats = { level: s.level, post: false, reach: 0, texel: 0, ms: 0, height: 0 };
 
@@ -111,6 +118,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     configureShadow();
   }
 
+  let wallSky = false;
   let masked = false;
   const realGetTarget = renderer.getRenderTarget;
   const nullTarget = () => null;
@@ -141,6 +149,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     const w = weatherLook(s, sky?.weather);
     const a = airLook(s, sky?.weather);
     air?.set(s.debug === 'notown' ? { ...a, town: 0 } : s.debug === 'town' ? { ...a, debug: 1 } : a);
+    // The walls' glass mirrors this sky (city/wall-light.mjs); its uniforms are shared, so once is enough.
+    if (!wallSky) wallSky = bindWallSky(scene?.getObjectByName('atmosphere-sky')?.material.uniforms);
     if (sun) sun.intensity = w.sun;
     if (hemi) hemi.intensity = w.hemi;
     const fog = scene?.fog;
@@ -150,6 +160,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     }
   }
 
+  const inSteps = (x) => 2 ** (Math.round(Math.log2(x) * 48) / 48);
   function applyShadow(camera) {
     if (!sun?.shadow || !s.shadow.on || !renderer.shadowMap?.enabled || !sun.castShadow || !camera.isPerspectiveCamera) return;
     const dir = sky?.sunDirection;
@@ -160,8 +171,9 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     lastFit = fitShadow(sun, camera, dir, reach, { mapSize: sun.shadow.mapSize.x });
     const range = sun.shadow.camera.far - sun.shadow.camera.near;
     // the filter reaches `radius` texels across a sloped receiver: push along the normal that far
-    sun.shadow.normalBias = lastFit.texel * (1.2 + s.shadow.radius);
-    sun.shadow.bias = -lastFit.texel / range;
+    // (in steps of 1.5 %: a value that drifts goes to every shader program again in every frame)
+    sun.shadow.normalBias = inSteps(lastFit.texel * (1.2 + s.shadow.radius));
+    sun.shadow.bias = -inSteps(lastFit.texel / range);
     stats.reach = Math.round(reach); stats.texel = +lastFit.texel.toFixed(3);
   }
 
@@ -182,6 +194,9 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
       stats.ms = performance.now() - t0;
       return;
     }
+    const cinematic = Boolean(cinema && s.cinema?.on), row = weatherLook(s, sky?.weather);
+    const made = farShadow && !cinematic && row.cast > 0 && sun?.castShadow && lastFit ? farShadow.update(sky?.sunDirection) : null;
+    farCastUniform.value = made ? 0 : 1;
     renderer.getDrawingBufferSize(size);
     post.resize(size.x, size.y);
     wrapHooks();
@@ -211,7 +226,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
         night: fcUniforms.fcNight.value, weather: sky?.weather, fog: fogDensity,
         sunDir: sky?.sunDirection ?? null, sunColor: sun?.color ?? null, height: stats.height,
       });
-    } else post.finish(camera, fogDensity, null, airOf(weatherLook(s, sky?.weather)));
+    } else post.finish(camera, fogDensity, null, airOf(row, camera, made));
     Object.assign(renderer.info.render, { calls, triangles, points, lines });
     renderer.setRenderTarget(previous);
     stats.post = true;
@@ -219,13 +234,25 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   }
 
   // What the finish adds to the air in this weather (settings.js weather rows; post.js finish).
-  function airOf(w) {
-    if (w.mist && !noise) noise = scene.getObjectByName('atmosphere-sky')?.material.uniforms.tCloud?.value ?? null;
+  function airOf(w, camera, made) {
+    const gate = w.gate && nearGate(camera.position) ? w.gate : null;
+    if ((w.mist || w.clouds || gate) && !noise) noise = scene.getObjectByName('atmosphere-sky')?.material.uniforms.tCloud?.value ?? null;
     if (w.mist) { const t = performance.now() / 1000 * w.mist.drift / 620; mistDrift.set(-t % 1, (t * 0.2) % 1); }
+    const roofs = openSkyOn && w.openSky ? roofMask() : null;
+    const tint = veilOn && w.veil ? veilColors(scene.getObjectByName('atmosphere-sky')?.material.uniforms, renderer.toneMappingExposure) : null;
+    const now = performance.now() / 1000;
+    if (w.clouds) shadeDrift.set(-now * w.clouds.drift / 3400 % 1, -now * w.clouds.drift * 0.3 / 3400 % 1);
+    if (gate) gateDrift.set(-now * gate.drift / 2400 % 1, now * gate.drift * 0.15 / 2400 % 1);
     return {
+      noise, fogColor: scene.fog?.color ?? null,
       bloom: w.bloom, sunDir: sky?.sunDirection ?? null,
       sunAir: w.sunAir ? { ...w.sunAir, color: sunAirColor.set(w.sunAir.color) } : null,
-      mist: w.mist && noise ? { ...w.mist, noise, drift: mistDrift, color: scene.fog.color } : null,
+      mist: w.mist ? { ...w.mist, drift: mistDrift } : null,
+      open: roofs && sky?.sunDirection ? { roofs, strength: w.openSky } : null,
+      veil: tint && sky?.sunDirection ? { ...w.veil, ...tint } : null,
+      cast: made ? { ...made, strength: w.cast, near: sun.shadow.matrix } : null,
+      clouds: w.clouds ? { ...w.clouds, drift: shadeDrift } : null,
+      gate: gate ? { ...gate, drift: gateDrift, lit: gateLit.set(gate.lit), shade: gateShade.set(gate.shade) } : null,
     };
   }
 
@@ -276,10 +303,10 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     get settings() { return s; },
     info: () => ({ ...stats, day, trailerLight: s.trailerLight ?? null, lowFog, cinema: cinema && s.cinema?.on ? { ...cinema.info(), lights: lights?.info() ?? null } : null, air: air?.info() ?? null, ao: s.post && s.ao.on, msaa: s.post ? s.msaa : 0, shadowMap: sun?.shadow?.mapSize.x ?? 0 }),
     /** Objects for pictures and tests: the scene, the sun and hemisphere lights, the renderer. */
-    get parts() { return { scene, sun, hemi, renderer, post, cinema }; },
+    get parts() { return { scene, sun, hemi, renderer, post, cinema, farShadow }; },
     /** Cinema level: hold focus at `m` metres for a shot (0: focus on the middle of the frame). */
     setFocus(m) { cinema?.setFocus(m); },
-    dispose() { post.dispose(); cinema?.dispose(); },
+    dispose() { post.dispose(); cinema?.dispose(); farShadow?.dispose(); farCastUniform.value = 1; },
   };
   if (typeof window !== 'undefined') window.__look = api; // for the info panel and pictures
   return api;

@@ -50,7 +50,7 @@ const CSS = `
 .pg-keys { position: absolute; right: 16px; top: 18px; display: flex; gap: 12px; color: #9fb0bb; font-size: 12px; pointer-events: none; }
 .pg-keys kbd { display: inline-block; min-width: 18px; padding: 1px 6px; margin-right: 4px; border-radius: 5px; border: 1px solid #ffffff40; background: #ffffff12; color: #eef3f6; font: 600 11px/1.5 system-ui, sans-serif; text-align: center; }
 @media (max-width: 760px), (hover: none) { .pg-keys { display: none; } }
-.pg-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #8fa2ae; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
+.pg-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 999px; background: rgba(8, 14, 19, .78); color: #e8eff2; font-size: 14px; white-space: nowrap; }
 .pg-cars { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 8px; overflow-x: auto; padding: 4px; scrollbar-width: none; }
 .pg-cars button { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; background: #0b0e12d0 !important; padding: 6px 12px 6px 8px !important; }
 .pg-cars button[aria-pressed="true"] { border-color: #f2b51d; box-shadow: inset 0 0 0 1px #f2b51d; }
@@ -125,9 +125,11 @@ function el(tag, props = {}, ...kids) {
   for (const k of kids) if (k) e.append(k);
   return e;
 }
-/** The colour and the name of a paint on the player's car: the stock paint is the car's own. */
-const paintOf = (car, id) => (car === 'foschia-spider' && itemOf('paint', id)?.stock ? '#d9480f' : itemOf('paint', id)?.colour ?? '#f2b51d');
-const paintName = (car, id) => (car === 'foschia-spider' && itemOf('paint', id)?.stock ? 'Ember orange' : itemOf('paint', id)?.name ?? '');
+/** How an item reads on this car: the stock paint is the car's own, so on the Spider it is no taxi yellow. */
+const SPIDER_PAINT = Object.freeze({ name: 'Ember orange', about: 'The paint it came with.', colour: '#d9480f' });
+const onCar = (car, it) => (car === 'foschia-spider' && it?.kind === 'paint' && it.stock ? { ...it, ...SPIDER_PAINT } : it);
+const paintOf = (car, id) => onCar(car, itemOf('paint', id))?.colour ?? '#f2b51d';
+const paintName = (car, id) => onCar(car, itemOf('paint', id))?.name ?? '';
 function drawWave(canvas, id, colour = '#46c8ff') {
   const w = canvas.width = 240, h = canvas.height = 64, g = canvas.getContext('2d');
   g.clearRect(0, 0, w, h);
@@ -279,7 +281,7 @@ export function createGarage(ctx0) {
   const newCanvas = () => { const c = el('canvas'); c.setAttribute('aria-label', 'Your car on the turntable. Drag to turn it.'); return c; };
   let canvas = newCanvas();
   const label = el('div', { className: 'pg-stage-label' }, el('strong'), el('span'));
-  const loading = el('div', { className: 'pg-loading', textContent: 'Bringing the car round…', hidden: true });
+  const loading = el('div', { className: 'pg-loading', textContent: 'Loading car…', hidden: true });
   const keys = el('div', { className: 'pg-keys' });
   keys.setAttribute('aria-hidden', 'true');
   for (const [k, t] of [['Enter', 'Choose'], ['Esc', 'Back'], ['Q E', 'Tabs'], ['Drag', 'Turn the car']]) keys.append(el('span', {}, ...k.split(' ').map((x) => el('kbd', { textContent: x })), document.createTextNode(t)));
@@ -326,7 +328,10 @@ export function createGarage(ctx0) {
   }
 
   function itemsOf(kind) { return kind === 'paint' ? PAINTS : kind === 'horn' ? HORNS : UPGRADES; }
-  function tileFor(it) {
+  /** The car the shop's paints go on: the player's car on the turntable, or the one in use while a rival's stands there. */
+  const paintedCar = () => (own(viewCar) ? viewCar : inUse);
+  function tileFor(item) {
+    const it = onCar(paintedCar(), item);
     const d = data(), act = actionFor(it, d, balance(), chosenOf(it.kind));
     const b = el('button', { className: 'pg-tile' });
     b.dataset.item = it.id;
@@ -408,7 +413,7 @@ export function createGarage(ctx0) {
   }
 
   function renderDetail() {
-    const it = selected ? itemOf(tab, selected) : null;
+    const it = selected ? onCar(paintedCar(), itemOf(tab, selected)) : null;
     if (tab === 'rivals') { detail.replaceChildren(el('p', { textContent: 'Finish ahead of a rival three times and they ask for a rematch on their home course. Win it and their car is yours. The city is open: no race locks anything.' })); return; }
     if (!it) {
       const hint = tab === 'upgrade' ? 'Upgrades work in races. A board run uses the stock car.' : tab === 'horn' ? 'Pick a horn to see its sound and try it.' : 'Pick a paint to see it on the car.';
@@ -490,7 +495,7 @@ export function createGarage(ctx0) {
           let where = false;
           try { where = await ctx.park(it); } catch (error) { console.warn('Park failed', error); }
           if (where === 'driving') { say('You are driving this car'); return; }
-          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your car · press E beside it' : 'No room here');
+          say(where ? 'Parked ' + (where === 'ahead' ? 'ahead of' : 'behind') + ' your car' : 'No room here');
           if (where) close();
         });
         detail.replaceChildren(el('h3', { textContent: it.name }), el('p', { textContent: it.about }), go);

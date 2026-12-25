@@ -20,6 +20,7 @@ import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
 import { isHowardMedianPaving } from './embarcadero/median-paving.mjs';
+import { passCullFor } from '../src/render/pass-cull.ts';
 import { createLampModels } from './street-lamp-models.js';
 import { installSidewalkAge } from './city/street-age.mjs';
 import { createCurbPaint } from './curb-paint.mjs';
@@ -132,7 +133,7 @@ function fixtureEmission(style) {
 }
 
 export function createRoadside(scene, route, world, curbs, roads, knocks = null) {
-  const fixtures = [], lamps = { mast: [], lantern: [], ferry: [] };
+  const fixtures = [], lamps = { mast: [], lantern: [], ferry: [], embarcadero: [] };
   const bySegment = new Map();
   const obstruction = (x, z, r) => {
     const y = meshGroundHeight(world, x, z);
@@ -148,7 +149,8 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
     if (roads && street.id === surveyedMarinaBlock) continue;
     const point = route.at(s, street.width / 2 + 1.3);
     if (curbs.contact(point.x, point.z) < .13 || obstruction(point.x, point.z, .5)) continue;
-    addLamp(point,Math.hypot(point.x,point.z)<250?'ferry':'mast','route-lamp:'+s,meshGroundHeight(world,point.x,point.z)+.38);
+    // (the old twin lamps stand along the whole Embarcadero, one-armed masts on the other streets)
+    addLamp(point,Math.hypot(point.x,point.z)<250?'ferry':street.name==='The Embarcadero'?'embarcadero':'mast','route-lamp:'+s,meshGroundHeight(world,point.x,point.z)+.38);
   }
   if (roads) for (const point of marinaLamps(roads,route)) {
     if (obstruction(point.x,point.z,.22) || propsNear(world,point.x,point.z,1).some(p=>Math.hypot(p.x-point.x,p.z-point.z)<p.r+.25)) continue;
@@ -214,6 +216,7 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
     graniteBollards(stones,batch);
     fixtures.push(...stones);
   }
+  if(lamps.embarcadero.length)fallViews.embarcadero=ferryLamps(lamps.embarcadero,batch,lightWash,{ banner:false, name:'Embarcadero', passCull:scene.isScene?passCullFor(scene):null });
   // Textured cobra-head and Marina lantern models replace the procedural fixtures once they load.
   const lampModels = createLampModels(scene, CITY_ASSET_ROOT, lampBatches);
   for (const item of fixtures) {
@@ -412,7 +415,7 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
       emitters.mast.opacity = id === 'clear' ? 0 : id==='fog' ? .55 : .94;
       emitters.lantern.opacity = id === 'clear' ? 0 : id==='fog' ? .42 : .86;
       for(const material of Object.values(emitters))material.visible=material.opacity>0;
-      fallViews.ferry?.setWeather(id);
+      fallViews.ferry?.setWeather(id);fallViews.embarcadero?.setWeather(id);
       lampModels.setWeather(id);
     },
   };

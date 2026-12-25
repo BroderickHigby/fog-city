@@ -16,18 +16,24 @@ export function steerStick(steer, speed) {
 }
 
 /**
- * The drive stick (up: gas, down: brake, then reverse) and the held buttons for one input.
+ * On foot the left stick walks and turns with one thumb: how far across and how far up it goes for a turn and a walk.
+ * touch-driving.mjs thumbWalk takes a lean of up to a fifth of the way up off the turn, and turns slowly for a small
+ * one: turn = t * (.35 + .65 * t). This solves that for t.
+ */
+export function walkStick(steer, forward) {
+  const s = clamp(Number(steer) || 0, -1, 1), up = clamp(Number(forward) || 0, -1, 1), lean = Math.abs(up) * .2;
+  const t = (-.35 + Math.sqrt(.35 ** 2 + 4 * .65 * Math.abs(s))) / (2 * .65);
+  return { across: s ? Math.sign(s) * (lean + t * (1 - lean)) : 0, up };
+}
+
+/**
+ * The drive stick (up: gas, down: brake, then reverse) and the held buttons for one input in a car.
  * race: the race's auto gas is on (the game gives full gas with no thumb; a pull brakes).
  * tune: the race tune drives (its Drift button drifts and does not hold the car).
- * Returns { drive (-1 to 1), buttons: ['drift', 'shift', 'w', 's'] }.
+ * Returns { drive (-1 to 1), buttons: ['drift', 'shift'] }.
  */
 export function driveStick(input, speed, { race = false, tune = false } = {}) {
-  if (!input) return { drive: 0, buttons: [] };
-  if (input.foot) {
-    // On foot the sticks steer and the Walk and Back buttons go.
-    const f = Number(input.forward) || 0;
-    return { drive: 0, buttons: f > .1 ? ['w'] : f < -.1 ? ['s'] : [] };
-  }
+  if (!input || input.foot) return { drive: 0, buttons: [] };
   const throttle = clamp(Number(input.throttle) || 0, 0, 1), brake = clamp(Number(input.brake) || 0, 0, 1), reverse = clamp(Number(input.reverse) || 0, 0, 1);
   if (reverse > 0) return { drive: -Math.max(.35, reverse), buttons: [] };
   // (a pull at a standstill is reverse: to stand still the thumb lets go and holds Drift, the hand brake)
@@ -59,8 +65,12 @@ export function fingersFor(want, rects, { speed = 0, race = false, tune = false,
   const mid = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
   // (a finger already down moves from where the game saw it land, by the size the game took then)
   const st = starts.steer, dr = starts.drive;
-  if (rects.steer) { const m = st ?? mid(rects.steer); out.steer = { x: m.x + stickPixels(steer, st?.size ?? rects.steer.width), y: m.y, land: mid(rects.steer), value: steer }; }
-  // (on foot the drive stick still shows on some layouts: its thumb rests off it)
+  if (rects.steer) {
+    const m = st ?? mid(rects.steer), { across, up } = want.foot ? walkStick(want.steer, want.forward) : { across: steer, up: 0 };
+    out.steer = { x: m.x + stickPixels(across, st?.size ?? rects.steer.width), y: m.y - stickPixels(up, st?.height ?? rects.steer.height),
+      land: mid(rects.steer), value: across, ...(want.foot ? { up } : {}) };
+  }
+  // (on foot the drive stick is away)
   if (rects.drive && !want.foot) { const m = dr ?? mid(rects.drive); out.drive = { x: m.x, y: m.y - stickPixels(drive, dr?.size ?? rects.drive.height), land: mid(rects.drive), value: drive }; }
   for (const key of buttons) if (rects.buttons?.[key]) out['key:' + key] = mid(rects.buttons[key]);
   return out;
@@ -71,7 +81,7 @@ export function wantKey(want, speed, { race = false, tune = false } = {}) {
   if (!want) return 'none';
   const q = (v, step) => Math.round((Number(v) || 0) / step);
   const { drive, buttons } = driveStick(want, speed, { race, tune });
-  return [q(steerStick(want.steer, speed), .04), q(drive, .1), buttons.join('+'), want.foot ? 'foot' : 'car', race ? 'race' : '', tune ? 'tune' : ''].join('|');
+  return [q(steerStick(want.steer, speed), .04), q(drive, .1), buttons.join('+'), want.foot ? 'foot' + q(want.forward, .1) : 'car', race ? 'race' : '', tune ? 'tune' : ''].join('|');
 }
 
 /**
@@ -107,11 +117,18 @@ const box = (r) => `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}
 /** The devices: viewport, safe area (CSS px) and the browser context Playwright makes for them. */
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
 const IPAD_UA = 'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 export const DEVICES = {
   'phone-landscape': { label: 'iPhone landscape', viewport: { width: 844, height: 390 }, safe: { top: 0, right: 47, bottom: 21, left: 47 }, ua: IPHONE_UA },
   'phone-portrait': { label: 'iPhone portrait', viewport: { width: 390, height: 844 }, safe: { top: 47, right: 0, bottom: 34, left: 0 }, ua: IPHONE_UA },
   'ipad-landscape': { label: 'iPad landscape', viewport: { width: 1024, height: 768 }, safe: { top: 24, right: 0, bottom: 20, left: 0 }, ua: IPAD_UA },
   'ipad-portrait': { label: 'iPad portrait', viewport: { width: 768, height: 1024 }, safe: { top: 24, right: 0, bottom: 20, left: 0 }, ua: IPAD_UA },
+  // (Chrome on Android, sizes of a Pixel 7 and a Pixel 5: its address bar stays over a page that does not scroll, so a phone
+  // on its side leaves the game 293 to 360 px of height)
+  'android-landscape': { label: 'Android phone landscape', viewport: { width: 863, height: 360 }, safe: NO_INSETS, ua: ANDROID_UA },
+  'android-low-landscape': { label: 'small Android phone landscape', viewport: { width: 802, height: 293 }, safe: NO_INSETS, ua: ANDROID_UA },
+  'android-portrait': { label: 'Android phone portrait', viewport: { width: 412, height: 839 }, safe: NO_INSETS, ua: ANDROID_UA },
 };
 export function contextFor(device) {
   const d = DEVICES[device];

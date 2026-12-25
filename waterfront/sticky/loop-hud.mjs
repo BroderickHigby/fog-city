@@ -29,11 +29,11 @@ const D = 'body.drive-hud';
 const H = 'body.loop-hud';
 export const LOOP_HUD_CSS = [
   // (gone for the whole loop)
-  `${H} #hud header small, ${H} #place, ${H} .shift-meter, ${H} #race-start, ${H} #pg-open, ${H} #pg-way, ${H} #album-photo-btn,`
+  `${H} #place, ${H} .shift-meter, ${H} #race-start, ${H} #pg-open, ${H} #pg-way, ${H} #album-photo-btn,`
   + ` ${H} #sticky-next, ${H} #sticky-arrow, ${H} #caption-toggle, ${H} #bayfm-line, ${H} #notice, ${H} #act-prompt, ${H} #act-hint,`
   + ` ${H} #race-start-hint, ${H} #sticky-toast small, ${H} #sticky-toast b + *, ${H} #pg-toast, ${H} #sticky-finish-note small { display: none !important; }`,
   // (an ordinary fare or shift: one direction cue, the map card with its street, and the fare's own card)
-  `${D} #hud header small, ${D} #place, ${D} .shift-meter, ${D} #race-start, ${D} #pg-open, ${D} #album-photo-btn, ${D} #sticky-next,`
+  `${D} #place, ${D} .shift-meter, ${D} #race-start, ${D} #pg-open, ${D} #album-photo-btn, ${D} #sticky-next,`
   + ` ${D} #sticky-arrow, ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #notice:empty { display: none !important; }`,
   // (the fare: the clock only, not the price)
   `${H} #trip-meter > div:first-child { display: none !important; }`,
@@ -60,5 +60,7 @@ export const LOOP_HUD_CSS = [
   `@media (pointer: coarse), (max-height: 500px) { ${H} #sticky-finish-note { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); } }`,
   // (the results card: nothing under the thumbs but its own buttons)
   `body.sticky-run-card #touch, body.sticky-run-card #touch-interact, body.sticky-run-card #meter { visibility: hidden !important; }`,
+  // (the card at the end of a shift has its own Race button, and the last pay note showed half behind it)
+  'body.sticky-shift-card #race-start, body.sticky-shift-card #notice { display: none !important; }',
   '.sticky-card button { min-height: 44px; }',
 ].join('\n');

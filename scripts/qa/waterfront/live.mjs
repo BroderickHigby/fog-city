@@ -34,6 +34,10 @@ async function bounded(task, ms, description) {
   } finally { clearTimeout(timer); }
 }
 
+/** Close a page or the browser. Every visit is judged before that, so a busy machine that closes slowly is no fault of the
+ *  game: it says so and goes on (2026-12-24: both visits were complete, and a release stopped at this). */
+const close = (task, description) => bounded(task, 30000, description).catch(error => console.log('::warning title=Slow to close::' + error.message));
+
 async function picture(page, file) {
   // CDP captures the compositor surface without waiting for Playwright's actionability frames.
   const session = await context.newCDPSession(page);
@@ -72,7 +76,11 @@ try {
     const sample = {cache, mobile, errors, recovered: files.recovered};
     results.push(sample);
     page.on('pageerror', error => errors.push(error.message));
+    const open = new Map(); // requests without an end yet -> when they started
+    page.on('request', request => open.set(request, Date.now()));
+    page.on('requestfinished', request => open.delete(request));
     page.on('requestfailed', request => {
+      open.delete(request);
       const failure = request.failure()?.errorText ?? 'request failed';
       if (new URL(request.url()).origin === url.origin && !failure.includes('ERR_ABORTED')) errors.push(failure + ' ' + request.url());
     });
@@ -177,16 +185,25 @@ try {
       console.log(JSON.stringify(sample));
     } catch (error) {
       sample.failure = error.message;
+      sample.unfinished = [...open].map(([request, at]) => `${Math.round((Date.now() - at) / 1000)} s ${request.url().slice(0, 200)}`);
+      // (in the log too: "Timeout exceeded" alone does not say what the game was waiting for)
+      sample.page = await bounded(page.evaluate(() => ({
+        info: (({mode, driveReady, cityLoad} = {}) => ({mode, driveReady, cityLoad}))(window.__waterfront?.info()),
+        failure: String(window.__waterfrontFailure ?? ''), drive: document.getElementById('drive')?.disabled,
+        text: document.body.innerText.slice(0, 300),
+      })), 5000, 'Read the page after the failure').catch(problem => problem.message);
+      console.log('Probe failed: ' + JSON.stringify({cache, stage: sample.stage, errors, refused: files.failed(true), recovered: files.recovered, unfinished: sample.unfinished, page: sample.page}));
       await saveReport();
       try { await bounded(picture(page, path.join(directory, cache + '-failure.jpg')), 5000, 'Capture failure screenshot'); }
       catch (captureError) { sample.captureError = captureError.message; }
       throw error;
-    } finally { await bounded(page.close(), 10000, 'Close page'); }
+    } finally { await close(page.close(), 'Close page'); }
   }
 } catch (error) {
   report.failure = error.message;
   throw error;
 } finally {
   await saveReport();
-  await bounded(browser.close(), 10000, 'Close browser');
+  await close(browser.close(), 'Close browser');
 }
+process.exit(0); // (a browser that is still closing ends with this process)
