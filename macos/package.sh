@@ -12,6 +12,9 @@ mkdir -p "$dest"
 dest=$(cd "$dest" && pwd)
 if [[ -n "$(ls -A "$dest")" ]]; then echo "Output directory must be empty: $dest" >&2; exit 2; fi
 identity=-
+# For one's own Mac: a local app with a lasting signature. macOS ties the player's saved game to it; from an app with no name in
+# its signature (-) it asks at each new build whether that one may have the data.
+if [[ "$mode" == local && -n "${DEVELOPER_ID_APPLICATION:-}" ]]; then identity=$DEVELOPER_ID_APPLICATION; fi
 if [[ "$mode" == release ]]; then
   : "${DEVELOPER_ID_APPLICATION:?Set the Developer ID Application identity}"
   : "${NOTARY_KEYCHAIN_PROFILE:?Set the configured notarytool keychain profile name}"
@@ -71,7 +74,7 @@ iconutil -c icns "$scratch/FogCity.iconset" -o "$app/Contents/Resources/FogCity.
 plutil -lint "$app/Contents/Info.plist"
 for arch in arm64 x86_64; do xcrun lipo "$app/Contents/MacOS/FogCity" -verify_arch "$arch"; done
 sign_args=(--force --options runtime --entitlements "$root/macos/FogCity.entitlements" --sign "$identity")
-if [[ "$mode" == release ]]; then sign_args+=(--timestamp); fi
+if [[ "$mode" == release ]]; then sign_args+=(--timestamp); else sign_args+=(--timestamp=none); fi
 codesign "${sign_args[@]}" "$app"
 codesign --verify --strict --verbose=2 "$app"
 if [[ "$mode" == release ]]; then

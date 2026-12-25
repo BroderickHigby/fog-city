@@ -492,6 +492,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             guard let self else { return }
             let now = PageBridge.Activity(value)
             let padMoved = now.pad != self.lastPadInput
+            if self.lastPadInput == 0, now.pad > 0 { self.record("A game controller is in use.") }
             self.lastPadInput = now.pad
             self.stayAwake(NSApp.isActive && !now.hidden && (now.mode == "tour" || padMoved))
         }
