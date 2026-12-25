@@ -4,8 +4,9 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
-import { Figures, lookFor } from '../park-life/figures.js';
-import { bodyDims, solvePose } from '../park-life/rig.mjs';
+import { Figures } from '../park-life/figures.js';
+import { alive, bodiesHere, createPhones, crowdMember, livingCrowd, photoArms, thereAndBack } from '../park-life/near-crowd.js';
+import { stand, walk } from '../park-life/moves.mjs';
 import { setLamps } from './materials.js';
 import { hash } from './mesher.js';
 import { fromUV, headingOf, ROAD_LIFT, bedSpan, bedLift, STAIR_NORTH, STAIR_SOUTH, BLOCK_U0, BLOCK_U1, HYDE_KERB_U, LEAVENWORTH_KERB_U, LENGTH, northEdge, southEdge } from './site.mjs';
@@ -125,7 +126,7 @@ function signs(root, ground) {
 
 /**
  * The visitors. Each: [u, v, lift, facing (du, dv), pose]. Poses: 'photo' (a phone held up), 'stand', 'point',
- * 'pair' (turned to a companion), 'walk' (mid stride on the stairs).
+ * 'pair' (turned to a companion), 'walk' (up and down the stairs).
  */
 export function visitorPlan() {
   const out = [], r = (k, n) => hash(k, n);
@@ -156,33 +157,47 @@ function visitors(root, ground) {
   const plan = visitorPlan(), figures = new Figures(plan.length + 2);
   figures.group.name = 'lombard:visitors';
   for (const k in figures.m) figures.m[k].mesh.castShadow = false;
-  const shadow = [];
-  figures.begin();
-  for (const p of plan) {
-    const [x, z] = fromUV(p.u, p.v), y = ground(x, z) + ROAD_LIFT + p.lift;
-    const member = { seed: p.seed, kind: 'adult', role: 'visitor' };
-    const dims = bodyDims({ height: 1.56 + 0.28 * hash(p.seed, 1), build: hash(p.seed, 2) * 1.4 - 0.7 });
-    const pose = { hTurn: (hash(p.seed, 3) - 0.5) * 0.5 };
-    if (p.pose === 'photo') { pose.handR = { c: [-0.14, 0.02, -0.36] }; pose.handL = { c: [0.14, 0.0, -0.36] }; pose.hNod = -0.08; pose.cBend = -0.04; }
+  root.add(figures.group);
+  const PACE = 7, shadow = [], phones = bodiesHere() ? createPhones(root, plan.length) : null;
+  const cast = plan.map((p, i) => {
+    const m = crowdMember(p.seed, { slot: i, height: 1.56 + 0.28 * hash(p.seed, 1), build: hash(p.seed, 2) * 1.4 - 0.7 }), d = m.d;
+    const heading = headingOf(p.face[0], p.face[1]), pose = { hTurn: (hash(p.seed, 3) - 0.5) * 0.5 };
+    if (p.pose === 'photo' && phones) Object.assign(pose, photoArms(d, 0, p.seed), { cBend: -0.04 });
+    else if (p.pose === 'photo') { pose.handR = { c: [-0.14, 0.02, -0.36] }; pose.handL = { c: [0.14, 0.0, -0.36] }; pose.hNod = -0.08; pose.cBend = -0.04; }
     else if (p.pose === 'point') { pose.handR = { c: [0.12, 0.12, -0.56] }; pose.hNod = -0.1; }
     else if (p.pose === 'pair') { pose.cTurn = 0.5; pose.hTurn = 0.6; pose.handL = { c: [-0.02, -0.34, -0.2] }; }
-    else if (p.pose === 'walk') { const st = dims.hipY * 0.36; pose.footL = [-dims.hipHalf, dims.ankleY + 0.1, -st]; pose.footR = [dims.hipHalf, dims.ankleY, st * 0.8]; pose.handL = { c: [0, -dims.upperArm * 1.6, 0.16] }; pose.handR = { c: [0, -dims.upperArm * 1.6, -0.18] }; pose.cBend = 0.06; }
-    const joints = solvePose(dims, pose), heading = headingOf(p.face[0], p.face[1]);
-    figures.person([x, y, z], heading, joints, dims, lookFor(member));
-    if (p.pose === 'photo') {
-      // the phone between the hands
-      const c = Math.cos(heading), s = Math.sin(heading), W = (v) => [x + v[0] * c - v[2] * s, y + v[1], z + v[0] * s + v[2] * c];
+    const at = (u) => { const [x, z] = fromUV(u, p.v); return [x, ground(x, z) + ROAD_LIFT + p.lift, z]; };
+    const [wx, wy, wz] = at(p.u);
+    // the phone between the hands
+    const after = p.pose !== 'photo' ? undefined : (e, joints) => {
+      if (phones) { phones.put(e, joints); return; }
+      const c = Math.cos(e.wh), s = Math.sin(e.wh), W = (v) => [e.wx + v[0] * c - v[2] * s, e.wy + v[1], e.wz + v[0] * s + v[2] * c];
       const a = W(joints.wrL), b = W(joints.wrR);
       figures.limb([a[0] * 0.7 + b[0] * 0.3, a[1] + 0.03, a[2] * 0.7 + b[2] * 0.3], [a[0] * 0.3 + b[0] * 0.7, b[1] + 0.03, a[2] * 0.3 + b[2] * 0.7], 0.045, [0.02, 0.02, 0.025]);
+    };
+    shadow.push([wx, wy + 0.012, wz]);
+    return { m, d, i, p, at, still: pose, wx, wy, wz, wh: heading, pose, after };
+  });
+  const M = new T.Matrix4();
+  let blobs = null;
+  const people = (t) => {
+    phones?.begin();
+    for (const e of cast) {
+      const { p, d } = e;
+      if (p.pose !== 'walk') { e.pose = alive(e.still, t, p.seed); continue; }
+      const go = thereAndBack(t + p.seed % 37, PACE, 0.75), dir = Math.sign(p.face[0]) || 1;
+      [e.wx, e.wy, e.wz] = e.at(p.u + dir * (go.s - PACE / 2));
+      e.wh = headingOf(p.face[0], p.face[1]) + go.turn;
+      e.pose = go.moving ? walk(d, go.metres / (0.9 * d.H / 1.72), { stride: 0.45 * d.H / 1.72 }) : alive(stand(d), t, p.seed);
+      blobs?.setMatrixAt(e.i, M.makeTranslation(e.wx, e.wy + 0.012, e.wz));
     }
-    shadow.push([x, y + 0.012, z]);
-  }
-  figures.end();
-  root.add(figures.group);
+    if (blobs) blobs.instanceMatrix.needsUpdate = true;
+    return cast;
+  };
+  livingCrowd(root, figures, people, { centre: fromUV((BLOCK_U0 + BLOCK_U1) / 2, 2), radius: 190, shade: 0, drawn: () => phones?.end() });
   // a soft dark patch under each person
   const disc = new T.CircleGeometry(0.36, 10).rotateX(-Math.PI / 2);
-  const blobs = new T.InstancedMesh(disc, new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }), shadow.length);
-  const M = new T.Matrix4();
+  blobs = new T.InstancedMesh(disc, new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }), shadow.length);
   shadow.forEach((p, i) => blobs.setMatrixAt(i, M.makeTranslation(p[0], p[1], p[2])));
   blobs.name = 'lombard:visitor shadows'; blobs.renderOrder = 2;
   root.add(blobs);

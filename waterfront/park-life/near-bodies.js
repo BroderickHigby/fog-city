@@ -1,8 +1,8 @@
 // The nearest park-life adults as the game's skinned crowd bodies (public/models/crowd, Microsoft
 // Rocketbox, MIT), posed from the same rig.mjs joints as the instanced figures: the pelvis, chest
 // and head take the solved frames as rotations, and each limb bone is turned so its child joint
-// lies along the solved limb. Outfits load only when someone is near; until then, and if a file
-// fails, the instanced figure stays.
+// lies along the solved limb. The outfit files are loaded once for the whole page, and before people are
+// close (ahead()); somebody close whose file is not there yet wears one that is, until the player looks away.
 import * as T from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
@@ -12,6 +12,8 @@ import { HumanFeet } from '../../src/render/human-feet.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
 import { discoLook, discoWardrobe } from '../promenade/disco.mjs';
 import { headphoneMount, pressHair } from './headphones.js';
+import { lookFor } from './figures.js';
+import { outfitLook } from './outfit-looks.mjs';
 import { hideBones } from '../../src/render/bone-walk.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 
@@ -19,6 +21,11 @@ export const NEAR_MAX = 10;
 /** [from m, seconds between two poses]: far bodies take a new pose less often, but they stand and turn where they must in every frame. */
 const POSE_EVERY = [[24, 0.045], [12, 0.025]];
 const FORGET_S = 8;
+/** Nobody stands closer than this as an instanced figure while any outfit is loaded (m). */
+export const CLOSE_M = 12;
+/** How far away people already have their outfit fetched (m), and how many files at the same time. */
+export const AHEAD_M = 150;
+const AHEAD_FILES = 2, TRIES = 3, RETRY_MS = 4000;
 const BONES = ['Pelvis', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head', 'MJaw',
   ...['L', 'R'].flatMap((s) => ['Clavicle', 'UpperArm', 'Forearm', 'Hand', 'Thigh', 'Calf', 'Foot', 'Toe0'].map((n) => s + '_' + n))];
 
@@ -30,28 +37,64 @@ export function parkPrint(m) {
   return discoLook(m.seed, outfitOf(m), m.role === 'dancer');
 }
 
+// One set of outfits for every place in the city: url -> { state, tries, at, gltf, height }.
+const templates = new Map();
+let loader = null, wardrobe = null, dancers = null;
+
+function load(url) {
+  let rec = templates.get(url);
+  if (!rec) templates.set(url, rec = { state: 'new', tries: 0, at: 0 });
+  if (rec.state === 'failed' && rec.tries < TRIES && performance.now() - rec.at > RETRY_MS) rec.state = 'new';
+  if (rec.state !== 'new') return rec;
+  rec.state = 'loading'; rec.tries++;
+  loader ??= createGltfLoader();
+  loader.loadAsync(CITY_ASSET_ROOT + url).then(async (gltf) => {
+    try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored primitives */ }
+    const box = new T.Box3().setFromObject(gltf.scene);
+    rec.gltf = gltf; rec.height = box.max.y - box.min.y;
+    // park-fun: a body whose limb bones cannot be found would stand in its bind pose (a T-pose): keep the instanced figure
+    rec.state = LIMBS.every((n) => gltf.scene.getObjectByName('Bip01_' + n)) ? 'ready' : 'failed';
+  }).catch(() => { rec.state = 'failed'; }).finally(() => { rec.at = performance.now(); });
+  return rec;
+}
+
+/** A loaded outfit for somebody whose own is not there yet: a woman's for a woman where there is one. */
+export function standIn(url, seed, ready) {
+  const kind = (u) => u.split('/').pop().split('_')[0], same = ready.filter((u) => kind(u) === kind(url));
+  const from = same.length ? same : ready;
+  return from.length ? from[(seed >>> 3) % from.length] : null;
+}
+
+/** The figure's look of somebody whose real body is outfitOf(m): the same clothes, hair and skin from far away. */
+export function lookLike(m) {
+  const plain = m.kind === 'adult' && !(m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater');
+  const body = plain ? outfitLook(outfitOf(m)) : null, print = plain ? parkPrint(m) : null;
+  if (!body) return lookFor(m, print);
+  return print ? { ...lookFor(m, print), skin: body.skin } : body;
+}
+
 export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
-  const wardrobe = discoWardrobe(), dancers = discoWardrobe();
-  const loader = createGltfLoader();
-  const templates = new Map(); // url -> { state, gltf, height }
+  wardrobe ??= discoWardrobe(); dancers ??= discoWardrobe();
+  const borrowed = new Map(); // member -> { url, seen }: the outfit worn while the own file loads
   const pool = [];
   const group = new T.Group(); group.name = 'park-life near bodies'; parent.add(group);
   const q = new T.Quaternion(), q2 = new T.Quaternion(), pq = new T.Quaternion(), aq = new T.Quaternion(), aqi = new T.Quaternion();
   const v1 = new T.Vector3(), v2 = new T.Vector3(), v3 = new T.Vector3(), m3 = new T.Matrix4();
   let clock = 0;
 
-  function request(url) {
-    if (templates.has(url)) return templates.get(url);
-    const rec = { state: 'loading' };
-    templates.set(url, rec);
-    loader.loadAsync(CITY_ASSET_ROOT + url).then(async (gltf) => {
-      try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored primitives */ }
-      const box = new T.Box3().setFromObject(gltf.scene);
-      rec.gltf = gltf; rec.height = box.max.y - box.min.y;
-      // park-fun: a body whose limb bones cannot be found would stand in its bind pose (a T-pose): keep the instanced figure
-      rec.state = LIMBS.every((n) => gltf.scene.getObjectByName('Bip01_' + n)) ? 'ready' : 'failed';
-    }).catch(() => { rec.state = 'failed'; });
-    return rec;
+  function wears(m) {
+    const own = outfitOf(m), b = borrowed.get(m);
+    if (!b) return own;
+    if (clock - b.seen > 0.5 && load(own).state === 'ready') { borrowed.delete(m); return own; }
+    return b.url;
+  }
+  function outfitFor(e) {
+    const url = wears(e.m);
+    if (load(url).state === 'ready') return url;
+    if (e.dist > CLOSE_M) return null;
+    const other = standIn(url, e.m.seed, CROWD_FILES.filter((f) => templates.get(f)?.state === 'ready'));
+    if (other) borrowed.set(e.m, { url: other, seen: clock });
+    return other;
   }
 
   function makeBody(url, print, phones) {
@@ -196,14 +239,24 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       const chosen = new Set();
       for (const e of list) {
         if (chosen.size >= max) break;
-        const rec = request(outfitOf(e.m));
-        if (rec.state === 'ready') chosen.add(e);
+        if (outfitFor(e)) chosen.add(e);
       }
       return chosen;
     },
+    /** Fetch the outfits of people who are not near yet (nearest first), a few files at a time. */
+    ahead(list) {
+      let busy = 0;
+      for (const rec of templates.values()) if (rec.state === 'loading') busy++;
+      for (const e of list) {
+        if (busy >= AHEAD_FILES) return;
+        const url = outfitOf(e.m), was = templates.get(url)?.tries ?? 0;
+        if (load(url).tries > was) busy++;
+      }
+    },
     begin() { for (const b of pool) b.used = false; },
     draw(e, j) {
-      const url = outfitOf(e.m), print = e.m.look?.print, phones = !!e.m.phones;
+      const url = wears(e.m), print = e.m.look?.print, phones = !!e.m.phones;
+      if (borrowed.has(e.m)) borrowed.get(e.m).seen = clock;
       let b = pool.find((p) => p.member === e.m && p.url === url);
       if (!b) b = pool.find((p) => !p.used && p.url === url && p.print === print && p.phones === phones && clock - p.seen > 0.5);
       if (!b) { b = makeBody(url, print, phones); pool.push(b); }

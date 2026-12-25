@@ -21,10 +21,10 @@ import { solvePose, clamp, rand, hash32 } from './rig.mjs';
 import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
 import { backOff, reactTo, reactionPose, LOUD_S, LOUD_M } from './react.mjs';
-import { Figures, lookFor } from './figures.js';
+import { Figures } from './figures.js';
 import { Props } from './props.js';
 import { figureHeadphones } from './headphones.js';
-import { createNearBodies, parkPrint } from './near-bodies.js';
+import { AHEAD_M, CLOSE_M, createNearBodies, lookLike } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
 export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 240, ACT_NEAR_MAX = 5;
@@ -34,14 +34,14 @@ const LIFT = 0.085;
 let instance = null;
 
 /**
- * The adults close enough for a skinned body, nearest first, with at most ACT_NEAR_MAX of the street acts' people.
+ * The adults close enough for a skinned body, nearest first, with at most ACT_NEAR_MAX of the street acts' people beyond CLOSE_M.
  * With `view` { x, z, dx, dz } (the eye and where it looks), those behind the camera give their body to somebody in the picture.
  */
 export function skinnedFirst(list, reach = NEAR_M, view = null) {
   let acting = 0;
   const seen = (e) => !view || e.dist < 5 || (e.wx - view.x) * view.dx + (e.wz - view.z) * view.dz > 0.5 * Math.hypot(e.wx - view.x, e.wz - view.z);
   return list.filter((e) => e.m.kind === 'adult' && e.dist < (e.g.act ? Math.min(reach, NEAR_M) : reach) && seen(e)).sort((a, b) => !!b.body - !!a.body || a.dist - b.dist)
-    .filter((e) => !e.g.act || acting++ < ACT_NEAR_MAX);
+    .filter((e) => !e.g.act || acting++ < ACT_NEAR_MAX || e.dist < CLOSE_M);
 }
 
 /** The one per-frame hook. */
@@ -133,7 +133,7 @@ export function createParkLife(scene, ground) {
       g.live = true;
       // the stage floor of the bandshell model stands STAGE.top over the ground at the model's origin
       if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;
-      if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookFor(m, parkPrint(m)), react: 0, wave: 0 }));
+      if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookLike(m), react: 0, wave: 0 }));
       const spec = ACTIVITIES[g.activity];
       // reactions: the player close on foot, or a sports car rolling by
       const rx = player ? player.x - g.x : 1e9, rz = player ? player.z - g.z : 1e9, pd = Math.hypot(rx, rz);
@@ -201,7 +201,8 @@ export function createParkLife(scene, ground) {
       });
       g.frameProps = fr.props;
     }
-    // the nearest adults are skinned bodies
+    // the nearest adults are skinned bodies; those farther on have their files fetched before the player is there
+    if (!low) near.ahead(drawList.filter((e) => e.m.kind === 'adult' && e.dist < AHEAD_M).sort((a, b) => a.dist - b.dist));
     const nearSet = near.choose(skinnedFirst(drawList, low ? NEAR_M : NEAR_FAR_M, low ? null : viewOf(camera)));
     const joints = new Map();
     for (const e of drawList) {
