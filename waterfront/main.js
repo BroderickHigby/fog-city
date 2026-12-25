@@ -638,7 +638,7 @@ async function start() {
   addPier45Museum(scene, sky.waterY);
   addPier45Plaza(scene, ground);
   const coitPlaza = addCoitPlaza(scene, ground, {
-    cars: parkedLevel() > 0,
+    cars: parkedLevel(),
     stoneTop: (x, z) => curbs.stream.stoneTop(x, z),
     registerLot: (cars, changed) => city.streetLife.registerLot(cars, changed, {
       vehicle: car, dimensions: riding?.record.model.dimensions, taxi: taxiPark?.car, walker: walking.player,
@@ -908,7 +908,7 @@ async function start() {
     quality: low ? 'low' : 'high',
   }), r => {
     harbor = r;
-    startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.marinaLandmarksSteps(scene, { cars: parkedLevel() > 0,
+    startQueue.later('marina-landmarks', LATE_SITES.fortMason, (m) => m.marinaLandmarksSteps(scene, { cars: parkedLevel(),
       groceryName: 'Safeway',
       world, roads, ground, quality, waterY: sky.waterY, harborPlan: harbor.plan,
     }), m => {

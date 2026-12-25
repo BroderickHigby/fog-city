@@ -18,6 +18,7 @@ import {tyreSupport} from '../kerb-physics.mjs';
 import {fleetDrawLift} from '../vehicle-ground.mjs';
 import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {parkCars} from '../marina-landmarks/cars.js';
+import {keepsParked} from '../parked-share.mjs';
 import {personParts, CLOTHES, SKIN} from '../cable-car/model.js';
 import {coitPoint, STATUE} from './stair.mjs';
 import {addTowerDetail} from './tower-detail.js';
@@ -325,6 +326,7 @@ export function addCoitPlaza(scene, ground, options = {}) {
     }
     changed = true;
   }
+  const carLevel = Number(options.cars ?? 1); // (false or 0: none, true or 1: all, between: a part of them)
   const state = {mesh: null, figure: null, visitors: null, cars: null, statue: STATUE, showStatue: statueFlag(options.statue),
     far: farTier.state, carsReady: null, occupied, update};
 
@@ -338,7 +340,7 @@ export function addCoitPlaza(scene, ground, options = {}) {
     const distance = Math.hypot(eye.x - TOWER[0], dy, eye.z - TOWER[1]);
     distant = wantFar(distant, distance);
     if (!state.carsReady && distance <= FAR_FROM_M) {
-      const cars = parkedInStalls(bays);
+      const cars = parkedInStalls(bays).filter((c) => keepsParked('coit-' + c.index, carLevel));
       for (const c of cars) {
         // Apply the parking offset once. The drawing, impacts and doors
         // must share one centre, even after a shove on the sloped loop.
@@ -384,7 +386,7 @@ export function addCoitPlaza(scene, ground, options = {}) {
     scene.add(state.mesh);
     state.visitors = people(visitors(ground), ground);
     scene.add(state.visitors);
-    if (options.cars !== false && (typeof document !== 'undefined' || options.loadVehicle)) {
+    if (carLevel > 0 && (typeof document !== 'undefined' || options.loadVehicle)) {
       const group = new T.Group();
       group.name = 'Coit Tower parked cars';
       group.visible = false;
