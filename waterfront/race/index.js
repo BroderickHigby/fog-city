@@ -432,9 +432,18 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   function say(who, text) {
     const ticks = Math.round((2.6 + text.length * 0.045) * HZ);
-    caption = { who, text, until: state.tick + ticks };
-    story.said(who, text, state.tick);
+    // (words with no recording never cover the words of a voice that is on the air: story-voices)
+    const guest = caption?.guest && state.tick < caption.until;
+    if (story.said(who, text, state.tick) || !guest) caption = { who, text, until: state.tick + ticks };
   }
+  /** A line that others speak (story-voices): the race's caption shows it. text '': the speaker's name alone. */
+  function showLine(who, text, seconds) {
+    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true };
+  }
+  /** Words of the race are up. */
+  const lineUp = () => Boolean(caption && !caption.guest && state.tick < caption.until);
+  /** Its voice is over: the caption goes with it. */
+  function hideLine() { if (caption?.guest) caption = null; }
   /** A line of the race story's script for an event (story.js), said when the voice queue allows. */
   function tell(trigger, hit = null) { const t = story.line(trigger, state.tick, state.tick, { cab: body?.cab?.() ?? true, hit }); if (t) say('Dax', t); }
   function handle(events, car) {
@@ -1210,7 +1219,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who === 'Dax' ? 'DAX' : 'BAY FM' }), caption.text);
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
       }
     }
     story.hud();
@@ -1574,7 +1583,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       else others = others.map((it) => (it.key === key ? { ...it, d: again(it.d) } : it));
       return true;
     },
-    /** The player's NOS, for its sound (nos-sound.mjs). bursts and empties only count up. */
+    // (the caption, for the story's voices)
+    showLine, hideLine, lineUp,
     /** Call fn({ tick, dt, phase }) on each fixed step of the race, after the rivals have moved. Returns the way to stop. */
     onTick(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /**

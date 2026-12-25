@@ -756,6 +756,7 @@ body.playing #perf { top: 97px; }
 #race-caption.narrator { border-left-color: var(--gold); }
 #race-caption small { display: block; color: #ff7cbf; font-size: 10px; letter-spacing: .12em; margin-bottom: 2px; }
 #race-caption.narrator small { color: var(--gold); }
+#race-caption small:last-child { margin: 0; } /* (a voice that is heard: the name alone) */
 .shift-meter.debt { border-color: #ff5b5b88; background: #2a1414ed; }
 .shift-meter.debt #earnings { color: #ff6b6b; }
 .shift-meter.debt .shift-label { color: #ffb0a8; }

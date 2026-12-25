@@ -1001,6 +1001,7 @@ async function start() {
   let audioContext, bus, radio, voiceBudget, muted = false;
   let wildKick = null; // (a shove for the car's next step, waterfront/wild/kick.mjs)
   const wildPushes = []; // (and for the other cars under a foot)
+  let storyVoices = null; // (the story's spoken lines, story-voices: a chunk of its own, after the start)
   let cameraMode = 'chase',
     carSound,
     streetAudio,
@@ -3093,6 +3094,7 @@ async function start() {
       lineOnAir = line;
       radio.duck(line);
       carSound?.duck(line || radio.onAir());
+      storyVoices?.frame(race.launching());
     }
     if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});
     streetcars.view(car);
@@ -3530,6 +3532,7 @@ async function start() {
         voice: voiceBudget?.info() ?? null,
         engineSound: carSound?.info() ?? null,
         nosSound: nosSound?.info() ?? null,
+        storyVoices: storyVoices?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
         harborReflection: sky.harborReflection?.info(),
@@ -3623,7 +3626,11 @@ async function start() {
       kick: k => { wildKick = k; }, push: p => { if (wildPushes.length < 8) wildPushes.push(p); }, near: p => nearbyObjects(p), jolt: a => { chase.jolt = Math.max(chase.jolt ?? 0, a); },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
-  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); };
+  const loadStoryVoices = () => import('./story-voices/index.js').then(m => {
+    storyVoices = m.attachStoryVoices({ audio: () => streetAudio, radio: () => radio, caption: { show: race.showLine, hide: race.hideLine }, busy: race.lineUp, clock: () => performance.now() / 1000 });
+  }).catch(error => console.warn('[story voices]', error));
+  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); storyVoicesWhenDriving(); };
+  const storyVoicesWhenDriving = () => (mode === 'intro' ? setTimeout(storyVoicesWhenDriving, 1000) : loadStoryVoices());
   // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area
   // need its ground and buildings, and their start then does not share the frames of the world upgrade)
   if (world.startArea) {
