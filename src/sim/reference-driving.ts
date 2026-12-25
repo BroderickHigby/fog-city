@@ -94,9 +94,9 @@ export interface TireContact {
   slip?: number;
   /**
    * The player's waterfront car goes on through a car it hits: the share of the blow it feels itself (the other car takes
-   * it all, and `throws` times as much). Absent: the two share their momentum, bit for bit.
+   * it all, and `throws` times as much, with the share `aside` of it to the side). Absent: the two share their momentum, bit for bit.
    */
-  plow?: Readonly<{ felt: number; throws: number }>;
+  plow?: Readonly<{ felt: number; throws: number; aside: number }>;
 }
 /**
  * How far behind its middle a car turns about, m: at town speeds its rear wheels follow the front ones, so it turns about its

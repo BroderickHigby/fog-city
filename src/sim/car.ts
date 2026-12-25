@@ -801,7 +801,9 @@ export function stepCar(
             vx += (h.vx - vx) * plow.felt;
             vz += (h.vz - vz) * plow.felt;
             yawRate += h.kick * plow.felt;
-            h.contact = { ...h.contact, j: h.contact.j * plow.throws, jt: h.contact.jt * plow.throws, felt: plow.felt / plow.throws };
+            // (and to the side it lies on, or the nose would push it along the street for a block)
+            const aside = (body.x - x) * h.contact.tx + (body.z - z) * h.contact.tz < 0 ? 1 : -1;
+            h.contact = { ...h.contact, j: h.contact.j * plow.throws, jt: h.contact.jt * plow.throws + aside * plow.aside * h.contact.j, felt: plow.felt / plow.throws };
           } else {
             vx = h.vx;
             vz = h.vz;

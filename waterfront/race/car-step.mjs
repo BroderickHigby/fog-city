@@ -88,7 +88,7 @@ export function holdStanding(car, input, limits, traction, dt) {
 /** The player's car slides past a corner it catches by at most this much sideways, m (reference-driving.ts `slip`): a third of its width. */
 const SLIP_M = .6;
 /** What the player's car feels of a blow with another car, and how much harder that one is thrown (reference-driving.ts `plow`). */
-const PLOW = Object.freeze({ felt: .3, throws: 1.35 });
+const PLOW = Object.freeze({ felt: .3, throws: 1.35, aside: .15 });
 
 /**
  * The car and its springs one tick on: the sim's car step with these limits, then soft-ground
