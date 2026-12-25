@@ -21,6 +21,8 @@ import { DRIVER_FILE } from './occupants/index.js';
  * acceleration and braking than the sim's own (m/s^2), so he is off, and stands again, in a step or two.
  */
 export const PACE = Object.freeze({ run: 7, sprint: 11, back: 2.6, runTurn: 1.5, push: 14, stop: 14 });
+/** Along a wall he keeps the share of his pace that goes along it; below this share he stands against it. */
+const ALONG = .12;
 /**
  * The drawn height follows the ground with its slope (y and rise are the shares taken up each tick): no lag on a hill or a
  * long stair, and a curb or a single step is taken over a moment. At a run it is the ground's mean over `reach` m behind and
@@ -31,7 +33,7 @@ const FOLLOW = Object.freeze({ y: .25, rise: .02, reach: .55, most: .3, snap: 1.
 // `vehiclesAt(point)` (optional): every vehicle body near a plan point whatever its height, so a
 // walker standing on a roof or jumping over one still meets it (waterfront/foot-moves).
 export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, supportHeight, vehiclesAt = null, boardingPose = car => car) {
-  let walker = null;
+  let walker = null, drive = 0; // (drive: the pace he pushes a wall with, which holds back walker.speed)
   // Beyond walking: the move (jump phases, a hold, a climb, a tumble), the vehicle stood on, the
   // vehicles near the walker this tick, and their previous poses and motions (for riding).
   let move = idleMove(), mount = null, hold = null, wantJump = false, wantGrab = false, near = [], lastVault = null;
@@ -343,8 +345,15 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     }
     const before = walker;
     const { boxes, circles } = stepObstacles();
-    walker = stepFoot(world, walker, { ...input, steer, brake, throttle }, boxes, circles, support);
-    if (pace === undefined && !tumbling && walker.grounded && before.grounded) {
+    // (the sim slows him by the wall at each tick, so at an angle to one he all but stood still: he pushes on with his own pace)
+    const free = pace === undefined && !tumbling && walker.grounded && throttle > 0, pushes = free ? Math.max(walker.speed, drive) : 0;
+    walker = stepFoot(world, free ? { ...walker, speed: pushes } : walker, { ...input, steer, brake, throttle }, boxes, circles, support);
+    drive = 0;
+    const made = Math.hypot(walker.x - before.x, walker.z - before.z) / DT;
+    if (free && walker.grounded && made > walker.speed * 1.002 + .001) { // (turned aside: the way he made is not the way he faces)
+      const most = input.throttle * (run ? PACE.sprint : PACE.run), own = pushes > most ? Math.max(most, pushes - PACE.stop * DT) : Math.min(most, pushes + PACE.push * DT);
+      if (made > pushes * ALONG) { drive = own; walker.speed = Math.min(made, own); }
+    } else if (pace === undefined && !tumbling && walker.grounded && before.grounded) {
       if (throttle > 0 && walker.speed > before.speed) walker.speed = Math.max(walker.speed, Math.min(input.throttle * (run ? PACE.sprint : PACE.run), walker.speed + PACE.push * DT));
       else if (throttle === 0 && walker.speed > 0) walker.speed = Math.max(0, walker.speed - PACE.stop * DT);
     }
@@ -401,7 +410,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       return y === null ? null : makeFoot(x, y, z, heading);
     },
     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
-    begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
+    begin(foot) { walker = { ...foot }; drive = 0; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
     get visible() { return Boolean(walker && bodies); },
     /** Before each tick of the game: what was drawn up to now is where the next frames come from. */
     tick() { last = posed(); },

@@ -61,6 +61,7 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
       let p = from(u, v);
       for (let tick = 0; tick < 900; tick++) {
         if (tick % 90 === 0) p = { ...p, heading: random() * 6.283 };
+        if (k && p.grounded) p = { ...p, speed: k === 1 ? PACE.run : PACE.sprint }; // (the player pushes on along a wall with all his pace: on-foot.js)
         p = stepFoot(feet, p, { ...pace, actions: tick % 70 < 3 ? 1 : 0 }, [], [], floor);
         const [a, b] = toPlan(p.x, p.z);
         if (!inside(p)) { assert.ok(house.doors.some((d) => house.inDoorway(d, a, b, .6)), `through a wall at ${[a, b]}`); break; }
