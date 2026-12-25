@@ -19,6 +19,8 @@ import { HILLS_GRADE, HILLS_JUMPS } from './hills.mjs';
 import { DIVISADERO_GRADE, DIVISADERO_JUMPS } from './divisadero.mjs';
 import { CALIFORNIA_GRADE, CALIFORNIA_JUMPS } from './california.mjs';
 import { FILLMORE_GRADE, FILLMORE_JUMPS } from './fillmore.mjs';
+import { TWIN_PEAKS_GRADE, TWIN_PEAKS_JUMPS } from './twin-peaks.mjs';
+import { CHINATOWN_GRADE, CHINATOWN_JUMPS } from './chinatown.mjs';
 import { OPENING_COURSE } from '../sticky/opening-course.mjs'; // (S0, the opening race: waterfront/sticky)
 
 export const COURSES = Object.freeze([
@@ -117,8 +119,7 @@ export const COURSES = Object.freeze([
     // the ground lattice is the hill over it; not from Columbus Ave, which meets Lombard St at a hairpin)
     // (graded to Telegraph Hill Blvd only: the boulevard keeps its own grade, city-surfaces/telegraph, and its
     // switchbacks throw a car at race pace, so the finish comes before them)
-    // [from, to, sigma]: the crossing where the hill gives way under a car at 120 mph, softer
-    grade: Object.freeze({ to: 2078, crests: Object.freeze([Object.freeze([500, 575, 24])]) }),
+    grade: CHINATOWN_GRADE, jumps: CHINATOWN_JUMPS,
     bounds: Object.freeze([-1800, -700, -1100, 1000]),
     stops: Object.freeze([['n24660000', 'Grant Ave'], ['n54155000', 'Grant Ave'], ['n24661000', 'Grant Ave'], ['n24663000', 'Grant Ave'], ['n24662000', 'Grant Ave'], ['n24741000', 'Dragon Gate'], ['n24747000', 'Grant Ave'], ['n24752000', 'Grant Ave'], ['n24751000', 'Grant Ave'], ['n24749000', 'Chinatown'],
       ['n24986000', 'Grant Ave'], ['n30770000', 'Grant Ave'], ['n24781000', 'Grant Ave'], ['n25030000', 'Grant Ave'], ['n25032000', 'Grant Ave'], ['n25031000', 'Grant Ave'], ['n25060000', 'Broadway'],
@@ -214,7 +215,7 @@ export const START_COURSES = Object.freeze([
   Object.freeze({
     // (over the top of the city's best known viewpoint and down: up to the lookouts, round both peaks with the whole city
     // below, and down Portola Dr's long curves, 500 ft lower, to West Portal)
-    id: 'twinpeaks', name: 'Twin Peaks to West Portal', short: 'Twin Peaks Blvd · the lookout · Portola Dr · West Portal', laps: 1, pace: 1, start: 130, runOut: 150, straight: true, grade: Object.freeze({ kerb: 13, spare: 8, sigma: 25, most: 9, bank: .06 }),
+    id: 'twinpeaks', name: 'Twin Peaks to West Portal', short: 'Twin Peaks Blvd · the lookout · Portola Dr · West Portal', laps: 1, pace: .97, start: 130, runOut: 150, straight: true, grade: TWIN_PEAKS_GRADE, jumps: TWIN_PEAKS_JUMPS,
     bounds: Object.freeze([-7000, -4400, 4000, 6900]),
     stops: Object.freeze([['n26134000', 'Twin Peaks Blvd'], ['n26223000', 'Twin Peaks'], ['n32928000', 'Twin Peaks Blvd'], ['n32930000', 'Twin Peaks Blvd'], ['n22415000', 'Twin Peaks Blvd'], ['n22435000', 'Portola Dr'], ['n22436000', 'Portola Dr'],
       ['n22424000', 'Portola Dr'], ['n22433000', 'Portola Dr'], ['n22840000', 'Portola Dr'], ['n22837000', 'Portola Dr'], ['n22828000', 'Portola Dr'], ['n22830000', 'Portola Dr'], ['n22835000', 'Portola Dr'],
