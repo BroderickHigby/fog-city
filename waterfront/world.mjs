@@ -10,6 +10,7 @@ import { replaceMiraSite } from './city-facades/mira/site.mjs';
 import { gradeLincolnTile } from './city-surfaces/lincoln.mjs';
 import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
+import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
@@ -34,8 +35,8 @@ import { replaceFortPointTiles } from './fort-point/index.mjs';
 import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXES, PIER_SEVEN, PIER_ONE } from './south-waterfront/sites.mjs';
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
-import { gradeCourse } from './city-surfaces/course-grade.mjs';
-import { COURSES, buildCourse } from './race/courses.mjs';
+import { gradeCourse, otherStreets } from './city-surfaces/course-grade.mjs';
+import { COURSES, START_COURSES, buildCourse } from './race/courses.mjs';
 import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
 import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
@@ -166,7 +167,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
     const index = neighborhoodTiles.indexOf(parkTile);
     neighborhoodTiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
   }
-  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile)));
+  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile).map(gradeBenchTile)));
   yield;
   const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings)).map(tile=>removeTreeTowers(tile,replacedPortBuildings));
   yield;
@@ -192,11 +193,13 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   // carriageway and the independent courses. Shared streets keep their first grade.
   const courseGrades = [gradeOpeningReturn(world, roads, route)];
   yield;
-  for (const def of COURSES) {
-    if (def.north || def.opening) continue;
+  for (const def of [...COURSES, ...START_COURSES]) {
+    if (def.north || def.opening || def.sameRoad) continue;
     const c = buildCourse(roads, def);
     const lap = c.closed ? c.route.lap : c.route;
-    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade }));
+    // (`spare`: metres round the streets beside the course that keep their own ground)
+    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade,
+      spare: c.grade?.spare ? otherStreets(roads, lap, c.grade.spare) : null }));
     yield;
   }
   Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
@@ -210,8 +213,11 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
 
 // The Marina trail and the opening race always use the corrected north pavement,
 // even when the player starts on the separate Ballpark route.
+/** The drawn curbs along one route (one lap of a closed one). */
+export const routeCurbsOf = (route, roads, world) => trimJunctionCurbs(makeCurbs(route.lap ?? route, roads, world), { roads, world });
+
 export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
-  const build = leg => trimJunctionCurbs(makeCurbs(leg, roads, world), { roads, world });
+  const build = leg => routeCurbsOf(leg, roads, world);
   const routeCurbs = build(route);
   const northSegments = route === northRoute ? routeCurbs.segments : build(northRoute).segments;
   return { routeCurbs, northSegments };
