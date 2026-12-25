@@ -32,3 +32,13 @@ test('a tree on bare ground asks for nothing', () => {
   seats.planted([row('a', 5)], 0, 0);
   assert.equal(seats.step(0, 0), false);
 });
+
+test('a tree whose sidewalk is drawn after its planting, but before its turn, is planted again', () => {
+  let drawn = 0;
+  const seats = createTreeSeats(() => 0.385, () => drawn), trees = [row('a', 10)];
+  assert.equal(seats.height(10, 0), 0);
+  seats.planted(trees, 0, 0);
+  drawn = 0.385;
+  assert.equal(seats.step(0, 0), true);
+  assert.equal(seats.height(10, 0), 0.385);
+});
