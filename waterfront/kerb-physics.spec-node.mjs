@@ -83,7 +83,8 @@ test('climbing a 23 cm step at 5, 15 and 30 m/s: a jolt and a bounce, a loss tha
   for (const c of r) {
     assert.ok(c.done !== null, 'all four tyres climb');
     assert.ok(c.jolt > 0.5, 'the springs take a jolt: ' + c.jolt);
-    assert.ok(c.over > 0.1, 'the body bounces over its new rest: ' + c.over);
+    // (firm springs, 2026-12-24: 8 cm is a hop, and the owner asked for less bounce)
+    assert.ok(c.over > 0.08, 'the body bounces over its new rest: ' + c.over);
   }
   assert.ok(r[0].loss > 15 && r[0].loss < 32, '5 m/s loses ' + r[0].loss.toFixed(1) + ' %');
   assert.ok(r[1].loss > 3 && r[1].loss < 10, '15 m/s loses ' + r[1].loss.toFixed(1) + ' %');
