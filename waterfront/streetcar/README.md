@@ -14,6 +14,7 @@ shipped `public/tiles/sf/` files: no live arrivals, network calls or keys.
 | `layout.mjs` | Every measured number, the car's dimensions, the service constants and the sources |
 | `alignment.mjs` | Tracks, crossovers, the two legs, rail heights, stops, poles, bumpers (pure) |
 | `service.mjs` | The service: dwell, doors, braking, interlocking, contacts (pure, plain JSON state) |
+| `bell.mjs` | When a car rings its bell (pure) |
 | `physics.mjs` | The car's ImpactBody, its footprint circles, the rail-bound contact response |
 | `model.js` | The car: original procedural geometry, five instanced meshes and two signs |
 | `track-view.js` | Trackway, rails, crossovers, bumpers, island (one mesh); overhead line (one mesh) |
@@ -79,7 +80,8 @@ const streetcars=createStreetcars(scene,{world,roads,muni:await streetJson('muni
 | Member | Use |
 | --- | --- |
 | `nearby(car)` | Circles for the cab's `advanceCab` obstacles: each car within reach as an ImpactBody (10 circles, rail-bound), plus the overhead poles and bumpers |
-| `update(contacts,car,traffic.vehicles)` | One fixed tick, after the cab's step. Answers this tick's contacts, then drives the cars |
+| `update(contacts,car,traffic.vehicles,driven,people)` | One fixed tick, after the cab's step. Answers this tick's contacts, then drives the cars. `people` on foot ({x, z}) are braked for like a vehicle |
+| `events()` | The bells since the last call (`bell.mjs`: doors shutting, arriving, something on the rails), played by the cable car's bell sound |
 | `view(car)` | Places the instanced cars, doors and signs. Call once per frame |
 | `contact(x,z)` | The Washington St island's height above the road (0 elsewhere), for tyres |
 | `reset()` | Back to the opening state |
@@ -114,6 +116,9 @@ leaving a terminal pulls up behind anything on its rails, then waits.
 The controller accelerates at 1.3 m/s² and may brake at up to 3.0 m/s². A car never moves
 its front more than 2 cm into a vehicle that is there now. Against the cab it keeps its
 speed into that contact, and the cab's next step exchanges the momentum.
+
+The player's own car keeps the same rules: a speed ends its stop, its doors shut first, and at the next
+platform the speed lever goes back to 0 (`tramLever`, `any-car/rules.mjs`), so the doors open and the player can get off.
 
 The opening state: car 1 stands at the Ferry Building with its doors open, car 2 at
 Washington St. Both leave after 6.6 s. Car 1 runs northbound ahead and to the left of the

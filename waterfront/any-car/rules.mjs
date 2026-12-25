@@ -103,6 +103,17 @@ export function footGuide({ drivable = null, taxi = null, fare = false, racing =
   return '';
 }
 
+/**
+ * The rider's speed lever after one tick. arrived: the car has just stopped at a platform. The lever goes to 0
+ * there, so the car stays with its doors open, and a W that is still held down counts only after it is let go.
+ * Returns { setting, latched }.
+ */
+export function tramLever({ setting, latched = false }, { up, down, arrived = false }, dt, max) {
+  if (arrived) return { setting: 0, latched: Boolean(up) };
+  latched = latched && Boolean(up);
+  return { setting: tramSetting(setting, up && !latched, down, dt, max), latched };
+}
+
 /** The streetcar's speed setting after one tick: W raises it, S lowers it (m/s per second). */
 export function tramSetting(setting, up, down, dt, max, rate = 2.4) {
   return clamp(setting + (Number(Boolean(up)) - Number(Boolean(down))) * rate * dt, 0, max);

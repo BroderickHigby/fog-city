@@ -239,7 +239,7 @@ import { createParked } from './parked.mjs';
 import { createParkedView, PARKED_COLORS } from './parked-view.js';
 import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleBody, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
-import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
+import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, ringBell, createWalkOffs, pickTarget, promptFor, footGuide, tramLever, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
 import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/index.js';
 import { createEmbarcaderoMetro } from './metro/index.js';
@@ -2597,12 +2597,14 @@ async function start() {
       if (down) Object.assign(riding.tram, { grip: false, brake: true }); else riding.tram.brake = false;
       if (riding.tram.gripman) cableDriven = { id: riding.tram.id, grip: riding.tram.grip, brake: riding.tram.brake };
     } else if (aboard) {
-      riding.tram.setting = tramSetting(riding.tram.setting, foot('w', 'arrowup') || (pad?.buttons[7]?.value ?? 0) > .3,
-        foot('s', 'arrowdown', ' ') || (pad?.buttons[6]?.value ?? 0) > .3, DT, STREETCAR_SERVICE.lineSpeed);
+      const trip = streetcars.pose(riding.tram.id)?.trip, arrived = riding.tram.trip !== undefined && trip !== riding.tram.trip;
+      Object.assign(riding.tram, { trip }, tramLever(riding.tram, { arrived,
+        up: foot('w', 'arrowup') || (pad?.buttons[7]?.value ?? 0) > .3,
+        down: foot('s', 'arrowdown', ' ') || (pad?.buttons[6]?.value ?? 0) > .3 }, DT, STREETCAR_SERVICE.lineSpeed));
       driven = { id: riding.tram.id, setting: riding.tram.setting };
     }
     const railVehicles = traffic.vehicles.concat(strays.map(st => st.record), taxiPark ? [{ id: 'taxi-parked', state: taxiPark.car }] : []);
-    streetcars.update(contacts, aboard ? null : car, railVehicles, driven);
+    streetcars.update(contacts, aboard ? null : car, railVehicles, driven, (promenade?.state.people ?? []).concat(walking.player ?? []));
     const cableVehicles = [];
     const addVehicle = (st, hl = 2.3, hw = 0.95) => {
       const sx = Math.sin(st.heading), cz = -Math.cos(st.heading);
@@ -2920,7 +2922,7 @@ async function start() {
     streetcars.passengers(transitPeople, camera);
     const onCableNow = riding?.tram?.system === 'cable';
     cablecars.view(camera, dt, onCableNow ? { id: riding.tram.id, grip: riding.tram.gripman, figure: cameraMode === 'chase' } : null);
-    cableAudio?.frame({ listener: camera.position, events: cablecars.events(), track: cablecars.trackDistance(camera.position.x, camera.position.z), aboard: onCableNow, muted });
+    cableAudio?.frame({ listener: camera.position, events: cablecars.events().concat(streetcars.events()), track: cablecars.trackDistance(camera.position.x, camera.position.z), aboard: onCableNow, muted });
     if (engine && mode !== 'flight') {
       streetAudio?.environment(
         car,
