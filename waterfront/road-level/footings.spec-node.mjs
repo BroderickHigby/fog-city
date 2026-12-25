@@ -11,7 +11,7 @@ const read = name => readFileSync(new URL('../../public/tiles/sf/' + name, impor
 const run = steps => { for (;;) { const { done, value } = steps.next(); if (done) return value; } };
 
 test('houses beside a cut street stand in the new ground, and their windows stay in place', async () => {
-  const id = 't-9_9', bytes = read(id + '.glb'), shipped = JSON.parse(read(id + '.collider.json'));
+  const id = 't-14_9', bytes = read(id + '.glb'), shipped = JSON.parse(read(id + '.collider.json'));
   const field = levelTile(shipped).ground, height = (x, z) => heightOnField(field, x, z);
   const { scene } = await createTileLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   scene.updateMatrixWorld(true);
