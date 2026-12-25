@@ -461,7 +461,7 @@ async function start() {
   // the dog and the detailed body's animation come behind the first picture there)
   const afterPicture = startPick?.opening ? firstPicture() : null;
   const walks = extras?.walks?.(cityFiles, afterPicture);
-  const appearance = loadCityAppearance({ ferryStart: startPick?.opening, after: cityFiles });
+  const appearance = loadCityAppearance({ ferryStart: startPick?.opening, handheld: pageQuality.handheld, after: cityFiles });
   const [fullSky, { world, gates, roads, replacedPortBuildings, route: northRoute, intersections, streetJson, clearTreeSite, parking, lawns, districts, boundary, full: fullWorld }, cab, env] =
     await Promise.all([skyLoad, worldLoad, cabLoad, reflectionLoad]);
   const streetFirst = prioritizeStreet();

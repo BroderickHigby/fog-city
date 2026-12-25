@@ -93,7 +93,7 @@ async function fewSteps(s, { onFoot: door, car }) {
   }
 }
 
-/** Get out by touch, walk a few steps with the Walk button, come back and get in by touch. */
+/** Get out by touch, walk a few steps with the left stick, come back and get in by touch. */
 async function outAndIn(s) {
   return s.step('Get out and back in by touch', async () => {
     await s.goal({ kind: 'brake' });
@@ -103,7 +103,7 @@ async function outAndIn(s) {
     await s.hands.tap('#touch-interact');
     const out = await s.until('the player to be on foot', (v) => v.onFoot, { sim: 10, wall: 40 });
     const look = await s.hands.look('on foot');
-    // (walk 6 m away from the door with the Walk button and the left stick, then back to the taxi)
+    // (walk 6 m away from the door, then back to the taxi)
     const away = await fewSteps(s, out);
     await s.drive('back to the taxi door', { kind: 'walk', to: { x: out.onFoot.x, z: out.onFoot.z }, within: 1 }, (v) => !v.onFoot || /taxi|get in/i.test(v.extra.touch?.interact ?? ''), { sim: 25 });
     await s.goal({ kind: 'idle' });
@@ -531,6 +531,8 @@ function layout(name) {
         await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15 });
         await s.goal({ kind: 'idle' });
         const listed = () => s.eval(() => { const list = document.getElementById('race-courses'); return Boolean(list && !list.hidden); });
+        // (for a minute after the first race ended early the button says "Race again" and starts that race: sticky/presidio-run.mjs AGAIN_S)
+        for (let k = 0; k < 40 && await s.eval(() => /again/i.test(document.getElementById('race-start')?.textContent ?? '')); k++) await s.pass(2);
         await s.hands.tap('#race-start');
         await s.pass(.5);
         if (!(await listed())) throw new StepFailed('A tap on the race button opened no list of races');
