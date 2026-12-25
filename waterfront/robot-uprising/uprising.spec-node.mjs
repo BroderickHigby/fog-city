@@ -159,3 +159,17 @@ test('the ray gun is automatic, and its reload takes under 2 s', () => {
   for (let i = 0; i < 60 * 20; i++) { m.step(DT); gap += DT; if (m.ready() && i % Math.round(g.every * 60) === 0) { m.spend(); shots++; longest = Math.max(longest, gap); gap = 0; } }
   assert.ok(shots > g.cell * 2, 'keeps firing: ' + shots); assert.ok(longest > .8 && longest < 2, 'the reload: ' + longest);
 });
+
+test('robots that have reached the player never stand in one another or in the player', () => {
+  const people = crowd(14), s = createUprising(), ctx = world(people);
+  rise(s); let closest = 9, atPlayer = 9, together = 0;
+  run(s, ctx, 25, (u) => {
+    u.health = TUNE.health; u.events.length = 0;
+    const up = [...u.robots.values()].filter((r) => ['hunt', 'strike', 'aim'].includes(r.phase) && Math.hypot(r.x, r.z) < 4);
+    if (u.t < 12) return;
+    together = Math.max(together, up.length);
+    for (const r of up) { atPlayer = Math.min(atPlayer, Math.hypot(r.x, r.z)); for (const o of up) if (o.id > r.id) closest = Math.min(closest, Math.hypot(r.x - o.x, r.z - o.z)); }
+  });
+  assert.ok(together >= 6, `${together} robots near the player`);
+  assert.ok(closest > .6, `two robots ${closest.toFixed(2)} m apart`); assert.ok(atPlayer > .85, `a robot ${atPlayer.toFixed(2)} m from the player`);
+});

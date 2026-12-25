@@ -17,6 +17,7 @@ export const TUNE = Object.freeze({
   slow: 4.6, fast: 7.4,         // the range of their pace, m/s (he runs 7 and sprints 11 on foot)
   carSlow: 7.6, carFast: 9.6,   // and at a car: all of them sprint (17 to 21 mph)
   strike: 1.35, windup: .42, rest: .85, damage: 9, // an attack: from this near (m), after this long, so often
+  apart: .72, touch: .95,       // how near (m) two robots may stand to each other, and one to the player on foot
   carGap: .75, carBreak: 5,     // to a car: they strike from this far off its body; a car this fast blows them up
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
   shootFrom: 7, shootTo: 34, shooters: 5, restMin: 2.6, restMax: 6.5, // from how far, how many at once, the pause until the next time
@@ -325,7 +326,20 @@ export function step(s, dt, ctx) {
         const along = (ox * fx + oz * fz) * Math.sign(car.speed);
         if (along > 0 && along < car.hl + Math.abs(car.speed) * .7 && Math.abs(across) < car.hw + .7) { r.x += -fz * out * 5 * dt; r.z += fx * out * 5 * dt; }
       }
-    } else if (r.phase !== 'home' && d < .62) { r.x -= dx / d * (.62 - d); r.z -= dz / d * (.62 - d); }
+    }
+    // Nobody stands in another: those who have arrived close a ring round the player, and the rest wait behind it.
+    if (r.phase !== 'home' && r.phase !== 'turn') {
+      let px = 0, pz = 0;
+      for (const o of all) {
+        if (o === r || o.phase === 'down' || o.phase === 'home' || Math.abs(o.y - r.y) > 1.5) continue;
+        const ox = r.x - o.x, oz = r.z - o.z, q = Math.hypot(ox, oz);
+        if (q >= TUNE.apart) continue;
+        if (q > 1e-4) { const k = (TUNE.apart - q) * .5 / q; px += ox * k; pz += oz * k; } else px += (r.id < o.id ? -1 : 1) * TUNE.apart * .25;
+      }
+      const inside = car ? 0 : TUNE.touch - Math.hypot(player.x - r.x - px, player.z - r.z - pz);
+      if (inside > 0) { px -= dx / d * inside; pz -= dz / d * inside; }
+      if ((px || pz) && free(r, r.x + px, r.z + pz, solid)) { r.x += px; r.z += pz; }
+    }
   }
   if (s.on && s.health <= 0) { s.overrun = true; s.events.push({ type: 'overrun', broken: s.broken }); calm(s); }
 }
