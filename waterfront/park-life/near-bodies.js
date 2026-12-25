@@ -118,10 +118,13 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
       (phones ? dancers : wardrobe).fit(o, print, url);
       if (phones) pressHair(o, start);
     });
-    const bones = {};
-    for (const n of BONES) bones[n] = body.getObjectByName('Bip01_' + n) ?? null;
-    for (const s of ['L', 'R']) for (const f of FINGERS) for (const [n] of CURL) bones[`${s}_Finger${f}${n}`] = body.getObjectByName(`Bip01_${s}_Finger${f}${n}`) ?? null;
-    bones.root = body.getObjectByName('Bip01');
+    // (one walk for all names: a search for each of them reads the whole body fifty times)
+    const byName = new Map();
+    body.traverse((o) => { if (!byName.has(o.name)) byName.set(o.name, o); });
+    const bones = {}, named = (n) => byName.get('Bip01_' + n) ?? null;
+    for (const n of BONES) bones[n] = named(n);
+    for (const s of ['L', 'R']) for (const f of FINGERS) for (const [n] of CURL) bones[`${s}_Finger${f}${n}`] = named(`${s}_Finger${f}${n}`);
+    bones.root = byName.get('Bip01');
     hideBones(body);
     // rest: the idle clip's first frame
     const idle = rec.gltf.animations.find((a) => a.name === 'idle');
