@@ -7,6 +7,7 @@ import * as T from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
+import { crowdPrototype } from '../../src/render/crowd-prototypes.ts';
 import { compactCrowdAvatar } from '../../src/render/crowd-avatar-compact.ts';
 import { HumanFeet } from '../../src/render/human-feet.ts';
 import { HAIR_ALPHA_CUT } from '../../src/render/player-body.ts';
@@ -51,9 +52,18 @@ function load(url) {
   if (rec.state === 'failed' && rec.tries < TRIES && performance.now() - rec.at > RETRY_MS) rec.state = 'new';
   if (rec.state !== 'new') return rec;
   rec.state = 'loading'; rec.tries++;
-  loader ??= createGltfLoader();
-  loader.loadAsync(CITY_ASSET_ROOT + url).then(async (gltf) => {
+  // (the sidewalk crowd wears the same files: one parsed copy for the whole page, never given back)
+  const read = async () => {
+    const r = await fetch(CITY_ASSET_ROOT + url);
+    if (!r.ok) throw Error(url + ' ' + r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  };
+  crowdPrototype(url, read, async (bytes) => {
+    loader ??= createGltfLoader();
+    const gltf = await loader.parseAsync(bytes.buffer, '');
     try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored primitives */ }
+    return gltf;
+  }).then(({ gltf }) => {
     const box = new T.Box3().setFromObject(gltf.scene);
     rec.gltf = gltf; rec.height = box.max.y - box.min.y;
     // park-fun: a body whose limb bones cannot be found would stand in its bind pose (a T-pose): keep the instanced figure
