@@ -2368,6 +2368,7 @@ async function start() {
   }
   function step() {
     keepWhole();
+    if (mode === 'driver' && !walking.player && Math.abs(car.speed) > 2) wheelSeconds += DT;
     const safe=waterCrash.advance(DT);
     if(safe)recoverCab(safe);
     const crashPhase=waterCrash.info().phase;
@@ -3119,7 +3120,6 @@ async function start() {
       document.querySelector('.shift-meter').classList.toggle('debt', shift.cents < 0);
       document.querySelector('.shift-meter').classList.toggle('empty', !shift.cents);
       // (after 20 s at the wheel the two sticks need no words; on foot the left one says Walk again)
-      if (mode === 'driver' && !walking.player && Math.abs(car.speed) > 2) wheelSeconds += Math.min(1, seconds - lastHud);
       $('touch').classList.toggle('learned', wheelSeconds > 20 && !walking.player);
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
       $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;

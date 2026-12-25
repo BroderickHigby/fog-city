@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // Few words on the road (owner, 2026-12-24: "Way too much text and stuff going on on this screen"): while the player
 // drives, the screen has at most twelve words. Not counted: the names of the street, the next cross street and the
 // district, which he asked for. A note that comes for a few seconds (a gig paid, Dax's offer) may go over it, so the
-// middle one of seven looks counts.
+// middle one of five looks counts.
 const LIMIT = 12;
 const NAMES = "#street, #direction, #place, #district-name";
 
@@ -37,21 +37,23 @@ async function drive(page: Page) {
   // place again, so the car never meets the end of the street)
   type Hooks = { advance(ticks: number): void; info(): { car: { x: number; z: number; heading: number } }; placeCar(x: number, z: number, heading: number, offset: number): void };
   const start = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().car);
+  // Three seconds of gas from the start. (Setting the car down lets go of its pedals, so the key goes down after it.)
+  const roll = (times: number) => page.evaluate(({ x, z, heading, times }) => {
+    const game = (window as unknown as { __waterfront: Hooks }).__waterfront;
+    for (let i = 0; i < times; i++) {
+      window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
+      game.placeCar(x, z, heading, 0);
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
+      game.advance(180);
+    }
+  }, { ...start, times });
+  await roll(9);
   const looks: Record<string, string>[] = [];
-  for (let look = 0; look < 17; look++) {
-    // (setting the car down lets go of its pedals, so the key goes down again after it)
-    await page.keyboard.up("w");
-    await page.evaluate(({ x, z, heading }) => (window as unknown as { __waterfront: Hooks }).__waterfront.placeCar(x, z, heading, 0), start);
-    await page.keyboard.down("w");
-    // (second by second with a drawn frame after each: the screen counts the time at the wheel as it draws)
-    for (let second = 0; second < 3; second++) await page.evaluate(() => new Promise<void>((done) => {
-      (window as unknown as { __waterfront: Hooks }).__waterfront.advance(60);
-      requestAnimationFrame(() => requestAnimationFrame(() => done()));
-    }));
-    await page.waitForTimeout(300);
-    if (look >= 10) looks.push(await words(page));
+  for (let look = 0; look < 5; look++) {
+    await roll(1);
+    await page.waitForTimeout(500);
+    looks.push(await words(page));
   }
-  await page.keyboard.up("w");
   looks.sort((a, b) => count(a) - count(b));
   const middle = looks[Math.floor(looks.length / 2)]!;
   expect(count(middle), JSON.stringify(looks, null, 1)).toBeLessThanOrEqual(LIMIT);
