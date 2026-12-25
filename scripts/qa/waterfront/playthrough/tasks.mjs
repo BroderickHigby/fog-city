@@ -16,6 +16,7 @@ export const TASKS = Object.freeze({
   'FOG-71': { task: 'Rockets on his car that blow up other cars', thread: 'Make races and driving more fun' },
   'FOG-72': { task: '0 to 60 in under 2 seconds', thread: 'Make races and driving more fun' },
   'FOG-73': { task: 'Shorter red lights, free to run', thread: 'Make races and driving more fun' },
+  'FOG-75': { task: 'Traffic lights that hang over the road', thread: 'Improve how streets and buildings look' },
   'FOG-79': { task: 'Food carts move when hit', thread: 'Make jumps and crashes feel fun' },
   'FOG-80': { task: 'Miles and feet, less text on the screen', thread: 'Polish the full game experience' },
 });

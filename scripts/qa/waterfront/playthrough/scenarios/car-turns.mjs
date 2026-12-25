@@ -7,7 +7,7 @@ import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
 import { pickCourse } from './races.mjs';
 
 const STEP = 1 / 60, LANE = 3.6;
-// The notes of straight.page.js: [step, speed, along, across, height, slide, turned, gas, brake, knocked, yaw, wheel, stick, drifting].
+// The notes of straight.page.js: [step, speed, along, across, height, slide, turned, gas, brake, knocked, yaw, wheel, stick, drifting, ...].
 const SPEED = 1, SLIDE = 5, TURNED = 6, YAW = 10, WHEEL = 11, STICK = 12, DRIFTING = 13;
 /** Metres from the middle of the car to an axle (src/sim/car.ts, the wheels at 2.76 m). */
 const AXLE = 1.38;
@@ -74,13 +74,13 @@ const parked = (s, along, r = 300) => s.eval(({ x, z, heading, r }) => {
  * each one is the same. In a race the car stands on the course for a moment first (`course`, a pose of it), because a race
  * puts a car back that is off the course for three seconds.
  */
-async function start(s, { course, mph, lane, off = 0, plan }) {
+export async function start(s, { course, mph, lane, off = 0, plan, places: along = [1500, 1600, 1700, 1800, 1900, 2000] }) {
   if (course) {
     await s.eval((p) => window.__waterfront.placeCar(p.x, p.z, p.heading), course);
     await s.pass(.1);
   }
   await s.quiet('moved', 3);
-  const places = [1500, 1600, 1700, 1800, 1900, 2000].map((along) => ({ ...lineOf(ROAD, along, lane), ahead: lineOf(ROAD, along + 30, lane) }));
+  const places = along.map((a) => ({ ...lineOf(ROAD, a, lane), ahead: lineOf(ROAD, a + 30, lane) }));
   const ok = await s.eval(({ places, line, off, speed, plan }) => {
     const w = window.__waterfront, at = places.find((p) => !w.vehiclesNear(p.ahead.x, p.ahead.z, 55).traffic.length) ?? places[0];
     return w.placeCar(at.x, at.z, at.heading + off, speed) && window.__pt.straight.hold(plan) && window.__pt.straight.go(line);
@@ -88,7 +88,7 @@ async function start(s, { course, mph, lane, off = 0, plan }) {
   if (!ok) throw new StepFailed('The game did not take the car to the road');
 }
 /** The notes of the try until `done(notes)`, at most `seconds`. */
-async function watch(s, done, seconds) {
+export async function watch(s, done, seconds) {
   const notes = [], end = (await s.view()).t + seconds;
   for (;;) {
     await s.pass(.1);

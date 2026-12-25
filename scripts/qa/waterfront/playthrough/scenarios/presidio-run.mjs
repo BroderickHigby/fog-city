@@ -15,8 +15,8 @@
 //  <id>-crash (pad, keyboard, iPhone landscape): the same until the rider is in the cab, then the taxi is set
 //    against parked cars until damage has taken the whole fare: the rider gets out, no loop counts, and the
 //    input that the notice names (View, T, a tap on Race) starts the loop again.
-//  touch-presidio-run-phone-landscape-twice (on request): after "Race again" the whole loop once more, with the
-//    Fort Point fare again and a second results card.
+//  touch-presidio-run-phone-landscape-twice: after "Race again" the whole loop once more, with the Fort Point
+//    fare again and a second results card, which keeps the better loop of the two.
 import { StepFailed } from '../session.mjs';
 import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
 import { DEVICES } from '../touch-core.mjs';
@@ -44,6 +44,9 @@ const loopNow = () => ({
   phase: window.__sticky?.run?.().phase ?? null,
   saved: localStorage.getItem('fogcity.presidioRun.v1'),
 });
+
+/** The first time in a text of the card ("8:20.4"), in seconds. */
+const secondsOf = (text) => { const m = /(\d+):(\d\d\.\d)/.exec(text ?? ''); return m ? +(Number(m[1]) * 60 + Number(m[2])).toFixed(1) : NaN; };
 
 /** What lies on the start menu's button: null when a player can press it (the loading photo is gone, no other panel is over it). */
 const overStart = () => {
@@ -147,9 +150,10 @@ async function crashFare(s) {
  * service). Its clock is the page's: the server refuses a time that is longer than the time it has seen go by, and a
  * robot's page does not keep the speed of a real clock.
  */
-const withBoard = (run) => async (s, o) => {
+export const withBoard = (run) => async (s, o) => {
   const board = await startBoard(), t0 = board.clock.t;
-  Object.defineProperty(board.clock, 't', { get: () => t0 + (s.last?.clock?.virtualMs ?? 0) });
+  // (whole milliseconds, like a server's own clock: it refuses a run token with a part of one)
+  Object.defineProperty(board.clock, 't', { get: () => t0 + Math.round(s.last?.clock?.virtualMs ?? 0) });
   s.board = board;
   try { return await run(s, o); } finally { await board.close(); }
 };
@@ -163,6 +167,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
     const t0 = s.simNow();
     const look = async (where) => (input.touch ? (await s.hands.look(where)).length : null);
     let savedBefore = null;
+    const loops = []; // the loop times of this player's results cards, in seconds
     const start = await s.step('Open the game at the Ferry Building', async () => {
       const v = await input.open(s, { ...input.query, board: '1', boardUrl: s.board.base });
       if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
@@ -288,6 +293,10 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
       const rowsWanted = [['race place', /^Race\b.*\d+(st|nd|rd|th) of \d+/i], ['fare', /^Fare\b.*\$\d/i], ['best loop', /^Best\b.*\d+:\d\d/i]];
       const missing = rowsWanted.filter(([, re]) => !c.rows.some((r) => re.test(r))).map(([name]) => name);
       if (missing.length) throw new StepFailed(`The card has no row for the ${missing.join(' or the ')}`, c);
+      // (a second loop keeps the best one: the row shows the quickest of all)
+      loops.push(secondsOf(c.text));
+      const best = secondsOf(c.rows.find((r) => /^Best\b/i.test(r)));
+      if (best !== Math.min(...loops)) throw new StepFailed(`The card says that the best loop took ${best} s, after loops of ${loops.join(' and ')} s`, c);
       // (the loop's time goes to the leaderboard, and its place there comes into the row of the best loop)
       const online = () => /#(\d+) online/.exec(c?.rows.join(' ') ?? '')?.[1] ?? null;
       for (let i = 0; i < 20 && !online(); i++) { await s.pass(.5); c = await s.eval(card) ?? c; }
@@ -343,7 +352,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
     title: `The Presidio run by ${input.label}: ` + (crash ? 'crashes take the whole fare, the rider gets out, no loop counts, race again'
       : 'opening race, Marina pickup, Fort Point drop-off, results card, race again' + (twice ? ', and the whole loop a second time' : '')),
     query: input.query,
-    minutes: crash ? 25 : twice ? 80 : 40, onRequest: twice,
+    minutes: crash ? 25 : twice ? 80 : 40,
     // (the damage watch notes each hit the fare meter charges: what, where, how much; the road watch what the screen
     // puts over the road while the player drives)
     page: [input.page ?? [], DAMAGE_PAGE, ROAD_PAGE].flat(),

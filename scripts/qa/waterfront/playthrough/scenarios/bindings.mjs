@@ -299,6 +299,8 @@ export const scenario = {
     // (last: a rider who walks to the cab holds the driver in it, promenade holdCab, so F and the tap of S
     // would wait on the rider)
     await s.step('E asks for a rider', async () => {
+      // (back from the beach: a rider needs a free curb, and the cars at the curbs here come back first)
+      await s.pass(4);
       await tapKey(s, 'e'); await s.pass(2);
       const v = await look(s);
       if (v.fare !== 'pickup') throw new StepFailed(`E left the fare at "${v.fare}"`, { v });

@@ -60,9 +60,10 @@ export const scenario = {
   minutes: 40,
   async run(s) {
     // (a really hidden window takes its time: the whole five minutes in the race, one minute at the two other places)
-    const short = s.page.setHidden ? 60 : 300;
+    let short = 300;
     const open = await s.step('Open the game, and leave it on the start menu', async () => {
       const v = await s.boot(scenario.query);
+      if (s.page.setHidden) short = 60;
       await s.warp(false);
       const how = await leave(s, short);
       await sleep(1000);

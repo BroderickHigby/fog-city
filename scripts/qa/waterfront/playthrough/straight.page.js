@@ -7,11 +7,11 @@
 // keep: this speed, m/s, with as much gas as it needs; free: nobody keeps the car on its line, the stick stands at `steer`).
 // A list of such inputs is a plan: one after the other, each for its `steps` simulation steps, the last one until the next hold.
 // pt.straight.take(): the notes since the last call, [[step, speed, along, across, height, slide, turned, gas, brake, knocked,
-// yaw, wheel, stick, drifting], ...]:
+// yaw, wheel, stick, drifting, boost, flame], ...]:
 // metres a second, metres along the line and right of it, metres, metres a second sideways, radians off the line, the pedals that
 // the game takes for this step (a time from the press of a pedal starts at the first note that has it), how many loose
 // things of the street were knocked so far, how fast the car turns (radians a second), how far its front wheels are turned
-// (radians), the stick, and 1 while a race's drift is on.
+// (radians), the stick, 1 while a race's drift is on, 1 while the boost button is down, and 1 while the flame of a boost is drawn.
 // Runs in the page before the game, with `pt` in reach (session.mjs addonScript).
 /* global pt */
 {
@@ -38,7 +38,8 @@
     const steer = clamp((held.steer ?? 0) - (held.free ? 0 : clamp(across * .03 + turned * 1.6, -.5, .5)), -1, 1), s = Math.abs(steer) < .004 ? 0 : steer;
     if (i.simTick !== last) {
       last = i.simTick;
-      notes.push([i.simTick, c.speed, along, across, c.y, c.lateral ?? 0, turned, gas, held.brake ?? 0, hits, c.yawRate ?? 0, c.steer ?? 0, s, Number(i.race?.m3?.drift?.phase === 'drift')].map((v) => +v.toFixed(4)));
+      notes.push([i.simTick, c.speed, along, across, c.y, c.lateral ?? 0, turned, gas, held.brake ?? 0, hits, c.yawRate ?? 0, c.steer ?? 0, s, Number(i.race?.m3?.drift?.phase === 'drift'),
+        Number(Boolean(held.boost)), Number(Boolean(i.race?.m3?.fx?.flame))].map((v) => +v.toFixed(4)));
     }
     // (no controller on a touch device: the thumbs take the driver's input, touch.page.js)
     if (pt.padHidden) return { own: true, throttle: gas, brake: held.brake ?? 0, steer: s, boost: Boolean(held.boost) };
