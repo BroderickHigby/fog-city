@@ -2067,13 +2067,20 @@ async function start() {
   }
   let bookedAt = -Infinity, pickupNear = null;
   const dailyOn = () => mode === 'driver' && Boolean(globalThis.__daily?.on?.());
+  // (a press that finds nobody says so for a few seconds: before, it did nothing)
+  let noRiderUntil = 0;
+  function askForRider(hail) {
+    acceptHail(hail);
+    noRiderUntil = mode !== 'driver' || fareTarget(fare) || race.locked() ? 0 : performance.now() + 3000;
+    lastHud = -1;
+  }
   function requestRider() {
     if (race.locked()) { race.refuse(); return; }
     if (dailyOn() && !walking.player) { globalThis.__daily.leave(); lastHud = -1; return; }
     // (the same key again lets the rider out; not in the first moment, when it is the key's second press)
     if (mode === 'driver' && !walking.player && !riding && fareTarget(fare)) { if (simTick - bookedAt > 90) letRiderOut(); return; }
     if (!canRequestRider()) return;
-    acceptHail(nearbyHail ?? promenade?.localHail(car, canLoad));
+    askForRider(nearbyHail ?? promenade?.localHail(car, canLoad));
   }
   function toggleFare() {
     if (race.locked()) { race.stop(car); menu(false); lastHud = -1; return; }
@@ -2082,7 +2089,7 @@ async function start() {
     if (letRiderOut()) menu(false);
     else {
       // The guided shift uses a forward dispatch so it can drive the whole route.
-      acceptHail(null);
+      askForRider(null);
     }
   }
   document.querySelector('.itinerary').textContent = cityStart ? cityStart.name : (WATERFRONT_STARTS[viewName] ?? 'City fares') + ' · ' + route.street(initial).name;
@@ -3092,6 +3099,7 @@ async function start() {
       );
       const raceNote = walking.player || multiplayer?.racing() ? null : race.notice(touchDriving);
       if (raceNote) { $('notice').hidden = false; $('notice').textContent = raceNote; }
+      else if (performance.now() < noRiderUntil && !walking.player && !fareTarget(fare)) { $('notice').hidden = false; $('notice').textContent = 'No rider here'; }
       cab.interior.update(car.speed, fare?.phase === 'drop' ? dollars(priceFare(fare)) : 'VACANT', engine?.dash.rpm);
       const onboard = fare?.phase === 'drop';
       const quoted = onboard || fare?.phase === 'pickup';
