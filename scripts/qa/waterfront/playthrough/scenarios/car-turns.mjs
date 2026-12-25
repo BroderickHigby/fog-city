@@ -15,15 +15,18 @@ const degrees = (r) => r * 180 / Math.PI, round = (v, n = 1) => +v.toFixed(n);
 
 /** The notes from the first step on in which the stick is at its end. */
 export const lock = (notes) => { const k = notes.findIndex((q) => Math.abs(q[STICK]) > .99); return k < 0 ? [] : notes.slice(k); };
-/** Metres of radius of a turn at full lock: the way by the angle, `a` to `b` steps after the stick came to its end. */
-export function turnRadius(notes, a = 24, b = 42) {
+/** The steps after the full stick in which a turn counts, by mph. The tires first swing in for half a second (a race's quicker
+ *  than a street's); at 80 mph they settle sooner, and the road ends after 48 steps. */
+const SETTLED = { 40: [36, 54], 80: [24, 48] };
+/** How hard the car turns at full lock, in g (its speed by how fast it turns), `a` to `b` steps after the stick came to its end;
+ *  null while the run is shorter, and when the car jumped in it (a race puts a lost car back). */
+export function turnG(notes, [a, b] = SETTLED[40]) {
   const run = lock(notes), part = run.filter((q) => q[0] - run[0][0] >= a && q[0] - run[0][0] <= b);
-  if (part.length < 2 || part.at(-1)[0] - run[0][0] < b) return null;
-  let way = 0;
-  for (let k = 1; k < part.length; k++) way += (part[k][0] - part[k - 1][0]) * STEP * (part[k][SPEED] + part[k - 1][SPEED]) / 2;
-  const turned = Math.abs(part.at(-1)[TURNED] - part[0][TURNED]);
-  return turned > .01 ? way / turned : null;
+  if (part.length < 2 || part.at(-1)[0] - run[0][0] < b || jumped(run)) return null;
+  return part.reduce((sum, q) => sum + Math.abs(q[SPEED] * q[YAW]), 0) / part.length / 9.81;
 }
+/** Is there a step in which the car went farther than any car drives (100 m/s)? */
+export const jumped = (notes) => notes.some((q, k) => k > 0 && Math.hypot(q[2] - notes[k - 1][2], q[3] - notes[k - 1][3]) > 100 * STEP * (q[0] - notes[k - 1][0]) + .5);
 /** Degrees between the way the car points and the way it goes. */
 export const slip = (q) => Math.abs(degrees(Math.atan2(q[SLIDE], Math.max(.1, q[SPEED]))));
 /** How far each axle slides across the way its own wheels roll (metres), and the largest slip (degrees). */
@@ -45,37 +48,48 @@ export function outOfDrift(notes, limit = 6) {
   const end = run.slice(k).find((q) => !q[DRIFTING] && slip(q) < limit);
   return end ? (end[0] - run[k][0]) * STEP : null;
 }
-/** The largest difference of `runs` ({ name: { turn: feet } }) from the first of them, in percent: { percent, run, turn }. */
+/** The largest difference of `runs` ({ name: { turn: g } }) from the first of them, in percent: { percent, run, turn }. */
 export function apart(runs) {
   const [[, first], ...others] = Object.entries(runs);
   let worst = { percent: 0 };
-  for (const [run, turns] of others) for (const [turn, feet] of Object.entries(turns)) {
-    const percent = Math.abs(feet / first[turn] - 1) * 100;
+  for (const [run, turns] of others) for (const [turn, g] of Object.entries(turns)) {
+    const percent = Math.abs(g / first[turn] - 1) * 100;
     if (percent > worst.percent) worst = { percent: round(percent), run, turn };
   }
   return worst;
 }
 
 const contact = (s) => s.eval(() => JSON.stringify(window.__waterfront.info().lastContact ?? null));
-/** The cars of the traffic on the road, [metres along, metres across], round `along`. */
-const traffic = (s, along) => s.eval(({ x, z, heading }) => window.__waterfront.vehiclesNear(x, z, 400).traffic.map((v) => {
-  const dx = v.x - x, dz = v.z - z;
-  return [dx * Math.sin(heading) - dz * Math.cos(heading), dx * Math.cos(heading) + dz * Math.sin(heading)];
-}), lineOf(ROAD, along)).then((cars) => cars.map(([a, b]) => [a + along, b]));
-/** Metres along the road where nobody is, 25 m back to 80 m ahead. */
-async function free(s) {
-  const tried = [300, 420, 540, 660, 780, 900, 1020];
-  for (let n = 0; n < 14; n++) {
-    const along = tried[n % tried.length], cars = await traffic(s, along);
-    if (!cars.some(([a, b]) => a > along - 25 && a < along + 80 && Math.abs(b) < 9)) return along;
-    if (n % tried.length === tried.length - 1) await s.pass(2);
+/** The cars that stand at the road's curbs round `along`, [metres along, metres across], from the south. */
+const parked = (s, along, r = 300) => s.eval(({ x, z, heading, r }) => {
+  const { kerb = [], parked = [] } = window.__waterfront.vehiclesNear(x, z, r);
+  return [...kerb, ...parked].map((v) => {
+    const dx = v.x - x, dz = v.z - z;
+    return [dx * Math.sin(heading) - dz * Math.cos(heading), dx * Math.cos(heading) + dz * Math.sin(heading)];
+  });
+}, { ...lineOf(ROAD, along), r }).then((cars) => cars.map(([a, b]) => [a + along, b]).filter(([, b]) => Math.abs(b) < 9).sort((p, q) => p[0] - q[0]));
+/**
+ * The car on a free part of the road at `mph`, in the lane `lane` metres right of the middle and `off` radians right of the
+ * road's direction, and from that very step on the pedals of `plan` (straight.page.js): the page drives the whole try, so
+ * each one is the same. In a race the car stands on the course for a moment first (`course`, a pose of it), because a race
+ * puts a car back that is off the course for three seconds.
+ */
+async function start(s, { course, mph, lane, off = 0, plan }) {
+  if (course) {
+    await s.eval((p) => window.__waterfront.placeCar(p.x, p.z, p.heading), course);
+    await s.pass(.1);
   }
-  throw new StepFailed('The road is full of cars everywhere');
+  await s.quiet('moved', 3);
+  const places = [1500, 1600, 1700, 1800, 1900, 2000].map((along) => ({ ...lineOf(ROAD, along, lane), ahead: lineOf(ROAD, along + 30, lane) }));
+  const ok = await s.eval(({ places, line, off, speed, plan }) => {
+    const w = window.__waterfront, at = places.find((p) => !w.vehiclesNear(p.ahead.x, p.ahead.z, 55).traffic.length) ?? places[0];
+    return w.placeCar(at.x, at.z, at.heading + off, speed) && window.__pt.straight.hold(plan) && window.__pt.straight.go(line);
+  }, { places, line: lineOf(ROAD, 0, lane), off, speed: mph / MPH, plan });
+  if (!ok) throw new StepFailed('The game did not take the car to the road');
 }
-/** The notes while `input` is held, until `done(all the notes of the try)`, at most `seconds`. */
-async function drive(s, notes, input, done, seconds) {
-  await hold(s, input);
-  const end = (await s.view()).t + seconds;
+/** The notes of the try until `done(notes)`, at most `seconds`. */
+async function watch(s, done, seconds) {
+  const notes = [], end = (await s.view()).t + seconds;
   for (;;) {
     await s.pass(.1);
     notes.push(...await s.eval(() => window.__pt.straight.take()));
@@ -84,74 +98,63 @@ async function drive(s, notes, input, done, seconds) {
 }
 const locked = (n, steps) => { const run = lock(n); return run.length > 0 && run.at(-1)[0] - run[0][0] >= steps; };
 
-/** One turn at full lock with the speed held, right (1) or left (-1): its radius in feet. A try with a hit says nothing about the car. */
-async function turn(s, mph, side) {
-  const v = mph / MPH;
+/** One turn at full lock with the speed held, right (1) or left (-1), in g. A try with a hit says nothing about the car. */
+async function turn(s, course, mph, side) {
+  const v = mph / MPH, part = SETTLED[mph];
   for (let n = 1; ; n++) {
-    await place(s, await free(s), v, -LANE * side);
-    const before = await contact(s), notes = [];
-    await drive(s, notes, { keep: v }, (q) => q.length > 12, 1);
-    await drive(s, notes, { keep: v, steer: side, free: true }, (q) => locked(q, 44), 2);
-    const radius = turnRadius(notes);
-    if (radius && await contact(s) === before) return round(radius * FEET, 2);
-    if (n === 4) throw new StepFailed(`The turn at ${mph} mph gave no number in four tries`, { contact: await contact(s), notes: notes.filter((_, k) => k % 6 === 0).slice(0, 20) });
+    const before = await contact(s);
+    await start(s, { course, mph, lane: -LANE * side, plan: [{ steps: 18, keep: v }, { steps: part[1] + 4, keep: v, steer: side, free: true }, { brake: 1 }] });
+    const notes = await watch(s, (q) => locked(q, part[1]), 3), g = turnG(notes, part);
+    if (g && await contact(s) === before) return round(g, 3);
+    if (n === 5) throw new StepFailed(`The turn at ${mph} mph gave no number in five tries`, { contact: await contact(s), notes: notes.filter((_, k) => k % 6 === 0).slice(0, 20) });
   }
 }
 const TURNS = [[40, 1], [40, -1], [80, 1], [80, -1]];
-async function turns(s) {
+async function turns(s, course = null) {
   const out = {};
-  for (const [mph, side] of TURNS) out[`${mph} mph ${side > 0 ? 'right' : 'left'}`] = await turn(s, mph, side);
+  for (const [mph, side] of TURNS) out[`${mph} mph ${side > 0 ? 'right' : 'left'}`] = await turn(s, course, mph, side);
   return out;
 }
 
-/** Into the back of a car of the traffic at 70 mph, and on: no new place for the car after it. */
-async function crash(s) {
-  for (let n = 1; n < 6; n++) {
-    const from = await free(s);
-    await place(s, from); await s.pass(1);
-    const ahead = (await traffic(s, from)).filter(([a, b]) => a > from + 40 && Math.abs(b) < 6).sort((p, q) => p[0] - q[0])[0];
-    if (!ahead) continue;
-    await place(s, ahead[0] - 32, 70 / MPH, ahead[1]);
-    const before = await contact(s), notes = [];
-    for (let k = 0; k < 25; k++) {
-      await drive(s, notes, { gas: 1 }, () => true, .1);
-      if (await contact(s) !== before) {
-        const mph = round(Math.max(...notes.map((q) => q[SPEED])) * MPH, 0), after = round(notes.at(-1)[SPEED] * MPH, 0);
-        return { mph, after, contact: JSON.parse(await contact(s)) };
-      }
-    }
+/**
+ * Into the back of a car at the curb at 70 mph, out of it with the game's own reset (D-pad up), and from there on along the road:
+ * after 7 s at 40 mph the stick to one side: { mph, g }. No new car after the hit, so what the hit did to it is still there.
+ */
+async function crashAndTurn(s, side) {
+  const v = 40 / MPH, part = SETTLED[40], tried = [];
+  for (let n = 0; n < 5; n++) {
+    await place(s, 1350); await s.pass(2);
+    const there = await parked(s, 1450);
+    // (a car with 45 m of free curb before it)
+    const goals = there.filter(([a, b]) => a > 1300 && !there.some(([p, q]) => b * q > 0 && p < a - 3 && p > a - 45)), car = goals[n % Math.max(1, goals.length)];
+    if (!car) throw new StepFailed('No car stands at the curb with free room before it', { there });
+    await place(s, car[0] - 40, 70 / MPH, car[1]);
+    const before = await contact(s), into = await watch(s, (q) => q.length > 90, 3), struck = await contact(s);
+    if (struck === before) { tried.push({ car, hit: false }); continue; }
+    await s.eval(() => window.__pt.straight.end());
+    await s.tap(12);
+    await s.pass(1.5);
+    const c = (await s.view()).car, free = await contact(s);
+    // (over to the lane from which the turn has the road's whole width)
+    await s.eval((line) => window.__pt.straight.go(line), lineOf(ROAD, 0, -LANE * side));
+    await hold(s, [{ steps: 420, keep: v }, { steps: part[1] + 4, keep: v, steer: side, free: true }, { brake: 1, free: true }]);
+    const g = turnG(await watch(s, (q) => locked(q, part[1]), 10), part), hit = { mph: round(Math.max(...into.map((q) => q[SPEED])) * MPH, 0), after: round(into.at(-1)[SPEED] * MPH, 0) };
+    if (g && await contact(s) === free) return { ...hit, g: round(g, 3) };
+    tried.push({ car, ...hit, reset: { x: round(c.x), z: round(c.z), heading: round(c.heading, 2) }, g, contact: JSON.parse(await contact(s))?.key });
   }
-  throw new StepFailed('No car of the traffic was hit in five tries');
-}
-/** The turns of a car that drives on by itself: along the middle of the road at speed, then the stick. */
-async function turnsAsItIs(s) {
-  const out = {};
-  for (const [mph, side] of TURNS) {
-    const v = mph / MPH;
-    for (let n = 1; ; n++) {
-      const notes = [], before = await contact(s);
-      await drive(s, notes, { keep: v }, (q) => q.length > 30 && Math.abs(q.at(-1)[SPEED] - v) < .3 && Math.abs(q.at(-1)[3]) < 1 && Math.abs(q.at(-1)[TURNED]) < .02, 15);
-      await drive(s, notes, { keep: v, steer: side, free: true }, (q) => locked(q, 44), 2);
-      const radius = turnRadius(notes);
-      // (back to the line, in the road's direction)
-      await drive(s, notes, { brake: 1 }, (q) => q.at(-1)[SPEED] < 6, 6);
-      if (radius && await contact(s) === before) { out[`${mph} mph ${side > 0 ? 'right' : 'left'}`] = round(radius * FEET, 2); break; }
-      if (n === 3) throw new StepFailed(`The turn at ${mph} mph after the crash gave no number in three tries`, { contact: await contact(s) });
-    }
-  }
-  return out;
+  throw new StepFailed(`No ${side > 0 ? 'right' : 'left'} turn after a crash could be measured`, { tried });
 }
 
-/** One drift of a race: the stick at its end and the drift button (RB) for `seconds`, then only gas. The car starts `off` degrees left of the road, so that it leaves the drift along it. */
-async function drift(s, mph, { seconds = .6, off = 0 } = {}) {
+/** One drift of a race: the stick at its end and the drift button (RB) for `seconds`, then only gas. The car starts `off`
+ *  degrees left of the road, so that it leaves the drift along it. `held`: the notes with the stick at its end. */
+async function drift(s, course, mph, { seconds = .6, off = 0 } = {}) {
   const v = mph / MPH;
   for (let n = 1; ; n++) {
-    await place(s, await free(s), v, off ? LANE : -LANE, -off * Math.PI / 180);
-    const before = await contact(s), notes = [];
-    await drive(s, notes, { keep: v, steer: 1, free: true, buttons: { 5: 1 } }, (q) => locked(q, seconds * 60), 3);
-    const pressed = notes.length;
-    await drive(s, notes, { gas: 1, free: true }, (q) => outOfDrift(q) !== null, 2.5);
-    if (await contact(s) === before || n === 4) return { notes, held: notes.slice(0, pressed), hit: await contact(s) !== before };
+    const before = await contact(s);
+    await start(s, { course, mph, lane: off ? LANE : -LANE, off: -off * Math.PI / 180, plan: [
+      { steps: 18, keep: v }, { steps: Math.round(seconds * 60), keep: v, steer: 1, free: true, buttons: { 5: 1 } }, { gas: 1, free: true }] });
+    const notes = await watch(s, (q) => outOfDrift(q) !== null, 3), hit = await contact(s) !== before || jumped(notes);
+    if (!hit || n === 5) return { notes, held: lock(notes).filter((q) => Math.abs(q[STICK]) > .99), hit };
   }
 }
 
@@ -159,7 +162,7 @@ export const scenario = {
   id: 'car-turns',
   title: 'The player\'s car in a turn: the same before a race, in it, after it and after a crash; and the drift, that only the rear steps out of',
   query: { view: 'inner-sunset' },
-  page: new URL('../straight.page.js', import.meta.url),
+  page: [new URL('../straight.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
   task: 'FOG-4',
   minutes: 25,
   async run(s) {
@@ -168,30 +171,32 @@ export const scenario = {
       const v = await s.boot(scenario.query);
       if (v.mode === 'intro') await s.click('#drive');
       await s.until('the drive to start', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
-      await place(s, 300); await s.pass(3);
+      await place(s, 1500); await s.pass(3);
       runs['before a race'] = await turns(s);
-      return { feet: runs['before a race'] };
+      return { g: runs['before a race'] };
     });
     if (!open.ok) return;
 
-    await hold(s, { brake: 1 }); await s.pass(3); await end();
+    await place(s, 1500); await end();
     await s.quiet('moved', 600);
-    if ((await pickCourse(s, 'castro')).ok) {
+    if ((await pickCourse(s, 'ocean')).ok) {
+      let course = null;
       const go = await s.step('The same turns in a race', async () => {
         await s.goal({ kind: 'idle' });
-        await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });
-        await place(s, 300); await s.pass(3);
-        runs['in a race'] = await turns(s);
+        const g = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });
+        course = { x: g.car.x, z: g.car.z, heading: g.car.heading };
+        await s.pass(6); // (the others are on their way)
+        runs['in a race'] = await turns(s, course);
         const v = await s.view();
-        if (v.race.phase !== 'racing') throw new StepFailed(`The race went to "${v.race.phase}" during the turns`, { feet: runs['in a race'] });
-        return { feet: runs['in a race'] };
+        if (v.race.phase !== 'racing') throw new StepFailed(`The race went to "${v.race.phase}" during the turns`, { g: runs['in a race'] });
+        return { g: runs['in a race'] };
       });
       if (go.ok) {
         await s.step('Under 25 mph no drift starts', async () => {
           const out = {};
           for (const mph of [12, 18, 23]) {
-            const { held } = await drift(s, mph, { seconds: 1 });
-            out[`${mph} mph`] = { drift: held.some((q) => q[DRIFTING]), slip: round(Math.max(...held.map(slip))) };
+            const { held, hit } = await drift(s, course, mph, { seconds: 1 });
+            out[`${mph} mph`] = { drift: held.some((q) => q[DRIFTING]), slip: round(Math.max(...held.map(slip))), ...(hit ? { hit } : {}) };
           }
           const bad = Object.entries(out).filter(([, d]) => d.drift || d.slip > 8);
           if (bad.length) throw new StepFailed(`The car drifts at ${bad.map(([k, d]) => `${k} (${d.slip} degrees)`).join(', ')}`, out);
@@ -200,7 +205,7 @@ export const scenario = {
         const slides = {};
         await s.step('In a drift the rear slides at least three times as far as the front', async () => {
           for (const [mph, off] of [[45, 40], [60, 30]]) {
-            const { notes, held, hit } = await drift(s, mph, { off }), k = held.findIndex((q) => q[DRIFTING]);
+            const { notes, held, hit } = await drift(s, course, mph, { off }), k = held.findIndex((q) => q[DRIFTING]);
             if (k < 0) throw new StepFailed(`No drift started at ${mph} mph`, { notes: held.filter((_, k) => k % 6 === 0).slice(0, 12) });
             const a = axles(held.slice(k)), out = outOfDrift(notes);
             slides[`${mph} mph`] = { rearFeet: round(a.rear * FEET), frontFeet: round(a.front * FEET), times: round(a.rear / Math.max(.01, a.front)), slip: round(a.most, 0), outAfter: out === null ? null : round(out, 2), ...(hit ? { hit } : {}) };
@@ -227,15 +232,15 @@ export const scenario = {
         if (v.race.phase === 'result') await s.click('#race-back');
         await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
         if ((await s.view()).menuOpen) await s.key('Escape');
-        await place(s, 300); await s.pass(3);
+        await place(s, 1500); await s.pass(3);
         runs['after a race'] = await turns(s);
-        return { feet: runs['after a race'] };
+        return { g: runs['after a race'] };
       });
     }
-    await s.step('The same turns after a crash at 70 mph', async () => {
-      const hit = await crash(s);
-      runs['after a crash'] = await turnsAsItIs(s);
-      return { hit, feet: runs['after a crash'] };
+    await s.step('The same turn after a crash at 70 mph', async () => {
+      const right = await crashAndTurn(s, 1), left = await crashAndTurn(s, -1);
+      runs['after a crash'] = { '40 mph right': right.g, '40 mph left': left.g };
+      return { right, left };
     });
     await end();
     await s.step('All these turns are less than 2 percent apart', async () => {

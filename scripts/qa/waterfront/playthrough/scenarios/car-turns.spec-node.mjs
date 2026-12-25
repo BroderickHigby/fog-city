@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { apart, axles, lock, outOfDrift, slip, turnRadius } from './car-turns.mjs';
+import { apart, axles, jumped, lock, outOfDrift, slip, turnG } from './car-turns.mjs';
 
 const STEP = 1 / 60;
 /** A note of straight.page.js: [step, speed, along, across, height, slide, turned, gas, brake, knocked, yaw, wheel, stick, drifting]. */
 const note = (step, { v = 20, slide = 0, turned = 0, yaw = 0, wheel = 0, stick = 0, drifting = 0 } = {}) => [step, v, 0, 0, 0, slide, turned, 1, 0, 0, yaw, wheel, stick, drifting];
 
-test('the radius of a turn: way by angle, counted from the full stick, and none while the run is too short', () => {
-  // (20 m/s round 25 m: 0.8 radians a second, after ten steps straight on)
-  const notes = Array.from({ length: 60 }, (_, k) => note(100 + k, { stick: k < 10 ? 0 : 1, turned: Math.max(0, k - 10) * .8 * STEP }));
+test('how hard a turn is: speed by yaw, counted from the full stick; no number from a short run or from a car that was put back', () => {
+  // (20 m/s and .981 radians a second are 2 g, after ten steps straight on)
+  const notes = Array.from({ length: 70 }, (_, k) => note(100 + k, { stick: k < 10 ? 0 : 1, yaw: k < 10 ? 0 : .981 }));
   assert.equal(lock(notes)[0][0], 110);
-  assert.ok(Math.abs(turnRadius(notes) - 25) < 1e-9);
-  assert.equal(turnRadius(notes.slice(0, 40)), null);
-  assert.equal(turnRadius(notes.slice(0, 5)), null);
-  assert.ok(Math.abs(turnRadius(notes.map((q) => [...q.slice(0, 6), -q[6], ...q.slice(7, 12), -q[12], q[13]])) - 25) < 1e-9, 'a left turn too');
+  assert.ok(Math.abs(turnG(notes) - 2) < 1e-9);
+  assert.equal(turnG(notes.slice(0, 40)), null);
+  assert.ok(Math.abs(turnG(notes.slice(0, 60), [24, 48]) - 2) < 1e-9, 'at 80 mph the shorter part');
+  assert.equal(turnG(notes.slice(0, 5)), null);
+  assert.ok(Math.abs(turnG(notes.map((q) => [...q.slice(0, 10), -q[10], q[11], -q[12], q[13]])) - 2) < 1e-9, 'a left turn too');
+  assert.ok(!jumped(notes));
+  const back = notes.map((q, k) => (k < 30 ? q : [q[0], q[1], 600, ...q.slice(3)]));
+  assert.ok(jumped(back) && turnG(back) === null);
 });
 
 test('the axles: a car that turns about its front axle slides with the rear alone', () => {

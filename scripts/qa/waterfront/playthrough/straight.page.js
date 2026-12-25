@@ -3,7 +3,9 @@
 // pt.straight.go({ x, z, heading }): the line, a point of it and its compass bearing. The car takes the pedals of
 // pt.straight.hold({ gas, brake, boost, steer, buttons }), 0 to 1 each (steer: a wanted turn on top, -1 to 1; buttons: any
 // others by their number, { 5: 1 }; onHit: the pedals from the step on in which the car knocks a loose thing of the street over;
-// keep: gas only while the car is slower than this speed, m/s; free: nobody keeps the car on its line, the stick stands at `steer`).
+// at: { speed, then }: the pedals `then` from the step on in which the car has that speed, m/s;
+// keep: this speed, m/s, with as much gas as it needs; free: nobody keeps the car on its line, the stick stands at `steer`).
+// A list of such inputs is a plan: one after the other, each for its `steps` simulation steps, the last one until the next hold.
 // pt.straight.take(): the notes since the last call, [[step, speed, along, across, height, slide, turned, gas, brake, knocked,
 // yaw, wheel, stick, drifting], ...]:
 // metres a second, metres along the line and right of it, metres, metres a second sideways, radians off the line, the pedals that
@@ -14,12 +16,12 @@
 /* global pt */
 {
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  let line = null, held = {}, notes = [], last = -1, knocked = 0;
+  let line = null, held = {}, plan = [], notes = [], last = -1, knocked = 0;
 
   pt.straight = {
     go: (at) => { line = at; notes = []; last = -1; knocked = window.__waterfront.info().knocks?.knocked ?? 0; return true; },
-    hold: (input) => { held = input; return true; },
-    end: () => { line = null; held = {}; return true; },
+    hold: (input) => { plan = Array.isArray(input) ? input.map((part) => ({ ...part })) : []; held = plan[0] ?? input; return true; },
+    end: () => { line = null; held = {}; plan = []; return true; },
     take: () => notes.splice(0),
   };
   pt.inputHook = (input) => {
@@ -27,8 +29,11 @@
     const i = window.__waterfront.info(), c = i.car, dx = c.x - line.x, dz = c.z - line.z;
     const along = dx * Math.sin(line.heading) - dz * Math.cos(line.heading), across = dx * Math.cos(line.heading) + dz * Math.sin(line.heading);
     const turned = wrap(c.heading - line.heading), hits = i.knocks?.knocked ?? 0;
+    // (the first step of a try is the one after the car was put there: `last` is -1)
+    if (plan.length > 1 && i.simTick !== last && (plan[0].steps -= last < 0 ? 0 : i.simTick - last) <= 0) { plan.shift(); held = plan[0]; }
     if (hits > knocked && held.onHit) held = held.onHit;
-    const gas = held.keep ? Number(c.speed < held.keep) : held.gas ?? 0;
+    if (held.at && c.speed >= held.at.speed) held = held.at.then;
+    const gas = held.keep ? clamp((held.keep - c.speed) * 2.5, 0, 1) : held.gas ?? 0;
     // (a light hand: at 150 mph a small push of the stick is a whole lane)
     const steer = clamp((held.steer ?? 0) - (held.free ? 0 : clamp(across * .03 + turned * 1.6, -.5, .5)), -1, 1), s = Math.abs(steer) < .004 ? 0 : steer;
     if (i.simTick !== last) {

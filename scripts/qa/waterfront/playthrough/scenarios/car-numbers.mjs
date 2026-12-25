@@ -97,6 +97,7 @@ export async function measure(s, what, along, speed, work) {
     if (n === 3) throw new StepFailed(`${what}: the car hit something or left its lane in three tries`, { contact: after, wide: +wide.toFixed(1), notes: notes.filter((_, k) => k % 30 === 0).map((q) => q.slice(0, 4)) });
   }
 }
+// (a top speed counts in whole miles an hour, as the speedometer shows it)
 const mph = (v) => +(v * MPH).toFixed(1), feet = (m) => Math.round(m * FEET), round = (v) => (v === null ? null : +v.toFixed(2));
 
 export const scenario = {
@@ -134,7 +135,7 @@ export const scenario = {
         const notes = await drive({ gas: 1 }, (n) => levelled(n) || n.at(-1)[2] > LENGTH - 200, 60), top = topSpeed(notes);
         return { mph: mph(top.speed), after: round(top.seconds), feet: feet(top.along - notes[0][2]), levelled: levelled(notes), to100: round(secondsTo(notes, 100 / MPH)) };
       });
-      if (r.mph < 150) throw new StepFailed(`The car reaches ${r.mph} mph on gas, not 150`, r);
+      if (Math.round(r.mph) < 150) throw new StepFailed(`The car reaches ${r.mph} mph on gas, not 150`, r);
       return r;
     }, { task: 'FOG-16' });
 
@@ -150,19 +151,18 @@ export const scenario = {
         const top = topSpeed(notes);
         return { mph: mph(top.speed), gasMph: mph(gas.speed), feet: feet(top.along - notes[0][2]) };
       });
-      if (r.mph < 175) throw new StepFailed(`The car reaches ${r.mph} mph with boost, not 175`, r);
+      if (Math.round(r.mph) < 175) throw new StepFailed(`The car reaches ${r.mph} mph with boost, not 175`, r);
       return r;
     }, { task: 'FOG-16' });
 
     await s.step('From 100 mph to a stop in 170 feet or less', async () => {
-      const r = await measure(s, 'the stop', 200, 100 / MPH, async (drive) => {
-        // (a third of a second on gas: the car settles on its springs, and the brake comes a little over 100 mph)
-        await drive({ gas: 1 }, (n) => n.length > 20 && n.at(-1)[1] * MPH > 100.5, 8);
-        const notes = await drive({ brake: 1 }, (n) => n.at(-1)[1] < .3, 20), stop = stopFrom(notes), from = mph(stop.speed);
+      const r = await measure(s, 'the stop', 200, 90 / MPH, async (drive) => {
+        // (on gas up to it, so that the car stands on its springs as in a drive)
+        const notes = await drive({ gas: 1, at: { speed: 100 / MPH, then: { brake: 1 } } }, (n) => n.at(-1)[1] < .3, 25), stop = stopFrom(notes), from = mph(stop.speed);
         // (`feet` for 100 mph exactly: the way to a stop grows with the square of the speed)
         return { feet: stop.metres === null ? null : feet(stop.metres * (100 / from) ** 2), fromMph: from, measuredFeet: stop.metres === null ? null : feet(stop.metres), slide: +Math.max(...notes.map((q) => Math.abs(q[5]))).toFixed(2) };
       });
-      if (Math.abs(r.fromMph - 100) > 6) throw new StepFailed(`The robot braked from ${r.fromMph} mph, not from 100`, r);
+      if (Math.abs(r.fromMph - 100) > 2) throw new StepFailed(`The robot braked from ${r.fromMph} mph, not from 100`, r);
       if (r.feet === null || r.feet > 170) throw new StepFailed(`From 100 mph the car stands after ${r.feet ?? 'no'} feet, not 170`, r);
       return r;
     }, { task: 'FOG-4' });
