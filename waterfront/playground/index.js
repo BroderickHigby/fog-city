@@ -438,7 +438,7 @@ export function attachPlayground(ctx) {
   }
   // Drive there (owner, 2026-12-04: "clicking the map could make the car drive itself there"): main.js drives the car like
   // Ride Along to the waypoint; any steering, throttle or brake input takes the wheel back. From a sidewalk, a streetcar or
-  // off the streets the car is brought to the nearest street first. Where it can't drive by itself, the purple arrows lead.
+  // off the streets the car is brought to the nearest street first. Where it can't drive by itself, the purple arrow leads.
   function driveToWaypoint() {
     if (!waypoint) { toast('Pick a place first'); return false; }
     if (hop.on) return false;
@@ -448,7 +448,7 @@ export function attachPlayground(ctx) {
     const drive = () => {
       const why = act.drive ? act.drive(target) : 'no-way';
       autopilotOn = !why;
-      toast(autopilotOn ? 'Driving you there' : 'Follow the purple arrows', 3); // (../instruments.js says how to take over)
+      toast(autopilotOn ? 'Driving you there' : 'Follow the purple arrow', 3); // (../instruments.js says how to take over)
       return why;
     };
     if (!carAway && drive() !== 'off-street') return true;
@@ -733,7 +733,7 @@ export function attachPlayground(ctx) {
     start: (id) => begin(id),
     stop: () => quit(),
     openMap, closeMap,
-    /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple line leads there. */
+    /** Set the waypoint to a thing to do (`{ id }`) or to a point (`{ x, z }`); the purple arrow points there. */
     setWaypoint: (target) => setWaypoint(target),
     clearWaypoint: () => clearWaypoint(),
     waypoint: () => waypointInfo(),

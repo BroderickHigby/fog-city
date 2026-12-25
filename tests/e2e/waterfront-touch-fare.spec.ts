@@ -11,7 +11,7 @@ test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 1, viewport: { wid
 test("the first fare offered after getting back into the taxi accepts one tap", async ({ page }) => {
   // The city boots under software WebGL: about 2 minutes alone, over the default 3 beside another worker on CI.
   test.setTimeout(420_000);
-  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&events=off", { waitUntil: "domcontentloaded" });
   await page.locator("#drive").tap();
   const interact = page.locator("#touch-interact");
   await expect(interact).toHaveText("Get out", { timeout: 60_000 });

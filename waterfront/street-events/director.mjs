@@ -16,7 +16,7 @@
 //   and at the end of a session:  director.save()   what this player has met and likes: the next session's `record`
 //
 //   state   the loops' state (waterfront/loops/state.mjs)
-//   place(kind, lead, free)   a spot on the street straight ahead, from `lead` metres on to RULES.windowM more, or null
+//   place(kind, lead, free, late)   a spot on the street straight ahead, from `lead` metres on to RULES.windowM more, or null
 //                       (places.mjs spot). It asks free(spot): no event was here lately.
 //   fit(kind)           how well the kind suits the street the player is on: 0 (never) to 2 (at home), 1 by default
 //   kinds   [{ id, size: 'small' | 'big', family, weight, along (true: needs no spot) }]
@@ -31,11 +31,11 @@ export const RULES = Object.freeze({
   keepOffM: 40, // from a challenge's marker, a waypoint, a rider at the curb
   sameSpotM: 150, sameSpotS: 300, // no second one here for five minutes
   // WHEN: seconds of driving since the last one ended (one at a time)
-  firstS: 6, smallGap: [16, 30], bigGap: [40, 50],
+  firstS: 6, smallGap: [16, 28], bigGap: [28, 40],
   afterOtherS: 20, // after a race, a fare, a challenge, the ten-minute loop: their own end was the peak
   leftS: 8, // after one the player saw but turned off from: they had nothing of it
   retryS: 2, bigTries: 2, // no spot: look again; after this many looks for a big one, a small one will do
-  relaxS: 10, // still none after this long: one that comes along with the player and needs no spot
+  relaxS: 6, // still none after this long: any kind but the last one, and in front of a car of the traffic too
   smallsPerBig: 2,
   // WHICH
   cool: Object.freeze({ small: 240, big: 720 }), // the same kind again after this long
@@ -52,9 +52,9 @@ export const RULES = Object.freeze({
 /** What may start now: 'all', 'small' (on the way to a rider or a happening) or 'stop' (nothing starts, and what is there goes).
  *  `busy`: what another part of the loops has the player at (index.js): 'small', 'stop' or null. */
 export function gate(s) {
-  if (!s || !s.driving || s.hold || s.menu || s.intro || s.onFoot || s.racing || s.run || s.shift || s.quiet || s.fare === 'drop' || s.busy === 'stop') return 'stop';
+  if (!s || !s.driving || s.hold || s.menu || s.intro || s.onFoot || s.racing || s.run || s.quiet || s.fare === 'drop' || s.busy === 'stop') return 'stop';
   if (s.free && !s.calm && !s.busy) return 'all';
-  return s.roam ? 'small' : 'stop'; // (neither: the autopilot drives)
+  return s.loose || s.roam ? 'small' : 'stop'; // (neither: the autopilot drives, or the daily shift runs)
 }
 
 /** How far ahead a surprise begins at this speed (m/s), in metres. */
@@ -87,11 +87,14 @@ export function createDirector({ kinds, rand, record = {}, rules = RULES }) {
   }
   /** The kinds that may come now in the order to try them: a weighted draw without putting back. */
   function draw(size, along, fit, late) {
+    const all = [];
     for (const lift of late ? [0, 1, 2] : [0, 1]) {
-      const list = kinds.filter((k) => k.size === size && Boolean(k.along) === along).map((k) => ({ k, w: weight(k, lift, fit) })).filter((o) => o.w > 0);
-      if (list.length) return list.map((o) => ({ k: o.k, key: rand() ** (1 / o.w) })).sort((a, b) => b.key - a.key).map((o) => o.k);
+      const list = kinds.filter((k) => k.size === size && Boolean(k.along) === along && !all.includes(k)).map((k) => ({ k, w: weight(k, lift, fit) })).filter((o) => o.w > 0);
+      all.push(...list.map((o) => ({ k: o.k, key: rand() ** (1 / o.w) })).sort((a, b) => b.key - a.key).map((o) => o.k));
+      // (late: all of them, the fresh ones first. On a flat street the giant balls alone may be fresh, and they need a hill.)
+      if (all.length && !late) break;
     }
-    return [];
+    return all;
   }
   function begin(kind, at) {
     live = { kind, at, before: known[kind.id] };
@@ -124,11 +127,11 @@ export function createDirector({ kinds, rand, record = {}, rules = RULES }) {
       if (t >= mark) { mark = t + 5; trail.push({ x, z, m: driven }); if (trail.length > R.circleS / 5) trail.shift(); }
       if (live || (due -= dt) > 0 || (wait -= dt) > 0) return null;
       const round = circling(), late = tries * R.retryS >= R.relaxS;
-      const sizes = may !== 'all' || easing() || smalls < R.smallsPerBig ? ['small'] : tries < R.bigTries ? ['big'] : ['big', 'small'];
+      const sizes = late && may === 'all' ? ['big', 'small'] : may !== 'all' || easing() || smalls < R.smallsPerBig ? ['small'] : tries < R.bigTries ? ['big'] : ['big', 'small'];
       const free = (at) => !spots.some((o) => t - o.t < R.sameSpotS && Math.hypot(o.x - at.x, o.z - at.z) < R.sameSpotM);
       const ahead = () => {
-        for (const size of sizes) for (const kind of draw(size, false, fit, late).slice(0, 3)) {
-          const at = place(kind, leadFor(v, fog, R), free);
+        for (const size of sizes) for (const kind of draw(size, false, fit, late).slice(0, late ? 9 : 3)) {
+          const at = place(kind, leadFor(v, fog, R), free, late);
           if (at) return begin(kind, at);
         }
         return null;

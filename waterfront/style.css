@@ -456,6 +456,8 @@ kbd {
 /* While a Bay FM caption is up, the F prompt and the start hint (any-car) sit above it. */
 body:has(#bayfm-line:not([hidden])) #act-prompt { bottom: 176px; }
 body:has(#bayfm-line:not([hidden])) #act-hint { bottom: 224px; }
+/* The F prompt names the button already: the one-time hint gives way to it. */
+body:has(#act-prompt:not([hidden])) #act-hint { display: none; }
 /* The open menu covers the right side: the one-time hint (any-car) waits under it. */
 body:has(#options:not([hidden])) #act-hint { display: none; }
 /* Phones: the menu and the race course list are dialogs; the F prompt and the hint wait under them. */
@@ -475,7 +477,7 @@ body:has(#race-courses:not([hidden])) #act-hint { display: none; }
 @media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) {
   body #act-prompt, body:has(#bayfm-line:not([hidden])) #act-prompt { bottom: 244px; }
   body #act-hint, body:has(#bayfm-line:not([hidden])) #act-hint { bottom: 336px; max-width: calc(100vw - 32px); }
-  body:has(#act-hint:not(.gone)) #move-prompt { bottom: 516px !important; }
+  body:has(#act-hint) #move-prompt { bottom: 516px !important; }
   /* Start race, Photo and Menu fill the top row: the place name and shift total start under it. */
   #hud > header { top: 62px; }
 }
@@ -484,7 +486,7 @@ nav #race-start { border-color: #d4127a; background: #2a0f1ff0; color: #ffe0f0; 
 nav #race-start:hover:not(:disabled) { background: #4a1535f0; }
 nav #race-start:disabled { opacity: .62; }
 /* While the one-time hint shows, the Space prompt on foot (main.js #move-prompt) sits above it. */
-body:has(#act-hint:not(.gone)) #move-prompt { bottom: 250px; }
+body:has(#act-hint) #move-prompt { bottom: 250px; }
 #perf {
   position: absolute;
   top: 76px;
@@ -776,6 +778,8 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-caption.narrator { border-left-color: var(--gold); }
 #race-caption small { display: block; color: #ff7cbf; font-size: 10px; letter-spacing: .12em; margin-bottom: 2px; }
 #race-caption.narrator small { color: var(--gold); }
+#race-caption.name-only { padding: 4px 10px; }
+#race-caption.name-only small { margin: 0; }
 .shift-meter.debt { border-color: #ff5b5b88; background: #2a1414ed; }
 .shift-meter.debt #earnings { color: #ff6b6b; }
 .shift-meter.debt .shift-label { color: #ffb0a8; }
@@ -956,6 +960,8 @@ body:has(#script-help) #intro { display: none; }
 .sight-links { display: flex; gap: 12px; }
 .sight-links :is(a,button) { background: transparent; border: none; padding: 7px 0 0; font: inherit; font-size: 13px; color: var(--gold); text-decoration: underline; }
 .touch-guide { display: none; }
+/* (a controller is in the player's hands, main.js: the names of keys go, key-names.mjs) */
+body.pad-in-hand :is(.key-name, #pg-open kbd) { display: none; }
 @media (pointer:coarse) { .mac-link, .quick-keys, .key-name { display: none; } .touch-guide { display: block; margin: 12px 0 0; font-size: 12px; color: #d5dddb; } }
 @media (max-width: 545px) {
   #intro { left: max(10px,env(safe-area-inset-left)); bottom: max(10px,env(safe-area-inset-bottom)); width: calc(100% - 20px); padding: 16px; max-height: calc(100dvh - 22px); }

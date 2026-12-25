@@ -18,6 +18,7 @@
 //   cold-chain/      deliveries kept in their temperature band: a sourdough starter, a pallet of hot AI chips
 //   mixer/           a foggy investor mixer to slip out of without being cornered
 //   missions/        the missions of the city (a getaway, a runaway robotaxi, ...) and the one way all of them start, run and end
+//   story/voices.js  the voices that tell the story while the player drives, about one line a minute
 //   street-events/   things that happen in the street right ahead of the player, one every 30 to 60 seconds: seen, not read
 //   wild/            big wild surprises in one place each (the T. rex of the bison paddock)
 //   hud-notes/       the one queue all of them speak through
@@ -110,7 +111,9 @@ import { attachAngel } from '../angel/index.js';
 import { attachColdChain } from '../cold-chain/index.js';
 import { attachMixer } from '../mixer/index.js';
 import { attachMissions } from '../missions/index.js';
+import { attachFinish } from '../finish/index.js';
 import { attachStreetEvents } from '../street-events/index.js';
+import { attachStoryVoices } from '../story/voices.js';
 import { attachWild } from '../wild/index.js';
 
 const MODULES = Object.freeze([
@@ -126,11 +129,15 @@ const MODULES = Object.freeze([
   ['coldchain', attachColdChain], ['mixer', attachMixer],
   // (the missions: before the street's own events, which stop for one)
   ['missions', attachMissions],
+  // (the end of a race: the place, the crowd, the confetti)
+  ['finish', attachFinish],
   // (the T. rex and its like: they live in the city and are loaded when the player is near)
   ['wild', attachWild],
-  // (what happens in the street right ahead: last, so that it sees what the others say this frame. Only with `?events=on`, or
-  // one kind by its name, until all of them have been played in the whole game)
-  ['street', (ctx) => (ctx.params?.get?.('events') ? attachStreetEvents(ctx) : null)],
+  // (what happens in the street right ahead: last, so that it sees what the others say this frame. `?events=off`: a quiet
+  // street, for a test that measures a drive; `?events=<id>`: only that kind)
+  ['street', attachStreetEvents],
+  // (Dax, his engineer, the radio and the riders tell the story while the player drives)
+  ['voices', attachStoryVoices],
 ]);
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
@@ -204,7 +211,7 @@ export function attachLoops(main) {
   attachNotes({
     // (one thing at a time: a note waits while somebody talks, while a card has the player's hands, and while the race or a
     // rider says how it went)
-    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || Boolean(document.getElementById('sticky-finish-note')) || Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.notesCovered(),
+    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || document.body.classList.contains('finish-show') || document.body.classList.contains('story-end') || Boolean(document.getElementById('sticky-finish-note')) || Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.notesCovered(),
     covered: hud.notesCovered,
     place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
   });

@@ -57,8 +57,8 @@ test('the pace: a length ahead of a racer for the first half, behind them at the
   assert.ok(paceOf({ way: 0.95, gap: 0, speed: v, good: true }) > v, 'not on its good day');
   assert.ok(paceOf({ way: 0.95, gap: 0, speed: 40, good: true }) < 40, 'but foot to the floor beats that too');
   assert.ok(paceOf({ way: 0.4, gap: 60, speed: v }) < v, 'it waits for a racer who was held up');
-  assert.ok(paceOf({ way: 0.3, gap: 20, speed: 12 }) < 12, 'for the first half it stays near a dawdler too');
-  assert.ok(paceOf({ way: 0.6, gap: 20, speed: 12 }) >= RIVAL.own, 'and then it runs away from them');
+  assert.ok(paceOf({ way: 0.3, gap: 20, speed: 9 }) < 9, 'for the first half it stays near a dawdler too');
+  assert.ok(paceOf({ way: 0.6, gap: 20, speed: 9 }) >= RIVAL.own, 'and then it runs away from them');
   assert.ok(paceOf({ way: 0.1, gap: -200, speed: 50 }) <= RIVAL.most);
 });
 
@@ -128,9 +128,18 @@ test('who holds 50 mph wins by a nose; it pays about $40; nothing is left behind
   }
 });
 
+test('a player who simply drives on at 28, 35 or 45 mph wins it (issue 559: nobody could at 35)', () => {
+  for (const mph of [28, 35, 45]) {
+    const s = stage(), run = rival.start(s.env, s.at);
+    assert.equal(s.play(run, s.hold(mph)), 'joined', mph + ' mph');
+    assert.equal(run.info().place, 1, mph + ' mph');
+    run.end(); s.clean();
+  }
+});
+
 test('whoever dawdles is second, and coins rain for them all the same', () => {
   const s = stage(), run = rival.start(s.env, s.at);
-  assert.equal(s.play(run, s.hold(33)), 'joined');
+  assert.equal(s.play(run, s.hold(20)), 'joined');
   assert.equal(run.info().place, 2);
   assert.ok(s.used.cents >= 500 && s.used.cents <= 1000, '$' + s.used.cents / 100);
   run.end(); s.clean();

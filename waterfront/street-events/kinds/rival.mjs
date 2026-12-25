@@ -21,16 +21,16 @@ export const RIVAL = Object.freeze({
   // THE START: the player is this near (m) or this many seconds away, and moves (m/s)
   startM: 26, startS: 1.9, moving: 4,
   jamM: 90, jamS: 2.5, // (or they stand this near for so long: behind the cars that wait behind it)
-  // THE PACE (m/s, m/s2): for the first half it stays just ahead of anybody, down to `least`. Whoever drives `keen` (38 mph) or more
+  // THE PACE (m/s, m/s2): for the first half it stays just ahead of anybody, down to `least`. Whoever drives `keen` (22 mph) or more
   // races it, and it waits for them by up to `wait`; from a dawdler it runs away in the second half, `away` faster than they are.
   // Faster than `sure` (67 mph) nobody loses.
-  own: 17.6, away: 3.5, most: 53, pull: 12.5, brake: 9, keen: 17.1, sure: 30, wait: 9, least: 8, graceS: 5, // (held up for a moment: still a racer)
+  own: 17.6, away: 3.5, most: 53, pull: 12.5, brake: 9, keen: 9.8, sure: 30, wait: 9, least: 8, graceS: 5, // (held up for a moment: still a racer)
   lead: 7, nose: -3.8, goodNose: 2.4, turn: 0.46, late: 0.9, // it leads by so much (m); from half way on it falls back to this
   goodDay: 0.07, // on a good day of its own (this often, never in a first race) it wins by a nose against a player who does not floor it
   // THE PAY (cents) and the rain
   win: 1500, coins: 25, place: 200, second: 6, rainS: 1.15, rainM: 9, apart: 4.2,
   sooner: 0.27, // the arch bursts so long before one is under it (s): the camera is behind the car, and it should be seen
-  waitS: 12, // so long after the wagon's finish the player may still come through (s)
+  waitS: 22, // so long after the wagon's finish the player may still come through (s)
   offS: 3.5, patient: 0.4, // away from the race for so long: it goes on alone (s)
   tail: 4.5,
 });
@@ -157,7 +157,7 @@ export const rival = Object.freeze({
         if (o === wagon || o.taken || o.gone || !o.active) continue;
         const dx = o.state.x - c.x, dz = o.state.z - c.z, along = dx * sn - dz * cs;
         if (along < 3 || along > 80 || Math.abs(dx * cs + dz * sn) > 1.95) continue;
-        const closing = pace - o.state.speed * Math.cos(o.state.heading - c.heading), jump = hopOver(o.model.heightM ?? 1.6, closing, 4.6);
+        const closing = pace - o.state.speed * Math.cos(o.state.heading - c.heading), jump = hopOver((o.model.heightM ?? 1.6) + Math.max(0, o.state.y - c.y), closing, 4.6);
         if (closing > 5 && along / closing < jump.when + 0.04) { c.vy = jump.vy; fire = 1; env.sound.play(FIRE, c); return; }
       }
     }
