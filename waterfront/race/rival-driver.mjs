@@ -109,6 +109,18 @@ export const DAX_DRIVE = Object.freeze({
   }),
 });
 
+/**
+ * The lane to his place past the line while the player's car stands in the road before him: the side of it that he is on,
+ * if a car fits there. (With the brakes of 2026-12-24 the player stops soon after the line; rivals with a place on the
+ * other side drove into each other behind his car and closed the road for the last ones in.)
+ */
+export function pastStanding(near, cars, lane, half) {
+  const q = cars.find((o) => o.key === 'player' && o.speed < 3 && o.s > near.s - 3 && o.s < near.s + 45);
+  if (!q) return lane;
+  const fits = [-half, half].filter((l) => Math.abs(l - q.d) >= 2.4).sort((l, m) => Math.abs(l - near.d) - Math.abs(m - near.d));
+  return fits[0] ?? lane;
+}
+
 /** Going round a car: from this closing speed (m/s) he checks that he has `spare` times the time he needs to move across. */
 const ROUND = Object.freeze({ closing: 8, spare: 1.4 });
 /**
@@ -793,7 +805,7 @@ export function daxDrive(d0, ctx) {
     // first cars closed the road on the line, and the rest of the field stood before it)
     if (d.park && near.s < d.park.s - 1) {
       const half = Math.max(0, route.street(near.s).width / 2 - DAX_DRIVE.edge), to = Math.min(DAX_DRIVE.rollOn, Math.sqrt(3 * (d.park.s - near.s)));
-      const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * .6, cruise: to, lane: clamp(d.park.lane, -half, half), drift: false, boost: false });
+      const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * .6, cruise: to, lane: pastStanding(near, ctx.cars, clamp(d.park.lane, -half, half), half), drift: false, boost: false });
       const caps = speedCaps(d, near, ctx, null, v);
       if (caps.hold || v > caps.cap) return { input: stop, tune, dax: d, events };
       return { input: { ...a, drift: false, boost: false }, tune, dax: d, events };
