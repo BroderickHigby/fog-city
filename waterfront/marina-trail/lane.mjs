@@ -57,7 +57,8 @@ export function createLaneRiders(lane) {
 export function carComes(rider, car) {
   const dx = rider.x - car.x, dz = rider.z - car.z;
   if (dx * dx + dz * dz > 60 * 60) return false;
-  const v = car.speed ?? 0, vx = Math.sin(car.heading) * v - Math.sin(rider.heading) * rider.speed, vz = -Math.cos(car.heading) * v + Math.cos(rider.heading) * rider.speed;
+  const v = car.speed ?? 0, drift = car.lateral ?? 0;
+  const vx = Math.sin(car.heading) * v + Math.cos(car.heading) * drift - Math.sin(rider.heading) * rider.speed, vz = -Math.cos(car.heading) * v + Math.sin(car.heading) * drift + Math.cos(rider.heading) * rider.speed;
   const t = Math.max(0, Math.min(WARN_S, (dx * vx + dz * vz) / (vx * vx + vz * vz || 1)));
   const gx = dx - vx * t, gz = dz - vz * t, sin = Math.sin(car.heading), cos = Math.cos(car.heading);
   return Math.abs(gx * sin - gz * cos) < 3.6 && Math.abs(gx * cos + gz * sin) < 1.75;

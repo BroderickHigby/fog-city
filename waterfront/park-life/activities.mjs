@@ -8,6 +8,7 @@ import { TAU, clamp, mix, smooth, rand, bodyDims } from './rig.mjs';
 import { stand, hang, walk, run, run as runPose, sit, sitBench, allFours, kneel, lie, laugh, wave, dance, blendPose, side, DANCES } from './moves.mjs';
 import { addStreetActs } from './street-acts.mjs';
 import { addTownActs } from './town-acts.mjs';
+import { addSillyActs } from './silly.mjs';
 
 const ease = smooth;
 const ring = (n, r, i, a0 = 0) => { const a = a0 + (i / n) * TAU; return [Math.sin(a) * r, -Math.cos(a) * r, a]; };
@@ -666,7 +667,7 @@ def('tourist-photo', {
         const down = ease(clamp((u - 0.4) / 0.9, 0, 1)) * (1 - ease(clamp((u - 4.8) / 0.8, 0, 1)));
         const up = blendPose({ ...idle, handL: side(-1, -0.1, -0.15, -0.3), handR: side(1, -0.1, -0.15, -0.3), hNod: 0.5, hTurn: 0 }, idle, pulse(u, 9, 10.6, 0.5), d);
         const aim = { ...stand(d), hipY: d.hipY * 0.72, cBend: 0.22, footL: [-0.2, d.ankleY, 0.15], footR: [0.22, d.ankleY, -0.2], handL: side(-1, -0.12, 0.08, -0.3), handR: side(1, -0.12 + 0.35 * pulse(u, 1.8, 3.2, 0.3), 0.08 + 0.25 * pulse(u, 1.8, 3.2, 0.3), -0.3) };
-        out.push({ x: phX, z: phZ, heading: Math.PI, pose: blendPose(up, aim, down, d) });
+        out.push({ x: phX, z: phZ, heading: 0, pose: blendPose(up, aim, down, d) });
         return;
       }
       const i = m.slot, r = rand(m.seed, 'late'), s = i < 2 ? -1 : i > 2 ? 1 : n % 2 ? 1 : -1;
@@ -1214,6 +1215,7 @@ def('park-road', {
 
 addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face });
 addTownActs({ def, ACTIVITIES, adult, cyc, pulse, face });
+addSillyActs({ def, ACTIVITIES, adult, cyc, pulse, face, skateStride });
 
 /** The activities that places.mjs puts somewhere; the others (onDemand) come with a street event. */
 export const ACTIVITY_KEYS = Object.keys(ACTIVITIES).filter((k) => !ACTIVITIES[k].onDemand);

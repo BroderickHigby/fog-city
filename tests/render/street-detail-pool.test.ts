@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { createSharedMaterials } from "../../src/render/materials.ts";
 import { FRAME_WORK_MAX_MS, frameWorkBudgetMs } from "../../src/render/frame-budget.ts";
-import { STREET_DETAIL_BUDGET_MS, StreetDetailLayer, type StreetDetailOptions } from "../../src/render/street-detail.ts";
+import { STREET_DETAIL_BUDGET_MS, StreetDetailLayer } from "../../src/render/street-detail.ts";
 import { BladeAtlas, MAX_PAGES, PAGE_ROWS, SignCell } from "../../src/render/street-signs.ts";
 
 /** Six cells in a row along x (200 m cells), each with signals, stop signs, signs, shops and a palm. */
@@ -27,9 +27,9 @@ function docs(): Record<string, unknown> {
   };
 }
 
-function layer(extra: Partial<StreetDetailOptions> = {}): StreetDetailLayer {
+function layer(): StreetDetailLayer {
   const files = docs();
-  return new StreetDetailLayer({ base: "w/", json: async <T>(path: string) => { if (!(path in files)) throw new Error(`absent ${path}`); return files[path] as T; }, ground: () => 2, materials: createSharedMaterials(), ...extra });
+  return new StreetDetailLayer({ base: "w/", json: async <T>(path: string) => { if (!(path in files)) throw new Error(`absent ${path}`); return files[path] as T; }, ground: () => 2, materials: createSharedMaterials() });
 }
 function settle(l: StreetDetailLayer, x: number, tick = 0): void { for (let i = 0; i < 200; i++) { l.update(x, 100, tick, 0); if (i > 1 && l.settled()) return; } throw new Error("street detail did not settle"); }
 function instanced(root: THREE.Object3D): Set<THREE.InstancedMesh> {
@@ -39,28 +39,6 @@ function instanced(root: THREE.Object3D): Set<THREE.InstancedMesh> {
 }
 
 describe("street detail shared draws", () => {
-  it("puts signs, signals and trees on the sidewalk, and the paint on the ground", async () => {
-    const asked: number[] = [], trees: number[][] = [];
-    const l = layer({
-      standing: (x) => { asked.push(x); return 2.385; },
-      foliage: { setPlacements: (_key, list) => { trees.push(list.map(t => t.y)); }, removePlacements() {} },
-    });
-    await l.load();
-    // Before its cell is built a tree stands on the ground: far off, nothing is worked out for it.
-    l.update(-900, 100, 0, 0);
-    expect(asked).toEqual([]);
-    settle(l, 100);
-    expect(asked.length).toBeGreaterThan(0);
-    const heights = (name: RegExp): Set<string> => {
-      const out = new Set<string>(), m = new THREE.Matrix4();
-      for (const mesh of instanced(l.group)) if (name.test(mesh.name)) for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); out.add(m.elements[13]!.toFixed(3)); }
-      return out;
-    };
-    expect([...heights(/^sign posts/)]).toEqual(["2.385"]);
-    expect(trees.length).toBeGreaterThan(0);
-    l.dispose();
-  });
-
   it("suppresses only the modeled Ferry Building arcades and south-facing passage", async () => {
     const record = { heading: 4.0792, category: "cafe", buildingId: "201006.0000058" };
     const modeled = [

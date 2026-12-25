@@ -22,6 +22,16 @@ test('the view goes with the mouse in a tenth of a second or so, whatever the fr
   for (const fps of [120, 60, 30, 15]) assert.ok(lookTime(fps) <= 0.1 + 1 / fps, `${fps} fps: ${lookTime(fps)} s`);
 });
 
+test('one frame with a height that is no number does not stay in the view: the next one stands behind the car again', () => {
+  const camera = new PerspectiveCamera(56, 1.7, 0.15, 1000), chase = createChase(camera, openStreet()), car = { x: 3, y: 0, z: -4, heading: 0.4, speed: 12, lateral: 0 };
+  chase(car, 0, true);
+  for (let i = 0; i < 30; i++) chase(car, 1 / 60);
+  const { x, y, z } = camera.position;
+  chase(car, 1 / 60, false, NaN);
+  for (let i = 0; i < 30; i++) chase(car, 1 / 60);
+  assert.ok(Math.hypot(camera.position.x - x, camera.position.y - y, camera.position.z - z) < 0.3, JSON.stringify(camera.position));
+});
+
 test('a look all the way round keeps the camera at its distance from the car', () => {
   const camera = new PerspectiveCamera(56, 1.7, 0.15, 1000), chase = createChase(camera, openStreet());
   const car = { x: 3, y: 0, z: -4, heading: 0.4, speed: 0, lateral: 0 };

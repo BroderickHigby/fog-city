@@ -73,11 +73,18 @@ export function reactionPose(m, st, r, t) {
 /** People keep this far from a car on their lawn (m), and back away from it at this speed (m/s). */
 export const BACK_OFF_M = 5.5, BACK_STEP = 1.7;
 const mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+/** Hips lower than this (m) belong to somebody who sits on the ground. */
+const SITS = 0.4;
+/** Where the player is for the people around: on foot the car stands somewhere else. */
+export const playerSpot = ({ car, player, onFoot }) => (onFoot ? player : car) ?? player ?? car ?? null;
+
 /**
  * A car stands or rolls on the lawn next to member m, who would be at (x, z) (world): they walk backwards until it has
  * its room, and return when it is gone (car null). m.back keeps how far they went. Gives the place and the pose with the steps.
  */
 export function backOff(m, x, z, car, dt, pose) {
+  // (who sits or lies does not slide over the grass)
+  if (!m.back && (pose.ground || pose.seated || pose.hipY < SITS)) return { x, z, pose };
   const b = m.back ??= [0, 0], away = Math.hypot(b[0], b[1]), step = BACK_STEP * dt;
   let walking = false;
   if (car) {

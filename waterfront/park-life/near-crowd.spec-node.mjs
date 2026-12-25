@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { Figures } from './figures.js';
 import { CLOSE_M, outfitOf, standIn } from './near-bodies.js';
-import { CROWD_NEAR_MAX, FAR_BODIES, alive, createNearCrowd, crowdMember, livingCrowd, nearestInView, standingCrowd, stepCrowds, thereAndBack } from './near-crowd.js';
+import { CROWD_NEAR_MAX, FAR_BODIES, alive, createNearCrowd, crowdFolks, crowdMember, livingCrowd, nearestInView, standingCrowd, stepCrowds, thereAndBack } from './near-crowd.js';
 import { outfitLook } from './outfit-looks.mjs';
 import { CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { stand } from './moves.mjs';
 import { solvePose } from './rig.mjs';
+import { knockOver, stepTumble } from '../promenade/tumble.mjs';
+import { J } from '../skateboard/points.mjs';
 
 /** Stands in for createNearBodies: everybody asked for has a file. */
 function fakeBodies() {
@@ -101,4 +103,76 @@ test('a walk there and back has no jump in place or direction', () => {
     assert.ok(Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) < 0.06, 'direction at ' + t);
     last = now;
   }
+});
+
+/** A crowd in a turned and moved parent, and the car's side of it: what crowdFolks() hands to promenade/crowd.mjs. */
+function crowdInTheWay(n = 3, options = {}) {
+  const parent = new T.Group(); parent.position.set(300, 5, -200); parent.rotation.y = 0.7; parent.updateMatrixWorld(true);
+  const people = row(n), bodies = fakeBodies(), at = [];
+  bodies.draw = (e, j) => { bodies.drawn.push(e.m); at.push({ m: e.m, e, j }); return 0; };
+  const crowd = createNearCrowd(parent, new Figures(20), { on: true, bodies, ...options });
+  const eye = camera(); eye.position.copy(parent.localToWorld(new T.Vector3(0, 1.6, 0))); eye.rotation.y = 0.7; eye.updateMatrixWorld(true);
+  const draw = () => { at.length = 0; crowd.draw(people, eye, 1 / 60); return at; };
+  return { parent, people, crowd, draw, mine: () => crowdFolks().filter((w) => people.some((e) => e.m.person === w)) };
+}
+
+test('everybody of a crowd can be knocked over: handed to the car where they stand in the world', () => {
+  const { parent, people, crowd, draw, mine } = crowdInTheWay();
+  draw();
+  const folks = mine();
+  assert.equal(folks.length, 3);
+  assert.equal(new Set(folks.map((w) => w.id)).size, 3);
+  people.forEach((e, i) => {
+    const p = parent.localToWorld(new T.Vector3(e.wx, e.wy, e.wz)), w = folks[i];
+    assert.ok(w.knockable && Math.hypot(w.x - p.x, w.y - p.y, w.z - p.z) < 1e-6);
+    // faces -z of the parent, that is turned by 0.7: compass bearing -0.7
+    assert.ok(Math.abs(Math.sin(w.heading + 0.7)) < 1e-6 && Math.cos(w.heading + 0.7) > 0);
+    assert.equal(w.pointsNow().length, 14);
+  });
+  crowd.rest();
+  assert.equal(mine().length, 0, 'nobody of a place that is not drawn');
+});
+
+test('a car at 10, 30 and 80 mph: they fall or leap where the car meets them, are drawn there, and stand on their place again', () => {
+  for (const mph of [10, 30, 80]) {
+    const { parent, people, draw, mine } = crowdInTheWay(1);
+    draw();
+    const [w] = mine(), v = mph * 0.44704, home = { x: w.x, z: w.z }, env = { height: () => 5, wall: () => false, player: null, back: true };
+    const car = { x: w.x, z: w.z + 2, heading: 0, speed: v };
+    knockOver(w, car, w.y);
+    let far = 0, moved = 0, last = null, up = null;
+    for (let tick = 0; tick < 60 * 20 && up === null; tick++) {
+      car.z -= v / 60;
+      stepTumble(w, { ...env, car, tick });
+      const [{ m, e, j }] = draw();
+      assert.equal(m, people[0].m);
+      // the drawn hips, in the world
+      const c = Math.cos(e.wh), s = Math.sin(e.wh), hips = parent.localToWorld(new T.Vector3(e.wx + j.P[0] * c - j.P[2] * s, e.wy + j.P[1], e.wz + j.P[0] * s + j.P[2] * c));
+      if (w.fall?.points) {
+        const P = w.fall.points, mid = [0, 1, 2].map((k) => (P[J.hipL][k] + P[J.hipR][k]) / 2);
+        assert.ok(Math.hypot(hips.x - mid[0], hips.y - mid[1], hips.z - mid[2]) < 1e-3, `${mph} mph, tick ${tick}`);
+      }
+      far = Math.max(far, Math.hypot(hips.x - home.x, hips.z - home.z));
+      if (last) moved = Math.max(moved, hips.distanceTo(last));
+      last = hips;
+      if (!w.fall) up = tick / 60;
+    }
+    assert.ok(far > 0.8, `${mph} mph moved them ${far.toFixed(2)} m`);
+    assert.ok(moved < 0.45, `${mph} mph: a jump of ${moved.toFixed(2)} m in a frame`);
+    assert.ok(up !== null && Math.hypot(w.x - home.x, w.z - home.z) < 0.05, `${mph} mph: back on their place after ${up} s`);
+    assert.ok(Math.abs(people[0].wx) < 1e-9 && people[0].wz === -2, 'their own place is untouched');
+  }
+});
+
+test('riders on a car of their own are not handed over, and what somebody held is gone while they fall', () => {
+  const riders = crowdInTheWay(2, { knock: false });
+  riders.draw();
+  assert.equal(riders.mine().length, 0);
+  const crowd = crowdInTheWay(1);
+  let held = 0;
+  crowd.people[0].after = () => { held++; };
+  crowd.draw(); assert.equal(held, 1);
+  const [w] = crowd.mine();
+  knockOver(w, { x: w.x, z: w.z + 2, heading: 0, speed: 12 }, w.y);
+  crowd.draw(); assert.equal(held, 1);
 });

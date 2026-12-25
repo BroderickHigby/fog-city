@@ -114,9 +114,7 @@ test('the sim road plane is flat under a cab anywhere on a deck', () => {
     }
   }
   assert.ok(worst < 0.04, `steepest road plane under the cab on a deck: ${worst.toFixed(3)}`);
-  // (counted in the survey's 10 m cells; a tile with level streets has sixteen samples in each)
-  const cells = graded.undo.reduce((n, [g]) => n + (g.cellSizeM / 10) ** 2, 0);
-  assert.ok(cells > 100 && cells < 400, `lattice cells graded ${cells.toFixed(0)}`);
+  assert.ok(graded.changed > 100 && graded.changed < 400, `lattice samples graded ${graded.changed}`);
 });
 
 test('water meets every wall face; the wall runs from the coping to below the water', () => {

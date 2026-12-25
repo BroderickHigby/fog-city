@@ -13,9 +13,7 @@ test('the fingers of a real body close around a cup that stays upright', async (
   globalThis.self = globalThis;
   t.after(() => { if (prior === undefined) delete globalThis.self; else globalThis.self = prior; });
   t.mock.method(TextureLoader.prototype, 'load', (_, done) => { const map = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); queueMicrotask(() => done(map)); return map; });
-  t.mock.method(GLTFLoader.prototype, 'loadAsync', function (url) {
-    return this.parseAsync(Uint8Array.from(readFileSync(new URL('../../public/' + url.split('/city-assets/')[1], import.meta.url))).buffer, '');
-  });
+  t.mock.method(globalThis, 'fetch', async (url) => new Response(readFileSync(new URL('../../public/' + url.split('/city-assets/')[1], import.meta.url))));
   const world = new Group(); world.position.set(40, 3, -7); world.rotation.y = 1.1; world.updateMatrixWorld(true);
   const people = CROWD_FILES.flatMap((_, i) => ['wrL', 'wrR'].map((holds) => ({ m: { kind: 'adult', seed: i << 3, d: bodyDims({ height: 1.72, build: 1 }), look: {}, holds }, dist: 3, wx: i, wy: 0, wz: 0, wh: i * 0.7, pose: {} })));
   assert.equal(new Set(people.map((e) => outfitOf(e.m))).size, CROWD_FILES.length);

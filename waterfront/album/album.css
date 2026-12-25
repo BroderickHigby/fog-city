@@ -106,4 +106,6 @@ body:not(.playing) #album-guide { display: none; }
   background: var(--album-card); color: var(--album-ink); box-shadow: 0 10px 30px #0008; font-weight: 600; transition: opacity .4s; pointer-events: none; }
 #hud nav #album-photo-btn { display: inline-flex; align-items: center; gap: 6px; }
 #hud nav #album-photo-btn svg { width: 18px; height: 18px; }
+/* (the camera says it; the word stays for a screen reader) */
+#hud nav #album-photo-btn span { position: absolute; clip-path: inset(50%); }
 #album-photo .guide[hidden] { display: none; }

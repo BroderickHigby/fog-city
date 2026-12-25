@@ -4,7 +4,6 @@ import test from 'node:test';
 import * as T from 'three';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
 import {drapePavement} from '../../src/render/pavement-drape.ts';
-import { levelTile } from '../road-level/index.mjs';
 import {gradeTelegraphTile} from '../city-surfaces/telegraph.mjs';
 import {prepareTelegraphMesh} from '../city-surfaces/telegraph-render.js';
 import {roadGround} from '../crossings/streets.mjs';
@@ -37,7 +36,7 @@ test('both Coit car tiers sit on the drawn Telegraph Hill road at the same four 
 
   // TileStreamer splits coarse road triangles at the terrain lattice on admission.
   const root = await parse(tile('t-3_-2.glb'));
-  const {ground: field} = (raw => levelTile(gradeTelegraphTile(raw), raw.ground))(json('t-3_-2.collider.json'));
+  const {ground: field} = gradeTelegraphTile(json('t-3_-2.collider.json'));
   prepareTelegraphMesh(root, field);
   const road = root.getObjectByName('roads');
   road.geometry = drapePavement(road.geometry, road.matrixWorld, [field]) ?? road.geometry;

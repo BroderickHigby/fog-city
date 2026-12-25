@@ -78,8 +78,6 @@ function railMesh(geometry) {
   mesh.name = 'Flush Belt Railroad rails in concrete strips, Jefferson pale concrete bands'; mesh.receiveShadow = true;
   return mesh;
 }
-/** The drawn road's height over the terrain at the bike lane (m); its posts stand on it. */
-const ROAD_TOP_M = 0.155;
 /** White flexible delineators: 1.0 m post, two reflective bands, a white base plate (Pier 5 frame). */
 function postMesh(posts, ground) {
   const geo = new T.CylinderGeometry(0.05, 0.055, 1.0, 8, 4).translate(0, 0.5 + 0.03, 0);
@@ -95,7 +93,7 @@ function postMesh(posts, ground) {
   const merged = mergeTwo(geo, base);
   const mesh = new T.InstancedMesh(merged, new T.MeshStandardMaterial({ name: 'fc:delineator', vertexColors: true, roughness: 0.5 }), posts.length);
   const m = new T.Matrix4();
-  posts.forEach(({ x, z }, i) => mesh.setMatrixAt(i, m.makeTranslation(x, ground(x, z) + ROAD_TOP_M, z)));
+  posts.forEach(({ x, z }, i) => mesh.setMatrixAt(i, m.makeTranslation(x, ground(x, z) + 0.265, z)));
   mesh.name = 'Embarcadero bike lane delineators'; mesh.castShadow = true;
   mesh.computeBoundingSphere();
   return mesh;

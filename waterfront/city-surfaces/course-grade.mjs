@@ -25,7 +25,6 @@
 // courseGradeAt, so larger ones do too), and kerbs, paint and props read the same ground, so what the
 // car drives on and what is drawn stay one surface.
 import { meshGroundHeight, groundWater } from '../../src/sim/world.ts';
-import { levelSource } from '../road-level/index.mjs';
 
 export const GRADE = Object.freeze({
   /** Route metres graded (the race course, 24 to 5,977, with a margin). */
@@ -203,8 +202,7 @@ export function gradeCourse(world, route, options = {}) {
   const skip = options.append ? new Set(graded.keys()) : null;
   for (const tile of world.tiles) {
     const g = tile.ground;
-    // (level streets are smooth from curb to curb already, and the shaped jumps are baked into them: road-level/)
-    if (!g || levelSource(g)) continue;
+    if (!g) continue;
     const c = g.cellSizeM, gx1 = g.x0 + (g.nx - 1) * c, gz1 = g.z0 + (g.nz - 1) * c;
     if (bx1 < g.x0 || bx0 > gx1 || bz1 < g.z0 || bz0 > gz1) continue;
     const ix0 = Math.max(0, Math.floor((bx0 - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((bx1 - g.x0) / c));
@@ -245,8 +243,8 @@ export function gradeCourse(world, route, options = {}) {
     }
   }
   const undo = [];
-  if (!options.append) forgetGrades();
-  for (const [key, value] of decided) if (value !== null) keepGrade(key, value);
+  if (!options.append) graded.clear();
+  for (const [key, value] of decided) if (value !== null) graded.set(key, value);
   let maxRaise = 0, maxDrop = 0;
   for (const [g, k, value] of writes) {
     const before = g.heights[k];
@@ -262,23 +260,14 @@ export function gradeCourse(world, route, options = {}) {
 // values (city.js authoredHeight), so a sample moved further than the drawn-ground conform follows
 // (city/terrain.js CONFORM_FULL_M) is still drawn where the car drives.
 const graded = new Map();
-// The same by number, x then z: courseGradeAt is asked for every lattice sample of a tile while the player drives.
-const gradedColumns = new Map();
-function keepGrade(key, value) {
-  graded.set(key, value);
-  const comma = key.indexOf(','), x = Number(key.slice(0, comma));
-  if (!gradedColumns.has(x)) gradedColumns.set(x, new Map());
-  gradedColumns.get(x).set(Number(key.slice(comma + 1)), value);
-}
-function forgetGrades() { graded.clear(); gradedColumns.clear(); }
 /** The course grade at a lattice sample (x, z) of the drawn ground, or `height` where it grades nothing. */
 export function courseGradeAt(x, z, height) {
-  return gradedColumns.get(x)?.get(z) ?? height;
+  return graded.get(x + ',' + z) ?? height;
 }
 
 /** Put back the lattice samples gradeCourse changed (before/after comparisons). */
 export function ungradeCourse(result) {
-  forgetGrades();
+  graded.clear();
   for (let i = result.undo.length - 1; i >= 0; i--) { const [g, k, before] = result.undo[i]; g.heights[k] = before; }
   return result.undo.length;
 }

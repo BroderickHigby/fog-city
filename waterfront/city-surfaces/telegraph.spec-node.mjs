@@ -8,16 +8,13 @@ import { heightOnField, meshGroundHeight, surfaceHeight } from '../../src/sim/wo
 import { coitPoint, STATUE } from '../coit-park/stair.mjs';
 import { TOWER } from '../coit-park/plaza.js';
 import { arcLengths, pointAt } from '../marine-drive/corridor.mjs';
-import { levelTile } from '../road-level/index.mjs';
 import { prepareWorld } from '../world.mjs';
 import { gradeTelegraphTile } from './telegraph.mjs';
 import { prepareTelegraphMesh } from './telegraph-render.js';
 
 const read = name => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
 const raw = JSON.parse(read('t-3_-2.collider.json'));
-const graded = gradeTelegraphTile(raw);
-// (the ground of the game: the streets around the hill are laid level on it, and its own two banks stay as graded)
-const tile = levelTile(graded, raw.ground);
+const tile = gradeTelegraphTile(raw);
 const { world, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
 const ground = (x, z) => meshGroundHeight(world, x, z);
 const survey = (x, z) => heightOnField(raw.ground, x, z);
@@ -47,7 +44,7 @@ test('Telegraph Hill keeps a continuous downhill grade with level parking on bot
 });
 
 test('the tower, stairs, statue, adjoining streets and tile boundary keep their original heights', () => {
-  assert.equal(gradeTelegraphTile(graded), graded);
+  assert.equal(gradeTelegraphTile(tile), tile);
   const untouched = { ...raw, tileId: 't-2_-2' };
   assert.equal(gradeTelegraphTile(untouched), untouched);
   const anchors = [TOWER, coitPoint(.8, 26.4), coitPoint(.8, 10.75), [STATUE.x, STATUE.z], east(0), west(131)];
@@ -55,15 +52,10 @@ test('the tower, stairs, statue, adjoining streets and tile boundary keep their 
     const at = street(id);
     for (let s = 0; s < 95; s += 2) if (at(s)[0] < -1000) anchors.push(at(s));
   }
-  const own = (x, z) => heightOnField(graded.ground, x, z), [streets, places] = [anchors.slice(4), anchors.slice(0, 4)];
-  for (const [x, z] of anchors) assert.ok(Math.abs(own(x, z) - survey(x, z)) < .001, x + ', ' + z);
-  for (const [x, z] of places) assert.ok(Math.abs(ground(x, z) - survey(x, z)) < .001, x + ', ' + z);
-  // (the adjoining streets are laid level from curb to curb and stay on their hill)
-  // (Filbert St past z -697 fell 6 m in 12 m in the survey, which no street does: it is cut there)
-  for (const [x, z] of streets) if (z < -698) assert.ok(Math.abs(ground(x, z) - survey(x, z)) < 1, x + ', ' + z);
-  for (let d = 0; d <= 500; d += graded.ground.cellSizeM) {
+  for (const [x, z] of anchors) assert.ok(Math.abs(ground(x, z) - survey(x, z)) < .001, x + ', ' + z);
+  for (let d = 0; d <= 500; d += tile.ground.cellSizeM) {
     for (const [x, z] of [[-1500 + d, -1000], [-1500 + d, -500], [-1500, -1000 + d], [-1000, -1000 + d]]) {
-      assert.equal(heightOnField(graded.ground, x, z), survey(x, z));
+      assert.equal(heightOnField(tile.ground, x, z), survey(x, z));
     }
   }
 });

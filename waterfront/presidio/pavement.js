@@ -71,7 +71,7 @@ function clipRuns(pts, box) {
 }
 
 const fieldAt = (fields, x, z) => fields.find((g) => x >= g.x0 && z >= g.z0 && x <= g.x0 + (g.nx - 1) * g.cellSizeM && z <= g.z0 + (g.nz - 1) * g.cellSizeM);
-export function groundAt(fields, x, z) {
+function groundAt(fields, x, z) {
   const g = fieldAt(fields, x, z);
   return g ? heightOnField(g, x, z) : null;
 }
@@ -129,8 +129,7 @@ export function ribbonCoordinates(points, half, x, z) {
   return { s: best.s, u: best.u, beyond: Math.abs(best.u - 0.5) * 2 * half - half };
 }
 
-/** Is a baked corner on the ribbon of half width `half` along `points`, with that ribbon's own u and s? */
-export function onOldRibbon(points, half, x, z, u, s) {
+function onOldRibbon(points, half, x, z, u, s) {
   const c = ribbonCoordinates(points, half, x, z);
   return !!c && c.beyond <= KERB_TOL && Math.abs(c.s - s) <= S_TOL && Math.abs(c.u - u) <= U_TOL;
 }
@@ -140,21 +139,23 @@ export function oldMasonEdge(corners) {
   return CORRECTED_EDGES.find((id) => corners.every((c) => onOldRibbon(DATASF_BEFORE[id].points, MASON_WIDTH_M / 2, c.x, c.z, c.u, c.s))) ?? null;
 }
 
-export const tileBox = (id) => {
+const tileBox = (id) => {
   const m = /^(?:tile:)?t(-?\d+)_(-?\d+)$/.exec(id ?? '');
   return m ? [Number(m[1]) * TILE_M, Number(m[2]) * TILE_M, (Number(m[1]) + 1) * TILE_M, (Number(m[2]) + 1) * TILE_M] : null;
 };
 
 /**
- * Replace baked ribbons in one road geometry in place (world transform `matrixWorld`): a triangle whose
- * corners (world {x, z, u, s}) `isOld` accepts goes, and `ribbons()` (triangles as ribbonTriangles gives
- * them) comes in, draped on `fields` exactly as the streamer drapes the baked ones.
+ * Correct one road geometry in place (world transform `matrixWorld`, the tile box `box`).
  * Returns {removed, added} triangle counts; {removed: 0, added: 0} leaves it untouched.
  */
-export function replaceRibbons(geometry, matrixWorld, fields, isOld, ribbons) {
+export function correctRoadGeometry(geometry, matrixWorld, box, fields) {
   const pos = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
   const none = { removed: 0, added: 0 };
+  // Once only: the new c19523000 ribbon starts on the old one's line, so a second pass would match it.
+  if (geometry.userData.presidioMason) return none;
   if (!pos || !uv || geometry.groups.length || Object.keys(geometry.morphAttributes).length) return none;
+  // Without the ground under the corrected line the new ribbon has no height: leave the tile as shipped.
+  if (masonCorrection().line.some(([x, z]) => groundAt(fields, x, z) === null)) return none;
   const index = geometry.getIndex();
   const start = geometry.drawRange.start, end = Math.min(index?.count ?? pos.count, start + geometry.drawRange.count);
   const v = new THREE.Vector3(), keep = [], sample = { color: null };
@@ -162,11 +163,13 @@ export function replaceRibbons(geometry, matrixWorld, fields, isOld, ribbons) {
   for (let t = start; t + 2 < end; t += 3) {
     const ids = [0, 1, 2].map((k) => (index ? index.getX(t + k) : t + k));
     const corners = ids.map((i) => { v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld); return { x: v.x, z: v.z, u: uv.getX(i), s: uv.getY(i) }; });
-    if (isOld(corners)) { removed++; sample.color ??= ids[0]; continue; }
+    if (oldMasonEdge(corners)) { removed++; sample.color ??= ids[0]; continue; }
     keep.push(ids);
   }
   if (!removed) return none;
-  const tris = ribbons();
+  // The corrected ribbons, draped exactly as the streamer drapes the baked ones.
+  const fix = masonCorrection(), tris = [];
+  for (const id of CORRECTED_EDGES) tris.push(...ribbonTriangles(fix.points[id], MASON_WIDTH_M, box, fields));
   const fresh = new THREE.BufferGeometry();
   fresh.setAttribute('position', new THREE.Float32BufferAttribute(tris.flatMap((tri) => tri.flatMap((p) => [p.x, p.y, p.z])), 3));
   fresh.setAttribute('uv', new THREE.Float32BufferAttribute(tris.flatMap((tri) => tri.flatMap((p) => [p.u, p.s])), 2));
@@ -189,25 +192,12 @@ export function replaceRibbons(geometry, matrixWorld, fields, isOld, ribbons) {
   }
   geometry.setIndex(null);
   geometry.setDrawRange(0, Infinity);
+  geometry.userData.presidioMason = { removed, added: fp.count / 3 };
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   fresh.dispose();
   if (draped !== fresh) draped.dispose();
   return { removed, added: fp.count / 3 };
-}
-
-/** Correct the Mason St ribbon in one road geometry in place (tile box `box`); as replaceRibbons. */
-export function correctRoadGeometry(geometry, matrixWorld, box, fields) {
-  const none = { removed: 0, added: 0 };
-  // Once only: the new c19523000 ribbon starts on the old one's line, so a second pass would match it.
-  if (geometry.userData.presidioMason) return none;
-  const fix = masonCorrection();
-  // Without the ground under the corrected line the new ribbon has no height: leave the tile as shipped.
-  if (fix.line.some(([x, z]) => groundAt(fields, x, z) === null)) return none;
-  const out = replaceRibbons(geometry, matrixWorld, fields, oldMasonEdge,
-    () => CORRECTED_EDGES.flatMap((id) => ribbonTriangles(fix.points[id], MASON_WIDTH_M, box, fields)));
-  if (out.removed) geometry.userData.presidioMason = out;
-  return out;
 }
 
 /**

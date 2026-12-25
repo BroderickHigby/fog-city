@@ -1,7 +1,7 @@
 // Placement and behaviour rules of park-life: node --test waterfront/park-life/park-life.spec-node.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BACK_OFF_M, BACK_STEP, backOff } from './react.mjs';
+import { BACK_OFF_M, BACK_STEP, backOff, playerSpot } from './react.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { VENUES, placeGroups, PLAN, spotProblem, obstacleProblem, liveCaps, POSTCARD_VIEW, BANDSHELL, STAGE, concourseObstacles } from './places.mjs';
 import { inflateSync } from 'node:zlib';
@@ -474,6 +474,8 @@ test('friends in a photograph: no two take the same pose, stand level or move to
     const arms = five.map((q) => JSON.stringify([q.pose.handL, q.pose.handR].map((h) => (h?.c ?? h)?.map((v) => +v.toFixed(1)))));
     assert.equal(new Set(arms).size, 5, 'five different arms at ' + t);
     assert.ok(Math.max(...five.map((q) => q.z)) - Math.min(...five.map((q) => q.z)) > 0.6, 'two rows');
+    const p = ACTIVITIES['tourist-photo'].frame(g, t, ms).members[5];
+    assert.ok(Math.sin(p.heading) * -p.x + Math.cos(p.heading) * p.z > 0.9 * Math.hypot(p.x, p.z), 'the photographer looks at them');
   }
 });
 
@@ -486,6 +488,25 @@ test('a car on the lawn: people back away until it has its room, and come back w
   assert.ok(fastest <= BACK_STEP + 1e-6);
   for (let i = 0; i < 60 * 8; i++) at = backOff(m, 2, 0, null, dt, pose);
   assert.ok(Math.hypot(at.x - 2, at.z) < 0.02); assert.equal(m.back, null);
+});
+
+test('a car on the lawn: who sits or lies there does not slide away over the grass', () => {
+  for (const pose of [{ seated: true }, { ground: true }, { hipY: 0.15 }]) {
+    const m = {}; let at;
+    for (let i = 0; i < 120; i++) at = backOff(m, 2, 0, { x: 0, z: 0 }, 1 / 60, pose);
+    assert.deepEqual([at.x, at.z], [2, 0]);
+  }
+});
+
+test('on foot far from the own car it is the player that people step aside for, not the car', () => {
+  const car = { x: 500, z: 0 }, player = { x: 3, z: 4 };
+  assert.equal(playerSpot({ car, player, onFoot: true }), player);
+  assert.equal(playerSpot({ car, player: null, onFoot: false }), car);
+});
+
+test('friends who sit on the ground count as seated, the one who tells the story does not', () => {
+  const g = groups.find((q) => q.activity === 'steps-friends'), ms = castGroup(g);
+  for (const t of [3, 9.5]) assert.deepEqual(ACTIVITIES['steps-friends'].frame(g, t, ms).members.map((q) => !!q.pose.seated), [false, true, true, true, true]);
 });
 
 test('the car-free park road: everybody keeps to the asphalt, moves smoothly, and nobody rides into the next', () => {

@@ -17,6 +17,7 @@ import { fcUniforms } from '../../src/render/materials.ts';
 import { conifersSteps, squareTrunkRadius } from './conifers.js';
 import { cullInstances } from '../../src/render/pass-cull.ts';
 import { runSteps } from '../air-perf/steps.mjs';
+import { knockedMatrix } from '../knockables/pose.js';
 
 const GROUND_URL = new URL('./park-ground.webp', import.meta.url).href;
 const CLASSES_URL = new URL('./park-classes.png', import.meta.url).href;
@@ -458,13 +459,19 @@ function edges(m, terrain, ground, classAt) {
 }
 
 /** Benches, bins and lamps placed by park-plan's path-edge rule. */
-function furniture(group, m, terrain, survey, classes, shadows, passCull = null) {
+function furniture(group, m, terrain, survey, classes, shadows, passCull = null, knocks = null, movers = []) {
   const lamps = pathEdgeSites(survey, classes, { spacing: 30, offset: 0.6, max: 26 });
   for (const l of lamps) parkLamp(m, l.x, terrain(l.x, l.z) - 0.05, l.z);
   const benches = pathEdgeSites(survey, classes, { spacing: 17, offset: 0.9, avoid: lamps, max: 22 });
   // Two benches on the east lawn's top path, facing the row and the skyline.
   const loader = new GLTFLoader(), o = new T.Object3D();
-  const place = (url, sites, turn) => loader.load(CITY_ASSET_ROOT + url, (gltf) => {
+  // A car knocks the benches and bins over, as on the streets (knockables/knocks.mjs).
+  const stand = (kind, sites, turn) => {
+    const items = sites.map((s, i) => ({ key: 'alamo:' + kind + i, kind, x: s.x, y: terrain(s.x, s.z), z: s.z, yaw: turn(s) }));
+    knocks?.add({ near: (p, reach) => items.filter((it) => Math.abs(it.x - p.x) < reach + 1 && Math.abs(it.z - p.z) < reach + 1) });
+    return items;
+  };
+  const place = (url, sites, turn, items) => loader.load(CITY_ASSET_ROOT + url, (gltf) => {
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((mesh) => {
       if (!mesh.isMesh) return;
@@ -474,6 +481,15 @@ function furniture(group, m, terrain, survey, classes, shadows, passCull = null)
         o.position.set(s.x, terrain(s.x, s.z) - 0.02, s.z); o.rotation.set(0, turn(s), 0); o.scale.setScalar(1); o.updateMatrix();
         o.matrix.multiply(mesh.matrixWorld); inst.setMatrixAt(i, o.matrix);
       });
+      // (where a car has sent them)
+      movers.push(() => {
+        let moved = false;
+        items.forEach((it, i) => {
+          const pose = knocks?.pose(it.key);
+          if (pose) { inst.setMatrixAt(i, knockedMatrix(pose, o.matrix).multiply(mesh.matrixWorld)); moved = true; }
+        });
+        if (moved) { inst.instanceMatrix.needsUpdate = true; inst.computeBoundingSphere(); }
+      });
       inst.castShadow = shadows && !/contact/i.test(mesh.name); inst.receiveShadow = true; inst.computeBoundingSphere();
       group.add(inst);
       if (passCull) cullInstances(inst, passCull);
@@ -481,13 +497,16 @@ function furniture(group, m, terrain, survey, classes, shadows, passCull = null)
   }, undefined, (e) => console.warn('[alamo-square]', url, e?.message ?? e));
   if (typeof document !== 'undefined') {
     // The bench model's seat faces +z: turn it to face the path.
-    place('models/street/bench-city.glb', benches, (s) => Math.atan2(s.toPath[0], s.toPath[1]));
-    place('models/street/litter-bin_lod1.glb', benches.filter((_, i) => i % 3 === 0).map((s) => ({ ...s, x: s.x + s.toPath[1] * 1.4, z: s.z - s.toPath[0] * 1.4 })), () => 0);
+    const toPath = (s) => Math.atan2(s.toPath[0], s.toPath[1]);
+    place('models/street/bench-city.glb', benches, toPath, stand('bench-city', benches, toPath));
+    const bins = benches.filter((_, i) => i % 3 === 0).map((s) => ({ ...s, x: s.x + s.toPath[1] * 1.4, z: s.z - s.toPath[0] * 1.4 })), upright = () => 0;
+    place('models/street/litter-bin_lod1.glb', bins, upright, stand('litter-bin', bins, upright));
   }
   return { lamps: lamps.length, benches: benches.length };
 }
 
-export function* parkSteps(materials, terrain, ground, { shadows = true, quality = 'high', renderer = null, passCull = null, clearTreeSite } = {}) {
+export function* parkSteps(materials, terrain, ground, { shadows = true, quality = 'high', renderer = null, passCull = null, clearTreeSite, knocks = null } = {}) {
+  const movers = [];
   const object = new T.Group();
   object.name = 'Alamo Square park';
   const groundMesh = createGround(terrain, renderer);
@@ -523,7 +542,7 @@ export function* parkSteps(materials, terrain, ground, { shadows = true, quality
   let stats = { walls: 0, steps: 0, lamps: 0, benches: 0, triangles: 0 };
   const finish = () => {
     const e = edges(m, terrain, ground, classAt);
-    const f = classes ? furniture(built, m, terrain, survey, classes, shadows, passCull) : { lamps: 0, benches: 0 };
+    const f = classes ? furniture(built, m, terrain, survey, classes, shadows, passCull, knocks, movers) : { lamps: 0, benches: 0 };
     stats = { ...e, ...f, triangles: buildMeshes(built, m, materials, 'Alamo Square park', { shadows }) };
     const fm = fence.mesh(); if (fm) built.add(fm);
   };
@@ -550,6 +569,7 @@ export function* parkSteps(materials, terrain, ground, { shadows = true, quality
   object.add(probe);
   return {
     object,
+    moved() { for (const move of movers) move(); },
     info: () => ({ ...stats, ...trees.info(), night: fcUniforms.fcNight.value }),
     dispose() { groundMesh.material.map?.dispose(); groundMesh.material.dispose(); },
   };

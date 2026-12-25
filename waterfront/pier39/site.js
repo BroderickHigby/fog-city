@@ -51,12 +51,7 @@ function entrancePaving(group, ground) {
 }
 
 // The beds trimmed to the road ribbons, with a kerb on each cut (beds.mjs, street repair row 16).
-const plantedBeds=TRIM_BEDS_TO_LANES?trimmedBeds.grass:grounds.grass,BED_LIFT=.21;
-/** (x, z) => the top of the planted bed drawn there, or null: some of the city's trees stand in one. */
-export function plantedBedTop(ground){
-  const beds=plantedBeds.map(ring=>({ring,x0:Math.min(...ring.map(p=>p[0])),x1:Math.max(...ring.map(p=>p[0])),z0:Math.min(...ring.map(p=>p[1])),z1:Math.max(...ring.map(p=>p[1]))}));
-  return (x,z)=>beds.some(b=>x>=b.x0&&x<=b.x1&&z>=b.z0&&z<=b.z1&&pointInRing(x,z,b.ring))?ground(x,z)+BED_LIFT:null;
-}
+const plantedBeds=TRIM_BEDS_TO_LANES?trimmedBeds.grass:grounds.grass;
 function islandKerbs(group,ground){
   if(!TRIM_BEDS_TO_LANES)return;
   const kit=new Builder(),concrete=rgb('#b9b5ab'),{width,bottom,top}=ISLAND_KERB;
@@ -75,7 +70,7 @@ function islandKerbs(group,ground){
 
 function lawns(group,ground,groundCover){
   const kit=new Builder();
-  for(const ring of plantedBeds)kit.drape(ring,ground,BED_LIFT,[1,1,1],5);
+  for(const ring of plantedBeds)kit.drape(ring,ground,.21,[1,1,1],5);
   islandKerbs(group,ground);
   const g=kit.geometry();
   const p=g.attributes.position,uv=[];
@@ -87,7 +82,7 @@ function lawns(group,ground,groundCover){
     new T.TextureLoader().load(new URL('./west-park.webp',import.meta.url).href, texture=>{
       texture.colorSpace=T.SRGBColorSpace;
       texture.anisotropy=4;mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;
-      plantedBeds.forEach((ring,i)=>groundCover?.addPlantedBed('west-park-'+i,ring,(x,z)=>ground(x,z)+BED_LIFT,texture.image,grounds.crop,[.02,.052]));
+      plantedBeds.forEach((ring,i)=>groundCover?.addPlantedBed('west-park-'+i,ring,(x,z)=>ground(x,z)+.21,texture.image,grounds.crop,[.02,.052]));
     });
   }
   const mesh=new T.Mesh(g,mat);

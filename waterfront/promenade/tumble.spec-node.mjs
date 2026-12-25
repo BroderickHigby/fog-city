@@ -136,6 +136,27 @@ test('the car stops on the place of a person who was knocked over: they wait bes
   assert.equal(s.w.fall, null);
 });
 
+test('the car stops on top of a person who lies there: they crawl out beside it and stand within nine seconds', () => {
+  for (const speed of [5, 13, 36]) for (const [ahead, across] of [[-1.6, -.7], [0, -.1], [1.2, .5]]) {
+    const s = scene(speed, .2, .2), tag = [speed, ahead, across].join(' ');
+    let from = null, up = null, inside = 0, i = 0, last = null, jump = 0, stood = false;
+    s.run(14, () => {
+      // (the car comes back and stands there, its middle this far from them)
+      if (!stood && s.w.fall?.phase === 'lie') { stood = true; s.car.x = s.w.x - s.f[0] * ahead + s.f[1] * across; s.car.z = s.w.z - s.f[1] * ahead - s.f[0] * across; }
+      return stood ? 0 : speed;
+    }, () => {
+      i++; finite(s.w);
+      const f = s.w.fall;
+      if (f && !/mood|back|wait/.test(f.phase)) from ??= i; else if (from !== null) up ??= i;
+      if (f?.phase === 'up' && f.t > .8 && clearOfCar(s.w, s.car) < .1) inside++;
+      if (f?.phase === 'lie' && last) jump = Math.max(jump, Math.hypot(s.w.x - last[0], s.w.z - last[1]) / DT);
+      last = f?.phase === 'lie' && f.t > .6 ? [s.w.x, s.w.z] : null;
+    });
+    assert.ok(stood && up !== null && (up - from) * DT <= 9, 'on their feet: ' + tag + ' ' + ((up ?? Infinity) - from) * DT);
+    assert.equal(inside, 0, 'nobody stands up through the car: ' + tag); assert.ok(jump < 3, 'crawls, does not jump: ' + tag + ' ' + jump.toFixed(1));
+  }
+});
+
 test('stand-ins: a rider who is made anew each tick keeps the tumble', () => {
   const keep = createStandIns(), at = (x) => [{ id: 7, x, z: 0, heading: 0, visible: true }];
   const [w] = keep(at(0)); assert.ok(w.knockable);

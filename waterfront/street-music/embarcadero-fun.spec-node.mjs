@@ -16,7 +16,8 @@ import { STYLES, bandsOf, createLiveMix, createStartle } from './bands.mjs';
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), json = (f) => JSON.parse(read(f));
 const { route, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
 const FROM = 50, PIER_39 = 2280, SEEN_M = 45, DT = 1 / 60;
-const acts = placeGroups().filter((g) => g.act), bands = bandsOf(acts);
+// (the people who fool around, silly.mjs, have their own tests)
+const acts = placeGroups().filter((g) => g.act && !g.silly), bands = bandsOf(acts);
 /** The drive at a steady speed (m/s): calls each(t, s, point) 60 times a second. */
 function drive(speed, each) {
   for (let i = 0, s = FROM; s < PIER_39; i++, s += speed * DT) { const p = pathPoint(route.path, s); each(i * DT, s, { x: p.x, z: p.z, fx: p.tx, fz: p.tz }); }

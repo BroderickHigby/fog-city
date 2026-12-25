@@ -12,6 +12,8 @@ import { buildCourse, COURSES, courseCells, coursesByDistance, START_COURSES } f
 import { otherStreets } from '../city-surfaces/course-grade.mjs';
 import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
 import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
+import { gridSlots } from './field.mjs';
+import { clearKeepOut, raceKeepOut } from './race-traffic.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { makeCurbs } from '../curbs.mjs';
 import { prepareStreetDetail } from '../world.mjs';
@@ -131,6 +133,21 @@ test('the iconic courses (2026-12-15) run their landmark streets, each with its 
   let crooked = Infinity;
   for (let s = lombard.start; s < lombard.start + lombard.lapLength; s += 2) { const p = lombard.route.at(s); crooked = Math.min(crooked, Math.hypot(p.x + 2282, p.z + 721)); }
   assert.ok(crooked < 12, 'the loop turns at Lombard St and Hyde St: ' + crooked.toFixed(1) + ' m');
+});
+
+test('every course of the list and of a game\'s start takes its parked cars away for a duel, for eight cars online and for the big field', () => {
+  // (2026-12-25, the live game: a duel or an online race on Market Street stopped it with an error. The course's own point at a
+  // curb corner had the name of the stretches that are kept free of standing cars)
+  const starts = START_COURSES.map((def) => (def.sameRoad ? { ...byId('coit'), ...def, route: byId('coit').route } : buildCourse(roads, def)));
+  for (const course of [...courses, ...starts]) {
+    for (const cars of [2, 8, 24]) {
+      const zones = raceKeepOut(course, gridSlots(course, cars), cars > 8);
+      assert.ok(zones.length && zones.every((k) => [k.x, k.z, k.r].every(Number.isFinite) && k.r > 1), `${course.id} with ${cars} cars`);
+    }
+    assert.ok((course.clear ?? []).every(([from, to]) => from < to && course.start + to < course.finish), course.id + ': its stretches lie on it');
+  }
+  // (Lombard St's hilltop is the one that names one)
+  assert.ok(clearKeepOut(byId('lombard')).length > 3);
 });
 
 test('rolling back before a sharp bend resets the search window without skipping a gate', () => {

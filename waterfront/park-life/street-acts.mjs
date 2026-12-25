@@ -168,7 +168,7 @@ export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face 
         if (m.role === 'teller') { const w = Math.sin(t * 2.2); return void out.push({ x: 0, z: 0, heading: Math.PI + 0.3 * Math.sin(t * 0.4), pose: { ...stand(d), handL: side(-1, 0.1 + 0.05 * big + 0.05 * w, -0.1 + 0.5 * big, -0.32), handR: side(1, 0.1 + 0.05 * big - 0.05 * w, -0.1 + 0.5 * big, -0.32), mouth: 0.4 + 0.3 * Math.abs(w) } }); }
         const a = -0.9 + m.slot * 0.6, x = Math.sin(a) * 1.7, z = Math.cos(a) * 1.7;
         const pose = u > 8 && u < 11 ? laugh(d, t + i, sit(d, 'cross'), { k: pulse(u, 8, 11, 0.5) }) : sit(d, 'cross');
-        out.push({ x, z, heading: face(x, z, 0, 0), pose });
+        out.push({ x, z, heading: face(x, z, 0, 0), pose: { ...pose, seated: true } });
         props.push({ type: 'cup', x: x * 0.8 + 0.2, y: 0.055, z: z * 0.8 });
       });
       return { members: out, props };

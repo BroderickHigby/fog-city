@@ -1,0 +1,212 @@
+{
+ "Bayview Hunters Point": {
+  "width": 6.055,
+  "cap": 0.688,
+  "small": 0.553
+ },
+ "Bernal Heights": {
+  "width": 5.205,
+  "cap": 0.656,
+  "small": 0.452
+ },
+ "Castro/Upper Market": {
+  "width": 5.66,
+  "cap": 0.698,
+  "small": 0.53
+ },
+ "Chinatown": {
+  "width": 3.046,
+  "cap": 0.785,
+  "small": 0.554
+ },
+ "Excelsior": {
+  "width": 5.541,
+  "cap": 0.7,
+  "small": 0.534
+ },
+ "Financial District/South Beach": {
+  "width": 10.214,
+  "cap": 0.709,
+  "small": 0.61
+ },
+ "Glen Park": {
+  "width": 4.068,
+  "cap": 0.764,
+  "small": 0.508
+ },
+ "Golden Gate Park": {
+  "width": 8.5,
+  "cap": 0.719,
+  "small": 0.488
+ },
+ "Haight Ashbury": {
+  "width": 6.976,
+  "cap": 0.714,
+  "small": 0.62
+ },
+ "Hayes Valley": {
+  "width": 5.376,
+  "cap": 0.7,
+  "small": 0.504
+ },
+ "Inner Richmond": {
+  "width": 8.124,
+  "cap": 0.688,
+  "small": 0.536
+ },
+ "Inner Sunset": {
+  "width": 5.862,
+  "cap": 0.692,
+  "small": 0.53
+ },
+ "Japantown": {
+  "width": 5.673,
+  "cap": 0.791,
+  "small": 0.585
+ },
+ "Lakeshore": {
+  "width": 4.4,
+  "cap": 0.761,
+  "small": 0.505
+ },
+ "Lincoln Park": {
+  "width": 4.936,
+  "cap": 0.66,
+  "small": 0.449
+ },
+ "Lone Mountain/USF": {
+  "width": 8.593,
+  "cap": 0.75,
+  "small": 0.65
+ },
+ "Marina": {
+  "width": 5.972,
+  "cap": 0.701,
+  "small": 0.569
+ },
+ "McLaren Park": {
+  "width": 5.118,
+  "cap": 0.713,
+  "small": 0.512
+ },
+ "Mission": {
+  "width": 5.408,
+  "cap": 0.778,
+  "small": 0.557
+ },
+ "Mission Bay": {
+  "width": 6.649,
+  "cap": 0.72,
+  "small": 0.634
+ },
+ "Nob Hill": {
+  "width": 3.241,
+  "cap": 0.709,
+  "small": 0.419
+ },
+ "Noe Valley": {
+  "width": 3.236,
+  "cap": 0.657,
+  "small": 0.357
+ },
+ "North Beach": {
+  "width": 5.724,
+  "cap": 0.769,
+  "small": 0.384
+ },
+ "Oceanview/Merced/Ingleside": {
+  "width": 4.234,
+  "cap": 0.635,
+  "small": 0.481
+ },
+ "Outer Mission": {
+  "width": 8.61,
+  "cap": 0.728,
+  "small": 0.722
+ },
+ "Outer Richmond": {
+  "width": 9.408,
+  "cap": 0.512,
+  "small": 0.506
+ },
+ "Pacific Heights": {
+  "width": 5.553,
+  "cap": 0.81,
+  "small": 0.41
+ },
+ "Portola": {
+  "width": 2.445,
+  "cap": 0.731,
+  "small": 0.412
+ },
+ "Potrero Hill": {
+  "width": 5.804,
+  "cap": 0.72,
+  "small": 0.595
+ },
+ "Presidio": {
+  "width": 6.784,
+  "cap": 0.648,
+  "small": 0.576
+ },
+ "Presidio Heights": {
+  "width": 6.295,
+  "cap": 0.735,
+  "small": 0.399
+ },
+ "Russian Hill": {
+  "width": 5.337,
+  "cap": 0.819,
+  "small": 0.558
+ },
+ "Seacliff": {
+  "width": 3.576,
+  "cap": 0.649,
+  "small": 0.462
+ },
+ "South of Market": {
+  "width": 4.0,
+  "cap": 1.0,
+  "small": 0.75
+ },
+ "Sunset/Parkside": {
+  "width": 5.371,
+  "cap": 0.717,
+  "small": 0.48
+ },
+ "Ocean Beach": {
+  "width": 6.737,
+  "cap": 0.641,
+  "small": 0.51
+ },
+ "Tenderloin": {
+  "width": 6.571,
+  "cap": 0.68,
+  "small": 0.536
+ },
+ "Treasure Island": {
+  "width": 8.004,
+  "cap": 0.735,
+  "small": 0.532
+ },
+ "Twin Peaks": {
+  "width": 6.314,
+  "cap": 0.7,
+  "small": 0.565
+ },
+ "Visitacion Valley": {
+  "width": 8.677,
+  "cap": 0.757,
+  "small": 0.655
+ },
+ "West of Twin Peaks": {
+  "width": 4.732,
+  "cap": 0.726,
+  "small": 0.469
+ },
+ "Western Addition": {
+  "width": 5.885,
+  "cap": 0.696,
+  "small": 0.515
+ }
+}

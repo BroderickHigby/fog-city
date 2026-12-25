@@ -54,7 +54,7 @@ function lineGap(list, x, z) {
   return best;
 }
 const P = (p) => (Array.isArray(p) ? (p.length === 2 ? [p[0], 0, p[1]] : p) : [p.x, 0, p.z]);
-const others = placeGroups(PLAN.filter((p) => !p.act || p.town)).filter((g) => !g.path);
+const others = placeGroups(PLAN.filter((p) => (!p.act || p.town) && !p.silly)).filter((g) => !g.path);
 const out = [], frames = { 1: makeFrame(route, 20, 6990, 1), '-1': makeFrame(route, 20, 6990, -1) };
 
 function open(x, z, r, apart = 2) {

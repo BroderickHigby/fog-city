@@ -2,7 +2,7 @@
 // Bay FM"): each band's own loop plays where it stands, louder as the player comes near, and Bay FM steps back for it.
 // bands.mjs says how loud; this file loads and plays. A tune is downloaded when its band is first 220 m away, never at
 // the start, and never on phones (they have no street acts).
-import { createLiveMix, createStartle, bandsOf } from './bands.mjs';
+import { createLiveMix, createStartle, bandsOf, STYLES } from './bands.mjs';
 import { STREET_MUSIC_LEVEL, LINE_DUCK } from '../mix.mjs';
 import lengths from './lengths.json';
 import brass from '../assets/street-music/brass.mp3?url';
@@ -82,7 +82,7 @@ export function createStreetMusic({ ctx, bus, giveWay = () => {} }) {
      */
     frame({ listener, mover = null, life, on = true, line = false, dt }) {
       clock += dt;
-      if (life && (groups !== life.groups || count !== life.groups.length)) { groups = life.groups; count = groups.length; bands = bandsOf(groups); acts = groups.filter((g) => g.act); }
+      if (life && (groups !== life.groups || count !== life.groups.length)) { groups = life.groups; count = groups.length; bands = bandsOf(groups); acts = groups.filter((g) => g.act && (g.activity in STYLES || g.activity === 'balloon-seller')); }
       const awake = on && ctx.state === 'running';
       const at = { x: mover?.x ?? listener.x, z: mover?.z ?? listener.z };
       const heard = last = mix.step({ ...at, fx: listener.fx, fz: listener.fz, bands: awake ? bands : [], dt });

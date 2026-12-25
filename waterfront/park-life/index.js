@@ -20,21 +20,23 @@ import { passCullFor } from '../../src/render/pass-cull.ts';
 import { solvePose, clamp, rand, hash32 } from './rig.mjs';
 import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
-import { backOff, reactTo, reactionPose, LOUD_S, LOUD_M } from './react.mjs';
+import { backOff, playerSpot, reactTo, reactionPose, LOUD_S, LOUD_M } from './react.mjs';
 import { Figures } from './figures.js';
 import { Props } from './props.js';
 import { figureHeadphones } from './headphones.js';
 import { AHEAD_M, CLOSE_M, createNearBodies, lookLike } from './near-bodies.js';
 import { createPanhandle } from '../panhandle/index.js';
 
-export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 240, ACT_NEAR_MAX = 5;
+export const LIVE_M = 520, WAKE_M = 900, NEAR_M = 26, NEAR_FAR_M = 60, SMALL_PROP_M = 120, ACT_NEAR_MAX = 5;
 /** At the wheel from this speed (m/s) on, real bodies are for those within NEAR_M: nobody sees more on the way past. The reach grows and shrinks by REACH_MPS. */
 export const REACH_FROM = 7, REACH_MPS = 25;
 export const bodyReach = (was, moving, dt) => { const to = moving ? NEAR_M : NEAR_FAR_M; return was + Math.max(-REACH_MPS * dt, Math.min(REACH_MPS * dt, to - was)); };
-/** The list of places is looked through every SCAN frames, for groups up to SCAN_M beyond their own distance. */
-const SCAN = 10, SCAN_M = 60;
-/** Groups farther away than this take every LAZY_EVERY-th frame only. */
-const LAZY_M = 62, LAZY_EVERY = 3;
+/** The list of places is looked through every SCAN frames (or 100 ft), for groups up to SCAN_M beyond their own distance. */
+const SCAN = 20, SCAN_M = 60;
+/** The soft shadow at their feet is less than a pixel tall from here on. */
+const SHADOW_M = 100;
+/** Groups farther away than this take every LAZY_EVERY-th frame only, and from FARTHER_M on every fifth. */
+const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;
 /** Things a hand closes around. */
 const HELD_UPRIGHT = new Set(['cup', 'cone', 'bottle']);
 const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
@@ -53,9 +55,14 @@ export function skinnedFirst(list, reach = NEAR_M, view = null) {
     .filter((e) => !e.g.act || acting++ < ACT_NEAR_MAX || e.dist < CLOSE_M);
 }
 
-/** People who do something on a sidewalk more than this far (m) behind the camera wait: nobody sees them. */
+/** Sidewalk groups that are out of the picture and more than this far (m) from the camera wait: nobody sees them. (The picture reaches 44 degrees to each side; here 65 and the size of the group.) */
 export const BEHIND_M = 40;
-export const behind = (g, view) => !!(g.act && view) && (g.x - view.x) * view.dx + (g.z - view.z) * view.dz < -BEHIND_M;
+const PICTURE_COS = 0.42;
+export function behind(g, view) {
+  if (!g.act || !view) return false;
+  const x = g.x - view.x, z = g.z - view.z, d = Math.hypot(x, z);
+  return d > BEHIND_M && x * view.dx + z * view.dz < d * PICTURE_COS - (g.radius ?? 0) - 6;
+}
 
 /** The one per-frame hook. */
 export function parkLife(scene, ground, dt, camera, state = {}) {
@@ -128,7 +135,7 @@ export function createParkLife(scene, ground) {
     const eye = camera.position;
     promenade = state.promenade ?? null; sidewalk = state.sidewalk ?? null;
     lamps.on = !!state.weather && !/^(clear|morning)$/.test(state.weather);
-    panhandle.update(eye, lamps.on, dt);
+    panhandle.update(eye, lamps.on, state.knocks);
     const over = Math.max(0, eye.y - 60) * 0.8, far2 = (g) => (g.x - eye.x) ** 2 + (g.z - eye.z) ** 2 + over * over;
     if (++scan.age >= SCAN || scan.size !== groups.length || (scan.x - eye.x) ** 2 + (scan.z - eye.z) ** 2 > (SCAN_M / 2) ** 2) {
       for (const g of scan.list) g.live = false;
@@ -151,7 +158,7 @@ export function createParkLife(scene, ground) {
     for (const g of scan.was) g.live = false;
     scan.was = live;
     figures.begin(); props.begin(); shadows.begin(); near.begin();
-    const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
+    const player = state.player ?? state.car, onFoot = !!state.onFoot, spot = playerSpot(state), sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
     let people = 0, creatures = 0;
     const drawList = [];
     standing = []; visitors = []; folks = [];
@@ -161,7 +168,7 @@ export function createParkLife(scene, ground) {
       if (g.stage && g.stageY == null) g.stageY = ground(BANDSHELL.x, BANDSHELL.z) + STAGE.top;
       if (!g.members) g.members = castGroup(g).map((m) => ({ ...m, look: lookLike(m), react: 0, wave: 0 }));
       // (far away: this frame shows them as the last one did)
-      if (!low && g.kept && g.d > LAZY_M && g.wasLive && !g.stage && (frame + g.id) % LAZY_EVERY && !g.members.some((m) => m.person?.fall)) {
+      if (!low && g.kept && g.d > LAZY_M && g.wasLive && !g.stage && (frame + g.id) % (g.d > FARTHER_M ? FARTHER_EVERY : LAZY_EVERY) && !g.members.some((m) => m.person?.fall)) {
         g.late = (g.late ?? 0) + dt;
         for (const e of g.kept.drawn) { e.wy = e.y0; drawList.push(e); } standing.push(...g.kept.standing); visitors.push(...g.kept.visitors);
         for (const w of g.kept.folks) folks.push(w);
@@ -220,7 +227,7 @@ export function createParkLife(scene, ground) {
             body = w.fall.points ?? upright(w, support(g, wx, wz));
             pose = { ground: true };
           } else { w.fall = null; w.x = wx; w.z = wz; w.heading = wh; w.y = support(g, wx, wz); }
-          if (Math.abs(wx - (state.car?.x ?? player?.x ?? 1e9)) < 70 && Math.abs(wz - (state.car?.z ?? player?.z ?? 1e9)) < 70 && !m.replaced) folks.push(w);
+          if (spot && Math.abs(wx - spot.x) < 70 && Math.abs(wz - spot.z) < 70 && !m.replaced) folks.push(w);
           else w.fall = null;
         }
         // What they ride or push goes where they go; a bike whose rider was thrown lies where it fell.
@@ -241,7 +248,7 @@ export function createParkLife(scene, ground) {
       dt = now;
     }
     // the nearest adults are skinned bodies; those farther on have their files fetched before the player is there
-    if (!low && frame % SCAN === 0) near.ahead(drawList.filter((e) => e.m.kind === 'adult' && e.dist < AHEAD_M).sort((a, b) => a.dist - b.dist));
+    if (!low && frame % 10 === 0) near.ahead(drawList.filter((e) => e.m.kind === 'adult' && e.dist < AHEAD_M).sort((a, b) => a.dist - b.dist));
     reach = bodyReach(reach, !onFoot && speed > REACH_FROM, dt);
     const nearSet = near.choose(skinnedFirst(drawList, low ? NEAR_M : reach, low ? null : view));
     const joints = new Map();
@@ -260,10 +267,16 @@ export function createParkLife(scene, ground) {
       const isNear = nearSet.has(e);
       joints.set(e.m, { j, e, near: isNear });
       if (isNear) e.wy += near.draw(e, j);
-      else figures.person([wx, wy, wz], wh, j, m.d, m.look);
+      else if (e.tape && e.g.late) figures.replay(e.tape);
+      else {
+        // (a group that will rest for some frames: its people's parts are kept as written)
+        const from = e.g.kept ? figures.marks() : null;
+        figures.person([wx, wy, wz], wh, j, m.d, m.look);
+        e.tape = from && (m.tape = figures.tape(m.tape));
+      }
       const flat = e.pose.ground;
       const tall = m.d.H / 1.72, [pitch, roll] = e.dist < NEAR_FAR_M ? slopeAt(e, wx, wz, wh) : LEVEL;
-      shadows.add(wx, e.gy + 0.02, wz, wh, (flat ? 0.75 : 0.55) * tall, (flat ? 1.6 : 0.5) * tall, pitch, roll);
+      if (e.dist < SHADOW_M) shadows.add(wx, e.gy + 0.02, wz, wh, (flat ? 0.75 : 0.55) * tall, (flat ? 1.6 : 0.5) * tall, pitch, roll);
       if (e.dist < NEAR_FAR_M && !low) shadows.add(wx, e.gy + 0.025, wz, wh, (flat ? 1.3 : 1.25) * tall, (flat ? 2.2 : 1.15) * tall, pitch, roll); // (the wide, soft one: the sky they hide from the grass)
       people++;
     }
@@ -272,7 +285,7 @@ export function createParkLife(scene, ground) {
     for (const g of live) {
       const c = Math.cos(g.heading), s = Math.sin(g.heading);
       for (const p of g.frameProps ?? []) {
-        // hand-sized props (cups, phones, food) are a pixel past 240 m: not drawn there
+        // hand-sized props (cups, phones, food) are a pixel past 120 m: not drawn there
         if (g.d > SMALL_PROP_M && SMALL_PROPS.has(p.type)) continue;
         nprops++;
         if (p.attach) { attachProp(p, g, joints); continue; }
@@ -325,6 +338,13 @@ export function createParkLife(scene, ground) {
       return;
     }
     const at = jointWorld(m, joints, p.attach.joint), o = p.attach.offset ?? [0, 0, 0];
+    if (p.attach.foot) {
+      // A skate turns and tips with the foot that is in it; below the ankle by the height of the ankle.
+      const an = j[p.attach.joint], to = j[p.attach.foot > 0 ? 'toR' : 'toL'], x = to[0] - an[0], y = to[1] - an[1] + m.d.ankleY * 0.7, z = to[2] - an[2], tip = Math.atan2(y, Math.hypot(x, z));
+      tmpQ.setFromEuler(tmpE.set(tip, -(e.wh + Math.atan2(x, -z)), 0, 'YXZ'));
+      tmpP.set(0, -m.d.ankleY, 0).applyQuaternion(tmpQ).add(tmpUp.set(at[0], at[1], at[2]));
+      return props.addMatrix(p.type, tmpM.compose(tmpP, tmpQ, tmpS), p.color ?? 0);
+    }
     if (p.attach.joint === 'head') {
       const R = j.Rh, col = (k) => [R[k] * c - R[6 + k] * s, R[3 + k], R[k] * s + R[6 + k] * c];
       const X = col(0), Y = col(1), Z = col(2);

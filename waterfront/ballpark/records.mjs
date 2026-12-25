@@ -141,7 +141,7 @@ export function gradePortwalk(tile) {
     const k = j * g.nx + i;
     heights ??= g.heights.slice();
     heights[k] = y;
-    if (under && g.water?.[k]) { water ??= g.water.slice(); water[k] = 0; }
+    if (under && Array.isArray(g.water) && g.water[k]) { water ??= g.water.slice(); water[k] = 0; }
   }
   if (!heights) return tile;
   return { ...tile, ground: { ...g, heights, ...(water ? { water } : {}) } };
