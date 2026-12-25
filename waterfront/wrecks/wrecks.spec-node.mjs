@@ -43,15 +43,15 @@ test('never more than the pool, however many cars crash, and the same crash flie
   assert.deepEqual(run(), run());
 });
 
-test('a big crash bends the metal where it hit, by at most a hand; the same place gets worse, a small bump does nothing', () => {
+test('a big crash bends the metal where it hit; the same place gets worse, a small bump does nothing', () => {
   const dents = createDents();
-  assert.equal(addDent(dents, { x: 0, z: -2.25, speed: 5 }), false);
+  assert.equal(addDent(dents, { x: 0, z: -2.25, speed: 5 }), null);
   assert.ok(addDent(dents, { x: .3, z: -2.25, speed: 20 }));
   const once = dentAt(dents, .3, .6, -2.2), away = dentAt(dents, 0, .6, 2.2);
   assert.ok(once > .05 && away === 0, `${once} ${away}`);
   addDent(dents, { x: .35, z: -2.2, speed: 25 });
   assert.equal(dents.list.length, 1);
-  assert.ok(dentAt(dents, .3, .6, -2.2) >= once && dentAt(dents, .3, .6, -2.2) <= DENT.most);
+  assert.ok(dentAt(dents, .3, .6, -2.2) >= once && dentAt(dents, .3, .6, -2.2) <= DENT.worst + DENT.cave.more);
   for (let i = 0; i < 9; i++) addDent(dents, { x: i % 2 ? .96 : -.96, z: i * .5 - 2, speed: 30 });
   assert.ok(dents.list.length <= DENT.marks);
 });

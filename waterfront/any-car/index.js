@@ -60,6 +60,8 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
       paints.push(o.material);
     }
   });
+  body.userData.wreckage = { model: root, wheels: wheels.filter(Boolean), doors: [] }; // (wrecks/index.js)
+  body.userData.paintColor = () => (paints[0] ? '#' + paints[0].color.getHexString() : undefined);
   const shade = skyShadeOn ? skyShadeQuad(model.bodyWidthM, model.lengthM) : null;
   if (shade) {
     shade.position.y = .015;
