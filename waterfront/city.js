@@ -659,6 +659,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     frontageFootObstacles: angler.footObstacles,
     roadLight: materials.roadLight,
     streetLife: life,
+    /** Street-tree trunks near a point, nearest first. */
+    trunksNear: (x, z, reach) => foliage?.trunksNear(x, z, reach) ?? [],
+    treesPlaced: () => foliage?.placedCount ?? 0,
     /** Reads the street detail layers again (main.js, once the citywide street tables are in). */
     reloadStreetDetail: () => detail?.reload(),
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */

@@ -93,7 +93,11 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
       }
     },
   });
-  return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, backTop: backs.height, setWet:stone.userData.setWet, updateWet:stone.userData.step };
+  return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, backTop: backs.height,
+    /** The drawn paving for a tree's square of soil: not on the Ferry forecourt or in a park, which have their own ground. */
+    pavingAt(x, z) { const at = inGoldenGatePark(x, z) || inPanhandle(x, z) ? null : backs.paving(x, z); return at && !ferry.has(at.seg) ? at : null; },
+    get strips() { return backs.count; },
+    setWet:stone.userData.setWet, updateWet:stone.userData.step };
 }
 function radial() {
   const canvas = document.createElement('canvas');

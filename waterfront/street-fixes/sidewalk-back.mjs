@@ -62,6 +62,24 @@ export function createSidewalkBacks(world, open) {
     }
     count -= handle.items.size;
   }
+  /** The highest drawn paving over a point: { y, seg, out: meters from the curb line, end: where the paving ends }, or null. */
+  function paving(x, z) {
+    let best = null;
+    for (const { seg, a, b } of cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []) {
+      if (seg.drop) continue;
+      const t = ((x - seg.a.x) * seg.dx + (z - seg.a.z) * seg.dz) / (seg.len * seg.len);
+      if (t < 0 || t > 1) continue;
+      const mix = (p, q) => p + (q - p) * t, nx = mix(seg.a.nx, seg.b.nx), nz = mix(seg.a.nz, seg.b.nz);
+      const out = (x - seg.a.x - seg.dx * t) * nx + (z - seg.a.z - seg.dz * t) * nz, m = mix(a.m, b.m), end = seg.width + m;
+      if (out < 0 || out > end) continue;
+      const top = mix(seg.a.outerY, seg.b.outerY) + CURB_HEIGHT;
+      const y = out < seg.width ? mix(seg.a.y, seg.b.y) + CURB_HEIGHT + (top - mix(seg.a.y, seg.b.y) - CURB_HEIGHT) * out / seg.width
+        : top + (mix(a.y, b.y) - top) * (out - seg.width) / m;
+      if (best === null || y > best.y) best = { y, seg, out, end };
+    }
+    return best;
+  }
+  /** The paving behind the strip, for shoes (the strip itself has its own contact). */
   function height(x, z) {
     let best = null;
     for (const { seg, a, b } of cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []) {
@@ -76,7 +94,7 @@ export function createSidewalkBacks(world, open) {
     }
     return best;
   }
-  return { add, remove, height, get count() { return count; } };
+  return { add, remove, height, paving, get count() { return count; } };
 }
 
 /** open(x, z) for createSidewalkBacks: no roadway within a meter of the point, and not `kept` (a park that dresses its own edge). */
