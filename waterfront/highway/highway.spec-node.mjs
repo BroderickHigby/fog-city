@@ -6,7 +6,8 @@ import { loadRaceCity } from '../race/field-table.mjs';
 import { CAR, makeCar, stepCar } from '../../src/sim/car.ts';
 import { NEUTRAL_INPUT } from '../../src/sim/contract.ts';
 import { blocksBand, circleBlocked, meshGroundHeight, nearbyBuildings, pointInPolygon, surfaceHeight } from '../../src/sim/world.ts';
-import { DECK, TUNNEL, highwayLevel, highwayLines, highwayWalls } from './index.mjs';
+import { LIMIT } from '../city-surfaces/road-level.mjs';
+import { DECK, TUNNEL, highwayLevel, highwayLines, highwayWalls, onLevel } from './index.mjs';
 import { lineCrossings, shape, streetCrossings } from './check.mjs';
 import { CLEAR_M, DECK_M, DIPS, PLAN } from './plan.mjs';
 
@@ -51,6 +52,21 @@ test('no wall, house or fold in a lane, and the ground stays off the road', () =
   assert.deepEqual(bad.slice(0, 20), [], bad.length + ' faults');
 });
 
+test('the road is level from edge to edge, as every street is (../city-surfaces/road-level.mjs)', () => {
+  const seams = [];
+  for (const { id, at } of lines) for (let i = 1; i < at.length - 1; i++) {
+    const [, , y, left, right] = at[i], [ax, az] = across(at, i, 0), [bx, bz] = across(at, i, 1), dx = bz - az, dz = ax - bx;
+    const level = off => { const [x, z] = across(at, i, off); return [0, -1, 1].map(s => surfaceHeight(world, x + dx * s, z + dz * s, y + .1)); };
+    const a = -left + .3, wide = left + right - .6, h = Array.from({ length: 13 }, (_, k) => level(a + wide * k / 12));
+    const tilt = Math.abs(h[12][0] - h[0][0]) / wide, ridge = Math.max(...h.map(([q], k) => Math.abs(q - h[0][0] - (h[12][0] - h[0][0]) * k / 12)));
+    const bump = Math.max(...h.slice(2, 11).map(([q, back, on]) => Math.abs(q - (back + on) / 2)));
+    if (tilt > LIMIT.tilt || ridge > LIMIT.ridge || bump > LIMIT.bump) seams.push(`${id} ${i * 5} m: ${tilt.toFixed(3)} tilt, ${ridge.toFixed(2)} m ridge, ${bump.toFixed(3)} m bump`);
+    assert.ok(ridge < .3 && bump < .15, seams.at(-1));
+  }
+  // (what is left lies at the point where a ramp joins or leaves, under the painted island)
+  assert.ok(seams.length <= 12, seams.length + ' of them:\n' + seams.join('\n'));
+});
+
 test('a car takes each line end to end, at speed, without a jolt or a touch', () => {
   for (const { id, at } of lines) {
     if (/-entry$/.test(id) && id !== 'marina-entry') continue; // (the bridge is closed: the game's gate stands 14 m into these two)
@@ -93,4 +109,13 @@ test('streets under and over the highway stay where they were', () => {
     }
   });
   assert.ok(DIPS.length);
+});
+
+test('what stands on Lincoln Boulevard does not stop a car on the ramp above it, nor the other way', () => {
+  const p = lines.find(l => l.id === 'to-one').at[22], street = { x: p[0], z: p[1] }, up = onLevel({ x: p[0], y: p[2], z: p[1] }, ground);
+  assert.ok(p[2] - ground(p[0], p[1]) > 4, 'the ramp is a bridge here');
+  assert.equal(up(street), false);
+  assert.equal(up({ ...street, y: p[2] }), true, 'a car on the bridge does');
+  assert.equal(onLevel({ ...street, y: ground(p[0], p[1]) }, ground), null, 'the street has all of its things');
+  assert.equal(onLevel({ x: 0, y: 3, z: 0 }, ground), null);
 });

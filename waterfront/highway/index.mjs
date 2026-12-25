@@ -71,6 +71,16 @@ export function highwayLevel(x, z, feet, ground) {
   // On the hill over a tunnel the feet are at the ground; on the road at its mouth they are at the road.
   return ground > best + STEP_UP && ground <= reach && feet - best > Math.abs(ground - feet) ? ground : best;
 }
+/**
+ * Which things near `point` ({ x, y, z }, y at its feet) can touch it there: on a deck or in a tunnel not the
+ * parked cars, traffic, lamps and trees of the street below or above. `null`: all of them, as on any street.
+ */
+export function onLevel(point, ground) {
+  if (point.y == null || !near(point.x, point.z) || !highwaysAt(point.x, point.z, 1).length || Math.abs(ground(point.x, point.z) - point.y) < APART) return null;
+  const by = y => y != null && Math.abs(y - point.y) < APART;
+  return o => by(o.y) || by(ground(o.x, o.z));
+}
+const APART = 2.5;
 /** Heights of the highway at (x, z), lowest first: [{ y, id, kind }]. */
 export function highwaysAt(x, z, margin = 0) {
   const out = new Map();
@@ -136,9 +146,10 @@ export function gradeHighway(id, heights, x0, z0, n, M) {
       if (r > reach) continue;
       const y = p.y + p.rise * Math.max(0, Math.min(p.l, s)), j = k * n + i;
       if (r >= 1.2 && held[j] && p.kind !== TUNNEL) continue; // (a street beside the highway keeps its ground)
+      const under = held[j] && (side < .5 - p.left || side > p.right - .5); // (no bank on it either: the road stands on its wall there)
       if (p.kind === TUNNEL) { const top = y + COVER_M - PARK * Math.max(0, r - 1); if (r <= 1) roof[j] = Math.max(roof[j], top); lo[j] = Math.max(lo[j], top); }
       else if (p.kind === DECK) hi[j] = Math.min(hi[j], y - DECK_M - 1 + CUT * r);
-      else { if (!p.dip) lo[j] = Math.max(lo[j], y - FILL * r); hi[j] = Math.min(hi[j], y + CUT * Math.max(0, r - 1.6)); }
+      else { if (!p.dip && !under) lo[j] = Math.max(lo[j], y - FILL * r); hi[j] = Math.min(hi[j], y + CUT * Math.max(0, r - 1.6)); }
     }
   }
   const moved = new Uint8Array(size);

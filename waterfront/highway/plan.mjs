@@ -9,7 +9,7 @@
 
 export const CLEAR_M = 4.5;     // room under a structure
 export const DECK_M = .8;       // its thickness
-export const COVER_M = 5.6;     // a tunnel's roof slab over its floor (5 m of room at the walls)
+export const COVER_M = 5.3;     // a tunnel's roof slab over its floor (4.7 m of room at the walls)
 export const DRAWN_LIFT_M = .15; // the asphalt over the driven height, as on every street of the game
 
 /** `street`, `join`: the end that meets a city street (no barrier there).
@@ -17,13 +17,13 @@ export const DRAWN_LIFT_M = .15; // the asphalt over the driven height, as on ev
 export const PLAN = [
   { id: 'south', name: 'US 101 south', main: true, lanes: 3, left: 7.3, right: 7.3, from: 400,
     edges: ['c19256000', 'c19259000', 'c19260000', 'c15178000', 'c15226000', 'c15221000'],
-    pvi: [[400, 55], [690, 55], [840, 57], [1000, 52.6], [1690, 24], [1960, 16], [2190, 6.6], [2362, .6], [2650, .6], [2842, 9.5], [2882, 9.5], [3010, 3.5], [3180, 4.2], [3272, 5.5]],
-    tunnels: [[1672, 1975], [2222, 2655]],
+    pvi: [[400, 55], [690, 55], [840, 57], [1000, 52.6], [1690, 24], [1960, 16], [2190, 6.6], [2362, .1], [2650, .1], [2842, 9.5], [2882, 9.5], [3010, 3.5], [3180, 4.2], [3272, 5.5]],
+    tunnels: [[1672, 1975], [2205, 2655]],
     // The lane for the Girard Road exit, from where Highway 1 joins to the end of the second tunnel.
     aux: { from: 1470, to: 2690, width: 3.6 } },
   { id: 'north', name: 'US 101 north', main: true, lanes: 3, left: 7.3, right: 7.3, to: 2905,
     edges: ['c15217000', 'c15220000', 'c15223000', 'c15225000', 'c19210000', 'c19209000', 'c19205000'],
-    pvi: [[0, 5.7], [60, 5.2], [195, 3.5], [414, 9.5], [456, 9.5], [680, .6], [985, .6], [1080, 4.2], [1400, 17], [1620, 20], [2200, 47.3], [2440, 57], [2560, 56], [2640, 55], [2905, 55]],
+    pvi: [[0, 5.7], [60, 5.2], [195, 3.5], [414, 9.5], [456, 9.5], [680, .1], [985, .1], [1080, 4.2], [1400, 17], [1620, 20], [2200, 47.3], [2440, 57], [2560, 56], [2640, 55], [2905, 55]],
     tunnels: [[682, 985], [1335, 1615]] },
   { id: 'one-south', name: 'Highway 1 south', join: 'end', lanes: 1, wide: { from: 330, lanes: 2 }, left: 3.7, right: 3.7,
     edges: ['c19277000', 'c19186000'],
@@ -47,15 +47,15 @@ export const PLAN = [
     edges: ['c15222000'], street: 'end',
     // (the data has it leave inside the tunnel; it leaves the outer lane at the tunnel's end)
     points: { with: 'south', from: 2467, to: 2600, then: [[-5301, -837.5], [-5256, -833], [-5205, -823.5], [-5154.3, -806]] },
-    pvi: [[0, .6], [183, .6], [240, 3.1], [320, 4.6]],
+    pvi: [[0, .1], [183, .1], [240, 2.9], [320, 4.6]],
     follow: [['south', 'start']] },
   { id: 'marina-exit', name: 'Marina Boulevard exit', lanes: 1, left: 3.6, right: 3.6,
     edges: ['c15218000'], street: 'end',
-    pvi: [[0, 3.6], [150, 5], [241, 4]],
+    pvi: [[0, 3.6], [150, 4.4], [205, 3.6], [241, 4]],
     follow: [['north', 'start', 140]] },
   { id: 'marina-entry', name: 'Marina Boulevard to US 101 north', lanes: 1, left: 3.6, right: 3.6,
     edges: ['c15219000'], street: 'start',
-    pvi: [[0, 4], [60, 3.6], [259, .8]],
+    pvi: [[0, 4], [60, 3.6], [259, .3]],
     follow: [['north', 'end']] },
   { id: 'plaza-exit', name: 'Toll plaza exit', lanes: 1, left: 2.9, right: 2.9, edges: ['c19184000'], street: 'end', ground: true, follow: [['north', 'start']] },
   { id: 'plaza-entry', name: 'Toll plaza entry', lanes: 1, left: 2.9, right: 2.9, edges: ['c19196000'], street: 'start', ground: true, follow: [['north', 'end']] },

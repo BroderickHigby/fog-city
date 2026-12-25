@@ -1,4 +1,4 @@
-{"skipped":{"no cars":170,"tunnel, with a deck of its own":3,"bridge, with a deck of its own":12,"freeways and ramps: still on the surveyed hill":219},
+{"skipped":{"no cars":170,"tunnel, with a deck of its own":3,"bridge, with a deck of its own":12,"freeways and ramps: still on the surveyed hill":198,"highway with heights of its own: checked in ../highway":21},
 "streets":{"c10089000":[1,0,0],
 "c10147000":[0,1,0],
 "c10148000":[0,1,0],
@@ -183,6 +183,7 @@
 "c19913000":[0,1,0],
 "c19917000":[0,3,0],
 "c19927000":[3,5,3],
+"c19939000":[0,1,3],
 "c19946000":[0,0,1],
 "c19964000":[0,1,0],
 "c19994000":[0,0,1],

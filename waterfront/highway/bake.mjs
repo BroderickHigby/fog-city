@@ -113,7 +113,7 @@ for (const A of done.values()) if (A.join) { const e = A.join === 'end' ? A.poin
 const r = (v, d = 2) => +v.toFixed(d);
 const out = [...done.values()].map(A => ({ id: A.id, name: A.name, main: A.main ? 1 : 0,
   at: A.points.map((p, i) => [r(p[0]), r(p[1]), r(A.y[i]), r(A.left[i], 1), r(A.right[i], 1), r(A.drawLeft[i], 1), r(A.drawRight[i], 1), A.lanes[i], A.kind[i], A.wallLeft[i] + 2 * A.wallRight[i]]) }));
-const dips = DIPS.map(([id, y, from, to]) => { const e = edges.get(id), pts = resample(e.points), s = lengths(pts); return { id, half: e.widthM / 2, at: pts.map((p, i) => [r(p[0]), r(p[1]), r(old(...p) + (Math.min(y, old(...p)) - old(...p)) * smooth((s[i] - from + 30) / 30) * smooth((to + 30 - s[i]) / 30))]) }; });
+const dips = DIPS.map(([id, y, from, to]) => { const e = edges.get(id), pts = resample(e.points), s = lengths(pts); return { id, half: e.widthM / 2, at: pts.map((p, i) => [r(p[0]), r(p[1]), r(old(...p) + (Math.min(y, old(...p)) - old(...p)) * smooth((s[i] - from + 30) / 30) * smooth((to + 30 - s[i]) / 30))]).filter((_, i) => s[i] > from - 34 && s[i] < to + 34) }; });
 // Columns: every 30 m under a deck that stands clear of the ground, never in a road below.
 const posts = [];
 for (const A of done.values()) for (let i = 3; i < A.points.length - 3; i += 6) {

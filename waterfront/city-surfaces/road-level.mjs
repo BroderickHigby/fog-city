@@ -11,6 +11,7 @@
 // bump:  a wheel's path against its own points 1 m before and after.
 import fs from 'node:fs';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
+import { highwaysAt } from '../highway/index.mjs';
 
 export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, crest: .012, bump: .03 });
 export const STEP = 5, REACH = 12;
@@ -19,8 +20,9 @@ const ACROSS = 6, SLACK = .002;
 /** Why a road is not checked here, or null for a street that lies on the ground. */
 export const notChecked = e => e.pedestrian ? 'no cars'
   : /steps|stair/i.test(e.name ?? '') ? 'steps'
-    : e.kind === 'freeway' || e.kind === 'ramp' ? 'freeways and ramps: still on the surveyed hill'
-      : e.tunnel || /tunl/i.test(e.name ?? '') ? 'tunnel, with a deck of its own'
+    : (e.kind === 'freeway' || e.kind === 'ramp') && e.points.every(([x, z]) => highwaysAt(x, z).length) ? 'highway with heights of its own: checked in ../highway'
+      : e.kind === 'freeway' || e.kind === 'ramp' ? 'freeways and ramps: still on the surveyed hill'
+        : e.tunnel || /tunl/i.test(e.name ?? '') ? 'tunnel, with a deck of its own'
         : e.bridge || e.gradeSeparated ? 'bridge, with a deck of its own' : null;
 export const onGround = e => !notChecked(e);
 
