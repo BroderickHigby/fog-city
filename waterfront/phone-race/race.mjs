@@ -97,8 +97,11 @@ export const RULES = Object.freeze({
   firm: 9, hard: .2,
   knock: Object.freeze({ aside: 3, turn: .15, grip: .5, keep: .92, hold: .7, back: 2, most: 24, tail: Object.freeze({ on: 1.5, turn: .22, grip: .7 }) }),
   // A rocket (rockets.mjs) throws the car that it hits off the road: `up` m/s, `aside` m/s out of the player's way, with a roll of `spin`
-  // rad/s; `keep`: the share of its speed that is left. From there on it is a crash like any other: it stands up and drives on.
-  blast: Object.freeze({ up: 7.4, aside: 3.4, spin: 5.6, keep: .25 }),
+  // rad/s; `keep`: the share of its speed that is left, and up to `near.keep` for who is less than `near.to` m in front of the player: that
+  // car stays in his view longer, and when it bangs down it keeps only `near.land` of what a car farther off has then. It flies over the
+  // player's car, and the two touch each other again only when it is down and `clear` m away (one hit in four threw the player over as
+  // well). From there on it is a crash like any other: it stands up and drives on.
+  blast: Object.freeze({ up: 7.4, aside: 3.4, spin: 5.6, keep: .25, near: Object.freeze({ keep: .55, from: 6, to: 30, land: .5 }), clear: 5.5 }),
   // A hit wakes the others up, until the line: who is not where he wants to be (fightOf) has an engine that is stronger by up to this
   // share. So the next one comes past the player, who has something to do again. More of it at every level (results.mjs).
   answer: .04,
@@ -241,7 +244,13 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       const car = it.d.loose || it.d.back || d.progress.s > it.d.progress.s + 5 ? it.d.car : freed(d.car, it.d.car, it.d.progress.s);
       return helpUp(car === it.d.car ? it : { ...it, d: { ...it.d, car } });
     };
-    rivals = racing ? out.list.map(after) : out.list;
+    // (whom a rocket hit, `over`: the share of his speed that is left when he bangs down; from there on the player can touch him again)
+    const down = (it) => {
+      const c = it.d.car; if (!it.over || c.grounded === false) return it;
+      const over = Math.hypot(c.x - car.x, c.z - car.z) < RULES.blast.clear;
+      return it.over === true ? { ...it, over } : { ...it, over, d: { ...it.d, car: { ...c, speed: c.speed * it.over, lateral: (c.lateral ?? 0) * it.over } } };
+    };
+    rivals = racing ? out.list.map(after).map(down) : out.list;
   }
   /** Is the street straight for so many metres? */
   const straight = (s, metres) => Math.abs(wrap(route.at(s + metres).heading - route.at(s).heading)) < .16 && Math.abs(wrap(route.at(s + metres / 2).heading - route.at(s).heading)) < .16;
@@ -266,7 +275,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const cars = rivals.map(({ key, d }, i) => ({ key, s: spots[i].s, d: spots[i].d, speed: d.car.speed, fit: !at.has(key) && !d.susp.tumble && !(d.grace > 0) }));
     for (const e of rockets.step({ you: { s: near.s, d: near.d, speed: car.speed }, cars, room: (s) => route.street(s).width / 2, end: route.length }, fire, DT)) {
       const { x, z } = route.at(e.s, e.d), i = e.type === 'blast' ? rivals.findIndex((it) => it.key === e.key) : -1;
-      if (i >= 0) { rivals[i] = blown(rivals[i], spots[i].d, near.d); steps(e.key); }
+      if (i >= 0) { rivals[i] = blown(rivals[i], spots[i], near); steps(e.key); }
       events.push({ type: e.type, key: e.key, x, y: ground(x, z), z });
     }
   }
@@ -276,11 +285,12 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const last = (map, first) => { const order = [...map].sort((a, b) => first * (a[1] - b[1])), keys = order.map(([it]) => it); keys.push(...keys.splice(keys.indexOf(key), 1)); return new Map(keys.map((it, i) => [it, order[i][1]])); };
     wants = last(wants, -1); ranks = last(ranks, 1);
   }
-  /** A rival whom a rocket hit (RULES.blast). `d`, `mine`: how far to the right of the street's middle he and the player are. */
-  function blown(it, d, mine) {
-    const B = RULES.blast, { car: c, susp } = it.d, side = (Math.abs(d - mine) > .8 ? Math.sign(d - mine) : -Math.sign(d)) || 1;
-    return { ...it, d: { ...it.d, rc: settleRaceCar(it.d.rc), loose: null, back: null, reverse: 0, flips: (it.d.flips ?? 0) + 1,
-      car: { ...c, speed: c.speed * B.keep, lateral: (c.lateral ?? 0) * B.keep + side * B.aside, y: c.y + RULES.crash.off, vy: B.up, grounded: false },
+  /** A rival whom a rocket hit (RULES.blast). `his`, `mine`: where he and the player are on the street, { s, d }. */
+  function blown(it, his, mine) {
+    const B = RULES.blast, { car: c, susp } = it.d, side = (Math.abs(his.d - mine.d) > .8 ? Math.sign(his.d - mine.d) : -Math.sign(his.d)) || 1;
+    const near = Math.max(0, Math.min(1, (B.near.to - (his.s - mine.s)) / (B.near.to - B.near.from))), keep = B.keep + (B.near.keep - B.keep) * near;
+    return { ...it, over: 1 + (B.near.land * B.keep / keep - 1) * near, d: { ...it.d, rc: settleRaceCar(it.d.rc), loose: null, back: null, reverse: 0, flips: (it.d.flips ?? 0) + 1,
+      car: { ...c, speed: c.speed * keep, lateral: (c.lateral ?? 0) * keep + side * B.aside, y: c.y + RULES.crash.off, vy: B.up, grounded: false },
       susp: startTumble({ ...susp, tumble: null }, { axis: 'roll', angle: susp.roll, rate: -side * B.spin }) } };
   }
   /** A car that stood still at once though nothing stands in its way, going on (RULES.free). `hit`: m/s, the hardest touch of another car in this tick. */
@@ -380,7 +390,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     rc = stepped.raceCar;
     for (const e of stepped.events) if (e.type === 'fire') events.push({ type: 'boost' });
     const contacts = [], obstacles = [];
-    if (tick >= grace) for (const it of rivals) if (Math.abs(it.d.car.x - car.x) < 14 && Math.abs(it.d.car.z - car.z) < 14 && !(it.d.grace > 0)) obstacles.push(...daxCircles(it.d, it.key));
+    if (tick >= grace) for (const it of rivals) if (!it.over && Math.abs(it.d.car.x - car.x) < 14 && Math.abs(it.d.car.z - car.z) < 14 && !(it.d.grace > 0)) obstacles.push(...daxCircles(it.d, it.key));
     const before = car, next = stepCarBody({ world, car, input: { throttle: input.throttle, brake: input.brake, steer: input.steer, actions: 0 }, obstacles, contacts, suspension: springs,
       limits: carLimits(car, springs, PAVED.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: PAVED, tireHeight: curb, dt: DT, player: true });
     car = next.car;
@@ -411,7 +421,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       if (later) car = eased(car, before);
       rivals[i] = { ...rivals[i], d: later ? { ...dax, car: eased(dax.car, rivals[i].d.car) } : dax };
       if (kind === 'slam') rivals[i] = bounced(rivals[i]);
-      if (k.speed > 2) events.push({ type: 'hit', speed: k.speed, car: true });
+      if (k.speed > 2) events.push({ type: 'hit', speed: k.speed, car: true, key: k.key });
     }
     if (!racing) return;
     fly(near, spots, mine && Boolean(controls.rocket));

@@ -81,7 +81,7 @@ test('the car that is hit flies up, rolls, comes down on the road, and drives on
   const lost = [];
   for (const [seed, back] of [[1, false], [2, true], [3, false], [4, true], [5, false]]) {
     // (the same race twice: with one rocket, and without)
-    let hit = null, high = 0, rolled = 0, wide = -9, stood = 0; const reaches = [new Map(), new Map()];
+    let hit = null, high = 0, rolled = 0, wide = -9; const reaches = [new Map(), new Map()];
     const watch = (n) => (it) => { const { key } = hit ?? {}; if (!key) return; const r = it.rivals.find((q) => q.key === key), m = Math.floor(r.d.progress.best / 10); if (!reaches[n].has(m)) reaches[n].set(m, it.seconds); };
     let fired = false; const first = createPhoneRace(data, { seed, parked, hard: 0 }); if (back) first.grid(seed, true); first.start();
     for (let t = 0; t < 45 * HZ; t++) {
@@ -89,15 +89,31 @@ test('the car that is hit flies up, rolls, comes down on the road, and drives on
       for (const e of first.events) if (e.type === 'blast') hit ??= { key: e.key, metre: first.rivals.find((q) => q.key === e.key).d.progress.best, at: first.seconds };
       if (hit) {
         const { d } = first.rivals.find((q) => q.key === hit.key), { route } = first.course, near = route.nearest(d.car.x, d.car.z, d.progress.s); watch(0)(first);
-        if (first.seconds < hit.at + 5) { high = Math.max(high, d.car.y - first.ground(d.car.x, d.car.z)); wide = Math.max(wide, Math.abs(near.d) - route.street(near.s).width / 2); if (d.susp.tumble) { rolled = Math.max(rolled, Math.abs(d.susp.tumble.righting ? 0 : d.susp.tumble.angle)); stood = first.seconds - hit.at; } }
+        if (first.seconds < hit.at + 5) { high = Math.max(high, d.car.y - first.ground(d.car.x, d.car.z)); wide = Math.max(wide, Math.abs(near.d) - route.street(near.s).width / 2); if (!d.susp.tumble) hit.up ??= first.seconds - hit.at; else if (!hit.up) rolled = Math.max(rolled, Math.abs(d.susp.tumble.righting ? 0 : d.susp.tumble.angle)); }
       }
     }
     assert.ok(hit, `seed ${seed}: the rocket hit somebody`);
-    assert.ok(high > 1.2 && high < 4, `seed ${seed}: ${high.toFixed(1)} m up`); assert.ok(rolled > Math.PI, `seed ${seed}: it rolled ${rolled.toFixed(1)} rad`); assert.ok(wide < .5, `seed ${seed}: ${wide.toFixed(1)} m past the edge`); assert.ok(stood > 1 && stood < 3.2, `seed ${seed}: on its wheels after ${stood.toFixed(1)} s`);
+    assert.ok(high > 1.2 && high < 4, `seed ${seed}: ${high.toFixed(1)} m up`); assert.ok(rolled > Math.PI, `seed ${seed}: it rolled ${rolled.toFixed(1)} rad`); assert.ok(wide < .5, `seed ${seed}: ${wide.toFixed(1)} m past the edge`); assert.ok(hit.up > 1 && hit.up < 3.2, `seed ${seed}: on its wheels after ${hit.up?.toFixed(1)} s`); // (somebody else may run into it later)
     drive({ seed, back, fires: false, seconds: 45, each: watch(1) });
     const m = Math.floor(hit.metre / 10) + 40, late = reaches[0].get(m) - reaches[1].get(m); assert.ok(late > 0, `seed ${seed}: metre ${m * 10}`); lost.push(late);
   }
   const mean = lost.reduce((a, b) => a + b, 0) / lost.length; assert.ok(mean > 3 && mean < 5, `it cost ${lost.map((s) => s.toFixed(1)).join(' ')} s`);
+});
+
+test('the car that is hit flies over the player, it never throws him: he drives on under it', () => {
+  // (a hit right in front of his nose put his own car on its roof, one time in four)
+  let blasts = 0, near = 0; const met = [];
+  for (const [seed, back] of [[1, false], [3, false], [3, true], [5, false], [6, false]]) {
+    let up = null;
+    drive({ seed, back, seconds: 110, each: (it) => {
+      const { d } = it.rivals.find((r) => r.key === up?.key) ?? {}; if (d && d.car.grounded !== false && it.seconds > up.at + .5) up = null;
+      for (const e of it.events) {
+        if (e.type === 'hit' && e.key && e.key === up?.key) met.push(`seed ${seed}${back ? ' back' : ''}: ${Math.round(e.speed / MPH)} mph, ${(it.seconds - up.at).toFixed(2)} s after the hit`);
+        if (e.type === 'blast') { blasts++; up = { key: e.key, at: it.seconds }; if (Math.hypot(e.x - it.car.x, e.z - it.car.z) < 14) near++; }
+      }
+    } });
+  }
+  assert.ok(blasts >= 15 && near >= 4, `${blasts} hits, ${near} of them right in front of him`); assert.deepEqual(met, []);
 });
 
 test('in the race most rockets find somebody, on both ways, and the player loses nothing by firing', () => {
