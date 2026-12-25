@@ -21,6 +21,8 @@ export function createTrace({ on = true, page = globalThis, tell = null } = {}) 
     before: () => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } },
     /** A step of the loading, or anything worth a line of its own. */
     step(name, more = {}) { step = name; send({ t: at(), step: name, ...more }); tell?.(name, more); },
+    /** A line beside the steps: the lines after it still belong to the step before. */
+    note(name, more = {}) { send({ t: at(), step: name, ...more }); },
     /** Every drawn frame: `ms` since the one before, `work` ms that the page itself was busy; `more` gives the numbers of the line. (page: the middle of a second, most: its busiest frame.) */
     frame(ms, more, work = 0) {
       frames++; busy += work; if (ms > worst) worst = ms; if (work > most) most = work;

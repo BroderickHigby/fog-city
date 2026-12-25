@@ -56,7 +56,7 @@ import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
 import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
-import { createRace, carLimits, stepCarBody, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState } from './race/index.js';
+import { createRace, carLimits, stepCarBody, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState, RACE_KEYS } from './race/index.js';
 import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
@@ -100,6 +100,7 @@ import { tireFeedback } from './tire-feedback.mjs';
 import { createTireTrails } from './tire-trails.js';
 import { collisionJolt } from './contact-effects/jolt.mjs';
 import { crashReset, resetIn } from './race/crash-view.js';
+import { createFocusHint } from './reset-hint/focus-hint.js';
 import { createResetHintView } from './reset-hint/reset-hint-view.js';
 import { createWetPavement } from './wet-pavement/wet-pavement.js';
 import { createHarborGrade } from './harbor-grade/index.js';
@@ -1935,6 +1936,8 @@ async function start() {
   race = createRace({ courseReady: c => !world.startArea || routeInStartArea(c.route, c.start, c.closed ? c.start + c.lapLength : c.finish), scene, vehicleSurface, route: northRoute, ground, puddleAt: tirePuddleAt, $, meter, traffic, takeover, audio: () => streetAudio, world, crosswalks: markings.junctions, chase, camera,
     spectators: { segments: northSegments, floor: footSupportHeight, low },
     body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)], feel: (c, s) => surface.sample(c, s, curbs.contact), tireHeight, surface: (x, z) => surface.kind(x, z),
+      // (Dax calls the player's car a cab only when it is one: race/voice.mjs lineFits)
+      cab: () => !ownRide,
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
@@ -2006,7 +2009,13 @@ async function start() {
     },
     blocked: () => (race.active() ? 'race' : streetBlocked()), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? ownCar : 'taxi-sedan'),
   }).then((m) => { multiplayer = m; }).catch((error) => console.warn('Multiplayer unavailable', error));
-  function recover() { const p = multiplayer?.reset() ?? race.reset(); if (p === null) return; keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
+  /** R outside a race: with a fare on, the nearest clear place on the way to its stop, facing that way; else the nearest clear lane (recoveryPose). */
+  function wayBack() {
+    const target = fareTarget(fare);
+    if (!target || pos.dist > 40) return undefined;
+    return clearTourLane(navigation, pos.s, target, world, ground, (point) => [...nearbyObjects(point), ...beachCarBarrier(point)]) ?? undefined;
+  }
+  function recover() { const p = multiplayer?.reset() ?? race.reset() ?? wayBack(); if (p === null) return; keepDrivingKeys(keys, controls, () => { if (recoverCab(p) && p?.speed) car = { ...car, speed: p.speed }; }); }
   let lastReceipt=null, nextDispatchTick = 0, nearbyHail = null, pullOverArmed = false, curbDwell = 0, farePadHeld = false;
   // A booked fare's kerb is a clear loading zone: no kerb-parked car where the cab pulls in, waits or pulls out.
   // The stop is booked where no car stands; on streets still to stream in, the cars are planned round it (fare-kerb.mjs).
@@ -2328,6 +2337,7 @@ async function start() {
     if (e.key.toLowerCase() === 'q') cameraInput.setRear(false);
     handleKey(e.key.toLowerCase(), false);
   });
+  const focusHint = createFocusHint({ parent: $('race-count')?.parentElement ?? document.body }); // (the keys go to another window: reset-hint/focus-hint.js)
   addEventListener('blur', () => {
     parkedTapAt = null;
 
@@ -2357,22 +2367,23 @@ async function start() {
       touch.clear();
       touchDriving = false;
     }
-    if (touchDriving) return { ...touch.sample(car.speed, DT, race.locked(), Boolean(tuneNow())), actions:0 };
+    if (touchDriving) return { ...touch.sample(car.speed, DT, race.locked(), Boolean(tuneNow()), race.nos().firing), actions:0 };
     if (tuneNow()) {
-      const r = raceKeys(raceKeyState, { left: foot('a','arrowleft'), right: foot('d','arrowright'), gas: foot('w','arrowup','shift'),
-        brake: foot('s','arrowdown'), handbrake: foot(' '), boost: foot('shift') }, pad, car.speed, DT);
+      const r = raceKeys(raceKeyState, { left: foot('a','arrowleft'), right: foot('d','arrowright'), gas: foot('w','arrowup'),
+        brake: foot('s','arrowdown'), handbrake: foot(' '), boost: foot('shift'), firing: race.nos().firing }, pad, car.speed, DT);
       raceKeyState = r.state;
       return r.input;
     }
     const keyTurn = Number(foot('d', 'arrowright')) - Number(foot('a', 'arrowleft'));
-    keySteer = keyboardSteering(keySteer, keyTurn, car.speed, DT);
+    // (the race's key rates here too: the wheel answers the same in a race and after it, race/tune.mjs QUICK_ROAD)
+    keySteer = keyboardSteering(keySteer, keyTurn, car.speed, DT, RACE_KEYS);
     const reverse = foot('arrowdown') || (foot('s') && (parkedTapAt === null || performance.now()-parkedTapAt >= tapWindow));
-    const pedalTarget=reverse ? -1 : Number(foot('w','arrowup','shift'));
+    const pedalTarget=reverse ? -1 : Number(foot('w','arrowup') || race.nos().firing);
     if(keyPedal*pedalTarget<0 || pedalTarget===0)keyPedal=0;
-    keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*5.5);
+    keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*(pedalTarget<0 && car.speed>1 ? RACE_KEYS.brakeRamp : 5.5));
     const easedSteer=keySteer*(.62+.38*Math.abs(keySteer));
     return {
-      kickdown: foot('shift') || !!pad?.buttons[11]?.pressed,
+      boost: foot('shift') || !!pad?.buttons[11]?.pressed, // (NOS: race/street-nos.mjs)
       throttle: pedalTarget ? keyPedal : (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0),
       steer: wheel || easedSteer,
       brake: foot(' ') ? 1 : (pad?.buttons[5]?.value ?? 0),
@@ -2382,7 +2393,8 @@ async function start() {
   function step() {
     keepWhole();
     const safe=waterCrash.advance(DT);
-    if(safe)recoverCab(safe);
+    // (a held gas key still drives after the game puts the car back from the water or the beach: held-keys.mjs)
+    if(safe)keepDrivingKeys(keys,controls,()=>recoverCab(safe));
     const crashPhase=waterCrash.info().phase;
     if(crashPhase==='burst')return;
     if(crashPhase==='driving' && !walking.player) {
@@ -2402,7 +2414,7 @@ async function start() {
     }
     if(mode==='driver' && !walking.player) {
       const rescue=beachRescuePose(car,roads,ground,world,nearbyObjects);
-      if(rescue)recoverCab(rescue);
+      if(rescue)keepDrivingKeys(keys,controls,()=>recoverCab(rescue));
     }
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
     pos = trackRoute(navigation, car.x, car.z, pos?.s); // (route-progress.mjs: a route that comes back over a street)
@@ -2568,9 +2580,12 @@ async function start() {
     wetness += (WEATHER_CHOICES[weather].roadFilm - wetness) * wetResponse;
     roadFeel = surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
+    const drifting = touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5;
+    const byHand = race.streetNos(mode === 'driver' && !handlingDoor && !walking.player && !riding?.tram && !tuneNow() ? input : null, car, { held: drifting, vehicle: riding?.record?.model?.id ?? ownCar, dt: DT });
+    if (byHand.tune && drifting) input.brake = 0; // (the drift button holds the drift: it does not brake there)
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
-      handbrake: touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5,
-      kickdown: mode === 'driver' && Boolean(input.kickdown), ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) });
+      handbrake: drifting,
+      nos: byHand.nos, ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) ?? byHand.tune });
     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
     // Let the gearbox ease torque during the same upshift heard in the engine (the electric taxi has none).
     if (mode==='driver' && engine?.cut>0 && input.throttle>0)
@@ -2595,6 +2610,8 @@ async function start() {
     }
     if (driverDoorEvents.length) suspension = driverDoor.kick(suspension, driverDoorEvents);
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
+    // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
+    if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
     resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
     if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });

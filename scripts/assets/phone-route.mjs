@@ -9,6 +9,8 @@
 //   boundary.json        the finished shore and world edge, for buildWalls
 //   street.json          props to hit, undersides of decks, the race street's curbs
 //   route.json           the race: line, itinerary, start grid, finish
+//   world.fine.bin       only where a course has them: tiles whose ground has a height every 2.5 m, in the same format
+// FC_COURSE names another course than the first (phone-course.mjs).
 // Bay Street is 14.5 m wide here, not 18 m as in the full game (phone-bay-street.mjs).
 // --check writes nothing and fails when a committed file is not what the city gives now.
 import fs from 'node:fs';
@@ -16,18 +18,18 @@ import { fileURLToPath } from 'node:url';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { buildItinerary } from '../../waterfront/route.mjs';
 import { bayStreet, levelCurbs } from './phone-bay-street.mjs';
+import { oneStreet, straightened } from './phone-boulevard.mjs';
 import { levelWalk } from './phone-level.mjs';
 import { COURSE_RULES, buildCourse } from '../../waterfront/race/courses.mjs';
-import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
 import { gridSlots } from '../../waterfront/race/field.mjs';
+import { COURSES, NOW, courseFile } from './phone-course.mjs';
 
 const CITY = new URL('../../public/tiles/sf/', import.meta.url);
-export const DATA = new URL('../../waterfront/phone-race/data/', import.meta.url);
-/** Tiles this close (m) to the north route between its metre 0 and `to` are kept. */
-export const CORRIDOR = Object.freeze({ near: 300, to: 5250 });
+/** Tiles this close (m) to the course are kept (of the first one, that starts as the city's north route: from its metre 0 to `to`). */
+export const CORRIDOR = Object.freeze({ near: 300 });
 /** Cars on the small game's grid, the player's place (second row, right, as in the big race), and the spacing of the race line's points (m). */
 export const CARS = 6, PLAYER_SLOT = 3, STEP = 5;
-const TILE_M = 500;
+const TILE_M = 500, CELL_M = 10, FINE_M = 60;
 
 const cm = value => Math.round(value * 100);
 const round = (value, places) => Number(value.toFixed(places)) || 0;
@@ -41,7 +43,7 @@ export function loadCity() {
 }
 
 /** The tiles within `near` m of a route's first `to` m, in pack order (by iz, then ix). */
-export function corridorTiles(route, tiles, { near, to } = CORRIDOR) {
+export function corridorTiles(route, tiles, { near, to = Infinity } = CORRIDOR) {
   const points = [];
   for (let s = 0; s <= Math.min(route.length, to); s += STEP) points.push(route.at(s));
   const gap = (v, lo) => Math.max(lo - v, 0, v - lo - TILE_M);
@@ -62,6 +64,7 @@ export function encodePack(tiles, header) {
   const buildings = tiles.flatMap(t => t.buildings);
   const heights = align4(header.length + tiles.length * TILE), water = align4(heights + tiles.length * samples * 2);
   const list = align4(water + tiles.length * waterBytes), vertices = align4(list + buildings.length * BUILDING);
+  if (tiles.some(t => t.ground.nx ** 2 !== samples)) throw Error('A pack has one grid of heights for all its tiles');
   const steps = [];
   const records = buildings.map((b, i) => {
     const [, number, part, tower] = /^201006\.(\d{7})(?:-(\d+))?(-tower)?$/.exec(b.id) ?? [null, ADDED + i, 0, ''];
@@ -75,6 +78,8 @@ export function encodePack(tiles, header) {
   const vertexBytes = steps.reduce((n, step) => n + (Array.isArray(step) ? 12 : 4), 0);
   const out = new Uint8Array(vertices + vertexBytes), view = new DataView(out.buffer);
   out.set(header);
+  view.setUint16(20, tiles[0].ground.nx, true);
+  view.setUint16(22, cm(tiles[0].ground.cellSizeM), true);
   view.setUint32(8, tiles.length, true);
   view.setUint32(12, buildings.length, true);
   view.setUint32(16, vertexBytes, true);
@@ -135,27 +140,30 @@ export function curbLines(segments) {
   return out;
 }
 
-/** The race, from the opening race's own code: route.json. `ground(x, z)` gives the height a car stands on. */
-export function raceRoute(roads, ground) {
-  const course = buildCourse(roads, OPENING_COURSE), { route } = course;
+/** The race, from the big game's own code for courses: route.json. `ground(x, z)` gives the height a car stands on. */
+export function raceRoute(roads, ground, { def, sights, back, backStart, straight } = COURSES.piers) {
+  const course = buildCourse(roads, def), { route } = course;
   const pose = p => ({ x: round(p.x, 3), z: round(p.z, 3), y: round(ground(p.x, p.z), 3), heading: round(p.heading, 5) });
   const half = s => round(route.street(s).width / 2, 2);
   const metres = [];
   for (let s = 0; s < route.length; s += STEP) metres.push(s);
   metres.push(route.length);
-  const { edges, districts, attribution } = buildItinerary(roads, OPENING_COURSE.stops, OPENING_COURSE.bounds ?? COURSE_RULES.bounds);
+  const { edges, districts, attribution } = buildItinerary(roads, def.stops, def.bounds ?? COURSE_RULES.bounds);
   return {
     version: 1,
-    description: 'The opening race for the small phone game, from scripts/assets/phone-route.mjs. Metres; x east, z south, y up; heading in radians clockwise from north. points: the street\'s center line every `step` m (the last one at `length`); left and right: from it to the curbs; lane: from it to the race lane, to the right.',
+    description: (def.id === 'opening' ? 'The opening race' : 'Another race') + ' for the small phone game, from scripts/assets/phone-route.mjs. Metres; x east, z south, y up; heading in radians clockwise from north. points: the street\'s center line every `step` m (the last one at `length`); left and right: from it to the curbs; lane: from it to the race lane, to the right.',
     attribution,
-    name: OPENING_COURSE.name,
+    name: def.name,
     step: STEP,
     length: route.length,
     start: { s: course.start, ...pose(route.at(course.start)) },
     finish: { s: course.finish, ...pose(route.at(course.finish)), left: half(course.finish), right: half(course.finish) },
     raceMetres: course.length,
+    back,
+    ...(backStart ? { backStart } : null),
+    straight,
     gates: course.gates,
-    sights: OPENING_SIGHTS.map(({ name, line, s }) => ({ s, name, line })),
+    sights: sights.map(({ name, line, s }) => ({ s, name, line })),
     playerSlot: PLAYER_SLOT,
     grid: gridSlots(course, CARS).map(slot => ({ s: slot.s, offset: round(slot.offset, 3), row: slot.row, col: slot.col, ...pose(slot) })),
     itinerary: { edges, districts, attribution },
@@ -174,41 +182,55 @@ function lines(table) {
   return Buffer.from('{' + body.join(',\n') + '}\n');
 }
 
-/** Every output file of a finished city (loadCity): Map of name to bytes. */
-export async function bake(city) {
+/** A tile with a finer grid of heights than the others, with only the heights that the others have too. */
+function everyTenMetres(tile) {
+  const { ground } = tile, by = CELL_M / ground.cellSizeM;
+  if (by === 1) return tile;
+  const n = (ground.nx - 1) / by + 1, take = list => Array.from({ length: n * n }, (_, i) => list[Math.floor(i / n) * by * ground.nx + (i % n) * by]);
+  return { ...tile, ground: { ...ground, nx: n, nz: n, cellSizeM: CELL_M, heights: take(ground.heights), water: take(ground.water) } };
+}
+
+/** Every output file of a course in a finished city (loadCity): Map of name to bytes. */
+export async function bake(city, course = COURSES.piers) {
   const { decodeColliderPack } = await import('../../src/sim/pack.ts');
   const { buildWorld, meshGroundHeight } = await import('../../src/sim/world.ts');
   const { readPhoneRace } = await import('../../waterfront/phone-race/data/read.mjs');
   const { roadGround } = await import('../../waterfront/crossings/streets.mjs');
-  const { world, roads, route, boundary } = city;
+  const { world, boundary } = city, first = course === COURSES.piers, roads = course.divided ? straightened(oneStreet(city.roads, ...course.divided), course.straightened) : city.roads, route = first ? city.route : buildCourse(roads, course.def).route;
   const source = fs.readFileSync(new URL('world.colliders.bin', CITY));
-  const tiles = corridorTiles(route, world.tiles), ids = new Set(tiles.map(t => t.tileId));
+  // (some tiles have a height every 2.5 m, where the game grades a road along a hill. Beside the course they keep them, in a pack of their own)
+  const all = corridorTiles(route, world.tiles, { ...CORRIDOR, to: course.to }), close = corridorTiles(route, all.filter(t => t.ground.cellSizeM < CELL_M), { near: FINE_M, to: course.to });
+  const coarse = all.filter(t => !close.includes(t)).map(everyTenMetres), tiles = [...coarse, ...close], ids = new Set(tiles.map(t => t.tileId));
   const inside = (x, z) => ids.has('t' + Math.floor(x / TILE_M) + '_' + Math.floor(z / TILE_M));
-  const pack = encodePack(tiles, source.subarray(0, source.readUInt16LE(6)));
+  const header = source.subarray(0, source.readUInt16LE(6)), pack = encodePack(coarse, header), fine = close.length ? encodePack(close, header) : null;
   // The heights of route.json are those of the page's own (rounded) ground.
-  const small = buildWorld(decodeColliderPack(pack).tiles);
+  const small = buildWorld([pack, fine].filter(Boolean).flatMap(bytes => decodeColliderPack(bytes).tiles));
   const { northSegments } = waterfrontCurbs(route, roads, world);
-  const ground = (x, z) => roadGround(small, x, z), bay = bayStreet({ ground, race: raceRoute(roads, ground), street: {
+  const ground = (x, z) => roadGround(small, x, z), whole = { ground, race: raceRoute(roads, ground, course), street: {
     version: 1,
     attribution: 'Trees, signals, stop signs, street signs and street centerlines: City and County of San Francisco, DataSF (see waterfront/CREDITS.md)',
     undersides: undersides(tiles),
     curbs: curbLines(northSegments.filter(({ a }) => inside(a.x, a.z))),
     props: world.props.filter(p => inside(p.x, p.z)),
-  } });
-  const { curbs } = readPhoneRace({ pack, boundary, street: bay.street, race: bay.race }), map = (x, z) => meshGroundHeight(small, x, z);
-  const street = levelCurbs(bay.street, levelWalk({ race: bay.race, curbs, ground: map }), map);
-  return new Map([
+  } };
+  const files = (street, race) => new Map([
     ['world.colliders.bin', pack],
     ['boundary.json', lines(boundary)],
     ['street.json', lines(street)],
-    ['route.json', lines(bay.race)],
+    ['route.json', lines(race)],
+    ...(fine ? [['world.fine.bin', fine]] : []),
   ]);
+  if (!first) return files(whole.street, whole.race);
+  // (Bay Street gets its real width and level sidewalks)
+  const bay = bayStreet(whole), { curbs } = readPhoneRace({ pack, boundary, street: bay.street, race: bay.race }), map = (x, z) => meshGroundHeight(small, x, z);
+  return files(levelCurbs(bay.street, levelWalk({ race: bay.race, curbs, ground: map }), map), bay.race);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes('--check'), stale = [];
-  for (const [file, bytes] of await bake(await loadCity())) {
-    const url = new URL(file, DATA);
+  if (!check) fs.mkdirSync(courseFile('data/'), { recursive: true });
+  for (const [file, bytes] of await bake(await loadCity(), NOW)) {
+    const url = courseFile(`data/${file}`);
     if (!check) fs.writeFileSync(url, bytes);
     else if (!fs.existsSync(url) || !fs.readFileSync(url).equals(bytes)) stale.push(file);
     console.log(String(bytes.length).padStart(9), file);
