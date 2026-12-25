@@ -93,10 +93,10 @@ if (browser) try {
 } finally { await browser.close(); }
 
 const places = {}, seen = {}, skipped = { big: [], spread: [] };
-const WITH_THE_PLAYER = /\/assets\/cab\//; // the player's car has no place of its own: the start list names it
+const MOVES = /\/assets\/cab\/|\/promenade\/runners\//; // the player's car and the people who run have no place of their own
 const thin = (p) => (p.length <= 40 ? p : p.filter((_, i) => i % Math.ceil(p.length / 40) === 0));
 for (const [key, e] of Object.entries(learned ?? {}).sort()) {
-  if (!key || key.startsWith('tiles/') || KITS.test(key) || WITH_THE_PLAYER.test(key)) continue; // kits: used city-wide by streaming layers
+  if (!key || key.startsWith('tiles/') || KITS.test(key) || MOVES.test(key)) continue; // kits: used city-wide by streaming layers
   const xs = e.p.map((p) => p[0]), zs = e.p.map((p) => p[1]);
   const spread = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));
   if (e.size >= BIG) { skipped.big.push(key); seen[key] = thin(e.p); continue; }

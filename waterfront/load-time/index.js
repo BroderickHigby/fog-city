@@ -341,6 +341,10 @@ function learn(scene) {
       if (!mat) continue;
       if (mat.userData?.src) keys.add(mat.userData.src);
       for (const k of MAPS) if (mat[k]?.userData?.src) keys.add(assetKey(mat[k].userData.src));
+      // (a picture that only the material's own shader reads: the mask that draws the park's paths)
+      for (const { value } of Object.values(tracked.renderer?.properties.get(mat).uniforms ?? {})) {
+        for (const t of [value].flat()) if (t?.isTexture && t.userData?.src) keys.add(assetKey(t.userData.src));
+      }
     }
     if (!keys.size || !o.geometry) return;
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();

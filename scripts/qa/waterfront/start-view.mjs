@@ -12,7 +12,7 @@
 // is built anew (the details of the nearest buildings), only what its former shape did not cover counts.
 
 export function installStartView() {
-  const NEAR_M = 450, SAME_M = 1, MIN_SHARE = 2e-4;
+  const NEAR_M = 450, SAME_M = 1, MIN_SHARE = 2e-4, PUSHED_M = 12;
   /** What moves, shines or belongs to the race: it may come and go. */
   const MOVES = /\brace\b|traffic|park.life|crowd|walker|people|visitor|figure|pigeon|gull|bird|\bdog|boat|\bship\b|sail|streetcar|cable.?car|\btrain|air taxi|occupant|pickup|glow|smoke|spark|spray|wake|\bwater\b|atmosphere|\bsky|cloud|\bfog\b|\bcab\b|driver|\bfans\b/i;
   const STAND_IN = /\/landmark-fallback:/;
@@ -153,14 +153,20 @@ export function installStartView() {
     /** What stands in that view now, at a place where nothing stood then. Ask twice with a pause in between: the second answer has only what stood still. */
     late(before = null) {
       const stood = new Map(), cell = (x, z) => Math.floor(x / SAME_M) + ',' + Math.floor(z / SAME_M);
-      for (const s of first.values()) (stood.get(cell(s.at[0], s.at[2])) ?? stood.set(cell(s.at[0], s.at[2]), []).get(cell(s.at[0], s.at[2]))).push(s);
+      const put = (s, [x, z]) => (stood.get(cell(x, z)) ?? stood.set(cell(x, z), []).get(cell(x, z))).push([x, z, s.r]);
+      /** Where one of many alike stands: a tree's foot, when its middle is not above it. (A shape whose own place is miles away has none.) */
+      const foot = ({ matrix, at, r }) => (matrix && Math.hypot(matrix[12] - at[0], matrix[14] - at[2]) < r ? [matrix[12], matrix[14]] : null);
+      for (const s of first.values()) { put(s, [s.at[0], s.at[2]]); if (foot(s)) put(s, foot(s)); }
       /** Did it stand there already, as another version? (At any height: a palm's trunk is one piece from far and many from close by.) */
-      const there = ({ at: [x, , z], r }) => [-1, 0, 1].some((i) => [-1, 0, 1].some((k) => stood.get(cell(x + i * SAME_M, z + k * SAME_M))?.some((s) => Math.hypot(s.at[0] - x, s.at[2] - z) < SAME_M && r < s.r * 4)));
+      const there = (t) => [[t.at[0], t.at[2]], foot(t)].some((spot) => spot && [-1, 0, 1].some((i) => [-1, 0, 1].some((k) =>
+        stood.get(cell(spot[0] + i * SAME_M, spot[1] + k * SAME_M))?.some(([x, z, r]) => Math.hypot(x - spot[0], z - spot[1]) < SAME_M && t.r < r * 4))));
       /** Meters from the camera to the 500 m square of a detailed street ("tile:t-2_0"). */
       const square = (t) => { const id = /\/tile:t(-?\d+)_(-?\d+)/.exec(t.name), p = camera.matrixWorld.elements; return id ? Math.hypot(...[p[12] / 500 - id[1], p[14] / 500 - id[2]].map((v) => Math.max(-v, v - 1, 0) * 500)) : 0; };
       const shapes = new Map([...first.values()].map((t) => [t.o, t.shape]));
       const now = new Map([...look(camera)].filter(([key, t]) => !first.has(key) && !there(t) && square(t) <= NEAR_M));
-      for (const t of now.values()) if (t.shape && shapes.get(t.o)?.attributes.position?.array.length) t.former = shapes.get(t.o);
+      // The details of the houses near the player are built anew when the car has gone 20 m: a rival may push it that far while nobody drives.
+      const from = camera.matrixWorld.elements, to = globalThis.__fcAirPhase.view.camera.matrixWorld.elements, pushed = Math.hypot(from[12] - to[12], from[14] - to[14]) > PUSHED_M;
+      for (const [key, t] of now) if (t.shape && shapes.get(t.o)?.attributes.position?.array.length) { if (pushed) now.delete(key); else t.former = shapes.get(t.o); }
       return before ? new Map([...now].filter(([key]) => before.has(key))) : now;
     },
     /** [[name, share of the view, meters ahead, how many]] of those that are seen, the largest first. */
