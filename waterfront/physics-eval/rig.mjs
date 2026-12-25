@@ -30,7 +30,7 @@ export function velocity(c) {
 export const speedOf = (c) => Math.hypot(c.speed, c.lateral);
 export const startAt = (speed, extra = {}) => ({ ...makeCar(0, 0, 0), speed, ...extra });
 
-export function createRig({ setup = 'street', world = flatWorld, tireHeight = () => 0, car = startAt(0), knocks = null, wetness = 0, tune: extra = null } = {}) {
+export function createRig({ setup = 'street', world = flatWorld, tireHeight = () => 0, car = startAt(0), knocks = null, wetness = 0, tune: extra = null, nos = 0 } = {}) {
   const { tune, player } = SETUPS[setup];
   let c = car, suspension = restingSuspension(wheelSupports(c, tireHeight));
   return {
@@ -39,7 +39,7 @@ export function createRig({ setup = 'street', world = flatWorld, tireHeight = ()
     set suspension(s) { suspension = s; },
     step({ throttle = 0, steer = 0, brake = 0, handbrake = false, kickdown = false } = {}, { obstacles = [], contacts = [] } = {}) {
       const before = c;
-      const limits = carLimits(c, suspension, ROAD.wheels, wetness, { manual: player, handbrake, kickdown, tune: tune && extra ? { ...tune, ...extra } : tune });
+      const limits = carLimits(c, suspension, ROAD.wheels, wetness, { manual: player, nos: Number(nos), handbrake, kickdown, tune: tune && extra ? { ...tune, ...extra } : tune });
       const next = stepCarBody({ world, car: c, input: { throttle, steer, brake, actions: 0 }, obstacles, contacts, suspension, limits, roadFeel: ROAD, tireHeight, dt: DT, player });
       suspension = next.suspension;
       c = knocks ? knocks.step(next.car, DT) : next.car;

@@ -73,10 +73,11 @@ export interface TireContact {
    * A very quick car (owner, 2026-12-24: 0 to 60 mph in 1.5 to 2 s). The extra pull and braking come on top of
    * the tyres' own budget, so full gas does not take the steering away. `pull`: forward acceleration on full gas, m/s^2, up to
    * `full` m/s and falling with speed above it; `top`, `kickdownTop`: where it ends, m/s; `brake`: m/s^2 more on the foot
-   * brake, and `brakeRise` more again for each m/s over 12; `follow`: the rear wheels follow the front ones (rearPivot); `grip`: a multiple of the turn's grip; `slide`: one of the sideways hold behind it, `turnIn`: one of how fast
+   * brake, and `brakeRise` more again for each m/s over 12; `follow`: the rear wheels follow the front ones (rearPivot); `grip`: a multiple of the turn's grip, and
+   * `gripRise` more again for each m/s over 16; `slide`: one of the sideways hold behind it, `turnIn`: one of how fast
    * the wheel and the body answer (both 1 when left out). Absent: as before, bit for bit.
    */
-  quick?: { pull: number; full: number; top: number; kickdownTop: number; brake: number; grip: number; slide?: number; turnIn?: number; brakeRise?: number; follow?: boolean };
+  quick?: { pull: number; full: number; top: number; kickdownTop: number; brake: number; grip: number; gripRise?: number; slide?: number; turnIn?: number; brakeRise?: number; follow?: boolean };
   /** Keep the waterfront taxi in contact with the drivable surface over crests. */
   followRoad?: boolean;
   /**
@@ -118,7 +119,7 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
   let heading=c.heading,speed=c.speed,lateral=c.lateral,yawRate=c.yawRate,steer=c.steer,grip=c.grip,dx=0,dz=0;
   const mu=clamp(traction,0,1),drift=version>=BRAKE_DRIFT_VERSION;
   const arcade = contact?.arcadeCab === true, roadTyres = arcade && contact?.roadTyres === true;
-  const quick = contact?.quick, turnGrip = quick?.grip ?? 1, turnIn = quick?.turnIn ?? 1;
+  const quick = contact?.quick, turnIn = quick?.turnIn ?? 1;
   const front = contact ? contact.capacity[0] + contact.capacity[1] : 0;
   const rear = contact ? contact.capacity[2] + contact.capacity[3] : 0;
   const tireLimit = contact ? Math.min(REFERENCE_DRIVE.grip * mu, front + rear) : REFERENCE_DRIVE.grip * mu;
@@ -197,6 +198,7 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
     // followed by a long sideways slide. Reserve force to catch existing sideslip.
     // On road tyres the turn itself gets less of it (ARCADE_CORNER): with all of it the cab held 1.27 g at
     // 40 mph. The rest still catches a slide.
+    const turnGrip = (quick?.grip ?? 1) + (quick?.gripRise ?? 0) * Math.max(0, Math.abs(next) - 16);
     const roadSpeed = Math.min(1, Math.abs(next)/24), turnSpeed = Math.min(1, Math.abs(next)/ARCADE_CORNER.full);
     // At parking-to-street speeds reverse steering can swing the nose briskly.
     const reverseTurn = arcade && next < 0 ? Math.min(1, -next/4) : 0;

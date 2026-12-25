@@ -55,7 +55,6 @@ import { createStartHintView } from './start-hint-view.js';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { signedDollars } from '../taximeter.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from './pause.mjs';
-import { createForfeit } from './forfeit.mjs';
 import { settleFinish } from './settle.mjs';
 import { createOpeningPrize } from './opening-prize.mjs';
 import { createMoves, stepMoves, settleMoves, moveText, moveRows, photoFinish } from './moves.mjs';
@@ -217,19 +216,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // race clock stops with it; the next drawn frame pauses, and the count-in follows.
   let pause = createPause(), tabHidden = false;
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document.hidden) tabHidden = true; });
-  // The forfeit record (forfeit.mjs): leaving a race after Go (a reload, a closed tab, "Start in
-  // another neighborhood") books the stake as a loss on the next load, in the same wallet.
   let storage = null;
   try { storage = globalThis.localStorage ?? null; } catch { storage = null; }
-  const forfeit = createForfeit({ storage, locks: globalThis.navigator?.locks ?? null });
   const moneyId = (raceId) => 'race:' + session + ':' + raceId + ':leg1';
-  let lostOnLoad = 0, lostUntil = -1;
-  forfeit.recover((id, cents) => meter.adjust(id, cents)).then((lost) => {
-    if (!lost.length) return;
-    lostOnLoad = lost.length;
-    lostUntil = state.tick + 8 * HZ;
-    say('Dax', LINES.forfeit[0]);
-  }).catch((error) => console.warn('Race forfeit record', error));
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? COURSE.slot : 2.4);
 
   // ---------------------------------------------------------------- M3: boost, pickups, drift
@@ -455,7 +444,6 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           daxOut = false; swap = null; leaveTaxi();
           ensureView();
           resetM3();
-          if (!rematch && !state.openingRun) forfeit.begin({ lock: 'fog-city-race:' + session + ':' + e.raceId, money: moneyId(e.raceId), stakeCents: STAKE_CENTS });
           balanceBefore = meter.read().cents;
           // (the course of this race: the one picked from the list; a rematch, the same course again; else the Ferry Building to the Marina)
           useCourse(courses.find((c) => c.id === nextCourseId({ pick: pendingPick, rematch: e.rematch, current: course?.id, fallback: null })) ?? courses[0]);
@@ -509,18 +497,15 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           break;
         case 'go':
           signalStart(cues.go, HZ);
-          forfeit.stage('leg1');
           track('race_start', { course: course.id, rematch: Boolean(rematch) }); break;
         case 'restart': count = null; launch = createLaunch(); break;
         case 'finish': {
-          const lock = forfeit.pending()?.lock;
           // The field's order at the line, and what it pays (settle.mjs: stake, purse by position, no money on a rematch).
           const finalOrder = fieldStandings(fieldCars());
           const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, openingPays, openingPaid: state.openingRun && openingPrize.paid(true), rematch, moneyId: moneyId(e.raceId), level: levelNow() });
           const { position, won, purseCents: purse } = settled;
           if (rematch) rematch = settled.rematch;
-          if (!settled.stake) forfeit.end(lock);
-          else Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).finally(() => forfeit.end(lock));
+          if (settled.stake) Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).catch(() => {});
           track('race_finish', { course: course.id, rematch: Boolean(rematch), won, how: e.how, position, field: finalOrder.length, seconds: e.seconds });
           emitGameEvent('race', { course: course.id, rematch: rematch?.rival ?? null, won, how: e.how, position, field: finalOrder.length, seconds: e.seconds, opening: Boolean(state.openingRun) });
           try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null }); }
@@ -556,7 +541,6 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         }
         case 'end':
           gridPose = null;
-          forfeit.end();
           story.cancel();
           car3 = settleRaceCar(car3);
           restoreCourse();
@@ -575,7 +559,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           break;
         case 'result': banner = null; break;
         case 'lead': tell(e.leader === 'dax' ? 'heOvertakes' : 'youOvertake'); break;
-        case 'cancelled': forfeit.end(); break;
+        case 'cancelled': break;
         case 'withdrawn': case 'declined': break;
         default: break;
       }
@@ -989,7 +973,6 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       drift: it.d.rc.drift, loose: Boolean(it.d.loose), placed: loose.has(it.key) }));
     fieldViews.frame(dt, fieldHiddenForTest ? [] : fieldPoses, camera ? lookFrom(camera) : viewer);
     pause = tickPause(pause, dt);
-    if (state.phase === 'racing') forfeit.beat();
     const pinned = daxPin && dax ? daxPin(state.tick - 1 + alpha, true) : null;
     const pose = pinned ? pinned.car : daxPose(alpha);
     if (!view) {
@@ -1222,7 +1205,6 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // A tap can start the countdown before the first physics tick reads the controls.
     const touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches);
     if (countInDigit(pause)) return 'Get ready';
-    if (state.tick < lostUntil) return 'You left a race. You lose $1,000.';
     if (state.tick < refused) return 'Finish the race first';
     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
@@ -1613,7 +1595,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       caption: caption && state.tick < caption.until ? caption.who + ': ' + caption.text : null,
       count: count && state.tick < count.until ? count.text : null, banner: banner?.text ?? null,
       notice: notice(), balanceBefore, events: log.slice(), story: story.info(),
-      pause: { ...pause, digit: countInDigit(pause) }, forfeit: forfeit.pending(), lostOnLoad,
+      pause: { ...pause, digit: countInDigit(pause) },
       m3: {
         tuneOn, practice,
         boost: { units: car3.boost.units, pips: pipsReady(car3.boost), firing: firing(car3.boost), bursts: car3.boost.bursts, spent: car3.boost.spent, gained: car3.boost.gained },

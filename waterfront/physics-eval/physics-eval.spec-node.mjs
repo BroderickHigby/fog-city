@@ -12,6 +12,8 @@ const KNOWN = new Set([
   'side-hit-spin-45', 'wall-5',
   // on purpose (owner, 2026-12-24: the cars bounced too much, the springs felt light and loose)
   'bounce',
+  // (and his wish the same day for a car that brakes and turns like no real one; race/driving-wishes.spec-node.mjs holds its limits)
+  'street-stop', 'street-braked-slide',
 ]);
 
 const list = await rows();

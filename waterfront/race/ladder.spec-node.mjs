@@ -4,7 +4,7 @@
 // the line settles it, and that a higher level is a harder race for the race test driver.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PRIZE, FORFEIT_CENTS, prizeFor, prizeLine, prizeResult, ladderOf } from './ladder.mjs';
+import { PRIZE, prizeFor, prizeLine, prizeResult, ladderOf } from './ladder.mjs';
 import { COURSES } from './courses.mjs';
 import { settleFinish } from './settle.mjs';
 import { STAKE_CENTS } from './state.mjs';
@@ -32,9 +32,6 @@ test('second pays $500, third $200, fourth or worse costs the player; first pays
   assert.equal(prizeFor(1, 10), 325000, 'the shop says first pays $1,000 to $3,250 (progress/shop-view.js)');
   // (losing never pays, and finishing further back never costs less)
   for (let p = 2; p <= 8; p++) assert.ok(prizeFor(p, 5) <= prizeFor(p - 1, 5));
-  // (leaving costs what last place does, and what the forfeit record books)
-  assert.equal(FORFEIT_CENTS, -prizeFor(8, 3));
-  assert.equal(FORFEIT_CENTS, STAKE_CENTS);
   assert.equal(prizeFor(1, 0), 0, 'no level, no ladder money');
   assert.equal(prizeLine(4), 'Level 4 · 1st $1,750 · 2nd $500 · 3rd $200 · 4th or worse you pay');
   assert.equal(prizeResult(50000), 'You win $500.');
@@ -42,7 +39,7 @@ test('second pays $500, third $200, fourth or worse costs the player; first pays
   void PRIZE;
 });
 
-test('the line settles a ladder race by place alone: no Dax stake, no purse; a forfeit costs last place', () => {
+test('the line settles a ladder race by place alone: no Dax stake, no purse; leaving costs nothing', () => {
   const id = 'race:s1:7:leg1';
   const field = (at) => { const o = ['race:dax', 'race:b', 'race:c', 'race:d', 'race:e', 'race:f', 'race:g']; o.splice(at - 1, 0, 'player'); return o; };
   for (const [place, cents] of [[1, 150000], [2, 50000], [3, 20000], [4, -25000], [8, -100000]]) {
@@ -55,7 +52,8 @@ test('the line settles a ladder race by place alone: no Dax stake, no purse; a f
     assert.equal(s.won, place === 1);
   }
   const left = settleFinish({ event: { how: 'forfeit', winner: 'race:dax', deltaCents: -100000 }, order: field(1), moneyId: id, level: 7 });
-  assert.deepEqual(left.stake, { id, cents: -FORFEIT_CENTS });
+  assert.equal(left.stake, null);
+  assert.equal(left.prizeCents, 0);
   assert.equal(left.won, false);
   // (a rematch on a ladder course still moves no money; the north course keeps the Dax wager and the purse)
   const rematch = settleFinish({ event: { how: 'line', winner: 'player', deltaCents: 0 }, order: ['player', 'race:dax'], rematch: { rival: 'dax' }, moneyId: id, level: 5 });

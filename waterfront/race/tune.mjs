@@ -49,7 +49,7 @@ export const QUICK_RACE = Object.freeze({ power: 5.6, drive: 16.4, driveUse: .35
  * (0.77 g at 60 mph against 1.75 g, half the turn in twice the time) felt like a broken car (owner, 2026-12-24: "the
  * left-right turning is not great ... like it was when I first started driving").
  */
-export const QUICK_ROAD = Object.freeze({ pull: 17, full: 38, top: 67, kickdownTop: 67, brake: 6, brakeRise: .3, grip: 3.1, slide: 2.2, turnIn: 1.9, follow: true });
+export const QUICK_ROAD = Object.freeze({ pull: 17, full: 38, top: 67, kickdownTop: 67, brake: 6, brakeRise: .32, grip: 3.1, gripRise: .012, slide: 2.2, turnIn: 1.9, follow: true });
 /** With a NOS burst outside a race (street-nos.mjs), up to 179 mph: [the burst, its first hard push]. */
 export const QUICK_NOS = Object.freeze([
   Object.freeze({ ...QUICK_ROAD, pull: 24, full: 66, top: 80, kickdownTop: 80 }),
@@ -69,7 +69,7 @@ export const RACE_TUNES = Object.freeze({
  * tunes 1.75 g, and it answers in two thirds of the time. QUICK_ROAD gives the same turn outside a race.
  * It brakes harder too, the more so at speed (the same day: "I'm going 100 miles per hour ... it should brake a little bit faster").
  */
-export const SHARP = Object.freeze({ brake: 23, trail: .7, lateral: 30, turnCap: 36, maxYaw: 2.2, steer: 4.6, yaw: 5.4, yawAccel: 26, tire: 8, driftIn: 1.9, driftPivot: 1.35 });
+export const SHARP = Object.freeze({ brake: 23, trail: .7, lateral: 29.3, turnCap: 34, maxYaw: 2.2, steer: 4.6, yaw: 5.4, yawAccel: 26, tire: 8, driftIn: 1.9, driftPivot: 1.35 });
 export const PLAYER_TUNES = Object.freeze(Object.fromEntries(Object.entries(RACE_TUNES).map(([key, tune]) => [key, Object.freeze({ ...tune, ...SHARP })])));
 /** The race test driver (autopilot.mjs) in that car: he trusts two thirds of its grip. */
 export const PLAYER_DRIVE = Object.freeze({ lateral: 20, turn: 1.7 });

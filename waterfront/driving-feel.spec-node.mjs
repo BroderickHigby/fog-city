@@ -47,9 +47,10 @@ test('full gas: 0 to 60 mph in 1.5 to 2 s, a top speed of 135 to 155 mph, and th
   }
 });
 
-test('the body leans 3 to 6 degrees for each g', () => {
+test('the body leans 1.5 to 4 degrees for each g', () => {
   const { lean } = corner(30);
-  assert.ok(lean > 3 && lean < 6, lean.toFixed(1));
+  // (4 until the firm springs of 2026-12-24; the car turns at 3 g now, so it still leans 6 degrees)
+  assert.ok(lean > 1.5 && lean < 4, lean.toFixed(1));
 });
 
 test('60 mph to a stop takes 20 to 26 m, 100 mph 48 to 58 m, and dips the nose; the start lifts it', () => {
