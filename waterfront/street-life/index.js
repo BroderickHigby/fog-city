@@ -273,7 +273,7 @@ export function createStreetLife(parent, options = {}) {
     const start = performance.now();
     const garages = [];
     t.pieces = [];
-    const ctx = { index, ground, district: data.district, shops: data.shops, groundFloors: options.groundFloors === true };
+    const ctx = { index, ground, district: data.district, shops: data.shops, groundFloors: options.groundFloors === true, painted: options.painted };
     const buildings = [];
     for (const id of t.ids) {
       const b = t.records.get(id);

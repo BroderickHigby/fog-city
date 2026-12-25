@@ -192,6 +192,7 @@ function parkLife(...args) {
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
 import { createCityParks } from './city-parks/index.js';
+import { createPaintedWalls } from './painted-walls/index.js';
 import { createSidewalkGardens } from './sidewalk-gardens/index.js';
 import { createPlantedMedians } from './planted-medians/index.js';
 import { createTwinPeaks, RADIO_HOUSE } from './twin-peaks/index.js';
@@ -684,6 +685,7 @@ async function start() {
   const goldenGatePark=createGoldenGatePark(scene,terrainGround,renderer,clearTreeSite);
   const presidioForest = createPresidioForest(scene, terrainGround);
   const landsEnd = createLandsEnd(scene, terrainGround, { low });
+  const paintedWalls = low || params.get('paint') === '0' ? null : createPaintedWalls(scene);
   const hillTrees = createHillTrees(scene, terrainGround);
   southWaterfront.registerGrass(groundCover);
   const muni = await streetJson('muni.json');
@@ -3015,6 +3017,7 @@ async function start() {
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
     landsEnd.update(camera.position);
+    paintedWalls?.update(camera.position);
     hillTrees.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, promenade, sidewalk });
     pier39.update(camera.position);

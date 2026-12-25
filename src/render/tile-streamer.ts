@@ -92,6 +92,8 @@ export interface StreamerOptions {
   fallbackCollider?: (id: string) => Promise<TileCollider | null>;
   /** Footprint records the world cut into podium and street decks (src/io/street-spans.ts); their baked ranges are redrawn as those pieces. */
   streetSpans?: readonly LandmarkWorldReplacement[];
+  /** (building id, outward x, outward z): a side without window frames and fixtures, since a painting covers it. */
+  plainSide?: (id: string, nx: number, nz: number) => boolean;
   /** Lift window sills that rising ground would bury. Costs four bytes a wall vertex, so phones leave it off. */
   hillWindows?: boolean;
 }
@@ -624,7 +626,8 @@ export class TileStreamer {
       rec.group.add(props.group);
     }
     this.applyHidden(rec);
-    this.characters.register(rec.id,rec.characters);
+    const plain=this.opts.plainSide;
+    this.characters.register(rec.id,plain?rec.characters.map(b=>{const walls=b.walls.filter(w=>!plain(b.id,w.nx,w.nz));return walls.length===b.walls.length?b:{...b,walls};}):rec.characters);
     yield;
     this.opts.parent.add(rec.group);
     rec.group.updateWorldMatrix(true, true, true);

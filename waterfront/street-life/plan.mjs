@@ -196,7 +196,7 @@ function apart(entry, garage, wide, u0, lw) {
 
 /**
  * Pieces for one building. ctx: { index (roadIndex), ground(x, z), district(x, z), shops: Map
- * buildingId -> storefront records, groundFloors: false leaves commercial blocks as they were (Low) }.
+ * buildingId -> storefront records, painted(id, nx, nz): a wall with a painting, groundFloors: false leaves commercial blocks as they were (Low) }.
  * Returns { pieces, garages: [[x, z, halfWidth]] }.
  */
 export function planBuilding(b, ctx) {
@@ -245,13 +245,15 @@ export function planBuilding(b, ctx) {
     if (inside(pts, mx + nx * 0.1, mz + nz * 0.1)) { nx = -nx; nz = -nz; }
     const street = streetFacing(ctx.index, mx, mz, ux, uz, nx, nz);
     if (!street) continue;
+    // (a wall with a painting keeps its crown and nothing else: painted-walls/)
+    const plain = ctx.painted?.(id, nx, nz) === true;
     const angle = Math.atan2(nx, nz);
     const at = (u, out = 0) => [a[0] + ux * u + nx * out, a[1] + uz * u + nz * out];
     // Cornices run along the whole street face; commercial blocks get one only before 1940.
     const year = Number.isFinite(meta.year) ? meta.year : null;
     const cornice = style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall);
     if (style === 'commercial') {
-      if (ctx.groundFloors) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, 1, s.color);
+      if (ctx.groundFloors && !plain) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, 1, s.color);
       if (cornice) for (let u = 0; u < len - 0.5; u += 7.5) {
         const w = Math.min(7.5, len - u), [x, z] = at(u + w / 2, 0);
         if (w < 2.5) continue;
@@ -270,11 +272,11 @@ export function planBuilding(b, ctx) {
       const side = lr(1) < 0.5 ? -1 : 1;
       const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
       // (a "-tower" record stands on its own podium's plan, and the podium's record has the street doors)
-      const atStreet = !id.endsWith('-tower');
+      const atStreet = !plain && !id.endsWith('-tower');
       const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
-      const bayPlan = style === 'modern' ? [] : marina || style === 'stucco'
+      const bayPlan = plain || style === 'modern' ? [] : marina || style === 'stucco'
         ? (lr(3) < (marina ? 0.3 : 0.5) ? [uc + side * lw * 0.18] : [])
         : flats ? [uc - lw * 0.27, uc + lw * 0.27] : [uc + side * lw * 0.2];
       let entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;

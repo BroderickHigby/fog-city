@@ -6,7 +6,7 @@ import { CURB_BASE_LIFT, CURB_HEIGHT } from '../curbs.mjs';
 import { createPlanMaterial } from '../city-parks/ground.js';
 import { bushGeometry, bushMaterial } from '../landscape/bush.js';
 import { GREENS } from '../golden-gate-park/undergrowth.mjs';
-import { bedPlants, medianBeds } from './plan.mjs';
+import { FLOWERS, bedPlants, medianBeds } from './plan.mjs';
 
 export const REACH_M = 420, PLANTS_M = 150, MOVED_M = 12;
 const PLANT_ROOM = 900, ACROSS = [-1, -0.5, 0, 0.5, 1], CROWN = [0.012, 0.05, 0.065, 0.05, 0.012], ENDS = [0.35, 0.8, 0.96];
@@ -80,7 +80,7 @@ export function createPlantedMedians(scene, roads, ground, { renderer, low = fal
         if (bed.lawn || Math.hypot(bed.x - viewer.x, bed.z - viewer.z) - bed.reach > PLANTS_M) continue;
         for (const [x, z, height, wide, turn, green, light] of bed.plants ??= bedPlants(bed)) {
           if (n >= PLANT_ROOM || Math.hypot(x - viewer.x, z - viewer.z) > PLANTS_M) continue;
-          const g = GREENS[green], w = wide / 1.3;
+          const g = GREENS[green] ?? FLOWERS[green - GREENS.length], w = wide / 1.3;
           plants.setMatrixAt(n, m.compose(p.set(x, ground(x, z) + CURB_BASE_LIFT + CURB_HEIGHT, z), q.setFromAxisAngle(up, turn), s.set(w, height, w)));
           plants.setColorAt(n++, c.setRGB(g[0] * light, g[1] * light, g[2] * light));
         }

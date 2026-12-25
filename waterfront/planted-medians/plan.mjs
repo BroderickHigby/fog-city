@@ -160,6 +160,8 @@ export function registerDoloresPalms(inventory, roads) {
   const own = palms.filter(([x, z]) => !near.some((e) => Math.min(onLine(e.points, x, z)?.d ?? Infinity, ...e.points.map(([a, b]) => Math.hypot(a - x, b - z))) < e.widthM / 2 + 1.2)).map(([x, z, height], i) => [FIRST_ID + i, x, z, palm, height, 6.6, 0.6]);
   return { ...inventory, trees: inventory.trees.filter(([id]) => id < FIRST_ID || id >= FIRST_ID + own.length).concat(own) };
 }
+/** Colors after the five greens: lily of the Nile, lavender, California poppy. */
+export const FLOWERS = Object.freeze([[0.1, 0.095, 0.21], [0.13, 0.1, 0.17], [0.27, 0.13, 0.03]]);
 /** Low plants of the beds that are not grass: [x, z, height, wide, turn, green, light]; kept under 0.8 m, clear of `trunk(x, z)`. */
 export function bedPlants(bed, trunk = () => false) {
   if (bed.lawn) return [];
@@ -171,7 +173,9 @@ export function bedPlants(bed, trunk = () => false) {
     if (h(81) > 0.8) continue;
     const height = 0.32 + 0.42 * h(82), wide = 0.42 + 0.34 * h(83), across = (h(84) * 2 - 1) * Math.max(0, a.half - wide), along = (k / 4 + h(85) / 4 - 0.5) * STEP;
     const x = a.x + a.nx * across - a.nz * along, z = a.z + a.nz * across + a.nx * along;
-    if (!trunk(x, z)) out.push([x, z, height, wide, h(86) * 6.283, Math.floor(hash(Math.floor((first + i) / 4), 0, 87) * 5), 0.8 + 0.45 * h(88)]);
+    // (each stretch has one green, and one stretch in three has flowers of one color between: `FLOWERS`)
+    const part = Math.floor((first + i) / 4), flower = hash(part, 0, 89) < 0.36 && h(90) < 0.45 ? 5 + Math.floor(hash(part, 0, 91) * FLOWERS.length) : null;
+    if (!trunk(x, z)) out.push([x, z, height, wide, h(86) * 6.283, flower ?? Math.floor(hash(part, 0, 87) * 5), 0.8 + 0.45 * h(88)]);
   }
   return out;
 }
