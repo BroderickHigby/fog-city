@@ -61,9 +61,9 @@ test('the tower, stairs, statue, adjoining streets and tile boundary keep their 
   // (the adjoining streets are laid level from curb to curb and stay on their hill)
   // (Filbert St past z -697 fell 6 m in 12 m in the survey, which no street does: it is cut there)
   for (const [x, z] of streets) if (z < -698) assert.ok(Math.abs(ground(x, z) - survey(x, z)) < 1, x + ', ' + z);
-  for (let d = 0; d <= 500; d += tile.ground.cellSizeM) {
+  for (let d = 0; d <= 500; d += graded.ground.cellSizeM) {
     for (const [x, z] of [[-1500 + d, -1000], [-1500 + d, -500], [-1500, -1000 + d], [-1000, -1000 + d]]) {
-      assert.equal(heightOnField(tile.ground, x, z), survey(x, z));
+      assert.equal(heightOnField(graded.ground, x, z), survey(x, z));
     }
   }
 });

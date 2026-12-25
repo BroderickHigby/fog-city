@@ -14,6 +14,8 @@ import { COURSES, buildCourse } from '../race/courses.mjs';
 import { HILLS_GRADE } from '../race/hills.mjs';
 import { extendItinerary } from '../presidio/mason.mjs';
 import { buildItinerary, makeRoute } from '../route.mjs';
+import { buildAlignment } from '../streetcar/alignment.mjs';
+import { LAYOUT } from '../streetcar/layout.mjs';
 import { shippedGround, tileIdAt } from './index.mjs';
 import { CREST_KEPT, GROUND } from './solve.mjs';
 import { LOTS, SITES } from '../harbor-grade/sites.mjs';
@@ -23,10 +25,17 @@ const PAST = 60, ASIDE = 5; // metres of street past a crest, and beside its lin
 const SHARPER = { california: 1, hyde: .8 }; // (a car only just clears these)
 const LIP = 12;                  // metres on each side of it
 const AS_IS = { 'jump-pierce': [-66, -44] }; // metres from the crest: the step in the hill that this car leaves from
-/** Steep blocks without a street that a car flies down: the ground there stays, though streets on both sides move. */
+/** Ground beside the streets that stays: steep blocks without a street that a car flies down: the ground there stays, though streets on both sides move. */
 export const GAPS = [{ half: 5.5, own: false, points: [[-2507, -788.8], [-2498, -790], [-2489, -791.2], [-2480, -792.4], [-2473, -793.4]] }]; // Chestnut St above Culebra Ter
 const HARBOR = 45;                // metres from the harbor's walls and lots
 const TELEGRAPH = new Set(['c12479001', 'c12479002']); // (its two banks are graded as one)
+
+/** The streetcar tracks in the middle of the Embarcadero: the rails lie on the ground between the two level roadways. */
+export function trackBed(roads, muni, ground) {
+  const { bumpers, frameWorld } = buildAlignment(roads, muni, ground), ends = bumpers.map(b => b.a), mid = (LAYOUT.nb + LAYOUT.sb) / 2, points = [];
+  for (let a = Math.min(...ends); a <= Math.max(...ends); a += 5) { const p = frameWorld(a, mid); points.push([p.x, p.z]); }
+  return { half: Math.abs(LAYOUT.nb - LAYOUT.sb) / 2 + 1.5, own: false, points };
+}
 
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();

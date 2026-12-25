@@ -174,7 +174,7 @@ function meet(legs) {
 //    stays on it up to 64 mph and a crossing is a smooth rise.
 // 4. Everything else is drawn back to the surveyed hill (HOME per sweep). What is kept does not move at all.
 const ONE = 1.5, TWO = 2.6, FAR = 4, ROOM = [2.6, 4.5], SWEEPS = 500, HOME = .01;
-export const CREST = .012;
+export const CREST = .007;
 function settle(streets) {
   const cells = new Map(), key = (x, z) => Math.floor(x / 25) * 4096 + Math.floor(z / 25), flat = [], runs = [], corners = new Map();
   for (const [id, q] of streets) {
