@@ -46,6 +46,7 @@ export const scenario = {
       if (!card) return null;
       await still();
       if ((await s.view()).sticky?.card) { await s.tap(HAND.close, 10); await s.until('B to close the card', (v) => !v.sticky?.card, { sim: 8 }); }
+      await s.pass(1.6); // (the way out of the car takes a moment: a driver who gets out by the same press is seen now)
       if ((await s.view()).onFoot) throw new StepFailed(`B on the card "${card}" opened the door`);
       return card;
     };
