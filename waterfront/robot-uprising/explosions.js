@@ -66,7 +66,8 @@ void main() {
   if (a < .004) discard;
   float heat = max(0., clamp(s.r / max(a, .05), 0., 1.) * 1.6 - .05 - .16 * smoothstep(34., 44., vPlay.x)), sky = clamp(s.g / a, 0., 1.);
   float t = heat * .92;
-  vec3 fire = vec3(3.6, 2.15, 1.15) * vec3(smoothstep(.10, .62, t), smoothstep(.16, 1.06, t) , smoothstep(.72, 1.55, t));
+  // (yellow in its middle, orange all round: never a white sheet)
+  vec3 fire = vec3(3.3, 1.72, .8) * vec3(smoothstep(.10, .66, t), smoothstep(.18, 1.16, t) , smoothstep(.8, 1.6, t));
   fire *= mix(.55, 1., smoothstep(.2, .7, t));
   // (black smoke: the fire inside lights it from below while there is some)
   vec3 smoke = vec3(.012, .011, .011) + vec3(.155, .148, .142) * pow(sky, 1.4) * (.05 + .95 * day) + vec3(.16, .045, .01) * smoothstep(.02, .22, heat);

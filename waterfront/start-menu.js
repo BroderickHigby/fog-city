@@ -98,7 +98,7 @@ export function fillControlGuide(container, raceTune, guns = false) {
       ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], [raceTune ? 'Drift' : 'Brake','RB'],
       ['Boost',raceTune ? 'LB / R3' : 'R3'], ['Sound horn','A'], ['Get out','B'], ['Find a fare','X'],
       ['Return to route','D-pad ↑'], ['Start a race','View'], ['Jump on foot',guns ? 'A' : 'Y'],
-      ...(guns ? [['Pull a gun','Y'], ['Shoot','RT on foot / LB in the car'], ['Change guns','D-pad ← / →'], ['Kind of shot','D-pad ↑'], ['Reload','X']] : []),
+      ...(guns ? [['Pull a gun','D-pad →'], ['Aim','RT half way'], ['Shoot','RT on foot / LB in the car'], ['Change guns','D-pad ← / →'], ['Kind of shot','D-pad ↑'], ['Put it away','D-pad ↓'], ['Reload','X']] : []),
     ],
     'Controller menu': [
       ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],
@@ -106,7 +106,7 @@ export function fillControlGuide(container, raceTune, guns = false) {
   };
   const guide = document.createDocumentFragment();
   // (words that are not keys: "H twice when Dax calls" is one key, the honks only count while Dax's call is on screen, race/state.mjs)
-  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls', 'on', 'foot', 'in', 'the', 'car', 'Same', 'number']);
+  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls', 'on', 'foot', 'in', 'the', 'car', 'Same', 'number', 'half', 'way']);
   for (const [title, bindings] of Object.entries(sections)) {
     if (!bindings || (onTouch() && !title.startsWith('Controller'))) continue;
     const section = document.createElement('section');

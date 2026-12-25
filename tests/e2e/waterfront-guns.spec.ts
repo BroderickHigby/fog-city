@@ -8,7 +8,7 @@ type Info = { gun: string | null; offered: boolean; on: boolean; robots: number;
 type Hooks = {
   info(): { mode: string; car: { speed: number; x: number; z: number }; onFoot: { x: number; y: number; z: number } | null };
   advance(n: number): number;
-  guns: { info(): Info | null; key(k: string): boolean; fire(): void; hurt(n: number): void; night(s?: number): boolean };
+  guns: { info(): Info | null; key(k: string): boolean; fire(): void; hurt(n: number): void; night(s?: number): boolean; people(): { id: number; x: number; y: number; z: number; feet: number }[]; lookAt(x: number, y: number, z: number): void };
 };
 type W = { __waterfront: Hooks };
 
@@ -134,21 +134,26 @@ test("on foot: beaten, he is back on his feet beside his car, and can walk; and 
   await expect.poll(async () => { await advance(page, 30); const f = (await foot())!; return Math.hypot(f.x - back.x, f.z - back.z); }, { message: "he walks again", timeout: 60_000 }).toBeGreaterThan(1.5);
   await page.keyboard.up("w");
 
-  // (two seconds after he pulls it: most people have not changed yet, and those are the ones to shoot at)
-  await expect.poll(async () => { await advance(page, 60); await page.evaluate(() => (window as unknown as W).__waterfront.guns.key("3")); return (await guns(page))!.gun; }, FRAMES).toBe("ray");
-  await advance(page, 30);
-  const shown = await page.evaluate(() => {
-    const h = (window as unknown as W).__waterfront; let shot = 0, broke = 0;
-    for (const p of h.guns.people().slice(0, 12)) {
-      const me = h.info().onFoot!, before = h.guns.info()!.broken;
-      const at = h.guns.people().find((q) => q.id === p.id); if (!at || at.feet > 150) continue;
-      h.guns.aim(Math.atan2(at.x - me.x, -(at.z - me.z)), Math.atan2(at.y - me.y, at.feet / 3.281)); shot++;
-      h.guns.show(p.id); h.advance(20); if (h.guns.info()!.broken > before) broke++;
+  // Whoever is on the street is a robot in disguise: one shot shows it, and it blows up.
+  await expect.poll(async () => { await advance(page, 60); await page.evaluate(() => { const g = (window as unknown as W).__waterfront.guns; if (!g.info()!.gun) g.key("3"); }); return (await guns(page))!.gun; }, FRAMES).toBe("ray");
+  const shot = await page.evaluate(() => {
+    const h = (window as unknown as W).__waterfront, out: number[] = [];
+    for (const p of h.guns.people().filter((q) => q.feet < 200)) {
+      const before = h.guns.info()!.broken; let ticks = 0, there = true;
+      for (; ticks < 40 && there && h.guns.info()!.broken === before; ticks++) {
+        const at = h.guns.people().find((q) => q.id === p.id);
+        if (at) h.guns.lookAt(at.x, at.y + 1.1, at.z); else if (!ticks) there = false;
+        if (ticks === 0 && there) h.guns.fire();
+        h.advance(1);
+      }
+      if (there) out.push(h.guns.info()!.broken > before ? ticks : -1);
     }
-    return { shot, broke };
+    return out;
   });
-  expect(shown.shot).toBeGreaterThan(2);
-  expect(shown.broke, "nobody ignores a shot").toBe(shown.shot);
+  // (a wall, a car or a robot that runs across can take a round: those are not counted against it)
+  const hit = shot.filter((n) => n > 0);
+  expect(hit.length, `one shot, one explosion: ${shot.join(" ")}`).toBeGreaterThan(2);
+  expect(Math.max(...hit), "within half a second").toBeLessThan(30);
 });
 
 test("a controller: the D-pad pulls, changes and puts away the gun, and Y does not", async ({ page }) => {

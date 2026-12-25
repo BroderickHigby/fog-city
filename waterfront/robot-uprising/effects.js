@@ -152,7 +152,7 @@ export function createEffects(scene, random = Math.random) {
     spark(x, y + 1.2, z, Math.round(110 * S), { speed: 7.5 * S, up: 9, floor: y, life: 1.9, tint: [5, 2, .5] });
     // A second later its battery goes too: a smaller burst out of what is left, and black smoke that climbs out of it.
     for (let i = 0; i < 9; i++) blasts.puff('fire', x + (random() - .5), y + .5, z + (random() - .5), { vx: (random() - .5) * 7, vy: 4 + random() * 6, vz: (random() - .5) * 7, life: .3 + random() * .25, size: .5, to: 2 + random(), wait: .24 + random() * .06 });
-    blasts.puff('flash', x, y + 1.2, z, { life: .1, size: 6 * S, to: 4 * S, wait: .24 });
+    blasts.puff('flash', x, y + 1.2, z, { life: .08, size: 3.4 * S, to: 2.4 * S, wait: .24 });
     for (let i = 0; i < 7; i++) blasts.puff('soot', x + (random() - .5) * .8, y + .8, z + (random() - .5) * .8, { vx: .5, vy: 2.4 + random() * 1.6, life: 3 + random() * 2, size: .9, to: 4.4 + random() * 1.6, wait: .7 + i * .22 });
     return boom;
   }
@@ -298,7 +298,7 @@ export function createEffects(scene, random = Math.random) {
           p.burn -= dt; const k = Math.min(1, p.burn);
           if (!p.rest) { // (a tail of flame behind it, and black smoke all along its way)
             blasts.flame(w.copy(p.at).addScaledVector(p.v, -.055), v.copy(p.at).addScaledVector(p.v, .008), .17 * k, i * .137 % 1);
-            p.gone = (p.gone ?? 0) + p.v.length() * dt; for (; p.gone > .3; p.gone -= .3) if (Math.hypot(p.at.x - wreck.r.x, p.at.z - wreck.r.z) > 3.4) blasts.puff('soot', p.at.x - p.v.x * .05 + (random() - .5) * .1, p.at.y - p.v.y * .05, p.at.z - p.v.z * .05, { vx: p.v.x * .1, vy: .4, vz: p.v.z * .1, life: .9 + random() * .8, size: .42, to: 1.2 + random() * .7 });
+            p.gone = (p.gone ?? 0) + p.v.length() * dt; for (; p.gone > .3; p.gone -= .3) if (Math.hypot(p.at.x - wreck.r.x, p.at.z - wreck.r.z) > 4.6) blasts.puff('soot', p.at.x - p.v.x * .05 + (random() - .5) * .1, p.at.y - p.v.y * .05, p.at.z - p.v.z * .05, { vx: p.v.x * .1, vy: .4, vz: p.v.z * .1, life: .9 + random() * .8, size: .42, to: 1.2 + random() * .7 });
           }
           else if (random() < dt * 16) blasts.puff('fire', p.at.x + (random() - .5) * .16, p.at.y + .06, p.at.z + (random() - .5) * .16, { vy: 1.1 + random() * .6, life: .34 + random() * .22, size: .3 * k + .08, to: .52 * k + .08 });
           if (p.rest && random() < dt * 3) blasts.puff('soot', p.at.x, p.at.y + .35, p.at.z, { vx: .25, vy: 1.1, life: 1.7, size: .2, to: 1.1 });

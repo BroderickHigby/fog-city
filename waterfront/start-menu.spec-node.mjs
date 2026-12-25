@@ -40,6 +40,6 @@ test('the guide offers guns and moves Jump to A only on the desktop site and in 
     assert.equal(sections.has('Guns'), expected);
     const pad = new Map(sections.get('Controller').map(({children:[label, keys]}) => [label.textContent, keys.children[0].textContent]));
     assert.equal(pad.get('Jump on foot'), expected ? 'A' : 'Y');
-    for (const action of ['Pull a gun', 'Shoot', 'Change guns', 'Kind of shot', 'Reload']) assert.equal(pad.has(action), expected, action);
+    for (const action of ['Pull a gun', 'Aim', 'Put it away', 'Shoot', 'Change guns', 'Kind of shot', 'Reload']) assert.equal(pad.has(action), expected, action);
   }
 });

@@ -22,7 +22,7 @@ import { bonesOf, createPoser, gunPose, holdLong, lowHand } from './pose.js';
 import { createUprisingSound } from './sound.mjs';
 export { createCrowdRobots } from './crowd-robots.js';
 
-const BEST = 'fogcity-robots-best', PULLED = 'fogcity-gun-pulled', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', RELOADED = 'fogcity-gun-reloaded', NIGHTS = 'fogcity-robot-night', PAID = 'fogcity-robot-pay', CALLED = 'fogcity-robots-called', UP = new Vector3(0, 1, 0);
+const BEST = 'fogcity-robots-best', PULLED = 'fogcity-gun-pulled', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', RELOADED = 'fogcity-gun-reloaded', NIGHTS = 'fogcity-robot-night', HELP = 'fogcity-aim-help', PAID = 'fogcity-robot-pay', CALLED = 'fogcity-robots-called', UP = new Vector3(0, 1, 0);
 const POINT_BLANK = 2.7; // m
 /** The right trigger (LB in the car): from `aims` on the gun comes up and the picture draws in, from `fires` on it shoots. `fresh`: s in which the sight goes to a robot near it. */
 const HOLD = Object.freeze({ aims: .06, fires: .55, fresh: .24, reach: .34, far: 70 });
@@ -66,6 +66,11 @@ export function createGunplay(o) {
   // Robot night (nightfall.mjs) comes by itself, and the money for each robot beaten (pay.mjs). Both are kept from visit to visit.
   const kept = (k) => { try { return JSON.parse(o.storage?.getItem(k) ?? 'null'); } catch { return null; } }, save = (k, x) => { try { o.storage?.setItem(k, JSON.stringify(x)); } catch { /* for this visit */ } };
   const night = createNightfall(Math.random, kept(NIGHTS)), pay = createPay(Math.random, kept(PAID)), booking = new Set();
+  // The aim help of a controller (a raised gun finds the nearest robot) can be switched off in the menu.
+  let helps = kept(HELP) !== false;
+  const helpButton = o.settings && Object.assign(document.createElement('button'), { id: 'aim-help', type: 'button' });
+  const sayHelp = () => { helpButton.textContent = helps ? 'Aim help on' : 'Aim help off'; helpButton.setAttribute('aria-pressed', String(helps)); };
+  if (helpButton) { sayHelp(); helpButton.onclick = () => { helps = !helps; save(HELP, helps); sayHelp(); }; o.settings.append(helpButton); }
   let nightKept = 0, mapAt = 0, onMap = false;
   const nightWaits = () => !o.allowed() || o.busy() || Boolean(o.waits?.());
   /** Everything owed goes to the wallet. It takes an id once, so asking twice pays once. */
@@ -174,7 +179,7 @@ export function createGunplay(o) {
     }
     // (both hands on the keys: whoever is nearest in front; with a mouse or stick: what it points at)
     const free = aim.idle > 1.6, yaw = free ? me.heading : Math.atan2(dir.x, -dir.z);
-    return pickBearing(list, me, yaw, { range: shotOf(gun, kind).range * .8, cone: free ? 1.15 : aim.pad ? (pad?.buttons[4]?.pressed ? .42 : .2) : .11, clear: seen })
+    return pickBearing(list, me, yaw, { range: shotOf(gun, kind).range * .8, cone: free ? 1.15 : aim.pad ? (helps && pad?.buttons[4]?.pressed ? .42 : .2) : .11, clear: seen })
       ?? (free ? null : pickBearing(walkers(me, shotOf(gun, kind).range * .8), me, yaw, { range: shotOf(gun, kind).range * .8, cone: .05, clear: seen }));
   }
   /** How far the sight is off the robot nearest to it, in turn and height, for a gun that is raised to aim; null: none is near it. */
@@ -183,7 +188,7 @@ export function createGunplay(o) {
     for (const r of targets(state)) {
       const dx = r.x - eye.x, dy = r.y + 1.2 - r.drop - eye.y, dz = r.z - eye.z, flat = Math.hypot(dx, dz); if (flat > HOLD.far || (dx * dir.x + dz * dir.z) < .5) continue;
       const yaw = wrap(Math.atan2(dx, -dz) - aim.yaw), pitch = Math.atan2(dy, flat) - aim.pitch, off = Math.hypot(yaw, pitch) + flat * .0015;
-      if (off < least && o.sees({ x: w.x, y: w.y + 1.3, z: w.z }, { x: r.x, y: r.y + 1, z: r.z })) { least = off; best = { yaw, pitch }; }
+      if (off < least && o.sees({ x: w.x, y: w.y + 1.3, z: w.z }, { x: r.x, y: r.y + 1, z: r.z })) { least = off; best = { id: r.id, yaw, pitch }; }
     }
     return best;
   }
@@ -329,7 +334,7 @@ export function createGunplay(o) {
     if (gun) {
       const p = playing && !state.beaten ? pad?.buttons : null, squeeze = w ? p?.[7]?.value ?? 0 : Number(Boolean(p?.[4]?.pressed)), fired = trigger, holds = squeeze > HOLD.aims;
       heldFor = holds ? heldFor + dt : 0; zoom += ((w && holds ? 1 : 0) - zoom) * -Math.expm1(-(holds ? 11 : 8) * dt);
-      pointer.step(dt, playing ? pad : null, Boolean(target), holds && w ? 1 : 0, holds && w ? nearSight() : null, heldFor <= HOLD.fresh);
+      pointer.step(dt, playing ? pad : null, helps && Boolean(target?.robot.phase), holds && w ? 1 : 0, helps && holds && w ? nearSight() : null, heldFor <= HOLD.fresh);
       trigger = playing && !o.busy() && !state.beaten && (held || aim.button || squeeze > HOLD.fires);
       if (gun.ray && fired && !trigger && playing && sinceShot < .3) voice()?.ray.charge(); // (it takes a breath after a burst)
       const needs = shotOf(gun, kind).charge;
@@ -544,6 +549,6 @@ export function createGunplay(o) {
         if (r) wound(r, TUNE.tear, { x: -Math.sin(r.heading), y: 0, z: Math.cos(r.heading) }, 1, { x: r.x + Math.cos(r.heading) * right, y: r.y + up - r.drop, z: r.z + Math.sin(r.heading) * right });
       } },
     info: () => ({ call: calls.now && { id: calls.now.id, text: calls.now.text }, voice: speaker?.info() ?? null, night: { phase: night.phase, t: night.t, left: nightLeft(night), next: night.due - night.played, nights: night.nights }, pay: { beaten: pay.beaten, cents: pay.cents, owed: pay.owed.length, each: ROBOT_CENTS }, gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), stare: state.stare ?? 0, beaten: state.beaten?.t ?? null, best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
-    dispose() { if (isNight(night)) o.nightSky?.(false); save(NIGHTS, keepNight(night)); stow(); pointer.dispose(); hud.dispose(); effects.dispose(); sound?.ray.dispose(); speaker?.dispose(); guns.dispose(); crowd.dispose(); poser.begin(); },
+    dispose() { helpButton?.remove(); if (isNight(night)) o.nightSky?.(false); save(NIGHTS, keepNight(night)); stow(); pointer.dispose(); hud.dispose(); effects.dispose(); sound?.ray.dispose(); speaker?.dispose(); guns.dispose(); crowd.dispose(); poser.begin(); },
   };
 }

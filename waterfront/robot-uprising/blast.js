@@ -50,7 +50,9 @@ void main() {
     vec3 soot = vec3(.035, .028, .024);
     c = vec4(mix(soot, heat(t), smoothstep(.0, .25, t)) * a, a * mix(.72, .95, smoothstep(.1, .6, vAge))); // (gives light at first, covers at the end)
   } else if (vKind < 1.5) {
-    float body = (1. - r * r) * 1.15 + (n - .5) * 1.5 - vAge * .75;
+    // (soot is torn, never a round spot: a finer noise eats into it from its edge)
+    float torn = vKind < .95 ? (texture2D(noise, vAt * .62 + vSeed * vec2(4.7, 9.1)).r - .5) * 2.6 - .28 : 0.;
+    float body = (1. - r * r) * 1.15 + (n - .5) * 1.5 + torn - vAge * .75;
     float a = smoothstep(.0, .75, body) * smoothstep(1., .7, r) * min(1., vAge * 9.) * (1. - vAge) * (vKind > 1.3 ? .42 * smoothstep(1., .2, r) : vKind > 1.1 ? .42 * (1. - r) * (1. - r) : vKind < .95 ? .42 : .8);
     c = vec4((vKind > 1.3 ? vec3(.03, .028, .025) + vec3(.21, .195, .17) * day * (.45 + .7 * n) : vKind < .95 ? vec3(.02, .019, .018) + .055 * day * (n + .1) : vec3(.055, .052, .05) + .10 * day * (n + .2)) * a + vec3(1.9, .55, .1) * a * (vKind > 1.1 || vKind < .95 ? 0. : max(0., .22 - vAge)) * n * 1.4, a);
   } else if (vKind < 2.5) {

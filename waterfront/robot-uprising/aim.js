@@ -6,7 +6,7 @@ const LOW = -.75, HIGH = .8;
 /** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. */
 export function createAim(canvas, { armed, ready = () => false, wheel = () => {}, playing }) {
   const aim = { yaw: 0, pitch: 0, idle: 9, pad: false, button: false };
-  let press = null, clicked = false;
+  let press = null, clicked = false, last = null; // (last: where the robot it goes along with was a tick ago)
   const doc = canvas.ownerDocument;
   const locked = () => doc.pointerLockElement === canvas;
   function hold() {
@@ -49,11 +49,15 @@ export function createAim(canvas, { armed, ready = () => false, wheel = () => {}
       const axis = (i) => { const v = pad?.axes[i] ?? 0; return Math.abs(v) > .14 ? Math.sign(v) * ((Math.abs(v) - .14) / .86) ** 1.6 : 0; };
       const x = axis(2), y = axis(3), k = (slow ? .55 : 1) * (1 - .45 * held);
       if (x || y) { aim.yaw = wrap(aim.yaw + x * dt * 3.1 * k); aim.pitch = clamp(aim.pitch - y * dt * 1.9 * k, LOW, HIGH); aim.idle = 0; aim.pad = true; }
-      // (quickly as the gun comes up, then only gently, and never against the stick)
-      if (held > 0 && to && (fresh || !(x * to.yaw < 0 || Math.abs(x) + Math.abs(y) > .5))) {
-        const near = Math.hypot(to.yaw, to.pitch), rate = fresh ? 16 : near < .13 ? 4 : 0, go = -Math.expm1(-rate * dt);
-        aim.yaw = wrap(aim.yaw + to.yaw * go); aim.pitch = clamp(aim.pitch + to.pitch * go, LOW, HIGH); if (go) aim.idle = 0;
-      }
+      // (quickly as the gun comes up; then it goes along with a robot that runs across, and draws a little nearer. A stick
+      // pushed hard the other way has its will)
+      if (held > 0 && to) {
+        const near = Math.hypot(to.yaw, to.pitch), away = x * to.yaw < 0 && Math.abs(x) > .3 && near > .05;
+        const bearing = wrap(aim.yaw + to.yaw), ran = last && last.id === to.id ? wrap(bearing - last.bearing) : 0;
+        const rate = fresh ? 14 : away ? 0 : near < .16 ? 2.6 : 0, go = -Math.expm1(-rate * dt), along = away || near > .2 ? 0 : clamp(ran, -.04, .04) * .4;
+        aim.yaw = wrap(aim.yaw + along + (to.yaw - along) * go); aim.pitch = clamp(aim.pitch + to.pitch * go, LOW, HIGH); if (go || along) aim.idle = 0;
+        last = { id: to.id, bearing };
+      } else last = null;
     },
     set(yaw, pitch = 0) { aim.yaw = wrap(yaw); aim.pitch = pitch; aim.button = false; },
     dispose() { globalThis.removeEventListener?.('blur', blur); doc.removeEventListener('wheel', roll); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerdown', down); doc.removeEventListener('pointerup', up); free(); },
