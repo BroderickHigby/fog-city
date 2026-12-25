@@ -93,7 +93,7 @@ import { restaurantFloor, restaurantFootWorld } from './soma-streets/restaurant-
 import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
 import { createForecourt } from './street-fixes/forecourt.mjs';
-import { createJunctionTop, createPavingHeight } from './street-fixes/paving-height.mjs';
+import { createJunctionTop, createPaving } from './street-fixes/paving-height.mjs';
 import { addStreetRepairs } from './street-repairs/index.js';
 import { tireFeedback } from './tire-feedback.mjs';
 import { createTireTrails } from './tire-trails.js';
@@ -713,10 +713,11 @@ async function start() {
   const trails = createTireTrails(scene, ground, curbs);
   let tireSound = 0;
   // What the objects of the survey stand on: the drawn sidewalk or junction, else the ground.
-  const standing = createPavingHeight(terrainGround, [drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, createJunctionTop(markings.junctions, terrainGround)]);
+  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, createJunctionTop(markings.junctions, terrainGround)]);
+  const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
-    surface: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), model: street.mastParts(), low, shadows: !low });
+    surface: paving, model: street.mastParts(), low, shadows: !low });
   street.setCityLamps(cityLamps);
   parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));
   parked.cars.push(...steinerParkedCars(world)); // alamo-square: parked cars on Steiner at Postcard Row

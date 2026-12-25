@@ -11,10 +11,10 @@ import { decodeJunction, patchHeight } from '../../src/render/street-markings.ts
 const KEPT = 20000;
 
 /**
- * `ground(x, z)`: the terrain; `tops`: functions (x, z) => a paved surface's height or null; the highest one is what is seen.
- * Returns (x, z) => the height an object stands on.
+ * `tops`: functions (x, z) => a paved surface's height or null; the highest one is what is seen.
+ * Returns (x, z) => the height of the paving an object stands on, or null on bare ground.
  */
-export function createPavingHeight(ground, tops) {
+export function createPaving(tops) {
   const kept = new Map();
   return (x, z) => {
     const key = x + ',' + z;
@@ -25,7 +25,7 @@ export function createPavingHeight(ground, tops) {
       if (kept.size >= KEPT) kept.clear();
       kept.set(key, top);
     }
-    return top ?? ground(x, z);
+    return top;
   };
 }
 

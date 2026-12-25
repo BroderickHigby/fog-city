@@ -18,8 +18,9 @@ import { createLampPosts } from './posts.mjs';
 
 export const RANGE = Object.freeze({ low: { near: 70, far: 190 }, high: { near: 130, far: 340 } });
 const REPLAN_M = 8, REST_ANGLE = Math.PI * 0.49;
-/** The paving is read at posts this near (m); farther off, a post stands CURB_M over the road. */
-const PAVING_M = 90, CURB_M = 0.2;
+/** The paving is read at posts this near (m); farther off, a post stands CURB_M over the ground. Where there is no
+ * sidewalk a near post stands BARE_M over it: between bare ground and the asphalt, which is drawn 0.16 m higher. */
+const PAVING_M = 90, CURB_M = 0.2, BARE_M = 0.08;
 const METAL = '#8b9496';
 
 /** The far post: a tapered shaft, an arm toward the road (local -z) and a flat head, about 46 triangles. */
@@ -34,7 +35,7 @@ export function farPostGeometry() {
 }
 
 /**
- * `surface(x, z)`: the paving's height, or null where none is drawn; `ground(x, z)`: the road's.
+ * `surface(x, z)`: the paving's height, or null where there is none (drawn yet or not); `ground(x, z)`: the road's.
  * `model`: a promise of the route's lamp parts [{ name, geometry, material }], or of null.
  */
 export function createCityLamps(scene, { roads, world, ground, surface = () => null, fixtures = [], model = null, low = false, shadows = true }) {
@@ -69,7 +70,9 @@ export function createCityLamps(scene, { roads, world, ground, surface = () => n
 
   const matrix = new T.Matrix4(), q = new T.Quaternion(), tip = new T.Quaternion(), up = new T.Vector3(0, 1, 0), at = new T.Vector3(), one = new T.Vector3(1, 1, 1);
   function pose(l, d2) {
-    let y = d2 < PAVING_M * PAVING_M ? surface(l.x, l.z) : null;
+    const near = d2 < PAVING_M * PAVING_M;
+    let y = near ? surface(l.x, l.z) : null;
+    if (!Number.isFinite(y) && near) { const g = ground(l.x, l.z); if (Number.isFinite(g)) y = g + BARE_M; } // no sidewalk here
     if (!Number.isFinite(y)) {
       if (l.top === undefined) { const g = ground(l.x, l.z); l.top = (Number.isFinite(g) ? g : l.y) + CURB_M; }
       y = l.top;

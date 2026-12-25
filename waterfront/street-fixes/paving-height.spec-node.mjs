@@ -6,7 +6,7 @@ import { prepareWorld, prepareStreetDetail } from '../world.mjs';
 import { CURB_HEIGHT, makeCurbs, stoneTopIn, withEndRamps } from '../curbs.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
-import { createJunctionTop, createPavingHeight } from './paving-height.mjs';
+import { createJunctionTop, createPaving } from './paving-height.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
 const { route, world, roads } = prepareWorld(read('world.colliders.bin'), file('roads'), file('boundary'));
@@ -16,11 +16,11 @@ const ground = (x, z) => meshGroundHeight(world, x, z);
 const routeTop = (x, z) => stoneTopIn(curbs.segments.filter((s) => Math.hypot(s.a.x - x, s.a.z - z) < 12), x, z);
 
 test('a sign on a sidewalk stands on its top, also where the cab has not been', () => {
-  const standing = createPavingHeight(ground, [routeTop, hood.plannedStoneTop]);
+  const paving = createPaving([routeTop, hood.plannedStoneTop]);
   const near = signs.curb.filter((s) => { const p = route.nearest(s.x, s.z); return p.dist < 60; });
   let raised = 0;
   for (const s of near) {
-    const lift = standing(s.x, s.z) - ground(s.x, s.z);
+    const top = paving(s.x, s.z), lift = top === null ? 0 : top - ground(s.x, s.z);
     assert(lift === 0 || (lift > 0.3 && lift < 0.55), `sign ${s.id} stands ${lift.toFixed(2)} m over the terrain`);
     if (lift > 0) raised++;
   }
@@ -40,10 +40,9 @@ test('a chunk asked for ahead goes live as the same stone, made once', () => {
 
 test('the highest paved surface stands, and each place is worked out once', () => {
   let asked = 0;
-  const h = createPavingHeight(() => 1, [() => { asked++; return null; }, (x) => (x > 0 ? 4 : null), () => 3]);
-  assert.deepEqual([h(1, 0), h(-1, 0), h(1, 0)], [4, 3, 4]);
-  assert.equal(asked, 2);
-  assert.equal(createPavingHeight(() => 1, [() => undefined])(0, 0), 1);
+  const h = createPaving([() => { asked++; return null; }, (x) => (x > 0 ? 4 : null), (x) => (x > -2 ? 3 : null)]);
+  assert.deepEqual([h(1, 0), h(-1, 0), h(1, 0), h(-3, 0), h(-3, 0)], [4, 3, 4, null, null]);
+  assert.equal(asked, 3);
 });
 
 test('a signal inside a junction stands on its asphalt, and the end of a sidewalk slopes down to the street', () => {
