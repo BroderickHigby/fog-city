@@ -308,7 +308,7 @@ export function installNearCover(material) {
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v4|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v6|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -333,6 +333,6 @@ export function installFarCover(material) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v3`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v5`;
   material.needsUpdate = true;
 }

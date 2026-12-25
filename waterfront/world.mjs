@@ -12,7 +12,8 @@ import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
-import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
+import { lowRadioHouse, rockColliders } from './twin-peaks/site.mjs';
+import { bridgeGates, addGateColliders, addColliders } from './city-surfaces/bridge-gates.mjs';
 import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
 import { correctSomaCollider } from './soma-streets/grade.mjs';
 import { correctBryantCollider } from './bay-bridge/bryant-grade.mjs';
@@ -176,7 +177,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
     return field ? heightOnField(field,x,z) : 0;
   });
-  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates)))));
+  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addColliders(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant).map(lowRadioHouse),gates),rockColliders())))));
   yield;
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));

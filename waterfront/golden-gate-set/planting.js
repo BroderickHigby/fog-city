@@ -199,12 +199,14 @@ function toGeometry(m) {
 }
 
 /** Leaves break into clumps and ragged rims; bark is streaked. Vertex colours hold sqrt(linear). */
-export function plantingMaterial() {
+export function plantingMaterial({ scrub = false } = {}) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.FrontSide, name: 'sutro-planting' });
+  // Scrub close by is the dark inside of a bush: twin-peaks/index.js stands the leaves round it.
+  if (scrub) material.defines.SP_SCRUB = '';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = 'attribute float leaf;\nvarying vec3 vSpWorld;\nvarying float vSpLeaf;\n' + shader.vertexShader
       .replace('#include <color_vertex>', '#include <color_vertex>\n vColor.rgb = color.rgb * color.rgb;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSpWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;\n vSpLeaf = leaf;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSpWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;\n vSpLeaf = leaf;\n #ifdef SP_SCRUB\n  transformed -= normal * .16 * ( 1.0 - smoothstep( 40.0, 110.0, distance( vSpWorld, cameraPosition ) ) );\n #endif');
     shader.fragmentShader = `varying vec3 vSpWorld;
 varying float vSpLeaf;
 float spHash( vec3 p ) { p = fract( p * 0.3183099 + 0.1 ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
@@ -222,6 +224,11 @@ float spNoise( vec3 x ) {
       float spray = mix( spNoise( vSpWorld * 2.1 + 17.0 ), 0.5, smoothstep( 0.22, 0.8, spPx ) );
       // close by, single leaf sprays 15 cm across
       float leafK = 1.0 - smoothstep( 0.03, 0.15, spPx ), leafN = spNoise( vSpWorld * 6.7 + 31.0 );
+      #ifdef SP_SCRUB
+        float spInside = 1.0 - smoothstep( 50.0, 115.0, distance( vSpWorld, cameraPosition ) );
+        diffuseColor.rgb *= mix( 1.0, 0.5, spInside );
+        leafK *= 1.0 - step( 0.5, spInside );
+      #endif
       // dark hollows between the leaf masses, bright sprays on them
       diffuseColor.rgb *= mix( 0.46, 1.24, smoothstep( 0.2, 0.74, clump + 0.5 * ( spray - 0.5 ) ) ) * mix( 1.0, 0.7 + 0.6 * leafN, leafK );
       // a ragged rim: cut each face where it turns away from the eye, by the clump pattern. The
@@ -244,7 +251,7 @@ float spNoise( vec3 x ) {
     }
   }`);
   };
-  material.customProgramCacheKey = () => 'sutro-planting-v4';
+  material.customProgramCacheKey = () => 'sutro-planting-v5' + (scrub ? '-scrub' : '');
   return material;
 }
 
@@ -254,9 +261,9 @@ const _eye = new THREE.Vector3(), _mid = new THREE.Vector3();
 
 /** One 250 m cell: builds a merged mesh per tier when the camera needs it. */
 class PlantCell extends THREE.LOD {
-  constructor(items, centre, material, stats) {
+  constructor(items, centre, material, stats, scrubMaterial = material) {
     super();
-    this.items = items; this.material = material; this.stats = stats;
+    this.items = items; this.material = material; this.scrubMaterial = scrubMaterial; this.stats = stats;
     this.position.set(...centre);
     this.tiers = [null, null, null];
     this.scrub = null;
@@ -270,7 +277,7 @@ class PlantCell extends THREE.LOD {
     const soup = new Soup(this.position.toArray());
     if (tier === 'scrub') for (const it of this.items.scrub) growScrub(soup, it);
     else for (const kind of ['gum', 'conifer', 'garden']) for (const it of this.items[kind]) GROW[kind](soup, it, tier);
-    const mesh = new THREE.Mesh(toGeometry(soup), this.material);
+    const mesh = new THREE.Mesh(toGeometry(soup), tier === 'scrub' ? this.scrubMaterial : this.material);
     mesh.name = tier === 'scrub' ? 'twin peaks scrub' : ['sutro forest far', 'sutro forest mid', 'sutro forest'][tier];
     mesh.castShadow = tier === 2;
     mesh.receiveShadow = true;
@@ -368,7 +375,7 @@ class FarForest extends THREE.LOD {
 export function createPlanting(data) {
   const group = new THREE.Group();
   group.name = 'Mount Sutro forest';
-  const material = plantingMaterial(), cells = new Map();
+  const material = plantingMaterial(), scrubMaterial = plantingMaterial({ scrub: true }), cells = new Map();
   const stats = { cells: 0, built: 0, triangles: 0, gum: 0, conifer: 0, garden: 0, scrub: 0 };
   for (const kind of ['gum', 'conifer', 'garden', 'scrub']) {
     for (const it of data[kind] ?? []) {
@@ -379,7 +386,7 @@ export function createPlanting(data) {
       stats[kind]++;
     }
   }
-  for (const cell of cells.values()) group.add(new PlantCell(cell, [(cell.cx + 0.5) * CELL_M, cell.y / cell.n, (cell.cz + 0.5) * CELL_M], material, stats));
+  for (const cell of cells.values()) group.add(new PlantCell(cell, [(cell.cx + 0.5) * CELL_M, cell.y / cell.n, (cell.cz + 0.5) * CELL_M], material, stats, scrubMaterial));
   stats.cells = cells.size;
   if (AIR_LITE && cells.size > 1) group.add(new FarForest(group, material, stats));
   group.userData.stats = stats;

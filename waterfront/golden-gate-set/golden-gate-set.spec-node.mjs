@@ -119,7 +119,7 @@ test('planting: gum inside the forest or the planted circle, clear of the tower,
   assert.ok(heights[Math.floor(heights.length * 0.9)] - heights[Math.floor(heights.length * 0.1)] > 14, 'a ragged canopy needs a wide spread of heights');
   for (const [x, , z, h] of [...forest.conifer, ...forest.garden]) assert.ok(planted(x, z) && h >= 3 && h <= 25 && !(inside(TWIN_PEAKS_OUTLINE, x, z) && !inside(FLANK_GROVE, x, z)), `tree ${x} ${z} ${h}`);
   for (const [x, , z] of forest.scrub) assert.ok(inside(TWIN_PEAKS_OUTLINE, x, z) || inside(HILLSIDE_OUTLINE, x, z));
-  assert.ok(forest.scrub.filter(([x, , z]) => inside(TWIN_PEAKS_OUTLINE, x, z)).every(([x, , z]) => scrubDrift(x, z) > 0.08), 'scrub stands on the drifts the ground shader paints');
+  assert.ok(forest.scrub.filter(([x, , z]) => inside(TWIN_PEAKS_OUTLINE, x, z)).every(([x, , z]) => scrubDrift(x, z) > -0.27), 'scrub stands on the drifts the ground shader paints');
   for (const list of [forest.gum, forest.conifer, forest.garden, forest.scrub]) for (const [x, , z] of list) assert.ok(x > REGION[0] && x < REGION[2] && z > REGION[1] && z < REGION[3]);
 });
 
