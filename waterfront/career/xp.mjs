@@ -23,6 +23,7 @@
 //   angel       an exit that paid: what it says (e.xp), 25 to 250; 50 when it says nothing; nothing for a stake or a fold
 //   coldchain   a delivery made: what it says (e.xp), 60 to 300; 150 when it says nothing; nothing when not delivered
 //   mixer       a slip out of the mixer (escaped): what it says (e.xp), 50 to 250; 120 when it says nothing; nothing when caught
+//   mission     a mission won: what it says (e.xp), 150 to 450 by its stars; 150 when it says nothing; nothing when it is lost
 // Repeating a thing is never a farm: what can be done once pays once, and award() keeps what was paid in
 // `seen` (the career record: record.mjs) so that a medal, a postcard, a relic or a district pays nothing twice,
 // also when the event comes again after another module's record was lost.
@@ -49,6 +50,7 @@ export const XP = Object.freeze({
   angel: Object.freeze({ least: 25, most: 250, plain: 50 }),
   coldchain: Object.freeze({ least: 60, most: 300, plain: 150 }),
   mixer: Object.freeze({ least: 50, most: 250, plain: 120 }),
+  mission: Object.freeze({ least: 150, most: 450, plain: 150 }),
 });
 
 export const MEDAL_TIER = Object.freeze({ bronze: 1, silver: 2, gold: 3 });
@@ -61,7 +63,7 @@ export const DAYS_KEPT = 60;
 const MOST = Object.freeze({ medals: 400, postcards: 400, relics: 400, districts: 200, feats: 400 });
 
 export const COUNTERS = Object.freeze(['fares', 'rideAlongs', 'fareMetres', 'races', 'wins', 'runs', 'dailies', 'chains', 'blocks', 'names', 'milestones', 'gigs', 'requests', 'happenings', 'feats',
-  'regulars', 'returns', 'grips', 'viewers', 'exits', 'deliveries', 'escapes']);
+  'regulars', 'returns', 'grips', 'viewers', 'exits', 'deliveries', 'escapes', 'missions']);
 
 /** What has been counted and paid so far: the part of the career record that award() reads and changes. */
 export function freshSeen() {
@@ -219,6 +221,11 @@ export function award(seen, type, e, env = {}) {
       c.escapes++;
       return line('mixer', named(e.xp, XP.mixer), 'Slipped the mixer', e.title);
     }
+    case 'mission': {
+      if (!e.won) return null;
+      c.missions++;
+      return line('mission', named(e.xp, XP.mission), 'Mission done', e.name);
+    }
     default: return null;
   }
 }
@@ -246,4 +253,5 @@ export const XP_GUIDE = Object.freeze([
   ['An angel exit that paid', XP.angel.least + ' to ' + XP.angel.most + ' XP'],
   ['A cold chain delivery', XP.coldchain.least + ' to ' + XP.coldchain.most + ' XP'],
   ['Out of the mixer uncornered', XP.mixer.least + ' to ' + XP.mixer.most + ' XP'],
+  ['A mission', XP.mission.least + ' to ' + XP.mission.most + ' XP by its stars'],
 ]);

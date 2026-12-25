@@ -96,9 +96,10 @@ export function attachGigs(ctx) {
 
   // ---------------------------------------------------------------- the frame
   function deal() {
-    const sizes = gigs.deal(offerNow());
+    const paid = SIZES.filter((size) => gigs.slot(size)?.done), sizes = gigs.deal(offerNow());
     if (!sizes.length) return;
-    tracker.dealt(sizes);
+    // (one that takes a paid one's place is news on the road; the first three of a new player stand on the Career page)
+    tracker.dealt(sizes.filter((size) => paid.includes(size)));
     looked = null;
   }
   let started = false, hud = null, wrote = 0, wroteTicks = gigs.ticks();

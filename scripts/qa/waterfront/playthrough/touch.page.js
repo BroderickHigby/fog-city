@@ -12,7 +12,7 @@ function raceFlags(i) {
 }
 pt.sink = (input, i) => {
   const want = input ? { steer: +(input.steer ?? 0), throttle: +(input.throttle ?? 0), brake: +(input.brake ?? 0), reverse: +(input.reverse ?? 0),
-    boost: Boolean(input.boost), drift: Boolean(input.drift), foot: Boolean(input.foot), forward: +(input.forward ?? 0) } : null;
+    boost: Boolean(input.boost), drift: Boolean(input.drift), rocket: Boolean(input.rocket), foot: Boolean(input.foot), forward: +(input.forward ?? 0) } : null;
   const speed = i?.onFoot ? 0 : (i?.car?.speed ?? 0), flags = raceFlags(i);
   // (a coarse key: steer in steps of .04, the pedal state, the speed band that changes the steer's shape)
   const q = (v, step) => Math.round(v / step);
@@ -20,7 +20,7 @@ pt.sink = (input, i) => {
   // start, a brake come in step with the game); a new steering angle goes as soon as the Node side can send it
   // (a hold for each one would cost a quarter of a second of real time).
   const pedals = !want ? 'none' : [want.throttle > .02 ? (want.throttle < .15 ? 1 : 2) : 0, want.brake > 0 ? (speed > .5 ? 'b' : 'h') : '', want.reverse > 0 ? 'r' : '',
-    want.boost ? 'B' : '', want.drift ? 'D' : '', want.foot ? 'f' + q(want.forward, .1) : '', flags.race ? 'race' : '', flags.tune ? 'tune' : ''].join('|');
+    want.boost ? 'B' : '', want.drift ? 'D' : '', want.rocket ? 'R' : '', want.foot ? 'f' + q(want.forward, .1) : '', flags.race ? 'race' : '', flags.tune ? 'tune' : ''].join('|');
   const key = want ? pedals + '|' + q(want.steer, .04) + '|' + q(Math.abs(speed), 3) : 'none';
   if (key === T.key) return;
   // (at a crawl the bot steers round a curb or a parked car: there a late steer turns the car into it, so a new

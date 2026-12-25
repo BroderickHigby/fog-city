@@ -1,4 +1,4 @@
-// The rocket HUD: three rocket pips and a reload bar beside the boost pips, and the key to press.
+// The rocket HUD: three rocket pips and a reload bar beside the boost pips, and the key to press (Y on a controller).
 // Its own element and small style sheet (as hud-boost.js). The touch button is in index.html
 // (data-key="rocket", main.js shows it in a race).
 import { hintDevice } from '../nos-hint-view.js';

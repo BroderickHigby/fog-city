@@ -4,12 +4,16 @@
 // caller then shows the caption only (no built-in voice, robot.mjs).
 import { lineId } from './lines.mjs';
 
+/** So many decoded lines stay in memory. */
+export const KEPT_LINES = 24;
+
 export function createVoicePlayer(ctx, bus, clipUrl) {
   const buffers = new Map();
   let current = null, ticket = 0, played = 0, missing = 0, last = null;
+  let air = null; // the latest line with a recording (`last` can be one that was words only)
   function stop() {
     ticket++;
-    if (last?.state === 'loading') last.state = 'dropped';
+    if (air?.state === 'loading') air.state = 'dropped';
     if (!current) return;
     const { source, level } = current;
     current = null;
@@ -17,21 +21,33 @@ export function createVoicePlayer(ctx, bus, clipUrl) {
     try { source.stop(); } catch { /* already stopped */ }
     source.disconnect(); level.disconnect();
   }
+  /** The line on air goes in a quarter of a second, without a click. */
+  function fade() {
+    if (!current) { stop(); return; }
+    const { source, level } = current, at = ctx.currentTime;
+    level.gain.setTargetAtTime(0, at, .07);
+    source.onended = () => { source.disconnect(); level.disconnect(); };
+    source.stop(at + .3);
+    current = null;
+    ticket++;
+  }
   async function load(url) {
     if (buffers.has(url)) return buffers.get(url);
     const response = await fetch(url);
     if (!response.ok) throw Error('Unavailable voice line');
     const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+    // (a decoded line takes about a megabyte: only the latest ones stay)
+    if (buffers.size >= KEPT_LINES) buffers.delete(buffers.keys().next().value);
     buffers.set(url, buffer);
     return buffer;
   }
-  /** Says `text` in `voice` at `gain` (pan -1..1). Returns true when a recording exists and is on its way. */
-  function play(voice, text, { gain = .8, pan = 0, onEnd = () => {} } = {}) {
-    const id = lineId(text), url = clipUrl(voice, id);
+  /** Says `text` in `voice` at `gain` (pan -1..1); `file` is the recording's URL when it is not one of clipUrl's (story-voices). Returns true when a recording exists and is on its way. */
+  function play(voice, text, { gain = .8, pan = 0, file = null, onEnd = () => {} } = {}) {
+    const id = lineId(text), url = file ?? clipUrl(voice, id);
     if (url) stop();
     last = { voice, id, text, recorded: Boolean(url), state: url ? 'loading' : 'caption' };
     if (!url) { missing++; return false; }
-    const mine = ++ticket, line = last;
+    const mine = ++ticket, line = air = last;
     load(url).then(buffer => {
       if (mine !== ticket || ctx.state !== 'running') { line.state = 'dropped'; return; }
       const source = ctx.createBufferSource(), level = ctx.createGain();
@@ -57,9 +73,9 @@ export function createVoicePlayer(ctx, bus, clipUrl) {
     return true;
   }
   return {
-    play, stop,
-    speaking: () => Boolean(current) || last?.state === 'loading',
+    play, stop, fade,
+    speaking: () => Boolean(current) || air?.state === 'loading',
     has: (voice, text) => Boolean(clipUrl(voice, lineId(text))),
-    info: () => ({ played, missing, speaking: Boolean(current), last }),
+    info: () => ({ played, missing, speaking: Boolean(current), last, air }),
   };
 }

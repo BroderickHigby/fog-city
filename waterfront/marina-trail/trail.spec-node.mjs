@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { makeMarinaTrail, TRAIL_WIDTH } from './alignment.mjs';
+import { courtFrame } from '../marina-landmarks/fitness.js';
 import { sidewalkWidth } from '../curbs.mjs';
 import { advanceRider, createRiderStates, ridePoint, riderSpeed } from './motion.mjs';
 
@@ -80,5 +81,15 @@ test('the raised pedal moves toward the front wheel in either lane and holds sti
     const stopped = { ...rider };
     advanceRider(trail, rider, 1);
     assert.deepEqual(rider, stopped);
+  }
+});
+
+test('the path and its shoulder keep off the fitness court at Marina Green', () => {
+  const f = courtFrame();
+  for (let a = 0; a <= f.A; a += 0.5) for (const b of [0, f.B / 2, f.B]) {
+    const [x, z] = f.at(a, b);
+    let near = Infinity;
+    for (let s = 0; s < trail.length; s += 0.5) { const p = trail.at(s); near = Math.min(near, Math.hypot(p.x - x, p.z - z)); }
+    assert.ok(near > TRAIL_WIDTH / 2 + 0.3, `${near.toFixed(2)} m from the middle of the path`);
   }
 });

@@ -2,8 +2,7 @@
 // Pure but for the storage it is handed (localStorage, or null in a private window: then it lives
 // for the session). A broken or foreign record never throws: the collection starts empty.
 //
-//   fog-city-relics.v1 = { v: 1, found: { <relic id>: <time, ms> }, bonus: { <set id> | 'all': <time, ms> }, met: 1? }
-//   (`met`: the player has been shown what the radar is, once)
+//   fog-city-relics.v1 = { v: 1, found: { <relic id>: <time, ms> }, bonus: { <set id> | 'all': <time, ms> } }
 
 export const KEY = 'fog-city-relics.v1';
 
@@ -25,8 +24,8 @@ const stamps = (o, keep) => {
 export function parse(text, known = null) {
   let raw = null;
   try { raw = typeof text === 'string' ? JSON.parse(text) : null; } catch { raw = null; }
-  if (!raw || typeof raw !== 'object' || raw.v !== 1) return { found: new Map(), other: new Map(), bonus: new Map(), met: false };
-  return { found: stamps(raw.found, known), other: known ? stamps(raw.found, (id) => !known(id)) : new Map(), bonus: stamps(raw.bonus, null), met: Boolean(raw.met) };
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return { found: new Map(), other: new Map(), bonus: new Map() };
+  return { found: stamps(raw.found, known), other: known ? stamps(raw.found, (id) => !known(id)) : new Map(), bonus: stamps(raw.bonus, null) };
 }
 
 /** `storage`: localStorage or null. `now()`: the clock (ms). `known(id)`: see parse. */
@@ -39,9 +38,7 @@ export function createRelicStore(storage, { now = Date.now, known = null } = {})
     saves++;
     if (!storage) return false;
     try {
-      const body = { v: 1, found: Object.fromEntries([...rec.other, ...rec.found]), bonus: Object.fromEntries(rec.bonus) };
-      if (rec.met) body.met = 1;
-      storage.setItem(KEY, JSON.stringify(body));
+      storage.setItem(KEY, JSON.stringify({ v: 1, found: Object.fromEntries([...rec.other, ...rec.found]), bonus: Object.fromEntries(rec.bonus) }));
       return true;
     } catch { return false; } // (full or blocked: the session keeps its own count)
   }
@@ -66,8 +63,6 @@ export function createRelicStore(storage, { now = Date.now, known = null } = {})
       save();
       return true;
     },
-    met: () => rec.met,
-    setMet() { if (!rec.met) { rec.met = true; save(); } },
-    info: () => ({ found: rec.found.size, bonus: [...rec.bonus.keys()], met: rec.met, saves, stored: Boolean(storage) }),
+    info: () => ({ found: rec.found.size, bonus: [...rec.bonus.keys()], saves, stored: Boolean(storage) }),
   };
 }

@@ -44,7 +44,7 @@ export function freshRecord(seed = 1) {
   const s = (Math.floor(Math.abs(Number(seed) || 1)) >>> 0) || 1;
   return {
     v: 1, key: s.toString(36), day: null, serial: 0, deals: [], stakes: [], past: [], pending: [], news: [],
-    noted: { day: null, n: 0 }, totals: { in: 0, out: 0, stakes: 0, exits: 0, folds: 0, best: null }, seen: 0, recent: [], taught: false,
+    noted: { day: null, n: 0 }, totals: { in: 0, out: 0, stakes: 0, exits: 0, folds: 0, best: null }, seen: 0, recent: [],
   };
 }
 
@@ -131,7 +131,6 @@ export function readRecord(raw, seed = 1) {
     rec.seen = nat(d.seen);
     rec.recent = (Array.isArray(d.recent) ? d.recent : []).filter((x) => x && typeof x.name === 'string' && typeof x.pitch === 'string')
       .map((x) => ({ name: x.name.slice(0, 40), head: typeof x.head === 'string' ? x.head.slice(0, 40) : '', pitch: x.pitch.slice(0, 120) })).slice(-RECENT);
-    rec.taught = d.taught === true;
     // (a number is never used twice, whatever the record says)
     rec.serial = top;
     return rec;

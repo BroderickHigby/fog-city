@@ -1,14 +1,16 @@
 // The mixer's card on the HUD (waterfront/mixer): the left column, order 21, at the bar and during a run. One short
-// line at a time, the same on a desktop and on a phone. At the bar: "Sneak back to your car" and the Start button (it
-// does what Z does). During the run: the clock, how the room sees you ("Unseen", "Hide!", "Run!") and the corners left as
-// dots. Cornered: a bar for how long the pitch takes; the pitch itself stands over the guest's head (crowd.js). At the end: a few words and the pay. The button
-// never keeps the focus, so the keys stay with the game.
+// line at a time, the same on a desktop and on a phone. At the bar: "Sneak back to your car" and the Start button (the key Y,
+// the controller's A). During the run: the clock, how the room sees you ("Unseen", "Hide!", "Run!"), the corners left as
+// dots, and the ×, which is also the sign of the key that ends it. Cornered: a bar for how long the pitch takes; the pitch
+// itself stands over the guest's head (crowd.js). At the end: a few words and the pay. A button never keeps the focus, so
+// the keys stay with the game.
 //
 // On a touch screen the pitch itself shows over the walking controls (#mixer-hold): the player stands and listens, as a
 // desktop player does while their walking keys are taken (index.js). It takes the touches that start on it.
 //
 // Cheap by design: frame() builds a few strings and writes to the page only what changed.
 import { addStyle, el, money } from '../loops/ui.js';
+import { withName } from '../key-names.mjs';
 import { CORNERS_MAX, PAY_MOST, clockText } from './rules.mjs';
 
 const CSS = `
@@ -34,13 +36,16 @@ const CSS = `
 #mixer-card .mx-btn:hover{filter:brightness(1.08)}
 #mixer-card .mx-btn:focus{outline:none}
 #mixer-card .mx-btn:focus-visible{outline:2px solid #f8f1df;outline-offset:1px}
+#mixer-card .mx-stop{appearance:none;width:30px;height:30px;margin:-4px -4px -4px -6px;padding:0;border:0;border-radius:9px;background:none;color:#c6d0d5;font:700 20px/1 system-ui,sans-serif;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#mixer-card .mx-stop:is(:hover,:focus-visible){background:rgba(255,255,255,.12);color:#fff;outline:none}
+#mixer-card:not(.run) .mx-stop{display:none}
 #mixer-card .mx-bar{position:absolute;left:14px;right:8px;bottom:2px;height:3px;border-radius:2px;background:#ff8a6b;transform-origin:left center;transform:scaleX(0)}
-@media (pointer:coarse){#mixer-card .mx-btn{min-height:44px;min-width:44px;padding:0 14px;font-size:13px}}
+@media (pointer:coarse){#mixer-card .mx-btn{min-height:44px;min-width:44px;padding:0 14px;font-size:13px}#mixer-card .mx-stop{width:44px;height:44px;font-size:22px}}
 /* Phones: the same line, in a lower strip. */
 @media (pointer:coarse) and (max-height:480px) and (orientation:landscape),(pointer:coarse) and (max-width:460px) and (orientation:portrait){
   #mixer-card{padding:4px 8px 4px 12px;gap:8px;background:rgba(15,26,29,.86);font-size:13.5px}
-  #mixer-card.offer{padding-right:5px}
-  #mixer-card.run{min-height:34px}
+  #mixer-card:is(.offer,.run){padding-right:5px}
+  #mixer-card .mx-stop{margin:-2px -5px -2px -8px}
   #mixer-card.run .mx-clock{font-size:18px}
 }
 /* (a strip with no room for the pay beside the line and the button: the line stays) */
@@ -58,18 +63,20 @@ const STATE_LINE = Object.freeze({ unseen: 'Unseen', looking: 'Hide!', spotted: 
 const LATE_S = 15;
 
 /**
- * Build the card. `act()`: what the key does now (start a run at the bar). Returns { node, hold, frame(view), info() }.
- * view: null (hidden), or { state: 'offer' | 'far' | 'run' | 'over', touch, key, left (s), status ('unseen' | 'looking' |
- * 'spotted' | 'cornered'), cornersLeft, pitch ({ line, share }) or null, line, cents, paid }.
+ * Build the card. `act()`: what the key does now (start a run at the bar); `leave()`: what the × does (end the run). Returns
+ * { node, hold, frame(view), info() }. view: null (hidden), or { state: 'offer' | 'far' | 'run' | 'over', touch, left (s),
+ * status ('unseen' | 'looking' | 'spotted' | 'cornered'), cornersLeft, pitch ({ line, share }) or null, line, cents, paid }.
  */
-export function createCard({ act = () => {} } = {}) {
+export function createCard({ act = () => {}, leave = () => {} } = {}) {
   addStyle('mixer-card-css', CSS);
   const line = el('span', { class: 'mx-line' }), clock = el('span', { class: 'mx-clock' });
   const dots = el('span', { class: 'mx-dots', attrs: { role: 'img' } });
   const btn = el('button', { class: 'mx-btn', type: 'button', attrs: { 'aria-label': 'Start: sneak back to your car' } });
   btn.addEventListener('click', (e) => { e.preventDefault(); act(); btn.blur(); });
+  const stop = el('button', { class: 'mx-stop', type: 'button', text: '×', title: 'Stay at the party', attrs: { 'aria-label': 'Stay at the party', 'aria-keyshortcuts': 'X' } });
+  stop.addEventListener('click', (e) => { e.preventDefault(); stop.blur(); leave(); });
   const bar = el('i', { class: 'mx-bar' });
-  const node = el('div', { id: 'mixer-card', hidden: true, attrs: { role: 'group', 'aria-label': 'All Fleeced Up' } }, clock, line, dots, btn, bar);
+  const node = el('div', { id: 'mixer-card', hidden: true, attrs: { role: 'group', 'aria-label': 'All Fleeced Up' } }, clock, line, dots, btn, stop, bar);
   const holdLine = el('span', { class: 'mh-line' });
   const hold = el('div', { id: 'mixer-hold', hidden: true, attrs: { role: 'status', 'aria-live': 'polite' } }, el('div', { class: 'mh-in' }, holdLine));
   // (a touch that starts on the hold stays there: the walking controls under it never see it)
@@ -99,7 +106,7 @@ export function createCard({ act = () => {} } = {}) {
     set('clock', offer ? 'up to ' + money(PAY_MOST) : run ? clockText(v.left) : v.state === 'over' ? (v.paid ? '+' + money(v.cents) : 'No pay') : '', text(clock));
     set('late', run && v.left < LATE_S, (l) => clock.classList.toggle('late', l));
     set('dots', run ? dotsText(v.cornersLeft) : '', writeDots);
-    set('btn', offer ? (v.touch ? 'Start' : v.key + ' \u00b7 Start') : '', text(btn));
+    set('btn', offer ? withName('Start', 'Y', 'X') : '', text(btn));
     set('bar', p ? Math.round(p.share * 40) / 40 : 0, (q) => { bar.style.transform = 'scaleX(' + q + ')'; });
     if (p) set('say', '\u201c' + p.line + '\u201d', text(holdLine));
   }
