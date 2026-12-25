@@ -249,6 +249,11 @@ test('an offer that stands behind something does not run out unseen', () => {
 
 // ---------------------------------------------------------------- which one
 const rows = ['a', 'b', 'c'].map((id, i) => ({ id, spots: [{ x: i * 1000, z: 0, heading: 0, place: id }, { x: i * 1000, z: 5000, heading: 0, place: id }] }));
+test('nothing stays in front of a mission that begins: the open list of races closes (it took keys 1 to 9, and the controller\'s A)', () => {
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8'), at = main.indexOf('  function letGo('), own = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(main.slice(at, main.indexOf('\n  }\n', at)), /^ +race\.leave\(car\); race\.closeList\(\);/m, 'what holds the player ends, and the list with it');
+  assert.equal(own.match(/letGo\(loop\);/g)?.length, 2, 'both ways to begin where the car is ask for that first (a change of place does it by itself, playground/index.js)');
+});
 test('the offer: one not done yet first, then the nearest, never the one just played; Next goes down the table', () => {
   const done = { b: { done: true, stars: 3 } }, of = (id) => done[id] ?? null, at = { x: 1000, z: 10 };
   assert.equal(bestOffer(rows, of, at).row.id, 'a'); assert.equal(bestOffer(rows, () => null, at).row.id, 'b');

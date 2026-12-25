@@ -2355,7 +2355,7 @@ async function start() {
     if (mode === 'flight') leaveFlight();
     if (multiplayer?.racing()) { multiplayer.quitRace(); ended = 'race'; }
     if (race.locked()) ended = 'race';
-    race.leave(car);
+    race.leave(car); race.closeList(); // (the list of races, left open, would stand in front of what begins, and take its keys)
     missions()?.stop?.();
     if (mode !== 'driver') chooseMode('driver', true);
     if (riding?.tram) parkRide();
