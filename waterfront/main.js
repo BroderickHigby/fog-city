@@ -1569,6 +1569,9 @@ async function start() {
   // Out of a car that moves (waterfront/bail): the driver steps or dives out, and the car (`empty`) rolls on by itself.
   // `empty.race`: in a race the driver is put back in the seat by the race's own reset. `flown`: how long the car is in the air (s).
   let empty = null, jogOut = 0, bodyAsked = false, flown = 0;
+  // (a loose body, on the board or out of the car, also stops short of those a walker passes through: riders at a stop, kite fliers)
+  const bodiesNear = walking.space.circles;
+  walking.space.circles = (at) => [...bodiesNear(at), ...guests.filter((p) => Math.abs(p.x - at.x) < 7 && Math.abs(p.z - at.z) < 7 && Math.abs((p.y ?? at.y) - at.y) < 3 && notRobot(p)).map((p) => ({ x: p.x, z: p.z, r: .32, person: true }))];
   const bail = createBail({ walking, height: (x, z) => ground(x, z) + tireHeight(x, z), audio: () => streetAudio });
   const vehicleSize = () => ({ halfWidth: (riding?.view.family && riding.record.model.dimensions?.halfWidth) || CAR.halfWidth, roof: (riding && riding.record.model.dimensions?.bodyHeight) || CAR.bodyHeight });
   /** The driver leaves the car as it moves. False: it stands (the door), or it is not that kind of vehicle. */
