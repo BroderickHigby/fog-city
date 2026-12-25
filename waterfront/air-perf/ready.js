@@ -72,8 +72,10 @@ export function createStretch({ baseMs = STRETCH_BASE_MS, max = STRETCH_MAX, fra
 //   - take(name, ms) is how long this kind of work may go on now, never more than is left. 0: not in this frame.
 //   - The room of a frame is the rest of the time until the display shows the next picture: with a frame's own work of
 //     9 ms, 6 ms of a sixtieth of a second. Where not even LEAST_MS are left there, the picture misses that time with or
-//     without the work, so the room is what is left until the one after it. A slow computer keeps the share of its
-//     frame (phase.stretch).
+//     without the work, so the room is what is left until the one after it.
+//   - A slow computer (phase.stretch over 1) gets SLOWER_MS more for each 33 ms that its picture takes longer: a quarter to a
+//     third of the time, nearly what all of them had together. Its frames do not get shorter by loading less, and
+//     with little time the rest of the city would come after minutes.
 //   - Who asked and got nothing waits its turn: half of the next frame is kept for the one that has waited longest.
 //     What the player is about to drive through waits a half or a third as long as the rest (SOONER).
 //   - A long piece (a model, a step that cannot be cut) is paid back: the next frames load less, DEBT_FRAMES of them at most.
@@ -86,6 +88,7 @@ export const SLOW_DRAW_MS = 250;
 /** The part of the time between two pictures that may be full, the least and the most time for loading, and the smallest piece (ms). */
 export const FILL = 0.9, LEAST_MS = 3, MOST_MS = 12, SMALLEST_MS = 0.3;
 export const DEBT_FRAMES = 4;
+export const SLOWER_MS = 20;
 export const SOONER = { streets: 3, programs: 3, pictures: 2, 'street detail': 2 };
 /** A frame's own work is judged by this many frames: the fourth longest, so three long ones change nothing. */
 export const OWN_FRAMES = 24;
@@ -105,12 +108,12 @@ export function createPurse({ least = LEAST_MS, most = MOST_MS, displayMs = DISP
     frame(ownMs, intervalMs, stretch = 1) {
       own.push(Math.max(0, ownMs));
       if (own.length > OWN_FRAMES) own.shift();
-      const sorted = own.slice().sort((a, b) => b - a), small = least * stretch;
+      const sorted = own.slice().sort((a, b) => b - a), small = least + SLOWER_MS * (stretch - 1);
       usual = sorted[Math.min(3, sorted.length >> 1)];
       if (spent > SMALLEST_MS && intervalMs > (pictures + 0.6) * displayMs) trust = Math.max(0.5, trust * 0.8);
       else trust = Math.min(1, trust + 0.01);
       pictures = Math.max(1, Math.ceil((usual + small) / (displayMs * FILL)));
-      room = Math.max(small, Math.min(most * stretch, pictures * displayMs * FILL - usual) * trust);
+      room = Math.max(small, Math.min(Math.max(most, small), pictures * displayMs * FILL - usual) * trust);
       left = room + Math.max(-DEBT_FRAMES * room, Math.min(0, left));
       spent = 0;
       // (who does not ask again has nothing to do any more)

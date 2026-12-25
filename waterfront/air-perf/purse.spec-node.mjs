@@ -1,7 +1,7 @@
 // All loading work of a drive shares the time that a frame has left (ready.js createPurse).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEBT_FRAMES, DISPLAY_MS, LEAST_MS, MOST_MS, createPurse } from './ready.js';
+import { DEBT_FRAMES, DISPLAY_MS, LEAST_MS, MOST_MS, STRETCH_BASE_MS, createPurse } from './ready.js';
 
 /** What the game asks for in play, in the order of a frame (kind, its own time in ms). */
 const ALL = [['pictures', 4], ['far cells', 3], ['streets', 3], ['street detail', 2], ['programs', 3], ['the city', 4], ['models', 8]];
@@ -84,13 +84,21 @@ test('time that nobody needs is not kept for anybody', () => {
   assert.equal(purse.take('streets', 100), purse.info().room);
 });
 
-test('three long frames change nothing, and a slow computer keeps the share of its frame', () => {
+test('three long frames change nothing', () => {
   const calm = drive({ own: () => 8 }), uneven = drive({ own: (i) => (i % 9 === 0 ? 30 : 8) });
   assert.equal(uneven.info.pictures, 1);
   assert.ok(Math.abs(uneven.info.own - calm.info.own) < 1e-9);
-  const slow = drive({ own: () => 132, stretch: 4, seconds: 30 });
-  assert.ok(slow.info.room >= LEAST_MS * 4 && slow.info.room <= MOST_MS * 4, String(slow.info.room));
-  assert.ok(slow.share > 0.06, String(slow.share));
+});
+
+test('a slow computer still gives a good part of its time to the city, the more the slower it is', () => {
+  let before = 0;
+  for (const ms of [45, 66, 110, 200]) {
+    const slow = drive({ own: () => ms, stretch: ms / STRETCH_BASE_MS, seconds: 30 }), old = drive({ own: () => ms, stretch: ms / STRETCH_BASE_MS, seconds: 30, shared: false });
+    assert.ok(slow.share > before && slow.share > 0.15 && slow.share < 0.4, `${ms} ms: ${slow.share}`);
+    if (ms > 100) assert.ok(slow.share > old.share * 0.65, `${ms} ms: ${slow.share} of the time, before ${old.share}`);
+    assert.ok(slow.fps > old.fps * 1.1, `${ms} ms: ${slow.fps} pictures a second, before ${old.fps}`);
+    before = slow.share;
+  }
 });
 
 test('a frame that is late all the same loads less for a while', () => {
