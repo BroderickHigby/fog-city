@@ -180,11 +180,11 @@ export function createStreetLife(parent, options = {}) {
   parent.add(near.mesh, far.mesh);
   // Past the real models a kerb car wears its family's distance body (car-finish/distance-cars.js). The kit's plain
   // boxes only stand in until that file is here (and stay when it can not be had).
-  const standing = (options.parkedLevel ?? 1) > 0; // (no parked cars today: parked-share.mjs)
-  let plain = make(standing ? 3000 : 1, 'street-life:plain-cars', true, names.filter(isCar)), bodies = null, lengths = null;
+  const carsPark = (options.parkedLevel ?? 1) > 0; // (no parked cars today: parked-share.mjs)
+  let plain = make(carsPark ? 3000 : 1, 'street-life:plain-cars', true, names.filter(isCar)), bodies = null, lengths = null;
   parent.add(plain.mesh);
   let disposed = false, shade = null, shaded = 0;
-  (options.distanceBodies ?? (distanceCarsOn && standing ? distanceBodies() : Promise.resolve(null))).then((shapes) => {
+  (options.distanceBodies ?? (distanceCarsOn && carsPark ? distanceBodies() : Promise.resolve(null))).then((shapes) => {
     if (!shapes || disposed) return;
     const families = Object.values(REAL_CAR_MODELS);
     if (families.some((id) => !shapes.has(id + ':2'))) return;
