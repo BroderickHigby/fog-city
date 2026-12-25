@@ -261,7 +261,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const asker = createReadyAsker({ turnsOff: !limited });
   // (how many programs a frame may draw for the first time: first-draw-pace.mjs; while the graphics process is behind, nothing is asked)
   const pace = installFirstDrawPace(gl, { stored: watch.stored, safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
-    costMs: () => document.body?.classList.contains('playing') ? COST_MS : phase.settling ? SETTLE_COST_MS : MENU_COST_MS });
+    costMs: () => phase.settling ? SETTLE_COST_MS : document.body?.classList.contains('playing') ? COST_MS : MENU_COST_MS });
   if (pace) stats.pace = pace.stats;
   const drawn = new WeakSet(); // programs a scene draw has used
   const read = new WeakSet(); // programs whose uniforms three has read (a question to the graphics process)
@@ -302,6 +302,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     if ((d < 0 && isGround(object)) || (landmark && d < LANDMARK_M)) return 0;
     return d < NEAR_M ? 1 : 2;
   }
+  let leftOver = createLeftOver(), heldStart = false; // (heldStart: a race start's dark screen)
   let cityWaited = false, cityMet = false; // (the start waits for the menu's own draws only until the city was ready once)
   let programsBefore = 0;
   let rankNow = 2, rankHeld = 2; // the most important rank held back in the last frame, and in this one
@@ -528,9 +529,13 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
     playingNow = playing; driving = playing && !phase.settling; shadows?.frame(); if (driving) { mirrors?.frame(); changes?.frame(); }
-    if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
     stats.stored = watch.stored();
-    if (prime && !playing && !renderer.debug.checkShaderErrors) {
+    // A race start moves the player to its grid behind a dark screen, and waits there for the streets (race.worldHold). That
+    // is a menu too: its programs are drawn once each then, and not together in the first frame of the race.
+    const onHold = playing && phase.settling && !freePass;
+    if (onHold && !heldStart) { cityMet = false; leftOver = createLeftOver(); }
+    heldStart = onHold;
+    if (prime && (!playing || onHold) && !renderer.debug.checkShaderErrors) {
       if (scene && (!phase.settling || phase.programs) && earlyUntil === 0) { if (ahead.length) compileNow(ahead.splice(0)); stats.late += compileLate(scene); }
       if (!pace || pace.clear()) stats.primed += prime(renderer.info.programs ?? []);
       for (const picture of bodyPictures) { bodyPictures.delete(picture); try { renderer.initTexture(picture); } catch { /* sent by its first draw */ } break; }
@@ -540,6 +545,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       bodyPictures.clear();
       ahead.length = 0;
     }
+    if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
     stats.asked = asker.asked();
     // The early phase ends when nothing waits (no program, no depth draw held back last frame), or at its limit.
     settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS, most: 0 }); // (the released ones only)
@@ -565,14 +571,13 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   stats.busy = () => {
     // (a program whose object is not drawn again would wait here for ever: the linked ones leave, a few per call)
     settlePending(pending, { isReady, now: performance.now(), maxMs: PENDING_MAX_MS });
-    return queue.size + pending.size + (cityMet || document.body?.classList.contains('playing') ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
+    return queue.size + pending.size + (cityMet || (!heldStart && document.body?.classList.contains('playing')) ? 0 : essentials.filter((f) => !drawn.has(f.program)).length);
   };
-  const leftOver = createLeftOver();
   /** The last thing a start waits for (governor.js; otherReason: something else is on the way). */
   stats.leftOver = (otherReason) => {
     if (cityMet) return phase.programs = false;
     if (otherReason) leftOver.pause();
-    return phase.programs = !otherReason && picker !== null && live && document.body?.classList.contains('playing') !== true
+    return phase.programs = !otherReason && picker !== null && live && (heldStart || document.body?.classList.contains('playing') !== true)
       && leftOver.ask(stats.menuLeft ?? 0, !watch.stored(), pace.stats.firsts);
   };
   const start = () => {
