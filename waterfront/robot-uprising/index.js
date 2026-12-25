@@ -16,7 +16,7 @@ import { createPoser, gunPose, holdLong, lowHand } from './pose.js';
 import { createUprisingSound } from './sound.mjs';
 export { createCrowdRobots } from './crowd-robots.js';
 
-const BEST = 'fogcity-robots-best', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', UP = new Vector3(0, 1, 0);
+const BEST = 'fogcity-robots-best', PULLED = 'fogcity-gun-pulled', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', UP = new Vector3(0, 1, 0);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
@@ -36,9 +36,9 @@ export function createGunplay(o) {
   let shots = 0, hits = 0, drawn = 0, trigger = false, sinceShot = 9, warmed = 0, warmDone = false, sound = null, noise = Math.random;
   let best = 0; try { best = Number(o.storage?.getItem(BEST)) || 0; } catch { /* no storage: the best of this visit */ }
   // On foot the last gun hangs in the hand (owner, 2026-12-24: "when you get out of the car, maybe you get a gun"): nobody
-  // minds it until it is raised. rest: s before a click can raise it again. The two hints go once each has been done.
+  // minds it until it is raised. rest: s before a click can raise it again. Each hint goes once it has been done; how to pull a gun stays on foot, and leaves the road's few words alone.
   let low = false, shown = null, rest = 0, heldBefore = false;
-  const did = (k) => { try { return Boolean(o.storage?.getItem(k)); } catch { return false; } }, learned = { [RAISED]: did(RAISED), [AWAY]: did(AWAY) };
+  const did = (k) => { try { return Boolean(o.storage?.getItem(k)); } catch { return false; } }, learned = { [PULLED]: did(PULLED), [RAISED]: did(RAISED), [AWAY]: did(AWAY) };
   const learn = (k) => { if (learned[k]) return; learned[k] = true; try { o.storage?.setItem(k, '1'); } catch { /* known for this visit */ } };
   const carries = () => !gun && Boolean(o.walker()) && o.carry() && o.allowed() && !o.busy();
   const pointer = createAim(canvas, { ready: () => low, wheel: (by) => turnKind(by), armed: () => Boolean(gun), playing: () => o.playing() }), { aim } = pointer;
@@ -80,7 +80,7 @@ export function createGunplay(o) {
     rest = 1.2; shown = null; gun = null; target = null; trigger = false; aim.button = false; guns.show(null); pointer.free(); sound?.ray.stopCharge(); voice()?.draw();
   }
   /** The ray gun's model comes when a gun is first in hand, or once the drive runs quietly: never with the first load. */
-  const toggle = (g) => { if (gun && gun === g) { learn(AWAY); stow(); } else { if (low) learn(RAISED); pull(g); } };
+  const toggle = (g) => { if (gun && gun === g) { learn(AWAY); stow(); } else { learn(low ? RAISED : PULLED); pull(g); } };
   /** 1 to 4, and z for the kind of shot: true when the key is ours. */
   function key(k) {
     if (k === 'z') { if (gun) padSeen = false; return turnKind(); }
@@ -366,7 +366,7 @@ export function createGunplay(o) {
     for (const r of state.robots.values()) if (r.fire > .02 && r.phase !== 'down') effects.burn(r, dt, far(r.x, r.z));
     packView.frame(packs.list, time);
     effects.frame(dt);
-    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (learned[AWAY] ? null : 'away') : offered() ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.fall, pad: Boolean(pad && padSeen), health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
+    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (learned[AWAY] ? null : 'away') : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.fall, pad: Boolean(pad && padSeen), health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
     warm();
   }
   /** Every program this will need, made ready while nothing happens: one a frame, from a second after the drive begins. */

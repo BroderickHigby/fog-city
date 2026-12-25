@@ -140,10 +140,10 @@ function fist(poser, root, hand, s) {
 
 /** How a long gun is held. Metres and radians, in the frame of the sight (aiming) or of the chest (carrying). */
 export const HOLD = {
-  palm: .036, curl: 1.16, curl2: 1.12, turn: .03, low: .034, lowLeft: .010, elbowRight: 1.2, elbowLeft: -.35,
+  palm: .036, curl: 1.16, curl2: 1.12, turn: .03, low: .034, drum: .008, lowLeft: .010, elbowRight: 1.2, elbowLeft: -.35,
   // (hollow: where the stock's end is pushed against the jacket, from the shoulder's joint in the chest's frame: right, up, back; then from there to the hand)
-  aim: { hollow: [-.05, -.01, -.06], ahead: .445, out: -.02, up: -.09, chest: -.4, lean: .12, head: .25 },
-  carry: { ahead: .43, out: -.03, up: -.12, x: -.88, y: .3, z: .07, elbowOut: .4, elbowAhead: -.5 },
+  aim: { hollow: [-.05, -.01, -.06], ahead: .45, aheadUp: .02, out: -.02, up: -.09, chest: -.4, lean: .12, head: .25 },
+  carry: { ahead: .42, out: -.08, up: .01, x: -.8, y: -.05, z: .4, elbowOut: .3, elbowAhead: -.5 },
 };
 /** The right hand closed round a gun that hangs at the side: the arm keeps its own swing. Where the gun goes: the hand's bone, and the way the arm points in `out`. */
 export function lowHand(poser, root, out) {
@@ -211,8 +211,13 @@ function squareChest(poser, root, b, yaw, lean, weight) {
   if (weight < 1) wanted.slerp(p.identity(), 1 - weight);
   poser.turn(b.spine, wanted);
 }
+/** From where a gun's grip is to be held to where the fitted hand's bone is then: the gun points along `aim`, its top to `top`. */
+function wristOf(at, fit, aim, top) {
+  const [x, y, z] = fit.right.wrist;
+  return at.addScaledVector(top, HOLD.low + y).addScaledVector(aim, -z).addScaledVector(a.crossVectors(aim, top), x);
+}
 /** A long gun at the shoulder: the right hand on its grip. Then holdFore() puts the left hand where the gun has it. */
-function longPose(poser, root, aim, kick, weight = 1) {
+function longPose(poser, root, aim, kick, weight = 1, fit = null) {
   const b = bonesOf(root), h = HOLD.aim;
   if (!b.upR || !b.upL || !b.neck || !b.chest) return null;
   root.updateWorldMatrix(true, true);
@@ -223,7 +228,8 @@ function longPose(poser, root, aim, kick, weight = 1) {
   side.crossVectors(aim, up).normalize(); above.crossVectors(side, aim);
   poser.twist(b.head, side, (pitch * .8 - h.head) * weight);
   // (from the hollow of the shoulder, which goes with the chest, forward along the gun: the stock stays pushed against the jacket)
-  chestNow(root, b, isNow); spot.fromArray(h.hollow).applyQuaternion(isNow).add(joint).addScaledVector(aim, h.ahead).addScaledVector(side, h.out).addScaledVector(above, h.up);
+  chestNow(root, b, isNow); spot.fromArray(h.hollow).applyQuaternion(isNow).add(joint).addScaledVector(aim, h.ahead - Math.max(0, pitch) * h.aheadUp).addScaledVector(side, h.out).addScaledVector(above, h.up);
+  if (fit) { reachTo(poser, b.upR, b.foreR, b.handR, wristOf(spot, fit, aim, above.crossVectors(side, aim)), pole.copy(up).multiplyScalar(-1).addScaledVector(side, HOLD.elbowRight), weight); return b.handR; }
   // (the palm comes to that place, however the clip has turned the wrist)
   leftAt.copy(spot); spot.addScaledVector(aim, -.08);
   for (let i = 0; i < 4; i++) { reachTo(poser, b.upR, b.foreR, b.handR, spot, pole.copy(up).multiplyScalar(-1).addScaledVector(side, HOLD.elbowRight), weight); if (i < 3) spot.add(leftAt).sub(palm(root, 1, held)); }
@@ -232,15 +238,16 @@ function longPose(poser, root, aim, kick, weight = 1) {
 }
 const headNow = new Quaternion(), above = new Vector3();
 /** A long gun carried across the chest, muzzle up and to the left: the way it points in `out`. It goes with the chest. */
-function carryPose(poser, root, heading, out) {
+function carryPose(poser, root, heading, out, fit = null) {
   const b = bonesOf(root), h = HOLD.carry;
   if (!b.upR || !b.upL || !b.neck || !b.chest) return null;
   root.updateWorldMatrix(true, true);
   chestNow(root, b, isNow); const cx = side.copy(chestX), cy = above.copy(chestY), cz = f.copy(chestZ).negate();
   out.copy(cz).multiplyScalar(h.z).addScaledVector(cx, h.x).addScaledVector(cy, h.y).normalize();
   spot.copy(joint).addScaledVector(cz, h.ahead).addScaledVector(cx, h.out).addScaledVector(cy, h.up);
+  if (fit) wristOf(spot, fit, out, c.copy(up).addScaledVector(out, -out.y).normalize());
   reachTo(poser, b.upR, b.foreR, b.handR, spot, pole.copy(cy).multiplyScalar(-1).addScaledVector(cx, h.elbowOut).addScaledVector(cz, h.elbowAhead), 1);
-  fist(poser, root, b.handR, 1);
+  if (!fit) fist(poser, root, b.handR, 1);
   return b.handR;
 }
 /** The left hand on the point `at` (world) of the gun. */
@@ -315,7 +322,7 @@ const wrist = new Vector3(), back = new Vector3(), sideways = new Vector3(), lef
 export function holdLong(poser, root, guns, id, { carry = null, aim, kick = 0, weight = 1, reload = null, left = true, trigger = kick > .05 }) {
   const b = bonesOf(root), fit = guns.hands?.(id) ?? null;
   if (fit && b.handR && b.handL) { beforeR.copy(b.handR.quaternion); beforeL.copy(b.handL.quaternion); }
-  const bone = carry ? carryPose(poser, root, carry.heading, aim) : longPose(poser, root, aim, kick, weight);
+  const bone = carry ? carryPose(poser, root, carry.heading, aim, fit) : longPose(poser, root, aim, kick, weight, fit);
   if (!bone) return null;
   if (fit) wrist.setFromMatrixPosition(bone.matrixWorld); else palm(root, 1, wrist);
   back.copy(aim);
@@ -332,7 +339,7 @@ export function holdLong(poser, root, guns, id, { carry = null, aim, kick = 0, w
     if (!left || !b.upL) return bone;
     const k = guns.cellAt(reload, cellSpot);
     leftAt.fromArray(fit.left.wrist).applyQuaternion(gunQ).add(guns.group.position);
-    if (k > 0) leftAt.lerp(cellSpot.add(a.fromArray(fit.cell.wrist).applyQuaternion(gunQ)), k);
+    if (k > 0) leftAt.lerp(cellSpot.add(a.fromArray(fit.cell.wrist).setY(fit.cell.wrist[1] - HOLD.drum).applyQuaternion(gunQ)), k);
     side.set(1, 0, 0).applyQuaternion(gunQ);
     reachTo(poser, b.upL, b.foreL, b.handL, leftAt, pole.copy(up).multiplyScalar(-1).addScaledVector(side, HOLD.elbowLeft), weight);
     for (const pass of [0, 1]) { setHand(poser, root, -1, fit.left.bones, fit.cell.bones, k); if (!pass) easeWrist(poser, b.foreL, b.handL, beforeL); }

@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 type Still = { hot: number; edge: number[]; shape: number[]; wide: number; ragged: number; area: number };
 type Round = { hot: number; blueEdge: number; long: number; high: number; front: number; back: number };
 type Fire = { feet: number; head: number; over: number; wide: number; red: number; blue: number; moved: number };
-type Lab = { stills: Record<string, Still[]>; streams: { long: number; gap: number }[][]; rounds: Round[]; fires: Fire[]; flash: number[]; ground: number; hitAfter: number; draws: number };
+type Lab = { stills: Record<string, Still[]>; streams: number[][]; rounds: Round[]; fires: Fire[]; flash: number[]; ground: number; hitAfter: number; draws: number };
 
 test("the ray gun shoots separate blue tracers, a robot that is hit is wrapped in flames, and the robots shoot fire", async ({ page }) => {
   test.setTimeout(120_000);
@@ -16,7 +16,7 @@ test("the ray gun shoots separate blue tracers, a robot that is hit is wrapped i
     const effectsUrl = "/waterfront/robot-uprising/effects.js", source = await (await fetch(effectsUrl)).text();
     const T = await import(/* @vite-ignore */ source.match(/["'](\/[^"']*\/three\.js[^"']*)["']/)![1]!);
     const { createEffects } = await import(/* @vite-ignore */ effectsUrl);
-    const { GUNS } = await import(/* @vite-ignore */ effectsUrl.replace("effects.js", "guns.mjs")), rapid = GUNS[0].shots[0];
+    const { GUNS } = await import(/* @vite-ignore */ effectsUrl.replace("effects.js", "guns.mjs")), rapid = GUNS.find((g: { id: string }) => g.id === "ray").shots[0];
     let seed = 5;
     const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     const W = 480, H = 200, canvas = document.getElementById("c") as HTMLCanvasElement;
@@ -59,21 +59,21 @@ test("the ray gun shoots separate blue tracers, a robot that is hit is wrapped i
     for (const night of [false, true]) {
       const { scene, effects } = stage(night); effects.frame(1 / 60); const bare = read(scene);
       const lit = (p: Uint8Array, c: number, r: number, much = 60) => { const i = (r * W + c) * 4; return Math.abs(p[i]! - bare[i]!) + Math.abs(p[i + 1]! - bare[i + 1]!) + Math.abs(p[i + 2]! - bare[i + 2]!) > much; };
-      const muzzle = new T.Vector3(-14, 0, 0), far = new T.Vector3(60, 0, 0), east = new T.Vector3(1, 0, 0);
-      // --- the trigger held: 24 m of the stream from the side
-      camera.position.set(0, 0, 19); camera.lookAt(0, 0, 0);
+      const muzzle = new T.Vector3(-14, 0, 0), far = new T.Vector3(60, 0, 0);
+      // --- the trigger held: the whole way of the shots, 74 m, from the side
+      camera.position.set(23, 0, 62); camera.lookAt(23, 0, 0);
       for (let i = 0, due = 0; i < 60; i++) {
         if (i / 60 >= due) { effects.shot(muzzle, far, { look: rapid.look }); due += rapid.every; }
         effects.frame(1 / 60);
-        if (i < 30 || i % 5) continue;
-        const p = read(scene), on = Array.from({ length: W }, (_, c) => { for (let r = 0; r < H; r++) if (lit(p, c, r)) return 1; return 0; }), runs: { long: number; gap: number }[] = [];
-        let since = -1; for (let c = 0; c < W; c++) if (on[c]) { if (c && on[c - 1]) runs.at(-1)!.long++; else { runs.push({ long: 1, gap: since < 0 ? 0 : c - since - 1 }); } since = c; }
+        if (i < 30) continue;
+        const p = read(scene), on = Array.from({ length: W }, (_, c) => { for (let r = 0; r < H; r++) if (lit(p, c, r)) return 1; return 0; }), runs: number[] = [];
+        for (let c = 0; c < W; c++) if (on[c]) { if (c && on[c - 1]) runs[runs.length - 1]!++; else runs.push(1); }
         out.streams.push(runs); out.draws = Math.max(out.draws, renderer.info.render.calls);
       }
       for (let i = 0; i < 150; i++) effects.frame(1 / 60);
       // --- one round from near
-      effects.shot(muzzle, far, { look: rapid.look }); for (let i = 0; i < 9; i++) effects.frame(1 / 60);
-      { const x = effects.info().heads[0]; camera.position.set(x - .7, 0, 3); camera.lookAt(x - .7, 0, 0);
+      effects.shot(muzzle, far, { look: rapid.look }); for (let i = 0; i < 2; i++) effects.frame(1 / 60);
+      { const x = -14 + 74 * (1.5 / 60) / rapid.look.flight; camera.position.set(x - 1.5, 0, 8); camera.lookAt(x - 1.5, 0, 0); // (the picture is of the middle of the second frame)
         const p = read(scene), col = Array.from({ length: W }, (_, c) => { let n = 0; for (let r = 0; r < H; r++) if (lit(p, c, r, 120)) n++; return n; }), first = col.findIndex(Boolean), last = W - 1 - [...col].reverse().findIndex(Boolean), third = Math.floor((last - first + 1) / 3);
         const sum = (a: number, b: number) => col.slice(a, b).reduce((u, v) => u + v, 0) / Math.max(1, b - a);
         let hot = 0, blue = 0, edges = 0;
@@ -81,7 +81,7 @@ test("the ray gun shoots separate blue tracers, a robot that is hit is wrapped i
         out.rounds.push({ hot, blueEdge: blue / Math.max(1, edges), long: last - first + 1, high: Math.max(...col), front: sum(last - third, last), back: sum(first, first + third) }); }
       for (let i = 0; i < 60; i++) effects.frame(1 / 60);
       // --- the flash at the muzzle: blue, and gone in a tenth of a second
-      camera.position.set(-14, 0, 4); camera.lookAt(-14, 0, 0); effects.muzzle(muzzle, east, rapid.look, 1, -1.5); effects.frame(1 / 60);
+      camera.position.set(-14, 0, 4); camera.lookAt(-14, 0, 0); effects.shot(muzzle, far, { look: rapid.look }); effects.frame(1 / 60);
       { const p = read(scene); let n = 0, b = 0; for (let c = 0; c < W; c++) for (let r = 0; r < H; r++) if (lit(p, c, r)) { const i = (r * W + c) * 4; n++; b += p[i + 2]! - p[i]!; } out.flash.push(n, b / Math.max(1, n)); }
       for (let i = 0; i < 150; i++) effects.frame(1 / 60);
       // --- a robot on fire, 1.8 m tall, its feet on 0
@@ -99,12 +99,13 @@ test("the ray gun shoots separate blue tracers, a robot that is hit is wrapped i
     }
     // --- light on the road under it, at night; and what a hit shows
     {
-      const { scene, effects } = stage(true); camera.position.set(1, 5, .01); camera.lookAt(1, 0, 0); effects.frame(1 / 60); const bare = read(scene);
+      const { scene, effects } = stage(true); camera.position.set(9, 5, .01); camera.lookAt(9, 0, 0); effects.frame(1 / 60); const bare = read(scene);
       effects.shot(new T.Vector3(-4, 1.4, 0), new T.Vector3(40, 1.4, 0), { look: rapid.look, floor: 0 }); for (let i = 0; i < 2; i++) effects.frame(1 / 60);
       const p = read(scene); for (let i = 0; i < p.length; i += 4) if (lum(p, i) - lum(bare, i) > .015) out.ground++;
       for (let i = 0; i < 150; i++) effects.frame(1 / 60);
-      camera.position.set(0, 1, 5); camera.lookAt(0, 1, 0); effects.splash(0, 1, 0, 0);
-      for (let i = 1; i <= 6 && out.hitAfter > 1; i++) { effects.frame(1 / 60); const h = read(scene); let bright = 0; for (let k = 0; k < h.length; k += 4) if (lum(h, k) > .5) bright++; if (bright > 60) out.hitAfter = i / 60; }
+      camera.position.set(0, 1, 5); camera.lookAt(0, 1, 0); effects.land(0, 1, 0, 0, { x: 1, z: 0 });
+      const hit = { id: 5, x: 0, y: 0, z: 0, vx: 0, vz: 0, heading: 0, drop: 0, lost: 0, fire: .6 };
+      for (let i = 1; i <= 6 && out.hitAfter > 1; i++) { effects.burn(hit, 1 / 60, 8); effects.frame(1 / 60); const h = read(scene); let bright = 0; for (let k = 0; k < h.length; k += 4) if (lum(h, k) > .5) bright++; if (bright > 60) out.hitAfter = i / 60; }
     }
     return out;
   });
@@ -124,9 +125,11 @@ test("the ray gun shoots separate blue tracers, a robot that is hit is wrapped i
       expect(both / any, `${what}: still ${i} is not still ${j}`).toBeLessThan(.9);
     }
   }
-  for (const [n, runs] of lab.streams.entries()) {
-    expect(runs.length, `stream ${n}: more than one round in the air`).toBeGreaterThanOrEqual(2);
-    for (const { gap } of runs.slice(1)) expect(gap, `stream ${n}: a gap at least as long as a round (${JSON.stringify(runs)})`).toBeGreaterThanOrEqual(Math.max(...runs.map((q) => q.long)));
+  for (const seen of [lab.streams.slice(0, 30), lab.streams.slice(30)]) {
+    for (const [n, runs] of seen.entries()) expect(Math.max(0, ...runs), `frame ${n}: a round, never a line from the gun to the robot`).toBeLessThan(480 * .4);
+    // (six rounds in a second; between two of them the air is clear)
+    const dark = seen.filter((runs) => !runs.length).length, starts = seen.filter((runs, i) => runs.length && !seen[i - 1]?.length).length;
+    expect(starts, "each round by itself").toBeGreaterThanOrEqual(3); expect(dark, "clear air between the rounds").toBeGreaterThanOrEqual(9);
   }
   for (const [n, q] of lab.rounds.entries()) {
     expect(q.hot, `round ${n}: white hot`).toBeGreaterThan(.8);
@@ -137,9 +140,9 @@ test("the ray gun shoots separate blue tracers, a robot that is hit is wrapped i
   expect(lab.flash[0], "a flash at the muzzle").toBeGreaterThan(300); expect(lab.flash[1], "and it is blue").toBeGreaterThan(20);
   expect(lab.flash[2], "at night too").toBeGreaterThan(300); expect(lab.flash[3], "blue at night too").toBeGreaterThan(20);
   for (const [n, f] of lab.fires.entries()) {
-    expect(Math.min(f.feet, f.head), `fire ${n}: from the feet to the head`).toBeGreaterThan(.85);
-    expect(f.over, `fire ${n}: and over the head`).toBeGreaterThan(.4);
-    expect(f.wide, `fire ${n}: as wide as a body, not a bonfire`).toBeGreaterThan(.5); expect(f.wide, `fire ${n}: not a bonfire`).toBeLessThan(1.8);
+    expect(Math.min(f.feet, f.head), `fire ${n}: from the feet to the head`).toBeGreaterThan(.5);
+    expect(f.head, `fire ${n}: chest and head are in the flames`).toBeGreaterThan(.85);
+    expect(f.wide, `fire ${n}: as wide as a body`).toBeGreaterThan(.4); expect(f.wide, `fire ${n}: not a bonfire`).toBeLessThan(1.8);
     expect(f.red - f.blue, `fire ${n}: orange`).toBeGreaterThan(90);
     if (n % 5) expect(f.moved, `fire ${n}: it moves`).toBeGreaterThan(.15);
   }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// Guns and robots in the shipped game (waterfront/robot-uprising): press 1 (Y on a controller) to pull a gun, the
+// Guns and robots in the shipped game (waterfront/robot-uprising): press 3 (Y on a controller) to pull a gun, the
 // people nearby turn into robots and attack, shots break them, and it ends with everyone a person again.
 // The sim is run by window.__waterfront.advance.
 
@@ -22,19 +22,19 @@ async function drive(page: Page, url: string) {
 const guns = (page: Page) => page.evaluate(() => (window as unknown as W).__waterfront.guns.info());
 const advance = (page: Page, n: number) => page.evaluate((n) => { (window as unknown as W).__waterfront.advance(n); }, n);
 
-test("1 pulls a gun, everyone near turns into a robot and attacks, shots break them, and it ends with people", async ({ page }) => {
+test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots break them, and it ends with people", async ({ page }) => {
   test.setTimeout(900_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error" && /shader|gunplay|THREE/i.test(m.text())) errors.push(m.text()); });
   await drive(page, URL_);
-  await expect(page.locator("#gun-hint")).toHaveText("1Pull a gun");
+  await expect(page.locator("#gun-hint")).toHaveText("3Pull a gun");
   expect((await guns(page))!.robots, "nobody is a robot before that").toBe(0);
 
-  await page.keyboard.press("1");
+  await page.keyboard.press("3");
   await expect.poll(async () => (await guns(page))!.gun).toBe("ray");
   await expect(page.locator("#gun-box")).toBeVisible();
-  await expect(page.locator("#gun-hint")).toBeHidden();
+  await expect(page.locator("#gun-hint"), "how to put it away, until that has been done once").toHaveText("3Put it away");
   await advance(page, 300);
   const risen = (await guns(page))!;
   expect(risen.robots, "the people nearby are robots").toBeGreaterThan(3);
@@ -52,6 +52,7 @@ test("1 pulls a gun, everyone near turns into a robot and attacks, shots break t
   expect(lost.best).toBeGreaterThan(1);
   await advance(page, 60 * 25);
   expect((await guns(page))!.robots, "everyone is a person again").toBe(0);
+  await expect(page.locator("#gun-hint"), "on the road the hint goes once a gun has been pulled").toBeHidden();
   expect(errors).toEqual([]);
 });
 
