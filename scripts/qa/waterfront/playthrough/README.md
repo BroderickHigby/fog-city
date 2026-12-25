@@ -20,7 +20,7 @@ plan, as a failed run, so a machine that stopped early does not make a shorter l
 packages.
 
 The [Waterfront playthrough](../../../../.github/workflows/waterfront-playthrough.yml) workflow plays every
-scenario on GitHub's runners each night, on 18 machines (6 at once), and puts the report in the run's summary. It
+scenario on GitHub's runners each night, on 20 machines (6 at once), and puts the report in the run's summary. It
 plays one seed for each scenario: seed 1 or seed 2 by the date, so two nights play both. A run by hand takes the
 seeds and the scenarios as inputs.
 

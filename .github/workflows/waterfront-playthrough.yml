@@ -1,7 +1,7 @@
 name: Waterfront playthrough
 # Bots play the waterfront game from the start menu on, as players do (scripts/qa/waterfront/playthrough):
 # the first visit (opening race, $1,000, Marina pickup, Fort Point drop-off), and a fare shift and a
-# ride along from each start of the menu. Each machine plays a few runs (18 machines, or 3 on a pull request), and the last
+# ride along from each start of the menu. Each machine plays a few runs (20 machines, or 3 on a pull request), and the last
 # job gathers what the bots hit (stuck cars, resets, unpaid fares, steps that never came) into one report:
 # the run's summary page and the playthrough-report artifact.
 # A run is a report, not a gate: the jobs are green unless the runner itself breaks.
@@ -57,7 +57,7 @@ jobs:
       max-parallel: 6
       matrix:
         # (the first list is a pull request's)
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2, 3]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]') }}
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2, 3]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
