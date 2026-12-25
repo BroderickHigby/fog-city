@@ -12,11 +12,11 @@ while read -r n c; do
   git diff --name-only --diff-filter=U | while read -r f; do git checkout -q --ours -- "$f" 2>/dev/null || git rm -q --cached "$f"; done
   git add -A; git commit -qm "join $n"
 done < "$kit/order.txt"
-[ "$(git rev-parse 'HEAD^{tree}')" = cff057f41e3627dc2c57a8c987dbec5ed2990be3 ] || { echo "the plain join differs: $(git rev-parse 'HEAD^{tree}')"; exit 1; }
+[ "$(git rev-parse 'HEAD^{tree}')" = 5b43e8a412fea60a6019b711c1183fdb27bacbc0 ] || { echo "the plain join differs: $(git rev-parse 'HEAD^{tree}')"; exit 1; }
 git apply --index "$kit/fix.patch"
-# (made files: the far cars from the joined fleet, the lawn mask from both branches that changed it)
-node waterfront/assets/fleet/distance-bodies.mjs >/dev/null
+# (made files: the far cars from the joined fleet, the phone race's street, the lawn mask from both branches that changed it)
+node waterfront/assets/fleet/distance-bodies.mjs >/dev/null; node scripts/assets/phone-route.mjs >/dev/null
 t=$(mktemp -d); m=waterfront/ggp-ground/mask.png
-git show 895b7c274:$m > "$t/base.png"; git show 50216b331:$m > "$t/a.png"; git show cfa7bf110c9beda1119fd2a6c19a21ac990061c4:$m > "$t/b.png"
+git show 895b7c274:$m > "$t/base.png"; git show 50216b331d7196c24cd857210b680a87741fecb2:$m > "$t/a.png"; git show bf967657b334516a8383ebab5c536fef0b00f064:$m > "$t/b.png"
 python3 -I "$kit/mask.py" "$t/base.png" "$t/a.png" "$t/b.png" $m
 git add -A; git commit -qm "copy joined by hand"; git log -1 --format='%h %T'

@@ -93,19 +93,37 @@ index 082e0e5e8..7f4895e08 100644
      if (look?.subject) {
        const [right, height, rear] = look.subject;
 diff --git a/waterfront/city-lamps/index.js b/waterfront/city-lamps/index.js
-index 66ce35449..bafc5f40a 100644
+index 3d07317db..ef5979814 100644
 --- a/waterfront/city-lamps/index.js
 +++ b/waterfront/city-lamps/index.js
-@@ -72,6 +72,7 @@ export function woodPoleGeometry() {
- 
+@@ -73,9 +73,10 @@ export function woodPoleGeometry() {
  /**
-  * `surface(x, z)`: the paving's height, or null where there is none (drawn yet or not); `ground(x, z)`: the road's.
+  * `surface(x, z)`: the paving's height, or null where there is none (drawn yet or not); `ground(x, z)`: the road's;
+  * `paved(x, z)`: true on a junction's paving.
 + * `districts`: districts.json, for the streets with wooden poles (none without it).
   * `model`: a promise of the route's lamp parts [{ name, geometry, material }], or of null.
   */
- export function createCityLamps(scene, { roads, world, ground, surface = () => null, fixtures = [], model = null, districts = null, low = false, shadows = true }) {
+-export function createCityLamps(scene, { roads, world, ground, surface = () => null, paved, fixtures = [], model = null, low = false, shadows = true }) {
++export function createCityLamps(scene, { roads, world, ground, surface = () => null, paved, fixtures = [], model = null, districts = null, low = false, shadows = true }) {
+   const posts = createLampPosts({ roads, world, fixtures, paved });
+   const range = RANGE[low ? 'low' : 'high'], group = new T.Group();
+   group.name = 'city-lamps';
+diff --git a/waterfront/city-lamps/posts.mjs b/waterfront/city-lamps/posts.mjs
+index ead97fc93..044bf720a 100644
+--- a/waterfront/city-lamps/posts.mjs
++++ b/waterfront/city-lamps/posts.mjs
+@@ -43,7 +43,8 @@ export function createLampPosts({ roads, world, fixtures = [], paved = () => fal
+   const cells = grid(lamps), beside = grid(fixtures);
+   function clear(l) {
+     for (const f of around(beside, l.x, l.z, FIXTURE_CLEAR_M)) if (Math.hypot(f.x - l.x, f.z - l.z) < FIXTURE_CLEAR_M) { l.beside = true; return false; }
+-    if (insideAnotherRoad(roadIndex, l.edge, l.x, l.z, 0)) return false;
++    // (its own street counts too: a lamp on the inside of a bend stood in the lane)
++    if (insideAnotherRoad(roadIndex, -1, l.x, l.z, 0) || paved(l.x, l.z)) return false;
+     if (propsNear(world, l.x, l.z, 2).some((p) => Math.hypot(p.x - l.x, p.z - l.z) < p.r + PROP_M)) return false;
+     const y = meshGroundHeight(world, l.x, l.z);
+     if (!Number.isFinite(y) || circleBlockedBand(world, l.x, l.z, WALL_M, y + 0.3, y + 6)) return false;
 diff --git a/waterfront/city.js b/waterfront/city.js
-index 3dcb0a472..e5ef821d4 100644
+index ad5f72950..bd68ee8e4 100644
 --- a/waterfront/city.js
 +++ b/waterfront/city.js
 @@ -1,3 +1,5 @@
@@ -132,6 +150,18 @@ index 3dcb0a472..e5ef821d4 100644
      foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight, standing: options.standing,
      materials:shared, roads:options.roads, signals:options.intersections.controls,
      // Boudin's street face supplies its own fascia and awnings.
+diff --git a/waterfront/city/ground-cover.js b/waterfront/city/ground-cover.js
+index d8cdb35cc..21bad5dae 100644
+--- a/waterfront/city/ground-cover.js
++++ b/waterfront/city/ground-cover.js
+@@ -24,6 +24,7 @@ import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
+ import { cellKey } from '../../src/sim/world.ts';
+ import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
+ import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
++import { YARD } from '../marina-landmarks/fort-mason-yard.mjs';
+ import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
+ 
+ /** Vertices this close to sea level are beach or shore: left alone. */
 diff --git a/waterfront/ggp-ground/ggp-ground.spec-node.mjs b/waterfront/ggp-ground/ggp-ground.spec-node.mjs
 index 8b6af1333..458465887 100644
 --- a/waterfront/ggp-ground/ggp-ground.spec-node.mjs
@@ -328,7 +358,7 @@ index 7a6dd0395..a338c81de 100644
  /** A module is switched off after this many frames that threw. */
  const MAX_FAULTS = 3;
 diff --git a/waterfront/main.js b/waterfront/main.js
-index 939f3b359..6c940365c 100644
+index 24d61f109..1bd5574cf 100644
 --- a/waterfront/main.js
 +++ b/waterfront/main.js
 @@ -43,7 +43,7 @@ import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
@@ -348,24 +378,26 @@ index 939f3b359..6c940365c 100644
  import { createWrecks } from './wrecks/index.js';
  import { drivingPose, createBodyFilter } from './driving-pose.mjs';
  import { createPassengerDoor } from './passenger-door.mjs';
-@@ -261,6 +262,7 @@ import { createParkedView, PARKED_COLORS } from './parked-view.js';
+@@ -262,7 +263,8 @@ import { createParkedView, PARKED_COLORS } from './parked-view.js';
  import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleBody, vehicleCircles } from './street-vehicles.mjs';
  import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
  import { streetId } from './car-finish/car-number.mjs';
+-import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 +import { RIVAL_COLORS, STREET_COLORS } from './fleet-colors.mjs';
- import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
++import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, createWalkOffs, pickTarget, promptFor, footGuide, tramLever, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
  import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
  import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/index.js';
-@@ -774,7 +776,7 @@ async function start() {
+ import { createEmbarcaderoMetro } from './metro/index.js';
+@@ -776,7 +778,7 @@ async function start() {
    const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
    const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing, (x, z) => junctionTop(x, z) !== null));
    const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
--    surface: paving, model: street.mastParts(), low, shadows: !low });
-+    surface: paving, model: street.mastParts(), districts: params.get('wires') === '0' ? null : districts, low, shadows: !low });
+-    surface: paving, paved: (x, z) => junctionTop(x, z) !== null, model: street.mastParts(), low, shadows: !low });
++    surface: paving, paved: (x, z) => junctionTop(x, z) !== null, model: street.mastParts(), districts: params.get('wires') === '0' ? null : districts, low, shadows: !low });
    street.setCityLamps(cityLamps);
-   parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));
+   parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight), ...yardParkedCars(terrainGround));
    parked.cars.push(...steinerParkedCars(world)); // alamo-square: parked cars on Steiner at Postcard Row
-@@ -843,9 +845,10 @@ async function start() {
+@@ -845,9 +847,10 @@ async function start() {
    startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
    startQueue.later('marina-houses', LATE_SITES.marina, (m) => m.marinaHousesSteps(scene, world, { quality }), r => { marinaHouses = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
    startQueue.later('prado-frontages', LATE_SITES.marina, (m) => m.pradoFrontagesSteps(scene, world, { quality }), r => { pradoFrontages = r; }, r => { hideLate(r); r.setWeather(weather); });
@@ -377,7 +409,7 @@ index 939f3b359..6c940365c 100644
    const replacedBuildings = buildingRecords(world.tiles, replacedIds);
    const museumParc=addMuseumParc(scene,world,startupFocus);
    const footPavement=createFootPavement();
-@@ -989,7 +992,7 @@ async function start() {
+@@ -991,7 +994,7 @@ async function start() {
    const footChase = createChase(camera, footWorld);
    const chase = createChase(camera, world),
      markers = createMarkers(scene, ground, !promenade),
@@ -386,7 +418,7 @@ index 939f3b359..6c940365c 100644
      districtName = createDistrictName($('hud'));
    if (navigation !== route) { // (any start off the waterfront route: the place name and next turn read the route the car is on)
      pos = navigation.nearest(car.x,car.z);
-@@ -1161,11 +1164,13 @@ async function start() {
+@@ -1163,11 +1166,13 @@ async function start() {
      return deck != null && deck <= y + ROOF_STEP_M ? Math.max(floor, deck) : floor;
    }
    const restaurant = addRestaurantDoors(scene);
@@ -404,7 +436,7 @@ index 939f3b359..6c940365c 100644
    ], footPavement, footSupportHeight,
    // Every vehicle body near the walker whatever its height: a walker on a roof still stands on it.
    point => { const p = { x: point.x, z: point.z }; return [...parked.nearby(p), ...traffic.nearby(p), ...streetcars.nearby(p)]; },
-@@ -1756,6 +1761,7 @@ async function start() {
+@@ -1758,6 +1763,7 @@ async function start() {
        walking.enter();
      } else {
        if (promenade?.holdCab() || door.fraction > 0) return;
@@ -412,7 +444,7 @@ index 939f3b359..6c940365c 100644
        letRiderOut(); // (the player leaves the car: so does the rider)
        const stopped = car.grounded && Math.hypot(car.speed, car.lateral) <= 0.4;
        const plan = stopped ? cab.driverDoor.plan('exit', car, walking, {prefer:forcedDoor}) : null;
-@@ -1897,7 +1903,7 @@ async function start() {
+@@ -1899,7 +1905,7 @@ async function start() {
    function changeMute() {
      muted = !muted;
      if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
@@ -421,7 +453,7 @@ index 939f3b359..6c940365c 100644
      $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', '0');
      $('mute').setAttribute('aria-pressed', String(!muted));
    }
-@@ -2658,9 +2664,9 @@ async function start() {
+@@ -2660,9 +2666,9 @@ async function start() {
      // (B on the race result card: Back to the shift, not the door; race/menu-pad.mjs)
      if (walkPad && !walkPadHeld && !race?.padBack(car)) useKey();
      walkPadHeld = walkPad;
@@ -432,7 +464,7 @@ index 939f3b359..6c940365c 100644
      if (doorWalk) stepDoorWalk(pad);
      else if (walking.player && (gunplay?.armed || gunplay?.down) && !touchDriving) {
        const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[11]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
-@@ -2668,9 +2674,13 @@ async function start() {
+@@ -2670,9 +2676,13 @@ async function start() {
      } else if (walking.player) {
        const forward = Number(foot('w','arrowup')) - Number(foot('s','arrowdown'));
        const stickY = pad?.axes[1] ?? 0;
@@ -446,7 +478,7 @@ index 939f3b359..6c940365c 100644
        else walking.step(touchDriving ? touch.walkInput() : {
          steer: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')) || manual.steer,
          throttle: forward || (Math.abs(stickY) > .14 ? -stickY : 0),
-@@ -2805,7 +2815,7 @@ async function start() {
+@@ -2807,7 +2817,7 @@ async function start() {
      const handlingDoor = rider?.state === 'boarding' || rider?.state === 'exiting' || doorBusy() ||
        (rider?.state === 'boarded' && !fareTarget(fare));
      const raceAuto = race.autopilot();
@@ -455,7 +487,7 @@ index 939f3b359..6c940365c 100644
        : race.brakesHeld() || multiplayer?.held() || hopHeld ? {throttle:0,steer:manual.steer,brake:1,actions:0}
          : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
            ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
-@@ -2831,7 +2841,7 @@ async function start() {
+@@ -2833,7 +2843,7 @@ async function start() {
      const byHand = race.streetNos(mode === 'driver' && !handlingDoor && !walking.player && !riding?.tram && !tuneNow() ? input : null, car, { held: drifting, vehicle: riding?.record?.model?.id ?? ownCar, dt: DT });
      if (byHand.tune && drifting) input.brake = 0; // (the drift button holds the drift: it does not brake there)
      const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
@@ -464,7 +496,7 @@ index 939f3b359..6c940365c 100644
        nos: byHand.nos, ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) ?? byHand.tune });
      if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
      // Let the gearbox ease torque during an upshift (the electric taxi has none).
-@@ -2840,7 +2850,8 @@ async function start() {
+@@ -2842,7 +2852,8 @@ async function start() {
      const contacts = [];
      const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
      const aboard = Boolean(riding?.tram);
@@ -474,7 +506,7 @@ index 939f3b359..6c940365c 100644
      chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
      let advanced = car;
      if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
-@@ -3043,6 +3054,7 @@ async function start() {
+@@ -3045,6 +3056,7 @@ async function start() {
      } else if (walking.player) {
        const player = walking.riding ? walking.eye : walking.shown ?? walking.player; // (as drawn: between two ticks)
        const look = cameraInput.sample(dt,currentPad());
@@ -482,7 +514,7 @@ index 939f3b359..6c940365c 100644
        if (walking.riding || (walking.visible && !eyeLevel)) footChase(player,dt,false,.25,look);
        else {
          camera.position.set(player.x,player.y+1.7,player.z);
-@@ -3247,6 +3259,7 @@ async function start() {
+@@ -3249,6 +3261,7 @@ async function start() {
      drawWaterCrash(crash, camera.position);
      gunplay?.begin();
      walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
@@ -490,7 +522,7 @@ index 939f3b359..6c940365c 100644
      race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
      ghosts?.frame(accumulator / DT, camera.position);
      try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
-@@ -3314,7 +3327,9 @@ async function start() {
+@@ -3316,7 +3329,9 @@ async function start() {
      interiors.update(camera.position);
      interiors.dark(walking.player ? liftDark : 0);
      presidioForest.update(camera.position);
@@ -601,20 +633,6 @@ index 80cdab104..ee922cf7d 100644
        const kept = b.member === e.m && b.anchor.visible;
        b.member = e.m; b.used = true; b.seen = clock;
        const every = POSE_EVERY.find(([m]) => e.dist > m)?.[1] ?? 0;
-diff --git a/waterfront/promenade/index.js b/waterfront/promenade/index.js
-index 70e49ca69..4d49f1995 100644
---- a/waterfront/promenade/index.js
-+++ b/waterfront/promenade/index.js
-@@ -45,7 +45,8 @@ export async function createPromenade(scene,{route,world,curbs,assetRoot='/',roa
-   const busy=!low&&!/[?&]busy=0/.test(globalThis.location?.search??'');
-   // (people walk round the street acts of park-life, which a phone does not have)
-   const acts=busy?streetActs.map(({x,z,radius})=>({x,z,r:radius*.92,kind:'act'})):[];
--  const state=createCrowd(route,world,curbs,{obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
-+  const stalls=busy?streetActs.filter(a=>a.activity==='market-stand'):[];
-+  const state=createCrowd(route,world,curbs,{stalls,obstacles:[...roadsideCircles(route,roadside,areas),...acts],areas,doorMove,riderReady,density,traffic,standing,curbTop,apronHeight,deckHeight,lively,busy,tumble});
-   const view=await createPromenadeView(scene,state,{assetRoot,low,initialFocus,assets,knocks,robots});
-   let carry=0,disposed=false,walker=null;
-   return {
 diff --git a/waterfront/race/car-step.mjs b/waterfront/race/car-step.mjs
 index 78fbb4a32..5f5227639 100644
 --- a/waterfront/race/car-step.mjs
@@ -741,17 +759,6 @@ index c9b544909..ead5eda74 100644
 -/** The menu's words for it: after Go, a race for money costs what last place does; the opening race and a rematch cost nothing. */
 +/** The menu's words for it (leaving is free, before Go and after). */
  export const leaveLabel = () => 'Leave race';
-diff --git a/waterfront/radio.js b/waterfront/radio.js
-index e01c1b425..7d17da847 100644
---- a/waterfront/radio.js
-+++ b/waterfront/radio.js
-@@ -292,5 +292,5 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
-   play();
-   // Use playback, not the saved station switch. A blocked or stalled song leaves the car alone.
-   const audible = () => (enabled && playing && !player.paused) || host.audible();
--  return { duck, dip, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
-+  return { duck, dip, giveWay, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
- }
 diff --git a/waterfront/roadside.js b/waterfront/roadside.js
 index c03b65f53..3f9052a5d 100644
 --- a/waterfront/roadside.js
