@@ -117,10 +117,10 @@ function mouth(k, c, dir) { // dir: which way it looks along the road
   // (the face ends where another highway line or its tunnel runs beside this one)
   const wing = side => { let w = 1; const e = side < 0 ? l : r; while (w < WING && [0, back].every(d => { const p = at(e + side * (w + 1.2), 0, d); return !highwaysAt(p[0], p[2], .6).some(h => h.id !== c.id && Math.abs(h.y - p[1]) < TOP + 2); })) w += .5; return w; }, L = l - wing(-1), R = r + wing(1);
   const face = (o0, y0, o1, y1) => { for (const [d, s] of [[.5, 1], [back, -1]]) k.stone.quadFacing(at(o0, y0, d), at(o1, y0, d), at(o1, y1, d), at(o0, y1, d), CONCRETE[0], look.map(v => v * s)); };
-  face(L, -1, l, TOP); face(r, -1, R, TOP); face(l, ROOM, r, TOP);
-  const strip = (o0, o1, y, dirY, color) => k.stone.quadFacing(at(o0, y, .5), at(o1, y, .5), at(o1, y, back), at(o0, y, back), color, [0, dirY, 0]);
   // (the frame stands an inch in front of the tunnel's own walls and ceiling: in one plane the two flicker)
   const PROUD = .03;
+  face(L, -1, l + PROUD, TOP); face(r - PROUD, -1, R, TOP); face(l + PROUD, ROOM - PROUD, r - PROUD, TOP);
+  const strip = (o0, o1, y, dirY, color) => k.stone.quadFacing(at(o0, y, .5), at(o1, y, .5), at(o1, y, back), at(o0, y, back), color, [0, dirY, 0]);
   strip(L, R, TOP, 1, CONCRETE[2]); strip(l, r, ROOM - PROUD, -1, UNDER);
   for (const [o, s, top] of [[l + PROUD, 1, ROOM], [r - PROUD, -1, ROOM], [L, -1, TOP], [R, 1, TOP]]) k.stone.quadFacing(at(o, -1, .5), at(o, -1, back), at(o, top, back), at(o, top, .5), CONCRETE[1], [-c.dz * s, 0, c.dx * s]);
   // a dark line under the coping
