@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WANT, scenarios, voiceFaults, voicesOf } from './story.mjs';
+import { TOLD, WANT, cardFaults, endings, scenarios, voiceFaults, voicesOf } from './story.mjs';
 
 const line = (t, o = {}) => ({ t, id: `line-${t}`, speaker: 'bayfm', text: 'Good news, San Francisco!', seconds: 6, ...o });
 /** Ten minutes from second 100 on: a line every `every` seconds, four speakers in turn. */
@@ -29,4 +29,17 @@ test('two voices at once, too little quiet, a line said twice, one speaker and a
 test('the robot asks for what the issue asks for, and plays only in a game that has the voices', () => {
   assert.deepEqual({ ...WANT }, { minutes: 10, lines: 9, without: 80, quiet: 25, speakers: 4, words: 20 });
   assert.ok(scenarios.every((s) => s.task === '#573'));
+});
+
+test('the start card of a chapter: one line of eight words at most, and twelve words on the screen', () => {
+  assert.deepEqual({ ...TOLD }, { seconds: 5, why: 8, screen: 12 });
+  const card = { where: 'mission-card', text: 'Help her run! · Get away', count: 5 };
+  assert.deepEqual(cardFaults({ why: 'Dax’s engineer quits. Help her run!', texts: [card] }), []);
+  assert.match(cardFaults({ why: null, texts: [card] }).join('; '), /no line says why/);
+  assert.match(cardFaults({ why: 'one two three four five six seven eight nine', texts: [card] }).join('; '), /a line of 9 words/);
+  assert.match(cardFaults({ why: 'Help her run!', texts: [card, { where: 'gigs-tracker', text: 'Deliver two crabs before the fog comes', count: 8 }] }).join('; '), /13 words on the screen .*gigs-tracker/);
+});
+
+test('the chapters end in every way: left twice, lost twice, then won', () => {
+  assert.deepEqual(endings(['a', 'b', 'c', 'd']), [{ id: 'a', end: 'left', times: 2 }, { id: 'b', end: 'lost', times: 2 }, { id: 'c', end: 'won', times: 1 }, { id: 'd', end: 'won', times: 1 }]);
 });

@@ -1,6 +1,7 @@
 // What the screen tells a player while a robot plays: each text that comes and goes, with the game's time. Runs in the page with `pt`
 // in reach (session.mjs addonScript). It only looks. The test's own meter and the names on the map are left out.
 // pt.words(): [{ at (s of game), gone (s, null while it stands), where (the widget), text (first form), count (words) }]
+// pt.wordsNow(): what stands on the screen in this moment, [{ where, text, count }]
 {
   const seen = [], open = new Map();
   const LEAVE = '#perf, .perf, #frame-meter, #minimap, canvas, script, style, noscript, option, #intro, [aria-hidden="true"]';
@@ -14,10 +15,10 @@
     }
     return el.closest('[id]') ?? el;
   };
-  const look = () => {
-    const i = window.__waterfront?.info?.();
-    if (!i || i.mode === 'intro') return;
-    const t = +(i.simTick / 60).toFixed(1), parts = new Map();
+  const countOf = (text) => text.split(/[^A-Za-z']+/).filter((word) => word.length > 1).length;
+  /** The texts that stand on the screen now, by the widget they belong to: Map(widget, text). */
+  const texts = () => {
+    const parts = new Map();
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       const el = node.parentElement, text = clean(node.nodeValue ?? '');
@@ -29,14 +30,21 @@
       const w = widget(el);
       parts.set(w, (parts.has(w) ? parts.get(w) + ' · ' : '') + text);
     }
-    const now = new Set();
-    for (const [w, text] of parts) {
-      const where = w.id || w.className?.toString().split(' ')[0] || w.tagName, key = same(where, text);
+    return parts;
+  };
+  const nameOf = (w) => w.id || w.className?.toString().split(' ')[0] || w.tagName;
+  const look = () => {
+    const i = window.__waterfront?.info?.();
+    if (!i || i.mode === 'intro') return;
+    const t = +(i.simTick / 60).toFixed(1), now = new Set();
+    for (const [w, text] of texts()) {
+      const where = nameOf(w), key = same(where, text);
       now.add(key);
-      if (!open.has(key)) { const line = { at: t, gone: null, where, text: text.slice(0, 240), count: text.split(/[^A-Za-z']+/).filter((word) => word.length > 1).length }; open.set(key, line); seen.push(line); }
+      if (!open.has(key)) { const line = { at: t, gone: null, where, text: text.slice(0, 240), count: countOf(text) }; open.set(key, line); seen.push(line); }
     }
     for (const [key, line] of open) if (!now.has(key)) { line.gone = t; open.delete(key); }
   };
   setInterval(() => { try { look(); } catch (error) { pt.wordsError = String(error?.stack ?? error).slice(0, 300); } }, 500);
   pt.words = () => ({ lines: seen, error: pt.wordsError ?? null });
+  pt.wordsNow = () => [...texts()].map(([w, text]) => ({ where: nameOf(w), text: text.slice(0, 160), count: countOf(text) }));
 }
