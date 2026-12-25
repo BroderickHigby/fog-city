@@ -2,6 +2,7 @@
 // picture: glass, lamps, trim, seats, tires. Each mesh is a draw of its own, and five rivals at the start line were 70 of the
 // frame's 235 draws. Here every corner carries its finish as numbers, so all those parts are one shape with one material.
 import * as T from 'three';
+import { bend } from './dents.js';
 
 const most = (c) => Math.max(c.r, c.g, c.b), byte = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255), GLOW = 8;
 
@@ -42,7 +43,10 @@ export function oneShape(parts) {
     .setAttribute('tone', new T.BufferAttribute(tone, 4, true)).setAttribute('coat', new T.BufferAttribute(coat, 4, true)).setIndex(new T.BufferAttribute(index, 1));
 }
 
-/** A material for such shapes: three's own light, with the numbers of each corner. `braking`: how much its brake lamps shine now. */
+/**
+ * A material for such shapes: three's own light, with the numbers of each corner. `braking`: how much its brake lamps shine now.
+ * A hit bends them (dents.js: every shape with this material needs roomForDents).
+ */
 export function coatMaterial() {
   const material = new T.MeshStandardMaterial({ name: 'phone-coat', side: T.DoubleSide }), braking = material.braking = { value: 0 };
   material.onBeforeCompile = (shader) => {
@@ -56,5 +60,5 @@ export function coatMaterial() {
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vTone * vCoat.z;');
   };
   material.customProgramCacheKey = () => 'phone-coat:1';
-  return material;
+  return bend(material);
 }
