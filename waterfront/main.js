@@ -740,8 +740,7 @@ async function start() {
   const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing, (x, z) => junctionTop(x, z) !== null));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
-    surface: paving, model: street.mastParts(), low, shadows: !low });
-    surface: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), model: street.mastParts(), districts: params.get('wires') === '0' ? null : districts, low, shadows: !low });
+    surface: paving, model: street.mastParts(), districts: params.get('wires') === '0' ? null : districts, low, shadows: !low });
   street.setCityLamps(cityLamps);
   parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight), ...yardParkedCars(terrainGround));
   parked.cars.push(...steinerParkedCars(world)); // alamo-square: parked cars on Steiner at Postcard Row
