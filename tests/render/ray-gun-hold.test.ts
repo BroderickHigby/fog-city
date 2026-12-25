@@ -2,6 +2,7 @@
 // the head or the body, whatever he does with it. Measured on the player's own body and the gun's own model, as drawn.
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { gunInside, gunPoints, stockGap } from "./gun-inside.ts";
 import { PlayerBodies } from "../../src/render/player-body.ts";
@@ -25,7 +26,9 @@ beforeAll(async () => {
     return texture;
   });
   bodies = await PlayerBodies.load(async (path: string) => file(path), false, DRIVER_FILE, { driverGait: true } as never);
-  guns = createGuns();
+  // (the textures are not measured: a picture cannot be decoded here)
+  guns = createGuns({ load: () => new GLTFLoader().parseAsync(file("models/robot-uprising/raygun.glb").slice().buffer, "") });
+  expect(await guns.fetch()).toBe(true);
   guns.show("ray");
 }, 60_000);
 afterAll(() => { bodies?.dispose(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -36,7 +39,7 @@ const DO: Record<string, object> = {
   "changes the cell, gun low": { carry: { heading: 0 }, reload: .4 },
   "aims": {}, "aims up": { aim: look(0, .45) }, "aims down": { aim: look(0, -.45) }, "aims left": { aim: look(-.7, 0) }, "aims right": { aim: look(.7, 0) },
   "fires": { kick: 1 },
-  "reaches for the drum": { reload: .12 }, "has his hand under it": { reload: .36 }, "charges it": { reload: .6 }, "is done": { reload: .86 },
+  "has the drum in his hand": { reload: .12 }, "takes it out": { reload: .28 }, "fetches a new one": { reload: .5 }, "brings it": { reload: .66 }, "has put it in": { reload: .86 },
 };
 const MOVE = { "stands": 0, "jogs": 7.2, "sprints": 11.2 };
 const cases = Object.entries(MOVE).flatMap(([how, speed]) => Object.entries(DO).map(([what, hold]) => [how, what, speed, hold] as const));
@@ -53,8 +56,8 @@ it.each(cases)("%s and %s: no part of the ray gun goes through him", (_how, _wha
     poser.begin();
   }
   if (process.env.SHOW) console.log(_how, _what, [...worst].map(([k, d]) => `${k} ${(d * 1000).toFixed(0)}`).join(", "));
-  // (the two grips are what the hands close round)
-  const through = [...worst].filter(([k, d]) => d > (/^(grip|fore grip) in the (left |right )?hand/.test(k) ? GRIP : CLOTH)).map(([k, d]) => `${k}: ${(d * 1000).toFixed(0)} mm`);
+  // (the grip, and the drum in the left hand, are what the hands close round)
+  const through = [...worst].filter(([k, d]) => d > (/^(grip|drum) in the (left |right )?hand/.test(k) ? GRIP : CLOTH)).map(([k, d]) => `${k}: ${(d * 1000).toFixed(0)} mm`);
   expect(through).toEqual([]);
 }, 60_000);
 

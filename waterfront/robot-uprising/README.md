@@ -9,7 +9,11 @@ shoots; RT on foot, LB in the car. On foot A jumps (Y did). A driver with both h
 robot in front. `R` (X on a controller) changes the drum; an empty gun does it by itself. At no health "They got you" shows the count and the best, and everyone turns back. No cash is won or lost.
 `?guns=0` turns it all off. Not offered in the Apple apps (`inApp()`; age rating) or on a touch screen.
 
-**Ray gun.** The owner's own model. Hold click or X: six rounds a second, each a separate blue dash that is gone before
+**Ray gun.** The heavy gun, `public/models/robot-uprising/raygun.glb` (1.3 MB, 11,160 triangles, fetched when a gun is first in hand or once
+the drive runs quietly; until it is there, and if it fails, the owner's own `ray-model.js` is drawn). Its wear is baked;
+`heavy-model.js` adds what a picture cannot hold: the sky on the steel at its real strength, the blue fire and the light it
+throws on the gun, and the drum that comes out. No light is added to the scene. In first person his own body is drawn without
+its head, so that his arms hold the gun. Hold click or X: six rounds a second, each a separate blue dash that is gone before
 the next one, never a beam. The sixth hit breaks a fresh robot. The trigger stays down from one robot to the next. A round
 hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot: fast
 rounds, one heavy charged round, a spread. Shots drain the drum; it charges by itself, and packs that float about the city
@@ -61,6 +65,7 @@ still turning aside, and at the end every person walks on. Children, dogs, rider
 | `aim.js`, `hud.js`, `gun-models.js`, `sound.mjs` | controls, sight, health, gun models and sound |
 | `packs.mjs`, `fall.js` | battery packs; the player's fall |
 | `ray-hands.mjs`, `fit-hands.mjs` | the hands on the ray gun, and what writes them |
+| `heavy-model.js`, `heavy-hands.mjs` | the heavy ray gun: steel, blue fire, drum; and the hands on it (written by `fit-hands.mjs`) |
 | `ray-model.js`, `ray-effects.js`, `tracer-sound.mjs` | shoulder gun, tracer ribbons, fire, smoke and film recordings |
 | `explosions.js`, `boom-*.webp`, `make-explosions.py` | the fireballs, their pictures, and what makes them |
 | `blast.js` | smoke, dust, sparks, burnt patches: fixed pools |
