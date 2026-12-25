@@ -321,7 +321,7 @@ function driveRun(ch, style) {
 
 test('the game\'s car, quick but smooth, earns gold on every run: par is fair', () => {
   // (California St's crossings are level since its race, race/california.mjs: small hops, so its smooth run is a little slower)
-  const PAR_STYLE = { 'cargo-california': 'q18', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q22' };
+  const PAR_STYLE = { 'cargo-california': 'q18', 'cargo-lombard': 'q16', 'cargo-vermont': 'q16', 'cargo-elcamino': 'q20', 'cargo-seventeenth': 'q14', 'cargo-dolores': 'q20' };
   for (const c of RUNS) {
     const out = driveRun(c, PAR_STYLE[c.id]);
     assert.equal(out.status, 'done', c.id + ': ' + out.reason);

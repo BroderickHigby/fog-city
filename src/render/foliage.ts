@@ -652,7 +652,21 @@ export class FoliageLayer {
       measuredAxes: t.depthScale !== undefined, x: t.x, z: t.z, species: this.tiers[t.species] ? t.species : 0, tint: t.tint,
     }));
     this.tiles.set(`placed:${key}`, { placements, originals: [] });
+    this.placedCount++;
     this.dirty = true;
+  }
+
+  /** Counts the calls of setPlacements: a new number means that trees may stand elsewhere. */
+  placedCount = 0;
+  /** The trunks within `reach` meters of a point, nearest first (waterfront/street-fixes/tree-wells.mjs). */
+  trunksNear(x: number, z: number, reach: number): Array<{ x: number; z: number; distance: number }> {
+    const out: Array<{ x: number; z: number; distance: number }> = [];
+    for (const tile of this.tiles.values()) for (const p of tile.placements) {
+      if (Math.abs(p.x - x) > reach || Math.abs(p.z - z) > reach) continue;
+      const distance = Math.hypot(p.x - x, p.z - z);
+      if (distance <= reach) out.push({ x: p.x, z: p.z, distance });
+    }
+    return out.sort((a, b) => a.distance - b.distance);
   }
 
   removePlacements(key: string): void {
