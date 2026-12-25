@@ -338,6 +338,13 @@ export function createParkLife(scene, ground) {
       return;
     }
     const at = jointWorld(m, joints, p.attach.joint), o = p.attach.offset ?? [0, 0, 0];
+    if (p.attach.foot) {
+      // A skate turns and tips with the foot that is in it; below the ankle by the height of the ankle.
+      const an = j[p.attach.joint], to = j[p.attach.foot > 0 ? 'toR' : 'toL'], x = to[0] - an[0], y = to[1] - an[1] + m.d.ankleY * 0.7, z = to[2] - an[2], tip = Math.atan2(y, Math.hypot(x, z));
+      tmpQ.setFromEuler(tmpE.set(tip, -(e.wh + Math.atan2(x, -z)), 0, 'YXZ'));
+      tmpP.set(0, -m.d.ankleY, 0).applyQuaternion(tmpQ).add(tmpUp.set(at[0], at[1], at[2]));
+      return props.addMatrix(p.type, tmpM.compose(tmpP, tmpQ, tmpS), p.color ?? 0);
+    }
     if (p.attach.joint === 'head') {
       const R = j.Rh, col = (k) => [R[k] * c - R[6 + k] * s, R[3 + k], R[k] * s + R[6 + k] * c];
       const X = col(0), Y = col(1), Z = col(2);

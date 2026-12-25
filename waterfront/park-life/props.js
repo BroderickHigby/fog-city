@@ -215,6 +215,58 @@ function guitarCase() {
 // A guide's pennant on a stick, held up by its lower end.
 const guideFlag = () => merge([box(0.016, 0.75, 0.016, 0, 0.32, 0, 0xdedede), paint(new T.BoxGeometry(0.36, 0.22, 0.008).translate(0.19, 0.58, 0), col(0xff7a1a))]);
 
+// --- the silly people (silly.mjs) ---
+/** A tube along `spine`, a function of u in 0..1 that gives [x, y, z, radius]; `rgb(u)` colors it. */
+function tube(spine, rgb, rings = 14, seg = 10) {
+  const curve = new T.CatmullRomCurve3(Array.from({ length: rings }, (_, i) => new T.Vector3(...spine(i / (rings - 1)))));
+  const g = new T.TubeGeometry(curve, rings - 1, 1, seg), pos = g.getAttribute('position'), c = new T.Vector3();
+  const tint = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const u = Math.floor(i / (seg + 1)) / (rings - 1), r = spine(u)[3], v = rgb(u);
+    curve.getPointAt(u, c);
+    pos.setXYZ(i, c.x + (pos.getX(i) - c.x) * r, c.y + (pos.getY(i) - c.y) * r, c.z + (pos.getZ(i) - c.z) * r);
+    tint.set(v, i * 3);
+  }
+  g.setAttribute('color', new T.BufferAttribute(tint, 3)); g.computeVertexNormals();
+  const flat = g.toNonIndexed(), kept = flat.getAttribute('color').array.slice(), out = paint(flat, WHITE);
+  out.setAttribute('color', new T.BufferAttribute(kept, 3));
+  return out;
+}
+const ball = (r, x, y, z, c, sx = 1, sy = 1, sz = 1) => paint(new T.SphereGeometry(r, 14, 10).scale(sx, sy, sz).translate(x, y, z), col(c));
+const peel = (u) => (u < 0.05 ? col(0x5a4a22) : u > 0.93 ? col(0x6d6a2a) : col(0xf2c81e));
+/** Four feet of foam banana, held overhead: its length along x, the ends up. */
+const bigBanana = () => merge([tube((u) => { const a = (u - 0.5) * 1.7; return [0.8 * Math.sin(a), 0.62 * (1 - Math.cos(a)), 0, 0.135 * Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * u)), 0.6)]; }, peel, 18, 7)]);
+/** A banana to dance in: open for the face; the origin is at the knees. */
+function bananaSuit() {
+  const g = new T.CylinderGeometry(1, 1, 1, 22, 26, true), pos = g.getAttribute('position'), side = [];
+  for (let i = 0; i < pos.count; i++) {
+    const u = pos.getY(i) + 0.5, r = 0.31 * Math.pow(Math.sin(Math.PI * (0.16 + 0.8 * u)), 0.55), bend = -0.3 * Math.max(0, u - 0.62) ** 1.6 * 2;
+    side.push(u); pos.setXYZ(i, pos.getX(i) * r, -0.12 + 1.5 * u, pos.getZ(i) * r * 0.86 + bend);
+  }
+  const index = g.index.array, kept = [];
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i], index[i + 1], index[i + 2]], y = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3, x = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3, z = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    if (z < 0 && (x / 0.15) ** 2 + ((y - 0.87) / 0.19) ** 2 < 1) continue; // the hole for the face
+    kept.push(a, b, c);
+  }
+  g.setIndex(kept); g.computeVertexNormals();
+  return merge([paint(g, (x, y) => (y > 1.3 ? col(0x6d6a2a) : y < -0.08 ? col(0x5a4a22) : Math.abs(x) > 0.2 ? col(0xe0b012) : col(0xf4cd25)))]);
+}
+/** A rubber duck as long as an arm span; it looks along -z. */
+const rubberDuck = () => merge([ball(0.36, 0, 0.27, 0.02, 0xf7d21c, 0.92, 0.72, 1.18), ball(0.2, 0, 0.66, -0.2, 0xf7d21c), ball(0.1, 0, 0.64, -0.42, 0xf07d1a, 1.05, 0.42, 1.1),
+  ball(0.035, -0.1, 0.72, -0.355, 0x14110f), ball(0.035, 0.1, 0.72, -0.355, 0x14110f), ball(0.17, -0.3, 0.32, 0.06, 0xefc410, 0.35, 0.7, 1.2), ball(0.17, 0.3, 0.32, 0.06, 0xefc410, 0.35, 0.7, 1.2), ball(0.13, 0, 0.42, 0.42, 0xf7d21c, 0.8, 0.8, 1)]);
+/** A swim ring with the neck and head of a flamingo, worn around the waist. */
+const flamingo = () => merge([paint(new T.TorusGeometry(0.33, 0.12, 9, 24).rotateX(Math.PI / 2), WHITE),
+  tube((u) => [0, 0.05 + 0.62 * u, -0.4 - 0.16 * Math.sin(u * Math.PI) * (1 - u) + 0.12 * Math.sin(u * Math.PI * 1.1), 0.07 - 0.015 * u], () => WHITE, 10, 8), paint(new T.SphereGeometry(0.088, 12, 9).translate(0, 0.69, -0.4), WHITE),
+  ball(0.045, 0, 0.67, -0.51, 0xf4ead8, 0.8, 0.8, 1.5), ball(0.032, 0, 0.64, -0.575, 0x17130f), ball(0.014, -0.075, 0.71, -0.44, 0x17130f), ball(0.014, 0.075, 0.71, -0.44, 0x17130f), paint(new T.ConeGeometry(0.1, 0.24, 8).rotateX(0.7).translate(0, 0.16, 0.44), WHITE)]);
+/** A long loaf, held at its end; it points along -z. */
+const baguette = () => merge([paint(new T.CapsuleGeometry(0.036, 0.66, 5, 10).rotateX(Math.PI / 2).translate(0, 0, -0.32), (x, y, z) => (y > 0.012 && Math.abs(((z * 9 + x * 6) % 1 + 1) % 1 - 0.5) < 0.16 ? col(0xeccb8f) : col(0xb9742c)))]);
+/** The limbo pole, across the strip (along z), in red and white. */
+const pole = () => merge(Array.from({ length: 9 }, (_, i) => paint(new T.CylinderGeometry(0.016, 0.016, 0.17, 8).rotateX(Math.PI / 2).translate(0, 0, -0.68 + i * 0.17), col(i % 2 ? 0xf4f0e6 : 0xd83a2e))));
+/** A roller skate under a shoe: the origin is on the sole under the ankle, the toe along -z. */
+const skate = () => merge([paint(new T.BoxGeometry(0.085, 0.018, 0.25).translate(0, -0.006, -0.055), col(0xd8d8d4)), paint(new T.CylinderGeometry(0.058, 0.066, 0.13, 10).scale(0.85, 1, 1.15).translate(0, 0.07, 0.005), WHITE),
+  ...[-0.045, 0.045].flatMap((x) => [-0.13, 0.03].map((z) => paint(new T.CylinderGeometry(0.031, 0.031, 0.034, 12).rotateZ(Math.PI / 2).translate(x, -0.044, z), col(0xf0e2b0)))), paint(new T.CylinderGeometry(0.02, 0.024, 0.045, 8).translate(0, -0.035, -0.185), col(0xe2492f))]);
+
 const SHAPES = {
   djembe: () => djembe(),
   speaker: () => merge([box(0.36, 0.24, 0.2, 0, 0.12, 0, 0x222222), cyl(0.07, 0.07, 0.01, -0.09, 0.12, -0.1, 0x555555).rotateX(Math.PI / 2), box(0.2, 0.02, 0.02, 0, 0.25, 0, 0x111111)]),
@@ -231,8 +283,9 @@ const SHAPES = {
   laptop, basketball: basketballGeo, stroller,
   easel: () => easelFrame(),
   guitar, sax, 'mic-stand': micStand, 'drum-kit': drumKit, amp, bottle, sandwich, watermelon, bowl, camera, tripod, bike, cart, 'guitar-case': guitarCase, 'guide-flag': guideFlag,
+  'big-banana': bigBanana, 'banana-suit': bananaSuit, 'rubber-duck': rubberDuck, flamingo, baguette, pole, skate,
 };
-const TINTED = { hoop: [0xff4f8b, 0x18d1b7, 0xf4c430, 0x7a5ea8], frisbee: [0xf4c430, 0xff4f8b, 0x3a7bff], ball: [0xe23b3b, 0x3a7bff, 0xf4c430], headphones: [0x39d0ff, 0xff3b7a, 0x6cff5a, 0xffb627], stroller: [0x3a6f9a, 0xc8352e, 0x4b5a3a], bike: [0x2f6fb3, 0xc8352e, 0x3f9b6b, 0xf4c430, 0xe8e4da, 0x1f2a38], cart: [0xe57aa1, 0x4aa3a0, 0xf0b23a, 0x5b86c4], blanket: [0xffffff, 0xc7dcff, 0xffe6a8, 0xcff0d0] };
+const TINTED = { skate: [0xffffff, 0xff5fa2, 0x39c2d7, 0xf4c430], flamingo: [0xff6fa8, 0xff86b8, 0xfa5c98], hoop: [0xff4f8b, 0x18d1b7, 0xf4c430, 0x7a5ea8], frisbee: [0xf4c430, 0xff4f8b, 0x3a7bff], ball: [0xe23b3b, 0x3a7bff, 0xf4c430], headphones: [0x39d0ff, 0xff3b7a, 0x6cff5a, 0xffb627], stroller: [0x3a6f9a, 0xc8352e, 0x4b5a3a], bike: [0x2f6fb3, 0xc8352e, 0x3f9b6b, 0xf4c430, 0xe8e4da, 0x1f2a38], cart: [0xe57aa1, 0x4aa3a0, 0xf0b23a, 0x5b86c4], blanket: [0xffffff, 0xc7dcff, 0xffe6a8, 0xcff0d0] };
 const GLOW = new Set(['headphones']);
 
 export class Props {

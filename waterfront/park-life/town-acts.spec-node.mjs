@@ -11,6 +11,7 @@ import { roadHalfWidth } from '../../src/render/roads.ts';
 import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups } from './places.mjs';
 import { TOWN_ACT } from './town-acts.mjs';
+import { DISTRICTS, districtDrive } from './district-drives.mjs';
 
 const tiles = new URL('../../public/tiles/sf/', import.meta.url), network = globalThis.fetch;
 let game;
@@ -21,22 +22,11 @@ try {
 } finally { globalThis.fetch = network; }
 const { world, roads, route, markings } = game, stream = createNeighborhoodCurbs(roads, world, { route, markings });
 const main = new Set(roads.edges.filter((e) => MAIN_STREETS.has(e.name)).map((e) => e.id));
-const groups = placeGroups(), town = groups.filter((g) => g.town), KINDS = [...new Set(town.map((g) => g.activity))];
-
-/** Street, a point on its busy part. */
-const DISTRICTS = { Mission: ['Mission St', -2450, 3300], Castro: ['Castro St', -3629, 3900], Haight: ['Haight St', -4600, 2650], Chinatown: ['Grant Ave', -1080, 300],
-  'North Beach': ['Columbus Ave', -1300, -400], Sunset: ['Irving St', -7352, 3545], Richmond: ['Clement St', -6300, 1050], Fillmore: ['Fillmore St', -3400, 500],
-  Bayview: ['3rd St', 200, 6500], 'Noe Valley': ['24th St', -3300, 4400], 'Union Square': ['Powell St', -1400, 900], 'Civic Center': ['Market St', -2000, 1700] };
+const groups = placeGroups(), town = groups.filter((g) => g.town && !g.silly), KINDS = [...new Set(town.map((g) => g.activity))];
 
 test('a two-minute drive on the main street of each district passes 60 people and 4 groups, and walkers have ids of their own', () => {
-  for (const [name, [street, x, z]] of Object.entries(DISTRICTS)) {
-    const line = [];
-    for (const e of roads.edges) if (e.name === street) for (let i = 1; i < e.points.length; i++) {
-      const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 8);
-      for (let k = 0; k < n; k++) line.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
-    }
-    const c = line.reduce((m, p) => (Math.hypot(p[0] - x, p[1] - z) < Math.hypot(m[0] - x, m[1] - z) ? p : m));
-    const drive = line.filter((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) < 535), near = (px, pz, d) => drive.some((p) => Math.hypot(p[0] - px, p[1] - pz) < d);
+  for (const [name, at] of Object.entries(DISTRICTS)) {
+    const drive = districtDrive(roads, at), near = (px, pz, d) => drive.some((p) => Math.hypot(p[0] - px, p[1] - pz) < d);
     const keys = new Set(drive.flatMap((p) => [-40, 0, 40].flatMap((dx) => [-40, 0, 40].map((dz) => Math.floor((p[0] + dx) / 64) + ',' + Math.floor((p[1] + dz) / 64)))));
     const walks = [...keys].flatMap((key) => localRoutes(stream.inspectChunk(...key.split(',').map(Number)), world, main));
     assert.equal(new Set(walks.map((w) => w.id)).size, walks.length, name);
