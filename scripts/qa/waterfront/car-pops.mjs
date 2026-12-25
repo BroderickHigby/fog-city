@@ -55,8 +55,7 @@ const run = await page.evaluate(async ({ seconds, step, live }) => {
   const meter = window.__popMeter, game = window.__waterfront, next = () => new Promise((r) => requestAnimationFrame(r));
   if (!live) game.film({ clock: true });
   await next(); await next();
-  meter.start();
-  await next();
+  meter.start(); // (no frame between this and the first tick: two frames in one count a moving car twice)
   let last = performance.now();
   // (all cars near the player twice a second: where two stand inside each other is worked out after the drive)
   const near = [], look = Math.max(1, Math.round(0.5 / step));

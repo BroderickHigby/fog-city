@@ -17,6 +17,7 @@
 // (clockwise from north, north is -z), so heading = pi - angle.
 // Two names for one car, on purpose: 'kerb:<plan id>' is the car the player uses (take, the stray it becomes,
 // the walker's body); 'kerb-N' (createKerbCars) is the body the cab's collisions name, for as long as its tile is loaded.
+import { bodyOverlap } from '../traffic.mjs';
 import { CAR, makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
 import { FOOT } from '../../src/sim/foot.ts';
 import { boxContact } from '../../src/sim/vehicle-contacts.ts';
@@ -91,6 +92,15 @@ export function playerInBay(c, { vehicle, dimensions, taxi, walker, parked, stra
   if (staged && overlaps(staged.car, staged.record.model.dimensions)) return true;
   const standing = v => !v.taken && overlaps(v.state, v.model.dimensions);
   return !!(parked?.some(standing) || strays?.some(({ record }) => standing(record)));
+}
+
+/**
+ * The planned cars that stand clear of the ones other tiles have planned: each tile picks the looks of a street's row for
+ * itself, so at a tile's edge the row of one and the row of the next can put two cars in one place. `near(c)`: those there.
+ */
+export function clearOfOthers(cars, near) {
+  const size = (c) => ({ lengthM: c.half * 2, totalWidthM: c.r * 2 }), pose = (c) => ({ x: c.x, z: c.z, heading: Math.PI - c.angle });
+  return cars.filter((c) => !near(c).some((o) => bodyOverlap(pose(c), size(c), pose(o), size(o)) > 0.05));
 }
 
 /** The taken set as the plan's filter: the cars still at the kerb. */
