@@ -1,6 +1,6 @@
-// The drawn rider: turns the player's own walking body (src/render/player-body.ts) to a set of joints (points.mjs), for
-// a stance on the board, a fall and getting up. The trunk is set by the hips and the shoulders, each limb is aimed at its
-// next joint, and the head looks where the rider goes. The bones it turned are put back before the clip plays again.
+// The drawn driver: turns the player's own walking body (src/render/player-body.ts) to a set of joints (points.mjs) for
+// the way out of the car, the tumble and getting up. The trunk is set by the hips and the shoulders, each limb is aimed at
+// its next joint, and the head looks where the driver looks. The bones it turned are put back before the clip plays again.
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { J } from './points.mjs';
 
@@ -35,7 +35,7 @@ export function createRiderBody() {
     const get = (n) => r.getObjectByName('Bip01_' + n);
     bones = { pelvis: get('Pelvis'), spine: get('Spine1') ?? get('Spine'), neck: get('Neck'), head: get('Head'), feet: [[get('L_Foot'), get('L_Toe0')], [get('R_Foot'), get('R_Toe0')]] };
     for (const [p, n] of LIMBS) { bones[p] = get(p); bones[n] = get(n); }
-    if (Object.values(bones).flat(2).some((v) => !v)) { console.warn('[skateboard] the body has no such bones'); bones = null; }
+    if (Object.values(bones).flat(2).some((v) => !v)) { console.warn('[bail] the body has no such bones'); bones = null; }
     return bones;
   }
   /** Before the walking clip moves the bones: what a pose turned goes back. */

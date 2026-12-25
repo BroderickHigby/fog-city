@@ -3,7 +3,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
-import { chromiumOf } from '../skate-lab/browser.mjs';
+import { chromiumOf } from './browser.mjs';
 
 const [out = 'test-results/bail-lab', ...only] = process.argv.slice(2), every = Number(process.env.EVERY ?? 4);
 const TAXI = process.env.TAXI ?? 'waterfront/assets/cab/cab.glb';

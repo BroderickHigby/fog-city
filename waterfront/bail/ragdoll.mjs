@@ -1,11 +1,10 @@
-// The fall. When the board stops and the rider does not, the body is fourteen points with weight, held together by its
-// bones: they fly on with the speed they had, trip over what they hit, tumble down the street and come to rest. Position
-// Verlet, two steps a tick. Pure; small enough for a phone (no physics engine to download).
+// The falling body: fourteen points with weight, held together by its bones. They fly on with the speed they had, trip over
+// what they hit, tumble down the street and come to rest. Position Verlet, two steps a tick. Pure; small enough for a
+// phone (no physics engine to download).
 //
-// It is slapstick (docs/design.md): nobody is hurt, the rider gets up at once and rides on. Nobody on foot is ever
-// touched: a loose body stops short of people.
-import { J, JOINTS, add, cross, len, sub, unit } from './points.mjs';
-import { G, gapTo } from './ride.mjs';
+// It is slapstick (docs/design.md): nobody is hurt. Nobody on foot is ever touched: a loose body stops short of people.
+import { J, JOINTS, len, sub } from './points.mjs';
+import { G, gapTo } from './things.mjs';
 
 /** How thick the body is at each joint (m). */
 const THICK = Object.freeze([0.1, 0.12, 0.13, 0.13, 0.13, 0.13, 0.06, 0.06, 0.06, 0.06, 0.08, 0.09, 0.08, 0.09]);
@@ -16,8 +15,6 @@ export const FALL = Object.freeze({
   rub: 0.62, bounce: 0.22, loss: 0.997,
   /** At rest under this speed (m/s) for this long (s), or after this long in all cases (s). */
   still: 0.55, restFor: 0.22, most: 4.2,
-  /** The share of the speed into a thing that the body keeps, away from it. */
-  back: 0.25,
 });
 const RODS = [];
 const rod = (a, b) => RODS.push([J[a], J[b]]);
@@ -29,27 +26,15 @@ const APART = [['crown', 'shL', 0.2], ['crown', 'shR', 0.2], ['crown', 'hipL', 0
   .map(([a, b, d]) => [J[a], J[b], d]);
 
 /**
- * A fall from the joints `points` at the velocity of `hit` (ride.mjs 'bail': { vx, vy, vz, nx, nz, why, low (over the hood of a car) }). `spin` -1..1
- * turns the body a little to one side as it goes, so no two falls look alike. `most`: it ends after this long in all cases (s).
+ * A fall from the joints `points`; `velocity(q)`: how fast ([x, y, z], m/s) the body moves at a joint. `most`: it ends after this
+ * long in all cases (s). `pull(p, was, dt)`: the muscles (moves.mjs), or null for a limp body.
  */
-export function startFall(points, hit, spin = 0, most = FALL.most) {
+export function startFall(points, velocity, { most = FALL.most, pull = null } = {}) {
   const p = points.map((q) => [...q]), rods = RODS.map(([a, b]) => [a, b, len(sub(p[a], p[b]))]);
-  const v = [hit.vx, hit.vy, hit.vz], into = Math.min(0, v[0] * hit.nx + v[2] * hit.nz), speed = Math.hypot(hit.vx, hit.vz);
-  const middle = p[J.hipL].map((c, i) => (c + p[J.hipR][i]) / 2);
-  const ahead = speed > 0.5 ? [hit.vx / speed, 0, hit.vz / speed] : [0, 0, -1];
-  // The feet are what stops: the body turns over them, forward. A wall or a person takes the speed itself.
-  const flat = hit.why === 'wall' || hit.why === 'person';
-  const k = flat ? 1 + FALL.back : hit.why === 'curb' ? 0.12 : hit.low ? 0.35 : 0.7;
-  // (up from the street, whichever way it falls)
-  const base = [v[0] - hit.nx * into * k, v[1] + (flat ? 1 : hit.low ? 2.8 + Math.min(1.8, speed * 0.1) : 1.3 + Math.min(1.9, speed * 0.1)), v[2] - hit.nz * into * k];
-  const over = unit(cross([0, 1, 0], ahead)).map((c) => c * (flat ? 1 : 2 + Math.min(3.5, speed * 0.2))), twist = [0, spin * 2.2, 0];
-  const w = add(over, twist);
-  const dt = 1 / 120;
-  const was = p.map((q) => { const o = cross(w, sub(q, middle)); return sub(q, [(base[0] + o[0]) * dt, (base[1] + o[1]) * dt, (base[2] + o[2]) * dt]); });
-  return { p, was, rods, most, t: 0, rest: 0, hits: 0, done: false };
+  return { p, was: p.map((q) => { const v = velocity(q); return [0, 1, 2].map((i) => q[i] - v[i] / 120); }), rods, most, pull, t: 0, rest: 0, hits: 0, done: false };
 }
 
-/** One tick (1/60 s). env as in ride.mjs. `fall.pull(p, was, dt)`, if there is one, moves the body itself first. Mutates and returns the fall. `thud` is the hardest landing of the tick (m/s). */
+/** One tick (1/60 s). env: { height(x, z, y), wall(x, z, y), things } (things.mjs). Mutates and returns the fall. `thud` is the hardest landing of the tick (m/s). */
 export function stepFall(fall, env) {
   const dt = 1 / 120, { p, was, rods } = fall;
   fall.thud = 0;
@@ -60,7 +45,7 @@ export function stepFall(fall, env) {
       for (let a = 0; a < 3; a++) { const d = (q[a] - o[a]) * FALL.loss; o[a] = q[a]; q[a] += d; }
       q[1] -= G * dt * dt;
     }
-    fall.pull?.(p, was, dt); // (a body that is not limp: bail/moves.mjs)
+    fall.pull?.(p, was, dt);
     for (let pass = 0; pass < 6; pass++) {
       for (const [a, b, want] of rods) hold(p, a, b, want, false);
       for (const [a, b, want] of APART) hold(p, a, b, want, true);
@@ -137,19 +122,4 @@ function floor(fall, q, o, h, dt) {
   q[1] = h;
   o[0] = q[0] - vx * keep; o[2] = q[2] - vz * keep;
   o[1] = q[1] - Math.max(0, down) * dt * FALL.bounce;
-}
-
-/**
- * Getting up: from the joints a fall ended in to the joints of the stance `to`, `u` 0..1. The body gathers itself
- * (hands and knees), then stands onto the board.
- */
-export function rise(from, to, u) {
-  const k = u * u * (3 - 2 * u), out = Array(JOINTS);
-  const hop = Math.sin(Math.PI * Math.min(1, u * 1.1)) * 0.12;
-  for (let i = 0; i < JOINTS; i++) {
-    // (the legs gather first, the head comes up last)
-    const late = i >= J.knL ? 0 : i <= J.shR ? 0.18 : 0.08, w = Math.max(0, Math.min(1, (k - late * (1 - k)) / 1));
-    out[i] = from[i].map((v, a) => v + (to[i][a] - v) * w + (a === 1 ? hop : 0));
-  }
-  return out;
 }

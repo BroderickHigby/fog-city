@@ -4,7 +4,7 @@ import * as T from 'three';
 import { PlayerBodies } from '../../../../src/render/player-body.ts';
 import { createGltfLoader } from '../../../../src/render/gltf-loader.ts';
 import { readDoors } from '../../../../waterfront/driver-door/index.js';
-import { createRiderBody } from '../../../../waterfront/skateboard/body.js';
+import { createRiderBody } from '../../../../waterfront/bail/body.js';
 import { createDive } from '../../../../waterfront/bail/bail.mjs';
 
 const DT = 1 / 60, W = 640, H = 480;

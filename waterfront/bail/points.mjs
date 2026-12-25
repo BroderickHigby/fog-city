@@ -1,5 +1,5 @@
-// The rider's body as fourteen points (joints), the one form that a stance on the board, a fall and getting up share:
-// poses.mjs places them, ragdoll.mjs lets them fall, body.js turns the drawn skeleton to them. Pure.
+// The driver's body as fourteen points (joints), the one form that the way out, a fall and getting up share: moves.mjs
+// places them, ragdoll.mjs lets them fall, body.js turns the drawn skeleton to them. Pure.
 
 /** The joints, in the order of a set of points (each [x, y, z], metres). */
 export const J = Object.freeze({ crown: 0, neck: 1, shL: 2, shR: 3, hipL: 4, hipR: 5, elL: 6, haL: 7, elR: 8, haR: 9, knL: 10, anL: 11, knR: 12, anR: 13 });

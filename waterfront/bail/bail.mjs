@@ -1,12 +1,12 @@
 // Out of a car that moves. Slow: the driver steps out and jogs on. Fast: the driver dives out, tumbles with the speed of
-// the car (the skateboard's falling body, skateboard/ragdoll.mjs) and gets up without help. The empty car rolls on: what
+// the car (ragdoll.mjs, moves.mjs) and gets up without help. The empty car rolls on: what
 // its pedals and wheel do is here too. Pure; index.js joins it to the game.
 //
 // It is slapstick (docs/design.md): nobody is hurt, and a loose body stops short of everyone on foot.
-import { BODY, J, JOINTS, add, bend, unit } from '../skateboard/points.mjs';
-import { middleOf, settleBy, speedOf, startFall, stepFall } from '../skateboard/ragdoll.mjs';
+import { BODY, J, JOINTS, add, bend, cross, sub, unit } from './points.mjs';
+import { middleOf, settleBy, speedOf, startFall, stepFall } from './ragdoll.mjs';
 import { EXIT_S, RISE_S, along, doorOut, muscles, pull, riseKeys, trunkOf, wayOutPose } from './moves.mjs';
-import { gapTo } from '../skateboard/ride.mjs';
+import { gapTo } from './things.mjs';
 import { collisionDv } from '../contact-effects/jolt.mjs';
 import { hitClosing } from '../race/car-step.mjs';
 
@@ -116,7 +116,7 @@ export function wayOut(car, halfWidth, free) {
 /**
  * A dive out of `car` ({ x, y, z, heading, speed, lateral, vy }), by the way `side` (wayOut): from the seat over the side or
  * through the door (moves.mjs), a push, the tumble, and up again.
- * space: { height(x, z, y), wall(x, z, y), things(point) } (skateboard/ride.mjs env); the car itself is the thing 'taxi'.
+ * space: { height(x, z, y), wall(x, z, y), things(point) } (things.mjs); the car itself is the thing 'taxi'.
  * how: 'dive' | 'leap' (out of a car in the air) | 'throw' (a crash; `fly`: throwWay; at once, from the seat, or from over the `roof`).
  * open: the car has no roof. sill: { top, wide } the door's top (m, over the street and from the car's middle).
  * Returns { step(dt, car) -> events, joints(), at(), look(), door(), phase }; phase: 'out' | 'fall' | 'rise' | 'done'.
@@ -137,7 +137,7 @@ export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly 
       tilt = flat ? [0, 0] : [lim((h(1.3, 0) - h(-1.3, 0)) / 2.6), lim((h(0, 0.8) - h(0, -0.8)) / 1.6)];
     }
     const f = unit([s, tilt[0], -k]), r0 = [k, tilt[1], s], r = unit(add(r0, f, -(r0[0] * f[0] + r0[1] * f[1] + r0[2] * f[2])));
-    return { f, r, u: [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]] };
+    return { f, r, u: cross(r, f) };
   }
   function onCar(t) {
     const { f, r, u } = lie(own), o = [own.x, own.y, own.z];
@@ -150,19 +150,17 @@ export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly 
     const v = velocityOf(own), speed = Math.hypot(v.x, v.z), keep = speed > BAIL.most ? BAIL.most / speed : 1, air = how === 'leap';
     const out = beside({ x: 0, z: 0, heading: own.heading }, outOn * (air ? BAIL.leapOut : BAIL.out)), vy = own.grounded === false ? own.vy ?? 0 : tilt[0] * own.speed * keep;
     way = speed > 0.5 ? Math.atan2(v.x, -v.z) : own.heading;
-    fall = startFall(last, { vx: 0, vy: 0, vz: 0, nx: 0, nz: 0, why: 'dive' }, spin, BAIL.tumble);
     const V = how === 'throw' ? [fly.x, BAIL.throwUp, fly.z]
       : [v.x * keep + out.x, air ? Math.max(BAIL.leapLeast, vy + BAIL.leapUp) : vy + (open || high ? BAIL.up : BAIL.low), v.z * keep + out.z];
     // The head goes out ahead of the feet, and the body turns on toward the way it rolls (thrown: forward over the wheel).
     const T = trunkOf(last), ahead = [Math.sin(way), 0, -Math.cos(way)], right = [Math.cos(way), 0, Math.sin(way)];
-    const w = how === 'throw' ? add([0, 0, 0], right, -2.6) : add(add([0, 0, 0], ahead, outOn * 1.1), T.s, spin * 0.8), dt = 1 / 120;
-    fall.was = last.map((q) => { const a = [q[0] - T.o[0], q[1] - T.o[1], q[2] - T.o[2]]; return [0, 1, 2].map((i) => q[i] - (V[i] + w[(i + 1) % 3] * a[(i + 2) % 3] - w[(i + 2) % 3] * a[(i + 1) % 3]) * dt); });
-    fall.p = last.map((q) => [...q]);
-    fall.pull = (p, was, step) => {
+    const w = how === 'throw' ? add([0, 0, 0], right, -2.6) : add(add([0, 0, 0], ahead, outOn * 1.1), T.s, spin * 0.8);
+    const pullNow = (p, was, step) => {
       const m = middleOf(p), v3 = [0, 1, 2].map((i) => (p[J.hipL][i] - was[J.hipL][i] + p[J.hipR][i] - was[J.hipR][i]) / 2 / step), h = m[1] - space.height(m[0], m[2], m[1]);
       const left = (v3[1] + Math.sqrt(Math.max(0, v3[1] * v3[1] + 2 * 9.81 * Math.max(0, h - 0.25)))) / 9.81;
       pull(p, was, muscles(p, v3, { high: h, down: down !== null, left, slow: Math.max(0, 1 - speedOf(fall) / 8) }), step);
     };
+    fall = startFall(last, (q) => add(V, cross(w, sub(q, T.o))), { most: BAIL.tumble, pull: pullNow });
     begun = clock; phase = 'fall';
   }
   if (phase === 'fall') go();

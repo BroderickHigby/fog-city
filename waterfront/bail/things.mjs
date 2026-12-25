@@ -1,7 +1,18 @@
-// What stands around a loose body or a board, from the game's own obstacle circles.
+// What stands around a loose body, from the game's own obstacle circles: { key, x, z, r or box: { heading, hl, hw }, y, top }.
 import { CAR } from '../../src/sim/car.ts';
 
-/** The game's obstacle circles near a point as things the board can meet (ride.mjs `things`). */
+export const G = 9.81;
+
+/** How far a point is from a thing's side in plan (m, negative inside). */
+export function gapTo(thing, x, z) {
+  const dx = x - thing.x, dz = z - thing.z;
+  if (!thing.box) return Math.hypot(dx, dz) - thing.r;
+  const s = Math.sin(thing.box.heading), c = -Math.cos(thing.box.heading);
+  const a = Math.abs(dx * s + dz * c) - thing.box.hl, b = Math.abs(-dx * c + dz * s) - thing.box.hw;
+  return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
+}
+
+/** The game's obstacle circles near a point as things a body can meet. */
 export function thingsFrom(circles, y, car = null) {
   const out = [], seen = new Set();
   if (car) out.push({ key: 'taxi', x: car.x, z: car.z, y: car.y, top: car.y + CAR.bodyHeight, vx: 0, vz: 0, box: { heading: car.heading, hl: CAR.halfLength, hw: CAR.halfWidth } });

@@ -6,7 +6,7 @@ const CSS = `
 #gun-hud[hidden], #gun-hud [hidden], #gun-sight[hidden], #gun-over[hidden] { display: none; }
 #gun-hint, #gun-box { display: flex; align-items: center; gap: 7px; width: fit-content; padding: 5px 10px 5px 6px; border-radius: 5px; background: rgba(15, 26, 29, .78); }
 #gun-hud kbd { min-width: 17px; box-sizing: border-box; padding: 3px 5px; border-radius: 4px; background: #ffffff24; color: #fff; font: 700 12px/1 Menlo, monospace; text-align: center; }
-#gun-hint kbd.pad { border-radius: 50%; background: #f2c14e; color: #22190a; }
+#gun-hint kbd.pad { border-radius: 10px; padding: 3px 7px; white-space: nowrap; background: #f2c14e; color: #22190a; }
 #gun-box:not([hidden]) + #gun-hint { margin-top: 5px; }
 #gun-box { padding: 6px 10px 6px 6px; }
 #gun-box .guns { display: flex; gap: 4px; } #gun-box .guns kbd.on { background: #ff9a3c; color: #241202; }
@@ -27,7 +27,7 @@ body.gun-out :is(#sticky-toast, #act-hint, #move-prompt, #act-prompt, #hud-notes
 body.sticky-run-card #gun-hud { display: none; }
 `;
 /** One short line, what to do and with what: on the keys, on a controller. */
-const TIPS = { pull: ['Pull a gun', '1', 'Y'], raise: ['Raise your gun', 'Click', 'Y'], away: ['Put it away', '1', 'Y'] };
+const TIPS = { pull: ['Pull a gun', '1', 'D-pad →'], raise: ['Raise your gun', 'Click', 'RT'], away: ['Put it away', '1', 'D-pad ↓'] };
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));

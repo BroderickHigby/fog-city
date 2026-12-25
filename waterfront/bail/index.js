@@ -2,19 +2,18 @@
 // walker is moved by until the driver stands again (on-foot.js mount). README.md has the whole of it.
 //
 //   const bail = createBail({ walking, height(x, z), camera, audio })
-//   bail.leave(car, { halfWidth, roof }) -> { kind: 'step' | 'dive', foot, rider } or null: no room, or the car stands still
+//   bail.leave(car, { halfWidth, roof, open (no roof), sill }) -> { kind: 'step' | 'dive', foot, rider } or null: no room, or the car stands still
 import { DT } from '../../src/sim/contract.ts';
 import { makeFoot } from '../../src/sim/foot.ts';
-import { createRiderBody } from '../skateboard/body.js';
-import { createBoardSound } from '../skateboard/sound.js';
-import { gapTo } from '../skateboard/ride.mjs';
-import { thingsFrom } from '../skateboard/things.mjs';
+import { createRiderBody } from './body.js';
+import { createThuds } from './thuds.js';
+import { gapTo, thingsFrom } from './things.mjs';
 import { BAIL, beside, createDive, exitKind, throwWay, velocityOf, wayOut } from './bail.mjs';
 
 export function createBail({ walking, height, audio }) {
   const body = createRiderBody();
   let dives = 0;
-  function dive(car, { halfWidth, roof }, how = 'dive') {
+  function dive(car, { halfWidth, roof, open, sill }, how = 'dive') {
     let own = car;
     const space = {
       height: (x, z, y) => Math.max(walking.space.height(x, z, y), height(x, z)), wall: walking.space.wall,
@@ -26,15 +25,15 @@ export function createBail({ walking, height, audio }) {
     // (thrown: over the hoods of cars, but past walls, trees and people)
     const tall = around.filter((t) => t.person || t.top - car.y > 1.75);
     const fly = how === 'throw' ? throwWay(car, velocityOf(car), (x, z) => !space.wall(x, z, car.y + 0.8) && tall.every((t) => gapTo(t, x, z) > 0.6)) : null;
-    const run = createDive(car, space, { side, halfWidth, roof, how, fly, spin: [0.6, -0.8, 0.2, -0.3][dives++ % 4] });
+    const run = createDive(car, space, { side, roof, open, sill, how, fly, spin: [0.6, -0.8, 0.2, -0.3][dives++ % 4] });
     let sound = null, before = run.joints().map((q) => [...q]), last = before, was = run.at(), now = was;
     const between = (a, b, k) => a + (b - a) * k;
     const eye = { ...now };
     return {
-      step(input, jump, taxi) {
+      step(taxi) {
         own = taxi;
         before = last; was = now;
-        for (const e of run.step(DT)) if (e.type === 'thud') { sound ??= createBoardSound(audio); sound.hit('thud', Math.min(1, e.speed / 9)); }
+        for (const e of run.step(DT, taxi)) if (e.type === 'thud') { sound ??= createThuds(audio); sound.hit(Math.min(1, e.speed / 9)); }
         last = run.joints().map((q) => [...q]); now = run.at();
         if (run.phase === 'done') walking.dismount();
       },
@@ -43,12 +42,14 @@ export function createBail({ walking, height, audio }) {
       before: () => body.restore(),
       draw(root, dt, alpha, contact) {
         for (const k of ['x', 'y', 'z', 'heading', 'speed']) eye[k] = between(was[k], now[k], alpha);
-        if (root) body.pose(root, last.map((q, i) => q.map((v, a) => between(before[i][a], v, alpha))));
+        if (root) body.pose(root, last.map((q, i) => q.map((v, a) => between(before[i][a], v, alpha))), run.look(), run.feet());
         const floor = space.height(eye.x, eye.z, eye.y + 0.5);
         if (eye.y - floor < 1.5) contact.add(eye.x, floor, eye.z, eye.heading, 0.6, 0.8);
       },
       off() { body.restore(); const s = sound; if (s) setTimeout(() => s.dispose(), 600); },
       get phase() { return run.phase; },
+      /** The door thrown open on the way out: { side ('L' | 'R'), open (0 to 1) }. */
+      get door() { const d = run.door(); return { side: d.side < 0 ? 'L' : 'R', open: d.open }; },
     };
   }
   return {

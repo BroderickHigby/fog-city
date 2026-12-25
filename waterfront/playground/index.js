@@ -197,7 +197,7 @@ export function attachPlayground(ctx) {
 
   // (a race on the grid, counting down or running owns the car; its offer and its result card do not)
   const raceBusy = () => Boolean(race?.locked?.());
-  const eligible = (g) => g.riding !== 'board' && cardAllowed({ car: g.car, menuOpen: g.menuOpen, mode: g.mode, raceBusy: raceBusy(), fare: g.fare });
+  const eligible = (g) => cardAllowed({ car: g.car, menuOpen: g.menuOpen, mode: g.mode, raceBusy: raceBusy(), fare: g.fare });
   const playerPos = (g) => g.walking ?? g.car;
 
   function showIntro(c) {

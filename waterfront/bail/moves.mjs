@@ -2,7 +2,7 @@
 // body, over the side, a push off the door, the arms in and the back to the way ahead, down on the back of the shoulder, over
 // and over like a log, and up again by hands and knees. The key poses here, and the muscles of the falling body between them
 // (ragdoll.mjs gives it weight and the street). Pure.
-import { BODY, J, JOINTS, add, bend, cross, dot, len, mix, sub, unit } from '../skateboard/points.mjs';
+import { BODY, J, JOINTS, add, bend, cross, dot, len, mix, sub, turn, unit } from './points.mjs';
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const ease = (u) => u + (u * u * (3 - 2 * u) - u) * 0.6; // (soft at both ends, never quite still between two keys)
@@ -28,7 +28,7 @@ export function body({ hip, spine, face, hands, feet, elbows, knees, nod = 0 }) 
   for (const [i, k] of [[0, -1], [1, 1]]) {
     const sh = J.shL + i, hp = J.hipL + i, el = i ? J.elR : J.elL, kn = i ? J.knR : J.knL;
     P[sh] = add(chest, r, k * BODY.shoulder); P[hp] = add(hip, r, k * BODY.hip);
-    [P[el], P[el + 1]] = bend(P[sh], hands[i], BODY.upperArm, BODY.foreArm, elbows?.[i] ?? add(add(r, r, k - 1), f, -1.2));
+    [P[el], P[el + 1]] = bend(P[sh], hands[i], BODY.upperArm, BODY.foreArm, elbows?.[i] ?? add(add(r.map((v) => v * k * 0.7), s, -1), f, -0.6));
     [P[kn], P[kn + 1]] = bend(P[hp], feet[i], BODY.thigh, BODY.calf, knees?.[i] ?? f);
   }
   return P;
@@ -54,6 +54,17 @@ function turnBetween(a, b, u) {
   const w = Math.acos(d);
   return w < 1e-3 ? to : a.map((v, i) => (v * Math.sin((1 - u) * w) + to[i] * Math.sin(u * w)) / Math.sin(w));
 }
+/** Where a limb points, and where its elbow or knee points off that line (both unit). */
+function limbPole(P, root, mid) {
+  const d = unit(sub(P[mid + 1], P[root])), off = sub(P[mid], P[root]);
+  return { d, n: unit(add(off, d, -dot(off, d))) };
+}
+/** That elbow in the trunk axes `to` instead of `from`, for a limb that points along `along` there. */
+function carried({ d, n }, from, to, along) {
+  const there = (v) => add(add(to.r.map((c) => c * dot(v, from.r)), to.s, dot(v, from.s)), to.f, dot(v, from.f)), d2 = there(d), axis = cross(d2, along), k = len(axis);
+  return k < 1e-6 ? there(n) : turn(there(n), axis.map((c) => c / k), Math.atan2(k, dot(d2, along)));
+}
+
 /**
  * Between two poses, `u` 0..1: the trunk turns, it is never squeezed through itself, and every bone keeps its length.
  * `planted`: hands and feet go straight from place to place (they stand on something); else they turn with the trunk.
@@ -65,7 +76,9 @@ export function between(A, B, u, planted = false) {
   const P = A.map((p, i) => outOf(T, mix(into(a, p), into(b, B[i]), u)));
   for (const [root, mid, upper, lower] of [[J.shL, J.elL, BODY.upperArm, BODY.foreArm], [J.shR, J.elR, BODY.upperArm, BODY.foreArm], [J.hipL, J.knL, BODY.thigh, BODY.calf], [J.hipR, J.knR, BODY.thigh, BODY.calf]]) {
     const end = planted ? mix(A[mid + 1], B[mid + 1], u) : P[mid + 1];
-    [P[mid], P[mid + 1]] = bend(P[root], end, upper, lower, sub(P[mid], mix(P[root], end, 0.5)));
+    // (the elbow swings round from where it points in one pose to where it points in the other)
+    const d = unit(sub(end, P[root])), pole = (X, F) => carried(limbPole(X, root, mid), F, T, d), pa = pole(A, a), pb = pole(B, b);
+    [P[mid], P[mid + 1]] = bend(P[root], end, upper, lower, turn(pa, d, Math.atan2(dot(cross(pa, pb), d), dot(pa, pb)) * u));
   }
   return P;
 }
@@ -92,9 +105,9 @@ function wayKeys(open, { top, wide }) {
       // a hand on the door's top, the other still on the wheel, the feet come in under the body
       { t: 0.15, hip: [0.42, 0.6, -0.04], spine: [0.2, 1, 0.2], yaw: 0.35, near: [wide, top + 0.03, 0.16], far: [0.3, 0.8, 0.36], nearFoot: [0.45, 0.4, 0.22], farFoot: [0.26, 0.34, 0.24], nod: 0.2 },
       // up: one foot on the seat, the other on the door
-      { t: 0.31, hip: [0.62, top + 0.2, -0.04], spine: [0.45, 1, 0.22], yaw: 0.9, near: [wide + 0.04, top + 0.03, 0.26], far: [0.62, top + 0.4, 0.4], nearFoot: [wide - 0.02, top + 0.09, -0.12], farFoot: [0.36, 0.48, -0.1], nod: 0.3, planted: true },
+      { t: 0.31, hip: [0.64, top + 0.14, -0.04], spine: [0.62, 1, 0.3], yaw: 0.9, near: [wide + 0.04, top + 0.03, 0.26], far: [0.62, top + 0.4, 0.4], nearFoot: [wide - 0.02, top + 0.09, -0.12], farFoot: [0.36, 0.48, -0.1], elbow: [1, -1, 0], nod: 0.3, planted: true },
       // the push: out over the side, the last shoe on the door, the arms on their way to the chest
-      { t: EXIT_S, hip: [wide + 0.26, top + 0.56, -0.04], spine: [1, 0.85, -0.05], yaw: 2.1, near: [wide + 0.95, top + 0.86, 0.12], far: [wide + 0.72, top + 0.95, 0.16], nearFoot: [wide + 0.02, top - 0.02, -0.42], farFoot: [wide - 0.04, top + 0.09, 0.04], nod: 0.5, planted: true }];
+      { t: EXIT_S, hip: [wide + 0.26, top + 0.56, -0.04], spine: [1, 0.85, -0.05], yaw: 2.1, near: [wide + 0.95, top + 0.86, 0.12], far: [wide + 0.72, top + 0.95, 0.16], nearFoot: [wide + 0.02, top - 0.02, -0.42], farFoot: [wide - 0.04, top + 0.09, 0.04], elbow: [-1, -1, 0], nod: 0.5, planted: true }];
   }
   return [seat,
     // the shoulder and the hand throw the door open
@@ -109,7 +122,7 @@ export function wayOutPose(t, side, { open = true, top = 0.84, wide = 0.89 } = {
     const w = (p) => [side * p[0], p[1], p[2]], pair = (near, far) => (side < 0 ? [w(near), w(far)] : [w(far), w(near)]);
     // (right, up, forward is a left-handed frame: the pose is built with forward turned to -z, as the game has it)
     const g = (p) => [p[0], p[1], -p[2]], face = g(w([Math.sin(k.yaw), 0, Math.cos(k.yaw)]));
-    return { t: k.t, planted: k.planted, P: body({ hip: g(w(k.hip)), spine: g(w(k.spine)), face, hands: pair(k.near, k.far).map(g), feet: pair(k.nearFoot, k.farFoot).map(g), nod: k.nod,
+    return { t: k.t, planted: k.planted, P: body({ hip: g(w(k.hip)), spine: g(w(k.spine)), face, hands: pair(k.near, k.far).map(g), feet: pair(k.nearFoot, k.farFoot).map(g), nod: k.nod, elbows: k.elbow && pair([0, 0, 0], k.elbow).map((e, i) => ((i === 0) === (side < 0) ? null : g(e))),
       knees: [-1, 1].map((q) => add(add(face, [0, 1, 0], 0.5), [side * 0.2 * (q === side ? 1 : -0.4), 0, 0])) }) };
   });
   return along(keys, t).map(([x, y, z]) => [x, y, -z]);

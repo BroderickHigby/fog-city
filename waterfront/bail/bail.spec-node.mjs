@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CAR } from '../../src/sim/car.ts';
-import { BODY, J, len, sub } from '../skateboard/points.mjs';
-import { gapTo } from '../skateboard/ride.mjs';
-import { EXIT_S, RISE_S, between, body, doorOut, trunkOf, wayOutPose } from './moves.mjs';
+import { BODY, J, len, sub } from './points.mjs';
+import { gapTo } from './things.mjs';
+import { EXIT_S, RISE_S, SHAPES, doorOut, middle, pull, trunkOf, wayOutPose } from './moves.mjs';
 import { BAIL, ROLL, beside, createDive, emptyInput, exitKind, pose, rollOn, throwWay, thrownOut, velocityOf, wayOut } from './bail.mjs';
 
 const DT = 1 / 60;
@@ -116,4 +116,39 @@ test('thrown out: over what is low, past what is tall, on the feet again', () =>
     assert.ok(!wall || dive.at().z > -2.5, 'on this side of the wall');
     assert.equal(dive.at().y, 0);
   }
+});
+test('the way out: from the seat, a hand and a shoe on the door, the bones keep their length, and no jump in the picture', () => {
+  for (const side of [-1, 1]) for (const open of [true, false]) {
+    let before = wayOutPose(0, side, { open });
+    assert.ok(before[J.hipL][0] * side > 0.2 && before[J.hipL][1] < 0.5, 'starts in the seat');
+    for (let t = 0; t <= EXIT_S; t += DT) {
+      const P = wayOutPose(t, side, { open });
+      P.forEach((q, i) => assert.ok(len(sub(q, before[i])) < 0.18, 'joint ' + i + ' at ' + t.toFixed(2) + ': ' + len(sub(q, before[i])).toFixed(3)));
+      assert.ok(Math.abs(len(sub(P[J.hipL], P[J.knL])) - BODY.thigh) < 1e-6 && Math.abs(len(sub(P[J.shR], P[J.elR])) - BODY.upperArm) < 1e-6);
+      before = P;
+    }
+    assert.ok(before[J.hipL][0] * side > 0.9, 'ends beside the car');
+  }
+  const mid = wayOutPose(0.31, -1), hand = mid[J.haL], shoe = mid[J.anL];
+  assert.ok(Math.abs(hand[1] - 0.87) < 0.08 && Math.abs(shoe[1] - 0.93) < 0.05 && shoe[0] < -0.8, 'the hand and the shoe on the door');
+  assert.deepEqual([doorOut(0), doorOut(0.3), doorOut(2)], [0, 1, 0]);
+});
+test('from the seat to standing the body never jumps, and it rolls over at least once', () => {
+  for (const mph of [15, 30, 60]) {
+    const c = car(mph / 2.237), dive = createDive(c, street());
+    let before = dive.joints().map((q) => [...q]), phase = dive.phase, over = 0, was = null;
+    play(dive, () => {
+      const P = dive.joints(), T = trunkOf(P);
+      P.forEach((q, i) => assert.ok(len(sub(q, before[i])) < (mph / 2.237 + 11) * DT, mph + ' mph, ' + phase + ' to ' + dive.phase + ', joint ' + i));
+      const at = Math.atan2(T.r[1], T.f[1]);
+      if (was !== null && dive.phase === 'fall') over += Math.atan2(Math.sin(at - was), Math.cos(at - was));
+      was = at; phase = dive.phase; before = P.map((q) => [...q]);
+    });
+    assert.ok(Math.abs(over) > Math.PI * (mph > 20 ? 2 : 1), mph + ' mph rolls ' + (over / Math.PI / 2).toFixed(2) + ' times');
+  }
+});
+test('muscles never give a falling body speed or spin', () => {
+  const p = wayOutPose(EXIT_S, -1), was = p.map((q) => [...q]), m = middle(p);
+  pull(p, was, { shape: SHAPES.log, k: 0.1 }, 1 / 120);
+  assert.ok(len(sub(middle(p), m)) < 1e-9 && len(sub(middle(was), m)) < 1e-9);
 });

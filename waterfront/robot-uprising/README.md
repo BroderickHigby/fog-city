@@ -3,8 +3,8 @@
 Owner, 2026-12-24: "add in shooting, add some guns, make it more fun ... press 1 to pull a gun, or Y ... if they pull a
 gun, then have everyone turn into a zombie robot, and then attack them, kind of like iRobot", with "a morphing animation".
 
-**Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. Y on a
-controller pulls the last gun and puts it away, D-pad left and right change it. Mouse or right stick aims. Click or X
+**Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. On a
+controller D-pad left or right pulls the last gun and changes it, down puts it away (Y is the car's door). Mouse or right stick aims. Click or X
 shoots; RT on foot, LB in the car. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
 robot in front. The change spreads out from the player at 13 m/s. A broken robot puts itself together again, faster as the
 count goes up. At no health "They got you" shows the count and the best, and everyone turns back. No cash is won or lost.
