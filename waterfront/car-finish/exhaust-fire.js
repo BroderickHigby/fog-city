@@ -39,7 +39,8 @@ export function noiseVolume(n = 32) {
   return data;
 }
 let volume = null;
-function noiseTexture() {
+/** The same volume as a picture for the graphics card, shared by every fire (fireball.js too). */
+export function noiseTexture() {
   if (volume) return volume;
   volume = new T.Data3DTexture(noiseVolume(32), 32, 32, 32);
   volume.format = T.RedFormat;
