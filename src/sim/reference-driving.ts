@@ -173,7 +173,7 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
         const pull = quick.pull * load * Math.min(1, quick.full / Math.max(quick.full, v)) * input.throttle * (1 - .5 * Math.abs(input.steer));
         const drag = REFERENCE_DRIVE.rolling + REFERENCE_DRIVE.drag * v * v;
         next = Math.max(next, Math.min(top, v + (pull - drag) * H));
-      } else if (contact!.serviceBrake && forward > 0 && foot > 0) {
+      } else if (contact!.serviceBrake && next > 0 && foot > 0) {
         next = Math.max(0, next - (quick.brake + (quick.brakeRise ?? 0) * Math.max(0, v - 12)) * load * foot * Math.min(1, v / 3) * (1 - .4 * Math.abs(input.steer)) * H);
       }
     }

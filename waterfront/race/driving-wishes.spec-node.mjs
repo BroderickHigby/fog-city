@@ -142,3 +142,15 @@ test('150 mph on gas, and 175 mph or more with boost, on a flat straight', () =>
   for (let i = 0; i < 4 * HZ; i++) nos.step({ throttle: 1 });
   assert.ok(nos.car.speed * MPH >= 175, `${(nos.car.speed * MPH).toFixed(1)} mph with boost`);
 });
+
+test('S held after a stop goes backwards, on a flat street and on one that falls or rises ahead', async () => {
+  // (2026-12-25: on a street that fell 0.2 percent ahead the slope gave the standing car a tiny speed forward in each step, the
+  // brake took the whole step back to 0, and the car stood there with "Stuck" on the screen)
+  const { createRig, startAt, HZ, mph, profileWorld } = await import('../physics-eval/rig.mjs');
+  for (const falls of [0, .002, .01, .05, -.002, -.05]) {
+    const ground = (x, z) => 50 + z * falls, world = profileWorld((z) => ground(0, z), { from: -400, to: 200 });
+    const rig = createRig({ world, tireHeight: ground, car: startAt(mph(33), { y: 50 }) });
+    for (let i = 0; i < 4 * HZ; i++) rig.step({ throttle: -1, steer: 0 });
+    assert.ok(rig.car.speed < -5, `falls ${falls * 100} percent: ${rig.car.speed.toFixed(2)} m/s`);
+  }
+});
