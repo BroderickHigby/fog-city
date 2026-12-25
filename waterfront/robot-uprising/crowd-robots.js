@@ -49,7 +49,7 @@ export function createCrowdRobots() {
       let list = lists.get(root); if (!list) lists.set(root, list = meshesOf(root));
       if (r.morph > 0) for (const mesh of list) {
         const own = mesh.material, suit = suitOf(mesh);
-        suit.userData.robot.value = r.morph; suit.userData.lost.value = r.lost; mesh.material = suit; worn.push([mesh, own]);
+        suit.userData.robot.value = r.morph; suit.userData.lost.value = r.lost; suit.userData.burn.value = r.fire; mesh.material = suit; worn.push([mesh, own]);
       }
       robotPose(poser, root, r, time);
       const b = bonesOf(root);

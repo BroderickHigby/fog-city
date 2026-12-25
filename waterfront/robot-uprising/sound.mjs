@@ -20,13 +20,20 @@ export function createUprisingSound({ ctx, bus, audible = () => true }) {
   }
   const near = (m) => Math.max(0, 1 - m / 60) ** 2;
   return {
-    fire(id) {
+    fire(id, kind = null) {
       if (!ok()) return;
-      if (id === 'ray') { const k = .94 + Math.random() * .12; burst({ gain: .40, from: 3400 * k, to: 240, release: .15, rate: .8 }); tone({ gain: .30, from: 260 * k, to: 52, release: .12 }); tone({ gain: .07, from: 1700 * k, to: 190, type: 'sawtooth', release: .08 }); burst({ gain: .10, from: 5200, to: 1400, q: 1.4, type: 'bandpass', attack: .02, release: .12 }); }
+      // (a round of light: an electric crack on top, a heavy thump under it, a short scream as it goes)
+      if (kind === 'heavy') { burst({ gain: .8, from: 7000, to: 120, release: .5 }); tone({ gain: .85, from: 150, to: 24, attack: .004, release: .6 }); tone({ gain: .2, from: 2600, to: 110, type: 'sawtooth', release: .34 }); burst({ gain: .25, from: 6000, to: 900, q: 2, type: 'bandpass', attack: .04, release: .5 }); }
+      else if (kind === 'spread') { for (let i = 0; i < 3; i++) tone({ gain: .10, from: 2300 - i * 420, to: 160, type: 'sawtooth', release: .11 + i * .03, at: i * .012 }); burst({ gain: .6, from: 6000, to: 160, release: .24 }); tone({ gain: .5, from: 170, to: 36, release: .22 }); }
+      else if (id === 'ray') { const k = .94 + Math.random() * .12; burst({ gain: .40, from: 3400 * k, to: 240, release: .15, rate: .8 }); tone({ gain: .30, from: 260 * k, to: 52, release: .12 }); tone({ gain: .07, from: 1700 * k, to: 190, type: 'sawtooth', release: .08 }); burst({ gain: .10, from: 5200, to: 1400, q: 1.4, type: 'bandpass', attack: .02, release: .12 }); }
       else if (id === 'pistol') { burst({ gain: .42, from: 5200, to: 380, release: .13 }); tone({ gain: .34, from: 210, to: 48, release: .11 }); }
       else if (id === 'shotgun') { burst({ gain: .8, from: 3600, to: 110, release: .36 }); tone({ gain: .55, from: 130, to: 32, release: .26 }); burst({ gain: .12, from: 1800, to: 2600, q: 4, type: 'bandpass', release: .06, at: .32 }); burst({ gain: .14, from: 2600, to: 1500, q: 4, type: 'bandpass', release: .07, at: .43 }); }
       else { tone({ gain: .13, from: 1500, to: 190, type: 'sawtooth', release: .2 }); burst({ gain: .28, from: 6500, to: 2400, q: 3, type: 'bandpass', release: .2 }); }
     },
+    /** A heavy shot gathers: the hum climbs. */
+    gather(seconds) { if (ok()) { tone({ gain: .16, from: 90, to: 880, type: 'sawtooth', attack: seconds * .92, release: seconds * .1 }); tone({ gain: .10, from: 180, to: 2200, type: 'triangle', attack: seconds * .92, release: seconds * .1 }); } },
+    /** Another kind of shot: two clicks, higher for each. */
+    kind(n) { if (ok()) { burst({ gain: .22, from: 2400, to: 1700, q: 6, type: 'bandpass', release: .04 }); tone({ gain: .10, from: 420 + n * 210, to: 430 + n * 210, type: 'triangle', release: .09, at: .05 }); } },
     draw() { if (ok()) { burst({ gain: .16, from: 2200, to: 3400, q: 5, type: 'bandpass', release: .05 }); burst({ gain: .2, from: 3000, to: 1500, q: 5, type: 'bandpass', release: .07, at: .11 }); } },
     /** The change of the energy cell: out, a hiss, in, and the hum comes up. */
     reload(seconds) { if (!ok()) return; burst({ gain: .3, from: 1700, to: 900, q: 6, type: 'bandpass', release: .06, at: seconds * .14 }); burst({ gain: .10, from: 6000, to: 3000, q: 1, type: 'bandpass', attack: .03, release: .3, at: seconds * .2 });

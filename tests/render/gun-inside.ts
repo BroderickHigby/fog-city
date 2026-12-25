@@ -29,11 +29,10 @@ export function gunPoints(guns: any, apart = .012): { p: THREE.Vector3; part: st
   return out;
 }
 
-/** The parts of the gun that lie in the body, by what they lie in: the deepest, in metres. */
-export function gunInside(guns: any, root: THREE.Object3D, points: ReturnType<typeof gunPoints>): Map<string, number> {
+/** The skin and the clothes as drawn now: nine numbers a triangle (world), and the bone that moves each. */
+function skinOf(root: THREE.Object3D): { t: Float64Array; bones: string[] } {
   const tris: number[] = [], bones: string[] = [], v = new THREE.Vector3();
-  guns.group.updateMatrixWorld(true); root.updateWorldMatrix(true, true);
-  const box = new THREE.Box3(), world = points.map(({ p, mesh }) => { const w = p.clone().applyMatrix4(mesh.matrixWorld); box.expandByPoint(w); return w; });
+  root.updateWorldMatrix(true, true);
   root.traverse((o) => {
     const mesh = o as THREE.SkinnedMesh;
     if (!mesh.isSkinnedMesh || !mesh.visible) return;
@@ -50,7 +49,27 @@ export function gunInside(guns: any, root: THREE.Object3D, points: ReturnType<ty
       bones.push(own[index.getX(i)]!);
     }
   });
-  const found = new Map<string, number>(), T = new THREE.Triangle(), near = new THREE.Vector3(), t = Float64Array.from(tris);
+  return { t: Float64Array.from(tris), bones };
+}
+
+/** The stock's end: how far it is from the body (m), and the bone of the skin that it is nearest to. */
+export function stockGap(guns: any, root: THREE.Object3D, points: ReturnType<typeof gunPoints>): { gap: number; bone: string } {
+  guns.group.updateMatrixWorld(true);
+  const { t, bones } = skinOf(root), inverse = new THREE.Matrix4().copy(guns.group.matrixWorld).invert(), g = new THREE.Vector3(), T = new THREE.Triangle(), near = new THREE.Vector3();
+  const all = points.map(({ p, mesh }) => p.clone().applyMatrix4(mesh.matrixWorld)), back = all.map((w) => g.copy(w).applyMatrix4(inverse).z), end = Math.max(...back);
+  let gap = Infinity, bone = "";
+  all.forEach((w, n) => {
+    if (back[n]! < end - .012) return;
+    for (let i = 0; i < t.length; i += 9) { T.a.fromArray(t, i); T.b.fromArray(t, i + 3); T.c.fromArray(t, i + 6); const d = T.closestPointToPoint(w, near).distanceTo(w); if (d < gap) { gap = d; bone = bones[i / 9]!; } }
+  });
+  return { gap, bone };
+}
+
+/** The parts of the gun that lie in the body, by what they lie in: the deepest, in metres. */
+export function gunInside(guns: any, root: THREE.Object3D, points: ReturnType<typeof gunPoints>): Map<string, number> {
+  guns.group.updateMatrixWorld(true);
+  const { t, bones } = skinOf(root), world = points.map(({ p, mesh }) => p.clone().applyMatrix4(mesh.matrixWorld));
+  const found = new Map<string, number>(), T = new THREE.Triangle(), near = new THREE.Vector3();
   world.forEach((w, n) => {
     // (how often the skin winds round the point: 1 inside, 0 outside, also where a sleeve or a collar is open)
     let turns = 0, best = Infinity, bone = "";

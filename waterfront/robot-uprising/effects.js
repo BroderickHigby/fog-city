@@ -13,10 +13,10 @@ const PARTS = [
   ['rod', .10, .72, 0, .13, .42, .13, .5], ['rod', -.10, .72, 0, .13, .42, .13, .5], ['rod', .10, .29, 0, .10, .42, .10, .45], ['rod', -.10, .29, 0, .10, .42, .10, .45],
   ['box', .12, 1.36, .10, .13, .12, .02, .7], ['box', -.12, 1.30, .10, .12, .14, .02, .75], ['box', .1, 1.1, -.1, .15, .12, .02, .65],
 ];
-const ROBOTS = 26, SPARKS = 720, BEAMS = 56, EYES = 110, ARMS = 12, PETALS = 3, STUMPS = 48;
+const ROBOTS = 26, SPARKS = 720, BEAMS = 90, EYES = 110, ARMS = 12, PETALS = 3, STUMPS = 48;
 /** The parts that come off, as pieces of PARTS, and their joint: [pieces, to the right, up]. */
 const LIMBS = { head: [[0, 1], 0, 1.52], chest: [[15, 16], 0, 1.3], armR: [[7, 9], .2, 1.38], armL: [[8, 10], -.2, 1.38], legR: [[11, 13], .1, .9], legL: [[12, 14], -.1, .9] };
-const FLAME = Object.freeze({ speed: 150, long: 2.3, wide: .27, theirs: .22, smoke: 1.5 }); // the shots of fire: m/s, m, half their width (his, the robots'), m between two wisps of smoke
+const THEIRS = .22; // half the width of a robot's shot of green fire (m)
 const RED = [5, .75, .16], GREEN = [.5, 4.2, .7];
 const HIDE = new T.Matrix4().makeScale(0, 0, 0);
 
@@ -128,9 +128,9 @@ export function createEffects(scene, random = Math.random) {
     if (i >= 0) wrecks.splice(i, 1);
     spark(r.x, r.y + 1.1, r.z, 10, { speed: 2.5, tint: [3, .9, .2], floor: r.y, life: .35 });
   }
-  /** A shot drawn from a to b: (ray) a flame that flies there, over a road at `floor`; a thin streak, or (arc) a bent blue one that stays. */
-  function shot(a, b, { arc = false, wide = .012, ray = false, floor = null } = {}) {
-    if (ray) { const l = a.distanceTo(b); shots.push({ a: a.clone(), b: b.clone(), t: 0, life: Math.max(.05, l / FLAME.speed), own: random(), wide: FLAME.wide * (.85 + random() * .3), long: FLAME.long * (.8 + random() * .45), smoked: 0, floor, ray: true }); return; }
+  /** A shot drawn from a to b: (look: guns.mjs) a tracer round that flies there, over a road at `floor`; a thin streak, or (arc) a bent blue one that stays. */
+  function shot(a, b, { arc = false, wide = .012, look = null, floor = null } = {}) {
+    if (look) { shots.push({ a: a.clone(), b: b.clone(), t: 0, life: Math.max(.03, a.distanceTo(b) / look.speed), look, lit: 0, floor }); return; }
     const tint = arc ? [.7, 1.9, 4] : [3.2, 2.1, .9];
     if (!arc) { shots.push({ a: a.clone(), b: b.clone(), t: 0, life: .07, wide, tint }); }
     else {
@@ -146,27 +146,45 @@ export function createEffects(scene, random = Math.random) {
     shots.push({ a: at.clone().addScaledVector(dir, -.03), b: at.clone().add(v.copy(dir).multiplyScalar(.2 * size)), t: 0, life: .05, wide: .075 * size, tint });
     for (let i = 0; i < 5; i++) shots.push({ a: at.clone(), b: at.clone().add(v.copy(dir).multiplyScalar(.13 * size).add(w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(.42 * size))), t: 0, life: .04, wide: .012 * size, tint });
   }
-  /** The gun's own fire: a tongue out of the barrel and two beside it, never the same twice, and a wisp of smoke. */
-  function muzzle(at, dir) {
-    for (let i = 0; i < 3; i++) {
-      const l = (i ? .22 : .5) + random() * (i ? .28 : .55);
-      shots.push({ a: at.clone(), b: at.clone().add(v.copy(dir).add(w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(i ? .75 : .16)).normalize().multiplyScalar(l)), t: 0, life: .035 + random() * .03, own: random(), wide: (i ? .06 : .11) + random() * .05, tongue: true });
+  /** The mouth of the ray gun as a shot leaves: a short round flash of its light with small bright points, on the ground too. `size`: 1 for a fast round. */
+  function muzzle(at, dir, look, size = 1, floor = null) {
+    blasts.puff('blueflash', at.x + dir.x * .06, at.y + dir.y * .06, at.z + dir.z * .06, { life: .055, size: .85 * size, to: .4 * size });
+    for (let i = 0; i < 5; i++) {
+      w.set(random() - .5, random() - .5, random() - .5).addScaledVector(dir, .25).normalize().multiplyScalar((.10 + random() * .16) * size);
+      shots.push({ a: at.clone(), b: at.clone().add(w), t: 0, life: .03, wide: .008 * size, tint: look.light });
     }
-    if (random() < .5) blasts.puff('wisp', at.x, at.y, at.z, { vx: dir.x * 2, vy: .6, vz: dir.z * 2, life: .5 + random() * .3, size: .12, to: .7 });
+    if (floor !== null) blasts.puff('bluesheen', at.x + dir.x, floor + .05, at.z + dir.z, { life: .09, size: 3.4 * size, to: 2.6 * size });
+    if (random() < .22 * size) blasts.puff('wisp', at.x, at.y, at.z, { vx: dir.x, vy: .5, vz: dir.z, life: .6, size: .1, to: .6 });
   }
-  /** Where a shot of fire lands: it bursts, throws sparks and leaves smoke. */
-  function splash(x, y, z, floor) {
-    blasts.puff('flash', x, y, z, { life: .09, size: 1, to: .6 });
-    for (let i = 0; i < 2; i++) blasts.puff('fire', x, y, z, { vx: (random() - .5) * 2, vy: random() * 1.6, vz: (random() - .5) * 2, life: .2 + random() * .16, size: .28, to: .75 + random() * .35 });
-    if (random() < .4) blasts.puff('smoke', x, y, z, { vy: .8, life: .8, size: .25, to: .9, wait: .08 });
-    spark(x, y, z, 9, { speed: 4.5, up: 2.5, life: .35, floor });
+  /** A heavy shot gathers in the mouth of the gun, k 0..1: told each frame. */
+  function gathering(at, dir, look, k) {
+    v.copy(at).addScaledVector(dir, .05); const r = .012 + .055 * k * (.9 + .2 * random());
+    blasts.beam(w.copy(v).addScaledVector(dir, -.01), end.copy(v).addScaledVector(dir, .01), r, look.light[0], look.light[1], look.light[2]);
+    for (let i = 0; i < 3; i++) if (random() < k) { w.set(random() - .5, random() - .5, random() - .5).normalize().multiplyScalar(.10 + .2 * k * random()).add(v); blasts.beam(v, w, .006, look.light[0], look.light[1], look.light[2]); }
+  }
+  /** Where a round lands: a white flash, orange sparks, and on metal a burst of fire. */
+  function splash(x, y, z, floor, { size = 1, metal = true } = {}) {
+    blasts.puff('blueflash', x, y, z, { life: .08, size: 1.1 * size, to: .5 * size });
+    spark(x, y, z, Math.round(11 * size), { speed: 6 * size, up: 2.5, life: .4, floor });
+    if (metal) blasts.puff('fire', x, y, z, { vx: (random() - .5) * 2, vy: .6 + random() * 1.2, vz: (random() - .5) * 2, life: .18 + random() * .14, size: .2 * size, to: (.55 + random() * .3) * size });
+    else blasts.puff('wisp', x, y + .1, z, { vy: .5, life: .7, size: .2, to: .8 });
+  }
+  /** A robot on fire (r.fire 0..1), each frame: flames head to foot that trail behind it as it runs, embers and black smoke. `m`: how far off it is. */
+  function burn(r, dt, m) {
+    const k = r.fire, near = m < 25 ? 1 : m < 50 ? .5 : .2, y = r.y - r.drop;
+    blasts.pyre(r.x, y, r.z, k, (r.id * .137) % 1, -r.vx * .12, -r.vz * .12);
+    // (tongues that tear off at the top, and black smoke)
+    if (random() < dt * 6 * k * near) blasts.puff('fire', r.x + (random() - .5) * .4, y + 1.7 + random() * .5, r.z + (random() - .5) * .4, { vx: r.vx * .5, vy: 1.4 + random(), vz: r.vz * .5, life: .22 + random() * .2, size: .14, to: .34 + random() * .2 });
+    if (random() < dt * 9 * k * (near + .1)) blasts.puff('soot', r.x + (random() - .5) * .5, y + 1.9 + random() * .4, r.z + (random() - .5) * .5, { vx: r.vx * .4 + .5, vy: 1.7 + random(), vz: r.vz * .4, life: 1.5 + random(), size: .5, to: 1.9 + random() });
+    if (random() < dt * 14 * k * near) spark(r.x + (random() - .5) * .4, y + .6 + random(), r.z + (random() - .5) * .4, 1, { speed: .8, up: 3, life: .8, floor: r.y });
+    if (random() < dt * 9 * k) blasts.puff('sheen', r.x, r.y + .05, r.z, { life: .2, size: 2.6 + random(), to: 3 });
   }
   /** A robot's shots, each frame: green fire, slow enough to see and to step away from. `ahead`: s since the last tick. */
   function bolts(list, ahead) {
     for (const b of list) {
       const x = b.x + b.vx * ahead, y = b.y + b.vy * ahead, z = b.z + b.vz * ahead, k = Math.min(.055, b.t);
       const own = Math.abs(Math.sin(b.vx * 12.99 + b.vz * 78.23 + b.vy * 37.7)) * 43.7 % 1;
-      blasts.flame(w.set(x - b.vx * k, y - b.vy * k, z - b.vz * k), v.set(x, y, z), FLAME.theirs, own, { green: true });
+      blasts.flame(w.set(x - b.vx * k, y - b.vy * k, z - b.vz * k), v.set(x, y, z), THEIRS, own, { green: true });
       if (random() < .3) spark(x, y, z, 1, { speed: .5, up: .4, tint: GREEN, life: .3, floor: y - 1.4 });
       if (random() < .3) blasts.puff('wisp', w.x, w.y, w.z, { vy: .4, life: .6, size: .25, to: .8 });
       if (random() < .3) blasts.puff('greensheen', x, y - 1.25, z, { life: .16, size: 3, to: 2.4 });
@@ -248,17 +266,12 @@ export function createEffects(scene, random = Math.random) {
     for (let i = shots.length - 1; i >= 0; i--) if ((shots[i].t += dt) > shots[i].life + dt) shots.splice(i, 1);
     for (const s of shots) {
       const k = Math.max(0, 1 - s.t / (s.life + .02));
-      if (s.tongue) blasts.flame(s.a, v.copy(s.a).lerp(s.b, .6 + .4 * Math.min(1, s.t * 40)), s.wide, s.own, { hot: 1.2 });
-      else if (s.ray) {
-        w.copy(s.b).sub(s.a); const l = w.length() || .001, to = Math.min(l, 1.3 + s.t * FLAME.speed), from = Math.max(0, to - s.long);
+      if (s.look) {
+        w.copy(s.b).sub(s.a); const l = w.length() || .001, to = Math.min(l, .5 + s.t * s.look.speed), from = Math.max(0, to - s.look.long);
         s.head = end.copy(s.a).addScaledVector(w, to / l).x;
-        blasts.flame(v.copy(s.a).addScaledVector(w, from / l), end, s.wide, s.own);
-        for (; s.smoked < to - s.long * .5; s.smoked += FLAME.smoke * (.5 + random())) {
-          const x = s.a.x + w.x * s.smoked / l, y = s.a.y + w.y * s.smoked / l, z = s.a.z + w.z * s.smoked / l;
-          if (s.smoked > .8) blasts.puff('wisp', x, y, z, { vx: w.x / l * 4, vy: .4 + random() * .6, vz: w.z / l * 4, life: .45 + random() * .45, size: .3, to: .9 + random() * .6 });
-          if (random() < .3) spark(x, y, z, 1, { speed: 1.4, up: .6, life: .35, dir: { x: w.x / l * 9, y: 0, z: w.z / l * 9 }, floor: s.floor ?? y - 1.3 });
-          if (s.floor !== null) blasts.puff('sheen', x, s.floor + .05, z, { life: .12, size: 4, to: 3 });
-        }
+        blasts.tracer(v.copy(s.a).addScaledVector(w, from / l), end, s.look.wide, s.look.light);
+        // (its light on the road, as it goes by)
+        if (s.floor !== null) for (; s.lit < to; s.lit += 2.2) blasts.puff('bluesheen', s.a.x + w.x * s.lit / l, s.floor + .05, s.a.z + w.z * s.lit / l, { life: .1, size: 2.4 + s.look.wide * 14, to: 2 });
       } else blasts.beam(s.a, s.b, s.wide, s.tint[0] * k, s.tint[1] * k, s.tint[2] * k);
     }
     blasts.frame(dt);
@@ -287,9 +300,9 @@ export function createEffects(scene, random = Math.random) {
     });
   }
   for (const mesh of [box, rod, eyes, barrels, petals]) mesh.setMatrixAt(0, HIDE);
-  return { group, spark, muzzle, broke, tear, stump, scrap, sweep, beam: blasts.beam, gather, whole, shot, splash, bolts, arm, flash, beginEyes, eye, frame, boom: blasts.boom, set day(v) { blasts.day = v; }, clear() { blasts.clear(); wrecks.length = shots.length = 0; eyeCount = 0; sp.life.fill(0); },
+  return { group, spark, muzzle, gathering, burn, broke, tear, stump, scrap, sweep, beam: blasts.beam, gather, whole, shot, splash, bolts, arm, flash, beginEyes, eye, frame, boom: blasts.boom, set day(v) { blasts.day = v; }, clear() { blasts.clear(); wrecks.length = shots.length = 0; eyeCount = 0; sp.life.fill(0); },
     /** Something more that this group shows (the battery packs). */
     set more(v) { more = v; },
-    info: () => ({ wrecks: wrecks.length, shots: shots.length, heads: shots.filter((s) => s.ray).map((s) => s.head), sparks: sp.live, eyes: eyes.count }),
+    info: () => ({ wrecks: wrecks.length, shots: shots.length, heads: shots.filter((s) => s.look).map((s) => s.head), sparks: sp.live, eyes: eyes.count }),
     dispose() { group.removeFromParent(); blasts.dispose(); for (const x of group.children) { if (!x.geometry) continue; x.geometry.dispose(); x.material.dispose(); x.dispose?.(); } } };
 }

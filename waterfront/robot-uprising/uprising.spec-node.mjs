@@ -112,14 +112,11 @@ test('never more than five aim at once', () => {
   assert.ok(most >= 2 && most <= 5, String(most));
 });
 
-test('a beaten robot blows up on the same tick and sets off those close to it, one after the other', () => {
-  const s = createUprising(2), ctx = world([0, 1, 2, 3].map((id) => ({ id, x: 20, z: id * 1.6, y: 0 })).concat({ id: 9, x: 20, z: 30, y: 0 }), { player: { x: -20, y: 0, z: 0 } });
-  rise(s); s.wave = 80; step(s, DT, ctx); for (let i = 0; i < 4; i++) { metal(s, i, 20, i * 1.6); hit(s, s.robots.get(i), 2.2); } metal(s, 9, 20, 30); s.events.length = 0;
+test('a beaten robot blows up on the same tick', () => {
+  const s = createUprising(2), ctx = world([{ id: 0, x: 20, z: 0, y: 0 }], { player: { x: -20, y: 0, z: 0 } });
+  rise(s); s.wave = 80; step(s, DT, ctx); metal(s, 0, 20, 0); s.events.length = 0;
   assert.equal(hit(s, s.robots.get(0), 9, { x: 1, z: 0 }), true);
   assert.equal(s.events.filter((e) => e.type === 'broke').length, 1);
-  const at = []; let t = 0; run(s, ctx, 1, (u) => { t += DT; for (const e of u.events) if (e.type === 'broke') at.push(t); u.events.length = 0; });
-  assert.equal(s.broken, 4, 'all four'); assert.equal(s.robots.get(9).hp, TUNE.hp, 'far away: untouched');
-  assert.ok(at.at(-1) - at[0] > .1 && at.at(-1) < .8, 'a ripple: ' + at);
 });
 
 test('a beaten robot is a person again and goes home, and stays one for a while', () => {

@@ -4,8 +4,8 @@
 // the warm patch on the ground are drawn. Anything else that explodes can use boom(): it knows nothing of robots.
 import * as T from 'three';
 
-const PUFFS = 480, BEAMS = 72, FLAMES = 64, SPARKS = 720;
-const KIND = Object.freeze({ fire: 0, smoke: 1, flash: 2, ring: 3, glow: 4, scorch: 5, wisp: 1.2, sheen: 4.2, greensheen: 6 }); // (wisp: thin smoke behind a shot; sheen: a shot's light on the road)
+const PUFFS = 640, BEAMS = 96, FLAMES = 64, PYRES = 40, SPARKS = 720;
+const KIND = Object.freeze({ fire: 0, smoke: 1, flash: 2, ring: 3, glow: 4, scorch: 5, wisp: 1.2, soot: .9, blueflash: 2.3, sheen: 4.2, greensheen: 6, bluesheen: 7 }); // (wisp: thin smoke; soot: off a fire, black; the sheens: a shot's light on the road)
 
 const PUFF_VERT = /* glsl */`
 attribute vec4 born;   // x y z, time
@@ -51,41 +51,52 @@ void main() {
   } else if (vKind < 1.5) {
     float body = (1. - r * r) * 1.15 + (n - .5) * 1.5 - vAge * .75;
     float a = smoothstep(.0, .75, body) * smoothstep(1., .7, r) * min(1., vAge * 9.) * (1. - vAge) * (vKind > 1.1 ? .42 * (1. - r) * (1. - r) : .8);
-    c = vec4((vec3(.055, .052, .05) + .10 * day * (n + .2)) * a + vec3(1.9, .55, .1) * a * (vKind > 1.1 ? 0. : max(0., .22 - vAge)) * n * 1.4, a);
+    c = vec4((vec3(.055, .052, .05) + .10 * day * (n + .2)) * a + vec3(1.9, .55, .1) * a * (vKind > 1.1 || vKind < .95 ? 0. : max(0., .22 - vAge)) * n * 1.4, a);
   } else if (vKind < 2.5) {
     float g = pow(1. - r, 2.2) + .9 * exp(-r * r * 26.);
-    c = vec4(vec3(1.9, 1.25, .62) * g * smoothstep(1.5, 9., vNear) * (1. - vAge) * (1. - vAge), 0.);
+    c = vec4((vKind > 2.2 ? vec3(.62, 1.05, 2.3) : vec3(1.9, 1.25, .62)) * g * smoothstep(1.5, 9., vNear) * (1. - vAge) * (1. - vAge), 0.);
   } else if (vKind < 3.5) {
     float edge = exp(-pow((r - .9) * 26., 2.)) * (.3 + n * n * 1.6);
     c = vec4(vec3(.8, .62, .45) * edge * (1. - vAge) * (1. - vAge), edge * .22 * (1. - vAge));
   } else if (vKind < 4.5 || vKind > 5.5) {
-    c = vec4((vKind > 5. ? vec3(.12, .7, .14) : vec3(.7, .3, .08)) * pow(1. - r, 1.9) * (1. - vAge) * (1. - vAge * .6) * (.75 + .5 * n) * (vKind > 4.1 ? .5 - .38 * day : 1.), 0.);
+    c = vec4((vKind > 6.5 ? vec3(.05, .17, .52) : vKind > 5. ? vec3(.12, .7, .14) : vec3(.7, .3, .08)) * pow(1. - r, vKind > 6.5 ? 2.8 : 1.9) * (1. - vAge) * (1. - vAge * .6) * (.75 + .5 * n) * (vKind > 4.1 ? .5 - .38 * day : 1.), 0.);
   } else {
     float a = smoothstep(.0, .55, (1. - r) + (n - .5) * .9) * smoothstep(1., .75, r) * .62 * (1. - smoothstep(.65, 1., vAge)) * min(1., vAge * 40.);
     c = vec4(vec3(.012, .010, .009) * a, a);
   }
   gl_FragColor = c * vFar;
-  if (gl_FragColor.a + gl_FragColor.r < .003) discard;
+  if (max(gl_FragColor.a, max(gl_FragColor.r, gl_FragColor.b)) < .003) discard;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 const BEAM_VERT = /* glsl */`
-attribute vec4 from;  // x y z, width
+attribute vec4 from;  // x y z, width (under 0: a tracer, thick in front and thin behind)
 attribute vec3 to;
 attribute vec3 tint;
-varying vec2 vAt; varying vec3 vTint; varying float vLong;
+varying vec2 vAt; varying vec3 vTint; varying float vLong, vTracer;
 void main() {
   vec3 a = (modelViewMatrix * vec4(from.xyz, 1.)).xyz, b = (modelViewMatrix * vec4(to, 1.)).xyz;
   vec3 line = b - a; float l = max(length(line), 1e-4); line /= l;
   vec3 mid = mix(a, b, position.y + .5), side = normalize(cross(line, mid) + vec3(1e-6, 0., 0.));
   // (never thinner than about a pixel, so a far bolt does not flicker)
-  float w = max(from.w, -mid.z * .0016) * 5.;
+  float w = max(abs(from.w), -mid.z * .0016) * 5.; vTracer = step(from.w, 0.);
   vAt = vec2(position.x * 2., position.y * 2.); vTint = tint; vLong = l / w;
   gl_Position = projectionMatrix * vec4(mid + side * position.x * w + line * position.y * w * .5, 1.);
 }`;
 const BEAM_FRAG = /* glsl */`
-varying vec2 vAt; varying vec3 vTint; varying float vLong;
+varying vec2 vAt; varying vec3 vTint; varying float vLong, vTracer;
 void main() {
+  if (vTracer > .5) {
+    // (s: 0 behind, 1 in front. White hot in front, thinner and bluer toward the tail, and a soft glow round it)
+    float s = clamp(vAt.y * .5 * (1. + .5 / vLong) + .5, 0., 1.), n = max(0., s - .88) / .12, thin = mix(.08, 1., pow(s, .8)) * sqrt(max(.0001, 1. - n * n)), nose = smoothstep(1., .985, s), x = abs(vAt.x);
+    float core = smoothstep(.30 * thin, .14 * thin, x) * nose * smoothstep(.1, .55, s), edge = exp(-pow(x / (.42 * thin), 2.)) * nose * smoothstep(0., .25, s), glow = pow(max(0., 1. - x), 2.6) * smoothstep(0., .8, s) * smoothstep(1., .82, s);
+    float bright = max(vTint.r, max(vTint.g, vTint.b));
+    gl_FragColor = vec4(vTint * (edge * .85 + glow * .22) + bright * .9 * core, min(.9, edge + glow * .25));
+    if (gl_FragColor.a < .01) discard;
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    return;
+  }
   float end = max(0., (abs(vAt.y) - 1.) * vLong + .5) * 2., r = length(vec2(vAt.x / sqrt(max(.04, 1. - vAt.y * vAt.y * min(1., .12 * vLong))), end));
   if (r > 1.) discard;
   float halo = pow(1. - r, 2.4), core = exp(-r * r * 90.);
@@ -137,6 +148,56 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// A body on fire, head to foot: one card a layer that turns to the camera about the upright. Where the fire is comes out of a
+// picture made once (pyreTexture: a standing body, and how far up its flames reach over it); noise that rises tears it into tongues.
+// Two layers a body: one through its middle (the body hides that part of it), and a thin one before it.
+const PYRE_WIDE = 1.5, PYRE_LOW = -.1, PYRE_HIGH = 3.3;
+const PYRE_VERT = /* glsl */`
+attribute vec4 spot;  // x y z of its feet, how much of it burns 0..1
+attribute vec4 look;  // its own number 0..1, 1 for the layer in front, and how far (m) the fire leans at the top (x z)
+varying vec2 vAt; varying vec3 vLook; varying float vNear;
+void main() {
+  vAt = vec2(position.x * 2. * ${PYRE_WIDE.toFixed(2)}, mix(${PYRE_LOW.toFixed(2)}, ${PYRE_HIGH.toFixed(2)}, position.y + .5)); vLook = vec3(look.xy, spot.w);
+  vec3 to = cameraPosition - spot.xyz; to.y = 0.; to = normalize(to + vec3(1e-5, 0., 0.));
+  float up = max(0., vAt.y) / 2.; up *= up;
+  vec3 at = spot.xyz + vec3(to.z, 0., -to.x) * vAt.x + vec3(look.z * up, vAt.y, look.w * up) + to * look.y * .34;
+  vec4 eye = viewMatrix * vec4(at, 1.); vNear = -eye.z;
+  gl_Position = projectionMatrix * eye;
+}`;
+const PYRE_FRAG = /* glsl */`
+uniform sampler2D noise, body;
+uniform float now, day;
+varying vec2 vAt; varying vec3 vLook; varying float vNear;
+void main() {
+  vec2 p = vAt, k = vec2(vLook.x * 7.3, vLook.x * 3.1);
+  float a1 = texture2D(noise, p * vec2(.31, .17) + k - vec2(0., now * .42)).r - .5;
+  float a2 = texture2D(noise, p * vec2(.83, .40) + k.yx - vec2(now * .05, now * 1.02)).r - .5;
+  float a3 = texture2D(noise, p * vec2(1.9, .95) - k - vec2(0., now * 2.1)).r - .5;
+  float up = clamp(p.y / 2.2, 0., 1.4);
+  p.x += a1 * (.16 + .62 * up) + a2 * (.10 + .16 * up); p.y += a2 * .22 * min(1., max(0., vAt.y) * 3.);
+  float reach = texture2D(body, vec2(p.x / ${(PYRE_WIDE * 2).toFixed(2)} + .5, (p.y - ${PYRE_LOW.toFixed(2)}) / ${(PYRE_HIGH - PYRE_LOW).toFixed(2)})).r;
+  float d = reach * 1.55 + a2 * 1.25 + a3 * .95 + a1 * .5 - .52 - (1. - vLook.z) * .75 - vLook.y * .86;
+  float a = smoothstep(0., .34, d) * smoothstep(.02, .10, reach) * smoothstep(.0, .2, vAt.y + a3 * .16);
+  if (a < .01) discard;
+  // (deep orange at the torn edges, yellow within; white only where it is thickest)
+  vec3 c = mix(vec3(.30, .022, .002), vec3(.72, .135, .008), smoothstep(.0, .5, d)); c = mix(c, vec3(.98, .34, .035), smoothstep(.4, 1.1, d)); c = mix(c, vec3(1.15, .62, .16), smoothstep(1.1, 1.8, d));
+  gl_FragColor = vec4(c * a, a * mix(.42, .74, day) * (1. - .45 * vLook.y)) * (1. - .35 * vLook.y) * smoothstep(.5, 1.5, vNear);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+function pyreTexture() {
+  const W = 64, H = 96, d = new Uint8Array(W * H), bones = [[0, 1.0, 0, 1.42, .15], [0, 1.62, 0, 1.70, .11], [-.17, 1.42, .17, 1.42, .08], [-.2, 1.4, -.34, 1.05, .06], [-.34, 1.05, -.36, .72, .05], [.2, 1.4, .34, 1.05, .06], [.34, 1.05, .36, .72, .05], [-.09, .95, -.15, .5, .08], [-.15, .5, -.17, .05, .06], [.09, .95, .15, .5, .08], [.15, .5, .17, .05, .06]];
+  const away = (x, y) => { let best = 9; for (const [ax, ay, bx, by, r] of bones) { const vx = bx - ax, vy = by - ay, k = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy || 1))); best = Math.min(best, Math.hypot(x - ax - vx * k, y - ay - vy * k) - r); } return best; };
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const x = ((i + .5) / W - .5) * 2 * PYRE_WIDE, y = PYRE_LOW + (j + .5) / H * (PYRE_HIGH - PYRE_LOW); let most = 0;
+    // (what burns at h below sends its flame up here: less of it the higher, and drawn in to a point)
+    for (let h = 0; h <= 1.5; h += .05) { const near = 1 - Math.max(0, away(x * (1 + h * .35), y - h)) / (.17 - .05 * h); if (near > 0) most = Math.max(most, Math.min(1, near) * (1 - h / 1.5)); }
+    d[j * W + i] = most * 255;
+  }
+  const t = new T.DataTexture(d, W, H, T.RedFormat); t.minFilter = t.magFilter = T.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true;
+  return t;
+}
+
 /** Smooth noise that repeats, 128 px, made once. */
 function noiseTexture() {
   const N = 128, d = new Uint8Array(N * N), f = new Float32Array(N * N);
@@ -164,13 +225,14 @@ export function createBlasts(random = Math.random) {
   };
   // (what comes out is already multiplied by its cover: alpha 0 adds light, alpha 1 hides what is behind)
   const blend = { transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor };
-  const uniforms = { now: { value: 0 }, noise: { value: noiseTexture() }, day: { value: 1 } };
+  const uniforms = { now: { value: 0 }, noise: { value: noiseTexture() }, day: { value: 1 }, body: { value: pyreTexture() } };
   const puffs = pool({ born: 4, move: 4, form: 4 }, PUFFS, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG }), 'fire');
   const light = new T.ShaderMaterial({ ...blend, vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG }), beams = pool({ from: 4, to: 3, tint: 3 }, BEAMS, light, 'beams'), sparks = pool({ from: 4, to: 3, tint: 3 }, SPARKS, light, 'sparks');
   const flames = pool({ from: 4, to: 3, look: 3 }, FLAMES, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG }), 'flames');
+  const pyres = pool({ spot: 4, look: 4 }, PYRES, new T.ShaderMaterial({ ...blend, uniforms, vertexShader: PYRE_VERT, fragmentShader: PYRE_FRAG }), 'pyres'); pyres.mesh.renderOrder = 13.5;
   puffs.mesh.renderOrder = 13; beams.mesh.renderOrder = sparks.mesh.renderOrder = flames.mesh.renderOrder = 14; sparks.mesh.visible = false;
   puffs.a.born.array.fill(-99); puffs.g.instanceCount = PUFFS;
-  let now = 0, next = 0, until = 0, nb = 0, nf = 0, dirty = false;
+  let now = 0, next = 0, until = 0, nb = 0, nf = 0, np = 0, dirty = false;
   function puff(kind, x, y, z, { vx = 0, vy = 0, vz = 0, life = .6, size = .5, to = 1.5, wait = 0 } = {}) {
     const i = next; next = (next + 1) % PUFFS;
     puffs.a.born.setXYZW(i, x, y, z, now + wait); puffs.a.move.setXYZW(i, vx, vy, vz, life); puffs.a.form.setXYZW(i, size, to, KIND[kind], random());
@@ -204,6 +266,12 @@ export function createBlasts(random = Math.random) {
       if (nb >= BEAMS) return;
       beams.a.from.setXYZW(nb, a.x, a.y, a.z, wide); beams.a.to.setXYZ(nb, b.x, b.y, b.z); beams.a.tint.setXYZ(nb++, r, g, bl);
     },
+    /** A body on fire for this frame alone: its feet at (x, y, z), `k` 0..1 how much of it burns, (leanX, leanZ) m that the top of the fire trails. */
+    pyre(x, y, z, k, own, leanX = 0, leanZ = 0) {
+      for (let front = 0; front < 2 && np < PYRES; front++) { pyres.a.spot.setXYZW(np, x, y, z, k); pyres.a.look.setXYZW(np++, front ? (own + .37) % 1 : own, front, leanX, leanZ); }
+    },
+    /** A tracer round for this frame alone, from its tail to its head. */
+    tracer(tail, head, wide, light) { if (nb < BEAMS) { beams.a.from.setXYZW(nb, tail.x, tail.y, tail.z, -wide); beams.a.to.setXYZ(nb, head.x, head.y, head.z); beams.a.tint.setXYZ(nb++, light[0], light[1], light[2]); } },
     /** A flying flame for this frame alone, from its tail to its head. `own`: a number 0..1 that it keeps, so that it is no other's twin. */
     flame(tail, head, wide, own, { hot = 1, green = false } = {}) {
       if (nf >= FLAMES) return;
@@ -217,9 +285,10 @@ export function createBlasts(random = Math.random) {
       puffs.mesh.visible = until > now;
       beams.g.instanceCount = nb; beams.mesh.visible = nb > 0; if (nb) for (const k in beams.a) beams.a[k].needsUpdate = true;
       flames.g.instanceCount = nf; flames.mesh.visible = nf > 0; if (nf) for (const k in flames.a) flames.a[k].needsUpdate = true;
-      nb = nf = 0;
+      pyres.g.instanceCount = np; pyres.mesh.visible = np > 0; if (np) for (const k in pyres.a) pyres.a[k].needsUpdate = true;
+      nb = nf = np = 0;
     },
     clear() { puffs.a.born.array.fill(-99); dirty = true; until = 0; },
-    dispose() { uniforms.noise.value.dispose(); for (const p of [puffs, beams, sparks, flames]) { p.g.dispose(); p.mesh.material.dispose(); } group.removeFromParent(); },
+    dispose() { uniforms.noise.value.dispose(); uniforms.body.value.dispose(); for (const p of [puffs, beams, sparks, flames, pyres]) { p.g.dispose(); p.mesh.material.dispose(); } group.removeFromParent(); },
   };
 }

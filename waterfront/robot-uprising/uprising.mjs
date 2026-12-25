@@ -21,7 +21,8 @@ export const TUNE = Object.freeze({
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
   shootFrom: 7, shootTo: 34, shooters: 5, restMin: 2.6, restMax: 6.5, // from how far, how many at once, the pause until the next time
   bolt: 21, boltLife: 2.4, burn: 5, // a bolt's speed (m/s), how long it flies, and what it does to the player's health
-  chain: 3.4, chainAfter: .09, chainDamage: 3.4, // a robot that blows up hurts those this near (m) a moment later
+  near: 3.4, shove: 6,          // a robot that blows up pushes those this near (m) away, at up to so many m/s; it never hurts them (owner, 2026-12-25)
+  burns: 6,                     // s that a robot on fire burns on after its last hit
   down: 5, gather: 1.1,         // a beaten robot lies in parts; the last `gather` s they fly together, and it is a person again
   spare: 25,                    // and stays one for so long
   health: 100, heal: 9, healAfter: 3.5,
@@ -55,7 +56,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
 
 export function createUprising(seed = 7) {
-  return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], fuses: [], spared: new Map(),
+  return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
     // (waves.mjs: how many more people may turn; how many did, and how many robots were left behind, since it last looked; the wave's strength)
     taking: Infinity, takes: 0, strays: 0, grade: null, events: [] };
 }
@@ -93,14 +94,14 @@ export function lower(s) { s.spread = false; }
 /** It is over: everyone turns back. */
 export function calm(s) {
   if (!s.on) return;
-  s.on = false; s.wave = 0; s.bolts.length = s.fuses.length = 0;
+  s.on = false; s.wave = 0; s.bolts.length = 0;
 }
 
 function take(s, p, ground) {
   const run = next(s);
   const r = {
     id: p.id, src: p, x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z, 0), heading: p.heading ?? 0, v: 0, vx: 0, vz: 0,
-    phase: 'turn', t: 0, morph: 0, hp: s.grade?.hp ?? TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: Math.min(1, (run < .22 ? 1 : .15 + .6 * next(s)) + (s.grade?.pace ?? 0)), lane: (next(s) - .5) * 2, hits: 0, lost: 0, torn: 0, drop: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
+    phase: 'turn', t: 0, morph: 0, hp: s.grade?.hp ?? TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: Math.min(1, (run < .22 ? 1 : .15 + .6 * next(s)) + (s.grade?.pace ?? 0)), lane: (next(s) - .5) * 2, hits: 0, lost: 0, torn: 0, fire: 0, lit: -99, drop: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
   };
   // What the crowd's own drawing needs of the person: their looks, and none of what they were doing.
   r.body = { ...p, chat: false, tote: false, lookOut: false, mode: 'walk', phase: undefined, activity: undefined, state: undefined, dodge: null, attention: null, hailSince: undefined, hailActive: false, hailTick: undefined,
@@ -122,17 +123,17 @@ function crumble(s, r, vx, vz, how) {
   if (how === 'calm') { s.events.push({ type: 'broke', robot: r, vx, vz, how }); return; }
   s.broken++;
   s.events.push({ type: 'broke', robot: r, vx, vz, how });
-  let n = 0;
   for (const o of s.robots.values()) {
     if (o === r || o.phase === 'down' || o.phase === 'back' || o.phase === 'home' || o.morph < 1) continue;
-    const dx = o.x - r.x, dz = o.z - r.z, d = Math.hypot(dx, dz);
-    if (d < TUNE.chain) s.fuses.push({ id: o.id, in: TUNE.chainAfter * (1 + n++ * .7), damage: TUNE.chainDamage * (1.15 - .5 * d / TUNE.chain), x: dx / (d || 1), z: dz / (d || 1) });
+    const dx = o.x - r.x, dz = o.z - r.z, d = Math.hypot(dx, dz), k = TUNE.shove * (1 - d / TUNE.near) / (d || 1);
+    if (d < TUNE.near) { o.vx += dx * k; o.vz += dz * k; o.phase = 'stagger'; o.t = 0; }
   }
 }
-/** A bullet's hit at the point `at` (none: its chest). It takes a part off, or breaks the robot: then it returns true. */
-export function hit(s, r, damage, push = { x: 0, z: 0 }, at = null) {
+/** A bullet's hit at the point `at` (none: its chest). It takes a part off, or breaks the robot: then it returns true. burn: 0..1, how much of the robot it sets on fire. */
+export function hit(s, r, damage, push = { x: 0, z: 0 }, at = null, burn = 0) {
   if (!s.robots.has(r.id) || r.phase === 'down') return false;
   r.hp -= damage; r.hits++;
+  if (burn && r.morph >= .55) { r.fire = Math.min(1, r.fire + burn); r.lit = s.t; }
   if (r.hp <= 0) { crumble(s, r, push.x, push.z, 'shot'); return true; }
   r.vx += push.x; r.vz += push.z;
   // (only metal comes off: one still turning is half a person)
@@ -184,10 +185,6 @@ export function step(s, dt, ctx) {
   const { player, car, ground, solid } = ctx;
   if (s.px !== undefined && Math.hypot(player.x - s.px, player.z - s.pz) < 2) { s.pvx = ease(s.pvx ?? 0, (player.x - s.px) / dt, 8, dt); s.pvz = ease(s.pvz ?? 0, (player.z - s.pz) / dt, 8, dt); }
   s.px = player.x; s.pz = player.z;
-  if (s.on) for (let i = s.fuses.length - 1; i >= 0; i--) {
-    const f = s.fuses[i]; if ((f.in -= dt) > 0) continue;
-    s.fuses.splice(i, 1); const r = s.robots.get(f.id); if (r) hit(s, r, f.damage, { x: f.x * 5, z: f.z * 5 });
-  }
   if (s.bolts.length) fly(s, dt, ctx);
   if (s.on && !s.spread && !s.robots.size) { calm(s); return; }
   if (s.on) {
@@ -210,6 +207,8 @@ export function step(s, dt, ctx) {
   for (const r of all) {
     r.t += dt;
     r.drop = ease(r.drop, (r.lost & LEGS) === LEGS ? TUNE.low : 0, 9, dt);
+    // (its fire lasts, then dies down; nobody who is a person burns)
+    if (r.fire && (r.phase === 'down' || r.phase === 'back' || r.phase === 'home')) r.fire = r.phase === 'down' ? 0 : Math.max(0, r.fire - dt * 3); else if (r.fire && s.t - r.lit > TUNE.burns) r.fire = Math.max(0, r.fire - dt * .6);
     const dx = player.x - r.x, dz = player.z - r.z, d = Math.hypot(dx, dz) || 1e-6;
     if (d > (r.raid ? TUNE.behind : TUNE.forget)) { if (r.raid ? !r.gone : r.phase !== 'down' && r.phase !== 'back' && r.phase !== 'home') s.strays++; s.robots.delete(r.id); if (r.raid) s.events.push({ type: 'swept', robot: r }); continue; }
     if (r.raid && r.gone) { if (r.t > TUNE.swept) { s.robots.delete(r.id); s.events.push({ type: 'swept', robot: r }); } continue; }
@@ -231,7 +230,7 @@ export function step(s, dt, ctx) {
       if (r.lost && !r.mending) { r.mending = true; r.t = 0; s.events.push({ type: 'mend', robot: r, seconds: TUNE.mend }); }
       if (r.mending) { if (r.t < TUNE.mend) { r.v = 0; continue; } r.mending = false; r.lost = 0; r.torn = 0; s.events.push({ type: 'whole', robot: r }); }
       r.morph = Math.max(0, r.morph - dt / TUNE.back);
-      if (!r.morph) { r.phase = 'home'; r.t = 0; r.hp = TUNE.hp; }
+      if (!r.morph) { r.phase = 'home'; r.t = 0; r.fire = 0; r.hp = TUNE.hp; }
     } else if (r.phase === 'home') {
       // Back to the person's own line; they are there when the two meet.
       if (s.on && s.spread && s.taking > 0 && !(s.spared.get(r.id) > s.t)) { r.phase = 'turn'; r.t = 0; s.takes++; s.taking--; continue; }

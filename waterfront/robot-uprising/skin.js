@@ -12,6 +12,7 @@ const VERTEX_HEAD = /* glsl */`
 varying vec3 vRobotRest;
 varying float vRobot;
 varying float vRobotBare;
+varying float vRobotBurn;
 bool robotLost(float lost, float bit) { return mod(floor(lost / bit + .01), 2.) > .5; }
 float robotChest(vec3 p) { return (1. - smoothstep(.115, .13, abs(p.x))) * smoothstep(1.13, 1.15, p.y) * (1. - smoothstep(1.39, 1.41, p.y)) * step(p.z, 0.); }
 float robotHash(vec3 p) { p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -31,6 +32,7 @@ const FRAGMENT_HEAD = /* glsl */`
 varying vec3 vRobotRest;
 varying float vRobot;
 varying float vRobotBare;
+varying float vRobotBurn;
 uniform float robotTime;
 float robotMetal = 0., robotRough = .4;
 vec3 robotGlow = vec3(0.);
@@ -72,6 +74,14 @@ if (vRobot > .001) {
   robotGlow = vec3(2.6, .75, .14) * front * (hot * hot + .03) + vec3(1.9, .12, .04) * seam * turned * (.03 + .4 * pow(.5 + .5 * sin(robotTime * 4. - rp.y * 5.), 10.)) * (1. - joint);
   // a core in the chest shows between the plates
   robotGlow += vec3(2.2, .22, .06) * turned * (1. - smoothstep(.018, .034, length(rp.xy - vec2(.0, 1.27)))) * step(rp.z, 0.);
+  if (vRobotBurn > .01) {
+    // (on fire: soot over the plates, and its light on them from below, never still)
+    float soot = smoothstep(.75, .15, robotHash(cell + 9.) * .5 + .5 * (.5 + .5 * sin(rp.x * 23. + 3. * sin(rp.y * 17. + rp.z * 11.))) + .55 - vRobotBurn * .7);
+    diffuseColor.rgb *= 1. - .82 * soot; robotRough = mix(robotRough, .85, soot * .7);
+    float lick = .5 + .5 * sin(rp.y * 14. - robotTime * 13. + 3. * sin(rp.x * 19. + robotTime * 5.) + rp.z * 9.);
+    robotGlow += vec3(1.5, .42, .07) * vRobotBurn * (.05 + .30 * lick * lick) * (1. - .5 * soot);
+    robotGlow *= mix(1., .45, vRobotBurn * seam);
+  }
   if (vRobotBare > .5) {
     float bare = (1. - smoothstep(.115, .13, side)) * smoothstep(1.13, 1.15, rp.y) * (1. - smoothstep(1.39, 1.41, rp.y)) * step(rp.z, 0.);
     float rim = bare * (1. - smoothstep(.0, .012, min(.125 - side, min(rp.y - 1.14, 1.40 - rp.y))));
@@ -103,11 +113,11 @@ if (robotGone > .5) {
 }
 `;
 
-function patch(shader, start, lost, limbs = '') {
+function patch(shader, start, lost, burn, limbs = '') {
   shader.uniforms.robotTime = robotTime;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\n' + VERTEX_HEAD)
-    .replace(/(#include <begin_vertex>|vec3 transformed = vatPosition;)/, `$1\nfloat robotGone = ${lost};\nvRobot = ${start};\nvRobotBare = robotLost(robotGone, 2.) ? 1. : 0.;\n${VERTEX_BODY}${limbs}`);
+    .replace(/(#include <begin_vertex>|vec3 transformed = vatPosition;)/, `$1\nfloat robotGone = ${lost};\nvRobot = ${start};\nvRobotBare = robotLost(robotGone, 2.) ? 1. : 0.;\nvRobotBurn = ${burn};\n${VERTEX_BODY}${limbs}`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\n' + FRAGMENT_HEAD)
     // (after every color the crowd's own shaders give: the palette, the dyes, the prints)
@@ -120,21 +130,21 @@ function patch(shader, start, lost, limbs = '') {
 /** The far crowd: its one material always knows both looks, so pulling the gun compiles nothing. */
 export function robotCrowd(material) {
   const own = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => { own.call(material, shader, renderer); patch(shader, 'vatLook.w - 2. * floor(vatLook.w * .5)', 'floor(vatLook.w * .5)', VERTEX_LOST); };
+  material.onBeforeCompile = (shader, renderer) => { own.call(material, shader, renderer); patch(shader, 'vatLook.w - 2. * floor(vatLook.w * .5)', 'floor(vatLook.w * .5)', '0.', VERTEX_LOST); };
   material.customProgramCacheKey = () => key + ':robot';
   return material;
 }
 
 /** A robot's own copy of a near body's material: the same pictures and clothes, and `robot` to run it. */
 export function robotMaterial(from) {
-  const m = from.clone(), own = from.onBeforeCompile, key = from.customProgramCacheKey(), robot = { value: 0 }, lost = { value: 0 };
+  const m = from.clone(), own = from.onBeforeCompile, key = from.customProgramCacheKey(), robot = { value: 0 }, lost = { value: 0 }, burn = { value: 0 };
   m.onBeforeCompile = (shader, renderer) => {
     own.call(from, shader, renderer);
-    shader.uniforms.robotTurn = robot; shader.uniforms.robotOff = lost;
-    shader.vertexShader = 'uniform float robotTurn;\nuniform float robotOff;\n' + shader.vertexShader;
-    patch(shader, 'robotTurn', 'robotOff');
+    shader.uniforms.robotTurn = robot; shader.uniforms.robotOff = lost; shader.uniforms.robotFire = burn;
+    shader.vertexShader = 'uniform float robotTurn;\nuniform float robotOff;\nuniform float robotFire;\n' + shader.vertexShader;
+    patch(shader, 'robotTurn', 'robotOff', 'robotFire');
   };
   m.customProgramCacheKey = () => key + ':robot';
-  m.userData = { robot, lost, from };
+  m.userData = { robot, lost, burn, from };
   return m;
 }

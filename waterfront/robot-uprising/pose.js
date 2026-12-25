@@ -130,7 +130,8 @@ function fist(poser, root, hand, s) {
 /** How a long gun is held. Metres and radians, in the frame of the sight (aiming) or of the chest (carrying). */
 export const HOLD = {
   palm: .026, curl: 1.22, curl2: 1.24, low: .034, lowLeft: .010, elbowLeft: -.35,
-  aim: { ahead: .32, out: .075, up: -.06, chest: -.55, lean: .12, head: .25 },
+  // (hollow: where the stock's end is pushed against the jacket, from the shoulder's joint in the chest's frame: right, up, back; then from there to the hand)
+  aim: { hollow: [-.05, -.01, -.06], ahead: .27, out: .05, up: -.06, chest: -.55, lean: .12, head: .25 },
   carry: { ahead: .396, out: 0, up: -.12, x: -.88, y: .3, z: .07, elbowOut: .2, elbowAhead: -.5 },
 };
 /** The right hand closed round a gun that hangs at the side: the arm keeps its own swing. Where the gun goes: the hand's bone, and the way the arm points in `out`. */
@@ -195,7 +196,8 @@ function longPose(poser, root, aim, kick, weight = 1) {
   poser.turn(b.head, wanted.copy(headNow).multiply(b.head.getWorldQuaternion(isNow).invert()));
   side.crossVectors(aim, up).normalize(); above.crossVectors(side, aim);
   poser.twist(b.head, side, (pitch * .8 - h.head) * weight);
-  spot.setFromMatrixPosition(b.upR.matrixWorld).addScaledVector(aim, h.ahead).addScaledVector(side, h.out).addScaledVector(above, h.up);
+  // (from the hollow of the shoulder, which goes with the chest, forward along the gun: the stock stays pushed against the jacket)
+  chestNow(b, isNow); spot.fromArray(h.hollow).applyQuaternion(isNow).add(a.setFromMatrixPosition(b.upR.matrixWorld)).addScaledVector(aim, h.ahead).addScaledVector(side, h.out).addScaledVector(above, h.up);
   reachTo(poser, b.upR, b.foreR, b.handR, spot, pole.copy(up).multiplyScalar(-1).addScaledVector(side, .55), weight);
   if (weight > .5) fist(poser, root, b.handR, 1);
   return b.handR;
