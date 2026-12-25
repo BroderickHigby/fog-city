@@ -31,6 +31,21 @@ async function place(s, { x, z, heading }, speed) {
   if (!await s.eval((at) => window.__waterfront.placeCar(at.x, at.z, at.heading, at.speed), { x, z, heading, speed })) throw new StepFailed('The game did not take the car to the counter', { x, z });
 }
 
+/** The own car in the street, seven metres behind the parked car nearest to the counters and one lane from the curb. */
+async function besideParked(s) {
+  const [{ x, z, bearing }] = CARTS;
+  await place(s, { x: x - Math.sin(bearing) * 9, z: z + Math.cos(bearing) * 9, heading: bearing }, 0);
+  let near = null;
+  for (let n = 0; !near && n < 12; n++) {
+    await s.pass(1);
+    near = await s.eval(({ x, z }) => window.__waterfront.vehiclesNear(x, z, 250).kerb.sort((a, b) => a.d - b.d)[0] ?? null, { x, z });
+  }
+  if (!near) throw new StepFailed('No parked car stands in 250 m of the counters');
+  const h = near.heading;
+  await place(s, { x: near.x - Math.cos(h) * 3.1 - Math.sin(h) * 7, z: near.z - Math.sin(h) * 3.1 + Math.cos(h) * 7, heading: h }, 0);
+  await s.pass(1.5);
+}
+
 /** Drive into the counter at `mph` and let go: how far it goes. */
 async function hit(s, cart, mph) {
   const v = mph / MPH, run = 6.5 + v * .12, tried = [];
@@ -79,6 +94,7 @@ export const scenario = {
       await s.quiet('moved', 5);
       await s.eval(() => document.getElementById('restart').click());
       await s.pass(2);
+      await besideParked(s);
       await getOut(s);
       const walk = await walkToParked(s);
       const into = await getIn(s, s.last.extra.foot.target.kind, { sim: 25 });
