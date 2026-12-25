@@ -2,7 +2,7 @@
 import * as T from 'three';
 import { loadAnimal } from './animal.js';
 import { createSerpent, SEA } from './serpent-brain.mjs';
-import { createSerpentBody } from './serpent-body.js';
+import { BIG, createSerpentBody } from './serpent-body.js';
 import model from './models/serpent.glb?url';
 import scales from './models/scales.webp?url';
 
@@ -49,7 +49,7 @@ export async function start(hands) {
       foam = 0.16;
       const q = body.pts[(foam * 1e4 + Math.floor(roarT * 7)) % 12 | 0];
       if (s.up > 0.05) puffs.add(s.x + (Math.floor(roarT * 13) % 7) - 3, 0.6, s.z + (Math.floor(roarT * 17) % 7) - 3, { r: 2.6, life: 1.2, tone: FOAM, vy: 1.5, alpha: 0.5 });
-      if (Math.abs(q.y) < 3) puffs.add(s.x + q.x, 0.5, s.z + q.z, { r: 2.4, life: 1, tone: FOAM, vy: 1, alpha: 0.45 });
+      if (Math.abs(q.y) < 3) puffs.add(s.x + q.x * BIG, 0.5, s.z + q.z * BIG, { r: 2.4, life: 1, tone: FOAM, vy: 1, alpha: 0.45 });
     }
     drip -= dt;
     if (drip <= 0 && s.up > 0.5) { drip = 0.22; body.mouth(mouth); puffs.add(mouth.x, mouth.y - 1, mouth.z, { r: 0.7, life: 1.3, tone: FOAM, vy: 0, fall: 9, alpha: 0.5 }); }
@@ -67,7 +67,7 @@ export async function start(hands) {
   return {
     frame, near: () => near, brain,
     info: () => ({ mode: s.mode, x: +s.x.toFixed(1), z: +s.z.toFixed(1), up: +s.up.toFixed(2), hits: s.hits, dodges: s.dodges, earned: Math.round(s.earned), strike: s.strike?.phase ?? null, near: +near.toFixed(1) }),
-    probe: () => ({ x: s.x + body.head.x * 0.5, y: Math.max(1, body.high() * 0.6), z: s.z + body.head.z * 0.5, r: Math.max(2, body.high() / 2), feet: [], flies: true }),
+    probe: () => ({ x: s.x + body.head.x * BIG * 0.5, y: Math.max(1, body.high() * 0.6), z: s.z + body.head.z * BIG * 0.5, r: Math.max(2, body.high() / 2), feet: [], flies: true }),
     show(on) { animal.root.visible = on; },
     dispose() { animal.dispose(); },
   };

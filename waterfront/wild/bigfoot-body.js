@@ -5,6 +5,8 @@ import { bend } from './animal.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (t) => t * t * (3 - 2 * t), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Where he sits on the car: over the ground under it, and behind its middle (m). */
+/** How many times his model's size he is (the model is 9 feet tall; here he is 12, to be seen from down the road). */
+export const BIG = 1.35;
 export const SEAT = Object.freeze({ up: 1.0, back: 1.15 });
 
 export function createBigfootBody(animal, floor) {
@@ -14,7 +16,7 @@ export function createBigfootBody(animal, floor) {
   for (const l of legs) animal.aimed('fore' + l.n, 0.02 * l.side, -1, -0.2);
   const hip = new T.Vector3(), ankle = new T.Vector3(), knee = new T.Vector3(), pole = new T.Vector3(), inv = new T.Quaternion();
   let phase = 0, y = null, look = 0, nod = 0, t = 0, ready = false, px = 0, pz = 0, sit = 0;
-  const spot = (s, l, lead, out) => { const fx = Math.sin(s.heading), fz = -Math.cos(s.heading); out.set(s.x + fx * lead - fz * l.side * 0.17, 0, s.z + fz * lead + fx * l.side * 0.17); out.y = floor(out.x, out.z); return out; };
+  const spot = (s, l, lead, out) => { const fx = Math.sin(s.heading), fz = -Math.cos(s.heading); out.set(s.x + fx * lead - fz * l.side * 0.17 * BIG, 0, s.z + fz * lead + fx * l.side * 0.17 * BIG); out.y = floor(out.x, out.z); return out; };
 
   /** car: { y, grounded } while he rides; p: whom he looks at; onStep(foot) as each foot comes down. */
   function frame(dt, s, { look: p = null, onStep = null } = {}) {
@@ -25,7 +27,7 @@ export function createBigfootBody(animal, floor) {
     const ride = s.mode === 'ride', run = clamp((s.speed - 2.5) / 7, 0, 1), v = s.speed, air = clamp(s.up * 1.5, 0, 1);
     sit += ((ride ? 1 : 0) - sit) * (1 - Math.exp(-dt * 12));
     // the stride: a big man's, longer with speed
-    const stride = 1.5 + 0.23 * v, rate = ride || v < 0.2 ? 0 : v / stride, share = 0.42 + 0.22 * run;
+    const stride = 1.5 * BIG + 0.23 * v, rate = ride || v < 0.2 ? 0 : v / stride, share = 0.42 + 0.22 * run;
     phase = (phase + rate * dt) % 1;
     legs.forEach((l, i) => {
       const ph = (phase + i * 0.5) % 1, up = rate > 0 && ph < share;
@@ -43,8 +45,8 @@ export function createBigfootBody(animal, floor) {
     });
     const want = floor(s.x, s.z); y += (want - y) * (1 - Math.exp(-dt * 14)); if (Math.abs(want - y) > 1.5) y = want;
     const fx = Math.sin(s.heading), fz = -Math.cos(s.heading), bob = rate > 0 ? Math.cos(phase * 4 * Math.PI + 0.8) * (0.03 + 0.05 * run) : Math.sin(t * 1.6) * 0.008;
-    root.rotation.set(0, -s.heading, 0, 'YXZ');
-    if (ride) root.position.set(s.x - fx * SEAT.back, (p?.y ?? y) + SEAT.up - 1.16 + Math.abs(Math.sin(t * 8)) * 0.06, s.z - fz * SEAT.back);
+    root.rotation.set(0, -s.heading, 0, 'YXZ'); root.scale.setScalar(BIG);
+    if (ride) root.position.set(s.x - fx * SEAT.back, (p?.y ?? y) + SEAT.up - 1.16 * BIG + Math.abs(Math.sin(t * 8)) * 0.06, s.z - fz * SEAT.back);
     else root.position.set(s.x, y + s.up - 0.07 - 0.07 * run + bob, s.z);
     const lean = -0.05 - 0.26 * run * (1 - sit) + 0.1 * air, sway = rate > 0 ? Math.sin(phase * 2 * Math.PI) : 0;
     animal.turn('hips', lean * 0.5, sway * 0.12, sway * 0.03);
@@ -65,7 +67,7 @@ export function createBigfootBody(animal, floor) {
       if (sit > 0.01) { ax += (l.side * 0.55 - ax) * sit; ay += (-0.15 + 0.45 * drum - ay) * sit; az += (-0.75 - az) * sit; bx += (l.side * -0.15 - bx) * sit; by += (0.1 + 0.8 * drum - by) * sit; bz += (-0.7 - bz) * sit; }
       animal.aim('arm' + l.n, ax, ay, az); animal.aim('fore' + l.n, bx, by, bz); animal.turn('hand' + l.n, 0, 0, 0);
       animal.joint('thigh' + l.n, hip);
-      ankle.copy(l.foot).sub(root.position).applyQuaternion(inv);
+      ankle.copy(l.foot).sub(root.position).applyQuaternion(inv).divideScalar(BIG);
       const kick = l.up ? Math.sin(Math.PI * clamp(l.k * 1.3, 0, 1)) * run : 0;
       ankle.y += sole; ankle.z += 0.3 * kick;
       if (s.up > 0) ankle.set(l.side * 0.2, sole + 0.32, l.side * 0.35);                 // (a jump: one knee up)

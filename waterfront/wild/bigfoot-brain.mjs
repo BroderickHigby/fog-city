@@ -61,7 +61,7 @@ export function createBigfoot(line, { seed = 9 } = {}) {
       if (!mine) vanish(); else if (d < BIG.stare || s.t > BIG.look) { enter('cross'); say('cross'); }
     } else if (s.mode === 'cross') {
       a = 4; b = -s.side * BIG.cross;
-      if (s.off * s.side <= -BIG.verge) { s.side = -s.side; enter('run'); }
+      if (!mine) vanish(); else if (s.off * s.side <= -BIG.verge) { s.side = -s.side; enter('run'); }
     } else if (s.mode === 'run') {
       // (he keeps a little ahead of the car, and lets it come nearer the longer it goes on)
       a = clamp((p?.speed ?? 0) + (along + BIG.lead * (1 - s.t / BIG.long)) * 0.7, 5, BIG.run); b = (s.side * BIG.verge - s.off) * 1.5;
@@ -90,6 +90,9 @@ export function createBigfoot(line, { seed = 9 } = {}) {
     const want = Math.hypot(vx, vz), dv = clamp(want - s.speed, -BIG.gain * dt, BIG.gain * dt);
     s.speed = Math.max(0, s.speed + dv);
     const k = want > 0.01 ? s.speed / want : 0;
+    // (never into a wall or the water: along the road then, or back to it, or not at all)
+    const free = (x, z) => !blocked(s.x + x * k * dt, s.z + z * k * dt), along = vx * q.dx + vz * q.dz, back = -Math.sign(s.off) * 5;
+    if (!free(vx, vz) && !blocked(s.x, s.z)) { if (free(q.dx * along, q.dz * along)) { vx = q.dx * along; vz = q.dz * along; } else if (free(-q.dz * back, q.dx * back)) { vx = -q.dz * back; vz = q.dx * back; } else vx = vz = s.speed = 0; }
     s.x += vx * k * dt; s.z += vz * k * dt;
     if (want > 0.5) { const h = Math.atan2(vx, -vz), t = Math.atan2(Math.sin(h - s.heading), Math.cos(h - s.heading)); s.heading += clamp(t, -9 * dt, 9 * dt); } else if (p) { const h = Math.atan2(p.x - s.x, -(p.z - s.z)), t = Math.atan2(Math.sin(h - s.heading), Math.cos(h - s.heading)); s.heading += clamp(t, -3 * dt, 3 * dt); }
     const n = line.nearest(s.x, s.z), c = line.at(n.s);

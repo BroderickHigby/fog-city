@@ -11,7 +11,7 @@ const own = '/opt/pw-browsers/chromium';
 const browser = await chromium.launch({ ...(existsSync(own) ? { executablePath: own } : {}), args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'] });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } }), errors = [];
 page.on('pageerror', (e) => { errors.push(String(e)); log('PAGE', String(e).slice(0, 300)); });
-page.on('console', (m) => { if (/\[wild\]|\[loops\]|shader|Shader/i.test(m.text())) log(m.type(), m.text().slice(0, 500)); });
+page.on('console', (m) => { if (process.env.ALL || /\[wild\]|\[loops\]|shader|Shader/i.test(m.text())) log(m.type(), m.text().slice(0, 500)); });
 await page.goto('http://127.0.0.1:' + (process.env.PORT ?? 4321) + '/waterfront/?' + new URLSearchParams({ perf: '1', mute: '1', quality, analytics: 'off', weather: 'clear', ...(play.stay ? {} : { wild: id }) }), { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => { const b = document.getElementById('drive'); return window.__waterfront?.info?.().mode === 'intro' && b && !b.disabled && b.getClientRects().length > 0; }, null, { timeout: 600_000 });
 log('menu');

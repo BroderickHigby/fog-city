@@ -27,18 +27,21 @@ export default async function evals({ out, page, tick, shot, log }) {
     const h = (a, b) => Math.atan2(b[0] - a[0], -(b[1] - a[1]));
     await page.evaluate(([x, z, a, s]) => window.__waterfront.placeCar(x, z, a, s), [...road[0], h(road[0], road[1]), 0]);
     let waited = 0;
-    for (; waited < 120 && !(await probe(id)).p; waited += DT) await tick(DT);
+    for (; waited < 40; waited += DT) { const at = await probe(id); if (at.p) break; if (Math.round(waited / DT) % 75 === 0) log(id, 'waits', JSON.stringify(at)); await tick(DT); }
     log(id, 'came after ' + waited.toFixed(1) + ' s');
-    if (waited >= 120) { r['found within 2 minutes'] = { pass: false }; continue; }
+    if (waited >= 40) { r['found within 2 minutes'] = { pass: false }; continue; }
     await page.evaluate(([x, z, a, s]) => window.__waterfront.placeCar(x, z, a, s), [...road[0], h(road[0], road[1]), v]);
-    let seen = 0, first = null, t = 0, next = 1, walls = 0, worst = 0, sunk = 0, keys = new Set(), modes = [], pics = 0;
+    let seen = 0, first = null, t = 0, next = 1, walls = 0, still = 0, worst = 0, sunk = 0, keys = new Set(), modes = [], pics = 0;
     const hold = async (k, on) => { if (on === keys.has(k)) return; if (on) { keys.add(k); await page.keyboard.down(k); } else { keys.delete(k); await page.keyboard.up(k); } };
     for (; t < 60 && next < road.length; t += DT) {
       const { car, p } = await probe(id);
       if (p.seen) { seen += DT; first ??= t; }
-      if (p.wall) walls++;
+      if (p.wall) { walls++; if (walls % 10 === 1) log(id, 'IN A WALL', JSON.stringify({ mode: p.mode, x: p.x, z: p.z })); }
       for (const f of p.feet) if (f.down) { worst = Math.max(worst, f.over); sunk = Math.min(sunk, f.over); }
       if (modes.at(-1) !== p.mode) { modes.push(p.mode); log(id, t.toFixed(1), p.mode, JSON.stringify({ away: +p.away.toFixed(0), seen: p.seen, near: p.near, v: +car.v.toFixed(1) })); }
+      // (thrown over and lying there: the drive past is finished)
+      still = Math.abs(car.v) < 1 ? still + DT : 0;
+      if (still > 4 && seen > 0) break;
       while (next < road.length && Math.hypot(road[next][0] - car.x, road[next][1] - car.z) < 14) next++;
       if (next >= road.length) break;
       const off = h([car.x, car.z], road[next]) - car.h, turn = Math.atan2(Math.sin(off), Math.cos(off));

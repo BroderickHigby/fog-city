@@ -41,3 +41,15 @@ test('where there is no room he keeps to the road, and he jumps over whoever sta
   const { kinds } = drive({ seconds: 40, near: (x, z) => [{ x: 160, z: -8.5, r: 0.4 }, { x: 160, z: 8.5, r: 0.4 }, { x: 175, z: -8.5, r: 0.4 }, { x: 175, z: 8.5, r: 0.4 }] });
   assert.ok(kinds.includes('hop'));
 });
+test('he never stands in a wall, wherever it is, and a mission sends him away in the middle of the road', () => {
+  const hut = (x, z) => Math.abs(z) > 6 && Math.floor(x / 9) % 3 === 0;
+  const it = createBigfoot(line);
+  let inside = 0;
+  for (let i = 0, x = 60; i < 60 * 60; i++) { x += 14 * DT; const p = { x, z: 0, y: 0, heading: Math.PI / 2, speed: 14, car: true, free: true }; it.step(DT, p, { blocked: hut }); if (it.state.mode !== 'away' && hut(it.state.x, it.state.z)) inside++; }
+  assert.equal(inside, 0);
+  const b = createBigfoot(line), p = { x: 100, z: 0, y: 0, heading: Math.PI / 2, speed: 14, car: true, free: true };
+  for (let i = 0; i < 60 * 30 && b.state.mode !== 'cross'; i++) { p.x += 14 * DT; b.step(DT, p); }
+  assert.equal(b.state.mode, 'cross');
+  p.free = false; b.step(DT, p);
+  assert.equal(b.state.mode, 'vanish');
+});

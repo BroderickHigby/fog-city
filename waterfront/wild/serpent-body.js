@@ -5,8 +5,9 @@ import { SEA } from './serpent-brain.mjs';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), ease = (t) => t * t * (3 - 2 * t);
 const N = 16;
-/** How high it holds its head over the water (m), and how thick its neck is there. */
-const HIGH = 42, LOW = -7;
+/** How many times its model's size it is, and how high it holds its head over the water (m, before that). */
+export const BIG = 1.7;
+const HIGH = 34, LOW = -7;
 
 export function createSerpentBody(animal, floor) {
   const { root, at, bones } = animal, link = at.get('s2').distanceTo(at.get('s1'));
@@ -21,15 +22,15 @@ export function createSerpentBody(animal, floor) {
    */
   function frame(dt, s, { look: p = null, roar = 0 } = {}) {
     clock += dt;
-    root.position.set(s.x, 0, s.z);
+    root.position.set(s.x, 0, s.z); root.scale.setScalar(BIG);
     const rise = ease(clamp(s.up, 0, 1)), k = s.strike;
     // where the head wants to be: high over the surf, swaying; drawn back before a strike; on the sand after it
-    const tx = p ? p.x - s.x : 40, tz = p ? p.z - s.z : 0, n = Math.hypot(tx, tz) || 1, fx = tx / n, fz = tz / n;
+    const tx = p ? (p.x - s.x) / BIG : 40, tz = p ? (p.z - s.z) / BIG : 0, n = Math.hypot(tx, tz) || 1, fx = tx / n, fz = tz / n;
     coil += ((k?.phase === 'coil' || s.wind > 0 ? 1 : 0) - coil) * (1 - Math.exp(-dt * 4));
     const lean = 11 - 15 * coil;
     want.set(fx * lean + Math.sin(clock * 0.7) * 1.6, LOW + (HIGH - LOW) * rise + Math.sin(clock * 1.1) * 0.9 * rise - 3 * coil, fz * lean + Math.cos(clock * 0.6) * 2);
     let quick = 2.6;
-    if (k && k.phase !== 'coil') { want.set(k.x - s.x - fx * 5, floor(k.x, k.z) + 2.6, k.z - s.z - fz * 5); quick = k.phase === 'down' ? 9 : 14; }
+    if (k && k.phase !== 'coil') { want.set((k.x - s.x) / BIG - fx * 5, floor(k.x, k.z) / BIG + 2.6, (k.z - s.z) / BIG - fz * 5); quick = k.phase === 'down' ? 9 : 14; }
     if (!ready) { head.copy(want); ready = true; }
     head.lerp(want, 1 - Math.exp(-dt * quick));
     // the neck: up out of the water in a swan's bend, over to the head
@@ -64,7 +65,7 @@ export function createSerpentBody(animal, floor) {
       b.position.copy(pts[j]); b.quaternion.setFromRotationMatrix(m.makeBasis(side, up, back));
     }
     // the head looks at the player
-    look.set(p ? p.x - s.x - head.x : fx * 40, p ? p.y + 1 - head.y : 0, p ? p.z - s.z - head.z : fz * 40).normalize();
+    look.set(p ? tx - head.x : fx * 40, p ? (p.y + 1) / BIG - head.y : 0, p ? tz - head.z : fz * 40).normalize();
     if (k && k.phase !== 'coil') look.set(fx, k.phase === 'down' ? -0.9 : -0.12, fz).normalize();
     if (rise < 0.9) look.y = look.y * rise + 0.25 * (1 - rise);
     face.lerp(look, 1 - Math.exp(-dt * (k ? 12 : 3.5))).normalize();
@@ -74,5 +75,5 @@ export function createSerpentBody(animal, floor) {
     bones.get('jaw').quaternion.setFromAxisAngle(side.set(1, 0, 0), (1 - clamp(jaw, 0, 1.15)) * 0.4);
     root.updateMatrixWorld(true);
   }
-  return { frame, /** Its mouth, in the game's frame. */ mouth: (out) => out.copy(head).addScaledVector(face, 6).add(root.position), head, pts, high: () => head.y, SEA };
+  return { frame, /** Its mouth, in the game's frame. */ mouth: (out) => out.copy(head).addScaledVector(face, 6).multiplyScalar(BIG).add(root.position), head, pts, high: () => head.y * BIG, SEA };
 }
