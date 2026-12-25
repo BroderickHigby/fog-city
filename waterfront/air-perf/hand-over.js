@@ -40,14 +40,20 @@ export function takeOver(model, leave) {
 }
 
 /**
- * For bodies that come one by one and have a simpler version (people, cars): must that one be drawn as well? Ask in each
- * frame that shows the body `root`. True from the first time on, until two pictures had all of the body.
+ * For bodies that come one by one and have a simpler version (people, cars, trees): must that one be drawn as well? Ask in each
+ * frame that shows the body, with everything it is made of. True from the first time on, until two pictures had all of the
+ * body. `again` is called then: a part that does not sort its bodies in every frame does it once more.
  */
-export function createStandIns() {
+export function createStandIns(again = () => {}) {
   const whole = new WeakSet(), coming = new WeakSet();
-  return (root) => {
-    if (whole.has(root)) return false;
-    if (!coming.has(root)) { coming.add(root); whenDrawn([root], () => whole.add(root)); }
-    return !whole.has(root);
+  return (body, ...rest) => {
+    if (whole.has(body)) return false;
+    if (!coming.has(body)) {
+      let asked = false;
+      coming.add(body);
+      whenDrawn([body, ...rest], () => { whole.add(body); if (asked) again(); });
+      asked = true;
+    }
+    return !whole.has(body);
   };
 }

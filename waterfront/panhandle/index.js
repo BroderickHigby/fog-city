@@ -8,6 +8,7 @@
 import * as T from 'three';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { createStandIns } from '../air-perf/hand-over.js';
 import { usedAt } from '../load-time/used-at.mjs';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { cullInstances, passCullFor } from '../../src/render/pass-cull.ts';
@@ -361,6 +362,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
   // a small tint change for each tree: a little warmer or cooler, a little lighter or darker
   const tint = new T.Color();
   const crownTint = (seed) => { const a = ((seed * 7919) % 1000) / 1000, b = ((seed * 104729) % 1000) / 1000, l = 0.9 + 0.18 * b; return tint.setRGB(l * (0.94 + 0.12 * a), l, l * (1.04 - 0.1 * a)); };
+  const standsIn = createStandIns(() => { lastEye = null; });
   function bucketTrees(eye) {
     if (!treeSet) return;
     for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { l.bark.count = 0; l.leaves.count = 0; if (l.leaves2) l.leaves2.count = 0; }
@@ -376,18 +378,30 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
       const card = level === 2 && v.card?.ready() && usesCard(eye.y, y, h, Math.hypot(x - eye.x, z - eye.z));
       if (level === 2 && !card) { if (treeSet.far) farTree(t, y); seen[2]++; continue; }
       const k = h / v.height, w = k * crown;
-      q.setFromAxisAngle(yAxis, (seed % 628) / 100);
-      mtx.compose(pos.set(x, y - 0.15, z), q, scl.set(w, k, w));
-      if (card) { v.cardMesh.setColorAt(v.cardMesh.count, crownTint(seed)); v.cardMesh.setMatrixAt(v.cardMesh.count++, mtx); seen[2]++; continue; }
-      const m = v.mesh[level];
-      m.bark.setMatrixAt(m.bark.count, mtx); m.leaves.setMatrixAt(m.leaves.count, mtx);
-      m.leaves.setColorAt(m.leaves.count, crownTint(seed));
-      m.bark.count++; m.leaves.count++; seen[level]++;
-      if (m.leaves2 && d < FILL_M) {
-        q.setFromAxisAngle(yAxis, (seed % 628) / 100 + 1.9);
-        mtx.compose(pos.set(x, y - 0.15 - h * 0.05, z), q, scl.set(w * 0.84, k * 0.92, w * 0.84));
-        m.leaves2.setColorAt(m.leaves2.count, crownTint(seed)); m.leaves2.setMatrixAt(m.leaves2.count++, mtx);
+      const stand = () => mtx.compose(pos.set(x, y - 0.15, z), q.setFromAxisAngle(yAxis, (seed % 628) / 100), scl.set(w, k, w));
+      seen[level]++;
+      // (a model that was never on the screen has the next simpler one under it, until it was drawn: air-perf/hand-over.js)
+      let form = level;
+      for (; form < 2; form++) {
+        const m = v.mesh[form];
+        stand();
+        m.bark.setMatrixAt(m.bark.count, mtx); m.leaves.setMatrixAt(m.leaves.count, mtx);
+        m.leaves.setColorAt(m.leaves.count, crownTint(seed));
+        m.bark.count++; m.leaves.count++;
+        if (m.leaves2 && d < FILL_M) {
+          q.setFromAxisAngle(yAxis, (seed % 628) / 100 + 1.9);
+          mtx.compose(pos.set(x, y - 0.15 - h * 0.05, z), q, scl.set(w * 0.84, k * 0.92, w * 0.84));
+          m.leaves2.setColorAt(m.leaves2.count, crownTint(seed)); m.leaves2.setMatrixAt(m.leaves2.count++, mtx);
+        }
+        if (!standsIn(m.bark, m.leaves)) break;
       }
+      if (form < 2) continue;
+      if (v.card?.ready()) {
+        stand();
+        v.cardMesh.setColorAt(v.cardMesh.count, crownTint(seed)); v.cardMesh.setMatrixAt(v.cardMesh.count++, mtx);
+        if (!standsIn(v.cardMesh)) continue;
+      }
+      if (treeSet.far) farTree(t, y);
     }
     for (const variants of treeSet.sets) for (const v of variants) if (v.mesh) for (const l of v.mesh) { for (const m of [l.bark, l.leaves, l.leaves2]) if (m) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; } }
     for (const variants of treeSet.sets) for (const v of variants) if (v.cardMesh) { const m = v.cardMesh; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.visible = m.count > 0; }

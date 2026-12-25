@@ -82,6 +82,12 @@ test('landmarks seen from far come right after the menu; small local models wait
   for (const e of Object.values(policy.places)) assert.ok(e.r >= 400 && e.r <= 1500 && e.p.length > 0);
 });
 
+test('every line of the list of places has its file', () => {
+  // (twelve signs were made again as .webp, their lines still said .jpg: they came after the whole city)
+  const there = (key) => [key, 'public/' + key].some((file) => existsSync(new URL('../../' + file, import.meta.url)));
+  assert.deepEqual(Object.keys({ ...policy.places, ...policy.seen }).filter((key) => !there(key)), [], 'run scripts/qa/waterfront/load-policy.mjs --add --write');
+});
+
 test('quality levels: the flag, then the saved choice, else High', () => {
   assert.deepEqual(LEVELS, ['low', 'medium', 'high']);
   assert.equal(qualityLevel('?quality=low'), 'low');

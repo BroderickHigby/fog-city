@@ -51,7 +51,7 @@ const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
 const TREE_RADIUS = 900, TREE_STEP = 150;
 // The camera moves so far (m), or turns so far (the cosine), before the pieces are chosen again. Behind the loading poster
 // they are chosen from the very place where the game opens: else some come a moment after the poster went.
-const REFRESH = { m: 10, cos: .985 }, REFRESH_SETTLING = { m: .5, cos: .9999 };
+const REFRESH_M = 10, REFRESH = { m: REFRESH_M, cos: .985 }, REFRESH_SETTLING = { m: .5, cos: .9999 };
 // (the shade a car throws on the road fades out with the traffic's: traffic-view.js)
 const SHADE_M = 65, SHADE_MAX = 80;
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);

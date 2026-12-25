@@ -161,7 +161,7 @@ function waitTurn(url, kind) {
     const h = { key, kind, place: placesFor(key), release(near, first) {
       log.released++;
       let end;
-      street.track(new Promise((r) => { end = r; }), first); // (counted from now on: the next one looks for room before this one is asked for)
+      street.track(new Promise((r) => { end = r; }), first, key); // (counted from now on: the next one looks for room before this one is asked for)
       release({ near, first, until: (p) => { p.then(end, end); return p; } });
     } };
     held.push(h);
@@ -207,7 +207,7 @@ if (ON || LEARN) {
     };
     if (kind === 'start') return go();
     // Held files go through the queue: the near street's, then nearest first.
-    // (a file of the near street counts until all of it is here: stats().firstLeft)
+    // (a file of the near street counts until all of it is here: stats().firstFlying)
     return waitTurn(url, kind).then((turn) => turn.until(whole(go(turn))));
   };
   // Several parts of the game ask for the same crowd body at once: one download each (shared-fetch.mjs).
@@ -321,6 +321,7 @@ function tagGltf(gltf, url) {
 }
 
 const MAPS = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'displacementMap', 'specularMap'];
+const WIDE_M = 100;
 /** learn mode: where each tagged URL is used in the scene: points on a 50 m grid and the largest size. */
 function learn(scene) {
   const out = {};
@@ -343,6 +344,16 @@ function learn(scene) {
     }
     if (!keys.size || !o.geometry) return;
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    // (a long pier or a wall round a block: its middle says little, so its own corners do)
+    const corners = o.geometry.attributes.position;
+    if (!o.isInstancedMesh && !o.isBatchedMesh && o.geometry.boundingBox.getSize(s).length() > WIDE_M && corners) {
+      const size = Math.max(s.x, s.y, s.z);
+      for (let i = 0, step = Math.ceil(corners.count / 5000); i < corners.count; i += step) {
+        c.fromBufferAttribute(corners, i).applyMatrix4(o.matrixWorld);
+        for (const k of keys) add(k, c.x, c.z, size);
+      }
+      return;
+    }
     const count = o.isInstancedMesh ? o.count : 1;
     const step = Math.max(1, Math.floor(count / 400));
     for (let i = 0; i < count; i += step) {
@@ -378,7 +389,12 @@ export const smallWallsFirst = () => small.has(SMALL_WAITS.facades);
 /** The one call from main.js: the viewer for district loading, the quality level's settings. */
 export function trackLoads({ scene, camera, renderer }) {
   tracked = { scene, camera, renderer };
-  viewer = () => camera.position;
+  // (near-first.mjs inPicture: what stands behind the player is not waited for)
+  viewer = () => {
+    const { x, y, z } = camera.position, e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements;
+    const over = Math.hypot(e[8], e[10]); // (the camera looks along its own -z)
+    return { x, y, z, dx: -e[8] / over, dz: -e[10] / over, side: over > .5 ? 1 / p[0] : Infinity };
+  };
   if (ON && playable) setWarmTarget(tracked);
   // The built copy does not read every shader's compile log on its first use (three's debug check: it
   // makes each program's compile synchronous). ?shaderErrors=1 turns the check back on.
@@ -393,7 +409,7 @@ if (typeof window !== 'undefined') {
     pending: () => held.length + inflight,
     held: () => held.map(({ key, kind }) => ({ key, kind })),
     stalled: () => [...stalled],
-    stats: () => ({ ...log, held: held.length, inflight, firstLeft: street.flying, restLeft: street.rest, nearFirst: !street.open, playable }),
+    stats: () => ({ ...log, held: held.length, inflight, firstLeft: street.left, firstFlying: street.flying, restLeft: street.rest, nearFirst: !street.open, playable }),
     learn: () => (tracked ? learn(tracked.scene) : null),
     // diagnosis: what the camera sees at a screen point (-1..1): object names and materials, nearest first
     pick: (nx, ny) => {

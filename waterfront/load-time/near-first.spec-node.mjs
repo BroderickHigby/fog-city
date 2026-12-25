@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { readFileSync } from 'node:fs';
-import { FIRST_M, NEAR_ALONE_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst } from './near-first.mjs';
+import { FIRST_M, NEAR_ALONE_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture } from './near-first.mjs';
 import { distanceTo, makeClassifier } from './policy.mjs';
 import { usedAt } from './used-at.mjs';
 import { OPENING } from './opening-plan.mjs';
@@ -135,6 +135,30 @@ test('the rest of the city goes a few files at a time, and not beside a file of 
   assert.equal(street.room, false);
   clock.ms += NEAR_STUCK_MS + 1;
   assert.equal(street.room, true);
+});
+
+test('what stands behind the player goes first too, but the picture does not wait for it', () => {
+  // (he looks north, -z; the picture is as wide as it is far away: 45 degrees to each side)
+  const v = { x: 0, y: 4, z: 0, dx: 0, dz: -1, side: 1 };
+  for (const [at, seen] of [[[0, -200], true], [[190, -200], true], [[320, -200], false], [[0, 200], false], [[40, 30], true]]) assert.equal(inPicture(at, v), seen, String(at));
+  assert.equal(inPicture([0, 200], { ...v, side: Infinity }), true, 'straight down there is no way ahead');
+  let at = v;
+  const { street } = bench(), here = createNearFirst({ policy, rules, viewer: () => at }), never = () => new Promise(() => {});
+  assert.equal(street.left, 0);
+  const files = { ahead: [[0, -300]], behind: [[0, 300]], both: [[0, 300], [0, -300]], tooFar: [[0, 300], [0, -FIRST_M - 1]] };
+  for (const [name, places] of Object.entries(files)) usedAt([`models/street/test-${name}.glb`], places);
+  usedAt(['models/street/test-small.glb'], [[0, -300]], { reach: 100 }); // (drawn within 100 m)
+  usedAt(['models/vegetation/test-many.glb'], 120); // (thousands, the nearest 120 m away: they may be anywhere)
+  for (const [key, left] of [['models/street/test-ahead.glb', 1], ['models/street/test-behind.glb', 1], ['models/street/test-both.glb', 2], ['models/street/test-tooFar.glb', 2],
+    ['models/street/test-small.glb', 2], ['models/vegetation/test-many.glb', 3], ['models/street/nobody-told.glb', 4]]) {
+    here.track(never(), true, key);
+    assert.equal(here.left, left, key);
+  }
+  assert.equal(here.flying, 7, 'the rest of the city waits for all of them');
+  at = { ...v, dz: 1 }; // (he turns around)
+  assert.equal(here.left, 5);
+  at = null;
+  assert.equal(here.left, 7, 'no camera yet');
 });
 
 test('the picture waits for the files that are still on the line', async () => {

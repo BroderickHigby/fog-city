@@ -253,7 +253,7 @@ async function main() {
   const list = (name, or = '') => (process.env[name] ?? or).split(',').filter((id) => id && id !== '0'), menu = process.env.MENU === '1';
   /** The places that open one after the other, each in an empty browser. Without any: the opening race, `courses` and a jump. */
   const places = [...list('VIEW').map((view) => ({ name: 'chosen-' + view, address: `?view=${view}&enter=driver` })),
-    ...list('START').map((start) => ({ name: (menu ? 'menu-' : 'start-') + start, start, address: menu ? `?start=${start}` : '' }))];
+    ...list('START').map((start) => ({ name: (menu ? 'menu-' : 'start-') + start, start, address: menu ? `?start=${start}&opening=1` : '' }))];
   const [width, height] = (process.env.SIZE ?? '960x600').split('x').map(Number), courses = places.length ? [] : list('COURSE', 'wharf');
   const server = await serveDir(dist, 0, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/, ...(process.env.LINE ? { line: createLine({ mbps: Number(process.env.LINE) }) } : {}) });
   const jump = !places.length && process.env.JUMP !== '0', visits = places.length ? 0 : Number(process.env.VISITS ?? 1), software = !process.env.CHANNEL, lateMs = Number(process.env.LATE_S ?? 12) * 1000;

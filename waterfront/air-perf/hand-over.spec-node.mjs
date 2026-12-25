@@ -44,3 +44,22 @@ test('the simpler body of a person is drawn until the better one was drawn whole
   phase.leftOut = undefined;
   assert.equal(createStandIns()(body), false); // (nothing leaves things out: the better one is there at once)
 });
+
+test('trees that change to a better model keep the simpler one until bark and leaves were both drawn', (t) => {
+  const before = phase.leftOut; phase.leftOut = createLeftOut(); t.after(() => { phase.leftOut = before; });
+  let sorted = 0;
+  const standsIn = createStandIns(() => sorted++), bark = model(), leaves = model();
+  new T.Scene().add(bark, leaves);
+  const frame = (late) => {
+    const both = standsIn(bark, leaves);
+    for (const [part, isLate] of [[bark.children[0], false], [leaves.children[0], late]]) { phase.leftOut.asked(part); if (isLate) phase.leftOut.add(part); }
+    phase.leftOut.picture();
+    return both;
+  };
+  assert.deepEqual([frame(true), frame(true), frame(false)], [true, true, true]);
+  assert.equal(sorted, 1); // (told once: the trees are sorted again, and the simpler ones go)
+  assert.deepEqual([frame(false), sorted], [false, 1]);
+  phase.leftOut = undefined;
+  assert.equal(createStandIns(() => sorted++)(model()), false);
+  assert.equal(sorted, 1); // (it was there at once: nothing to sort again)
+});

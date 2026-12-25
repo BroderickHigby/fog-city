@@ -10,7 +10,8 @@
 // quality, with smaller pictures), unless the eye looks steeply down on it. Every
 // level is one instanced draw per species and variant, culled per instance and per pass
 // (src/render/pass-cull.ts); trees cast shadows inside NEAR_M. The instances are rebucketed when the
-// eye moves 8 m or a second passes. The dense groves get companion trees beside their samples
+// eye moves 8 m or a second passes, or when a level was drawn for the first time: until then its trees stand in the
+// next simpler form as well (air-perf/hand-over.js), so a grove is never gone for a moment. The dense groves get companion trees beside their samples
 // (ggp-ground/grove-infill.json, baked off the paths and drives). The Concourse pollards (the bowl)
 // and the Conservatory palms are drawn by their own modules.
 import * as T from 'three';
@@ -22,6 +23,7 @@ import infill from '../ggp-ground/grove-infill.json' with { type: 'json' };
 import { groveSpread, plantPark } from '../ggp-ground/tree-plan.mjs';
 import { treeClear } from '../ggp-ground/site.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { createStandIns } from '../air-perf/hand-over.js';
 import { usedAt } from '../load-time/used-at.mjs';
 import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { eucalyptus } from '../panhandle/eucalyptus.mjs';
@@ -112,6 +114,7 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
   }
   const info = { trees: trees.length, levels: [0, 0, 0, 0, 0], loaded: false };
   let models = null, far = null, lastEye = null, lastAt = 0;
+  const standsIn = createStandIns(() => { lastEye = null; });
   // Heights are kept, and one in eight is read again at each sort: tiles that load later correct the ground.
   let sorts = 0;
   trees.forEach((t, i) => { t.slot = i; });
@@ -228,16 +231,28 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
           const ta = ((t.seed * 7919) % 1000) / 1000, tl = 0.9 + 0.18 * (((t.seed * 104729) % 1000) / 1000);
           c.setRGB(tl * (0.94 + 0.12 * ta), tl, tl * (1.04 - 0.1 * ta)).toArray(tints, t.slot * 3); // a small tint change for each tree
         }
-        mtx.fromArray(poses, at); c.fromArray(tints, t.slot * 3);
-        if (card) { const m = variant.cardMesh; m.setColorAt(m.count, c); m.setMatrixAt(m.count++, mtx); counts[level]++; carded++; continue; }
-        const m = variant.levels[level];
-        m.leaves.setColorAt(m.leaves.count, c); if (m.fill) m.fill.setColorAt(m.fill.count, c);
-        m.bark.setMatrixAt(m.bark.count++, mtx); m.leaves.setMatrixAt(m.leaves.count++, mtx);
-        if (m.fill && d < FILL_M) {
-          q.setFromAxisAngle(yAxis, (t.seed % 628) / 100 + 1.9);
-          mtx.compose(pos.set(t.x, y - 0.15 - t.height * 0.05, t.z), q, scl.set(w * 0.84, k * 0.92, w * 0.84));
-          m.fill.setMatrixAt(m.fill.count++, mtx);
+        c.fromArray(tints, t.slot * 3);
+        if (card) carded++;
+        // (a model that was never on the screen has the next simpler one under it, until it was drawn: air-perf/hand-over.js)
+        let form = card ? 3 : level;
+        for (; form < 3; form++) {
+          const m = variant.levels[form];
+          mtx.fromArray(poses, at);
+          m.leaves.setColorAt(m.leaves.count, c); if (m.fill) m.fill.setColorAt(m.fill.count, c);
+          m.bark.setMatrixAt(m.bark.count++, mtx); m.leaves.setMatrixAt(m.leaves.count++, mtx);
+          if (m.fill && d < FILL_M) {
+            q.setFromAxisAngle(yAxis, (t.seed % 628) / 100 + 1.9);
+            mtx.compose(pos.set(t.x, y - 0.15 - t.height * 0.05, t.z), q, scl.set(w * 0.84, k * 0.92, w * 0.84));
+            m.fill.setMatrixAt(m.fill.count++, mtx);
+          }
+          if (!standsIn(m.bark, m.leaves)) break;
         }
+        if (form === 3 && variant.card?.ready()) {
+          const m = variant.cardMesh;
+          mtx.fromArray(poses, at);
+          m.setColorAt(m.count, c); m.setMatrixAt(m.count++, mtx);
+          if (standsIn(m)) farTree(t, y, d);
+        } else if (form === 3) farTree(t, y, d);
         counts[level]++;
       }
     }
