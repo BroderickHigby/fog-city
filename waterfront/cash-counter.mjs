@@ -13,8 +13,10 @@ export const CASH_CSS = `
 #earnings{display:inline-block;transform-origin:left center}
 @keyframes cash-up{0%{transform:scale(1)}25%{transform:scale(1.35);color:#7dffb0}100%{transform:scale(1)}}
 @keyframes cash-down{0%{transform:scale(1)}25%{transform:scale(1.2);color:#ff6a57}100%{transform:scale(1)}}
+@keyframes cash-aside{0%,60%{opacity:0}100%{opacity:1}}
 #earnings.up{animation:cash-up 1s ease-out}#earnings.down{animation:cash-down 1s ease-out}
-@media (prefers-reduced-motion:reduce){#earnings{animation:none!important}}`;
+#earnings:is(.up,.down)~*{animation:cash-aside 1s ease-out}
+@media (prefers-reduced-motion:reduce){#earnings,#earnings~*{animation:none!important}}`;
 
 /** node: the number's element; text(cents): its words. Returns paint(cents, seconds): call it often, it writes only a change. */
 export function createCashCounter(node, text) {
