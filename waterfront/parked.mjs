@@ -17,9 +17,9 @@ import { makePath, pathPoint } from '../src/sim/roads.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
-import { DOOR_FRONTS } from './interiors/door-fronts.mjs';
 import { keepOutLookup } from './street-life/keep-out.mjs';
 import { sharedRoadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
+import { DOOR_FRONTS } from './interiors/door-fronts.mjs';
 
 const atDoor = keepOutLookup(DOOR_FRONTS); // (the street in front of a door the player can walk through)
 
@@ -95,14 +95,14 @@ export function createParked(world, roads, route, parking) {
         const y = meshGroundHeight(world, x, z),
           state = makeCar(x, z, heading, y);
         const v = { id, model, mass: model.mass, home: state, state, seed: h, awake: false };
-        const blocked = vehicleCircles(v).some(
+        const blocked = atDoor(state) || vehicleCircles(v).some(
           (c) =>
             circleBlockedBand(world, c.x, c.z, c.r + 0.12, y + 0.3, y + 1.5) ||
             propsNear(world, c.x, c.z, c.r + 0.6).some(
               (o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + 0.1,
             ),
         );
-        if (!blocked && !atDoor(state)) cars.push(v);
+        if (!blocked) cars.push(v);
       }
     }
   }
