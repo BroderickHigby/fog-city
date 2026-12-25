@@ -1,9 +1,12 @@
+import { createSongGap } from './bay-fm/song-gap.mjs';
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
 import { nativeMusic, startFirstTrack } from './bay-fm/first-track.mjs';
 import { songFromMemory } from './bay-fm/memory-song.mjs';
 import { joinInProgress } from './bay-fm/live.mjs';
+import { firstSong } from './bay-fm/first-song.mjs';
+import { MUSIC_LEVEL, LINE_DUCK } from './mix.mjs';
 import { watchPlayer } from './phone-race/radio-watch.mjs';
 import { loadSignals } from './load-time/signals.mjs';
 import guideScript from './bay-fm/guide-lines.json';
@@ -31,22 +34,23 @@ import lastSun from './assets/radio/suno/last-patch-of-sun.mp3?url';
 import thereYouAre from './assets/radio/suno/there-you-are.mp3?url';
 
 // Keep the release playlist explicit. Only the current song is assigned to the player.
+// (the third value, where there is one, brings the song to the loudness of the others, -17.2 LUFS)
 const broadcasts = [
-  ['All I Want Is Tonight · Broderick Higby', tonight],
+  ['All I Want Is Tonight · Broderick Higby', tonight, .76],
   ['Every Light Turned Green · Bay FM', everyLight],
   ['Dream Killer · ATNY', dreamKiller],
   ['Dancing All Night · ATNY', dancingAllNight],
   ['Real Friends · ATNY', realFriends],
   ['Take the Long Way Down Geary · Bay FM', geary],
   ['Feel The Boom · ATNY', feelTheBoom],
-  ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk],
+  ['Love is the Funk · reiswerk feat. Duco', loveIsTheFunk, 1.15],
   ['Just Not The Same · ATNY', justNotTheSame],
   ['Me vs Suno · BEXMAXX', meVsSuno],
   ['Last Patch of Sun · Bay FM', lastSun],
   ['Lost in the Music · ATNY', lostInTheMusic],
   ['Ficus · Claho', ficus],
   ['Come On Now · ATNY', comeOnNow],
-  ['Foolish Game · Attic Ella feat. snowflake', foolishGame],
+  ['Foolish Game · Attic Ella feat. snowflake', foolishGame, .88],
   ['SHOW ME · ATNY', showMe],
   ['There You Are · Bay FM', thereYouAre],
   ['Born a Long Time Ago · AI Daily Song', bornALongTimeAgo],
@@ -139,16 +143,34 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   const native = new Audio();
   let player = native; // (on a website in Safari the first song has a player of its own, bay-fm/memory-song.mjs)
   const gain = context.createGain();
-  gain.gain.value = .55;
+  gain.gain.value = MUSIC_LEVEL;
   context.createMediaElementSource(native).connect(gain);
-  gain.connect(bus);
+  // (a line from Dax or the street: the music steps back, on a gain of its own; `trim` brings the song on air to the others' level)
+  const step = context.createGain(), trim = context.createGain();
+  let stepped = false;
+  function duck(on) {
+    if (stepped === Boolean(on)) return;
+    stepped = Boolean(on);
+    step.gain.cancelScheduledValues(context.currentTime);
+    step.gain.setTargetAtTime(on ? LINE_DUCK : 1, context.currentTime, on ? .04 : .25);
+  }
+  /** The music gives way for a moment (NOS): `depth` 0..1. */
+  function dip(depth = .5, seconds = .22) {
+    if (stepped) return;
+    const at = context.currentTime;
+    step.gain.cancelScheduledValues(at);
+    step.gain.setTargetAtTime(1 - depth, at, .015);
+    step.gain.setTargetAtTime(1, at + seconds, .22);
+  }
   native.preload = 'none';
   // (In the apps the song's file is on the device already. ?memorySong=0: Safari's own player loads all of it at the press.)
   const memorySong = /^http/.test(location.protocol) && new URLSearchParams(location.search).get('memorySong') !== '0';
   // A muted link overrides the saved station for this launch only.
   let enabled = !startMuted && remembered('bayFmOn', musicByDefault);
-  let index = 0, hostOn = remembered('bayFmVoice', true), blocked = false;
-  // Every new game starts with the opener. Next and ended still advance the live session.
+  let index = firstSong(broadcasts.map(([title]) => title)), hostOn = remembered('bayFmVoice', true), blocked = false;
+  gain.connect(step).connect(trim).connect(bus);
+  trim.gain.value = broadcasts[index][2] ?? 1;
+  // Every new game starts with another song (owner, 2026-12-24). Next and ended still advance the live session.
   // The built-in voice only for testing (?robotVoice=1); Chrome loads its voice list on the first request.
   const robot = robotVoiceOn();
   if (robot) try { globalThis.speechSynthesis?.getVoices(); } catch { /* The built-in voice is optional. */ }
@@ -169,6 +191,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     report();
   }
   let cancelStream = null, playing = false;
+  const songGap = createSongGap(() => performance.now() / 1000);
   const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:playing && !player.paused, elapsed:player.currentTime, ...host.status() });
   const report = () => onChange(status());
   // Cancelling a queued start must silence the preview without changing the
@@ -223,6 +246,8 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     player = native;
     playing = false;
     index = (index + 1) % broadcasts.length;
+    songGap.restart();
+    trim.gain.value = broadcasts[index][2] ?? 1;
     player.src = broadcasts[index][1];
     blocked = false;
     report();
@@ -274,7 +299,8 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   setInterval(() => look(performance.now(), enabled && !held && !blocked && !document.hidden && !native.paused && native.readyState >= 2), 1000);
   report();
   play();
-  // Use playback, not the saved station switch. A blocked or stalled song leaves the car alone.
-  const audible = () => (enabled && playing && !player.paused) || host.audible();
-  return { hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
+  // Use playback, not the saved station switch. A blocked song leaves the car alone, and so does one that
+  // stalls; the short silence before a song and between two songs still counts as music.
+  const audible = () => songGap.heard({ on: enabled && !held, playing: playing && !player.paused, blocked }) || host.audible();
+  return { duck, dip, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
 }

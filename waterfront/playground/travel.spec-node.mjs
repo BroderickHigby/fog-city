@@ -1,49 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardAllowed, jumpRefusal, jumpTarget, startRefusal } from './travel.mjs';
+import { cardAllowed, createGone, fareLeads, GONE_M, jumpTarget, OFFER, offersAt } from './travel.mjs';
+import { RULES } from './kinds/index.mjs';
 
-const wp = { x: 100, z: -50, id: null, name: 'Bay Street' };
-const free = { mode: 'driver', waypoint: wp };
-
-test('in free roam with a waypoint the jump goes', () => {
-  assert.equal(jumpRefusal(free), null);
-});
-
-test('a race, a challenge run or a paid fare cannot be won by jumping', () => {
-  assert.equal(jumpRefusal({ ...free, raceBusy: true }), 'Not during a race');
-  assert.equal(jumpRefusal({ ...free, runLive: true }), 'Not during a challenge run');
-  assert.equal(jumpRefusal({ ...free, fare: { phase: 'pickup' } }), 'Finish the fare first');
-  assert.equal(jumpRefusal({ ...free, fare: { phase: 'drop', tripId: 1 } }), 'Finish the fare first');
-});
-
-test('a paid or expired fare left in place blocks nothing', () => {
-  assert.equal(jumpRefusal({ ...free, fare: { phase: 'complete', settled: true } }), null);
-  assert.equal(jumpRefusal({ ...free, fare: { phase: 'expired' } }), null);
-});
-
-test('no waypoint, or not at the wheel (start screen, Ride Along), says what to do', () => {
-  assert.equal(jumpRefusal({ ...free, waypoint: null }), 'Set a waypoint first');
-  assert.equal(jumpRefusal({ ...free, mode: 'intro' }), 'Take the wheel first');
-  assert.equal(jumpRefusal({ ...free, mode: 'tour' }), 'Take the wheel first');
-  assert.equal(jumpRefusal({ ...free, walking: { x: 1, z: 2 } }), 'Get back in the cab first');
-  assert.equal(jumpRefusal({ ...free, riding: 'tram' }), 'Get off the tram first');
-  assert.equal(jumpRefusal({ ...free, riding: 'car' }), 'Get back in the cab first');
+test('the newest choice leads: a fare taken after the point does, the one that was on board when it was set does not', () => {
+  assert.equal(fareLeads(null), false);
+  assert.equal(fareLeads({ phase: 'pickup', tripId: 7 }), true);
+  assert.equal(fareLeads({ phase: 'drop', tripId: 7 }, 7), false);
+  assert.equal(fareLeads({ phase: 'pickup', tripId: 8 }, 7), true);
+  // (a paid or expired fare left in place leads nobody)
+  assert.equal(fareLeads({ phase: 'complete', tripId: 7 }), false);
+  assert.equal(fareLeads({ phase: 'expired', tripId: 7 }), false);
 });
 
 test('an activity is joined on its own start line; a plain waypoint on its street', () => {
+  const wp = { x: 100, z: -50, id: null, name: 'Bay Street' };
   assert.deepEqual(jumpTarget(wp, null), { x: 100, z: -50 });
   assert.deepEqual(jumpTarget({ ...wp, id: 'jump-1' }, { start: { x: 5, z: 6, heading: 1.2 } }), { x: 5, z: 6, heading: 1.2 });
 });
 
+test('a marker offers its challenge to a car that comes slowly, and the line goes when it drives past', () => {
+  /** A drive past the marker at `speed` [m/s]: the way [m] on which the line stood. */
+  const past = (speed, more = {}) => { let up = false, stood = 0; for (let x = -60; x < 60; x += 0.5) { up = offersAt({ d: Math.abs(x), speed, up, ...more }, RULES); if (up) stood += 0.5; } return { stood, up }; };
+  assert.equal(past(16).stood, 0, 'at 36 mph it never comes up');
+  const slow = past(8);
+  assert.ok(slow.stood >= RULES.markerReach && slow.stood <= RULES.markerReach + OFFER.goneM + 1, slow.stood + ' m'); assert.equal(slow.up, false);
+  // (it came up slowly, and the car sets off again: it goes all the same)
+  assert.equal(offersAt({ d: OFFER.goneM - 1, speed: 20, up: true }, RULES), true); assert.equal(offersAt({ d: OFFER.goneM + 1, speed: 20, up: true }, RULES), false);
+  // in the quiet minute after a game only what the player came for
+  assert.equal(past(8, { rest: true }).stood, 0, 'passing by');
+  assert.ok(past(8, { rest: true, mine: true }).stood > 0, 'their own point on the map');
+  assert.equal(offersAt({ d: 3, speed: 0, rest: true }, RULES), true, 'they stopped at it');
+});
 
-test('a marker shows its card in free roam, and again after a paid or expired fare', () => {
+test('driving away ends a run; a detour round a block does not, and a new place to go to begins anew', () => {
+  const gone = createGone(), door = { x: 0, z: 0 };
+  for (let x = 300; x > 0; x -= 5) assert.equal(gone({ x, z: 0 }, door), false, 'on the way to it');
+  for (let x = 0; x < GONE_M - 10; x += 5) assert.equal(gone({ x, z: 0 }, door), false, x + ' m past it');
+  assert.equal(gone({ x: GONE_M + 1, z: 0 }, door), true);
+  assert.equal(gone({ x: GONE_M + 1, z: 0 }, { x: 900, z: 900 }), false, 'the next door');
+  assert.equal(gone({ x: GONE_M + 1, z: 0 }, null), false, 'nowhere to go: a jump in the air');
+  // (the point ahead on a course runs along with the car)
+  const on = createGone(); for (let x = 0; x < 3000; x += 10) assert.equal(on({ x, z: 0 }, { x: x + 45, z: 0 }), false);
+  // (it starts far away: the first place it is seen from counts, not the way there)
+  const far = createGone(); assert.equal(far({ x: 5000, z: 0 }, door), false); assert.equal(far({ x: 5000 + GONE_M + 1, z: 0 }, door), true);
+});
+
+test('a marker offers its challenge in free roam, and again after a paid or expired fare', () => {
   const g = { car: { x: 0, z: 0 }, mode: 'driver' };
   assert.equal(cardAllowed(g), true);
   assert.equal(cardAllowed({ ...g, fare: { phase: 'complete', settled: true } }), true);
   assert.equal(cardAllowed({ ...g, fare: { phase: 'expired' } }), true);
 });
 
-test('no card during a fare under way, a race, a menu, or away from the wheel', () => {
+test('no offer during a fare under way, a race, a menu, or away from the wheel', () => {
   const g = { car: { x: 0, z: 0 }, mode: 'driver' };
   assert.equal(cardAllowed({ ...g, fare: { phase: 'pickup' } }), false);
   assert.equal(cardAllowed({ ...g, fare: { phase: 'drop' } }), false);
@@ -51,13 +61,4 @@ test('no card during a fare under way, a race, a menu, or away from the wheel', 
   assert.equal(cardAllowed({ ...g, menuOpen: true }), false);
   assert.equal(cardAllowed({ ...g, mode: 'tour' }), false);
   assert.equal(cardAllowed({ ...g, car: null }), false);
-});
-
-test('the map\'s "Start now" is refused where "Jump there" is, with no waypoint needed', () => {
-  assert.equal(startRefusal({ mode: 'driver' }), null);
-  assert.equal(startRefusal({ mode: 'intro' }), 'Take the wheel first');
-  assert.equal(startRefusal({ mode: 'driver', fare: { phase: 'drop' } }), 'Finish the fare first');
-  assert.equal(startRefusal({ mode: 'driver', raceBusy: true }), 'Not during a race');
-  assert.equal(startRefusal({ mode: 'driver', runLive: true }), 'Not during a challenge run');
-  assert.equal(startRefusal({ mode: 'driver', fare: { phase: 'complete' } }), null);
 });

@@ -82,7 +82,7 @@ export const RULES = Object.freeze({
   // takes a part of the roll (`slap`), and slides; below `still` m/s it stands up. Straight into something it does not roll: its tail
   // comes up with `tail` rad/s, and it leaves the road by half as much. Back on its wheels the engine has `power` of its strength for
   // `weak` s: he who brakes for a square corner is quicker than he who lets the barrier stop him.
-  crash: Object.freeze({ from: 16, keep: .45, up: 1.7, more: .15, most: 4, off: .09, slap: .6, tail: 1.5, still: 1.5, weak: 1.8, power: .45 }),
+  crash: Object.freeze({ from: 16, keep: .45, up: 1.7, more: .15, most: 4, off: .09, slap: .6, tail: 1.5, still: 1.5, weak: 2.4, power: .4 }),
   // Where the sim's car finds no way out (the inside of a corner in its side, or a rail on one side and a car on the other) it stands
   // still at once. Here it goes on: it loses `drop` of its speed in each tick, moves over to the middle by `over` metres, and its nose
   // follows the street, `turn` radians a tick. `bend`: radians, a corner that is near; `lost`: m/s, more than any touch takes; `heard`:
@@ -342,7 +342,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const contacts = [], obstacles = [];
     if (tick >= grace) for (const it of rivals) if (Math.abs(it.d.car.x - car.x) < 14 && Math.abs(it.d.car.z - car.z) < 14 && !(it.d.grace > 0)) obstacles.push(...daxCircles(it.d, it.key));
     const before = car, next = stepCarBody({ world, car, input: { throttle: input.throttle, brake: input.brake, steer: input.steer, actions: 0 }, obstacles, contacts, suspension: springs,
-      limits: carLimits(car, springs, PAVED.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: PAVED, tireHeight: curb, dt: DT, player: true });
+      limits: carLimits(car, springs, PAVED.wheels, 0, { manual: true, tune: stepped.tune }), roadFeel: PAVED, tireHeight: curb, dt: DT, player: true, wild: false });
     car = next.car;
     touch = { before, car, contacts, obstacles, prevSusp: springs, susp: springs };
     const hardest = Math.max(0, ...contacts.map((k) => k.speed)), ahead = Math.abs(wrap(before.heading - route.at(near.s).heading)) < .6;

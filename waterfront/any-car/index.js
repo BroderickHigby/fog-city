@@ -10,6 +10,7 @@ import { relens } from '../taxi-lighting/lens.js';
 import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
+import { thrownHeight } from '../cab-shadow.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
 import { onTouch, withKey } from '../key-names.mjs';
@@ -59,6 +60,8 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
       paints.push(o.material);
     }
   });
+  body.userData.wreckage = { model: root, wheels: wheels.filter(Boolean), doors: [] }; // (wrecks/index.js)
+  body.userData.paintColor = () => (paints[0] ? '#' + paints[0].color.getHexString() : undefined);
   const shade = skyShadeOn ? skyShadeQuad(model.bodyWidthM, model.lengthM) : null;
   if (shade) {
     shade.position.y = .015;
@@ -97,7 +100,12 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
         }
       }
       placeVehicle(chassis, body, c, susp, vehicleSurface);
-      if (shade) shade.visible = c.grounded !== false;
+      if (shade) {
+        const up = thrownHeight(susp);
+        shade.visible = c.grounded !== false;
+        shade.material.opacity = 1 / (1 + .55 * up);
+        shade.material.userData.lift.value = up;
+      }
     },
     dispose() { scene.remove(chassis); },
   };
@@ -169,7 +177,7 @@ export function createPrompt(container) {
     hide() { el.hidden = true; },
     /** The first time on foot. Once per browser (and once per page when storage is blocked). */
     hint() {
-      if (hintShown || onTouch()) return false;
+      if (hintShown || onTouch() || !el.hidden) return false; // (the prompt names the same button: one at a time)
       hintShown = true;
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
@@ -181,27 +189,6 @@ export function createPrompt(container) {
       return true;
     },
   };
-}
-
-/** The streetcar's foot gong: two struck partials. */
-let bellContext = null;
-export function ringBell(volume = 0.32) {
-  try {
-    bellContext ??= new (globalThis.AudioContext ?? globalThis.webkitAudioContext)();
-    const ctx = bellContext, now = ctx.currentTime;
-    if (ctx.state === 'suspended') ctx.resume();
-    for (const [f, g, d] of [[1046, 1, 1.4], [2517, 0.42, 0.7], [1569, 0.3, 1]]) {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      gain.gain.setValueAtTime(volume * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + d);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + d + 0.05);
-    }
-    return true;
-  } catch { return false; }
 }
 
 /**

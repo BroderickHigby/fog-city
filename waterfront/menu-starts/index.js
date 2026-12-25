@@ -20,10 +20,13 @@ export const startPick = pickStart(params, () => openingStartFor(params, { stora
 
 const doc = globalThis.document;
 const view = doc?.getElementById('loading-view');
+/** The address of the poster, or null: it covers a jump on the city map too (../playground/hop.js). */
+export let startPicture = null;
 if (view) {
   // (phones take the smaller copy; index.html's first script has set the same one before the first paint)
   const screen = globalThis.screen, src = POSTER[posterSize(Math.min(screen?.width ?? 0, screen?.height ?? 0))];
   if (view.src !== src) view.src = src;
+  startPicture = src;
 }
 if (view && startPick) {
   if (startPick.opening) doc.getElementById('intro')?.classList.add('grid-start');

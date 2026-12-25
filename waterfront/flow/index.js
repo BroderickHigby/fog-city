@@ -10,9 +10,11 @@
 // This file joins them to the game: one cheap pass per drawn frame (the traffic near the car into a few
 // reused objects, the rules, the card), and on the rare frame where something happens the wallet, the
 // `flow` event and a note. The sounds of a chain are loop-sounds/'s (it reads chain()).
+// At the wheel it says a move's name and its points, never how a move is done or what a chain is (issue 489): that stands on
+// the page.
 import { count, money } from '../loops/ui.js';
-import { MOVES, tipsFor } from './chain.mjs';
-import { createFlow, stepFlow, FLOW } from './flow.mjs';
+import { tipsFor } from './chain.mjs';
+import { createFlow, stepFlow } from './flow.mjs';
 import { createRecord, RECORD } from './record.mjs';
 import { createStreetIndex } from './street.mjs';
 import { createFlowView, VIEW } from './view.js';
@@ -61,13 +63,8 @@ export function attachFlow(ctx) {
   function happen(h) {
     if (h.kind === 'move') {
       lastMove = h.label;
-      // (the first time: the name stays readable, with one line on how it is done)
-      const firstOfType = record.show(h.type), firstLabel = record.show(h.type + h.tier);
-      view.move(h.label, h.gain, h.stepped, firstLabel, firstOfType ? MOVES[h.type].how : '');
-      // (the one explainer, at a chain that starts in a calm moment: hud-notes gives explainers minutes apart)
-      if (h.started && (ctx.notes.mayIntroduce?.() ?? true) && record.show('chain')) {
-        ctx.notes.note({ title: 'Chain moves for tips', line: 'It banks when the bar runs out. A crash loses it.', kind: 'flow', tone: 'gold', glyph: '×2', priority: 1, key: 'flow-how', ms: 5200, intro: true });
-      }
+      // (a phone shows a move's name the first time only)
+      view.move(h.label, h.gain, h.stepped, record.show(h.type + h.tier));
     } else if (h.kind === 'bank') {
       const r = h.result, was = record.bank(r);
       ended = { kind: 'bank', why: h.why, points: r.points, cents: r.cents, moves: r.moves, chain: r.chain, best: was.best };
@@ -86,11 +83,8 @@ export function attachFlow(ctx) {
       lostToBump = h.why === 'bump';
       if (!lostToBump) view.message('bust', 'Chain lost', count(h.points) + ' pts gone');
     } else if (h.kind === 'off') {
-      const seconds = Math.round(FLOW.off / 60);
-      view.message('off', 'Watch out for people', (lostToBump ? 'Chain lost. ' : '') + 'Flow is off for ' + seconds + ' s', VIEW.off);
+      view.message('off', 'Watch out for people', lostToBump ? 'Chain lost' : '', VIEW.off);
       lostToBump = false;
-    } else if (h.kind === 'street' && (ctx.notes.mayIntroduce?.() ?? true) && record.show('street')) {
-      ctx.notes.note({ title: 'Moves count on the street', line: 'Sidewalks, lawns and plazas are for people.', kind: 'flow', tone: 'gold', glyph: '×', priority: 1, key: 'flow-street', ms: 5200, intro: true });
     }
   }
 
@@ -114,9 +108,9 @@ export function attachFlow(ctx) {
     const tick = g.simTick ?? simTick;
     const ticks = lastTick === null ? 0 : Math.max(0, Math.min(600, tick - lastTick));
     lastTick = tick; simTick = tick;
-    near = state.roam && !state.menu ? gather(g) : 0;
-    if (state.roam && g.car) onStreet = streets.on(g.car.x, g.car.z);
-    const out = stepFlow(flow, g.car, bodies, near, ticks, state.roam, state.menu, onStreet);
+    near = state.loose && !state.menu ? gather(g) : 0;
+    if (state.loose && g.car) onStreet = streets.on(g.car.x, g.car.z);
+    const out = stepFlow(flow, g.car, bodies, near, ticks, state.loose, state.menu, onStreet);
     for (let i = 0; i < out.length; i++) happen(out[i]);
     // (in a shift the fare combo's panel stands where this card is)
     if (state.shift) view.clear();

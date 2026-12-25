@@ -327,6 +327,8 @@ await build({
     transformIndexHtml: html => html.replace('<!-- local-photo-galleries -->', links.join('\n        ')),
   }, ...(process.env.FC_STEPS ? [stepMarks(root)] : [])], // (FC_STEPS=1: the time of each step of the start, for a test)
   build: {
+    // (the districts' fonts stay files: each loads only when its name shows)
+    assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022',
     // (FC_PROFILE_BUILD=1: readable function names for frame-time profiles, scripts/qa/waterfront/frame-test.mjs)
     ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),
@@ -351,6 +353,9 @@ await build({
 });
 const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
+// (the license texts of the districts' fonts go out with the fonts; the Menu links to them)
+await fs.mkdir(path.join(outDir, 'fonts/districts'), { recursive: true });
+await fs.copyFile(path.join(root, 'fonts/districts/LICENSES.txt'), path.join(outDir, 'fonts/districts/LICENSES.txt'));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 if (smallRace) {
   const race = path.join(outDir, 'race'), page = path.join(race, 'index.html'), canonical = /<link rel="canonical"[^>]*>/;

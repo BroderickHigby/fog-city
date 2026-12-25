@@ -112,7 +112,7 @@ export function paintAtlas(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapP
  * (the cab's street map). It yields between pieces; the context's transform is the identity at every yield.
  * Fills of one colour finish before their outlines start, so the picture is the one-piece paint's.
  */
-export function* paintAtlasSteps(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapPoint,radius:number,size:number,pixelRatio=1,heading=0,chunk=400):Generator<void,void,void> {
+export function* paintAtlasSteps(c:CanvasRenderingContext2D,atlas:MapAtlas,center:MapPoint,radius:number,size:number,pixelRatio=1,heading=0,chunk=400,names=true):Generator<void,void,void> {
   const scale=size/(2*radius),box:MapBounds=[center.x-radius*1.42,center.z-radius*1.42,center.x+radius*1.42,center.z+radius*1.42],features=atlas.query(box);
   const world=():void=>{c.save();c.translate(size/2,size/2);c.rotate(-heading);c.scale(scale,scale);c.translate(-center.x,-center.z);c.lineJoin="round";c.lineCap="round";};
   const step=Math.max(1,chunk);
@@ -152,7 +152,7 @@ export function* paintAtlasSteps(c:CanvasRenderingContext2D,atlas:MapAtlas,cente
     yield;
   }
   world();c.strokeStyle=MAP_COLORS.shore;c.lineWidth=1.2/scale;c.beginPath();for(const f of features)if(f.kind==="shore")line(c,f.points);c.stroke();c.restore();
-  if(typeof c.fillText!=="function")return;
+  if(!names||typeof c.fillText!=="function")return;
   yield;
   const font=():void=>{c.font=`600 ${10*pixelRatio}px system-ui`;c.textAlign="center";c.textBaseline="middle";c.lineWidth=3*pixelRatio;};
   font();

@@ -7,6 +7,7 @@ import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
 import { startAudioContext } from '../audio-start.mjs';
 import { createCabRadio } from '../radio.js';
+import { BUS_LEVEL, createLimiter } from '../mix.mjs';
 import { withKey } from '../key-names.mjs';
 
 const $ = id => document.getElementById(id);
@@ -45,14 +46,19 @@ document.documentElement.classList.remove('menu-coming');
 function openRadio(opening) {
   const audioContext = earlySound();
   const bus = audioContext.createGain();
-  bus.gain.value = isMuted() ? 0 : 0.48;
-  bus.connect(audioContext.destination);
+  bus.gain.value = isMuted() ? 0 : BUS_LEVEL;
+  // (a limiter last: a crash, NOS and a song at once stay clean)
+  const limiter = createLimiter(audioContext);
+  bus.connect(limiter.input);
+  limiter.output.connect(audioContext.destination);
   const voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
   const radio = createCabRadio(audioContext, bus, showRadio, line => {
-    // The line on air, as a caption: the place first, then what the host says.
+    // The line on air. A voice that is heard needs no words on the screen (owner, 2026-12-24: "way too much text"); with
+    // the sound off, or no recording, the caption says it: the place first, then what the host says.
     const caption = $('bayfm-line');
-    caption.hidden = !line;
-    $('caption-toggle').hidden = !line;
+    const heard = Boolean(line?.voiced) && !isMuted();
+    caption.dataset.air = heard ? '1' : '';
+    caption.hidden = $('caption-toggle').hidden = !line || heard;
     if (line) caption.replaceChildren(Object.assign(document.createElement('small'), {textContent: line.place ? 'BAY FM · '+line.place.toUpperCase() : 'BAY FM'}), line.text);
   }, () => isMuted(), voiceBudget, { musicByDefault: opening, startMuted: params.get('mute') === '1' });
   startAudioContext(audioContext);

@@ -468,6 +468,7 @@ export class FarLayer {
   private readonly failedIds = new Set<string>();
   private focusX = 0;
   private focusZ = 0;
+  private next: { x: number; z: number; radius: number } | null = null;
   private loaded = 0;
   private failed = 0;
   private triangles = 0;
@@ -535,8 +536,19 @@ export class FarLayer {
 
   private wanted(retain = false): FarCell[] {
     const budget = this.opts.budget;
-    return selectFarCells(this.cells, this.focusX, this.focusZ,
+    const near = selectFarCells(this.cells, this.focusX, this.focusZ,
       budget ? retain ? budget.retainRadius : budget.radius : Infinity, budget?.maxCells);
+    if (!budget || !this.next) return near;
+    const own = new Set(near.map(cell => cell.id));
+    return [...near, ...selectFarCells(this.cells, this.next.x, this.next.z, this.next.radius, budget.maxCells).filter(cell => !own.has(cell.id))];
+  }
+
+  /**
+   * A place that the viewer may go to at once (chosen on the map): where only a region of the skyline is held, the cells
+   * round it are loaded too, after the viewer's own, and stay until it is called off (null).
+   */
+  expect(place: { x: number; z: number; radius: number } | null): void {
+    this.next = place && Number.isFinite(place.x) && Number.isFinite(place.z) ? { ...place } : null;
   }
 
   /** Arrived cells being built, a step at a time. */
@@ -548,7 +560,7 @@ export class FarLayer {
     // waterfront's ready.js measures it): there the same share of the frame builds more.
     const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void } }).__fcAirPhase;
     const settling = airPhase?.settling === true;
-    const budget = settling ? 30 * (airPhase?.scale ?? 1) : 3 * (airPhase?.stretch ?? 1);
+    const budget = settling ? 30 * (airPhase?.scale ?? 1) : (this.next ? 6 : 3) * (airPhase?.stretch ?? 1);
     const t0 = performance.now();
     do {
       let done: boolean | undefined = true;

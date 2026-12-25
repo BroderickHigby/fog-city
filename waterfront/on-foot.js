@@ -4,7 +4,7 @@ import { PlayerBodies } from '../src/render/player-body.ts';
 import { CAR, carBox } from '../src/sim/car.ts';
 import { DT } from '../src/sim/contract.ts';
 import { FOOT, canEnterCar, exitSpot, makeFoot, stepFoot } from '../src/sim/foot.ts';
-import { HOLD, JUMP, TUMBLE, blockingBoxes, carry, climbTarget, findGrip, holdBreaks, holdPlace, idleMove, landing, losesFooting,
+import { HOLD, JUMP, TUMBLE, VAULT, blockingBoxes, carry, climbTarget, findGrip, holdBreaks, holdPlace, idleMove, landing, losesFooting,
   movePrompt, poseFor, startJump, takeoffSpeed, toLocal, toWorld, topHeightAt, vehicleMotion, vehicleTop,
   profileAt, vaultAt, vaultTarget, vaultTime } from './foot-moves/moves.mjs';
 import { resolveCircleAll } from '../src/sim/collide.ts';
@@ -37,6 +37,9 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
   // Beyond walking: the move (jump phases, a hold, a climb, a tumble), the vehicle stood on, the
   // vehicles near the walker this tick, and their previous poses and motions (for riding).
   let move = idleMove(), mount = null, hold = null, wantJump = false, wantGrab = false, near = [], lastVault = null;
+  // The tumble out of a moving car (waterfront/bail): it moves the walker and poses the body until the driver stands.
+  let rider = null;
+  function offRider() { const was = rider; rider = null; was?.off(); }
   // What is drawn: between the last two ticks (the screen's frames do not fall on them), with a curb or a step eased.
   let lift = 0, rise = 0, last = null, shown = null;
   const lastPose = new Map(), lastMotion = new Map(), tops = new Map();
@@ -84,7 +87,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       bodies = result;
       // Preserve an airborne stride or fall. On a planted stance query the same floor
       // as the simulation at each shoe instead of assuming the body root is a flat plane.
-      bodies.setSupportHeight((x,y,z)=>walker?.grounded && move.phase !== 'hold' && move.phase !== 'climb' ? floorUnder(x,z,Math.max(y,walker.y)) : undefined);
+      bodies.setSupportHeight((x,y,z)=>!rider && walker?.grounded && move.phase !== 'hold' && move.phase !== 'climb' ? floorUnder(x,z,Math.max(y,walker.y)) : undefined);
       scene.add(bodies.group);
     }).catch(error => console.warn('Walking avatar unavailable', error)).finally(() => { loading = false; });
   }
@@ -197,11 +200,19 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     // The body moves from where it was to the hanging place over the first moment (no pop).
     move = { phase: 'hold', t: 0, feet: grip.feet !== null, gripWorld: null, from: { x: walker.x, y: walker.y, z: walker.z } };
   }
-  function stepHold(vehicles) {
+  // Nobody hangs on a car against his will (the owner, 2026-12-25: "I got stuck", arms up beside a parked car with a
+  // controller, where only the jump button let go): the stick always frees him. Pulled back it lets go of any vehicle;
+  // beside one that stands still, any push does. `move.free`: the stick was at rest, or some time went by, since the hands took hold.
+  function wantsAway(input, v) {
+    const back = input.throttle < -.35, any = Math.abs(input.throttle) > .35 || Math.abs(input.steer) > .5;
+    if (!any || move.t > .5) move.free = true;
+    return move.free && (back || (any && !(v.speed > VAULT.moving)));
+  }
+  function stepHold(vehicles, input = { throttle: 0, steer: 0 }) {
     const v = vehicles.find(c => c.key === hold.key);
     if (!v) { hold = null; move = { phase: 'air', t: 0, air: 0.5 }; walker = { ...walker, grounded: false, vy: 0, speed: 0 }; return; }
     // (Space: climb up where it can, else let go; G still lets go, though no prompt names it)
-    const letGo = wantGrab || (wantJump && !hold.climb);
+    const letGo = wantGrab || (wantJump && !hold.climb) || wantsAway(input, v);
     if (letGo) { wantGrab = wantJump = false; const p = holdPlace(hold, v.pose); walker = { ...walker, x: p.x, z: p.z }; thrown(v, 0.3); return; }
     if (wantJump && hold.climb) {
       wantJump = false;
@@ -295,8 +306,10 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     if (resolveCircleAll(world, x, z, r, ownCar ? boxes : boxes.slice(1), circles, x, z, band).hit) return null;
     return height;
   }
+  /** The hands take the edge of a vehicle by themselves only when it drives: a parked one is run along, or jumped on. */
+  const passing = (v) => v.speed > VAULT.moving;
   function stepMove(input, car, pace) {
-    if (move.phase === 'hold') { stepHold(near); return; }
+    if (move.phase === 'hold') { stepHold(near, input); return; }
     if (move.phase === 'climb') { wantJump = wantGrab = false; stepClimb(near); return; }
     if (move.phase === 'vault') { wantJump = wantGrab = false; stepVault(near); return; }
     // Riding: the vehicle under the feet carries the walker, or throws it off.
@@ -365,7 +378,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
         else move = { phase: 'land', t: 0, ...landing(before.vy - FOOT.gravity * DT) };
       } else if (!tumbling && Math.abs(before.speed) > 0.8 && Math.hypot(walker.x - before.x, walker.z - before.z) < Math.abs(before.speed) * DT * 0.5) {
         // A jump stopped by a vehicle's side: the hands take its edge when one is in reach.
-        const grip = findGrip(near, walker.x, walker.z, walker.y, FOOT.radius);
+        const grip = findGrip(near.filter(passing), walker.x, walker.z, walker.y, FOOT.radius);
         if (grip) { takeHold(grip); stepHold(near); return; }
       }
     } else if (move.phase === 'land' || (tumbling && move.stage !== 'fly')) {
@@ -378,10 +391,10 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       // Walked off a drop (a kerb, a bonnet's edge): the fall lands like a jump.
       move = { phase: 'air', t: 0, air: 0.4 };
     } else if (Math.abs(before.speed) > 4.5 && Math.abs(input.throttle) > 0.5) {
-      // Sprinting into the side or the back of a vehicle: the hands take an edge in reach.
+      // Sprinting into the side or the back of a vehicle that drives (a parked one he runs along): the hands take an edge in reach.
       const blocked = Math.hypot(walker.x - before.x, walker.z - before.z) < Math.abs(before.speed) * DT * 0.3;
       if (blocked) {
-        const grip = findGrip(near, walker.x, walker.z, walker.y, FOOT.radius);
+        const grip = findGrip(near.filter(passing), walker.x, walker.z, walker.y, FOOT.radius);
         if (grip && grip.d < 0.25) { takeHold(grip); stepHold(near); return; }
       }
     }
@@ -401,9 +414,7 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       return y === null ? null : makeFoot(x, y, z, heading);
     },
     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
-    begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
-    /** He stands again at another place near by (robot-uprising/: he got up from the ground). */
-    stand(x, z, heading) { if (walker) { walker = { ...walker, x, z, y: groundAt(x, z, walker.y), heading, speed: 0, vy: 0, grounded: true, dodge: null }; move = idleMove(); still(); } },
+    begin(foot) { offRider(); walker = { ...foot }; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
     get visible() { return Boolean(walker && bodies); },
     /** Before each tick of the game: what was drawn up to now is where the next frames come from. */
     tick() { last = posed(); },
@@ -412,22 +423,32 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     drawn(alpha = 1) { return shown = between(alpha); },
     /** The drawn body's root, posed by the last draw (robot-uprising/ puts a gun in its hand), or null. */
     root() { return bodies?.rootOf?.('taxi-driver') ?? null; },
+    /** `by` (waterfront/bail/index.js) moves the walker from here on: { step(car), walker(w), draw(root, dt, alpha, contact), before(), eye(), off() }. */
+    mount(by) { offRider(); if (!walker) return false; rider = by; move = idleMove(); mount = null; hold = null; wantJump = wantGrab = false; walker = rider.walker(walker); return true; },
+    dismount() { if (!rider) return; offRider(); still(); },
+    get riding() { return Boolean(rider); },
+    /** The car's door that the driver threw open on the way out (driver-door/ fling), or null. */
+    get flung() { return rider?.door ?? null; },
+    /** Where the camera looks at the tumbling driver, between two steps. */
+    get eye() { return rider?.eye() ?? walker; },
+    /** The world as a walker meets it: the ground, the walls and what stands around (for a loose body). */
+    space: { height: groundAt, wall: (x, z, y) => circleBlockedBand(world, x, z, 0.25, y + 0.6, y + 1.6), circles: obstaclesAt },
     canEnter(car) {
-      if (!walker || hold || move.phase === 'climb' || move.phase === 'vault' || move.phase === 'tumble') return false;
+      if (rider || !walker || hold || move.phase === 'climb' || move.phase === 'vault' || move.phase === 'tumble') return false;
       const pose = boardingPose(car);
       if (pose.y !== car.y && walker.y < pose.y - ROOF_STEP_M) return false;
       return canEnterCar(world, pose, walker.x, walker.z, walker.y);
     },
     /** The walker stands on a vehicle or holds on to one (traffic leaves it out of its pedestrians). */
     /** In the air, holding on, climbing or tumbling: F (get in, take, board) waits until the walker stands. */
-    get busy() { return Boolean(walker) && ['crouch', 'air', 'hold', 'climb', 'vault', 'tumble'].includes(move.phase); },
+    get busy() { return Boolean(walker) && (Boolean(rider) || ['crouch', 'air', 'hold', 'climb', 'vault', 'tumble'].includes(move.phase)); },
     get aboard() { return Boolean(walker && (mount || hold || move.phase === 'climb' || move.phase === 'vault')); },
     /** What the walker's body is doing beyond walking (for scripted checks and the prompt). */
     get move() { return { phase: move.phase, stage: move.stage ?? null, mount, hold: hold && { key: hold.key, label: hold.label, side: hold.side, feet: hold.feet, climb: hold.climb }, breaks: move.breaks ?? null,
       vault: move.phase === 'vault' ? { key: move.key, part: move.part, t: move.t, dur: move.dur } : null, part: move.part ?? (mount && lastVault?.key === mount ? lastVault.part : null) }; },
     /** What Space does right now: { jump, grab } labels (no grab key is prompted: item 9). */
     prompt() {
-      if (!walker) return { jump: '', grab: '' };
+      if (!walker || rider) return { jump: '', grab: '' };
       const vault = !hold && !mount && walker.grounded && !['climb', 'vault', 'tumble'].includes(move.phase) ? vaultTarget(near, walker.x, walker.z, walker.y, FOOT.radius) : null;
       return movePrompt({ phase: move.phase, onTop: Boolean(mount), canClimb: Boolean(hold?.climb), vault });
     },
@@ -443,12 +464,13 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
       if (walker) loadBody();
       return Boolean(walker);
     },
-    enter() { walker = null; move = idleMove(); mount = null; hold = null; near = []; still(); },
+    enter() { offRider(); walker = null; move = idleMove(); mount = null; hold = null; near = []; still(); },
     /** Space / Y: jump (a crouch, then the take-off), or climb up from a hold. */
     jump() { if (walker) wantJump = true; },
     /** G / LB: take hold of the nearest edge in reach, or let go. */
     grab() { if (walker) wantGrab = true; },
     step(input, car, pace) {
+      if (rider) { near = []; wantJump = wantGrab = false; rider.step(car); if (rider) walker = rider.walker(walker); return; }
       pavement.prepare(walker.x,walker.z);
       near = vehiclesNear(walker.x, walker.z, car && boardingPose(car));
       const from = walker, on = move.phase;
@@ -459,7 +481,21 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
         lift = Math.max(-FOLLOW.most, Math.min(FOLLOW.most, y + off * FOLLOW.y - walker.y));
       } else { lift = walker.grounded ? lift * .8 : 0; rise = 0; }
     },
-    draw(dt, hideBody = false) {
+    /** `alpha`: how far this frame is between the last two steps (only the tumble needs it). */
+    draw(dt, hideBody = false, alpha = 1) {
+      if (rider) {
+        // (the tumble goes on and the camera with it while the body still loads)
+        const { x, y, z, heading } = rider.eye();
+        rider.before();
+        contact.begin();
+        bodies?.begin();
+        bodies?.add('taxi-driver', x, y, z, heading, 0, dt, undefined, null, null, poseFor(idleMove(), walker));
+        rider.draw(bodies?.rootOf?.('taxi-driver') ?? null, dt, alpha, contact);
+        bodies?.end();
+        contact.end();
+        still();
+        return;
+      }
       if (!bodies) return;
       bodies.begin();
       contact.begin();

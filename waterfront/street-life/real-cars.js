@@ -9,6 +9,7 @@
 //   glass  - dark tinted glass that mirrors the sky (scene.environment).
 // Four draws per model shown, however many cars. The traffic fleet's cached roots are only read.
 import { fleetDrawLift } from '../vehicle-ground.mjs';
+import { rockLift } from '../street-vehicles.mjs';
 import * as THREE from 'three';
 import { ALLOY, fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { parkingShade } from '../parked-detail.mjs';
@@ -214,7 +215,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
     const k = Math.min(1.1, Math.max(0.9, (2 * c.half) / rec.length));
     e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, (c.roll ?? 0) - (c.rock?.roll ?? 0), 'YXZ');
     // Fit the parking space in plan only. The pedestrian roof stays at the authored height.
-    m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(k, 1, k));
+    m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q.setFromEuler(e), s.set(k, 1, k));
   }
   return {
     group,

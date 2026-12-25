@@ -8,7 +8,7 @@ import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, 
 import { receiveHit, daxCircles, daxGain, readyCells } from './rival-driver.mjs';
 import { createField, gridSlots, orderFor, stepRivals, standings, carView, rivalDrive, spreadOn, leaderGone, fieldOf } from './field.mjs';
 import { raceAutopilot } from './autopilot.mjs';
-import { RACE_TUNES } from './tune.mjs';
+import { PLAYER_DRIVE, PLAYER_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { BOOST, gainBoost, pipsReady, firing, inSlipstream } from './boost.mjs';
@@ -37,7 +37,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
   let car = makeCar(ps.x, ps.z, ps.heading, ground(ps.x, ps.z));
   let susp = restingSuspension(wheelSupports(car, tireHeight));
   let rc = createRaceCar(0), you = { ...createProgress(ps.s) }, help = createHelp(), pickups = createPickups(cells);
-  const tune = { ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
+  const tune = { ...PLAYER_TUNES.taxi, boostCeiling: PLAYER_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
   const speeds = new Float64Array(HZ), lap = course.closed ? course.lapLength : Infinity;
   const at = new Map();
   // (the race moves, as index.js moveTick steps them)
@@ -97,7 +97,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
       rc = settleRaceCar(rc); moves = settleMoves(moves); kick = 0; help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
     }
     const pos = route.nearest(car.x, car.z, you.s);
-    const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { lateral: 17, cruise: 60, drift: true, boost,
+    const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { ...PLAYER_DRIVE, cruise: 60, drift: true, boost,
       pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;

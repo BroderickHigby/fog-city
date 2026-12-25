@@ -21,6 +21,7 @@ export const delivery = Object.freeze({
   /** `at`: the start only (the drops come from drops.mjs when the run starts). */
   resolve: (c) => ({ ...c, start: local(c.at) }),
   goal: () => `${RULES.drops} drops · ${RULES.seconds} s`,
+  task: () => 'Stop at each door!',
   /** `extra.drops`: the doors [{ x, z, street }]; left out, they are picked on `extra.roads` round the start (off `extra.world`'s water). */
   createRun(ch, extra = {}) {
     const drops = extra.drops ?? pickDrops(extra.roads, ch.id, ch.start, { ok: extra.world ? (x, z) => !groundWater(extra.world, x, z) : null });

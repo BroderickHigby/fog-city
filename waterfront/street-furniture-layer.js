@@ -35,7 +35,7 @@ import { usedAt } from './load-time/used-at.mjs';
 import { besideOld } from './air-perf/hand-over.js';
 import { knockedMatrix } from './knockables/pose.js';
 // The light kinds a car knocks over (knockables/knocks.mjs); before, the car drove through every item here.
-const KNOCKED_HERE = new Set(['litter-bin', 'bench', 'news-rack', 'bike-rack']);
+const KNOCKED_HERE = new Set(['litter-bin', 'bench', 'news-rack', 'bike-rack', 'hydrant']);
 
 const PAINT = ['#ffffff', '#3d6fbd', '#c2392f', '#e6b021', '#3f9658', '#30343a'].map((c) => new T.Color(c));
 const chunkOf = (seg) => Math.floor((seg.a.x + seg.b.x) / 2 / CHUNK_M) + ',' + Math.floor((seg.a.z + seg.b.z) / 2 / CHUNK_M);
