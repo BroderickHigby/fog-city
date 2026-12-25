@@ -18,7 +18,7 @@ const slope = (x, z) => 60 + x * 0.05 - z * 0.2;
 const inPlan = (p, x, z, m = 0) => x >= p.x0 - m && x <= p.x1 + m && z >= p.z0 - m && z <= p.z1 + m;
 
 test('each park has its plan, small, with paths in it', () => {
-  assert.equal(data.plans.length, 13);
+  assert.equal(data.plans.length, 16);
   for (const p of data.plans) {
     const image = decodePng(readFileSync(planFile(p.id)));
     assert.equal(image.width, (p.x1 - p.x0) / data.cell, p.id);
@@ -144,4 +144,22 @@ test('park walls stop a car, the stairs through them stay open, and a small hous
   }
   const tile = lowHuts({ buildings: HUTS.map((h) => ({ id: h.id, baseY: 10, topY: 30 })).concat({ id: 'other', baseY: 0, topY: 9 }) });
   assert.ok(tile.buildings.every((b) => b.topY - b.baseY < 10));
+});
+
+test('Precita, Jackson and India Basin: a lawn, paths and trees on each, and two earth infields without grass at Jackson', () => {
+  for (const id of ['precita', 'jackson-playground', 'india-basin']) {
+    const plan = data.plans.find((p) => p.id === id), image = decodePng(readFileSync(planFile(id))), own = trees.rows.filter((r) => inPlan(plan, r[1], r[2]));
+    let mown = 0;
+    for (let i = 0; i < image.data.length; i += 4) if (image.data[i] < 112 && image.data[i + 1] < 90 && image.data[i + 2] > 80 && image.data[i + 2] < 115) mown++;
+    assert.ok(plan.lawnM2 + mown * data.cell ** 2 > 6500, `${id}: ${plan.lawnM2} + ${mown * data.cell ** 2} m2 of lawn`);
+    assert.ok(own.length >= 25 && plan.lamps.length >= 4 && plan.benches.length >= 4, `${id}: ${own.length} trees, ${plan.lamps.length} lamps, ${plan.benches.length} benches`);
+  }
+  const plan = data.plans.find((p) => p.id === 'jackson-playground'), image = decodePng(readFileSync(planFile(plan.id))), at = planCover(plan, image.data, image.width, data.cell)([plan.x0, plan.z0, plan.x1, plan.z1]);
+  let earth = 0;
+  for (let k = 0; k < image.height; k++) for (let i = 0; i < image.width; i++) {
+    const o = (k * image.width + i) * 4;
+    if (image.data[o] < 112 && image.data[o + 1] < 40 && image.data[o + 2] > 130 && image.data[o + 2] < 150) { earth++; assert.equal(at(plan.x0 + (i + 0.5) * data.cell, plan.z0 + (k + 0.5) * data.cell), null, 'no grass on an infield'); }
+  }
+  assert.ok(earth * data.cell ** 2 > 900, `${earth * data.cell ** 2} m2 of earth`);
+  assert.ok(plan.courts.length >= 1 && plan.play);
 });

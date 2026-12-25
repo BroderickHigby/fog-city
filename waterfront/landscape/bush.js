@@ -1,6 +1,6 @@
 // Bushes seen close to: leaf sprays round a mound, for wild hills (twin-peaks/) and planted beds (city-parks/).
 import * as T from 'three';
-import { hash } from '../twin-peaks/plan.mjs';
+import { hash } from '../wild-hill/rules.mjs';
 
 /**
  * A bush: `sprays` leaf sprays round a mound of radius 1.3 and height 1; the shader cuts each into leaves. With

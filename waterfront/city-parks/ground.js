@@ -1,5 +1,5 @@
 // The ground between the lawns of a city park, from its baked plan (make-parks.py): asphalt paths with worn, ragged
-// edges, planted beds with bark and ivy, green courts and rubber play areas, and the lawns the survey left out.
+// edges, planted beds with bark and ivy, green courts and rubber play areas, the earth of ball fields, and the lawns the survey left out.
 import * as T from 'three';
 import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
@@ -34,7 +34,10 @@ vec4 planGround(vec2 xz, vec3 toEye) {
   float onPath = smoothstep(-pixel - .02, pixel + .02, d);
   float onBed = smoothstep(.35, .65, p.g + fine * (grain - .5) * .3) * (1. - onPath);
   float paved = smoothstep(.62, .72, p.b);
-  float onLawn = smoothstep(.12, .3, p.b) * (1. - smoothstep(.45, .6, p.b));
+  float onLawn = smoothstep(.12, .3, p.b) * (1. - smoothstep(.42, .49, p.b));
+  // The skinned infield of a ball field: raked red-brown earth, its edge a little ragged.
+  float earthy = p.b + fine * (grain - .5) * .03;
+  float onEarth = smoothstep(.43, .49, earthy) * (1. - smoothstep(.6, .66, p.b)) * (1. - onPath);
   vec3 asphalt = mix(vec3(.17, .165, .155), texture2D(planAsphalt, xz / 3.).rgb * 1.45, .6 * fine) * (.86 + .28 * broad);
   asphalt = mix(asphalt, vec3(.15, .125, .085), .55 * (1. - smoothstep(0., .45, d)) * n);
   // Leaf litter with low ground cover in it (cover.mjs grows the standing leaves): leaves the size of a hand at the
@@ -46,9 +49,10 @@ vec4 planGround(vec2 xz, vec3 toEye) {
   vec3 bed = mix(litter, ivy, cover) * max(.25, 1. + leaf * 1.5 + small * 1.1 + (clump - .5) * .5);
   vec3 lawn = mownLawn(mix(${vec(MOWN_DEEP)}, ${vec(MOWN_DRY)}, broad), xz, toEye);
   vec3 play = vec3(.062, .12, .098) * (.88 + .24 * lawnNoise(xz * 2.3)) * (.94 + .12 * grain);
-  vec3 c = mix(bed, lawn, onLawn * (1. - onBed));
+  vec3 earth = mix(vec3(.25, .145, .09), vec3(.33, .215, .14), broad * .7 + n * .3) * (.86 + .28 * grain) * (1. + small * .3);
+  vec3 c = mix(mix(bed, lawn, onLawn * (1. - onBed)), earth, onEarth);
   c = mix(mix(c, asphalt, onPath), play, paved);
-  return vec4(c, max(max(onPath, onBed), max(paved, onLawn)));
+  return vec4(c, max(max(onPath, onBed), max(paved, max(onLawn, onEarth))));
 }
 `;
 
@@ -66,6 +70,6 @@ export function createPlanMaterial(texture, plan, renderer) {
       if (planned.a < .02) discard;
       diffuseColor = planned;`);
   };
-  material.customProgramCacheKey = () => 'city-park-ground-v3';
+  material.customProgramCacheKey = () => 'city-park-ground-v4';
   return material;
 }

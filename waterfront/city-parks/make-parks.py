@@ -17,7 +17,7 @@ beside the paths. Buena Vista is a wooded hill (`woods`); its paths follow the t
 101, 122, 142 and 156 m, with stairs between them. The survey does not hold park trees, so all of these stand near the truth, not on it.
 
 Output: plans/<id>.png (R: distance to the path edge, 128 = edge, 24 steps a metre, more is inside;
-G: bed share; B: 255 paved, 100 lawn that the survey left out), plans.json (place, size and lawn area of each
+G: bed share; B: 255 paved, 140 the earth of a ball field, 100 lawn that the survey left out), plans.json (place, size and lawn area of each
 plan, and what stands in it) and trees.json (rows for world.mjs: id, x, z, form, height, width).
 
   python3 -m venv .venv && .venv/bin/pip install numpy pillow scipy && .venv/bin/python waterfront/city-parks/make-parks.py
@@ -137,6 +137,8 @@ def main():
         paved = mask(lambda d: [d.polygon([at(p) for p in f['ring']], fill=255) for f in courts] + ([d.ellipse([*at([play['at'][0] - play['r'], play['at'][1] - play['r']]), *at([play['at'][0] + play['r'], play['at'][1] + play['r']])], fill=255)] if play else []))
         extra = mask(lambda d: [d.polygon([at(P(p)) for p in f['ring']], fill=255) for f in park.get('lawns', [])]) & region & ~lawn
         drawn = mask(lambda d: [d.line([at(P(p)) for p in f['line']], fill=255, width=max(1, int(round(f['width'] / CELL))), joint='curve') for f in park.get('paths', [])])
+        # Skinned infields of ball fields: they lie in a lawn, the city's or the park's own.
+        dirt = mask(lambda d: [d.polygon([at(P(p)) for p in f['ring']], fill=255) for f in park.get('dirt', [])]) & region
         gap = region & ~lawn
         fresh = extra
         path_m = park.get('pathM', PATH_M)
@@ -144,8 +146,9 @@ def main():
         # A path that is a hair wide is only the seam of two survey polygons.
         path = nd.binary_opening(path, disk(0.5)) | (drawn & region & (~lawn if not park.get('frame') else True))
         path &= ~paved & ~built
-        extra &= ~path & ~paved & ~built
-        bed = gap & ~path & ~paved & ~built & ~extra
+        extra &= ~path & ~paved & ~built & ~dirt
+        dirt &= ~path & ~paved & ~built
+        bed = gap & ~path & ~paved & ~built & ~extra & ~dirt
         # Leftovers of the opening go to the lawn, not to a sliver of bed.
         bed = nd.binary_opening(bed, disk(1.0))
         inside = nd.distance_transform_edt(path) * CELL
@@ -155,10 +158,10 @@ def main():
         under = mask(lambda d: [d.line([at(P(p)) for p in f['line']], fill=255, width=max(1, int(round((f['width'] - 0.3) / CELL)))) for f in park.get('stairs', [])]) if park.get('stairs') else np.zeros_like(path)
         red = np.where(under, 0, np.clip(128 + signed * STEP, 0, 255))
         soft = lambda m: nd.gaussian_filter(m.astype(float), 0.8) * 255
-        Image.fromarray(np.dstack([red, np.where(under, 0, soft(bed)), np.maximum(soft(paved), soft(extra) * (100 / 255))]).round().astype('uint8')).save(os.path.join(HERE, 'plans', park['id'] + '.png'), optimize=True)
+        Image.fromarray(np.dstack([red, np.where(under, 0, soft(bed)), np.maximum(soft(paved), soft(extra) * (100 / 255) + soft(dirt) * (140 / 255))]).round().astype('uint8')).save(os.path.join(HERE, 'plans', park['id'] + '.png'), optimize=True)
         cell = CELL * CELL
         # --- what stands in the park ---------------------------------------------------------------
-        far_path, far_solid = nd.distance_transform_edt(~path) * CELL, nd.distance_transform_edt(~(paved | built | street)) * CELL
+        far_path, far_solid = nd.distance_transform_edt(~path) * CELL, nd.distance_transform_edt(~(paved | built | street | dirt)) * CELL
         taken = [(t[1], t[2], 3.0) for t in street_trees if x0 < t[1] < x1 and z0 < t[2] < z1]
         pixel = lambda x, z: (int((z - z0) / CELL), int((x - x0) / CELL))
 

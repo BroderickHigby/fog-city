@@ -13,6 +13,7 @@ import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { lowRadioHouse, rockColliders } from './twin-peaks/site.mjs';
+import { rockColliders as coronaRocks } from './corona-heights/site.mjs';
 import { lowHuts, wallColliders } from './city-parks/site.mjs';
 import { bridgeGates, addGateColliders, addColliders } from './city-surfaces/bridge-gates.mjs';
 import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
@@ -44,6 +45,7 @@ import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
 import { gradeNorthWaterfrontTiles } from './landscape/north-grades.mjs';
 import pioneerPark from './coit-park/crowns.json' with { type: 'json' };
 import cityParkTrees from './city-parks/trees.json' with { type: 'json' };
+import coronaTrees from './corona-heights/trees.json' with { type: 'json' };
 import { replaceCoitStair } from './coit-park/stair.mjs';
 import { oldMasonTrees } from './presidio/old-mason-parking.mjs';
 import { correctEastBeachStreetDetail, fromUV } from './presidio-frontages/site.mjs';
@@ -179,7 +181,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
     return field ? heightOnField(field,x,z) : 0;
   };
   const gates = bridgeGates(roads,cityHeight);
-  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addColliders(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant).map(lowRadioHouse).map(lowHuts),gates),[...rockColliders(),...wallColliders(cityHeight)])))));
+  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addColliders(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant).map(lowRadioHouse).map(lowHuts),gates),[...rockColliders(),...coronaRocks(),...wallColliders(cityHeight)])))));
   yield;
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));
@@ -407,7 +409,7 @@ function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLa
     return measurements ? [...tree.slice(0, 5), ...measurements] : tree;
   });
   const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
-  for (const park of [pioneerPark, cityParkTrees]) {
+  for (const park of [pioneerPark, cityParkTrees, coronaTrees]) {
     const parkForms = (park.forms ?? ['upright-broadleaf', 'spreading-broadleaf']).map(name => trees.classes.indexOf(name));
     for (const [id, x, z, form, height, width] of park.rows) {
       trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);

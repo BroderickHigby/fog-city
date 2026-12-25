@@ -11,8 +11,8 @@ const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a
  */
 export function planCover(plan, rgba, width, cell = 0.5) {
   const height = rgba.length / 4 / width, color = [0, 0, 0];
-  // One number a pixel: 0 nothing, 1 bed, 2 lawn.
-  const kind = Uint8Array.from({ length: width * height }, (_, i) => (rgba[i * 4] > 112 || rgba[i * 4 + 2] > 150 ? 0 : rgba[i * 4 + 1] > 160 ? 1 : rgba[i * 4 + 2] > 60 ? 2 : 0));
+  // One number a pixel: 0 nothing (a path, a court, an infield), 1 bed, 2 lawn.
+  const kind = Uint8Array.from({ length: width * height }, (_, i) => (rgba[i * 4] > 112 || rgba[i * 4 + 2] > 120 ? 0 : rgba[i * 4 + 1] > 160 ? 1 : rgba[i * 4 + 2] > 60 ? 2 : 0));
   return (box) => {
     if (box[2] < plan.x0 || box[0] > plan.x1 || box[3] < plan.z0 || box[1] > plan.z1) return null;
     return (x, z) => {

@@ -1,7 +1,7 @@
 # City parks
 
 Alta Plaza, Lafayette, Dolores, McLaren, Balboa, Holly (Bernal), Hamilton, Jefferson Square, Duboce, McCoppin,
-Crocker Amazon, George Sterling and Buena Vista: the parks that have no module of their own. `?cityParks=0` turns them off.
+Crocker Amazon, George Sterling, Buena Vista, Precita, Jackson Playground and India Basin Shoreline: the parks that have no module of their own. `?cityParks=0` turns them off.
 
 | Part | File |
 |---|---|
@@ -29,7 +29,10 @@ the north street]`.
 ## What is known and what is a guess
 
 The layouts follow the pages below: walls, stairs, terraces, courts, playgrounds and tree kinds with their numbers.
-Exact places were not surveyed. Nine parks have paths, beds, lamps and trees by rule.
+Exact places were not surveyed. Ten parks have paths, beds, lamps and trees by rule.
+Precita: rows of trees along both sides and the play area at its east end. Jackson: the two ball fields (`dirt`), the
+court, the play area and the paths are laid out by us in the real block; its clubhouse is the survey's.
+A wild hill is not a city park: see `wild-hill/` with `twin-peaks/` and `corona-heights/`.
 Buena Vista: its paths follow our own terrain's contour lines (101, 122, 142, 156 m) with stairs straight up between
 them; the real park has more of both. Its woods are `woods` in the config: stands of oak, pine or cypress, eucalyptus
 and one redwood grove. A new park goes at the end of the list: its number seeds its trees and their ids.

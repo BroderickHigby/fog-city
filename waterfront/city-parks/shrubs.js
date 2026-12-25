@@ -4,7 +4,7 @@
 import * as T from 'three';
 import { groundNoise } from '../landscape/park-noise.mjs';
 import { bushGeometry, bushMaterial } from '../landscape/bush.js';
-import { hash } from '../twin-peaks/plan.mjs';
+import { hash } from '../wild-hill/rules.mjs';
 
 export const CELL = 40, SHRUB_REACH = Object.freeze({ high: 95, low: 50 });
 const STEP = 2.7, BED = 160, PATH = 100, SOLID = 60;
