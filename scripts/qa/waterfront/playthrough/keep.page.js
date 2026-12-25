@@ -3,7 +3,7 @@
 // pt.keep.kites(): { flying, seen }: how many fly, and those inside the picture, { place, metres } each. pt.keep.groups(r): the groups
 // of people who do something within r metres of the car, [id, what] each. pt.keep.people(r): the ids of the walkers and runners there.
 // pt.keep.facing(): { bearing, tilt } of the camera in degrees, clockwise from north and up from level; null before it drew once.
-// pt.keep.begin() and .end(): all of these along a drive.
+// pt.keep.begin() and .end(): all of these along a drive. pt.keep.bare(true): only the picture of the city, no words over it.
 // Runs in the page before the game, with `pt` in reach (session.mjs addonScript).
 /* global pt */
 {
@@ -52,6 +52,15 @@
   };
   pt.keep = {
     watch: () => Boolean(eye()),
+    bare(on) {
+      document.getElementById('pt-bare')?.remove();
+      if (!on) return false;
+      const style = document.createElement('style');
+      style.id = 'pt-bare';
+      style.textContent = 'body * { visibility: hidden !important } #world canvas { visibility: visible !important }';
+      document.head.append(style);
+      return true;
+    },
     facing() {
       const e = eye()?.matrixWorld.elements; // (a camera looks along its own -z)
       return e ? { bearing: Math.atan2(-e[8], e[10]) * 180 / Math.PI, tilt: Math.asin(Math.max(-1, Math.min(1, -e[9]))) * 180 / Math.PI } : null;

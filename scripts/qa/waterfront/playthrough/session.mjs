@@ -87,11 +87,11 @@ export function playWindow(env = process.env) {
 export class Session {
   /**
    * options: { url (the game's address), out (a directory for this run's files), name, seed, skill ('novice' |
-   * 'average' | 'expert'), slice (game seconds a drawn frame, .1), draw (draw every frame: slow), gpu, viewport, log }
+   * 'average' | 'expert'), slice (game seconds a drawn frame, .1), draw (draw every frame: slow), gpu, viewport, pictureWait (ms, 30,000), log }
    */
   constructor(browser, options) {
     this.browser = browser;
-    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: playWindow(), findingPictures: 6, coveredPictures: 4, log: () => {}, ...options };
+    this.o = { slice: .1, maxSpeed: 4, draw: false, skill: 'average', seed: 1, viewport: playWindow(), findingPictures: 6, coveredPictures: 4, pictureWait: 30_000, log: () => {}, ...options };
     this.steps = [];
     this.findings = [];
     this.trace = [];
@@ -394,7 +394,7 @@ export class Session {
       await this.call(async () => { const pt = window.__pt; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
       // (a machine that still loads the city may need more than 30 s for one: the run notes it in `errors` and plays on
       // without this picture. On 2026-12-24 one such picture failed the wait for green, and with it the whole loop)
-      const late = await this.page.screenshot({ path: file, type, ...(type === 'jpeg' ? { quality: 70 } : {}), timeout: 30000 }).then(() => null, (e) => e);
+      const late = await this.page.screenshot({ path: file, type, ...(type === 'jpeg' ? { quality: 70 } : {}), timeout: this.o.pictureWait }).then(() => null, (e) => e);
       if (late && !/Timeout \d+ms/.test(late.message)) throw late;
       if (late) { this.errors.push({ kind: 'picture', text: `No picture "${name}": ${late.message.split('\n')[0]}`, at: this.last?.t ?? null }); return null; }
     } finally {

@@ -12,17 +12,24 @@
 // the game takes for this step (a time from the press of a pedal starts at the first note that has it), how many loose
 // things of the street were knocked so far, how fast the car turns (radians a second), how far its front wheels are turned
 // (radians), the stick, 1 while a race's drift is on, 1 while the boost button is down, and 1 while the flame of a boost is drawn.
+// pt.straight.stopAt(steps): the game stands still from this simulation step after go() on, until pt.hold(false). A clock of 1/60 s a
+// frame (pt.setWarp) stops at the very step, the bots' clock of a tenth of a second at the first frame after it.
 // Runs in the page before the game, with `pt` in reach (session.mjs addonScript).
 /* global pt */
 {
   const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  let line = null, held = {}, plan = [], notes = [], last = -1, knocked = 0;
+  let line = null, held = {}, plan = [], notes = [], first = -1, last = -1, knocked = 0;
 
   pt.straight = {
-    go: (at) => { line = at; notes = []; last = -1; knocked = window.__waterfront.info().knocks?.knocked ?? 0; return true; },
+    go: (at) => { line = at; notes = []; first = last = -1; knocked = window.__waterfront.info().knocks?.knocked ?? 0; return true; },
     hold: (input) => { plan = Array.isArray(input) ? input.map((part) => ({ ...part })) : []; held = plan[0] ?? input; return true; },
     end: () => { line = null; held = {}; plan = []; return true; },
     take: () => notes.splice(0),
+    async stopAt(steps) {
+      while (first < 0 || last - first < steps) await pt.frames(1);
+      pt.hold(true);
+      return last - first;
+    },
   };
   pt.inputHook = (input) => {
     if (!line) return input;
@@ -38,6 +45,7 @@
     const steer = clamp((held.steer ?? 0) - (held.free ? 0 : clamp(across * .03 + turned * 1.6, -.5, .5)), -1, 1), s = Math.abs(steer) < .004 ? 0 : steer;
     if (i.simTick !== last) {
       last = i.simTick;
+      if (first < 0) first = last;
       notes.push([i.simTick, c.speed, along, across, c.y, c.lateral ?? 0, turned, gas, held.brake ?? 0, hits, c.yawRate ?? 0, c.steer ?? 0, s, Number(i.race?.m3?.drift?.phase === 'drift'),
         Number(Boolean(held.boost)), Number(Boolean(i.race?.m3?.fx?.flame))].map((v) => +v.toFixed(4)));
     }

@@ -36,7 +36,7 @@ export const KEEP = Object.freeze([
   { line: 6, what: 'Kites', scenario: 'keep-drive', checks: [
     { name: 'kites in view from the road at Marina Green', step: 'Kites fly at Marina Green and Crissy Field, in view from the road', value: 'marinaGreen', least: 1, drop: 25 },
     { name: 'kites in view from the road at Crissy Field', step: 'Kites fly at Marina Green and Crissy Field, in view from the road', value: 'crissyField', least: 1, drop: 25 },
-  ], pictures: ['drive-crissy'] },
+  ], pictures: ['kites-marina', 'kites-crissy'] },
   { line: 7, what: 'The grass of Crissy Field', scenario: 'keep-looks', pictures: ['grass-bridge', 'grass-road', 'grass-car'] },
   { line: 8, what: 'People doing random things', scenario: 'keep-drive', checks: [
     { name: 'groups passed in two minutes', step: 'Two minutes along Marina Boulevard: the groups of people on the way', value: 'groups', drop: 0 },

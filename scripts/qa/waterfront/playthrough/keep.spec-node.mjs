@@ -24,8 +24,8 @@ test('the seventeen lines: each has a robot with these very steps and pictures, 
     // (the copy before is played by these robots alone: waterfront-playthrough.yml, job `keep`)
     assert.ok(!pictures.length || LOOKS.includes(pictured), `${what}: ${pictured} takes its pictures`);
     for (const c of checks) assert.ok(source[scenario].includes(c.step), `${scenario} has no step "${c.step}"`);
-    // (`night-…`, `car-…` and `drive-…` pictures are named by their place, their car or their street)
-    for (const p of pictures) assert.ok(source[pictured].includes(`'${p}'`) || source[pictured].includes(`'${p.replace(/^(car|drive)-/, '')}'`) || source[pictured].includes(`${p.replace(/^(car|drive)-/, '')}:`), `${scenario} takes no picture "${p}"`);
+    // (`night-…`, `car-…`, `drive-…` and `kites-…` pictures are named by their place, their car or their street)
+    for (const p of pictures) assert.ok(source[pictured].includes(`'${p}'`) || source[pictured].includes(`'${p.replace(/^(car|drive|kites)-/, '')}'`) || source[pictured].includes(`${p.replace(/^(car|drive|kites)-/, '')}:`), `${scenario} takes no picture "${p}"`);
   }
 });
 
@@ -69,4 +69,15 @@ test('the file of numbers holds what a run measured, and is a copy to compare wi
   assert.ok(compare(kept(file), measure([turns({ '40 mph right': 2 })])).some((r) => r.line === 2 && r.bad));
   // (a run of other robots says nothing about these lines)
   assert.deepEqual(compare(kept(file), measure([run('sound', {})])), []);
+});
+
+test('keep-numbers.json: the numbers of the copy that he liked fit the table, and every check that needs a copy before has one', () => {
+  const file = JSON.parse(readFileSync(new URL('keep-numbers.json', import.meta.url), 'utf8')), copy = kept(file);
+  for (const [line, checks] of Object.entries(file.lines)) {
+    const own = KEEP.find((l) => l.line === +line);
+    assert.ok(own && file.from[line], `line ${line}: in the table, and from which copy`);
+    for (const name of Object.keys(checks)) assert.ok(own.checks.some((c) => c.name === name), `line ${line} has no check "${name}"`);
+  }
+  for (const { line, checks = [] } of KEEP) for (const { name, within, drop } of checks) if (within !== undefined || drop !== undefined) assert.ok(Object.keys(copy[line]?.[name]?.numbers ?? {}).length, `line ${line}: no number for "${name}"`);
+  assert.deepEqual(compare(copy, copy).filter((r) => r.key !== null && r.bad), []); // (it passes its own list)
 });

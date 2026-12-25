@@ -6,6 +6,9 @@ import { StepFailed } from '../session.mjs';
 import { GUNS } from '../../../../../waterfront/robot-uprising/guns.mjs';
 import { MPH } from './car-numbers.mjs';
 
+/** The ray gun: its key and its place in the list may change, its name does not. */
+export const RAY = GUNS.find((g) => g.name === 'Ray gun');
+
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Radians that the sight turns for one pixel of the mouse, and the most pixels that the game takes from one move (robot-uprising/aim.js). */
 const PIXEL = .0024, MOST = 120;
@@ -198,13 +201,12 @@ const play = (id, title, hands, page) => ({
     await s.step('Put the gun away: everyone is a person again', calm);
 
     const foot = await s.step('Get out, and beat three robots with the ray gun', async () => {
-      const ray = GUNS.at(-1);
       if (!(await gunLook(s)).onFoot) await hand.door();
       await s.until('the player on foot', (v) => v.onFoot, { sim: 15 });
       await s.pass(.8);
-      await hand.pull(ray);
+      await hand.pull(RAY);
       const a = await gunLook(s);
-      if (a.gun !== ray.id) throw new StepFailed(`On foot the hand holds "${a.gun}"`, a);
+      if (a.gun !== RAY.id) throw new StepFailed(`On foot the hand holds "${a.gun}"`, a);
       const v = await fight(s, hand, (v) => v.broken >= a.broken + 3, 120);
       await s.picture('on-foot');
       const b = v ?? await gunLook(s), detail = { broken: [a.broken, b.broken], shots: b.shots - a.shots, hits: b.hits - a.hits, health: b.health, seconds: +(b.t - a.t).toFixed(1), nearest: b.nearest };
