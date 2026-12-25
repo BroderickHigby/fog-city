@@ -35,11 +35,12 @@ export function farPostGeometry() {
 }
 
 /**
- * `surface(x, z)`: the paving's height, or null where there is none (drawn yet or not); `ground(x, z)`: the road's.
+ * `surface(x, z)`: the paving's height, or null where there is none (drawn yet or not); `ground(x, z)`: the road's;
+ * `paved(x, z)`: true on a junction's paving.
  * `model`: a promise of the route's lamp parts [{ name, geometry, material }], or of null.
  */
-export function createCityLamps(scene, { roads, world, ground, surface = () => null, fixtures = [], model = null, low = false, shadows = true }) {
-  const posts = createLampPosts({ roads, world, fixtures });
+export function createCityLamps(scene, { roads, world, ground, surface = () => null, paved, fixtures = [], model = null, low = false, shadows = true }) {
+  const posts = createLampPosts({ roads, world, fixtures, paved });
   const range = RANGE[low ? 'low' : 'high'], group = new T.Group();
   group.name = 'city-lamps';
   scene.add(group);

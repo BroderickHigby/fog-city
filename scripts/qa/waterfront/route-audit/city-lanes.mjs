@@ -19,9 +19,9 @@ export const CORNER_M = 1;
 const CELL = 64, read = (f) => fs.readFileSync(new URL('../../../../public/tiles/sf/' + f, import.meta.url)), plain = (f) => JSON.parse(read(f));
 const r1 = (v) => Math.round(v * 10) / 10;
 
-/** The corrected world and street tables of the game, without a browser. `fitted: false`: before the streets were fitted (street-fits.mjs). */
-export function loadCity({ fitted = true } = {}) {
-  const fits = fitted ? plain(FITS_FILE) : null, json = (f) => applyStreetFits(f, plain(f), fits);
+/** The corrected world and street tables of the game, without a browser. `fits: null`: before the streets were fitted (street-fits.mjs). */
+export function loadCity({ fits = plain(FITS_FILE) } = {}) {
+  const json = (f) => applyStreetFits(f, plain(f), fits);
   const { world, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
   const tables = prepareTables({ streetTrees: json('street-trees.json'), rawMarkings: json('street-markings.json'), rawFurniture: json('street-furniture.json'),
     rawSigns: json('street-signs.json'), rawLawns: json('street-grass.json'), signals: json('signals.json') }, roads, world);
@@ -100,7 +100,7 @@ export function streetObjects({ world, roads, tables }) {
   for (const s of tables.furniture.stopSigns) out.push({ kind: 'stop sign', id: s.id, x: s.x, z: s.z });
   for (const c of tables.signs.corners) out.push({ kind: 'street sign', id: c.id, x: c.x, z: c.z });
   for (const c of tables.signs.curb) out.push({ kind: 'curb sign', id: c.id, x: c.x, z: c.z });
-  const posts = createLampPosts({ roads, world, fixtures: tables.furniture.signals });
+  const posts = createLampPosts({ roads, world, fixtures: tables.furniture.signals, paved: crossing });
   for (const l of posts.lamps) if (posts.standing(l)) out.push({ kind: 'lamp', id: 'lamp:' + l.n, x: l.x, z: l.z });
   // (open paving on all sides of the point, CORNER_M away)
   const open = (x, z) => { for (let k = 0; k < 16; k++) if (!crossing(x + Math.cos(k * Math.PI / 8) * CORNER_M, z + Math.sin(k * Math.PI / 8) * CORNER_M)) return false; return crossing(x, z); };

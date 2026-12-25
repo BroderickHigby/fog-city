@@ -19,9 +19,11 @@ import { buildMarkings } from '../../pipeline/lib/street-markings.ts';
 import { POST_OFFSET_M, cornerClearance, cornerSpot } from '../../pipeline/lib/street-signs.ts';
 import { blocksBand, groundHeight, nearbyBuildings, pointInPolygon } from '../../src/sim/world.ts';
 import { REPLACED_JUNCTIONS as PRESIDIO } from '../../waterfront/presidio/street-detail.mjs';
+import { createHydrantSpot } from '../../waterfront/street-fixes/hydrant-spots.mjs';
+import { createJunctionTop } from '../../waterfront/street-fixes/paving-height.mjs';
 import { FITS_FILE } from '../../waterfront/street-fixes/street-fits.mjs';
 import { WIDTH_FIXES } from '../../waterfront/street-fixes/street-widths.mjs';
-import { loadCity, solidsInLanes, streetsOf } from '../qa/waterfront/route-audit/city-lanes.mjs';
+import { loadCity, objectsInLanes, solidsInLanes, streetsOf } from '../qa/waterfront/route-audit/city-lanes.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const text = (f) => fs.readFileSync(new URL(f, dir), 'utf8');
@@ -220,6 +222,9 @@ function sideways(points, x, z) {
   return off;
 }
 
+/** A pole goes no farther than this with its curb (m). */
+const MOST_POLE_M = 12;
+
 /** The changed records with these streets (Map id → {widthM, points}): {counts, fits: {table: {list: [records]}}}. */
 export function fitRecords(fits) {
   const roads = JSON.parse(text('roads.json')), before = new Map(roads.edges.map((e) => [e.id, e]));
@@ -250,6 +255,12 @@ export function fitRecords(fits) {
   const same = new Set(shipped.filter((j) => oldBy.has(j.id) && JSON.stringify(encodeJunction(oldBy.get(j.id))) === JSON.stringify(j)).map((j) => j.id));
   const junctions = fresh.filter((j) => same.has(j.id)), ped = new Map(rows.map((s) => [s.node, { ped: s.ped }]));
   const poles = buildFurniture(after, junctions, ped, facts.stopApproaches);
+  // (beside a long mouth the pipeline's search along the curb can end 30 m away: that pole stays, and clearPosts looks at it)
+  const movedIds = new Set(movedNodes.map((n) => n.id));
+  for (const list of ['signals', 'stopSigns']) {
+    const was = new Map(furniture[list].map((p) => [p.id, p]));
+    for (const p of poles[list]) { const o = was.get(p.id); if (o && !movedIds.has(p.node) && Math.hypot(o.x - p.x, o.z - p.z) > MOST_POLE_M) Object.assign(p, { x: o.x, z: o.z }); }
+  }
 
   // Corner posts and curb signs: the same place beside the new curb line.
   const clearOld = cornerClearance(streetIndex(roads)), nearNew = streetIndex(after), clearNew = cornerClearance(nearNew), freshBy = new Map(junctions.map((j) => [j.id, j]));
@@ -294,12 +305,37 @@ function moved(shipped, records) {
   return records.filter((r) => before.has(r.id) && before.get(r.id) !== JSON.stringify(r));
 }
 
+const POSTS = { signal: ['street-furniture.json', 'signals'], 'stop sign': ['street-furniture.json', 'stopSigns'], 'street sign': ['street-signs.json', 'corners'], 'curb sign': ['street-signs.json', 'curb'] };
+/**
+ * Signals and signs that stand in a lane, or on the open middle of a junction, go to the nearest sidewalk as the
+ * hydrants do (hydrant-spots.mjs). Adds them to `fits`; gives how many moved, and which found no place.
+ */
+export function clearPosts(fits) {
+  const city = loadCity({ fits }), { world, roads, tables } = city, top = createJunctionTop(tables.markings.junctions, () => 0);
+  const spot = createHydrantSpot(roads, (x, z) => nearbyBuildings(world, x, z, 0.3).some((b) => pointInPolygon(x, z, b.footprint)), (x, z) => top(x, z) !== null);
+  const order = Object.fromEntries(Object.values(POSTS).map(([file, list]) => [list, new Map(JSON.parse(text(file))[list].map((r, i) => [r.id, i]))]));
+  const noPlace = [];
+  let posts = 0;
+  for (const o of objectsInLanes(city, streetsOf(roads)).rows) {
+    const [file, list] = POSTS[o.kind] ?? [];
+    if (!list || !order[list].has(o.id)) continue;
+    const to = spot({ x: o.x, z: o.z });
+    if (!to) { noPlace.push(o.id); continue; }
+    const records = fits[file][list], known = records.find((r) => r.id === o.id);
+    if (known) Object.assign(known, { x: to.x, z: to.z });
+    else records.push({ id: o.id, x: to.x, z: to.z });
+    posts++;
+  }
+  for (const [file, list] of Object.values(POSTS)) fits[file][list].sort((a, b) => order[list].get(a.id) - order[list].get(b.id));
+  return { posts, noPlace };
+}
+
 /** One record a line, so that a change is easy to read. */
 const write = (fits) => '{\n' + Object.entries(fits).map(([file, lists]) => `"${file}": {\n` + Object.entries(lists).map(([list, rows]) => `"${list}": [\n${rows.map((r) => JSON.stringify(r)).join(',\n')}\n]`).join(',\n') + '\n}').join(',\n') + '\n}\n';
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { counts, fits } = fitRecords(fitStreets(loadCity({ fitted: false }), JSON.parse(text('roads.json')))), out = write(fits), url = new URL(FITS_FILE, dir);
-  console.log(JSON.stringify(counts));
+  const { counts, fits } = fitRecords(fitStreets(loadCity({ fits: null }), JSON.parse(text('roads.json')))), posts = clearPosts(fits), out = write(fits), url = new URL(FITS_FILE, dir);
+  console.log(JSON.stringify({ ...counts, ...posts }));
   if (!process.argv.includes('--check')) fs.writeFileSync(url, out);
   else if (!fs.existsSync(url) || fs.readFileSync(url, 'utf8') !== out) { console.error(`${FITS_FILE} is not up to date: node scripts/assets/street-fit-widths.mjs`); process.exit(1); }
 }
