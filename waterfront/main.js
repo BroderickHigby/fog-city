@@ -71,6 +71,7 @@ import { createKnocks } from './knockables/knocks.mjs';
 import { applyKick, pushContacts } from './wild/kick.mjs';
 import { createSpillView } from './knockables/spill-view.js';
 import { createWrecks } from './wrecks/index.js';
+import { staysWithCar } from './wrecks/view.mjs';
 import { drivingPose, createBodyFilter } from './driving-pose.mjs';
 import { createTouchdown } from './touchdown.mjs';
 import { createPassengerDoor, curbsideDoorPoint } from './passenger-door.mjs';
@@ -1664,7 +1665,7 @@ async function start() {
     cancelDriverDoor();
     eyeLevel = false;
     empty = { t: 0, still: 0, pull: simTick % 2 ? 1 : -1, race: inRace };
-    // The camera goes on from the car to the driver: no cut.
+    // The camera goes on from the car to the driver: no cut. (Out of a wreck it stays with the car: view().)
     footChase(car, 1, true, suspension.offset, cameraInput.sample(0, currentPad()));
     walking.begin(left.foot);
     if (left.rider) walking.mount(left.rider);
@@ -3067,6 +3068,8 @@ async function start() {
       const p = walking.shown ?? walking.player;
       camera.position.set(p.x + filmCam.dx * filmCam.dist, filmCam.y, p.z + filmCam.dz * filmCam.dist);
       camera.lookAt(p.x + filmCam.past[0], filmCam.lookY, p.z + filmCam.past[1]); // (past: m east and south of the walker that it looks at)
+    } else if (staysWithCar(empty, wrecks.wrecked())) { // (thrown out: the wreck stays in the picture, and the driver flies on ahead of it)
+      chase(car, dt, false, suspension.offset, cameraInput.sample(dt, currentPad()));
     } else if (walking.player) {
       const player = walking.riding ? walking.eye : walking.shown ?? walking.player; // (as drawn: between two ticks)
       const look = cameraInput.sample(dt, currentPad(), walking.riding || (walking.visible && !eyeLevel));
@@ -3225,7 +3228,7 @@ async function start() {
     button.disabled = !actPrompt.action;
     // (not during the Presidio run or on its results card: sticky/presidio-run.mjs, the first loop teaches driving first)
     const inRun = document.body.classList.contains('presidio-run') || document.body.classList.contains('sticky-run-card');
-    if (walking.player && !race.locked() && !navigating && !inRun && !touringBaths(walking.player)) actPromptView.hint();
+    if (walking.player && !wrecks.busy() && !race.locked() && !navigating && !inRun && !touringBaths(walking.player)) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
@@ -3484,7 +3487,7 @@ async function start() {
         else if (v.awake) takeover.place(v);
       }
       if (walking.player) {
-        instruments.walking(walking.player, car, walking.canEnter(car), walkingPlace(walking.player), ownGoal);
+        instruments.walking(walking.player, car, walking.canEnter(car) && !wrecks.wrecked(), walkingPlace(walking.player), ownGoal);
         if (nearRide && rideRefused?.id === nearRide.id && performance.now() < rideRefused.until) $('notice').textContent = 'No room to pull the driver out';
         else if (actTarget) $('notice').hidden = true;
         // (on the walk to a sports car's door no notice applies: not the taxi's distance either)
