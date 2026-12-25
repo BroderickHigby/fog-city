@@ -23,7 +23,9 @@ import { LOTS, SITES } from '../harbor-grade/sites.mjs';
 const AUTHORED = .02, NEAR = 7.5; // metres the place moved the ground, and how near that must be
 const PAST = 60, ASIDE = 5; // metres of street past a crest, and beside its line
 const SHARPER = { california: 1, franklin: 3, hyde: .8, 'jump-steiner': .5 }; // (a car only just clears these)
-const HILL_RACES = ['california', 'fillmore', 'divisadero', 'market'], FRANKLIN = 887; // (California St's race metre at Franklin St)
+// Where a hill race throws a car or would crease under one, by race metre (../race/*.mjs: crests and tables). The rest of the course is a level street.
+const HILL_RACES = { california: [[715, 960], [1540, 1850], [2020, 2700]], fillmore: [[1625, 2000]], divisadero: [[1110, 1700]], market: [[495, 530]] };
+const FRANKLIN = 887; // (California St's race metre at Franklin St)
 const LIP = 12;                  // metres on each side of it
 const ENTRY = 24;                 // metres before Franklin St's: the level road there starts as sharply as the hill's did
 const AS_IS = { 'jump-pierce': [-66, -44] }; // metres from the crest: the step in the hill that this car leaves from
@@ -57,11 +59,11 @@ export function keeps(world, roads) {
     if (AS_IS[c.id]) { const [a, b] = AS_IS[c.id], own = [a, b].map(s => [c.crest.x + fx * s, c.crest.z + fz * s]); own.kind = GROUND; lines.push(own); }
     line.kind = CREST_KEPT + (SHARPER[c.id] ?? 0); lines.push(line);
   }
-  // (the hill races of 2026-12-25: California, Fillmore and Divisadero Streets throw a car at their crossings)
-  for (const c of [...COURSES, ...START_COURSES].filter(c => HILL_RACES.includes(c.id)).map(c => buildCourse(roads, c))) {
+  // (the hill races of 2026-12-25: California, Fillmore and Divisadero Streets throw a car at their crossings; Market Street's edge past Castro does not)
+  for (const c of [...COURSES, ...START_COURSES].filter(c => HILL_RACES[c.id]).map(c => buildCourse(roads, c))) {
     const route = c.route.lap ?? c.route;
     if (c.id === 'california') along(route, FRANKLIN - ENTRY, FRANKLIN + LIP, CREST_KEPT + SHARPER.franklin);
-    along(route, c.grade?.from ?? 0, c.grade?.to ?? c.route.length);
+    for (const [a, b] of HILL_RACES[c.id]) along(route, a, b);
   }
   // (sharper only at the lip itself: elsewhere the street's own bumps would grow with it)
   for (const [{ route, marks }, lipOf, more] of [[californiaRoute(roads), californiaLip, SHARPER.california], [hydeRoute(roads), hydeLip, SHARPER.hyde]]) {
