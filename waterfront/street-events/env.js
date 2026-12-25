@@ -3,7 +3,7 @@
 //
 //   const hands = streetHands(ctx);
 //   hands.frame(f)      each frame, before anything of it is used (the second call for the same frame does nothing)
-//   hands.flush(f)      each frame, after the things were put where they are now: confetti and money move on, the pools go to the chip
+//   hands.flush(f)      each frame, after the things were put where they are now: confetti, sparks and money move on, the pools go to the chip
 //   hands.of(owner)     the env for one event or mission: its own stop in the traffic (traffic.scene), taken back with hands.drop(owner)
 //   hands.along(a, b, k)  the car `k` of the way from its last place to this one (one object, filled again)
 //
@@ -97,7 +97,7 @@ function makeHands(ctx) {
       places.look(car);
     },
     flush(f) {
-      if (moved !== f) { moved = f; actors.confetti.frame(f.dt); pay.frame(f.dt); }
+      if (moved !== f) { moved = f; actors.fly(f.dt); pay.frame(f.dt); }
       actors.flush();
     },
   };

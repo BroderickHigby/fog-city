@@ -7,8 +7,8 @@ import { pedestrianSpeedLimit } from '../../promenade/crosswalks.mjs';
 import { HUNT, writeState } from './hunter.mjs';
 import { BUMP } from './sounds.mjs';
 
-/** Puffs of smoke for all of them, and how long one lives (s). */
-const PUFFS = 26, PUFF_S = 1.5;
+/** Clouds of smoke for all of them, how long one lives (s), and how far from the player's car it still smokes (m). */
+const PUFFS = 52, PUFF_S = 2.4, SMOKE_M = 110;
 /** A wreck is taken away once it is this far off and unseen, or this far off (m). */
 const CLEAR_M = 70, FAR_M = 320;
 const q = new T.Quaternion(), e = new T.Euler(), v3 = new T.Vector3(), look = new T.Vector3();
@@ -109,7 +109,7 @@ export function createCars(env, { unseen = null } = {}) {
       o.hitTime = 2.2;
       h.v *= 0.82; h.d -= way * 0.12;
       sound.play(BUMP, h);
-      sparks(h.x + dx * 0.5, h.y + 0.6, h.z + dz * 0.5, 5);
+      sparks(h.x + dx * 0.5, h.y + 0.6, h.z + dz * 0.5, 8, [vx, vz]);
       touched = true;
     }
     return touched;
@@ -118,26 +118,34 @@ export function createCars(env, { unseen = null } = {}) {
   // ---------------------------------------------------------------- smoke, sparks, what is on its roof
   const smoke = [], puffs = actors.puffs?.take(PUFFS) ?? null;
   let next = 0;
-  function puff(x, y, z, { size = 0.5, grey = 0.28, up = 1.1, tint = null } = {}) {
+  /** One cloud: it grows from `size` (its radius, m) by `grow` times that, rises and thins. `floor`: the ground under it. */
+  function puff(x, y, z, { size = 0.5, grow = 2.2, grey = 0.07, up = 2.4, thick = 0.85, life = PUFF_S, floor = y - 1.1 } = {}) {
     if (!puffs) return;
     const i = next++ % PUFFS;
-    smoke[i] = { x, y, z, vx: (rand() - 0.5) * 0.8, vz: (rand() - 0.5) * 0.8, up: up * (0.7 + 0.6 * rand()), age: 0, life: PUFF_S * (0.7 + 0.6 * rand()), size };
-    puffs.tint(i, tint ?? [grey, grey, grey * 1.05]);
+    smoke[i] = { x, y, z, vx: (rand() - 0.5) * 0.9, vz: (rand() - 0.5) * 0.9, up: up * (0.7 + 0.6 * rand()), age: 0, life: life * (0.75 + 0.5 * rand()), size: size * (0.8 + 0.4 * rand()), grow, thick, floor, seed: rand() * 40, turn: rand() * 6.28, spin: (rand() - 0.5) * 0.9 };
+    puffs.tint(i, [grey, grey, grey * 1.06]);
   }
-  function sparks(x, y, z, n = 12) { actors.confetti.burst(x, y, z, { n, up: 3.4, out: 3.6, size: 0.1, colors: ['#ffd98a', '#ffb347', '#fff3c4'] }); }
-  /** Smoke from the hood of one that is out; from the tires of one that slides. */
+  function sparks(x, y, z, n = 12, along = [0, 0]) { actors.sparks?.burst(x, y, z, { n, along }); }
+  /** Dark smoke from the hood of one that is out; white from the tires of one that slides. */
   function smokes(h, dt) {
-    if (h.gone && (h.puffIn = (h.puffIn ?? 0) - dt) <= 0) { h.puffIn = 0.16 + rand() * 0.12; puff(h.x + Math.sin(h.heading) * 1.7, h.y + 1.1, h.z - Math.cos(h.heading) * 1.7, { size: 0.55 }); }
-    if (h.mode === 'loose' && !h.air && Math.hypot(h.vx, h.vz) > 4 && (h.tire = (h.tire ?? 0) - dt) <= 0) { h.tire = 0.07; puff(h.x, h.y + 0.25, h.z, { size: 0.65, grey: 0.72, up: 0.5 }); }
+    if (car && Math.hypot(h.x - car.x, h.z - car.z) > SMOKE_M) return;
+    const s = Math.sin(h.heading), c = Math.cos(h.heading);
+    if (h.gone && (h.puffIn = (h.puffIn ?? 0) - dt) <= 0) { h.puffIn = 0.11 + rand() * 0.09; puff(h.x + s * 1.6 + (rand() - 0.5) * 0.7, h.y + 1, h.z - c * 1.6 + (rand() - 0.5) * 0.7, { size: 0.42, floor: h.y }); }
+    if (h.mode === 'loose' && !h.air && Math.hypot(h.vx, h.vz) > 4 && (h.tire = (h.tire ?? 0) - dt) <= 0) {
+      h.tire = 0.05;
+      const side = rand() < 0.5 ? -0.75 : 0.75;
+      puff(h.x - s * 1.4 + c * side, h.y + 0.35, h.z + c * 1.4 + s * side, { size: 0.45, grow: 2.4, grey: 0.6, up: 0.5, thick: 0.4, life: 1.3, floor: h.y });
+    }
   }
   function draw(dt) {
     for (let i = 0; i < smoke.length; i++) {
       const p = smoke[i];
       if (!p) continue;
       if ((p.age += dt) > p.life) { smoke[i] = null; puffs.hide(i); continue; }
-      p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.up * dt;
-      const k = p.age / p.life, size = p.size * (0.5 + 1.6 * k) * (k > 0.75 ? (1 - k) / 0.25 : 1);
-      puffs.put(i, p.x, p.y, p.z, 0, size);
+      const k = p.age / p.life, slow = Math.max(0, 1 - 0.7 * dt);
+      p.x += p.vx * dt; p.z += p.vz * dt; p.y += p.up * dt; p.up *= slow; p.vx *= slow; p.vz *= slow; p.turn += p.spin * dt;
+      puffs.put(i, p.x, p.y, p.z, 0, p.size * (1 + p.grow * k * (2 - k)));
+      puffs.look?.(i, { thick: p.thick * Math.min(1, k / 0.07) * (1 - k) ** 1.2, seed: p.seed + p.age * 0.09, turn: p.turn, floor: p.floor });
     }
   }
   /** Piece `i` of a pool on the car: `x` to its right, `y` over its roof, `z` back of its middle (m), `size` [w, h, d]. `spin`: turned

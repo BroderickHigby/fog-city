@@ -105,7 +105,7 @@ export function start(m, at) {
         show();
         // (its head smokes: the emptier the battery, the more)
         const b = flight.battery();
-        if (b < 0.67 && !flight.over() && rand() < dt * (b < 0.34 ? 9 : 3)) cars.puff(h.x, h.y + 2.4, h.z, { size: b < 0.34 ? 0.7 : 0.45, grey: 0.5 });
+        if (b < 0.67 && !flight.over() && rand() < dt * (b < 0.34 ? 9 : 3)) cars.puff(h.x, h.y + 2.3, h.z, { size: b < 0.34 ? 0.42 : 0.3, grey: b < 0.34 ? 0.12 : 0.42, thick: 0.55, floor: h.y });
         cars.smokes(h, dt);
       }
       cars.draw(dt); loot?.draw();

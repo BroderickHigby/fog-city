@@ -80,7 +80,7 @@ export function attachStreetEvents(ctx, { kinds = KINDS, reactions = REACTIONS }
   function clear() {
     finish(live); finish(going); finish(aside);
     live = going = aside = null;
-    actors.confetti.clear(); // (the ten-minute loop runs no frame of this module: what is in the air would hang there)
+    actors.still(); // (the ten-minute loop runs no frame of this module: what is in the air would hang there)
     pay.settle();
   }
   function react(r, what) {

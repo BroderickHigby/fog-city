@@ -35,7 +35,7 @@ const CSS = `
 #mission-hud .arrow{position:absolute;left:50%;top:max(16px,var(--pad-top,0px));width:56px;height:56px;margin-left:-28px;color:var(--k)}
 #mission-hud .arrow svg{filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
 #mission-hud .arrow span{position:absolute;top:58px;left:50%;transform:translateX(-50%);padding:2px 10px;border-radius:999px;background:rgba(12,16,22,.82);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
-#mission-hud .flash{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);font:900 italic 46px/1 system-ui;letter-spacing:-.02em;text-align:center;white-space:nowrap;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.45),0 6px 22px rgba(0,0,0,.6);opacity:0}
+#mission-hud .flash{position:absolute;left:50%;top:min(30%,calc(36% - 44px));transform:translate(-50%,-50%);font:900 italic 46px/1 system-ui;letter-spacing:-.02em;text-align:center;white-space:nowrap;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.45),0 6px 22px rgba(0,0,0,.6);opacity:0}
 #mission-hud .flash.end{top:17%}
 /* the start card and the result */
 #mission-card{position:fixed;left:50%;top:26%;z-index:34;transform:translate(-50%,-50%);display:flex;align-items:center;gap:18px;padding:16px 26px 16px 18px;border-radius:22px;background:rgba(12,16,22,.92);box-shadow:inset 0 0 0 3px var(--k),0 18px 50px rgba(0,0,0,.45);color:#fff;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -76,7 +76,7 @@ body.mission-bomb.mission-hot #hud #meter{background:#d8291a;border-color:#ff8a7
 }
 @media (max-height:480px){
   #mission-hud .arrow{width:42px;height:42px;margin-left:-21px}#mission-hud .arrow span{top:43px;font-size:12px}
-  #mission-hud .flash{top:36%;font-size:34px}
+  #mission-hud .flash{top:calc(36% - 34px);font-size:34px}
   #mission-card{top:34%;gap:14px;padding:10px 20px 10px 12px}#mission-card .icon{width:62px;height:62px;padding:10px}#mission-card b{font-size:29px}#mission-card small{font-size:12px}
   #mission-result{padding:12px 18px 12px}#mission-result h2{font-size:26px}#mission-result .stars{margin:5px 0 0}#mission-result .stars i{width:36px;height:36px}#mission-result .pay{font-size:27px}#mission-result p{margin-top:2px;font-size:14px}#mission-result .row{margin-top:9px}#mission-result .row button{min-height:46px}
 }

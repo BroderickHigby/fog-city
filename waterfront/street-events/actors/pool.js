@@ -29,7 +29,8 @@ export function createPool({ scene, geometry, material, size, name, shadows = fa
   const used = new Array(size).fill(false);
   let moved = false, tinted = false, hung = null;
 
-  /** `n` instances of this shape in a row, all hidden, or null when so many are not free. */
+  /** `n` instances of this shape in a row, all hidden, or null when so many are not free. (`from`: where they begin, for a shape
+   *  whose instances have more to say than place and color: smoke.js.) */
   function take(n) {
     let from = -1;
     for (let i = 0, run = 0; i < size; i++) { run = used[i] ? 0 : run + 1; if (run === n) { from = i - n + 1; break; } }
@@ -39,7 +40,7 @@ export function createPool({ scene, geometry, material, size, name, shadows = fa
     count();
     let free = false;
     return {
-      n,
+      n, from,
       /** Instance i at (x, y, z), turned (`turn`: a compass heading, or a quaternion [x, y, z, w]), sized (a number, or [x, y, z]). */
       put(i, x, y, z, turn = 0, size = 1) {
         if (free) return;
