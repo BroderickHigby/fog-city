@@ -84,7 +84,7 @@ export function createRoadLight() {
             float closeUp = 1. - smoothstep(62., 106., distance(vFcWorld, cameraPosition));
             float pool = ${pool};
             reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.95, .72, .51)
-              * streetLevel * closeUp * (.14 + pool);
+              * streetLevel * closeUp * (.38 + pool);
           }`);
       };
       material.customProgramCacheKey = () => key.call(material) + (elevated ? '|road-light-deck' : '|road-light');

@@ -24,6 +24,8 @@ export const lampLight = {
   level: { value: 0 },
   /** The low sky's light in the road (linear), and the way to the sun it is brightest on: look/index.js sets both. */
   sky: { value: new Vector3() }, sun: { value: new Vector2(0, 1) },
+  /** How strong a lamp's streak in the road is: weak while the sky is still bright (look/settings.js `street.shine`). */
+  shine: { value: 1 },
   /** x, y, z of the lamp's lens and its share (0..1). */
   lamps: new Float32Array(SHINE_LAMPS * 4),
 };
@@ -130,6 +132,12 @@ uniform float lampShine;
 uniform vec4 lampAt[${SHINE_LAMPS}];
 uniform vec3 roadSky;
 uniform vec2 roadSun;
+uniform float roadShineLevel;
+float roadGrain(vec2 p) {
+  vec2 i = mod(floor(p), 289.), f = fract(p); f *= f * (3. - 2. * f);
+  vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1., 0.), vec2(127.1, 311.7)), dot(i + vec2(0., 1.), vec2(127.1, 311.7)), dot(i + 1., vec2(127.1, 311.7)))) * 43758.55);
+  return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}
 float shineOf(vec3 to, vec3 v, vec3 n, float nv, float a2) {
   float d2 = dot(to, to);
   vec3 l = to * inversesqrt(d2);
@@ -151,7 +159,7 @@ vec3 roadShine(vec3 world, vec3 n, float rough) {
   if (far <= 0.) return sheen;
   float a = rough * rough, a2 = a * a;
   for (int i = 0; i < ${SHINE_LAMPS}; i++)
-    if (lampAt[i].w > 0.) sum += vec3(120., 88., 56.) * lampAt[i].w * shineOf(lampAt[i].xyz - world, v, n, nv, a2);
+    if (lampAt[i].w > 0.) sum += vec3(120., 82., 46.) * lampAt[i].w * shineOf(lampAt[i].xyz - world, v, n, nv, a2);
   for (int i = 0; i < ${HEAD_POOLS}; i++) {
     if (i >= headCount) break;
     vec3 way = vec3(headWay[i].x, headWay[i].z, headWay[i].y);   // (x, slope, z)
@@ -160,7 +168,9 @@ vec3 roadShine(vec3 world, vec3 n, float rough) {
     sum += vec3(150., 142., 126.) * headAt[i].w * pow(max(dot(normalize(-front), way), 0.), 6.) * shineOf(front, v, n, nv, a2);
     sum += vec3(22., 1., .5) * (i == 0 ? .3 : min(1., headAt[i].w * 2.)) * smoothstep(0., .5, dot(normalize(back), way)) * shineOf(back, v, n, nv, a2);
   }
-  sum *= far * lampShine;
+  // worn asphalt breaks a streak up: polished and coarse patches, and its grain
+  float worn = .35 + .8 * roadGrain(world.xz * 1.7) + .5 * roadGrain(world.xz * 7.3);
+  sum *= far * lampShine * roadShineLevel * worn;
   return sheen + sum / (1. + .35 * max(sum.r, max(sum.g, sum.b))); // (a mirror of a lamp is no brighter than the picture can hold)
 }`;
 
@@ -178,7 +188,7 @@ vec3 streetLight(vec3 lin, vec3 at, vec3 n, float dist) {
   lit = mix(lit, 0.33, smoothstep(70.0, 115.0, dist));
   // a lit window or a lamp has light enough of its own
   float room = 1.0 - smoothstep(0.16, 0.5, max(lin.r, max(lin.g, lin.b)));
-  vec3 gap = mix(uStreetDim.rgb, vec3(1.0), clamp(max(lit * 2.0, road * 0.6), 0.0, 1.0));
+  vec3 gap = mix(uStreetDim.rgb, vec3(1.0), clamp(max(lit * 2.0, road), 0.0, 1.0));
   vec3 warm = mix(vec3(1.0), vec3(1.25, 0.96, 0.62), uStreetDim.a);
   return lin * mix(vec3(1.0), gap, room) + (lin + 0.006) * warm * (uStreet.w * lit * room * (1.0 - 0.7 * road));
 }`;

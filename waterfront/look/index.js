@@ -244,6 +244,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     const now = performance.now() / 1000;
     if (w.clouds) shadeDrift.set(-now * w.clouds.drift / 3400 % 1, -now * w.clouds.drift * 0.3 / 3400 % 1);
     if (gate) gateDrift.set(-now * gate.drift / 2400 % 1, now * gate.drift * 0.15 / 2400 % 1);
+    lampLight.shine.value = w.street?.shine ?? 1;
     lampLight.sky.value.set(...w.street?.sky ?? [0, 0, 0]);
     if (sky?.sunDirection) lampLight.sun.value.set(sky.sunDirection.x, sky.sunDirection.z).normalize();
     return {

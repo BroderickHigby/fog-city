@@ -50,7 +50,7 @@ test('freeway decks retain the ambient wash without sampling lights from streets
   assert.doesNotMatch(deck.fragmentShader, /streetLampMap|streetOrigin/);
   assert.equal(deck.uniforms.streetLampMap, undefined);
   assert.match(deck.fragmentShader, /float pool = 0\.;/);
-  assert.match(deck.fragmentShader, /streetLevel \* closeUp \* \(\.14 \+ pool\)/);
+  assert.match(deck.fragmentShader, /streetLevel \* closeUp \* \(\.38 \+ pool\)/);
   roadLight.setLamps(new Map());
   roadLight.update({ x: 0, z: 0 }, .8);
   assert.equal(deck.uniforms.streetLevel.value, .8);
