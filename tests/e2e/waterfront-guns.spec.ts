@@ -74,11 +74,12 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
     return start.count();
   }, { message: "the map offers it", timeout: 120_000 }).toBe(1);
   await start.click();
-  await expect(start, "the map goes away").toHaveCount(0);
+  await expect(start, "the map goes away").toHaveCount(0, FRAMES);
   await advance(page, 2);
-  await expect(page.locator("#gun-wave")).toHaveText("Robot night");
-  await expect(sky).toHaveValue("night");
+  await expect(page.locator("#gun-wave")).toHaveText("Robot night", FRAMES);
+  await expect(sky).toHaveValue("night", FRAMES);
   await advance(page, 6.1 * 60);
+  await expect(page.locator("#gun-call"), "the radio says it, and the words are there to read").toBeVisible(FRAMES);
   expect((await night()).phase).toBe("night");
   await advance(page, 240);
   const risen = (await guns(page))!;
@@ -90,7 +91,7 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
     await page.evaluate(() => { const h = (window as unknown as W).__waterfront; for (let i = 0; i < 6; i++) { h.guns.hurt(h.guns.info()!.health - 100); h.guns.fire(); h.advance(6); } });
     return (await guns(page))!.pay.beaten;
   }, { message: "robots are beaten", timeout: 180_000 }).toBeGreaterThan(1);
-  await expect.poll(async () => (await guns(page))!.pay.owed, { message: "the wallet has it all" }).toBe(0);
+  await expect.poll(async () => (await guns(page))!.pay.owed, { ...FRAMES, message: "the wallet has it all" }).toBe(0);
   const { pay } = (await guns(page))!;
   expect(pay.cents).toBe(pay.beaten * 5000);
   const cents = () => page.evaluate(() => (JSON.parse(localStorage.getItem("fog-city-waterfront.wallet.v2") ?? "{}") as { cents?: number }).cents ?? 0);
@@ -100,8 +101,8 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
     await page.evaluate(() => { const h = (window as unknown as W).__waterfront; for (let i = 0; i < 20; i++) { h.guns.hurt(h.guns.info()!.health - 100); h.advance(30); } });
     return (await night()).phase;
   }, { message: "after three minutes it is over", timeout: 400_000 }).not.toBe("night");
-  await expect(page.locator("#gun-over")).toContainText("You made it");
-  await expect(sky, "his own sky is back").toHaveValue(own);
+  await expect(page.locator("#gun-over")).toContainText("You made it", FRAMES);
+  await expect(sky, "his own sky is back").toHaveValue(own, FRAMES);
 });
 
 test("a controller: the hint says Y, and Y pulls the gun", async ({ page }) => {
