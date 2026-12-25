@@ -410,9 +410,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const guest = caption?.guest && state.tick < caption.until, heard = story.said(who, text, state.tick);
     if (heard || !guest) caption = { who, text, until: state.tick + ticks, heard };
   }
-  /** A line that others speak (story-voices): the race's caption shows it. Only a voice that is heard comes here, so it goes before words alone. */
+  /** A line that others speak (story-voices): the race's caption shows it. Only a voice that is heard comes here, so it goes before words alone. (Heard, so not written: few words on the road.) */
   function showLine(who, text, seconds) {
-    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true };
+    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true, heard: true };
   }
   /** Words of the race are up. */
   const lineUp = () => Boolean(caption && !caption.guest && state.tick < caption.until);
