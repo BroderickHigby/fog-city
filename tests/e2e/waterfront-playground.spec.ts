@@ -106,7 +106,7 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       }
       await page.mouse.click(...middle(stop), { delay: 120 });
       await phase(page, "free");
-      await expect(page.locator("#place")).toBeVisible(); // (back with the next frame)
+      await expect(page.locator(".shift-meter")).toBeVisible(); // (back with the next frame)
       // (the car stands at its marker still, and that offers nothing now)
       const frames = () => page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done)); return (window as unknown as W).__fogPlayground.phase(); });
       expect(await frames()).toBe("free");

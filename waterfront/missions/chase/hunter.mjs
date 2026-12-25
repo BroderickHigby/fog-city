@@ -4,8 +4,8 @@
 const G = 9.81, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** most: its top speed (112 mph); up, down: how it speeds up and brakes, m/s²; catchUp: so much faster than the player when it is far
- *  behind; grip: m/s² in a bend; slide: what the street takes from a loose one. */
-export const HUNT = Object.freeze({ most: 50, up: 8.5, down: 12, catchUp: 11, grip: 11, slide: 6.5, across: 14, turn: 4.5 });
+ *  behind; upBeside: how it speeds up on its way beside the player, whose own car does 12; grip: m/s² in a bend; slide: what the street takes from a loose one. */
+export const HUNT = Object.freeze({ most: 50, up: 8.5, upBeside: 14, down: 12, catchUp: 11, grip: 11, slide: 6.5, across: 14, turn: 4.5 });
 
 export const makeHunter = (o = {}) => ({ mode: 'drive', s: 0, d: 0, v: 0, vd: 0, x: 0, z: 0, y: 0, heading: 0, pitch: 0, roll: 0, steer: 0, vy: 0, air: false, airS: 0, hits: 0, t: 0, vx: 0, vz: 0, spin: 0, rollRate: 0, ...o });
 
@@ -33,7 +33,7 @@ function rest(h, ground, dt, along) {
 }
 
 /**
- * A tick at the wheel. want: { speed (the player's), gap (m behind the player), d, vd (the most across, m/s), catchUp, most }.
+ * A tick at the wheel. want: { speed (the player's), gap (m behind the player), d, vd (the most across, m/s), catchUp, most, up }.
  * hands: { ground }. Returns the seconds it was in the air when it lands in this tick, else 0.
  */
 export function drive(h, want, track, hands, dt) {
@@ -46,7 +46,7 @@ export function drive(h, want, track, hands, dt) {
     if (k > 0.004) wish = Math.min(wish, Math.sqrt(HUNT.grip / k) + look * 0.12);
   }
   wish = clamp(wish, 0, Math.min(HUNT.most, want.most ?? HUNT.most));
-  if (!h.air) h.v += clamp(wish - h.v, -HUNT.down * dt, HUNT.up * dt);
+  if (!h.air) h.v += clamp(wish - h.v, -HUNT.down * dt, (want.up ?? HUNT.up) * dt);
   const across = want.vd ?? 2.6, vd = clamp((want.d - h.d) * 3.2, -across, across) * Math.min(1, h.v / 6);
   h.vd += clamp(vd - h.vd, -HUNT.across * dt, HUNT.across * dt);
   h.s += h.v * dt; h.d += h.vd * dt;

@@ -80,10 +80,11 @@ export function createCars(env, { unseen = null } = {}) {
     const d = Math.hypot(h.x - player.x, h.z - player.z);
     if (d > FAR_M || (d > CLEAR_M && hiddenFrom(h.x, h.z))) give(h, v, true);
   }
-  /** The mission is over: one that is on a street is an everyday car again (in the mission's paint for as long as it can be seen: a car
-   *  does not change its color before the player's eyes); the others stand until they are out of sight. `step`: a tick of it. */
+  /** The mission is over, or this one has lost the player: on a street it is an everyday car again (in the mission's paint for as long as
+   *  it can be seen: a car does not change its color before the player's eyes); the others stand until they are out of sight. `step`: a
+   *  tick of it. */
   function goHome(h, v, player, tick, step) {
-    if (h.mode === 'drive' && h.on !== false) {
+    if (h.mode === 'drive') {
       if (!h.home) { h.home = true; h.vd = 0; }
       const at = traffic.wayAt(h.x, h.z, h.heading, 9);
       if (at && !h.air) { writeState(h, v.state); v.state.speed = Math.min(v.state.speed, 14); v.state.lateral = 0; mine.delete(h); traffic.giveBack(v); return; }

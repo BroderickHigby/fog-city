@@ -45,7 +45,7 @@ export function createChase(env, { tell = () => {}, models = MODELS, paint = PAI
   // ---------------------------------------------------------------- the sim's tick (traffic.update calls it for each of them)
   function ride(h, v, hit, player, tick) {
     if (tick !== last) { last = tick; fresh = true; cars.see(player); track.push(player, DT); }
-    if (ended) { cars.goHome(h, v, player, tick, (dt) => pack.tick(h, null, dt)); return; }
+    if (ended || (!h.on && h.mode === 'drive')) { cars.goHome(h, v, player, tick, (dt) => pack.tick(h, null, dt)); return; }
     pack.tick(h, hit, DT);
     if (h.mode === 'drive') cars.brush(h, v); else if (h.gone && v.lent) v.lent.mass = WRECK_KG;
     v.braking = h.mode === 'drive' && h.v < h.was - 0.02; h.was = h.v;

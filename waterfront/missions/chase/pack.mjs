@@ -1,8 +1,8 @@
 // The pack that hunts the player: which car does what, when the next one comes, when one is out. Pure: the street, the borrowed cars
 // and the screen come in as functions (index.js), so a chase can be played and measured without the game.
 //
-// WHAT THE PLAYER SEES. Two cars come round the corner behind them. One at a time they draw level, lean on the horn and ram; then they
-// drop back and the next one has its turn. A car is out when it was hit hard (twice, or once at speed), when it came down badly behind
+// WHAT THE PLAYER SEES. Two cars come round the corner behind them. One at a time they come up to the bumper, draw level where there is
+// room, lean on the horn and ram; where cars are parked on both sides they ram from behind. Then they drop back and the next one has its turn. A car is out when it was hit hard (twice, or once at speed), when it came down badly behind
 // a jump of the player's, or when it has not seen the player for five seconds. For one that is out the next comes, until all are.
 // They never come out of nothing: a car starts behind the camera or behind a corner, far enough away.
 import { HUNT, drive, loose, makeHunter, resume, slide } from './hunter.mjs';
@@ -18,8 +18,13 @@ export const PACK = Object.freeze({
   held: false, holdM: 24,
   /** The first of them comes alongside once the player is this fast (m/s: 25 mph), or after so long (s). */
   readyV: 11, patienceS: 5,
-  /** Level with the player: so far to the side (m), a little ahead so that it is seen; the horn; the ram; how often a turn. */
-  sideM: 3.5, leadM: 1.4, hornS: 0.5, ramS: 0.75, ramV: 3.6, backS: 0.9, rams: 2, turnS: 7, restS: [1.4, 2.6], firstS: 0.4,
+  /** Its turn: it waits at the player's bumper (tailM, center to center) for room beside. Then level with the player: so far to the side
+   *  (m), between parked cars closer (nearM: a hand between the two), a little ahead so that it is seen. No room for so long (tailS): it
+   *  rams from behind. */
+  tailM: 6, sideM: 3.5, nearM: 2.5, leadM: 1.4, tailS: 1,
+  /** The horn; the ram; how often a turn (from behind once); the longest turn; the rest after it. One that ended before its horn (a
+   *  wall) was none: the next try comes `againS` later. */
+  hornS: 0.5, ramS: 0.75, ramV: 3.6, backS: 0.9, rams: 2, turnS: 9, restS: [1.4, 2.6], firstS: 0.4, againS: 0.3,
   /** The others: so far behind the player (m), one behind the other. A player slower than `boxV` (m/s) is boxed in: one at the tail, one
    *  beside. */
   gapM: 11, rowM: 8.5, boxV: 6, boxM: 6.2,
@@ -76,15 +81,16 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
 
   // ---------------------------------------------------------------- whose turn it is
   const spot = { x: 0, z: 0, heading: 0 };
-  /** Is there room beside the player on that side (-1 left, 1 right), and for the next 14 m? */
+  /** How far to that side of the player (-1 left, 1 right) a car has room, here and for the next 14 m: sideM, less between parked cars, or 0. */
   function room(side) {
     const car = track.car();
+    let far = P.sideM;
     for (const ahead of [-3, 3, 9, 15]) {
       track.at(car + ahead, spot);
-      const x = spot.x + Math.cos(spot.heading) * side * P.sideM, z = spot.z + Math.sin(spot.heading) * side * P.sideM;
-      if (hands.blocked(x, z, 1.1) || !hands.room(x, z)) return false;
+      const c = Math.cos(spot.heading) * side, s = Math.sin(spot.heading) * side;
+      while (hands.blocked(spot.x + c * far, spot.z + s * far, 1.1) || !hands.room(spot.x + c * far, spot.z + s * far)) if ((far -= 0.5) < P.nearM) return 0;
     }
-    return true;
+    return far;
   }
   const phase = (name) => { turn.phase = name; turn.t = 0; };
   function turns(dt) {
@@ -92,43 +98,61 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
       if ((rest -= dt) > 0 || narrow || player.speed < 5 || (!begun && player.speed < P.readyV && t < P.patienceS)) return;
       const near = active().filter((h) => h.mode === 'drive' && track.car() - h.s < 40).sort((a, b) => (a === last) - (b === last) || b.s - a.s)[0];
       if (!near) return;
-      const first = near.d > 0.4 ? 1 : -1, side = room(first) ? first : room(-first) ? -first : 0;
-      if (!side) { rest = 0.5; return; }
-      turn = { h: near, side, phase: 'close', t: 0, all: 0, rams: 0, look: 0 };
+      // (side: -1 left, 1 right, 0 behind; far: how far beside, 0 as long as it is at the bumper; tail: how long it has been there)
+      turn = { h: near, side: near.d > 0.4 ? 1 : -1, far: 0, phase: 'close', t: 0, all: 0, rams: 0, look: 0, tail: 0 };
       last = near; begun = true;
       return;
     }
-    const { h, side } = turn;
+    const { h } = turn, gap = track.car() - h.s;
     turn.t += dt; turn.all += dt;
-    const done = () => { turn = null; rest = P.restS[0] + (P.restS[1] - P.restS[0]) * rand(); };
+    const done = () => { rest = turn.phase === 'close' ? P.againS : P.restS[0] + (P.restS[1] - P.restS[0]) * rand(); turn = null; };
     if (!h.on || h.mode !== 'drive' || narrow || player.speed < 4) { done(); return; }
-    if ((turn.look -= dt) <= 0) { turn.look = 0.2; if (!room(side)) { done(); return; } }
+    if ((turn.look -= dt) <= 0) {
+      turn.look = 0.1;
+      // (at the bumper: the side with more room, once there is some. Beside: a parked car ahead sends it back there, and until it is
+      // there only its own side counts; a turn that has honked is over)
+      if (turn.phase === 'close' && !turn.far) {
+        const here = room(turn.side), there = here === P.sideM || gap < P.tailM - 1 ? 0 : room(-turn.side);
+        if (there > here) turn.side = -turn.side;
+        if (gap < P.tailM + 5) turn.far = Math.max(here, there);
+      } else if (turn.side && !(turn.far = room(turn.side)) && turn.phase !== 'close') { done(); return; }
+    }
     if (turn.phase === 'close') {
-      if (Math.abs(track.car() + P.leadM - h.s) < 2.2 && Math.abs(h.d - side * P.sideM) < 0.5) { phase('horn'); tell({ type: 'horn', hunter: h, side }); }
-      else if (turn.all > P.turnS) done();
+      const honk = () => { phase('horn'); tell({ type: 'horn', hunter: h, side: turn.side }); };
+      if (turn.far) { if (gap < 2.4 && Math.abs(h.d - turn.side * turn.far) < 0.5) honk(); }
+      else if (gap > P.tailM - 1.5 && gap < P.tailM + 1.5 && (turn.tail += dt) > P.tailS) { turn.side = 0; honk(); }
+      if (turn.phase === 'close' && turn.all > P.turnS) done();
     } else if (turn.phase === 'horn') { if (turn.t >= P.hornS) phase('ram'); }
     else if (turn.phase === 'ram') { if (turn.t >= P.ramS || turn.met) { turn.met = false; turn.rams++; phase('back'); } }
-    else if (turn.t >= P.backS) { if (turn.rams >= P.rams) done(); else phase('horn'); }
+    else if (turn.t >= P.backS) { if (turn.rams >= (turn.side ? P.rams : 1)) done(); else phase('horn'); }
   }
-  const want = { speed: 0, gap: 0, d: 0, vd: 2.6, catchUp: HUNT.catchUp, most: HUNT.most };
+  const want = { speed: 0, gap: 0, d: 0, vd: 2.6, catchUp: HUNT.catchUp, up: HUNT.up, most: HUNT.most };
   function wish(h) {
-    want.speed = player.speed; want.vd = 2.6; want.catchUp = HUNT.catchUp; want.most = Math.min(HUNT.most, hands.slow(h));
-    if (held) {
+    want.speed = player.speed; want.vd = 2.6; want.catchUp = HUNT.catchUp; want.up = HUNT.up; want.most = Math.min(HUNT.most, hands.slow(h));
+    if (over || !h.on) {
+      // (it hunts no more: slowly on to the next street, where it is an everyday car again, and never up to the player)
+      want.gap = track.car() - h.s; want.speed = want.gap < 14 ? 0 : Math.min(h.v, 6); want.d = h.d;
+    } else if (held) {
       want.gap = track.car() - h.s;
       want.speed = want.gap > P.holdM + h.slot * P.rowM ? startSpeed() : player.speed;
       want.d = h.slot % 2 ? 1.7 : -1.7;
     } else if (turn?.h === h) {
-      want.gap = -P.leadM;
-      const reach = turn.phase === 'ram' ? 0.6 : turn.phase === 'back' ? P.sideM + 0.4 : P.sideM;
-      // (first up from behind, then across: it does not climb over the player's trunk)
-      want.d = turn.side * (turn.phase === 'close' && track.car() - h.s > 9 ? Math.min(P.sideM, 2.4) : reach);
-      want.vd = turn.phase === 'ram' ? P.ramV : 3;
-      if (turn.phase === 'close') want.catchUp = 13;
+      want.catchUp = 13; want.up = HUNT.upBeside; want.vd = turn.phase === 'ram' ? P.ramV : 4;
+      if (turn.side && turn.far) {
+        // (first out from behind, then forward: it does not climb over the player's trunk)
+        want.gap = turn.phase === 'close' && track.car() - h.s > 4 && h.d * turn.side < 1.95 ? P.tailM - 0.4 : -P.leadM;
+        want.d = turn.side * (turn.phase === 'ram' ? 0.6 : turn.phase === 'back' && turn.far === P.sideM ? turn.far + 0.4 : turn.far);
+      } else {
+        // (at the bumper, a little to the side that it looks past; the ram from there goes straight on. One that has to go back there
+        // passes the player's flank first)
+        want.gap = turn.phase === 'ram' ? 2.5 : turn.phase === 'back' ? P.tailM + 2 : P.tailM;
+        want.d = turn.side * (track.car() - h.s < 4.6 ? 2.1 : 0.8);
+      }
     } else if (player.speed < P.boxV && !held) {
       // (the player stands, or nearly: one right behind, the next one beside, the third behind them)
       const beside = h.slot === 1 && box;
       want.gap = beside ? 0.6 : P.boxM + (h.slot > 1 || (h.slot === 1 && !box) ? P.rowM : 0);
-      want.d = beside ? box * P.sideM : 0;
+      want.d = beside ? box : 0;
     } else {
       want.gap = P.gapM + h.slot * P.rowM;
       want.d = h.slot % 2 ? 0.9 : -0.9;
@@ -230,7 +254,8 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
       track.at(track.car(), spot);
       const walls = (x, z, h) => { const cx = Math.cos(h), cz = Math.sin(h), side = (k) => hands.blocked(x + cx * k * 3.9, z + cz * k * 3.9, 0.9); return side(1) && side(-1); };
       narrow = walls(spot.x, spot.z, spot.heading);
-      box = player.speed < P.boxV ? (room(-1) ? -1 : room(1) ? 1 : 0) : 0;
+      // (its place beside a player who stands: to the left if there is room, else to the right, m)
+      box = player.speed < P.boxV ? -room(-1) || room(1) : 0;
       for (const h of active()) {
         h.seen = Math.hypot(h.x - car.x, h.z - car.z) < P.sightM && !hands.hides(h.x, h.z, car.x, car.z);
         h.narrow = h.mode === 'drive' && walls(h.x, h.z, h.heading);

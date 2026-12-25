@@ -30,7 +30,7 @@ export const clock = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)
  */
 export function shout(event, { out = 0, hits = 0 } = {}) {
   switch (event.type) {
-    case 'horn': return hits >= 2 ? null : event.side < 0 ? '\u00ab Ram it!' : 'Ram it! \u00bb';
+    case 'horn': return hits >= 2 || !event.side ? null : event.side < 0 ? '\u00ab Ram it!' : 'Ram it! \u00bb';
     case 'ram': return '-$' + GAME.ram;
     case 'grab': return '-$' + GAME.grab;
     case 'knock': return event.gone ? null : 'Hit!';
