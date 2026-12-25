@@ -2,7 +2,7 @@
 // street and the wallet come in as functions (index.js), so the specs play a mission without a page.
 //
 //   card      the start card is up, the mission builds its scene: t runs from -2.4 s to 0. The car comes to a stop where it is: until it
-//             has, t waits at -1.2 s (somebody may want to get in)
+//             has, t waits at -1.2 s (somebody may want to get in). `rolling`: it is driven on instead, at whatever speed it has
 //   live      GO!: the mission's rules run
 //   over      finish() or fail() was called: 1.6 s in which the player sees it happen
 //   result    the card with the stars, the pay, "Retry" and "Next"; the street goes on behind it. (A mission that the ten-minute loop
@@ -14,7 +14,7 @@ export const RUN = Object.freeze({ cardS: 2.4, tailS: 1.6, loadS: 10, ticksMost:
 const DT = 1 / 60, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), short = (text) => String(text ?? '');
 
 /**
- * hud    { card(row), go(), goal(text), live(text), bar(v, hot), signs(list), target(p), flash(text, s), over(out), result(row, out), clear() }
+ * hud    { card(row), go(word), goal(text), live(text), bar(v, hot), signs(list), target(p), flash(text, s), over(out), result(row, out), clear() }
  * street { env(owner), along(from, to, k), drop(owner), chase(options, m) }
  * done(row, out, from)  the mission has ended with a result: book it; returns what the result card shows besides
  * told(event)     { type: 'start' | 'finish' | 'fail' | 'cancel', id, from, ... }
@@ -50,11 +50,13 @@ export function createRun({ hud, street, done = () => ({}), told = () => {}, war
     try { return fn(); } catch (error) { warn(me.row.id + ' ' + what, error); if (on === me && what !== 'end') { me.broken = true; close('broken'); } return null; }
   }
 
-  /** `pose`: where the player is as it starts, { x, z, heading }. `from`: who asked for it ('ring', 'map', 'offer', 'next', 'loop'). */
-  function begin(row, spot = 0, { pose = null, from = null, retry = false, stage = 0 } = {}) {
+  /** `pose`: where the player is as it starts, { x, z, heading }. `from`: who asked for it ('ring', 'map', 'offer', 'next', 'loop').
+   *  `rolling`: the car is under way, and nothing stops it. */
+  function begin(row, spot = 0, { pose = null, from = null, retry = false, stage = 0, rolling = false } = {}) {
     if (on) close(retry ? 'retry' : 'next');
-    const s = pose ?? row.spots[spot] ?? row.spots[0], at = Object.freeze({ x: s.x, z: s.z, heading: s.heading, spot, retry, stage });
-    const me = on = { row, spot, at, from, run: null, t: -RUN.cardS, wait: 0, slow: 0, phase: 'card', stage, out: null, left: 0, goal: '', live: '', bar: null, target: null, chases: [], broken: false, f: { t: -RUN.cardS, over: false, car: null, walking: null, g: null } };
+    const s = pose ?? row.spots[spot] ?? row.spots[0], at = Object.freeze({ x: s.x, z: s.z, heading: s.heading, spot, retry, stage, rolling });
+    const [cardS, stopAt] = rolling || !row.card ? [RUN.cardS, -RUN.stopAt] : row.card;
+    const me = on = { row, spot, at, from, rolling, stopAt: -stopAt, run: null, t: -cardS, wait: 0, slow: 0, phase: 'card', stage, out: null, left: 0, goal: '', live: '', bar: null, target: null, chases: [], broken: false, f: { t: -cardS, over: false, car: null, walking: null, g: null } };
     hud.card(row, retry);
     told({ type: 'start', id: row.id, from, retry });
     hud.goal(me.goal = row.goal, false);
@@ -74,9 +76,9 @@ export function createRun({ hud, street, done = () => ({}), told = () => {}, war
       if (me.t + DT >= 0 && me.t < 0 && !me.run) { if ((me.wait += DT) > RUN.loadS) { warn(me.row.id + ' took too long to load'); close('broken'); } continue; }
       const card = me.t < 0;
       // (the car still rolls, a race's speed: "GO!" comes once it stands)
-      if (card && me.t + DT >= RUN.stopAt && me.t < RUN.stopAt && Math.abs(to?.speed ?? 0) > RUN.stopV && !walking && (me.slow += DT) < RUN.stopS) { const t = me.t; Object.assign(me.f, { t, over: false, car: street.along(from ?? to, to, i / n), walking, g }); if (me.run) guard(me, 'step', () => me.run.step?.(DT, me.f)); continue; }
+      if (card && !me.rolling && me.t + DT >= me.stopAt && me.t < me.stopAt && Math.abs(to?.speed ?? 0) > RUN.stopV && !walking && (me.slow += DT) < RUN.stopS) { const t = me.t; Object.assign(me.f, { t, over: false, car: street.along(from ?? to, to, i / n), walking, g }); if (me.run) guard(me, 'step', () => me.run.step?.(DT, me.f)); continue; }
       me.t += DT;
-      if (card && me.t >= 0) { if (me.phase === 'card') me.phase = 'live'; hud.go(); }
+      if (card && me.t >= 0) { if (me.phase === 'card') me.phase = 'live'; hud.go(me.row.go); }
       Object.assign(me.f, { t: me.t, over: Boolean(me.out), car: to ? street.along(from ?? to, to, i / n) : null, walking, g });
       if (me.run) guard(me, 'step', () => me.run.step?.(DT, me.f));
       if (on === me && me.phase === 'over' && (me.left -= DT) <= 0) {
@@ -114,8 +116,8 @@ export function createRun({ hud, street, done = () => ({}), told = () => {}, war
     on: () => on,
     live: () => on?.row.id ?? null,
     phase: () => on?.phase ?? 'off',
-    /** The car stands: under the start card, and under the result. */
-    holds: () => on !== null && (on.phase === 'card' || on.phase === 'result'),
+    /** The car stands: under the start card (but one that is under way drives on), and under the result. */
+    holds: () => on !== null && ((on.phase === 'card' && !on.rolling) || on.phase === 'result'),
     state: () => (on ? { id: on.row.id, phase: on.phase, t: +on.t.toFixed(2), stage: on.stage, goal: on.goal, live: on.live, bar: on.bar, target: on.target, out: on.out, spot: on.spot, ready: Boolean(on.run), ...(on.run?.info ? { info: guard(on, 'info', () => on.run?.info?.()) } : {}) } : { id: null, phase: 'off', last }),
   };
 }

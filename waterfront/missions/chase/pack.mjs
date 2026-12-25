@@ -16,17 +16,20 @@ export const PACK = Object.freeze({
   startMin: 45, startMax: 230, startUp: 6, startV: 8, nextS: 5,
   /** A hunt that waits for its "GO!" (`held`): the first ones come on up the street, no nearer than this (m), until go(). */
   held: false, holdM: 24,
+  /** The first of them comes alongside once the player is this fast (m/s: 25 mph), or after so long (s). */
+  readyV: 11, patienceS: 5,
   /** Level with the player: so far to the side (m), a little ahead so that it is seen; the horn; the ram; how often a turn. */
   sideM: 3.5, leadM: 1.4, hornS: 0.5, ramS: 0.75, ramV: 3.6, backS: 0.9, rams: 2, turnS: 7, restS: [1.4, 2.6], firstS: 0.4,
-  /** The others: so far behind the player (m), one behind the other. */
-  gapM: 11, rowM: 8.5,
+  /** The others: so far behind the player (m), one behind the other. A player slower than `boxV` (m/s) is boxed in: one at the tail, one
+   *  beside. */
+  gapM: 11, rowM: 8.5, boxV: 6, boxM: 6.2,
   /** The player steers into one at least this fast (m/s across the street): the player's knock. How hard a knock has to be to count,
    *  a hard one, and how many of them put a car out. */
   steer: 1.5, knock: 2.4, hard: 6, hits: 2,
   /** Seen: so near (m) with nothing between. Out of sight for so long (s): that one has lost you. */
   sightM: 120, blindS: 5,
   /** Caught: one so near (m) while the player's car is slower than this (m/s), for so long (s). */
-  catchM: 9, slow: 2.6, catchS: 3.5,
+  catchM: 9, slow: 2.6, catchS: 4,
   /** A jump of the player's of at least so long (s) in the air is a trap for the nearest car behind within this (m). */
   jumpS: 0.4, trapM: 75,
   /** In a street narrower than this they crawl (m/s): too wide for an alley. */
@@ -42,7 +45,7 @@ export const PACK = Object.freeze({
  */
 export function createPack({ track, hands, tell = () => {}, rand = Math.random, rules = {} }) {
   const P = { ...PACK, ...rules }, list = []; // (all that have come so far)
-  let t = 0, wait = 0, held = P.held, turn = null, rest = P.firstS, last = null, caught = 0, over = null, look = 0, narrow = false, flying = 0, jump = null, longest = 0;
+  let t = 0, wait = 0, held = P.held, turn = null, rest = P.firstS, begun = false, last = null, caught = 0, over = null, look = 0, narrow = false, flying = 0, jump = null, longest = 0, box = 0;
   const player = { x: 0, z: 0, vx: 0, vz: 0, speed: 0, heading: 0, grounded: true };
   const active = () => list.filter((h) => h.on);
   const left = () => P.total - list.filter((h) => !h.on).length;
@@ -85,13 +88,13 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
   const phase = (name) => { turn.phase = name; turn.t = 0; };
   function turns(dt) {
     if (!turn) {
-      if ((rest -= dt) > 0 || narrow || player.speed < 5) return;
+      if ((rest -= dt) > 0 || narrow || player.speed < 5 || (!begun && player.speed < P.readyV && t < P.patienceS)) return;
       const near = active().filter((h) => h.mode === 'drive' && track.car() - h.s < 40).sort((a, b) => (a === last) - (b === last) || b.s - a.s)[0];
       if (!near) return;
       const first = near.d > 0.4 ? 1 : -1, side = room(first) ? first : room(-first) ? -first : 0;
       if (!side) { rest = 0.5; return; }
       turn = { h: near, side, phase: 'close', t: 0, all: 0, rams: 0, look: 0 };
-      last = near;
+      last = near; begun = true;
       return;
     }
     const { h, side } = turn;
@@ -120,6 +123,11 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
       want.d = turn.side * (turn.phase === 'close' && track.car() - h.s > 9 ? Math.min(P.sideM, 2.4) : reach);
       want.vd = turn.phase === 'ram' ? P.ramV : 3;
       if (turn.phase === 'close') want.catchUp = 13;
+    } else if (player.speed < P.boxV && !held) {
+      // (the player stands, or nearly: one right behind, the next one beside, the third behind them)
+      const beside = h.slot === 1 && box;
+      want.gap = beside ? 0.6 : P.boxM + (h.slot > 1 || (h.slot === 1 && !box) ? P.rowM : 0);
+      want.d = beside ? box * P.sideM : 0;
     } else {
       want.gap = P.gapM + h.slot * P.rowM;
       want.d = h.slot % 2 ? 0.9 : -0.9;
@@ -145,6 +153,8 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
     if (mine < P.steer || power < P.knock) {
       // (it rammed, or they only rubbed: it bounces off)
       h.vd = -Math.sign(h.vd || -1) * 1.6;
+      // (nose to tail neither drives through the other)
+      if (ahead < -0.6) h.v = Math.min(h.v, player.speed * 0.9); else if (ahead > 0.6) h.v = Math.max(h.v, Math.min(HUNT.most, player.speed + 1));
       if (its > 1.2 && turn?.h === h && turn.phase === 'ram') tell({ type: 'ram', hunter: h, speed: hit.speed ?? 0, x: hit.x, z: hit.z });
       return;
     }
@@ -209,6 +219,7 @@ export function createPack({ track, hands, tell = () => {}, rand = Math.random, 
       track.at(track.car(), spot);
       const walls = (x, z, h) => { const cx = Math.cos(h), cz = Math.sin(h), side = (k) => hands.blocked(x + cx * k * 3.9, z + cz * k * 3.9, 0.9); return side(1) && side(-1); };
       narrow = walls(spot.x, spot.z, spot.heading);
+      box = player.speed < P.boxV ? (room(-1) ? -1 : room(1) ? 1 : 0) : 0;
       for (const h of active()) {
         h.seen = Math.hypot(h.x - car.x, h.z - car.z) < P.sightM && !hands.hides(h.x, h.z, car.x, car.z);
         h.narrow = h.mode === 'drive' && walls(h.x, h.z, h.heading);

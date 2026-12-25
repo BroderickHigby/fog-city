@@ -8,10 +8,10 @@
 //   run.mjs      one mission from its start card to its result                hud.js, rings.js   what the player sees of all this
 //   chase/       cars that hunt the player, for any mission
 //
-// HOW ONE STARTS, one press each: drive slowly (or walk) into its glowing ring; "Start now" on the city map (its place there is one of the
-// Playground's, playground/index.js addPlaces); "Play" (Y) on the offer that comes with a radio call; "Next" on the last one's result.
-// And the ten-minute loop plays one right after its race: play(id, { from: 'loop' }) starts where the car is, whatever its speed, and
-// shows no result card: the loop's card tells it.
+// HOW ONE STARTS, one press each: drive slowly (or walk) into its glowing ring; "Start now" on the city map (places() below: a mission is
+// a place there like the challenges, playground/index.js); "Play" (Y) on the offer that comes with a radio call; "Next" on the last one's
+// result. And the ten-minute loop plays one right after its race: play(id, { from: 'loop' }) starts where the car is, whatever its speed
+// (at.rolling: nothing stops), and shows no result card: the loop's card tells it.
 //
 // What holds the player ends first, as for every button of the city map (main.js letGo): no question, no penalty. Nothing of a mission
 // needs the player to be near its ring, or to finish it: "Stop" ends it at once, and so do a race, the fly view and a jump on the map.
@@ -33,6 +33,10 @@ import { CALL } from './sounds.mjs';
 const HERE_M = 14, NEAR_M = 260;
 /** Which missions are open is asked again this often (s). */
 const LOOK_S = 0.5;
+/** Faster than this (m/s: 20 mph) one that begins where the car is does not stop it. */
+const ROLL_V = 9;
+/** The result is closed by a new press on the gas, but not in its first moment (s): whoever only wants to drive on, drives on. */
+const DRIVE_ON_S = 0.9, GAS = new Set(['w', 'arrowup', 'shift']);
 
 export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const only = ctx.params?.get?.('missions');
@@ -48,12 +52,17 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
 
   // ---------------------------------------------------------------- the hands of one mission
   // (who a mission brings along: people for the street, drawn and avoided like everybody else in it, and somebody on the back seat)
-  const cast = { owner: null, people: [], rider: null };
+  const cast = { owner: null, people: [], rider: null, shot: false };
   const street = {
+    // place(pose): the car is put there. cast.people([...]): people in the street, { id, x, y, z, heading, v, visible }. cast.rider({ id, in }):
+    // who rides along: `in` 0 (not here yet, their body is fetched: cast.ready() once it is there), up to 1 (in the seat), between them
+    // on the way in through the passenger's door, which stands at cast.door(). shot({ x, y, z, to: { x, y, z } } or null): the camera
+    // of a short scene.
     env: (me) => ({ ...hands.of(me), place: (pose) => ctx.act.place(pose),
-      cast: { people(list) { cast.owner = me; cast.people = list ?? []; }, rider(who) { cast.owner = me; cast.rider = who ?? null; } } }),
+      shot(at) { if (cast.shot || at) ctx.act.shot?.(at); cast.shot = Boolean(at); cast.owner = me; },
+      cast: { people(list) { cast.owner = me; cast.people = list ?? []; }, rider(who) { cast.owner = me; cast.rider = who ?? null; }, door: () => ctx.act.door?.() ?? null, ready: () => ctx.act.riderReady?.(cast.rider?.id) !== false } }),
     along: hands.along,
-    drop(me) { hands.drop(me); if (cast.owner === me) { cast.owner = null; cast.people = []; cast.rider = null; } },
+    drop(me) { hands.drop(me); if (cast.owner === me) { if (cast.shot) ctx.act.shot?.(null); cast.owner = null; cast.people = []; cast.rider = null; cast.shot = false; } },
     chase: (options, env) => createChase(env, options),
   };
   const hud = createHud({
@@ -76,7 +85,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
         hands.pay.add(out.cents);
         if (from === 'loop') hands.pay.settle(); else hands.pay.bank(); // (the loop's own card says what it paid)
       }
-      ctx.emit?.('mission', { id: row.id, name: row.name, won: out.won, stars: out.stars, cents: out.cents, seconds: Math.round(out.seconds), first: kept.first });
+      ctx.emit?.('mission', { id: row.id, name: row.name, won: out.won, stars: out.stars, cents: out.cents, seconds: Math.round(out.seconds), first: kept.first, xp: 150 * out.stars });
       return { next: following()?.row ?? null, best: kept.best };
     },
     told(event) {
@@ -87,23 +96,23 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
 
   // ---------------------------------------------------------------- one begins
   const poseOf = (p) => ({ x: p.x, z: p.z, heading: p.heading });
-  function start(place, { from, pose, stage = 0, retry = false }) {
+  function start(place, { from, pose, stage = 0, retry = false, rolling = false }) {
     starts.used(place);
-    last = null;
-    return run.begin(place.row, place.spot, { pose, from, stage, retry });
+    last = null; shown = 0;
+    return run.begin(place.row, place.spot, { pose, from, stage, retry, rolling });
   }
   /** Begin at a place of the table: where the car stands when it is there already (or for the loop), else the car is brought. */
   function begin(place, { from = 'map', here = false, pose = null, ...more } = {}) {
-    const g = ctx.get(), at = pose ?? poseOf(place), atWheel = Boolean(g.car) && !g.walking && g.riding !== 'tram' && g.mode === 'driver';
     if (!place || !isOpen(place.row) || hands.online() || pg()?.hopping?.()) return false;
+    const g = ctx.get(), at = pose ?? poseOf(place), loop = from === 'loop', atWheel = Boolean(g.car) && !g.walking && g.riding !== 'tram' && g.mode === 'driver';
     const far = atWheel ? Math.hypot(g.car.x - at.x, g.car.z - at.z) : Infinity;
-    if (atWheel && (here || (far < HERE_M && !more.retry))) { letGo(); return start(place, { from, ...more, pose: poseOf(g.car) }); }
-    if (atWheel && far < NEAR_M) { letGo(); if (ctx.act.place(at)) return start(place, { from, ...more, pose: at }); }
+    if (atWheel && (here || (far < HERE_M && !more.retry))) { letGo(loop); return start(place, { from, ...more, pose: poseOf(g.car), rolling: here && Math.abs(g.car.speed) > ROLL_V }); }
+    if (atWheel && far < NEAR_M) { letGo(loop); if (ctx.act.place(at)) return start(place, { from, ...more, pose: at }); }
     // (the picture's own letGo ends what is on)
     return Boolean(pg()?.travel?.(at, place.row.name, (went) => { if (went) start(place, { from, ...more, pose: at }); }));
   }
-  /** What holds the player ends: a ride, a race, a challenge, the last mission's card. */
-  function letGo() { if (run.live()) run.close('next'); if (pg()?.letGo) pg().letGo(); else ctx.act.letGo?.(); }
+  /** What holds the player ends: a ride, a race, a challenge, the last mission's card. (`loop`: the ten-minute loop asked, and goes on.) */
+  function letGo(loop = false) { if (run.live()) run.close('next'); if (pg()?.letGo) pg().letGo({ loop }); else ctx.act.letGo?.({ loop }); }
   function again(from = null) {
     const was = run.again(), row = was && rowOf(was.id), place = row && placeOf(row, was.spot);
     return place ? begin(place, { from: from ?? was.from, pose: poseOf(was.pose), stage: was.stage, retry: true }) : false;
@@ -112,6 +121,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   // ---------------------------------------------------------------- each frame
   const ask = { dt: 0, free: false, foot: false, x: 0, z: 0, speed: 0, spots: open, pick: () => { const at = me(), o = bestOffer(openRows(), record.of, at, { not: lastPlayed ? [lastPlayed] : [], within: Infinity }); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
   const view = { x: 0, y: 0, z: 0 };
+  let shown = 0; // (how long the result has been up, s)
   function frame(f) {
     const g = f.g, s = f.state, now = g.car;
     hands.frame(f);
@@ -126,6 +136,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       run.draw(f.dt, now);
     }
     const live = run.live(), at = g.walking ?? now;
+    shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;
     ask.free = !live && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.roam || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
     const out = starts.step(ask);
@@ -155,12 +166,35 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     if (pg()?.mapOpen?.()) return;
     const what = up.result ? (key === 'enter' || key === 'y' ? 'main' : key === 'r' ? 'retry' : key === 'n' ? 'next' : key === 'x' || key === 'escape' ? 'close' : null) : null;
     if (what && hud.press(what)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+    if (up.result && GAS.has(key) && shown > DRIVE_ON_S) { hud.press('close'); return; }
     if (key === 'y' && hud.offered() && ask.free) { event.stopImmediatePropagation(); hud.nodes.offer.click(); }
   }, true);
 
-  // The missions among the places of the city map and the small map.
-  const kindOf = (row) => ({ label: 'Mission', colour: row.color, glyph: '', icon: (g) => { g.save(); g.scale(1 / 12, 1 / 12); g.translate(-12, -12); g.fill(new Path2D(ICONS[row.icon] ?? ICONS.getaway), 'evenodd'); g.restore(); } });
-  const places = () => open.map((p) => ({ id: p.id + ':' + p.spot, name: p.row.name, line: p.row.goal, place: p.place, start: { x: p.x, z: p.z, heading: p.heading }, kind: kindOf(p.row), stars: record.of(p.id)?.stars ?? 0 }));
+  // The missions among the places of the city map and the small map (playground/index.js): the same objects every time.
+  const onMap = new Map();
+  let listed = null, listedFor = null;
+  const keyOf = (p) => 'mission:' + p.id + ':' + p.spot;
+  function placeFor(p) {
+    let o = onMap.get(p);
+    if (!o) {
+      const shape = new Path2D(ICONS[p.row.icon] ?? ICONS.getaway);
+      onMap.set(p, o = { id: keyOf(p), kind: 'mission', mission: p.id, name: p.row.name, line: p.row.goal, place: p.place, pay: p.row.pay, start: { x: p.x, z: p.z, heading: p.heading },
+        look: { label: 'Mission', colour: p.row.color, icon(g) { g.save(); g.scale(1 / 12, 1 / 12); g.translate(-12, -12); g.fill(shape, 'evenodd'); g.restore(); } },
+        get stars() { return record.of(p.id)?.stars ?? 0; } });
+    }
+    return o;
+  }
+  const places = () => { if (listedFor !== open) { listedFor = open; listed = open.map(placeFor); } return listed; };
+  /** Who is after the player, and where to go: for the small map. */
+  const marked = [];
+  function marks() {
+    marked.length = 0;
+    const s = run.on();
+    if (!s) return marked;
+    if (s.target) marked.push({ x: s.target.x, z: s.target.z, colour: s.row.color });
+    for (const c of s.chases) for (const h of c.pack.list) if (h.on) marked.push({ x: h.x, z: h.z, colour: h.blind > 0.6 ? '#f7c774' : '#ff4a38' });
+    return marked;
+  }
 
   const api = Object.freeze({
     /** The best next mission for a player here: { id, name, goal, color, icon, x, z, meters } or null. One not done yet comes first; never the one just played. */
@@ -182,7 +216,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     /** Is the car held (the start card, the result)? main.js asks every tick. */
     holds: () => run.holds(),
     phase: () => run.phase(),
-    /** The mission's people in the street and the one on the back seat (main.js draws them with everybody else). */
+    /** The mission's people in the street, and who rides along (main.js draws them with everybody else). */
     people: () => cast.people,
     rider: () => cast.rider,
     /** Ends it, whatever it is at. */
@@ -190,8 +224,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     list: () => rows.map((r) => ({ id: r.id, name: r.name, open: isOpen(r), spots: r.spots, done: Boolean(record.of(r.id)?.done), stars: record.of(r.id)?.stars ?? 0, best: record.of(r.id)?.best ?? 0 })),
     /** Where they start: what else happens in the street keeps clear of these places (street-events/env.js). */
     spots: () => open,
-    /** For the city map (playground/index.js). */
-    places, startAt(key) { const p = all.find((o) => o.id + ':' + o.spot === key); return p ? begin(p, { from: 'map' }) : false; },
+    /** For the city map and the small map (playground/index.js). */
+    places, marks, startAt(key) { const p = all.find((o) => keyOf(o) === key); return p ? begin(p, { from: 'map' }) : false; },
     /** main.js's menu pad: new presses of A and B. True when the result took them. */
     padCard: ({ a = false, b = false } = {}) => (a ? hud.press('main') : b ? hud.press('close') : false),
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */

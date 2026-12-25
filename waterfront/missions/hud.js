@@ -124,7 +124,7 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
       card.hidden = false;
       card.animate([{ opacity: 0, transform: 'translate(-50%,-50%) scale(.6)' }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1.05)', offset: 0.6 }, { opacity: 1, transform: 'translate(-50%,-50%) scale(1)' }], { duration: 320, easing: 'ease-out' });
     },
-    go() { card.hidden = true; box.hidden = false; say('GO!', 0.9, row?.color); },
+    go(word) { card.hidden = true; box.hidden = false; say(word ?? 'GO!', 0.9, row?.color); },
     goal(text, loud) { write(goal, text); if (loud) say(text, 1.6); },
     live: (text) => write(live, text),
     bar(v, hot) {

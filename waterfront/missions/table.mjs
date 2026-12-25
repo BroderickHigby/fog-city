@@ -5,16 +5,17 @@
 //   pay      the most it pays, in dollars
 //   spots    where it starts: { x, z, heading (radians clockwise from north), place (at most 18) }, at the curb, not in the lane
 //   when     optional: () => boolean. While it says false the mission is not there at all
+//   go       optional: the word that begins it, for "GO!" (at most 10)
+//   card     optional: [so long the start card is up (s), from when on it waits for the car to stand (s before the start)]
+//   call     optional: the line of Bay FM that calls it out (its recording's id, streetAudio.voiceLine)
 //   load     its file, fetched when a player comes near or picks it: export function start(m, at) (run.mjs)
-export const LIMITS = Object.freeze({ name: 18, goal: 28, place: 18, line: 24, title: 18 });
+export const LIMITS = Object.freeze({ name: 18, goal: 28, words: 8, go: 10, place: 18, line: 24, title: 18 });
 export const MISSIONS = Object.freeze([
-  { id: 'getaway', name: 'Getaway driver', goal: 'Lose them!', color: '#ff4f8b', icon: 'getaway', pay: 500,
-    spots: [{ x: 40, z: 60, heading: 2.4, place: 'Ferry Building' }],
+  // (its first ring stands where the ten-minute loop's race ends; its story, somebody out of an office, fits the others)
+  { id: 'getaway', name: 'Getaway driver', goal: 'Lose the 4 black cars!', go: 'Drive!', card: [3.4, 2.4], color: '#ff4f8b', icon: 'getaway', pay: 500,
+    spots: [{ x: -3590.4, z: -1112, heading: -0.898, place: 'Marina' }, { x: -300.3, z: 865, heading: -2.354, place: 'SoMa' }, { x: -1822.9, z: 3342.6, heading: -1.647, place: 'Mission District' }],
     load: () => import('../getaway/mission.js') },
-  { id: 'robotaxi', name: 'Runaway robotaxi', goal: 'Stop that robotaxi!', color: '#38c8ff', icon: 'robotaxi', pay: 400,
-    spots: [{ x: 60, z: 90, heading: 2.4, place: 'Ferry Building' }],
-    load: () => import('../robotaxi/mission.js') },
-  { id: 'bomb', name: 'Bomb on board', goal: 'Stay above 50!', color: '#ffd23c', icon: 'bomb', pay: 450,
-    spots: [{ x: 80, z: 120, heading: 2.4, place: 'Ferry Building' }],
-    load: () => import('../bomb/mission.js') },
 ].map((row) => Object.freeze({ ...row, spots: Object.freeze(row.spots.map(Object.freeze)) })));
+
+/** No car is parked on a ring or beside it: the circles { x, z, r } that the city's parked cars keep out of (main.js). */
+export const ringRoom = (rows = MISSIONS, r = 8) => rows.flatMap((row) => row.spots.map(({ x, z }) => ({ x, z, r })));

@@ -28,7 +28,8 @@ export const CARDS = Object.freeze([
   { id: 'cold-card', with: 'run' },
   { id: 'cold-card', with: 'over', hands: true },
   { id: 'hap-card', with: 'pass', hands: true }, // in a slow zone: under 15 mph, how far
-  // something to do right here, with a button (so it goes before what is far away)
+  // something to do right here, with a button (so it goes before what is far away): a mission the radio calls out, for a few seconds
+  { id: 'mission-offer' },
   { id: 'viewer-card' },
   { id: 'mixer-card' },
   { id: 'cold-card' },

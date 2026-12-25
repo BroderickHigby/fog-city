@@ -62,7 +62,10 @@ import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
 import { createKnocks } from './knockables/knocks.mjs';
 import { drivingPose, createBodyFilter } from './driving-pose.mjs';
-import { createPassengerDoor } from './passenger-door.mjs';
+import { createPassengerDoor, curbsideDoorPoint } from './passenger-door.mjs';
+import { ringRoom } from './missions/table.mjs';
+import { BOARD, doorFor } from './boarding/script.mjs';
+import { DOOR_IN } from './boarding/door-times.mjs';
 import { keyboardSteering } from './keyboard-steering.mjs';
 import { bindTouchDriving } from './touch-driving.mjs';
 import { createStuntCourse, SITES as stuntSites } from './stunts/course.mjs';
@@ -514,6 +517,10 @@ async function start() {
   const south=(!cityStart && randomEntry && Math.random() < .28) || ['embarcadero-south','rincon','south-beach','ballpark'].includes(viewName);
   const route=south ? makeBallparkRoute(roads) : northRoute;
   const door = createPassengerDoor();
+  // The missions (waterfront/missions/, a module of the loops: null until it is loaded, and with ?missions=off).
+  const missions = () => globalThis.__fogMissions ?? null;
+  let sceneShot = null, missionOn = false; // (the camera of a mission's short scene)
+  const guestDoor = { get mode() { return promenade?.state.doorMove ? 'door-in' : 'board'; }, get seconds() { return promenade?.state.doorMove ? DOOR_IN.duration : BOARD.duration; } };
   cab.setReflection(env);
   if (env) {
     scene.environment = env.texture;
@@ -1094,6 +1101,10 @@ async function start() {
   // Driving a parked sports car: it becomes `car` until the player parks it again. The taxi stays
   // parked where the player left it (taxiPark) and its fares pause.
   let riding = null, taxiPark = null, parkedDirty = false, rideLoading = false;
+  // (where no car is parked: a race's street while it runs, and always the rings a mission starts in)
+  const rings = params.get('missions') === 'off' || params.get('loops') === 'off' ? [] : ringRoom();
+  const keepKerb = (zones = []) => { const all = rings.length ? [...zones, ...rings] : zones; city.streetLife?.keepOut?.(all); parked.keepOut(all); parkedDirty = true; };
+  if (rings.length) keepKerb();
   if (cab.ride) Object.assign(chase.rig, cab.ride.chase);
   const taxiRig = { ...chase.rig };
   const rideViews = new Map();
@@ -1768,7 +1779,7 @@ async function start() {
       return true;
     }
     // (a playground card: A starts it, B closes it; the buttons stay latched so B does not get out, A does not honk)
-    if ((a || b) && mode === 'driver' && globalThis.__fogPlayground?.padCard?.({ a, b })) { menuPadLatched = true; return true; }
+    if ((a || b) && mode === 'driver' && (missions()?.padCard?.({ a, b }) || globalThis.__fogPlayground?.padCard?.({ a, b }))) { menuPadLatched = true; return true; }
     if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;
     menuPadLatched = false;
     return false;
@@ -1929,7 +1940,7 @@ async function start() {
       // (the sculptures on a course are away for its race; null puts them back)
       art: (on) => publicArt.setAside(on),
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
-      kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },
+      kerbCars: (zones) => keepKerb(zones) },
     springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     createView: () => loadCab(true, 'riptide-spider').then(view => {
       view.setReflection(env); view.setWeather(WEATHER_CHOICES[weather].lamps, weather, { instant: true }); return view; }),
@@ -1956,7 +1967,7 @@ async function start() {
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
       : mode !== 'driver' || riding?.tram ? 'mode' : waterCrash.info().phase !== 'driving' ? 'busy' : null;
-  const raceBlocked = () => (multiplayer?.racing() ? 'busy' : streetBlocked());
+  const raceBlocked = () => (multiplayer?.racing() || missions()?.live?.() ? 'busy' : streetBlocked()); // (a mission is on: Dax waits, waterfront/missions/)
   // Live multiplayer (waterfront/multiplayer): other drivers' cars and races against them, on a page that names a room server.
   startMultiplayer({ scene, $, ground, roads, northRoute, traffic, takeover, courses: race.courses(), springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     async createView(id) {
@@ -2060,21 +2071,22 @@ async function start() {
   /**
    * The player goes somewhere else by the map: whatever holds them ends here, with no card and no question (owner,
    * 2026-12-24: "I shouldn't be stuck having to do this other mission"). A fare costs nothing; a race ends as its
-   * "Leave race" does. They stay in the car they drive, or on foot. Returns what ended: 'race', 'ride', 'pickup' or null.
+   * "Leave race" does. They stay in the car they drive, or on foot. `loop`: the ten-minute loop asked for it (a mission right
+   * after its race) and goes on. Returns what ended: 'race', 'ride', 'pickup' or null.
    */
-  function letGo() {
+  function letGo({ loop = false } = {}) {
     let ended = null;
     if (mode === 'flight') leaveFlight();
     if (multiplayer?.racing()) { multiplayer.quitRace(); ended = 'race'; }
     if (race.locked()) ended = 'race';
     race.leave(car);
-    globalThis.__fogMissions?.stop?.();
+    missions()?.stop?.();
     if (mode !== 'driver') chooseMode('driver', true);
     if (riding?.tram) parkRide();
     if (fareTarget(fare)) ended ??= fare.phase === 'drop' ? 'ride' : 'pickup';
     if (fareTarget(fare) || lettingRiderOut()) { door.reset(); promenade?.resetRide(); }
     fare = null; nearbyHail = null; pullOverArmed = false; curbDwell = 0;
-    sticky.letGo();
+    if (!loop) sticky.letGo();
     lastHud = -1;
     return ended;
   }
@@ -2086,7 +2098,7 @@ async function start() {
     hold(on) { if (on) { cityReady = false; worldReady.reset(); } hopHeld = on; },
   };
   function canRequestRider() {
-    return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut();
+    return !walking.player && !riding && !doorBusy() && !fareTarget(fare) && !lettingRiderOut() && !missions()?.live?.();
   }
   function requestRider() {
     if (race.locked()) { race.refuse(); return; }
@@ -2542,7 +2554,7 @@ async function start() {
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
     const input = walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
-      : race.brakesHeld() || multiplayer?.held() || hopHeld ? {throttle:0,steer:manual.steer,brake:1,actions:0}
+      : race.brakesHeld() || multiplayer?.held() || hopHeld || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;
@@ -2656,7 +2668,7 @@ async function start() {
     pier39.shopDoors.step(DT,doorwayUsers);
     restaurant.step(DT,doorwayUsers);
     const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];
-    guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());
+    guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
     if (promenade) promenade.state.closed = streetClosed;
@@ -2747,6 +2759,10 @@ async function start() {
       const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), [r, b] = filmCam.side;
       camera.position.set(car.x + (-fz * r - fx * b) * filmCam.dist, car.y + filmCam.y, car.z + (fx * r - fz * b) * filmCam.dist);
       camera.lookAt(car.x, car.y + filmCam.lookY, car.z);
+    } else if (sceneShot && mode === 'driver' && cameraMode === 'chase') {
+      // (a mission shows what is coming, for a second or two: missions/index.js shot)
+      camera.position.set(sceneShot.x, sceneShot.y, sceneShot.z);
+      camera.lookAt(sceneShot.to.x, sceneShot.to.y, sceneShot.to.z);
     } else if (cameraMode === 'chase' || mode === 'intro') {
       const look=cameraInput.sample(dt,currentPad());
       const film=mode!=='intro' && !look.userLooking && !riding ? cab.boarding.cameraHint(promenade?.passenger(),
@@ -2903,10 +2919,12 @@ async function start() {
     rendered.suspension = race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt);
     cab.driverDoor.setAlpha(accumulator / DT);
     riding?.view.driverDoor.setAlpha(accumulator / DT);
+    // (somebody a mission brings along gets in at the passenger's door, at the pace the mission says: missions/index.js rider())
+    const guest = riding ? null : missions()?.rider?.() ?? null, doorNow = guest?.in > 0 && guest.in < 1 ? doorFor(guestDoor.mode, guest.in * guestDoor.seconds) : door.fraction;
     if (riding) {
       riding.view.update(rendered.car, rendered.suspension, dt, braking, 0);
       cab.update(taxiPark.car, taxiPark.springs, dt, false, door.fraction);
-    } else cab.update(rendered.car, rendered.suspension, dt, braking, door.fraction);
+    } else cab.update(rendered.car, rendered.suspension, dt, braking, doorNow);
     // A sports car the player is walking to: drawn by its ride view, at rest where it is parked.
     if (staged) staged.view.update(staged.car, staged.springs, dt, false, 0);
     const crash=waterCrash.info();
@@ -2936,7 +2954,9 @@ async function start() {
     }
     // In the fly-around view no line starts, and a line on air still ends on time.
     // Let the music and countdown lead. The guide can speak once the field is moving.
-    if (mode !== 'intro' && !race.launching()) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});
+    // (and a mission has the word: a line on air ends, the next one waits)
+    if (Boolean(missions()?.live?.()) !== missionOn) { missionOn = !missionOn; if (missionOn) radio?.cancelBreak(true); }
+    if (mode !== 'intro' && !race.launching()) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player && !missionOn, weather});
     streetcars.view(car);
     streetcars.passengers(transitPeople, camera);
     const onCableNow = riding?.tram?.system === 'cable';
@@ -3029,7 +3049,8 @@ async function start() {
     }
     overheard?.frame(listen ? walking.player : null, streetViewer);
     const rider = promenade?.passenger();
-    cab.boarding.update(dt, {
+    if (guest) cab.boarding.update(dt, { id: guest.id, mode: guest.in > 0 && guest.in < 1 ? guestDoor.mode : null, t: guest.in * guestDoor.seconds, groundY: rendered.car.y });
+    else cab.boarding.update(dt, {
       id:rider?.id, mode:rider?.state==='boarding'?rider.entryMode:rider?.state==='exiting'?rider.exitMode:null,
       t:rider?.t ?? 0, groundY:rider?.y, handoff:promenade?.group.userData.passengerHandoff,
     });
@@ -3042,8 +3063,8 @@ async function start() {
     cab.occupants.update(dt, {
       driverSeated: !walking.player && !riding,
       steer: rendered.car.steer,
-      riderId: rider?.state==='leaving'||rider?.state==='gone' ? null : rider?.id,
-      riderSeated: rider?.state === 'boarded',
+      riderId: guest ? guest.id : rider?.state==='leaving'||rider?.state==='gone' ? null : rider?.id,
+      riderSeated: guest ? guest.in >= 1 : rider?.state === 'boarded',
     });
     riding?.view.occupants.update(dt, { driverSeated: true, steer: rendered.car.steer });
     staged?.view.occupants.update(dt, { driverSeated: false });
@@ -3447,7 +3468,9 @@ async function start() {
     // (for what happens in the street, street-events/: the drawn road's height, what the car throws about, the traffic, the people near a
     // point, and all that stands or moves within 11 m of it: parked cars, walls, people, as circles)
     floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point),
-    act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+    act: { letGo, place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+      // (missions/: the camera stands at { x, y, z } and looks `to` a point, until it is given back with null; where somebody gets in)
+      shot(at) { const was = sceneShot; sceneShot = at; if (was && !at) chase(car, 0, true); }, door: () => curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance), riderReady: id => cab.boarding.ready(id),
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
   const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); };

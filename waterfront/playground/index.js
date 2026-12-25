@@ -20,7 +20,11 @@
 //   goal()                that goal while it leads, for the card under the small map: { label, metres, side } or null.
 //   jumpToWaypoint()      Jump there: the car is put on the waypoint's street, from any state, under a picture (hop.js).
 //   driveToWaypoint()     Drive there: the car drives itself to the waypoint (waterfront/autopilot.mjs).
-//   startFromMap(id)      Start now: the player is taken to the challenge and it begins.
+//   startFromMap(id)      Start now: the player is taken to the challenge (or the mission) and it begins.
+//   travel(at, name, done)  the player is put at { x, z, heading } under the picture, from any state; done(went) runs when it is gone.
+//   letGo(how)            what holds the player ends, as for the map's buttons (main.js letGo).
+// The missions (waterfront/missions/, globalThis.__fogMissions) are places of the city map too, with their own look: what is asked
+// of them here is places(), startAt(id), live() and marks(). While one is on, no challenge offers itself.
 // The playground hands each hunt photo to the album when one is there: globalThis.__fogAlbum?.capture?.(shot).
 import * as T from 'three';
 import { createStuntCourse } from '../stunts/course.mjs';
@@ -167,6 +171,10 @@ export function attachPlayground(ctx) {
     } catch (error) { console.warn('Playground: ' + c.id + ' left out', error); }
   }
   const byId = new Map(list.map((c) => [c.id, c]));
+  // (the missions: they start and run by themselves, missions/index.js; the map shows them with the rest)
+  const missions = () => globalThis.__fogMissions ?? null, noPlaces = Object.freeze([]);
+  const missionPlaces = () => missions()?.places?.() ?? noPlaces;
+  const thingOf = (id) => byId.get(id) ?? missionPlaces().find((p) => p.id === id) ?? null;
   const view = createPlaygroundView(scene, ground);
   for (const c of list) view.addMarker(c);
 
@@ -213,7 +221,7 @@ export function attachPlayground(ctx) {
 
   // (a race on the grid, counting down or running owns the car; its offer and its result card do not)
   const raceBusy = () => Boolean(race?.locked?.());
-  const eligible = (g) => cardAllowed({ car: g.car, menuOpen: g.menuOpen, mode: g.mode, raceBusy: raceBusy(), fare: g.fare });
+  const eligible = (g) => !missions()?.live?.() && cardAllowed({ car: g.car, menuOpen: g.menuOpen, mode: g.mode, raceBusy: raceBusy(), fare: g.fare });
   const playerPos = (g) => g.walking ?? g.car;
 
   function showIntro(c) {
@@ -313,7 +321,7 @@ export function attachPlayground(ctx) {
   /** Set the waypoint: `{ id }` a thing to do, or `{ x, z }` anywhere (it lands on the nearest street). The newest choice leads: a booked pickup ends. */
   function setWaypoint(target) {
     navigator ??= createNavigator(roads);
-    const c = target.id ? byId.get(target.id) : null;
+    const c = target.id ? thingOf(target.id) : null;
     if (target.id && !c) return null;
     const at = navigator.snap(c ? c.start.x : target.x, c ? c.start.z : target.z, SNAP_M);
     if (!at) { toast('No street there'); return null; }
@@ -338,8 +346,8 @@ export function attachPlayground(ctx) {
     if (note) toast(note);
     cityMap.refresh();
   }
-  /** The waypoint leads: not in a run or a race (they have their own guides), nor against a fare that was taken after it. */
-  const wayFree = (g) => phase !== 'count' && phase !== 'run' && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !fareLeads(g.fare, overFare);
+  /** The waypoint leads: not in a run, a mission or a race (they have their own guides), nor against a fare that was taken after it. */
+  const wayFree = (g) => phase !== 'count' && phase !== 'run' && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !missions()?.live?.() && !fareLeads(g.fare, overFare);
   const wayLeft = () => (waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : null);
   const waypointInfo = () => (waypoint ? { id: waypoint.id, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: wayLeft(), off: waypoint.off ?? null } : null);
   wayBtn.onclick = () => clearWaypoint();
@@ -349,10 +357,10 @@ export function attachPlayground(ctx) {
   // what holds the player ends first, main.js letGo.
   const hop = createHop({ city: act.city, picture: act.picture });
   const ENDED = { race: 'You left the race', ride: 'Your rider got out', pickup: 'Your pickup is called off' };
-  function letGo() {
+  function letGo(how = {}) {
     autopilotOn = false;
     drop(); hush(); closeMap();
-    return ENDED[act.letGo?.()] ?? null;
+    return ENDED[act.letGo?.(how)] ?? null;
   }
   /** Put the car at `at` { x, z, heading? } under the picture. False when there is no place for it. */
   function goTo(at, name, line, done = null) {
@@ -364,16 +372,17 @@ export function attachPlayground(ctx) {
   function jumpToWaypoint() {
     if (!waypoint) { toast('Pick a place first'); return false; }
     if (hop.on) return false;
-    const c = waypoint.id ? byId.get(waypoint.id) : null, at = jumpTarget(waypoint, c), { name } = waypoint;
+    const c = waypoint.id ? thingOf(waypoint.id) : null, at = jumpTarget(waypoint, c), { name } = waypoint;
     if (!goTo(at, name, letGo())) return false;
     if (c) dismissed = null; else clearWaypoint();
     emit({ type: 'jump', id: c?.id ?? null, x: at.x, z: at.z });
     return true;
   }
-  /** Start now: the player is taken to the challenge, and it begins once the picture is gone. */
+  /** Start now: the player is taken to the challenge, and it begins once the picture is gone. (A mission does that by itself.) */
   function startFromMap(id) {
     const c = byId.get(id);
-    if (!c || hop.on) return false;
+    if (hop.on) return false;
+    if (!c) { const went = Boolean(missions()?.startAt?.(id)); if (went) { closeMap(); if (waypoint?.id === id) clearWaypoint(); } return went; }
     return goTo(jumpTarget(c.start, c), c.name, letGo(), (went) => { if (went) begin(id); });
   }
   // Drive there (owner, 2026-12-04: "clicking the map could make the car drive itself there"): main.js drives the car like
@@ -420,9 +429,9 @@ export function attachPlayground(ctx) {
   }
 
   // ------------------------------------------------------------ the map (M, L, or the small map)
-  const describe = (c) => KINDS[c.kind].goal(c, 'map');
+  const describe = (c) => (c.look ? 'Pays up to $' + c.pay : KINDS[c.kind].goal(c, 'map'));
   const cityMap = createCityMap({
-    host: layer, geography, list, kinds: KINDS, districts: ALL_DISTRICTS, landmarks: LANDMARKS, bests, describe,
+    host: layer, geography, list, more: missionPlaces, kinds: KINDS, districts: ALL_DISTRICTS, landmarks: LANDMARKS, bests, describe,
     player: () => { const g = get(), me = playerPos(g); return me ? { x: me.x, z: me.z, heading: (g.walking ? me : g.car)?.heading ?? 0 } : null; },
     waypoint: () => waypoint,
     pick: (target) => setWaypoint(target),
@@ -488,6 +497,8 @@ export function attachPlayground(ctx) {
       c.restore();
     };
     if (phase === 'run' && run?.state.hud.target) { const t = run.state.hud.target; pin(t.x, t.z, '#ffd36b', '•'); return; }
+    // (a mission: who is after the player, and where to go, and nothing else)
+    if (missions()?.live?.()) { for (const m of missions().marks?.() ?? noPlaces) pin(m.x, m.z, m.colour, m.glyph ?? ''); return; }
     if (waypoint && wayShown) {
       // (the way on the small map: the next stretch of the purple line, then the waypoint itself, held at the edge when far)
       if (waypoint.route) {
@@ -511,6 +522,15 @@ export function attachPlayground(ctx) {
     }
     const near = list.map((k) => ({ k, d: Math.hypot(k.start.x - me.x, k.start.z - me.z) })).filter((o) => o.d < 600).sort((a, b) => a.d - b.d).slice(0, 6);
     for (const { k } of near) pin(k.start.x, k.start.z, KINDS[k.kind].colour, KINDS[k.kind].glyph);
+    // (the missions within reach, bigger and with their icon)
+    for (const p of missionPlaces()) {
+      const dx = p.start.x - me.x, dz = p.start.z - me.z;
+      if (Math.hypot(dx, dz) > reach * 0.45) continue;
+      c.save(); c.translate(dx, dz); c.rotate(heading);
+      c.beginPath(); c.arc(0, 0, 11, 0, Math.PI * 2); c.fillStyle = p.look.colour; c.fill(); c.lineWidth = 2; c.strokeStyle = '#12171c'; c.stroke();
+      c.scale(8, 8); c.fillStyle = '#12171c'; p.look.icon(c);
+      c.restore();
+    }
   }
 
   // ------------------------------------------------------------ each frame
@@ -576,7 +596,7 @@ export function attachPlayground(ctx) {
     // (a race, the fly view or the intro menu ends a run without a score)
     if (live && (g.mode !== 'driver' || raceBusy())) quit(g.mode !== 'driver' ? undefined : 'Stopped: a race started.');
     // Keep the windscreen clear. Active targets and the chosen route draw separately.
-    const hideMarkers = g.mode === 'intro' || raceBusy() || Boolean(g.autopilot) ||
+    const hideMarkers = g.mode === 'intro' || raceBusy() || Boolean(g.autopilot) || Boolean(missions()?.live?.()) ||
       (g.mode !== 'flight' && (g.walking ? g.eyeLevel : g.cameraMode === 'cabin'));
     openBtn.hidden = g.mode === 'intro';
     // (in the air there is no small map: the button stands by itself)
@@ -665,6 +685,10 @@ export function attachPlayground(ctx) {
     startFromMap: (id) => startFromMap(id),
     /** A picture covers a change of place now (./hop.js). */
     hopping: () => hop.on,
+    /** Put the player at { x, z, heading } under the picture, from any state; done(went) runs when it is gone. False when it can't be. */
+    travel: (at, name, done = null) => (hop.on ? false : goTo(at, name, letGo(), done)),
+    /** What holds the player ends, as for the map's buttons: a run, a card, a ride, a race (main.js letGo). */
+    letGo: (how) => { letGo(how); },
     map: () => ({ ...cityMap.info(), project: cityMap.project, look: cityMap.look }),
     /** A layer on the city map from outside the Playground (the loops' map layer, waterfront/loops-map; map.js addLayer). */
     addMapLayer: (layer) => cityMap.addLayer(layer),

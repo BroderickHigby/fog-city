@@ -17,6 +17,7 @@
 //   angel/           small stakes in the city's startups, paid out (or not) days later
 //   cold-chain/      deliveries kept in their temperature band: a sourdough starter, a pallet of hot AI chips
 //   mixer/           a foggy investor mixer to slip out of without being cornered
+//   missions/        the missions of the city (a getaway, a runaway robotaxi, ...) and the one way all of them start, run and end
 //   street-events/   things that happen in the street right ahead of the player, one every 30 to 60 seconds: seen, not read
 //   hud-notes/       the one queue all of them speak through
 //
@@ -47,6 +48,7 @@
 //             driving   at the wheel of a car (free roam, a fare or a run), not on foot, not flying
 //             racing    a race owns the car (grid, countdown, running)
 //             run       the Playground run in progress: { id, kind } or null
+//             mission   a mission has the screen (missions/): hold, and neither free nor roam. `paid`: its result card is up
 //             fare      'pickup' (on the way to a rider) or 'drop' (a rider on board), else null
 //             shift     a fare shift or the daily shift is on (their own combo scores the driving)
 //             map       the city map (L) is open: it covers the HUD
@@ -73,7 +75,7 @@
 //   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
 //   floor(x, z) (the drawn road's height), knocks (knockables/knocks.mjs), traffic (traffic.mjs), people(point), standing(point) (all
 //   that is within 11 m of a point): street-events/ only,
-//   act: { place(pose), travel(x, z) } }
+//   act: { place(pose), travel(x, z), letGo({ loop }), shot(camera), door(), riderReady(id) } } (street-events/ and missions/ only)
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, mayIntroduce, note, notes } from '../hud-notes/index.js';
@@ -98,6 +100,7 @@ import { attachViewers } from '../viewers/index.js';
 import { attachAngel } from '../angel/index.js';
 import { attachColdChain } from '../cold-chain/index.js';
 import { attachMixer } from '../mixer/index.js';
+import { attachMissions } from '../missions/index.js';
 import { attachStreetEvents } from '../street-events/index.js';
 
 const MODULES = Object.freeze([
@@ -111,6 +114,8 @@ const MODULES = Object.freeze([
   ['regulars', attachRegulars], ['lostfound', attachLostFound], ['gripman', attachGripman], ['viewers', attachViewers], ['angel', attachAngel],
   // (the two activities: cold chain deliveries by car, out of the foggy mixer on foot)
   ['coldchain', attachColdChain], ['mixer', attachMixer],
+  // (the missions: before the street's own events, which stop for one)
+  ['missions', attachMissions],
   // (what happens in the street right ahead: last, so that it sees what the others say this frame)
   ['street', attachStreetEvents],
 ]);
@@ -153,8 +158,8 @@ export function attachLoops(main) {
   const quiet = createQuiet(), calm = createQuiet({ is: isCalm });
   const look = (g, dt = 0) => {
     readPlayground(playground(), pg);
-    const classes = document.body.classList;
-    return loopState(g, { racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
+    const classes = document.body.classList, missions = globalThis.__fogMissions;
+    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
   };
   let state = look(get());
   // (in the quiet and in the calm a module's note waits here, and the wait ends in one note: quiet.mjs)

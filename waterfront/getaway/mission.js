@@ -8,10 +8,11 @@
 // `at.rolling`: it begins while the car drives (right after a race): nothing stops, the stranger has been on the back seat all along.
 import { GAME, settle, shout } from './rules.mjs';
 
-/** The hunt waits for "GO!" from here on (s of the start card's clock): the car stands by then (missions/run.mjs RUN.stopAt). */
-const FROM_S = -1.2;
-/** Where the stranger comes from: ahead of the car and to its right (m right, m back), the first place that is free; to the right rear door. */
-const FROM = Object.freeze([[3.1, -3.2], [4.4, -1.6], [5, 0.6], [3.2, 3.6]]), DOOR = Object.freeze([1.4, 0.75]), RUN_V = 5.2;
+/** The scene begins here (s of the start card's clock): the car stands by then (missions/table.mjs card). */
+const FROM_S = -2.4;
+/** Where the stranger comes from: ahead of the car and to its right (m right, m back), the first place that is free; to the passenger's
+ *  door, at a run (m/s), and in through it in so long (s). */
+const FROM = Object.freeze([[4.2, -2.6], [4.8, -0.8], [5, 1.4], [3.2, 4.2]]), DOOR = Object.freeze([1.4, 0.75]), RUN_V = 6, IN_S = 1.5;
 /** The look back at the start: the camera ahead of the car on the stranger's side, low, looking back down the street (m). */
 const SHOT = Object.freeze({ ahead: 6.6, side: 3.3, up: 1.7, back: 16, lookUp: 2.6 });
 const BILLS = Object.freeze(['#8fd694', '#6fbf78', '#c8efc4', '#eaf7e4']);
@@ -19,11 +20,11 @@ const BILLS = Object.freeze(['#8fd694', '#6fbf78', '#c8efc4', '#eaf7e4']);
 export function start(m, at) {
   const { env } = m, who = 980000 + Math.floor(env.rand() * 1000);
   const chase = m.chase({ tell, rules: { total: GAME.cars, held: true, startMin: at.rolling ? 34 : 58, startV: at.rolling ? 0 : 21 } });
-  let runner = null, aboard = false, over = false, shot = false, bag = GAME.bag, hits = 0, horns = 0, rams = 0, gone = 0, car = null;
+  // (who: `in` 0 to 1, from the door to the seat; their body is fetched while the start card is up)
+  const seat = { id: who, in: at.rolling ? 1 : 0 };
+  let runner = null, over = false, shot = false, bag = GAME.bag, hits = 0, horns = 0, rams = 0, car = null;
   m.signs(chase.pack.cars());
-  // (the body that will sit on the back seat is fetched while the start card is up)
-  env.cast.rider({ id: who, seated: at.rolling === true });
-  if (at.rolling) aboard = true;
+  env.cast.rider(seat);
 
   const out = () => chase.pack.list.filter((h) => !h.on).length;
   function tell(event) {
@@ -51,19 +52,19 @@ export function start(m, at) {
       env.cast.people([runner]);
       return;
     }
-    board(); // (no room to run up: they are in)
-  }
-  function board() {
-    if (aboard) return;
-    aboard = true; runner = null;
-    env.cast.people([]); env.cast.rider({ id: who, seated: true });
+    seat.in = 0.001; // (no room to run up: they are at the door)
   }
   const door = {};
   function run(dt, c) {
+    if (seat.in > 0) seat.in = Math.min(1, seat.in + dt / IN_S);
     if (!runner) return;
-    beside(c, DOOR[0], DOOR[1], door);
+    Object.assign(door, env.cast.door?.() ?? beside(c, DOOR[0], DOOR[1], door));
     const dx = door.x - runner.x, dz = door.z - runner.z, d = Math.hypot(dx, dz);
-    if (d < 0.3) { board(); return; }
+    if (d < 0.25) {
+      // (their body for the seat is still on its way: they wait at the door)
+      if (env.cast.ready?.() === false) { runner.v = 0; runner.heading = c.heading - Math.PI / 2; return; }
+      runner = null; env.cast.people([]); seat.in = 0.001; return;
+    }
     runner.heading = Math.atan2(dx, -dz);
     runner.x += (dx / d) * Math.min(d, RUN_V * dt); runner.z += (dz / d) * Math.min(d, RUN_V * dt); runner.y = env.ground(runner.x, runner.z);
   }
@@ -92,7 +93,9 @@ export function start(m, at) {
         run(dt, car);
         return;
       }
-      if (chase.pack.held()) { board(); if (shot) env.shot(null); shot = false; chase.pack.go(); }
+      // (GO: whoever is still in the street is in with one jump; one at the door shuts it as the car leaves)
+      if (chase.pack.held()) { if (runner) { runner = null; env.cast.people([]); seat.in = 1; } if (shot) env.shot(null); shot = false; chase.pack.go(); }
+      if (seat.in < 1) run(dt, car);
       const how = chase.step(dt, f);
       if (over) return;
       const end = how === 'free' || how === 'caught' ? how : bag <= 0 ? 'empty' : f.t >= GAME.mostS ? 'range' : null;
@@ -102,14 +105,13 @@ export function start(m, at) {
         if (result.won) m.finish(result); else m.fail(result);
         return;
       }
-      const caught = chase.pack.caught(), cars = chase.pack.cars();
-      if (cars.filter((c) => c === 'out').length !== gone) { gone = cars.filter((c) => c === 'out').length; }
-      m.signs(cars);
+      const caught = chase.pack.caught();
+      m.signs(chase.pack.cars());
       if (caught > 0.08) { m.bar(1 - caught, { hot: true }); m.live('Go, go, go!'); } else { m.bar(bag / GAME.bag, { hot: bag <= GAME.bag * 0.3 }); m.live('$' + bag); }
     },
     draw(dt) { chase.draw(dt); },
     end() { env.shot(null); env.cast.people([]); env.cast.rider(null); },
-    info: () => ({ bag, rams, hits, aboard, held: chase.pack.held(), cars: chase.pack.cars(), caught: +chase.pack.caught().toFixed(2), turn: chase.pack.turn()?.phase ?? null,
+    info: () => ({ bag, rams, hits, in: +seat.in.toFixed(2), shot, held: chase.pack.held(), cars: chase.pack.cars(), caught: +chase.pack.caught().toFixed(2), turn: chase.pack.turn()?.phase ?? null,
       hunters: chase.pack.list.map((h) => ({ on: h.on, how: h.how ?? null, mode: h.mode, gap: +(chase.track.car() - h.s).toFixed(1), d: +h.d.toFixed(1), v: +h.v.toFixed(1), hits: h.hits })) }),
   };
 }
