@@ -1,3 +1,4 @@
+@import url("./district-name/lettering.css");
 :root {
   color-scheme: dark;
   --ink: #f8f1df;
@@ -1847,14 +1848,14 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 @keyframes turn-sideways { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(90deg); } }
 @media (prefers-reduced-motion: reduce) { #turn-sideways svg { animation: none; } }
 
-/* The name of a new district, in handwriting, for a few seconds (waterfront/district-name/). It took the place of the
+/* The name of a new district, in its own lettering, for a few seconds (waterfront/district-name/). It took the place of the
    small line that stood at the top left all the time: #place keeps its text for the album, the tests and the map card. */
 #hud #place { display: none; }
 @font-face { font-family: "Great Vibes"; src: url("./fonts/great-vibes.woff2") format("woff2"); font-display: block; }
 #district-name {
-  position: absolute; z-index: 20; inset-inline: 0; top: max(76px, 13vh); padding: 0 8%; box-sizing: border-box; pointer-events: none;
-  text-align: center; text-wrap: balance; font: 400 clamp(46px, 7.5vw, 104px)/1.1 "Great Vibes", "Snell Roundhand", cursive;
-  color: #fff6df; text-shadow: 0 2px 4px #0009, 0 0 26px #0007; animation: district-name 4.5s ease-in-out both;
+  position: absolute; z-index: 20; inset-inline: 0; top: max(76px, 13vh); padding: 0 4%; box-sizing: border-box; pointer-events: none;
+  text-align: center; white-space: nowrap; font: 400 60px/1.25 cursive; --glow: #0007;
+  color: #fff6df; text-shadow: 0 2px 4px #000b, 0 0 10px #0006, 0 0 24px var(--glow), 0 0 40px var(--glow); animation: district-name 4.5s ease-in-out both;
 }
 @keyframes district-name {
   0% { opacity: 0; clip-path: inset(-20% 100% -20% 0); }

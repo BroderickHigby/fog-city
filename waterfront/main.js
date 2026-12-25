@@ -3123,7 +3123,7 @@ async function start() {
           ? 'Cancel fare'
           : 'Start a fare';
       // (never over the road of a race, nor over a menu, a card or a note)
-      districtName.frame({ name: instruments.districtAt(walking.player ?? car), t: seconds,
+      districtName.frame({ name: instruments.districtAt(walking.player ?? car), at: walking.player ?? car, t: seconds,
         quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector('.sticky-card, #sticky-finish-note, .pg-card')) });
       lastHud = seconds;
     }

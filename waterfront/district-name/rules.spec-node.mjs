@@ -10,7 +10,7 @@ function drive(rows) {
   for (const [seconds, name, quiet] of rows) for (const end = t + seconds; t < end; t += .5) {
     const r = stepDistrict(state, { name, t, quiet });
     state = r.state;
-    if (r.show) shown.push(r.show);
+    if (r.show) shown.push(localName(r.show));
   }
   return shown;
 }

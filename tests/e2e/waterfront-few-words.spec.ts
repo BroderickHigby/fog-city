@@ -33,13 +33,20 @@ async function drive(page: Page) {
   await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&mp=0", { waitUntil: "domcontentloaded" });
   await page.locator("#drive").click();
   await expect(page.locator("#hud")).toBeVisible({ timeout: 60_000 });
-  // (past the first 20 s at the wheel, in which the sticks of a phone say what they do)
+  // (past the first 20 s at the wheel, in which the sticks of a phone say what they do; each look starts at the same
+  // place again, so the car never meets the end of the street)
+  type Hooks = { advance(ticks: number): void; info(): { pose: { x: number; z: number; heading: number } }; placeCar(x: number, z: number, heading: number, offset: number): void };
+  const start = await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().pose);
   await page.keyboard.down("w");
   const looks: Record<string, string>[] = [];
-  for (let look = 0; look < 11; look++) {
-    await page.evaluate(() => { for (let i = 0; i < 4; i++) (window as unknown as { __waterfront: { advance(ticks: number): void } }).__waterfront.advance(60); });
+  for (let look = 0; look < 14; look++) {
+    await page.evaluate(({ x, z, heading }) => {
+      const game = (window as unknown as { __waterfront: Hooks }).__waterfront;
+      game.placeCar(x, z, heading, 0);
+      for (let i = 0; i < 3; i++) game.advance(60);
+    }, start);
     await page.waitForTimeout(400);
-    if (look >= 4) looks.push(await words(page));
+    if (look >= 7) looks.push(await words(page));
   }
   await page.keyboard.up("w");
   looks.sort((a, b) => count(a) - count(b));
