@@ -116,18 +116,19 @@ export async function raceButtons(s, { boost, rocket, drift }) {
   });
 }
 
-/** On the straight road: four seconds from 100 mph on the gas alone, then with each way to boost ({ name, input }).
+/** On the straight road: four seconds from 100 mph on the gas alone, then with each way to boost ({ name, input }). How far the
+ *  boost is ahead at most, step for step: a burst lasts a second, and three seconds later the gas alone is as fast.
  *  (At a standing start the tires, not the engine, set the pace, and a boost changes nothing that shows.) */
 export async function streetBoost(s, ways) {
-  const run = (input) => measure(s, 'the boost', 60, 100 / MPH, async (drive) => {
+  const run = async (input) => (await measure(s, 'the boost', 60, 100 / MPH, async (drive) => {
     const n0 = (await drive({ gas: 1 }, (n) => n.length > 15, 2)).length;
-    const n = await drive({ gas: 1, ...input }, (n) => n.length > n0 + 240, 6);
-    return { mph: +((n[n0 + 240] ?? n.at(-1))[1] * MPH).toFixed(1) };
-  });
-  const gas = (await run({})).mph, boost = {};
-  for (const { name, input } of ways) boost[name] = (await run(input)).mph;
-  for (const [name, v] of Object.entries(boost)) if (v < gas + 2) throw new StepFailed(`4 s after 100 mph the gas alone gives ${gas} mph, with ${name} ${v} mph`, { gas, boost });
-  return { gas, boost };
+    return { mph: (await drive({ gas: 1, ...input }, (n) => n.length > n0 + 240, 6)).slice(0, 256).map((q) => q[1] * MPH) };
+  })).mph;
+  const gas = await run({}), ahead = {};
+  for (const { name, input } of ways) ahead[name] = +Math.max(...(await run(input)).map((v, k) => v - (gas[k] ?? Infinity))).toFixed(1);
+  const detail = { mph: +gas.at(-1).toFixed(1), ahead };
+  for (const [name, v] of Object.entries(ahead)) if (v < 5) throw new StepFailed(`In four seconds from 100 mph ${name} is never more than ${v} mph ahead of the gas alone`, detail);
+  return detail;
 }
 
 export const scenario = {
@@ -329,10 +330,10 @@ export const scenario = {
     await s.step(`Steer (${street.get('Steer')}): right goes right, left goes left`, async () => {
       if (hand(street, 'Steer') !== 'stick') throw new StepFailed(`The robot steers with the left stick, the help screen says "${street.get('Steer')}"`);
       const across = [];
+      // (a push to the step, .4 s: until the robot looks again, the car with the race's steering has left its lane)
       for (const steer of [.5, -.5]) across.push((await measure(s, 'the steering', 100, 13, async (drive) => {
-        await drive({}, (n) => n.length > 15, 2);
-        const n = await drive({ gas: .3, steer }, (n) => Math.abs(n.at(-1)[3]) > 1.5, 4);
-        return { across: +(n.at(-1)[3] - n[0][3]).toFixed(2) };
+        const n = await drive([{ steps: 15, gas: .3 }, { steps: 24, gas: .3, steer }, { gas: .3 }], (n) => n.length > 90, 4);
+        return { across: +n.slice(0, 90).map((q) => q[3] - n[0][3]).reduce((far, v) => (Math.abs(v) > Math.abs(far) ? v : far), 0).toFixed(2) };
       })).across);
       if (!(across[0] > .7 && across[1] < -.7)) throw new StepFailed(`The stick to the right moved the car ${across[0]} m to the right, to the left ${across[1]} m`, { across });
       return { metres: across };

@@ -10,10 +10,10 @@ const all = (e, tag) => e.children.flatMap((c) => [...(c.tag === tag ? [c] : [])
 /** The rows of the game's own help screen: { section: [[action, words], ...] }. */
 async function helpScreen(raceTune, guns) {
   const had = globalThis.document;
-  globalThis.document = { createElement: element, createDocumentFragment: () => element('#fragment') };
+  globalThis.document = { createElement: element, createDocumentFragment: () => element('#fragment'), getElementById: () => null };
   try {
     const { fillControlGuide } = await import('../../../../../waterfront/start-menu.js'), box = element('div');
-    fillControlGuide(box, raceTune, guns);
+    fillControlGuide(box, raceTune, guns, true); // (true: a controller is plugged in)
     return Object.fromEntries(all(box, 'section').map((e) => [all(e, 'h3')[0].textContent, all(e, 'dt').map((dt, n) => [dt.textContent,
       all(e, 'dd')[n].children.map((c) => c.textContent).join(' ')])]));
   } finally { globalThis.document = had; }

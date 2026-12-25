@@ -297,8 +297,16 @@ export const scenario = {
         const at = lineOf(ROAD, 200, await freeLane(s, 200));
         await s.eval(() => window.__pt.hold(true));
         try { await place(at, from); for (const k of keys) await s.page.keyboard.down(k); } finally { await s.eval(() => window.__pt.hold(false)); }
-        try { await s.pass(1.5); return +(((await look(s)).car.speed - from) * MPH).toFixed(1); }
-        finally { for (const k of [...keys].reverse()) await s.page.keyboard.up(k); }
+        // (the most in 1.5 s, looked at in each picture: a burst lasts a second)
+        try {
+          const most = await s.eval(async () => {
+            const now = () => window.__waterfront.info(), end = now().simTick + 90;
+            let most = 0;
+            for (let i = now(); i.simTick < end; i = now()) { most = Math.max(most, i.car.speed); await window.__pt.frames(1); }
+            return most;
+          });
+          return +((most - from) * MPH).toFixed(1);
+        } finally { for (const k of [...keys].reverse()) await s.page.keyboard.up(k); }
       };
       try {
         const gas = await gain('w'), boost = await gain('w', 'Shift');
