@@ -401,7 +401,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const guest = caption?.guest && state.tick < caption.until;
     if (story.said(who, text, state.tick) || !guest) caption = { who, text, until: state.tick + ticks };
   }
-  /** A line that others speak (story-voices): the race's caption shows it. Only a voice that is heard comes here, so it goes before words alone. */
+  /** A line that others speak (story-voices): the race's caption shows it. text '': the speaker's name alone. */
   function showLine(who, text, seconds) {
     caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true };
   }
