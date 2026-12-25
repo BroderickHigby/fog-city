@@ -2060,8 +2060,10 @@ async function start() {
     return true;
   }
   let bookedAt = -Infinity, pickupNear = null;
+  const dailyOn = () => mode === 'driver' && Boolean(globalThis.__daily?.on?.());
   function requestRider() {
     if (race.locked()) { race.refuse(); return; }
+    if (dailyOn() && !walking.player) { globalThis.__daily.leave(); lastHud = -1; return; }
     // (the same key again lets the rider out; not in the first moment, when it is the key's second press)
     if (mode === 'driver' && !walking.player && !riding && fareTarget(fare)) { if (simTick - bookedAt > 90) letRiderOut(); return; }
     if (!canRequestRider()) return;
@@ -2069,6 +2071,7 @@ async function start() {
   }
   function toggleFare() {
     if (race.locked()) { race.stop(car); menu(false); lastHud = -1; return; }
+    if (dailyOn()) { globalThis.__daily.leave(); menu(false); lastHud = -1; return; }
     if (lettingRiderOut()) return;
     if (letRiderOut()) menu(false);
     else {
@@ -3030,17 +3033,17 @@ async function start() {
       lastHud = seconds;
     } else if (mode !== 'intro' && mode !== 'flight' && seconds - lastHud > 0.1) {
       if (!$('options').hidden) updateStreetView();
-      const canHail = mode === 'driver' && !race.locked() && canRequestRider();
+      const canHail = mode === 'driver' && !race.locked() && !dailyOn() && canRequestRider();
       if (!canHail) promenade?.clearHail();
       nearbyHail = canHail ? promenade?.streetHail(car, canLoad) : null;
       const hailButton = $('hail');
       // (with a fare the same button lets the rider out: on the screen while the car is slow)
-      const canLetOut = mode === 'driver' && !race.locked() && !walking.player && !riding && Boolean(fareTarget(fare));
+      const canLetOut = mode === 'driver' && !race.locked() && !walking.player && !riding && (dailyOn() || Boolean(fareTarget(fare)));
       const slow = Math.hypot(car.speed, car.lateral) < (hailButton.classList.contains('let-out') && !hailButton.hidden ? 6 : 4);
       hailButton.hidden = !(canHail || (canLetOut && slow));
       hailButton.classList.toggle('let-out', canLetOut);
       const nearby = nearbyHail?.distance < 28;
-      if (canLetOut) hailButton.textContent = withKey(fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
+      if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
       else hailButton.textContent = touchScreen.matches
         ? (nearby ? 'Pick up rider' : 'Find a fare')
         : (nearby ? 'Pick up rider  ·  E' : 'Find a fare  ·  E');
@@ -3098,9 +3101,11 @@ async function start() {
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
       $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();
-      $('fare').disabled = !race.locked() && (Boolean(walking.player) || Boolean(riding) || lettingRiderOut());
+      $('fare').disabled = !race.locked() && !dailyOn() && (Boolean(walking.player) || Boolean(riding) || lettingRiderOut());
       $('fare').textContent = race.locked()
         ? race.leaveLabel()
+        : dailyOn()
+        ? 'End shift'
         : lettingRiderOut()
         ? 'Passenger exiting'
         : fareTarget(fare)
