@@ -40,7 +40,10 @@ export function buildCliffHouse(root,boards,low) {
       for(const t of turns) shell.kit.box(wood,x+s*(a-.05),y+h/2,z+t*(b+gap)/2,.1,h,b-gap);
     } else hollow(x,z,a,b,y+h/2,h,wood);
     for (const s of turns) {
-      shell.panes.row(x+s*(a+.018),y,z,s*quarter,2*b,h,m);
+      const face=(v,span,count)=>shell.panes.row(x+s*(a+.018),y,z+v,s*quarter,span,h,count);
+      // No panes behind an entrance bay: one looks through its open door.
+      if(gap) for(const t of turns) { face(t*13,16,8); face(t*(gap+5)/2,5-gap,1); }
+      else face(0,2*b,m);
       shell.panes.row(x,y,z+s*(b+.018),s===1?0:Math.PI,2*a,h,n);
     }
     hollow(x,z,a+.12,b+.12,y+h-.21,.24,shadow);

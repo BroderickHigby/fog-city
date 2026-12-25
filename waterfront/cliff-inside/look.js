@@ -7,7 +7,7 @@ import { DOORS, FLOOR } from './plan.mjs';
 import { roomsInSteps } from './shape.mjs';
 
 const seeded = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-const EXPOSURE = 1.22;
+const EXPOSURE = 1.5;
 
 /** Oak in a herringbone, with a walnut line. */
 const parquet = () => painted(512, 512, (c, W) => {

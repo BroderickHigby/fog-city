@@ -67,7 +67,7 @@ const put = (kind, u, v, hu, hv, top, more = {}) => THINGS.push({ kind, at: [u, 
 for (const t of [-1, 1]) {
   for (const v of [5.4, 8.6, 11.8, 15]) for (const u of [-9.7, -6.1]) put('table', u, t * v, .95, .95, 1);
   put('sideboard', -5.6, t * 20.45, 1.2, .3, 1.1, { turn: t < 0 ? Math.PI : 0 });
-  put('palm', -1.9, t * 3.1, .35, .35, 2);
+  put('palm', -1.8, t * 4.2, .35, .35, 2);
   put('palm', -8.3, t * 19.95, .35, .35, 2);
 }
 put('piano', 1.6, 18.6, .95, 1.1, 1.1, { turn: Math.PI / 2 });
