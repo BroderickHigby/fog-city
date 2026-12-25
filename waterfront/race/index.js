@@ -782,7 +782,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       pickups = pk.pickups;
       for (const t of pk.taken) {
         pickupsView.collected(t.id);
-        if (t.who === 'player') { gain(t.units, t.type === 'gold' ? 'gold' : 'cell'); pay(t.type === 'gold' ? 'gold' : 'cell', t.type === 'gold' ? 'Gold NOS · 4 bottles' : 'NOS +25'); nosHint.took(t); }
+        if (t.who === 'player') { audio()?.effect?.('pickup', t.type === 'gold'); gain(t.units, t.type === 'gold' ? 'gold' : 'cell'); pay(t.type === 'gold' ? 'gold' : 'cell', t.type === 'gold' ? 'Gold NOS · 4 bottles' : 'NOS +25'); nosHint.took(t); }
         else if (t.who === 'dax') { dax = daxGain(dax, t.units, t.type); stats.daxCells++; }
         else { const i = others.findIndex((it) => it.key === t.who); if (i >= 0) others[i] = { ...others[i], d: daxGain(others[i].d, t.units, t.type) }; }
       }
@@ -801,7 +801,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       // The line: each car's tick as it crosses. The race ends when the player crosses (the stake goes
       // to whichever of the player and Dax crossed first), or FIELD_RULES.dnf s after the first car in.
       const t = (state.tick - state.startTick) / HZ;
-      if (!crossedAt.has('player') && crossed(you, finish, course.gates)) crossedAt.set('player', t);
+      if (!crossedAt.has('player') && crossed(you, finish, course.gates)) {
+        crossedAt.set('player', t);
+        audio()?.effect?.('finish');
+      }
       if (dax && !daxOut && !loose.has('race:dax') && !crossedAt.has('race:dax') && crossed(dax.progress, finish, course.gates)) crossedAt.set('race:dax', t);
       for (const it of others) if (!loose.has(it.key) && !crossedAt.has(it.key) && crossed(it.d.progress, finish, course.gates)) crossedAt.set(it.key, t);
       if (crossedAt.size && dnfAfter === null) dnfAfter = t + FIELD_RULES.dnf;
@@ -870,7 +873,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     car3 = r.raceCar;
     for (const e of r.events) {
       if (e.from === 'boost' && e.type === 'empty') dryPress();
-      if (e.from === 'boost' && e.type === 'fire') { boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
+      if (e.from === 'boost' && e.type === 'fire') { audio()?.effect?.('boost', e.fresh); boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
       if (e.from === 'drift' && e.type === 'kick') { if (e.level >= 2 && state.phase === 'racing') tell('youDrift'); stats.kicks++; stats.best = Math.max(stats.best, e.level); pay('drift', 'Drift ' + e.level + ' · +' + e.kick.toFixed(1) + ' m/s', e.level); }
     }
     stats.driftSeconds = car3.drift.total;
