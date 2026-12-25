@@ -17,6 +17,7 @@ type Playground = {
   jumpToWaypoint(): boolean;
   hopping(): boolean;
   clearWaypoint(): void;
+  state(): { phase: string; dismissed: string | null };
   openMap(): void;
   closeMap(): void;
   map(): { open: boolean; pins: number; size: [number, number]; project(x: number, z: number): { x: number; y: number } | null; look(x: number, z: number, k?: number): void };
@@ -116,6 +117,19 @@ test("Jump there puts the cab on the waypoint's street, and does nothing without
   await page.waitForFunction(() => !(window as unknown as W).__fogPlayground.waypoint(), null, { timeout: 60_000 });
   await legend();
   await page.evaluate(() => (window as unknown as W).__fogPlayground.closeMap());
+
+  // A place on the map is a place to drive: a challenge that happens to start beside it opens no card. (On 2026-12-25
+  // a jump to Ocean Beach ended behind the card of a photo hunt.) Its card comes when the player comes by.
+  const beside = await page.evaluate(() => {
+    const p = (window as unknown as W).__fogPlayground, c = p.list().find((d) => d.kind === "photo")!, wp = p.setWaypoint({ x: c.start.x, z: c.start.z })!;
+    return { id: c.id, start: c.start, wp, jumped: p.jumpToWaypoint() };
+  });
+  expect(beside.jumped).toBe(true);
+  await landed(page);
+  await page.waitForTimeout(1500);
+  const parked = await page.evaluate(() => { const w = window as unknown as W; return { car: w.__waterfront.info().car, state: w.__fogPlayground.state() }; });
+  expect(Math.hypot(parked.car.x - beside.start.x, parked.car.z - beside.start.z)).toBeLessThan(40);
+  expect(parked.state).toMatchObject({ phase: "free", dismissed: beside.id });
 
   // An activity with its own start line (a stunt jump) is joined standing on that line, even when the jump is
   // made in the second after the cab drove into the bay: the crash's pending respawn must not pull it back.
