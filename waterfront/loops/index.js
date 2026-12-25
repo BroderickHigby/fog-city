@@ -45,6 +45,8 @@
 //             g (the game this frame: ctx.get()), state (below) }
 //   state = { free      at the wheel in free roam: no race, no Playground run, no fare, no shift, no menu, no autopilot
 //             roam      as free, and also on the way to a rider (no rider on board yet): the car is the player's to throw around
+//             loose     as roam, and also while a fare shift is on and nobody is on board: something else may start here, and the
+//                       rider who waits finds another car (missions/: its ring and its call). Not in the daily shift
 //             driving   at the wheel of a car (free roam, a fare or a run), not on foot, not flying
 //             racing    a race owns the car (grid, countdown, running)
 //             run       the Playground run in progress: { id, kind } or null
@@ -159,7 +161,7 @@ export function attachLoops(main) {
   const look = (g, dt = 0) => {
     readPlayground(playground(), pg);
     const classes = document.body.classList, missions = globalThis.__fogMissions;
-    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), card: CARD_PHASES.has(pg.phase), map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
+    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), daily: classes.contains('daily-on'), card: CARD_PHASES.has(pg.phase), map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
   };
   let state = look(get());
   // (in the quiet and in the calm a module's note waits here, and the wait ends in one note: quiet.mjs)

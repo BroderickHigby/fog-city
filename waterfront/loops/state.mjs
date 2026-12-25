@@ -2,14 +2,14 @@
 
 /**
  * `g` is main.js's ctx.get(); `racing` the race owns the car; `run` the Playground run in progress ({ id, kind }) or null;
- * `shift` a fare shift or the daily shift is on; `card` the Playground shows a challenge's start or result card;
+ * `shift` a fare shift or the daily shift is on, `daily` the daily one; `card` the Playground shows a challenge's start or result card;
  * `mission` a mission has the screen (missions/), `paid` its result card is up;
  * `map` the city map is open (it covers the whole HUD, the notes too); `quiet` the ten-minute loop has the screen
  * (quiet.mjs): nothing of the loops shows and nothing new starts; `calm` an ordinary fare or shift keeps a calm screen
  * (quiet.mjs isCalm): the loops go on, only the HUD and the notes hold back. (Not on the cable car, where the grip's
  * card is the game: a shift can still run there.)
  */
-export function loopState(g, { racing = false, run = null, mission = false, paid = false, shift = false, card = false, map = false, quiet = false, calm = false } = {}) {
+export function loopState(g, { racing = false, run = null, mission = false, paid = false, shift = false, daily = false, card = false, map = false, quiet = false, calm = false } = {}) {
   const intro = g.mode === 'intro';
   const menu = Boolean(g.menuOpen);
   const onFoot = Boolean(g.walking);
@@ -20,6 +20,9 @@ export function loopState(g, { racing = false, run = null, mission = false, paid
     driving: atWheel && !intro,
     free: atWheel && !intro && !menu && !racing && !run && !mission && !fare && !shift && !g.autopilot && !quiet,
     roam: atWheel && !intro && !menu && !racing && !run && !mission && fare !== 'drop' && !shift && !g.autopilot && !quiet,
+    // (a rider who is booked starts a shift by themself (sticky/), so `free` and `roam` are off on every way to a rider and between two
+    // fares. Nobody is on board there, and nothing keeps the player from doing something else)
+    loose: atWheel && !intro && !menu && !racing && !run && !mission && fare !== 'drop' && !daily && !g.autopilot && !quiet,
     // (the HUD columns step aside: a Playground card has buttons where the columns are on a small window; the city map
     // covers them, and a note shown under it would run out unseen, so the notes wait until it closes)
     hold: intro || menu || Boolean(racing) || Boolean(run) || Boolean(mission) || Boolean(card) || Boolean(map) || Boolean(quiet),

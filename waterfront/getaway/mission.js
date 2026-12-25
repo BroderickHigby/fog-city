@@ -29,6 +29,7 @@ export function start(m, at) {
     else if (event.type === 'grab') { grabs++; pay(GAME.grab, 'grab', 40); }
     const text = shout(event, { out: out(), hits });
     if (text) m.flash(text, event.type === 'ram' ? 0.7 : 1.1);
+    if (event.type === 'horn') m.say('beside'); else if (event.type === 'grab') m.say('grab'); else if (event.type === 'out') m.say('out');
   }
   function pay(dollars, how, n) { bag = Math.max(0, bag - dollars); by = how; if (car) bills(car, n); }
   /** Money out of the right rear window. */
@@ -47,7 +48,7 @@ export function start(m, at) {
         chase.step(dt, f);
         if (at.rolling) return;
         // (who is after you, seen once before it begins)
-        if (first) { stranger.appear(car); stranger.film(car, SHOT); }
+        if (first) { stranger.appear(car); stranger.film(car, SHOT); m.say('in'); }
         stranger.step(dt, car);
         return;
       }
@@ -60,11 +61,12 @@ export function start(m, at) {
         over = true;
         const result = settle({ how: end, by, bag, seconds: f.t, out: out() });
         if (result.won) m.finish(result); else m.fail(result);
+        m.say(result.won ? 'won' : 'lost');
         return;
       }
       // (one bar, and it is the bag. Who stands with one of them near hears it before it costs)
       const caught = chase.pack.caught();
-      if (caught > 0.25 && !stood) { stood = true; m.flash('Go, go, go!', 1.4); } else if (caught <= 0) stood = false;
+      if (caught > 0.25 && !stood) { stood = true; m.flash('Go, go, go!', 1.4); m.say('stood'); } else if (caught <= 0) stood = false;
       m.signs(chase.pack.cars());
       m.bar(bag / GAME.bag, { hot: bag <= GAME.bag * 0.3 || caught > 0.25 }); m.live('$' + bag);
     },

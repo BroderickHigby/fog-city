@@ -55,6 +55,7 @@ export function start(m, at) {
     }
     const words = shout(event);
     if (words) m.flash(words[0], 1.1, words[1] === 'taxi' ? VOICE : undefined);
+    if (event.type !== 'empty') m.say(event.type);
   }
   /** A ride token falls out of it: with `along` of its speed, so high (m/s). */
   function spill(along, up) {
@@ -90,13 +91,14 @@ export function start(m, at) {
         over = true; m.target(null); m.bar(end === 'empty' ? 0 : battery); if (end === 'empty') m.live('Battery 0%');
         const result = settle({ how: end, seconds: f.t, stage });
         if (result.won) m.finish(result); else m.fail(result);
+        m.say(result.won ? 'won' : 'lost');
         return;
       }
       m.stage(stageOf(battery));
       m.bar(battery, { hot: flight.losing() > 0 }); m.live('Battery ' + Math.ceil(battery * 100) + '%');
       to.x = h.x; to.z = h.z; m.target(to);
       const behind = (flight.ahead() ?? -Infinity) < 0, far = flight.far();
-      if (!called && behind && far < 24 && !flight.hits()) { called = true; m.flash('Ram it!', 1.2); }
+      if (!called && behind && far < 24 && !flight.hits()) { called = true; m.flash('Ram it!', 1.2); m.say('near'); }
       if (behind && far < GAME.tokenM && f.car.speed > 8 && (tokenIn -= dt) <= 0) { tokenIn = GAME.tokenS; tokens++; spill(0.35, 3); }
     },
     draw(dt) {

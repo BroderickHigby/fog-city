@@ -107,7 +107,8 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   const order = el('b'), card = el('div', { id: 'mission-card', hidden: true }), sheet = el('div', { id: 'mission-result', hidden: true, attrs: { role: 'dialog', 'aria-label': 'How it went' } });
   doc.body.append(layer, card, sheet);
   // ---------------------------------------------------------------- the offer
-  const offer = el('button', { id: 'mission-offer', type: 'button', hidden: true, class: 'lp-tap', on: { click: () => act.take() } });
+  // (also on the way to a rider, when the screen is calm and the loops' other cards are away)
+  const offer = el('button', { id: 'mission-offer', type: 'button', hidden: true, class: 'lp-tap', data: { calm: 'now' }, on: { click: () => act.take() } });
   slot?.(offer);
 
   let to = null, row = null, turned = null, told = '', offered = null, sign = [], buttons = { retry: null, next: null };

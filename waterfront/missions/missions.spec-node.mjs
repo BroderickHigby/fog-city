@@ -8,12 +8,38 @@ import { createTraffic } from '../traffic.mjs';
 import { prepareStreetDetail, prepareWorld } from '../world.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { ICONS } from './icons.mjs';
+import { createSpeaker, LINES, missionLines, SPEAKERS } from './lines.mjs';
 import { attachRowSpots, bestOffer, createRecord, nearestSpot, nextAfter } from './offers.mjs';
 import { createRun, RUN } from './run.mjs';
 import { createStarts, STARTS } from './starts.mjs';
 import { LIMITS, MISSIONS, ringRoom } from './table.mjs';
 
 const DT = 1 / 60, tick = () => new Promise((done) => setTimeout(done, 0));
+
+// ---------------------------------------------------------------- what is said out loud
+test('every spoken line is short and has somebody who says it, and the radio can call out every mission', () => {
+  for (const r of MISSIONS) assert.equal(LINES[r.id]?.call?.[0], 'Bay FM', r.id + ' has a call');
+  const all = missionLines();
+  assert.equal(new Set(all.map((l) => l.who + '|' + l.text)).size, all.length, 'no line twice');
+  for (const l of all) {
+    assert.ok(l.who in SPEAKERS, l.who); assert.ok(MISSIONS.some((r) => r.id === l.mission), l.mission);
+    assert.ok(l.text.split(/\s+/).length <= 12, l.text); assert.match(l.text, /[.!?]$/);
+    assert.doesNotMatch(l.text, /[0-9]|\b(km|kilomet|meters?|metres?|kill|shoot|die)\b/i, 'numbers are words, and nobody is hurt');
+  }
+});
+test('one speaks at a time: the first and the last words cut in, the others are left out; without a recording nobody speaks', () => {
+  const heard = [], speaker = createSpeaker((voice, text) => { heard.push(voice + ': ' + text); return true; }, () => 'b');
+  assert.equal(speaker.say('getaway', 'call'), true); assert.match(heard[0], /^bayfm-b: /);
+  assert.equal(speaker.say('getaway', 'beside'), false, 'the host is still speaking');
+  assert.equal(speaker.say('getaway', 'in'), true); assert.match(heard[1], /^passenger: Drive! Drive! Drive!$/);
+  speaker.step(9);
+  assert.equal(speaker.say('getaway', 'beside'), true); speaker.step(9);
+  assert.equal(speaker.say('getaway', 'beside'), true); assert.notEqual(heard[2], heard[3], 'they take turns');
+  assert.equal(speaker.say('getaway', 'no-such-moment'), false); assert.equal(speaker.say('nothing', 'call'), false);
+  assert.equal(heard.length, 4);
+  let asked = 0; const mute = createSpeaker(() => { asked++; return false; });
+  assert.equal(mute.say('bomb', 'slow'), false); assert.equal(mute.say('bomb', 'slow'), false); assert.equal(asked, 2, 'what was not heard does not keep others from speaking');
+});
 
 // ---------------------------------------------------------------- the table
 test('every row is easy to read: a name, a goal of at most eight words, a place', () => {

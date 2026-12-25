@@ -33,7 +33,7 @@ export function start(m, at) {
   /** They stand by the trunk, throw it, and run. */
   function board(dt, car) {
     if (scene === null) return;
-    if (scene === 0) { founder.appear(car, { stay: THROW_S + FLY_S }); founder.film(car, SHOT); }
+    if (scene === 0) { founder.appear(car, { stay: THROW_S + FLY_S }); founder.film(car, SHOT); m.say('in'); }
     const was = scene; scene += dt;
     if (was < THROW_S && scene >= THROW_S) { flying = true; const [right, back] = beside(car); view?.toss({ right, back, up: 1.35 }, FLY_S); }
     if (was < THROW_S + FLY_S && scene >= THROW_S + FLY_S) { flying = false; sound.play(CLUNK); }
@@ -57,6 +57,7 @@ export function start(m, at) {
     const result = settle({ won, gates: gates.passed() });
     if (won) { m.finish(result); view?.cake(car); sound.play(PARTY); env.shot({ near: 1 }); } // (a close look at what it was)
     else { m.fail(result); view?.boom(car); sound.play(BOOM); }
+    m.say(won ? 'won' : 'lost');
   }
 
   return {
@@ -68,18 +69,18 @@ export function start(m, at) {
       if (founder.in < 1) founder.step(dt, car); // (one at the door shuts it as the car leaves)
       const gate = gates.step(dt, car);
       if (over) return;
-      if (gate) { fuse.fill(); push = GATES.pushS; m.flash('+$' + GAME.gate, 0.8, GOOD); sound.play(WHOOSH); }
+      if (gate) { fuse.fill(); push = GATES.pushS; m.flash('+$' + GAME.gate, 0.8, GOOD); sound.play(WHOOSH); m.say('gate'); }
       if (push > 0) { push -= dt; env.push(GATES.push * dt, GATES.toMph * MPH); }
 
       const mph = mphOf(car), said = fuse.step(dt, mph, s.line);
       s.left = fuse.left; s.burning = fuse.burning; s.armed = fuse.armed(); s.seconds = fuse.left * lasts(mph, s.line);
       if (said === 'boom') return end(false, car);
       if (said === 'armed') m.flash('Don’t slow down!', 1.3);
-      else if (said === 'slow') m.flash('Faster!', 0.9, BAD);
+      else if (said === 'slow') { m.flash('Faster!', 0.9, BAD); m.say('slow'); }
       else if (said) { m.flash(String(said), 0.7, BAD); sound.play(COUNT[said - 1]); }
       if ((part -= dt) <= 0) {
         if (stage === GAME.lines.length - 1) return end(true, car);
-        part = GAME.partS; stage++; m.stage(stage); fuse.fill(); fuse.grace(GAME.graceS); say();
+        part = GAME.partS; stage++; m.stage(stage); fuse.fill(); fuse.grace(GAME.graceS); say(); m.say(stage === 1 ? 'sixty' : 'seventy');
       }
       tick(dt);
       m.live(clock(part + (GAME.lines.length - 1 - stage) * GAME.partS));

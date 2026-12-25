@@ -15,7 +15,7 @@ const DT = 1 / 60, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), short = (te
 
 /**
  * hud    { card(row), go(word), goal(text), live(text), bar(v, hot), signs(list), target(p), flash(text, s), over(out), result(row, out), clear() }
- * street { env(owner), along(from, to, k), drop(owner), chase(options, m) }
+ * street { env(owner), along(from, to, k), drop(owner), chase(options, m), say(mission, moment) }
  * done(row, out, from)  the mission has ended with a result: book it; returns what the result card shows besides
  * told(event)     { type: 'start' | 'finish' | 'fail' | 'cancel', id, from, ... }
  */
@@ -39,6 +39,7 @@ export function createRun({ hud, street, done = () => ({}), told = () => {}, war
       bar: mine((v, { hot = false } = {}) => { me.bar = v === null || v === undefined ? null : clamp(Number(v) || 0, 0, 1); hud.bar(me.bar, hot); }),
       target: mine((p) => { me.target = p ?? null; hud.target(me.target); }),
       flash: mine((text, s = RUN.flashS, color) => hud.flash(short(text), s, color)),
+      say: mine((moment) => { street.say?.(me.row.id, moment); }),
       stage: mine((n) => { me.stage = Number(n) || 0; }),
       finish: mine(end(true)), fail: mine(end(false)),
       cancel: mine(() => close('cancel')),

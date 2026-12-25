@@ -6,6 +6,7 @@
 //   table.mjs    the missions, one row each      icons.mjs   their signs
 //   starts.mjs   when one starts: the ring in the street, the radio call      offers.mjs   which one is offered, and which is next
 //   run.mjs      one mission from its start card to its result                hud.js, rings.js   what the player sees of all this
+//   lines.mjs    what is said out loud
 //   chase/       cars that hunt the player, for any mission
 //
 // HOW ONE STARTS, one press each: drive slowly (or walk) into its glowing ring; "Start now" on the city map (places() below: a mission is
@@ -23,6 +24,7 @@ import { streetHands } from '../street-events/env.js';
 import { createChase } from './chase/index.js';
 import { createHud } from './hud.js';
 import { ICONS } from './icons.mjs';
+import { createSpeaker } from './lines.mjs';
 import { createRings } from './rings.js';
 import { createRun } from './run.mjs';
 import { createStarts } from './starts.mjs';
@@ -66,7 +68,11 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     along: hands.along,
     drop(me) { hands.drop(me); if (cast.owner === me) { if (cast.shot) ctx.act.shot?.(null); cast.owner = null; cast.people = []; cast.rider = null; cast.shot = false; } },
     chase: (options, env) => createChase(env, options),
+    say: (id, moment) => speaker.say(id, moment),
   };
+  // (a line is heard when it has been recorded; the host of Bay FM is the one that the player picked, radio.js)
+  const host = () => { try { return globalThis.localStorage?.getItem('bayFmHost') === 'b' ? 'b' : 'a'; } catch { return 'a'; } };
+  const speaker = createSpeaker((voice, text) => ctx.audio?.()?.voiceLine?.(voice, text, { gain: 0.85 }) === true, host);
   const hud = createHud({
     slot: ctx.hud ? (node) => ctx.hud.slot('left', node, { order: 6 }) : null,
     act: { stop: () => run.close('cancel'), close: () => run.close('close'), retry: () => again(), next: () => { const n = following(); if (n) begin(n, { from: 'next' }); }, take: () => { const o = starts.info().offer; if (o) { starts.away(); begin(o, { from: 'offer' }); } } },
@@ -126,7 +132,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   let shown = 0; // (how long the result has been up, s)
   function frame(f) {
     const g = f.g, s = f.state, now = g.car;
-    hands.frame(f);
+    hands.frame(f); speaker.step(f.dt);
     if (!now) { hands.flush(f); return; }
     if ((look -= f.dt) <= 0) { look = LOOK_S; const list = all.filter((p) => isOpen(p.row)); if (list.length !== open.length || list.some((p, i) => p !== open[i])) open = list; }
     // (put elsewhere at once: not driven through what stands between)
@@ -141,7 +147,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     const live = run.live(), at = g.walking ?? now;
     shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;
-    ask.free = !live && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.roam || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
+    ask.free = !live && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
     const out = starts.step(ask);
     if (out.near && !files.has(out.near.id)) { files.add(out.near.id); Promise.resolve().then(out.near.row.load).catch(() => files.delete(out.near?.id)); }
     if (out.start) begin(out.start, { from: 'ring', here: !g.walking });
@@ -155,11 +161,11 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     last = { x: now.x, y: now.y, z: now.z, heading: now.heading, speed: now.speed, lateral: now.lateral, grounded: now.grounded };
     hands.flush(f);
   }
-  /** Bay FM calls one out: its voice when the line is recorded, a sound that makes one look up, and the offer. */
+  /** Bay FM calls one out: a sound that makes one look up, the offer, and what the host says when it has been recorded. */
   function call(o) {
     calls++;
     hands.sound.play(CALL);
-    if (o.row.call) ctx.audio?.()?.voiceLine?.('bay-fm', o.row.call);
+    speaker.say(o.row.id, 'call');
   }
 
   // ---------------------------------------------------------------- keys and the gamepad
