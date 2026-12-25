@@ -17,7 +17,14 @@ export function solveStreets(edges, base, keep = () => 0, driven = base) {
     const cum = arcLengths(e.points);
     return { e, cum, len: cum.at(-1), half: e.widthM / 2 };
   }).filter(r => r.len > 1);
-  for (const r of all) measure(r, base);
+  for (const r of all) { measure(r, base); r.was = [r.c, r.m]; }
+  // (twice: where the streets have settled they climb a corner otherwise than the ground did, and it lies as they do)
+  const settled = level(all, base, keep, driven);
+  return level(all, base, keep, driven, settled);
+}
+
+function level(all, base, keep, driven, settled) {
+  for (const r of all) { r.c = [...r.was[0]]; r.m = [...r.was[1]]; }
   // Every corner has one height; each street that meets there leaves it on a plane (gx, gz).
   const corners = new Map();
   for (const r of all) for (const end of ['a', 'b']) {
@@ -25,6 +32,7 @@ export function solveStreets(edges, base, keep = () => 0, driven = base) {
     const p = pointAt(r.e.points, r.cum, end === 'a' ? 0 : r.len);
     // (seen from the corner: direction, climb along it, and rise to its left)
     const leg = { r, end, dx: p.dx * out, dz: p.dz * out, c: r.c[i], climb: (r.c[i + out * k] - r.c[i]) / (k * r.len / (r.n - 1)), left: r.m[i] * out };
+    if (settled) { const q = settled.get(r.e.id).points, j = end === 'a' ? 0 : q.length - 1, h = Math.min(2, q.length - 1), t = q[j + out * h]; leg.climb = (t[2] - q[j][2]) / (h * r.len / (q.length - 1)); }
     const id = r.e[end]; corners.set(id, [...corners.get(id) ?? [], leg]);
   }
   for (const legs of corners.values()) meet(legs);
@@ -55,7 +63,7 @@ export function solveStreets(edges, base, keep = () => 0, driven = base) {
       points.push([(q[0].x + q[1].x + q[2].x) / 3, (q[0].z + q[1].z + q[2].z) / 3, read(r.c, s), read(r.m, s)]);
       // (in a corner: on its plane, rise over the corner's own height)
       const L = i === 0 || s < ta && s <= r.len - s ? [A, p0, r.e.a] : i === n || r.len - s < tb ? [B, p1, r.e.b] : null;
-      if (L) held.push({ i, node: L[2], rise: L[0].wide ? L[0].gx * (points[i][0] - L[1].x) + L[0].gz * (points[i][1] - L[1].z) : 0, end: i === 0 || i === n });
+      if (L) held.push({ i, node: L[2], rise: L[0].wide ? L[0].gx * (points[i][0] - L[1].x) + L[0].gz * (points[i][1] - L[1].z) : 0, end: i === 0 || i === n, side: L[0].side });
     }
     landings(r, points, held);
     const crest = (k, s) => sharp(driven, pointAt(r.e.points, r.cum, s), k - CREST_KEPT);
@@ -154,7 +162,7 @@ function meet(legs) {
     set(one, one.dx, one.dz, climb, left); set(two, two.dx, two.dz, -climb, -left);
     if (!rest.length) return;
     const dx = one.dx - two.dx, dz = one.dz - two.dz, n = Math.hypot(dx, dz);
-    for (const l of rest) { set(l, dx / n, dz / n, climb, left); l.wide = Math.max(one.r.half, two.r.half); }
+    for (const l of rest) { set(l, dx / n, dz / n, climb, left); l.wide = Math.max(one.r.half, two.r.half); l.side = true; }
     return;
   }
   let xx = 0, xz = 0, zz = 0, x = 0, z = 0;
@@ -170,11 +178,11 @@ function meet(legs) {
 //    ROOM metres for a wall between them; with less they come level, unless one is FAR above the other (a cliff). With more, up to
 //    ONE metres apart in height they come level, and from TWO on they stay two levels.
 // 2. A corner moves as one piece, with every street up to the curb it crosses.
-// 3. No street breaks over its hill faster than CREST (a change in grade per metre: 6% in 5 m), so that a car
-//    stays on it up to 64 mph and a crossing is a smooth rise.
+// 3. No street breaks over its hill faster than CREST (a change in grade per metre: 3% in 5 m), so that a car
+//    stays on it up to 90 mph and a crossing is a smooth rise.
 // 4. Everything else is drawn back to the surveyed hill (HOME per sweep). What is kept does not move at all.
-const ONE = 1.5, TWO = 2.6, FAR = 4, ROOM = [2.6, 4.5], SWEEPS = 500, HOME = .01;
-export const CREST = .007;
+const ONE = 1.5, TWO = 2.6, FAR = 4, ROOM = [2.6, 4.5], SWEEPS = 500, HOME = .01, SIDE = .1;
+export const CREST = .006;
 function settle(streets) {
   const cells = new Map(), key = (x, z) => Math.floor(x / 25) * 4096 + Math.floor(z / 25), flat = [], runs = [], corners = new Map();
   for (const [id, q] of streets) {
@@ -190,6 +198,8 @@ function settle(streets) {
   }
   const n = flat.length, home = new Float64Array(n), y = new Float64Array(n), m = new Float64Array(n), held = new Uint8Array(n), free = new Float64Array(n).fill(1);
   for (const { q, first } of runs) q.points.forEach((p, i) => { home[first + i] = y[first + i] = p[2]; m[first + i] = p[3]; if (q.kept[i]) free[first + i] = 0; });
+  // (a side street climbs or falls to the street that goes on past it, which hardly moves for it)
+  for (const { q, first } of runs) for (const h of q.held) if (h.side && free[first + h.i]) free[first + h.i] = SIDE;
   for (const l of corners.values()) if (l.length > 1) for (const { i } of l) held[i] = 1;
   // (does the corner that holds station a hold street o too? Then the corner says how they meet)
   const together = (a, o) => held[a] && streets.get(flat[a].id).held.some(h => h.i === a - flat[a].first && [streets.get(flat[o].id).a, streets.get(flat[o].id).b].includes(h.node));

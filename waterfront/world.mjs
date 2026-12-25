@@ -81,6 +81,7 @@ import { buildWalls } from '../src/sim/boundary.ts';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
 import { buildWorld, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
+import { PLAZA_TREES, plazaRecords } from './real-halls/peace-plaza.mjs';
 import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
 import { makeCurbs } from './curbs.mjs';
@@ -162,7 +163,8 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
   // The drive needs static ground, buildings and shore. Traffic routing over
   // every SF lane is much more expensive and isn't used by this entry point.
   const shore = again ? again.boundary : westBluffBoundary(beachBoundary(correctStreetBoundary(boundary)));
-  const neighborhoodTiles = tiles.map(tile => districtLandmarkTile(replaceCoitStair(tile), replacedPortBuildings));
+  const neighborhoodTiles = tiles.map(tile => districtLandmarkTile(replaceCoitStair(tile), replacedPortBuildings))
+    .map(tile => (tile.tileId === 't-7_2' ? { ...tile, buildings: [...tile.buildings, ...plazaRecords()] } : tile));
   // The 2010 survey classified the crown of the west palm on the glasshouse
   // approach as a narrow building. The park tree layer supplies its real trunk.
   const parkTile = neighborhoodTiles.find(tile => tile.tileId === 't-12_5');
@@ -409,7 +411,7 @@ function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLa
     const measurements = rinconDiameters.get(tree[0]);
     return measurements ? [...tree.slice(0, 5), ...measurements] : tree;
   });
-  const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
+  const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
   const parkForms = (pioneerPark.forms ?? ['upright-broadleaf', 'spreading-broadleaf']).map(name => trees.classes.indexOf(name));
   for (const [id, x, z, form, height, width] of pioneerPark.rows) {
     trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);

@@ -22,7 +22,7 @@ import { LOTS, SITES } from '../harbor-grade/sites.mjs';
 
 const AUTHORED = .02, NEAR = 7.5; // metres the place moved the ground, and how near that must be
 const PAST = 60, ASIDE = 5; // metres of street past a crest, and beside its line
-const SHARPER = { california: 1, hyde: .8 }; // (a car only just clears these)
+const SHARPER = { california: 1, hyde: .8, 'jump-steiner': .5 }; // (a car only just clears these)
 const LIP = 12;                  // metres on each side of it
 const AS_IS = { 'jump-pierce': [-66, -44] }; // metres from the crest: the step in the hill that this car leaves from
 /** Ground beside the streets that stays: steep blocks without a street that a car flies down: the ground there stays, though streets on both sides move. */
@@ -36,6 +36,9 @@ export function trackBed(roads, muni, ground) {
   for (let a = Math.min(...ends); a <= Math.max(...ends); a += 5) { const p = frameWorld(a, mid); points.push([p.x, p.z]); }
   return { half: Math.abs(LAYOUT.nb - LAYOUT.sb) / 2 + 1.5, own: false, points };
 }
+
+// Jefferson Street ends at Aquatic Park, whose promenade and its ramp are built to the surveyed ground: x, z, radius.
+const SHORE_END = [-2476.6, -1327.1, 16];
 
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();
@@ -70,6 +73,7 @@ export function keeps(world, roads) {
     return Math.hypot(ax + dx * t - x, az + dz * t - z) < ASIDE;
   }));
   return (id, x, z, dx, dz) => {
+    if (Math.hypot(x - SHORE_END[0], z - SHORE_END[1]) < SHORE_END[2]) return GROUND;
     if (id === EDGE_WEST || id === EDGE_EAST || TELEGRAPH.has(id)) return GROUND;
     for (const [a, b] of [[0, 0], [NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR]]) if (authored(x + a, z + b)) return GROUND;
     if (harbor.some(p => Math.hypot(p[0] - x, p[1] - z) < HARBOR)) return GROUND;

@@ -19,9 +19,15 @@ useStations('');
 const { world, roads } = await loadRaceCity(), driven = (await loadRaceCity()).world;
 // (a tile with level streets has no race course grade of its own any more: course-grade.mjs)
 for (const grade of [world.californiaCrest, world.hydeCrest, ...[...world.courseGrades].reverse(), world.courseGrade]) ungradeCourse(grade);
-const old = (x, z) => meshGroundHeight(world, x, z);
-const solved = solveStreets(roads.edges.filter(onGround), old, keeps(world, roads), (x, z) => meshGroundHeight(driven, x, z)), first = findUneven(roads, old), own = new Set(first.streets.map(f => f.id));
+const old = (x, z) => meshGroundHeight(world, x, z), graded = (x, z) => meshGroundHeight(driven, x, z);
+const solved = solveStreets(roads.edges.filter(onGround), old, keeps(world, roads), graded), first = findUneven(roads, old), own = new Set(first.streets.map(f => f.id)), lifted = [];
 for (const [id, { moved, kept }] of solved) if (moved > .05 || kept.some(k => k >= CREST_KEPT)) own.add(id.split('/')[0]); // (beside a street that was: solve.mjs settle)
+// (a street whose corner is lifted or cut by a street that crosses it would keep an edge there)
+const LIFT = .08;
+for (const [id, { points }] of solved) if ([points[0], points.at(-1)].some(p => Math.abs(p[2] - old(p[0], p[1])) > LIFT)
+  // (and a street that a race course had smoothed: that grade is gone where streets are level)
+  || points.some(p => Math.abs(graded(p[0], p[1]) - old(p[0], p[1])) > .03)) lifted.push(id.split('/')[0]);
+console.log(lifted.filter(id => !own.has(id)).length, 'streets with a corner that moved'); for (const id of lifted) own.add(id);
 
 const muni = JSON.parse(fs.readFileSync(new URL('../../public/tiles/sf/muni.json', import.meta.url)));
 const beside = [...GAPS, trackBed(roads, muni, old)];

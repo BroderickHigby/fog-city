@@ -209,3 +209,19 @@ test('the view instances six cars within the triangle budgets and lets a walker 
   cable.ring(1);
   assert.ok(cable.events().some((e) => e.kind === 'bell' && e.id === 1));
 });
+
+test('the track band lies face up on the street, one band a track, with fewer triangles than separate strips', async () => {
+  const { trackBand, trackBandMaterial, BAND_M } = await import('./track.mjs');
+  const n = 50, P = { xs: Array.from({ length: n }, (_, i) => i), zs: Array(n).fill(0), s: Array.from({ length: n }, (_, i) => i) };
+  const g = trackBand(P, [[0, 19], [20, n - 1]], (x) => 5 + x * 0.1), at = g.getAttribute('position'), index = g.index;
+  assert.equal(index.count / 3, (19 + 29) * 8);
+  for (let t = 0; t < index.count; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => index.getX(t + k));
+    const ny = (at.getZ(b) - at.getZ(a)) * (at.getX(c) - at.getX(a)) - (at.getX(b) - at.getX(a)) * (at.getZ(c) - at.getZ(a));
+    assert.ok(ny > 0, 'triangle ' + t / 3 + ' faces up');
+  }
+  assert.ok(Math.abs(at.getZ(0)) - BAND_M < 1e-5 && Math.abs(at.getY(5) - 5.1) < 1e-5);
+  const { ShaderLib } = await import('three'), shader = { ...ShaderLib.standard, uniforms: {} };
+  trackBandMaterial().onBeforeCompile(shader);
+  for (const token of ['vAcross = across', 'ccWorn', 'metalnessFactor = 0.6']) assert.ok(shader.vertexShader.includes(token) || shader.fragmentShader.includes(token), token);
+});

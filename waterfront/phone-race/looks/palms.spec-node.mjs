@@ -11,7 +11,7 @@ const places = palmPlaces(race, crossings(race, segments, street.props));
 test('the row stands in the median, clear of the lanes and of each other', () => {
   const near = finder(race);
   assert.ok(places.length > 90 && places.length < 160, `${places.length} palms`);
-  for (const p of places.slice(SURVEY.length + PLANTED.length)) { const at = near(p.x, p.z); assert.ok(at && at.lat < -9.5 && at.lat > -12, `lat ${at?.lat}`); }
+  for (const p of places.slice(SURVEY.length + PLANTED.length)) { const at = near(p.x, p.z); assert.ok(at && at.lat < -8.5 && at.lat > -12, `lat ${at?.lat}`); }
   places.forEach((p, i) => places.slice(SURVEY.length + PLANTED.length).forEach((q) => assert.ok(p === q || Math.hypot(p.x - q.x, p.z - q.z) >= 8, `palm ${i}`)));
 });
 

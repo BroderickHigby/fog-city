@@ -187,7 +187,7 @@ function buildSite(site, roads, ground, lots = []) {
     }
     gates.push(gate);
   }
-  return { id: site.id, basin: site.basin, label: site.label, ends: site.ends, length, stations, ring, bbox, gates, area: Math.abs(ringArea(ring)) };
+  return { id: site.id, basin: site.basin, label: site.label, ends: site.ends, endRail: site.endRail, length, stations, ring, bbox, gates, area: Math.abs(ringArea(ring)) };
 }
 
 /** A lot's plateau: the 70th percentile of the ground on a 2 m grid inside its outline. */
@@ -527,6 +527,9 @@ export function stationAt(site, t) {
   return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, nx: a.nx + (b.nx - a.nx) * f, nz: a.nz + (b.nz - a.nz) * f, tx: a.tx + (b.tx - a.tx) * f, tz: a.tz + (b.tz - a.tz) * f, level: a.level + (b.level - a.level) * f, width: a.width + (b.width - a.width) * f };
 }
 
+/** How far from the wall the railing across an end return reaches (m). */
+export const endRailReach = (site, end) => Math.min(site.stations.at(end === 'start' ? 0 : -1).width - 0.3, site.endRail?.[end] ?? Infinity);
+
 /** Railing collision circles along every wall (and the end returns), skipping gangway gates. */
 export function railingCircles(model) {
   const out = [];
@@ -543,7 +546,7 @@ export function railingCircles(model) {
     for (const [end, s] of [['start', st[0]], ['end', st.at(-1)]]) {
       if (site.ends?.[end] !== 'return') continue;
       const sx = end === 'start' ? s.tx : -s.tx, sz = end === 'start' ? s.tz : -s.tz;
-      for (let d = RAIL.inset; d <= s.width - 0.3; d += RAIL.circleSpacing)
+      for (let d = RAIL.inset; d <= endRailReach(site, end); d += RAIL.circleSpacing)
         out.push({ x: s.x + s.nx * d + sx * RAIL.inset, z: s.z + s.nz * d + sz * RAIL.inset, r: RAIL.radius, person: false, harbor: site.id });
     }
   }

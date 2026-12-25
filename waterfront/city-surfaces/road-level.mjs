@@ -16,8 +16,13 @@ export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, crest: .012, bump: .
 export const STEP = 5, REACH = 12;
 const ACROSS = 6, SLACK = .002;
 
-/** Streets that lie on the ground. (Freeways, bridges and tunnels have decks of their own.) */
-export const onGround = e => !(e.pedestrian || e.tunnel || e.bridge || e.gradeSeparated || e.kind === 'freeway' || e.kind === 'ramp' || /steps|stair|tunl/i.test(e.name ?? ''));
+/** Why a road is not checked here, or null for a street that lies on the ground. */
+export const notChecked = e => e.pedestrian ? 'no cars'
+  : /steps|stair/i.test(e.name ?? '') ? 'steps'
+    : e.kind === 'freeway' || e.kind === 'ramp' ? 'freeways and ramps: still on the surveyed hill'
+      : e.tunnel || /tunl/i.test(e.name ?? '') ? 'tunnel, with a deck of its own'
+        : e.bridge || e.gradeSeparated ? 'bridge, with a deck of its own' : null;
+export const onGround = e => !notChecked(e);
 
 /** Faults per street: {id, name, tilt, ridge, bump (how many places), worst: {tilt, ridge, bump}, x, z}, worst first. */
 export function findUneven(roads, ground, { only = null, limit = LIMIT } = {}) {
@@ -72,7 +77,9 @@ if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file://').h
   const sum = k => r.streets.reduce((s, f) => s + f[k], 0);
   console.log(`${r.faulty} of ${r.places} places on ${r.streets.length} streets: ${sum('tilt')} tilted, ${sum('ridge')} ridges, ${sum('bump')} bumps`);
   if (process.argv.includes('--write')) {
+    const skipped = {};
+    for (const e of roads.edges) { const why = notChecked(e); if (why) skipped[why] = (skipped[why] ?? 0) + 1; }
     const list = Object.fromEntries(r.streets.map(f => [f.id, [f.tilt, f.ridge, f.bump]]).sort(([a], [b]) => a < b ? -1 : 1));
-    fs.writeFileSync(new URL('./road-level.json', import.meta.url), JSON.stringify(list).replaceAll('],', '],\n') + '\n');
+    fs.writeFileSync(new URL('./road-level.json', import.meta.url), JSON.stringify({ skipped, streets: list }).replaceAll('],', '],\n').replace('"streets"', '\n"streets"') + '\n');
   }
 }
