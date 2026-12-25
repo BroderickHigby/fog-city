@@ -55,7 +55,7 @@ test('the shopping streets of the other districts have sets too, from Columbus A
   const streets = new Set(town.filter((p) => p.kind.startsWith('group-')).map((p) => p.street));
   assert.ok(streets.size >= 25, streets.size + ' streets');
   for (const s of streets) assert.ok(TOWN_STREETS.includes(s), s);
-  for (const s of ['Columbus Ave', 'Valencia St', 'Clement St', 'Haight St']) assert.ok(town.filter((p) => p.street === s && p.kind.startsWith('group-')).length >= 8, s);
+  for (const s of ['Columbus Ave', 'Valencia St', 'Clement St', 'Haight St']) assert.ok(town.filter((p) => p.street === s && p.kind.startsWith('group-')).length >= 7, s);
   assert.deepEqual(planTownPatios({ storefronts, roads, kit, stops, before: plan }), town);
   assert.equal(new Set([...plan, ...town].map((p) => p.key)).size, plan.length + town.length);
 });

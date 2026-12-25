@@ -107,3 +107,12 @@ test('no strip of grass on the quay of Fisherman’s Wharf and Pier 39', () => {
   }
   assert.ok(inland > 0, 'open land on the other side still gets its grass');
 });
+
+test('no grass grows between a house and its sidewalk, and a lawn away from houses stays', async () => {
+  const { createVerge } = await import('./verge.mjs'), verge = createVerge();
+  verge.addRoad(0, 0, 100, 0, 9);                                   // sidewalk's back at z = 9
+  const house = (x, z) => x > 20 && x < 40 && z > 16 && z < 30;      // its wall 7 m behind it
+  assert.ok(verge.front(30, 12, house));
+  assert.ok(!verge.front(80, 12, house), 'open ground beside the street');
+  assert.ok(!verge.front(30, 36, house), 'the yard behind the house');
+});

@@ -6,7 +6,7 @@
 // nearest sidewalk (metres, negative on the road). Between the points the distance changes evenly, so the
 // shader finds the back of the sidewalk itself and ends the grass there. The ground's own colors stay as they
 // are: without the two numbers nothing changes (?verge=0).
-const CELL = 40, REACH = 14;
+const CELL = 40, REACH = 14, FRONT_M = 9;
 
 /**
  * Fisherman's Wharf and Pier 39: from the middle of Jefferson Street and The Embarcadero out to the water the
@@ -35,6 +35,12 @@ export function createVerge() {
         best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t) - half);
       }
       return best;
+    },
+    /** Whether a point lies in front of a house: between its wall and the street, where the city is paved, not green. */
+    front(x, z, building) {
+      if (verge.distance(x, z) > FRONT_M) return false;
+      for (let k = 0; k < 8; k++) for (const m of [5, 9]) if (building(x + Math.cos(k * Math.PI / 4) * m, z + Math.sin(k * Math.PI / 4) * m)) return true;
+      return false;
     },
     /**
      * Whether grass may reach a paved point: no building or plaza within 14 m, and open land on at least two

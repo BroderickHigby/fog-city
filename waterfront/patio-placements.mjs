@@ -68,13 +68,13 @@ export function kitIndex(kit) {
   return new Map([...(kit?.items ?? []), ...(kit?.groups ?? [])].filter((e) => !PATIO_SKIP.includes(e.id)).map((e) => [e.id, e]));
 }
 
-function place(shop, entry, side, along, street) {
+function place(shop, entry, side, along, street, { out: outM = null, clear = RULES.minClearPathM + RULES.kerbZoneM - 0.1 } = {}) {
   const h = shop.heading, ox = Math.sin(h), oz = -Math.cos(h), tx = Math.cos(h), tz = Math.sin(h);
   const { width, depth } = entry.footprintM;
-  const out = -ANCHOR_OUT_M + RULES.wallGapM + depth / 2;            // centre, measured out from the anchor
+  const out = outM ?? -ANCHOR_OUT_M + RULES.wallGapM + depth / 2;    // centre, measured out from the anchor
   const s = side * along;
   const x = shop.x + ox * out + tx * s, z = shop.z + oz * out + tz * s;
-  const kerbOut = depth / 2 + RULES.minClearPathM + RULES.kerbZoneM - 0.1;  // street-side probe past the patio
+  const kerbOut = depth / 2 + clear;  // street-side probe past the patio
   const probes = [[0, 0], [-width / 2, 0], [width / 2, 0], [-width / 2, kerbOut], [0, kerbOut], [width / 2, kerbOut]]
     .map(([a, b]) => ({ x: x + tx * a + ox * b, z: z + tz * a + oz * b }));
   return { kind: entry.id, x, z, yaw: -h, shop: shop.id, category: shop.category, street, width, depth, probes, key: 'patio:' + shop.id + ':' + entry.id };
@@ -168,6 +168,18 @@ function nearAny(points, reachMax) {
   };
 }
 
+/**
+ * Where a set stands between the shop and the curb. The curb's stone strip is 2.35 m wide (curbs.mjs), but the
+ * walls stand 2 to 9 m behind the curb. So the set's back is at the wall, or at the back of the sidewalk where
+ * the wall stands farther off, and a walker keeps 5 feet to the curb. Null where that does not fit.
+ */
+const SET_BACK_MAX_M = 9, WALK_M = 3;
+function between(shop, kerb, depth) {
+  const wall = Math.sqrt(kerb.d2) + ANCHOR_OUT_M - kerb.half, back = Math.min(wall - RULES.wallGapM, WALK_M - 0.05);
+  if (wall > SET_BACK_MAX_M || back - depth < RULES.minClearPathM + 0.05) return null;
+  return wall - ANCHOR_OUT_M - back + depth / 2;
+}
+
 /** The sets of the other districts' shopping streets, clear of `before` (planPatios). Same rules, same kit. */
 export function planTownPatios({ storefronts = [], roads = null, kit = null, stops = [], streets = TOWN_STREETS, before = [], junctions: corner = junctionsOf(roads) } = {}) {
   const byId = kitIndex(kit), names = new Set(streets), legs = [];
@@ -189,11 +201,11 @@ export function planTownPatios({ storefronts = [], roads = null, kit = null, sto
     }
     if (!best) continue;
     const d = Math.sqrt(best.d2) || 1, facing = (Math.sin(shop.heading) * (best.x - shop.x) - Math.cos(shop.heading) * (best.z - shop.z)) / d;
-    if (facing > 0.8) candidates.push({ shop, street: best.name, half: best.half, rank: hash01(shop.id) });
+    if (facing > 0.8) candidates.push({ shop, street: best.name, half: best.half, kerb: best, rank: hash01(shop.id) });
   }
   candidates.sort((a, b) => a.rank - b.rank);
   const out = [], perStreet = new Map();
-  for (const { shop, street, half } of candidates) {
+  for (const { shop, street, half, kerb } of candidates) {
     if ((perStreet.get(street) ?? 0) >= TOWN_PER_STREET) continue;
     const ids = PATIO_BY_CATEGORY[shop.category].filter((id) => byId.has(id));
     if (!ids.length) continue;
@@ -202,7 +214,11 @@ export function planTownPatios({ storefronts = [], roads = null, kit = null, sto
       && !halts.some((st) => (st.x - p.x) ** 2 + (st.z - p.z) ** 2 < STOP_M ** 2) && clearOfDoors(p, near, shop);
     const entry = byId.get(ids[Math.floor(hash01(shop.id + ':pick') * ids.length)]), first = hash01(shop.id + ':side') < 0.5 ? -1 : 1;
     // (the door's other side when the first is taken: in a row of narrow shops one of them often is)
-    const at = (side, e) => place(shop, e, side, e.footprintM.width / 2 + RULES.doorClearM, street);
+    const at = (side, e) => {
+      const out = between(shop, kerb, e.footprintM.depth);
+      return out == null ? null : place(shop, e, side, e.footprintM.width / 2 + RULES.doorClearM, street, { out, clear: RULES.minClearPathM });
+    };
+    if (!at(first, entry)) continue;
     const side = [first, -first].find((s) => {
       const p = at(s, entry);
       return stands(p) && ![...before, ...out].some((q) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < SPACING_M ** 2);

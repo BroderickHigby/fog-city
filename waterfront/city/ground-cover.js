@@ -123,6 +123,7 @@ export function createGroundCover({ roads = null, cells = null, grassToWalk = tr
       // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
       // the ground under a building, which its walls hide, keeps its colour.
       if (feet && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz))) continue;
+      if (grassToWalk && feet && verge.front(_v.x, _v.z, (x, z) => feet.contains(x, z))) continue;
       _c.fromBufferAttribute(col, i);
       if (chroma(_c.r, _c.g, _c.b) > 0.3) continue; // already a park green or a painted surface
       _c.lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
