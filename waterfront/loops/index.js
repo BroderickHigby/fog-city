@@ -28,6 +28,7 @@
 //   ctx   = what main.js hands this file (below), plus:
 //             notes.note({...})     a short card on the HUD (hud-notes/): news in a few words, never how something works (that
 //                                   stands on the module's Career page)
+//             notes.drop(key)       that note goes: the player has done what it says, or it is no longer so
 //             emit(type, detail), on(fn, types?)   the game's events (game-events.mjs)
 //             state()               the state of the last frame (below)
 //             hud.slot(name, node, { order })      a place on the driving HUD: 'left', 'right' or 'chips' (hud.js)
@@ -209,7 +210,7 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen, offering: hud.offering }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, drop: notes.drop }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen, offering: hud.offering }, panel,
     claim, release, claimed };
 
   attachNotes({

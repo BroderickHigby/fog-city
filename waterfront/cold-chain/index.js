@@ -420,6 +420,7 @@ export function attachColdChain(ctx) {
       }
     }
     if (offer && over) overLeft = 0;
+    if (offer) ctx.notes?.drop?.('coldchain-near'); // (the car stands at the light: the card has the button, and that note stood before it)
     // the signs and the light: the pickups out of a run, the run's drop in it, near the camera
     if (signs) {
       const c = ctx.camera?.position;
