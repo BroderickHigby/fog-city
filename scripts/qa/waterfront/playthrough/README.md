@@ -179,6 +179,8 @@ Now there are:
 | `touch-bindings` | The same for the buttons on a phone: the horn, the race button and its list, Boost, Rocket and Drift in a race, the Menu, Get out, Run, Jump, and the fare button. |
 | `background-tab` | Five minutes behind another tab, on the start menu, in a race and with a rider booked. Nothing may happen in that time, and the game goes on. A page of Playwright's Chrome cannot be hidden, so `pt.background` in `page.js` plays it: hidden, no frame, slow timers. In Safari's engine the window is really hidden, for five real minutes in the race and one at the two other places. |
 | `car-numbers` | The player's car on 2.2 km of straight road (the Great Highway): 0 to 60 mph, the top speed on gas and with boost, 100 mph to a stop, and steering under the brakes, each against the number that the owner asked for. |
+| `car-turns` | The player's car in a turn on the same road: the same full turn at 40 and 80 mph before a race, in it, after it and after a crash (less than 2 percent apart), no drift under 25 mph, in a drift the rear slides three times as far as the front, and out of it within a second. |
+| `food-carts` | A crab counter of Jefferson Street (700 lb) hit at 15 and 40 mph, with the player's own car and with a car taken from the street: it must move at least 3 and 10 feet. |
 | `sound` | The only scenario with the sound on: silence before the first click, then the song without a hole, the next track, the car's own sound, and the Menu's sound button. It listens to what goes to the loudspeaker. |
 
 The bot's pure parts have a spec: `node --test scripts/qa/waterfront/playthrough/bot-core.spec-node.mjs`

@@ -16,7 +16,7 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const foot = (v) => v.extra?.foot ?? {};
 
 /** Boot at a start and press Drive. */
-async function open(s, start) {
+export async function open(s, start) {
   return s.step('Open the game and press Drive', async () => {
     const v = await s.boot({ view: start });
     if (v.mode === 'intro') await s.click('#drive');
@@ -28,7 +28,7 @@ async function open(s, start) {
 }
 
 /** B on the pad: out of the car (or in). Waits for the walker (or for the seat). */
-async function getOut(s, what = 'the walker') {
+export async function getOut(s, what = 'the walker') {
   await s.goal({ kind: 'brake' });
   await s.until('the cab to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 });
   await s.goal({ kind: 'idle' });
@@ -37,7 +37,7 @@ async function getOut(s, what = 'the walker') {
   const v = await s.until(what + ' to stand on the street', (v) => v.onFoot && !foot(v).door.active, { sim: 15 });
   return { seconds: +(v.t - t0).toFixed(1), at: round(v.onFoot), prompt: foot(v).prompt };
 }
-async function getIn(s, kind = 'taxi', { sim = 15 } = {}) {
+export async function getIn(s, kind = 'taxi', { sim = 15 } = {}) {
   const v0 = s.last;
   if (foot(v0).target?.kind !== kind) throw new StepFailed(`B would not get into the ${kind}: the prompt says "${foot(v0).prompt}" (target ${foot(v0).target?.kind ?? 'none'})`, { foot: foot(v0) });
   await s.goal({ kind: 'idle' });
@@ -111,6 +111,20 @@ function besideBody(b, from, gap = 1.3) {
   const rx = Math.cos(b.heading), rz = Math.sin(b.heading), side = Math.sign((from.x - b.x) * rx + (from.z - b.z) * rz) || 1;
   const r = (b.halfWidth ?? 1) + gap;
   return [b.x + rx * r * side, b.z + rz * r * side];
+}
+
+/** The walker goes to the nearest parked car that can be reached (the first three in 80 m), until B would open it. */
+export async function walkToParked(s) {
+  const p = s.last.onFoot;
+  const near = await s.eval(([x, z]) => window.__waterfront.vehiclesNear(x, z, 80), [p.x, p.z]);
+  const list = [...near.kerb.map((k) => ({ ...k, kind: 'kerb' })), ...near.parked.filter((v) => !v.sports).map((v) => ({ ...v, kind: 'family' }))].sort((a, b) => a.d - b.d);
+  for (const c of list.slice(0, 3)) {
+    try {
+      const r = await walk(s, `the ${c.model}`, [besideBody(c, s.last.onFoot, 1.1)], { sim: 120, stall: 30, done: (v) => foot(v).target && foot(v).target.kind !== 'taxi' });
+      return { car: { id: c.id, model: c.model, kind: c.kind, at: round(c) }, ...r, prompt: foot(s.last).prompt };
+    } catch (error) { if (!(error instanceof StepFailed)) throw error; }
+  }
+  throw new StepFailed('No parked car in 80 m could be reached on foot', { tried: list.slice(0, 3).map((c) => ({ id: c.id, at: round(c) })) });
 }
 
 /** The nearest street (the game's road graph) to a point: { metres, name }. */
@@ -365,21 +379,7 @@ const anyCar = {
     const own = s.last.vehicle; // (the player's own car: the Foschia, or the taxi with ?cab=taxi)
     if (!(await s.step('Get out (B)', () => getOut(s))).ok) return;
     const taxi = { x: s.last.car.x, z: s.last.car.z, heading: s.last.car.heading };
-    let car = null;
-    const went = await s.step('Walk to the nearest parked car', async () => {
-      const p = s.last.onFoot;
-      const near = await s.eval(([x, z]) => window.__waterfront.vehiclesNear(x, z, 80), [p.x, p.z]);
-      const list = [...near.kerb.map((k) => ({ ...k, kind: 'kerb' })), ...near.parked.filter((v) => !v.sports).map((v) => ({ ...v, kind: 'family' }))].sort((a, b) => a.d - b.d);
-      for (const c of list.slice(0, 3)) {
-        try {
-          const r = await walk(s, `the ${c.model}`, [besideBody(c, s.last.onFoot, 1.1)], { sim: 120, stall: 30, done: (v) => foot(v).target && foot(v).target.kind !== 'taxi' });
-          car = c;
-          return { car: { id: c.id, model: c.model, kind: c.kind, at: round(c) }, ...r, prompt: foot(s.last).prompt };
-        } catch (error) { if (!(error instanceof StepFailed)) throw error; }
-      }
-      throw new StepFailed('No parked car in 80 m could be reached on foot', { tried: list.slice(0, 3).map((c) => ({ id: c.id, at: round(c) })) });
-    });
-    if (!went.ok) return;
+    if (!(await s.step('Walk to the nearest parked car', () => walkToParked(s))).ok) return;
     const inside = await s.step('Get in and drive it (B)', () => getIn(s, foot(s.last).target.kind, { sim: 25 }));
     if (!inside.ok) return;
     await s.step('Ask for a fare in it (X)', async () => {

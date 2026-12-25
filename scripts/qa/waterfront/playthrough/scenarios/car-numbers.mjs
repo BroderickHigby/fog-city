@@ -47,15 +47,15 @@ export const levelled = (notes, gain = .15) => notes.length > 180 && notes.at(-1
 
 /** The three lanes, metres right of the road's middle. */
 const LANES = [0, 3.6, -3.6];
-/** The car on the road, `along` metres from the south end, at `speed`. */
-async function place(s, along, speed = 0, lane = 0) {
+/** The car on the road, `along` metres from the south end, at `speed`, `off` radians right of the road's direction. */
+export async function place(s, along, speed = 0, lane = 0, off = 0) {
   const at = lineOf(ROAD, along, lane), line = lineOf(ROAD, 0, lane);
   await s.quiet('moved', 3);
   const ok = await s.eval(({ at, line, speed }) => {
     if (!window.__waterfront.placeCar(at.x, at.z, at.heading, speed)) return false;
     window.__pt.straight.hold({});
     return window.__pt.straight.go(line);
-  }, { at, line, speed });
+  }, { at: { ...at, heading: at.heading + off }, line, speed });
   if (!ok) throw new StepFailed('The game did not take the car to the road', { at });
 }
 /** The lane whose next car is the farthest away. */
@@ -67,7 +67,7 @@ export async function freeLane(s, along) {
   })));
   return LANES[near.indexOf(Math.max(...near))];
 }
-const hold = (s, input) => s.eval((i) => window.__pt.straight.hold(i), input);
+export const hold = (s, input) => s.eval((i) => window.__pt.straight.hold(i), input);
 const hits = (s) => s.eval(() => JSON.stringify(window.__waterfront.info().lastContact ?? null));
 
 /**
