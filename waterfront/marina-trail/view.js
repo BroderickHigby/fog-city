@@ -4,6 +4,7 @@ import { TRAIL_WIDTH } from './alignment.mjs';
 import { onTrailCrossing } from './crossings.mjs';
 import { advanceRider, createRiderStates, riderSpeed } from './motion.mjs';
 import { makeSections } from './sections.mjs';
+import { createLaneRiders, stepLaneRider } from './lane.mjs';
 import { createBicycle, loadCyclists } from './bikes.js';
 
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -198,6 +199,7 @@ function createKites(scene, ground) {
         visible: true,
         activity: 'watching',
         role: 'kite flier',
+        knockable: true,
       };
     const kite = new T.Group(),
       wing = new T.BufferGeometry();
@@ -253,10 +255,11 @@ function createKites(scene, ground) {
     };
   });
 }
-export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, low }) {
+export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, low, lane = null, laneTop = null }) {
   const sections = makeSections(trail, ground, curbTop, harborGrade);
   const paving = makePaving(scene, trail, sections),
-    riders = createRiderStates(trail);
+    riders = createRiderStates(trail),
+    laneRiders = lane && !low ? createLaneRiders(lane) : [], onLane = [], cab = {};
   const kites = createKites(scene, ground),
     fliers = kites.map((k) => k.person);
   const group = new T.Group();
@@ -277,12 +280,26 @@ export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, lo
       kites.forEach((k) => k.update(clock, camera));
       const nearby = [];
       for (const r of riders) {
+        if (r.person?.fall) { r.speed = 0; if (Math.hypot(r.x - camera.x, r.z - camera.z) < 155) nearby.push({ r, distance: 0 }); else r.person.fall = null; continue; }
         const distance = Math.hypot(r.x - camera.x, r.z - camera.z);
         if (distance < 155) nearby.push({ r, distance });
         const speed = distance < 160 ? riderSpeed(r, car, walkers, riders) : r.cruise;
         r.speed +=
           Math.sign(speed - r.speed) * Math.min(Math.abs(speed - r.speed), dt * (speed < r.speed ? 3.6 : 1.2));
         advanceRider(trail, r, dt);
+      }
+      if (laneRiders.length) {
+        // (the car takes a place in the lane like one more rider, only wider)
+        Object.assign(cab, { x: car.x, z: car.z, heading: car.heading, speed: car.speed, reach: 1.7 });
+        onLane.length = 0;
+        for (const r of laneRiders) if (Math.hypot(r.x - camera.x, r.z - camera.z) < 170) onLane.push(r);
+        const ahead = [cab, ...onLane];
+        for (const r of laneRiders) {
+          const distance = Math.hypot(r.x - camera.x, r.z - camera.z), seen = distance < 170;
+          if (r.person?.fall) { r.speed = 0; if (seen) nearby.push({ r, distance: 0 }); else r.person.fall = null; continue; }
+          if (distance < 155) nearby.push({ r, distance });
+          stepLaneRider(lane, r, dt, { car: seen ? car : null, seen, safe: seen ? riderSpeed(r, null, walkers, ahead, 0.85) : r.cruise });
+        }
       }
       if (nearby.length && !loading && clock >= nextLoad) {
         loading = true;
@@ -316,11 +333,23 @@ export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, lo
           assigned.set(r, bike);
           bike.group.visible = true;
         }
-        bike.group.position.set(r.x, sections.height(r.station, r.offset), r.z);
+        let y;
+        if (r.lane) {
+          const road = ground(r.x, r.z);
+          y = road + ((r.up > 0.3 ? laneTop?.(r.x, r.z) ?? road : road) - road) * Math.min(1, Math.max(0, (r.up - 0.3) / 0.2));
+        } else y = sections.height(r.station, r.offset);
+        bike.group.position.set(r.x, y, r.z);
         bike.group.rotation.y = -r.heading;
+        // The rider for promenade/tumble.mjs: thrown off when the car touches the bicycle.
+        const w = (r.person ??= { id: 907000 + r.id, type: 'cyclist', knockable: true, rides: true, v: 0 });
+        w.pointsNow = bike.points;
+        if (w.fall) { bike.fallen(w, y, dt); continue; }
+        w.x = r.x; w.y = y; w.z = r.z; w.heading = r.heading;
         bike.pose(r.phase, r.roll);
       }
     },
+    /** The cyclists as drawn, for promenade/tumble.mjs. */
+    cyclists: () => [...assigned.keys()].map((r) => r.person).filter(Boolean),
     setWeather(wet) {
       paving.roughness = 0.91 - 0.36 * wet;
     },
@@ -328,6 +357,7 @@ export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, lo
       return {
         metres: Math.round(trail.length),
         cyclists: riders.length,
+        laneCyclists: laneRiders.length,
         loaded: pool.length,
         visible,
         kiteFliers: fliers.length,
