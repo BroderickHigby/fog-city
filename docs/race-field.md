@@ -115,5 +115,5 @@ out, a higher top speed and eight usable boost bottles.
 - Top speed on the street 150 mph on gas, 175 mph or more with boost. A drift needs more than 25 mph.
 - `DAX_DRIVE.top` is 58.7 m/s, and `form` (rival-driver.mjs) gives him a day 2.5 % faster or slower, from the race's seed.
   Without it a small change swings the count from 12 to 38 wins of 40. Now he wins 30 or 31 of 40, on two sets of seeds.
-- `OPENING_PACE` 1.04. In the other races a perfect driver who never uses boost gets no place on the podium.
+- `OPENING_PACE` 1.03. In the other races a perfect driver who never uses boost gets no place on the podium.
 - Leaving a race is free at any time: no stake is lost, also not after a reload of the page.
