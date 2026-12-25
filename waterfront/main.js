@@ -1055,6 +1055,8 @@ async function start() {
   }
   /** False for a person who is a robot now: they are where their robot is, not on their own line (robot-uprising/). */
   const notRobot = (p) => !gunplay?.taken(p.id);
+  /** A page stands over the game (the Menu, the city map, the Career page): a gun gives the mouse back there, and its keys do nothing. */
+  const pageUp = () => !$('options').hidden || document.body.classList.contains('career-panel-open') || globalThis.__fogPlayground?.mapOpen?.() === true;
   /** Everyone on foot within 20 m of a point: nothing thrown or shoved may reach them. */
   function peopleBy(point) {
     const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;
@@ -1970,7 +1972,7 @@ async function start() {
   if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store,
     // (not in a race, its grid or its countdown, on a streetcar, in the water or while the menu's own runs hold the car)
     allowed: () => mode === 'driver' && !race.locked() && !race.racing() && !multiplayer?.racing() && !riding?.tram && waterCrash.info().phase === 'driving' && !document.body.classList.contains('pg-live'),
-    playing: () => $('options').hidden && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
+    playing: () => !pageUp() && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
     // (a mission, the skateboard and the investor mixer have their own hands: no gun hangs there)
     carry: () => !walking.riding && !document.body.classList.contains('mission-live') && !document.body.classList.contains('mixer-held'),
     walker: () => walking.player, shown: () => walking.shown ?? walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
@@ -2337,7 +2339,7 @@ async function start() {
     }
     if (event.repeat) return;
     // (after the other listeners: a regular's question in the car takes 1 and 2 first)
-    if (gunplay && /^[1-4]$/.test(k) && $('options').hidden) setTimeout(() => { if (!event.defaultPrevented) gunplay.key(k); }, 0);
+    if (gunplay && /^[1-4]$/.test(k) && !pageUp()) setTimeout(() => { if (!event.defaultPrevented) gunplay.key(k); }, 0);
     if (k === 'f') { event.preventDefault(); useKey(); }
     if (k === 'j') { event.preventDefault(); requestJump(); }
     if (k === 'x' && (gunplay?.armed || gunplay?.low)) { event.preventDefault(); keys.add('x'); }
