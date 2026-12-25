@@ -12,6 +12,11 @@ startup scene. Three.js renders; a pure-TypeScript deterministic simulation is t
 
 `pnpm verify` must be green before you call anything done.
 
+## Quality rules
+Follow [`docs/quality.md`](docs/quality.md) on every change. In short: tests on the task's issue before code, done means
+seen in the running game, keep what the owner likes, no slower, and merge only when every GitHub check is green,
+"CI gate" included. The tasks, in order: https://github.com/BroderickHigby/fog-city/issues/531
+
 ## Game design
 Read `docs/design.md` before building gameplay. It is the source of truth for pillars, combat, robots, territory
 and the decision log. `docs/roadmap.md` says what gets built in which wave; `docs/ai-layer.md` covers every
