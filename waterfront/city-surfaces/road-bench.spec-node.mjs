@@ -104,6 +104,9 @@ test('every lane on the way to the beach is smooth: no bump over 3 cm between po
   }
 });
 
+// The streets beside it: 48th Avenue, Balboa Street, the rest of the Great Highway, 17th Street, El Camino Del Mar. (The rows of
+// parked-share.mjs are thinner, and with these streets the test looks at more cars than before.)
+const BESIDE = ['c2060000', 'c2061000', 'c2693000', 'c2694000', 'c6432101', 'c6432201', 'c792000', 'c19092000'];
 test('curb cars, hydrants and bins stand on the street, and the sidewalks lie on the hill', () => {
   const box = [-10620, 1700, -10180, 2420], file = n => JSON.parse(read(n + '.json')), degree = new Map();
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
@@ -112,7 +115,7 @@ test('curb cars, hydrants and bins stand on the street, and the sidewalks lie on
     return { pts, box: [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)] };
   }).filter(({ box: b }) => b[1] > box[0] && b[0] < box[2] && b[3] > box[1] && b[2] < box[3]);
   const cars = planKerb(box, { roads, rules: new Map(), degree, ground, buildings, water: (x, z) => groundWater(world, x, z) })
-    .cars.filter(c => WAY.some(id => c.id.startsWith(id)));
+    .cars.filter(c => [...WAY, ...BESIDE].some(id => c.id.startsWith(id)));
   assert.ok(cars.length > 80);
   for (const c of cars) for (const end of [-1, 1]) for (const side of [-.8, .8]) {
     const fx = Math.sin(c.angle), fz = Math.cos(c.angle), k = c.half * .6 * end;
