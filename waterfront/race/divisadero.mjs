@@ -11,17 +11,17 @@ export const DIVISADERO_GRADE = Object.freeze({
   // (the sidewalks keep the street's grade, as in hills.mjs)
   kerb: 3,
   // [from, to, sigma]: the ridge at Broadway, with its own Gaussian
-  crests: Object.freeze([Object.freeze([1130, 1190, 9])]),
+  crests: Object.freeze([Object.freeze([1118, 1178, 9])]),
   // [s, half, ramp]: Vallejo, Green, Union, Filbert and Greenwich St, level for 7 m either side
-  tables: Object.freeze([1259, 1364, 1468, 1573, 1677].map((s) => Object.freeze([s, 7, 18]))),
+  tables: Object.freeze([1247, 1352, 1456, 1561, 1665].map((s) => Object.freeze([s, 7, 18]))),
 });
 
 /** The jumps, by route metre (the lip): the drivers plan no braking in the air (courses.mjs airSpans). */
 export const DIVISADERO_JUMPS = Object.freeze([
-  Object.freeze({ s: 1170, name: 'Divisadero St at Broadway' }),
-  Object.freeze({ s: 1266, name: 'Divisadero St at Vallejo St' }),
-  Object.freeze({ s: 1371, name: 'Divisadero St at Green St' }),
-  Object.freeze({ s: 1475, name: 'Divisadero St at Union St' }),
-  Object.freeze({ s: 1580, name: 'Divisadero St at Filbert St' }),
-  Object.freeze({ s: 1684, name: 'Divisadero St at Greenwich St' }),
+  Object.freeze({ s: 1158, name: 'Divisadero St at Broadway' }),
+  Object.freeze({ s: 1254, name: 'Divisadero St at Vallejo St' }),
+  Object.freeze({ s: 1359, name: 'Divisadero St at Green St' }),
+  Object.freeze({ s: 1463, name: 'Divisadero St at Union St' }),
+  Object.freeze({ s: 1568, name: 'Divisadero St at Filbert St' }),
+  Object.freeze({ s: 1672, name: 'Divisadero St at Greenwich St' }),
 ]);

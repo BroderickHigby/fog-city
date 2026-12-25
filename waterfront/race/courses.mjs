@@ -202,7 +202,7 @@ export const START_COURSES = Object.freeze([
   Object.freeze({
     // (owner, 2026-12-24: "take advantage of San Francisco's hills ... showcase the jumping": up Divisadero St from Geary Blvd
     // to the ridge at Broadway, over the top with the bay ahead, and down six blocks that fall 300 ft to the Marina)
-    id: 'divisadero', name: 'Divisadero hill jumps', short: 'Divisadero St · over the top at Broadway · Marina Green', laps: 1, pace: 1, start: 130, runOut: 150, grade: DIVISADERO_GRADE, jumps: DIVISADERO_JUMPS,
+    id: 'divisadero', name: 'Divisadero hill jumps', short: 'Divisadero St · over the top at Broadway · Marina Green', laps: 1, pace: 1, start: 130, runOut: 150, straight: true, grade: DIVISADERO_GRADE, jumps: DIVISADERO_JUMPS,
     bounds: Object.freeze([-4700, -3300, -1400, 1600]),
     stops: Object.freeze([['n26621000', 'Divisadero St'], ['n26623000', 'Divisadero St'], ['n26624000', 'Divisadero St'], ['n26810000', 'Divisadero St'], ['n26643000', 'Divisadero St'], ['n26818000', 'Divisadero St'],
       ['n26821000', 'Divisadero St'], ['n26824000', 'Divisadero St'], ['n26851000', 'Divisadero St'], ['n26855000', 'Divisadero St'], ['n26858000', 'Divisadero St'], ['n26864000', 'Divisadero St at Broadway'],
