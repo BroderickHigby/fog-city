@@ -1,0 +1,193 @@
+{
+"segments": [
+{
+"src": "golden-gate-full-dusk",
+"label": "golden-gate",
+"sec": "a",
+"dur": 1.44
+},
+{
+"src": "ferry-front",
+"label": "ferry",
+"sec": "a",
+"dur": 1.44
+},
+{
+"src": "palace-fine-arts",
+"label": "palace",
+"sec": "a",
+"dur": 1.44
+},
+{
+"src": "alamo-postcard",
+"label": "alamo",
+"sec": "a",
+"dur": 1.44
+},
+{
+"src": "golden-gate-fort-point",
+"label": "fort-point",
+"sec": "a",
+"dur": 1.44
+},
+{
+"src": "v4",
+"in": 13.6,
+"dur": 3.9,
+"label": "ferry",
+"sec": "b"
+},
+{
+"src": "v4",
+"in": 17.5,
+"dur": 1.4,
+"label": null,
+"sec": "b"
+},
+{
+"src": "v4",
+"in": 19.4,
+"dur": 2.55,
+"label": "cable-car",
+"sec": "b"
+},
+{
+"src": "city-hall",
+"label": "city-hall",
+"sec": "b",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 26.0,
+"dur": 1.6,
+"label": "ferry",
+"sec": "b"
+},
+{
+"src": "lombard",
+"label": "lombard",
+"sec": "b",
+"dur": 1.4
+},
+{
+"src": "coit-north-beach",
+"label": "coit",
+"sec": "c",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 28.0,
+"dur": 2.4,
+"label": "palace",
+"sec": "c"
+},
+{
+"src": "sutro-hill",
+"label": "sutro",
+"sec": "c",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 31.7,
+"dur": 1.8,
+"label": "russian-hill",
+"sec": "c"
+},
+{
+"src": "downtown-air-800",
+"label": "downtown",
+"sec": "c",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 33.6,
+"dur": 1.8,
+"label": "north-beach",
+"sec": "c"
+},
+{
+"src": "ggp-de-young",
+"label": "de-young",
+"sec": "c",
+"dur": 1.4
+},
+{
+"src": "bay-bridge-under",
+"label": "bay-bridge",
+"sec": "c",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 37.5,
+"dur": 2.0,
+"label": null,
+"sec": "d"
+},
+{
+"src": "v4",
+"in": 39.5,
+"dur": 1.8,
+"label": null,
+"sec": "d"
+},
+{
+"src": "ferry-front-night",
+"label": "ferry",
+"sec": "d",
+"dur": 1.4
+},
+{
+"src": "coit-night",
+"label": "coit",
+"sec": "d",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 43.0,
+"dur": 4.8,
+"label": "race",
+"sec": "d"
+},
+{
+"src": "golden-gate-fort-point-dusk",
+"label": "fort-point",
+"sec": "d",
+"dur": 1.4
+},
+{
+"src": "oracle-park-air",
+"label": "oracle",
+"sec": "d",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 47.9,
+"dur": 1.22,
+"label": null,
+"sec": "d"
+},
+{
+"src": "golden-gate-air-800",
+"label": "golden-gate",
+"sec": "d",
+"dur": 1.6
+}
+],
+"montage_end": 49.47,
+"endcard": {
+"in": 49.47,
+"dur": 3.6,
+"sec": "e"
+},
+"audio": {
+"in": 0,
+"dur": 53.07
+}
+}
