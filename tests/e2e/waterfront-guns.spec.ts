@@ -20,6 +20,8 @@ async function drive(page: Page, url: string) {
   await page.waitForFunction(() => (window as unknown as W).__waterfront.info().mode === "driver", null, { timeout: 600_000 });
 }
 const guns = (page: Page) => page.evaluate(() => (window as unknown as W).__waterfront.guns.info());
+/** A key takes effect a frame or two later, and one frame of the whole game takes up to 3 s on a machine without a graphics card. */
+const FRAMES = { timeout: 60_000 };
 const advance = (page: Page, n: number) => page.evaluate((n) => { (window as unknown as W).__waterfront.advance(n); }, n);
 
 test("1 pulls a gun, everyone near turns into a robot and attacks, shots break them, and it ends with people", async ({ page }) => {
@@ -32,20 +34,20 @@ test("1 pulls a gun, everyone near turns into a robot and attacks, shots break t
   expect((await guns(page))!.robots, "nobody is a robot before that").toBe(0);
 
   await page.keyboard.press("1");
-  await expect.poll(async () => (await guns(page))!.gun).toBe("pistol");
-  await expect(page.locator("#gun-box")).toBeVisible();
-  await expect(page.locator("#gun-hint"), "until they have put one away, the player is told how").toHaveText("1Put it away");
+  await expect.poll(async () => (await guns(page))!.gun, FRAMES).toBe("pistol");
+  await expect(page.locator("#gun-box")).toBeVisible(FRAMES);
+  await expect(page.locator("#gun-hint"), "until they have put one away, the player is told how").toHaveText("1Put it away", FRAMES);
 
   // The city map over the game: a gun holds the mouse, and with the mouse held no button of the map can be pressed.
   // So the open map gets the mouse back, and the gun keys do nothing there.
   const overMap = () => page.evaluate(() => ({ open: (window as unknown as W).__fogPlayground.mapOpen(), held: Boolean(document.pointerLockElement) }));
   await page.keyboard.press("m");
-  await expect.poll(overMap).toEqual({ open: true, held: false });
+  await expect.poll(overMap, FRAMES).toEqual({ open: true, held: false });
   await page.keyboard.press("2");
   await advance(page, 6);
   expect((await guns(page))!.gun, "2 does nothing on the map").toBe("pistol");
   await page.keyboard.press("m");
-  await expect.poll(async () => (await overMap()).open).toBe(false);
+  await expect.poll(async () => (await overMap()).open, FRAMES).toBe(false);
 
   await advance(page, 300);
   const risen = (await guns(page))!;
@@ -58,7 +60,7 @@ test("1 pulls a gun, everyone near turns into a robot and attacks, shots break t
   }, { message: "shots break robots", timeout: 120_000 }).toBeGreaterThan(1);
 
   await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
-  await expect(page.locator("#gun-over")).toContainText("They got you");
+  await expect(page.locator("#gun-over")).toContainText("They got you", FRAMES);
   const lost = (await guns(page))!;
   expect(lost.gun, "the gun is away").toBeNull();
   expect(lost.best).toBeGreaterThan(1);
