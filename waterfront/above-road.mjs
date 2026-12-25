@@ -9,6 +9,10 @@ export const ABOVE_ROAD = Object.freeze({
   most: 1, // m: a road farther over the car than this is another road (an underpass)
 });
 
+// The outer edge of a tire: out from its middle, and points up its side and round it, m.
+const HUB = .34;
+const EDGE = Object.freeze({ out: .11, up: [0, .34, .68], round: [-.2, .2] });
+
 /** How far to raise a placed car (chassis and body matrices up to date), m. `lift`: the drawn road over `ground`. */
 export function sunkIn(chassis, body, springs, ground, lift = 0) {
   const a = chassis.matrix.elements, b = body.matrix.elements;
@@ -24,5 +28,10 @@ export function sunkIn(chassis, body, springs, ground, lift = 0) {
     at(x, wheelTravel(springs.wheels?.[i] ?? 0, b[1] * x + b[9] * z + b[13], b[5]), z);
   }
   for (const [x, z, y] of FLOOR) at(x, y, z);
+  // (a car going over leans on the outer edge of its tires: rollover.mjs only knows the body's own box)
+  if (springs.turn) wheelOffsets.forEach(([x, z], i) => {
+    const hung = wheelTravel(HUB + (springs.wheels?.[i] ?? 0), b[1] * x + b[5] * HUB + b[9] * z + b[13], b[5]); // (as vehicle.js hangs it)
+    for (const y of EDGE.up) for (const r of EDGE.round) at(x + Math.sign(x) * EDGE.out, y + hung, z + r);
+  });
   return deep > ABOVE_ROAD.most ? 0 : Math.max(0, deep - ABOVE_ROAD.give);
 }

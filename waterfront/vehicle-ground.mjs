@@ -53,6 +53,12 @@ export function vehiclePose(c, springs, surface, lift = fleetDrawLift(c.x, c.z))
   return { y: c.y + lift, pitch: c.pitch ?? 0, roll: c.roll ?? 0, springs };
 }
 
+function raise(chassis, body, c, p, surface) {
+  if (!surface?.ground || !p.springs || surface.deckAt(c.x, c.z) != null) return;
+  chassis.updateMatrix(); body.updateMatrix();
+  chassis.position.y += sunkIn(chassis, body, p.springs, surface.ground, p.y - c.y);
+}
+
 export function placeVehicle(chassis, body, c, springs, surface, lift, rock) {
   const p = vehiclePose(c, springs, surface, lift);
   chassis.position.set(c.x, p.y, c.z);
@@ -66,16 +72,14 @@ export function placeVehicle(chassis, body, c, springs, surface, lift, rock) {
     const [x, y, z] = turn(local, 0, ROLL.com, 0);
     body.quaternion.set(...local);
     body.position.set(-x, high - y, -z);
+    raise(chassis, body, c, p, surface);
     return p.springs;
   }
   if (body) {
     body.position.x = body.position.z = 0;
     body.position.y = p.springs?.offset ?? 0;
     body.rotation.set(p.springs?.pitch ?? 0, 0, p.springs?.roll ?? 0);
-    if (surface?.ground && p.springs && surface.deckAt(c.x, c.z) == null) {
-      chassis.updateMatrix(); body.updateMatrix();
-      chassis.position.y += sunkIn(chassis, body, p.springs, surface.ground, p.y - c.y);
-    }
+    raise(chassis, body, c, p, surface);
   }
   return p.springs;
 }
