@@ -45,6 +45,8 @@ export const NEAR_CAP=14;
 export const NEAR_M=64,NEAR_KEEP_M=70;
 // A busy sidewalk always has someone near: fewer skinned bodies, closer, or their bones and draws cost 5 ms a frame (Mac, 2026-12-24).
 const BUSY_CAP=8,BUSY_M=32,BUSY_KEEP_M=36;
+/** At the wheel from PASS_FROM (m/s) on, everybody is gone from the view in a second: fewer and closer still (the figure in their clothes stands in). */
+const PASS_FROM=7,PASS_CAP=5,PASS_REACH=.72;
 /** Beyond this a skinned person keeps the soft contact shadow but casts none in the sun's shadow pass. */
 const CAST_M=18;
 const casts=(root,on)=>{
@@ -231,7 +233,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
 
   // ---- per frame
   const gestures=createGestures(),glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
-  let time=0,hornAt=-Infinity;
+  let time=0,hornAt=-Infinity,reach=1;
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0,rehearsed:0};
   let lastPeople=[],lastLookSweep=0;
@@ -262,7 +264,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     time+=dt;
     for(const v of vats)v.vat.uniforms.vatTime.value=time;
     const cx=camera?camera.position.x:car.x,cz=camera?camera.position.z:car.z;
-    const zoom=portraitScale(camera);
+    const passing=busy&&!player&&Math.abs(car.speed??0)>PASS_FROM;
+    reach+=Math.max(-dt,Math.min(dt,(passing?PASS_REACH:1)-reach)); // (little by little: nobody changes in front of the player)
+    const zoom=portraitScale(camera)*reach,bodyCap=passing?PASS_CAP:nearCap;
     if(camera){camera.updateMatrixWorld();pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);}
     const list=[];
     const people=state.people,pas=state.passenger;
@@ -303,7 +307,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       // sequence starts a run even at walking speed and holds it while braking.
       const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;
       const wasNear=seen.has(w.id);
-      if(nearNow.size<nearCap&&(w.fall?.points&&d<nearKeep+40||d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
+      if((nearNow.size<bodyCap||wasNear&&nearNow.size<nearCap)&&(w.fall?.points&&d<nearKeep+40||d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
         base=w.base??0;absoluteFloor=w.y;
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
         let step=wasNear?dt:dt+lookOf(w).phase*.3;if(w.robot)step=robots.pace(w.robot,step);
