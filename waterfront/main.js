@@ -2903,14 +2903,16 @@ async function start() {
       doorSettle--;
       suspension = stepCurb(car, suspension, tireHeight, DT, car).suspension;
     }
-    wrecks.step({ before, advanced, contacts, body: (walking.player && !empty) || aboard ? null : (riding ? riding.view : cab).body, empty: Boolean(empty && !empty.thrown), suspension, dt: DT, calm: Boolean(multiplayer?.racing()) });
+    // (a person who holds the car never makes a wreck of it, nor throws the driver out)
+    const someone = advanced.sinceContact === 0 && obstacles.some((o) => o.person && Math.hypot(o.x - advanced.x, o.z - advanced.z) < 3.4);
+    wrecks.step({ before, advanced, contacts, someone, body: (walking.player && !empty) || aboard ? null : (riding ? riding.view : cab).body, empty: Boolean(empty && !empty.thrown), suspension, dt: DT, calm: Boolean(multiplayer?.racing()) });
     if (driverDoorEvents.length) suspension = driverDoor.kick(suspension, driverDoorEvents);
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
     if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
     resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, dt: DT });
     flown = car.grounded || walking.player ? 0 : flown + DT;
-    if (!walking.player && !aboard && thrownOut(before, advanced, contacts)) throwOut(before);
+    if (!walking.player && !aboard && !someone && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
     else if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; } // (a flipped car is put back: race/crash-view.js; the prompt: reset-hint/)
     const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });
