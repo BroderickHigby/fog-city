@@ -25,7 +25,10 @@ export function upgradedTune(tune, owned = [], { stock = false } = {}) {
   const out = { ...tune };
   if (ids.includes('nitro-tank')) out.boostCap = UPGRADE_EFFECT['nitro-tank'].boostCap;
   if (ids.includes('drift-refill')) out.driftGainScale = UPGRADE_EFFECT['drift-refill'].driftGainScale;
-  if (ids.includes('brakes')) out.brake = tune.brake * UPGRADE_EFFECT.brakes.brakeScale;
+  if (ids.includes('brakes')) {
+    out.brake = tune.brake * UPGRADE_EFFECT.brakes.brakeScale;
+    if (tune.stop) out.stop = tune.stop * UPGRADE_EFFECT.brakes.brakeScale; // (the player's own full pedal)
+  }
   return out;
 }
 

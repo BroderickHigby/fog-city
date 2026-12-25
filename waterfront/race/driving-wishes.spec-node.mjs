@@ -10,6 +10,13 @@ import { raceRig } from './feel.mjs';
 import { PLAYER_TUNES } from './tune.mjs';
 import { BOOST, createBoost, gainBoost, pipsReady } from './boost.mjs';
 import { createStreetNos, stepStreetNos } from './street-nos.mjs';
+import { buildWorld } from '../../src/sim/world.ts';
+import { UPGRADE_EFFECT, upgradedTune } from '../progress/upgrades.mjs';
+import { familyDrive } from '../any-car/rules.mjs';
+import { electricVehicles, streetVehicles } from '../street-vehicles.mjs';
+import { restingSuspension, wheelSupports } from '../suspension.mjs';
+import { carLimits, stepCarBody } from './car-step.mjs';
+import { createRaceCar, stepRaceCar } from './race-car.mjs';
 
 const TAXI = PLAYER_TUNES.taxi, DT = 1 / HZ;
 const degrees = (r) => r * 180 / Math.PI;
@@ -188,4 +195,51 @@ test('S held after a stop goes backwards, on a flat street and on one that falls
     for (let i = 0; i < 4 * HZ; i++) rig.step({ throttle: -1, steer: 0 });
     assert.ok(rig.car.speed < -5, `falls ${falls * 100} percent: ${rig.car.speed.toFixed(2)} m/s`);
   }
+});
+
+// "I'm driving this car, the Riptide, and they're turning really bad" (2026-12-25): one car that turns well is not enough.
+/** What each car brings to the tires: a sports car's numbers are in its model file, a street family's come from its mass. */
+function everyCar() {
+  const sports = ['foschia-spider', 'riptide-spider', 'longshore-roadster'].map((id) => {
+    const file = readFileSync(new URL(`../assets/cab/${id}.glb`, import.meta.url));
+    const nodes = JSON.parse(file.subarray(20, 20 + file.readUInt32LE(12))).nodes;
+    return { id, ride: { drive: nodes.find((n) => n.extras?.drive).extras.drive } };
+  });
+  const family = [...streetVehicles, ...electricVehicles].map((model) => ({ id: model.id, ride: { family: true, drive: familyDrive(model) } }));
+  return [{ id: 'the taxi', ride: null }, ...sports, ...family];
+}
+/** Degrees the car's way turns in the first second at full lock, and its speed (mph) then. */
+function firstSecond({ ride = null, tune = null }, v, brake) {
+  let c = startAt(mph(v)), s = restingSuspension(wheelSupports(c, () => 0)), raceCar = createRaceCar(0), way = 0;
+  const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Array(4).fill('pavement') };
+  for (let i = 0; i < HZ; i++) {
+    const hold = Math.max(0, Math.min(1, (mph(v) - speedOf(c)) * .5 + .05)) * (ride?.family ? ride.drive.power : 1);
+    const input = brake ? (tune ? { throttle: 0, steer: 1, brake: 1, actions: 0 } : { throttle: -1, steer: 1, brake: 0, actions: 0 }) : { throttle: hold, steer: 1, brake: 0, actions: 0 };
+    let now = tune;
+    if (tune) ({ raceCar, tune: now } = stepRaceCar(raceCar, tune, { ...input, drift: false, boost: false }, c, DT));
+    const next = stepCarBody({ world: FLAT, car: c, input, suspension: s, dimensions: ride?.drive.dimensions ?? undefined, roadFeel: road, tireHeight: () => 0, dt: DT, player: true,
+      limits: carLimits(c, s, road.wheels, 0, { manual: true, ride, tune: now }) });
+    if (speedOf(next.car) > 1) way = degrees(Math.atan2(next.car.x - c.x, c.z - next.car.z)); // (strong brakes stop it within the second at 30 mph)
+    c = next.car; s = next.suspension;
+  }
+  return { way, speed: speedOf(c) * MPH };
+}
+const FLAT = buildWorld([{ tileId: 'flat', buildings: [], ground: null }]);
+/** [mph, the brake is down, the least degrees in one second] */
+const EVERY_CAR = [[30, false, 85], [70, false, 44], [100, false, 32], [30, true, 95], [70, true, 75], [100, true, 52]];
+test('every car he can drive turns as quickly, the Riptide and the vans too, with the brake and without it', () => {
+  const slow = [];
+  const all = [...everyCar(), ...Object.entries(PLAYER_TUNES).map(([id, tune]) => ({ id: `${id} in a race`, tune })),
+    ...Object.entries(PLAYER_TUNES).map(([id, tune]) => ({ id: `${id} in a race with every upgrade`, tune: upgradedTune(tune, Object.keys(UPGRADE_EFFECT)) }))];
+  assert.ok(all.length >= 19);
+  for (const car of all) for (const [v, brake, least] of EVERY_CAR) {
+    const { way } = firstSecond(car, v, brake);
+    if (way < least) slow.push(`${car.id}, ${v} mph${brake ? ' on the brake' : ''}: ${way.toFixed(0)} degrees, not ${least}`);
+  }
+  assert.deepEqual(slow, []);
+});
+test('the better brakes from the garage stop the car shorter in a race', () => {
+  const stop = (tune) => { const rig = raceRig(tune, startAt(mph(100))); for (let i = 0; i < 6 * HZ && rig.car.speed > .3; i++) rig.step({ throttle: 0, steer: 0, brake: 1 }); return Math.hypot(rig.car.x, rig.car.z) / FT; };
+  const stock = stop(TAXI), better = stop(upgradedTune(TAXI, ['brakes']));
+  assert.ok(better < stock * .98, `${stock.toFixed(0)} ft, with better brakes ${better.toFixed(0)} ft`);
 });

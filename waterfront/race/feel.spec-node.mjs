@@ -2,9 +2,9 @@
 // The full table (today, race, hot) is in the work folder's feel.md; `node waterfront/race/feel.mjs today race hot --city`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measure, raceRig, referenceRows, TUNES } from './feel.mjs';
+import { measure, raceRig, referenceRows, TUNES, wetRows } from './feel.mjs';
 import { BOOST } from './boost.mjs';
-import { RACE_TUNES } from './tune.mjs';
+import { PLAYER_TUNES, RACE_TUNES } from './tune.mjs';
 import { CAR, makeCar } from '../../src/sim/car.ts';
 import { TUMBLE } from '../suspension.mjs';
 
@@ -30,7 +30,8 @@ test('lane change, slalom (tests 6 and 7)', () => {
 
 test('braking: stops, pedal ramp, straight-line stop, braking in a turn (tests 8 to 13)', () => {
   assert.ok(race.stops['16.7'].metres <= 15 && race.stops['27.8'].metres <= 40 && race.stops['38.9'].metres <= 78);
-  assert.ok(race.stops['38.9'].metres < today.stops['38.9'].metres);
+  // (the free car stopped longer than this rivals' tune until 2026-12-25; the player's own brakes now stop shorter than theirs, on the street and in a race)
+  assert.ok(today.stops['38.9'].metres < race.stops['38.9'].metres && wetRows(PLAYER_TUNES.taxi).stops['38.9'] < race.stops['38.9'].metres);
   assert.ok(race.ramp <= .09);
   assert.ok(race.stops['38.9'].heading <= 1.5 && race.stops['38.9'].side <= .3);
   assert.ok(race.brakeTurn.yawRatio >= .6 && race.brakeTurn.lateralKept >= .5);
