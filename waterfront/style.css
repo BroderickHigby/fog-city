@@ -1539,8 +1539,6 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
     background: var(--panel); border-radius: 10px; text-wrap: balance;
   }
   #hud-messages #sticky-finish-note :is(small, span) { display: none; }
-  /* (the place and the money have just stood there large, finish/: only what comes next is news) */
-  #hud-messages #sticky-finish-note:not(:has(i:not([hidden]))) { display: none; }
   #hud-messages #sticky-finish-note b { font-size: 14px; color: var(--gold); }
   #hud-messages #sticky-finish-note i { margin-top: 2px; color: var(--ink); }
   /* The static quote returns after the note. The timer starts on boarding. The money stays. */

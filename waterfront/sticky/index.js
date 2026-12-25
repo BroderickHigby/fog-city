@@ -269,6 +269,8 @@ export function attachSticky(ctx) {
     finishNote?.remove(); clearTimeout(finishNoteTimer);
     finishNote = el('div', { id: 'sticky-finish-note', role: 'status' }, el('small', { textContent: kicker, hidden: !kicker }), el('b', { textContent: title }), el('span', { textContent: line }),
       el('i', { textContent: instruction, hidden: !instruction }));
+    // (a phone has just shown the place and the money large, finish/: a note with no news would only hold the next game back)
+    if (!instruction && matchMedia('(pointer: coarse)').matches) { const unseen = finishNote; finishNote = null; return unseen; }
     messages.prepend(finishNote);
     finishNoteTimer = setTimeout(() => { finishNote?.remove(); finishNote = null; }, ms);
     return finishNote;
