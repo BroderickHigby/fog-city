@@ -29,9 +29,10 @@ export const CARDS = Object.freeze([
   { id: 'cold-card', with: 'run', on: true },
   { id: 'cold-card', with: 'over', hands: true, on: true },
   { id: 'hap-card', with: 'pass', hands: true, on: true }, // in a slow zone: under 15 mph, how far
-  // something to do right here, with a button (so it goes before what is far away): a mission the radio calls out (it keeps
-  // the quiet minute itself, missions/starts.mjs), then what the player has come to
-  { id: 'mission-offer', offer: 'here' },
+  // something to do right here, with a button (so it goes before what is far away): a mission the radio calls out for a few
+  // seconds (it keeps the quiet minute itself, missions/starts.mjs; the notes wait for it: after a race the news of a new rank
+  // held the next game back for ten seconds), then what the player has come to
+  { id: 'mission-offer', hands: true, offer: 'here' },
   { id: 'pg-offer', offer: 'here' }, // a challenge at its marker
   { id: 'viewer-card', offer: 'here' },
   { id: 'mixer-card', offer: 'here' },

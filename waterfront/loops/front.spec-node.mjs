@@ -53,7 +53,8 @@ test('the order: hands on, the rider, a delivery, right here, somewhere in the c
 test('a note goes before every card but one the hands are on (or one that says what just happened)', () => {
   assert.deepEqual(shown([GIGS, 'hap-card', NOTES], { note: 'up' }), [NOTES]);
   assert.deepEqual(shown([GIGS, 'request-card', NOTES], { note: 'up' }), [NOTES]);
-  assert.deepEqual(shown(['mission-offer', 'pg-offer', NOTES], { note: 'up' }), [NOTES]);
+  assert.deepEqual(shown(['pg-offer', NOTES], { note: 'up' }), [NOTES]);
+  assert.deepEqual(shown(['mission-offer', 'pg-offer', NOTES], { note: 'up' }), ['mission-offer'], 'the next game goes before the news of a new rank');
   assert.deepEqual(shown([GIGS, 'cold-card.run', NOTES], { note: 'up' }), [NOTES]);
   assert.deepEqual(shown([GIGS, 'cold-card.urgent', NOTES], { note: 'up' }), ['cold-card'], 'too hot: the gauge stays');
   assert.deepEqual(shown([GIGS, NOTES], { note: 'up' }), [NOTES]);

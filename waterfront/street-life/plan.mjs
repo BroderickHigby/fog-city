@@ -716,14 +716,15 @@ export function planKerb(box, ctx) {
           if ((fromA < KERB_TAPER_M && taper['a' + side] > inner) || (fromB < KERB_TAPER_M && taper['b' + side] > inner)) continue;
         }
         const x = p.x - p.tz * off, z = p.z + p.tx * off;
+        const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz, reach = half * 0.9;
+        const inLanes = (lanes, own) => insideAnotherRoad(lanes, own, x, z) || insideAnotherRoad(lanes, own, x + fx * reach, z + fz * reach) || insideAnotherRoad(lanes, own, x - fx * reach, z - fz * reach);
+        // (asked before the tile's box: two tiles must plan a row over their border alike)
+        if (inLanes(through, -1)) continue;
         if (!inBox(x, z)) continue;
         if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
         if (ctx.occupied?.(x, z) || (open && ctx.looks?.(x, z, OPEN_GAP_M).size)) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
-        const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
-        const reach = half * 0.9;
-        if (junctions.near(x, z, KERB_NODE_M) || insideAnotherRoad(index, ei, x, z) || insideAnotherRoad(index, ei, x + fx * reach, z + fz * reach) || insideAnotherRoad(index, ei, x - fx * reach, z - fz * reach)) continue;
-        if (insideAnotherRoad(through, -1, x, z) || insideAnotherRoad(through, -1, x + fx * reach, z + fz * reach) || insideAnotherRoad(through, -1, x - fx * reach, z - fz * reach)) continue;
+        if (junctions.near(x, z, KERB_NODE_M) || inLanes(index, ei)) continue;
         if (pts.length > 2) {
           const least = Math.abs(off) - KERB_BEND_M;
           if (lineDistance(pts, x, z) < least || lineDistance(pts, x + fx * half, z + fz * half) < least || lineDistance(pts, x - fx * half, z - fz * half) < least) continue;
