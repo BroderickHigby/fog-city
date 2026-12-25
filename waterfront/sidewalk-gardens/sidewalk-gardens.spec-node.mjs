@@ -13,7 +13,7 @@ const street = { id: 'a', kind: 'residential', widthM: 12, points: [[0, 0], [0, 
 test('about one side in two of the home streets, none Downtown or in Chinatown', () => {
   const share = (district) => homes.filter((e) => gardenSide(e, 1, district)).length / homes.length;
   for (const d of ['Sunset/Parkside', 'Excelsior', 'Potrero Hill', 'Bernal Heights', 'Outer Richmond']) assert.ok(share(d) > 0.42 && share(d) < 0.72, d + ' ' + share(d));
-  for (const d of ['Financial District/South Beach', 'Chinatown', 'South of Market', 'Tenderloin', null]) assert.equal(share(d), 0);
+  for (const d of ['Financial District/South Beach', 'Chinatown', 'Tenderloin', null]) assert.equal(share(d), 0);
   const names = new Set(json('districts.json').districts.map((d) => d.name));
   for (const d of Object.keys(GARDEN_SHARE)) assert.ok(names.has(d), d);
 });

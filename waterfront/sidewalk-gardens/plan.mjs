@@ -6,12 +6,13 @@ import { hash } from '../wild-hill/rules.mjs';
 import { medianEdges } from '../street-life/plan.mjs';
 import { hash01 } from '../street-furniture-plan.mjs';
 
-/** Share of the street sides with gardens. Downtown, Chinatown and the port have none. */
+/** Share of the street sides with gardens. Downtown and Chinatown have none. */
 export const GARDEN_SHARE = Object.freeze({
   'Sunset/Parkside': 0.65, 'Inner Sunset': 0.55, 'Outer Richmond': 0.6, 'Inner Richmond': 0.5, 'Seacliff': 0.6, 'Presidio Heights': 0.5, 'Pacific Heights': 0.4, 'Marina': 0.4,
   'Western Addition': 0.45, 'Hayes Valley': 0.5, 'Japantown': 0.4, 'Haight Ashbury': 0.55, 'Lone Mountain/USF': 0.5, 'Castro/Upper Market': 0.55, 'Noe Valley': 0.6, 'Mission': 0.5,
   'Bernal Heights': 0.65, 'Potrero Hill': 0.6, 'Glen Park': 0.6, 'Twin Peaks': 0.4, 'West of Twin Peaks': 0.55, 'Excelsior': 0.6, 'Outer Mission': 0.5, 'Portola': 0.5,
   'Visitacion Valley': 0.45, 'Oceanview/Merced/Ingleside': 0.5, 'Bayview Hunters Point': 0.45, 'Russian Hill': 0.3, 'Nob Hill': 0.2, 'North Beach': 0.2,
+  'Mission Bay': 0.7, 'South of Market': 0.5,
 });
 /** The planted strip, m from the curb's face. People walk past it from 1.35 m on (promenade/neighborhood-walks.mjs). */
 export const STRIP = Object.freeze({ from: 0.3, to: 1.04 });

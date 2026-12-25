@@ -93,8 +93,13 @@ export const TREE_SHARE = Object.freeze({
   'Hayes Valley': 0.5, 'Japantown': 0.4, 'Castro/Upper Market': 0.5, 'Noe Valley': 0.5, 'Mission': 0.42,
   'Bernal Heights': 0.35, 'Potrero Hill': 0.38, 'Glen Park': 0.4, 'Russian Hill': 0.32, 'Nob Hill': 0.28,
   'Tenderloin': 0.3, 'Inner Richmond': 0.3, 'Outer Richmond': 0.22, 'Inner Sunset': 0.3, 'Sunset/Parkside': 0.16,
-  'South of Market': 0.3, 'Financial District/South Beach': 0.3, 'Lone Mountain/USF': 0.4, 'Chinatown': 0.08,
+  'South of Market': 0.3, 'Financial District/South Beach': 0.3, 'Lone Mountain/USF': 0.4, 'Chinatown': 0.08, 'Mission Bay': 0.6,
 });
+/** The same for the flat south-east, where the survey has long bare stretches: there the wide streets (King, 3rd,
+ * 4th and Townsend Street) have rows as well, but not on the middle strip of a divided street. */
+export const WIDE_TREE_SHARE = Object.freeze({ 'Mission Bay': 0.96, 'South of Market': 0.9, 'Financial District/South Beach': 0.9 });
+/** Wide streets whose trees are placed one by one elsewhere (palms, stops, the cycle lane). */
+const OWN_TREES = new Set(['The Embarcadero', 'Market St']);
 
 /** Victorian (to 1905), Edwardian (to 1924), the Marina's and the avenues' stucco (to 1950), modern. */
 export function styleOf(b, district) {
@@ -690,16 +695,18 @@ export function planKerb(box, ctx) {
       }
     }
     // Trees: a row in the sidewalk's tree pits on the streets of a district that has them.
-    if (e.kind !== 'residential' && e.kind !== 'collector') continue;
+    if (e.kind !== 'residential' && e.kind !== 'collector' && e.kind !== 'arterial') continue;
     if (!(e.widthM <= 18)) continue;
     const mid = at(total / 2);
     if (!mid) continue;
-    const district = ctx.district?.(mid.x, mid.z);
-    const share = TREE_SHARE[district] ?? 0.15;
+    const district = ctx.district?.(mid.x, mid.z), wide = e.kind === 'residential' ? undefined : WIDE_TREE_SHARE[district];
+    if (e.kind === 'arterial' && (!wide || OWN_TREES.has(e.name))) continue;
+    const share = wide ?? TREE_SHARE[district] ?? 0.15;
     for (const dir of [1, -1]) {
+      if (wide && dir < 0 && medianEdges(ctx.roads).has(e.id)) continue;
       const seed = 'tree:' + e.id + ':' + dir;
       if (rand(seed, 1) > share) continue;
-      const spacing = 7.5 + rand(seed, 2) * 4, keep = 0.55 + rand(seed, 3) * 0.35;
+      const spacing = 7.5 + rand(seed, 2) * 4, keep = (wide ? 0.7 : 0.55) + rand(seed, 3) * (wide ? 0.25 : 0.35);
       const species = rand(seed, 4) < 0.12 ? 1 : 0;
       for (let s = startGap + 3 + rand(seed, 5) * spacing, k = 0; s < total - endGap - 3; s += spacing * (0.85 + rand(seed + k, 6) * 0.3), k++) {
         const id = seed + ':' + k;
