@@ -32,6 +32,15 @@ test('the parts fly, tumble and come to rest on the road, never below it, and go
   assert.ok(gone !== null && gone >= PARTS.life && gone < PARTS.life + 3);
 });
 
+test('in a tunnel the parts and the wheels stay on the road under the hill', () => {
+  // (the ground there is the hill, 9 m over the road: a thing lower than that is in the tunnel)
+  const parts = createParts({ floor: (x, z, y) => (y < 8 ? 0 : 9) });
+  parts.crash(hit(35));
+  parts.shed('wheel', { x: 0, y: 0, z: 0, heading: 0, vz: -12, at: [.9, .34, -1.3] });
+  for (let i = 0; i < 6 * 60; i++) { parts.step(DT); parts.each(({ kind, body }) => assert.ok(body.y > -.01 && body.y < 7, `${kind} at ${body.y.toFixed(2)} m`)); }
+  assert.ok(parts.count() > 2);
+});
+
 test('a part never touches a person: it stops short', () => {
   const person = { x: 0, z: -9, r: .3 }, parts = createParts({ floor: () => 0, people: () => [person] });
   parts.crash(hit(30));

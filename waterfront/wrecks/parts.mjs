@@ -29,7 +29,7 @@ export const KINDS = Object.freeze({
 });
 const FROM_END = ['bumper', 'hood', 'cover', 'mirror', 'panel'], FROM_REAR = ['bumper', 'panel', 'cover', 'mirror', 'cover'], FROM_SIDE = ['panel', 'cover', 'mirror', 'bumper', 'panel'];
 
-/** `floor(x, z)`: the road's height; `blocked(x, z, r)`: a building there; `people(point)`: [{ x, z, r }] near a point. */
+/** `floor(x, z, y)`: the road's height for a thing at height y (in a tunnel the ground is the hill above); `blocked(x, z, r)`: a building there; `people(point)`: [{ x, z, r }] near a point. */
 export function createParts({ floor, blocked = () => false, people = () => [] }) {
   let list = [], n = 0, changes = 0;
   const rand = () => { const v = Math.sin(++n * 12.9898) * 43758.5453; return v - Math.floor(v); };
@@ -109,10 +109,10 @@ export function createParts({ floor, blocked = () => false, people = () => [] })
         // (someone walks up to a part that lies there: it goes)
         if (p.body.rest && p.age < PARTS.life && Math.floor(p.age * 6) !== Math.floor((p.age - dt) * 6)
           && people(p.body).some((q) => Math.hypot(p.body.x - q.x, p.body.z - q.z) < (q.r ?? .3) + PARTS.clear + .4)) p.age = PARTS.life;
-        (p.kind === 'wheel' ? moveWheel : moveBody)(p.body, dt, floor(p.body.x, p.body.z));
+        (p.kind === 'wheel' ? moveWheel : moveBody)(p.body, dt, floor(p.body.x, p.body.z, p.body.y));
         keepOff(p.body, was);
         // (on a hill the solver's corners stand on the middle's height: lift what is left under the road)
-        const under = floor(p.body.x, p.body.z) - p.body.y;
+        const under = floor(p.body.x, p.body.z, p.body.y) - p.body.y;
         if (under > 0) { p.body.y += under; p.body.vy = Math.max(0, p.body.vy); }
       }
       const live = list.filter((p) => p.age < PARTS.life + PARTS.fade);

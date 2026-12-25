@@ -79,7 +79,7 @@ export function createWrecks(scene, { floor, blocked, people, other = () => null
   /** For tests: each loose part's height over the road (its middle), whether it is in a wall, and how near a person it is. */
   function loose() {
     const out = [];
-    parts.each(({ kind, body: b, age }) => out.push({ kind, age, over: b.y - floor(b.x, b.z), inside: blocked(b.x, b.z, .02), person: Math.min(99, ...people(b).map((p) => Math.hypot(p.x - b.x, p.z - b.z) - (p.r ?? .3))) }));
+    parts.each(({ kind, body: b, age }) => out.push({ kind, age, over: b.y - floor(b.x, b.z, b.y), inside: blocked(b.x, b.z, .02), person: Math.min(99, ...people(b).map((p) => Math.hypot(p.x - b.x, p.z - b.z) - (p.r ?? .3))) }));
     return out;
   }
   return {
