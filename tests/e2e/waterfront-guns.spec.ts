@@ -32,7 +32,7 @@ test("1 pulls a gun, everyone near turns into a robot and attacks, shots break t
   expect((await guns(page))!.robots, "nobody is a robot before that").toBe(0);
 
   await page.keyboard.press("1");
-  await expect.poll(async () => (await guns(page))!.gun).toBe("pistol");
+  await expect.poll(async () => (await guns(page))!.gun).toBe("ray");
   await expect(page.locator("#gun-box")).toBeVisible();
   await expect(page.locator("#gun-hint")).toBeHidden();
   await advance(page, 300);
@@ -66,7 +66,7 @@ test("a controller: the hint says Y, and Y pulls the gun", async ({ page }) => {
   const press = (i: number, on: boolean) => page.evaluate(([i, on]) => { const b = (window as unknown as { __pad: { buttons: { pressed: boolean; value: number }[] } }).__pad.buttons[i as number]!; b.pressed = Boolean(on); b.value = on ? 1 : 0; }, [i, on] as const);
   await expect(page.locator("#gun-hint")).toHaveText("YPull a gun");
   await press(3, true); await advance(page, 2); await press(3, false); await advance(page, 2);
-  expect((await guns(page))!.gun).toBe("pistol");
+  expect((await guns(page))!.gun).toBe("ray");
   await press(15, true); await advance(page, 2); await press(15, false); await advance(page, 2);
   expect((await guns(page))!.gun, "the D-pad changes the gun").toBe("shotgun");
   await press(3, true); await advance(page, 2); await press(3, false); await advance(page, 2);

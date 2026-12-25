@@ -1,12 +1,26 @@
 // The guns, as data, and what a shot meets. Pure: no three.js, no DOM.
 // Only robots are ever a target: a shot has nothing to do with a person, an animal or a car.
 
-/** key: the number that takes it. every: seconds between shots. auto: fires while held. spread: rad. push: m/s given to the robot. */
+/** key: the number that takes it. every: seconds between shots. auto: fires while held. spread: rad. push: m/s given to the robot. climb: rad the sight goes up with a shot.
+ * long: held at the shoulder. ray: drawn as a bolt of light. cell: shots in one energy cell; reload: seconds to change it. The first one is in the hand on getting out of the car. */
 export const GUNS = Object.freeze([
-  Object.freeze({ id: 'pistol', name: 'Pistol', key: 1, every: .17, auto: true, pellets: 1, spread: .004, damage: 1, range: 90, push: 1.6, kick: .35 }),
-  Object.freeze({ id: 'shotgun', name: 'Shotgun', key: 2, every: .72, auto: true, pellets: 9, spread: .075, damage: .8, range: 30, push: 5.5, kick: 1 }),
+  Object.freeze({ id: 'ray', name: 'Ray gun', key: 1, every: .1, auto: true, pellets: 1, spread: .008, damage: .8, range: 90, push: 1.1, kick: .3, climb: .003, ray: true, long: true, cell: 45, reload: 1.5 }),
+  Object.freeze({ id: 'shotgun', name: 'Shotgun', key: 2, every: .72, auto: true, pellets: 9, spread: .075, damage: .8, range: 30, push: 5.5, kick: 1, long: true }),
   Object.freeze({ id: 'arc', name: 'Arc gun', key: 3, every: .3, auto: true, pellets: 1, spread: 0, damage: 1.3, range: 34, push: .6, kick: .2, chain: 4, leap: 6.5 }),
+  Object.freeze({ id: 'pistol', name: 'Pistol', key: 4, every: .17, auto: true, pellets: 1, spread: .004, damage: 1, range: 90, push: 1.6, kick: .35 }),
 ]);
+
+/** The energy cell of a gun that has one: spend() a shot, and an empty cell is changed by itself. at: 0..1 through the change, or null. */
+export function createCell(gun) {
+  let left = gun.cell ?? Infinity, t = null;
+  return {
+    get left() { return left; }, get share() { return gun.cell ? left / gun.cell : 1; }, get at() { return t === null ? null : t / gun.reload; },
+    ready: () => t === null && left > 0,
+    spend() { if (gun.cell && --left <= 0) t = 0; },
+    change() { if (gun.cell && t === null && left < gun.cell) t = 0; },
+    step(dt) { if (t === null) return; t += dt; if (t >= gun.reload) { t = null; left = gun.cell; } },
+  };
+}
 
 export const BODY = Object.freeze({ r: .3, low: .25, high: 1.62 });
 const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;

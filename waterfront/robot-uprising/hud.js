@@ -1,4 +1,4 @@
-// What the player reads: one line at the top left with the key that pulls a gun; with a gun out, the three guns, the
+// What the player reads: one line at the top left with the key that pulls a gun; with a gun out, the guns, the
 // health and the count, in the same place; the sight in the middle; a red edge on a hit. Few words, no numbers but the count.
 import { GUNS } from './guns.mjs';
 const CSS = `
@@ -25,7 +25,7 @@ body.gun-out :is(#sticky-toast, #act-hint, #race-start-hint, #gigs-tracker) { di
 body.sticky-run-card #gun-hud { display: none; }
 `;
 /** One short line, what to do and with what: on the keys, on a controller. */
-const TIPS = { pull: ['Pull a gun', '1', 'Y'], raise: ['Raise your gun', 'Click', 'Y'], away: ['Put it away', '1', 'Y'] };
+const TIPS = { pull: ['Pull a gun', '1', 'Y'], raise: ['Raise your gun', 'Click', 'Y'], away: ['Put it away', '', 'Y'] }; // (away: the number of the gun that is out)
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
@@ -42,10 +42,10 @@ export function createGunHud(hud) {
       put('shown', Boolean(view.tip || view.gun), (v) => { box.hidden = !v; doc.body.classList.toggle('gun-line', v); });
       put('gun', view.gun ?? '', (v) => { doc.body.classList.toggle('gun-out', Boolean(v)); armedBox.hidden = !v; for (const k of keys) k.classList.toggle('on', k.dataset.gun === v); });
       put('sight', Boolean(view.gun && view.sight), (v) => { sight.hidden = !v; });
-      put('tip', view.tip ? TIPS[view.tip][0] + (view.pad ? '+' : '') : '', () => {
+      put('tip', view.tip ? view.tip + (view.pad ? '+' : '') + view.gun : '', () => {
         hint.hidden = !view.tip; if (!view.tip) return;
         const [text, key, button] = TIPS[view.tip];
-        hintText.textContent = text; hintKey.textContent = view.pad ? button : key; hintKey.classList.toggle('pad', Boolean(view.pad));
+        hintText.textContent = text; hintKey.textContent = view.pad ? button : key || GUNS.find((g) => g.id === view.gun)?.key; hintKey.classList.toggle('pad', Boolean(view.pad));
       });
       if (view.gun) {
         put('health', Math.round(view.health * 50) / 50, (v) => { bar.style.transform = `scaleX(${v})`; life.classList.toggle('low', v < .35); });

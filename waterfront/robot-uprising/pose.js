@@ -63,6 +63,21 @@ export function robotPose(poser, root, r, time) {
   const tick = Math.floor(time * 9 + r.id * 1.7), jerk = (n) => { const s = Math.sin((tick + n) * 12.9898 + r.id * 4.1) * 43758.5453; return s - Math.floor(s) - .5; };
   const strike = r.phase === 'strike' ? Math.min(1, r.t / .42) : 0, swing = r.phase === 'strike' && r.t > .42 ? Math.max(0, 1 - (r.t - .42) / .3) : 0;
   const lift = r.phase === 'stagger' ? .5 : 0, seed = (r.id % 5) / 5;
+  // Aiming: still, and exact, as only a machine is. The right arm is the gun; the left hand holds it; the shots push it up.
+  const { open = 0, recoil = 0 } = r.body ?? {};
+  if (open > .02) {
+    poser.twist(b.spine, side, k * open * (.10 + recoil * .14)); poser.twist(b.head, side, -k * open * .08);
+    to.copy(f).addScaledVector(side, -.12).addScaledVector(up, .02 + recoil * .22).normalize();
+    poser.point(b.upR, b.foreR, to, k * open); poser.point(b.foreR, b.handR, to, k * open);
+    if (b.upL) {
+      a.setFromMatrixPosition(b.upL.matrixWorld); c.setFromMatrixPosition(b.foreR.matrixWorld).addScaledVector(f, .12).sub(a);
+      const reach = c.length(); c.normalize(); to.copy(c).addScaledVector(up, -Math.max(0, .5 - reach) * 1.6 - .25).normalize();
+      poser.point(b.upL, b.foreL, to, k * open);
+      a.setFromMatrixPosition(b.foreL.matrixWorld); to.setFromMatrixPosition(b.handR.matrixWorld).addScaledVector(f, -.08).addScaledVector(up, -.05).sub(a).normalize();
+      poser.point(b.foreL, b.handL, to, k * open);
+    }
+    if (open > .5) return;
+  }
   for (const [upper, fore, hand, s] of [[b.upR, b.foreR, b.handR, 1], [b.upL, b.foreL, b.handL, -1]]) {
     // (one arm hangs dead on some of them)
     const dead = r.id % 7 === 0 && s < 0 && !strike;
@@ -111,6 +126,67 @@ export function lowHand(poser, root, out) {
   }
   out.setFromMatrixPosition(b.handR.matrixWorld).sub(a.setFromMatrixPosition(b.foreR.matrixWorld)).normalize();
   return b.handR;
+}
+/** The middle of a closed hand (world): where a grip is. s: 1 right, -1 left. */
+export function palm(root, s, out) {
+  const b = bonesOf(root), hand = s > 0 ? b.handR : b.handL, base = fingers(root, hand, s).all[1][0];
+  out.setFromMatrixPosition(hand.matrixWorld);
+  if (!base) return out;
+  a.setFromMatrixPosition(base.matrixWorld).sub(out); // (a little in front of the knuckles' line, on the side the fingers close to)
+  const across_ = fingers(root, hand, s).all; c.setFromMatrixPosition(across_[0][0].matrixWorld).sub(now.setFromMatrixPosition(across_[3][0].matrixWorld));
+  now.crossVectors(c, a).normalize().multiplyScalar(s * PALM);
+  return out.addScaledVector(a, .92).add(now);
+}
+const PALM = .006;
+const elbow = new Vector3(), aimed = new Vector3();
+/** Two bones to a point: the hand comes to `target`, the elbow out toward `pole`. */
+function reachTo(poser, upper, fore, hand, target, pole, weight) {
+  a.setFromMatrixPosition(upper.matrixWorld); c.setFromMatrixPosition(fore.matrixWorld); const l1 = c.distanceTo(a); a.setFromMatrixPosition(hand.matrixWorld); const l2 = c.distanceTo(a);
+  a.setFromMatrixPosition(upper.matrixWorld); aimed.copy(target).sub(a);
+  const d = Math.min(l1 + l2 - .004, Math.max(.08, aimed.length())); aimed.normalize();
+  const cos = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)));
+  elbow.copy(pole).addScaledVector(aimed, -pole.dot(aimed)).normalize().multiplyScalar(Math.sqrt(1 - cos * cos)).addScaledVector(aimed, cos).normalize();
+  poser.point(upper, fore, to.copy(elbow), weight);
+  c.setFromMatrixPosition(fore.matrixWorld); poser.point(fore, hand, to.copy(target).sub(c).normalize(), weight);
+}
+const pole = new Vector3(), spot = new Vector3(), held = new Vector3();
+/** A long gun at the shoulder: the right hand on its grip. Then holdFore() puts the left hand where the gun has it. */
+export function longPose(poser, root, aim, kick, weight = 1) {
+  const b = bonesOf(root);
+  if (!b.upR) return null;
+  root.updateWorldMatrix(true, true);
+  side.crossVectors(aim, up).normalize();
+  // (the body stands a little sideways behind the gun, the head comes down to the sight)
+  poser.twist(b.spine, up, -.34 * weight); poser.twist(b.head, up, .30 * weight); poser.twist(b.head, side, -.10 * weight); poser.twist(b.head, aim, .10 * weight);
+  spot.setFromMatrixPosition(b.upR.matrixWorld).addScaledVector(aim, .33 - kick * .055).addScaledVector(side, -.045).addScaledVector(up, -.075 + kick * .012);
+  reachTo(poser, b.upR, b.foreR, b.handR, spot, pole.copy(up).multiplyScalar(-1).addScaledVector(side, .55), weight);
+  if (weight > .5) fist(poser, root, b.handR, 1);
+  return b.handR;
+}
+/** A long gun carried across the chest, muzzle up and to the left: the way it points in `out`. */
+export function carryPose(poser, root, heading, out) {
+  const b = bonesOf(root);
+  if (!b.upR) return null;
+  root.updateWorldMatrix(true, true);
+  f.set(Math.sin(heading), 0, -Math.cos(heading)); side.set(-f.z, 0, f.x);
+  out.copy(f).multiplyScalar(.42).addScaledVector(side, -.84).addScaledVector(up, .36).normalize();
+  spot.setFromMatrixPosition(b.upR.matrixWorld).addScaledVector(f, .22).addScaledVector(side, -.03).addScaledVector(up, -.34);
+  reachTo(poser, b.upR, b.foreR, b.handR, spot, pole.copy(up).multiplyScalar(-1).addScaledVector(side, .7).addScaledVector(f, -.5), 1);
+  fist(poser, root, b.handR, 1);
+  return b.handR;
+}
+/** The left hand on the point `at` (world) of the gun. */
+export function holdFore(poser, root, at, aim, weight = 1) {
+  const b = bonesOf(root);
+  if (!b.upL) return;
+  side.crossVectors(aim, up).normalize();
+  // (twice: how the palm lies off the wrist is known once the arm is there)
+  spot.copy(at).addScaledVector(aim, -.07);
+  for (let i = 0; i < 3; i++) {
+    reachTo(poser, b.upL, b.foreL, b.handL, spot, pole.copy(up).multiplyScalar(-1).addScaledVector(side, -.35), weight);
+    if (i < 2) spot.add(at).sub(palm(root, -1, held));
+  }
+  if (weight > .5) fist(poser, root, b.handL, -1);
 }
 /** The player's gun arm(s) along `aim` (a world direction), the body turned a little into it. `two`: both hands. */
 export function gunPose(poser, root, aim, kick, two = true, weight = 1) {

@@ -81,7 +81,7 @@ export function fillControlGuide(container, raceTune) {
       ['Drive a nearby car','E'],
     ],
     Guns: [
-      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Put it away','Same number'],
+      ['Pull a gun','1 / 2 / 3 / 4'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Put it away','Same number'],
     ],
     'Camera & sound': [
       ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],

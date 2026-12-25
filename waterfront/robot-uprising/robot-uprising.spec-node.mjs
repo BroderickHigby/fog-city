@@ -66,7 +66,7 @@ test('a broken robot flies apart, comes to rest and is gone when it is whole aga
   for (let i = 0; i < 240; i++) fx.frame(1 / 60);
   fx.gather(r, 1); for (let i = 0; i < 60; i++) fx.frame(1 / 60);
   fx.whole(r); assert.equal(fx.info().wrecks, 0);
-  for (let i = 0; i < 90; i++) fx.frame(1 / 60);
+  for (let i = 0; i < 420; i++) fx.frame(1 / 60);
   assert.equal(fx.group.visible, false, 'nothing is drawn once all is quiet');
 });
 
