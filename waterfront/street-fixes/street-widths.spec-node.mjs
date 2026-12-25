@@ -15,7 +15,7 @@ import { hydrantSpots } from './hydrant-spots.mjs';
 import { createJunctionTop } from './paving-height.mjs';
 import { BAY_AFTER, BAY_BEFORE, BAY_NODES, BAY_STREET, MARINE_BEND, WIDTH_FIXES, correctStreetWidths, correctStreetWidthDetail } from './street-widths.mjs';
 import { applyStreetFits } from './street-fits.mjs';
-import { correctStreetWidthTile, widthFixesIn } from './street-width-ribbons.js';
+import { correctStreetWidthTile, streetWidthSteps, widthFixesIn } from './street-width-ribbons.js';
 import { NODES, pipelineDetail, streetWidthDetail } from './street-widths-make.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
@@ -133,6 +133,20 @@ test('the baked pavement of every corrected street is replaced in its tiles', as
     assert.equal(correctStreetWidthTile(group, fields).removed, 0, 'once only');
   }
   assert(removed > 1000, `${removed} triangles replaced`);
+});
+
+test('a tile with long winding streets is corrected in small steps: no more than 60 triangles are read in one frame', async () => {
+  // (Yerba Buena Island: one of its roads has 611 points. Read 2,000 triangles at a time, it held one frame for over half a second)
+  const tiles = decodeColliderPack(read('world.colliders.bin')).tiles, fields = tiles.map((t) => t.ground), name = 't4_-4';
+  const buf = read(`${name}.glb`), gltf = await createTileLoader().parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '');
+  const group = new THREE.Group(); group.name = `tile:${name}`; group.add(gltf.scene); group.updateMatrixWorld(true);
+  let triangles = 0;
+  gltf.scene.traverse((o) => { if (o.isMesh && o.name === 'roads') triangles += (o.geometry.index?.count ?? o.geometry.getAttribute('position').count) / 3; });
+  const it = streetWidthSteps(group, fields, city.roads);
+  let steps = 0, r;
+  do { r = it.next(); steps++; } while (!r.done);
+  assert(r.value.removed > 0 && r.value.added > 0, JSON.stringify(r.value));
+  assert(steps >= triangles / 60, `${steps} steps for ${triangles} triangles`);
 });
 
 test('a pole or corner that street-fits.json moved keeps its place over the corrected tables', () => {

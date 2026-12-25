@@ -14,7 +14,7 @@
 // parametrisation (inside the ribbon, and their u and s are what that edge would give there).
 // Overlapping ribbons of other streets carry their own s, so they stay.
 import * as THREE from 'three';
-import { drapePavement } from '../../src/render/pavement-drape.ts';
+import { drapeSteps } from '../../src/render/pavement-drape.ts';
 import { heightOnField } from '../../src/sim/world.ts';
 import { DATASF_BEFORE, masonCorrection } from './mason.mjs';
 
@@ -109,19 +109,37 @@ function faceUp([a, b, c]) {
   return cy < 0 ? [a, c, b] : [a, b, c];
 }
 
-/** Where (x, z) falls on a ribbon of half width `half` along `points`: {s, u, beyond} or null. */
-export function ribbonCoordinates(points, half, x, z) {
-  let best = null, s0 = 0;
+/** The pieces of a line, kept: start, direction, length, the way up to it. A line is never changed in place. */
+const lines = new WeakMap();
+function piecesOf(points) {
+  let pieces = lines.get(points);
+  if (pieces) return pieces;
+  pieces = [];
+  let s0 = 0;
   for (let i = 1; i < points.length; i++) {
     const [ax, az] = points[i - 1], [bx, bz] = points[i], dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz);
+    pieces.push({ ax, az, dx, dz, l, s0, x0: Math.min(ax, bx), x1: Math.max(ax, bx), z0: Math.min(az, bz), z1: Math.max(az, bz) });
+    s0 += l;
+  }
+  lines.set(points, pieces);
+  return pieces;
+}
+
+/** Where (x, z) falls on a ribbon of half width `half` along `points`: {s, u, beyond} or null. */
+export function ribbonCoordinates(points, half, x, z) {
+  const pieces = piecesOf(points);
+  let best = null, reach = Infinity; // (a piece whose box is further away than the nearest one so far cannot be nearer)
+  for (let i = 0; i < pieces.length; i++) {
+    const { ax, az, dx, dz, l, s0, x0, x1, z0, z1 } = pieces[i];
+    if (x0 - x > reach || x - x1 > reach || z0 - z > reach || z - z1 > reach) continue;
     const t = ((x - ax) * dx + (z - az) * dz) / (l * l);
     const tc = Math.max(0, Math.min(1, t)), cx = ax + tc * dx, cz = az + tc * dz;
     const d = Math.hypot(x - cx, z - cz);
     if (!best || d < best.d) {
       const lateral = ((x - ax) * -dz + (z - az) * dx) / l;
-      best = { d, s: s0 + t * l, u: 0.5 + lateral / (2 * half), along: t * l, length: l, first: i === 1, last: i === points.length - 1 };
+      best = { d, s: s0 + t * l, u: 0.5 + lateral / (2 * half), along: t * l, length: l, first: i === 0, last: i === pieces.length - 1 };
+      reach = d + 1e-6;
     }
-    s0 += l;
   }
   if (!best) return null;
   // Past either end of the edge: no ribbon there.
@@ -148,7 +166,7 @@ export const tileBox = (id) => {
 /**
  * Replace baked ribbons in one road geometry in place (world transform `matrixWorld`): a triangle whose
  * corners (world {x, z, u, s}) `isOld` accepts goes, and `ribbons()` (triangles as ribbonTriangles gives
- * them) comes in, draped on `fields` exactly as the streamer drapes the baked ones.
+ * them, or a generator that returns them) comes in, draped on `fields` exactly as the streamer drapes the baked ones.
  * Returns {removed, added} triangle counts; {removed: 0, added: 0} leaves it untouched.
  */
 export function replaceRibbons(...args) {
@@ -157,7 +175,9 @@ export function replaceRibbons(...args) {
 }
 
 /** Corners read in one step. */
-const STEP_CORNERS = 6000;
+const STEP_CORNERS = 150;
+/** Corners written in one step. */
+const STEP_WRITES = 3000;
 /** replaceRibbons in steps, for the streamer's frame budget. */
 export function* replaceRibbonSteps(geometry, matrixWorld, fields, isOld, ribbons) {
   const pos = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
@@ -176,11 +196,11 @@ export function* replaceRibbonSteps(geometry, matrixWorld, fields, isOld, ribbon
   }
   if (!removed) return none;
   yield;
-  const tris = ribbons();
+  const made = ribbons(), tris = Array.isArray(made) ? made : yield* made;
   const fresh = new THREE.BufferGeometry();
   fresh.setAttribute('position', new THREE.Float32BufferAttribute(tris.flatMap((tri) => tri.flatMap((p) => [p.x, p.y, p.z])), 3));
   fresh.setAttribute('uv', new THREE.Float32BufferAttribute(tris.flatMap((tri) => tri.flatMap((p) => [p.u, p.s])), 2));
-  const draped = drapePavement(fresh, new THREE.Matrix4(), fields) ?? fresh;
+  const draped = (yield* drapeSteps(fresh, new THREE.Matrix4(), fields)) ?? fresh;
   yield;
   const fp = draped.getAttribute('position'), fu = draped.getAttribute('uv');
   // Rebuild every attribute: kept triangles as they were, new ones in the mesh's own space.
@@ -191,8 +211,12 @@ export function* replaceRibbonSteps(geometry, matrixWorld, fields, isOld, ribbon
     const Type = asFloat ? Float32Array : attr.array.constructor;
     const out = new THREE.BufferAttribute(new Type(count * attr.itemSize), attr.itemSize, asFloat ? false : attr.normalized);
     let n = 0;
-    for (const ids of keep) for (const i of ids) { for (let k = 0; k < attr.itemSize; k++) out.setComponent(n, k, attr.getComponent(i, k)); n++; }
+    for (const ids of keep) {
+      if (n && n % STEP_WRITES === 0) yield;
+      for (const i of ids) { for (let k = 0; k < attr.itemSize; k++) out.setComponent(n, k, attr.getComponent(i, k)); n++; }
+    }
     for (let i = 0; i < fp.count; i++, n++) {
+      if (i && i % STEP_WRITES === 0) yield;
       if (name === 'position') { v.fromBufferAttribute(fp, i).applyMatrix4(inverse); out.setXYZ(n, v.x, v.y, v.z); }
       else if (name === 'uv') out.setXY(n, fu.getX(i), fu.getY(i));
       else for (let k = 0; k < attr.itemSize; k++) out.setComponent(n, k, attr.getComponent(sample.color, k));

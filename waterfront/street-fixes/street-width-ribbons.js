@@ -47,6 +47,8 @@ export function correctStreetWidthTile(group, fields, roads = null) {
 
 /** Past the ribbon's own edge a baked corner still counts as on it (onOldRibbon), metres. */
 const NEAR_M = 1;
+/** Side of a map square of the corrections, metres. */
+const SQUARE_M = 25;
 /** correctStreetWidthTile in steps, for the streamer's frame budget. */
 export function* streetWidthSteps(group, fields, roads = null) {
   const box = tileBox(group?.name), out = { tile: group?.name ?? null, removed: 0, added: 0 };
@@ -59,14 +61,27 @@ export function* streetWidthSteps(group, fields, roads = null) {
     return { ...f, x0: Math.min(...xs) - r, x1: Math.max(...xs) + r, z0: Math.min(...zs) - r, z1: Math.max(...zs) + r };
   });
   if (!fixes.length) return out;
+  yield;
   const within = (f, c) => c.x > f.x0 && c.x < f.x1 && c.z > f.z0 && c.z < f.z1;
-  const isOld = (corners) => fixes.some((f) => corners.every((c) => within(f, c)) && corners.every((c) => onOldRibbon(f.before, f.was / 2, c.x, c.z, c.u, c.s)));
+  // The corrections by square of the map: a corner asks only those whose box reaches its square.
+  const squares = new Map(), square = (x, z) => Math.floor(x / SQUARE_M) + ',' + Math.floor(z / SQUARE_M);
+  for (const f of fixes) for (let x = Math.floor(f.x0 / SQUARE_M); x <= Math.floor(f.x1 / SQUARE_M); x++)
+    for (let z = Math.floor(f.z0 / SQUARE_M); z <= Math.floor(f.z1 / SQUARE_M); z++) {
+      const k = x + ',' + z;
+      if (squares.has(k)) squares.get(k).push(f); else squares.set(k, [f]);
+    }
+  const isOld = (corners) => (squares.get(square(corners[0].x, corners[0].z)) ?? []).some((f) => corners.every((c) => within(f, c)) && corners.every((c) => onOldRibbon(f.before, f.was / 2, c.x, c.z, c.u, c.s)));
   group.updateMatrixWorld(true);
+  const ribbons = function* () {
+    const tris = [];
+    for (const f of fixes) if (f.after.length) { for (const t of ribbonTriangles(f.after, f.widthM, box, near)) tris.push(t); yield; }
+    return tris;
+  };
   const meshes = [];
   // three's GLTFLoader names a one-primitive mesh after its glb node ("roads").
   group.traverse((o) => { if (o.isMesh && (o.name === 'roads' || o.parent?.name === 'roads') && !o.geometry.userData.streetWidths) meshes.push(o); });
   for (const o of meshes) {
-    const r = yield* replaceRibbonSteps(o.geometry, o.matrixWorld, near, isOld, () => fixes.flatMap((f) => (f.after.length ? ribbonTriangles(f.after, f.widthM, box, near) : [])));
+    const r = yield* replaceRibbonSteps(o.geometry, o.matrixWorld, near, isOld, ribbons);
     if (r.removed) o.geometry.userData.streetWidths = r;
     out.removed += r.removed; out.added += r.added;
   }
