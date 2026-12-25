@@ -23,6 +23,7 @@ async function drivePiece({ R, side, past, speed }) {
   const turn = (a) => Math.atan2(Math.sin(a), Math.cos(a)), car = () => W.info().car;
   const put = (p, inset, v) => { W.placeCar(p.x + Math.cos(p.h) * side * (p.w / 2 - inset), p.z + Math.sin(p.h) * side * (p.w / 2 - inset), p.h, v); W.advance(2); };
   release();
+  // (liftOff: metres right of the center line at the highest point, to tell the curb from a hillside beside it)
   const out = { id: `${R[0].leg} ${R[0].s} ${R[0].name}`, ok: false, lift: 0, up: 0, stops: [], tumbled: 0 };
   // (a wreck from the last piece can still hold the car for a moment)
   for (let n = 0; n < 12 && !out.ok; n++) { put(R[0], 1.3, speed); const c = car(); out.ok = Math.hypot(c.x - R[0].x, c.z - R[0].z) < R[0].w / 2 + 4; if (!out.ok) W.advance(60); }
@@ -37,7 +38,7 @@ async function drivePiece({ R, side, past, speed }) {
     hold('d', e > 0.03); hold('a', e < -0.03); hold('w', c.speed < speed);
     W.advance(2);
     const s = W.info(), d = s.car, [ground, tire] = W.surfaceProbe([[d.x, d.z]])[0], lift = d.y - Math.max(ground, tire ?? -Infinity);
-    if (lift > out.lift) { out.lift = +lift.toFixed(2); out.liftAt = [+d.x.toFixed(1), +d.z.toFixed(1)]; }
+    if (lift > out.lift) { out.lift = +lift.toFixed(2); out.liftAt = [+d.x.toFixed(1), +d.z.toFixed(1)]; out.liftOff = +((d.x - q.x) * Math.cos(q.h) + (d.z - q.z) * Math.sin(q.h)).toFixed(1); }
     if ((d.vy ?? 0) > out.up) { out.up = +d.vy.toFixed(1); out.upAt = [+d.x.toFixed(1), +d.z.toFixed(1)]; }
     if (s.suspension.tumble) out.tumbled++;
     still = Math.abs(d.speed) < 0.6 ? still + 1 : 0;
