@@ -34,6 +34,7 @@ export const MINUTES: Readonly<Record<string, number>> = {
   "sprint.spec.ts": 1,
   "waterfront-autopilot.spec.ts": 2,
   "waterfront-fare.spec.ts": 4,
+  "waterfront-few-words.spec.ts": 5,
   "waterfront-first-race.spec.ts": 6,
   "waterfront-floor.spec.ts": 0.1,
   "waterfront-guns.spec.ts": 6,
