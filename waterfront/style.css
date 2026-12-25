@@ -1272,7 +1272,7 @@ body.pad-in-hand :is(.key-name, #pg-open kbd) { display: none; }
       bottom: calc(var(--pad-bottom) + var(--primary-height) + var(--pad-gap));
     }
     & #race-count:is(.digit, .go) { top: 63%; font-size: 64px; }
-    &.launching:has(#race-status[aria-expanded="false"]) #race-count:is(.digit, .go) { top: max(39%, var(--pad-top) + 240px); }
+    &.launching:has(#race-status[aria-expanded="false"]) #race-count:is(.digit, .go) { top: max(39%, var(--pad-top) + 256px); }
     @media (max-height: 599px) {
       & #race-standings { font-size: 11px !important; line-height: 1 !important; padding-block: 4px !important; }
       /* Two arrows can wrap to five lines. Keep room for a scrollable radio transcript. */
