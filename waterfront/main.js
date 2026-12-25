@@ -135,6 +135,7 @@ import { walkingWorld } from './walking-world.mjs';
 // A task boundary (frames and input run between): the full world after a start-area world is built in steps.
 const nextTask = () => new Promise(resolve => globalThis.scheduler?.yield ? globalThis.scheduler.yield().then(resolve) : setTimeout(resolve, 0));
 import { attachLivelyFares } from './lively-fares/index.js';
+import { attachBumps } from './bumps/index.js';
 import { attachDaily } from './daily/index.js';
 import { toLocal, toLatLon } from '../src/geo/project.ts';
 import { steinerParkedCars } from './alamo-square/steiner-parked.mjs';
@@ -1132,6 +1133,7 @@ async function start() {
   let race = null; // Race Dax (waterfront/race), made once the taximeter is there
   let ghosts = null; // Ghost races (waterfront/ghost), made with the race
   let gunplay = null; // Guns and robots (waterfront/robot-uprising), made with the race
+  let bumps = null; // The bump meter of a taxi ride (waterfront/bumps)
   let rockets = null; // Rockets in races and the wreck physics (waterfront/race/rockets), made with the race; ?rockets=0 turns them off
   let rocketHeld = false, rocketButtonShown = false;
   let multiplayer = null; // Live multiplayer (waterfront/multiplayer): null unless the page has a room server
@@ -2931,6 +2933,7 @@ async function start() {
     for (const tire of tires) wheelSpray = Math.max(wheelSpray, tire.spray);
     street.update(DT, contacts);
     southWaterfront.impact(DT,contacts);
+    try { bumps?.step(contacts, before, simTick); } catch (error) { reportError('bumps', error); }
     // (a car the cab shoved stops short of anyone near it: street-vehicles.mjs keepClearOf)
     const peopleNear = (p) => { const out = nearbyObjects(p).filter((o) => o.person); if (walking.player) out.push({ x: walking.player.x, z: walking.player.z, r: .4, person: true }); return out; };
     if (wildPushes.length) for (const p of wildPushes.splice(0)) contacts.push(...pushContacts(p, nearbyObjects({ x: p.x, y: ground(p.x, p.z), z: p.z })));
@@ -3795,6 +3798,7 @@ async function start() {
     act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, nextRider: () => { if (canRequestRider() && !dailyOn()) acceptHail(null); }, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.
   attachLivelyFares({ params, get: () => ({ mode, fare, rider: promenade?.passenger()?.state, target: fareTarget(fare) }) });
+  bumps = attachBumps({ params, get: () => ({ mode, fare, walking: walking.player }), sound: () => streetAudio });
   // Trailer shots (waterfront/trailer, ?trailer=<id>): a staged shot and its camera; nothing without the parameter.
   // (load-time T2: the trailer code loads only for a trailer shot; attachTrailer does nothing without one)
   if (params.has('trailer')) (await import('./trailer/index.js')).attachTrailer({ scene, camera, race, params, ground, parked, traffic, streetLife: city.streetLife, hydrants: street.hydrants, people: promenade, get: () => ({ mode, car, rendered: rendered?.car, seconds, simTick }),
