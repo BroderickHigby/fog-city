@@ -24,7 +24,7 @@ function labelMap() {
     const top=i*160;
     ctx.fillStyle=['#183a32','#6f2d26','#223953'][i%3];ctx.fillRect(0,top,1024,158);
     ctx.fillStyle='#fff2ce';ctx.fillRect(12,top+10,1000,3);ctx.fillRect(12,top+145,1000,3);
-    ctx.font='bold 33px sans-serif';ctx.fillText('FERRY PLAZA FARMERS MARKET',512,top+52);
+    ctx.font='bold 33px sans-serif';ctx.fillText('CERTIFIED FARMERS MARKET',512,top+52);
     ctx.font='bold 72px Georgia,serif';ctx.fillText(name,512,top+124);
   });
   const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;

@@ -1,3 +1,5 @@
+import { createTumbleBody, readPoints } from '../promenade/tumble-body.js';
+import { upright } from '../promenade/tumble.mjs';
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
@@ -229,9 +231,10 @@ export function loadCyclists() {
   }));
 }
 export function createBicycle(i, prototype) {
-  const group = new T.Group();
+  const group = new T.Group(), machine = new T.Group();
+  group.add(machine);
   group.name = 'waterfront:cyclist-' + i;
-  const mesh = (geo, parent = group) => {
+  const mesh = (geo, parent = machine) => {
     const m = new T.Mesh(geo, skin);
     m.receiveShadow = true;
     parent.add(m);
@@ -247,18 +250,40 @@ export function createBicycle(i, prototype) {
   const platforms = [mesh(pedal), mesh(pedal)];
   const body = clone(prototype.root);
   group.add(body);
-  const helmet = mesh(helmets[i % 2]);
+  const helmet = mesh(helmets[i % 2], group);
   const bone = body.getObjectByName('Bip01_Head'),
     headPoint = new T.Vector3();
   const mixer = new T.AnimationMixer(body);
   mixer.clipAction(prototype.clip).play();
+  const tumble = createTumbleBody(), rest = new T.Quaternion(), turn = new T.Quaternion();
+  let down = 0, saddled = false;
+  function wearHelmet() {
+    bone.localToWorld(headPoint.copy(prototype.head));
+    group.worldToLocal(headPoint);
+    helmet.position.copy(headPoint);
+  }
   return {
     group,
+    /** The rider's joints as drawn (promenade/tumble.mjs). */
+    points: () => readPoints(body),
+    /** Off the bicycle (promenade/tumble.mjs): the rider falls, gets up and walks back to it; it lies on its side until then. */
+    fallen(w, y, dt) {
+      if (!saddled) { bone.getWorldQuaternion(rest).premultiply(group.getWorldQuaternion(turn).invert()); saddled = true; }
+      const home = w.fall.phase === 'back' && Math.hypot(w.x - group.position.x, w.z - group.position.z) < 1.2;
+      down = Math.max(0, Math.min(1, down + dt * (home ? -2.5 : 3)));
+      const flat = down * down * (3 - 2 * down), [px, pz] = w.fall.push ?? [0, 0], yaw = group.rotation.y;
+      machine.rotation.z = (i % 2 ? 1 : -1) * 1.45 * flat;
+      // (pushed a little way on, in the group's own frame)
+      machine.position.set((px * Math.cos(yaw) - pz * Math.sin(yaw)) * 1.3 * flat, 0.05 * flat, (px * Math.sin(yaw) + pz * Math.cos(yaw)) * 1.3 * flat);
+      group.updateMatrixWorld(true);
+      tumble.pose(body, w, w.fall.points ?? upright(w, y));
+      wearHelmet();
+      bone.getWorldQuaternion(helmet.quaternion).premultiply(group.getWorldQuaternion(turn).invert()).multiply(turn.copy(rest).invert());
+    },
     pose(phase, roll) {
+      if (saddled) { saddled = false; down = 0; tumble.restore(); machine.rotation.z = 0; machine.position.set(0, 0, 0); helmet.quaternion.identity(); }
       mixer.setTime((((phase / (2 * Math.PI)) % 1) + 1) % 1);
-      bone.localToWorld(headPoint.copy(prototype.head));
-      group.worldToLocal(headPoint);
-      helmet.position.copy(headPoint);
+      wearHelmet();
       for (const w of wheels) w.rotation.x = roll;
       arms.rotation.x = phase;
       for (let n = 0; n < 2; n++) {

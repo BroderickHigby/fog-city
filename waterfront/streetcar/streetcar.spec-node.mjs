@@ -19,11 +19,12 @@ import {makeCar,CAR} from '../../src/sim/car.ts';
 import {DT} from '../../src/sim/contract.ts';
 import {LAYOUT,SPEC,SERVICE} from './layout.mjs';
 import {buildAlignment,pathAt,frameLocal} from './alignment.mjs';
-import {initialState,stepStreetcars,carPose,vehicleBox,nearbyBodies,CAB_KEY} from './service.mjs';
+import {initialState,stepStreetcars,carPose,vehicleBox,personBox,nearbyBodies,CAB_KEY} from './service.mjs';
 import {boxesOverlap,clearAhead,impactBody,footprintCircles,FOOTPRINT} from './physics.mjs';
 import {buildTrackGeometry,TRACK_RGB} from './track-view.js';
 import {BLOCK,paveTrackway} from './cobbles.mjs';
 import {islandContact} from './index.js';
+import {bellsOf} from './bell.mjs';
 
 const read=f=>fs.readFileSync(new URL('../../public/tiles/sf/'+f,import.meta.url));
 const file=n=>JSON.parse(read(n+'.json'));
@@ -332,4 +333,39 @@ test('paving stones lie on the trackway slab only, and follow the rails without 
   paveTrackway({}).onBeforeCompile(shader);
   assert.match(shader.fragmentShader,/laneHash\( cell \)/);
   assert.doesNotMatch(shader.fragmentShader,/texture2D|sampler/);
+});
+
+test('brakes for a person on the rails, stops dead for one who steps out close by, and passes one beside them',()=>{
+  const nb=al.legs.nb.path,person=(s,off=0)=>{const q=pathAt(nb,s);return personBox('person',{x:q.x-q.tz*off,z:q.z+q.tx*off});};
+  const at=person(150);
+  let state=run(initialState(al),Math.round(40/DT),()=>({vehicles:[at]}));
+  const gap=clearAhead(nb,state.cars[0].s,at,40,{margin:0});
+  assert.equal(state.cars[0].v,0);
+  assert.ok(gap>=SERVICE.standoff-.3&&gap<SERVICE.standoff+.6,`stood ${gap.toFixed(2)} m short`);
+  state=run(state,Math.round(40/DT));
+  assert.ok(state.cars[0].trip>=1,'goes on once the person has left');
+  // Steps out 6 m ahead of a car at line speed: nobody is ever run into.
+  let out=null,near=Infinity;
+  run(initialState(al),Math.round(40/DT),s=>{if(!out&&s.cars[0].v>SERVICE.lineSpeed-.1)out=person(s.cars[0].s+HALF+6);return {vehicles:out?[out]:[]};},
+    s=>{if(out)near=Math.min(near,clearAhead(nb,s.cars[0].s,out,40,{margin:0}));});
+  assert.ok(out&&near>=0&&near<6);
+  assert.ok(!boxesOverlap({...carPose(al,run(initialState(al),1).cars[0]),hl:HALF,hw:HW},out));
+  let top=0;
+  run(initialState(al),Math.round(30/DT),()=>({vehicles:[person(150,HW+.8)]}),s=>{top=Math.max(top,s.cars[0].v);});
+  assert.ok(top>SERVICE.lineSpeed-.01,'full speed past a person who stands clear');
+});
+
+test('a rider who sets off shuts the doors first, and the bell rings at each departure and arrival',()=>{
+  let state=initialState(al),rung=[],moving=0,shut=null,last={};
+  const id=state.cars[0].id;
+  assert.equal(state.cars[0].door,1);
+  run(state,Math.round(75/DT),()=>({driven:{id,setting:SERVICE.lineSpeed}}),(s,prev,t)=>{
+    const c=s.cars[0];
+    if(c.v>0&&c.door>0)moving++;
+    if(shut===null&&c.door===0)shut=t*DT;
+    rung.push(...bellsOf(al,prev,s,last).filter(b=>b.id===id));
+  });
+  assert.equal(moving,0,'never moves with a door open');
+  assert.ok(shut>SERVICE.doorTime*.9&&shut<SERVICE.doorTime*1.2,'the doors take their time: '+shut);
+  assert.deepEqual(rung.slice(0,2).map(b=>b.why),['depart','arrive']);
 });

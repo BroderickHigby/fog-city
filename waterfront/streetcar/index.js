@@ -18,7 +18,9 @@ import {
   vehicleBox,
   serviceInfo,
   nearbyBodies,
+  personBox,
 } from './service.mjs';
+import { bellsOf } from './bell.mjs';
 import { buildCarParts, signTexture, DOORS } from './model.js';
 import { paveTrackway } from './cobbles.mjs';
 import { buildTrackGeometry, buildOverheadGeometry } from './track-view.js';
@@ -26,6 +28,8 @@ import { createCabin, CABIN_M, CABIN_LOW_M } from './cabin/index.js';
 
 const HW = SPEC.car.width / 2;
 const ISLAND_RAMP = 0.24;
+/** How far from a car (m, along x and z) the people are looked at: more than its braking distance and its length. */
+const PEOPLE_M = 60;
 
 /** Height above the road of the Washington St boarding island (0 elsewhere), for tyre contact. */
 export function islandContact(alignment, x, z) {
@@ -45,6 +49,7 @@ export function createStreetcars(scene, options) {
   const ground = options.ground ?? ((x, z) => meshGroundHeight(world, x, z));
   const alignment = buildAlignment(roads, muni, ground);
   let railHold = null;
+  let bells = [], lastRails = {}, bellCount = 0;
   let state = initialState(alignment),
     bodies = {},
     stepMs = 0,
@@ -203,16 +208,34 @@ export function createStreetcars(scene, options) {
     /** One fixed tick, after the cab's step: contacts from advanceCab, the cab, and traffic.vehicles. */
     /** A race holds the track where held(x, z) is true (null: no hold): race/rail-hold.mjs. */
     setHold(fn) { railHold = typeof fn === 'function' ? fn : null; },
-    update(contacts = [], car = null, traffic = [], driven = null) {
+    /** people: those on foot ({x, z}) a car must not run into. The ones near a car are read, the others skipped. */
+    update(contacts = [], car = null, traffic = [], driven = null, people = []) {
       const t0 = performance.now();
       const vehicles = [];
       if (car) vehicles.push(vehicleBox(CAB_KEY, car));
       for (const v of traffic)
         if (v?.state) vehicles.push(vehicleBox(v.id, v.state, v.model?.dimensions));
+      if (people.length) {
+        const at = state.cars.map((c) => carPose(alignment, c));
+        for (const p of people)
+          if (at.some((c) => Math.abs(p.x - c.x) < PEOPLE_M && Math.abs(p.z - c.z) < PEOPLE_M)) vehicles.push(personBox('person', p));
+      }
+      const before = state;
       state = stepStreetcars(alignment, state, { contacts, bodies, vehicles, driven, held: railHold });
+      for (const b of bellsOf(alignment, before, state, lastRails)) { bells.push(b); bellCount++; }
+      if (bells.length > 8) bells = bells.slice(-8);
       bodies = {};
       stepMs = performance.now() - t0;
       peakStepMs = Math.max(peakStepMs, stepMs);
+    },
+    /** The bells since the last call, for the cable car's bell sound: [{ kind, id, x, y, z, count }]. */
+    events() {
+      const out = bells.map(({ id, why }) => {
+        const p = carPose(alignment, state.cars.find((c) => c.id === id));
+        return { kind: 'bell', id, why, x: p.x, y: p.y, z: p.z, count: why === 'rails' ? 3 : 2 };
+      });
+      bells = [];
+      return out;
     },
     view(observer) {
       group.visible =
@@ -265,7 +288,7 @@ export function createStreetcars(scene, options) {
     /** The world pose and speed of one car ({...carPose, v}), or null. */
     pose(id) {
       const c = state.cars.find((k) => k.id === id);
-      return c ? { ...carPose(alignment, c), v: c.v, mode: c.mode, hold: c.hold, s: c.s, leg: c.leg } : null;
+      return c ? { ...carPose(alignment, c), v: c.v, mode: c.mode, hold: c.hold, s: c.s, leg: c.leg, trip: c.trip } : null;
     },
     halfWidth: HW,
     halfLength: SPEC.car.length / 2,
@@ -274,6 +297,8 @@ export function createStreetcars(scene, options) {
     reset() {
       state = initialState(alignment);
       bodies = {};
+      bells = [];
+      lastRails = {};
       cabin.reset();
       draw();
     },
@@ -287,6 +312,7 @@ export function createStreetcars(scene, options) {
       return {
         cabin: inside,
         cars: serviceInfo(alignment, state),
+        bells: bellCount,
         tick: state.tick,
         stepMs,
         peakStepMs,
