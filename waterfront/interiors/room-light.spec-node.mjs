@@ -20,5 +20,5 @@ test('the shader has the light from the first picture on, and is asked for once'
   assert.ok(shader.uniforms.roomLight && shader.fragmentShader.includes('uniform vec3 roomLight') && shader.fragmentShader.includes('* roomLight *'));
   for (let k = 0; k < 90; k++) light.update(body, true, 1, .02);
   assert.equal(material.version, version);
-  assert.ok(shader.uniforms.roomLight.value.x > .4);
+  assert.ok(shader.uniforms.roomLight.value.x > .3);
 });

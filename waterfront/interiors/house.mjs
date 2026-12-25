@@ -11,6 +11,7 @@ export const octagon = (u, v, hu, hv, k) => [[-hu + k, -hv], [-hu, -hv + k], [-h
 export const ellipse = (u, v, ru, rv, n = 24) => Array.from({ length: n }, (_, i) => [u + ru * Math.cos((i / n) * Math.PI * 2), v + rv * Math.sin((i / n) * Math.PI * 2)]);
 
 const WALL = .11; // half its thickness, m
+const OPEN = 1; // a door leaf turned further than this lets a walker by, rad
 
 /** The parts of the rooms' outlines that no other room and no door opens: [[u0, v0, u1, v1], ...] */
 export function outerWalls(rooms, doors) {
@@ -129,10 +130,11 @@ export function createHouse(h) {
 
   /** Two leaves a door swing in for a walker and shut behind them; `setAngle(door, angle)` turns the drawn ones. */
   function createDoors(setAngle) {
-    const all = doors.map((d, k) => createShopDoors((_, angle) => setAngle(k, angle), { centres: [0], leaf: d.half, swing: 1, near,
+    const angles = doors.map(() => 0); // (a leaf that stands open is no wall: it held a player in the corner behind it)
+    const all = doors.map((d, k) => createShopDoors((_, angle) => setAngle(k, angles[k] = angle), { centres: [0], leaf: d.half, swing: 1, near,
       local: (x, z) => { const [along, out] = byDoor(d, ...toPlan(x, z)); return [along, -out]; },
       point: (along, depth) => toWorld(...fromDoor(d, along, -depth)) }));
-    return { step: (dt, people) => { for (const d of all) d.step(dt, people); }, nearby: (point) => (near(point.x, point.z) ? all.flatMap((d) => d.nearby(point)) : []) };
+    return { step: (dt, people) => { for (const d of all) d.step(dt, people); }, nearby: (point) => (near(point.x, point.z) ? all.flatMap((d, k) => (angles[k] > OPEN ? [] : d.nearby(point))) : []) };
   }
 
   return { ...h, toWorld, toPlan, near, inRoom, inside, insideAt, holds, inDoorway, floorAt, floor: floorOf, footWorld, createDoors,

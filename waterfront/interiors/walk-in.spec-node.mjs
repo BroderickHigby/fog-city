@@ -1,16 +1,13 @@
+// What holds for the list of houses as a whole. Each house is held to walk-in.evals.mjs in a file of its own.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { loadRaceCity } from '../race/field-table.mjs';
-import { sutroExterior, sutroWorld } from '../sutro-baths/site.mjs';
-import { walkingWorld } from '../walking-world.mjs';
 import { DOOR_FRONTS } from './door-fronts.mjs';
 import { HOUSES, INDOOR_SHOPS } from './houses.mjs';
-import { walkInEvals } from './walk-in.evals.mjs';
 
-const { world, roads } = await loadRaceCity(), cars = sutroExterior(world); // (the hotel of 1896 is not in the survey)
-const feet = walkingWorld(cars, [sutroWorld, ...HOUSES.map((house) => house.footWorld)]);
-for (const house of HOUSES) walkInEvals(test, house, { cars, feet, roads });
+test('every house has its file of tests', () => {
+  for (const { id } of HOUSES) { const file = new URL(`./walk-in-${id}.spec-node.mjs`, import.meta.url); assert.ok(existsSync(file) && readFileSync(file, 'utf8').includes(`holdHouse('${id}')`), id); }
+});
 
 test('no shop sign of the city data hangs on a building one can walk into', () => {
   const { storefronts } = JSON.parse(readFileSync(new URL('../../public/tiles/sf/storefronts.json', import.meta.url), 'utf8')), records = new Set(HOUSES.flatMap((house) => house.records ?? []));

@@ -19,7 +19,7 @@ To add a building:
    - `plan`: { floor, tour }: `tour` is the walk the tests take, from the street through every room and out
    - `model` (public/), `budget` { bytes }, `hide` (meshes or materials of the outside model to take away), `rig` (camera)
 2. A look (`inside.js` says what it gives): doors to turn, how the inside is built and lit. Put it in `LOOKS` in `index.js`.
-3. Add the house to `houses.mjs`, and a business the city lists inside it to `INDOOR_SHOPS`. `walk-in.spec-node.mjs` then holds it to every test in `walk-in.evals.mjs`.
+3. Add the house to `houses.mjs`, and a business the city lists inside it to `INDOOR_SHOPS`. A file `walk-in-<id>.spec-node.mjs` (two lines, see its neighbors) holds it to every test in `walk-in.evals.mjs`.
 4. Rooms drawn in code: `pen.mjs` (walls, vaults, turned pieces, with their light) and `drawn.js` (its meshes, built a few ms a picture). `../city-hall-inside/` is an example.
 
 Cars never see the open house: they keep the solid records.

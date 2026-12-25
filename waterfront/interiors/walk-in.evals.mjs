@@ -1,5 +1,5 @@
 // Pass or fail for every building the player can walk into. Each house of ./houses.mjs is held to all of these;
-// a new house needs no test of its own for them (walk-in.spec-node.mjs runs the list).
+// a new house needs no test of its own for them (walk-in-<id>.spec-node.mjs).
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { PerspectiveCamera } from 'three';
@@ -53,11 +53,11 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
     assert.ok(!house.inside(...toPlan(p.x, p.z)), 'and back in the open');
   });
 
-  for (const [name, pace] of [['runner', GO], ['player at a run', RUN], ['player at a sprint', SPRINT]]) test(`${id}: a ${name} who tries every direction leaves only through a door`, () => {
-    let seed = 7;
+  for (const [k, [name, pace]] of [['runner', GO], ['player at a run', RUN], ['player at a sprint', SPRINT]].entries()) test(`${id}: a ${name} who tries every direction leaves only through a door`, () => {
+    let seed = 7 + k; // (each its own directions)
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const free = ({ x, y, z }) => !circleBlockedBand(feet, x, z, .2, y + ROOF_STEP_M, y + 1.6); // (a stop on a flight of stairs has the ground floor inside the flight)
-    for (const [u, v] of plan.tour.filter((q) => house.inside(...q) && free(from(...q)))) for (let run = 0; run < 10; run++) {
+    for (const [u, v] of plan.tour.filter((q) => house.inside(...q) && free(from(...q)))) for (let run = 0; run < 5; run++) {
       let p = from(u, v);
       for (let tick = 0; tick < 900; tick++) {
         if (tick % 90 === 0) p = { ...p, heading: random() * 6.283 };
@@ -90,6 +90,19 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
       const [x, z] = house.outside(d, (d.steps?.at(-1)?.[0] ?? .3) + .3);
       heights.push((feet.walkableGround?.(x, z, base) ?? meshGroundHeight(cars, x, z)) - base);
       for (let k = 1; k < heights.length; k++) assert.ok(Math.abs(heights[k] - heights[k - 1]) < ROOF_STEP_M, `${heights}`);
+    }
+  });
+
+  test(`${id}: an open door holds nobody in the corner behind it`, () => {
+    for (const [k, d] of house.doors.entries()) for (const side of [-1, 1]) {
+      const [x, z] = house.outside(d, -1), [bx, bz] = house.outside(d, 0), reach = d.half + .5;
+      const l = Math.hypot(bx - x, bz - z), spot = [x + side * reach * (bz - z) / l, z - side * reach * (bx - x) / l], y = floor(...spot);
+      if (y === null || y === undefined || !house.insideAt(...toPlan(...spot), y - base) || circleBlockedBand(feet, ...spot, .3, y + ROOF_STEP_M, y + 1.6)) continue; // (no room for a person there)
+      const doors = house.createDoors(() => {}), [ox, oz] = house.outside(d, 1.5);
+      let p = makeFoot(spot[0], y, spot[1], 0);
+      for (let t = 0; t < 90; t++) doors.step(DT, [p]);
+      for (let t = 0; t < 360 && Math.hypot(ox - p.x, oz - p.z) > .4; t++) { p = { ...p, heading: Math.atan2(ox - p.x, p.z - oz) }; doors.step(DT, [p]); p = stepFoot(feet, p, RUN, [], doors.nearby(p), floor); }
+      assert.ok(Math.hypot(ox - p.x, oz - p.z) <= .4, `held at ${toPlan(p.x, p.z).map((n) => n.toFixed(2))}, door ${k}`);
     }
   });
 

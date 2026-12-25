@@ -50,7 +50,9 @@ for (const [k, ring] of [rect(u0 - .15, v0, u0, v1), rect(u1, v0, u1 + .15, v1),
 const byId = (list) => Object.fromEntries(list.map((r) => [r.id, r.ring]));
 export const academyHouse = createHouse({
   id: 'academy', landmark: 'landmark:california-academy-of-sciences', at: toLocal(entry.lat, entry.lon), heading: entry.headingDeg,
-  reach: 82, wallTop: HIGH, records: entry.replacesBuildingIds, hide: ['academy_interior', 'academy_planetarium_sphere', 'academy_rainforest_sphere', 'academy_clear_glass', 'light_office_glass.004'],
+  reach: 82, wallTop: HIGH, records: entry.replacesBuildingIds, hide: ['academy_interior', 'academy_planetarium_sphere', 'academy_rainforest_sphere', 'academy_clear_glass', 'light_office_glass.004',
+    // (its visitors are boxes, made to be seen from far)
+    ...Array.from({ length: 7 }, (_, k) => 'academy_visitor_' + k), ...Array.from({ length: 3 }, (_, k) => 'academy_skin_' + k)],
   rooms: { ...byId(ROOMS), ...byId(WAYS) }, doors: [DOOR],
   levels: [
     { rooms: { treetops: disc(DOMES.rainforest.at, FOOT_IN) }, floor: TREETOPS, thick: .3, wallTop: 15, decks: [platform()] },

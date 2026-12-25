@@ -2,7 +2,7 @@
 // was a black shape in a bright hall. The body gets the light of the room it stands in, warm at night, faint by day.
 import { Vector3 } from 'three';
 
-const NIGHT = [.46, .37, .28], DAY = [.12, .12, .12];
+const NIGHT = [.33, .27, .21], DAY = [.12, .12, .12];
 
 export function createRoomLight() {
   const light = { value: new Vector3() }, lit = new WeakSet();
