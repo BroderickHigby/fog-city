@@ -7,7 +7,7 @@
 //     --steps map,fight,next    only these, in this order (STEPS below; default: all)
 //     --size 1280x720           or --touch: a phone held sideways, 844x390
 //     --url http://...          a dev server that runs already (default: it starts one of its own)
-//     --seed 1                  of the computer driver's streets
+//     --trace                   a line for every half second of a drive: where the car is, what the driver does, who is after it
 //
 // Software WebGL takes seconds for one picture of the whole city, so only the frames to look at are drawn; everything else runs in every
 // frame. A mission takes about as long as it does for a player. Ends with 1 when a check failed or the page threw.
@@ -50,10 +50,16 @@ await page.evaluate(async () => {
   let who = null, name = '';
   // (what the lab's drivers look at, here in the game)
   const seen = { get run() { return M.test.run; }, get chases() { return M.test.run.on()?.chases ?? []; }, hud: { get target() { return M.test.run.on()?.target ?? null; } }, places: M.test.places, lab: { traffic: M.test.traffic, ctx: { traffic: M.test.traffic } } };
-  const told = []; M.on((e) => told.push(e));
+  const told = [], trace = []; M.on((e) => told.push(e));
   W.film({ clock: true });
+  /** One line of the trace: the time, where, how fast, the driver's hands, and each hunter's way behind, side, speed and state. */
+  const line = (hand) => {
+    const c = W.info().car, m = M.state(), h = m.info?.hunters ?? [];
+    return [(m.t ?? 0).toFixed(1), Math.round(c.x) + ',' + Math.round(c.z), (c.heading * 57.3).toFixed(0) + ' deg', Math.round(c.speed * 2.237) + ' mph', 'gas ' + hand.throttle.toFixed(1) + ' wheel ' + hand.steer.toFixed(2) + ' brake ' + hand.brake,
+      m.live ?? '', ...h.map((q) => (q.on ? q.mode : q.how) + ' ' + q.gap + '/' + q.d + ' ' + q.v)].join(' | ');
+  };
   window.__play = {
-    told,
+    told, trace,
     /** `seconds` of the game, 30 frames each, with this driver. Ends early once `until` (code of a function) says so. Returns the seconds that went by. */
     async go(seconds, driver, options, until) {
       if (name !== driver + JSON.stringify(options)) { name = driver + JSON.stringify(options); who = DRIVERS[driver](options); }
@@ -63,6 +69,7 @@ await page.evaluate(async () => {
         pad.axes[0] = hand.steer ? Math.sign(hand.steer) * (0.1 + 0.9 * Math.min(1, Math.abs(hand.steer))) : 0;
         key(7, Math.max(0, hand.throttle)); key(6, hand.throttle < 0 || (hand.brake && W.info().car.speed > 0.4) ? 1 : 0);
         W.tick(1 / 30);
+        if (window.__trace && i % 15 === 0 && M.state().phase === 'live') trace.push(line(hand));
         await new Promise((next) => requestAnimationFrame(next));
         if (done?.(M.state(), W.info())) return (i + 1) / 30;
       }
@@ -76,6 +83,7 @@ await page.evaluate(async () => {
   window.__draws = (yes) => { for (const [o, names] of calls) if (o) for (const n of names) { if (yes) delete o[n]; else o[n] = () => {}; } };
   window.__draws(false);
 });
+if (has('trace')) await page.evaluate(() => { window.__trace = true; });
 const go = (seconds, driver = 'stand', options = {}, until = null) => page.evaluate(([a, b, c, d]) => window.__play.go(a, b, c, d), [seconds, driver, options, until]);
 const st = () => page.evaluate(() => {
   const i = window.__waterfront.info(), m = window.__fogMissions.state(), on = window.__fogMissions.test.run.on();
@@ -111,7 +119,9 @@ async function drives(id, driver, options, seconds, shots = {}) {
     const which = await page.evaluate((list) => list.findIndex((f) => (0, eval)('(' + f + ')')(window.__fogMissions.state(), window.__waterfront.info())), left.map(([, f]) => f));
     if (which >= 0) await picture(id + '-' + left.splice(which, 1)[0][0]); else if (spent >= seconds) break;
   }
-  const s = await st(); log(id, driver, 'after', spent.toFixed(0) + ' s', JSON.stringify(s.out)); return s;
+  const s = await st(); log(id, driver, 'after', spent.toFixed(0) + ' s', JSON.stringify(s.out));
+  for (const text of await page.evaluate(() => window.__play.trace.splice(0))) log('  ', text);
+  return s;
 }
 const wallet = () => page.evaluate(() => document.getElementById('earnings').textContent);
 const home = { x: -3657, z: -1165, heading: -0.9 };
