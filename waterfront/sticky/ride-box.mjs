@@ -54,7 +54,7 @@ export function createRideBox(doc = document) {
       const look = rideLook({ left: ride.left, clock: ride.clock, cents, before });
       before = cents;
       if (look.pop) { cash.classList.remove('up', 'down'); void cash.offsetWidth; cash.classList.add(look.pop); }
-      put(cash, cashText); put(clock, clockText); put(combo, '×' + m); combo.dataset.times = m; put(moves, move);
+      put(cash, cashText); put(clock, clockText); put(combo, '×' + Math.round(m * 10) / 10); combo.dataset.times = m; put(moves, move);
       const cls = 'combo x' + Math.min(4, Math.floor(m));
       if (combo.className !== cls) combo.className = cls;
       if (box.dataset.level !== look.level) box.dataset.level = look.level;

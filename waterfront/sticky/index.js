@@ -415,7 +415,7 @@ export function attachSticky(ctx) {
   let payUntil = 0;
   // The next rider waits just ahead as soon as one is paid (owner, 2026-12-25: "just taking crazy taxi"). Nobody has to take
   // them: a player who drives on loses nothing, and that rider goes away (pickup-left.mjs).
-  const NEXT_MS = 5000, NEXT_EVERY_MS = 300;
+  const NEXT_MS = 8000, NEXT_EVERY_MS = 300;
   let nextUntil = 0, nextTry = 0;
   function offerNext(g) {
     const now = performance.now();
