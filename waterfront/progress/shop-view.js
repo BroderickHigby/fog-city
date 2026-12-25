@@ -16,7 +16,7 @@ export function renderClosed(root, balance, ctx) {
   box.setAttribute('role', 'status');
   const amount = Object.assign(document.createElement('strong'), { className: 'pg-debt', textContent: signedDollars(balance) });
   const title = Object.assign(document.createElement('h3'), { textContent: 'Pay off the race debt first' });
-  const why = Object.assign(document.createElement('p'), { textContent: 'The shop opens again when your balance is back to $0. Fares pay about $200 a shift; a ladder race pays $1,000 to $3,250 for first and $500 for second, and beating Dax pays $1,000.' });
+  const why = Object.assign(document.createElement('p'), { textContent: 'The shop opens again when your balance is back to $0. Fares pay about $200 a shift; a ladder race pays $1,000 to $3,750 for first and $500 for second, and beating Dax pays $1,000.' });
   const row = document.createElement('div');
   row.className = 'pg-closed-actions';
   const fares = Object.assign(document.createElement('button'), { className: 'pg-primary', textContent: 'Take fares' });

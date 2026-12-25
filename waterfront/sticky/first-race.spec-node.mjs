@@ -267,7 +267,7 @@ test('the menu and the start are one place for a first visit, and only for one',
   const p = (q) => new URLSearchParams(q);
   for (const q of ['', 'weather=night', 'cab=sedan', 'quality=low&analytics=off']) {
     assert.equal(openingWanted(p(q)), true, q);
-    assert.deepEqual(pickStart(p(q)), { id: OPENING_START, chosen: false, opening: true }, q);
+    assert.deepEqual(pickStart(p(q)), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' }, q);
   }
   // a page that names its own place does not start on the grid
   for (const q of ['view=marina', 'view=castro', 'opening=0', 'perf=1']) {

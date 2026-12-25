@@ -44,21 +44,22 @@ test('a stop behind the picture starts the count of smooth frames again', () => 
 test('nothing is waited for for ever', () => {
   const { curtain, run } = rig();
   curtain.close();
-  const at = run(30000, 'city');
+  const at = run(CURTAIN.mostMs + 5000, 'city');
   assert.ok(at >= CURTAIN.mostMs && at < CURTAIN.mostMs + 400, `opened at ${at}`);
 });
 
-test('a picture that lacks something in view is waited for longer, but not for ever', () => {
+test('streets that arrive slowly are waited for, and so is a picture that lacks something in view, but not for ever', () => {
   const { curtain, run } = rig();
   curtain.close();
-  assert.equal(run(CURTAIN.mostMs + 5000, 'city', 1000 / 60, 'view'), null);
+  assert.equal(run(30000, 'city'), null, 'a slow line: half a minute for the streets round the start');
+  assert.equal(run(5000, null, 1000 / 60, 'view'), null);
   assert.ok(curtain.closed && curtain.building);
   assert.equal(curtain.waits, 'view');
-  assert.ok(run(1000, 'city') !== null); // (the view is whole now, and the other limit is over)
+  assert.ok(run(1000) !== null); // (the view is whole now)
   assert.equal(curtain.waits, null);
   curtain.close();
-  const at = run(CURTAIN.viewMs + 5000, null, 1000 / 60, 'view');
-  assert.ok(at !== null && curtain.info().log.at(-1)[1] >= CURTAIN.viewMs, 'it goes after viewMs');
+  const at = run(CURTAIN.mostMs + 5000, null, 1000 / 60, 'view');
+  assert.ok(at !== null && curtain.info().log.at(-1)[1] >= CURTAIN.mostMs, 'it goes after mostMs');
 });
 
 test('a computer that draws 5 frames a second is let in too', () => {

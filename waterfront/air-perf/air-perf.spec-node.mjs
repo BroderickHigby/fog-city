@@ -355,6 +355,35 @@ test('a part that fails in the middle of its steps is dropped and the next one i
   assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
 });
 
+test('the rest of the city comes in a minute too on a computer that draws a picture in three seconds', async () => {
+  const { jobBudget, STEP_MS, SLOW_SHARE } = await import('./start-queue.js');
+  const { createStretch, STRETCH_MAX } = await import('./ready.js');
+  // Quick frames keep the few milliseconds.
+  for (const ms of [0, 8, 16, 33, 100, 250]) assert.equal(jobBudget(STEP_MS, ms), STEP_MS, `${ms} ms`);
+  // Slower ones give more, and never more than half of the time.
+  let before = 0;
+  for (const ms of [300, 400, 600, 1000, 3000]) { const b = jobBudget(STEP_MS, ms); assert.ok(b > before && b <= ms * SLOW_SHARE, `${ms} ms: ${b}`); before = b; }
+  // How long the work takes: 10 s of it, with the meter that the game asks.
+  const city = (drawMs, work = 10000) => {
+    const meter = createStretch();
+    let time = 0, stretch = 1;
+    for (let left = work; left > 0;) {
+      const took = Math.min(left, jobBudget(STEP_MS * stretch, meter.drawMs()));
+      left -= took; time += drawMs + took;
+      meter.spend(took);
+      stretch = meter.frame(drawMs + took);
+      assert.ok(stretch <= STRETCH_MAX);
+    }
+    return time / 1000;
+  };
+  assert.ok(city(3000) < 60, `3 s a picture: ${city(3000)} s`);
+  assert.ok(city(1000) < 60, `1 s a picture: ${city(1000)} s`);
+  assert.ok(city(200) < 120, `0.2 s a picture: ${city(200)} s`);
+  // One long picture between quick ones changes nothing.
+  const meter = createStretch();
+  for (const ms of [16, 16, 16, 900, 16, 16]) { meter.frame(ms); assert.equal(jobBudget(STEP_MS, meter.drawMs()), STEP_MS); }
+});
+
 test('the game\'s own long work goes first, a little after each frame, and hands over its result or its error', async (t) => {
   const { createStartQueue } = await import('./start-queue.js');
   const { phase } = await import('./ready.js');
@@ -540,6 +569,28 @@ test('solid things are drawn program by program, and else in three\'s own order'
   const item = (id, material, program, z, renderOrder = 0) => ({ groupOrder: 0, renderOrder, material: { id: material, __fcProgram: program }, materialVariant: 0, z, id });
   const list = [item(1, 1, 7, 1), item(2, 2, 3, 1), item(3, 3, 7, 1), item(4, 1, 7, 0), item(5, 9, 1, 0, 2), item(6, 4, undefined, 0)];
   assert.deepEqual(list.sort(byProgram).map((i) => i.id), [6, 2, 4, 1, 3, 5]);
+});
+
+test('the road, the walls and the ground are drawn after what stands on them, also when their programs were made first', async () => {
+  const { byProgram, installUniformThrift } = await import('./uniform-thrift.js');
+  let sort = null;
+  const programs = new Map(), props = { get: (material) => ({ currentProgram: programs.get(material) }) };
+  const renderer = { properties: props, renderBufferDirect() {}, setOpaqueSort(by) { sort = by; } };
+  installUniformThrift({ renderer });
+  // (the order in which a start that waits for the street makes them: the street first, the car and the lamps later)
+  const names = ['fc:ground', 'fc:far', 'fc:building-flat', 'fc:building', 'fc:road-uv', 'fc:road', 'fc:water', 'paint', 'lamp_cobra', 'fc:signal-pole', ''];
+  const items = names.map((name, k) => {
+    const material = { id: 100 - k, name };
+    programs.set(material, { id: k, getUniforms: () => ({ map: {} }) });
+    renderer.renderBufferDirect(null, null, null, material, null, null);
+    return { groupOrder: 0, renderOrder: 0, material, materialVariant: 0, z: 1, id: k };
+  });
+  assert.equal(sort, byProgram);
+  assert.deepEqual(items.sort(sort).map((i) => i.material.name), ['paint', 'lamp_cobra', 'fc:signal-pole', '', 'fc:road-uv', 'fc:road', 'fc:building-flat', 'fc:building', 'fc:ground', 'fc:far', 'fc:water']);
+  // (a program that is made again, for another light, changes nothing of it)
+  programs.set(items[8].material, { id: 50, getUniforms: () => ({ map: {} }) });
+  renderer.renderBufferDirect(null, null, null, items[8].material, null, null);
+  assert.equal(items.sort(sort)[8].material.name, 'fc:ground');
 });
 
 test('files on their way put the frame-rate watch off for 30 seconds, not for the whole drive', () => {

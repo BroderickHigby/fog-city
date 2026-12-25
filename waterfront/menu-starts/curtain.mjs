@@ -9,15 +9,15 @@
 //   - nothing that stands in the view is left out of the picture, the landmarks above all: on a first visit the browser still
 //     makes the programs of the Ferry Building's walls when all of its files are here (air-perf/look-around.js createLeftOut);
 //   - FRAMES frames in a row ran without a stop: what a program or a picture costs the first time is paid behind the picture.
-// MOST_MS after it closed only the view still counts, and VIEW_MS after it the picture goes in any case: nobody waits for ever
-// for one file. The count of a race begins when it goes.
+// MOST_MS after it closed the picture goes in any case: nobody waits for ever for one file. (It was 12 s for all but the view
+// until 2026-12-25. On a first visit near streets were still arriving then, and the owner wants to see no unfinished city.)
+// The count of a race begins when it goes.
 //
 // The same rule serves the page's start and a race that puts the player in another part of the city (main.js).
 
 export const CURTAIN = Object.freeze({
-  mostMs: 12000,
-  /** The view may still hold it on a first visit, when the browser has to make every graphics program. */
-  viewMs: 40000,
+  /** A first visit needs most of it: the browser makes every graphics program, and the line brings the files of the street. */
+  mostMs: 40000,
   /** Frames in a row, none longer than stopMs; a computer that never gets there is not asked for more than smoothMs in all. */
   frames: 6, stopMs: 60, smoothMs: 1200,
 });
@@ -39,7 +39,7 @@ export function createCurtain({ now = () => performance.now(), rule = CURTAIN } 
     step(missing, frameMs, lacks = null) {
       if (phase === 'open') return false;
       const t = now(), ms = t - since;
-      waits = (ms < rule.mostMs ? missing : null) ?? (ms < rule.viewMs ? lacks : null);
+      waits = ms < rule.mostMs ? missing ?? lacks : null;
       if (waits) { phase = 'build'; good = 0; note(waits); return false; }
       if (phase === 'build') { phase = 'smooth'; good = 0; note('smooth'); return false; }
       good = frameMs <= rule.stopMs ? good + 1 : 0;

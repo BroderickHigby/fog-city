@@ -17,6 +17,7 @@ export function createLowSky(scene,renderer){
  // unscaled for the sea and sky, which apply their own highlight strengths.
  Object.assign(wu,{tWater:wu.slope,uSunDir:wu.sunDir,uSunLight:{value:new T.Color()},uHemiSky:{value:new T.Color()}});
  const sea=new T.Mesh(new T.PlaneGeometry(24000,24000),new T.ShaderMaterial({
+   name:'fc:water', // (drawn after the land that covers it: air-perf/uniform-thrift.js)
    uniforms:wu, polygonOffset:true,polygonOffsetFactor:0,polygonOffsetUnits:4,
    vertexShader:`varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`,
    fragmentShader:`varying vec3 w;uniform vec3 deep,horizon,zenith,sunDir,sunTint;uniform float time,waves,fogDensity,spec;uniform sampler2D slope;

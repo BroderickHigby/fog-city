@@ -9,8 +9,7 @@
 //   drawn   when the picture starts to go, every race car within 60 m in front of the camera is drawn, and stays drawn
 //   still   from then until Go no car moves: at most 1 mm and .05 degrees from one frame to the next
 //   count   the countdown's first digit comes when the picture is gone, not before
-//   wait    the game waits behind the picture for 12 s at most (and one long frame), or LIMIT_S; on a first visit, where the
-//           graphics programs of the view are still being made, up to 40 s (waterfront/menu-starts/curtain.mjs)
+//   wait    the game waits behind the picture for 40 s at most (waterfront/menu-starts/curtain.mjs) and one long frame, or LIMIT_S
 //   black   no dark screen at any time; when the picture comes back, the old place stands under it until it is opaque
 //   missing from the moment the picture starts to go, for LATE_S, every building, street, tree and other still thing in the
 //           view is drawn, the landmarks too: none waits for its graphics program or its picture, and none goes away for a
@@ -26,7 +25,7 @@
 //   DRAW=0      leave out the drawing itself: much faster without a graphics chip, and everything else runs
 //   LINE=12     the speed of the download line, Mbit/s
 //   GPU="..."   play the quality of this graphics chip ("Apple M5 Max")
-//   LIMIT_S=40  more time behind the picture, for a slow computer
+//   LIMIT_S=80  more time behind the picture, for a slow computer
 //   COURSE=id   the second race (wharf; 0: none), or some, one after the other: castro,hills     JUMP=0  no jump
 //   VIEW=castro a street chosen in the menu, which opens by its address, and nothing else. Some: castro,marina
 //   START=fillmore  the opening race at this place (waterfront/sticky/opening-starts.mjs), and nothing else. Some: fillmore,market
@@ -46,8 +45,7 @@ import { createLine } from './line.mjs';
 import { installStartView } from './start-view.mjs';
 import { CURTAIN } from '../../../waterfront/menu-starts/curtain.mjs';
 
-const MOVE_M = .001, TURN_RAD = .05 * Math.PI / 180, NEAR_M = 60, LIMIT_S = Number(process.env.LIMIT_S ?? 12);
-const WAIT_S = process.env.COLD === '1' || process.env.FIRST_MS ? Math.max(LIMIT_S, CURTAIN.viewMs / 1000) : LIMIT_S;
+const MOVE_M = .001, TURN_RAD = .05 * Math.PI / 180, NEAR_M = 60, LIMIT_S = Number(process.env.LIMIT_S ?? CURTAIN.mostMs / 1000);
 const SOON_S = Number(process.env.SOON_S ?? Infinity), SMOOTH_S = Number(process.env.SMOOTH_S ?? Infinity);
 /** The picture fades in this long when it comes back (style.css photo-in), and a car that nobody drives stands this long after a jump. */
 const FADE_IN_MS = 250, STAND_MS = 2000, SMOOTH_FOR_MS = 10000;
@@ -97,7 +95,7 @@ export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS 
   if (!race) delete out.count;
   const built = frames.find((f) => f.built && f.front === 'on'), longest = Math.max(...frames.slice(1).map((f, i) => f.t - frames[i].t));
   const waited = built ? frames[at].t - built.t : 0;
-  if (waited > WAIT_S * 1000 + 1500 + longest) out.wait = `${(waited / 1000).toFixed(1)} s`;
+  if (waited > LIMIT_S * 1000 + 1500 + longest) out.wait = `${(waited / 1000).toFixed(1)} s`;
   const until = {}; // (until when each part of the game was missing: s after the first frame; the last ones say what the picture waited for)
   for (const f of frames.slice(0, at)) for (const part of f.lacks ?? []) until[part] = +((f.t - built.t) / 1000).toFixed(1);
   const held = Object.fromEntries(Object.entries(until).sort((a, b) => b[1] - a[1]).slice(0, HELD));

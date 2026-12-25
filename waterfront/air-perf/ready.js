@@ -51,6 +51,8 @@ export function createStretch({ baseMs = STRETCH_BASE_MS, max = STRETCH_MAX, fra
   return {
     /** Loading work done inside a play budget since the last frame (ms). */
     spend(ms) { if (ms > 0) spent += ms; },
+    /** What a frame's own drawing takes now (ms): the middle one of the last three, so one long frame does not count. */
+    drawMs() { return recent.length < 3 ? 0 : recent.slice(-3).sort((a, b) => a - b)[1]; },
     /** Once per frame, with the time since the last frame (ms). Returns the stretch for the next frame. */
     frame(intervalMs) {
       const draw = Math.max(0, intervalMs - spent);
@@ -63,6 +65,7 @@ export function createStretch({ baseMs = STRETCH_BASE_MS, max = STRETCH_MAX, fra
   };
 }
 phase.stretch = 1;
+phase.drawMs = 0; // (createStretch drawMs: the start queue's budget for the rest of the city)
 phase.spend = () => {};
 if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefined' && new URLSearchParams(location.search).get('loadStretch') !== '0') {
   const meter = createStretch();
@@ -70,7 +73,7 @@ if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefine
   let last = 0;
   const tick = (t) => {
     requestAnimationFrame(tick);
-    if (last) phase.stretch = meter.frame(t - last);
+    if (last) { phase.stretch = meter.frame(t - last); phase.drawMs = meter.drawMs(); }
     last = t;
   };
   requestAnimationFrame(tick);

@@ -298,7 +298,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
         .catch((error) => { throw new StepFailed(`${input.againLabel[0].toUpperCase() + input.againLabel.slice(1)} did not start the race again (the focus was on "${before?.focus}"): ${error.message}`, { focus: before?.focus }); });
       if (v.race.course !== 'opening') throw new StepFailed(`Race again set the "${v.race.course}" course`);
       if (await s.eval(card)) throw new StepFailed('The results card stays up over the grid');
-      // Then the loading picture while the streets round the grid are built (menu-starts/curtain.mjs, at most 12 s), and the
+      // Then the loading picture while the streets round the grid are built (menu-starts/curtain.mjs, at most 40 s), and the
       // countdown once it is gone. A picture of the wait and one of the grid once the countdown runs; the thumb rules on the
       // grid as the player sees it.
       const gridAt = v.t;

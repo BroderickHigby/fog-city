@@ -36,6 +36,9 @@ export const SIGNS = [
   'WHAT\nHILL?', 'I WALKED\nUP THAT', 'IN FOG\nWE TRUST', 'NO MORE\nHILLS!',
 ];
 
+/** The cards that fit any street: the ones about the ferry, the Wharf and Alcatraz stay on the Embarcadero. */
+export const CITY_SIGNS = SIGNS.filter(text => !/FERRY|SEA LIONS|CLAM|ALCATRAZ/.test(text));
+
 export function planFans(course, segments, blocked) {
   const { route, start, finish } = course;
   const streets = new Set(route.streets.map(e => e.id)), fans = [];
@@ -76,7 +79,7 @@ export function planFans(course, segments, blocked) {
   for (const f of fans) {
     if (f.s < next) continue;
     const zone = f.s < 900 ? 0 : f.s < 2100 ? 1 : f.s < 3100 ? 2 : 3;
-    f.sign = SIGNS[zone * 4 + (n++ % 4)];
+    f.sign = course.openingAt ? CITY_SIGNS[n++ % CITY_SIGNS.length] : SIGNS[zone * 4 + (n++ % 4)];
     f.action = 'sign';
     next = f.s + 33 + 44 * rand(f.seed, 7);
   }

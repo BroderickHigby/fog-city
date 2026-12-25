@@ -188,7 +188,7 @@ test("a race won from the grid to the line pays the stake and a purse; a race lo
   await expect.poll(async () => raceMoney((await snapshot(page)).wallet), { timeout: 60_000 }).toBe(wallet2);
   await expect(page.locator("#race-card")).toBeVisible({ timeout: 60_000 });
   await expect(page.locator("#race-card-title")).toHaveText("24th OF 24");
-  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Level 4. You pay $1,000.");
+  await expect(page.locator("#race-card-text")).toHaveText("Fisherman's Wharf sprint. Level 5. You pay $1,000.");
   // (the Balance row is the whole wallet, the loops' lines too: read with it in one look)
   const card = await page.locator("#race-card-lines > div").evaluateAll((divs) => ({
     rows: divs.map((d) => [d.querySelector("span")!.textContent, d.querySelector("b")!.textContent]),

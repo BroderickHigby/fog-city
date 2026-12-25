@@ -2,7 +2,8 @@
 // Ferry Building. Without the opening race, use Marina Green. One poster stands in front of every start while it loads.
 // See ./index.js for the page binding and ./loading-photo.mjs for the loading screen.
 
-import { openingWanted, OPENING_COURSE } from '../sticky/opening-course.mjs';
+import { openingWanted } from '../sticky/opening-course.mjs';
+import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
 
 /** The waterfront starts of the menu: id -> name (start-menu.js lists them from here). */
 export const WATERFRONT_STARTS = Object.freeze({
@@ -36,7 +37,7 @@ export const DEFAULT_START = 'marina';
 export const OPENING_START = 'race-grid';
 
 /** The start's name for the menu, or null when this file does not know it. */
-export const startName = (id) => (id === OPENING_START ? OPENING_COURSE.short : WATERFRONT_STARTS[id] ?? NEIGHBORHOOD_STARTS[id] ?? null);
+export const startName = (id, race = FERRY_START) => (id === OPENING_START ? OPENING_STARTS[race].short : WATERFRONT_STARTS[id] ?? NEIGHBORHOOD_STARTS[id] ?? null);
 
 /** URL parameters that set their own start or camera: with any of them the page picks nothing. */
 export const OWN_START = Object.freeze(['sight', 'photo', 'tune', 'reviewCamera']);
@@ -44,13 +45,14 @@ export const OWN_START = Object.freeze(['sight', 'photo', 'tune', 'reviewCamera'
 /**
  * The start for this page load: { id, chosen } or null (a sight, a photo or a race-feel URL has its own).
  * `?view=<id>` is the player's own choice; with no view, the opening race's grid while that race is
- * offered (opening-course.mjs openingWanted), else DEFAULT_START.
+ * offered (opening-course.mjs openingWanted), else DEFAULT_START. `race`: which opening race that is (its id in
+ * sticky/opening-starts.mjs), drawn by the page (./index.js).
  */
-export function pickStart(params) {
+export function pickStart(params, race = () => FERRY_START) {
   if (OWN_START.some((key) => params.has(key))) return null;
   const view = params.get('view');
   if (view) return { id: view, chosen: true };
-  return openingWanted(params) ? { id: OPENING_START, chosen: false, opening: true } : { id: DEFAULT_START, chosen: false };
+  return openingWanted(params) ? { id: OPENING_START, chosen: false, opening: true, race: race() } : { id: DEFAULT_START, chosen: false };
 }
 
 /**
