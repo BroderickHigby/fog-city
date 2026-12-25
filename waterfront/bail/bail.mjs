@@ -3,8 +3,9 @@
 // its pedals and wheel do is here too. Pure; index.js joins it to the game.
 //
 // It is slapstick (docs/design.md): nobody is hurt, and a loose body stops short of everyone on foot.
-import { BODY, JOINTS, add, bend, unit } from '../skateboard/points.mjs';
-import { middleOf, rise, settleBy, speedOf, startFall, stepFall } from '../skateboard/ragdoll.mjs';
+import { BODY, J, JOINTS, add, bend, unit } from '../skateboard/points.mjs';
+import { middleOf, settleBy, speedOf, startFall, stepFall } from '../skateboard/ragdoll.mjs';
+import { EXIT_S, RISE_S, along, doorOut, muscles, pull, riseKeys, trunkOf, wayOutPose } from './moves.mjs';
 import { gapTo } from '../skateboard/ride.mjs';
 import { collisionDv } from '../contact-effects/jolt.mjs';
 import { hitClosing } from '../race/car-step.mjs';
@@ -14,18 +15,20 @@ export const BAIL = Object.freeze({
   still: 0.4, step: 4.5,
   /** The jog after a step out (s). */
   jog: 0.8,
-  /** The dive: out to the side and up (m/s), the most speed a body tumbles with, and the time it cannot meet its own car (s). */
-  out: 3.4, up: -0.6, most: 32, clear: 0.45,
-  /** The tumble is over about this long after the dive (s), at any speed and on any hill; a long drop may take up to `tumble`. Then getting up (s). */
-  stop: 2.5, tumble: 7, rise: 0.95,
+  /** The push off the car: out to the side and up (m/s; out of the door of a car with a roof: flatter), the most speed a body tumbles with, and the time it cannot meet its own car (s). */
+  out: 2.7, up: 1.5, low: 0.7, most: 32, clear: 0.5,
+  /** Somebody or something in the way as the driver is about to go: this much longer on the car at most (s). */
+  wait: 0.35,
+  /** The tumble is over about this long after the push (s), at any speed and on any hill; a long drop may take up to `tumble`. */
+  stop: 1.75, tumble: 7,
   /** After a flight the body is still about this long after it touches the street (s). */
-  land: 2,
+  land: 1.7,
   /** In the air: the car has flown this long (s; a hop over a curb is not a jump). The leap: out and up (m/s, more than the car's own), and at least this much up. */
-  air: 0.15, leapOut: 2.6, leapUp: 1.6, leapLeast: 1.8,
+  air: 0.15, leapOut: 2.4, leapUp: 2.8, leapLeast: 3,
   /** A crash that takes this much of the car's speed (m/s, 45 mph) throws the driver out. So does a car or another heavy thing met at `met` (m/s, 54 mph) that takes `heavy` of it: it gives way, so the car keeps more. */
   thrown: 20, met: 24, heavy: 9,
   /** Thrown: this share of the speed, at most (m/s), and up. */
-  keep: 0.5, fastest: 15, throwUp: 3.4,
+  keep: 0.5, fastest: 15, throwUp: 7.6,
   /** In a race the driver is back in the seat this long after coming out at the latest (s). */
   back: 3.6,
 });
@@ -111,23 +114,58 @@ export function wayOut(car, halfWidth, free) {
 }
 
 /**
- * A dive out of `car` ({ x, y, z, heading, speed, lateral, vy }), by the way `side` (wayOut).
+ * A dive out of `car` ({ x, y, z, heading, speed, lateral, vy }), by the way `side` (wayOut): from the seat over the side or
+ * through the door (moves.mjs), a push, the tumble, and up again.
  * space: { height(x, z, y), wall(x, z, y), things(point) } (skateboard/ride.mjs env); the car itself is the thing 'taxi'.
- * how: 'dive' | 'leap' (out of a car in the air) | 'throw' (a crash; `fly`: throwWay).
- * Returns { step(dt) -> events, joints(), at(), phase }; phase: 'fall' | 'rise' | 'done'.
+ * how: 'dive' | 'leap' (out of a car in the air) | 'throw' (a crash; `fly`: throwWay; at once, from the seat, or from over the `roof`).
+ * open: the car has no roof. sill: { top, wide } the door's top (m, over the street and from the car's middle).
+ * Returns { step(dt, car) -> events, joints(), at(), look(), door(), phase }; phase: 'out' | 'fall' | 'rise' | 'done'.
  */
-export function createDive(car, space, { side = -1, halfWidth = 0.95, roof = 1.5, spin = 0, how = 'dive', fly = null } = {}) {
-  let things = [];
+export function createDive(car, space, { side = -1, spin = 0, how = 'dive', fly = null, open = true, roof = 1.5, sill } = {}) {
+  let things = [], own = car, tilt = null;
   const env = { height: space.height, wall: space.wall, get things() { return things; } };
-  const v = velocityOf(car), speed = Math.hypot(v.x, v.z), keep = speed > BAIL.most ? BAIL.most / speed : 1;
-  const out = beside({ x: 0, z: 0, heading: car.heading }, side * (how === 'leap' ? BAIL.leapOut : BAIL.out));
-  const seat = beside(car, side * halfWidth * 0.62), y = side ? car.y + 0.18 : car.y + roof + 0.1;
-  const hit = { vx: v.x * keep + out.x, vy: Math.max(0, car.vy ?? 0) + (side ? BAIL.up : 2.4), vz: v.z * keep + out.z, nx: 0, nz: 0, why: 'dive' };
-  if (how === 'leap') hit.vy = Math.max(BAIL.leapLeast, (car.vy ?? 0) + BAIL.leapUp);
-  if (how === 'throw') Object.assign(hit, { vx: fly.x, vy: BAIL.throwUp, vz: fly.z });
-  const way = speed > 0.5 ? Math.atan2(v.x, -v.z) : car.heading;
-  const fall = startFall(pose({ ...seat, y, heading: car.heading }, 'seat'), hit, spin, BAIL.tumble);
-  let phase = 'fall', up = null, clock = 0, down = null;
+  // (over the roof of a car with no room beside it: out on the driver's side all the same, and higher)
+  const outOn = side || -1, high = !side;
+  let phase = how === 'throw' ? 'fall' : 'out', up = null, clock = 0, down = null, begun = 0, held = 0, fall = null, way = car.heading;
+
+  /** The car's own axes as it stands on the street: ahead, right, up. */
+  function lie(c) {
+    const s = Math.sin(c.heading), k = Math.cos(c.heading);
+    if (c.grounded !== false || !tilt) {
+      const h = (a, b) => space.height(c.x + s * a + k * b, c.z - k * a + s * b, c.y + 0.6), flat = c.grounded === false;
+      const lim = (v) => Math.max(-0.4, Math.min(0.4, v));
+      tilt = flat ? [0, 0] : [lim((h(1.3, 0) - h(-1.3, 0)) / 2.6), lim((h(0, 0.8) - h(0, -0.8)) / 1.6)];
+    }
+    const f = unit([s, tilt[0], -k]), r0 = [k, tilt[1], s], r = unit(add(r0, f, -(r0[0] * f[0] + r0[1] * f[1] + r0[2] * f[2])));
+    return { f, r, u: [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]] };
+  }
+  function onCar(t) {
+    const { f, r, u } = lie(own), o = [own.x, own.y, own.z];
+    return wayOutPose(t, outOn, { open: open || high, ...sill }).map((q) => add(add(add(o, r, q[0]), u, q[1]), f, q[2]));
+  }
+  let last = onCar(0);
+  if (how === 'throw' && !open) last = last.map((q) => [q[0], q[1] + roof - 0.35, q[2]]); // (out over the roof)
+  /** Off the car: from here the body falls. */
+  function go() {
+    const v = velocityOf(own), speed = Math.hypot(v.x, v.z), keep = speed > BAIL.most ? BAIL.most / speed : 1, air = how === 'leap';
+    const out = beside({ x: 0, z: 0, heading: own.heading }, outOn * (air ? BAIL.leapOut : BAIL.out)), vy = own.grounded === false ? own.vy ?? 0 : tilt[0] * own.speed * keep;
+    way = speed > 0.5 ? Math.atan2(v.x, -v.z) : own.heading;
+    fall = startFall(last, { vx: 0, vy: 0, vz: 0, nx: 0, nz: 0, why: 'dive' }, spin, BAIL.tumble);
+    const V = how === 'throw' ? [fly.x, BAIL.throwUp, fly.z]
+      : [v.x * keep + out.x, air ? Math.max(BAIL.leapLeast, vy + BAIL.leapUp) : vy + (open || high ? BAIL.up : BAIL.low), v.z * keep + out.z];
+    // The head goes out ahead of the feet, and the body turns on toward the way it rolls (thrown: forward over the wheel).
+    const T = trunkOf(last), ahead = [Math.sin(way), 0, -Math.cos(way)], right = [Math.cos(way), 0, Math.sin(way)];
+    const w = how === 'throw' ? add([0, 0, 0], right, -2.6) : add(add([0, 0, 0], ahead, outOn * 1.1), T.s, spin * 0.8), dt = 1 / 120;
+    fall.was = last.map((q) => { const a = [q[0] - T.o[0], q[1] - T.o[1], q[2] - T.o[2]]; return [0, 1, 2].map((i) => q[i] - (V[i] + w[(i + 1) % 3] * a[(i + 2) % 3] - w[(i + 2) % 3] * a[(i + 1) % 3]) * dt); });
+    fall.p = last.map((q) => [...q]);
+    fall.pull = (p, was, step) => {
+      const m = middleOf(p), v3 = [0, 1, 2].map((i) => (p[J.hipL][i] - was[J.hipL][i] + p[J.hipR][i] - was[J.hipR][i]) / 2 / step), h = m[1] - space.height(m[0], m[2], m[1]);
+      const left = (v3[1] + Math.sqrt(Math.max(0, v3[1] * v3[1] + 2 * 9.81 * Math.max(0, h - 0.25)))) / 9.81;
+      pull(p, was, muscles(p, v3, { high: h, down: down !== null, left, slow: Math.max(0, 1 - speedOf(fall) / 8) }), step);
+    };
+    begun = clock; phase = 'fall';
+  }
+  if (phase === 'fall') go();
 
   /** A clear spot to stand on, as near as there is one. */
   function stand(m) {
@@ -138,30 +176,51 @@ export function createDive(car, space, { side = -1, halfWidth = 0.95, roof = 1.5
     }
     return { x: m[0], y: space.height(m[0], m[2], m[1] + 0.3), z: m[2], heading: way };
   }
-  function step(dt) {
+  /** Is there something but the own car where the driver is about to go? */
+  function blocked() {
+    const v = velocityOf(own);
+    return [0.9, 1.7].some((d) => {
+      const p = beside(own, outOn * d), x = p.x + v.x * 0.12, z = p.z + v.z * 0.12;
+      return space.wall(x, z, own.y + 0.5) || space.things({ x, y: own.y, z }).some((t) => t.key !== 'taxi' && gapTo(t, x, z) < 0.5);
+    });
+  }
+  function step(dt, now = null) {
     if (phase === 'done') return [];
     clock += dt;
-    const events = [], m = middleOf(fall.p);
+    const events = [];
+    if (phase === 'out') {
+      if (now) own = now;
+      else { const v = velocityOf(own); own = { ...own, x: own.x + v.x * dt, z: own.z + v.z * dt }; }
+      last = onCar(clock - held);
+      if (clock - held >= EXIT_S) { if (held < BAIL.wait && blocked()) held += dt; else go(); }
+      return events;
+    }
     if (phase === 'fall') {
+      const m = middleOf(fall.p), t = clock - begun;
       things = space.things({ x: m[0], y: m[1], z: m[2] });
-      if ((side || how === 'throw') && clock < BAIL.clear) things = things.filter((t) => t.key !== 'taxi');
+      if (t < BAIL.clear) things = things.filter((o) => o.key !== 'taxi');
       stepFall(fall, env);
-      if (down === null && m[1] - space.height(m[0], m[2], m[1]) < 0.6 && (fall.hits || how === 'dive')) down = clock;
-      settleBy(fall, how === 'dive' ? BAIL.stop : (down ?? clock) + BAIL.land, space.height);
+      if (down === null && (fall.hits || m[1] - space.height(m[0], m[2], m[1]) < 0.3)) down = t;
+      settleBy(fall, how === 'dive' ? BAIL.stop : (down ?? t) + BAIL.land, space.height);
       if (fall.thud > 2) events.push({ type: 'thud', speed: fall.thud });
-      if (fall.done) { up = { t: 0, from: fall.p.map((q) => [...q]), to: stand(middleOf(fall.p)) }; phase = 'rise'; }
-    } else if ((up.t += dt) >= BAIL.rise) { phase = 'done'; events.push({ type: 'up' }); }
+      if (fall.done) { const to = stand(middleOf(fall.p)); up = { t: 0, to, keys: riseKeys(fall.p, to, (x, z) => space.height(x, z, to.y + 0.3), pose(to, 'stand')) }; phase = 'rise'; }
+    } else if ((up.t += dt) >= RISE_S) { phase = 'done'; events.push({ type: 'up' }); }
     return events;
   }
-  const joints = () => (up ? rise(up.from, pose(up.to, 'stand'), Math.min(1, up.t / BAIL.rise)) : fall.p);
+  const joints = () => (phase === 'out' ? last : up ? along(up.keys, Math.min(RISE_S, up.t)).map((q) => [q[0], Math.max(q[1], space.height(q[0], q[2], up.to.y + 0.3) + 0.04), q[2]]) : fall.p);
   return {
     step, joints,
     get phase() { return phase; }, get clock() { return clock; }, get fall() { return fall; },
+    /** How far the door that was thrown open stands open now (0 to 1), and its side. */
+    door: () => ({ side: outOn, open: open || high || how === 'throw' ? 0 : doorOut(clock) }),
+    /** The way the eyes go, and the ways the shoes point, or null: with the body. */
+    look: () => (phase === 'out' ? [Math.sin(own.heading) * 0.4 + Math.cos(own.heading) * outOn, -0.25, -Math.cos(own.heading) * 0.4 + Math.sin(own.heading) * outOn] : up && up.t > 0.6 ? [Math.sin(way), -0.15, -Math.cos(way)] : null),
+    feet: () => (up && up.t > 0.8 ? [[Math.sin(way), 0, -Math.cos(way)], [Math.sin(way), 0, -Math.cos(way)]] : null),
     /** Where the driver is, as a walker of the game: { x, y (the feet), z, heading, speed }. */
     at() {
       if (up && phase === 'done') return { ...up.to, speed: 0 };
       const m = middleOf(joints());
-      return { x: m[0], y: Math.max(space.height(m[0], m[2], m[1]), m[1] - 0.9), z: m[2], heading: way, speed: up ? 0 : speedOf(fall) };
+      return { x: m[0], y: Math.max(space.height(m[0], m[2], m[1]), m[1] - 0.9), z: m[2], heading: way, speed: phase === 'out' ? Math.abs(own.speed) : up ? 0 : speedOf(fall) };
     },
   };
 }

@@ -49,7 +49,7 @@ export function startFall(points, hit, spin = 0, most = FALL.most) {
   return { p, was, rods, most, t: 0, rest: 0, hits: 0, done: false };
 }
 
-/** One tick (1/60 s). env as in ride.mjs. Mutates and returns the fall. `thud` is the hardest landing of the tick (m/s). */
+/** One tick (1/60 s). env as in ride.mjs. `fall.pull(p, was, dt)`, if there is one, moves the body itself first. Mutates and returns the fall. `thud` is the hardest landing of the tick (m/s). */
 export function stepFall(fall, env) {
   const dt = 1 / 120, { p, was, rods } = fall;
   fall.thud = 0;
@@ -60,6 +60,7 @@ export function stepFall(fall, env) {
       for (let a = 0; a < 3; a++) { const d = (q[a] - o[a]) * FALL.loss; o[a] = q[a]; q[a] += d; }
       q[1] -= G * dt * dt;
     }
+    fall.pull?.(p, was, dt); // (a body that is not limp: bail/moves.mjs)
     for (let pass = 0; pass < 6; pass++) {
       for (const [a, b, want] of rods) hold(p, a, b, want, false);
       for (const [a, b, want] of APART) hold(p, a, b, want, true);
