@@ -51,6 +51,42 @@ final class GameSmoke {
         })()
         """
     }
+    /// `--page-options=a=1&b=2`: test options of the game's page.
+    static var pageOptions: [URLQueryItem] {
+        guard let all = CommandLine.arguments.first(where: { $0.hasPrefix("--page-options=") }) else { return [] }
+        var parts = URLComponents()
+        parts.query = String(all.dropFirst("--page-options=".count))
+        return parts.queryItems ?? []
+    }
+    /// `--menu-wait=10`: so many seconds in the menu before the drive, like a player who reads it.
+    private static var menuWait: Double {
+        CommandLine.arguments.first(where: { $0.hasPrefix("--menu-wait=") }).flatMap { Double($0.dropFirst("--menu-wait=".count)) } ?? 0
+    }
+
+    /// `--look`: counts the shader programs that a draw uses for the first time and the pictures that go to the graphics chip, so
+    /// that a slow frame has a reason. newShaders (`--new-shaders`): macOS keeps the finished shaders of every app, and a second run
+    /// finds them all. Here each shader gets a tiny number of this run at its end, so that the run is like a player's first one.
+    static func lookProbe(newShaders: Bool) -> String {
+        """
+        (() => {
+          const gl = WebGL2RenderingContext.prototype, met = new WeakSet(), kinds = new WeakMap();
+          const seen = window.__macLook = { firsts: 0, pictures: 0, changed: 0 };
+          const wrap = (name, before) => { const native = gl[name]; gl[name] = function (...given) { before(given); return native.apply(this, given); }; };
+          wrap('useProgram', ([program]) => { if (program && !met.has(program)) { met.add(program); seen.firsts++; } });
+          for (const name of ['texImage2D', 'texSubImage2D', 'compressedTexImage2D', 'compressedTexSubImage2D', 'texSubImage3D', 'compressedTexSubImage3D']) wrap(name, () => { seen.pictures++; });
+          if (!\(newShaders)) return;
+          const number = (1 + Math.random()).toFixed(7) + 'e-9', create = gl.createShader;
+          gl.createShader = function (kind) { const shader = create.call(this, kind); if (shader) kinds.set(shader, kind); return shader; };
+          wrap('shaderSource', given => {
+            const [shader, text] = given, end = text.lastIndexOf('}');
+            const color = kinds.get(shader) === 35633 ? 'gl_Position' : /\\bout\\s+(?:lowp\\s+|mediump\\s+|highp\\s+)?vec4\\s+(\\w+)\\s*;/.exec(text)?.[1];
+            if (!color || end < 0) return;
+            given[1] = text.slice(0, end) + color + '.x += ' + number + ';\\n' + text.slice(end);
+            seen.changed++;
+          });
+        })()
+        """
+    }
     private let launch = Date()
     private var stage = "loading"
     private var history: [String] = []
@@ -75,6 +111,7 @@ final class GameSmoke {
                 let readySeconds = Date().timeIntervalSince(launch)
                 stage = "starting"
                 note("The WebGL menu is interactive: "+String(describing: ready))
+                if Self.menuWait > 0 { try await Task.sleep(nanoseconds: UInt64(Self.menuWait * 1_000_000_000)) }
                 let started = try await web.evaluateJavaScript("""
                     (() => {
                       const mute = document.getElementById('mute');
@@ -178,9 +215,14 @@ final class GameSmoke {
         stage = "one minute of play"
         _ = try await web.evaluateJavaScript("""
             (() => {
-              const times = window.__macFrameTimes = [];
-              let last = 0;
-              const step = now => { if (last) times.push(now - last); last = now; requestAnimationFrame(step); };
+              const times = window.__macFrameTimes = [], seen = window.__macLook;
+              let last = 0, firsts = seen.firsts, pictures = seen.pictures;
+              seen.menu = firsts;
+              const step = now => {
+                if (last) times.push([now - last, seen.firsts - firsts, seen.pictures - pictures]);
+                last = now; firsts = seen.firsts; pictures = seen.pictures;
+                requestAnimationFrame(step);
+              };
               requestAnimationFrame(step);
               document.getElementById('ride').click();
               return true;
@@ -195,11 +237,23 @@ final class GameSmoke {
         }
         let frames = try await web.evaluateJavaScript("""
             (() => {
-              const all = [...window.__macFrameTimes].sort((a, b) => a - b), at = share => all[Math.min(all.length - 1, Math.floor(all.length * share))] || 0;
-              const game = window.__waterfront.info();
+              const times = window.__macFrameTimes, all = times.map(it => it[0]).sort((a, b) => a - b), at = share => all[Math.min(all.length - 1, Math.floor(all.length * share))] || 0;
+              const game = window.__waterfront.info(), middle = at(.5), slots = [];
+              // Every five seconds: frames, the longest one, those over 50 ms, programs drawn for the first time, pictures sent.
+              // Then the time above the usual frame, by what the frame had: new programs, only new pictures, neither.
+              let clock = 0;
+              const lost = { programs: 0, pictures: 0, neither: 0 };
+              for (const [ms, programs, pictures] of times) {
+                const slot = slots[Math.floor(clock / 5000)] ??= [0, 0, 0, 0, 0];
+                clock += ms; slot[0]++; slot[1] = Math.max(slot[1], Math.round(ms)); slot[2] += ms > 50 ? 1 : 0; slot[3] += programs; slot[4] += pictures;
+                lost[programs ? 'programs' : pictures ? 'pictures' : 'neither'] += Math.max(0, ms - middle);
+              }
+              const firsts = times.reduce((sum, it) => sum + it[1], 0), seen = window.__macLook, air = window.__airPerf?.info?.() ?? {};
               document.getElementById('ride').click();
-              return { frames: all.length, seconds: all.reduce((sum, ms) => sum + ms, 0) / 1000, middle: at(.5), slowest5of100: at(.95), slowest1of100: at(.99),
-                longest: at(1), over50: all.filter(ms => ms > 50).length, visibility: document.visibilityState, mode: game.mode, draws: game.draws };
+              return { frames: all.length, seconds: clock / 1000, middle, slowest5of100: at(.95), slowest1of100: at(.99),
+                longest: at(1), over50: all.filter(ms => ms > 50).length, visibility: document.visibilityState, mode: game.mode, draws: game.draws,
+                everyFiveSeconds: slots.map(slot => (slot ?? []).join(' ')), programsBefore: seen.menu, programsInDrive: firsts, newShaders: seen.changed,
+                lostSeconds: Object.fromEntries(Object.entries(lost).map(([why, ms]) => [why, Math.round(ms / 100) / 10])), gate: JSON.stringify(air.shaderGate ?? {}).slice(0, 700) };
             })()
             """)
         return ["pictures": pictures, "frames": (frames as? [String: Any]) ?? [:]]

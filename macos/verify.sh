@@ -71,7 +71,12 @@ front = not native and os.environ.get("FOG_CITY_FRONT") == "1"
 with (out/"smoke.stdout").open("w") as stdout, (out/"smoke.stderr").open("w") as stderr:
     flags = ["--system-frames"] if native else ["--front"] if front else []
     # FOG_CITY_LOOK=1: one minute more, in a window in front (it does not take the keyboard): four pictures and the time of each frame.
+    # With it: FOG_CITY_NEW_SHADERS=1 (as on a player's first visit: macOS has none of the finished shaders), FOG_CITY_MENU_WAIT=10
+    # (seconds in the menu before the drive), FOG_CITY_OPTIONS="a=1&b=2" (test options of the game's page).
     if os.environ.get("FOG_CITY_LOOK") == "1": flags.append("--look")
+    if os.environ.get("FOG_CITY_NEW_SHADERS") == "1": flags.append("--new-shaders")
+    if os.environ.get("FOG_CITY_MENU_WAIT"): flags.append("--menu-wait="+os.environ["FOG_CITY_MENU_WAIT"])
+    if os.environ.get("FOG_CITY_OPTIONS"): flags.append("--page-options="+os.environ["FOG_CITY_OPTIONS"])
     subprocess.run([exe, "--smoke-test", "--capture-drive", *flags], stdout=stdout, stderr=stderr, timeout=340, check=True)
 lines=(out/"smoke.stdout").read_text().splitlines()
 if not lines:

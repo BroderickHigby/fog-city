@@ -121,6 +121,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             let probe = GameSmoke.frameProbe(allowBackgroundTicks: !compositorProbe && !front)
             settings.userContentController.addUserScript(WKUserScript(source: probe,
                                                         injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            if CommandLine.arguments.contains("--look") {
+                let counts = GameSmoke.lookProbe(newShaders: CommandLine.arguments.contains("--new-shaders"))
+                settings.userContentController.addUserScript(WKUserScript(source: counts, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
         }
         if storeShots {
             settings.preferences.inactiveSchedulingPolicy = .none
@@ -528,7 +532,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         pagePainted = false
         record("Opening " + (bundled ? "bundled game" : "online game"))
         showOpeningCover()
-        let address = gameAddress(bundled: bundled, qa: smoke)
+        let address = smoke ? gameAddress(bundled: bundled, qa: true).appending(queryItems: GameSmoke.pageOptions) : gameAddress(bundled: bundled)
         #if DIRECT_DOWNLOAD
         if let updates {
             web.setAllMediaPlaybackSuspended(true, completionHandler: nil) // (the game before, while it still runs behind the picture)
