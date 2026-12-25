@@ -6,6 +6,7 @@ import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
 import { aloneAtCurb } from './curb-cars.mjs';
+import { raceOver } from './fares.mjs';
 import { pickCourse } from './races.mjs';
 
 const STEP = 1 / 60, LANE = 3.6;
@@ -224,9 +225,7 @@ export const scenario = {
         if (!(await s.view()).menuOpen) await s.key('Escape');
         await s.until('the menu', (v) => v.menuOpen, { sim: 3, wall: 20 });
         await s.click('#restart');
-        const v = await s.until('the race to end', (v) => ['idle', 'result'].includes(v.race.phase), { sim: 20 });
-        if (v.race.phase === 'result') await s.click('#race-back');
-        await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+        await raceOver(s);
         if ((await s.view()).menuOpen) await s.key('Escape');
         await place(s, 1500); await s.pass(3);
         runs['after a race'] = await turns(s);

@@ -6,6 +6,7 @@
 import { StepFailed } from '../session.mjs';
 import { MPH, hold, place } from './car-numbers.mjs';
 import { start, watch } from './car-turns.mjs';
+import { raceOver } from './fares.mjs';
 import { pickCourse } from './races.mjs';
 
 /** What the owner wants of one bottle, mph, and how much an empty one may move the needle. */
@@ -40,10 +41,17 @@ async function boost(s, course) {
   await start(s, { course, mph: 149, lane: 0, places: PLACES, plan: [{ steps: 30, gas: 1 }, { steps: 5, gas: 1, boost: 1 }, { steps: 100, gas: 1 }, { brake: 1 }] });
   const p = press(await watch(s, (n) => press(n) !== null, 4));
   if (!p) throw new StepFailed('The boost button was never down');
-  if (p.from < FAST) throw new StepFailed(`The car did ${p.from} mph at the press, so the try says nothing about the boost`, { before, ...p });
-  return { before, ...p };
+  // (a rival's push, or the race that puts the car back on its course, can take speed before the press: such a try spends its bottle,
+  // but its gain says nothing about the boost)
+  return { before, ...p, ...(p.from < FAST && { disturbed: true }) };
 }
-const weak = (tries) => tries.filter((t) => t.gain < WANTED.gain).map((t) => `${t.gain} mph from ${t.from}`);
+const weak = (tries) => tries.filter((t) => !t.disturbed && t.gain < WANTED.gain).map((t) => `${t.gain} mph from ${t.from}`);
+/** How many of the eight presses must come at the top speed on gas: two may be disturbed. */
+const MEASURED = 6;
+/** One press with an empty meter, at the top speed on gas. */
+async function emptyPress(s, course) {
+  for (let n = 1; ; n++) { const t = await boost(s, course); if (!t.disturbed || n === 3) return t; }
+}
 
 export const scenario = {
   id: 'boost-bottles',
@@ -108,12 +116,16 @@ export const scenario = {
           const spent = tries.filter((t) => t.flame).length, few = weak(tries);
           if (spent < WANTED.bottles) throw new StepFailed(`Only ${spent} of ${WANTED.bottles} presses made a flame`, { tries });
           if (few.length) throw new StepFailed(`A boost added only ${few.join(', ')}`, { tries });
+          const measured = tries.filter((t) => !t.disturbed).length;
+          if (measured < MEASURED) throw new StepFailed(`Only ${measured} of ${WANTED.bottles} presses came at ${FAST} mph or more, so they say too little about the boost`, { tries });
           return { tries };
         });
         if (full.ok) await s.step('An empty meter gives no speed and no flame', async () => {
+          // (a race pays bottles for a jump or a near miss, also between two boosts: those go first)
+          for (let n = 0; n < WANTED.bottles && await shown(s) > 0; n++) tries.push(await boost(s, course));
           const left = await shown(s);
           if (left) throw new StepFailed(`${left} bottles are left after ${tries.length} boosts`);
-          const t = await boost(s, course);
+          const t = await emptyPress(s, course);
           if (t.flame || t.gain > WANTED.nothing) throw new StepFailed(`The empty meter added ${t.gain} mph`, t);
           return t;
         });
@@ -124,9 +136,7 @@ export const scenario = {
           if (!(await s.view()).menuOpen) await s.key('Escape');
           await s.until('the menu', (v) => v.menuOpen, { sim: 3, wall: 20 });
           await s.click('#restart');
-          const v = await s.until('the race to end', (v) => ['idle', 'result'].includes(v.race.phase), { sim: 20 });
-          if (v.race.phase === 'result') await s.click('#race-back');
-          await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+          await raceOver(s);
           if ((await s.view()).menuOpen) await s.key('Escape');
           return {};
         }, { task: '#417' });
@@ -142,7 +152,7 @@ export const scenario = {
       for (let n = 0; n < 14 && await shown(s) > 0; n++) tries.push(await boost(s));
       const few = weak(tries), left = await shown(s);
       if (!tries.length || left) throw new StepFailed(`${left} bottles are left after ${tries.length} boosts`, { at, tries });
-      const empty = await boost(s);
+      const empty = await emptyPress(s);
       if (few.length) throw new StepFailed(`A boost added only ${few.join(', ')}`, { at, tries, empty });
       if (empty.before === 0 && (empty.flame || empty.gain > WANTED.nothing)) throw new StepFailed(`The empty meter added ${empty.gain} mph`, { at, tries, empty });
       return { at, tries, empty };

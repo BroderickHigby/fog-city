@@ -65,6 +65,12 @@ async function leaveRace(s, start, choose, close) {
   throw new StepFailed('The controller did not reach "Restart drive" in the menu', { trail });
 }
 
+/** What a player who leaves a race sees: the line about the held button, a banner, a result card. */
+const wayOut = (s) => s.eval(() => {
+  const up = (id) => { const e = document.getElementById(id); return Boolean(e && !e.hidden && e.getClientRects().length); }, r = window.__waterfront.info().race;
+  return { phase: r.phase, line: up('hold-stop') ? document.getElementById('hold-stop').textContent.trim() : '', card: up('race-back'), banner: r.phase === 'banner' };
+});
+
 /** The parts of a race that the race's buttons change. */
 export const raceLook = (s) => s.eval(() => {
   const w = window.__waterfront, r = w.info().race, k = w.rockets?.info?.(), nos = r.m3.tuneOn ? r.m3.boost : r.m3.street; // (the meter that the car runs on)
@@ -195,8 +201,8 @@ export const scenario = {
       await s.eval(() => { const m = document.getElementById('mute'), f = m.closest('details'); if (f) f.open = true; m.focus(); });
       await press(s, choose); const d = await look(s);
       await press(s, choose); const e = await look(s);
-      // (its words, not its spaces: the page's first text and the game's own differ there)
-      const [m0, m1, m2] = [before, d, e].map((q) => (q.mute ?? '').replace(/\s+/g, ' ').trim());
+      // (its words only: the page's first text has other spaces and names a key, and the key's name goes when the page sees the controller)
+      const [m0, m1, m2] = [before, d, e].map((q) => (q.mute ?? '').replace(/\s+/g, ' ').replace(/ · .*$/, '').trim());
       if (m1 === m0 || m2 !== m0) throw new StepFailed(`${menu.get('Choose')} on the sound button: "${before.mute}", "${d.mute}", "${e.mute}"`);
       await press(s, close); const f = await look(s);
       if (f.menuOpen) throw new StepFailed(`${menu.get('Close')} left the menu open`, { f });
@@ -259,11 +265,25 @@ export const scenario = {
           drift: { name: racing.get('Drift'), hold: () => s.goal({ kind: 'pad', axes: [.9, 0], buttons: { [one(racing, 'Gas')]: 1, [one(racing, 'Drift')]: 1 } }) },
         });
       }
-      await s.step('Out of the race with the controller alone', async () => {
+      await s.step('Out of the race with one button: a press of X says how, X held ends the race at once, with no card', async () => {
+        const x = one(street, 'Find a fare');
         await s.goal({ kind: 'idle' });
         await s.eval(() => window.__pt.plain(false));
-        const v = await leaveRace(s, start, choose, close);
-        return { phase: v.race.phase };
+        await s.tap(x, 4);
+        const said = await wait(s, wayOut, (w) => w.line, 3);
+        await s.pass(2);
+        const after = await wayOut(s);
+        if (!/Hold X/i.test(said?.line ?? '') || after.phase !== 'racing') throw new StepFailed(said ? `One press of X showed "${said.line}" and left the race at "${after.phase}"` : 'One press of X in a race says nothing', { said, after });
+        await s.quiet('moved', 20);
+        await s.goal({ kind: 'pad', buttons: { [x]: 1 } });
+        const left = await wait(s, wayOut, (w) => w.phase !== 'racing', 6);
+        await s.goal({ kind: 'idle' });
+        if (!left) throw new StepFailed('X was held for 6 s and the race went on');
+        const cards = [];
+        for (let k = 0; k < 10; k++) { const w = await wayOut(s); if (w.card || w.banner) cards.push(w); await s.pass(.3); }
+        if (cards.length) throw new StepFailed('A race that was left shows a card', { cards: cards.slice(0, 2) });
+        const v = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+        return { said: said.line, phase: v.race.phase };
       });
     }
 

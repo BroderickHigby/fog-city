@@ -1,6 +1,7 @@
 // A fare shift from one of the game's starts: Drive, ask for a rider, pull up, drive the rider to the
 // drop-off, get paid, and on to the next one until the shift's card comes (five fares or five minutes).
 // One scenario for each start of the menu: the streets round it are the ones its fares use.
+import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
@@ -20,10 +21,36 @@ const STARTS = {
 };
 
 /**
+ * X on the controller calls a rider. One line on the screen that offers a mission or an activity has this button first, and it goes by
+ * itself after some seconds (waterfront/missions/starts.mjs): who wants a rider drives on and asks then. False: it stands there now.
+ */
+export async function askRider(s) {
+  if (await s.eval(() => ['mission-offer', 'pg-offer'].some((id) => document.getElementById(id)?.getClientRects().length))) return false;
+  await s.tap(HAND.fare, 10);
+  return true;
+}
+/** The results card of the first ten minutes covers the street until the player chooses, and X calls nobody under it: B is "Keep driving". */
+export async function keepDriving(s, seconds = 8) {
+  const card = () => s.eval(() => document.querySelector('.sticky-card')?.dataset.kind ?? null);
+  for (let t = 0; t < seconds && !(await card()); t++) await s.pass(1);
+  if (!(await card())) return false;
+  await s.tap(HAND.close, 8);
+  await s.until('B to close the results card', (v) => !v.sticky?.card, { sim: 8 });
+  return true;
+}
+/** The end of a race: its result card is closed when one is up (a race that was left shows none), and the car is free again. */
+export async function raceOver(s) {
+  await s.until('the race to end', (v) => ['idle', 'result'].includes(v.race.phase), { sim: 20 });
+  if (await s.eval(() => Boolean(document.getElementById('race-back')?.getClientRects().length))) await s.click('#race-back');
+  return s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+}
+/** One press of X, as soon as no offer stands on the screen. */
+export async function askOnce(s) { for (let i = 0; i < 20 && !(await askRider(s)); i++) await s.pass(1); }
+/**
  * A rider is booked (the shift asks by itself after a fare). `ask`: how the player asks for a rider (X on the
  * pad; E by key).
  */
-export function bookFare(s, n, { ask = () => s.tap(2, 10) } = {}) {
+export function bookFare(s, n, { ask = () => askRider(s) } = {}) {
   return s.step(`Fare ${n}: a rider is booked`, async () => {
     const before = s.last?.fare.phase === 'complete' ? s.last.fare.tripId : null;
     const booked = (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before;
