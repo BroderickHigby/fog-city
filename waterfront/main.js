@@ -925,6 +925,7 @@ async function start() {
   const footWorld = walkingWorld(world, footSites);
   let eyeLevel = false;
   const footChase = createChase(camera, footWorld);
+  footChase.rig.fast = false; // (chase.js: on foot the view stays where it was)
   const chase = createChase(camera, world),
     markers = createMarkers(scene, ground, !promenade),
     instruments = createInstruments(route, { world, roads, districts, boundary });
