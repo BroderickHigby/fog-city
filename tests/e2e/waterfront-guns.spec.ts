@@ -22,6 +22,8 @@ async function drive(page: Page, url: string) {
 const guns = (page: Page) => page.evaluate(() => (window as unknown as W).__waterfront.guns.info());
 /** A key takes effect a frame or two later, and one frame of the whole game takes up to 3 s on a machine without a graphics card. */
 const FRAMES = { timeout: 60_000 };
+/** Full health again, while the player has a gun out. */
+const rested = (page: Page) => page.evaluate(() => { const g = (window as unknown as W).__waterfront.guns, i = g.info()!; if (i.on) g.hurt(i.health - 100); });
 const advance = (page: Page, n: number) => page.evaluate((n) => { (window as unknown as W).__waterfront.advance(n); }, n);
 
 test("1 pulls a gun, everyone near turns into a robot and attacks, shots break them, and it ends with people", async ({ page }) => {
@@ -40,9 +42,13 @@ test("1 pulls a gun, everyone near turns into a robot and attacks, shots break t
   await advance(page, 300);
   const risen = (await guns(page))!;
   expect(risen.robots, "the people nearby are robots").toBeGreaterThan(3);
+  // The page's own frames go on between two looks, and robots strike all the while: on a slow machine the player could
+  // lose before the first shot. So each look starts with full health.
+  await rested(page);
   await expect.poll(async () => { await advance(page, 60); return (await guns(page))!.health; }, { message: "they reach the car and strike", timeout: 120_000 }).toBeLessThan(100);
 
   await expect.poll(async () => {
+    await rested(page);
     await page.evaluate(() => { const h = (window as unknown as W).__waterfront; for (let i = 0; i < 6; i++) { h.guns.fire(); h.advance(6); } });
     return (await guns(page))!.broken;
   }, { message: "shots break robots", timeout: 120_000 }).toBeGreaterThan(1);
