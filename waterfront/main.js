@@ -1050,7 +1050,7 @@ async function start() {
       ?? museumFootHeight(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
       ?? pier39.shopFloor(x,z) ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z);
     const floor=footPavement.height(x,z,feetY);
-    const stone=curbTop(x,z) ?? forecourt.height(x,z) ?? curbs.stream.stoneTop(x,z);
+    const stone=curbTop(x,z) ?? forecourt.height(x,z) ?? curbs.stream.stoneTop(x,z) ?? pavement.backTop(x,z);
     const island=streetcars.contact(x,z) || presidio.contact(x,z);
     const harbor=harborGrade.model.deckAt(x,z) || harborGrade.model.lotAt(x,z);
     // A reachable curb stays available beneath an overhead deck.

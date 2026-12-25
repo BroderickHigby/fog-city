@@ -86,14 +86,21 @@ const SIDEWALK = /* glsl */ `
     dirt = 0.42 * ageMid * exp(-across / 0.38) * (0.25 + hgNoise(ageP * 1.7));
     // Spills and damp: a few soft patches a meter or two wide.
     dirt += 0.42 * ageMid * smoothstep(0.48, 0.84, hgNoise(ageP * 0.62 + 9.0)) * (0.55 + 0.45 * hgNoise(ageP * 4.1));
-    // Old gum, trodden flat and black: a few spots a square meter, in groups.
+    // The curb stone: its own pour, with a joint behind it and a rounded, rubbed lip.
+    if (vHgPart > -3.5) {
+      float acrossAA = max(fwidth(across), 0.002);
+      float curb = 1.0 - smoothstep(0.155 - acrossAA, 0.155 + acrossAA, across);
+      hgC.rgb *= 1.0 + curb * (0.10 + 0.10 * hgNoise(vec2(vHgSlab.x * 0.41, 7.0)) - 0.16 * (1.0 - smoothstep(0.0, 0.03, across)));
+      dirt += 0.55 * ageMid * (1.0 - smoothstep(0.004, 0.004 + 1.5 * acrossAA, abs(across - 0.16)));
+    }
+    // Old gum, trodden flat and black: small spots, in groups with clean paving between.
     if (ageNear > 0.0) {
       vec2 cell = floor(ageP * 3.2), at = fract(ageP * 3.2) - 0.5;
       float pick = hgHash(cell + 5.0);
-      vec2 off = (vec2(hgHash(cell + 1.7), hgHash(cell + 8.9)) - 0.5) * 0.7;
-      float r = 0.05 + 0.075 * fract(pick * 57.0), aa = 3.2 * agePx;
+      vec2 off = (vec2(hgHash(cell + 1.7), hgHash(cell + 8.9)) - 0.5) * 0.85;
+      float r = 0.035 + 0.05 * fract(pick * 57.0), aa = 3.2 * agePx;
       float spot = (1.0 - smoothstep(r - aa, r + aa, length(at - off))) * min(1.0, r / aa);
-      dirt += 0.75 * ageNear * spot * step(pick, 0.12 + 0.4 * hgNoise(ageP * 0.23 + 4.0));
+      dirt += 0.5 * ageNear * spot * step(pick, 0.5 * smoothstep(0.45, 0.95, hgNoise(ageP * 0.41 + 4.0)));
     }
   }
   dirt = min(dirt, 0.8);
@@ -161,7 +168,7 @@ export function installSidewalkAge(material) {
     shader.fragmentShader = replaceOnce(shader.fragmentShader, 'hgHeight = hgC.a;', `hgHeight = hgC.a;${surface}`)
       .replace('#include <common>', '#include <common>\nvarying vec2 vCurbZone;');
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:sidewalk-age-v2`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:sidewalk-age-v3`;
 }
 
 /** Age the paved city land of the tiles' ground material. */

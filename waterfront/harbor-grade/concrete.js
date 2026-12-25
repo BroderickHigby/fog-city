@@ -66,9 +66,11 @@ vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
   // Pour mottle (world-scale) and fine aggregate.
   float mottle = hgFbm(local.xz * 0.35) - 0.5;
   float mottle2 = hgFbm(local.xz * 2.1 + 7.0) - 0.5;
-  float grit = (hgNoise(slab * 41.0) - 0.5) * fine + (hgNoise(slab * 97.0 + 3.0) - 0.5) * fine * 0.6;
+  // (turned: along the slab's own axes the noise grid read as woven cloth)
+  vec2 grainP = mat2(0.79, 0.61, -0.61, 0.79) * slab;
+  float grit = (hgNoise(grainP * 41.0) - 0.5) * fine + (hgNoise(grainP.yx * 97.0 + 3.0) - 0.5) * fine * 0.6;
   // Surface pitting: small air voids left in the pour.
-  float pit = smoothstep(0.84, 0.95, hgNoise(slab * 38.0 + 17.0)) * fine;
+  float pit = smoothstep(0.84, 0.95, hgNoise(grainP * 38.0 + 17.0)) * fine;
   tint *= (1.0 + mottle * 0.16 + mottle2 * 0.07 + grit * 0.13) * (1.0 - pit * 0.12);
   h += grit * 0.0009 - pit * 0.0012;
   if (isWall) {
@@ -135,8 +137,8 @@ vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
   float joints = clamp(max(lineA * mix(0.42, 0.62, expansion), lineB * 0.36) + avgJ * 0.7, 0.0, 1.0);
   // Per slab tint: each pour cured a little lighter or darker, warmer or cooler.
   vec2 cell = vec2(floor(a / SA + 0.5), jb);
-  // At the Ferry Building, change pour tone at the cut itself, not halfway across a slab.
-  if (part < -4.5) cell = vec2(kNear - step(a, cut), jb - step(b, jb * SB + wobB));
+  // The tone changes at the cut itself, not halfway across a slab.
+  if (part < 0.5) cell = vec2(kNear - step(a, cut), jb - step(b, jb * SB + wobB));
   float s1 = hgHash(cell + 0.31), s2 = hgHash(cell + 4.7), s3 = hgHash(cell + 8.2);
   vec3 slabTint = vec3(1.0 + (s1 - 0.5) * 0.14) * vec3(1.0 + (s2 - 0.5) * 0.05, 1.0 + (s3 - 0.5) * 0.02, 1.0 - (s2 - 0.5) * 0.05);
   // A few slabs were replaced (paler, smoother) and a few soaked up stains (darker).
@@ -146,7 +148,7 @@ vec4 hgConcrete(vec2 slab, float part, vec3 local, float wet, out float rough){
   float big = hgFbm(local.xz * 0.045 + 3.0) - 0.5, hueVariation = hgFbm(local.xz * 0.07 + 41.0) - 0.5;
   slabTint *= (1.0 + big * 0.32) * vec3(1.0 + hueVariation * 0.08, 1.0, 1.0 - hueVariation * 0.08);
   // Aggregate: dark and pale grains a few millimetres across.
-  float dark = smoothstep(0.8, 0.97, hgNoise(vec2(a, slab.y) * 150.0)) * fine, pale = smoothstep(0.86, 0.98, hgNoise(vec2(a, slab.y) * 120.0 + 9.0)) * fine;
+  float dark = smoothstep(0.8, 0.97, hgNoise(grainP * 150.0)) * fine, pale = smoothstep(0.86, 0.98, hgNoise(grainP * 120.0 + 9.0)) * fine;
   slabTint *= (1.0 - dark * 0.22) * (1.0 + pale * 0.16);
   // Within a slab: a trowel-swirl cloud, cross-broomed grain, water stains and dark spots.
   float cloud = hgFbm(vec2(a, slab.y) * 0.9 + cell * 3.7) - 0.5;
