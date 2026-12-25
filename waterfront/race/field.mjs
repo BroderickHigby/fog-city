@@ -339,11 +339,11 @@ export function fieldChase(leadM, speed, left) {
  */
 export const FIRST_FIELD = Object.freeze({ behind: 12, floor: Object.freeze([.42, .2]), gain: .2, near: 1.05, most: 1.1, mean: Object.freeze([34, 41]), chase: .35, clear: Object.freeze([-1, .8, 1.8]) });
 /** 0 to 1: how much of the spread the player's mean speed (m/s) has closed. */
-export const firstFieldClosed = (mean) => Math.max(0, Math.min(1, (mean - FIRST_FIELD.mean[0]) / (FIRST_FIELD.mean[1] - FIRST_FIELD.mean[0])));
+export const firstFieldClosed = (mean, [from, to] = FIRST_FIELD.mean) => Math.max(0, Math.min(1, (mean - from) / (to - from)));
 /** A rival's own top speed on the opening course (m/s): the scale of its pace. */
 const RIVAL_TOP = DAX_DRIVE.top * FIELD_PACE;
-export function firstFieldPace(rank, leadS, mean = 0) {
-  const F = FIRST_FIELD, floor = F.floor[0] + (F.floor[1] - F.floor[0]) * rank, spread = -F.behind * rank * (1 - firstFieldClosed(mean));
+export function firstFieldPace(rank, leadS, mean = 0, means = FIRST_FIELD.mean) {
+  const F = FIRST_FIELD, floor = F.floor[0] + (F.floor[1] - F.floor[0]) * rank, spread = -F.behind * rank * (1 - firstFieldClosed(mean, means));
   // Where he would settle at the player's mean speed (s ahead of him). Nobody settles just in front of the player, where he would
   // block the road (a beginner on a phone sat behind one for most of a race, 2026-12-24): he waits well ahead or drops in behind.
   const settles = spread + (F.near - mean / RIVAL_TOP) / F.gain, [back, middle, front] = F.clear;
@@ -390,9 +390,10 @@ export function rivalDrive(course, it, { leadM, speed, left, mean = 0, base = 1,
     const slow = tierPace(it.tier, it.d.progress.best - course.start, spread);
     return { pace: bandPace(pace, leadS, left) * slow, chase: fieldChase(leadM, speed, left) * (slow < 1 ? 1 - spread.on : 1) };
   }
-  const chases = !first || it.rank <= FIRST_FIELD.chase + firstFieldClosed(mean);
-  const band = bandPace(pace, leadS, left), closed = first ? firstFieldClosed(mean) : 1;
-  return { pace: first ? pace * firstFieldPace(it.rank, leadS, mean) * (1 - closed) + band * closed : band, chase: chases ? fieldChase(leadM, speed, left) : 0 };
+  const means = course.firstMean ?? FIRST_FIELD.mean; // (a hill course is slower: sticky/opening-starts.mjs)
+  const chases = !first || it.rank <= FIRST_FIELD.chase + firstFieldClosed(mean, means);
+  const band = bandPace(pace, leadS, left), closed = first ? firstFieldClosed(mean, means) : 1;
+  return { pace: first ? pace * firstFieldPace(it.rank, leadS, mean, means) * (1 - closed) + band * closed : band, chase: chases ? fieldChase(leadM, speed, left) : 0 };
 }
 
 /** The purse by finishing position, cents (race plan 2.7 keeps the $1,000 stake against Dax on top of it). */
