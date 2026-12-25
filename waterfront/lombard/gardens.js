@@ -141,7 +141,7 @@ export function createHydrangeas(materials, ground, { shadows = true, leaves: si
     lod.name = 'lombard:hydrangea heads chunk';
     // the LOD stands at the chunk's middle; the instances keep their world places
     lod.position.set(cx / list.length, cy / list.length, cz / list.length);
-    leaves.instanceMatrix.needsUpdate = true; leaves.instanceColor.needsUpdate = true;
+    leaves.instanceMatrix.needsUpdate = true; if (leaves.instanceColor) leaves.instanceColor.needsUpdate = true; // (no leaves at the low quality)
     leaves.computeBoundingSphere();
     // the same heads with fewer faces (they share the places and colours)
     const plain = new T.InstancedMesh(headFar, materials.head, 0);
