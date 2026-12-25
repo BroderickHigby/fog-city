@@ -131,13 +131,24 @@ test('a mission that throws, has nothing to play or never loads ends without pay
 const spot = { id: 'a', spot: 0, x: 0, z: 0 }, there = (o = {}) => ({ dt: 0.1, free: true, foot: false, x: 0, z: 0, speed: 2, spots: [spot], pick: () => null, ...o });
 
 test('driving slowly or walking into the ring starts it, once; racing past does not', () => {
+  // (they come to it, 5 m a step)
+  const drive = (s, from, to, more = {}) => { let o = null; for (let x = from; Math.abs(x - to) > 1e-6; x += Math.sign(to - x) * Math.min(5, Math.abs(to - x))) o = s.step(there({ x, ...more })); return o; };
   const s = createStarts(); let out = null;
-  for (let i = 0; i < 20; i++) out = s.step(there({ speed: 20 })); assert.equal(out.start, null, 'at 45 mph');
+  drive(s, 40, 0, { speed: 20 }); for (let i = 0; i < 20; i++) out = s.step(there({ speed: 20 })); assert.equal(out.start, null, 'at 45 mph');
   s.step(there()); out = s.step(there()); assert.equal(out.start, spot); s.used(spot);
   for (let i = 0; i < 50; i++) assert.equal(s.step(there()).start, null, 'not again before the player has left it');
-  s.step(there({ x: STARTS.rearmM + 1 })); s.step(there()); assert.equal(s.step(there()).start, spot);
-  const f = createStarts(); f.step(there({ foot: true, speed: 0 })); assert.equal(f.step(there({ foot: true, speed: 0 })).start, spot, 'on foot');
-  const b = createStarts(); for (let i = 0; i < 20; i++) assert.equal(b.step(there({ free: false })).start, null, 'something else is on');
+  drive(s, 0, STARTS.rearmM + 1); drive(s, STARTS.rearmM + 1, 0, { speed: 20 }); s.step(there()); assert.equal(s.step(there()).start, spot);
+  const f = createStarts(); drive(f, 30, 5, { foot: true }); f.step(there({ foot: true, speed: 0 })); assert.equal(f.step(there({ foot: true, speed: 0 })).start, spot, 'on foot');
+  const b = createStarts(); drive(b, 40, 10); for (let i = 0; i < 20; i++) assert.equal(b.step(there({ free: false })).start, null, 'something else is on');
+});
+
+test('a jump on the map into a ring does not start its mission: the player leaves it and comes back for that', () => {
+  const s = createStarts(); s.step(there({ x: 900 }));
+  for (let i = 0; i < 100; i++) assert.equal(s.step(there()).start, null, 'put down in it');
+  for (let x = 0; x <= STARTS.rearmM + 5; x += 5) assert.equal(s.step(there({ x })).start, null);
+  let out = null; for (let x = STARTS.rearmM + 3; x > -STARTS.carM; x -= 4) out = s.step(there({ x })).start ?? out;
+  assert.equal(out, spot);
+  const first = createStarts(); for (let i = 0; i < 100; i++) assert.equal(first.step(there()).start, null, 'the game began in it');
 });
 
 test('the radio calls one out to a player who drives about, now and then, and an offer goes by itself', () => {
