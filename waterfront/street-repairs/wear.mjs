@@ -19,8 +19,8 @@ export const worldVarying = (shader, extraVertex = '') => {
     .replace('#include <project_vertex>', `#include <project_vertex>\nvSrWorld = (modelMatrix * vec4(transformed, 1.)).xyz;\nvSrUv = uv;`);
 };
 
-/** SFMTA green. Repair round: '#4b8246' read 89,139,84 in r03 (photo 117,175,100); scaled per channel (not yet pictured). */
-export const LANE_GREEN = '#62a453';
+/** SFMTA green. Repair round: '#4b8246' read 89,139,84 in r03 (photo 117,175,100); scaled per channel. In sun that read 120,171,101 to 153,196,133, against 83,148,108 in a photo of 2015 under thin cloud. */
+export const LANE_GREEN = '#4f9a5a';
 
 /** Green bike paint. uv.x = metres across from the stripe centre (+ toward the kerb), uv.y along; paintHalf.x = half width. */
 export function greenLaneMaterial() {
