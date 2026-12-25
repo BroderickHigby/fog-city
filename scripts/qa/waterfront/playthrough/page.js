@@ -379,6 +379,12 @@ function think(i, w) {
   if (g.kind === 'brake') return { throttle: 0, brake: g.force ?? 1, steer: 0, hold: true };
   if (g.kind === 'walk') return walkInput(i, g);
   if (pt.goals[g.kind]) return pt.goals[g.kind](i, w, bot) ?? { pad: null };
+  // The rider of a booked ride walks up to the door or climbs in where the car stands, also some meters short of the
+  // stop: stand still until they sit, as the line on the screen asks ("Passenger boarding · stay stopped").
+  if (g.stop && i.phase === 'pickup' && ['approaching', 'boarding'].includes(i.passenger?.state) && Math.abs(c.speed) < 1.1) {
+    bot.backing = 0; bot.stuck = createStuck();
+    return { throttle: 0, brake: 1, steer: 0, hold: true, arrived: true, limit: 0, offset: bot.offset, why: 'the rider gets in' };
+  }
   const path = pathFor(i, w);
   if (!path) { bot.error = 'no path for goal ' + g.kind; return { throttle: 0, brake: 1, steer: 0 }; }
   const racing = g.kind === 'race';
