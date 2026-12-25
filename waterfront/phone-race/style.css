@@ -1,5 +1,5 @@
 /* The small phone game: one picture edge to edge, large numbers, and one control for all pedals. Made for landscape. */
-:root { color-scheme: dark; --ink: #fff; --go: #ffb703; --hot: #ff5a1f; --left: max(18px, env(safe-area-inset-left)); --right: max(18px, env(safe-area-inset-right)); --low: max(16px, env(safe-area-inset-bottom)); --gas: 54px; } /* (--gas: the radius of Gas, POD in pedals.mjs) */
+:root { color-scheme: dark; --ink: #fff; --go: #ffb703; --hot: #ff5a1f; --left: max(18px, env(safe-area-inset-left)); --right: max(18px, env(safe-area-inset-right)); --low: max(16px, env(safe-area-inset-bottom)); --top: max(12px, env(safe-area-inset-top)); --gas: 54px; } /* (--gas: the radius of Gas, POD in pedals.mjs) */
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; overflow: hidden; background: #10181b; overscroll-behavior: none; }
 body { position: fixed; inset: 0; color: var(--ink); font: 800 16px/1 -apple-system, system-ui, sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
@@ -14,7 +14,7 @@ section, #loading, #hands, #steer, #top, #count { visibility: hidden; } #turn { 
 
 /* --- the race --- */
 [data-screen="race"] :is(#hands, #steer, #top, #count) { visibility: visible; }
-#top { position: absolute; top: 14px; left: var(--left); right: var(--right); display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; text-shadow: 0 2px 10px #0009; }
+#top { position: absolute; top: calc(var(--top) + 2px); left: var(--left); right: var(--right); display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; text-shadow: 0 2px 10px #0009; }
 #rank, #miles { font-style: italic; font-variant-numeric: tabular-nums; }
 #rank b { font-size: 74px; font-weight: 900; letter-spacing: -.05em; }
 #rank sup { font-size: 26px; margin-left: 6px; vertical-align: 26px; }
@@ -62,12 +62,13 @@ body[data-hand="pad"] :is(#hands, #steer), body[data-hand="keys"] :is(#hands, #s
 h1 { font-size: min(24vh, 11.5vw); font-weight: 900; font-style: italic; letter-spacing: -.055em; text-shadow: 0 4px 24px #0007; margin-left: 10px; }
 #go, #again, #retry { min-width: 210px; padding: 21px 40px; border-radius: 40px; font-size: 27px; font-weight: 900; font-style: italic; background: linear-gradient(160deg, var(--go), var(--hot)); box-shadow: 0 6px 26px #0006; }
 #go { margin-left: 10px; } #go small { display: block; margin-top: 7px; font-size: 16px; font-weight: 700; font-style: normal; }
-#purse { position: absolute; left: calc(var(--left) + 10px); top: 20px; font-size: 27px; font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px #0009; }
+#purse { position: absolute; left: calc(var(--left) + 10px); top: calc(var(--top) + 8px); font-size: 27px; font-variant-numeric: tabular-nums; text-shadow: 0 2px 10px #0009; }
 #end { --place: min(30vh, 150px); display: grid; grid-template: "mine board" auto "go go" auto / auto auto; place-content: center; align-items: center; gap: 24px 64px; background: #0a11149e; }
 #end-mine { grid-area: mine; text-align: center; font-variant-numeric: tabular-nums; } #end-mine p:first-child { font-style: italic; } #end-mine b { font-size: var(--place); font-weight: 900; letter-spacing: -.05em; } #end-mine sup { font-size: calc(var(--place) * .27); vertical-align: calc(var(--place) * .41); margin-left: .3em; }
 #end-won { min-height: 1em; font-size: 36px; font-style: italic; color: #ffb3a1; } #end-purse { margin-top: 8px; font-size: 19px; opacity: .85; } #end-time { margin-top: 12px; font-size: 26px; }
-ol { list-style: none; padding: 0; } #end-board { grid-area: board; min-width: min(300px, 72vw); }
-ol li { display: grid; grid-template-columns: 1.3em 1fr auto; gap: 12px; padding: 8px 14px; border-radius: 12px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; } ol i { font-style: normal; opacity: .6; } ol .me { background: #ffb70338; color: #ffd36b; }
+ol { list-style: none; padding: 0; } #end-times { grid-area: board; min-width: min(300px, 72vw); }
+ol li { display: grid; grid-template-columns: 1.3em 1fr auto; gap: 12px; padding: 8px 14px; border-radius: 12px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; } ol i { font-style: normal; opacity: .6; } ol .me { background: #ffb70338; color: #ffd36b; } ol .none { display: block; opacity: .6; }
+:is(#board, #end-times) h2 { margin: 0 0 10px 14px; font-size: 22px; font-style: italic; } #end-times h2 { font-size: 18px; opacity: .85; }
 #end-go { grid-area: go; display: flex; justify-content: center; gap: 16px; } #end-leave { padding: 0 30px; border-radius: 40px; font-size: 18px; background: #ffffff26; border: 2px solid #ffffff59; }
 #again { position: relative; overflow: hidden; } #again i { position: absolute; inset: 0; background: #ffffff52; transform-origin: 0 50%; transform: scaleX(var(--part, 0)); } #again span { position: relative; }
 #fail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; background: #0a1114b3; text-align: center; font-size: 25px; line-height: 1.3; }
@@ -76,37 +77,39 @@ ol li { display: grid; grid-template-columns: 1.3em 1fr auto; gap: 12px; padding
 #hold p { position: absolute; left: 0; right: 0; bottom: calc(var(--low) + 10px); display: flex; justify-content: center; gap: 18px; pointer-events: none; }
 #hold p button { pointer-events: auto; padding: 18px 28px; border-radius: 30px; font-size: 18px; background: #ffffff26; border: 2px solid #ffffff59; }
 #hold p small { display: block; margin-top: 5px; font-size: 14px; opacity: .8; } #hold p small:empty { display: none; }
-#auto { position: absolute; left: var(--left); top: 14px; display: flex; align-items: center; gap: 14px; padding: 10px 8px 10px 0; font-size: 18px; } #auto i { width: 50px; height: 30px; border-radius: 15px; background: #ffffff40; } #auto i::after { content: ''; display: block; width: 24px; height: 24px; margin: 3px; border-radius: 50%; background: #fff; transition: transform .15s; }
+#auto { position: absolute; left: var(--left); top: calc(var(--top) + 2px); display: flex; align-items: center; gap: 14px; padding: 10px 8px 10px 0; font-size: 18px; } #auto i { width: 50px; height: 30px; border-radius: 15px; background: #ffffff40; } #auto i::after { content: ''; display: block; width: 24px; height: 24px; margin: 3px; border-radius: 50%; background: #fff; transition: transform .15s; }
 #auto[aria-checked="true"] i { background: var(--go); } #auto[aria-checked="true"] i::after { transform: translateX(20px); }
 [data-screen="title"] #hold p { display: none; }
 body.held :is(#hands, #steer, #top, #count, #pause) { visibility: hidden; }
-#pause { position: absolute; top: 12px; right: calc(var(--right) - 6px); width: 44px; height: 44px; opacity: .9; visibility: hidden; } [data-screen="race"] #pause { visibility: visible; }
+#pause { position: absolute; top: var(--top); right: calc(var(--right) - 6px); width: 44px; height: 44px; opacity: .9; visibility: hidden; } [data-screen="race"] #pause { visibility: visible; }
 #pause svg { width: 26px; height: 26px; fill: #fff; filter: drop-shadow(0 1px 4px #0009); }
-#sound { position: absolute; top: 12px; right: calc(var(--right) - 6px); z-index: 1; width: 44px; height: 44px; opacity: .9; visibility: hidden; }
+#sound { position: absolute; top: var(--top); right: calc(var(--right) - 6px); z-index: 1; width: 44px; height: 44px; opacity: .9; visibility: hidden; }
 :is([data-screen="title"], [data-screen="finish"]) #sound, #hold:not([hidden]) ~ #sound { visibility: visible; }
 #sound svg { width: 26px; height: 26px; fill: #fff; stroke: #fff; stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 1px 4px #0009); } #sound .waves { fill: none; } #sound[aria-pressed="false"] .waves { display: none; } #sound[aria-pressed="false"] { opacity: .55; }
 #more { position: absolute; right: var(--right); bottom: var(--low); display: flex; gap: 26px; } #more button { padding: 15px 4px; font-size: 15px; font-weight: 600; opacity: .85; text-shadow: 0 1px 6px #000a; }
 .sheet { position: absolute; inset: 0; z-index: 2; visibility: visible; background: #0a1114f2; font-weight: 500; }
 .sheet[hidden] { display: none; }
 .sheet > div { height: 100%; padding: 26px max(72px, var(--right)) 40px max(28px, var(--left)); overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
-#board > div { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 26px 48px; } #board section { visibility: visible; min-width: min(300px, 80vw); } #board h2 { margin: 0 0 10px 14px; font-size: 22px; font-style: italic; }
+#board > div { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 26px 48px; } #board section { visibility: visible; min-width: min(300px, 80vw); }
 #credits a { color: #ffd08a; } #credits p { font-size: 15px; } #credits p a { display: inline-block; padding: 10px 26px 10px 0; } #credits summary { list-style: none; font-size: 0; } #credits summary::-webkit-details-marker { display: none; }
-.close { position: absolute; top: 12px; right: calc(var(--right) - 6px); width: 52px; height: 52px; font-size: 38px; font-weight: 400; }
+.close { position: absolute; top: var(--top); right: calc(var(--right) - 6px); width: 52px; height: 52px; font-size: 38px; font-weight: 400; }
 [data-screen="load"] #loading, .waits #loading { visibility: visible; }
 #loading { position: absolute; left: 50%; bottom: calc(var(--low) + 18px); width: min(46vw, 460px); height: 8px; margin-left: calc(min(46vw, 460px) / -2); border-radius: 4px; overflow: hidden; background: #ffffff40; }
 #bar { display: block; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s; }
 
 /* An iPad has room for larger numbers and hands. */
-@media (min-width: 600px) and (min-height: 700px) { :root { --gas: 72px; } #stake { font-size: 28px; } #purse { font-size: 36px; } ol li { font-size: 22px; } #end-won { font-size: 46px; } #end-purse { font-size: 24px; } #end-time { font-size: 34px; } #end-board { min-width: 400px; } #rank b { font-size: 104px; } #miles b { font-size: 78px; } #go, #again, #retry { min-width: 280px; padding: 28px 52px; border-radius: 52px; font-size: 36px; } }
+@media (min-width: 600px) and (min-height: 700px) { :root { --gas: 72px; } #stake { font-size: 28px; } #purse { font-size: 36px; } ol li { font-size: 22px; } #end-won { font-size: 46px; } #end-purse { font-size: 24px; } #end-time { font-size: 34px; } #end-times { min-width: 400px; } #end-times h2 { font-size: 24px; } #rank b { font-size: 104px; } #miles b { font-size: 78px; } #go, #again, #retry { min-width: 280px; padding: 28px 52px; border-radius: 52px; font-size: 36px; }
+  #go small { font-size: 21px; } #end-leave { padding: 0 42px; border-radius: 52px; font-size: 25px; } #hold p button { padding: 24px 40px; border-radius: 42px; font-size: 25px; } #hold p small { font-size: 19px; } #auto { font-size: 25px; } #more button { font-size: 20px; } #board h2 { font-size: 28px; }
+  :is(#pause, #sound) { width: 56px; height: 56px; } :is(#pause, #sound) svg { width: 34px; height: 34px; } #miles { margin-right: 66px; } }
 
 /* A phone held upright: the name over the sky and the button under the car; in the race a side of the screen for each thumb. */
 @media (max-aspect-ratio: 7/10) {
   #cover { object-position: 50% 50%; }
-  #title { background: linear-gradient(0deg, #0a1114b3, #0a111400 38%); align-items: center; justify-content: space-between; padding: max(12%, 72px) var(--right) calc(var(--low) + 72px) var(--left); }
+  #title { background: linear-gradient(0deg, #0a1114b3, #0a111400 38%); align-items: center; justify-content: space-between; padding: calc(var(--top) + 60px) var(--right) calc(var(--low) + 72px) var(--left); }
   h1 { font-size: 20vw; margin: 0; } #go { margin: 0; }
   #purse { left: 0; right: 0; text-align: center; } #more { left: 0; right: 0; justify-content: center; }
   #rank b { font-size: 62px; } #rank sup { font-size: 22px; vertical-align: 22px; } #miles b { font-size: 50px; }
-  #way { left: 0; right: 0; top: 84px; max-width: none; }
+  #way { left: 0; right: 0; top: 102px; max-width: none; } /* (below the money) */
   #count { font-size: 52vw; } #end { --place: min(36vw, 200px); grid-template: "mine" auto "board" auto "go" auto / auto; }
 }
 @media (max-aspect-ratio: 7/10) and (max-width: 599px) { :root { --gas: 48px; } #hands { width: 54%; } #steer { width: 46%; } }

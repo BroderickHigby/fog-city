@@ -65,7 +65,7 @@ export function createHud(page = document) {
     board(ways) {
       $('board').firstElementChild.replaceChildren(...ways.map((way) => {
         const box = page.createElement('section'), list = page.createElement('ol');
-        if (way.rows.length) rows(list, way.rows); else list.append(Object.assign(page.createElement('li'), { textContent: 'No race yet' }));
+        if (way.rows.length) rows(list, way.rows); else list.append(Object.assign(page.createElement('li'), { className: 'none', textContent: 'No race yet' }));
         box.append(Object.assign(page.createElement('h2'), { textContent: way.words }), list); return box;
       }));
     },

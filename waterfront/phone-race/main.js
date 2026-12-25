@@ -65,7 +65,7 @@ import { createSound } from './sound.js';
 import { createTour } from './tour.mjs';
 import { createTrace } from './trace.js';
 import { createVisitors } from './visitors.mjs';
-import { PIECE } from './here.mjs';
+import { PIECE, WAYS } from './here.mjs';
 import { covers, pages } from 'virtual:tour'; // (build.mjs: the pages of all pieces and their loading pictures, or none)
 import { drawEveryKind, newPrograms, onePass, steadyShadows, warmUp } from './warm.js';
 
@@ -293,7 +293,7 @@ async function boot() {
     light?.sky.update(dt, camera, clock);
     streetView.setPlace(s); streetView.update(camera, clock, light?.aimShadow(pose)); for (const it of looks) it.update(dt, camera);
     const fresh = crash.take(); if (fresh.dust.length) effects.dust(fresh.dust);
-    effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing, dt, camera }); flying(dt, crash, fresh);
+    effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing && !race.springs.tumble, dt, camera }); flying(dt, crash, fresh);
     renderer.info.reset();
     if (warm) renderer.render(scene, camera);
   }
@@ -364,7 +364,7 @@ async function boot() {
   $('auto').onclick = () => setGas(!gas.auto);
   $('go').onclick = go; $('again').onclick = go; $('end-leave').onclick = () => { if (next.open) home(); };
   $('end').onclick = (e) => { if (e.target.closest('button')) return; next.stay(); hud.next(0); };
-  const sheet = (on) => { if (on) hud.board([[false, 'There'], [true, 'Back']].map(([back, words]) => ({ words, rows: board.rows(back) }))); $('board').hidden = !on; };
+  const sheet = (on) => { if (on) hud.board(WAYS.map((words, i) => ({ words, rows: board.rows(i === 1) }))); $('board').hidden = !on; };
   $('board-open').onclick = () => sheet(true); $('board-close').onclick = () => sheet(false);
   $('sound').onclick = () => { sound.start(); sound.on = !sound.on; $('sound').setAttribute('aria-pressed', String(sound.on)); };
   $('sound').setAttribute('aria-pressed', String(sound.on));

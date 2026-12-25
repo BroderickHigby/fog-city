@@ -6,6 +6,14 @@ The street has a second piece, from the Marina along Crissy Field to the Golden 
 
 The streets, houses, cars, rivals, engine sounds and handling are the full game's own. What is different: all of it loads before the start, only what one can see from the course is there, and the street comes from two packed files.
 
+## How it plays
+
+- **Two thumbs.** The left one steers. The right one has Gas, Brake with Drift, and Boost as one joined control and slides between them without lifting. Brake pressed before a corner slows the car to the corner's speed and slides it round. "Automatic gas" in the pause gives the gas and the brakes to the car.
+- **$1,000 a race.** The race costs $1,000 of game money and the winner gets $2,000 back. Somebody without money races for free. It is never real money.
+- **One race after the other.** The next one begins some seconds after the finish, the other way along the street and with other drivers. A touch stops it, and Menu is always there.
+- **Rivals who fight.** One at a time comes beside the player, leans away as a sign, and slams. Who brakes or boosts away is not hit. An attack never ends the player's race. The levels aim at one win in four races for a new player, and each win makes the next race harder.
+- **Hard crashes.** From 36 mph on a hit throws the car off the road: it rolls over in the air, bangs down, slides and drives on after about two seconds with a weak engine. The dent stays until the race is over. Nobody is ever hurt.
+
 ## Build and look
 
 ```sh
@@ -36,9 +44,13 @@ Each of them was a crash, a stop or a slow picture on a real device first.
 | [main.js](main.js) | The start, the screens and one frame |
 | [race.mjs](race.mjs) | The race without a picture: the player, the rivals, who waits and who fights, the finish. Node runs it in the tests |
 | [gaps.mjs](gaps.mjs), [results.mjs](results.mjs) | Gaps in seconds of a timetable; the ten levels and the best times |
+| [rough.mjs](rough.mjs), [drivers.mjs](drivers.mjs) | Who goes for the player, when and how; who drives in each race, and how quick on the straights |
+| [purse.mjs](purse.mjs), [board.mjs](board.mjs), [next.mjs](next.mjs) | The game money; the board with the best times; the wait for the next race |
+| [crash.mjs](crash.mjs), [dents.js](dents.js), [crash-view.js](crash-view.js) | What a hit does: which part of the car bends, what falls off, sparks, dust and sounds (no picture, Node runs it in the tests); the same drawn, with two more draws |
 | [way-back.mjs](way-back.mjs) | The same street the other way round |
 | [easy-line.mjs](easy-line.mjs), [rails.mjs](rails.mjs), [help.mjs](help.mjs) | The smooth line the cars follow, the soft rails beside it, and the brake help for a thumb |
-| [controls.js](controls.js), [hud.js](hud.js), [buzz.mjs](buzz.mjs) | Touch, keys and controller; what one reads on the screen; the knock in the hand |
+| [pedals.mjs](pedals.mjs), [controls.js](controls.js) | What the joined control does with Gas, Brake, Drift and Boost; touch, keys and controller |
+| [hud.js](hud.js), [buzz.mjs](buzz.mjs) | What one reads on the screen; the knock in the hand |
 | [sound.js](sound.js), [songs.mjs](songs.mjs), [radio-watch.mjs](radio-watch.mjs) | Engine and radio; all songs as one file; a player that stands still is woken |
 | [street.js](street.js), [stretches.mjs](stretches.mjs), [scene.js](scene.js) | The packed street, drawn by pieces; light, shadow and sky |
 | [tour.mjs](tour.mjs), [gate/](gate/) | The way over both pieces. Each piece is a page of its own, because a phone has room for one street: the page gives everything back behind the next one's loading picture. `gate/` has the files of the second piece in the same places as this folder (`gate/looks/people.json` stands in for `looks/people.json`); what is not there is the first one's |
@@ -54,4 +66,4 @@ When the start line looks different, take the loading pictures anew: serve a bui
 
 ## Tests
 
-`pnpm test:waterfront` runs every `*.spec-node.mjs`: whole races with test drivers, the course, the places of all things, the files. [phone-visit.mjs](../../scripts/qa/waterfront/phone-visit.mjs) opens a built race in a browser and drives it.
+`pnpm test:waterfront` runs every `*.spec-node.mjs`: whole races with test drivers, the course, the places of all things, the files. [thumbs.mjs](thumbs.mjs) has test players from new to very good: they show how hard the races are. [phone-visit.mjs](../../scripts/qa/waterfront/phone-visit.mjs) opens a built race in a browser and drives it.
