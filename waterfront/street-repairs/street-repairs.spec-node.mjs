@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { makeCurbs } from '../curbs.mjs';
 import { trimJunctionCurbs } from '../embarcadero/curbs.mjs';
-import { NB_EMBARCADERO, SB_BIKE_LANE, DON_CHEE_POCKET, BIKE_LANE, PIER35_CROSSWALK, RAILS, JEFFERSON_SETTS, ROAD_WEAR } from './sites.mjs';
+import { NB_EMBARCADERO, SB_BIKE_LANE, DON_CHEE_POCKET, BIKE_LANE, PIER35_CROSSWALK, RAILS, JEFFERSON_SETTS, ROAD_WEAR, PIER5_HEDGE, PIER5_TREES } from './sites.mjs';
+import { solidAt } from '../promenade/places.mjs';
 import { edgeFrame, northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs } from './paint.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
@@ -157,4 +158,31 @@ test('street-repairs-2: road wear keeps off the bike lane and the setts; stop li
   const s = F.project(...stop.a).s, bar = F.project(...PIER35_CROSSWALK.at).s;
   assert.ok(bar - s > PIER35_CROSSWALK.length / 2 + ROAD_WEAR.stopGap - 0.01 && bar - s < PIER35_CROSSWALK.length / 2 + 2.5);
   assert.ok(redKerbs(routeCurbs.segments).length > 20);
+});
+
+test('the hedge opposite Pier 5 wears real leaves over a dark core, and sheds them past 60 m', async () => {
+  const { hedgePatches, hedgeSprays, PATCH, LEAF_REACH } = await import('./hedge-leaves.js');
+  const runs = hedgeRuns(pier5Hedge(roads)), patches = hedgePatches(runs, () => 0), length = runs.reduce((n, r) => n + Math.hypot(r.at(-1).x - r[0].x, r.at(-1).z - r[0].z), 0);
+  assert.ok(patches.length * PATCH > length * 0.93 && patches.length * PATCH < length * 1.03, `${patches.length} patches on ${length} m`);
+  const sprays = hedgeSprays(), n = sprays.position.length / 9;
+  assert.ok(n > 300 && n < 520, `${n} triangles in a patch`);
+  // The nearest 60 m each way: what a car beside the hedge ever sees.
+  assert.ok(LEAF_REACH <= 60 && (2 * LEAF_REACH / PATCH) * n < 45000);
+  // Leaves grow out of the hedge on both faces and the top, never into the sidewalk.
+  for (let i = 0; i < sprays.position.length; i += 3) {
+    const [x, y, z] = sprays.position.slice(i, i + 3);
+    assert.ok(Math.abs(z) < PIER5_HEDGE.scale[2] / 2 + 0.3 && y > -0.05 && y < 1.12 && Math.abs(x) < PATCH / 2 + 0.3, `${x} ${y} ${z}`);
+  }
+});
+
+test('a row of trees stands behind the hedge opposite Pier 5, clear of walls and roads', () => {
+  const hedge = pier5Hedge(roads), e = edge('c12554101'), F = edgeFrame(e.points);
+  assert.ok(PIER5_TREES.length >= 14 && new Set(PIER5_TREES.map((t) => t[0])).size === PIER5_TREES.length);
+  for (const [id, x, z, , height, width] of PIER5_TREES) {
+    const behind = F.project(x, z).lateral - (e.widthM / 2 + PIER5_HEDGE.setback);
+    assert.ok(behind > 2.5 && behind < 6, `${id} stands ${behind} m behind`);
+    assert.ok(hedge.some((h) => Math.hypot(h.x - x, h.z - z) < 8), `${id} is beside the hedge`);
+    assert.ok(height >= 7 && height <= 12 && width >= 5 && width <= 9);
+    for (let a = 0; a < 6.28; a += 0.4) assert.ok(!solidAt(world, x + Math.cos(a) * width * 0.4, z + Math.sin(a) * width * 0.4, 0.2), `${id} touches a wall`);
+  }
 });

@@ -8,6 +8,7 @@ import { wearPaint } from '../city-surfaces/road-paint.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs, seeded } from './paint.mjs';
 import { PIER5_HEDGE } from './sites.mjs';
+import { hedgeHeight, hedgeLeaves } from './hedge-leaves.js';
 import { greenLaneMaterial, settsMaterial, decalMaterial, hedgeTexture, LANE_GREEN, NOISE, worldVarying } from './wear.mjs';
 
 const COLORS = {
@@ -140,7 +141,8 @@ export function addStreetRepairs(scene, { world, roads, routeCurbs, camera }) {
   const wear = roadWear(roads);
   if (wear.length) group.add(decalMesh(wear, road, 0.2705));
   const hedge = pier5Hedge(roads), runs = hedgeRuns(hedge);
-  if (runs.length) group.add(hedgeMesh(runs, (x, z) => meshGroundHeight(world, x, z)));
+  const hedgeGround = (x, z) => meshGroundHeight(world, x, z);
+  if (runs.length) group.add(hedgeMesh(runs, hedgeGround), hedgeLeaves(runs, hedgeGround));
   return {
     group,
     info: () => ({ bikeStripes: bike.stripes.length, bikeBlocks: bike.blocks, stencils: bike.polys.length, posts: posts.length,
@@ -181,8 +183,9 @@ function decalMesh(decals, ground, lift) {
 
 /**
  * The hedge opposite Pier 5 as one swept mesh, sized by PIER5_HEDGE (scale[2] wide; top at lift + scale[1],
- * about 2.9 m over the ground, give or take 0.3 m) with an uneven clipped top,
- * rounded shoulders, a lit top, darker base, and gaps for paths (hedgeRuns). Leaf canvas from wear.mjs.
+ * about 2.9 m over the ground, give or take 0.1 m) with a clipped top,
+ * rounded shoulders, a lit top, darker base, and gaps for paths (hedgeRuns). Leaf canvas from wear.mjs; near
+ * the eye the leaves of hedge-leaves.js stand on it.
  */
 function hedgeMesh(runs, ground) {
   const xyz = [], col = [], uv = [], idx = [], rnd = seeded(41), w = PIER5_HEDGE.scale[2] / 2;
@@ -195,13 +198,12 @@ function hedgeMesh(runs, ground) {
       for (let k = 0; k < n; k++) pts.push([a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n]);
     }
     pts.push([run.at(-1).x, run.at(-1).z]);
-    let lump = 0, along = 0;
+    let along = 0;
     const rings = pts.map(([x, z], i) => {
       const [px, pz] = pts[Math.max(0, i - 1)], [qx, qz] = pts[Math.min(pts.length - 1, i + 1)];
       const l = Math.hypot(qx - px, qz - pz) || 1, rx = -(qz - pz) / l, rz = (qx - px) / l;
-      lump = lump * 0.7 + (rnd() - 0.5) * 0.3;
       if (i) along += Math.hypot(x - pts[i - 1][0], z - pts[i - 1][1]);
-      return { x, z, rx, rz, y0: ground(x, z) + 0.05, h: PIER5_HEDGE.lift + PIER5_HEDGE.scale[1] - 0.05 + lump + 0.12 * Math.sin(along * 0.21), along };
+      return { x, z, rx, rz, y0: ground(x, z) + 0.05, h: hedgeHeight(along) - 0.03, along };
     });
     const first = xyz.length / 3, P = profile.length;
     for (const r of rings) {
@@ -210,8 +212,8 @@ function hedgeMesh(runs, ground) {
         const y = k === 0 || k === P - 1 ? r.y0 : r.y0 + r.h + dh;
         const out = off * (k === 0 || k === P - 1 ? 1.06 : 1);
         xyz.push(r.x + r.rx * out, y, r.z + r.rz * out);
-        const t = light * light * (0.92 + 0.16 * rnd()), top = light > 1.1;
-        col.push((top ? 1.05 : 0.95) * t, t, (top ? 0.7 : 0.82) * t);
+        const t = light * light * (0.92 + 0.16 * rnd()) * 0.8;
+        col.push(1.02 * t, 0.94 * t, 0.84 * t);
         if (k) v += Math.hypot(off - profile[k - 1][0], (k === 1 || k === P - 1 ? r.h : 0.1)) ;
         uv.push(r.along / 1.6, v / 1.6);
       });
@@ -233,7 +235,7 @@ function hedgeMesh(runs, ground) {
   g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
   const map = hedgeTexture();
   const mat = new T.MeshStandardMaterial({ name: 'fc:pier5-hedge', map, bumpMap: map, bumpScale: 3, vertexColors: true, roughness: 0.92,
-    metalness: 0, side: T.DoubleSide, emissive: new T.Color('#2c3c20') });
+    metalness: 0, side: T.DoubleSide });
   const mesh = new T.Mesh(g, mat);
   mesh.name = 'Hedge opposite Pier 5'; mesh.castShadow = true; mesh.receiveShadow = true;
   return mesh;

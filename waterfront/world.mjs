@@ -59,6 +59,7 @@ import {registerStreetCrowns} from './street-canopy/inventory.mjs';
 import { createTreeClearance } from './street-canopy/clearance.mjs';
 import { clearStreetTree } from './street-canopy/trunks.mjs';
 import {registerSkyStarTrees} from './pier45/skystar-trees.mjs';
+import { PIER5_TREES } from './street-repairs/sites.mjs';
 import {PIER45_PLAZA_TREES, correctPier45PlazaStreetDetail} from './pier45/plaza-site.mjs';
 import {replaceFranciscanTile} from './pier45/franciscan-site.mjs';
 import {surveyPier41WaterTile} from './pier41/water.mjs';
@@ -409,7 +410,7 @@ function prepareTables({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLa
     return measurements ? [...tree.slice(0, 5), ...measurements] : tree;
   });
   const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
-  for (const park of [pioneerPark, cityParkTrees, coronaTrees]) {
+  for (const park of [pioneerPark, cityParkTrees, coronaTrees, { rows: PIER5_TREES }]) {
     const parkForms = (park.forms ?? ['upright-broadleaf', 'spreading-broadleaf']).map(name => trees.classes.indexOf(name));
     for (const [id, x, z, form, height, width] of park.rows) {
       trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);

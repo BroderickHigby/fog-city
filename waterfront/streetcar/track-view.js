@@ -10,7 +10,8 @@ import {LAYOUT,SPEC} from './layout.mjs';
 import {pathAt} from './alignment.mjs';
 import {spendLists} from '../spent-lists.mjs';
 
-const COLORS={slab:'#80796b',slabSide:'#67655f',groove:'#252422',rail:'#c4c2bb',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#356787',wire:'#222423'};
+// The rail head is steel, no lighter than the paving beside it: a pale one reads as a painted line.
+const COLORS={slab:'#80796b',slabSide:'#67655f',groove:'#252422',rail:'#7f7c76',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#356787',wire:'#222423'};
 const lin=hex=>{const c=new T.Color(hex);return [c.r,c.g,c.b];};
 const RGB=Object.fromEntries(Object.entries(COLORS).map(([k,v])=>[k,lin(v)]));
 /** Linear vertex colours, exported so tests can find the drawn rail heads. */
@@ -133,15 +134,15 @@ export function buildOverheadGeometry(al){
     tube([pole.x,armY+.5,pole.z],[end.x+(pole.x-end.x)*.55,armY,end.z+(pole.z-end.z)*.55],.022,RGB.pole,4);
     for(const d of [LAYOUT.nb,LAYOUT.sb]){
       const h=al.frameWorld(pole.a,d),y=al.railTop(pole.a,d)+P.wire;
-      tube([h.x,armY,h.z],[h.x,y,h.z],.018,RGB.wire,4);
+      tube([h.x,armY,h.z],[h.x,y,h.z],.012,RGB.wire,4);
     }
   }
   for(const track of al.tracks){
-    const path=track.path,n=Math.max(1,Math.ceil(path.length/3));
+    const path=track.path,n=Math.max(1,Math.ceil(path.length/2.5));
     let prev=null;
     for(let i=0;i<=n;i++){
       const q=pathAt(path,path.length*i/n),p=[q.x,al.railTop(q.a,q.d)+P.wire,q.z];
-      if(prev)tube(prev,p,.022,RGB.wire,4);
+      if(prev)tube(prev,p,.012,RGB.wire,3);
       prev=p;
     }
   }
