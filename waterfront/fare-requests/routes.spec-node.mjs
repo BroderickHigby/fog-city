@@ -86,6 +86,7 @@ test('the scenic way on real fares: offered when a sight is a short detour off t
 
 test('crests: the hills offer air, the flats do not', () => {
   const crest = (start, n) => Math.max(...fares(start, n).map(({ route, fare }) => routeFacts(route, fare.pickup.s, fare.drop.s, [], ground).crest));
-  assert.ok(crest('north-beach') >= TUNE.crest, 'North Beach ' + crest('north-beach'));
+  // (a short ride takes fewer blocks, and the streets of North Beach were made smooth: Bernal Heights still throws a car up)
+  assert.ok(crest('district-bernal-heights') >= TUNE.crest, 'Bernal Heights ' + crest('district-bernal-heights'));
   assert.ok(crest('mission', 4) < TUNE.crest, 'the Mission flats ' + crest('mission', 4));
 });
