@@ -10,9 +10,13 @@ export function fareTip({ shift = false, walking = false, touch = false } = {}) 
   return { label, key: walking ? 'car, then E' : 'E' };
 }
 
+/** A rider who waves this near the car can get in: the button says "Pick up rider" (main.js). `hail`: { distance } or null. */
+export const riderNear = (hail) => hail?.distance < 28;
+
 /**
- * No tip: for the race (its pin is on the map, and "Find a fare" stands under the map as the one next step), or on
- * foot in a shift on a touch screen (the shift card has the corner). `race`: the tip is the race's.
+ * No tip: for the race (its pin is on the map, and "Find a fare" stands under the map as the one next step), while a
+ * rider waves beside the car ("Pick up rider" is the next step then, and both together are too many words for the
+ * road), or on foot in a shift on a touch screen (the shift card has the corner). `race`: the tip is the race's.
  */
-export const tipHidden = ({ race = false, shift = false, walking = false, touch = false } = {}) =>
-  race || (touch && shift && walking);
+export const tipHidden = ({ race = false, shift = false, walking = false, touch = false, rider = false } = {}) =>
+  race || (rider && !walking) || (touch && shift && walking);
