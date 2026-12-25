@@ -1698,6 +1698,12 @@ async function start() {
     runRecord.weatherChanged(weather);
     applyWeather();
   }
+  // Robot night borrows the night: no address, no record. He gets his own sky back, unless he has chosen another meanwhile.
+  let ownSky = null;
+  function nightSky(on) {
+    if (on) { if (weather !== 'night') { ownSky = weather; weather = 'night'; applyWeather(); } }
+    else { if (ownSky && weather === 'night') { weather = ownSky; applyWeather(); } ownSky = null; }
+  }
   function cycleWeather() {
     chooseWeather(weatherIds[(weatherIds.indexOf(weather) + 1) % weatherIds.length]);
   }
@@ -1966,6 +1972,9 @@ async function start() {
     playing: () => $('options').hidden && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
     // (a mission, the skateboard and the investor mixer have their own hands: no gun hangs there)
     carry: () => !walking.riding && !document.body.classList.contains('mission-live') && !document.body.classList.contains('mixer-held'),
+    // (Robot night does not come in a mission, at the mixer or with a rider; a mission that begins ends it)
+    mission: () => document.body.classList.contains('mission-live'), waits: () => document.body.classList.contains('mission-live') || document.body.classList.contains('mixer-held') || Boolean(fareTarget(fare)) || lettingRiderOut(),
+    nightSky, wallet: meter, map: () => globalThis.__fogPlayground ?? null,
     standAt: (x, z, heading) => walking.stand(x, z, heading),
     rayGun: () => new GLTFLoader().loadAsync(CITY_ASSET_ROOT + 'models/robot-uprising/raygun.glb'),
     walker: () => walking.player, shown: () => walking.shown ?? walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
@@ -3260,7 +3269,7 @@ async function start() {
       raceTest: (options) => race.test(options),
       // (rockets in races: what they did, and the fire button for a test)
       // (guns and robots: what is going on, the keys, a shot, and where the sight points)
-      guns: Object.freeze({ info: () => gunplay?.info() ?? null, key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part),
+      guns: Object.freeze({ info: () => gunplay?.info() ?? null, key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,
         robots: () => (gunplay ? [...gunplay.test.state.robots.values()].map((r) => ({ id: r.id, x: r.x, y: r.y, z: r.z, phase: r.phase, morph: r.morph, hp: r.hp, lost: r.lost, fire: r.fire })) : []) }),
       rockets: Object.freeze({ info: () => rockets?.info() ?? null, fire: () => rockets?.trigger() }),
       // The tyre contact the car step reads at points [x, z]: ground, tireHeight and its parts (the

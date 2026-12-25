@@ -74,6 +74,12 @@ export function createUprisingSound({ ctx, bus, audible = () => true }) {
     },
     /** A metal foot on the street: louder as it comes. */
     step(m, pan = 0) { const l = Math.max(0, 1 - m / 32) ** 2; if (l < .03 || !ok()) return; const k = .85 + Math.random() * .3; tone({ gain: .26 * l, from: 118 * k, to: 46, attack: .002, release: .07, pan }); burst({ gain: .17 * l, from: 2300 * k, to: 700, q: 2.5, type: 'bandpass', release: .035, pan }); tone({ gain: .045 * l, from: 1500 * k, to: 1430 * k, type: 'triangle', release: .06, pan }); },
+    /** It gets dark: a slow tune of five hollow notes that go down, each with one beside it that is a little off, over a wind that rises. */
+    omen() {
+      if (!ok()) return;
+      burst({ gain: .16, from: 260, to: 900, q: 3, type: 'bandpass', attack: 3.4, release: 2, rate: .6 }); tone({ gain: .20, from: 49, to: 41, attack: 2.4, release: 3.2 });
+      [[440, 0], [415, .62], [349, 1.24], [330, 2.1], [233, 2.96]].forEach(([f, at], i) => { const long = i === 4 ? 2.4 : .9; tone({ gain: .20, from: f, to: f * .985, type: 'triangle', attack: .03, release: long, at }); tone({ gain: .10, from: f * 1.012, to: f * .97, attack: .09, release: long, at }); tone({ gain: .06, from: f * 2.83, to: f * 2.8, attack: .01, release: .4, at }); });
+    },
     /** A wave begins: two low horns, one over the other. */
     wave() { if (ok()) for (const [f, at] of [[92, 0], [69, .42]]) { tone({ gain: .26, from: f, to: f * .97, type: 'sawtooth', attack: .05, release: .75, at }); tone({ gain: .18, from: f * 1.5, to: f * 1.45, type: 'square', attack: .05, release: .6, at }); } },
     /** An attack is coming: three low notes that sink, a heart that beats faster and faster, and a cry of metal that swells until they come. */
