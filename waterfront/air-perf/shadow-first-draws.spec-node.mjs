@@ -53,3 +53,15 @@ test('while the graphics process is behind nothing new goes out, but no caster w
   w.t = SHADOW_WAIT_MS; w.gate.frame();
   assert.ok(w.draw(caster(), m, 'a'));
 });
+
+test('after a long stop all are over the limit together, and still one goes out in a frame', () => {
+  const w = world(), list = Array.from({ length: 13 }, (_, i) => [caster(), { side: 0 }, i]);
+  w.behind = true;
+  for (const [o, m, key] of list) w.draw(o, m, key);
+  w.t = SHADOW_WAIT_MS + 1;
+  for (let f = 1; f <= 13; f++) {
+    w.gate.frame();
+    for (const [o, m, key] of list) w.draw(o, m, key);
+    assert.equal(w.programs, f);
+  }
+});

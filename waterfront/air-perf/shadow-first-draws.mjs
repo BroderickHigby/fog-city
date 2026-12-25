@@ -5,7 +5,8 @@
 // and the page stopped for them. Here a caster that may need a new program waits while the graphics process is behind
 // (first-draw-pace.mjs), and after one new program the others wait for the next frame. Its shadow comes a few frames late.
 
-/** A caster is not left out for longer than this: then it is drawn whatever it costs. */
+/** A caster is not left out for longer than this because the graphics process is behind. Still one a frame: after a long stop
+ * all that wait are over the limit together, and thirteen came in one frame (his start on Bay Street, 2.1 s). */
 export const SHADOW_WAIT_MS = 2000;
 
 /** What decides, with the material, which program three takes for a caster. */
@@ -33,11 +34,9 @@ export function createShadowGate({ programs, behind, note, now = () => performan
     /** For one that knows() denies. */
     draw(object, material, go) {
       const kind = casterKind(object, material), kinds = known.get(material);
-      if (here > 0 || behind()) {
-        const first = since.get(material);
-        if (first === undefined) since.set(material, now());
-        if (first === undefined || now() - first < waitMs) { stats.held++; return false; }
-      }
+      const hold = here > 0 || behind(), first = since.get(material);
+      if (hold && first === undefined) since.set(material, now());
+      if (here > 0 || (hold && (first === undefined || now() - first < waitMs))) { stats.held++; return false; }
       const before = programs();
       go();
       if (programs() > before) { here++; stats.made++; note(); }
