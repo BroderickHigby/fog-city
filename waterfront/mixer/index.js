@@ -23,11 +23,12 @@
 //
 // Nothing runs while the player is far: the views load when the camera first comes within LOAD_M; the guests appear
 // when the player is on foot within SPAWN_M of the bar and go when they are DROP_M away with no run on.
-// A run ends without a word when the player lets it go (the × on the card, the key X, the controller's X), walks off (past
+// A run ends without a word when the player lets it go (the × on the card, the key X, the controller's X held down), walks off (past
 // their cab), gets into another car, or a race, a Playground run or card, the menu, photo mode or a fare shift's result
 // card starts. Any other end pays its line ('mixer:<serial>') and emits the 'mixer' event { id, title, escaped, cornered,
 // seconds, cents, xp } and spotted, unseen, clean, how, clock, weather, first: career/ gives the XP from it.
 import { money } from '../loops/ui.js';
+import { holdToStop } from '../loops/hold-stop.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { BAR, PARK, PROPS, TENT } from './place.mjs';
 import { CAB_MAX_M, STEP_TICKS, TICKS_PER_S, clockText } from './rules.mjs';
@@ -188,7 +189,7 @@ export function attachMixer(ctx) {
     judge(endRun(party, how));
     return true;
   }
-  /** The player lets go of the run: the ×, the key X, the controller's X. */
+  /** The player lets go of the run: the ×, the key X, the controller's X held down. */
   const leave = () => finish('left');
 
   /** (what happens in a run shows on the card and in the crowd; only its end is told) */
@@ -210,10 +211,14 @@ export function attachMixer(ctx) {
   function onKey(e) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || typing(e)) return;
     const key = String(e.key).toLowerCase();
-    if ((key === 'y' || key === 'z') && padCard({ a: true }) || (key === 'x' && !has('gun-out') && padCard({ x: true }))) e.preventDefault();
+    if (key === 'y' || key === 'z' ? take() : key === 'x' && !has('gun-out') && letGo()) e.preventDefault();
   }
-  /** The controller (loops/index.js): A takes the offer that the player sees, X ends the run. */
-  const padCard = ({ a = false, x = false } = {}) => (a ? ctx.hud?.onScreen?.(card.node) !== false && act() : x && !ctx.state?.().hold && leave());
+  /** One press takes the offer that the player sees, and one lets go of the run. */
+  const take = () => ctx.hud?.onScreen?.(card.node) !== false && act();
+  const letGo = () => !ctx.state?.().hold && Boolean(leave());
+  /** The controller (loops/index.js): X takes the offer, and held down it lets go of the run (loops/hold.mjs). */
+  const inRun = () => party?.phase === 'run' && !ctx.state?.().hold;
+  const padCard = ({ x = false } = {}) => x && (take() || (inRun() && holdToStop(letGo, inRun)));
   /** (capture phase, before the game sees a key) Keeps count of the walking keys held; takes only those, only while cornered. */
   function onWalkKey(e) {
     const k = String(e.key ?? '').toLowerCase();

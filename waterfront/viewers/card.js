@@ -94,7 +94,7 @@ export function createCard({ act = () => {} } = {}) {
       set('short', v.place + ' \u00b7 25\u00a2', shortText);
       set('score', '', text(score));
       set('clock', '', text(clock));
-      set('btn', withName('Look', 'Y', 'A'), text(btn));
+      set('btn', withName('Look', 'Y', 'X'), text(btn));
       set('label', 'Look through the viewer, 25 cents', (t) => btn.setAttribute('aria-label', t));
       set('bar', 0, () => { bar.style.transform = 'scaleX(0)'; });
     } else if (v.state === 'look') {

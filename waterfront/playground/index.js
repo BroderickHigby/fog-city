@@ -47,6 +47,7 @@ import { createHop, HOP_CSS } from './hop.js';
 import { nextTurn, wayLine } from './way-line.mjs';
 import { createFareArrows } from '../fare-arrows.mjs';
 import { cardPadAction } from './pad.mjs';
+import { holdToStop } from '../loops/hold-stop.js';
 import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
@@ -266,7 +267,7 @@ export function attachPlayground(ctx) {
   }
   /** While it stands: the key of what the player holds, and the second line while the car does. */
   function keepOffer(g) {
-    put(line.key, withName('Play', 'Y', 'A'));
+    put(line.key, withName('Play', 'Y', 'X'));
     const rolls = speedOf(g) > STANDS;
     if (line.goal.hidden !== rolls) line.goal.hidden = rolls;
   }
@@ -721,7 +722,7 @@ export function attachPlayground(ctx) {
     padCard(press = {}) {
       const what = current && cardPadAction(phase, press);
       if (!what || (phase === 'intro' && !offered())) return false;
-      if (what === 'start') begin(current.id); else if (what === 'leave') quit(); else finishResult();
+      if (what === 'start') begin(current.id); else if (what === 'leave') { const on = current; holdToStop(quit, () => current === on && (phase === 'count' || phase === 'run')); } else finishResult();
       return true;
     },
     // (tests and pictures)

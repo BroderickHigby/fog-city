@@ -111,10 +111,25 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       const frames = () => page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done)); return (window as unknown as W).__fogPlayground.phase(); });
       expect(await frames()).toBe("free");
       for (const id of ["#pg-run", ".pg-card", "#pg-offer"]) expect(await seen(page, id), id).toBeNull();
-      // The other ways out: the key X, the controller's X, and driving away.
+      // The other ways out: the key X, the controller's X held down, and driving away.
       const start = async () => { await page.evaluate(() => { const w = window as unknown as W; w.__fogPlayground.start(w.__stand.first); }); await phase(page, "run"); expect(await frames()).toBe("run"); };
       await start(); await page.keyboard.press("x"); await phase(page, "free");
-      await start(); expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.padCard({ x: true }))).toBe(true); await phase(page, "free");
+      // (one short press on the controller is a habit, it takes a rider: it says what to do, and the run goes on)
+      const pad = (ms: number) => page.evaluate(async (ms) => {
+        const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 2, touched: i === 2, value: Number(i === 2) }));
+        navigator.getGamepads = () => [{ connected: true, axes: [0, 0, 0, 0], buttons } as unknown as Gamepad];
+        const taken = (window as unknown as W).__fogPlayground.padCard({ x: true });
+        await new Promise((done) => setTimeout(done, ms));
+        buttons[2] = { pressed: false, touched: false, value: 0 };
+        return taken;
+      }, ms);
+      await start(); expect(await pad(150)).toBe(true); expect(await frames()).toBe("run");
+      const hold = (await seen(page, "#hold-stop"))!;
+      expect(hold.text).toBe("Hold X to stop");
+      expect(hold.left >= 0 && hold.right <= width && hold.bottom <= height).toBe(true);
+      expect(await pad(1_500)).toBe(true); await phase(page, "free");
+      expect(await seen(page, "#hold-stop")).toBeNull();
+      await page.evaluate(() => { delete (navigator as { getGamepads?: unknown }).getGamepads; });
       await start(); await page.evaluate(() => { (window as unknown as W).__stand.car.x += 300; });
       expect(await frames(), "a detour").toBe("run");
       await page.evaluate(() => { (window as unknown as W).__stand.car.x += 300; });

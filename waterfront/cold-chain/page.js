@@ -18,7 +18,7 @@ export function createPage(src) {
     return item(r.title, { small: 'up to ' + money(src.best(id)), line: best ?? r.offer, tone: src.tone(id), done: s.delivered > 0, action: wayBtn(() => src.go(id), { where: r.pickup.name }) });
   }
   function render(host) {
-    const t = src.record.totals(), key = nameOf('Y', 'A');
+    const t = src.record.totals(), key = nameOf('Y', 'X');
     host.append(el('div', null,
       t.delivered ? null : el('p', { class: 'lp-say', text: 'Get the cargo there at the right temperature.' }),
       el('div', { class: 'lp-list' }, src.ids.map(card)),

@@ -65,7 +65,7 @@
 //             rolling   at the wheel, and the car rolls: cards and notes have one line (quiet.mjs createRolling)
 //             onFoot, menu, intro, hold (true: nothing new on the HUD now: also while the map is open, and in the quiet) }
 //   info()     for tests and pictures; summary() rows for the Career panel: [{ id, label, value, of?, detail? }]
-//   padCard    new presses on the controller: A takes the module's offer that is on the screen (hud.onScreen), X ends what the
+//   padCard    new presses on the controller: X takes the module's offer that is on the screen (hud.onScreen) and ends what the
 //              player took up. True when it was the module's (main.js menuPad: the game does nothing else with it then)
 //   sections   the module's own pages in the Career panel: [{ id, title, order?, badge?(), render(host) }].
 //              render(host) fills the empty host element each time the page is shown and may return a function

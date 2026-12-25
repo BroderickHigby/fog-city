@@ -25,7 +25,7 @@
 // A run starts at its pickup: stopped in the cab within REACH_M of the sign, the card's button, the key Y (Z does it too) or
 // the controller's A. The waypoint goes to the drop. Stopped at the drop for DROP_HOLD_S: delivered. A run ends unpaid when
 // the cargo is ruined, and the card says so. The player ends it at any time, with nothing said and nothing to pay: the × on
-// the card, the key X, the controller's X, another goal on the city map (or none), a race, a mission or a Playground run,
+// the card, the key X, the controller's X held down, another goal on the city map (or none), a race, a mission or a Playground run,
 // or LEAVE_S out of the cab. While the city map, a menu or photo mode is open the cargo and the clock wait. A run never
 // starts in a race, a Playground run or card, a fare (a rider on board), a shift or its result card, a menu or photo mode,
 // or on autopilot.
@@ -33,6 +33,7 @@
 // repeat, share, why, day (the San Francisco calendar day, days since 1970), price (dough) or utilization (bricks)):
 // career/ gives the XP from it.
 import { TONES, money } from '../loops/ui.js';
+import { holdToStop } from '../loops/hold-stop.js';
 import { DEFAULT_WEATHER, climate, createBreeze, districtAt, toF, DISTRICT_AIR } from './climate.mjs';
 import { CARGO, isGood, settlesAt, trendArrow, weatherLift, zoneOf } from './thermal.mjs';
 import {
@@ -270,7 +271,7 @@ export function attachColdChain(ctx) {
     if (st.hold || run || !offer) return false;
     return Boolean(begin(offer));
   }
-  /** The player lets go of the run: the ×, the key X, the controller's X. */
+  /** The player lets go of the run: the ×, the key X, the controller's X held down. */
   const leave = () => Boolean(run && finish(false, 'left'));
   /** Is the offer on the screen, and not behind another card? One press takes what the player sees. */
   const offered = () => Boolean(offer) && ctx.hud?.onScreen?.(card.node) !== false;
@@ -283,11 +284,12 @@ export function attachColdChain(ctx) {
     if (key === 'y' ? offered() && act() : key === 'z' && act()) e.preventDefault();
   }
   globalThis.addEventListener?.('keydown', onKey);
-  /** The controller (loops/index.js): A takes the offer, X ends the run. (With a rider booked or on board X is theirs, as it always is.) */
-  function padCard({ a = false, x = false } = {}) {
-    const st = ctx.state?.() ?? {};
-    if (a) return offered() && act();
-    return x && Boolean(st.driving) && !st.hold && !st.fare && !st.shift && leave();
+  /** The controller (loops/index.js): X takes the offer, and held down it ends the run (loops/hold.mjs). (With a rider booked or on
+   *  board X is theirs, as it always is.) */
+  function padCard({ x = false } = {}) {
+    const st = ctx.state?.() ?? {}, on = run;
+    if (!x) return false;
+    return (offered() && act()) || (Boolean(on && st.driving) && !st.hold && !st.fare && !st.shift && holdToStop(leave, () => run === on));
   }
 
   // ---------------------------------------------------------------- the views
@@ -466,7 +468,7 @@ export function attachColdChain(ctx) {
       const r = RUNS[offer];
       view.state = 'offer'; view.tone = TONE[offer]; view.zone = TONE[offer];
       view.line = r.card; view.meta = 'up to ' + money(bestNow(offer));
-      view.button = withName(r.button, 'Y', 'A');
+      view.button = withName(r.button, 'Y', 'X');
       view.label = r.button + ', start the ' + r.title;
       card.frame(view);
     } else card.frame(null);

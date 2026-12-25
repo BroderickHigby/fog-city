@@ -106,7 +106,7 @@ export function createCard({ act = () => {}, leave = () => {} } = {}) {
     set('clock', offer ? 'up to ' + money(PAY_MOST) : run ? clockText(v.left) : v.state === 'over' ? (v.paid ? '+' + money(v.cents) : 'No pay') : '', text(clock));
     set('late', run && v.left < LATE_S, (l) => clock.classList.toggle('late', l));
     set('dots', run ? dotsText(v.cornersLeft) : '', writeDots);
-    set('btn', offer ? withName('Start', 'Y', 'A') : '', text(btn));
+    set('btn', offer ? withName('Start', 'Y', 'X') : '', text(btn));
     set('bar', p ? Math.round(p.share * 40) / 40 : 0, (q) => { bar.style.transform = 'scaleX(' + q + ')'; });
     if (p) set('say', '\u201c' + p.line + '\u201d', text(holdLine));
   }
