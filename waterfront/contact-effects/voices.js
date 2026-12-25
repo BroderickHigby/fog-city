@@ -230,7 +230,12 @@ export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2, sam
       },
     };
     // Kerbs and landings, or a crash into a car, wall, streetcar or post (crash-sounds.mjs).
-    const plan = samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;
+    // Reserve the metal slam for actual hard touchdowns. A kerb never selects it.
+    const direct = event.kind === 'cone' || event.kind === 'splash' ||
+      (event.kind === 'landing' && event.level >= .6);
+    const plan = direct && samples?.has(event.kind)
+      ? { layers: [{ clip: event.kind, gain: event.gain ?? event.level, rate: 1.06 - .12 * event.level, delay: 0 }], synth: .12 }
+      : samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;
     const ready = plan && plan.layers.every((l) => samples.get(l.clip));
     if (plan) strikes++;
     if (ready) {

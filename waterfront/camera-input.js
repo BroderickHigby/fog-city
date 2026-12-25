@@ -26,9 +26,13 @@ export function createCameraInput(canvas, enabled) {
   function clear() { drag=null; held=0; yaw=0; pitch=0; lookBack=false; }
   addEventListener('blur', clear);
   return {
+    /** Set by whoever aims with the mouse and the stick (robot-uprising/): its look, or null for the player's own. */
+    aim: null,
     clear,
     setRear(pressed) { lookBack=pressed; },
     sample(dt, pad) {
+      const aimed = this.aim?.();
+      if (aimed) { drag = null; held = 0; yaw = pitch = 0; return lookBack ? { ...aimed, yaw: Math.PI } : aimed; }
       const axis = i => {
         const v = pad?.axes[i] ?? 0;
         return Math.abs(v)>.16 ? Math.sign(v)*(Math.abs(v)-.16)/.84 : 0;
