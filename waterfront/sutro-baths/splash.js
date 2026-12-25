@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { daylight } from './daylight.js';
 
-const LEVEL = -.34, LASTS = 6.5, WIDE = 4.5, DROPS = 340;
+const LEVEL = -.34, LASTS = 6.5, WIDE = 4.5, DROPS = 560;
 
 const LIGHT = /* glsl */ `
 uniform vec3 sunLight, skyLight;
@@ -19,16 +19,16 @@ uniform float age, force, height;
 varying float show;
 void main() {
   float t = age - fling.w;
-  vec3 v = fling.xyz * sqrt(force);
+  vec3 v = fling.xyz * pow(force, .35);
   // Spray is slowed by the air, the finer the more.
   float drag = size > .1 ? 2.6 : .5;
   float run = (1. - exp(-drag * max(0., t))) / drag;
   vec3 at = position * force + vec3(v.x * run, v.y * run - 4.4 * t * t, v.z * run);
   show = t > 0. && at.y > -.03 ? 1. : 0.;
-  if (size > .1) show *= .22 * exp(-2.2 * t);
+  if (size > .1) show *= min(.3, .16 * force) * exp(-2. * t);
   vec4 mvPosition = modelViewMatrix * vec4(at, 1.);
   gl_Position = projectionMatrix * mvPosition;
-  gl_PointSize = show > 0. ? clamp(size * (size > .1 ? 1. + 2. * t : 1.) * height * projectionMatrix[1][1] / max(.1, -mvPosition.z), 1., 180.) : 0.;
+  gl_PointSize = show > 0. ? clamp(size * sqrt(force) * (size > .1 ? 1. + 2. * t : 1.) * height * projectionMatrix[1][1] / max(.1, -mvPosition.z), 1., 220.) : 0.;
   #include <logdepthbuf_vertex>
   #include <fog_vertex>
 }`;
@@ -105,7 +105,7 @@ export function addSplash(root, low) {
     const out = jet ? .5 * b : .9 + 1.3 * b, up = mist ? 2.5 + 2 * c : jet ? 2.6 + 3.2 * c : 1.7 + 2.3 * c * (1 - .4 * b), r = jet ? .10 : .30;
     at.push(r * Math.cos(a), 0, r * Math.sin(a));
     fling.push(out * Math.cos(a), up, out * Math.sin(a), jet ? .12 + .10 * b : .07 * c);
-    sizes.push(mist ? .22 + .2 * b : .012 + .030 * roll(i, 4) ** 2);
+    sizes.push(mist ? .22 + .2 * b : .009 + .022 * roll(i, 4) ** 2);
   }
   const drops = new T.BufferGeometry();
   drops.setAttribute('position', new T.Float32BufferAttribute(at, 3));

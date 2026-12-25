@@ -232,6 +232,6 @@ export function splash(seconds, dims) {
     f = flight(n, dims(((n % TEAM) + TEAM) % TEAM));
     if (seconds >= f.start + f.air) break;
   }
-  const size = { flop: 2, cannonball: 1.8 }[f.kind] ?? 1.1;
+  const size = { flop: 3.2, cannonball: 2.2 }[f.kind] ?? 1.1;
   return { n, kind: f.kind, age: seconds - f.start - f.air, x: TX + board.x, z: f.z + .15, size: size * (levelOf(n) ? 1.1 : .95) };
 }
