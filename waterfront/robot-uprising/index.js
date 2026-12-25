@@ -322,7 +322,7 @@ export function createGunplay(o) {
     const playing = o.playing(), w = o.walker();
     nightTick(dt, playing);
     if ((gun || state.on) && !state.beaten && !o.allowed(true)) stow(true);
-    if (stepDefeat(defeat, dt)) back();
+    if (stepDefeat(defeat, dt)) back(); else if (defeat.t > DEFEAT.dark) hud.dark();
     if (gun && Boolean(w) !== onFoot) { onFoot = Boolean(w); pointer.set(w ? w.heading : 0, 0); if (w) startBlend(); else aim.idle = 9; }
     for (const c of cells.values()) c.step(dt);
     { const at = gun?.cell ? cells.get(gun.id).at : null; if (at !== null && !changing) { charge = 0; voice()?.reload(gun.reload); } changing = at !== null; }

@@ -40,12 +40,13 @@ const CSS = `
 /* The robots have won: one big word, that comes down and is flattened on the screen; then the picture goes dark and he is back. */
 #gun-beaten { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 #gun-beaten b { padding: .16em .5em .1em; background: #ff8a2a; color: #18110c; font: 900 clamp(48px, 11vw, 168px)/.9 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif; letter-spacing: -.02em; transform-origin: 50% 100%; animation: gun-flat .62s cubic-bezier(.3, 0, .3, 1) both; }
-#gun-beaten::after { content: ''; position: absolute; inset: 0; background: #000; opacity: 0; animation: gun-dark .42s ease-in 2.55s forwards; }
+#gun-beaten::after { content: ''; position: absolute; inset: 0; background: #000; opacity: 0; }
+#gun-beaten.dark::after { animation: gun-dark .4s ease-in forwards; }
 #gun-beaten.back b { display: none; } #gun-beaten.back::after { animation: gun-light .45s ease-out both; }
 #gun-beaten[hidden] { display: none; }
 @keyframes gun-flat { 0% { opacity: 0; transform: rotate(-3deg) translateY(-60vh) scale(.8, 2.1); } 45% { opacity: 1; transform: rotate(-3deg) scale(.86, 1.7); } 62% { transform: rotate(-3deg) scale(1.16, .5); } 100% { transform: rotate(-3deg) scale(1.06, .74); } }
 @keyframes gun-dark { to { opacity: 1; } } @keyframes gun-light { from { opacity: 1; } to { opacity: 0; } }
-body.gun-beaten #hud > :not(#gun-beaten) { visibility: hidden; }
+body.gun-beaten #hud > :not(#gun-beaten) { visibility: hidden; opacity: 0; }
 #gun-over small { display: block; font-size: 14px; font-weight: 600; color: #f0c493; letter-spacing: 0; }
 /* (the loops' cards on the left begin under this line) */
 @media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 62px; } }
@@ -131,6 +132,8 @@ export function createGunHud(hud) {
     filled() { fullFor = .7; },
     /** The robots have won: the word; and he is back. */
     beaten(word) { beaten.className = ''; beaten.querySelector('b').textContent = word; beaten.hidden = false; beatenFor = 0; doc.body.classList.add('gun-beaten'); },
+    /** The picture goes dark, just before he is back. */
+    dark() { if (!beaten.className) beaten.className = 'dark'; },
     back() { if (beaten.hidden) return; beaten.className = 'back'; beatenFor = .6; doc.body.classList.remove('gun-beaten'); },
     clearOver() { over.hidden = true; overFor = 0; },
     dispose() { for (const c of ['robots-out', 'gun-calls', 'gun-beaten']) doc.body.classList.toggle(c, false); for (const n of [box, sight, alarm, hurt, over, said, counts, big, beaten]) n.remove(); },
