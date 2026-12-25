@@ -48,7 +48,7 @@ export const gunLook = (s) => s.eval(() => {
   return { t: +(i.simTick / 60).toFixed(2), eye: i.camera, onFoot: Boolean(i.onFoot), y: i.onFoot?.y ?? i.car.y, speed: +i.car.speed.toFixed(2), car: { x: i.car.x, z: i.car.z, heading: i.car.heading }, cents: i.earnings.cents, race: i.race.phase,
     gun: g?.gun ?? null, there: Boolean(g), offered: Boolean(g?.offered), low: Boolean(g?.low), aim: g ? { yaw: g.aim.yaw, pitch: g.aim.pitch } : null, robots: g?.robots ?? 0, broken: g?.broken ?? 0, health: g?.health ?? null, best: g?.best ?? 0,
     shots: g?.shots ?? 0, hits: g?.hits ?? 0, tracers: g?.effects?.tracers ?? 0, burning: all.filter((r) => r.fire > .05 && r.phase !== 'down').length || (g?.effects?.burning ?? 0), target: g?.target ?? null, nearest: live[0] ?? null, near: live.slice(0, 12), ready: live.length,
-    kind: g?.kind ?? null, drum: g?.cell ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', falls: g?.falls ?? 0, fallen: (g?.fall ?? null) !== null, count: shown('gun-count'),
+    kind: g?.kind ?? null, drum: g?.cell ?? null, reloading: (g?.reload ?? null) !== null, raised: g?.zoom ?? null, resets: i.resetHint?.padResets ?? 0, wave: g?.wave ?? 0, pause: g?.phase === 'rest', beaten: g?.beaten ?? null, word: shown('gun-beaten'), paid: g?.pay?.cents ?? 0, owed: g?.pay?.owed ?? 0, fromCar: i.onFoot ? +Math.hypot(i.onFoot.x - i.car.x, i.onFoot.z - i.car.z).toFixed(1) : 0, count: shown('gun-count'),
     hint: shown('gun-hint'), box: document.querySelector('#gun-box:not([hidden]) kbd.on')?.dataset.gun ?? null, over: shown('gun-over') };
 });
 /** The game goes on by one picture (a tenth of a second) and stands still again. */

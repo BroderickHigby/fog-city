@@ -268,7 +268,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       lastLookSweep=time;
     }
     if(pas?.visible)consider(pas);
-    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||(b.w.fall?.points?1:0)-(a.w.fall?.points?1:0)||reachOf(a)-reachOf(b)||a.w.id-b.w.id);
+    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||reachOf(a)-reachOf(b)||a.w.id-b.w.id);
     lastPeople=list;
     humans.begin(dt,nearCap);runners.begin(dt,nearCap);shadows.begin();bags.begin();
     nearNow.clear();
@@ -289,7 +289,6 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
-        const falling=w.fall?.points??null;fallers.get(rigId)?.restore();
         if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,w.robot?.away?-speed:speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y+(w.sunk??0),z,w.heading,.62,.5);
           if(!w.jog&&w!==pas){

@@ -1620,6 +1620,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     },
     // (the caption, for the story's voices)
     showLine, hideLine, lineUp,
+    /** The player's NOS, for its sound: nos() above (nos-sound.mjs). bursts and empties only count up. */
     /** Call fn({ tick, dt, phase }) on each fixed step of the race, after the rivals have moved. Returns the way to stop. */
     onTick(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /**
