@@ -7,6 +7,11 @@
 "start":{"s":60,"x":74.623,"z":142.794,"y":3.194,"heading":-0.706},
 "finish":{"s":4868.343363303296,"x":-3558.816,"z":-1084.793,"y":4.631,"heading":-0.8981,"left":5.7,"right":5.7},
 "raceMetres":4808.343363303296,
+"back":340,
+"backStart":4365,
+"straight":[
+[1800,1874]
+],
 "gates":[460,1160,1860,2560,3260,3960,4660],
 "sights":[
 {"s":209,"name":"Ferry Building","line":"Clock tower on the right"},
