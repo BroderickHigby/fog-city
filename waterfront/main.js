@@ -2647,11 +2647,11 @@ async function start() {
       const stickY = pad?.axes[1] ?? 0;
       const jog = jogOut > 0 && !walking.riding ? jogOut : 0;
       jogOut = Math.max(0, jogOut - DT);
+      // (the stride out of a moving car runs on for a moment, unless the player walks already)
+      if (jog && !forward && !stickY && !touchDriving) walking.step({ steer: 0, throttle: 1, brake: 0, actions: 0 }, car, walking.player.speed / 3.5 * Math.min(1, .97 + jog * .03));
       // (a loop can hold the walker still: cornered by a guest at the mixer. The keys it takes itself; the stick and
       // the touch pad give no walk meanwhile. loops/index.js holding())
-      if (globalThis.__fogLoops?.holding?.() === true) walking.step({steer:0, throttle:0, brake:0, actions:0}, car);
-      // (the stride out of a moving car runs on for a moment, unless the player walks already)
-      else if (jog && !forward && !stickY && !touchDriving) walking.step({ steer: 0, throttle: 1, brake: 0, actions: 0 }, car, walking.player.speed / 3.5 * Math.min(1, .97 + jog * .03));
+      else if (globalThis.__fogLoops?.holding?.() === true) walking.step({steer:0, throttle:0, brake:0, actions:0}, car);
       else walking.step(touchDriving ? touch.walkInput() : {
         steer: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')) || manual.steer,
         throttle: forward || (Math.abs(stickY) > .14 ? -stickY : 0),
