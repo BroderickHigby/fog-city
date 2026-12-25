@@ -9,11 +9,11 @@ r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.toneMapping = 
 const s = new T.Scene(), cam = new T.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 400); s.background = new T.Color('#9fc0dc');
 s.add(new T.HemisphereLight('#cfe3f5', '#6b6256', 1.7)); const sun = new T.DirectionalLight('#fff0d8', 3.2); sun.position.set(8, 14, 9); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14 }); s.add(sun);
 const road = new T.Mesh(new T.PlaneGeometry(80, 80), new T.MeshStandardMaterial({ color: '#55575a', roughness: 0.95 })); road.rotation.x = -Math.PI / 2; road.receiveShadow = true; s.add(road);
-const spot = { id: 'lab', kind, x: 0, z: 0, dx: 0, dz: -1, side: 1, width: 11.4, h: Number(q.get('h') ?? 0.37) }, at = sides(spot)[0], it = createTroupe(spot, { at }), stage = createStage(s), hit = q.has('hit');
+const spot = { id: 'lab', kind, x: 0, z: 0, dx: 0, dz: -1, side: 1, width: 11.4, h: Number(q.get('h') ?? 0.37) }, at = sides(spot)[0], it = createTroupe(spot, { at }), stage = await createStage(s), hit = q.has('hit');
 for (const i of it.items) stage.take(i);
 const car = { x: at, y: 0, z: 30, heading: 0, speed: hit ? 15 : 0, mine: true };
 for (let t = 0; t < Number(q.get('t') ?? 1); t += 1 / 60) { car.z -= car.speed / 60; it.step(1 / 60, hit || q.has('car') ? [car] : []); }
-for (const i of it.items) stage.put(i);
+for (const i of it.items) stage.put(i, Number(q.get('far') ?? 0));
 const v = (q.get('cam') ?? '0,1.6,5').split(',').map(Number), l = (q.get('look') ?? '0,0.8,0').split(',').map(Number);
 cam.position.set(at + v[0], v[1], v[2]); cam.lookAt(at + l[0], l[1], l[2]); r.render(s, cam); requestAnimationFrame(() => { r.render(s, cam); window.done = true; });
 </script>
