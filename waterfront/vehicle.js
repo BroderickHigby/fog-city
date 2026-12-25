@@ -77,7 +77,7 @@ export const SPORTS_RIDES = {
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
     shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
     // The road's light on the parts near it, which the scene's lights do not carry: without it the tail under the bumper is one black mass.
-    lift: { carbon: 5, tyre: 6, underbody: 2 },
+    lift: { carbon: 5, tyre: 6, underbody: 2, rim: 2.4 }, // (rim: gunmetal spokes as in the target picture, not a black disc in shade)
     dayTail: 1.5, // (the light bar across the back is lit by day too)
     // Only the clear coat mirrors the sky, and the high sky weakly: with the paint under it as a second mirror, a
     // milky white lay over the whole car and the deep orange looked pink. `street`: see car-finish/street-shine.js.
