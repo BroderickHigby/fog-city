@@ -75,9 +75,10 @@ export interface TireContact {
    * `full` m/s and falling with speed above it; `top`, `kickdownTop`: where it ends, m/s; `brake`: m/s^2 more on the foot
    * brake, and `brakeRise` more again for each m/s over 12; `follow`: the rear wheels follow the front ones (rearPivot); `grip`: a multiple of the turn's grip, and
    * `gripRise` more again for each m/s over 16; `slide`: one of the sideways hold behind it, `turnIn`: one of how fast
-   * the wheel and the body answer (both 1 when left out). Absent: as before, bit for bit.
+   * the wheel and the body answer (both 1 when left out); `brakeTurn`: the brake turns the car in: the share of side grip and
+   * lock that a full foot brake adds at full lock, where it used to take grip away (0 when left out). Absent: as before, bit for bit.
    */
-  quick?: { pull: number; full: number; top: number; kickdownTop: number; brake: number; grip: number; gripRise?: number; slide?: number; turnIn?: number; brakeRise?: number; follow?: boolean };
+  quick?: { pull: number; full: number; top: number; kickdownTop: number; brake: number; grip: number; gripRise?: number; slide?: number; turnIn?: number; brakeRise?: number; brakeTurn?: number; follow?: boolean };
   /** Keep the waterfront taxi in contact with the drivable surface over crests. */
   followRoad?: boolean;
   /**
@@ -173,11 +174,15 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
         const pull = quick.pull * load * Math.min(1, quick.full / Math.max(quick.full, v)) * input.throttle * (1 - .5 * Math.abs(input.steer));
         const drag = REFERENCE_DRIVE.rolling + REFERENCE_DRIVE.drag * v * v;
         next = Math.max(next, Math.min(top, v + (pull - drag) * H));
-      } else if (contact!.serviceBrake && next > 0 && foot > 0) {
+      } else if (next > 0 && foot > 0) {
+        // (the drift button on a straight road is a brake as strong as the pedal; it used to be the old one, half as strong)
         next = Math.max(0, next - (quick.brake + (quick.brakeRise ?? 0) * Math.max(0, v - 12)) * load * foot * Math.min(1, v / 3) * (1 - .4 * Math.abs(input.steer)) * H);
       }
     }
-    const available=Math.sqrt(Math.max(0,tireLimit*tireLimit-tireAcceleration*tireAcceleration));
+    // The arcade brake turn: brake and steer together turn the car in harder than steering alone.
+    const footBrake = quick?.brakeTurn && !handbrake && forward > 0 ? Math.min(1, Math.max(pedal, forward * input.throttle < 0 ? Math.abs(input.throttle) : 0)) : 0;
+    const turnsIn = footBrake * Math.abs(input.steer);
+    const available=Math.max(turnsIn > 0 ? tireLimit * turnsIn : 0, Math.sqrt(Math.max(0,tireLimit*tireLimit-tireAcceleration*tireAcceleration)));
     let lateralGrip=available*(.55+.45*grip),steeringGrip=lateralGrip;
     if(drift && !(contact?.serviceBrake && input.brake>0) && (!arcade || handbrake)) {
       // v24 (Slop's handbrake/steeringGrip): braking against travel, faded in from a crawl, slides
@@ -198,13 +203,13 @@ export function stepReferenceDriving(c: Readonly<CarState>, input: Readonly<SimI
     // followed by a long sideways slide. Reserve force to catch existing sideslip.
     // On road tyres the turn itself gets less of it (ARCADE_CORNER): with all of it the cab held 1.27 g at
     // 40 mph. The rest still catches a slide.
-    const turnGrip = (quick?.grip ?? 1) + (quick?.gripRise ?? 0) * Math.max(0, Math.abs(next) - 16);
+    const turnGrip = ((quick?.grip ?? 1) + (quick?.gripRise ?? 0) * Math.max(0, Math.abs(next) - 16)) * (1 + (quick?.brakeTurn ?? 0) * turnsIn);
     const roadSpeed = Math.min(1, Math.abs(next)/24), turnSpeed = Math.min(1, Math.abs(next)/ARCADE_CORNER.full);
     // At parking-to-street speeds reverse steering can swing the nose briskly.
     const reverseTurn = arcade && next < 0 ? Math.min(1, -next/4) : 0;
     const slideGain = arcade ? 1 + .90*roadSpeed + .72*reverseTurn : 1;
     const cornerGain = roadTyres ? (1 + ARCADE_CORNER.gain*turnSpeed)*turnGrip + .72*reverseTurn : slideGain;
-    if (arcade) lateralGrip *= slideGain * (quick?.slide ?? 1);
+    if (arcade) lateralGrip *= slideGain * (quick?.slide ?? 1) * (1 + (quick?.brakeTurn ?? 0) * turnsIn);
     const turn=REFERENCE_DRIVE.wheelbase*REFERENCE_DRIVE.cornering*cornerGain;
     const lock=datan(turn/Math.max(next*next,turn/dtan(REFERENCE_DRIVE.steerLock)));
     steer+=(input.steer*(lock + .13*reverseTurn)-steer)*STEER_RESPONSE*(arcade ? 1.85*turnIn : 1);

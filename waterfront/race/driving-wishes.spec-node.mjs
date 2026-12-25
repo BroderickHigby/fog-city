@@ -1,6 +1,7 @@
 // The owner's wishes for the driving (his play of 2026-12-24) as pass or fail tests, from the task board:
 // "Sharp turning, strong brakes, real drift" and "Higher top speed and eight boost bottles that work".
 // Fun goes before realism here: these numbers are over a real car's on purpose (docs/physics-eval.md has the real ones).
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CAR } from '../../src/sim/car.ts';
@@ -67,15 +68,49 @@ test('the turning is the same in a race and out of it: less than 2 percent apart
   }
 });
 
-test('100 mph to a stop in 170 feet or less, and the car still steers while it brakes', () => {
-  for (const setup of ['street', 'race']) {
-    const rig = createRig({ setup, car: startAt(mph(100)) });
-    while (rig.car.speed > .2) rig.step({ brake: 1 });
-    const feet = -rig.car.z * FT, turn = createRig({ setup, car: startAt(mph(100)) });
-    for (let i = 0; i < HZ; i++) turn.step({ brake: 1, steer: 1 });
-    assert.ok(feet <= 170, `${setup}: ${feet.toFixed(0)} ft`);
-    assert.ok(degrees(turn.car.heading) > 20, `${setup}: turned ${degrees(turn.car.heading).toFixed(0)} degrees in the first second`);
+/** The three brakes: the pedal (S and the left trigger in a race), the throttle against the travel (the same two outside one), and the drift button on a straight road. */
+const BRAKES = [['street', 'pedal', { brake: 1 }], ['street', 'S or left trigger', { throttle: -1 }], ['street', 'Space or right bumper', { brake: 1, handbrake: true }], ['race', 'S or left trigger', { brake: 1 }]];
+test('over-braked on purpose: 100 mph to a stop in 115 feet or less and 60 mph in 50, with every brake', () => {
+  for (const [setup, name, input] of BRAKES) for (const [v, most] of [[100, 115], [60, 50]]) {
+    const rig = createRig({ setup, car: startAt(mph(v)) });
+    while (rig.car.speed > .2) rig.step(input);
+    const feet = -rig.car.z * FT;
+    assert.ok(feet <= most && Math.abs(rig.car.x) < .5, `${setup}, ${name}, ${v} mph: ${feet.toFixed(0)} ft, ${rig.car.x.toFixed(1)} m aside`);
   }
+});
+
+/** How far the car's path has turned (degrees) after `seconds` of full lock, and its speed then (mph). */
+function turned(setup, v, input, seconds = 1) {
+  const rig = createRig({ setup, car: startAt(mph(v)) });
+  let last = rig.car, way = 0, course = 0;
+  for (let i = 0; i < seconds * HZ; i++) {
+    const c = rig.step({ steer: 1, ...(typeof input === 'function' ? input(rig.car) : input) });
+    const now = Math.atan2(c.x - last.x, -(c.z - last.z));
+    way += Math.atan2(Math.sin(now - course), Math.cos(now - course)); course = now; last = c;
+  }
+  return { path: degrees(way), nose: degrees(rig.car.heading), speed: speedOf(rig.car) * MPH };
+}
+const holding = (v) => (c) => ({ throttle: speedOf(c) < mph(v) ? 1 : 0 });
+test('the car turns quickly at any speed, in a race and out of it: the live game of 2026-12-25 turned 12 degrees in a second at 70 mph with a fare', () => {
+  for (const setup of ['street', 'race']) for (const [v, least] of [[20, 95], [40, 65], [70, 42], [100, 30]]) {
+    const { path } = turned(setup, v, holding(v));
+    assert.ok(path >= least, `${setup}, ${v} mph: ${path.toFixed(0)} degrees in a second`);
+  }
+});
+test('brake and steer turn the car in harder than steering alone, and it slows at the same time', () => {
+  for (const [setup, name, input] of [BRAKES[1], BRAKES[3]]) for (const v of [40, 70, 100]) {
+    const plain = turned(setup, v, holding(v)), hard = turned(setup, v, input), where = `${setup}, ${name}, ${v} mph`;
+    assert.ok(hard.path >= 1.3 * plain.path, `${where}: ${hard.path.toFixed(0)} degrees on the brake, ${plain.path.toFixed(0)} without it`);
+    assert.ok(hard.speed <= v - 25, `${where}: still ${hard.speed.toFixed(0)} mph`);
+    // (the nose and the path go round together: no slide straight on)
+    assert.ok(Math.abs(hard.nose - hard.path) < 30, `${where}: nose ${hard.nose.toFixed(0)}, path ${hard.path.toFixed(0)}`);
+  }
+});
+test('a passenger changes nothing in how the car drives: the tire limits of the game do not know the fare', () => {
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  const call = /const limits = carLimits\(([\s\S]*?)\);\n/.exec(main)?.[1];
+  assert.ok(call, 'main.js calls carLimits');
+  assert.doesNotMatch(call, /fare|rider|passenger|aboard|meter/i);
 });
 
 /** Full lock and the drift button: how far each axle slides sideways (m), and the largest slip angle (degrees). */

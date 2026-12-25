@@ -48,8 +48,10 @@ export const QUICK_RACE = Object.freeze({ power: 5.6, drive: 16.4, driveUse: .35
  * `grip`: it steers as in a race. The opening race comes first and the fare after it, and the fare's old street grip
  * (0.77 g at 60 mph against 1.75 g, half the turn in twice the time) felt like a broken car (owner, 2026-12-24: "the
  * left-right turning is not great ... like it was when I first started driving").
+ * `brake`, `brakeRise`, `brakeTurn`: over-braked on purpose, and the brake turns the car in (owner, 2026-12-25: "it's better to
+ * overbrake it so it's easier to play", "if I hit the brake, I should be able to turn quickly"): 100 mph to a stop in about 100 ft.
  */
-export const QUICK_ROAD = Object.freeze({ pull: 17, full: 38, top: 67, kickdownTop: 67, brake: 6, brakeRise: .32, grip: 3.1, gripRise: .012, slide: 2.2, turnIn: 1.9, follow: true });
+export const QUICK_ROAD = Object.freeze({ pull: 17, full: 38, top: 67, kickdownTop: 67, brake: 17, brakeRise: .42, brakeTurn: 1, grip: 3.1, gripRise: .012, slide: 2.2, turnIn: 1.9, follow: true });
 /** With a NOS burst outside a race (street-nos.mjs), up to 179 mph: [the burst, its first hard push]. */
 export const QUICK_NOS = Object.freeze([
   Object.freeze({ ...QUICK_ROAD, pull: 24, full: 66, top: 80, kickdownTop: 80 }),
@@ -68,8 +70,10 @@ export const RACE_TUNES = Object.freeze({
  * left faster ... it doesn't need to be as realistic"): about 3 g at road speed, where a real tire holds 1 g and the race
  * tunes 1.75 g, and it answers in two thirds of the time. QUICK_ROAD gives the same turn outside a race.
  * It brakes harder too, the more so at speed (the same day: "I'm going 100 miles per hour ... it should brake a little bit faster").
+ * `stop`, `brakeTurn`: the race's side of the same wish of 2026-12-25 (QUICK_ROAD above). `brake` stays the measure of the
+ * friction ellipse, so a turn without the brake is as it was.
  */
-export const SHARP = Object.freeze({ brake: 23, trail: .7, lateral: 29.3, turnCap: 34, maxYaw: 2.2, steer: 4.6, yaw: 5.4, yawAccel: 26, tire: 8, driftIn: 1.9, driftPivot: 1.35 });
+export const SHARP = Object.freeze({ brake: 23, stop: 36, brakeTurn: .8, trail: .7, lateral: 29.3, turnCap: 34, maxYaw: 2.2, steer: 4.6, yaw: 5.4, yawAccel: 26, tire: 8, driftIn: 1.9, driftPivot: 1.35 });
 export const PLAYER_TUNES = Object.freeze(Object.fromEntries(Object.entries(RACE_TUNES).map(([key, tune]) => [key, Object.freeze({ ...tune, ...SHARP })])));
 /** The race test driver (autopilot.mjs) in that car: he trusts two thirds of its grip. */
 export const PLAYER_DRIVE = Object.freeze({ lateral: 20, turn: 1.7 });
