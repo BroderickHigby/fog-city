@@ -35,6 +35,8 @@ export function dividedMiddles(edges) {
     };
   };
 }
+/** Shopping streets that the map calls residential, and that have a yellow line in the middle all the same. */
+const LINED=new Set(['Valencia St','Clement St','Haight St','Irving St','24th St','Polk St','Union St','Chestnut St','Balboa St','Noriega St','Taraval St']);
 /** `mouths`: how far from its two ends the street's stripes keep clear of the junction boxes. */
 function paintStreet(buffer, road, street, length, ground, mouths = [0, 0], middle = null) {
   function stripe(start, end, offset, halfWidth, color) {
@@ -141,7 +143,7 @@ export function createNeighborhoodMarkings(scene,route,roads,ground,junctions = 
   const routed=new Set(route.streets.map(street=>street.id));
   const size=250, cells=new Map(), active=new Map(), material=paintMaterial(), middles=dividedMiddles(roads.edges);
   for (const edge of roads.edges) {
-    if (routed.has(edge.id) || !(['arterial','collector'].includes(edge.kind) || edge.name==='The Embarcadero') || !edge.points.length) continue;
+    if (routed.has(edge.id) || !(['arterial','collector'].includes(edge.kind) || edge.name==='The Embarcadero' || (!edge.oneway && LINED.has(edge.name))) || !edge.points.length) continue;
     const [x,z]=edge.points[Math.floor(edge.points.length/2)];
     const key=Math.floor(x/size)+','+Math.floor(z/size);
     if (!cells.has(key)) cells.set(key,[]);

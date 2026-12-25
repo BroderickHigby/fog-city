@@ -45,3 +45,13 @@ test('two one-way carriageways side by side have one double yellow line between 
   for (const z of lines) assert.ok(Math.abs(Math.abs(z - 6.5) - 0.16) < 0.01, `a line at ${z}`);
   assert.equal(yellow(22).length, 0, 'an island lies between them');
 });
+
+test('Valencia Street has its yellow line although the map calls it residential; a quiet street has none', () => {
+  const lines = (name) => {
+    const scene = new T.Scene();
+    createNeighborhoodMarkings(scene, { streets: [] }, { edges: [{ ...roads.edges[0], kind: 'residential', name }] }, () => 0)({ x: 0, z: 50 });
+    return scene.children.length;
+  };
+  assert.equal(lines('Valencia St'), 1);
+  assert.equal(lines('Liberty St'), 0);
+});
