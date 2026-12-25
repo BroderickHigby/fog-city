@@ -1556,10 +1556,6 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
     left: var(--pad-left); right: auto; top: calc(var(--pad-top) + var(--map-height) + 112px);
   }
 
-  body:has(#trip-meter:not([hidden])):has(#sticky-finish-note) #pg-open {
-    top: calc(var(--pad-top) + var(--map-height) + 59px);
-  }
-
   /* Without a booking, Find a fare can fill the map's bottom row. Playground
      takes the empty meter slot. Defer suggestions while the reward or Bay FM is up. */
   body:has(#sticky-finish-note, #caption-toggle:not([hidden]), #notice:not([hidden], .fare-receipt), #trip-meter:not([hidden])) #sticky-next { display: none; }
@@ -1620,6 +1616,10 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 @media (pointer: coarse) and (max-height: 340px), (pointer: coarse) and (max-width: 509px) and (max-height: 620px) {
   #hud:has(#race-card:not([hidden], .result)) #lively-caption { visibility: hidden; }
 }
+/* (and with the arrow to the destination above it, a message waits too) */
+@media (pointer: coarse) and (max-height: 400px), (pointer: coarse) and (max-width: 509px) and (max-height: 620px) {
+  #hud:has(#race-card:not([hidden], .result)):has(#sticky-arrow:not([hidden])) #notice { visibility: hidden; }
+}
 @media (pointer: coarse) and (max-height: 340px) {
   #hud:has(#race-card:not([hidden], .result)) #notice { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
@@ -1652,7 +1652,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   color: var(--ink); background: rgb(15 26 29 / .94); border: 1px solid var(--gold); border-radius: 24px;
   font: 650 14px/1.25 system-ui, sans-serif;
 }
-#hud-messages:has(#sticky-arrow:not([hidden])) #notice.park-drop { display: none; }
+#hud:has(#sticky-arrow:not([hidden]), #lively-caption:not(:empty)) #notice.park-drop { display: none; }
 #ride-stack { display: contents; }
 #ride-stack:has(#sticky-take:not([hidden]), #lively-caption:not(:empty)) {
   position: absolute; inset: 0;

@@ -670,7 +670,8 @@ test("free drive, the Marina reward and pickup directions stay clear of the phon
   const take = page.getByRole("button", { name: "Take the wheel" });
   await expect(line).toHaveRole("status");
   await expect(line).toContainText("First time in San Francisco! The scenic way, please. Slowly.");
-  await expect(arrow).toContainText("Fort Point");
+  // (the game drives, Ride along: nobody has to find the way, so no arrow)
+  await expect(arrow).toBeHidden();
   await expect(page.locator("#notice")).toBeHidden();
   await expect(page.locator("#trip-meter")).toHaveClass(/lively-glow/);
   await checkLayout(line, take);
@@ -883,7 +884,9 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
       expect.soft(on, `${width} × ${height}: ${id} lies on these buttons`).toEqual([]);
       await piece.evaluate(el => el.remove());
     }
-    // The end of a fare: the tip, then the stars, then "Next fare" in the tip's place.
+    // The end of a fare: the tip, then the stars, then "Next fare" in the tip's place. The arrow went with the rider.
+    const pointing = (on: boolean) => page.evaluate((on) => { document.getElementById("sticky-arrow")!.hidden = !on; }, on);
+    await pointing(false);
     const before = await words("Fare paid · $14.59 of $18.59", "My grandma takes corners better. She walks.");
     await signs.evaluateAll(all => { for (const el of all) el.classList.add("on"); });
     for (const [first, second] of [["tip", "rating"], ["next", "rating"], ["rating", "tip"]]) {
@@ -895,6 +898,7 @@ test("a fare shift's box, Dax's challenge and the end of a fare lie on no touch 
     }
     await signs.evaluateAll(all => { for (const el of all) el.classList.remove("on"); });
     await words(...before);
+    await pointing(true);
   }
 });
 
