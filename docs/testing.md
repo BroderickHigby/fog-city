@@ -215,19 +215,20 @@ sets its own (`it(name, fn, 60_000)`).
 |---|---|---|
 | `waterfront-floor.spec.ts` | Renders an unobstructed plane through Waterfront’s half-resolution ambient occlusion pass. To catch horizontal shadow bands, the darkest of 100 sampled rows must average above 245 out of 255 in the occlusion mask. | Chromium |
 | `waterfront-touch-layout.spec.ts` | Checks the shipped Waterfront HUD at phone sizes in both orientations, including simulated display cutouts. Verifies that menus, steering, pedals and vehicle actions are reachable, checks touch target sizes, spacing and map clearance, that a phone player can close the list of races without a race, and that the result of a race stands above the sticks. | Chromium |
-| `waterfront-loops-cards.spec.ts` | Opens the shipped Waterfront page with the real game loops (`waterfront/loops`) and a stand-in for the 3D game, on a computer, a phone held sideways and a phone held upright. Checks that one card shows at a time, in the order of `loops/front.mjs`; that every page of the Career panel stays under 110 words, fits its panel and names no key on a phone; that the card of a happening or a lost item far away makes its offer for a few seconds, goes, and is back when the player takes it or comes near; that each thing is told once: on its card, or in a note while the card can not show; that the menu opens above them; and that on seven phone sizes, with the notch and the home line of an iPhone, no card and no note leaves the safe part of the screen, stands on the game's own buttons or cuts its words off. | Chromium |
-| `waterfront-playground.spec.ts` | Opens the shipped Waterfront page with the real Playground (`waterfront/playground`) on the real city's streets and a stand-in for the 3D game (`waterfront-playground.scene.js`), on a computer, a phone held sideways and a phone held upright. Checks that a challenge's cards and its run box are short and, on a phone, big enough for a finger; that a press on Stop ends the run; that the city map opens with few words and still lists every challenge; that a place picked on the map or in its list shows its buttons at once; and that on seven phone sizes, with the notch and the home line of an iPhone, no part of a challenge leaves the safe part of the screen or stands on the game's own buttons. | Chromium |
+| `waterfront-loops-cards.spec.ts` | Opens the shipped Waterfront page with the real game loops (`waterfront/loops`) and a stand-in for the 3D game, on a computer, a phone held sideways and a phone held upright. Checks that one card shows at a time, in the order of `loops/front.mjs`; that every page of the Career panel stays under 110 words, fits its panel and names no key on a phone; that the card of a happening or a lost item far away makes its offer for a few seconds, goes, and is back when the player takes it or comes near; that each thing is told once: on its card, or in a note while the card can not show; that the menu opens above them; that the cards of the deliveries and the mixer are one short line; and that on seven phone sizes, with the notch and the home line of an iPhone, no card, no note and no guest's pitch leaves the safe part of the screen, stands on the game's own buttons or cuts its words off. | Chromium |
+| `waterfront-playground.spec.ts` | Opens the shipped Waterfront page with the real Playground (`waterfront/playground`) on the real city's streets and a stand-in for the 3D game (`waterfront-playground.scene.js`), on a computer, a phone held sideways and a phone held upright. Checks that a challenge's cards and its run box are short and, on a phone, big enough for a finger; that a press on Stop ends the run; that the city map opens with few words and still lists every challenge; that a place picked on the map or in its list shows its buttons at once, one big one and two equal smaller ones; that each of the three works from a booked pickup, a ride, a race, a walk and a challenge; that M, L and a press on the small map open it, and that a point set there becomes the player's goal and ends a booked pickup; and that on seven phone sizes, with the notch and the home line of an iPhone, no part of a challenge leaves the safe part of the screen or stands on the game's own buttons. | Chromium |
 | `waterfront-turn-sideways.spec.ts` | Opens Waterfront as an iPhone held upright and checks that the “Turn your phone sideways” screen covers the game, goes away when the phone turns, and comes back when it turns upright again. “Play upright” closes it, also after a reload of the same tab. With `?portrait=1` (the upright touch tests), on an iPad and on a computer the screen never shows. | Chromium |
 | `waterfront-touch-fare.spec.ts` | Leaves and re-enters the taxi in the Marina. Checks that the first fare button appears after the driver door closes and that a single tap starts the fare. | Chromium |
 | `waterfront-junctions.spec.ts` | Places the Waterfront cab beside five junctions across the city and runs the game for about a minute at each. Fails if a kerb or parked car sits within 6 m of a junction node or more than 2 m inside another road's carriageway, or if a traffic car stands on a junction for 10 s without a signal, stop sign, person or the player holding it. | Chromium |
 | `waterfront-fare.spec.ts` | Plays one whole taxi fare in the shipped Waterfront game: books it from the menu, puts the cab at the booked pickup (`window.__waterfront.placeCar`), waits for the rider to board, puts it at the drop-off. Checks the quote against the booked route, and that the fare is paid into the wallet under the booking's id as one ride, once. | Chromium |
 | `waterfront-race.spec.ts` | Plays two whole races in the shipped Waterfront game. The race's test driver wins Ferry Building to Marina Boulevard from the grid to the line: the $1,000 stake and the purse for the place are paid, one line each. Then the taxi is left on the grid of the Fisherman's Wharf sprint: last place, the stake is taken once, no purse. Checks the banner, the result card and the wallet after each. | Chromium |
-| `waterfront-guns.spec.ts` | Starts the Waterfront drive with a real key press of 1: the hint at the top left gives way to the gun box, people nearby turn into robots and come for the car, shots break some, and with no health left "They got you" shows, the gun goes away and every person is back. A second test gives the page a controller: the hint says Y, and Y pulls the gun. A third opens `?guns=0`: no hint and no gun. | Chromium |
+| `flame-shots.spec.ts` | Draws the shots and the fire of the guns alone, without the game, by day and at night, and measures them: the ray gun's rounds are separate blue streaks with a white core and clear air between them, a robot that is hit is wrapped in moving orange flames, the robots' own shots are ragged flames and no two stills are the same, light falls on the road, and few draws. | Chromium |
+| `waterfront-guns.spec.ts` | Starts the Waterfront drive with a real key press of 3: the gun box comes and the hint says how to put the ray gun away, people nearby turn into robots and come for the car, shots break some, and with no health left "They got you" shows, the gun goes away, every person is back and the hint is gone from the road. A second test gives the page a controller: the hint says Y, and Y pulls the gun. A third opens `?guns=0`: no hint and no gun. | Chromium |
 | `waterfront-rockets.spec.ts` | Starts a Waterfront race with rockets on and sets off a rocket blast beside one rival through the `__waterfront.rockets` hook. The rival must be released to the physics engine, settle off the race as a wreck ("out"), and all cars of the field must still be placed. The race runs on Race Dax's course. A second test runs the opening race (Ferry Building to Marina Boulevard), which has no rockets: the fire key launches nothing, the physics engine is not fetched and the Rocket button stays hidden. A third test opens a race with `?rockets=0`: the physics engine is never fetched, `rockets.info()` is null and the Rocket touch button stays hidden. | Chromium |
 | `waterfront-ride-along.spec.ts` | Ride Along's own driver takes its first fare from the Marina start in the shipped Waterfront game, the sim run by `window.__waterfront.advance`. Checks that it meets no parked car (the stops are booked clear of the kerb cars, `waterfront/fare-kerb.mjs`) and nobody on foot, that no kerb car standing within 120 m of the cab is taken away or hidden during the ride, and that a ride with nothing hit is inside its deadline and pays the quote into the wallet. A run in which the cab meets moving traffic is noted on the test and not held to the quote. | Chromium |
 | `waterfront-first-race.spec.ts` | Opens Waterfront as a first visit, checks that it starts in golden hour with the taxi on the opening race's grid and no kerb car beside it, clicks Race on the start menu and drives the opening race (Ferry Building to Marina Boulevard) with real W, A, S and D key presses, stepping the sim on the test's own clock. Fails if the taxi jumps between the menu and the grid, if a rival is not drawn as its full model on the grid, if the turn boards or gates draw anything but their two floating meshes, if a parked car, kerb car or street traffic stands within 6.5 m of the course's centre line ahead at any look, if the taxi is stopped or needs a reset, if it is not still daylight at the finish, or if the keyboard driver exceeds the course time limit. | Chromium |
-| `waterfront-autopilot.spec.ts` | Sets a waypoint ahead of the cab and selects “Drive me there” on the Waterfront map. Checks that the cab starts driving and that pressing the accelerator returns control to the player. On a second trip, the cab stops at the destination, returns control and clears the waypoint. | Chromium |
-| `waterfront-map-jump.spec.ts` | Opens Waterfront at the Ferry Building, takes the wheel, and checks the L map's Jump there: with no waypoint the cab stays put; with a waypoint set at Bay St and The Embarcadero, about 2 km away, the cab lands within 40 m of it, still at the wheel, and the reached waypoint is cleared. There the car's speed is made "not a number": the game must go on, with the car standing where it was, and W must drive it on. Then it opens the map and double-clicks Jackson St at Front St with the real mouse: the cab lands within 60 m of it and the map closes. Then single clicks: one sets a waypoint, one on the waypoint clears it, and a right-click clears it too. Last, the cab is driven off the seawall into the bay and, during the crash's splash, jumped to a stunt jump's waypoint: 1.5 s of game time later (past the crash's 1.05 s respawn) it still stands on that jump's own start line. | Chromium |
+| `waterfront-autopilot.spec.ts` | Sets a waypoint ahead of the cab and selects “Drive there” on the Waterfront map. Checks that the cab starts driving and that pressing the accelerator returns control to the player. On a second trip, the cab stops at the destination, returns control and clears the waypoint. | Chromium |
+| `waterfront-map-jump.spec.ts` | Opens Waterfront at the Ferry Building, takes the wheel, and checks the city map's Jump there: with no waypoint the cab stays put; with a pickup booked and a waypoint set at Bay St and The Embarcadero, about 2 km away, the pickup ends, the cab lands within 40 m of the waypoint, still at the wheel, and the reached waypoint is cleared. There the car's speed is made "not a number": the game must go on, with the car standing where it was, and W must drive it on. Then it opens the map and double-clicks Jackson St at Front St with the real mouse: the cab lands within 60 m of it and the map closes. Then single clicks: one sets a waypoint, one on the waypoint clears it, and a right-click clears it too. Last, the cab is driven off the seawall into the bay and, during the crash's splash, jumped to a stunt jump's waypoint: 1.5 s of game time later (past the crash's 1.05 s respawn) it still stands on that jump's own start line. | Chromium |
 | `waterfront-player-car.spec.ts` | Opens the first race with the Foschia Spider chosen and the phone's small field. Checks that the scene draws one player car in the menu and in the race, that it is the Foschia, and that no taxi model is downloaded. |
 | `waterfront-won-car.spec.ts` | Gives the player two won cars (`fogCityProgress.grant`) in the shipped Waterfront game and presses the garage's “Park it by your car” for each. Checks through `window.__waterfront.vehiclesNear` that the car stands in the street 8 m or 14 m from the taxi as a car that came after the start (not a car of the parked fleet), for a street pickup and for a sports car, and that only one won car is out at a time. | Chromium |
 | `camera.spec.ts` | With the real mouse on the dev world, game paused: click-hold-drag 150 px right on the view swings the chase camera round the car (the compass bearing turns 35–70 degrees clockwise), and `hash()` is unchanged: the camera never reaches the sim. | — |
@@ -488,6 +489,59 @@ merged yet builds, fits the host and boots
 | `test-results/playwright-shots/` | `pnpm shots` | artefacts of failed shots |
 | `test-results/web-build/` | `web-build.spec.ts` | the static builds it serves from `/fog/city/` (`site/`, and `split-site/` with the collider pack in parts), and `hosted-chase.png` |
 | `dist/` | `pnpm build` | the static web build (gitignored) |
+
+## Tests kept: no test goes missing without a reason
+
+`.github/scripts/tests-kept.mjs` reads the test files that a pull request changes, on main and on the
+change, and compares them test by test. It runs twice in CI: early in the first job as a warning, and in
+`CI gate`, where it stops the merge. The Mac script below runs it too. By hand:
+`node .github/scripts/tests-kept.mjs --base origin/main --head HEAD`.
+
+It stops a change when a test
+
+- is skipped (`skip`, `skipIf`, `runIf`, `fixme`, `{ skip }`, `t.skip()`), or marked `only`;
+- is deleted, or rewritten so much under a new title that it is no longer the same test;
+- may fail without a word (`todo`, `fails`), has no check left, or runs fewer cases of a written-out list.
+
+It lists for the reviewer, without a stop: easier limits, changed numbers, fewer or other checks, new names,
+and changes to the files that decide which tests run. The list is in the job's summary and beside the lines.
+
+The one way past is a reason in the pull request's text, one line for each file, with its name:
+
+```
+## Tests changed on purpose
+
+- `map.test.ts`: Escape opens the menu now, menu.test.ts checks that
+```
+
+The check prints the reason. It reads the text when it runs, so after writing a reason start only the failed
+job again. A line that names no file, or gives no reason, does not count.
+
+It reads code and does not run it: a list of cases that comes from another file or from data can shrink unseen.
+
+## The work of a frame: no change makes the game slower unseen
+
+GitHub's machines have no graphics chip, so `scripts/qa/waterfront/frame-work.mjs` counts what a frame asks for:
+draw calls, triangles, shader programs, texture memory and script time. It opens main's build and the change's build
+on the same machine, puts the car at five fixed places (Ferry Building, Pier 39, Marina Boulevard, Market Street,
+Golden Gate Park) and at the start of a race with its full field, holds the game's clock while the city loads, and
+counts 60 frames at each. The draw calls are counted and left out, so a frame takes 50 ms and not seconds. Two runs of
+the same build give the same draw calls and triangles; texture memory differs by up to 2 percent.
+
+It runs in the "Waterfront release" check of a pull request that changes something drawn; for others it says that
+nothing drawn has changed. It stops a change when a count grows by more than 5 percent at one place (script time:
+over all places), when a shader program is compiled after a place has settled, or when a new page error appears. What
+it finds it measures a second time, and only what shows again counts.
+
+A grown count passes with a reason in the pull request's text, one line for each count:
+
+```
+## Slower on purpose
+
+- triangles: the piers have real roofs now, 60 fps on the Mac as before
+```
+
+The frame rate itself comes from a Mac: write the numbers before and after under `## Frame rate on the Mac`.
 
 ## Merging: the tests-passed status
 

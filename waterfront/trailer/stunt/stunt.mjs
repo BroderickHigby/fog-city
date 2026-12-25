@@ -41,14 +41,14 @@ export const STUNT_LAYER = Object.freeze({
  */
 export const STUNT_FIELD = Object.freeze([
   { id: 'dax', delay: 1.25, v: 33, land: 4, roll: 2.5, yaw: 2 },
-  { id: 'priya', delay: 1.6, v: 30.5, land: 2.5, roll: -2, yaw: -1.5 },
+  { id: 'priya', delay: 1.6, v: 30.5, land: 2.6, roll: -2, yaw: -1.5 },
   { id: 'juno', delay: 2.05, v: 29, land: 3.5, roll: 1.5, yaw: 0 },
   // (the heavy one: fast and steep, it hits the road with its floor and the bumper: sparks)
   { id: 'moss', delay: 2.4, v: 31, land: 6.5, roll: -1, yaw: 1, hard: true },
   { id: 'tobias', delay: 2.85, v: 28, land: 3, roll: 1, yaw: -1 },
   { id: 'lark', delay: 3.15, v: 28.5, land: 4, roll: -1.5, yaw: 0 },
   // (lands at an angle: one side down first, the nose off its line, and corrects)
-  { id: 'wes', delay: 3.6, v: 30, land: 3, roll: 7, yaw: 9 },
+  { id: 'wes', delay: 3.6, v: 30, land: 2.5, roll: 7, yaw: 9 },
 ].map((s) => Object.freeze(s)));
 
 /** The field (field.mjs FIELD) with each car's stunt run: speed and delay from STUNT_FIELD, the rest as it was. */
@@ -56,6 +56,8 @@ export function stuntField(field, stunts = STUNT_FIELD) {
   return field.map((f) => { const s = stunts.find((q) => q.id === f.id); return Object.freeze(s ? { ...f, delay: s.delay, v: s.v, stunt: s } : f); });
 }
 
+/** The flight over the shot's crest: the first long one that ends after the car's lip time (a car may hop at a crossing before it). */
+export const crestFlight = (flights, tLip = -Infinity) => flights.find((f) => f.t1 - f.t0 > 0.4 && f.t1 > tLip);
 /**
  * The stunt over a scripted run. run: field.mjs fieldPlan()'s run ({ poses: [{ t, x, z, heading, slip, ... }] }, the way
  * along the road); ground(x, z); stunt: the car's STUNT_FIELD entry. Returns { frames: [{ t, y, pitch, roll, yaw,
@@ -68,7 +70,7 @@ export function simulateStunt(run, ground, stunt = {}, opts = {}) {
   if (!poses.length) return { frames: [], events: [], flights: [] };
   // pass 1: when it leaves and lands (without the layer's own pitch and roll in the air)
   const first = integrate(poses, ground, P, null);
-  const fl = first.flights.find((f) => f.t1 - f.t0 > 0.4);
+  const fl = crestFlight(first.flights, run.tLip);
   if (!fl) return first;
   // pass 2: the attitude in the air: the nose drops by `drop` from its pitch at take-off; the roll and the yaw grow
   // (the nose drops so that it meets the road `land` degrees nose down: the front wheels touch first)
@@ -78,7 +80,7 @@ export function simulateStunt(run, ground, stunt = {}, opts = {}) {
   let out = integrate(poses, ground, P, air);
   // (the springs still act in the first moments off the road: two corrections bring the landing to the wanted attitude)
   for (let k = 0; k < 2 && stunt.land !== undefined; k++) {
-    const f = out.flights.find((q) => q.t1 - q.t0 > 0.4);
+    const f = crestFlight(out.flights, run.tLip);
     if (!f) break;
     air.drop += (f.landPitch * DEG) - (landRoad - stunt.land * DEG);
     out = integrate(poses, ground, P, air);

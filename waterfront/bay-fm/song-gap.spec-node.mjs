@@ -22,3 +22,11 @@ test('music that does not come, is blocked or is off gives the car its full leve
   assert.equal(gap.heard({ ...on, on: false }), false);
   assert.equal(gap.heard(between), true, 'switched on again: a song is on its way');
 });
+
+test('the next song gets the whole time to load, also after one that never came', () => {
+  const { gap, go } = at();
+  gap.heard(between); go(SONG_GAP_SECONDS + 1);
+  assert.equal(gap.heard(between), false);
+  gap.restart();
+  assert.equal(gap.heard(between), true);
+});

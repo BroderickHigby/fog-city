@@ -41,3 +41,11 @@ test('an empty bottle clicks, and a muted or paused game makes no sound', () => 
   nos.frame(null);
   assert.equal(nos.info().burning, false);
 });
+
+test('after a pause the jet of a burst that was heard burns on, without a second bang', () => {
+  const { ctx } = fake(), nos = createNosSound({ ctx, bus: {} }), burst = { firing: true, t: .2, fresh: true, bursts: 1, empties: 0 };
+  nos.frame(idle); nos.frame(burst); nos.frame(null);
+  assert.equal(nos.info().burning, false);
+  nos.frame(burst);
+  assert.deepEqual(nos.info(), { bangs: 1, surges: 0, clicks: 0, purges: 0, burning: true });
+});

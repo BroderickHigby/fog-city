@@ -119,14 +119,14 @@ const touch = (name) => ({
   async noteAgain(s) { await s.hands.tap('#race-start'); },
 });
 
-/** Parked cars hit one after the other, until damage has taken the whole fare and the rider gets out. */
+/** Parked cars, and street cars where none are parked, hit one after the other, until damage has taken the whole fare and the rider gets out. */
 async function crashFare(s) {
   await s.goal({ kind: 'idle' });
   await s.quiet('fare-paid-nothing', 120); // (a fare that pays nothing is what this test makes)
   for (let hit = 0; hit < 40; hit++) {
     await s.quiet('moved', 3);
     await s.eval((n) => {
-      const w = window.__waterfront, c = w.info().car, near = w.vehiclesNear(c.x, c.z, 150), list = [...near.kerb, ...near.parked];
+      const w = window.__waterfront, c = w.info().car, near = w.vehiclesNear(c.x, c.z, 150), list = [...near.kerb, ...near.parked, ...near.traffic];
       // (each one from 7 m behind it, at 36 mph; a place that is not free is passed over)
       for (let k = 0; k < list.length; k++) {
         const v = list[(n + k) % list.length];
@@ -138,7 +138,7 @@ async function crashFare(s) {
     const v = await s.until('a hit', (v) => v.t > t + 1.2 || v.fare.phase === 'complete', { sim: 5 });
     if (v.fare.phase === 'complete') return v;
   }
-  throw new StepFailed('Forty hits on parked cars did not take the whole fare');
+  throw new StepFailed('Forty hits on cars did not take the whole fare');
 }
 
 /**

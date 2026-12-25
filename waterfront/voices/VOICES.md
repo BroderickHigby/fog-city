@@ -54,7 +54,7 @@ Game voices outside the guide: 0 of 124 recordings exist.
 | a-thousand-dollars-fine-26d7515e | Dax | A thousand dollars. Fine. Do you take equity? | dax | dax no | race/state.mjs LINES.youWin[1] |
 | i-let-you-win-c509ba45 | Dax | I let you win. It's a retention strategy. | dax | dax no | race/state.mjs LINES.youWin[2] |
 | one-thousand-im-wiring-ee9574fb | Dax | One thousand. I'm wiring it. Allow three to five business years. | dax | dax no | race/state.mjs LINES.youWin[3] |
-| leaving-early-ill-take-54926246 | Dax | Leaving early? I'll take that as a thousand. | dax | dax no | race/state.mjs LINES.forfeit[0] |
+| leaving-early-ill-take-54926246 | Dax | Leaving early? I'll take that as a thousand. | dax | dax no | not used since leaving a race is free (2026-12-24) |
 | race-off-nobody-saw-e4538fb4 | Dax | Race off. Nobody saw that. | dax | dax no | race/state.mjs LINES.cancel[0] |
 | keep-the-change-cabbie-01a89842 | Dax | Keep the change, cabbie. And the distance. | dax | dax no | race/dax-lines.mjs heOvertakes[1] |
 | youre-in-my-slipstream-a90704d4 | Dax | You're in my slipstream. That's as close as you get to my network. | dax | dax no | race/dax-lines.mjs heOvertakes[2] |

@@ -1,4 +1,4 @@
-// People beside the phone race: on their way along the sidewalks, running at the water, and clapping at the start and the finish.
+// People beside the phone race: on their way along the sidewalks, running at the water, and cheering at the start and at both finish lines.
 // Eight bodies of the full game's crowd, about 1,000 triangles each (scripts/assets/phone-people.mjs). Nothing has bones: a
 // picture of places has one row for every corner of a body and one column for every moment of its steps. A second one says
 // which corner comes next, so that all of them, whatever their body, are one draw, and their shadows another.
@@ -16,7 +16,7 @@ let asked = null;
 /** Its picture comes as a picture, not as a file: the website asks for it at its start (main.js). */
 export const peoplePicture = () => (asked ??= new T.TextureLoader().loadAsync(pictureUrl));
 
-const SEEN_M = 170, SHADOW_M = 60, FULL_M = 32, MOST = 64, ROWS = 2048, WIDE = 1024; // (FULL_M: from there a body has 300 triangles. MOST: people in one picture. ROWS: of the picture of places; WIDE: corners in a row of the other one)
+const SEEN_M = 170, ALONE = { full: 32, shadow: 60 }, CROWD = { full: 13, shadow: 28 }, MOST = 96, ROWS = 2048, WIDE = 1024; // (full: metres from which a body has 300 triangles; shadow: from which it throws none. MOST: people in one picture. ROWS: of the picture of places; WIDE: corners in a row of the other one)
 
 const MOVE = /* glsl */ `
 uniform highp usampler2D motionMap, cornerMap; attribute vec4 moment;
@@ -91,6 +91,9 @@ export async function build({ scene, renderer, shadows = true, get = (url) => fe
 
   const starts = {}; clips.reduce((at, [name, n]) => { starts[name] = [at, n]; return at + n; }, 0);
   const walks = bodies.map((it) => createWalk({ starts, seconds: Object.fromEntries(clips.map(([name], i) => [name, it.seconds[i]])), speed: { walk: it.speed[0], run: it.speed[1] } })), people = PLACES.rows.map(personOf);
+  // (at a finish line many stand together: all of them there get the light body and lose their shadow sooner)
+  const fans = people.filter((p) => p.clip === 'cheer' || p.clip === 'fist');
+  for (const p of people) p.near = fans.some((it) => Math.hypot(it.x - p.x, it.z - p.z) < 30) ? CROWD : ALONE;
   const ahead = new T.Vector3(), m = new T.Matrix4(), turn = new T.Quaternion(), up = new T.Vector3(0, 1, 0), spot = new T.Vector3(), size = new T.Vector3(), pose = { x: 0, y: 0, z: 0, heading: 0, from: 0, to: 0, mix: 0 };
   let clock = 0;
   function update(dt, camera) {
@@ -101,7 +104,7 @@ export async function build({ scene, renderer, shadows = true, get = (url) => fe
       if (p.since < 0) p.since = clock;
       if (dx * ahead.x + dz * ahead.z < -9) continue; // (behind the camera; but a shadow may still fall into the picture)
       walks[p.body](p, clock - p.since, clock, pose); m.compose(spot.set(pose.x, pose.y, pose.z), turn.setFromAxisAngle(up, -pose.heading), size.setScalar(p.size));
-      (away < FULL_M * FULL_M ? close : off).add(p.body, pose, m); if (away < SHADOW_M * SHADOW_M) thrown?.add(p.body, pose, m);
+      (away < p.near.full ** 2 ? close : off).add(p.body, pose, m); if (away < p.near.shadow ** 2) thrown?.add(p.body, pose, m);
     }
     for (const it of layers) it.send(); if (feet) feet.count = thrown.mesh.count;
   }

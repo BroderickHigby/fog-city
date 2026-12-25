@@ -226,6 +226,35 @@ export function bedLift(side, u, v) {
   return lift;
 }
 
+/**
+ * Posts across the brick walks at the two ends, beside the roadway mouths: a person walks between them to the
+ * stairs, a car stays on the street. From the roadway edge along the cross street's kerb to past the stairs,
+ * then back to the house corner, never more than POST_GAP apart. [[u, v], ...]
+ */
+export const BOLLARD_R = 0.12;
+const POST_GAP = 1.55;
+export const BOLLARDS = Object.freeze([
+  [HYDE_KERB_U + 0.45, BLOCK_U0 + 0.1, STAIR_NORTH[1] + 0.55, STAIR_SOUTH[0] - 0.4],
+  [LEAVENWORTH_KERB_U - 0.45, BLOCK_U1, STAIR_NORTH[1] + 0.55, STAIR_SOUTH[0] - 0.4],
+].flatMap(([u, back, north, south]) => [[northEdge(u) + 0.25, north], [southEdge(u) - 0.25, south]].flatMap(([v0, v1]) => {
+  const n = Math.ceil(Math.abs(v1 - v0) / POST_GAP), m = Math.ceil(Math.abs(back - u) / POST_GAP), out = [];
+  for (let i = 0; i <= n; i++) out.push([u, v0 + (v1 - v0) * i / n]);
+  for (let i = 1; i < m; i++) out.push([u + (back - u) * i / m, v1]);
+  return out;
+})).map(Object.freeze));
+/** The brick walls that close the gardens: beside the Leavenworth end, and between two houses near Hyde. */
+export const END_WALLS = Object.freeze([
+  [[BLOCK_U1 + 0.1, STAIR_NORTH[1] + 0.3], [BLOCK_U1 + 0.1, 27.6]],
+  [[BLOCK_U1 + 0.1, STAIR_SOUTH[0] - 0.3], [BLOCK_U1 + 0.1, -10.6]],
+  [[29.9, 21.6], [39.7, 21.6]],
+]);
+/** The house side of the stairways: garden wall or house front, solid all the way but for Montclair Terrace. */
+const STAIR_WALLS = [
+  [[BLOCK_U0, STAIR_NORTH[1] + 0.15], [MONTCLAIR_STAIR_GAP[0] + 1.6, STAIR_NORTH[1] + 0.15]],
+  [[MONTCLAIR_STAIR_GAP[1] - 0.9, STAIR_NORTH[1] + 0.15], [BLOCK_U1, STAIR_NORTH[1] + 0.15]],
+  [[BLOCK_U0, STAIR_SOUTH[0] - 0.15], [BLOCK_U1, STAIR_SOUTH[0] - 0.15]],
+];
+
 /** The city footprints the houses of the block replace (north side, then south side, each from Hyde down). */
 export const HOUSE_IDS = Object.freeze({
   north: ['201006.0009299', '201006.0016872', '201006.0038369', '201006.0032105', '201006.0017533', '201006.0093585', '201006.0020805', '201006.0031502'],
@@ -254,14 +283,40 @@ export function correctLombardRoads(roads) {
   return { ...roads, edges };
 }
 
+/** The [x0, z0, x1, z1, ...] part of an outline round (cx, cz) where keep(u, v) is over 0 (keep: linear). */
+function clipRing(ring, cx, cz, keep) {
+  const pts = [], out = [];
+  for (let i = 0; i + 1 < ring.length; i += 2) pts.push([ring[i], ring[i + 1], keep(...toUV(cx + ring[i], cz + ring[i + 1]))]);
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length], t = p[2] / (p[2] - q[2]);
+    if (p[2] >= 0) out.push(p[0], p[1]);
+    if (p[2] >= 0 !== q[2] >= 0) out.push(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t);
+  });
+  return out.map((n) => Math.round(n * 100) / 100);
+}
+
 /**
- * Street paint: the city's record has a zebra crossing on each leg of the Montclair Terrace node, in the middle
- * of the bends. They go; the crossings at the Hyde and Leavenworth mouths stay.
+ * Street paint: the city's record has a zebra crossing and an asphalt patch where each of the block's two edges
+ * meets a junction, along the surveyed line: on the bricks, the beds and the stairs. The crossings of the block
+ * go, and the patches end at the cross streets' kerbs. The crossings of Hyde and Leavenworth themselves stay.
  */
 export function correctLombardMarkings(markings) {
-  if (!markings?.junctions?.some((j) => j.id === 'n25568000')) return markings;
-  const junctions = markings.junctions.map((j) => (j.id !== 'n25568000' ? j : { ...j, legs: j.legs.map((l) => [...l.slice(0, 7), '', 0, 0, 0, 0, 0]) }));
+  const patches = {
+    n25565000: (u) => HYDE_KERB_U - u, n25530000: (u) => u - LEAVENWORTH_KERB_U, n25568000: (u, v) => v - MONTCLAIR.v,
+  };
+  if (!markings?.junctions?.some((j) => patches[j.id])) return markings;
+  const bare = (l) => [...l.slice(0, 7), '', 0, 0, 0, 0, 0];
+  const junctions = markings.junctions.map((j) => (!patches[j.id] ? j : {
+    ...j, ...(j.ring && { ring: clipRing(j.ring, j.x, j.z, patches[j.id]) }),
+    legs: j.legs.map((l) => (j.id === 'n25568000' || l[0] === EDGE_WEST || l[0] === EDGE_EAST ? bare(l) : l)),
+  }));
   return { ...markings, junctions };
+}
+
+/** How far the city's own road ribbon goes down where the block has its bricks (it would show through them). */
+export function lombardRibbonDrop(x, z) {
+  const [u, v] = toUV(x, z);
+  return u > HYDE_KERB_U && u < LEAVENWORTH_KERB_U && v > STAIR_SOUTH[0] - 3 && v < MONTCLAIR.v + 0.8 ? -0.35 : 0;
 }
 
 /**
@@ -270,10 +325,10 @@ export function correctLombardMarkings(markings) {
  */
 export function kerbLines() {
   const out = [];
-  const s0 = CENTRE.find((p) => p.u >= BLOCK_U0 - 1.2).s, s1 = [...CENTRE].reverse().find((p) => p.u <= BLOCK_U1 + 2.5).s;
+  const s0 = CENTRE.find((p) => p.u >= HYDE_KERB_U + 0.4).s, s1 = [...CENTRE].reverse().find((p) => p.u <= LEAVENWORTH_KERB_U - 0.4).s;
   const thin = (line) => line.filter((p, i) => i === 0 || i === line.length - 1 || Math.abs(CENTRE.find((c) => c.s >= p.s - 1e-6)?.k ?? 0) > 0 || i % 2 === 0);
   for (const side of [1, -1]) {
-    const line = thin(edgeLine(side, 0.12, s0, s1));
+    const line = thin(edgeLine(side, -0.03, s0, s1));
     if (side > 0) {
       const a = line.filter((p) => p.u <= MONTCLAIR.road[0]), b = line.filter((p) => p.u >= MONTCLAIR.road[1]);
       // the mouth's two sides run from the roadway edge to the house line
@@ -286,19 +341,23 @@ export function kerbLines() {
 }
 
 /**
- * Add the kerb lines to the world's walls (src/sim/boundary.ts): the car's body and a walker keep the side of a
+ * Add the kerb lines, the posts and the garden end walls to the world's walls (src/sim/boundary.ts): the car's body and a walker keep the side of a
  * line they are on. Lines have no height, so the chase camera and the ground under the tyres do not change.
  */
 export function addLombardWalls(world) {
   const walls = world?.walls;
   if (!walls?.segments || !walls.cells || walls.lombard) return world;
   const CELL = 50, key = (cx, cz) => (cx + 1048576) * 2097152 + (cz + 1048576);
-  for (const line of kerbLines()) {
+  // a post is a small star, a hand wider than it is drawn (a bumper is tested at points): solid from every side, with room to walk past
+  const post = ([u, v]) => [0, 1, 2, 3].map((k) => { const a = k * Math.PI / 4, r = BOLLARD_R + 0.22, du = r * Math.cos(a), dv = r * Math.sin(a); return [fromUV(u - du, v - dv), fromUV(u + du, v + dv)]; });
+  const lines = [...kerbLines(), ...BOLLARDS.flatMap(post), ...[...END_WALLS, ...STAIR_WALLS].map((w) => w.map((p) => fromUV(...p)))];
+  for (const line of lines) {
+    const free = line.length === 2 && Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) < 0.5 ? 0.02 : 0.4; // (a post ends where it is drawn)
     for (let i = 0; i + 1 < line.length; i++) {
       const [ax, az] = line[i], [bx, bz] = line[i + 1], len = Math.hypot(bx - ax, bz - az);
       if (len < 0.02) continue;
       const ux = (bx - ax) / len, uz = (bz - az) / len;
-      const seg = { ax, az, bx, bz, ux, uz, nx: uz, nz: -ux, len, kind: 'kerb', reachA: i === 0 ? 0.4 : 0.04, reachB: i === line.length - 2 ? 0.4 : 0.04 };
+      const seg = { ax, az, bx, bz, ux, uz, nx: uz, nz: -ux, len, kind: 'kerb', reachA: i === 0 ? free : 0.04, reachB: i === line.length - 2 ? free : 0.04 };
       const index = walls.segments.push(seg) - 1;
       const x0 = Math.min(ax, bx) - 0.5, x1 = Math.max(ax, bx) + 0.5, z0 = Math.min(az, bz) - 0.5, z1 = Math.max(az, bz) + 0.5;
       for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {

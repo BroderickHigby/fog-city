@@ -36,6 +36,9 @@ export const SIGNS = [
   'WHAT\nHILL?', 'I WALKED\nUP THAT', 'IN FOG\nWE TRUST', 'NO MORE\nHILLS!',
 ];
 
+/** The cards that fit any street: the ones about the ferry, the Wharf and Alcatraz stay on the Embarcadero. */
+export const CITY_SIGNS = SIGNS.filter(text => !/FERRY|SEA LIONS|CLAM|ALCATRAZ/.test(text));
+
 export function planFans(course, segments, blocked) {
   const { route, start, finish } = course;
   const streets = new Set(route.streets.map(e => e.id)), fans = [];
@@ -57,7 +60,11 @@ export function planFans(course, segments, blocked) {
         const atGate = s < start + 110 || s > finish - 90;
         if (!inGroup) inGroup = (atGate ? 6 : 3) + Math.floor(rand(seed, 2) * 5);
         at += 1.16 + .49 * rand(seed, 3);
-        if (--inGroup === 0) at += (atGate ? 3 : 7) + (atGate ? 4 : 13) * rand(seed, 4);
+        if (--inGroup === 0) {
+          // (no pause empties the last 11 m of a walk: a long crossing may follow it)
+          const next = at + (atGate ? 3 : 7) + (atGate ? 4 : 13) * rand(seed, 4);
+          at = next > run.len - 2.5 && run.len - at > 11 ? run.len - 6.5 : next;
+        }
         if (s < start - 28 || s > finish + 16 || Math.abs(d) < route.street(s).width / 2 + .42) continue;
         const y = stoneTopIn(run.segs, x, z);
         if (y == null || blocked(x, z, y)) continue;
@@ -76,7 +83,7 @@ export function planFans(course, segments, blocked) {
   for (const f of fans) {
     if (f.s < next) continue;
     const zone = f.s < 900 ? 0 : f.s < 2100 ? 1 : f.s < 3100 ? 2 : 3;
-    f.sign = SIGNS[zone * 4 + (n++ % 4)];
+    f.sign = course.openingAt ? CITY_SIGNS[n++ % CITY_SIGNS.length] : SIGNS[zone * 4 + (n++ % 4)];
     f.action = 'sign';
     next = f.s + 33 + 44 * rand(f.seed, 7);
   }

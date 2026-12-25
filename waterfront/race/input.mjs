@@ -1,8 +1,9 @@
 // Race Dax: the race key map (race plan 2.4), used while the race tune drives the car.
-// Keyboard: W, Up and Shift are gas (Shift has no kickdown in a race); S and Down brake, with a
+// Keyboard: W and Up are gas; S and Down brake, with a
 // 12/s pedal ramp, and reverse once held 0.3 s at a standstill; A D and the arrows steer with
 // the race wind and unwind rates; Space is the drift button (hold to drift, M3: it never brakes);
-// a fresh press of Shift fires a boost burst from the meter (Shift is still full gas when it is empty).
+// a fresh press of Shift fires a boost burst from the meter, on full gas while it lasts (`firing`); with an empty meter
+// Shift does nothing (owner, 2026-12-24: "if I press shift and I don't have any [NOS], it still goes").
 // Gamepad: RT gas, LT brake on its own channel (and reverse after 0.3 s at a standstill), RB the
 // drift button, LB or R3 boost, the left stick steers (inner deadzone 0.1, outer 0.95, response 1.5).
 import { keyboardSteering } from '../keyboard-steering.mjs';
@@ -27,7 +28,7 @@ export function createRaceKeysState() {
 
 /**
  * One tick of the race key map. `held`: { left, right, gas, brake, handbrake (Space: the drift
- * button), boost (Shift) } (keyboard keys), `pad`: a Gamepad or null, `speed`: the car's forward
+ * button), boost (Shift), firing (a burst runs) } (keyboard keys), `pad`: a Gamepad or null, `speed`: the car's forward
  * speed, `dt` seconds. Returns { input: { throttle, steer, brake, kickdown: false, handbrake: false,
  * drift, boost, actions: 0 }, state }. `drift` and `boost` are button states (held this tick):
  * waterfront/race/drift.mjs and boost.mjs turn them into a drift and a burst.
@@ -44,7 +45,7 @@ export function raceKeys(state, held, pad, speed, dt) {
   // Reverse: the brake held for 0.3 s at a standstill; it stays reverse until the brake lets go.
   const still = brakeWant > 0 && Math.abs(speed) < RACE_KEYS.standstill ? state.still + dt : 0;
   const reversing = brakeWant > 0 && (state.reversing || still >= RACE_KEYS.reverseAfter);
-  const gasWant = reversing ? 0 : held.gas ? 1 : rt;
+  const gasWant = reversing ? 0 : held.gas || held.firing ? 1 : rt;
   // (LT wins over RT)
   const gas = brakeWant > 0 && !reversing ? 0 : held.gas ? approach(state.gas, gasWant, RACE_KEYS.throttleRamp * dt) : gasWant;
   const brake = reversing ? 0 : held.brake ? approach(state.brake, 1, RACE_KEYS.brakeRamp * dt) : lt;

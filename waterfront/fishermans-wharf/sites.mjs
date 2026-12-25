@@ -45,7 +45,7 @@ export function wharfHeight(x,z) {
 export function dryWharfDecks(tiles){
   return tiles.map(tile=>{
     const g=tile.ground;
-    if(!g?.water || g.x0 > east || g.x0+(g.nx-1)*g.cellSizeM < west || g.z0 > south || g.z0+(g.nz-1)*g.cellSizeM < north)return tile;
+    if(!g || g.x0 > east || g.x0+(g.nx-1)*g.cellSizeM < west || g.z0 > south || g.z0+(g.nz-1)*g.cellSizeM < north || !g.water)return tile; // (water last: level streets work it out when it is first read)
     let water=g.water;
     for(let j=0;j<g.nz;j++)for(let i=0;i<g.nx;i++){
       const k=j*g.nx+i;

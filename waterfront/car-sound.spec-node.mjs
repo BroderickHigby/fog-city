@@ -144,3 +144,19 @@ test('the gears one hears never change how the car drives: the pull eases at the
     assert.deepEqual(got, speeds, model);
   }
 });
+
+test('at a steady speed the gears one hears settle, at any gas', () => {
+  for (const model of ['riptide-spider', 'foschia-spider', 'taxi-four', 'family']) for (let v = 2; v < 82; v += 0.5) for (const pedal of [0.3, 0.8, 1]) {
+    let s, changes = 0;
+    for (let i = 0; i < 600; i++) { const gear = s?.gear; s = stepPowertrain(s, model, v, pedal, 1 / 60); if (i > 240 && s.gear !== gear) changes++; }
+    assert.ok(changes <= 1, `${model} at ${v} m/s, gas ${pedal}: ${changes} changes`);
+  }
+});
+
+test('the road grows with speed: at 100 mph more than twice as loud as at 55, none at a stop, no wind', () => {
+  const at = (mph) => run('riptide-spider', mph / 2.237).params.roarGain;
+  const run = (model, v) => { let s; for (let i = 0; i < 30; i++) s = stepPowertrain(s, model, v, 1, 1 / 60, { load: 1 }); return s; };
+  assert.equal(at(0), 0);
+  assert.ok(at(100) > 2 * at(55));
+  assert.ok(at(120) > at(100) && at(150) === at(140), 'it stops growing at the top');
+});

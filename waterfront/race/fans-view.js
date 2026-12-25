@@ -1,8 +1,8 @@
 import * as T from 'three';
 import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
 import { ContactShadows } from '../../src/render/contact-shadows.ts';
-import { Figures, lookFor } from '../park-life/figures.js';
-import { createNearBodies, parkPrint } from '../park-life/near-bodies.js';
+import { Figures } from '../park-life/figures.js';
+import { AHEAD_M, createNearBodies, lookLike } from '../park-life/near-bodies.js';
 import { bodyDims, rand, solvePose } from '../park-life/rig.mjs';
 import { jointsOf, pointsOf } from '../park-life/tumbled.mjs';
 import { upright } from '../promenade/tumble.mjs';
@@ -50,7 +50,7 @@ function member(f) {
   // the city walkers. near-bodies picks its GLB from (seed >>> 3) % length.
   const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);
   const m = { kind: 'adult', role, seed, d };
-  m.look = lookFor(m, parkPrint(m));
+  m.look = lookLike(m);
   return m;
 }
 
@@ -60,11 +60,11 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   const light = low || matchMedia('(pointer: coarse)').matches;
   const budget = light ? 32 : 60, reach = light ? 83 : 132;
   const root = new T.Group();
-  root.name = 'Ferry Building to Marina Boulevard fans';
+  root.name = course.name + ' fans';
   scene.add(root);
   const figures = new Figures(budget), shadows = new ContactShadows(budget);
   root.add(figures.group, shadows.mesh);
-  const near = createNearBodies(root, light ? 4 : 10, { shoeContact: true });
+  const near = createNearBodies(root, light ? 4 : 14, { shoeContact: true });
   const cards = new Map(), sphere = new T.Sphere(new T.Vector3(), 2.6);
   const frustum = new T.Frustum(), clip = new T.Matrix4();
   const stats = { total: fans.length, budget, drawn: 0, skinned: 0, signs: 0 };
@@ -93,9 +93,9 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
       if (Math.abs(f.x - eye.x) > reach || Math.abs(f.z - eye.z) > reach) continue;
       sphere.center.set(f.x, f.y + 1.25, f.z);
       const distance = sphere.center.distanceTo(eye);
-      if (f.person?.fall && distance < reach) { f.distance = distance; visible.push(f); continue; }
+      if (f.person?.fall && distance < reach) { f.distance = f.dist = distance; visible.push(f); continue; }
       if (distance > reach || !frustum.intersectsSphere(sphere) || occupied?.(f.x, f.z)) continue;
-      f.distance = distance;
+      f.distance = f.dist = distance;
       visible.push(f);
     }
     visible.sort((a, b) => a.distance - b.distance);
@@ -113,7 +113,8 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
       cheering.push(w);
     }
     figures.begin(); shadows.begin(); near.begin();
-    const skinned = near.choose(visible.filter(f => f.distance < 25));
+    if (!light) near.ahead(visible.filter(f => f.distance < AHEAD_M));
+    const skinned = near.choose(visible.filter(f => f.distance < (light ? 25 : 32)));
     for (const card of cards.values()) card.visible = false;
     for (const f of visible) {
       const { m, wx: x, wz: z, wh: heading } = f;

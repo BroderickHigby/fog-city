@@ -7,6 +7,8 @@ export const SONG_GAP_SECONDS = 12;
 export function createSongGap(now) {
   let quietSince = null;
   return {
+    /** Another song starts to load: it gets the whole time again. */
+    restart() { quietSince = null; },
     heard({ on, playing, blocked }) {
       if (!on || blocked) { quietSince = null; return false; }
       if (playing) { quietSince = null; return true; }

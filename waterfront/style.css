@@ -1227,7 +1227,8 @@ body:has(#script-help) #intro { display: none; }
      next row. Keep messages beside the 186px roster, with an 8px gutter. */
   #hud:has(#race-status:not([hidden])) {
     & #race-route { grid-area: 2 / 1 / 4; margin: 0 8px 4px var(--pad-left); }
-    & #navcard { position: static; }
+    /* (in the row, but with a place of its own: the button on the map lies in this box, not over the whole screen) */
+    & #navcard { position: relative; inset: auto; }
     & :is(#race-status, #race-caption) { align-self: start; }
     & #race-standings {
       position: static !important; grid-area: 4 / 1 / 6; align-self: start; justify-self: start;
@@ -1546,21 +1547,8 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #hud-messages #sticky-arrow span { position: static; transform: none; white-space: normal; text-wrap: balance; background: none; padding: 0; font-size: 12px; }
   #hud-messages:has(#sticky-finish-note, #sticky-arrow:not([hidden])) #notice.marina-pickup { display: none; }
 
-  /* In free drive Playground takes the empty fare slot. Once booked,
-     it moves under the map, above the sticks. */
-  body #pg-open {
-    bottom: auto; right: var(--pad-right); left: auto; top: calc(var(--pad-top) + 53px);
-  }
-  body:has(#trip-meter:not([hidden])) #pg-open {
-    left: var(--pad-left); right: auto; top: calc(var(--pad-top) + var(--map-height) + 112px);
-  }
-
-  body:has(#trip-meter:not([hidden])):has(#sticky-finish-note) #pg-open {
-    top: calc(var(--pad-top) + var(--map-height) + 59px);
-  }
-
-  /* Without a booking, Find a fare can fill the map's bottom row. Playground
-     takes the empty meter slot. Defer suggestions while the reward or Bay FM is up. */
+  /* Without a booking, Find a fare can fill the map's bottom row.
+     Defer suggestions while the reward or Bay FM is up. */
   body:has(#sticky-finish-note, #caption-toggle:not([hidden]), #notice:not([hidden], .fare-receipt), #trip-meter:not([hidden])) #sticky-next { display: none; }
   #hud:has(#trip-meter[hidden]):has(#race-status[hidden]) #hud-messages {
     top: calc(var(--pad-top) + var(--fare-message-offset, 103px));
@@ -1770,7 +1758,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
 }
 #intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::after { display: none; }
-#platforms:not([hidden]) { display: grid; grid-template-columns: 1.55fr 1fr; gap: 9px; }
+#platforms:not([hidden]) { display: grid; gap: 9px; }
 #intro #platforms :is(a, button) {
   display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px 5px;
   min-height: 58px; background: #0c1b24e0; border-radius: 6px; border: 1px solid #faf3e650;
@@ -1779,22 +1767,10 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 #intro #platforms :is(a, button):hover { background: #203844; border-color: var(--gold); }
 #platforms small { display: block; font: 500 12px/1.5 'Avenir Next',sans-serif; letter-spacing: 0; color: #d5dddb; }
 #platforms svg { width: 22px; height: 22px; fill: none; stroke: var(--gold); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-#phone-play { color: var(--ink); background: #0d2029; padding: 26px; text-align: center; border: 1px solid #ffffff40;
-  border-radius: 12px; width: min(340px, 90vw); max-height: 88dvh; }
-#phone-play::backdrop { background: #020e19ba; }
-#phone-play button { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; font-size: 26px; background: transparent; border: none; }
-#phone-play button:focus-visible { outline: 2px solid var(--gold); outline-offset: -5px; border-radius: 50%; }
-#phone-play h2 { font: normal 30px/1.1 Baskerville, Georgia, serif; margin: 0 0 18px; }
-#phone-play img { display: block; margin: 0 auto 16px; border-radius: 6px; }
-#phone-play .beta { display: grid; place-items: center; min-height: 48px; margin-bottom: 14px; border-radius: 7px;
-  color: #0d2029; background: var(--gold); font-size: 16px; font-weight: 700; text-decoration: none; }
-#phone-play .beta:is(:hover,:focus-visible) { background: #ffe5b2; }
-#phone-play small { font: 13px/1.3 'Avenir Next',sans-serif; color: #bbccd1; }
 #intro #early-race.waiting::before { content: ''; width: 17px; height: 17px; border-radius: 50%; border: 2px solid #ffffff4d;
   border-top-color: var(--gold); animation: city-loading 1s linear infinite; }
 @keyframes city-loading { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { #intro #early-race.waiting::before { animation: none; } }
-@media (pointer: coarse) and (max-width: 1000px) { #phone-play img { display: none; } }
 @media (max-width: 660px) and (orientation: portrait) {
   #intro.grid-start.choosing:not(.grid-options) {
     align-items: center; justify-content: flex-start; padding-top: max(12vh, env(safe-area-inset-top));

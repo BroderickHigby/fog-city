@@ -92,6 +92,8 @@ const ELECTRIC_SETS = new Set();
 const STORE_KEY = 'fogcity.engine';
 /** How much of the road roar plays under a recorded or synthesised engine. */
 const ROAD_SHARE = 0.5;
+/** The road goes on growing above 55 mph, so that speed is heard: this much more of it at 123 mph (deep, never a rush of wind). */
+const ROAD_RUSH = 19;
 
 /**
  * The engine sound asked for: `?engine=<name>` in the address (kept for the session), else the
@@ -138,12 +140,12 @@ export function powertrainFor(ride, wanted = WANTED, own = 'taxi') {
 const loud = (r, pt) => ({ ...r, roarGain: r.roarGain * (pt.roadGain ?? 1), windGain: r.windGain * (pt.windGain ?? 1) });
 
 function road(v, contact) {
-  const rolling = unit(v / 29);
+  const rolling = unit(v / 29), rush = unit((v - 25) / 30);
   const wet = (contact?.wetness ?? 0) * (1 - (contact?.soft ?? 0));
   const soft = contact?.soft ?? 0;
   return {
-    roarGain: 0.035 * rolling * (contact?.load ?? 1) * (1 + 0.65 * wet + 0.25 * soft),
-    roarCutoff: (230 + rolling * 780) * (1 - 0.48 * soft) + wet * (320 + rolling * 760),
+    roarGain: 0.035 * rolling * (1 + ROAD_RUSH * rush) * (contact?.load ?? 1) * (1 + 0.65 * wet + 0.25 * soft),
+    roarCutoff: (230 + rolling * 780 + rush * 300) * (1 - 0.48 * soft) + wet * (320 + rolling * 760),
     windGain: 0.05 * (v / 40) ** 2,
   };
 }
@@ -184,10 +186,11 @@ export function stepPowertrain(before, model, speed, pedal, dt, contact, kickdow
   const settle = pt.settle ?? 0.78;
   const upAt = kickdown && p > 0.5 ? pt.upFull : (pt.upLight + (pt.upFull - pt.upLight) * throttle) * (settle + (1 - settle) * Math.max(1 - throttle, unit(acceleration / 4)));
   const downAt = pt.downLight + (pt.downFull - pt.downLight) * throttle;
+  // (no early change into a gear that is too low to stay in: it would change back at once, many times a second)
   if (speed < 0 || v < 0.35) {
     gear = 0;
     cut = 0;
-  } else if (cut === 0 && gear < g.length - 1 && v * g[gear] > upAt) {
+  } else if (cut === 0 && gear < g.length - 1 && v * g[gear] > upAt && (v * g[gear + 1] > downAt * 1.04 || v * g[gear] > pt.upFull)) {
     gear++;
     cut = pt.cutS;
   } else if (cut === 0 && gear > 0 && v * g[gear] < downAt && v * g[gear - 1] < e.redlineRpm * 0.9) {

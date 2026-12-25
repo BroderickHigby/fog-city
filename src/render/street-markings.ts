@@ -110,6 +110,22 @@ function patchOutline(j: MarkingJunction): Array<[number, number]> {
   return pts;
 }
 
+/** Where the patch has rings of vertices between the node (0) and its outline (1). */
+const RINGS = [0.5, 1];
+/** A ground that leaves the wide triangles by more than this gets rings every STEP_M, metres. */
+const WARP_M = 0.03;
+function patchRings(j: MarkingJunction, pts: ReadonlyArray<readonly [number, number]>, ground: GroundFn): readonly number[] {
+  const c = ground(j.x, j.z);
+  for (const [x, z] of pts) {
+    const h = (f: number): number => ground(j.x + (x - j.x) * f, j.z + (z - j.z) * f), mid = h(0.5);
+    if (Math.abs(h(0.25) - (c + mid) / 2) > WARP_M || Math.abs(h(0.75) - (mid + h(1)) / 2) > WARP_M) {
+      const n = Math.max(4, Math.ceil(Math.max(...pts.map(([a, b]) => Math.hypot(a - j.x, b - j.z))) / STEP_M));
+      return Array.from({ length: n }, (_, i) => (i + 1) / n);
+    }
+  }
+  return RINGS;
+}
+
 /** The least height of paint above the patch's own triangles, metres. */
 export const PAINT_OVER_PATCH_M = 0.018;
 
@@ -122,11 +138,15 @@ export function patchHeight(j: MarkingJunction, ground: GroundFn): (x: number, z
   const lift = j.surfaceLifts?.asphalt ?? PATCH_LIFT_M;
   const at = (x: number, z: number): P => [x, ground(x, z) + lift, z];
   const pts = patchOutline(j), c = at(j.x, j.z);
-  const mid = pts.map(([x, z]) => at((x + j.x) / 2, (z + j.z) / 2)), out = pts.map(([x, z]) => at(x, z));
+  const rings = patchRings(j, pts, ground).map((f) => pts.map(([x, z]) => at(j.x + (x - j.x) * f, j.z + (z - j.z) * f)));
   const tris: Array<readonly [P, P, P]> = [];
   for (let i = 0; i < pts.length; i++) {
     const i1 = (i + 1) % pts.length;
-    tris.push([c, mid[i]!, mid[i1]!], [mid[i]!, out[i]!, out[i1]!], [mid[i]!, out[i1]!, mid[i1]!]);
+    tris.push([c, rings[0]![i]!, rings[0]![i1]!]);
+    for (let k = 1; k < rings.length; k++) {
+      const mid = rings[k - 1]!, out = rings[k]!;
+      tris.push([mid[i]!, out[i]!, out[i1]!], [mid[i]!, out[i1]!, mid[i1]!]);
+    }
   }
   return (x, z) => {
     let best = -Infinity;
@@ -143,7 +163,7 @@ export function patchHeight(j: MarkingJunction, ground: GroundFn): (x: number, z
 }
 
 /**
- * The patch: a fan from the node to the ring, with an inner ring at half radius and the outer
+ * The patch: a fan from the node to the ring, with an inner ring at half radius (more where the ground is warped) and the outer
  * edges split every STEP_M so the surface follows the terrain like the ribbons do.
  */
 export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn): void {
@@ -152,13 +172,15 @@ export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn):
   if (!pts.length) return;
   const lift = j.surfaceLifts?.asphalt ?? PATCH_LIFT_M;
   const c = vertex(mb, ground, j.x, j.z, lift, col);
-  const mid = pts.map(([x, z]) => vertex(mb, ground, (x + j.x) / 2, (z + j.z) / 2, lift, col));
-  const out = pts.map(([x, z]) => vertex(mb, ground, x, z, lift, col));
+  const rings = patchRings(j, pts, ground).map((f) => pts.map(([x, z]) => vertex(mb, ground, j.x + (x - j.x) * f, j.z + (z - j.z) * f, lift, col)));
   for (let i = 0; i < pts.length; i++) {
     const i1 = (i + 1) % pts.length;
-    mb.triFacing(c, mid[i]!, mid[i1]!, 0, 1, 0);
-    mb.triFacing(mid[i]!, out[i]!, out[i1]!, 0, 1, 0);
-    mb.triFacing(mid[i]!, out[i1]!, mid[i1]!, 0, 1, 0);
+    mb.triFacing(c, rings[0]![i]!, rings[0]![i1]!, 0, 1, 0);
+    for (let k = 1; k < rings.length; k++) {
+      const mid = rings[k - 1]!, out = rings[k]!;
+      mb.triFacing(mid[i]!, out[i]!, out[i1]!, 0, 1, 0);
+      mb.triFacing(mid[i]!, out[i1]!, mid[i1]!, 0, 1, 0);
+    }
   }
 }
 
