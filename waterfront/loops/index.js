@@ -36,6 +36,8 @@
 //             hud.onScreen(node)    does the player see it at this moment (no note over it)? For what a card says for a
 //                                   few seconds: they run only then. A card of something far away in the city makes an
 //                                   offer and goes (offer.mjs)
+//             hud.offering()        an offer that key Y takes stands on the screen (a challenge, a delivery ...): the key is
+//                                   its button's, so nobody else may answer it
 //             panel.open(sectionId?), panel.close(), panel.isOpen()   the Career panel (career/ owns it)
 //             storage               localStorage, or null in a private window: keep working without it
 //             claim(key, owner), release(key, owner), claimed(key)   one module says a thing is its own for now, so the
@@ -207,7 +209,7 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen, offering: hud.offering }, panel,
     claim, release, claimed };
 
   attachNotes({
