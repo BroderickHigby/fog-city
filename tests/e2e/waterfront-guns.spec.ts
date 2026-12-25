@@ -78,8 +78,9 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
   await advance(page, 2);
   await expect(page.locator("#gun-wave")).toHaveText("Robot night", FRAMES);
   await expect(sky).toHaveValue("night", FRAMES);
-  await advance(page, 6.1 * 60);
+  await advance(page, 130);
   await expect(page.locator("#gun-call"), "the radio says it, and the words are there to read").toBeVisible(FRAMES);
+  await advance(page, 4 * 60);
   expect((await night()).phase).toBe("night");
   await advance(page, 240);
   const risen = (await guns(page))!;
