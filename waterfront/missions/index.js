@@ -301,12 +301,12 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     /** A race is over: the next offer comes now (finish/). */
     soon: (seconds = 0) => { if (!run.live()) starts.soon(seconds); },
     live: () => run.live(),
-    /** The story's next chapter for the line at the map: { id, name, color, icon, x, z, offered (its card is up) } or null (over, off, or a mission is on). */
+    /** The story's next chapter for the line at the map: { id, name, brief (two words, for a phone), color, icon, x, z, offered (its card is up) } or null (over, off, or a mission is on). */
     chapter() {
       const row = run.live() ? null : chapter(), at = row && me();
       if (!at) return null;
       const n = nearestSpot(row, at);
-      return { id: row.id, name: row.name, color: row.color, icon: row.icon, x: n.x, z: n.z, offered: hud.offered() || ctx.hud?.offering?.() === true };
+      return { id: row.id, name: row.name, brief: row.brief ?? row.name, color: row.color, icon: row.icon, x: n.x, z: n.z, offered: hud.offered() || ctx.hud?.offering?.() === true };
     },
     /** The id of the story's next chapter, or null (story/voices.js asks). */
     nextChapter: () => chapter()?.id ?? null,

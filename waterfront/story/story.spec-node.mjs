@@ -61,5 +61,8 @@ test('the line at the map names the next chapter, and the getaway follows a race
   const at = (id) => ({ chapter: () => ({ id, name: 'Name', color: '#fff', x: 1, z: 2, offered: false }) });
   assert.deepEqual(nextChapter(at('bomb'), false, false), { x: 1, z: 2, label: 'Name', key: 'Y', color: '#fff', offered: false, story: 'bomb' });
   assert.equal(nextChapter(at('bomb'), true).key, null); assert.equal(nextChapter(at('bomb'), false, true).key, 'D-pad ↓'); assert.equal(nextChapter(null), null); assert.equal(nextChapter({ chapter: () => null }), null);
+  // (a phone has room for two words beside the map)
+  assert.equal(nextChapter({ chapter: () => ({ id: 'bomb', name: 'Bomb on board', brief: 'The bomb' }) }, true).label, 'The bomb');
+  for (const row of [...MISSIONS.filter((r) => ids.includes(r.id)), lastRace(() => true)]) assert.ok((row.brief ?? row.name).split(' ').length <= 2, row.id);
   assert.equal(secondWanted(at('getaway')), true); assert.equal(secondWanted(at('bomb')), false); assert.equal(secondWanted(null), true);
 });

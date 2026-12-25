@@ -4,7 +4,7 @@ import { LAST } from './story.mjs';
 
 /** `open()`: may it be played? It stands at the line of the course, on Bay St. */
 export const lastRace = (open) => Object.freeze({
-  id: LAST, name: 'The last race', goal: 'Beat Dax!', color: '#ff7cbf', icon: 'getaway', pay: 1000, when: open,
+  id: LAST, name: 'The last race', brief: 'Last race', goal: 'Beat Dax!', color: '#ff7cbf', icon: 'getaway', pay: 1000, when: open,
   race: Object.freeze({ rival: 'dax', course: 'hills' }),
   spots: Object.freeze([Object.freeze({ x: -1931.4, z: -1098.7, heading: -1.7266, place: 'Bay Street' })]),
   load: async () => null,
