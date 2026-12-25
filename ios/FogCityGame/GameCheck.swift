@@ -93,7 +93,8 @@ final class GameCheck {
               touch: matchMedia('(pointer: coarse)').matches, quality: new URLSearchParams(location.search).get('quality') || 'high',
               viewport: [innerWidth, innerHeight, devicePixelRatio],
               scalable: document.querySelector('meta[name="viewport"]')?.content || '',
-              seen: window.__checkSeen || {}, frames: window.__fogCityShotFrames?.() ?? null
+              seen: window.__checkSeen || {}, frames: window.__fogCityShotFrames?.() ?? null,
+              loadSteps: Object.fromEntries(window.__fcLoad?.info?.().detail?.marks ?? [])
             } : null;
           })()
           """, timeout: 60)

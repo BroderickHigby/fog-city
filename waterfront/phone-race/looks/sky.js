@@ -69,23 +69,23 @@ void main() {
 }`;
 
 const LAND_VERTEX = /* glsl */ `
-attribute vec4 tint; varying vec3 vTint; varying vec3 vTo; varying vec3 vAt;
+attribute vec4 tint; varying vec4 vTint; varying vec3 vTo; varying vec3 vAt;
 void main() {
   vec3 at = ( modelMatrix * vec4( position, 1. ) ).xyz, to = at - cameraPosition; float l = length( to.xz );
-  vAt = at; vTint = tint.rgb * tint.rgb; vTo = vec3( to.x, to.y - l * l / 1.46e7, to.z );
+  vAt = at; vTint = vec4( tint.rgb * tint.rgb, tint.a ); vTo = vec3( to.x, to.y - l * l / 1.46e7, to.z );
   float shown = l > 8000. ? 8000. + 5000. * ( 1. - exp( - ( l - 8000. ) / 5000. ) ) : l; // (all of it before the far plane)
   gl_Position = projectionMatrix * viewMatrix * vec4( cameraPosition + vTo * ( shown / max( l, 1. ) ), 1. );
 }`;
 const LAND_FRAGMENT = /* glsl */ `
 #include <common>
 #include <dithering_pars_fragment>
-uniform sampler2D waves; varying vec3 vTint, vTo, vAt;
+uniform sampler2D waves; varying vec4 vTint; varying vec3 vTo, vAt;
 ${AIR}
 void main() {
   float far = length( vTo ); vec3 d = vTo / far;
   float grain = texture2D( waves, vAt.xz / 900. ).b * .6 + texture2D( waves, vAt.xz / 210. ).b * .4;
-  vec3 c = vTint * ( .55 + .9 * grain ), air = mix( skyLow( vec3( d.x, 0., d.z ) ), ${seen('#7ea9d6')}, .45 );
-  gl_FragColor = vec4( mix( c, air, ( 1. - exp( - far / 11000. ) ) * exp( - max( vAt.y, 0. ) / 900. ) ), 1. );
+  vec3 c = vTint.rgb * mix( 1., .55 + .9 * grain, vTint.a ), air = mix( skyLow( vec3( d.x, 0., d.z ) ), ${seen('#7ea9d6')}, .45 );
+  gl_FragColor = vec4( mix( c, air, vTint.a * ( 1. - exp( - far / 11000. ) ) * exp( - max( vAt.y, 0. ) / 900. ) ), 1. ); // (vTint.a: the bridge keeps more of its color)
   ${END}
 }`;
 
