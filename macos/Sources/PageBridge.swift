@@ -10,7 +10,8 @@ enum PageBridge {
     /// - Hides the link to the Mac download: the player already has the app.
     /// - Keeps WebKit's page menu (Reload, Back) off the game view. Other pages keep it for Copy.
     /// - Passes uncaught page errors to the app's launch record. Nothing leaves the device.
-    /// - Says when the page's first picture is on the screen (`painted` below).
+    /// - Says when the page's first picture is on the screen (`painted` below), and when the menu answers, the game shows and
+    ///   the player drives (`start` below), with what the page itself measured until then (waterfront/load-time/timings.js).
     /// - Supplies `crypto.randomUUID` where WebKit withholds it (a page that WebKit does not count as a
     ///   secure context). The taximeter gives each booking its id with it.
     static func script(shell: String) -> String {
@@ -47,6 +48,28 @@ enum PageBridge {
             const decoded = picture ? picture.decode().catch(() => {}) : Promise.resolve();
             decoded.then(() => requestAnimationFrame(() => requestAnimationFrame(painted)));
             setTimeout(painted, 2000); // (a page that gets no frames)
+            const steps = { 'city-ready': 'The menu answers', 'city-shown': 'The game shows', playing: 'The player drives' };
+            const seconds = (ms) => (ms / 1000).toFixed(1) + ' s';
+            let pressed = 0; // (the last key or click: the drive follows it)
+            const press = () => { pressed = performance.now(); };
+            for (const kind of ['keydown', 'pointerdown', 'click']) addEventListener(kind, press, true);
+            const look = () => {
+              for (const [name, step] of Object.entries(steps)) {
+                if (!document.body.classList.contains(name)) continue;
+                delete steps[name];
+                const now = performance.now(), load = window.__fcLoad?.info().now, parts = ['page ' + seconds(now)];
+                if (name === 'playing' && pressed) parts.push(seconds(now - pressed) + ' after the press');
+                if (load) parts.push(load.programs + ' shader programs', 'held up for ' + seconds(load.blockedMs), 'longest ' + seconds(load.longestBlockMs));
+                if (name === 'city-shown') for (const [why, ms] of window.__fcCurtain?.info().log ?? []) parts.push(why + ' ' + seconds(ms));
+                tell('start', step + ' (' + parts.join(', ') + ')');
+              }
+              if (Object.keys(steps).length) return;
+              watch.disconnect();
+              for (const kind of ['keydown', 'pointerdown', 'click']) removeEventListener(kind, press, true);
+            };
+            const watch = new MutationObserver(look);
+            watch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+            look();
           });
         })()
         """
@@ -95,6 +118,13 @@ enum PageBridge {
     /// until then takes it away now: the document can be complete some seconds before WebKit draws it.
     static func painted(_ body: Any) -> Bool {
         (body as? [String: Any])?["kind"] as? String == "painted"
+    }
+
+    /// A step of the game's start that the player notices, with the page's own numbers in brackets, or nil.
+    static func start(from body: Any) -> String? {
+        guard let fields = body as? [String: Any], fields["kind"] as? String == "start",
+              let step = fields["detail"] as? String, !step.isEmpty else { return nil }
+        return step
     }
 
     /// What the player is doing now. The app asks this every few seconds. A controller press and a

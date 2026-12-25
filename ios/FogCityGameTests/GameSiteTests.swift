@@ -135,6 +135,10 @@ final class GameSiteTests: XCTestCase {
     XCTAssertTrue(PageBridge.painted(painted))
     XCTAssertFalse(PageBridge.painted(["kind": "error", "detail": "x"]))
     XCTAssertFalse(PageBridge.painted("text"))
+    let step = ["kind": "start", "detail": "The menu answers (page 5.1 s)"]
+    XCTAssertEqual(PageBridge.start(from: step), "The menu answers (page 5.1 s)")
+    XCTAssertNil(PageBridge.start(from: painted))
+    XCTAssertNil(PageBridge.line(from: step))
     XCTAssertNil(PageBridge.line(from: "text"))
     XCTAssertEqual(PageBridge.buzz(from: ["kind": "buzz", "detail": "0.60"]), 0.6)
     XCTAssertEqual(PageBridge.buzz(from: ["kind": "buzz", "detail": "7"]), 1)
