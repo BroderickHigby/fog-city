@@ -46,6 +46,8 @@ export interface EngineTuning {
 }
 
 export interface SampleEngineParams extends RoadParams {
+  /** Absolute road speed in metres per second. */
+  speed?: number;
   /** Engine speed, rpm. */
   rpm: number;
   /** 0..1: how hard the engine pulls (blends the off set into the on set). */
@@ -103,6 +105,19 @@ export function mapRpm(rpm: number, carIdle: number, carRedline: number, set: Pi
   const r = fin(rpm, carIdle);
   if (!(carRedline > carIdle) || carRedline <= set.maxRpm) return r;
   return set.idleRpm + ((r - carIdle) * (set.maxRpm - set.idleRpm)) / (carRedline - carIdle);
+}
+
+/**
+ * Leave room on the last V8 loop for the run past the tachometer stop.
+ * Ease into the compression from midrange so short shifts still sound distinct.
+ * At a steady redline the remaining pitch follows road speed up to 85 m/s.
+ * This affects playback only, never the gearbox or the simulation.
+ */
+export function v8PlaybackRpm(mapped: number, speed: number | undefined, set: Pick<EngineSet, "idleRpm" | "maxRpm">): number {
+  const span = set.maxRpm - set.idleRpm;
+  const high = clamp(((mapped - set.idleRpm) / span - 0.5) * 2, 0, 1);
+  const stretch = clamp((fin(speed, 0) - 48) / 37, 0, 1);
+  return Math.min(mapped, set.maxRpm) - span * high * high * (0.17 - 0.13 * stretch);
 }
 
 /** A loop's playback rate for an engine speed. Pure. */
@@ -163,6 +178,7 @@ export class SampleEngine {
   private readonly send: Send;
   private readonly on: { rpm: number; src: AudioBufferSourceNode | null; gain: GainNode }[] = [];
   private readonly off: { rpm: number; src: AudioBufferSourceNode | null; gain: GainNode }[] = [];
+  private exhaust?: { source: AudioBufferSourceNode; gain: GainNode; rpm: number };
   private started = false;
   private disposed = false;
 
@@ -191,7 +207,7 @@ export class SampleEngine {
     this.body.gain.value = 0;
     this.top = ctx.createBiquadFilter();
     this.top.type = "highshelf";
-    this.top.frequency.value = 2500;
+    this.top.frequency.value = set.id === "v8" ? 1650 : 2100;
     this.top.gain.value = 0;
     // The tuning's fixed tone: a low shelf for weight.
     this.low = ctx.createBiquadFilter();
@@ -241,6 +257,25 @@ export class SampleEngine {
       // Each loop starts at its own place in the turn, so no two share a firing pattern's phase.
       src.start(t0, l.loopStartS + ((i * 0.618) % 1) * (l.loopEndS - l.loopStartS));
     });
+    // The top V8 take loses its low exhaust note as it speeds up. Reuse that
+    // recording at half speed, filtering out the duplicate upper harmonics.
+    if (this.engineSet.id === "v8") {
+      const top = this.on.at(-1);
+      if (top?.src) {
+        const source = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+        const low = this.ctx.createBiquadFilter();
+        low.type = "lowpass";
+        low.frequency.value = 410;
+        gain.gain.value = 0;
+        source.buffer = top.src.buffer;
+        source.loop = true;
+        source.loopStart = top.src.loopStart;
+        source.loopEnd = top.src.loopEnd;
+        source.connect(low).connect(gain).connect(this.onBus);
+        source.start(t0, source.loopStart);
+        this.exhaust = { source, gain, rpm: top.rpm };
+      }
+    }
     this.started = true;
   }
 
@@ -255,7 +290,8 @@ export class SampleEngine {
     if (!p) return;
     const s = this.engineSet;
     const mapped = mapRpm(fin(p.rpm, s.idleRpm), fin(p.idleRpm, s.idleRpm), fin(p.redlineRpm, s.redlineRpm), s);
-    const rpm = clamp(mapped, s.idleRpm * 0.6, Math.max(s.maxRpm, s.redlineRpm) * 1.15);
+    const playback = s.id === "v8" ? v8PlaybackRpm(mapped, p.speed, s) : mapped;
+    const rpm = clamp(playback, s.idleRpm * 0.6, Math.max(s.maxRpm, s.redlineRpm) * 1.15);
     const pitch = this.tuning.pitch;
     const boost = clamp(fin(p.boost, 0), 0, 1);
     const load = clamp(fin(p.load, 0), 0, 1);
@@ -270,9 +306,18 @@ export class SampleEngine {
       });
     }
     const rev = clamp((rpm - s.idleRpm) / (Math.min(s.maxRpm, s.redlineRpm) - s.idleRpm), 0, 1);
-    this.send(this.body.gain, 1.5 * (1 - rev) * load, t, RAMP_S * 2);
-    this.send(this.top.gain, this.tuning.topDb - 3 + 3 * load + 3 * boost, t, RAMP_S * 2);
-    this.send(this.engineGain.gain, (Math.max(0, fin(p.engineGain, 0)) / UNITY_GAIN) * (1 + 0.25 * boost), t, RAMP_S);
+    // The upper pulling loops already have plenty of bite. Let the exhaust carry
+    // the acceleration and leave space for the radio, even under boost.
+    const high = clamp((rev - 0.46) / 0.34, 0, 1);
+    const edge = high * high * (3 - 2 * high);
+    if (this.exhaust) {
+      const e = this.exhaust;
+      this.send(e.source.playbackRate, loopRate(rpm, e.rpm) * pitch * 0.5, t, RAMP_S);
+      this.send(e.gain.gain, edge * (pitch < 1 ? 0.32 : 0.56), t, RAMP_S * 2);
+    }
+    this.send(this.body.gain, (1.5 * (1 - rev) + 2.5 * edge) * load, t, RAMP_S * 2);
+    this.send(this.top.gain, this.tuning.topDb - 3 + 3 * load + 3 * boost * (1 - edge) - 5 * edge, t, RAMP_S * 2);
+    this.send(this.engineGain.gain, (Math.max(0, fin(p.engineGain, 0)) / UNITY_GAIN) * (1 + 0.1 * boost) * (1 - 0.12 * edge), t, RAMP_S);
     this.road.set(p, t);
   }
 
@@ -285,6 +330,7 @@ export class SampleEngine {
         // Already stopped.
       }
     }
+    this.exhaust?.source.stop();
     this.road.stop();
     this.out.disconnect();
     this.limiter.disconnect();
