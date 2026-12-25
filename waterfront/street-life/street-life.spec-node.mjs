@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { buildKit, CAR_TYPES } from './kit.mjs';
 import { planBuilding, planKerb, roadIndex, sharedRoadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
+import { carFree } from '../car-free.mjs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 
 const tiles = new URL('../../public/tiles/sf/', import.meta.url);
@@ -353,7 +354,12 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   // Quane St: a car stood inside the house at the street's north end (footprint 201006.0016508).
   assert.ok(!cars.some((c) => Math.hypot(c.x + 2758.2, c.z - 4320.4) < 2), 'no car in the house on Quane St');
   // The streets keep their cars.
-  assert.ok(cars.length > 278000, String(cars.length)); // (none on the park's car-free streets: car-free.mjs)
+  // (the park's car-free streets have none: car-free.mjs. Under other names of the same streets the plan shows what they would have)
+  const closed = roads.edges.filter(carFree), renamed = new Map(closed.map((e) => [e.id, 'open-' + e.id]));
+  for (const [k, kinds] of [...rules]) { const [id, side] = k.split('/'); if (renamed.has(id)) rules.set(renamed.get(id) + '/' + side, kinds); }
+  const open = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads: { ...roads, edges: closed.map((e) => ({ ...e, id: renamed.get(e.id) })) }, rules, degree, ground: flat, buildings, water, cameras: [], packed: true }).cars;
+  assert.ok(closed.length && !cars.some((c) => renamed.has(String(c.id).replace(/[RL]:.*$/, ''))), 'no car on a car-free street');
+  assert.ok(open.length < 1000 && cars.length + open.length > 280000, cars.length + ' and ' + open.length);
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
