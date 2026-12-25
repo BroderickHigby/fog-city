@@ -26,7 +26,7 @@ export function createConcourseFloor(ground) {
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const fountains = FOUNTAINS.map(([u, , r]) => new T.Vector2(u, r));
-  const mat = new T.MeshStandardMaterial({roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
+  const mat = new T.MeshStandardMaterial({roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4});
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
       cCentre: {value: new T.Vector2(...CENTRE)}, cAxis: {value: new T.Vector2(...AXIS)}, cAcross: {value: new T.Vector2(...ACROSS)},
@@ -56,14 +56,14 @@ export function createConcourseFloor(ground) {
       float fine = 1.0 - smoothstep(0.015, 0.12, length(fwidth(cWorld)));
       // scored concrete: 3 m bays along the walks, a darker joint, faint staining
       float joint = cBand(abs(fract(cu / 3.0 + 0.5) - 0.5) * 3.0, 0.02) * fine;
-      vec3 concrete = vec3(0.37, 0.36, 0.34) * (0.92 + 0.10 * cNoise(cWorld * 0.7) + 0.06 * cNoise(cWorld * 9.0) * fine);
+      vec3 concrete = vec3(0.31, 0.30, 0.28) * (0.92 + 0.10 * cNoise(cWorld * 0.7) + 0.06 * cNoise(cWorld * 9.0) * fine);
       concrete *= 1.0 - 0.22 * joint;
       // decomposed granite: warm tan, fine grit and darker trodden patches
       float g1 = cNoise(cWorld * 22.0), g2 = cNoise(cWorld * 3.1), g3 = cNoise(cWorld * 0.35);
-      vec3 granite = vec3(0.62, 0.52, 0.37) * (0.86 + 0.16 * g3 + 0.10 * g2) * (1.0 + (g1 - 0.5) * 0.30 * fine);
+      vec3 granite = vec3(0.33, 0.243, 0.137) * (0.86 + 0.16 * g3 + 0.10 * g2) * (1.0 + (g1 - 0.5) * 0.30 * fine);
       diffuseColor.rgb = mix(granite, concrete, step(0.5, walk));`);
   };
-  mat.customProgramCacheKey = () => 'ggp-concourse-floor-v1';
+  mat.customProgramCacheKey = () => 'ggp-concourse-floor-v4';
   const mesh = new T.Mesh(geo, mat);
   mesh.name = 'Music Concourse floor';
   mesh.receiveShadow = true;

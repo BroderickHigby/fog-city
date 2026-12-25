@@ -290,7 +290,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   // Bays, cornices, garages, stairs, shopfronts, parked cars and street trees (street-life/).
   const life = createStreetLife(root, { groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
-  const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
+  const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells, grassToWalk: new URLSearchParams(globalThis.location?.search ?? '').get('verge') !== '0' });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
   if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low' });

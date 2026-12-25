@@ -13,6 +13,7 @@
 // city.js calls finishGoldenGateSet(model) once per landmark model, after correctMarineDriveLandmark.
 import * as THREE from 'three';
 import { createPlanting } from './planting.js';
+import { HILL_EYE } from './hill-trees.mjs';
 
 const NEAR_NODES = {
   'landmark:golden-gate-bridge': ['towers', 'deck', 'cables', 'anchorages', 'roadway_standards'],
@@ -82,7 +83,7 @@ float ccNoise(vec3 x) {
 
 /** The planting of Mount Sutro, the tower's hill and Twin Peaks (planting.js): cells of merged trees in three tiers. */
 export function createSutroForest(data) {
-  const group = createPlanting(data);
+  const group = createPlanting(data, { eye: HILL_EYE });
   stats.forest = group.userData.stats;
   return group;
 }

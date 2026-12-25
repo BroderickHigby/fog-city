@@ -1,4 +1,4 @@
-// Ocean Beach, from the Cliff House to the city limit: where the sand, the dunes and the planted bank between the two
+// Ocean Beach, from the Cliff House to the city limit, and Baker Beach under the Presidio's bluffs: where the sand, the dunes and the planted bank between the two
 // highways are. Pure: the ground shader (ground.mjs), the standing dune grass (index.js) and the specs ask the same rules.
 // The city's data has the true ground here (dunes 30 to 40 ft high, a beach that runs out to the water) but no word on
 // what covers it, so the ground cover had greened all of it as lawn.
@@ -19,6 +19,13 @@ export const BOUNDS = Object.freeze([-10720, 2080, -9500, 9900]);
 /** Dunes start here; south of it the highway leaves and the beach lies under cliffs. */
 export const DUNES = Object.freeze([3440, 7560]);
 
+/** Baker Beach and the coves north of it: the foot of the bluffs by world z. The sand runs from there down to the water. */
+export const BAKER_FOOT = Object.freeze([
+  [-1650, -7386], [-1500, -7396], [-1400, -7422], [-1200, -7454], [-1100, -7456], [-1000, -7490], [-900, -7520], [-800, -7556], [-600, -7600],
+  [-500, -7666], [-400, -7708], [-200, -7742], [-100, -7774], [100, -7852], [300, -7926], [400, -7984], [500, -8044], [660, -8160],
+].map(Object.freeze));
+export const BAKER_BOUNDS = Object.freeze([-8330, -1650, -7230, 660]);
+
 export function lineAt(nodes, z) {
   if (z <= nodes[0][0]) return nodes[0][1];
   for (let i = 1; i < nodes.length; i++) if (z <= nodes[i][0]) {
@@ -30,7 +37,12 @@ export function lineAt(nodes, z) {
 
 /** How much of the ground at (x, z), `y` m over the sea, is beach or dune, 0 to 1; `bank` is the planted bank's share. */
 export function cover(x, z, y) {
-  const d = lineAt(EDGE, z) - x, wob = 3 * (groundNoise(x * 0.23, z * 0.23) - 0.5);
+  const wob = 3 * (groundNoise(x * 0.23, z * 0.23) - 0.5);
+  if (z < BAKER_BOUNDS[3]) {
+    if (x < BAKER_BOUNDS[0] || x > BAKER_BOUNDS[2] || z < BAKER_BOUNDS[1]) return { beach: 0, bank: 0 };
+    return { beach: smooth(-12, -9, lineAt(BAKER_FOOT, z) - x + wob) * (1 - smooth(3.9, 5.6, y + wob * 0.5)) * smooth(-1645, -1610, z) * (1 - smooth(620, 655, z)), bank: 0 };
+  }
+  const d = lineAt(EDGE, z) - x;
   const ends = smooth(2090, 2130, z) * (1 - smooth(9840, 9890, z)), cliffs = smooth(7520, 7640, z);
   // Under the cliffs the sand stops where the ground climbs.
   const beach = smooth(-0.5, 1.5, d + wob * cliffs + 8 * cliffs) * (1 - cliffs * smooth(4.2, 6.4, y + wob * 0.5)) * ends;

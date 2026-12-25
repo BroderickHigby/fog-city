@@ -199,16 +199,23 @@ function toGeometry(m) {
 }
 
 /** Leaves break into clumps and ragged rims; bark is streaked. Vertex colours hold sqrt(linear). */
-export function plantingMaterial({ scrub = false } = {}) {
+export function plantingMaterial({ scrub = false, eye = null } = {}) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.FrontSide, name: 'sutro-planting' });
   // Scrub close by is the dark inside of a bush: twin-peaks/index.js stands the leaves round it.
   if (scrub) material.defines.SP_SCRUB = '';
+  // Near the eye real tree models stand in for these shapes (hill-trees.js): `eye` is { value: Vector4 }, the eye and the
+  // distance inside which nothing of the simple shape is drawn (0: draw everything).
+  if (eye) material.defines.SP_EYE = '';
   material.onBeforeCompile = (shader) => {
+    if (eye) shader.uniforms.spEye = eye;
     shader.vertexShader = 'attribute float leaf;\nvarying vec3 vSpWorld;\nvarying float vSpLeaf;\n' + shader.vertexShader
       .replace('#include <color_vertex>', '#include <color_vertex>\n vColor.rgb = color.rgb * color.rgb;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSpWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;\n vSpLeaf = leaf;\n #ifdef SP_SCRUB\n  transformed -= normal * .16 * ( 1.0 - smoothstep( 40.0, 110.0, distance( vSpWorld, cameraPosition ) ) );\n #endif');
     shader.fragmentShader = `varying vec3 vSpWorld;
 varying float vSpLeaf;
+#ifdef SP_EYE
+  uniform vec4 spEye;
+#endif
 float spHash( vec3 p ) { p = fract( p * 0.3183099 + 0.1 ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
 float spNoise( vec3 x ) {
   vec3 i = floor( x ), f = fract( x ); f = f * f * ( 3.0 - 2.0 * f );
@@ -217,6 +224,9 @@ float spNoise( vec3 x ) {
 }
 ` + shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   {
+    #ifdef SP_EYE
+      if ( distance( vSpWorld, spEye.xyz ) < spEye.w ) discard;
+    #endif
     float spPx = max( length( dFdx( vSpWorld ) ), length( dFdy( vSpWorld ) ) ); // metres a pixel
     if ( vSpLeaf > 0.5 ) {
       // leaf masses 2 m across and sprays half a metre across; each fades out before it is smaller than a pixel
@@ -251,7 +261,19 @@ float spNoise( vec3 x ) {
     }
   }`);
   };
-  material.customProgramCacheKey = () => 'sutro-planting-v5' + (scrub ? '-scrub' : '');
+  material.customProgramCacheKey = () => 'sutro-planting-v6' + (scrub ? '-scrub' : '') + (eye ? '-eye' : '');
+  return material;
+}
+
+/** The shadow of the simple trees, without those that a real tree model stands in for. */
+function plantingShadow(eye) {
+  const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.FrontSide });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.spEye = eye;
+    shader.vertexShader = 'varying vec3 vSpWorld;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vSpWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    shader.fragmentShader = 'uniform vec4 spEye;\nvarying vec3 vSpWorld;\n' + shader.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if ( distance( vSpWorld, spEye.xyz ) < spEye.w ) discard;');
+  };
+  material.customProgramCacheKey = () => 'sutro-planting-shadow-v1';
   return material;
 }
 
@@ -261,9 +283,9 @@ const _eye = new THREE.Vector3(), _mid = new THREE.Vector3();
 
 /** One 250 m cell: builds a merged mesh per tier when the camera needs it. */
 class PlantCell extends THREE.LOD {
-  constructor(items, centre, material, stats, scrubMaterial = material) {
+  constructor(items, centre, material, stats, scrubMaterial = material, shadow = null) {
     super();
-    this.items = items; this.material = material; this.scrubMaterial = scrubMaterial; this.stats = stats;
+    this.items = items; this.material = material; this.scrubMaterial = scrubMaterial; this.shadow = shadow; this.stats = stats;
     this.position.set(...centre);
     this.tiers = [null, null, null];
     this.scrub = null;
@@ -280,6 +302,7 @@ class PlantCell extends THREE.LOD {
     const mesh = new THREE.Mesh(toGeometry(soup), tier === 'scrub' ? this.scrubMaterial : this.material);
     mesh.name = tier === 'scrub' ? 'twin peaks scrub' : ['sutro forest far', 'sutro forest mid', 'sutro forest'][tier];
     mesh.castShadow = tier === 2;
+    if (tier === 2 && this.shadow) mesh.customDepthMaterial = this.shadow;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     this.add(mesh);
@@ -371,11 +394,14 @@ class FarForest extends THREE.LOD {
   }
 }
 
-/** The whole planting as one group of cells. `data`: { gum, conifer, garden, scrub } of [x, y, z, h, seed]. */
-export function createPlanting(data) {
+/**
+ * The whole planting as one group of cells. `data`: { gum, conifer, garden, scrub } of [x, y, z, h, seed].
+ * `eye` ({ value: Vector4 }): no simple tree inside eye.w metres of it (hill-trees.js draws real ones there).
+ */
+export function createPlanting(data, { eye = null } = {}) {
   const group = new THREE.Group();
   group.name = 'Mount Sutro forest';
-  const material = plantingMaterial(), scrubMaterial = plantingMaterial({ scrub: true }), cells = new Map();
+  const material = plantingMaterial({ eye }), shadow = eye && plantingShadow(eye), scrubMaterial = plantingMaterial({ scrub: true }), cells = new Map();
   const stats = { cells: 0, built: 0, triangles: 0, gum: 0, conifer: 0, garden: 0, scrub: 0 };
   for (const kind of ['gum', 'conifer', 'garden', 'scrub']) {
     for (const it of data[kind] ?? []) {
@@ -386,7 +412,7 @@ export function createPlanting(data) {
       stats[kind]++;
     }
   }
-  for (const cell of cells.values()) group.add(new PlantCell(cell, [(cell.cx + 0.5) * CELL_M, cell.y / cell.n, (cell.cz + 0.5) * CELL_M], material, stats, scrubMaterial));
+  for (const cell of cells.values()) group.add(new PlantCell(cell, [(cell.cx + 0.5) * CELL_M, cell.y / cell.n, (cell.cz + 0.5) * CELL_M], material, stats, scrubMaterial, shadow));
   stats.cells = cells.size;
   if (AIR_LITE && cells.size > 1) group.add(new FarForest(group, material, stats));
   group.userData.stats = stats;

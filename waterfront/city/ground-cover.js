@@ -21,6 +21,7 @@ import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
+import { createVerge, VERGE_FRAGMENT, VERGE_VERTEX } from './verge.mjs';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
 import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import { OCEAN_BEACH_GLSL } from '../ocean-beach/ground.mjs';
@@ -46,11 +47,12 @@ const hash = (x, z) => Math.abs(Math.sin(x * 0.0131 + z * 0.0419) * 43758.5453) 
 /**
  * @param {{ roads?: { edges?: any[], nodes?: any[] } | null, cells?: Map<number, Array<{ footprint: Array<[number, number]>, id?: string }>> | null }} opts
  */
-export function createGroundCover({ roads = null, cells = null } = {}) {
+export function createGroundCover({ roads = null, cells = null, grassToWalk = true } = {}) {
   // Roads with their sidewalks (kerb to back of walk) and a junction square as wide as the widest
   // road. Freeways and ramps stand on their own decks, so the ground beside and under them is verge.
   const roadMask = createPavementMask(null);
   const junctions = new Map();
+  const verge = createVerge();
   for (const e of roads?.edges ?? []) {
     if (e.kind === 'freeway' || e.kind === 'ramp' || !Array.isArray(e.points)) continue;
     const w = roadHalfWidth(e) + sidewalkWidth(e) + 0.25;
@@ -59,15 +61,18 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     for (let i = 1; i < e.points.length; i++) {
       const a = e.points[i - 1], b = e.points[i], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz);
       if (!(L > 0.01)) continue;
+      verge.addRoad(a[0], a[1], b[0], b[1], w);
       const tx = dx / L, tz = dz / L, nx = -tz * w, nz = tx * w;
       roadMask.addPolygon([[a[0] + nx, a[1] + nz], [b[0] + nx, b[1] + nz], [b[0] - nx, b[1] - nz], [a[0] - nx, a[1] - nz]]);
     }
   }
   for (const node of roads?.nodes ?? []) {
     const r = junctions.get(node.id);
+    if (r) verge.addRoad(node.x, node.z, node.x, node.z, r);
     if (r) roadMask.addPolygon([[node.x - r, node.z - r], [node.x + r, node.z - r], [node.x + r, node.z + r], [node.x - r, node.z + r]]);
   }
-  for (const area of plazaAreas) if (area.kind !== 'turf' && area.kind !== 'planting') roadMask.addPolygon(area.ring);
+  const plazas = createPavementMask(null);
+  for (const area of plazaAreas) if (area.kind !== 'turf' && area.kind !== 'planting') { roadMask.addPolygon(area.ring); plazas.addPolygon(area.ring); }
 
   /** Building footprints round a box, from the world's 50 m building index. */
   function footprintMask(x0, z0, x1, z1) {
@@ -94,7 +99,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     if (!pos || !col) return 0;
     geo.computeBoundingBox();
     const box = geo.boundingBox.clone().applyMatrix4(matrixWorld);
-    const feet = footprintMask(box.min.x - 2, box.min.z - 2, box.max.x + 2, box.max.z + 2);
+    const feet = footprintMask(box.min.x - 17, box.min.z - 17, box.max.x + 17, box.max.z + 17);
     const paved = new Uint8Array(pos.count);
     const index = geo.index, count = index?.count ?? pos.count;
     for (let i = 0; i + 2 < count; i += 3) {
@@ -122,6 +127,23 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
       n++;
     }
     if (n) col.needsUpdate = true;
+    // The strip between a sidewalk and the grass behind it (verge.mjs).
+    const strip = new Float32Array(pos.count * 2);
+    let any = false;
+    if (grassToWalk) for (let i = 0; i < pos.count; i++) {
+      if (i % 60 === 59) yield;
+      _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
+      strip[i * 2 + 1] = verge.distance(_v.x, _v.z);
+      if (_v.y < SHORE_Y) continue;
+      _c.fromBufferAttribute(col, i);
+      const green = _c.g > _c.r * 1.12 && chroma(_c.r, _c.g, _c.b) > 0.3;
+      if (!paved[i] && !green) continue;
+      const open = green || verge.open(_v.x, _v.z, feet ? (x, z) => feet.contains(x, z) : () => false, (x, z) => plazas.contains(x, z));
+      if (!open) continue;
+      strip[i * 2] = 1;
+      if (paved[i]) any = true;
+    }
+    if (any) geo.setAttribute('fcVerge', new THREE.BufferAttribute(strip, 2));
     return n;
   }
 
@@ -295,15 +317,19 @@ export function installNearCover(material) {
     shader.uniforms.fcCoverScrub = { value: scrub };
     shader.uniforms.fcCoverBlades = { value: blades };
     Object.assign(shader.uniforms, sutroGroundUniforms());
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERGE_VERTEX}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFcVerge = fcVerge;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${COVER_PARS}\n${POINT_LOBOS_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vFcVerge;\n${COVER_PARS}\n${POINT_LOBOS_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   vec2 fcOb = fcOceanBeach( vFcWorld );
   float fcObWet = 0.0;
+  ${VERGE_FRAGMENT}
   float fcBluff = fcPointLobos( vFcWorld.xz );
   // (the beach too: planted ground takes no paving joints)
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3(0.092,0.164,0.034), max( fcBluff, step( 0.3, fcOb.x ) ) );
-  fcBluff = max( fcBluff, fcFunstonBluff( vFcWorld, fcOb.x ) );`)
+  fcBluff = max( fcBluff, fcCoastBluff( vFcWorld, fcOb.x ) );`)
       .replace('#include <roughnessmap_fragment>', `{
     vec3 fcCoverN = ( vec4( vNormal, 0.0 ) * viewMatrix ).xyz;
     if ( dot( fcCoverN, fcCoverN ) < 1e-6 ) fcCoverN = cross( dFdx( vFcWorld ), dFdy( vFcWorld ) );
@@ -320,7 +346,7 @@ export function installNearCover(material) {
   // Sand the last wave left wet shines a little.
   roughnessFactor = mix( roughnessFactor, 0.42, fcObWet );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v9|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v11|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -341,7 +367,7 @@ export function installFarCover(material) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vFcFarN;\n${COVER_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float fcFarLand = step( 0.25, dot( vFcFarN, vFcFarN ) );
-  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0, fcFunstonBluff( vFarWorld, 0.0 ) );
+  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0, fcCoastBluff( vFarWorld, 0.0 ) );
   if ( fcFarLand > 0.5 ) {
     vec2 fcOb = fcOceanBeach( vFarWorld );
     float fcObWet;
@@ -350,6 +376,6 @@ export function installFarCover(material) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v8`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v9`;
   material.needsUpdate = true;
 }

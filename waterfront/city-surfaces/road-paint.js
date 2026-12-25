@@ -97,19 +97,32 @@ ${NOISE}`)
 vec2 paintUv = vPaintWorld.xz / PAINT_FILM_M;
 vec4 paintTex = texture2D(paintFilm, paintUv);
 // Mostly small chips: the film's own blots are a hand wide, too large for a crosswalk beside a car.
+// A lane line is only four inches wide, so its chips are smaller again: with the bar's chips it looked like torn paper.
+#ifdef PAINT_CENTRED
+float paintChips = texture2D(paintFilm, paintUv.yx * 6.7 + .37).a;
+paintTex.a = clamp((mix(paintTex.a, paintChips, .78) - .5) * 1.36 + .5, 0., 1.);
+#else
 float paintChips = texture2D(paintFilm, paintUv.yx * 2.9 + .37).a;
 paintTex.a = clamp((mix(paintTex.a, paintChips, .62) - .5) * 1.36 + .5, 0., 1.);
+#endif
 vec3 paintOrmTex = texture2D(paintOrm, paintUv).rgb;
 // Slow world variation: a bar in a wheel path wears more than its neighbour.
 float paintVar = .65 * paintNoise(vPaintWorld.xz / 2.3) + .35 * paintNoise(vPaintWorld.xz / 9.1 + 7.);
 float paintWorn = clamp(paintWear + (paintVar - .5) * 2. * paintSpread, .02, .93);
+#ifdef PAINT_CENTRED
+paintWorn *= .42; // (a line is wiped less than a crosswalk: wheels run beside it)
+#endif
 #ifdef PAINT_CENTRED
 vec2 paintEdgeM = vPaintHalf - abs(vPaintEdge);
 #else
 vec2 paintEdgeM = vPaintEdge;
 #endif
 float paintEdgeD = min(paintEdgeM.x, paintEdgeM.y);
+#ifdef PAINT_CENTRED
+float paintBite = .002 + (1. - paintTex.a) * .010;
+#else
 float paintBite = .004 + (1. - paintTex.a) * .03;
+#endif
 float paintEaa = max(fwidth(paintEdgeD), 1e-4);
 float paintAaa = max(fwidth(paintTex.a), .03);
 float paintKeep = smoothstep(paintWorn - paintAaa, paintWorn + paintAaa, paintTex.a);
@@ -130,7 +143,7 @@ reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);`);
     // (after the edits above, which leave the light chunk in place; the road under the paint gets the same light)
     addHeadLight(shader, 'vPaintWorld');
   };
-  material.customProgramCacheKey = () => `${baseKey}|worn-paint-v2-${centred ? 'stripe' : 'quad'}`;
+  material.customProgramCacheKey = () => `${baseKey}|worn-paint-v4-${centred ? 'stripe' : 'quad'}`;
   material.needsUpdate = true;
   return material;
 }

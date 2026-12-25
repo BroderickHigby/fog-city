@@ -1,6 +1,6 @@
-// Ocean Beach in the city's own ground shaders (city/ground-cover.js): dry and wet sand, dunes under grass and ice plant.
+// Ocean Beach and Baker Beach in the city's own ground shaders (city/ground-cover.js): dry and wet sand, dunes under grass and ice plant.
 // No mesh, no picture of its own (it reads the cover's scrub and blades scans), no draw call; ground outside the beach's box leaves at the first test.
-import { BANK_EAST, BOUNDS, DUNES, EDGE, ROAD_M } from './plan.mjs';
+import { BAKER_BOUNDS, BAKER_FOOT, BANK_EAST, BOUNDS, DUNES, EDGE, ROAD_M } from './plan.mjs';
 import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
 
 const f = (v) => v.toFixed(2);
@@ -10,9 +10,15 @@ export const lineGLSL = (nodes) => [f(nodes[0][1]), ...nodes.slice(1).map(([z, x
 export const OCEAN_BEACH_GLSL = /* glsl */ `
 ${grassNoiseGLSL('fcOb')}
 float fcObEdge( float z ) { return ${lineGLSL(EDGE)}; }
+float fcObBaker( float z ) { return ${lineGLSL(BAKER_FOOT)}; }
+bool fcObAtBaker( vec2 p ) { return p.x > ${f(BAKER_BOUNDS[0])} && p.x < ${f(BAKER_BOUNDS[2])} && p.y > ${f(BAKER_BOUNDS[1])} && p.y < ${f(BAKER_BOUNDS[3])}; }
 float fcObBankEast( float z ) { return ${lineGLSL(BANK_EAST)}; }
 /** x: how much is beach or dune; y: the planted bank's share (plan.mjs cover). */
 vec2 fcOceanBeach( vec3 p ) {
+  if ( fcObAtBaker( p.xz ) ) {
+    float w = 3.0 * ( fcObNoise( p.xz * 0.23 ) - 0.5 );
+    return vec2( smoothstep( -12.0, -9.0, fcObBaker( p.z ) - p.x + w ) * ( 1.0 - smoothstep( 3.9, 5.6, p.y + w * 0.5 ) ) * smoothstep( -1645.0, -1610.0, p.z ) * ( 1.0 - smoothstep( 620.0, 655.0, p.z ) ), 0.0 );
+  }
   if ( p.x > ${f(BOUNDS[2])} || p.x < ${f(BOUNDS[0])} || p.z < ${f(BOUNDS[1])} || p.z > ${f(BOUNDS[3])} ) return vec2( 0.0 );
   float d = fcObEdge( p.z ) - p.x;
   if ( d < -90.0 ) return vec2( 0.0 );
@@ -22,8 +28,9 @@ vec2 fcOceanBeach( vec3 p ) {
   float bank = smoothstep( ${f(ROAD_M - 1)}, ${f(ROAD_M)}, -d ) * ( 1.0 - smoothstep( -1.0, 0.0, p.x - fcObBankEast( p.z ) ) ) * smoothstep( 3520.0, 3532.0, p.z ) * ( 1.0 - smoothstep( 6625.0, 6637.0, p.z ) );
   return vec2( max( beach, bank ), bank );
 }
-/** Fort Funston's cliffs behind the beach: scrub with bare sandstone where it is steep (its bluff share). */
-float fcFunstonBluff( vec3 p, float beach ) {
+/** Fort Funston's cliffs behind the beach, and the Presidio's behind Baker Beach: scrub with bare sandstone where it is steep (its bluff share). */
+float fcCoastBluff( vec3 p, float beach ) {
+  if ( fcObAtBaker( p.xz ) ) return smoothstep( -1645.0, -1600.0, p.z ) * ( 1.0 - smoothstep( 600.0, 655.0, p.z ) ) * ( 1.0 - beach ) * ( 1.0 - smoothstep( 70.0, 150.0, p.x - fcObBaker( p.z ) ) );
   if ( p.x > ${f(BOUNDS[2])} || p.x < ${f(BOUNDS[0])} || p.z < 7520.0 || p.z > ${f(BOUNDS[3])} ) return 0.0;
   return smoothstep( 7520.0, 7640.0, p.z ) * ( 1.0 - beach ) * ( 1.0 - smoothstep( 50.0, 110.0, p.x - fcObEdge( p.z ) ) );
 }

@@ -1,0 +1,56 @@
+// Grass right up to the sidewalk.
+//
+// The ground is a lattice 10 m apart, and a point of it whose triangles touch a road keeps its gray. So a bare
+// strip as wide as a lane, with paving joints, lay between every sidewalk and the lawn, hill or yard behind it.
+// Two numbers a point close it: whether grass may grow there, and how far the point is from the back of the
+// nearest sidewalk (metres, negative on the road). Between the points the distance changes evenly, so the
+// shader finds the back of the sidewalk itself and ends the grass there. The ground's own colors stay as they
+// are: without the two numbers nothing changes (?verge=0).
+const CELL = 40, REACH = 14;
+
+export function createVerge() {
+  const cells = new Map(), key = (i, j) => i + ',' + j;
+  const verge = {
+    /** A road from a to b (or a junction: a = b), half = its half width with the sidewalk. */
+    addRoad(ax, az, bx, bz, half) {
+      const r = half + REACH, road = [ax, az, bx - ax, bz - az, half];
+      for (let i = Math.floor((Math.min(ax, bx) - r) / CELL); i <= Math.floor((Math.max(ax, bx) + r) / CELL); i++)
+        for (let j = Math.floor((Math.min(az, bz) - r) / CELL); j <= Math.floor((Math.max(az, bz) + r) / CELL); j++) {
+          const list = cells.get(key(i, j));
+          if (list) list.push(road); else cells.set(key(i, j), [road]);
+        }
+    },
+    /** Metres from the back of the nearest sidewalk, negative on the road, at most REACH. */
+    distance(x, z) {
+      let best = REACH;
+      for (const [ax, az, dx, dz, half] of cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []) {
+        const l2 = dx * dx + dz * dz, t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+        best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t) - half);
+      }
+      return best;
+    },
+    /**
+     * Whether grass may reach a paved point: no building or plaza within 14 m, and open land on at least two
+     * of the eight sides. A street between houses keeps its paving.
+     */
+    open(x, z, building, plaza) {
+      const c = (k) => Math.cos(k * Math.PI / 4), s = (k) => Math.sin(k * Math.PI / 4), sides = [0, 1, 2, 3, 4, 5, 6, 7];
+      const off = sides.filter((k) => verge.distance(x + c(k) * 16, z + s(k) * 16) > 0);
+      if (off.length < 2) return false;   // the middle of a road: most of them
+      if (building(x, z) || plaza(x, z)) return false;
+      for (const k of sides) for (const m of [14, 7]) if (building(x + c(k) * m, z + s(k) * m) || plaza(x + c(k) * m, z + s(k) * m)) return false;
+      return off.filter((k) => !building(x + c(k) * 16, z + s(k) * 16)).length >= 2;
+    },
+  };
+  return verge;
+}
+
+export const VERGE_VERTEX = /* glsl */ `attribute vec2 fcVerge;
+varying vec2 vFcVerge;`;
+
+/** Grass where all three corners allow it, from the back of the sidewalk on, with a slightly ragged edge. */
+export const VERGE_FRAGMENT = /* glsl */ `if ( vFcVerge.x > 0.5 ) {
+    float fcVergePx = clamp( fwidth( vFcVerge.y ), 0.03, 0.6 );
+    float fcVergeFray = ( fcCoverNoise( vFcWorld.xz * 2.3 ) - 0.5 ) * 0.24;
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.117, 0.193, 0.045 ), smoothstep( 0.0, fcVergePx, vFcVerge.y - 0.15 + fcVergeFray ) * smoothstep( 0.5, 0.56, vFcVerge.x + fcVergeFray * 0.5 ) );
+  }`;
