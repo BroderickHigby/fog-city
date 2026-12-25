@@ -267,6 +267,8 @@ export const scenario = {
       }
       await s.step('Out of the race with one button: a press of X says how, X held ends the race at once, with no card', async () => {
         const x = one(street, 'Find a fare');
+        // (the drift before this left the car sideways at 60 mph beside the water)
+        await s.goal({ kind: 'brake' }); await s.pass(3);
         await s.goal({ kind: 'idle' });
         await s.eval(() => window.__pt.plain(false));
         await s.tap(x, 4);
