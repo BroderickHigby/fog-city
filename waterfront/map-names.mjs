@@ -8,12 +8,12 @@ export const shortName = (name) => (/^\d/.test(name) ? name : name.replace(/ St(
 /**
  * Where the names go. roads: { kind, name, width, highway, points }; car: { x, z, heading }; view: { w, h, scale, cx, cy } the
  * map's size, its scale (px a metre), the car's place on it, and `tall`: how much taller the letters are drawn, since the
- * page shows the map flatter than it is; skip: the street that has a line of its own; size: the
+ * page shows the map flatter than it is, and `keep`: boxes { x0, x1, y0, y1 } that stay free (a button on the map); skip: the street that has a line of its own; size: the
  * letters' height (px); measure(text): its width; before: the names shown last time ({ name, x, z }), which stay where they are.
  * Gives [{ name, text, x, z, px, py }].
  */
 export function placeNames({ roads, car, view, skip = null, size, measure, before = [], most = 4 }) {
-  const { w, h, scale, cx, cy, tall = 1 } = view, cos = Math.cos(car.heading), sin = Math.sin(car.heading);
+  const { w, h, scale, cx, cy, tall = 1, keep = [] } = view, cos = Math.cos(car.heading), sin = Math.sin(car.heading);
   const toMap = (x, z) => [cx + ((x - car.x) * cos + (z - car.z) * sin) * scale, cy + (-(x - car.x) * sin + (z - car.z) * cos) * scale];
   const streets = new Map();
   for (const road of roads) {
@@ -36,7 +36,7 @@ export function placeNames({ roads, car, view, skip = null, size, measure, befor
   const rank = (s) => s.width * Math.min(150, s.seen) * (old.has(s.name) ? 1.6 : 1);
   const placed = [], half = size * .62 * tall;
   // (the car and the way ahead stay free)
-  const taken = [{ x0: cx - size * .6, x1: cx + size * .6, y0: cy - size * 1.2 * tall, y1: cy + size * tall }];
+  const taken = [{ x0: cx - size * .6, x1: cx + size * .6, y0: cy - size * 1.2 * tall, y1: cy + size * tall }, ...keep];
   for (const street of [...streets.values()].filter((s) => s.seen > 35).sort((a, b) => rank(b) - rank(a))) {
     if (placed.length >= most) break;
     const text = shortName(street.name), wide = measure(text) / 2 + 3, last = old.get(street.name);

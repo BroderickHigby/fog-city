@@ -25,13 +25,16 @@ export function createInstruments(outbound, geography) {
   const gate = outbound.districts.find((d) => d.name === 'Presidio · Marina Gate')?.s;
   const southern=outbound.districts.at(-1).name==='Oracle Park';
   // (letters of 12 px on the screen, whatever the size of the map there; its size is read now and then, a read costs layout)
-  let letters = 22, tall = 1, namesMost = 4, lettersAt = -Infinity;
+  let letters = 22, tall = 1, namesMost = 4, lettersAt = -Infinity, keep = [];
   function sizeLetters() {
     const now = performance.now();
     if (now - lettersAt < 2000) return;
     lettersAt = now;
     const shown = canvas.clientWidth;
     if (shown) { letters = 12 * canvas.width / shown; tall = (canvas.height / canvas.clientHeight) / (canvas.width / shown); namesMost = shown > 150 ? 4 : 2; }
+    // (the Map button stands on the map: no street name beneath it)
+    const box = canvas.getBoundingClientRect(), button = document.getElementById('pg-open')?.getBoundingClientRect(), kx = canvas.width / box.width, ky = canvas.height / box.height;
+    keep = button?.width && box.width ? [{ x0: (button.left - box.left) * kx, x1: (button.right - box.left) * kx, y0: (button.top - box.top) * ky, y1: (button.bottom - box.top) * ky }] : [];
   }
   function drawMap(car, position, target, street = null) {
     const w = canvas.width,
@@ -64,7 +67,7 @@ export function createInstruments(outbound, geography) {
       ctx.stroke();
     }
     sizeLetters();
-    map.names(ctx, car, { w, h, scale, cx: w * 0.5, cy: h * 0.7, tall }, letters, street, namesMost);
+    map.names(ctx, car, { w, h, scale, cx: w * 0.5, cy: h * 0.7, tall, keep }, letters, street, namesMost);
     ctx.rotate(heading);
     ctx.beginPath();
     ctx.moveTo(0, -11);

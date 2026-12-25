@@ -37,3 +37,14 @@ test('a lane without a name gets no name on the map', () => {
   const lane = road('Unnamed 64', [[-300, -90], [300, -90]], 30);
   assert.deepEqual(placeNames({ roads: [...roads, lane], car: { x: 0, z: 0, heading: 0 }, view, skip: 'Fillmore St', size: 22, measure }).map((n) => n.text), ['Lombard', 'Chestnut']);
 });
+test('no name stands beneath a button on the map', () => {
+  const car = { x: 0, z: 0, heading: 0 }, first = placeNames({ roads, car, view, skip: 'Fillmore St', size: 22, measure });
+  assert.ok(first.length > 1);
+  for (const { px, py } of first) { // (a button right where a name stood)
+    const button = { x0: px - 40, x1: px + 40, y0: py - 15, y1: py + 15 };
+    for (const n of placeNames({ roads, car, view: { ...view, keep: [button] }, skip: 'Fillmore St', size: 22, measure })) {
+      const half = measure(n.text) / 2;
+      assert.ok(n.px + half <= button.x0 || n.px - half >= button.x1 || n.py + 11 <= button.y0 || n.py - 11 >= button.y1, n.text);
+    }
+  }
+});
