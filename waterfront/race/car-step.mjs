@@ -113,8 +113,9 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
 
 /** Dry pavement under all four wheels. */
 const PAVEMENT = Object.freeze({ grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
-/** Ticks until a car that was just put down stands still: the slowest place on the twelve race grids takes 28. */
-const REST_TICKS = 45;
+/** Ticks until a car that was just put down stands still. Its springs swing longest where the street leans most to one side: on
+ *  Market Street's grid 45 left a roll of .05 degrees to come, 70 leave .01. (23 cars: 20 ms on a slow computer.) */
+const REST_TICKS = 70;
 /**
  * A car that was just put down, at rest: leaning as its street leans, its springs still. makeCar puts it down flat, at the
  * height of the street under its middle, and in the game it would then drop and roll onto its springs for half a second:
