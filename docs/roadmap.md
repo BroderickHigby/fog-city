@@ -82,7 +82,7 @@ Sizes: **S** ≈ one agent session, **M** ≈ 2–4 sessions, **L** ≈ 5+ sessi
 
 ## Ownership
 From wave 2 the Sim and Render areas split into tracks with disjoint directories, and new areas
-are added. `CLAUDE.md` carries this table; change both together.
+are added. Keep the ownership table here. The [shared agent guide](../AGENTS.md) points to it.
 
 | Track | Owns |
 |---|---|

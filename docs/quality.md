@@ -2,8 +2,8 @@
 
 These rules keep the game from getting worse while many people and agents change it at once. They hold for every
 change and every tool. The tasks, in order, are in
-[issue 531](https://github.com/BroderickHigby/fog-city/issues/531); how to record evidence is in
-[issue 505](https://github.com/BroderickHigby/fog-city/issues/505).
+[issue 531](https://github.com/BroderickHigby/fog-city/issues/531). How to work in the repository is in the
+[agent guide](../AGENTS.md).
 
 1. **Tests first.** Write the pass or fail tests before the code, on the task's GitHub issue.
 2. **Done means seen.** A task is done when it was seen working in the running game, with a picture or a film.
@@ -23,3 +23,30 @@ change and every tool. The tasks, in order, are in
 
 Pull requests say "Part of #number", never "Fixes" or "Closes": a merge must not close a task that nobody has seen
 working (rule 2).
+
+## How to prove it
+
+A merged pull request, a passing unit test and a checked public game are three different things. Say which one you have.
+
+1. **Before the change,** write down the platform, commit, graphics setting, browser or device, start place, controls,
+   route and seed. Show the fault first.
+2. **For each test,** write the expected result beside it. Run it on the changed commit and compare with a known earlier
+   result. Include failures, skips and open ends. A failing case stays visible until it is repaired.
+3. **In the packed game,** repeat the scenario with real inputs. Check the nearest thing that should not have changed.
+   For loading or cache changes, test a clean start and a second visit. Keep results from a real device, a simulator
+   and software rendering apart.
+4. **Attach the evidence** with the measurements: a picture or film for looks, a sound sample with the events that
+   started it for audio, the key or button sequence for controls. Never upload private or restricted pictures.
+5. **After any repair,** run it again on the last commit. For a web release, check that
+   [the public revision](https://fogcity.fun/release.json) holds the change, and repeat the steps on
+   [the live site](https://fogcity.fun/). A platform stays open until it was tried on that platform.
+
+### Before and after at the same place
+
+- Show three pictures, each at least 700 pixels wide: a dated and credited reference, the build before, and the new
+  build. Use the same camera, weather, time, field of view and quality. If there is no reference, say so. Without the
+  build before, the comparison cannot pass.
+- For a landmark add every visible side, a view from 100 meters up, and night.
+- Give the triangles and draw calls. More than 5,000 extra triangles or one extra draw call in a view needs a written
+  reason.
+- Hold the change if an existing view loses detail, a path becomes blocked, or the speed budget gets worse.
