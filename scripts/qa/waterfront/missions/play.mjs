@@ -48,6 +48,7 @@ await page.evaluate(async () => {
   const key = (i, v) => { pad.buttons[i].value = v; pad.buttons[i].pressed = v > 0.05; }, W = window.__waterfront, M = window.__fogMissions;
   const DRIVERS = { ...lab, stand: () => () => () => ({ throttle: 0, steer: 0, brake: 1 }), none: () => () => () => ({ throttle: 0, steer: 0, brake: 0 }) };
   let who = null, name = '', helped = 0;
+  const been = [];
   // (what the lab's drivers look at, here in the game)
   const seen = { get run() { return M.test.run; }, get chases() { return M.test.run.on()?.chases ?? []; }, hud: { get target() { return M.test.run.on()?.target ?? null; } }, places: M.test.places, lab: { traffic: M.test.traffic, ctx: { traffic: M.test.traffic } } };
   const told = [], trace = []; M.on((e) => told.push(e));
@@ -98,9 +99,10 @@ await page.evaluate(async () => {
         pad.axes[0] = hand.steer ? Math.sign(hand.steer) * (0.1 + 0.9 * Math.min(1, Math.abs(hand.steer))) : 0;
         key(7, Math.max(0, hand.throttle)); key(6, hand.throttle < 0 || (hand.brake && W.info().car.speed > 0.4) ? 1 : 0);
         W.tick(1 / 30); watch();
-        // (wedged between a parked car and a tree: a second after the game says "Reset", they do)
+        // (wedged between a parked car and a tree: a second after the game says "Reset", they do, and after six seconds to and fro)
         const help = document.getElementById('reset-hint'); helped = help?.getClientRects().length && !help.hidden ? helped + 1 : 0;
-        if (helped > 30) { helped = 0; this.resets.push([M.state().id, +(M.state().t ?? 0).toFixed(1), help.textContent.slice(0, 60)]); dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })); dispatchEvent(new KeyboardEvent('keyup', { key: 'r', bubbles: true })); }
+        const c = W.info().car; if (M.holds() || Math.abs(hand.throttle) < 0.3) been.length = 0; else been.push([c.x, c.z]);
+        if (helped > 30 || (been.length > 180 && Math.hypot(c.x - been.at(-181)[0], c.z - been.at(-181)[1]) < 8)) { helped = been.length = 0; this.resets.push([M.state().id, +(M.state().t ?? 0).toFixed(1), help?.textContent.slice(0, 60) ?? '']); dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })); dispatchEvent(new KeyboardEvent('keyup', { key: 'r', bubbles: true })); }
         if (window.__trace && i % 15 === 0 && M.state().phase === 'live') trace.push(line(hand));
         await new Promise((next) => requestAnimationFrame(next));
         if (done?.(M.state(), W.info())) return (i + 1) / 30;

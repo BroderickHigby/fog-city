@@ -11,7 +11,7 @@ import { createWay, turned } from './way.mjs';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const FLEE = Object.freeze({
   /** A full battery lasts so long by driving alone (s). A hit takes this share of it, a hard one more, being boxed in the most. */
-  lastS: 300, hit: 0.085, hardHit: 0.125, boxed: 0.18,
+  lastS: 280, hit: 0.08, hardHit: 0.115, boxed: 0.16,
   /** The closing speed that is a hit, and a hard one (m/s); after one the next counts only so much later (s). */
   knockV: 2.4, hardV: 8, safeS: 1.7,
   /** It comes from so far behind (m) at this speed (m/s) and at least so much faster than the player, until it is so far ahead (m);
@@ -28,7 +28,7 @@ export const FLEE = Object.freeze({
    *  stops this far off (m), and is boxed in after (s). */
   lookS: 1.6, passM: 3.1, brake: 9, stopM: 5.8, stuckS: 0.7,
   /** It has got away: so far off (m) for so long (s). The player hears of it from here on (m). */
-  awayM: 260, awayS: 7, warnM: 165,
+  awayM: 300, awayS: 7, warnM: 165,
 });
 
 /** Streets it can take: nothing stands in its lane, and the ground has no step. */

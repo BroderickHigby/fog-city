@@ -13,6 +13,7 @@
 //     --spot 0  --mph 75  --driver bold (or fighting, tailing, slow, stand)  --stage 2  --seed 1
 //     --eye 3,1.4,2             the camera this far from the car (m right of it, up, ahead) and looks at it, for a look from near
 //     --of target               the same, but round what the mission's arrow points at
+//     --ordinary                a second picture of each moment with the ordinary chase camera, to compare with the high one
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'vite';
 import { createRequire } from 'node:module';
@@ -44,6 +45,10 @@ try {
       }, { t, eye, of: arg('of') });
       console.log(String(t).padStart(6), JSON.stringify(s));
       await page.screenshot({ path: `${out}/${mission}-${String(t).padStart(5, '0')}.jpg`, type: 'jpeg', quality: 90 });
+      if (!has('ordinary')) continue;
+      const high = await page.evaluate(() => { const was = lab.view(0); lab.render(); return was; });
+      await page.screenshot({ path: `${out}/${mission}-${String(t).padStart(5, '0')}-ordinary.jpg`, type: 'jpeg', quality: 90 });
+      await page.evaluate((high) => lab.view(high), high);
     }
     process.exitCode = 0;
   } else {

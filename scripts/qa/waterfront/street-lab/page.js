@@ -131,6 +131,8 @@ const cash = document.getElementById('earnings');
 const start = lab.start, frame = lab.frame;
 lab.start = (o) => { start(o); chase(lab.car, 0, true); dress(0); return lab; };
 lab.frame = () => { frame(); dress(TICKS * DT); const text = '$' + (lab.cents() / 100).toFixed(2); if (cash.textContent !== text) cash.textContent = text; };
+/** The chase camera as high over the cars as this (0 to 1), at once: how high it was. */
+lab.view = (high) => { const was = chase.high; chase.high = high; chase(lab.car, 0, true); return was; };
 /** Draws one picture: draw calls and triangles of it. */
 lab.render = () => { renderer.info.reset(); renderer.render(scene, camera); return { draws: renderer.info.render.calls, triangles: renderer.info.render.triangles }; };
 addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
@@ -165,7 +167,7 @@ if (q.has('mission')) {
   /** Begins it: { spot, driver: 'bold', mph, ... } (mission.mjs beginMission). Then lab.go(seconds) and lab.render(). */
   lab.begin = async ({ driver = 'bold', mph = 75, ...options } = {}) => {
     play?.end(); hud.clear();
-    play = await beginMission(lab, row, { mph, straight: true, ...options, driver: DRIVERS[driver]({ mph }), hud, cast, look(shot) { chase.near = T.MathUtils.damp(chase.near, shot?.near ?? 0, 5, TICKS * DT); chase.high = T.MathUtils.damp(chase.high, q.has('low') ? 0 : shot?.high ?? 0, 2.5, TICKS * DT); if (!shot?.to) return; camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to.x, shot.to.y, shot.to.z); camera.updateMatrixWorld(); } });
+    play = await beginMission(lab, row, { mph, straight: true, ...options, driver: DRIVERS[driver]({ mph }), hud, cast, look(shot) { chase.near = T.MathUtils.damp(chase.near, shot?.near ?? 0, 5, TICKS * DT); chase.high = T.MathUtils.damp(chase.high, shot?.high ?? 0, 2.5, TICKS * DT); if (!shot?.to) return; camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to.x, shot.to.y, shot.to.z); camera.updateMatrixWorld(); } });
     return play.m.run.state();
   };
   lab.go = (seconds) => { for (let n = Math.round(seconds / (TICKS * DT)); n > 0; n--) { play.step(); shown(TICKS * DT); hud.frame(lab.car, Math.atan2(camera.matrixWorld.elements[8] * -1, camera.matrixWorld.elements[10])); } return play.m.run.state(); };

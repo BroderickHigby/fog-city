@@ -58,6 +58,7 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
   for (let n = 0; n < 2000 && !run.state().ready; n++) await new Promise((r) => setTimeout(r, 4));
   const was = { aim: lab.aim, input: lab.input };
   let out = null, most = 0, top = 0, stuck = 0, back = 0, hint = createResetHint(), told = 0, resets = 0;
+  const been = [];
   /** Whoever drives backs away from a wall, as people do: a second and a half in reverse, the wheel the other way round. */
   const backing = () => ({ throttle: -1, steer: lab.wheelBack, brake: 0, actions: 0 });
   const m = { run, chases, hud: list.now, log, lab, places: hands.places };
@@ -73,10 +74,13 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
       back = Math.max(0, back - 2 * DT);
       lab.input = holds ? () => ({ throttle: 0, steer: 0, brake: 1, actions: 0 }) : typeof wish === 'function' ? wish : back > 0 ? backing : null;
       lab.aim = () => (typeof wish === 'function' ? null : wish);
-      // (wedged between a parked car and a wall: the game says "Press R to reset", and a second later they do)
+      // (wedged between a parked car and a wall: the game says "Press R to reset", and a second later they do. To and fro for six seconds
+      // without getting anywhere, they do it too)
       const { throttle = 1 } = lab.input?.(lab.car) ?? {}, help = stepResetHint(hint, { car: lab.car, throttle, driving: !holds, dt: 2 * DT });
       hint = help.hint; told = help.reason === 'stuck' ? told + 2 * DT : 0;
-      if (told > 1 && lab.recover()) { told = 0; resets++; log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: 'reset', text: '' }); }
+      if (holds || Math.abs(throttle) < 0.3) been.length = 0; else been.push([lab.car.x, lab.car.z]);
+      const nowhere = been.length > 180 && Math.hypot(lab.car.x - been.at(-181)[0], lab.car.z - been.at(-181)[1]) < 8;
+      if ((told > 1 || nowhere) && lab.recover()) { told = been.length = 0; resets++; log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: 'reset', text: '' }); }
       const from = { ...lab.car };
       lab.frame(); film();
       clock += 2 * DT; top = Math.max(top, lab.car.speed);
