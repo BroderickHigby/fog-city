@@ -8,7 +8,7 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre, gridPoses } from './course.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed, narrowsAhead, filesIn, freePlace, pastStanding } from './rival-driver.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed, narrowsAhead, filesIn, freePlace, pastStanding, rollLane, rollCap, daxDrive } from './rival-driver.mjs';
 import { carView, parkingPlace, PARKING } from './field.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { RACE_TUNES } from './tune.mjs';
@@ -503,4 +503,32 @@ test('a rival of a big field keeps his boost with a slower car close ahead, and 
   assert.equal(fires(0, 20), false, 'into the back of the next car');
   assert.equal(fires(0, 60), true, 'far enough ahead');
   assert.equal(fires(.6, 0), false, 'still across the street');
+});
+
+test('past the line a rival rolls round the cars that stand in his way, with room to turn out', () => {
+  const car = (s, d, speed = 0) => ({ key: 'race:a', s, d, speed }), park = { s: 200, lane: 3.2 }, me = { s: 100, d: 3 };
+  assert.equal(rollLane(me, [], park, 5), 3.2, 'nobody there: his own place');
+  assert.equal(rollLane(me, [car(208, 3.2)], park, 5), 3.2, 'the one parked before him is not in his way');
+  const round = rollLane(me, [car(115, 3)], park, 5);
+  assert.ok(Math.abs(round - 3) >= 2.35 && Math.abs(round) <= 5, 'round it: ' + round);
+  const between = rollLane(me, [car(115, 3), car(118, -4.5)], park, 5);
+  assert.ok(Math.abs(between - 3) >= 2.35 && Math.abs(between + 4.5) >= 2.35, 'between the two: ' + between);
+  // (he stops far enough behind it to turn out, and goes on round it at a crawl; never into its back)
+  assert.equal(rollCap(me, [car(108, 3)], 3), 0, 'no way round: he waits behind it');
+  assert.ok(rollCap(me, [car(108, 3)], .5) > 2 && rollCap(me, [car(108, 3)], .5) < 5, 'round it at a crawl');
+  assert.equal(rollCap(me, [car(105, 3)], .5), 0, 'nose to tail');
+  assert.equal(rollCap(me, [car(108, 0)], 3), Infinity, 'beside his way');
+});
+test('nose to tail with a standing car past the line a rival backs up, not into the one behind him', () => {
+  const route = { at: (s, d = 0) => ({ x: -d, z: s, heading: Math.PI }), nearest: (x, z) => ({ s: z, d: -x, dist: Math.abs(x) }), street: () => ({ width: 11 }), length: 1000 };
+  const drive = (behind) => {
+    let dax = { ...createDax(route, { s: 100, offset: 0, seed: 3 }), park: { s: 180, lane: 3.2 }, clock: 0 }, back = false;
+    for (let i = 0; i < 90; i++) {
+      const r = daxDrive(dax, { route, dt: 1 / 60, racing: false, pack: true, finish: 60, cars: [{ key: 'player', s: 104.9, d: 0, speed: 0, lateral: 0, heading: Math.PI }, ...behind], targetOffset: () => 0 });
+      dax = r.dax; back ||= r.input.throttle < 0;
+    }
+    return back;
+  };
+  assert.equal(drive([]), true);
+  assert.equal(drive([{ key: 'race:b', s: 95, d: 0, speed: 0, lateral: 0, heading: Math.PI }]), false);
 });
