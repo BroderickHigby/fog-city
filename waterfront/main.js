@@ -63,6 +63,7 @@ import { attachProfile } from './profile/index.js';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
 import { createKnocks } from './knockables/knocks.mjs';
+import { applyKick, pushContacts } from './wild/kick.mjs';
 import { drivingPose, createBodyFilter } from './driving-pose.mjs';
 import { createPassengerDoor } from './passenger-door.mjs';
 import { keyboardSteering } from './keyboard-steering.mjs';
@@ -967,6 +968,8 @@ async function start() {
   wharfWest.street.crowd.clock = () => seconds;
   wharfWest.street.crowd.floor = sidewalk;
   let audioContext, bus, radio, voiceBudget, muted = false;
+  let wildKick = null; // (a shove for the car's next step, waterfront/wild/kick.mjs)
+  const wildPushes = []; // (and for the other cars under a foot)
   let cameraMode = 'chase',
     carSound,
     streetAudio,
@@ -2725,6 +2728,7 @@ async function start() {
       car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
       if (rockets) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
+      if (wildKick) { ({ car, suspension } = applyKick(car, suspension, wildKick)); wildKick = null; } // (the T. rex and its like: waterfront/wild)
       keepWhole();
     } else if (doorSettle > 0) {
       // The body is still settling from the driver's weight and the door: let the springs finish.
@@ -2765,6 +2769,7 @@ async function start() {
     southWaterfront.impact(DT,contacts);
     // (a car the cab shoved stops short of anyone near it: street-vehicles.mjs keepClearOf)
     const peopleNear = (p) => { const out = nearbyObjects(p).filter((o) => o.person); if (walking.player) out.push({ x: walking.player.x, z: walking.player.z, r: .4, person: true }); return out; };
+    if (wildPushes.length) for (const p of wildPushes.splice(0)) contacts.push(...pushContacts(p, nearbyObjects({ x: p.x, y: ground(p.x, p.z), z: p.z })));
     parked.update(contacts, peopleNear);
     city.streetLife.step?.(contacts, world, DT, peopleNear); // (the neighborhood kerb cars the cab shoved: street-life/kerb-cars.mjs)
     race.impacts(contacts);
@@ -3596,6 +3601,8 @@ async function start() {
       drive: startAutopilot,
       cancelDrive: () => { if (autopilot) chooseMode('driver'); },
       place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+      // (waterfront/wild: an animal throws the car, and its steps shake the view)
+      kick: k => { wildKick = k; }, push: p => { if (wildPushes.length < 8) wildPushes.push(p); }, near: p => nearbyObjects(p), jolt: a => { chase.jolt = Math.max(chase.jolt ?? 0, a); },
       travel(x, z) {
         const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects);
         if (!pose) return false;
@@ -3614,6 +3621,8 @@ async function start() {
         grip: Boolean(riding.tram.grip), brake: Boolean(riding.tram.brake), bells: bellCount } : null }),
     cablecars,
     act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+      // (waterfront/wild: an animal throws the car, and its steps shake the view)
+      kick: k => { wildKick = k; }, push: p => { if (wildPushes.length < 8) wildPushes.push(p); }, near: p => nearbyObjects(p), jolt: a => { chase.jolt = Math.max(chase.jolt ?? 0, a); },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
   const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); };
