@@ -9,6 +9,7 @@
 //
 // A placement: { piece, far, x, y, z, angle, pitch, sx, sy, sz, color: [r, g, b] (linear), r, id }.
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
+import { inPresidio } from '../city-air/hip-roof.mjs';
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
 import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
 import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -131,6 +132,11 @@ export function parapetTop(b) {
   return b.topY + (plan.tower ? 1.0 + rand(String(b.id), 3) * 0.6 : 0.4 + rand(String(b.id), 3) * 0.7);
 }
 
+/** Chinatown's shops stand side by side under awnings in blue, green and dark red that reach over the sidewalk (photos of Grant Avenue). */
+export const DEEP_AWNING = Object.freeze({ share: 0.86, reachM: 1.95, curbM: 1.3, cloth: [0x24457c, 0x2a6647, 0x7a2222, 0x8a2a20, 0x1f3a66].map(lin) });
+/** How far such an awning is stretched, on a sidewalk this wide: lamp posts and street signs keep `curbM` by the curb. */
+const deepAwning = (sidewalk) => Math.max(1, Math.min(DEEP_AWNING.reachM, sidewalk - DEEP_AWNING.curbM) / AWNING.depth);
+
 /** What stands at street level, by the assessor's use of the parcel: the width of a bay (m) and the share of each piece. */
 export const GROUND_FLOOR = Object.freeze({
   'commercial retail': { bay: 5.4, shop: 0.86, awning: 0.4 },
@@ -140,6 +146,8 @@ export const GROUND_FLOOR = Object.freeze({
   'commercial misc': { bay: 6, shop: 0.5, awning: 0.2 },
   'industrial': { bay: 6.4, shop: 0.08, awning: 0, roller: 0.5 },
 });
+/** Grant Avenue from the Dragon Gate to Broadway (the lamps' stretch, city-lamps/chinatown.js): a shop in every bay whatever the parcel is listed as, flats above, no garages. */
+const SHOP_ROW = Object.freeze({ street: 'Grant Ave', z0: -258, z1: 535, bay: 4.6, shop: 0.95, awning: DEEP_AWNING.share });
 /** Fronts that another module dresses: the food stalls at Taylor and Jefferson stand along this one (wharf-west). */
 const DRESSED_FRONTS = new Set(['201006.0000607']);
 const SHOP_PAINT = [0x24302c, 0x3a2320, 0x20242c, 0x4a4a46, 0x6b5a45, 0x2d3f4a, 0xcfc9bc].map(lin);
@@ -147,8 +155,8 @@ const ROLLERS = [0x8b8d8a, 0x6f7a80, 0x9a8f7c, 0x55605f].map(lin);
 
 /** Shopfronts, or an industrial building's roller doors, along one street face of `len` meters: it had none but the
  * surveyed storefronts, so whole blocks met the sidewalk with a blank wall. Surveyed storefronts keep their place. */
-function groundFloor(b, face, len, at, ground, shops) {
-  const kind = GROUND_FLOOR[String(b.meta?.use ?? '').toLowerCase()];
+function groundFloor(b, face, len, at, ground, shops, deep = 0, row = null) {
+  const kind = row ?? GROUND_FLOOR[String(b.meta?.use ?? '').toLowerCase()];
   if (!kind || len < 5 || DRESSED_FRONTS.has(String(b.id))) return [];
   const out = [], n = Math.max(1, Math.floor((len - 0.8) / kind.bay)), w = (len - 0.8) / n, id = String(b.id);
   const paint = pick(SHOP_PAINT, rand(id, 71));
@@ -164,8 +172,9 @@ function groundFloor(b, face, len, at, ground, shops) {
     const roll = lr(1);
     if (roll < kind.shop) {
       out.push({ piece: 'shopfront', x, y: low - 0.02, z, sx: half * 2 / (SHOP.width + 0.5), sy: Math.min(1.12, (room - 0.35) / (SHOP.height + 0.18)), color: paint });
-      if (lr(2) < kind.awning && room > 4.2) {
-        out.push({ piece: 'awning', x, y: low + 2.62, z, sx: half * 1.9 / AWNING.width, sy: 1, color: pick(CLOTH, rand(id, 72)) });
+      if (lr(2) < (deep ? DEEP_AWNING.share : kind.awning) && room > 4.2) {
+        const color = deep ? pick(DEEP_AWNING.cloth, lr(3)) : pick(CLOTH, rand(id, 72));
+        out.push({ piece: 'awning', x, y: low + 2.62, z, sx: half * 1.9 / AWNING.width, sy: 1, sz: deep || 1, color });
       }
     } else if (roll < kind.shop + (kind.roller ?? 0)) {
       out.push({ piece: 'garage', x, y: low - 0.02, z, sx: 1.15, sy: Math.min(1.2, (room - 0.3) / 2.6), color: pick(ROLLERS, rand(id, 73)) });
@@ -210,6 +219,8 @@ export function planBuilding(b, ctx) {
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
   const district = ctx.district?.(cx, cz) ?? null;
   const style = styleOf(b, district);
+  // The Presidio's Army houses and barracks have plain fronts: a door, no bay windows, no garage in the front wall.
+  const army = style !== 'commercial' && inPresidio(cx, cz);
   const tall = b.topY - b.baseY > 26;
   const units = Number.isFinite(meta.units) ? meta.units : 1;
   // The baked wall colour is not what the wall shader shows (city-air and the facade sets change it),
@@ -230,7 +241,7 @@ export function planBuilding(b, ctx) {
     if (rand(s.id, 2) < 0.7) {
       // Beside the blade sign (0.9 m along the wall on its side): the awning keeps to the door's other side.
       const along = -0.72, w = 2.6 / AWNING.width;
-      P('awning', wx + rx * along, g + 2.75, wz + rz * along, angle, w, 1, 1, pick(CLOTH, rand(s.id, 3)));
+      P('awning', wx + rx * along, g + 2.75, wz + rz * along, angle, w, 1, 1, pick(district === 'Chinatown' ? DEEP_AWNING.cloth : CLOTH, rand(s.id, 3)));
     }
   }
   if (tall && style !== 'commercial') return out;
@@ -249,9 +260,13 @@ export function planBuilding(b, ctx) {
     const at = (u, out = 0) => [a[0] + ux * u + nx * out, a[1] + uz * u + nz * out];
     // Cornices run along the whole street face; commercial blocks get one only before 1940.
     const year = Number.isFinite(meta.year) ? meta.year : null;
-    const cornice = style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall);
+    const cornice = !army && (style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall));
+    const row = ctx.groundFloors && !id.endsWith('-tower') && mz > SHOP_ROW.z0 && mz < SHOP_ROW.z1 && ctx.index.edges[street.edge]?.name === SHOP_ROW.street ? SHOP_ROW : null;
+    const chinatown = row !== null || district === 'Chinatown';
+    if (style === 'commercial' || row) {
+      if (ctx.groundFloors) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops, chinatown ? deepAwning(street.sidewalk) : 0, row)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, s.sz ?? 1, s.color);
+    }
     if (style === 'commercial') {
-      if (ctx.groundFloors) for (const s of groundFloor(b, i, len, (u, o) => at(u, o), ctx.ground, shops)) P(s.piece, s.x, s.y, s.z, angle, s.sx, s.sy, 1, s.color);
       if (cornice) for (let u = 0; u < len - 0.5; u += 7.5) {
         const w = Math.min(7.5, len - u), [x, z] = at(u + w / 2, 0);
         if (w < 2.5) continue;
@@ -270,11 +285,11 @@ export function planBuilding(b, ctx) {
       const side = lr(1) < 0.5 ? -1 : 1;
       const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
       // (a "-tower" record stands on its own podium's plan, and the podium's record has the street doors)
-      const atStreet = !id.endsWith('-tower');
-      const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && lr(2) < garageP;
+      const atStreet = !id.endsWith('-tower') && !row;
+      const hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && !army && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
-      const bayPlan = style === 'modern' ? [] : marina || style === 'stucco'
+      const bayPlan = army || style === 'modern' ? [] : marina || style === 'stucco'
         ? (lr(3) < (marina ? 0.3 : 0.5) ? [uc + side * lw * 0.18] : [])
         : flats ? [uc - lw * 0.27, uc + lw * 0.27] : [uc + side * lw * 0.2];
       let entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
@@ -287,7 +302,7 @@ export function planBuilding(b, ctx) {
       let rise = Math.min(wantRise, maxRun * 0.9);
       if (rise < 0.5) rise = 0;
       const nominal = STAIRS.steps * STAIRS.rise, nominalRun = STAIRS.steps * STAIRS.run;
-      if (atStreet && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
+      if (atStreet && (!army || k === lots >> 1) && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
         const [ex, ez] = at(entryU, 0);
         if (rise > 0) {
           const run = Math.min(maxRun, Math.max(rise * 1.1, rise / nominal * nominalRun));
@@ -307,7 +322,7 @@ export function planBuilding(b, ctx) {
       // Bays: from above the garage or the raised entry to just under the cornice.
       const angled = style === 'victorian' ? lr(5) < 0.85 : style === 'edwardian' ? lr(5) < 0.35 : false;
       for (const bu of bayPlan) {
-        const yb = g + (hasGarage ? 2.85 : Math.max(rise + 0.5, 1.6));
+        const yb = g + (row ? 3.9 : hasGarage ? 2.85 : Math.max(rise + 0.5, 1.6));
         const hb = top - 0.35 - yb - (cornice ? 0.5 : 0.1);
         if (hb < 3.5) continue;
         const n = Math.max(1, Math.min(3, Math.round((hb - BAY.base - BAY.cap) / BAY.storey)));

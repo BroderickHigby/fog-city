@@ -562,3 +562,20 @@ test('commercial blocks get shopfronts at street level, not where a surveyed sho
   }
   assert.ok(made > 10 && checked > 2, `${made} ${checked}`);
 });
+
+test('Grant Avenue from the Dragon Gate to Broadway is shop beside shop under deep awnings, and stays as it was at Low', () => {
+  const pieces = [], low = [];
+  for (const tile of ['t-3_-1', 't-3_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    if (EXCLUDED_IDS.has(b.id)) continue;
+    const ctx = { index, ground: () => b.baseY, district, shops: new Map() };
+    pieces.push(...planBuilding(b, { ...ctx, groundFloors: true }).pieces); low.push(...planBuilding(b, ctx).pieces);
+  }
+  // (the street is one straight line there)
+  const near = (p) => p.z > -258 && p.z < 535 && Math.abs(p.x + 1050 + (540 - p.z) * 0.155) < 16;
+  const count = (list, piece) => list.filter((p) => p.piece === piece && near(p)).length;
+  assert.ok(count(pieces, 'shopfront') > 100, `${count(pieces, 'shopfront')} shops`);
+  assert.ok(count(pieces, 'awning') > count(pieces, 'shopfront') * 0.7);
+  const deep = pieces.filter((p) => p.piece === 'awning' && p.sz > 1);
+  assert.ok(deep.length > 60 && deep.every((p) => p.sz * 1.25 <= 1.951));
+  assert.equal(low.filter((p) => p.piece === 'awning').length, 0);
+});

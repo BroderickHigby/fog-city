@@ -74,7 +74,7 @@ function rgb(hex){
 }
 const STONE={top:rgb(CURB_COLORS.top),side:rgb(CURB_COLORS.side),seam:rgb(CURB_COLORS.seam)};
 /** How far the far end of a drawn end ramp (withEndRamps) is below the curb's top: it goes into the ground. */
-const RAMP_DROP=-.1-CURB_HEIGHT;
+export const RAMP_DROP=-.1-CURB_HEIGHT;
 /** Same rendered curb surface when the caller already owns a grid of candidate segments. */
 export function stoneTopIn(segments,x,z){
   let best=null;

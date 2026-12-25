@@ -548,9 +548,9 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     return true;
   }
   // Dispatch can inspect a distant drop-off, and a tree or a sign its sidewalk, without changing the visible chunks.
-  function plannedAround(x,z,read) {
-    for(let cx=Math.floor((x-CURB_REACH_M)/CHUNK_M);cx<=Math.floor((x+CURB_REACH_M)/CHUNK_M);cx++){
-      for(let cz=Math.floor((z-CURB_REACH_M)/CHUNK_M);cz<=Math.floor((z+CURB_REACH_M)/CHUNK_M);cz++){
+  function plannedAround(x,z,read,reach=CURB_REACH_M) {
+    for(let cx=Math.floor((x-reach)/CHUNK_M);cx<=Math.floor((x+reach)/CHUNK_M);cx++){
+      for(let cz=Math.floor((z-reach)/CHUNK_M);cz<=Math.floor((z+reach)/CHUNK_M);cz++){
         const id=chunkKey(cx,cz);
         let chunk=live.get(id)?.chunk ?? plannedChunks.get(id);
         if(!chunk){
@@ -574,8 +574,10 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     plannedAround(x,z,chunk=>{const y=stoneTopIn(chunk.drawn??=withEndRamps(chunk.segments),x,z);if(y!==null&&(top===null||y>top))top=y;});
     return top;
   }
+  /** read(segments) for the drawn sidewalks (their end ramps too) that may reach within `reach` metres of a place, planned or live. */
+  const plannedStrips=(x,z,reach,read)=>plannedAround(x,z,chunk=>read(chunk.drawn??=withEndRamps(chunk.segments)),CURB_REACH_M+reach);
   return {
-    update,prime,reset,dispose,contact,ready,plannedContact,plannedStoneTop,refreshMarkings,
+    update,prime,reset,dispose,contact,ready,plannedContact,plannedStoneTop,plannedStrips,refreshMarkings,
     stoneTop:(x,z)=>stoneTopIn(cells.get(curbCellKey(x,z)),x,z),
     /** Route curbs and side-street curbs as one contact: (x, z) => the higher strip. */
     contactWith:routeContact=>(x,z)=>Math.max(routeContact(x,z),contact(x,z)),

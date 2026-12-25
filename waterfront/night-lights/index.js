@@ -320,10 +320,12 @@ function lampCell(lamps, poolMat, headMat, ground = null, standing = null) {
       pos.set([x, y0 + lift + across * u * POOL_ACROSS + along * v * R, z], (b + k) * 3);
       corner.set([u, v, 0], (b + k) * 3);
     });
-    const hx = l.x - l.nx * LAMP_REACH, hz = l.z - l.nz * LAMP_REACH, foot = y0 + 0.35, top = Math.max(foot + 4, (fit ? y0 : l.y) + LAMP_HEIGHT - 0.15);
+    // (a lamp of another shape says where its light is: city-lamps/chinatown.js)
+    const reach = l.reach ?? LAMP_REACH, height = l.lens ?? LAMP_HEIGHT;
+    const hx = l.x - l.nx * reach, hz = l.z - l.nz * reach, foot = y0 + 0.35, top = Math.max(foot + 4, (fit ? y0 : l.y) + height - 0.15);
     // the head on the post's own lens, once the ground there is read
     const at = fit ? ground(l.x, l.z) : NaN;
-    heads.set([hx, (Number.isFinite(at) ? at : l.y) + LAMP_HEIGHT, hz], i * 3);
+    heads.set([hx, (Number.isFinite(at) ? at : l.y) + height, hz], i * 3);
     // the cone: one card across the street and one along it, CONE_TOP m wide at the head, CONE_FOOT m at the road
     [[l.nx, l.nz], [-l.nz, l.nx]].forEach(([ax, az], card) => {
       const q = b + 4 + card * 4;

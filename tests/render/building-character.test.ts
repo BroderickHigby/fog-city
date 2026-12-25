@@ -82,6 +82,16 @@ describe("building character and relief",()=>{
     geo.dispose();
   });
 
+  it("paints a lavender or blue-gray house in a warm color or a clear pastel, never lavender",()=>{
+    let warm=0;
+    for(let i=0;i<400;i++){
+      const [r,g,b]=parcelFinish("house-"+i,3,[.34,.36,.5]).wall as [number,number,number];
+      expect(b<=g||b<=r,`house-${i}`).toBe(true);
+      if(b<r)warm++;
+    }
+    expect(warm).toBeGreaterThan(360);
+  });
+
   it("reads world metres and authored baseY through the actual quantized committed SF GLB transform",async()=>{
     const tile=JSON.parse(readFileSync(join(ROOT,"public/tiles/sf/t0_0.collider.json"),"utf8")) as TileCollider;
     const bytes=readFileSync(join(ROOT,"public/tiles/sf/t0_0.glb"));

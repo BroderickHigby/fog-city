@@ -25,19 +25,37 @@ const RIBBON = sash(2, 2, 0);
 const AWNING = sash(1, 2, 2);
 const SINGLE = sash(1, 1, 0);
 
-const FINISHES = [
-  { colors: [0xc4ae8e, 0xd7cbb0, 0xbcaa9b, 0xb6b6ab, 0xd6c2a4], sash: [DOUBLE_HUNG, SIX_OVER_ONE, PAIRED_CASEMENT, TRANSOM, SIX_OVER_SIX] },
-  { colors: [0xd5bf9e, 0xa6aea8, 0xcfb999, 0xbbaca7, 0xb4bbba], sash: [DECO, TRANSOM, PICTURE, PAIRED_CASEMENT] },
-  { colors: [0xa45f49, 0xae7654, 0xba985e, 0xb4ada3, 0x98897b, 0x865044], sash: [INDUSTRIAL, INDUSTRIAL_PIVOT, SIX_OVER_SIX, DECO] },
-  { colors: [0xd9cdaf, 0xa5bda9, 0x9caec1, 0xc79083, 0xd1b083, 0xbcacbe, 0xdac5ac, 0x92a69f, 0xc0b8a6, 0xd8d6c9], sash: [DOUBLE_HUNG, SIX_OVER_ONE, SIX_OVER_SIX, PAIRED_CASEMENT, PICTURE, TRANSOM] },
-  { colors: [0x789090, 0x838d99, 0xafada5, 0x908b80, 0x839a91], sash: [RIBBON, AWNING, SINGLE, PICTURE] },
+// House paint as photos of the city show it (2026-12-24: Outer Sunset, Alamo Square, Panhandle, Castro): most
+// fronts are cream, white, beige or a warm gray, about one in five a clear pastel, a few a strong old color.
+// A color listed twice is twice as common. No lavender and no blue-gray: shade and sky make walls blue enough.
+const HOUSES = [
+  0xe6d4ad, 0xe6d4ad, 0xdfcca2, 0xdfcca2, 0xd9c598, 0xe9dcbc, // cream
+  0xefe8d6, 0xefe8d6, 0xe8e0cc, 0xebe2cb, 0xe3dbc6, // white
+  0xd0b98e, 0xc8af84, 0xd4bd94, 0xbca680, // beige and tan
+  0xc9bfab, 0xbab09c, 0xd4cab6, // warm gray
+  0xead08a, 0xeec5ae, 0xc6cfae, 0xbccfc6, 0xe4bf7c, // yellow, pink, sage, pale blue-green, gold
+  0xa04c2a, 0x826a48, // brick red, brown shingle
 ] as const;
+
+const FINISHES = [
+  { colors: [0xc9b594, 0xd9cdb2, 0xc2b19c, 0xbeb9aa, 0xd6c4a6], sash: [DOUBLE_HUNG, SIX_OVER_ONE, PAIRED_CASEMENT, TRANSOM, SIX_OVER_SIX] },
+  { colors: [0xd8c4a4, 0xb9b5a6, 0xd2bf9f, 0xc4b5a2, 0xcac5b8], sash: [DECO, TRANSOM, PICTURE, PAIRED_CASEMENT] },
+  { colors: [0xa9603a, 0xb0764f, 0xba985e, 0xb8ad9a, 0x9c8a74, 0x945230], sash: [INDUSTRIAL, INDUSTRIAL_PIVOT, SIX_OVER_SIX, DECO] },
+  { colors: HOUSES, sash: [DOUBLE_HUNG, SIX_OVER_ONE, SIX_OVER_SIX, PAIRED_CASEMENT, PICTURE, TRANSOM] },
+  { colors: [0x7d8d8c, 0xc2bbab, 0xafada5, 0x958e80, 0xa9a08f], sash: [RIBBON, AWNING, SINGLE, PICTURE] },
+] as const;
+
+/** How much of a wall is the finish; the rest is how light the wall is in the tile. */
+const WEIGHT = [.72, .72, .78, .88, .72] as const;
 
 export function parcelFinish(id: string, family: FacadeFamily, source: readonly number[]): { wall: RGB; sash: number } {
   const choices = FINISHES[family];
   const tone = srgb(choices.colors[Math.floor(rand01(id, 41) * choices.colors.length)]!);
-  const weight = family === 2 ? .78 : .72;
-  const channel = (i: number) => source[i]! * (1 - weight) + tone[i]! * weight;
+  const weight = WEIGHT[family];
+  // The tile's own hue is a guess, often lavender or blue-gray: only a modern tower keeps it, other walls get a warm gray.
+  const light = source[0]! * .2126 + source[1]! * .7152 + source[2]! * .0722;
+  const rest = family === 4 ? source : [light * 1.08, light, light * .86];
+  const channel = (i: number) => rest[i]! * (1 - weight) + tone[i]! * weight;
   return {
     wall: [channel(0), channel(1), channel(2)],
     sash: choices.sash[Math.floor(rand01(id, 67) * choices.sash.length)]!,

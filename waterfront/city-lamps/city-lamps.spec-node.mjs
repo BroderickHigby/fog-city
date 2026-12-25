@@ -8,6 +8,7 @@ import { createBreakableProps } from '../breakable-props.mjs';
 import { circleBlockedBand, meshGroundHeight } from '../../src/sim/world.ts';
 import { lampPlan } from '../night-lights/plan.mjs';
 import { createLampPosts, FIXTURE_CLEAR_M, LAMP_CLEAR_M } from './posts.mjs';
+import { trolleyWires } from './trolley.mjs';
 import { createCityLamps, farPostGeometry, RANGE } from './index.js';
 
 const read = (name) => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
@@ -107,5 +108,54 @@ test('a broken post falls and its light goes out; a new shift stands it up again
   assert.equal(lamps.info().fallen, 1);
   props.reset();
   assert.ok(!l.out && lamps.info().fallen === 0 && lit.length === 2);
+  lamps.dispose();
+});
+
+test('the Sunset has wooden poles on one side of a street, with wires that clear the road and reach the houses', () => {
+  const districts = JSON.parse(read('districts.json')), eye = { x: -8700, y: 40, z: 3600 };
+  const lamps = layer({ districts });
+  for (let i = 0; i < 60; i++) lamps.update(eye);
+  const { wood, far, wires } = lamps.info();
+  assert.ok(wood > 10 && far > 10, `wood ${wood}, metal ${far}`);
+  assert.ok(wires > wood * 5, 'wires ' + wires);
+  const { wireA, wireB, wireSag } = lamps.group.children.find((m) => m.name === 'city-lamps-wires').geometry.attributes;
+  for (let i = 0; i < wires; i++) {
+    const x = (wireA.getX(i) + wireB.getX(i)) / 2, z = (wireA.getZ(i) + wireB.getZ(i)) / 2;
+    const y = (wireA.getY(i) + wireB.getY(i)) / 2 - wireSag.getX(i);
+    assert.ok(y - ground(x, z) > 4, `wire ${i} hangs ${y - ground(x, z)} m over the ground`);
+  }
+  lamps.dispose();
+  const phone = layer({ districts, low: true });
+  phone.update(eye);
+  assert.ok(!phone.group.children.some((m) => /wood|wires/.test(m.name)), 'none on a phone');
+  phone.dispose();
+});
+
+test('trolley wires hang over Castro and 18th, clear of a bus, and not over a street with no line', () => {
+  fresh();
+  const posts = createLampPosts({ roads, world });
+  const trolley = trolleyWires({ roads, world, ground, near: posts.near });
+  const castro = trolley.wires(-3636, 3895, 150);
+  assert.ok(castro.length > 60, 'wires ' + castro.length);
+  for (const [ax, ay, az, bx, by, bz, sag] of castro) {
+    assert.ok([ax, ay, az, bx, by, bz].every(Number.isFinite));
+    assert.ok((ay + by) / 2 - sag - ground((ax + bx) / 2, (az + bz) / 2) > 4.6);
+  }
+  assert.equal(trolley.wires(-9565, 4704, 150).length, 0);
+});
+
+test('Grant Avenue has dragon lamps and strings of lanterns that clear a truck', () => {
+  const lamps = layer({ districts: JSON.parse(read('districts.json')) });
+  lamps.update({ x: -1090, y: 35, z: 260 });
+  const lanterns = lamps.group.children.find((m) => m.name === 'city-lamps-lanterns');
+  assert.ok(lamps.info().dragon >= 6, 'dragon lamps ' + lamps.info().dragon);
+  assert.ok(lanterns.visible && lanterns.count > 100, 'lanterns ' + lanterns.count);
+  const m = new T.Matrix4(), p = new T.Vector3();
+  for (let i = 0; i < lanterns.count; i++) {
+    lanterns.getMatrixAt(i, m); p.setFromMatrixPosition(m);
+    assert.ok(p.y - 1 - ground(p.x, p.z) > 4.3, `lantern ${i} at ${p.y - 1 - ground(p.x, p.z)} m`);
+  }
+  lamps.update({ x: -4000, y: 35, z: 260 });
+  assert.ok(!lanterns.visible);
   lamps.dispose();
 });
