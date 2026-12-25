@@ -211,10 +211,11 @@ export function sanFranciscoTimePreset(date = new Date()) {
 
 /**
  * The weather a page opens in (first-race polish 2026-12-03, owner: "make the race start in the daytime"): the one
- * its link names (`?weather=<id>`), the city's own clock for `?weather=auto`, and clear daylight for anything else,
- * so a first visit at night still meets the game, and its first race, by day.
+ * its link names (`?weather=<id>`), the city's own clock for `?weather=auto`, and golden hour for anything else (the
+ * ten-minute loop's light, 2026-12-24: a low sun, street lamps off), so a first visit at night still meets the game,
+ * and its first race, in sunlight.
  */
-export const OPENING_WEATHER = 'clear';
+export const OPENING_WEATHER = 'golden';
 export function startingWeatherFor(params, date = new Date()) {
   const asked = params?.get?.('weather') ?? null;
   if (asked !== null && Object.hasOwn(WEATHER_CHOICES, asked)) return asked;

@@ -303,3 +303,6 @@ export function stopRace(state) {
   }
   return { state, events };
 }
+
+/** The menu's words for it: after Go, a race for money costs what last place does; the opening race and a rematch cost nothing. */
+export const leaveLabel = (state, rematch = false) => (state.phase === 'racing' && !state.openingRun && !rematch ? 'Leave race · −$1,000' : 'Leave race');

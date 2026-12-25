@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handheldRatio, isHandheld } from './device-profile.mjs';
+import { handheldRatio, handheldStreetMaps, isHandheld } from './device-profile.mjs';
 import { qualityLevel } from './load-time/quality.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
@@ -31,4 +31,10 @@ test('a phone draws two pixels for one of the page\'s; a tablet as many as a pho
   assert.equal(handheldRatio(2400, 1600, 2), 1, 'never under one');
   assert.equal(handheldRatio(874, 402, 1), 1, 'a screen with no finer pixels');
   assert.equal(handheldRatio(874, 402, 3, 1.4), 1.4, 'lowered by the frame-rate watch');
+});
+
+test('a phone keeps plain streets until the address asks for their grain', () => {
+  assert.equal(handheldStreetMaps(new URLSearchParams('?quality=low')), 'none');
+  assert.equal(handheldStreetMaps(new URLSearchParams('?quality=low&streetGrain=1')), 'albedo');
+  assert.equal(handheldStreetMaps(new URLSearchParams('?streetGrain=0')), 'none');
 });
