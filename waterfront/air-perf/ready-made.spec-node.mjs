@@ -28,7 +28,7 @@ function chip() {
     activeTexture: (unit) => { state.unit = unit; }, createTexture: () => thing('texture'), bindTexture: (target, t) => { state.textures[`${state.unit} ${target}`] = t; }, texImage2D() {}, texImage3D() {}, texParameteri() {},
     createFramebuffer: () => ({ ...thing('frame'), at: {} }), bindFramebuffer(target, f) { if (target !== 'READ_FRAMEBUFFER') state.draws = f; if (target !== 'DRAW_FRAMEBUFFER') state.reads = f; },
     createRenderbuffer: () => thing('box'), bindRenderbuffer: (target, b) => { state.box = b; }, renderbufferStorageMultisample(target, samples, format) { state.box.is = [format, samples]; },
-    framebufferRenderbuffer: (target, place, what, b) => { state.draws.at[place] = b.is; }, drawBuffers: (list) => { state.draws.colors = list; }, checkFramebufferStatus: () => { question('a picture'); return 'FRAMEBUFFER_COMPLETE'; }, deleteFramebuffer() {},
+    framebufferRenderbuffer: (target, place, what, b) => { state.draws.at[place] = b.is; }, drawBuffers: (list) => { state.draws.colors = list; }, checkFramebufferStatus: () => { question('a picture'); const { 0x8d00: depth, 0x8d20: stencil } = state.draws.at; return depth && stencil && depth !== stencil ? 'FRAMEBUFFER_UNSUPPORTED' : 'FRAMEBUFFER_COMPLETE'; }, deleteFramebuffer() {},
     enable: (what) => { state.on.add(what); }, disable: (what) => { state.on.delete(what); }, isEnabled: (what) => state.on.has(what),
     blendFuncSeparate: (...a) => { state.blends = a; }, blendEquationSeparate: (...a) => { state.how = a; }, colorMask: (...a) => { state.mask = a; },
     createVertexArray: () => ({ ...thing('layout'), rows: [] }), bindVertexArray: (l) => { state.layout = l; }, deleteVertexArray: (l) => { l.gone = true; },
@@ -76,6 +76,17 @@ test('a linked one is drawn once in each of its states, and the chip is then as 
   assert.deepEqual(JSON.parse(after)[0], JSON.parse(before)[0]);
   assert.deepEqual([...stage.state.on], ['SCISSOR_TEST']);
   for (const [place, texture] of Object.entries(stage.state.textures)) assert.ok(texture === null || texture.kind === 'of the game too', place);
+});
+
+test('depth and stencil are one picture, and a program that no picture here fits is left to the game', () => {
+  const stage = chip(), { gl, log } = stage, both = { 0x8ce0: ['RGBA8', 4], 0x8d00: ['DEPTH24_STENCIL8', 4], 0x8d20: ['DEPTH24_STENCIL8', 4] };
+  const made = createReadyMade({ gl, programs: [program('a', [state({ into: { at: both, colors: [true] } })]), program('b', [state({ into: { at: { 0x8ce0: null }, colors: [true] } })])] });
+  const [a, b] = ['a', 'b'].map((n) => ({ program: made.take('v', n, 'position').program }));
+  assert.deepEqual([made.adopt(a), made.adopt(b), made.sees(b)], [false, false, true]);
+  made.step(); stage.link('a', 'b'); stage.done(); made.step();
+  assert.deepEqual(log.filter(([kind]) => kind === 'draw').map(([, text, { at }]) => [text, at]), [['a', { 0x8ce0: ['RGBA8', 4], 0x821a: ['DEPTH24_STENCIL8', 4] }]]);
+  assert.deepEqual([made.stats.drawn, made.stats.refused, made.left], [1, 1, 0]);
+  assert.equal(made.sees(b), false, 'the game reads and draws it itself');
 });
 
 test('nothing is asked and nothing drawn while the graphics process works on the last ones', () => {

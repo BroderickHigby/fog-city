@@ -31,7 +31,7 @@ export const ENOUGH = 24;
 export const KEEP_MADE_MS = 90000;
 /** Questions "is it linked?" in one go. */
 const ASKS = 12;
-const SIZE = 4, NUMBERS = 4096, TRIANGLES = 4, DONE = 0x91b1;
+const SIZE = 4, NUMBERS = 4096, TRIANGLES = 4, DONE = 0x91b1, DEPTH = 0x8d00, STENCIL = 0x8d20, DEPTH_STENCIL = 0x821a;
 /** While the page builds the street, somebody comes by this often (ms), and between two long pieces of it (turn()). */
 const EVERY_MS = 8;
 /** The start waits so long for the list at most (ms): it was asked for together with the game's code. */
@@ -55,12 +55,12 @@ const BINDING = { TEXTURE_2D: 'TEXTURE_BINDING_2D', TEXTURE_3D: 'TEXTURE_BINDING
  * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes.
  */
 export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, stats = {}, now = () => performance.now() }) {
-  const rows = programs.map((p, i) => ({ ...p, awaited: i < photo, program: null, shaders: [], sent: false, linked: false, drawn: false, user: null }));
+  const rows = programs.map((p, i) => ({ ...p, awaited: i < photo, program: null, shaders: [], sent: false, linked: false, tried: false, drawn: false, user: null }));
   const known = new Map(); // vertex text -> pixel text -> the row
   for (const row of rows) (known.get(row.vertex) ?? known.set(row.vertex, new Map()).get(row.vertex)).set(row.pixel, row);
   let waiting = rows.slice(), sent = [], linked = [], over = false, draws = true, scale = 1;
   const boxes = new Map();
-  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, other: 0, over: null, photoLinked: null, photoDrawn: null, went: [] });
+  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, other: 0, refused: 0, over: null, photoLinked: null, photoDrawn: null, went: [] });
   const byProgram = new Map();
 
   /** The browser's program with its texts. It has nothing to do for it yet. */
@@ -97,7 +97,9 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     const frame = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     let whole = true;
-    for (const [place, kind] of Object.entries(at)) {
+    // (depth and stencil in one picture: a browser refuses a frame that has one for each)
+    const { [DEPTH]: depth, [STENCIL]: stencil, ...others } = at, both = Boolean(depth && stencil);
+    for (const [place, kind] of Object.entries(both ? { ...others, [DEPTH_STENCIL]: depth } : at)) {
       if (!kind) { whole = false; break; }
       const [format, samples] = kind, box = gl.createRenderbuffer();
       gl.bindRenderbuffer(gl.RENDERBUFFER, box);
@@ -142,9 +144,10 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     }
     row.boxes = row.states.map((state) => boxOf(state.into));
   }
-  /** Draws it once in each of its states. Nothing is asked here: the answer would wait for the draws before it. */
+  /** Draws it once in each of its states. Nothing is asked here: the answer would wait for the draws before it. False: this chip has no such picture. */
   function draw(row) {
     const { program } = row;
+    if (!row.boxes.some(Boolean)) return false;
     gl.useProgram(program);
     for (const [place, units, type, kind] of row.reads) {
       gl.uniform1iv(place, units);
@@ -171,6 +174,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       gl.drawArraysInstanced(kind, 0, kind === TRIANGLES ? 3 : 2, 1);
       gl.deleteVertexArray(layout);
     }
+    return true;
   }
 
   // What is changed for these draws, and how it was before.
@@ -282,7 +286,12 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       if (next.length) aside(() => {
         for (const row of next) look(row);
         more();
-        for (const row of next) { draw(row); row.drawn = true; stats.drawn++; if (row.user) onDrawn(row.user); }
+        for (const row of next) {
+          row.tried = true;
+          if (!draw(row)) { stats.refused++; continue; } // (its first draw is the game's own, and has its turn there)
+          row.drawn = true; stats.drawn++;
+          if (row.user) onDrawn(row.user);
+        }
       }); else more();
       if (next.length || texts) setFence(next.length, texts);
       noteTimes();
@@ -291,7 +300,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     /** The game itself has drawn so many programs for the first time: the next ones wait for these too. */
     after(drawn) { setFence(drawn); },
     /** Is it one of the list that will still be drawn here? */
-    sees: (p) => draws && byProgram.has(p.program),
+    sees: (p) => draws && byProgram.get(p.program)?.tried === false,
     /** Do its texts fit this browser? */
     get fits() { return !over; },
     /** The chip's versions are there from an earlier visit: the draws so far cost nothing. */
