@@ -222,6 +222,18 @@ describe("TileStreamer startup surface readiness", () => {
     streamer.dispose();
   });
 
+  it("asks for three times as many files at once while a place is chosen on the map, or the game waits for the city (issue 492)", () => {
+    // (the open map covers the city then, and the player goes there within a second)
+    const many = Array.from({ length: 20 }, (_, i) => tile(`there-${i}`, [5000 + i, 0, 5100, 100]));
+    const { streamer, pending } = setup(many); // (four at once on a drive)
+    streamer.update(5010, 10);
+    expect(pending.size).toBe(4);
+    streamer.expect({ x: 5010, z: 10, radius: 60 });
+    streamer.update(5010, 10);
+    expect(pending.size).toBe(12);
+    streamer.dispose();
+  });
+
   it("does not wait for the entire world when no manifest tile covers the starting neighborhood", () => {
     const { streamer } = setup([tile("distant", [500, 500, 600, 600])]);
     expect(streamer.startupSurfaceReady(10, 10)).toBe(true);

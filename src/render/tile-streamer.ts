@@ -56,7 +56,7 @@ export interface StreamerOptions {
   night: NightMaterials;
   radius?: number;
   hysteresis?: number;
-  /** glb downloads in flight at once (three times as many while the game waits for the city: startLoads). */
+  /** glb downloads in flight at once (three times as many while the game waits for the city, or a place is expected: startLoads). */
   maxConcurrent?: number;
   /** A failed glb is fetched once more after this many ms; 0 = no retry. Default GLB_RETRY_MS. */
   glbRetryMs?: number;
@@ -350,10 +350,10 @@ export class TileStreamer {
   }
 
   private startLoads(): void {
-    // While the city is built behind the menu or the loading picture (the waterfront's air-perf/ready.js), three times as many
-    // at once: the tiles are small, so each turn would mostly wait for the line's answer.
+    // While the city is built behind the menu or the loading picture (the waterfront's air-perf/ready.js), or behind the open
+    // map (expect), three times as many at once: the tiles are small, so each turn would mostly wait for the line's answer.
     const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
-    const max = (this.opts.maxConcurrent ?? 3) * (settling ? 3 : 1);
+    const max = (this.opts.maxConcurrent ?? 3) * (settling || this.next ? 3 : 1);
     while (this.queue.length > 0 && this.inFlight < max) {
       const id = this.queue.shift()!;
       if (this.records.has(id)) continue;
