@@ -41,7 +41,8 @@ import { createRecord } from './record.mjs';
 import { createCard } from './card.js';
 import { ZONE_COLOUR, createLayer } from './layer.js';
 import { createPage } from './page.js';
-import { cargoSpots, createCargoModel, createSigns, createVeil } from './model.js';
+import { dashCorner, findCar, measureCar, rearDeck } from '../loops/on-car.js';
+import { createCargoModel, createSigns, createVeil } from './model.js';
 import { distanceText } from '../units.mjs';
 
 /** The record is written at most this often (s) while it has changes; at once after a run starts or ends. */
@@ -187,34 +188,19 @@ export function attachColdChain(ctx) {
   // ---------------------------------------------------------------- the cab the cargo rides in
   let cab = null, cabAt = -Infinity;
   const spotsCache = new WeakMap();
-  /** The player's cab near (x, z): its chassis (at the scene's root), its body (the sprung group) and its model. */
-  function findCab(x, z) {
-    const kids = ctx.scene?.children;
-    if (!Array.isArray(kids) || !Number.isFinite(x) || !Number.isFinite(z)) return null;
-    let best = null, bd = 64;
-    for (const ch of kids) {
-      if (!ch?.isGroup || ch.children.length > 8) continue;
-      const dx = ch.position.x - x, dz = ch.position.z - z, d = dx * dx + dz * dz;
-      if (d >= bd) continue;
-      const body = ch.children[0];
-      if (!body?.isGroup) continue;
-      const model = body.children.find((m) => m?.getObjectByName?.('cab')?.userData?.cabin);
-      if (!model) continue;
-      best = { chassis: ch, body, model }; bd = d;
-    }
-    return best;
-  }
+  /** Where the cargo rides: the starter on the dash, the pallet (and the starter's barrel) on the rear deck. Read once from the car itself. */
+  function cargoSpots(found) { const m = measureCar(found); return { dough: dashCorner(m), bricks: rearDeck(m) }; }
   function seatCargo(car, force = false) {
     if (!cargo || !run || !car) return;
     const fresh = !cab || !cab.chassis.parent;
     if (!force && !fresh && t - cabAt < CAB_S) return;
     cabAt = t;
     if (!fresh && !force && Math.hypot(cab.chassis.position.x - car.x, cab.chassis.position.z - car.z) < 10 && cargo.inside(cab.body)) return;
-    const found = findCab(car.x, car.z);
+    const found = findCar(ctx.scene, car.x, car.z);
     if (!found) { if (fresh) { cab = null; cargo.drop(); } return; }
     cab = found;
     let spots = spotsCache.get(found.model);
-    if (!spots) { try { spots = cargoSpots(found.body, found.model); } catch (error) { console.warn('[coldchain] cargo spots', error); spots = null; } if (spots) spotsCache.set(found.model, spots); }
+    if (!spots) { try { spots = cargoSpots(found); } catch (error) { console.warn('[coldchain] cargo spots', error); spots = null; } if (spots) spotsCache.set(found.model, spots); }
     if (!spots) return;
     const kind = RUNS[run.id].cargo;
     cargo.ride(kind, found.body, spots[kind], kind === 'dough' ? JAR_SIZE : 1, spots.bricks);
