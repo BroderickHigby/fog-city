@@ -47,15 +47,25 @@ export const levelled = (notes, gain = .15) => notes.length > 180 && notes.at(-1
 
 /** The three lanes, metres right of the road's middle. */
 const LANES = [0, 3.6, -3.6];
+/** Does the loading photo stand in front of the game? A move of more than 200 m brings it (waterfront/menu-starts/curtain.mjs), and the
+ *  game holds the brake under it: a car that was put down at speed stands when the photo goes. */
+export const underPhoto = (s) => s.eval(() => (globalThis.__fcCurtain?.info().phase ?? 'open') !== 'open');
+/** `put` puts the car down at speed and says if the game took it: once, and after a photo once more. */
+export async function putAtSpeed(s, put) {
+  if (!await put()) return false;
+  if (!await underPhoto(s)) return true;
+  for (let n = 0; n < 300 && await underPhoto(s); n++) await s.pass(.1);
+  return put();
+}
 /** The car on the road, `along` metres from the south end, at `speed`, `off` radians right of the road's direction. */
 export async function place(s, along, speed = 0, lane = 0, off = 0) {
   const at = lineOf(ROAD, along, lane), line = lineOf(ROAD, 0, lane);
   await s.quiet('moved', 3);
-  const ok = await s.eval(({ at, line, speed }) => {
+  const ok = await putAtSpeed(s, () => s.eval(({ at, line, speed }) => {
     if (!window.__waterfront.placeCar(at.x, at.z, at.heading, speed)) return false;
     window.__pt.straight.hold({});
     return window.__pt.straight.go(line);
-  }, { at: { ...at, heading: at.heading + off }, line, speed });
+  }, { at: { ...at, heading: at.heading + off }, line, speed }));
   if (!ok) throw new StepFailed('The game did not take the car to the road', { at });
 }
 /** The lane whose next car is the farthest away. */
@@ -82,8 +92,10 @@ export async function measure(s, what, along, speed, work) {
     const lane = await freeLane(s, along);
     await place(s, along, speed, lane);
     const before = await hits(s), notes = [];
+    // (a street car can still come into the lane on the way: the robot goes to another one in time. A plan of several inputs is short and
+    // steers by itself)
     const drive = async (input, done, seconds) => {
-      await hold(s, input);
+      await hold(s, Array.isArray(input) ? input : { ...input, lanes: LANES.map((l) => +(l - lane).toFixed(1)) });
       const start = (await s.view()).t;
       for (;;) {
         await s.pass(.25);

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createLab } from '../../scripts/qa/waterfront/street-lab/core.mjs';
-import { playMission, tailing } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
+import { doubled, playMission, tailing } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { DT } from '../journey.mjs';
 import { LIMITS, MISSIONS } from '../missions/table.mjs';
@@ -32,6 +32,7 @@ test('who goes after it and rams it stops it, in two to four minutes, with a tok
     assert.ok(info.tokens > 40 && info.picked > 40, name + 'tokens ' + info.picked + ' of ' + info.tokens); assert.ok(r.out.cents >= GAME.cash[0] * 100);
     assert.ok(jump < 2.6, name + 'it never jumps: ' + jump.toFixed(1) + ' m in a frame');
     assert.ok(words(r).includes('Ouch!'), name + 'it is told that a hit counts');
+    assert.deepEqual(doubled(r.log), [], name + 'the last hit is the end\'s: one line');
   }
 });
 

@@ -1509,6 +1509,9 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 }
 #intro.grid-start:not(.grid-options) #drive { background: #101f25dc; font-size: 15px; min-height: 44px; }
 #intro.grid-start:not(.grid-options) #load-status { color: var(--ink); margin: 10px 0 0; text-align: center; text-shadow: 0 1px 3px #000; }
+/* The line comes and goes while the streets near the start load. It keeps its place, or Start race and Free drive jump under the
+   pointer, and a click starts the wrong one. */
+body.city-shown #intro.grid-start:not(.grid-options, .choosing) #load-status[hidden] { display: block !important; visibility: hidden; }
 #intro.grid-start:not(.grid-options) .grid-controls {
   position: absolute; display: flex; align-items: center; gap: 18px; left: var(--left); bottom: var(--bottom);
   font-size: 15px; line-height: 1.72; color: #fff; text-shadow: 0 1px 3px #04111c;

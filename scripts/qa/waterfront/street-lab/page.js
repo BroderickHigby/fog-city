@@ -86,12 +86,12 @@ const boxCar = (l, w, height, color, sport = false) => {
   return g;
 };
 const mine = boxCar(4.5, 1.95, 1.2, '#d2212b', true); scene.add(mine);
-// (a mission puts things on the car itself: it gets the game's own two-seater. ?mission=)
+// (a mission puts things on the car itself: it gets the game's own two-seater, or ?car=. ?mission=)
 let cab = null, springs = null;
 if (q.has('mission')) {
   const [{ createCab }, { restingSuspension }, { setGltfRenderer }] = await Promise.all([import('../../../../waterfront/vehicle.js'), import('../../../../waterfront/suspension.mjs'), import('../../../../src/render/gltf-loader.ts')]);
   setGltfRenderer(renderer);
-  cab = await createCab(scene, renderer, true, 'foschia-spider');
+  cab = await createCab(scene, renderer, true, q.get('car') || 'foschia-spider');
   springs = restingSuspension();
   mine.visible = false;
 }

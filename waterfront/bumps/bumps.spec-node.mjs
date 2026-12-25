@@ -9,6 +9,7 @@ import { DT } from '../../src/sim/contract.ts';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 import { carLimits, stepCarBody } from '../race/car-step.mjs';
 import { createKerbCars } from '../street-life/kerb-cars.mjs';
+import { priceFare, scoreRide } from '../taximeter.mjs';
 import { BUMPS, WILD, changeOf, countBumps, createCount, dealText, faceOf, isCar, isPleased, isWild, ratingOf, resultLine, signed, tipOf } from './rules.mjs';
 
 /** The player drives north (z falls) at `v` m/s and touches a car ahead of the hood: the normal points back to the player. */
@@ -53,17 +54,19 @@ test('a car that runs into the player is not the player\'s bump, whether the tax
 });
 
 /** The game's own car runs north at `v` m/s (`aside`: so far beside the middle of what stands there) for `seconds`; what the meter makes of each tick. */
-function drive({ v, aside = 0, throttle = 0, cars, seconds = 3 }) {
+function drive({ v, aside = 0, throttle = 0, cars, seconds = 3, world = FLAT }) {
   const kerb = createKerbCars(), count = createCount(), at = [];
+  let fare = { phase: 'drop', quoteCents: 2600 }, old = fare; // (what it pays, and what it paid before the bump meter)
   let me = { ...makeCar(aside, 12, 0), speed: v }, suspension = restingSuspension(wheelSupports(me, () => 0));
   for (let tick = 1; tick <= seconds * 60; tick++) {
     const contacts = [], before = me;
-    ({ car: me, suspension } = stepCarBody({ world: FLAT, car: me, input: { throttle, steer: 0, brake: 0, actions: 0 }, contacts, suspension, roadFeel: ROAD, tireHeight: () => 0, dt: DT,
+    ({ car: me, suspension } = stepCarBody({ world, car: me, input: { throttle, steer: 0, brake: 0, actions: 0 }, contacts, suspension, roadFeel: ROAD, tireHeight: () => 0, dt: DT,
       obstacles: cars.flatMap((c) => circlesOf(kerb, c)), limits: carLimits(me, suspension, ROAD.wheels, 0, { manual: true }) }));
     if (countBumps(count, contacts, before, tick)) at.push({ tick, touched: contacts.length });
-    kerb.hit(contacts); kerb.step(FLAT, DT, () => cars, () => []);
+    fare = scoreRide(fare, before, me, contacts.some((k) => isCar(k.key))); old = scoreRide(old, before, me);
+    kerb.hit(contacts); kerb.step(world, DT, () => cars, () => []);
   }
-  return { n: count.n, at, me };
+  return { n: count.n, at, me, fare: priceFare(fare), old: priceFare(old) };
 }
 const FLAT = buildWorld([{ tileId: 'flat', buildings: [], ground: null }]);
 const ROAD = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: ['pavement', 'pavement', 'pavement', 'pavement'] };
@@ -81,6 +84,15 @@ test('in the game\'s own physics: running into a standing car counts in the tick
 test('in the game\'s own physics: clipping one car and running into the next are two bumps', () => {
   const r = drive({ v: 22, throttle: 1, cars: [standing(-2.9, 0), standing(-8, -24)], seconds: 4 });
   assert.equal(r.n, 2, r.at.map((o) => o.tick).join(', '));
+});
+
+test('in the game\'s own physics: a bump into a car takes only the tip, a wall still costs some of the fare', () => {
+  for (const v of [2.5, 7, 13, 20]) {
+    const r = drive({ v, throttle: v < 5 ? .3 : 0, cars: [standing(0, 0)], seconds: 4 });
+    assert.ok(r.n >= 1, v + ' m/s: ' + r.n + ' bumps'); assert.equal(r.fare, 2600, v + ' m/s: the fare stays'); assert.ok(r.old < 2600, 'it cost ' + (2600 - r.old) + ' cents of the fare too');
+  }
+  const wall = buildWorld([{ tileId: 'wall', buildings: [{ id: 'wall', baseY: 0, topY: 9, footprint: [[-9, -9], [9, -9], [9, -4], [-9, -4]] }], ground: null }]), r = drive({ v: 13, cars: [], world: wall });
+  assert.equal(r.n, 0); assert.ok(r.fare < 2600 && r.fare === r.old, 'the wall: ' + r.fare);
 });
 
 test('several cars in one tick each count', () => {

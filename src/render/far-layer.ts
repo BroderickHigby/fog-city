@@ -579,9 +579,9 @@ export class FarLayer {
     const within = this.opts.within?.() ?? Infinity, wanted = this.wanted();
     const queue = (within < Infinity ? selectFarCells(wanted, this.focusX, this.focusZ, within) : wanted)
       .filter(cell => !this.roots.has(cell.id) && !this.loading.has(cell.id) && !this.failedIds.has(cell.id));
-    // (three times as many behind the menu or the loading picture, as the tile streamer does)
+    // (three times as many behind the menu, the loading picture or the open map, as the tile streamer does)
     const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
-    const most = (this.opts.maxConcurrent ?? 4) * (settling ? 3 : 1);
+    const most = (this.opts.maxConcurrent ?? 4) * (settling || this.next ? 3 : 1);
     for (const cell of queue) {
       if (this.loading.size >= most) break;
       this.loading.add(cell.id);

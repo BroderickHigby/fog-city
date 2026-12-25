@@ -26,8 +26,11 @@ const eased = (x) => x * x * (3 - 2 * x);
 const NEAR = Object.freeze({ boom: 4.7, fov: 52 });
 /** The view with cars all round the player's (follow.high): so far back and at least so high (m), at any speed, and at least `road` over the
  *  road under it, on a street that goes down too. It stands over a car on the bumper; only one whose roof comes closer than `clear` to its
- *  height (a truck, a streetcar, a car in the air) still brings it in. */
-const HIGH = Object.freeze({ boom: 8, rise: 3, road: 2.9, clear: 0.6 });
+ *  height (a truck, a streetcar, a car in the air: it would hide the player's car) still brings it in. */
+const HIGH = Object.freeze({ boom: 9, rise: 3.7, road: 3.6, clear: 1.3 });
+/** And so much farther back and higher (m) for a car that stands, less of it up to `v` m/s: the others stand close about it then, and the
+ *  nearest one filled a third of the picture. It comes and goes by this much a second. */
+const HIGH_STILL = Object.freeze({ boom: 1, rise: 1.2, v: 9, rate: 1.4 });
 
 export function createChase(camera, world) {
   const aim = new T.Vector3(),
@@ -42,6 +45,7 @@ export function createChase(camera, world) {
     lift = 0, // (0 to 1: how far up it is for a drift)
     block = 0, // (and for the crooked block)
     climb = 0, // (how fast the car goes up a hill, m/s, eased)
+    still = 0, // (0 to 1: how much of the view over a car that stands)
     withCar = 0; // (0 to 1: how much of the car's own way the camera goes along with at once)
   const carAt = { x: 0, y: 0, z: 0 };
   // Boom length and height scales and the aim height over the car: a low sports car sets a lower rig.
@@ -61,8 +65,9 @@ export function createChase(camera, world) {
       return { t, fast: 0, back: boom * Math.cos(pitch), rise: (2.06 + t * (0.50 - 0.62 * on)) * rig.rise + boom * Math.sin(pitch) };
     }
     const far = (FAST.stop - FAST.nearer * fast + narrow) * rig.boom, over = 2.06 * rig.rise + HIGHER * (1 - follow.near) + FAST.up * fast + up;
-    const boom = far + (Math.min(far, NEAR.boom) - far) * follow.near + Math.max(0, HIGH.boom + narrow - far) * follow.high;
-    return { t, fast, back: boom * Math.cos(pitch), rise: over + Math.max(0, HIGH.rise + narrow * .3 - over) * follow.high + boom * Math.sin(pitch) };
+    const high = HIGH.boom + HIGH_STILL.boom * still + narrow, above = HIGH.rise + HIGH_STILL.rise * still + narrow * .3;
+    const boom = far + (Math.min(far, NEAR.boom) - far) * follow.near + Math.max(0, high - far) * follow.high;
+    return { t, fast, back: boom * Math.cos(pitch), rise: over + Math.max(0, above - over) * follow.high + boom * Math.sin(pitch) };
   }
   /**
    * Its point r metres from the car's middle, on the far side of the compass bearing `bearing`. Close in it goes up, over the car's own
@@ -88,6 +93,7 @@ export function createChase(camera, world) {
       lift = 0;
       block = 0;
       climb = 0;
+      still = 0;
       ready = false;
     }
     // Race Dax (waterfront/race/fx.js sets follow.race in a race): a blend `on`, the boost kick,
@@ -117,11 +123,14 @@ export function createChase(camera, world) {
     const kick = ((race?.kick ?? 0) * on + (follow.kick ?? 0)) * (race?.reduced ? 0.5 : 1);
     lift = Math.min(1, Math.max(0, lift + (rig.fast && drifting > 0.5 ? dt / DRIFT_LIFT.inS : -dt / DRIFT_LIFT.outS)));
     block = Math.min(1, Math.max(0, block + (rig.fast && inBlock(car.x, car.z) ? dt / BLOCK_LIFT.inS : -dt / BLOCK_LIFT.outS)));
+    const stands = follow.high > 0.01 ? Math.max(0, 1 - Math.abs(car.speed) / HIGH_STILL.v) : 0;
+    still += Math.max(-HIGH_STILL.rate * dt, Math.min(HIGH_STILL.rate * dt, stands - still));
+    const stood = HIGH_STILL.rise * still;
     const up = DRIFT_LIFT.up * eased(lift) + BLOCK_LIFT.up * eased(block);
     const boom = boomFor(car.speed, orbitPitch, on, kick, up), { t, fast, back } = boom;
     const fx = Math.sin(yaw + orbitYaw),
       fz = -Math.cos(yaw + orbitYaw);
-    if (follow.high > 0.01) boom.rise += Math.max(0, meshGroundHeight(world, car.x - fx * back, car.z - fz * back) + HIGH.road - eyeHeight - boom.rise) * follow.high;
+    if (follow.high > 0.01) boom.rise += Math.max(0, meshGroundHeight(world, car.x - fx * back, car.z - fz * back) + HIGH.road + stood - eyeHeight - boom.rise) * follow.high;
     const rise = boom.rise, at = (r) => boomPoint(car, yaw + orbitYaw, boom, r), carried = rig.fast ? FAST.along : 0;
     wanted.set(car.x - fx * back, eyeHeight + rise, car.z - fz * back);
     // (a race drift slides the camera a little to the outside of the turn: race.slide metres right)
@@ -132,14 +141,16 @@ export function createChase(camera, world) {
     // The same for a car behind (chase-room.mjs): in at once, and out again at 3 m/s, because traffic comes and goes.
     // (at speed the camera trailed its place by a twelfth of the speed, 2 m at 55 mph, and that put it into the rival on the
     // bumper: the boom is looked at as far back as the camera trails, and while a car is there it moves with the player's car)
-    const cars = follow.high > 0.5 ? follow.cars.filter((c) => c.y + c.height > eyeHeight + rise - HIGH.clear) : follow.cars;
+    const cars = follow.high > 0.5 ? follow.cars.filter((c) => c.y + c.height > eyeHeight + rise - stood - HIGH.clear) : follow.cars;
     const trails = (Math.abs(car.speed) * (1 - carried)) / 12, reach = back + trails, along = (r) => (r > back ? { ...at(r), y: at(back).y } : at(r)), free = boomRoom(cars, along, reach);
     // (over a car's roof it stands in no metal: it comes in at 9 m/s, not at once)
     const over = boomOver(cars, along, reach), close = Math.min(free, over) < reach;
     room = Math.min(free, over < room ? Math.max(over, Math.min(room, back) - 9 * dt) : room + 3 * dt);
     if (room < Math.min(wall - 0.48, back)) wanted.copy(at(room));
     withCar = reset || !ready ? 0 : T.MathUtils.damp(withCar, close ? 1 : 0, close ? 14 : 3, dt);
-    wanted.y = Math.max(wanted.y, meshGroundHeight(world, wanted.x, wanted.z) + 0.55);
+    // (in a tunnel the camera stays under the hill, and on a viaduct over the deck: World.level)
+    const under = meshGroundHeight(world, wanted.x, wanted.z);
+    wanted.y = Math.max(wanted.y, (world.level?.(wanted.x, wanted.z, car.y + 2, under) ?? under) + 0.55);
     const aheadFor = (pitch) => (10.5 + on * (rig.fast ? 0.06 : 0.2) * Math.abs(car.speed)) * Math.max(0.25, Math.cos(pitch * 1.6));
     if (look?.subject) {
       const [right, height, rear] = look.subject;

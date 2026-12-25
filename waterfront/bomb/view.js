@@ -16,8 +16,9 @@ import { box, merged, paint, part } from '../street-events/actors/shapes.js';
 import { GATES } from './gates.mjs';
 
 const YELLOW = '#ffd23c', PINK = '#ff9ec4', CREAM = '#fff3dc', HALF_PI = Math.PI / 2;
-/** The bomb: its radius (m); so much bigger when nothing of the fuse is left, and with each beat of its clock. */
-const BOMB = Object.freeze({ r: 0.34, swell: 0.5, beat: 0.09 });
+/** The bomb: its radius (m); so far to the passenger's side of the rear deck (m), so that it does not hide the driver from the camera; so much
+ *  bigger when nothing of the fuse is left, and with each beat of its clock. */
+const BOMB = Object.freeze({ r: 0.34, side: 0.4, swell: 0.5, beat: 0.09 });
 /** The gate: half its width inside, its posts, its tube (m); the arrows on the road before it: so many, the first so far from it, so far apart (m). */
 const GATE = Object.freeze({ wide: 2.75, post: 1.55, tube: 0.17, column: 26 }), ARROWS = Object.freeze({ n: 3, first: 4.5, gap: 4.2, run: 0.7 });
 /** The frosting on the car: so many blobs. Where they lie is asked one a frame while the bomb rides (measureCar looks at every triangle). */
@@ -155,7 +156,7 @@ export function createView(env, gates, { carried = false } = {}) {
   const set = setFor(env), me = (set.owner = {}), { rig, bomb, skin, clock, fuse, spark, cake, candles, blobs, cloud, beam, pools } = set, { rand } = env;
   const arches = pools.arch.take(GATES.most + 2), films = pools.film.take(GATES.most + 2), arrows = pools.arrow.take((GATES.most + 2) * ARROWS.n);
   const m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(0, 0, 0, 'YXZ'), at = new T.Vector3(), size = new T.Vector3(), HIDDEN = new T.Matrix4().makeScale(0, 0, 0);
-  let clockS = 0, look = 0, found = null, car = null, deck = null, seats = [], fly = carried ? 1 : null, from = null, flyS = 0.4, pulse = 0, gone = null, how = null, left = 0;
+  let clockS = 0, look = 0, found = null, car = null, deck = null, corner = null, seats = [], fly = carried ? 1 : null, from = null, flyS = 0.4, pulse = 0, gone = null, how = null, left = 0;
 
   /** The car as it is drawn now, and once where on it things stand. */
   function seat(c) {
@@ -163,9 +164,9 @@ export function createView(env, gates, { carried = false } = {}) {
     look = 30;
     found = findCar(env.scene, c.x, c.z);
     if (!found) { rig.removeFromParent(); return; }
-    if (car?.model !== found.model) { car = { model: found.model, ...measureCar(found) }; deck = rearDeck(car); seats = []; }
+    if (car?.model !== found.model) { car = { model: found.model, ...measureCar(found) }; deck = rearDeck(car); corner = [BOMB.side, car.top(BOMB.side, deck[2]) ?? deck[1], deck[2]]; seats = []; }
     if (rig.parent !== found.body) found.body.add(rig);
-    bomb.position.set(...deck); cake.position.set(...deck);
+    bomb.position.set(...corner); cake.position.set(...deck);
   }
   /** Where one blob lies: most of them behind, on what can be seen from the chase camera. */
   function findSeat() {
@@ -205,8 +206,8 @@ export function createView(env, gates, { carried = false } = {}) {
       if (fly < 1) {
         fly = Math.min(1, fly + dt / flyS);
         const k = fly; // (out of their hands, in an arc, onto the deck)
-        bomb.position.set(from.x + (deck[0] - from.x) * k, from.y + (deck[1] - from.y) * k + 1.1 * 4 * k * (1 - k) * 0.5, from.z + (deck[2] - from.z) * k); bomb.rotation.set((1 - k) * 5, 0, (1 - k) * 2);
-      } else { bomb.position.set(...deck); bomb.rotation.set(0, 0, 0); }
+        bomb.position.set(from.x + (corner[0] - from.x) * k, from.y + (corner[1] - from.y) * k + 1.1 * 4 * k * (1 - k) * 0.5, from.z + (corner[2] - from.z) * k); bomb.rotation.set((1 - k) * 5, 0, (1 - k) * 2);
+      } else { bomb.position.set(...corner); bomb.rotation.set(0, 0, 0); }
       pulse = Math.max(0, pulse - dt * 6);
       const hot = s.burning ? 1 - s.left : 0, big = 1 + BOMB.swell * (1 - s.left) + (BOMB.beat + 0.1 * hot) * pulse, shake = s.burning ? 0.05 * (1 - s.left) : 0;
       bomb.scale.set(big, big * (1 - 0.05 * pulse), big);

@@ -7,6 +7,7 @@ import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { MPH, measure, place } from './car-numbers.mjs';
 import { drift, slip } from './car-turns.mjs';
 import { gunButtons } from './guns.mjs';
+import { nearestStreet } from './on-foot.mjs';
 import { facing, push, turn } from './right-stick.mjs';
 
 const BUTTON = Object.freeze({ A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, View: 8, Start: 9, L3: 10, R3: 11, 'D-pad ↑': 12, 'D-pad ↓': 13, 'D-pad ←': 14, 'D-pad →': 15 });
@@ -64,6 +65,12 @@ async function leaveRace(s, start, choose, close) {
   }
   throw new StepFailed('The controller did not reach "Restart drive" in the menu', { trail });
 }
+
+/** What a player who leaves a race sees: the line about the held button, a banner, a result card. */
+const wayOut = (s) => s.eval(() => {
+  const up = (id) => { const e = document.getElementById(id); return Boolean(e && !e.hidden && e.getClientRects().length); }, r = window.__waterfront.info().race;
+  return { phase: r.phase, line: up('hold-stop') ? document.getElementById('hold-stop').textContent.trim() : '', card: up('race-back'), banner: r.phase === 'banner' };
+});
 
 /** The parts of a race that the race's buttons change. */
 export const raceLook = (s) => s.eval(() => {
@@ -195,8 +202,8 @@ export const scenario = {
       await s.eval(() => { const m = document.getElementById('mute'), f = m.closest('details'); if (f) f.open = true; m.focus(); });
       await press(s, choose); const d = await look(s);
       await press(s, choose); const e = await look(s);
-      // (its words, not its spaces: the page's first text and the game's own differ there)
-      const [m0, m1, m2] = [before, d, e].map((q) => (q.mute ?? '').replace(/\s+/g, ' ').trim());
+      // (its words only: the page's first text has other spaces and names a key, and the key's name goes when the page sees the controller)
+      const [m0, m1, m2] = [before, d, e].map((q) => (q.mute ?? '').replace(/\s+/g, ' ').replace(/ · .*$/, '').trim());
       if (m1 === m0 || m2 !== m0) throw new StepFailed(`${menu.get('Choose')} on the sound button: "${before.mute}", "${d.mute}", "${e.mute}"`);
       await press(s, close); const f = await look(s);
       if (f.menuOpen) throw new StepFailed(`${menu.get('Close')} left the menu open`, { f });
@@ -259,11 +266,27 @@ export const scenario = {
           drift: { name: racing.get('Drift'), hold: () => s.goal({ kind: 'pad', axes: [.9, 0], buttons: { [one(racing, 'Gas')]: 1, [one(racing, 'Drift')]: 1 } }) },
         });
       }
-      await s.step('Out of the race with the controller alone', async () => {
+      await s.step('Out of the race with one button: a press of X says how, X held ends the race at once, with no card', async () => {
+        const x = one(street, 'Find a fare');
+        // (the drift before this left the car sideways at 60 mph beside the water)
+        await s.goal({ kind: 'brake' }); await s.pass(3);
         await s.goal({ kind: 'idle' });
         await s.eval(() => window.__pt.plain(false));
-        const v = await leaveRace(s, start, choose, close);
-        return { phase: v.race.phase };
+        await s.tap(x, 4);
+        const said = await wait(s, wayOut, (w) => w.line, 3);
+        await s.pass(2);
+        const after = await wayOut(s);
+        if (!/Hold X/i.test(said?.line ?? '') || after.phase !== 'racing') throw new StepFailed(said ? `One press of X showed "${said.line}" and left the race at "${after.phase}"` : 'One press of X in a race says nothing', { said, after });
+        await s.quiet('moved', 20);
+        await s.goal({ kind: 'pad', buttons: { [x]: 1 } });
+        const left = await wait(s, wayOut, (w) => w.phase !== 'racing', 6);
+        await s.goal({ kind: 'idle' });
+        if (!left) throw new StepFailed('X was held for 6 s and the race went on');
+        const cards = [];
+        for (let k = 0; k < 10; k++) { const w = await wayOut(s); if (w.card || w.banner) cards.push(w); await s.pass(.3); }
+        if (cards.length) throw new StepFailed('A race that was left shows a card', { cards: cards.slice(0, 2) });
+        const v = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+        return { said: said.line, phase: v.race.phase };
       });
     }
 
@@ -286,9 +309,10 @@ export const scenario = {
       await s.pass(1);
       const a = await look(s);
       await s.tap(one(street, 'Return to route'), 8); await s.pass(2);
-      const b = await look(s);
-      if (Math.abs(b.cross) > 3 || Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z) < .5) throw new StepFailed(`The car stood ${a.cross} m off the route and stands ${b.cross} m off it after the press`, { a, b });
-      return { metresOff: [a.cross, b.cross] };
+      // (without a fare the game takes the nearest lane, and after a race and a fight on foot the route can lie streets away: main.js wayBack)
+      const b = await look(s), street = await nearestStreet(s, b.car), moved = Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z);
+      if (street.metres > 0 || moved < .5) throw new StepFailed(`The car stands ${street.metres} m beside ${street.name ?? 'the nearest street'} after the press, ${moved.toFixed(1)} m from where it was`, { a, b });
+      return { street: street.name, moved: +moved.toFixed(1), metresOffTheRoute: [a.cross, b.cross] };
     });
 
     await s.step(`Find a fare (${street.get('Find a fare')})`, async () => {

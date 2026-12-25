@@ -48,8 +48,13 @@ const COLOR = /* glsl */ `
   // Bays 9 m long, each its own mix, with a tarred joint between them; grime along the rails and at the curbside edge.
   float ccBay = floor( vAcross.y / 9.0 ), ccNear = 1.0 - smoothstep( 0.02, 0.12, max( ccPx, ccAlong ) );
   vec3 ccCol = vec3( 0.150, 0.140, 0.122 ) * ( 0.86 + 0.28 * ccHash( vec2( ccBay, sign( vAcross.x ) + 3.0 ) ) );
-  ccCol *= 0.90 + 0.20 * ccNoise( vAcross * 1.3 );
-  ccCol *= 1.0 + ccNear * 0.28 * ( ccNoise( vAcross * 26.0 ) - 0.5 );
+  // Fine stone, turned so that its grid never lines up with the rails; oil and tire rubber drawn out along the track.
+  vec2 ccP = mat2( 0.79, 0.61, -0.61, 0.79 ) * vAcross;
+  float ccFine = 1.0 - smoothstep( 0.006, 0.03, max( ccPx, ccAlong ) );
+  ccCol *= 1.0 + ccNear * 0.20 * ( ccNoise( ccP * 31.0 ) - 0.5 ) + ccFine * ( 0.42 * ( ccNoise( ccP * 83.0 ) - 0.5 ) + 0.22 * ( ccNoise( ccP.yx * 170.0 ) - 0.5 ) );
+  float ccOil = smoothstep( 0.35, 0.85, ccNoise( vec2( vAcross.x * 5.0, vAcross.y * 0.33 ) ) ) * ( 0.5 + 0.5 * ccNoise( vec2( vAcross.x * 14.0, vAcross.y * 1.9 ) ) );
+  float ccDrip = 1.0 - smoothstep( 0.02, 0.09, length( ( fract( ccP * 1.4 ) - 0.5 ) / 1.4 ) + 0.05 * ccNoise( ccP * 11.0 ) );
+  ccCol *= ( 1.0 - 0.34 * ccOil ) * ( 1.0 - 0.4 * ccNear * ccDrip * step( 0.62, ccHash( floor( ccP * 1.4 ) + 9.0 ) ) );
   ccCol *= 1.0 - 0.30 * exp( - 14.0 * abs( ccX - ccG ) ) - 0.22 * exp( - 12.0 * ccX );
   ccCol *= 1.0 - 0.45 * ccStrip( fract( vAcross.y / 9.0 ) * 9.0, 0.0, 0.03, ccAlong );
   float ccGap = ccStrip( ccX, -0.014, 0.014, ccPx ) + ccStrip( ccX, ccG - 0.085, ccG - 0.040, ccPx );
@@ -57,7 +62,10 @@ const COLOR = /* glsl */ `
   float ccWorn = ccStrip( ccX, 0.014, 0.032, ccPx ) + ccStrip( ccX, ccG - 0.040, ccG - 0.012, ccPx );
   float ccSeam = ccStrip( ccX, ccG + 0.045, ccG + 0.058, ccPx ) + ccStrip( ccX, ${(BAND_M - 0.02).toFixed(3)}, ${(BAND_M + 0.1).toFixed(3)}, ccPx );
   ccCol = mix( ccCol, vec3( 0.070, 0.064, 0.056 ) * ( 0.8 + 0.5 * ccNoise( vAcross * vec2( 20.0, 1.6 ) ) ), ccSteel );
-  ccCol = mix( ccCol, vec3( 0.46, 0.455, 0.44 ), ccWorn );
+  // The worn strip is gray, not white, and dirt breaks its shine every few feet.
+  float ccShine = 0.45 + 0.55 * smoothstep( 0.3, 0.75, ccNoise( vec2( vAcross.x * 60.0, vAcross.y * 0.7 ) ) );
+  ccWorn *= ccShine;
+  ccCol = mix( ccCol, vec3( 0.27, 0.265, 0.255 ), ccWorn );
   ccCol = mix( ccCol, vec3( 0.045 ), min( 1.0, ccSeam ) * 0.8 );
   ccCol = mix( ccCol, vec3( 0.008 ), min( 1.0, ccGap ) );
   diffuseColor.rgb = ccCol * ( 1.0 - 0.42 * fcWet );`;
@@ -73,6 +81,6 @@ export function trackBandMaterial() {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( mix( roughnessFactor, 0.55, min( 1.0, ccSteel ) ), 0.3, min( 1.0, ccWorn ) ) * ( 1.0 - 0.6 * fcWet );')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = 0.6 * min( 1.0, ccWorn );');
   };
-  m.customProgramCacheKey = () => 'cable-car-band-v1';
+  m.customProgramCacheKey = () => 'cable-car-band-v2';
   return m;
 }

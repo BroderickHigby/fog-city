@@ -398,6 +398,31 @@ test('a street hail keeps one resident and waits for a real stop at the rear doo
   assert.equal(source.onFare,false);
 });
 
+test('a rider follows the door of a car that rolls on a little, and gets in on streets of every direction',()=>{
+  const state=createCrowd(route,world,curbs,{doorMove:MOVE,riderReady:()=>true,density:.05});
+  // (these curbs point west-northwest, south and west: a rider left at the door's old place faces north for good)
+  for(const at of [1800,2700,3600])for(const roll of [0,.4,1.2]){
+    const fare={...startFare(route,at),tripId:'roll-'+at+'-'+roll}, c=fare.pickup;
+    const sin=Math.sin(c.heading), cos=Math.cos(c.heading);
+    const cab=makeCar(c.x-roll*sin,c.z+roll*cos,c.heading,meshGroundHeight(world,c.x,c.z));
+    let rolled=0, walking=false, rider=null;
+    for(let t=0;t<60*20;t++){
+      stepCrowd(state,cab,fare);
+      rider=state.passenger;walking||=rider.state==='approaching';
+      if(walking&&rolled<roll-1e-9){
+        const d=Math.min(.8/60,roll-rolled);rolled+=d;
+        cab.x+=d*sin;cab.z-=d*cos;cab.speed=rolled<roll-1e-9?.8:0;
+      }
+      if(rider.state==='boarding'&&rider.boardT===0){
+        const door=curbsideDoorPoint(cab,MOVE.stance);
+        assert(Math.hypot(rider.x-door.x,rider.z-door.z)<.2,'gets in at the door, not beside it: route metre '+at+', rolled '+roll);
+      }
+      if(rider.state==='boarded')break;
+    }
+    assert.equal(rider.state,'boarded','route metre '+at+', the car rolled '+roll+' m');
+  }
+});
+
 test('a delayed convertible rider waits visibly for its skin, then gets in by the door, even on consecutive trips with identical route metres',()=>{
   let ready=false;
   const state=createCrowd(route,world,curbs,{doorMove:MOVE,riderReady:()=>ready});

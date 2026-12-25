@@ -1,10 +1,13 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
-import facadeUrl from './104-street.webp?url';
-import westUrl from './104-west.webp?url';
+import { NEAR_SIGHT_M, onNearSight } from '../../air-perf/near-sight.mjs';
 import parcel from './building-104.json' with {type:'json'};
 
 export {parcel as unionIronWorksParcel};
+
+const facadeUrl=new URL('./104-street.webp',import.meta.url).href, westUrl=new URL('./104-west.webp',import.meta.url).href;
+// The mean color of each picture: the walls from farther away than anybody fetches them.
+const facadeMean=0x7b645f, westMean=0x76564a;
 
 // The south face is the 46.32 m surveyed edge on 20th Street. Dimensions of the
 // original office and its roof follow the Port's National Register nomination.
@@ -32,7 +35,8 @@ export function buildUnionIronWorks() {
   const masonry=material(0x965d4e), sandstone=material(0x967b6b), granite=material(0x9d998d);
   const cornice=material(0x384846), tile=material(0x955c46), trim=material(0x533728);
   const glass=material(0x4b6063,.3), ceiling=material(0xd9cab0), iron=material(0x474a42,.47);
-  const face=material(0xffffff), westFace=material(0xffffff);
+  const face=material(facadeMean), westFace=material(westMean);
+  for(const mat of [face,westFace]){mat.emissive.copy(mat.color);mat.emissiveIntensity=.16;}
   const parts=(mat,geometry)=>{
     const g=geometry.index?geometry.toNonIndexed():geometry;
     if(g!==geometry)geometry.dispose();
@@ -148,13 +152,12 @@ export function buildUnionIronWorks() {
     const mesh=new T.Mesh(geometry,mat);
     mesh.receiveShadow=true;mesh.castShadow=true;group.add(mesh);
     geos.forEach(g=>g.dispose());
-    if(mat===face || mat===westFace)mesh.onBeforeRender=()=>{
-      mesh.onBeforeRender=()=>{};
+    if(mat===face || mat===westFace)onNearSight([mesh],group.position,NEAR_SIGHT_M,()=>{
       new T.TextureLoader().load(mat===westFace ? westUrl : facadeUrl,map=>{
         map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
-        mat.map=map;mat.emissiveMap=map;mat.emissive.setHex(0xffffff);mat.emissiveIntensity=.16;mat.needsUpdate=true;
+        mat.map=map;mat.emissiveMap=map;mat.color.setHex(0xffffff);mat.emissive.setHex(0xffffff);mat.needsUpdate=true;
       });
-    };
+    });
   }
   return group;
 }

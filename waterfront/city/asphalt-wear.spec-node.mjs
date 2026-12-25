@@ -5,7 +5,7 @@ import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
 import { installCityAir } from '../city-air/shaders.js';
 import { installRoadPatch } from '../wet-pavement/shader.js';
 import { createCityMaterials, WEATHER_LOOKS } from './surface.js';
-import { AGED } from './asphalt-wear.mjs';
+import { AGED, STREET_GRAY } from './asphalt-wear.mjs';
 
 function compile(material) {
   const shader = { ...ShaderLib.standard, uniforms: {} };
@@ -22,7 +22,9 @@ test('world repairs affect asphalt only, with wheel paths only on measured ribbo
     const src = compile(material);
     assert.match(material.customProgramCacheKey(), /wf:asphalt-wear/);
     assert.equal(src.match(/float fcWear =/g)?.length, 1);
-    assert.match(src, /fcP = vFcWorld\.xz;[\s\S]+cell = floor\( fcP /);
+    // Saw cuts are square to the street where the road has a ribbon, and in world meters where it has none (issue 593).
+    if (material === road) assert.match(src, /fcP = vFcWorld\.xz;[\s\S]+cell = floor\( fcP /);
+    else { assert.doesNotMatch(src, /cell = floor\( fcP /); assert.match(src, /patchAt = along/); }
     assert.match(src, /top = max\( vColor\.r[\s\S]+top < 0\.08 && range < 0\.015/);
     const effect = src.slice(src.indexOf('float fcWear'), src.indexOf('#include <roughnessmap_fragment>'));
     assert.match(effect, /fcPixelM[\s\S]+diffuseColor\.rgb \*=/);
@@ -31,6 +33,19 @@ test('world repairs affect asphalt only, with wheel paths only on measured ribbo
     else assert.match(src, /fcRibbonM = widthM;[\s\S]+vFcRoadUv\.x \* lanes[\s\S]+polish/);
   }
   assert.equal(city.roadPaintRemoved(), true);
+});
+
+test('a road measures its width from the camera, not from far-away world coordinates, so that its lines keep a clean edge', t => {
+  const city = createCityMaterials();
+  t.after(city.dispose);
+  const src = compile(city.shared.roadUv);
+  assert.match(src, /vec3 dpx = dFdx\( vViewPosition \);/);
+  assert.match(src, /fcPixelM = max\( length\( dFdx\( vViewPosition \) \)/);
+});
+
+test('streets differ in gray from one neighborhood to the next, within what the photos show', () => {
+  // sunlit asphalt in photos of ten districts: 113 to 171 of 255 on screen, about 1 to 2.5 in light
+  assert.ok(STREET_GRAY[0] >= 0.9 && STREET_GRAY[1] <= 2 && STREET_GRAY[1] / STREET_GRAY[0] > 1.3);
 });
 
 test('the same wear survives scan upload, aerial markings, wet reflections and teardown', async t => {

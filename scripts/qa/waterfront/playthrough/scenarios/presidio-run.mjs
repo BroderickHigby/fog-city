@@ -70,7 +70,15 @@ const MAC = { width: 1280, height: 720 };
 
 /** Moves the focus of the results card to "Race again" with `step`, as a player does: since the story (issue 573) its next mission is the first button. */
 async function toAgain(s, step) {
-  for (let i = 0; i < 4 && !/^race again$/i.test((await s.eval(focused)) ?? ''); i++) await step();
+  const there = (at) => /^race again$/i.test(at ?? '');
+  let at = await s.eval(focused);
+  for (let i = 0; i < 4 && !there(at); i++) {
+    const was = at;
+    await step();
+    // (the press counts from the page's next frame on: one more before that frame goes a button too far)
+    for (let n = 0; n < 20 && (at = await s.eval(focused)) === was; n++) await s.pass(.1);
+  }
+  if (!there(at)) throw new StepFailed(`The focus of the results card did not come to "Race again", it is on "${at}"`);
 }
 /** The ways a player gives the game input. Each: how it opens the game, starts the race and races again. */
 const PAD = {

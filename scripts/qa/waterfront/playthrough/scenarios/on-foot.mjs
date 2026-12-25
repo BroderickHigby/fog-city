@@ -7,7 +7,7 @@
 // subject of that test starts there, as the brief allows). Nothing else calls the game's own functions.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
-import { whatTook } from './fares.mjs';
+import { askOnce, askRider, whatTook } from './fares.mjs';
 import { WATER_CRASH_CENTS } from '../../../../../waterfront/taximeter.mjs';
 
 const PAGE = new URL('../on-foot.page.js', import.meta.url);
@@ -128,8 +128,8 @@ export async function walkToParked(s) {
   throw new StepFailed('No parked car in 80 m could be reached on foot', { tried: list.slice(0, 3).map((c) => ({ id: c.id, at: round(c) })) });
 }
 
-/** The nearest street (the game's road graph) to a point: { metres, name }. */
-async function nearestStreet(s, p) {
+/** The nearest street (the game's road graph) to a point: { metres, name }; 0 metres on the street itself. */
+export async function nearestStreet(s, p) {
   return s.eval(([x, z]) => {
     let best = { metres: Infinity, name: null };
     for (const e of window.__waterfront.roadEdges()) {
@@ -191,7 +191,7 @@ async function takeRider(s) {
   const before = s.last.fare.tripId;
   let asked = -100;
   const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
-    fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+    fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; askRider(s).catch(() => {}); } return null; } });
   const trip = v.fare.tripId, target = v.fare.target;
   await s.drive('the rider to get in', { kind: 'route', stop: { x: target.x, z: target.z, heading: target.heading, s: target.s } },
     (v) => v.fare.phase === 'drop' && v.fare.tripId === trip, { sim: 300, stall: 75,
@@ -308,7 +308,7 @@ const farePickup = {
       const before = s.last.fare.tripId;
       let asked = -100;
       const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
-        fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+        fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; askRider(s).catch(() => {}); } return null; } });
       trip = v.fare.tripId;
       const target = v.fare.target, short = Math.max(v.route.s + 2, target.s - 25);
       const stop = await s.eval((at) => window.__waterfront.routeAt(at), short);
@@ -388,7 +388,7 @@ const anyCar = {
     if (!inside.ok) return;
     await s.step('Ask for a fare in it (X)', async () => {
       const v0 = s.last;
-      await s.tap(2, 10);
+      await askOnce(s);
       const v = await s.pass(5);
       return { booked: v.fare.phase === 'pickup' && v.fare.tripId !== v0.fare.tripId, fare: v.fare.phase ?? null, vehicle: v.vehicle };
     });

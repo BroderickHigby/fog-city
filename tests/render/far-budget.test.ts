@@ -82,6 +82,16 @@ describe("software far-city budget", () => {
     layer.dispose();
   });
 
+  it("asks for three times as many cells at once while a place is chosen on the map (issue 492)", () => {
+    const requested: string[] = [];
+    const layer = new FarLayer({ manifest, base: "/", maxConcurrent: 1, budget: { radius: 200, retainRadius: 300, maxCells: 1 }, load: url => { requested.push(url); return new Promise(() => {}); } });
+    layer.start();
+    expect(requested).toEqual(["/home.glb"]);
+    layer.expect({ x: 1050, z: 0, radius: 200 }); layer.update(0, 0);
+    expect(requested).toEqual(["/home.glb", "/east.glb"]);
+    layer.dispose();
+  });
+
   it("discards an obsolete in-flight region when the camera moves", async () => {
     let resolveHome!: (gltf: GLTF) => void;
     const layer = new FarLayer({ manifest, base: "/", maxConcurrent: 1, budget: { radius: 200, retainRadius: 300, maxCells: 1 }, load: url => url === "/home.glb" ? new Promise(resolve => { resolveHome = resolve; }) : Promise.resolve(model()) });
