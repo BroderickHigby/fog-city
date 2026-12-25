@@ -5,8 +5,28 @@ const WHITE = [1, 1, 1];
 export const hex = (h) => [(h >> 16) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255].map((c) => c ** 2.2);
 
 /**
+ * The light in a room from its windows ({ at: [u, y, v], out: unit vector, area }) and its lamps ({ at, size }), both lists by room.
+ * `sunk`: what a corner far from all of them still gets, by room.
+ */
+export const roomLight = ({ windows, lamps, sunk }) => (room, [u, y, v], [nu, ny, nv]) => {
+  let sky = 0, lamp = 0;
+  for (const { at, out, area } of windows[room] ?? []) {
+    const du = at[0] - u, dy = at[1] - y, dv = at[2] - v, d2 = du * du + dy * dy + dv * dv + .05, d = Math.sqrt(d2);
+    const here = (du * nu + dy * ny + dv * nv) / d * .8 + .2, there = (du * out[0] + dy * out[1] + dv * out[2]) / d;
+    if (here > 0 && there > 0) sky += (area * here * there) / (Math.PI * d2 + area);
+  }
+  for (const l of lamps[room] ?? []) {
+    const du = l.at[0] - u, dy = l.at[1] - y, dv = l.at[2] - v, d2 = du * du + dy * dy + dv * dv, cos = (du * nu + dy * ny + dv * nv) / Math.sqrt(d2 + .01);
+    lamp += ((l.size ?? 1) * (.45 + .55 * cos)) / (1 + d2 * .16);
+  }
+  const base = sunk[room] + .05 * ny, day = Math.min(.8, sky * 1.35), night = .13 + Math.min(.85, lamp * .62), l = Math.min(1, lamp);
+  return [base * 1.04 + day * .98 + .1 * l, base * .97 + day * 1 + .08 * l, base * .86 + day * 1.03 + .05 * l, night * 1.08, night * .82, night * .56];
+};
+
+/**
  * `light(room, point, normal)` gives [day r, g, b, evening r, g, b]; `shade(point, normal)` darkens both (0 to 1).
- * `set({ mat, tint, room, bright })` picks what the next faces are made of; `bright` is for lamps: their own light.
+ * `set({ mat, tint, room, bright })` picks what the next faces are made of; `bright` is for lamps and panes: their own light, or
+ * [by day, in the evening].
  */
 export function createPen({ light, shade = () => 1, start = '' }) {
   const parts = {};
@@ -16,7 +36,7 @@ export function createPen({ light, shade = () => 1, start = '' }) {
   function corner(p, n, uv) {
     const at = T ? T.point(p) : p, dir = T ? T.turn(n) : n, to = part();
     to.position.push(...at); to.uv.push(...uv);
-    if (bright !== null) { to.day.push(...tint.map((c) => c * bright)); to.night.push(...tint.map((c) => c * bright)); return; }
+    if (bright !== null) { const [day, night] = [bright].flat(); to.day.push(...tint.map((c) => c * day)); to.night.push(...tint.map((c) => c * (night ?? day))); return; }
     const l = light(room, at, dir), k = T ? 1 : shade(at, dir);
     to.day.push(tint[0] * l[0] * k, tint[1] * l[1] * k, tint[2] * l[2] * k); to.night.push(tint[0] * l[3] * k, tint[1] * l[4] * k, tint[2] * l[5] * k);
   }

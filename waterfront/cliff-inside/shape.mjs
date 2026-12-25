@@ -2,7 +2,7 @@
 // surfaces. There is no lamp in the scene: every corner carries its light by day (from the room's own windows) and
 // after dark (from its chandeliers), and the material goes from one to the other.
 import { outerWalls } from '../interiors/house.mjs';
-import { createPen, hex } from '../interiors/pen.mjs';
+import { createPen, hex, roomLight } from '../interiors/pen.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { BAY, CAR, CEILING, DOORS, FLOOR, LIFT, ROOMS, STAIRS, THINGS, TOWER, TOWER_CEILING, U, UP, UP_CEILING, V, WAYS, WELL, WINDOWS } from './plan.mjs';
 
@@ -20,24 +20,8 @@ export const LAMPS = [
 const TWIN = { landing: 'hall' }; // (one space with it)
 const roomOf = (id) => TWIN[id] ?? id;
 const inRings = (r, u, v) => r.rings.some((ring) => pointInPolygon(u, v, ring));
-const windowsOf = Object.fromEntries(ROOMS.map((r) => [r.id, WINDOWS.filter((w) => w.bottom > r.floor - .1 && w.top < r.ceiling + .2 && inRings(r, w.at[0] - w.out[0] * .2, w.at[1] - w.out[1] * .2))]));
-const sunk = { hall: .34, gallery: .34, parlor: .32, dining: .3, sitting: .3, tower: .34 };
-
-function lightAt(room, [u, y, v], [nu, ny, nv]) {
-  let sky = 0, lamp = 0;
-  for (const w of windowsOf[room]) {
-    const du = w.at[0] - u, dy = (w.bottom + w.top) / 2 - y, dv = w.at[1] - v, d2 = du * du + dy * dy + dv * dv + .05, d = Math.sqrt(d2);
-    const here = (du * nu + dy * ny + dv * nv) / d * .8 + .2, there = (du * w.out[0] + dv * w.out[1]) / d, area = w.half * 2 * (w.top - w.bottom);
-    if (here > 0 && there > 0) sky += (area * here * there) / (Math.PI * d2 + area);
-  }
-  for (const l of LAMPS) {
-    if (l.room !== room) continue;
-    const du = l.at[0] - u, dy = l.at[1] - y, dv = l.at[2] - v, d2 = du * du + dy * dy + dv * dv, cos = (du * nu + dy * ny + dv * nv) / Math.sqrt(d2 + .01);
-    lamp += ((l.size ?? 1) * (.45 + .55 * cos)) / (1 + d2 * .16);
-  }
-  const base = sunk[room] + .05 * ny, day = Math.min(.8, sky * 1.35), night = .13 + Math.min(.85, lamp * .62);
-  return [base * 1.04 + day * .98 + .1 * Math.min(1, lamp), base * .97 + day * 1 + .08 * Math.min(1, lamp), base * .86 + day * 1.03 + .05 * Math.min(1, lamp), night * 1.08, night * .82, night * .56];
-}
+const windows = Object.fromEntries(ROOMS.map((r) => [r.id, WINDOWS.filter((w) => w.bottom > r.floor - .1 && w.top < r.ceiling + .2 && inRings(r, w.at[0] - w.out[0] * .2, w.at[1] - w.out[1] * .2)).map((w) => ({ at: [w.at[0], (w.bottom + w.top) / 2, w.at[1]], out: [w.out[0], 0, w.out[1]], area: w.half * 2 * (w.top - w.bottom) }))]));
+const light = roomLight({ windows, lamps: Object.fromEntries(ROOMS.map((r) => [r.id, LAMPS.filter((l) => l.room === r.id)])), sunk: { hall: .34, gallery: .34, parlor: .32, dining: .3, sitting: .3, tower: .34 } });
 
 /** All at once (the tests). */
 export function drawRooms() { const steps = roomsInSteps(); for (;;) { const { value, done } = steps.next(); if (done) return value; } }
@@ -51,7 +35,7 @@ export function* roomsInSteps() {
     for (const t of THINGS) if (Math.abs(y - t.floor) < .06) { const d = Math.hypot(Math.max(0, Math.abs(u - t.at[0]) - t.hu * .8), Math.max(0, Math.abs(v - t.at[1]) - t.hv * .8)); if (d < 1.2) k = Math.min(k, .62 + .38 * Math.min(1, d / .7)); }
     return k;
   }
-  const { set, corner, quad, flat, box, lathe, tri, bar, disc, place, packed } = createPen({ light: lightAt, shade, start: 'hall' });
+  const { set, corner, quad, flat, box, lathe, tri, bar, disc, place, packed } = createPen({ light, shade, start: 'hall' });
 
   // --- walls, with the windows of the outside in them ---
   function wall(r, a, b, y0, y1, low = y0) {

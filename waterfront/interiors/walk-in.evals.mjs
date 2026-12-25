@@ -48,7 +48,8 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
   test(`${id}: a runner who tries every direction leaves only through a door`, () => {
     let seed = 7;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (const [u, v] of plan.tour.filter((q) => house.inside(...q))) for (let run = 0; run < 10; run++) {
+    const free = ({ x, y, z }) => !circleBlockedBand(feet, x, z, .2, y + ROOF_STEP_M, y + 1.6); // (a stop on a flight of stairs has the ground floor inside the flight)
+    for (const [u, v] of plan.tour.filter((q) => house.inside(...q) && free(from(...q)))) for (let run = 0; run < 10; run++) {
       let p = from(u, v);
       for (let tick = 0; tick < 900; tick++) {
         if (tick % 90 === 0) p = { ...p, heading: random() * 6.283 };
