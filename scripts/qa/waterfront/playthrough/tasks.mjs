@@ -13,6 +13,7 @@ export const TASKS = Object.freeze({
   '#474': { task: 'Rockets on the player\'s car that blow up other cars', thread: 'Make races and driving more fun' },
   '#475': { task: '24 close rivals in every race', thread: 'Make races and driving more fun' },
   '#476': { task: 'Higher top speed and eight boost bottles that work', thread: 'Make races and driving more fun' },
+  '#483': { task: 'Start in a random iconic race', thread: 'Start in iconic races across the city' },
   '#489': { task: 'Miles and feet, less text on the screen', thread: 'Polish the full game experience' },
   '#491': { task: 'Never stuck in a mission; pickups end by themselves', thread: 'Polish the full game experience' },
   '#493': { task: 'City map: M opens it and all buttons work', thread: 'Add better game loops and fun activities' },
