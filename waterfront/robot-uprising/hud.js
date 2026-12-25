@@ -42,7 +42,7 @@ body.sticky-run-card #gun-hud { display: none; }
 /** The three kinds of shot, as they look: short streaks in a row, one large, a fan. */
 const KINDS = ['<path d="M1 7h5M9 7h5M17 7h4"/>', '<path stroke-width="5" d="M4 7h13"/>', '<path d="M2 7h5M10 5l9-3M10 7h10M10 9l9 3"/>'].map((d) => `<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">${d}</svg>`).join('');
 /** One short line, what to do and with what: on the keys, on a controller. */
-const TIPS = { pull: ['Pull a gun', '3', 'D-pad →'], raise: ['Raise your gun', 'Click', 'RT'], away: ['Put it away', '', 'D-pad ↓'] }; // (away: the number of the gun that is out)
+const TIPS = { pull: ['Pull a gun', '3', 'D-pad →'], raise: ['Raise your gun', 'Click', 'RT'], away: ['Put it away', '', 'D-pad ↓'] }; // (away: on the keys the number of the gun that is out)
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));

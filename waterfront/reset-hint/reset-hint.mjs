@@ -27,7 +27,7 @@ export const RESET_HINT = Object.freeze({
   going: 4, away: 4, // drives on: m/s, m from where the prompt came up
   jump: 3, // m moved in one tick past its speed: the car was put back
   idle: 4, // s with no pedal: a crash or stuck prompt goes
-  padButton: 12, padName: 'D-pad ↑', // the gamepad's reset: d-pad up (no other game code reads it while driving)
+  padButton: 12, padName: 'D-pad ↑', // the gamepad's reset: d-pad up (with the ray gun out it changes the shot: pad-buttons.mjs padUp)
 });
 
 /** What this browser remembers: { shown (prompts that carried the tip) }. */

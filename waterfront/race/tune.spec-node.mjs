@@ -100,13 +100,17 @@ test('the race key map: a 20/s brake ramp, reverse after 0.3 s at a standstill, 
   // M3: Space is the drift button: it never brakes and never fires the old hand brake.
   ({ input: out } = raceKeys(createRaceKeysState(), { handbrake: true, right: true }, null, 20, dt));
   assert.ok(out.brake === 0 && out.handbrake === false && out.drift === true);
-  // Shift is gas and the boost button; gamepad RB drifts, LB and R3 boost.
+  // Shift is gas and the boost button; on a gamepad A or LB boosts, B or RB drifts (../pad-buttons.mjs).
   ({ input: out } = raceKeys(createRaceKeysState(), { gas: true, boost: true }, null, 20, dt));
   assert.ok(out.boost === true && out.drift === false && out.kickdown === false);
   const padRb = { axes: [0], buttons: Object.assign([], { 5: { value: 1 } }) }, padLb = { axes: [0], buttons: Object.assign([], { 4: { pressed: true, value: 1 } }) };
   assert.equal(raceKeys(createRaceKeysState(), {}, padRb, 20, dt).input.drift, true);
   assert.equal(raceKeys(createRaceKeysState(), {}, padRb, 20, dt).input.brake, 0);
   assert.equal(raceKeys(createRaceKeysState(), {}, padLb, 20, dt).input.boost, true);
+  const padA = { axes: [0], buttons: Object.assign([], { 0: { pressed: true, value: 1 } }) }, padB = { axes: [0], buttons: Object.assign([], { 1: { pressed: true, value: 1 } }) };
+  ({ input: out } = raceKeys(createRaceKeysState(), {}, padA, 20, dt)); assert.ok(out.boost === true && out.drift === false && out.brake === 0);
+  ({ input: out } = raceKeys(createRaceKeysState(), {}, padB, 20, dt)); assert.ok(out.drift === true && out.boost === false && out.brake === 0);
+  for (const pad of [padA, padB]) { ({ input: out } = raceKeys(createRaceKeysState(), { quiet: true }, pad, 20, dt)); assert.ok(!out.boost && !out.drift, 'the press that closed a card drives nothing'); }
   // Gamepad: LT wins over RT; the stick has an inner deadzone and a 1.5 response.
   const pad = { axes: [.5], buttons: Object.assign([], { 6: { value: .8 }, 7: { value: 1 } }) };
   ({ input: out } = raceKeys(createRaceKeysState(), {}, pad, 20, dt));

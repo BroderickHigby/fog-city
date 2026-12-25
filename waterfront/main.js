@@ -19,8 +19,8 @@ import { trackLoads, prioritizeStreet } from './load-time/index.js';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable } from './start-menu.js';
-import { withKey } from './key-names.mjs';
-import { PAD, padY } from './pad-buttons.mjs';
+import { nameButtons, promptKeys, withKey } from './key-names.mjs';
+import { PAD, drivesOn, padBoost, padDrift, padHorn, padY } from './pad-buttons.mjs';
 import { makeMarinaFare } from './marina-fare.mjs';
 import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispatch.mjs';
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
@@ -74,6 +74,7 @@ import { attachRampTrucks } from './stunts/trucks.js';
 import {drawPlaza} from './city-surfaces/plaza.js';
 import {drawBridgeGates} from './city-surfaces/bridge-gates.js';
 import { createCameraInput } from './camera-input.js';
+import { createRightStick } from './right-stick.mjs';
 import { createUnusedWindow } from './air-perf/unused-window.mjs';
 import { addLagoonWalk } from './fishermans-wharf/lagoon-walk.js';
 import { createOnFoot } from './on-foot.js';
@@ -979,9 +980,11 @@ async function start() {
     intervals = [],
     recentP95 = 0,
     recentFps = 0;
+  const rightStick = createRightStick(); // (which way it looks, for every camera and the guns)
   const cameraInput = createCameraInput(
     renderer.domElement,
     () => mode !== 'intro' && mode !== 'flight' && !gunplay?.armed,
+    rightStick,
   );
   cameraInput.aim = () => gunplay?.look() ?? null;
   // QA ride (waterfront/qa-ride): rides every street in fly mode for building checks and voice notes.
@@ -1124,7 +1127,7 @@ async function start() {
   point => { const p = { x: point.x, z: point.z }; return [...parked.nearby(p), ...traffic.nearby(p), ...streetcars.nearby(p)]; },
   // A parked car being approached has its own pose. Our springs only describe the active car.
   candidate => candidate === car ? boardingPose(car, suspension, ground, wheelDeck) : candidate);
-  let parkedTapAt = null, walkPadHeld = false;
+  let parkedTapAt = null, doorPadHeld = false;
   const tapWindow = 220;
   // Driving a parked sports car: it becomes `car` until the player parks it again. The taxi stays
   // parked where the player left it (taxiPark) and its fares pause.
@@ -1534,9 +1537,11 @@ async function start() {
     walking.begin(spot);
     syncWalkingControls();
   }
+  /** The menu's door button and the key, or the controller's button, that does the same. */
+  function nameDoor() { $('walk').textContent = walking.player ? withKey('Get back in', 'F') : withKey('Get out', riding ? 'E' : 'F', undefined, 'Y'); }
   function syncWalkingControls(clearKeys = true, keepCamera = false) {
     const outside = Boolean(walking.player);
-    $('walk').textContent = outside ? withKey('Get back in', 'F') : withKey('Get out', riding ? 'E' : 'F');
+    nameDoor();
     $('ride').disabled = outside || Boolean(riding);
     // The speedometer shows in every vehicle (taxi or sports car) and hides on foot.
     $('meter').hidden = outside;
@@ -1865,9 +1870,10 @@ async function start() {
   const menuPadHeld = new Map();
   let menuPadLatched = false;
   function menuPad(pad) {
+    rightStick.here(Boolean(pad)); // (its setting is in this menu)
     if (!pad) return false;
     const edge = (i) => { const p = !!pad.buttons[i]?.pressed, was = menuPadHeld.get(i); menuPadHeld.set(i, p); return p && !was; };
-    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1);
+    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1), x = edge(PAD.x);
     const open = !$('options').hidden;
     if (start && mode !== 'intro' && mode !== 'flight') { menu(!open); menuPadLatched = true; return true; }
     if (open) {
@@ -1883,8 +1889,15 @@ async function start() {
       if (b) menu(false);
       return true;
     }
-    // (a playground card: A starts it, B closes it; the buttons stay latched so B does not get out, A does not honk)
-    if ((a || b) && mode === 'driver' && globalThis.__fogPlayground?.padCard?.({ a, b })) { menuPadLatched = true; return true; }
+    // (the city map covers the road: B closes it, and no button drives under it)
+    if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); menuPadLatched = true; return true; }
+    // (a card that has the focus reads the pad itself: the run's results, the shift's sheet. Nothing is driven under it)
+    if (mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet')) { menuPadLatched = true; return true; }
+    // (a playground card, a race's result card or its list: A starts, B closes; the buttons stay latched, so that press does not boost or drift. X takes an offer at any speed; with a gun out it is the gun's)
+    if (a || b || x) {
+      const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0);
+      if ((mode === 'driver' && globalThis.__fogPlayground?.padCard?.({ a, b, x: x && !gunplay?.armed, driving })) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
+    }
     if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;
     menuPadLatched = false;
     return false;
@@ -1913,6 +1926,7 @@ async function start() {
     tourStall.reset();
     tourPlaced = false;
     const entering = mode === 'intro';
+    if (entering) menuPadLatched = true; // (the A that chose is still held: it does not boost)
     if (next === 'tour') {
       touch.clear(); touchDriving = false;
       // The stunt start faces down a parking aisle. A guided fare starts on its mapped street.
@@ -1956,7 +1970,7 @@ async function start() {
     pos=next.nearest(car.x, car.z);
     instruments.setRoute(next);
   }
-  /** `rescue`: the game moves on its own driver's cab, which stood still behind something: "Drive me there" goes on. */
+  /** `rescue`: the game moves on its own driver's cab, which stood still behind something: "Drive me there" goes on, and a menu that is open stays open. */
   function recoverCab(safePose, { rescue = false } = {}) {
     const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
     if (!p) { menu(false); return false; }
@@ -1984,7 +1998,7 @@ async function start() {
     keyPedal = 0;
     cameraInput.clear();
     chase(car,0,true);
-    menu(false);
+    if (!rescue) menu(false);
     lastHud = -1;
     return true;
   }
@@ -2069,13 +2083,13 @@ async function start() {
     player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
     people: peopleBy,
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
-  if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store,
+  if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store, stick: rightStick,
     // (not in a race, its grid or its countdown, on a streetcar, in the water or while the menu's own runs hold the car)
     allowed: () => mode === 'driver' && !race.locked() && !race.racing() && !multiplayer?.racing() && !riding?.tram && waterCrash.info().phase === 'driving' && !document.body.classList.contains('pg-live'),
     playing: () => !pageUp() && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
     // (a mission, a tumble out of the car and the investor mixer have their own hands: no gun hangs there)
     carry: () => !walking.riding && !document.body.classList.contains('mission-live') && !document.body.classList.contains('mixer-held'),
-    standAt: (x, z, heading) => walking.stand(x, z, heading),
+    standAt: (x, z, heading) => walking.stand(x, z, heading), resetAsked: () => resetHint.shown,
     walker: () => walking.player, shown: () => walking.shown ?? walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
     people: () => promenade.state.people.concat(guests.filter((p) => !transitPeople.includes(p) && !trailLife.fliers.includes(p))),
     ground: robotGround, sees: (a, b) => { const y = Math.min(a.y, b.y); return !segmentBlocked(world, a.x, a.z, b.x, b.z, { bottom: y, top: y + .3 }); },
@@ -2498,13 +2512,14 @@ async function start() {
   airPhase.resting = unusedWindow.resting;
   // Race Dax: the race tune (and the race key map) in race states, or as ?tune says.
   let raceKeyState = createRaceKeysState();
+  let padInMenu = false; // (a card or the menu has the pad's A, B and Y: menuPad)
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
   const tuneNow = () => activeTune(tuneSwitch, race.locked(), race.openingOn() ? 'taxi' : riding?.record?.model?.id ?? ownCar);
   function manualInput(pad) {
     const axis = pad?.axes[0] ?? 0;
     const wheel = Math.abs(axis) > 0.1 ? (Math.sign(axis) * (Math.abs(axis) - 0.1)) / 0.9 : 0;
     if (!pad || keys.size || touch.active) gamepadDriving = false;
-    else if (wheel || (walking.player && Math.abs(pad.axes[1] ?? 0) > .14) || [5, 6, 7].some((i) => pad.buttons[i]?.value > 0.05)) {
+    else if (wheel || (walking.player && Math.abs(pad.axes[1] ?? 0) > .14) || [PAD.a, PAD.b, 5, 6, 7].some((i) => pad.buttons[i]?.value > 0.05)) {
       gamepadDriving = true;
       if(touchDriving){touch.clear();touchDriving=false;}
     }
@@ -2516,7 +2531,7 @@ async function start() {
     if (touchDriving) return { ...touch.sample(car.speed, DT, race.locked(), Boolean(tuneNow()), race.nos().firing), actions:0 };
     if (tuneNow()) {
       const r = raceKeys(raceKeyState, { left: foot('a','arrowleft'), right: foot('d','arrowright'), gas: foot('w','arrowup'),
-        brake: foot('s','arrowdown'), handbrake: foot(' '), boost: foot('shift'), firing: race.nos().firing }, pad, car.speed, DT);
+        brake: foot('s','arrowdown'), handbrake: foot(' '), boost: foot('shift'), firing: race.nos().firing, quiet: padInMenu }, pad, car.speed, DT);
       raceKeyState = r.state;
       return r.input;
     }
@@ -2529,10 +2544,10 @@ async function start() {
     keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*(pedalTarget<0 && car.speed>1 ? RACE_KEYS.brakeRamp : 5.5));
     const easedSteer=keySteer*(.62+.38*Math.abs(keySteer));
     return {
-      boost: foot('shift') || !!pad?.buttons[11]?.pressed, // (NOS: race/street-nos.mjs)
+      boost: foot('shift') || padBoost(pad, { quiet: padInMenu }), // (NOS: race/street-nos.mjs)
       throttle: pedalTarget ? keyPedal : (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0),
       steer: wheel || easedSteer,
-      brake: foot(' ') ? 1 : (pad?.buttons[5]?.value ?? 0),
+      brake: foot(' ') ? 1 : padDrift(pad, { quiet: padInMenu }),
       actions: 0,
     };
   }
@@ -2565,23 +2580,23 @@ async function start() {
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
     pos = trackRoute(navigation, car.x, car.z, pos?.s); // (route-progress.mjs: a route that comes back over a street)
     const scripted = cablecarJump?.drive(car); if (scripted) car = scripted.car; // (?trailer=cablecar-jump)
-    const pad = currentPad(),
-      manual = scripted?.input ?? manualInput(pad);
-    const padInMenu = menuPad(pad);
-    // Y (pad-buttons.mjs): out of the car, at a stop and while it moves, and in again. In a race it is the rocket. (B does the same as Y elsewhere.)
+    const pad = currentPad();
+    if (nameButtons(Boolean(pad))) nameDoor();
+    padInMenu = menuPad(pad); // (first: the press that closes a card drives nothing)
+    const manual = scripted?.input ?? manualInput(pad);
+    // Y (pad-buttons.mjs): out of the car, at a stop and while it moves, and in again. In a race it is the rocket.
+    const doorPad = Boolean(pad?.buttons[PAD.y]?.pressed), jumpPad = Boolean(pad?.buttons[PAD.a]?.pressed);
+    if (padInMenu) { doorPadHeld = doorPad; jumpPadHeld = jumpPad; farePadHeld = !!pad?.buttons[PAD.x]?.pressed; grabPadHeld = !!pad?.buttons[PAD.lb]?.pressed; }
     const yDoes = padY({ onFoot: Boolean(walking.player), locked: race.locked(), rockets: Boolean(rockets && race.racing() && rockets.armed()), canLeave: race.locked() && race.canLeave(car), speed: Math.hypot(car.speed, car.lateral) });
-    const walkPad = Boolean(pad?.buttons[1]?.pressed || (pad?.buttons[PAD.y]?.pressed && yDoes !== 'rocket'));
-    if (padInMenu) { walkPadHeld = walkPad; jumpPadHeld = !!pad?.buttons[PAD.a]?.pressed; farePadHeld = !!pad?.buttons[2]?.pressed; grabPadHeld = !!pad?.buttons[4]?.pressed; }
-    // (B on the race result card: Back to the shift, not the door; race/menu-pad.mjs)
-    if (walkPad && !walkPadHeld && !race?.padBack(car)) useKey();
-    walkPadHeld = walkPad;
+    if (doorPad && !doorPadHeld && yDoes !== 'rocket') { if (yDoes === 'locked') race.refuse(); else useKey(); } // (nobody leaves a race with Y)
+    doorPadHeld = doorPad;
     // (the walking body loads during the first drive, so a dive out of the car has it at once; on a phone at the first exit)
     if (outAsked !== null && (walking.ready || simTick >= outAsked + OUT_WAIT)) { if (mode === 'driver' && !walking.player) useKey(); outAsked = null; }
     if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
-    gunplay?.padButtons(pad, padInMenu);
+    gunplay?.padButtons(pad, padInMenu || race.listOpen()); // (in the list of races the D-pad moves the mark)
     if (doorWalk) stepDoorWalk(pad);
     else if (walking.player && (gunplay?.armed || gunplay?.down) && !touchDriving) {
-      const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[11]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
+      const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[PAD.r3]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
       walking.step(input, car);
     } else if (walking.player) {
       const forward = Number(foot('w','arrowup')) - Number(foot('s','arrowdown'));
@@ -2596,17 +2611,16 @@ async function start() {
       else walking.step(touchDriving ? touch.walkInput() : {
         steer: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')) || manual.steer,
         throttle: forward || (Math.abs(stickY) > .14 ? -stickY : 0),
-        brake: Number(foot('shift') || pad?.buttons[11]?.pressed), actions:0,
+        brake: Number(foot('shift') || pad?.buttons[PAD.r3]?.pressed), actions:0,
       },car);
     }
-    const jumpPad = Boolean(walking.player && pad?.buttons[PAD.a]?.pressed); // (A jumps on foot: Y is the car's door)
-    if (jumpPad && !jumpPadHeld) requestJump();
+    if (jumpPad && !jumpPadHeld && walking.player) requestJump(); // (A jumps on foot; held from a boost in the car it does not)
     jumpPadHeld = jumpPad;
     const grabPad = !!pad?.buttons[4]?.pressed && !gunplay?.armed;
     if (grabPad && !grabPadHeld) requestGrab();
     grabPadHeld = grabPad;
-    const farePad = !!pad?.buttons[2]?.pressed;
-    if (farePad && !farePadHeld) requestRider();
+    const farePad = !!pad?.buttons[PAD.x]?.pressed;
+    if (farePad && !farePadHeld && !gunplay?.armed) requestRider(); // (with a gun out X is the gun's)
     farePadHeld = farePad;
     if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
@@ -2616,17 +2630,17 @@ async function start() {
       curbDwell = hailDwell(curbDwell, { armed: pullOverArmed, close, speed: car.speed, waitingFor, menuOpen: !$('options').hidden }, DT);
       if (curbDwell > HAIL_DWELL) acceptHail(nearbyHail);
     }
-    // Rockets: X, the touch Rocket button or gamepad Y (elsewhere it is the car's door), in a race
-    const rocketNow = Boolean(rockets && race.racing() && !walking.player && rockets.armed() && (touch.has('rocket') || (!padInMenu && yDoes === 'rocket' && !!pad?.buttons[PAD.y]?.pressed)));
+    // Rockets: X, the touch Rocket button or gamepad Y (elsewhere it is the door), in a race
+    const rocketNow = Boolean(rockets && race.racing() && !walking.player && rockets.armed() && (touch.has('rocket') || (!padInMenu && doorPad && yDoes === 'rocket')));
     if (rocketNow && !rocketHeld) rockets.trigger();
     rocketHeld = rocketNow;
     { const show = Boolean(rockets && race.racing() && !walking.player && rockets.armed()); if (show !== rocketButtonShown) { rocketButtonShown = show; const b = document.querySelector('#touch [data-key="rocket"]'); if (b) b.hidden = !show; } }
-    const horn = foot('h') || (!padInMenu && !walking.player && !!pad?.buttons[0]?.pressed) || touch.has('horn');
+    const padHonk = padHorn(pad, { quiet: padInMenu, onFoot: Boolean(walking.player) }), horn = foot('h') || padHonk || touch.has('horn');
     // On a streetcar H rings its bell instead of the horn.
     if (riding?.tram) { streetAudio?.horn(false); if (horn && !hornHeld) { if (riding.tram.system === 'cable') cablecars.ring(riding.tram.id); else streetAudio?.effect('bell'); bellCount++; } }
     else streetAudio?.horn(horn);
     if(horn&&!hornHeld)promenade?.horn(car);
-    race.tick({ car, horn: horn && !hornHeld, blocked: raceBlocked(), dt: DT, throttle: manual.throttle, touch: touchDriving, walker: walking.player, worldReady: readyHold ? cityReady : undefined, // (air-perf 4: undefined: a race start waits for nothing, as before)
+    race.tick({ car, horn: horn && !hornHeld && !(padHonk && race.resultUp()), blocked: raceBlocked(), dt: DT, throttle: manual.throttle, touch: touchDriving, walker: walking.player, worldReady: readyHold ? cityReady : undefined, // (air-perf 4: undefined: a race start waits for nothing, as before)
       driving: mode === 'driver' && (Math.abs(manual.throttle) > .15 || Math.abs(manual.steer) > .15) });
     ghosts?.tick(car);
     multiplayer?.tick({ car, braking, foot: Boolean(walking.player), away: Boolean(riding?.tram), horn: horn && !riding?.tram });
@@ -2738,7 +2752,7 @@ async function start() {
     wetness += (WEATHER_CHOICES[weather].roadFilm - wetness) * wetResponse;
     roadFeel = surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
-    const drifting = touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5;
+    const drifting = touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5;
     const byHand = race.streetNos(mode === 'driver' && !handlingDoor && !walking.player && !riding?.tram && !tuneNow() ? input : null, car, { held: drifting, vehicle: riding?.record?.model?.id ?? ownCar, dt: DT });
     if (byHand.tune && drifting) input.brake = 0; // (the drift button holds the drift: it does not brake there)
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
@@ -2752,7 +2766,7 @@ async function start() {
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
     const parkedHere = Boolean(walking.player) && !empty;
-    const obstacles = parkedHere || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
+    const obstacles = parkedHere || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)]));
     chase.cars = carsAmong([...obstacles, ...race.bodies(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
     if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
@@ -2772,7 +2786,7 @@ async function start() {
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
     if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
-    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });
+    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, dt: DT });
     flown = car.grounded || walking.player ? 0 : flown + DT;
     if (!walking.player && !aboard && thrownOut(before, advanced, contacts)) throwOut(before);
     if (empty) { if (stepEmpty()) return; }
@@ -2851,7 +2865,7 @@ async function start() {
     if (promenade) promenade.state.closed = streetClosed;
     try { gunplay?.tick(DT, { held: foot('x') }); } catch (error) { reportError('gunplay', error); }
     // (while the empty car rolls it is the car that people get out of the way of, not the driver behind it)
-    promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
+    promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
     // (a stop the guided driver makes for traffic is given a stop sign's time, taximeter.mjs creditTrafficStop)
     if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);
     if (!riding) fare = updateFare(
@@ -2912,7 +2926,7 @@ async function start() {
       camera.lookAt(p.x + filmCam.past[0], filmCam.lookY, p.z + filmCam.past[1]); // (past: m east and south of the walker that it looks at)
     } else if (walking.player) {
       const player = walking.riding ? walking.eye : walking.shown ?? walking.player; // (as drawn: between two ticks)
-      const look = cameraInput.sample(dt,currentPad());
+      const look = cameraInput.sample(dt, currentPad(), walking.riding || (walking.visible && !eyeLevel));
       if (walking.riding || (walking.visible && !eyeLevel)) footChase(player,dt,false,.25,look);
       else {
         camera.position.set(player.x,player.y+1.7,player.z);
@@ -3044,7 +3058,7 @@ async function start() {
     // (no words while driving: F gets out at any speed, the F prompt shows once stopped; the menu has "Jump out")
     const idleHint = !walking.player && actPrompt.action === 'jump';
     if (navigating || idleHint || walking.riding) actPromptView.hide();
-    else actPromptView.set(actPrompt.label, Boolean(actPrompt.action));
+    else actPromptView.set(promptKeys(actPrompt.label), Boolean(actPrompt.action));
     const action = $('touch-interact');
     action.hidden = !actPrompt.action || actPrompt.action === 'jump';
     // On touch the action is a real button, so it needs only the verb and targeted vehicle.
@@ -3052,11 +3066,11 @@ async function start() {
     if (actPrompt.action && action.textContent !== touchLabel) action.textContent = touchLabel;
     // What Space does on foot right now (jump on, jump down, climb up, let go), above the F prompt.
     const moves = walking.player && !busy ? walking.prompt() : { jump: '', grab: '' };
-    movePromptLabel = [moves.jump, moves.grab].filter(Boolean).join('   ');
+    movePromptLabel = promptKeys([moves.jump, moves.grab].filter(Boolean).join('   '));
     movePromptView.hidden = !movePromptLabel;
     if (movePromptView.textContent !== movePromptLabel) movePromptView.textContent = movePromptLabel;
     const button = $('walk');
-    const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : actPrompt.label || 'Get out · F';
+    const menuLabel = touchScreen.matches ? touchLabel || 'Get out' : promptKeys(actPrompt.label) || withKey('Get out', 'F');
     if (button.textContent !== menuLabel) button.textContent = menuLabel;
     button.disabled = !actPrompt.action;
     // (not during the Presidio run or on its results card: sticky/presidio-run.mjs, the first loop teaches driving first)
@@ -3532,7 +3546,7 @@ async function start() {
         weather,
         car: { ...car }, lostNumbers,
         rendered,
-        waterCrash: waterCrash.info(), resetHint: resetHint.info(),
+        waterCrash: waterCrash.info(), resetHint: resetHint.info(), horn: hornHeld,
         controls: { ...lastInput },
         braking,
         suspension: { ...suspension },

@@ -4,15 +4,16 @@ Owner, 2026-12-24: "add in shooting, add some guns, make it more fun ... press 1
 gun, then have everyone turn into a zombie robot, and then attack them, kind of like iRobot", with "a morphing animation".
 
 **Play.** Website only, outside a race. `1` pistol, `2` shotgun, `3` ray gun; the same number again puts it away. On a
-controller D-pad left or right pulls the last gun and changes it, down puts it away (Y is the car's door). Mouse or right stick aims. Click or X
-shoots; RT on foot, LB in the car. On foot A jumps (Y did). A driver with both hands on the keys shoots at the nearest
+controller D-pad left or right pulls the last gun and changes it, D-pad down puts it away (since 2026-12-25 Y gets the
+player out of the car, `pad-buttons.mjs`). Mouse or right stick aims. Click or X shoots; RT on foot, LB in the car. A driver with both hands on the keys shoots at the nearest
 robot in front. The change spreads out from the player at 13 m/s. A broken robot puts itself together again, faster as the
 count goes up. At no health "They got you" shows the count and the best, and everyone turns back. No cash is won or lost.
 `?guns=0` turns it all off. Not offered in the Apple apps (`inApp()`; age rating) or on a touch screen.
 
 **Ray gun.** The owner's own model. Hold click or X: six rounds a second, each a separate blue dash that is gone before
 the next one, never a beam. The sixth hit breaks a fresh robot. The trigger stays down from one robot to the next. A round
-hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot: fast
+hurts the robot it was shot at and no other, whoever crosses its way. `Z`, the wheel or D-pad up changes the shot (D-pad up
+puts the car back only when the screen asks for that, or with no ray gun out: `pad-buttons.mjs` `padUp`): fast
 rounds, one heavy charged round, a spread. Shots drain the drum; it charges by itself, and packs that float about the city
 (`packs.mjs`) fill it. Parts come off a robot as it is hit; the last hit throws the rest.
 

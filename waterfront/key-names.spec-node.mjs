@@ -3,12 +3,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { withKey } from './key-names.mjs';
+import { keyName, nameButtons, promptKeys, withKey } from './key-names.mjs';
 
 test('a label names its key at a keyboard, never on a touch screen', () => {
   assert.equal(withKey('Sound on', '0', false), 'Sound on · 0');
   assert.equal(withKey('Sound on', '0', true), 'Sound on');
   assert.equal(withKey('Sound on', '0'), 'Sound on · 0'); // (no screen here: a keyboard)
+});
+
+test('with a controller the door is named by its button, and by its key again without one', () => {
+  assert.equal(promptKeys('F · Get out'), 'F · Get out');
+  assert.equal(nameButtons(true), true, 'the labels are written again');
+  assert.equal(nameButtons(true), false, 'once');
+  assert.equal(promptKeys('F · Get out'), 'Y · Get out');
+  assert.equal(promptKeys('Space · Jump on'), 'A · Jump on');
+  assert.equal(withKey('Get back in', 'F', false), 'Get back in · Y');
+  assert.equal(withKey('Get out', 'E', false, 'Y'), 'Get out · Y', 'of a car that the keys leave with E');
+  assert.equal(keyName('M'), 'M', 'a key without a button of its own keeps its name');
+  assert.equal(withKey('Skip', 'N', false), 'Skip · N');
+  assert.equal(withKey('Join', 'Y', false), 'Join', 'but not a letter that is another button: Y gets the player out of the car');
+  assert.equal(nameButtons(false), true);
+  assert.equal(withKey('Get out', 'E', false, 'Y'), 'Get out · E');
 });
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));

@@ -1,10 +1,12 @@
 // Where the gun points: the mouse (held by the page while a gun is out), the right stick, or neither: a driver with
 // both hands on the keys gets the nearest robot in front. Also the trigger. DOM events only, no three.js.
+import { createRightStick } from '../right-stick.mjs';
+
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const LOW = -.75, HIGH = .8;
 
-/** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. */
-export function createAim(canvas, { armed, ready = () => false, wheel = () => {}, playing }) {
+/** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. stick: right-stick.mjs. */
+export function createAim(canvas, { armed, ready = () => false, wheel = () => {}, playing, stick = createRightStick({ doc: null }) }) {
   const aim = { yaw: 0, pitch: 0, idle: 9, pad: false, button: false };
   let press = null, clicked = false;
   const doc = canvas.ownerDocument;
@@ -45,8 +47,7 @@ export function createAim(canvas, { armed, ready = () => false, wheel = () => {}
     /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. */
     step(dt, pad, slow = false) {
       aim.idle += dt;
-      const axis = (i) => { const v = pad?.axes[i] ?? 0; return Math.abs(v) > .14 ? Math.sign(v) * ((Math.abs(v) - .14) / .86) ** 1.6 : 0; };
-      const x = axis(2), y = axis(3), k = slow ? .55 : 1;
+      const push = stick.read(pad, .14), ease = (v) => Math.sign(v) * Math.abs(v) ** 1.6, x = ease(push.x), y = ease(push.y), k = slow ? .55 : 1;
       if (x || y) { aim.yaw = wrap(aim.yaw + x * dt * 3.1 * k); aim.pitch = clamp(aim.pitch - y * dt * 1.9 * k, LOW, HIGH); aim.idle = 0; aim.pad = true; }
     },
     set(yaw, pitch = 0) { aim.yaw = wrap(yaw); aim.pitch = pitch; aim.button = false; },

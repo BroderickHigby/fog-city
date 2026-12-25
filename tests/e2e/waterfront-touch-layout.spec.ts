@@ -998,6 +998,44 @@ test("the result of a race leaves the thumbs free, whichever way the phone is he
   }
 });
 
+test("Dax's chase after a race leaves the sticks and the speed free, whichever way the phone is held", async ({ page }) => {
+  // Found by the playthrough robots in Chrome (2026-12-24): his card stood at the bottom of the screen. It lay on the speed, the
+  // boost and the car of a phone held sideways, and on both sticks of one held upright, and "Pull over" was 25 px high.
+  await page.route("**/waterfront/main.js*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `
+      import { chaseHud } from '/waterfront/race/story.js';
+      const $ = id => document.getElementById(id);
+      document.body.classList.add('city-ready', 'playing');
+      $('intro').hidden = true;
+      $('hud').hidden = $('notice').hidden = $('race-caption').hidden = false;
+      $('notice').textContent = 'Dax caught you. The $1,000 stands.';
+      $('race-caption').innerHTML = '<small>DAX</small>Leaving without paying? Make it to Fort Point and we’ll call it even.';
+      const hud = chaseHud(document, () => {});
+      hud.box.hidden = false;
+      document.body.append(hud.box);
+      document.body.insertAdjacentHTML('beforeend', '<button id="pg-open">Playground</button>');
+      globalThis.chaseShows = (words, button) => { hud.text.textContent = words; hud.out.textContent = button; hud.out.hidden = !button; };
+    `,
+  }));
+  await page.goto("/waterfront/");
+  const card = page.locator("#race-chase"), out = page.locator("#race-chase-out");
+  await expect(card).toBeVisible();
+  await fullDriveScreen(page);
+  const hold = await phoneHolder(page);
+  for (const screen of [...PHONE_SCREENS, [320, 568, 0, 0, 0, 0], [568, 320, 0, 0, 0, 0], [802, 293, 0, 0, 0, 0], [820, 1180, 24, 0, 20, 0], [1180, 820, 24, 0, 20, 0]] as unknown as PhoneScreen[]) {
+    await hold(screen);
+    const where = `${screen[0]} × ${screen[1]}`;
+    for (const [words, button] of [["Lose Dax · 1,250 ft back · 1:44", "Pull over"], ["Catch Dax · 1,250 ft ahead · 1:44", "Let him go"], ["Run! Make Fort Point and the $1,000 is forgotten", ""]] as const) {
+      await page.evaluate(([w, b]) => (globalThis as unknown as { chaseShows(w: string, b: string): void }).chaseShows(w, b), [words, button] as const);
+      expect(await misplaced(page, screen, "#race-chase, #race-caption, #notice", PHONE_CONTROLS + ", #pg-open")).toEqual([]);
+      if (!button) continue;
+      const box = (await out.boundingBox())!;
+      expect(Math.min(box.width, box.height), `${where}: ${button}`).toBeGreaterThanOrEqual(44);
+    }
+  }
+});
+
 test("a phone player gets out of the list of races without a race, whichever way the phone is held", async ({ page }) => {
   // Found by the playthrough bots (2026-12-24): only Escape closed the list, and a phone has no such key. The next tap started a race.
   await page.route("**/waterfront/main.js*", route => route.fulfill({

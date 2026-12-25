@@ -39,6 +39,7 @@ import { createHop, HOP_CSS } from './hop.js';
 import { nextTurn, wayLine } from './way-line.mjs';
 import { createFareArrows } from '../fare-arrows.mjs';
 import { cardPadAction } from './pad.mjs';
+import { cardPad } from '../pad-buttons.mjs';
 import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
@@ -653,14 +654,14 @@ export function attachPlayground(ctx) {
       return true;
     },
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    /** main.js's menu pad: new presses of A and B. True when a card took them (Start or Retry, Not now or Drive on). */
-    padCard({ a = false, b = false } = {}) {
-      const act = cardPadAction(phase, { a, b });
+    /** main.js's menu pad: new presses of A and B (driving: pad-buttons.mjs drivesOn). True when a card took them alone (Start or Retry, Not now or Drive on). */
+    padCard({ a = false, b = false, driving = false } = {}) {
+      const press = cardPad({ a, b, driving }), act = cardPadAction(phase, { a: press.start, b: press.close });
       if (!act || !current) return false;
       if (act === 'start') begin(current.id);
       else if (phase === 'intro') { dismissed = current.id; phase = 'free'; current = null; clearCard(); }
       else finishResult();
-      return true;
+      return press.taken;
     },
     // (tests and pictures)
     list: () => list.map((c) => ({ id: c.id, kind: c.kind, name: c.name, district: c.district, start: { ...c.start }, crest: c.crest, gate: c.gate, par: c.par ?? null, course: c.course ? { length: c.course.length, start: c.course.start, finish: c.course.finish } : null })),

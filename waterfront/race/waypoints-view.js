@@ -53,13 +53,14 @@ function hudElement(doc, id) {
   (doc.getElementById?.('race-route') ?? doc.body).append(el);
   return el;
 }
-/** The turn line's place (CSS px from the top): at least `top`, 8 px under a shown caption, and on a phone
- * (width <= `phone`) 8 px under the position line; "Back to the course" goes `back` px under it. */
+/** The turn line's place (CSS px from the top): at least `top`, 8 px under a shown caption and under the time against the
+ * ghost, and on a phone (width <= `phone`) 8 px under the position line; "Back to the course" goes `back` px under it. */
 export const TURN_LINE = Object.freeze({ top: 58, gap: 8, back: 46, phone: 640 });
-/** caption, status: the bottom (px) of Dax's caption and of the position line, 0 when not shown; width: the view's. */
-export function turnLineTop({ caption = 0, status = 0, width = 1024 } = {}) {
+/** caption, status, ghost: the bottom (px) of Dax's caption, of the position line and of the ghost's time, 0 when not shown;
+ * width: the view's. */
+export function turnLineTop({ caption = 0, status = 0, ghost = 0, width = 1024 } = {}) {
   const L = TURN_LINE;
-  return Math.round(Math.max(L.top, caption > 0 ? caption + L.gap : 0, width <= L.phone && status > 0 ? status + L.gap : 0));
+  return Math.round(Math.max(L.top, caption > 0 ? caption + L.gap : 0, ghost > 0 ? ghost + L.gap : 0, width <= L.phone && status > 0 ? status + L.gap : 0));
 }
 const ARROW = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/></svg>';
 
@@ -128,7 +129,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     const width = globalThis.innerWidth ?? 1024;
     const map = width <= TURN_LINE.phone && doc.getElementById('navcard')?.getBoundingClientRect();
     const status = Math.max(bottomOf('race-status'), map && map.top < 150 ? map.bottom : 0);
-    const top = turnLineTop({ caption: bottomOf('race-caption'), status, width });
+    const top = turnLineTop({ caption: bottomOf('race-caption'), status, ghost: bottomOf('race-ghost'), width });
     if (turnEl && turnEl.style.top !== top + 'px') turnEl.style.top = top + 'px';
     if (backEl && backEl.style.top !== top + TURN_LINE.back + 'px') backEl.style.top = top + TURN_LINE.back + 'px';
   };
