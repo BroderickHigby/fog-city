@@ -12,6 +12,7 @@ import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
+import { onTouch, withKey } from '../key-names.mjs';
 import { familyDrive, familyName } from './rules.mjs';
 
 export * from './rules.mjs';
@@ -166,14 +167,14 @@ export function createPrompt(container) {
       el.classList.toggle('idle', !active);
     },
     hide() { el.hidden = true; },
-    /** Once per browser (and once per page when storage is blocked). */
+    /** The first time on foot. Once per browser (and once per page when storage is blocked). */
     hint() {
-      if (hintShown || doc.defaultView.matchMedia('(pointer: coarse)').matches) return false;
+      if (hintShown || onTouch()) return false;
       hintShown = true;
       try { if (localStorage.getItem('fogcity.anyCarHint')) return false; localStorage.setItem('fogcity.anyCarHint', '1'); } catch { /* storage blocked */ }
       const hint = doc.createElement('div');
       hint.id = 'act-hint';
-      hint.textContent = 'F gets you in and out: your own car, any parked car (the gold ring marks its door), a car stopped in traffic, a streetcar or a cable car.';
+      hint.textContent = withKey('Drive any car', 'F');
       container.append(hint);
       setTimeout(() => hint.classList.add('gone'), 9000);
       setTimeout(() => hint.remove(), 9800);

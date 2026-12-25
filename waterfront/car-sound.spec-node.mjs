@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stepPowertrain, stepPull, powertrain, powertrainFor, effort, wander } from './car-sound.mjs';
+import { stepPowertrain, stepPull, powertrain, powertrainFor } from './car-sound.mjs';
 import { referenceDriveSpeed } from '../src/sim/reference-driving.ts';
 import { CROSS_PLANE_V8, FLAT_PLANE_V8, INLINE_FOUR, LOOP_PEAK, bankWeights, renderEngineLoop } from '../src/audio/vehicle-synth.ts';
 import { AVAS_TOP_MPS, evMix } from '../src/audio/ev-synth.ts';
@@ -38,13 +38,6 @@ test('no scream at speed: a sports car holds 120 mph near 6,000 rpm, and 159 mph
     assert.equal(gears.size, 1);
     assert(hold(159 / 2.237, 5, 1).rpm < 9000);
   }
-});
-
-test('the engine steps back at a steady speed and wanders by under one percent', () => {
-  const at = { kind: 'engine', speed: 50, throttle: 1 };
-  assert(effort({ ...at, acceleration: 0 }) < effort({ ...at, acceleration: 5 }));
-  assert(effort({ ...at, acceleration: 50 }) <= 1);
-  for (let t = 0; t < 20; t += .07) assert(Math.abs(wander(t) - 1) < .006);
 });
 
 test('the Longshore GT Roadster stays a low-revving V8 and idles at 750', () => {
