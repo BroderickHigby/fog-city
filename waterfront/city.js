@@ -553,7 +553,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   function updatePalace(x,z) {
     const distance=Math.hypot(x+4818,z+824);
     if(!palaceGrounds && distance<1250 && terrain.map.has('t-10_-2')) {
-      palaceGrounds=createPalaceGrounds(terrain.height);root.add(palaceGrounds);
+      palaceGrounds=createPalaceGrounds(terrain.height,options.roads);root.add(palaceGrounds);
       options.lagoonReflection?.setReflectors([palaceModel,palaceGrounds,galleryHall]);
     }
     if(palaceGrounds){

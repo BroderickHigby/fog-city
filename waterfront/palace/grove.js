@@ -14,7 +14,11 @@ import {CITY_ASSET_ROOT} from '../asset-root.mjs';
 // The shoulder of the lagoon reads as a mature grove even between streaming tiles.
 const forms=[['cypress_0',12.842,19.483],['broadleaf_1',8.306,9.755],['shrub_2',.997,2.751]];
 
-export function createPalaceGrove(ground) {
+/** The surveyed trees that do not stand in a street of the game (two stood in Lyon Street, one of them in the middle). */
+export const plantedTrees=(trees,roadDepth)=>roadDepth?trees.filter(([x,z])=>roadDepth(x,z)<-TRUNK_M):trees;
+const TRUNK_M=.8;
+
+export function createPalaceGrove(ground,roadDepth=null) {
   const root=new T.Group(), types=forms.map(()=>({placements:[],parts:[]})), pose=new T.Object3D();
   const atlas=new T.TextureLoader().load(atlasUrl);atlas.colorSpace=T.SRGBColorSpace;atlas.anisotropy=4;
   const baked=new T.MeshStandardMaterial({map:atlas,roughness:.98,alphaTest:.36,side:T.DoubleSide,color:0xd1d4bc});
@@ -42,7 +46,7 @@ export function createPalaceGrove(ground) {
     const [wx,wz]=palaceToWorld(side*x+(side<0?-2:0),y);
     if(!isLagoonWater(wx,wz))tall.push([wx,wz,4.2+h*.07,h,.1]);
   }
-  for(const [x,z,r,h,s] of [...site.trees,...tall]) {
+  for(const [x,z,r,h,s] of plantedTrees([...site.trees,...tall],roadDepth)) {
     const kind=s<.42?0:1,[,height,span]=forms[kind];
     types[kind].placements.push({x,z,y:ground(x,z)-.20,turn:s*6.283,scaleY:h/height,scaleXZ:r*2/span*1.25});
   }
