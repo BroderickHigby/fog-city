@@ -50,7 +50,7 @@ const CSS = `
 .pg-keys { position: absolute; right: 16px; top: 18px; display: flex; gap: 12px; color: #9fb0bb; font-size: 12px; pointer-events: none; }
 .pg-keys kbd { display: inline-block; min-width: 18px; padding: 1px 6px; margin-right: 4px; border-radius: 5px; border: 1px solid #ffffff40; background: #ffffff12; color: #eef3f6; font: 600 11px/1.5 system-ui, sans-serif; text-align: center; }
 @media (max-width: 760px), (hover: none) { .pg-keys { display: none; } }
-.pg-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #8fa2ae; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; }
+.pg-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 14px; border-radius: 999px; background: rgba(8, 14, 19, .78); color: #e8eff2; font-size: 14px; white-space: nowrap; }
 .pg-cars { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; gap: 8px; overflow-x: auto; padding: 4px; scrollbar-width: none; }
 .pg-cars button { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; background: #0b0e12d0 !important; padding: 6px 12px 6px 8px !important; }
 .pg-cars button[aria-pressed="true"] { border-color: #f2b51d; box-shadow: inset 0 0 0 1px #f2b51d; }
@@ -281,7 +281,7 @@ export function createGarage(ctx0) {
   const newCanvas = () => { const c = el('canvas'); c.setAttribute('aria-label', 'Your car on the turntable. Drag to turn it.'); return c; };
   let canvas = newCanvas();
   const label = el('div', { className: 'pg-stage-label' }, el('strong'), el('span'));
-  const loading = el('div', { className: 'pg-loading', textContent: 'Bringing the car round…', hidden: true });
+  const loading = el('div', { className: 'pg-loading', textContent: 'Loading car…', hidden: true });
   const keys = el('div', { className: 'pg-keys' });
   keys.setAttribute('aria-hidden', 'true');
   for (const [k, t] of [['Enter', 'Choose'], ['Esc', 'Back'], ['Q E', 'Tabs'], ['Drag', 'Turn the car']]) keys.append(el('span', {}, ...k.split(' ').map((x) => el('kbd', { textContent: x })), document.createTextNode(t)));

@@ -70,6 +70,7 @@ import { attachRampTrucks } from './stunts/trucks.js';
 import {drawPlaza} from './city-surfaces/plaza.js';
 import {drawBridgeGates} from './city-surfaces/bridge-gates.js';
 import { createCameraInput } from './camera-input.js';
+import { createUnusedWindow } from './air-perf/unused-window.mjs';
 import { addLagoonWalk } from './fishermans-wharf/lagoon-walk.js';
 import { createOnFoot } from './on-foot.js';
 import { TIMING as DRIVER_DOOR, walkToward, turnToward, worldXZ } from './driver-door/script.mjs';
@@ -1776,11 +1777,11 @@ async function start() {
   const readyAll = params.get('readyAll') === '1';
   const worldReady = createReadiness({ busy: () => (!(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : params.get('readyHold') === '1' && startQueue.pendingNear(car) ? 'districts' : (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null) });
   const startHold = createStartHold({ ready: () => !readyHold || cityReady });
-  const startLabels = { driver: ['drive', 'Take the wheel'], tour: ['tour', 'Ride along'] };
+  const startLabels = { driver: ['drive', 'Free drive'], tour: ['tour', 'Ride along'] };
   function showStartHold(choice) {
     for (const [key, [id, label]] of Object.entries(startLabels)) $(id).textContent = key === choice ? 'Getting the city ready…' : label;
     $('load-status').hidden = choice === null && cityReady;
-    $('load-status').textContent = choice ? 'Your drive starts as soon as the streets round the cab are built. Press again to start now.' : 'Finishing the streets round your cab…';
+    $('load-status').textContent = 'Loading nearby streets…' + (choice ? ' Press again to start now.' : '');
   }
   function chooseMode(next, startNow = false) {
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
@@ -2060,6 +2061,7 @@ async function start() {
     acceptHail(nearbyHail ?? promenade?.localHail(car, canLoad));
   }
   function toggleFare() {
+    if (race.locked()) { race.stop(car); menu(false); lastHud = -1; return; }
     if (lettingRiderOut()) return;
     if (fareTarget(fare)) {
       fare = null;
@@ -2305,6 +2307,9 @@ async function start() {
     keyPedal = 0;
     touch.clear(); touchDriving = false;
   });
+  // (a measured or filmed page never rests, nor one that still loads the city)
+  const unusedWindow = createUnusedWindow({ rest: () => !params.has('perf') && !params.has('trailer') && cityReady && !airPerf.busy() });
+  airPhase.resting = unusedWindow.resting;
   // Race Dax: the race tune (and the race key map) in race states, or as ?tune says.
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
@@ -2348,7 +2353,8 @@ async function start() {
   function step() {
     keepWhole();
     const safe=waterCrash.advance(DT);
-    if(safe)recoverCab(safe);
+    // (a held gas key still drives after the game puts the car back from the water or the beach: held-keys.mjs)
+    if(safe)keepDrivingKeys(keys,controls,()=>recoverCab(safe));
     const crashPhase=waterCrash.info().phase;
     if(crashPhase==='burst')return;
     if(crashPhase==='driving' && !walking.player) {
@@ -2368,7 +2374,7 @@ async function start() {
     }
     if(mode==='driver' && !walking.player) {
       const rescue=beachRescuePose(car,roads,ground,world,nearbyObjects);
-      if(rescue)recoverCab(rescue);
+      if(rescue)keepDrivingKeys(keys,controls,()=>recoverCab(rescue));
     }
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
     pos = trackRoute(navigation, car.x, car.z, pos?.s); // (route-progress.mjs: a route that comes back over a street)
@@ -2831,7 +2837,7 @@ async function start() {
     button.disabled = !actPrompt.action;
     // (not during the Presidio run or on its results card: sticky/presidio-run.mjs, the first loop teaches driving first)
     const inRun = document.body.classList.contains('presidio-run') || document.body.classList.contains('sticky-run-card');
-    if (!race.locked() && !navigating && !inRun && !touringBaths(walking.player)) actPromptView.hint();
+    if (walking.player && !race.locked() && !navigating && !inRun && !touringBaths(walking.player)) actPromptView.hint();
   }
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
@@ -2840,7 +2846,7 @@ async function start() {
     if (needsReload) return;
     if (graphicsPaused) {
       previous = ms;
-    } else {
+    } else if (!unusedWindow.skip(ms)) {
       try { frame(ms); }
       catch (error) {
         failGame(error, 'Fog City could not draw the street. Reload to try again.');
@@ -3033,7 +3039,7 @@ async function start() {
       const nearby = nearbyHail?.distance < 28;
       hailButton.textContent = touchScreen.matches
         ? (nearby ? 'Pick up rider' : 'Find a fare')
-        : (nearby ? 'Hailing rider  ·  E' : 'Find a fare  ·  E');
+        : (nearby ? 'Pick up rider  ·  E' : 'Find a fare  ·  E');
       const nearRide = nearbyRide();
       // The ride view of a sports car the walker stands beside loads ahead of the E key.
       // On foot within 30 m of a free sports car its ride view loads and warms up too, and beside
@@ -3088,8 +3094,10 @@ async function start() {
       document.querySelector('.shift-label').textContent = walletLabel(shift.cents);
       $('ride-count').textContent=shift.rides+(shift.rides===1?' ride':' rides');$('ride-count').hidden=!shift.rides;
       updatePrompt();
-      $('fare').disabled = Boolean(walking.player) || Boolean(riding) || lettingRiderOut();
-      $('fare').textContent = lettingRiderOut()
+      $('fare').disabled = !race.locked() && (Boolean(walking.player) || Boolean(riding) || lettingRiderOut());
+      $('fare').textContent = race.locked()
+        ? race.leaveLabel()
+        : lettingRiderOut()
         ? 'Passenger exiting'
         : fareTarget(fare)
           ? 'Cancel fare'
