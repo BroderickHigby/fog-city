@@ -30,7 +30,8 @@ export const DIALS_INSIDE_MS = 40, DIALS_OUTSIDE_MS = 250;
 
 export function createCabInterior(body, displays, origin = new T.Vector3(), now = () => performance.now()) {
   const cluster = display(body,displays?.cluster,CLUSTER,origin,3.15);
-  const meter = display(body,displays?.meter,METER,origin,3.15);
+  // (`meter: false`: a car with no taxi meter)
+  const meter = displays?.meter === false ? null : display(body,displays?.meter,METER,origin,3.15);
   let shownSpeed = -1, shownRpm = -1, shownFare, drawnAt = -Infinity, seatAt = -Infinity;
   // Both dials sweep 240 degrees. Keep the lower marks inside the 122 px display.
   const angle = fraction => Math.PI * (5 + 8 * fraction) / 6;
@@ -99,13 +100,15 @@ export function createCabInterior(body, displays, origin = new T.Vector3(), now 
         shownSpeed = mph;
         shownRpm = revs;
       }
-      if (fare===shownFare) return;
+      if (!meter || fare===shownFare) return;
       shownFare=fare;
       const {ctx,canvas,texture}=meter;
       ctx.fillStyle='#161917';ctx.fillRect(0,0,canvas.width,canvas.height);
       ctx.fillStyle='#dd924d';ctx.textAlign='center';ctx.font='bold 63px monospace';
       ctx.fillText(fare,canvas.width/2,canvas.height*.73);texture.needsUpdate=true;
     },
+    /** Someone is reading the dials from a seat this frame. */
+    watched() { seatAt = now(); },
     view(camera, look) {
       seatAt = now();
       body.getWorldQuaternion(q);

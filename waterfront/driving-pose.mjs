@@ -33,10 +33,10 @@ export function drivingPose(before, after, previousSprings, springs, alpha, surf
 // it keeps its height over the wheels. Before, a plain low-pass held the body up to 10 cm low on every climb and
 // high on every descent, and it knocked against that 10 cm limit where the grade changed or on a curb.
 export const BODY_FILTER = Object.freeze({
-  spring: 36, damper: 9, // per s^2 and per s
-  firm: .08, // m: the spring doubles its rate at this distance, so a big step does not leave the wheels behind
+  spring: 120, damper: 18, // per s^2 and per s
+  firm: .06, // m: the spring doubles its rate at this distance, so a big step does not leave the wheels behind
   // Dive, squat and roll (per s, driving and under 1 m/s): the body leans as the driver brakes or turns, not after.
-  tilt: 9, crawl: 13,
+  tilt: 16, crawl: 16,
 });
 export function createBodyFilter() {
   let height, rise, last, pitch, bank;

@@ -1,4 +1,5 @@
 import { distanceText } from '../units.mjs';
+import { handlingOf } from './handling.mjs';
 // Getting into any vehicle: one rule for in and out. Pure helpers, no three.js or DOM.
 //
 // F (E as a second key) gets the walker into the nearest vehicle and the driver out of the
@@ -37,16 +38,18 @@ export const TAXI_REF = Object.freeze({ mass: 1600, lengthM: 4.6, heightM: 1.5 }
 
 /**
  * Handling and camera numbers for a street family model ({ mass, lengthM, heightM, dimensions }):
- * heavier cars pull less hard and grip less; longer and taller cars set a longer, higher chase rig.
+ * a heavier car pulls and grips a little less, `quick` and `lean` are its kind's own character
+ * (handling.mjs); longer and taller cars set a longer, higher chase rig.
  */
 export function familyDrive(model) {
   const mass = model.mass ?? TAXI_REF.mass;
   const length = model.lengthM ?? TAXI_REF.lengthM, height = model.heightM ?? TAXI_REF.heightM;
-  const power = +clamp(Math.pow(TAXI_REF.mass / mass, 0.8), 0.55, 1.12).toFixed(3);
-  const grip = +clamp(1 - (mass - TAXI_REF.mass) / 3600, 0.8, 1.04).toFixed(3);
+  const power = +clamp(Math.pow(TAXI_REF.mass / mass, 0.35), 0.55, 1.12).toFixed(3);
+  const grip = +clamp(1 - (mass - TAXI_REF.mass) / 9000, 0.8, 1.04).toFixed(3);
   const tall = clamp(height / TAXI_REF.heightM, 1, 1.6);
   return {
     mass, power, grip,
+    quick: handlingOf(model.id).quick, lean: handlingOf(model.id).lean,
     dimensions: model.dimensions ?? null,
     chase: { boom: +clamp(length / TAXI_REF.lengthM, 0.95, 1.3).toFixed(3), rise: +tall.toFixed(3), aim: +(1.43 * tall).toFixed(3) },
     eye: +Math.max(1.1, height - 0.28).toFixed(3),

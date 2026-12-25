@@ -7,13 +7,15 @@ import { EV_BASES } from '../fleet-tiers.mjs';
 import { refineFamily } from '../taxi-lighting/fleet.js';
 import { FLEET_EMISSIVE, fleetTargets, stopTail } from '../taxi-lighting/conditions.mjs';
 import { relens } from '../taxi-lighting/lens.js';
-import { wheelRollSpeed, wheelSteer } from '../tire-feedback.mjs';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { skyShadeOn, skyShadeQuad } from '../car-finish/sky-shade.mjs';
 import { onTouch, withKey } from '../key-names.mjs';
 import { familyDrive, familyName } from './rules.mjs';
+import { familyWheels } from './wheels.mjs';
+import { createCockpit } from './cockpit.js';
+import { createLean } from './handling.mjs';
 
 export * from './rules.mjs';
 
@@ -27,8 +29,32 @@ const inertOccupants = Object.freeze({ ready: Promise.resolve(), info() { return
 const coldWarm = Object.freeze({ done: true, lightsDue: false, before() {}, after() {} });
 
 /**
- * The driven view of a parked or traffic car of a street family: its near model, its paint, no
- * cabin and no seated driver (the model has none). Same calls as vehicle.js createCab uses in
+ * The models' tailpipe is a 13 cm stub that hangs under the rear bumper on nothing (owner, 2026-12-24, from behind the
+ * SUV). For the driven car it goes up against the bumper and on under the floor.
+ */
+export function hangTailpipe(root) {
+  const mesh = root.getObjectByName('body_metal');
+  if (!mesh?.isMesh) return 0;
+  root.updateMatrixWorld(true);
+  const toRoot = root.matrixWorld.clone().invert().multiply(mesh.matrixWorld), back = toRoot.clone().invert();
+  const from = mesh.geometry.getAttribute('position'), points = [], pipe = [];
+  for (let i = 0; i < from.count; i++) {
+    const v = new T.Vector3().fromBufferAttribute(from, i).applyMatrix4(toRoot);
+    points.push(v);
+    if (v.z > 1.88 && v.y < .39 && Math.abs(v.x + .54) < .1) pipe.push(v);
+  }
+  if (!pipe.length) return 0;
+  const z = pipe.map((v) => v.z), middle = (Math.min(...z) + Math.max(...z)) / 2;
+  for (const v of pipe) { v.y += .04; if (v.z < middle) v.z -= .6; }
+  mesh.geometry = mesh.geometry.clone();
+  mesh.geometry.setAttribute('position', new T.Float32BufferAttribute(points.flatMap((v) => v.applyMatrix4(back).toArray()), 3));
+  return pipe.length;
+}
+
+/**
+ * The driven view of a parked or traffic car of a street family: its near model and its paint. The
+ * car the player drives also gets a cockpit (sit), and the player's own body is seated in it
+ * (`driverSeat`); a rival's or a friend's has neither. Same calls as vehicle.js createCab uses in
  * main.js's riding block.
  */
 export async function createFamilyRideView(scene, model, vehicleSurface) {
@@ -42,8 +68,9 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
   root.position.set(0, 0, 0);
   root.rotation.set(0, 0, 0);
   body.add(root);
+  hangTailpipe(root);
   const paints = [], lights = [];
-  const wheels = electric ? ['FL', 'FR', 'RL', 'RR'].map(k => root.getObjectByName('wheel_' + k)) : [];
+  const wheels = familyWheels(root, model.wheelRadiusM);
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = !o.material.transparent;
@@ -67,6 +94,12 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
   chassis.visible = false;
   scene.add(chassis);
   const drive = familyDrive(model);
+  // The model's own dash and wheel are one still part: the cockpit takes their place while the player is in the car.
+  const stillInside = root.getObjectByName('body_interior');
+  const lean = createLean(drive.lean);
+  let cockpit = null, seated = false;
+  const panes = [];
+  root.traverse((o) => { if (o.isMesh && (o.material.name === 'fleet_glass' || /roof.equipment/.test(o.name + o.parent?.name))) panes.push(o); });
   return {
     family: true,
     ride: { name: familyName(model.id), chase: drive.chase, eye: drive.eye },
@@ -81,14 +114,26 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
     setVisible(visible) { chassis.visible = visible; },
     setReflection() {},
     setWeather() {},
+    /** The player gets in (true) or out. */
+    sit(on) {
+      seated = on;
+      if (on && !cockpit) body.add((cockpit = createCockpit(model.id)).group);
+      if (cockpit) cockpit.group.visible = on;
+      if (stillInside) stillInside.visible = !on;
+    },
+    /** How far [up, ahead] of the driver's eyes the camera stands. */
+    get eyeShift() { return cockpit?.fit.eye; },
+    /** The frame the player's body sits in, or null. */
+    get driverSeat() { return seated ? cockpit.seat : null; },
+    /** Each frame of the player's drive: the wheel and the dials. `inside`: the camera is at the driver's eyes. */
+    dash(c, rpm, inside) {
+      if (!seated) return;
+      cockpit.look(inside);
+      for (const pane of panes) pane.visible = !inside; // (the cockpit has its own windshield; slivers of these, and the end of a ladder on the roof, hang in the driver's view)
+      cockpit.update(c.steer, c.speed, rpm);
+    },
     update(c, susp, dt = 0, braking = false) {
       if (electric) {
-        wheels.forEach((wheel, i) => {
-          const steer = wheelSteer(c.steer, i);
-          wheel.rotation.order = 'YXZ';
-          wheel.rotation.y = -steer;
-          wheel.rotation.x -= wheelRollSpeed(c, i, steer) * dt / model.wheelRadiusM;
-        });
         const { head, tail, brake } = fleetTargets({ speed: c.speed, braking });
         for (const light of lights) {
           light.mat.emissiveIntensity = light.role === 'head' ? head * FLEET_EMISSIVE.head
@@ -96,10 +141,14 @@ export async function createFamilyRideView(scene, model, vehicleSurface) {
           if (light.role === 'tail' && light.lens) light.lens.uCore.value = brake;
         }
       }
-      placeVehicle(chassis, body, c, susp, vehicleSurface);
+      const springs = placeVehicle(chassis, body, c, susp, vehicleSurface);
+      const over = lean.step(c, dt, c.grounded === false || Boolean(susp?.tumble));
+      if (!susp?.tumble) { body.rotation.z += over.roll; body.rotation.x += over.pitch; }
+      body.updateMatrix();
+      wheels.update(c, springs, body.matrix.elements, dt);
       if (shade) shade.visible = c.grounded !== false;
     },
-    dispose() { scene.remove(chassis); },
+    dispose() { scene.remove(chassis); cockpit?.dispose(); },
   };
 }
 

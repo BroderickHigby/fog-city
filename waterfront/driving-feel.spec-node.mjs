@@ -4,14 +4,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeCar } from '../src/sim/car.ts';
 import { createRig } from './race/feel.mjs';
-import { RACE_TUNES } from './race/tune.mjs';
+import { PLAYER_TUNES } from './race/tune.mjs';
 import { createBodyFilter } from './driving-pose.mjs';
 
 const HZ = 60, G = 9.81, MPH = .44704, DEG = 180 / Math.PI;
 
 /** Full lock held at a speed: the steady grip (g), and the drawn body's roll for each g (degrees). */
-function corner(mph, steer = 1) {
-  const v = mph * MPH, rig = createRig({ car: { ...makeCar(0, 0, 0), speed: v } }), body = createBodyFilter();
+function corner(mph, steer = 1, tune = null) {
+  const v = mph * MPH, rig = createRig({ tune, car: { ...makeCar(0, 0, 0), speed: v } }), body = createBodyFilter();
   let grip = 0, roll = 0, n = 0;
   for (let i = 0; i < 4 * HZ; i++) {
     rig.step({ throttle: Math.max(0, Math.min(1, .05 + 2 * (v - rig.car.speed))), steer });
@@ -21,26 +21,25 @@ function corner(mph, steer = 1) {
   return { grip: grip / n, lean: roll / grip };
 }
 
-test('a turn holds about 1.1 g in town and less at road speed, never more than a sport tire can', () => {
-  for (const mph of [20, 30, 40]) {
-    const { grip } = corner(mph);
-    assert.ok(grip > .95 && grip < 1.18, `${mph} mph: ${grip.toFixed(2)} g`);
+test('the car steers after a race as it does in one: the same sharp turn, at any speed', () => {
+  // (owner, 2026-12-24: after the opening race "the left-right turning is not great ... like it was when I first started
+  // driving". The street car held 0.77 g at 60 mph, the race car 1.75 g. Then: "you need to be able to turn right and left
+  // faster ... it doesn't need to be as realistic": both 3 g.)
+  for (const mph of [30, 40, 60, 80, 100]) {
+    const street = corner(mph).grip, race = corner(mph, 1, PLAYER_TUNES.taxi).grip;
+    assert.ok(street > (mph < 40 ? 2 : 2.5) && street > race * .83 && street < race * 1.1, `${mph} mph: ${street.toFixed(2)} g, a race ${race.toFixed(2)} g`);
   }
-  for (const mph of [50, 60]) {
-    const { grip } = corner(mph);
-    assert.ok(grip > .6 && grip < .9, `${mph} mph: ${grip.toFixed(2)} g`);
-  }
-  assert.ok(corner(30, .5).grip < corner(30).grip * .8, 'half lock turns less');
+  assert.ok(corner(30, .3).grip < corner(30).grip * .8, 'a third of the lock turns less');
 });
 
-test('full gas: 0 to 60 mph in 1.5 to 2 s, a top speed of about 110 mph, and the steering still answers', () => {
+test('full gas: 0 to 60 mph in 1.5 to 2 s, a top speed of 135 to 155 mph, and the steering still answers', () => {
   // (owner, 2026-12-24: "it should go 0 to 60 in like 1.5 seconds or 2 seconds")
-  for (const tune of [null, ...Object.values(RACE_TUNES)]) {
+  for (const tune of [null, ...Object.values(PLAYER_TUNES)]) {
     const rig = createRig({ tune });
     let t60 = 0;
-    for (let i = 1; i <= 10 * HZ; i++) { rig.step({ throttle: 1 }); if (!t60 && rig.car.speed >= 60 * MPH) t60 = i / HZ; }
+    for (let i = 1; i <= 14 * HZ; i++) { rig.step({ throttle: 1 }); if (!t60 && rig.car.speed >= 60 * MPH) t60 = i / HZ; }
     assert.ok(t60 >= 1.5 && t60 <= 2, t60.toFixed(2) + ' s');
-    assert.ok(rig.car.speed > 100 * MPH && rig.car.speed < 115 * MPH, (rig.car.speed / MPH).toFixed(0) + ' mph');
+    assert.ok(rig.car.speed > 135 * MPH && rig.car.speed < 155 * MPH, (rig.car.speed / MPH).toFixed(0) + ' mph');
     // full lock and full gas from 30 mph: it turns as it pulls, and does not slide away
     const bend = createRig({ tune, car: { ...makeCar(0, 0, 0), speed: 30 * MPH } });
     for (let i = 0; i < HZ; i++) bend.step({ throttle: 1, steer: 1 });
@@ -48,12 +47,19 @@ test('full gas: 0 to 60 mph in 1.5 to 2 s, a top speed of about 110 mph, and the
   }
 });
 
-test('the body leans 3 to 6 degrees for each g', () => {
+test('the body leans 1.5 to 4 degrees for each g', () => {
   const { lean } = corner(30);
-  assert.ok(lean > 3 && lean < 6, lean.toFixed(1));
+  // (4 until the firm springs of 2026-12-24; the car turns at 3 g now, so it still leans 6 degrees)
+  assert.ok(lean > 1.5 && lean < 4, lean.toFixed(1));
 });
 
-test('60 mph to a stop takes 35 to 45 m and dips the nose; the start lifts it', () => {
+test('60 mph to a stop takes 20 to 26 m, 100 mph 48 to 58 m, and dips the nose; the start lifts it', () => {
+  // (owner, 2026-12-24: "when I'm braking, it's so slow ... I'm going 100 miles per hour, but it should brake a little bit faster".
+  // It took 40 m and 104 m: the S key had only the plain foot brake. A good road car needs 30 m and 85 m.)
+  const fast = createRig({ car: { ...makeCar(0, 0, 0), speed: 100 * MPH } });
+  let far = 0;
+  for (let i = 0; i < 6 * HZ && fast.car.speed > .05; i++) { fast.step({ throttle: -1 }); far += fast.car.speed / HZ; }
+  assert.ok(far > 48 && far < 58, far.toFixed(1) + ' m');
   const rig = createRig({ car: { ...makeCar(0, 0, 0), speed: 60 * MPH } }), body = createBodyFilter();
   let metres = 0, dip = 0;
   for (let i = 0; i < 6 * HZ && rig.car.speed > .05; i++) {
@@ -61,7 +67,7 @@ test('60 mph to a stop takes 35 to 45 m and dips the nose; the start lifts it', 
     metres += rig.car.speed / HZ;
     dip = Math.min(dip, body.apply(rig.car, rig.suspension, 1 / HZ).pitch * DEG);
   }
-  assert.ok(metres > 35 && metres < 45, metres.toFixed(1) + ' m');
+  assert.ok(metres > 20 && metres < 26, metres.toFixed(1) + ' m');
   assert.ok(dip < -1.2 && dip > -4, dip.toFixed(1) + ' degrees');
   const off = createRig(), launch = createBodyFilter();
   let lift = 0;

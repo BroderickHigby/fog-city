@@ -71,6 +71,8 @@ export const CAR = {
   maxSpeed: 54,
   /** Hard cap on the speed along the body, m/s (downhill), and the fastest reverse. */
   speedCap: 62,
+  /** The same for a race car and the player's quick car (TireContact.race, .quick; 2026-12-24): NOS takes them past speedCap. */
+  quickCap: 82,
   maxReverse: 8,
   /**
    * Drive: at most `accel` m/s^2 (what the tyres put down from rest), and no more than
@@ -593,7 +595,9 @@ export function stepCar(
       lateral -= CAR.aero * lateral * (lateral < 0 ? -lateral : lateral) * DT;
     }
   }
-  speed = clamp(speed, -15, CAR.speedCap);
+  // The rigid-body rules of a hit on another car (2026-12-24): a race car and the player's quick car.
+  const rigid = Boolean(tireContact?.race) || Boolean(tireContact?.quick);
+  speed = clamp(speed, -15, rigid ? CAR.quickCap : CAR.speedCap);
 
   // Move in substeps, sliding along whatever we touch.
   let x = c.x;
@@ -602,8 +606,6 @@ export function stepCar(
   vz = speed * fz + lateral * rz;
   const moveVx=reference?reference.dx/DT:vx,moveVz=reference?reference.dz/DT:vz;
   const travel = Math.sqrt(moveVx * moveVx + moveVz * moveVz) * DT;
-  // The rigid-body rules of a hit on another car (2026-12-24): a race car and the player's quick car.
-  const rigid = Boolean(tireContact?.race) || Boolean(tireContact?.quick);
   // (half steps for a race car and the player's quick car over 80 mph: at 0.3 m a thin wall can be stepped over)
   const n = clamp(Math.ceil(travel / (rigid && travel > 0.6 ? 0.15 : 0.3)), 1, 8);
   // Buildings block the body between its wheels plus the step it can climb onto a roof, and

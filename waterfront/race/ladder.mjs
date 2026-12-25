@@ -20,8 +20,6 @@ export const PRIZE = Object.freeze({
   // (4th, 5th, 6th, 7th and 8th: what the player pays, cents)
   back: Object.freeze([-25000, -50000, -75000, -100000, -100000]),
 });
-/** Leaving a ladder race after Go costs what last place does (forfeit.mjs books it). */
-export const FORFEIT_CENTS = 100000;
 
 /** What a ladder race of `level` pays the player for finishing at `position` (1 is first) of `cars`, cents: negative is owed. */
 export function prizeFor(position, level, cars = 8) {

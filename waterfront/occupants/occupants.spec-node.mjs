@@ -257,6 +257,19 @@ test('createOccupants: the hands follow car.steer on the rim node, and the rider
       near(grip.rimTurn,rimTurn(steer),1e-12,'the rim node turned by the same rule');
       assert(grip.palmGapM.every(g=>g<.005),`palms on the drawn rim at steer ${steer}: ${grip.palmGapM}`);
     }
+    // Lent to a car taken from the street: the same body there, its hands still on the rim, seen though this seat is empty.
+    const other=new T.Group(),eye=new T.Vector3();other.position.set(5,.2,.1);
+    const home=occupants.driverEyes(new T.Vector3()).clone();
+    assert.equal(occupants.lend(other),true);
+    occupants.update(1/60,{steer:.2,driverSeated:false});
+    assert.equal(other.children[0]?.name,'occupant:driver');assert.equal(other.children[0].visible,true);
+    near(occupants.driverEyes(eye).distanceTo(home.clone().add(other.position)),0,1e-6,'the eyes go with the seat');
+    occupants.hideHead(true);
+    const claimed=occupants.claimDriver();
+    assert.equal(claimed.root.parent,occupants.group,'back in this car before the door is used');
+    assert.equal(claimed.root.getObjectByName('Bip01_Head').scale.x,1);
+    assert.equal(occupants.driverEyes(eye),null);
+    occupants.releaseDriver(.45);occupants.update(1/60,{steer:.45});
     const id=1000006,shownRoots=()=>occupants.group.children.filter(o=>o.visible).map(o=>o.name).sort();
     occupants.update(1/60,{riderId:id,riderSeated:false});
     assert.equal(await occupants.prepare(id),true);
