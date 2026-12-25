@@ -38,7 +38,7 @@ import { skyShadeOn } from '../car-finish/sky-shade.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
 import { phase } from '../air-perf/ready.js';
-import { overlapsVehicleHeight } from '../street-vehicles.mjs';
+import { overlapsVehicleHeight, rockLift } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
@@ -361,7 +361,7 @@ export function createStreetLife(parent, options = {}) {
     if (i >= set.mesh.instanceCount) set.mesh.addInstance(gid); else set.mesh.setGeometryIdAt(i, gid);
     if (p.half && !bodies) p.slot = { set, i, gen: drawGen }; // moved in place when struck
     carEuler(p);
-    m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
+    m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) + rockLift(p.rock) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
     set.mesh.setMatrixAt(i, m4);
     set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));
     set.mesh.setVisibleAt(i, true);
@@ -374,7 +374,7 @@ export function createStreetLife(parent, options = {}) {
     const id = REAL_CAR_MODELS[c.type], k = Math.min(1.1, Math.max(0.9, (2 * c.half) / lengths.get(id)));
     carEuler(c);
     q.setFromEuler(e).multiply(HALF_TURN);
-    return m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q, s.set(k, 1, k));
+    return m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q, s.set(k, 1, k));
   }
   /** A kerb car past the real models, `d` metres off. */
   function putCar(c, d) {
@@ -402,7 +402,7 @@ export function createStreetLife(parent, options = {}) {
     if (c.slot?.gen === drawGen && c.slot.body) { if (c.slot.i >= 0) bodies.move(c.slot.i, placeBody(c)); }
     else if (c.slot?.gen === drawGen) {
       carEuler(c);
-      m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
+      m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
       c.slot.set.mesh.setMatrixAt(c.slot.i, m4);
     }
     real.place(c);

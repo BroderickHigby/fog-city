@@ -2,8 +2,9 @@
 // apparent that the robots are going to start attacking."
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FALL, TUNE, createUprising, raid, rise, step } from './uprising.mjs';
-import { WAVE, createWaves, stepWaves } from './waves.mjs';
+import { TUNE, comeBack, createUprising, raid, rise, step } from './uprising.mjs';
+import { createWaves, stepWaves } from './waves.mjs';
+import { DEFEAT, beginDefeat, createDefeat, paceOf, placesBeside, stepDefeat } from './defeat.mjs';
 
 const DT = 1 / 60, ON = ['hunt', 'strike', 'aim', 'stagger'];
 const world = (over = {}) => ({ player: { x: 0, y: 0, z: 0 }, car: null, people: () => [], ground: () => 0, solid: () => false, ...over });
@@ -51,44 +52,53 @@ test('in the warning all of them turn to the player, stand and stare, and none c
   assert.ok(over); assert.ok(staring > 60, `${staring} looks`);
 });
 
-test('too many robots on him: he falls, also with health left; two never bring him down that way', () => {
-  for (const n of [5, 8]) {
-    const s = ring(n); let at = null; run(s, world(), 6, (u, t, now) => { u.health = TUNE.health; if (now.some((e) => e.type === 'fall')) { at = t; return false; } });
-    assert.ok(at !== null && at > .8 && at < 4, `${n} robots: ${at}`);
+// The owner, 2026-12-25: "when they die, I should fall down ... I should respawn."
+test('with no health left he is beaten, once, on foot and in the car; the way he goes over is away from them', () => {
+  for (const car of [null, { x: 0, z: 0, heading: 0, speed: 0, hl: 2.2, hw: .95 }]) {
+    const s = ring(8); let beaten = 0, last = null;
+    run(s, world({ car }), 60, (u, t, now) => { for (const e of now) if (e.type === 'beaten') { beaten++; last = e; } });
+    assert.equal(beaten, 1); assert.equal(last.car, Boolean(car)); assert.ok(Math.abs(Math.hypot(last.x, last.z) - 1) < 1e-6); assert.equal(s.health, 0);
   }
-  const s = ring(2); run(s, world(), 12, (u, t, now) => { u.health = TUNE.health; assert.ok(!now.some((e) => e.type === 'fall')); });
 });
 
-test('with no health left he falls too, and the fight goes on', () => {
-  const s = ring(3); let fell = false; s.health = 5;
-  run(s, world(), 5, (u, t, now) => { fell ||= now.some((e) => e.type === 'fall'); });
-  assert.ok(fell); assert.equal(s.on, true); assert.ok(s.health >= 50);
+test('nobody is beaten in the first ten seconds of an attack, whatever he does or does not do', () => {
+  for (let seed = 1; seed <= 8; seed++) {
+    const s = createUprising(seed), w = createWaves(seed); rise(s); let went = null, beaten = null;
+    run(s, world({ people: () => crowd(9) }), 90, (u, t, now) => { for (const e of now) { if (e.type === 'attack') went ??= t; if (e.type === 'beaten') beaten = t; } return beaten === null; }, w);
+    assert.ok(went !== null); assert.ok(beaten === null || beaten - went >= 10, `seed ${seed}: beaten after ${(beaten - went).toFixed(1)} s`);
+  }
 });
 
-test('nobody touches him on the ground; he stands within 3.5 s, with room and a moment to breathe', () => {
-  const s = ring(8); let fell = null, up = null, health = 0, near = 9, hurt = null;
-  run(s, world(), 20, (u, t, now) => {
-    for (const e of now) {
-      if (e.type === 'fall') { fell = t; health = u.health; }
-      if (e.type === 'up') { up = t; near = Math.min(...[...u.robots.values()].map((r) => Math.hypot(r.x, r.z))); assert.ok(u.health >= 50, 'enough health to go on'); }
-      if (fell !== null && ['struck', 'burned'].includes(e.type)) { hurt ??= t; }
-    }
-    if (fell !== null && up === null) { assert.ok(u.health >= health); assert.equal(u.bolts.length, 0); }
-    return hurt === null;
+test('nobody touches him on the ground, and they step back from him', () => {
+  const s = ring(8); s.health = 5; let since = null;
+  run(s, world(), 8, (u, t, now) => {
+    if (since !== null) assert.ok(!now.some((e) => ['struck', 'burned', 'aim', 'shoot'].includes(e.type)));
+    if (now.some((e) => e.type === 'beaten')) since = t;
+    if (since !== null) assert.equal(u.bolts.length, 0);
   });
-  assert.ok(up - fell <= 3.5, `${(up - fell).toFixed(2)} s on the ground`); assert.ok(near > 2.5, `the nearest ${near.toFixed(1)} m off`);
-  assert.ok(hurt - up >= 1.5, `hurt ${(hurt - up).toFixed(2)} s after he stood`); assert.ok(Math.abs(FALL.down + FALL.lie + FALL.up - (up - fell)) < .1);
+  assert.ok(since !== null); assert.ok(Math.min(...[...s.robots.values()].map((r) => Math.hypot(r.x, r.z))) > 2.5);
 });
 
-test('three falls in one wave end the fight, and a new wave starts the count again', () => {
-  const s = ring(8); let falls = 0, over = null;
-  run(s, world(), 60, (u, t, now) => { for (const e of now) { falls += e.type === 'fall'; if (e.type === 'overrun') over = t; } return over === null; });
-  assert.equal(falls, 3); assert.ok(over !== null); assert.equal(s.on, false);
-  const u = createUprising(), w = createWaves(); rise(u); u.falls = 2; stepWaves(w, u, DT, world()); assert.equal(u.falls, 0);
+test('he comes back whole, the fight is over and no robot is left; the next fight starts from new', () => {
+  const s = ring(8); s.health = 5; run(s, world(), 4); assert.ok(s.beaten);
+  comeBack(s); assert.equal(s.beaten, null); assert.equal(s.health, TUNE.health); assert.equal(s.on, false); assert.equal(s.robots.size, 0);
+  run(s, world(), 5, (u, t, now) => { assert.equal(now.length, 0); });
+  rise(s); assert.equal(s.on, true); assert.equal(s.broken, 0);
 });
 
-test('in the car he does not fall', () => {
-  const s = ring(8); const ctx = world({ car: { x: 0, z: 0, heading: 0, speed: 0, hl: 2.2, hw: .95 } });
-  let over = false; run(s, ctx, 60, (u, t, now) => { assert.ok(!now.some((e) => e.type === 'fall')); over ||= now.some((e) => e.type === 'overrun'); });
-  assert.ok(over);
+test('the big word: time runs slow at first, and he is back three seconds later by the clock on the wall, ten times in a row', () => {
+  const d = createDefeat(); assert.equal(paceOf(d), 1);
+  for (let n = 0; n < 10; n++) {
+    beginDefeat(d); let wall = 0, back = false; assert.ok(paceOf(d) < .5);
+    while (!back && wall < 9) { back = stepDefeat(d, DT * paceOf(d)); wall += DT; }
+    assert.ok(back && Math.abs(wall - DEFEAT.back) < .1, `${wall.toFixed(2)} s`); assert.ok(wall <= 5); assert.equal(paceOf(d), 1);
+  }
+});
+
+test('the places beside the car: the first is by the driver\'s door, none is in the car, all are within 100 ft', () => {
+  const car = { x: 40, z: -7, heading: 1.1 }, half = { hw: .95, hl: 2.3 }, places = placesBeside(car, half), fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+  const right = (p) => -(p.x - car.x) * fz + (p.z - car.z) * fx, along = (p) => (p.x - car.x) * fx + (p.z - car.z) * fz;
+  assert.ok(right(places[0]) < -half.hw - .4 && right(places[0]) > -2.6);
+  for (const p of places) { assert.ok(Math.abs(right(p)) > half.hw + .4 || Math.abs(along(p)) > half.hl + .4); assert.ok(Math.hypot(p.x - car.x, p.z - car.z) < 35); }
+  assert.ok(places.length > 60);
 });

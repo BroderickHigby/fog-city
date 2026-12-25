@@ -11,15 +11,15 @@ export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
  * How well a bot drives. `top` m/s on a straight street, `raceTop` in a race, `lat` m/s^2 of side grip it
  * dares in a bend, `brake` m/s^2 it plans its braking at, `react` sim ticks between its looks at the road,
  * `wobble` rad of steering error that comes and goes, `passes`: goes round a slower car, `patience` s it waits
- * in a queue of standing traffic before it pulls out round it.
+ * in a queue of standing traffic before it pulls out round it, `rockets`: fires at a rival ahead.
  */
 export const SKILLS = Object.freeze({
   // A first-time player: slow, late to react, wobbly.
-  novice: Object.freeze({ top: 13, raceTop: 24, lat: 3.2, brake: 3.0, react: 12, wobble: .05, passes: false, drift: false, boost: false, patience: 20 }),
+  novice: Object.freeze({ top: 13, raceTop: 24, lat: 3.2, brake: 3.0, react: 12, wobble: .05, passes: false, drift: false, boost: false, rockets: false, patience: 20 }),
   // Most players.
-  average: Object.freeze({ top: 16, raceTop: 31, lat: 5.0, brake: 4.5, react: 8, wobble: .025, passes: true, drift: false, boost: true, patience: 7 }),
+  average: Object.freeze({ top: 16, raceTop: 31, lat: 5.0, brake: 4.5, react: 8, wobble: .025, passes: true, drift: false, boost: true, rockets: true, patience: 7 }),
   // Somebody who plays driving games.
-  expert: Object.freeze({ top: 20, raceTop: 44, lat: 7.5, brake: 6.5, react: 4, wobble: 0, passes: true, drift: true, boost: true, patience: 1.5 }),
+  expert: Object.freeze({ top: 20, raceTop: 44, lat: 7.5, brake: 6.5, react: 4, wobble: 0, passes: true, drift: true, boost: true, rockets: true, patience: 1.5 }),
 });
 
 /** A seeded random number source: mulberry32. */
@@ -63,7 +63,8 @@ export function speedPlan(path, top, lat, brake, reach = Math.max(130, top * top
  * car: { x, z, heading, speed, lateral, yawRate }. path(d): the pose d metres ahead on what the car follows.
  * skill: a SKILLS entry. opt: { top (speed cap now), offset (m to the right of the path to aim at), stop
  * ({ x, z, heading, along (m to it on the path, when the path is known that far) } to pull up at, or null),
- * noise (rad added to the aim) }.
+ * noise (rad added to the aim), turn (how much harder than the first car this one turns: the driver moves the wheel that
+ * much less, or the car weaves; waterfront/race/tune.mjs PLAYER_DRIVE) }.
  * Returns { throttle 0..1, brake 0..1, reverse 0..1, steer -1..1, arrived, limit (m/s), aim ({ x, z } steered at) }.
  */
 export function driveInput(car, path, skill, opt = {}) {
@@ -116,7 +117,7 @@ export function driveInput(car, path, skill, opt = {}) {
     const bearing = Math.atan2(aim.x - car.x, -(aim.z - car.z));
     let error = wrap(bearing - car.heading + (opt.noise ?? 0));
     if (reverse) error = wrap(bearing - car.heading - Math.PI) * -1;
-    steer = clamp(error * (1.9 + .1 * v) - (car.yawRate ?? 0) * .24, -1, 1);
+    steer = clamp((error * (1.9 + .1 * v) - (car.yawRate ?? 0) * .24) / (opt.turn ?? 1), -1, 1);
     if (Math.abs(error) > .9 && !reverse) limit = Math.min(limit, 5);
   }
   const over = car.speed - limit;
@@ -285,9 +286,31 @@ export function nosePlan(car, things, opt = {}) {
 }
 
 /**
+ * The rival a driver fires a rocket at: ahead of his nose, `near` to `far` m away and within `cone` rad of it (a player
+ * waits until the rival is in the middle of the picture), the nearest of them; null when there is none.
+ * c: { x, z, heading }; rivals: [{ key, x, z }] still in the race.
+ */
+export function rocketTarget(c, rivals, { near = 24, far = 60, cone = .1 } = {}) {
+  let best = null, bestAt = Infinity;
+  for (const r of rivals) {
+    const dx = r.x - c.x, dz = r.z - c.z, d = Math.hypot(dx, dz);
+    if (d < near || d > far || d >= bestAt || Math.abs(wrap(Math.atan2(dx, -dz) - c.heading)) > cone) continue;
+    best = r; bestAt = d;
+  }
+  return best;
+}
+
+/**
+ * The controller's button for what a player wants (standard mapping; the game's own table: waterfront/pad-buttons.mjs, the owner's
+ * buttons of 2026-12-25). Every robot presses these, so a new layout is one change here. `pad-bindings` reads the help screen instead.
+ */
+export const HAND = Object.freeze({ boost: 0, jump: 0, choose: 0, drift: 1, close: 1, fare: 2, door: 3, rocket: 3, fireCar: 4, handbrake: 5,
+  brake: 6, gas: 7, fireFoot: 7, race: 8, menu: 9, lookBack: 10, horn: 11, run: 11, route: 12, gunKind: 12, gunAway: 13, chapter: 13, gunBefore: 14, gun: 15 });
+
+/**
  * The gamepad for a driver's input, as main.js manualInput reads a pad (0.1 dead zone on the stick, RT gas, LT
- * brake then reverse, RB handbrake) or, with `race`, as race/input.mjs raceKeys reads it (stick dead zone .1 to
- * .95 with a 1.5 response, triggers with a .05 dead zone, LT brake, RB drift, LB boost).
+ * brake then reverse, RB handbrake, A the boost) or, with `race`, as race/input.mjs raceKeys reads it (stick dead zone .1 to
+ * .95 with a 1.5 response, triggers with a .05 dead zone, LT brake, B drift, A boost, Y a rocket).
  * `speed` is the car's speed along its nose, below 0 when it rolls backwards.
  * Returns { axes: [steer, 0, 0, 0], buttons: { index: value } }.
  */
@@ -300,7 +323,7 @@ export function padFor(input, race = false, speed = 0) {
     // go below a crawl, and the gas stops a car that rolls backwards)
     const lt = input.reverse ? trig(input.reverse) : input.brake > 0 && speed > .6 ? trig(input.brake) : 0;
     const gas = !input.reverse && input.brake > 0 && speed < -.6 ? input.brake : input.throttle ?? 0;
-    return { axes: [axis, 0, 0, 0], buttons: { 4: input.boost ? 1 : 0, 5: input.drift ? 1 : 0, 6: lt, 7: lt ? 0 : trig(gas) } };
+    return { axes: [axis, 0, 0, 0], buttons: { [HAND.boost]: input.boost ? 1 : 0, [HAND.drift]: input.drift ? 1 : 0, [HAND.rocket]: input.rocket ? 1 : 0, [HAND.brake]: lt, [HAND.gas]: lt ? 0 : trig(gas) } };
   }
   const axis = s === 0 ? 0 : Math.sign(s) * (.1 + .9 * Math.abs(s));
   // LT is the signed pedal: it brakes a car that rolls forward and then reverses it. To stand still, and to stop a car
@@ -309,9 +332,9 @@ export function padFor(input, race = false, speed = 0) {
   const rolling = speed > .5;
   const lt = input.reverse ? clamp(input.reverse, 0, 1) : input.brake > 0 && rolling ? clamp(input.brake, 0, 1) : 0;
   const handbrake = !input.reverse && input.brake > 0 && !rolling ? 1 : 0;
-  // (R3, the right stick pressed, is the taxi's kickdown: more pull at full gas, as Shift on the keys; main.js)
+  // (A is the taxi's boost: more pull at full gas, as Shift on the keys; main.js)
   const kickdown = input.kickdown && !lt && (input.throttle ?? 0) > 0 ? 1 : 0;
-  return { axes: [axis, 0, 0, 0], buttons: { 5: handbrake, 6: lt, 7: lt ? 0 : clamp(input.throttle ?? 0, 0, 1), 11: kickdown } };
+  return { axes: [axis, 0, 0, 0], buttons: { [HAND.boost]: kickdown, [HAND.handbrake]: handbrake, [HAND.brake]: lt, [HAND.gas]: lt ? 0 : clamp(input.throttle ?? 0, 0, 1) } };
 }
 
 /**

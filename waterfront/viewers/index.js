@@ -2,10 +2,10 @@
 // loop module: waterfront/loops attaches it; see loops/index.js for the contract).
 //
 // Seven lookouts the player can walk to (places.mjs; checked on the real city in places.spec-node.mjs). At a viewer a
-// card offers a look: 25 cents buys a minute (Z, or a tap on the card). The player turns the view the game's own way
+// card offers a look: 25 cents buys a minute (the key Y, the controller's A, or a tap). The player turns the view the game's own way
 // (on foot: A and D, a drag, the right stick; C for eye level): the look reads the camera each frame and never takes
 // it over. CupolaMind, the guide, names the landmark in the middle of the view, one at a time, and about one name in
-// 4 is wrong: the player flags a wrong name within 5 s (Z again, or the card's Wrong! button). The rules are pure
+// 4 is wrong: the player flags a wrong name within 5 s (the same key again, or the card's Wrong! button). The rules are pure
 // (rules.mjs); the record (record.mjs) owes the quarter and the pay until the wallet has them, so a reload pays once.
 //
 //   places.mjs   the viewers and their landmarks          rules.mjs   the view, the guide, the judge, the pay
@@ -13,11 +13,12 @@
 //   card.js      the HUD card (left, order 16)            layer.js    the viewers on the city map
 //   page.js      the Viewers page of the Career panel
 //
-// A look ends after its minute, when every landmark in view was named, or unpaid when the player walks off (more than
-// LEAVE_M from the viewer, or into a car). A look with fewer than 3 names heard and no wrong one caught pays nothing.
+// A look ends after its minute, when every landmark in view was named, or, unpaid and without a word, when the player walks
+// off (more than LEAVE_M from the viewer, or into a car) or presses X. A look with fewer than 3 names heard and no wrong one caught pays nothing.
 // A paid look pays its line ('viewer:<id>-<serial>') and emits the 'viewer' event { id, place, title, flagged, missed,
 // cents, xp } (and score, named, falseFlags, first): career/ gives the XP from it.
 import { money } from '../loops/ui.js';
+import { holdToStop } from '../loops/hold-stop.js';
 import { LANDMARKS, VIEWERS, marksOf, viewerById } from './places.mjs';
 import {
   DRAW_M, LEAVE_M, REACH_M, TICKS_PER_S, endLine, flagLeft, flagLook, leaveLook, lookResult, prepareSight, secondsLeft, seedOf,
@@ -31,7 +32,7 @@ import { createViewerModel } from './model.js';
 
 /** The record is written at most this often (s) while it has changes; at once after a look starts or ends. */
 const WRITE_S = 2;
-/** The end stays on the card this long (s); no new look starts meanwhile (a second press of Z is not a new quarter). */
+/** The end stays on the card this long (s); no new look starts meanwhile (a second press of the key is not a new quarter). */
 const OVER_S = 6;
 /** Coit Tower's telescope stands just past the parapet, and a walker at the parapet is about 1.9 m from it: the reach
  * there is longer. */
@@ -80,10 +81,6 @@ export function attachViewers(ctx) {
     look = startLook({ viewer: v, sight: sights.get(v.id), all: LANDMARKS, serial: b.serial, first: b.first, firstEver: b.firstEver,
       seed: seedOf(v.id + ':' + b.serial + ':' + (g.simTick ?? 0)), weather: g.weather ?? 'clear' });
     viewer = v; over = null;
-    if (!record.taught()) {
-      record.teach();
-      note({ key: 'viewers-teach', title: 'Wrong name? Flag it', line: (touch() ? 'Tap Wrong!' : 'Press Z') + ' within 5 s of a name you think is wrong.', glyph: '?', priority: 1, ms: 6500 });
-    }
     return look;
   }
 
@@ -91,8 +88,10 @@ export function attachViewers(ctx) {
     const r = lookResult(look);
     if (!r) return;
     last = r;
-    over = { place: viewer.place, line: endLine(r), short: r.paid ? r.caught + ' caught \u00b7 ' + r.missed + ' missed' : viewer.place, paid: r.paid, cents: r.cents, xp: r.xp };
-    overUntil = t + OVER_S;
+    // (whoever walked away is told nothing)
+    const told = r.reason !== 'left';
+    over = told ? { place: viewer.place, line: endLine(r), short: r.paid ? r.caught + ' caught \u00b7 ' + r.missed + ' missed' : viewer.place, paid: r.paid, cents: r.cents, xp: r.xp } : null;
+    overUntil = told ? t + OVER_S : 0;
     if (record.judged(r)) {
       record.flush();
       book();
@@ -104,7 +103,7 @@ export function attachViewers(ctx) {
         layer?.touch();
       }
       // (the card says it for a few seconds; a note does only while the card is not on the screen)
-      if (!ctx.hud?.shows?.(card.node, 'over')) note({ title: viewer.place + (r.paid ? ' \u00b7 +' + money(r.cents) + ' \u00b7 ' + r.xp + ' XP' : ''), line: endLine(r), priority: r.paid ? 1 : 0, ms: 6500 });
+      if (told && !ctx.hud?.shows?.(card.node, 'over')) note({ title: viewer.place + (r.paid ? ' \u00b7 +' + money(r.cents) + ' \u00b7 ' + r.xp + ' XP' : ''), line: endLine(r), priority: r.paid ? 1 : 0, ms: 6500 });
     }
     look = null;
   }
@@ -123,10 +122,21 @@ export function attachViewers(ctx) {
   function onKey(e) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.target?.isContentEditable) return;
-    if (String(e.key).toLowerCase() !== 'z') return;
-    if (act()) e.preventDefault();
+    const key = String(e.key).toLowerCase();
+    if (key === 'y' || key === 'z' ? press() : key === 'x' && letGo()) e.preventDefault();
   }
   globalThis.addEventListener?.('keydown', onKey);
+  /** What the card's button does, while the player sees it. */
+  const press = () => ctx.hud?.onScreen?.(card.node) !== false && act();
+  function letGo() {
+    if (!look || ctx.state?.().hold) return false;
+    leaveLook(look);
+    finish();
+    return true;
+  }
+  /** The controller (loops/index.js): X takes the offer, and held down it ends the look (loops/hold.mjs). In the look A is the card's
+   *  button: "Wrong!". */
+  const padCard = ({ a = false, x = false } = {}) => (look ? (x ? !ctx.state?.().hold && holdToStop(letGo, () => Boolean(look)) : a && press()) : x && press());
 
   const card = createCard({ act });
   ctx.hud?.slot?.('left', card.node, { order: 16 });
@@ -153,7 +163,7 @@ export function attachViewers(ctx) {
   }
 
   const groundAt = new Map();
-  const view = { state: 'offer', place: '', line: '', short: '', tone: '', seconds: 0, score: 0, caught: 0, flag: 0, cents: 0, xp: 0, paid: false, touch: false };
+  const view = { state: 'offer', place: '', line: '', short: '', tone: '', seconds: 0, score: 0, caught: 0, flag: 0, cents: 0, xp: 0, paid: false };
 
   function frame(f) {
     t = f.t;
@@ -190,7 +200,6 @@ export function attachViewers(ctx) {
       else model.hide();
     }
     // the card
-    view.touch = touch();
     if (look) {
       view.state = 'look'; view.line = look.line; view.short = look.short; view.tone = look.tone; view.seconds = secondsLeft(look); view.score = look.score; view.caught = look.caught; view.flag = flagLeft(look);
       card.frame(view);
@@ -216,9 +225,10 @@ export function attachViewers(ctx) {
 
   return {
     frame,
+    padCard,
     /** For tests and pictures: the viewer in reach, the look, the last result, the record, the views. */
     info: () => ({
-      viewers: VIEWERS.length, key: 'Z', near: near?.id ?? null, look: lookInfo(), last, bearing: bearing === null ? null : +(bearing / DEG).toFixed(1),
+      viewers: VIEWERS.length, near: near?.id ?? null, look: lookInfo(), last, bearing: bearing === null ? null : +(bearing / DEG).toFixed(1),
       test: testBearing === null ? null : +(testBearing / DEG).toFixed(1), totals: record.totals(), owed: record.owed(), card: card.info(),
       model: model?.info() ?? null, layer: { added: layerAdded, ...layer.info() }, ticksPerSecond: TICKS_PER_S,
     }),

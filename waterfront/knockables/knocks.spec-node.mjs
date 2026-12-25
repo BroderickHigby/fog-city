@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CAR, makeCar } from '../../src/sim/car.ts';
-import { createKnocks, KNOCKABLE_KINDS } from './knocks.mjs';
+import { createKnocks, KNOCKABLE_KINDS, SPILL } from './knocks.mjs';
 import { WEIGHTS, footprint, weightOf } from './weights.mjs';
 import { makeBody, moveBody, span, tiltOf } from './body.mjs';
 import { splitPieces } from './pieces.mjs';
@@ -30,12 +30,13 @@ function run(kind, v, { side = 0, seconds = 12 / v + (v < 4 ? 16 : 7), item = {}
 
 test('one table: every kind has a real weight and size, and the furniture kinds are in it', () => {
   for (const [kind, { kg, size, low }] of Object.entries(WEIGHTS)) {
-    assert.ok(kg >= 2 && kg <= 4500, kind);
-    assert.ok(size.length === 3 && size.every((m) => m > 0.05 && m < 7), kind);
+    // (a paper cup out of a bin weighs next to nothing)
+    assert.ok(kg >= (kind.startsWith('spill-') ? 0.01 : 2) && kg <= 4500, kind);
+    assert.ok(size.length === 3 && size.every((m) => m > 0.05 && m < 8), kind);
     assert.ok(low > 0.1 && low < 0.9, kind);
   }
   for (const kind of KNOCKABLE_KINDS) assert.ok(WEIGHTS[kind], kind);
-  for (const fixed of ['planter-concrete', 'utility-cabinet', 'signal-cabinet', 'bus-shelter', 'hydrant']) assert.ok(!KNOCKABLE_KINDS.includes(fixed), fixed);
+  for (const fixed of ['bollard']) assert.ok(!KNOCKABLE_KINDS.includes(fixed), fixed);
 });
 
 test('from a creep to 110 mph every object moves, comes to rest on the ground, and never goes through it', () => {
@@ -149,6 +150,18 @@ test('a knocked object lying in the road is knocked on again by the next car thr
   assert.equal(r.knocks.info().knocked, 1, 'still one object');
 });
 
+test('a thing struck in the air as the car is gone lies on the ground when somebody comes back, and still where it fell', () => {
+  for (const kind of ['share-bike', 'litter-bin', 'bench', 'planter-concrete']) {
+    const r = run(kind, 40, { seconds: .4 }), before = r.pose; // (just struck: it flies)
+    assert.ok(before && !before.rest, kind + ' flies');
+    r.knocks.step({ ...makeCar(0, -400, 0, 0), speed: 40 }, DT);
+    const s = r.knocks.pose(r.it.key), x = s.x, z = s.z;
+    assert.ok(s.rest && Math.abs(span(s)[0] - s.floor) < .06, `${kind} hangs ${(span(s)[0] - s.floor).toFixed(2)} m over the road`);
+    for (let i = 0; i < 600; i++) r.knocks.step(makeCar(0, -400 + i * .6, 0, 0), DT);
+    const later = r.knocks.pose(r.it.key);
+    assert.ok(Math.hypot(later.x - x, later.z - z) < .01, kind);
+  }
+});
 test('the car step hears of heavy hits only, and its walls list loses what can be moved', () => {
   assert.equal(run('cone', 15).contacts.length, 0);
   const [hit] = run('ai-barista-kiosk', 15).contacts;
@@ -199,4 +212,37 @@ test('a group splits into the pieces that do not touch; what hangs in the air go
   assert.deepEqual(pieces.map((p) => p.triangles[0].length), [72, 72]);
   assert.ok(Math.abs(pieces[0].share + pieces[1].share - 1) < 1e-9);
   assert.ok(Math.abs(pieces[1].box[4] - 2.1) < 1e-6);
+});
+
+test('a thing taken out of the street (forget) stands no more as knocked, and a source taken away (remove) is struck no more', () => {
+  const knocks = createKnocks(), it = { key: 'event:1', kind: 'street-robot', x: 0, z: -6, y: 0, yaw: 0 }, other = { ...it, key: 'mine', x: 40 }, source = knocks.add({ near: () => [it] });
+  const drive = (x = 0) => { let car = { ...makeCar(x, 0, 0, 0), speed: 12 }; for (let i = 0; i < 60; i++) car = knocks.step({ ...car, z: car.z - car.speed * DT }, DT); return car; };
+  knocks.add({ near: () => [other] });
+  drive();
+  assert.ok(knocks.knocked('event:1') && knocks.pose('event:1') && !knocks.knocked('mine'));
+  const changes = knocks.changes();
+  knocks.forget(['event:1', 'never there']);
+  assert.ok(!knocks.knocked('event:1') && knocks.pose('event:1') === null && knocks.changes() > changes);
+  drive();
+  assert.ok(knocks.knocked('event:1'), 'its source still has it: it stands there again');
+  knocks.forget(['event:1']); knocks.remove(source); knocks.remove(source);
+  assert.equal(drive().speed, 12);
+  assert.ok(!knocks.knocked('event:1'));
+  drive(40);
+  assert.ok(knocks.knocked('mine'), 'the other source is still there');
+});
+
+test('a struck litter bin flies and its trash spills out; a struck bench spills nothing, and old trash is cleared', () => {
+  const bins = Array.from({ length: 12 }, (_, i) => ({ key: 'bin' + i, kind: 'litter-bin', x: 0, y: 0, z: -10 - i * 12, yaw: 0 }));
+  const knocks = createKnocks();
+  knocks.add({ near: (p, reach) => bins.filter((b) => Math.abs(b.z - p.z) < reach) });
+  let car = { ...makeCar(0, 0, 0), speed: 25 };
+  const count = () => { let n = 0; knocks.spilled(() => n++); return n; };
+  for (let i = 0; i < 60; i++) { car = { ...car, z: car.z - car.speed / 60 }; car = knocks.step(car, 1 / 60); }
+  assert.ok(Math.hypot(knocks.pose('bin0').x, knocks.pose('bin0').z + 10) > 4, 'the first bin flew');
+  assert.equal(count(), SPILL.kinds.length * 2);
+  for (let i = 0; i < 400; i++) { car = { ...car, z: car.z - car.speed / 60 }; car = knocks.step(car, 1 / 60); }
+  assert.equal(knocks.info().knocked, 12);
+  assert.ok(count() <= SPILL.most, 'trash about: ' + count());
+  assert.ok(car.speed > 14, 'twelve bins cost some speed only: ' + car.speed.toFixed(1));
 });

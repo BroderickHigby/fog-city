@@ -9,6 +9,7 @@ import { makeRoute } from './route.mjs';
 import { guidedCurb, startFare } from './journey.mjs';
 import { kerbFree, LANE_SIDE_M } from './fare-kerb.mjs';
 import { firstFareMetres } from './sticky/first-fare.mjs'; // (a new player's first fare is short: waterfront/sticky)
+import { PICKUP_AHEAD_M, PICKUP_FAR_M, rideFits, rideMetres, rideSeconds } from './short-rides.mjs';
 
 // DataSF block IDs put the cab on a legal travel lane near each neighborhood's main street.
 import districtStarts from './businesses/district-starts.json' with {type:'json'};
@@ -175,19 +176,21 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       return true;
     };
   }
-  function booking(car, sequence, canStop, hail, manual, previousNames = []) {
+  /** `row`: the rides in a row behind the player (short-rides.mjs: a ride the player drives is short). */
+  function booking(car, sequence, canStop, hail, manual, previousNames = [], row = 0) {
     const origin = locate(car);
     if (!origin) return null;
-    const ahead = bookFrom(origin, car, sequence, canStop, hail, manual, previousNames);
+    const ahead = bookFrom(origin, car, sequence, canStop, hail, manual, previousNames, row);
     if (ahead || canContinue(origin.dir)) return ahead;
     // A cab that faces a dead end (Fort Point, at the end of Marine Dr) has no fare ahead of it: the fare is
     // booked the other way along its street, and the arrows turn it round (playthrough bots, starts, Dec 14).
     const back = origin.dir.forward ? origin.dir.street.reverse : origin.dir.street.forward;
     if (!back) return null;
-    return bookFrom({ dir: back, s: origin.dir.street.path.len - origin.s }, car, sequence, canStop, hail, manual, previousNames);
+    return bookFrom({ dir: back, s: origin.dir.street.path.len - origin.s }, car, sequence, canStop, hail, manual, previousNames, row);
   }
-  function bookFrom(origin, car, sequence, canStop, hail, manual, previousNames) {
-    const desired = firstFareMetres(sequence) ?? 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
+  function bookFrom(origin, car, sequence, canStop, hail, manual, previousNames, row) {
+    const ride = manual ? rideMetres(row) : null;
+    const desired = ride ? PICKUP_AHEAD_M + ride : firstFareMetres(sequence) ?? 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
     const first = { dir: origin.dir, prev: null, cost: 0, metres: origin.dir.street.path.len - origin.s };
     const open = [first],
       best = new Map(),
@@ -210,8 +213,10 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         open.push(node);
         if (length < 50 || metres - length * 0.5 < 320) continue;
         const name = dir.street.edge.name;
+        // (a short ride: how far the wanted drop-off lies from this block, and less weight on the draw)
+        const off = ride ? Math.max(0, metres - length + 20 - desired, desired - metres + 20) * 3 : Math.abs(metres - length * 0.5 - desired) * 0.45;
         const score =
-          Math.abs(metres - length * 0.5 - desired) * 0.45 +
+          off +
           lottery(dir.street.edge.id, sequence) * 420 +
           (name === origin.dir.street.edge.name ? 260 : 0) +
           (previousNames.includes(name) ? 450 : 0);
@@ -219,6 +224,8 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       }
     }
     candidates.sort((a, b) => a.score - b.score);
+    let spare = null; // (the best ride of another length, for a place whose streets give no better one)
+    let spareRank = -1;
     for (const { node } of candidates.slice(0, 48)) {
       if (!canContinue(node.dir)) continue;
       const segments = [];
@@ -270,11 +277,18 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         }
         rider = { ...hail, stop: { ...stop, s: p.s, side: 1 } };
       }
-      const destination = route.streets.at(-1).s + node.dir.street.path.len * 0.55;
+      const last = route.streets.at(-1).s, length = node.dir.street.path.len;
+      const destination = ride ? Math.min(Math.max(pos.s + desired, last + Math.min(20, length * 0.3)), last + length - 20) : last + length * 0.55;
       const fare = startFare(route, pos.s, loading, rider, manual, sequence, destination, !!kerb);
-      if (fare && route.street(fare.drop.s).id === node.dir.street.edge.id) return { route, fare };
+      if (!fare || route.street(fare.drop.s).id !== node.dir.street.edge.id) continue;
+      if (!ride) return { route, fare };
+      const metres = fare.drop.s - fare.pickup.s, trip = { route, fare: { ...fare, allowance: Math.max(fare.allowance, rideSeconds(metres)) } };
+      const near = fare.pickup.s - pos.s <= PICKUP_FAR_M, fits = rideFits(metres, ride);
+      if (near && fits) return trip;
+      const rank = (fits ? 2 : 0) + (near ? 1 : 0);
+      if (rideFits(metres, ride, true) && rank > spareRank) [spare, spareRank] = [trip, rank];
     }
-    return null;
+    return spare;
   }
   /** The streets the cab can drive itself along to `target` {x, z} (the map's waypoint, owner 2026-12-04: "clicking
    * the map could make the car drive itself there"): the shortest legal way over the same street graph the fares use,

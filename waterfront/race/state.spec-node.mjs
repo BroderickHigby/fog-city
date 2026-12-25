@@ -85,11 +85,11 @@ test('no offer with a fare aboard or on foot; a fare honk gets the fare line ins
   assert.equal(requestRace(r.state, 'fare').state.phase, 'idle');
 });
 
-test('Dax offers himself once if nobody honks in the 45 s notice', () => {
-  let { state } = run(createRaceState(), TIMING.narrateAfter + 2, { driving: true });
-  const r = run(state, TIMING.notice + 2);
-  assert.equal(r.events.filter((e) => e.type === 'offer' && e.by === 'dax').length, 1);
-  assert.equal(r.state.phase, 'offered');
+test('no offer comes by itself: nobody honked, and the road stays free (few words on the road, 2026-12-25)', () => {
+  const { state } = run(createRaceState(), TIMING.narrateAfter + 2, { driving: true });
+  const r = run(state, TIMING.notice * 3);
+  assert.equal(r.events.filter((e) => e.type === 'offer').length, 0);
+  assert.equal(r.state.phase, 'idle');
 });
 
 test('three honks one second apart, the third long, then Go; the brakes hold until Go', () => {
@@ -300,7 +300,7 @@ test('the opening drive rewards the finish once, including behind Dax, and leave
   assert.equal(stepRace({ ...driving, tick: driving.startTick + TIMING.limit }).state.deltaCents, 0);
 });
 
-test('"Honk to race Dax (H)" is not shown while a fare or the street blocks a race (playthrough race-rules)', () => {
+test('Dax does not wait for a honk while a fare or the street blocks a race (playthrough race-rules)', () => {
   let { state } = run(createRaceState(), 1, { driving: true });
   ({ state } = run(state, TIMING.narrateAfter + 2));
   assert.equal(noticeOpen(state), true);

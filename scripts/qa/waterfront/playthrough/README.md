@@ -20,7 +20,7 @@ plan, as a failed run, so a machine that stopped early does not make a shorter l
 packages.
 
 The [Waterfront playthrough](../../../../.github/workflows/waterfront-playthrough.yml) workflow plays every
-scenario on GitHub's runners each night, on 18 machines (6 at once), and puts the report in the run's summary. It
+scenario on GitHub's runners each night, on 20 machines (6 at once), and puts the report in the run's summary. It
 plays one seed for each scenario: seed 1 or seed 2 by the date, so two nights play both. A run by hand takes the
 seeds and the scenarios as inputs.
 
@@ -50,14 +50,17 @@ The bot is a player with a gamepad. The game does not know it is there.
   its lane, waits behind a queue at a light for as long as its patience lasts, follows or passes a slower
   car (in a race every driver passes), and lets a car that crosses go first. Three skills (`novice`,
   `average`, `expert`) set its top speed, its side grip in a bend, its reaction time and its patience. The
-  seed changes each skill by a few percent, so two bots never drive the same line.
+  seed changes each skill by a few percent, so two bots never drive the same line. In a race the average and the
+  expert driver fire a rocket at a rival 24 to 60 m ahead, with the button, the key or the phone's button that a
+  player has. The opening race has no rockets.
 - **Stuck.** When the gas is down and the car stands for 1.5 s, that is a `stuck` finding. The bot backs
   off and tries again. After three tries in 30 s it presses R (`reset-pressed`). A third R in 90 s is a
   `softlock`.
 - **Watch** ([page.js](page.js)). Every look at the game is a sample. A jump across the map, water, a
   roll, 6 s in the air, a fare that ends without pay, a fare that pays $0, the shift's card coming up over
-  a fare (`card-over-fare`), 75 s at one traffic control and 60 s behind traffic that does not move are
-  findings, each with the place, the step of the scenario and (for the worst ones) a picture.
+  a fare (`card-over-fare`), 75 s at one traffic control, 60 s behind traffic that does not move and a rocket
+  button held for a second that fired nothing (`rocket-lost`) are findings, each with the place, the step of
+  the scenario and (for the worst ones) a picture.
   The watch also keeps the last shift total that came as a short note (`s.view().sticky.total`).
 - **Covered words** ([screen.page.js](screen.page.js)). Once a second of game time the page says which
   words another panel lies on, so that a player cannot read them. The report lists each pair of panels
@@ -88,6 +91,41 @@ time (`--workers 1`). On a machine with a GPU use `--gpu --draw` to play with ev
 The browser is Playwright's Chromium. `PLAYTHROUGH_CHANNEL=chrome` plays in the Google Chrome of the machine, the
 browser most players have: the runs on GitHub do that, and the report names the browser and its version.
 `PLAYTHROUGH_CHROMIUM=FILE` names another browser file.
+
+**Safari.** `PLAYTHROUGH_BROWSER=safari` plays in the real Safari of a Mac, `PLAYTHROUGH_BROWSER=webkitgtk` in Safari's
+engine (WebKit) on Linux. [webdriver.mjs](webdriver.mjs) says how, what to install, and what is different. The same
+scenarios play there, but not those with touches and `long-mix`. One game needs up to 10 GB in WebKitGTK, so nothing else
+plays beside it: WebKit itself ends a page at 8 GB, and [webkit-window.py](webkit-window.py), the window of these runs, lets
+it grow further. That window keeps its data until the run ends, as a normal one does (a private one has no photo album after
+a reload), and it can really be hidden, which `background-tab` uses. The night plays the 22 scenarios of
+[safari.mjs](safari.mjs) there on four of GitHub's machines (every race, the ten-minute loop, the menus, the sound, the
+garage and the album), and a pull request that changes the bots plays three.
+
+```sh
+PLAYTHROUGH_BROWSER=webkitgtk LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1600x1200x24" \
+  node scripts/qa/waterfront/playthrough/run.mjs --dist ./dist-waterfront --scenario keys-golden-path --seed 1 --out /tmp/pt-webkit
+```
+
+## The keep list
+
+The owner likes some things as they are: the drift, the turning, the fog, the kites, the robots (issue 529, seventeen lines).
+[keep-list.mjs](keep-list.mjs) says which robot measures each line and what may change from one copy of the game to the
+next, and [keep.mjs](keep.mjs) compares two copies:
+
+```sh
+node scripts/qa/waterfront/playthrough/keep.mjs list                          # the lines, their robots, who repairs them
+S=$(node scripts/qa/waterfront/playthrough/keep.mjs robots)                    # or: robots quick, robots looks
+PT_WINDOW=1280x720 node scripts/qa/waterfront/playthrough/run.mjs --dist BEFORE --scenario "$S" --seed 1 --out /tmp/before
+PT_WINDOW=1280x720 node scripts/qa/waterfront/playthrough/run.mjs --dist AFTER --scenario "$S" --seed 1 --out /tmp/after
+node scripts/qa/waterfront/playthrough/keep.mjs compare /tmp/before /tmp/after --out /tmp/keep
+```
+
+It prints each number of the two copies, names the lines that got worse with the thread that repairs them, and ends with
+exit code 1 if there is one. For the lines that are judged by eye it writes a picture each, the same places side by side,
+the copy before on the left: look at them, a number cannot say whether a fog is good. "255 changed" is how far two
+pictures are apart, only to point at the ones to look at first. Line 17 (Dax wins about 7 of 10) has no robot: a unit
+test runs forty races. The robots that take pictures boot with `quality: 'high'`, the look of a fast computer: a machine
+without a graphics card gets Low by itself, which has no kites, no shadows and fewer people.
 
 ## What a run is not
 
@@ -133,6 +171,8 @@ export const scenario = {
   `progress(view)` has not grown for `stall` game seconds.
 - `s.until(what, done, { sim, wall })`: wait in game time (and at most `wall` real seconds).
 - `s.click(selector)`, `s.key('r')`, `s.tap(button)`: a menu button, a key, a pad button.
+- `s.step(name, fn, { task: '#502' })`, or `task: '#416'` in the scenario: the GitHub issue whose pass or fail test this step
+  plays ([tasks.mjs](tasks.mjs)). A failed step prints the issue and the thread that repairs it, in the log and in the report.
 
 A scenario can bring its own browser and page parts, so a new kind of play needs no change to `page.js`:
 
@@ -150,12 +190,31 @@ Now there are:
 |---|---|
 | `golden-path` | A first visit: Start race, the opening race to Marina Boulevard, the $1,000, the Marina Boulevard pickup, the drive through the Presidio to Fort Point, the fare on the meter, the next fare. |
 | `presidio-run`, `keys-presidio-run`, `touch-presidio-run-<phone-landscape \| phone-portrait \| android-landscape>` | The owner's ten-minute loop (waterfront/sticky/presidio-run.mjs) with one input each, the Xbox-style pad, the keyboard, an iPhone or an Android phone by touch: Start race, the opening race, the Marina Boulevard pickup, the drive to Fort Point, the results card (loop time, stars, best loop) and "Race again" back to the grid, the menu and the card worked with that input only. When damage takes the whole fare and the rider gets out on the way: the notice, no card, no best time, then the race again as the notice says and a second loop, which must reach Fort Point. A picture at each stop (the pad and the keyboard in a window of a Mac's size), each box of the screen that lay over the road while the player drove, words that another panel covered, and what held the player up in each slow second of the race ([road.page.js](scenarios/road.page.js)). Fails when a panel lies on the reward of the race or on a line of the tutorial, and when a rocket control or word shows: the loop teaches driving, so the races' rockets stay out of it. |
+| `touch-presidio-run-phone-landscape-twice` | The loop on an iPhone, and after "Race again" the whole loop a second time. Fails when the second results card does not come, or when its best loop is not the quicker of the two. |
 | `presidio-run-crash`, `keys-presidio-run-crash`, `touch-presidio-run-phone-landscape-crash` | The same loop until the rider is in the cab; then the taxi hits parked cars until damage has taken the whole fare. Fails when the loop then shows a results card or saves a best time, when the notice "Your rider got out" is missing or gone within 3 seconds, or when the input the notice names (View, T, a tap on Race) does not bring back the loop's race. |
 | `race-<course>`, `touch-race-<course>` | One race on each of the twelve courses, with the pad, and by touch on an Android phone (`touch-race-*` with 20 cars, a phone's field): the race button of the start menu, the course in the list, the race to the line, the result card and back to the city. |
 | `touch-golden-path-<device>`, `touch-layout-<device>` | The first visit by touch, and the thumb rules on every screen of the game (each control 44 px, none on another, none off the screen). The devices are iPhones, iPads and Android phones, on their side and upright (`DEVICES` in `touch-core.mjs`; `--list` names them). A device is its screen, its touches and its browser's name, played in Chrome: not the phone's own graphics or memory. |
 | `fares-<start>` | Drive from one of the 17 starts of the menu: fares one after the other until the shift ends (5 fares or 5 minutes), "Drive free" on its card, and a free drive after it. On the move, with a fare ahead or in Ride along the shift ends with a short note instead of the card, and that is right too. Fails when the total is not the money the meter got in the shift. |
 | `shift-last-fare` | A fare shift from Marina Green in which the taxi is still on its way to a booked rider when the 5 minutes end (the bot stands 30 m short of the pickup until then). Fails when the shift ends (its card or its note) before that pickup, and when its total does not count every paid fare. |
 | `ride-<start>` | "More", then "Ride along" from the same 17 starts: the game's own driver takes fares for ten game minutes with the pad at rest. Fails when the taxi stands for two minutes with nothing to wait for, when no fare is paid, or when the ride ends by itself. Counts the game's rescues of its own driver. Then the player takes the wheel. |
+| `keys-bindings`, `pad-bindings` | Every key, and every button of a controller, that the game's help screen names, pressed once, with proof that it does what its row says. `pad-bindings` takes the button from the words of the row and touches no key; a row on the help screen that it does not know fails in `pad-bindings.spec-node.mjs` already. |
+| `pad-car` | The controller's buttons where a wrong one would hurt: five presses of A are five boosts and no honk, in the street and in a race; B on a straight road goes straight on, stops the car when it is held, and never opens the door; Y is the door at a stop and at 30 mph, and in a race the rocket; a click of the right stick is the horn and nothing else; the gun is on the D-pad; the card of an activity takes A only from a car at rest, so a boost starts nothing. |
+| `whole-game` | The first evening in one page with a controller: the start menu, the first race, five rides, a race from the list, a fight with the robots from the driver's seat and on foot, the gun away, and one more ride. It finds what shows only when one part follows the other. Play it on every copy in which several pull requests are joined, before that copy goes in. The seed names the district of the first race. |
+| `touch-bindings` | The same for the buttons on a phone: the horn, the race button and its list, Boost, Rocket and Drift in a race, the Menu, Get out, Run, Jump, and the fare button. |
+| `background-tab` | Five minutes behind another tab, on the start menu, in a race and with a rider booked. Nothing may happen in that time, and the game goes on. A page of Playwright's Chrome cannot be hidden, so `pt.background` in `page.js` plays it: hidden, no frame, slow timers. In Safari's engine the window is really hidden, for five real minutes in the race and one at the two other places. |
+| `car-numbers` | The player's car on 2.2 km of straight road (the Great Highway): 0 to 60 mph, the top speed on gas and with boost, 100 mph to a stop, and steering under the brakes, each against the number that the owner asked for. |
+| `car-turns` | The player's car in a turn on the same road: the same full turn at 30, 40, 60 and 80 mph before a race, in it, after it and after a crash (less than 2 percent apart), no drift under 25 mph, in a drift the rear slides three times as far as the front, and out of it within a second. |
+| `boost-bottles` | Bottles picked up in a race until the display shows eight, eight boosts from them that each add 15 mph or more to the top speed on gas, and no speed and no flame from an empty meter; then the same for the bottles that the car has outside a race. |
+| `signals` | The traffic lights on mast arms at five large junctions, seen from the curb 45 m before them. Fails when no light hangs over the lanes, when a light does not go from green through yellow to red with one lamp on at a time (the colors are read from the drawing), when a car drives into the junction more than six seconds after its light turned red, and when no car came on green; also when a red light there lasts longer than 24 seconds. |
+| `guns-keys`, `guns-pad` | The guns, and the people who turn into robots, at the Ferry Building: by keys and mouse, and by controller. The screen offers a gun; each gun comes with its key, and the ray gun shoots each of its ways; the people nearby change and come, and the screen counts the robots and the wave; the whole first wave is beaten from the driver's seat, the gun goes away in the pause after it, and everyone is a person again; three robots are beaten on foot with the ray gun, with the sight moved by the mouse or the right stick; then the player only stands there until the robots win: each fall, the card with the count and the best, no money lost, and the drive goes on. |
+| `guns-waves` | Robot night on foot, five waves one after the other with the ray gun, measured picture by picture: the gun is in the player's hands a second after he gets out, and a short hint names its key; each wave has more robots than the one before it, and the screen counts every one; the pause between two waves; how long the robots stand and stare before they run, and that nobody hits him before that; how near to him a robot puts itself together; how long a wave is announced; three battery packs within 300 feet, and one that fills the gun. Then he only stands there, and each fall is measured. He never moves, so from the second wave on he gets help when he needs it (well again, the robots 30 metres back); the record says how often. |
+| `openings-first-look`, `opening-from-<start>` | The first race of a visit from every start that the page may draw (`waterfront/sticky/opening-starts.mjs`; a page that a test tool drives opens at the Ferry Building, so no other robot sees them; a game without that list has no such plays). `openings-first-look`: each start for its first twelve seconds: the menu names the place, the car stands on its wheels, the race starts and the car drives away. `opening-from-<start>`: the whole race to the line, the $1,000 and the drive after it, with the share of the first minute over 40 mph and the longest time held under 25 mph. `PT_QUALITY=high` takes their pictures as a good computer shows them (that page plays alone). |
+| `flow-first-visit` | What the screen tells a new player in the first ten minutes: the play of `keys-golden-path`, and every text that comes and goes with its time (`words.page.js`), the most words at one time, and the texts that go before they can be read. |
+| `right-stick` | The right stick of a controller, one direction at a time: behind the car, from the hood and from the driver's seat, on foot from behind and from the player's own eyes, with a gun up, and after the controller was unplugged. Right looks right and down looks down in all of them. Then each choice of the menu's setting "Right stick", changed with the controller. |
+| `online-two` | Online play, with the game's own room server on this machine: another player's car goes round without a jump of 3 feet over a line as uneven as one at home; two real pages of the game meet, and each sees the other's car within 5 seconds with the name above it; the first player's line goes quiet and then breaks, the game drives on, and the two meet again. |
+| `food-carts` | A crab counter of Jefferson Street (700 lb) hit at 15 and 40 mph, with the player's own car and with a car taken from the street: it must move at least 3 and 10 feet. |
+| `sound` | The only scenario with the sound on: silence before the first click, then the song without a hole, the next track, the car's own sound, and the Menu's sound button. It listens to what goes to the loudspeaker. |
+| `keep-looks`, `keep-cars`, `keep-drive`, `keep-smoke`, `keep-guns` | The keep list (its own section above): pictures from fixed places (fog, the grass of Crissy Field, City Hall in December, the smile sculpture, the Cliff House, three cars from ten feet); ten kinds of car taken at the first press, a street car pushed aside at 30 mph, a scrape along a wall whose scratches stay; a two-minute drive past people and kites, and three streets at night; the smoke of a drift; the ray gun, the robots close up, and the one robot that burns and bursts. `PT_LOOKS=smile,cliff-house` takes only these places. |
 
 The bot's pure parts have a spec: `node --test scripts/qa/waterfront/playthrough/bot-core.spec-node.mjs`
 (part of `pnpm test:waterfront`).

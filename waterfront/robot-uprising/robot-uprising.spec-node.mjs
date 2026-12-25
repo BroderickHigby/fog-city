@@ -9,6 +9,7 @@ import { createGuns, MUZZLE } from './gun-models.js';
 import { GUNS, pickBearing } from './guns.mjs';
 import { createAim } from './aim.js';
 import { createCrowdRobots } from './crowd-robots.js';
+import { installLightBalance } from '../air-perf/light-balance.js';
 import { LOST, createUprising, rise, step } from './uprising.mjs';
 
 const lib = T.ShaderLib.standard;
@@ -86,12 +87,15 @@ test('the gun arm points where the player aims, and every bone goes back before 
 
 test('a broken robot flies apart, comes to rest and is gone when it is whole again', () => {
   const scene = new T.Scene(), fx = createEffects(scene, () => .4), r = { id: 1, x: 2, y: 0, z: 3, heading: 0 };
-  assert.equal(scene.getObjectByProperty('isLight', true), undefined, 'no light is added');
+  // (a light more or less makes three.js build every shader again: the one light here takes a place that light-balance.js counts)
+  const lights = []; scene.traverse((o) => { if (o.isLight) lights.push(o.name); }); assert.deepEqual(lights, ['uprising:boom-light']);
+  const renderer = { render() {} }, balance = installLightBalance({ renderer, scene, budget: 3 }), lamp = scene.getObjectByName('uprising:boom-light');
+  lamp.visible = true; renderer.render(scene, new T.PerspectiveCamera()); assert.equal(balance.lit, 1); assert.equal(balance.standIns, 2, 'the count stays the same'); lamp.visible = false;
   fx.broke(r, 4, 0); fx.frame(1 / 60); assert.equal(fx.info().wrecks, 1); assert.ok(fx.group.visible);
   for (let i = 0; i < 240; i++) fx.frame(1 / 60);
   fx.gather(r, 1); for (let i = 0; i < 60; i++) fx.frame(1 / 60);
   fx.whole(r); assert.equal(fx.info().wrecks, 0);
-  for (let i = 0; i < 420; i++) fx.frame(1 / 60);
+  for (let i = 0; i < 15 * 60; i++) fx.frame(1 / 60); // (the burnt patch on the street is the last to go)
   assert.equal(fx.group.visible, false, 'nothing is drawn once all is quiet');
 });
 

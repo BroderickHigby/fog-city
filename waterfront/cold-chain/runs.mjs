@@ -246,8 +246,9 @@ export function gradeOf(points) {
 export const slicePrice = (late) => 18 + (late > 0 ? Math.floor(late / 60) : 0);
 
 /**
- * The run is over: delivered (stopped at the drop) or not (`why`: 'ruined', 'left' (out of the cab too long), 'race',
- * 'run' (a Playground run)). The result: { id (the pay line), run, title, delivered, grade, points, cents, xp, inBand
+ * The run is over: delivered (stopped at the drop) or not (`why`: 'ruined', 'left' (the player let it go, or was out of the
+ * cab too long), 'race', 'mission', 'run' (a Playground run)): only a ruined one has a line, the others end without a word.
+ * The result: { id (the pay line), run, title, delivered, grade, points, cents, xp, inBand
  * (0 to 1), seconds, late (s), temp (°C), repeat, share, why, line, detail, price (dough, $ a slice), utilization
  * (bricks, %, the run's mean) }.
  */
@@ -265,8 +266,7 @@ export function endRun(s, { delivered = false, why = null } = {}) {
   if (s.id === 'dough') out.price = slicePrice(late);
   else out.utilization = s.ticks > 0 ? Math.round(s.utilSum / s.ticks) : 100;
   if (!delivered) {
-    out.line = overLine(s.id, out.why, t);
-    out.detail = 'No pay';
+    if (out.why === 'ruined') out.line = ruinedLine(s.id, t);
     return out;
   }
   const onTime = late <= 0 ? 1 : Math.max(0, 1 - late / LATE_S);
@@ -286,13 +286,8 @@ function gradeLine(run, grade) {
   return { A: 'Racked. The CEO weeps.', B: 'Racked, barely cooked', C: 'Racked, medium rare', D: 'Racked, well done' }[grade];
 }
 
-/** The line of a run that did not end at the drop. */
-export function overLine(run, why, t) {
-  if (why === 'ruined') return run === 'bricks' ? 'Thermal shutdown' : t < CARGO.dough.band[0] ? 'It fell asleep' : 'It went sour';
-  if (why === 'race') return 'No racing with cargo';
-  if (why === 'run') return 'Cargo sits this one out';
-  return 'You left the cargo';
-}
+/** What became of the cargo that was lost at `t` °C. */
+export const ruinedLine = (run, t) => (run === 'bricks' ? 'Thermal shutdown' : t < CARGO.dough.band[0] ? 'It fell asleep' : 'It went sour');
 
 // ---------------------------------------------------------------- the game day (copied from angel/days.mjs)
 const ZONE = 'America/Los_Angeles';

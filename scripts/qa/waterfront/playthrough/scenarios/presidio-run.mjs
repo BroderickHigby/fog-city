@@ -15,13 +15,15 @@
 //  <id>-crash (pad, keyboard, iPhone landscape): the same until the rider is in the cab, then the taxi is set
 //    against parked cars until damage has taken the whole fare: the rider gets out, no loop counts, and the
 //    input that the notice names (View, T, a tap on Race) starts the loop again.
-//  touch-presidio-run-phone-landscape-twice (on request): after "Race again" the whole loop once more, with the
-//    Fort Point fare again and a second results card.
+//  touch-presidio-run-phone-landscape-twice: after "Race again" the whole loop once more, with the Fort Point
+//    fare again and a second results card, which keeps the better loop of the two.
 import { StepFailed } from '../session.mjs';
 import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
+import { HAND } from '../bot-core.mjs';
 import { DEVICES } from '../touch-core.mjs';
 import { touchDevice, openByTouch, withHands } from './touch.mjs';
 import { CONTROLS, STEPS } from '../../../../../waterfront/sticky/coach.mjs';
+import { startBoard } from '../../../../../server/leaderboard/test/helpers.mjs';
 
 const CARD = '.sticky-card[data-kind="sticky-run-card"]';
 const card = () => {
@@ -29,8 +31,8 @@ const card = () => {
   if (!c) return null;
   const a = document.activeElement;
   return { text: c.innerText, rows: [...c.querySelectorAll('li')].map((li) => li.innerText.replace(/\s+/g, ' ')), stars: c.querySelectorAll('.stars span:not(.off)').length,
-    // (what a key or a pad button acts on: "Race again" has the focus when the card comes up)
-    focus: a === document.body ? 'body' : a?.matches?.('button.go') ? 'Race again' : (a?.id || a?.textContent?.trim()?.slice(0, 30) || a?.tagName || null) };
+    // (what a key or a pad button acts on: the story's next mission has the focus when the card comes up, without one "Race again")
+    focus: a === document.body ? 'body' : (a?.id || a?.textContent?.trim()?.slice(0, 30) || a?.tagName || null) };
 };
 const focused = () => { const a = document.activeElement; return a === document.body ? 'body' : (a?.id || a?.textContent?.trim()?.slice(0, 30) || a?.tagName || null); };
 
@@ -43,6 +45,9 @@ const loopNow = () => ({
   phase: window.__sticky?.run?.().phase ?? null,
   saved: localStorage.getItem('fogcity.presidioRun.v1'),
 });
+
+/** The first time in a text of the card ("8:20.4"), in seconds. */
+const secondsOf = (text) => { const m = /(\d+):(\d\d\.\d)/.exec(text ?? ''); return m ? +(Number(m[1]) * 60 + Number(m[2])).toFixed(1) : NaN; };
 
 /** What lies on the start menu's button: null when a player can press it (the loading photo is gone, no other panel is over it). */
 const overStart = () => {
@@ -63,10 +68,14 @@ const DAMAGE_PAGE = new URL('./damage.page.js', import.meta.url), ROAD_PAGE = ne
  * show what a player at a Mac sees, and a page under 500 px high gets the phone's screen). */
 const MAC = { width: 1280, height: 720 };
 
+/** Moves the focus of the results card to "Race again" with `step`, as a player does: since the story (issue 573) its next mission is the first button. */
+async function toAgain(s, step) {
+  for (let i = 0; i < 4 && !/^race again$/i.test((await s.eval(focused)) ?? ''); i++) await step();
+}
 /** The ways a player gives the game input. Each: how it opens the game, starts the race and races again. */
 const PAD = {
   // (the field a player has on a Mac: 24 cars; on a phone 20. The other race bots race eight, session.mjs)
-  id: 'presidio-run', label: 'pad', device: 'pad', query: { opening: '1', raceCars: '24' }, viewport: MAC,
+  id: 'presidio-run', task: '#411', label: 'pad', device: 'pad', query: { opening: '1', raceCars: '24' }, viewport: MAC,
   async open(s, query) { return s.boot(query); },
   startLabel: 'A on the start menu',
   async start(s) {
@@ -79,13 +88,13 @@ const PAD = {
     return { focus: was };
   },
   againLabel: 'A on the results card',
-  async again(s) { await s.tap(0, 8); },
+  async again(s) { await toAgain(s, () => s.tap(HAND.gunAway, 8)); await s.tap(HAND.choose, 8); }, // (D-pad down)
   // (the pad's View button is the game's Start race button)
   noteLabel: 'View on the pad',
   async noteAgain(s) { await s.tap(8, 40); }, // (View is read once a drawn frame, not once a sim step: hold it for several frames)
 };
 const KEYS = {
-  id: 'keys-presidio-run', label: 'keyboard', device: 'keys', query: { opening: '1', raceCars: '24' }, page: KEYS_PAGE, viewport: MAC,
+  id: 'keys-presidio-run', task: '#411', label: 'keyboard', device: 'keys', query: { opening: '1', raceCars: '24' }, page: KEYS_PAGE, viewport: MAC,
   async open(s, query) { return s.boot(query); },
   startLabel: 'the start key',
   async start(s, { seed }) {
@@ -99,12 +108,12 @@ const KEYS = {
   },
   againLabel: 'Enter on the results card',
   // (a real key from the browser's input, not a page-made event: only a real Enter presses the focused button)
-  async again(s) { await s.page.keyboard.press('Enter'); },
+  async again(s) { await toAgain(s, () => s.page.keyboard.press('Tab')); await s.page.keyboard.press('Enter'); },
   noteLabel: 'T',
   async noteAgain(s) { await press(s, 't'); },
 };
 const touch = (name) => ({
-  id: 'touch-presidio-run-' + name, label: DEVICES[name].label, device: 'touch', query: { opening: '1', raceCars: '20' }, ...touchDevice(name), touch: true,
+  id: 'touch-presidio-run-' + name, task: '#411', label: DEVICES[name].label, device: 'touch', query: { opening: '1', raceCars: '20' }, ...touchDevice(name), touch: true,
   async open(s, query) { return (await openByTouch(s, name, query)).v; },
   startLabel: 'a tap on Start race',
   async start(s) {
@@ -114,7 +123,7 @@ const touch = (name) => ({
     return {};
   },
   againLabel: 'a tap on Race again',
-  async again(s) { await s.hands.tap(CARD + ' button.go'); },
+  async again(s) { await s.hands.tap(CARD + ' .choices button', { text: 'Race again' }); },
   noteLabel: 'a tap on Race',
   async noteAgain(s) { await s.hands.tap('#race-start'); },
 });
@@ -142,6 +151,19 @@ async function crashFare(s) {
 }
 
 /**
+ * The loop with the game's own leaderboard server on this machine, alone for this play (a play never reaches a hosted
+ * service). Its clock is the page's: the server refuses a time that is longer than the time it has seen go by, and a
+ * robot's page does not keep the speed of a real clock.
+ */
+export const withBoard = (run) => async (s, o) => {
+  const board = await startBoard(), t0 = board.clock.t;
+  // (whole milliseconds, like a server's own clock: it refuses a run token with a part of one)
+  Object.defineProperty(board.clock, 't', { get: () => t0 + Math.round(s.last?.clock?.virtualMs ?? 0) });
+  s.board = board;
+  try { return await run(s, o); } finally { await board.close(); }
+};
+
+/**
  * The loop with one input. `crash`: once the rider is in the cab, crash until the fare is gone (crashFare).
  * `twice`: after "Race again" the whole loop once more, to its second results card.
  */
@@ -150,8 +172,9 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
     const t0 = s.simNow();
     const look = async (where) => (input.touch ? (await s.hands.look(where)).length : null);
     let savedBefore = null;
+    const loops = []; // the loop times of this player's results cards, in seconds
     const start = await s.step('Open the game at the Ferry Building', async () => {
-      const v = await input.open(s, input.query);
+      const v = await input.open(s, { ...input.query, board: '1', boardUrl: s.board.base });
       if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
       await s.picture('menu');
       const over = await s.eval(overStart);
@@ -275,7 +298,16 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
       const rowsWanted = [['race place', /^Race\b.*\d+(st|nd|rd|th) of \d+/i], ['fare', /^Fare\b.*\$\d/i], ['best loop', /^Best\b.*\d+:\d\d/i]];
       const missing = rowsWanted.filter(([, re]) => !c.rows.some((r) => re.test(r))).map(([name]) => name);
       if (missing.length) throw new StepFailed(`The card has no row for the ${missing.join(' or the ')}`, c);
-      return { stars: c.stars, rows: c.rows, focus: c.focus, loopGameSeconds: Math.round(s.simNow() - since), cents: s.last.earnings.cents, layoutProblems: problems };
+      // (a second loop keeps the best one: the row shows the quickest of all)
+      loops.push(secondsOf(c.text));
+      const best = secondsOf(c.rows.find((r) => /^Best\b/i.test(r)));
+      if (best !== Math.min(...loops)) throw new StepFailed(`The card says that the best loop took ${best} s, after loops of ${loops.join(' and ')} s`, c);
+      // (the loop's time goes to the leaderboard, and its place there comes into the row of the best loop)
+      const online = () => /#(\d+) online/.exec(c?.rows.join(' ') ?? '')?.[1] ?? null;
+      for (let i = 0; i < 20 && !online(); i++) { await s.pass(.5); c = await s.eval(card) ?? c; }
+      const top = (await s.board.req('GET', '/courses/presidio-run/top')).data;
+      if (online() !== '1') throw new StepFailed(`The card shows ${online() ? 'place #' + online() : 'no place'} on the leaderboard, on a server where this is the only player`, { rows: c.rows, top, refused: s.board.logged });
+      return { stars: c.stars, rows: c.rows, top, focus: c.focus, loopGameSeconds: Math.round(s.simNow() - since), cents: s.last.earnings.cents, layoutProblems: problems };
     });
     if (!(await results()).ok) return;
 
@@ -324,12 +356,12 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
     title: `The Presidio run by ${input.label}: ` + (crash ? 'crashes take the whole fare, the rider gets out, no loop counts, race again'
       : 'opening race, Marina pickup, Fort Point drop-off, results card, race again' + (twice ? ', and the whole loop a second time' : '')),
     query: input.query,
-    minutes: crash ? 25 : twice ? 80 : 40, onRequest: twice,
+    minutes: crash ? 25 : twice ? 80 : 40,
     // (the damage watch notes each hit the fare meter charges: what, where, how much; the road watch what the screen
     // puts over the road while the player drives)
     page: [input.page ?? [], DAMAGE_PAGE, ROAD_PAGE].flat(),
     viewport: input.viewport, ...(input.context ? { context: input.context } : {}),
-    run: withWatches(input.touch ? withHands(body) : body),
+    run: withBoard(withWatches(input.touch ? withHands(body) : body)),
   };
 }
 
