@@ -1575,11 +1575,11 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   #hud:has(#trip-meter[hidden]):has(#race-status[hidden]) #hud-messages {
     top: calc(var(--pad-top) + var(--fare-message-offset, 103px));
   }
-  body #sticky-next {
+  body #sticky-layer #sticky-next {
     left: auto; right: var(--pad-right); top: calc(var(--pad-top) + 103px); bottom: auto;
     max-width: calc(100% - var(--pad-left) - var(--map-width) - 8px - var(--pad-right));
   }
-  body:has(#notice.fare-receipt:not([hidden])) #sticky-next { top: calc(var(--pad-top) + 155px); }
+  body:has(#notice.fare-receipt:not([hidden])) #sticky-layer #sticky-next { top: calc(var(--pad-top) + 155px); }
   /* Outside a race, what Bay FM says about the races stands beside the map, under the messages.
      Across the screen it lay on the map and on "Fare paid". */
   #hud:has(#race-status[hidden]) #race-caption {
@@ -1620,7 +1620,7 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
 }
 @media (pointer: coarse) and (max-height: 480px) and (min-width: 510px) {
   /* The receipt has its own column between the map and Playground. */
-  body #sticky-next, body:has(#notice.fare-receipt:not([hidden])) #sticky-next {
+  body #sticky-layer #sticky-next, body:has(#notice.fare-receipt:not([hidden])) #sticky-layer #sticky-next {
     top: calc(var(--pad-top) + 103px); max-width: var(--map-width);
   }
   #hud:has(#race-status[hidden]) #race-caption {

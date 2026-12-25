@@ -1468,7 +1468,7 @@ async function start() {
     if (mode === 'intro' || mode === 'flight') return false;
     // (in a race only to take Dax's car: out of the taxi beside it, and on foot to it or back in)
     if (race.locked() && !walking.player && !race.canLeave(car)) { if (doorBusy() || rideLoading || !jumpOut()) race.refuse(); return true; }
-    if (empty?.race) return true;
+    if (empty?.race || empty?.thrown && wrecks.wrecked()) return true; // (the race, or the wreck, puts him back in the seat)
     if (doorBusy() || staged || rideLoading || gunplay?.down || (!walking.player && wrecks.busy())) return true; // (a wreck comes back whole first)
     if (riding && !walking.player) { leaveRide(); return true; }
     if (doorWalk) { doorWalk = null; unstageRide(); return true; }
