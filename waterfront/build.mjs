@@ -355,7 +355,7 @@ const home = path.join(outDir, 'index.html');
 await fs.writeFile(home, deferRenderer(await fs.readFile(home, 'utf8')));
 await fs.copyFile(path.join(root, 'mac/Fog-City.webloc'), path.join(outDir, 'mac/Fog-City.webloc'));
 // For search engines and shared links, under fixed names (waterfront/search/).
-for (const file of ['icon.png', 'favicon.ico', 'share.jpg']) await fs.copyFile(path.join(root, 'search', file), path.join(outDir, file));
+for (const file of ['icon.png', 'favicon.ico', 'share.png']) await fs.copyFile(path.join(root, 'search', file), path.join(outDir, file));
 if (release) {
   await fs.writeFile(path.join(outDir, 'robots.txt'), robotsText());
   await fs.writeFile(path.join(outDir, 'sitemap.xml'), sitemapText());

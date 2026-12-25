@@ -10,7 +10,7 @@ const root = new URL('../', import.meta.url);
 const read = file => {
   if (file === 'robots.txt') return Buffer.from(robotsText());
   if (file === 'sitemap.xml') return Buffer.from(sitemapText());
-  if (['icon.png', 'share.jpg'].includes(file)) return fs.readFileSync(new URL('search/' + file, root));
+  if (['icon.png', 'share.png'].includes(file)) return fs.readFileSync(new URL('search/' + file, root));
   if (file === 'race/') return Buffer.from('<meta name="robots" content="noindex" />'); // (as waterfront/build.mjs writes it)
   return fs.readFileSync(new URL(file + 'index.html', root));
 };
@@ -35,7 +35,7 @@ test('the check fails when a page would drop out of Google or a test page would 
   await fails({ 'robots.txt': () => 'User-agent: *\nDisallow: /\n' }, /keeps search engines from \//);
   await fails({ 'sitemap.xml': text => text.replace('</urlset>', '<url><loc>https://fogcity.fun/race/</loc></url></urlset>') }, /sitemap\.xml lists/);
   await fails({ '': html => html.replace('"price": 0,', '"price": 0, "aggregateRating": 5,') }, /game data: .*does not parse|claims ratings/);
-  await fails({ 'share.jpg': null }, /shared picture: status 404/);
+  await fails({ 'share.png': null }, /shared picture: status 404/);
 });
 
 test("rules for other robots, such as Cloudflare's for AI crawlers, are no fault", async () => {
