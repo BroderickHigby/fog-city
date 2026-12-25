@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fog-city/street-fits",
+  "title": "The streets fitted between their buildings: records laid over the street tables by id (public/tiles/<world>/street-fits.json, scripts/assets/street-fit-widths.mjs).",
+  "type": "object",
+  "required": [
+    "roads.json",
+    "street-markings.json",
+    "street-furniture.json",
+    "street-signs.json"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "roads.json": {
+      "type": "object",
+      "required": [
+        "nodes",
+        "edges"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "x",
+              "z"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^n"
+              },
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "widthM"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^c"
+              },
+              "widthM": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "points": {
+                "type": "array",
+                "minItems": 2,
+                "items": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              },
+              "gradeSeparated": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "street-markings.json": {
+      "type": "object",
+      "required": [
+        "junctions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "junctions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "x",
+              "z",
+              "k",
+              "ring",
+              "legs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^n"
+              },
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              },
+              "k": {
+                "enum": [
+                  "arterial",
+                  "collector",
+                  "residential",
+                  "alley",
+                  "other"
+                ]
+              },
+              "ring": {
+                "type": "array",
+                "minItems": 6,
+                "items": {
+                  "type": "number"
+                }
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 3,
+                "items": {
+                  "type": "array",
+                  "minItems": 13,
+                  "maxItems": 13,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "enum": [
+                        "c",
+                        "s",
+                        ""
+                      ]
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "street-furniture.json": {
+      "type": "object",
+      "required": [
+        "signals",
+        "stopSigns"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "signals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "x",
+              "z"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^sig:"
+              },
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              },
+              "node": {
+                "type": "string"
+              },
+              "heading": {
+                "type": "number"
+              },
+              "group": {
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              "arm": {
+                "type": "number",
+                "minimum": 0
+              },
+              "ped": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "stopSigns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "x",
+              "z"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^stop:"
+              },
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              },
+              "node": {
+                "type": "string"
+              },
+              "heading": {
+                "type": "number"
+              },
+              "allWay": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "street-signs.json": {
+      "type": "object",
+      "required": [
+        "corners",
+        "curb"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "corners": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "x",
+              "z"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^corner:"
+              },
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "curb": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "x",
+              "z"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^curb:"
+              },
+              "x": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
