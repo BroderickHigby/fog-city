@@ -4,7 +4,7 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => Math.atan2
 const LOW = -.75, HIGH = .8;
 
 /** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. */
-export function createAim(canvas, { armed, ready = () => false, playing }) {
+export function createAim(canvas, { armed, ready = () => false, wheel = () => {}, playing }) {
   const aim = { yaw: 0, pitch: 0, idle: 9, pad: false, button: false };
   let press = null, clicked = false;
   const doc = canvas.ownerDocument;
@@ -32,7 +32,10 @@ export function createAim(canvas, { armed, ready = () => false, playing }) {
     if (press && e.timeStamp - press.at < 400 && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 8) clicked = true;
     press = null;
   };
-  doc.addEventListener('pointermove', move); doc.addEventListener('pointerdown', down); doc.addEventListener('pointerup', up);
+  // (the wheel turns to the next kind of shot, one step a notch)
+  let turned = -999;
+  function roll(e) { if (!armed() || !playing() || (!locked() && e.target !== canvas) || Math.abs(e.deltaY) < 4 || e.timeStamp - turned < 180) return; turned = e.timeStamp; wheel(e.deltaY > 0 ? 1 : -1); }
+  doc.addEventListener('wheel', roll, { passive: true }); doc.addEventListener('pointermove', move); doc.addEventListener('pointerdown', down); doc.addEventListener('pointerup', up);
   const blur = () => { aim.button = false; press = null; };
   globalThis.addEventListener?.('blur', blur);
   return {
@@ -47,12 +50,6 @@ export function createAim(canvas, { armed, ready = () => false, playing }) {
       if (x || y) { aim.yaw = wrap(aim.yaw + x * dt * 3.1 * k); aim.pitch = clamp(aim.pitch - y * dt * 1.9 * k, LOW, HIGH); aim.idle = 0; aim.pad = true; }
     },
     set(yaw, pitch = 0) { aim.yaw = wrap(yaw); aim.pitch = pitch; aim.button = false; },
-    dispose() {
-      globalThis.removeEventListener?.('blur', blur);
-      doc.removeEventListener('pointermove', move);
-      doc.removeEventListener('pointerdown', down);
-      doc.removeEventListener('pointerup', up);
-      free();
-    },
+    dispose() { globalThis.removeEventListener?.('blur', blur); doc.removeEventListener('wheel', roll); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerdown', down); doc.removeEventListener('pointerup', up); free(); },
   };
 }
