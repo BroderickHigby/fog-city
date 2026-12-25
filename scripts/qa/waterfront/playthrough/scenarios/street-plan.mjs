@@ -16,10 +16,10 @@ export async function loadRoads(root = ROOT) {
   if (roadsCache) return roadsCache;
   const w = (p) => path.join(root, 'waterfront', p);
   const imp = async (p) => import(new URL('file://' + w(p)).href);
-  const [{ correctEmbarcaderoRoads }, { correctHillstoneKerb }, { correctPresidioRoads }, { correctLombardRoads }] = await Promise.all([
-    imp('embarcadero/junctions.mjs'), imp('street-fixes/hillstone-kerb.mjs'), imp('presidio/mason.mjs'), imp('lombard/site.mjs')]);
+  const [{ correctEmbarcaderoRoads }, { correctHillstoneKerb }, { correctStreetWidths }, { correctPresidioRoads }, { correctLombardRoads }] = await Promise.all([
+    imp('embarcadero/junctions.mjs'), imp('street-fixes/hillstone-kerb.mjs'), imp('street-fixes/street-widths.mjs'), imp('presidio/mason.mjs'), imp('lombard/site.mjs')]);
   const raw = JSON.parse(readFileSync(path.join(root, 'public/tiles/sf/roads.json'), 'utf8'));
-  roadsCache = correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(raw))));
+  roadsCache = correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(raw)))));
   return roadsCache;
 }
 

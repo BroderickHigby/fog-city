@@ -1574,7 +1574,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       else others = others.map((it) => (it.key === key ? { ...it, d: again(it.d) } : it));
       return true;
     },
-    /** The player's NOS, for its sound: nos() above (nos-sound.mjs). bursts and empties only count up. */
+    /** The player's NOS, for its sound (nos-sound.mjs). bursts and empties only count up. */
     /** Call fn({ tick, dt, phase }) on each fixed step of the race, after the rivals have moved. Returns the way to stop. */
     onTick(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /**
@@ -1588,6 +1588,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       clockOut.crossed = crossedAt.get('player') ?? null;
       return clockOut;
     },
+    /** The fans at the curb, for promenade/tumble.mjs. */
+    fans: () => fans?.people() ?? [],
     info: () => ({
       rematch: rematch && { ...rematch },
       phase: state.phase, t: state.t, tick: state.tick, raceId: state.raceId, openingRun: state.openingRun, races: state.races, wins: state.wins, losses: state.losses,

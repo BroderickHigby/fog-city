@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { buildKit, CAR_TYPES } from './kit.mjs';
 import { planBuilding, planKerb, roadIndex, sharedRoadIndex, districtLookup, pointGrid, styleOf, kerbSides } from './plan.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
+import { carFree } from '../car-free.mjs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 
 const tiles = new URL('../../public/tiles/sf/', import.meta.url);
@@ -353,7 +354,12 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   // Quane St: a car stood inside the house at the street's north end (footprint 201006.0016508).
   assert.ok(!cars.some((c) => Math.hypot(c.x + 2758.2, c.z - 4320.4) < 2), 'no car in the house on Quane St');
   // The streets keep their cars.
-  assert.ok(cars.length > 278000, String(cars.length)); // (none on the park's car-free streets: car-free.mjs)
+  // (the park's car-free streets have none: car-free.mjs. Under other names of the same streets the plan shows what they would have)
+  const closed = roads.edges.filter(carFree), renamed = new Map(closed.map((e) => [e.id, 'open-' + e.id]));
+  for (const [k, kinds] of [...rules]) { const [id, side] = k.split('/'); if (renamed.has(id)) rules.set(renamed.get(id) + '/' + side, kinds); }
+  const open = planKerb([x0 - 1, z0 - 1, x1 + 1, z1 + 1], { roads: { ...roads, edges: closed.map((e) => ({ ...e, id: renamed.get(e.id) })) }, rules, degree, ground: flat, buildings, water, cameras: [], packed: true }).cars;
+  assert.ok(closed.length && !cars.some((c) => renamed.has(String(c.id).replace(/[RL]:.*$/, ''))), 'no car on a car-free street');
+  assert.ok(open.length < 1000 && cars.length + open.length > 280000, cars.length + ' and ' + open.length);
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
@@ -571,4 +577,45 @@ test('commercial blocks get shopfronts at street level, not where a surveyed sho
     assert.ok(!plan(b, { groundFloors: true, shops }).some((p) => p.piece === 'shopfront' && Math.hypot(p.x - first.x, p.z - first.z) < 2.8), b.id);
   }
   assert.ok(made > 10 && checked > 2, `${made} ${checked}`);
+});
+
+test('Grant Avenue from the Dragon Gate to Broadway is shop beside shop under deep awnings, and stays as it was at Low', () => {
+  const pieces = [], low = [];
+  for (const tile of ['t-3_-1', 't-3_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    if (EXCLUDED_IDS.has(b.id)) continue;
+    const ctx = { index, ground: () => b.baseY, district, shops: new Map() };
+    pieces.push(...planBuilding(b, { ...ctx, groundFloors: true }).pieces); low.push(...planBuilding(b, ctx).pieces);
+  }
+  // (the street is one straight line there)
+  const near = (p) => p.z > -258 && p.z < 535 && Math.abs(p.x + 1050 + (540 - p.z) * 0.155) < 16;
+  const count = (list, piece) => list.filter((p) => p.piece === piece && near(p)).length;
+  assert.ok(count(pieces, 'shopfront') > 100, `${count(pieces, 'shopfront')} shops`);
+  assert.ok(count(pieces, 'awning') > count(pieces, 'shopfront') * 0.7);
+  const deep = pieces.filter((p) => p.piece === 'awning' && p.sz > 1);
+  assert.ok(deep.length > 60 && deep.every((p) => p.sz * 1.25 <= 1.951));
+  assert.equal(low.filter((p) => p.piece === 'awning').length, 0);
+});
+
+test('no home door, stairs, garage or low bay window stands over a surveyed shop or its name board', () => {
+  const byBuilding = new Map();
+  for (const s of json('storefronts.json').storefronts) byBuilding.set(String(s.buildingId), [...(byBuilding.get(String(s.buildingId)) ?? []), s]);
+  const HALF = { door: 0.6, stairs: 0.75, garage: 1.3 }, bad = [];
+  let shops = 0, bays = 0, doors = 0;
+  for (const tile of ['t-6_0', 't-5_-1', 't-6_5', 't-8_4', 't-3_-1', 't-3_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    const own = byBuilding.get(String(b.id));
+    if (!own || EXCLUDED_IDS.has(b.id)) continue;
+    shops += own.length;
+    const { pieces } = planBuilding(b, { index, ground: () => b.baseY, district, shops: byBuilding, groundFloors: true });
+    for (const s of own) for (const p of pieces) {
+      const bay = p.piece.startsWith('bay-'), half = bay ? 1.2 : HALF[p.piece];
+      if (!half) continue;
+      if (p.piece === 'door') doors++;
+      const fx = Math.sin(s.heading), fz = -Math.cos(s.heading), dx = p.x - s.x, dz = p.z - s.z;
+      if (Math.abs(dx * fx + dz * fz) > 2 || Math.abs(dz * fx - dx * fz) > half + 1.9) continue;
+      if (bay) { bays++; if (p.y > b.baseY + 4) continue; }
+      bad.push(`${s.id} ${p.piece}`);
+    }
+  }
+  assert.ok(shops > 100 && bays > 10 && doors > 10, `${shops} ${bays} ${doors}`);
+  assert.deepEqual(bad.slice(0, 5), [], `${bad.length} pieces over ${shops} shops`);
 });

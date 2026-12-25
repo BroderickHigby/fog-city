@@ -65,7 +65,7 @@ export function addLagoonWalk(scene,height) {
     for(let i=0;i<row.count;i++){
       const forward=i%2===0, station=(i+.5)*path.length/row.count;
       people.push({id:760100+people.length,path,travel:forward ? station : 2*path.length+TURN-station,
-        cruise:.86+(i%3)*.15,v:0,type:'walker',tote:i%4===1});
+        cruise:.86+(i%3)*.15,v:0,type:'walker',tote:i%4===1,knockable:true});
     }
   }
   function place(p) {
@@ -93,6 +93,7 @@ export function addLagoonWalk(scene,height) {
   function tick(view,car,player,dt) {
     if(Math.abs(view.x+2070)>260 || Math.abs(view.z+1440)>260)return [];
     for(const p of people){
+      if(p.fall)continue; // (stepping aside, or knocked over: promenade/tumble.mjs brings them back)
       const fx=Math.sin(p.heading),fz=-Math.cos(p.heading);
       const ahead=(other,radius)=>{
         if(!other || other===p) return false;

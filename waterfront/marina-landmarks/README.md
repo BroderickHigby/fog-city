@@ -9,7 +9,8 @@ Five places beside the Marina drive, placed from public maps at their real heigh
   roof solar arrays, Pier 3 its copper vents, Pier 1 its old radar mast. Storehouses B to E have
   three storeys, hipped tile roofs with a roof monitor, loading docks and awnings, and the elevated
   passages between each pair. Building A is the tile-roofed former repair shop that steps down
-  toward Pier 1.
+  toward Pier 1. Between them lies the paved yard (`fort-mason-yard.mjs`): a parking lot behind a
+  straight seawall, with painted stalls and about 70 of the game's own parked cars.
 - **The grocery store at 15 Marina Blvd** (1959). A barrel roof whose glazed arch faces the lot,
   a storefront under a flat canopy, stone-faced walls and mosaic panels by the east door. The
   parking lot has stall lines in the photographed rows, accessible stalls, planters with trees,
@@ -95,8 +96,10 @@ report and the cars. `marina.dispose()` removes everything and frees its GPU mem
 - Each building stands on the DataSF footprint it replaces; `sites.mjs` lists the ids and the test
   checks every corner against the shipped record.
 - The piers share one deck level, the median drawn ground of the Lower Fort Mason lot they open
-  onto (5.2 m), and run south until they meet ground at that level. A bulkhead closes each deck's
-  landward end. The elevation data shows Pier 1 itself as a 2.2 m strip; its deck clears it.
+  onto, and run south to the seawall. The seawall is the line through the north end of Building A's
+  lean-to, square to the storehouses; all three sheds stand 5 to 7 m off it. The city's 10 m ground
+  slopes into the bay under this edge, so `main.js` asks the yard for the height of shoes and
+  tires. The stall rows are an estimate. The elevation data shows Pier 1 itself as a 2.2 m strip; its deck clears it.
 - Ground covers (lot, fields, courts, paths) follow the drawn ground vertex by vertex, a few
   centimetres up, with polygon offset. Lawns are not redrawn: the city's street-detail layer
   already draws Moscone's and Marina Green's.

@@ -12,6 +12,8 @@ import { buildCourse, COURSES, courseCells, coursesByDistance, START_COURSES } f
 import { otherStreets } from '../city-surfaces/course-grade.mjs';
 import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
 import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
+import { gridSlots } from './field.mjs';
+import { clearKeepOut, raceKeepOut } from './race-traffic.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { makeCurbs } from '../curbs.mjs';
 import { prepareStreetDetail } from '../world.mjs';
@@ -133,6 +135,21 @@ test('the iconic courses (2026-12-15) run their landmark streets, each with its 
   assert.ok(crooked < 12, 'the loop turns at Lombard St and Hyde St: ' + crooked.toFixed(1) + ' m');
 });
 
+test('every course of the list and of a game\'s start takes its parked cars away for a duel, for eight cars online and for the big field', () => {
+  // (2026-12-25, the live game: a duel or an online race on Market Street stopped it with an error. The course's own point at a
+  // curb corner had the name of the stretches that are kept free of standing cars)
+  const starts = START_COURSES.map((def) => (def.sameRoad ? { ...byId('coit'), ...def, route: byId('coit').route } : buildCourse(roads, def)));
+  for (const course of [...courses, ...starts]) {
+    for (const cars of [2, 8, 24]) {
+      const zones = raceKeepOut(course, gridSlots(course, cars), cars > 8);
+      assert.ok(zones.length && zones.every((k) => [k.x, k.z, k.r].every(Number.isFinite) && k.r > 1), `${course.id} with ${cars} cars`);
+    }
+    assert.ok((course.clear ?? []).every(([from, to]) => from < to && course.start + to < course.finish), course.id + ': its stretches lie on it');
+  }
+  // (Lombard St's hilltop is the one that names one)
+  assert.ok(clearKeepOut(byId('lombard')).length > 3);
+});
+
 test('rolling back before a sharp bend resets the search window without skipping a gate', () => {
   const c = byId('south-beach'), r = c.route;
   const s = 360, gate = c.gates.filter((g) => g <= s).length;
@@ -229,9 +246,9 @@ test('park groups within 6 m of a park course (the Golden Gate Park loop, the Pa
   const api = { groups };
   const before = groups.map((g) => g.id);
   const hold = holdParkGroups(api, ggp);
-  // (the skate ring, the swing class and the run club on JFK Drive)
+  // (the skate ring, the swing class, the run club, and the walkers and riders of the car-free JFK Drive)
   const ids = (names) => placeGroups().filter((g) => names.includes(g.activity)).map((g) => g.id).sort();
-  assert.deepEqual([...hold.held].sort(), ids(['skate-ring', 'swing-class', 'run-club']), 'held: ' + hold.held.join(', '));
+  assert.deepEqual([...hold.held].sort(), ids(['skate-ring', 'swing-class', 'run-club', 'park-road']), 'held: ' + hold.held.join(', '));
   for (const id of hold.held) assert.ok(!groups.some((g) => g.id === id));
   for (const g of groups) {
     const n = ggp.route.nearest(g.x, g.z);

@@ -13,7 +13,7 @@ import {
   TUFT_STRIDE, CHUNK_M, MOWN,
 } from './turf.mjs';
 import { createBladeField, patchBladeShader, BLADE_QUALITY } from './blades.js';
-import { patchCoastalGround } from './coastal-shader.mjs';
+import { patchCoastalGround, TURF_COLOR } from './coastal-shader.mjs';
 import surfaces from './surfaces.json' with { type: 'json' };
 import turf from './turf.json' with { type: 'json' };
 
@@ -183,4 +183,10 @@ test('every shader patch point exists in the installed three.js', () => {
   assert.match(blades.fragmentShader, /directSpecular \*= 0\.0/);
   assert.match(groundShader.fragmentShader, /turfMap/);
   assert.match(groundShader.fragmentShader, /fcReliefNormal|relief \* turf/);
+});
+
+test('the Crissy Field grass stays a live green (keep list, issue 529)', () => {
+  const [fresh, dry] = [...TURF_COLOR.slice(TURF_COLOR.indexOf('vec3 leaf')).matchAll(/vec3\( ([\d.]+), ([\d.]+), ([\d.]+) \)/g)].map((m) => m.slice(1).map(Number));
+  for (const [r, g, b] of [fresh, dry]) assert.ok(g > r * 1.9 && g > b * 3, `green, not olive: ${r} ${g} ${b}`);
+  assert.doesNotMatch(TURF_COLOR.slice(TURF_COLOR.indexOf('vec3 turfColor')), /lawnOlive/, 'the photograph itself is not tinted');
 });
