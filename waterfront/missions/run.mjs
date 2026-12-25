@@ -110,8 +110,13 @@ export function createRun({ hud, street, done = () => ({}), told = () => {}, war
     if (me.phase !== 'result') told({ type: 'cancel', id: me.row.id, from: me.from, why });
     return true;
   }
+  /** The player ends it with one press. It costs nothing: one that is decided goes on to its result, and is paid. */
+  function leave() {
+    if (on?.phase === 'over') { on.left = 0; return true; }
+    return close(on?.phase === 'result' ? 'close' : 'cancel');
+  }
   return {
-    begin, step, draw, close,
+    begin, step, draw, close, leave,
     /** What "Retry" plays: { id, spot, pose (where it began), from, stage } of the mission that is on, or of the last one. */
     again: () => (on ? { id: on.row.id, spot: on.spot, pose: on.at, from: on.from, stage: on.out && !on.out.won ? on.out.stage : 0 } : last),
     on: () => on,

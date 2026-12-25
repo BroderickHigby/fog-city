@@ -22,11 +22,13 @@
 //   card.js      the HUD card (left, order 17)                       layer.js     the city map: the air, the marks
 //   page.js      the Cold chain page of the Career panel             model.js     the jar, the pallet, the signs
 //
-// A run starts at its pickup: stopped in the cab within REACH_M of the sign, Z (or the card's button, or the pad's
-// D-pad up). The waypoint goes to the drop. Stopped at the drop for DROP_HOLD_S: delivered. A run ends early, unpaid,
-// when the cargo is ruined, when the player is out of the cab for LEAVE_S, in a race or in a Playground run. While the
-// city map, a menu or photo mode is open the cargo and the clock wait. A run never starts in a race, a Playground run or
-// card, a fare (a rider on board), a shift or its result card, a menu or photo mode, or on autopilot.
+// A run starts at its pickup: stopped in the cab within REACH_M of the sign, the card's button, the key Y (Z does it too) or
+// the controller's A. The waypoint goes to the drop. Stopped at the drop for DROP_HOLD_S: delivered. A run ends unpaid when
+// the cargo is ruined, and the card says so. The player ends it at any time, with nothing said and nothing to pay: the × on
+// the card, the key X, the controller's X, another goal on the city map (or none), a race, a mission or a Playground run,
+// or LEAVE_S out of the cab. While the city map, a menu or photo mode is open the cargo and the clock wait. A run never
+// starts in a race, a Playground run or card, a fare (a rider on board), a shift or its result card, a menu or photo mode,
+// or on autopilot.
 // The end emits 'coldchain' { id, run, title, delivered, grade, cents, xp } (and points, inBand, seconds, late, temp,
 // repeat, share, why, day (the San Francisco calendar day, days since 1970), price (dough) or utilization (bricks)):
 // career/ gives the XP from it.
@@ -44,6 +46,7 @@ import { createPage } from './page.js';
 import { dashCorner, findCar, measureCar, rearDeck } from '../loops/on-car.js';
 import { createCargoModel, createSigns, createVeil } from './model.js';
 import { distanceText } from '../units.mjs';
+import { withName } from '../key-names.mjs';
 
 /** The record is written at most this often (s) while it has changes; at once after a run starts or ends. */
 const WRITE_S = 2;
@@ -207,7 +210,8 @@ export function attachColdChain(ctx) {
   }
 
   // ---------------------------------------------------------------- the run
-  let run = null, over = null, overLeft = 0, last = null, offer = null, t = 0, padWas = false;
+  // (led: the purple line leads to this run's drop, so the player who takes it away, or sets another goal, has let go of the run)
+  let run = null, over = null, overLeft = 0, last = null, offer = null, t = 0, led = false;
   const order = { line: '', at: -Infinity };
 
   function begin(id) {
@@ -222,7 +226,7 @@ export function attachColdChain(ctx) {
     ctx.claim?.('street', 'coldchain'); // (no street event in the way of a cargo that wants a smooth drive and has a clock)
     order.line = ''; order.at = -Infinity;
     over = null; overLeft = 0;
-    setWaypoint(r.drop);
+    led = setWaypoint(r.drop) && ourWaypoint(r.drop);
     cab = null; cabAt = -Infinity;
     seatCargo(g.car ?? null, true);
     layer?.touch?.();
@@ -234,8 +238,10 @@ export function attachColdChain(ctx) {
     const r = RUNS[run.id];
     const result = endRun(run, { delivered, why });
     last = result;
-    over = { result };
-    overLeft = OVER_S * TICKS_PER_S;
+    // (the card tells how a run went that was played out. One that the player let go, or left for another game, ends without a word)
+    const told = delivered || result.why === 'ruined';
+    over = told ? { result } : null;
+    overLeft = told ? OVER_S * TICKS_PER_S : 0;
     if (record.judged(result, today())) {
       record.flush();
       book();
@@ -245,7 +251,7 @@ export function attachColdChain(ctx) {
           why: result.why, day: today(), ...(result.run === 'dough' ? { price: result.price } : { utilization: result.utilization }) });
       } catch (error) { console.warn('[coldchain] event', error); }
       // (the card says it for a few seconds; a note does only while the card is not on the screen)
-      if (!ctx.hud?.shows?.(card.node, 'over')) {
+      if (told && !ctx.hud?.shows?.(card.node, 'over')) {
         note(result.run, { title: delivered ? 'Delivered: ' + result.grade + ' \u00b7 +' + money(result.cents) : result.line, priority: 1, ms: 5000 });
       }
     }
@@ -264,26 +270,30 @@ export function attachColdChain(ctx) {
     if (st.hold || run || !offer) return false;
     return Boolean(begin(offer));
   }
+  /** The player lets go of the run: the ×, the key X, the controller's X. */
+  const leave = () => Boolean(run && finish(false, 'left'));
+  /** Is the offer on the screen, and not behind another card? One press takes what the player sees. */
+  const offered = () => Boolean(offer) && ctx.hud?.onScreen?.(card.node) !== false;
   function onKey(e) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.target?.isContentEditable) return;
-    if (String(e.key).toLowerCase() !== 'z' || !offer) return;
-    if (act()) e.preventDefault();
+    const key = String(e.key).toLowerCase(), st = ctx.state?.() ?? {};
+    // (X at the wheel; with a gun out it fires, on foot too)
+    if (key === 'x') { if (run && st.driving && !st.hold && !bodyHas('gun-out')) { e.preventDefault(); leave(); } return; }
+    if (key === 'y' ? offered() && act() : key === 'z' && act()) e.preventDefault();
   }
   globalThis.addEventListener?.('keydown', onKey);
-  /** The pad's D-pad up starts the run offered (on the press, not while held). */
-  function padPressed() {
-    let down = false;
-    try { for (const p of globalThis.navigator?.getGamepads?.() ?? []) if (p?.buttons?.[12]?.pressed) { down = true; break; } } catch { down = false; }
-    const edge = down && !padWas;
-    padWas = down;
-    return edge;
+  /** The controller (loops/index.js): A takes the offer, X ends the run. (With a rider booked or on board X is theirs, as it always is.) */
+  function padCard({ a = false, x = false } = {}) {
+    const st = ctx.state?.() ?? {};
+    if (a) return offered() && act();
+    return x && Boolean(st.driving) && !st.hold && !st.fare && !st.shift && leave();
   }
 
   // ---------------------------------------------------------------- the views
-  const card = createCard({ act });
+  const card = createCard({ act, leave });
   ctx.hud?.slot?.('left', card.node, { order: 17 });
-  const page = createPage({ runs: RUNS, ids: RUN_IDS, record, touch, tone: (id) => TONE[id], tip: (id) => RUNS[id].tip, best: bestNow, go: (id) => setWaypoint(RUNS[id].pickup) });
+  const page = createPage({ runs: RUNS, ids: RUN_IDS, record, tone: (id) => TONE[id], tip: (id) => RUNS[id].tip, best: bestNow, go: (id) => setWaypoint(RUNS[id].pickup) });
 
   // the map: the marks, and in a run the tint: what each district does to the cargo at a steady speed
   const PICKUPS = PLACES.filter((p) => p.kind === 'pickup');
@@ -352,11 +362,12 @@ export function attachColdChain(ctx) {
   const env = { air: 0, sun: 0, wind: 0, speed: 0, lift: 0, accel: 0, landing: 0, hits: 0 };
 
   function stepTheRun(f, g, st, car, photo) {
-    if (st.racing) { finish(false, 'race'); return; }
-    if (st.run) { finish(false, 'run'); return; }
+    if (st.racing || st.run || st.mission) { finish(false, st.racing ? 'race' : st.run ? 'run' : 'mission'); return; }
     // (the map, a menu, the start screen and photo mode stop the cargo and the clock)
     if (st.map || st.menu || st.intro || photo || !(f.ticks > 0)) return;
     const inCab = Boolean(st.driving && car);
+    // (the player took the purple line away, or set another goal. Not a rider's: their way hides it, and at the drop it goes by itself)
+    if (led && inCab && !st.fare && !st.shift && !ourWaypoint(RUNS[run.id].drop) && Math.hypot(car.x - RUNS[run.id].drop.x, car.z - RUNS[run.id].drop.z) > WAYPOINT_M) { leave(); return; }
     if (inCab) run.out = 0;
     else { run.out += f.ticks; if (run.out > LEAVE_S * TICKS_PER_S) { finish(false, 'left'); return; } }
     const weather = g.weather ?? DEFAULT_WEATHER, kind = RUNS[run.id].cargo;
@@ -399,7 +410,7 @@ export function attachColdChain(ctx) {
         const p = RUNS[id].pickup, dx = car.x - p.x, dz = car.z - p.z;
         if (Math.abs(dx) > NEAR_M || Math.abs(dz) > NEAR_M) continue;
         const d = Math.hypot(dx, dz);
-        if (d <= NEAR_M && !record.nearShown(id)) {
+        if (d <= NEAR_M && !st.rest && !record.nearShown(id)) {
           record.showNear(id);
           note(id, { key: 'coldchain-near', title: 'Delivery: stop at the light', priority: 1, ms: 5000 });
         }
@@ -407,8 +418,6 @@ export function attachColdChain(ctx) {
       }
     }
     if (offer && over) overLeft = 0;
-    if (offer && padPressed()) act();
-    else if (!offer) padWas = false;
     // the signs and the light: the pickups out of a run, the run's drop in it, near the camera
     if (signs) {
       const c = ctx.camera?.position;
@@ -457,7 +466,7 @@ export function attachColdChain(ctx) {
       const r = RUNS[offer];
       view.state = 'offer'; view.tone = TONE[offer]; view.zone = TONE[offer];
       view.line = r.card; view.meta = 'up to ' + money(bestNow(offer));
-      view.button = touch() ? r.button : 'Z \u00b7 ' + r.button;
+      view.button = withName(r.button, 'Y', 'A');
       view.label = r.button + ', start the ' + r.title;
       card.frame(view);
     } else card.frame(null);
@@ -492,7 +501,7 @@ export function attachColdChain(ctx) {
     frame,
     /** For tests and pictures: the offer, the run, the last result, the climate here, the record, the views. */
     info: () => ({
-      runs: RUN_IDS.length, key: 'Z', offer, run: runInfo(), last, over: over && overLeft > 0 ? over.result.id : null,
+      runs: RUN_IDS.length, offer, run: runInfo(), led, last, over: over && overLeft > 0 ? over.result.id : null,
       climate: { district: cl.district, belt: cl.belt, air: round1(cl.air), sun: cl.sun, wind: cl.wind, breeze: cl.breeze },
       motion: { accel: round1(motion.smooth), peak: round1(motion.peak), hardStops: motion.hardStops, landing: round1(motion.lastLanding), hits: motion.hits },
       totals: record.totals(), owed: record.owed(), card: card.info(), model: cargo?.info() ?? null, cab: cab ? { spots: spotsCache.get(cab.model) ?? null } : null,
@@ -507,6 +516,7 @@ export function attachColdChain(ctx) {
     },
     /** End the run now (tests and pictures): delivered (as if stopped at the drop) or not. The result, or null. */
     end(delivered = false) { return run ? finish(Boolean(delivered), delivered ? null : 'left') : null; },
+    padCard,
     /** The climate at (x, z): the district, the air (°C and °F), the sun, the breeze, and where each cargo settles. */
     climate: climateAt,
     /** Set the waypoint to a run's pickup (the map and the page). */

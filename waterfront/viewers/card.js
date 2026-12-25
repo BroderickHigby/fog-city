@@ -9,6 +9,7 @@
 // A phone's line too long for its one line slides once to show its end (the end of a wrong name is often the lie:
 // "the Golden Gate Bridge, second edition"): an animation on the line itself, with no measuring (container units).
 import { addStyle, el, money } from '../loops/ui.js';
+import { withName } from '../key-names.mjs';
 
 const CSS = `
 #viewer-card{--t:#96f3d1;position:relative;display:flex;align-items:center;gap:10px;width:100%;margin:0;padding:6px 8px 7px 14px;border-radius:12px;background:rgba(15,26,29,.8);color:#f8f1df;font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.22);overflow:hidden;pointer-events:auto;box-sizing:border-box}
@@ -58,7 +59,7 @@ const clockText = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '
 /**
  * Build the card. `act()`: what the key does now (start a look, or flag the name). Returns { node, frame(view),
  * info() }. view: null (hidden), or { state: 'offer' | 'look' | 'over', place, line, short (a phone's), tone, seconds, score, flag (0..1:
- * the part of the 5 s left), cents, xp, paid, touch }.
+ * the part of the 5 s left), cents, xp, paid }.
  */
 export function createCard({ act = () => {} } = {}) {
   addStyle('viewer-card-css', CSS);
@@ -93,7 +94,7 @@ export function createCard({ act = () => {} } = {}) {
       set('short', v.place + ' \u00b7 25\u00a2', shortText);
       set('score', '', text(score));
       set('clock', '', text(clock));
-      set('btn', v.touch ? 'Look' : 'Z \u00b7 Look', text(btn));
+      set('btn', withName('Look', 'Y', 'A'), text(btn));
       set('label', 'Look through the viewer, 25 cents', (t) => btn.setAttribute('aria-label', t));
       set('bar', 0, () => { bar.style.transform = 'scaleX(0)'; });
     } else if (v.state === 'look') {
@@ -102,7 +103,7 @@ export function createCard({ act = () => {} } = {}) {
       set('short', v.short, shortText);
       set('score', v.score + ' pts \u00b7 ', text(score));
       set('clock', clockText(v.seconds), text(clock));
-      set('btn', v.touch ? 'Wrong!' : 'Z \u00b7 Wrong!', text(btn));
+      set('btn', withName('Wrong!', 'Y', 'A'), text(btn));
       set('label', 'That name is wrong', (t) => btn.setAttribute('aria-label', t));
       // (the bar in 60 steps: a write every few frames at most)
       set('bar', Math.round(v.flag * 60) / 60, (q) => { bar.style.transform = 'scaleX(' + q + ')'; });

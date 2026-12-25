@@ -54,6 +54,32 @@ export function createQuiet({ linger = LINGER_S, is = isQuiet } = {}) {
   };
 }
 
+/** After a game (a race, a fare, a mission, a challenge, a delivery ...) nothing offers itself for this long (s). */
+export const REST_S = 60;
+/**
+ * The quiet minute after a game (issue 491): whoever has just finished one, or left it, drives on without the next one
+ * coming up. Call it once a frame: `busy`: a game is on, or its result is up; `dt`: the frame's time (s); `paused`: a menu or
+ * the map covers the road (the minute waits). True while it lasts. What the player goes to on their own is there all the
+ * time: a ring, a marker, the city map.
+ */
+export function createRest({ s = REST_S } = {}) {
+  let left = 0;
+  return (busy, dt = 0, paused = false) => {
+    if (busy) { left = s; return false; }
+    if (left > 0 && !paused) left = Math.max(0, left - Math.max(0, dt));
+    return left > 0;
+  };
+}
+
+/** The car rolls from this speed on, and stands below the other one (m/s: 9 and 3 mph). */
+export const ROLL_MPS = 4, STAND_MPS = 1.4;
+/** Does the car roll? Nobody reads a second line at the wheel, so cards and notes have one then (hud.js). `speed`: m/s, or null
+ *  for a player who does not drive. */
+export function createRolling() {
+  let rolling = false;
+  return (speed) => (rolling = speed !== null && Math.abs(speed) > (rolling ? STAND_MPS : ROLL_MPS));
+}
+
 /**
  * The notes made in the quiet or the calm: add(note) keeps one, take() gives them back as one note: the most important
  * one (the newest of those: a loop can earn two ranks, and the last is where the driver stands), with one line that says

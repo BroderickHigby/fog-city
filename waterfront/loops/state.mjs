@@ -2,7 +2,7 @@
 
 /**
  * `g` is main.js's ctx.get(); `racing` the race owns the car; `run` the Playground run in progress ({ id, kind }) or null;
- * `shift` a fare shift or the daily shift is on, `daily` the daily one; `card` the Playground shows a challenge's start or result card;
+ * `shift` a fare shift or the daily shift is on, `daily` the daily one; `card` the Playground shows a challenge's result card;
  * `mission` a mission has the screen (missions/), `paid` its result card is up;
  * `map` the city map is open (it covers the whole HUD, the notes too); `quiet` the ten-minute loop has the screen
  * (quiet.mjs): nothing of the loops shows and nothing new starts; `calm` an ordinary fare or shift keeps a calm screen
@@ -26,8 +26,12 @@ export function loopState(g, { racing = false, run = null, mission = false, paid
     // (the HUD columns step aside: a Playground card has buttons where the columns are on a small window; the city map
     // covers them, and a note shown under it would run out unseen, so the notes wait until it closes)
     hold: intro || menu || Boolean(racing) || Boolean(run) || Boolean(mission) || Boolean(card) || Boolean(map) || Boolean(quiet),
+    // (over time, so loops/index.js fills them in: quiet.mjs createRest, createRolling)
+    rest: false, rolling: false,
   };
 }
+/** Is a game on, or its result up? The quiet minute after it (`rest`) begins when this is over. */
+export const gameOn = (s) => Boolean(s.racing || s.run || s.card || s.mission || s.fare || s.shift || s.quiet || s.calm);
 
 /**
  * The Playground's phase, challenge and map this frame, from its hook (globalThis.__fogPlayground), written into `out`

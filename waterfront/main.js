@@ -1781,7 +1781,7 @@ async function start() {
   function menuPad(pad) {
     if (!pad) return false;
     const edge = (i) => { const p = !!pad.buttons[i]?.pressed, was = menuPadHeld.get(i); menuPadHeld.set(i, p); return p && !was; };
-    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1);
+    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1), x = edge(2);
     const open = !$('options').hidden;
     if (start && mode !== 'intro' && mode !== 'flight') { menu(!open); menuPadLatched = true; return true; }
     if (open) {
@@ -1797,8 +1797,9 @@ async function start() {
       if (b) menu(false);
       return true;
     }
-    // (a playground card: A starts it, B closes it; the buttons stay latched so B does not get out, A does not honk)
-    if ((a || b) && mode === 'driver' && (missions()?.padCard?.({ a, b }) || globalThis.__fogPlayground?.padCard?.({ a, b }))) { menuPadLatched = true; return true; }
+    // (what is on the screen comes first: A takes an offer or plays again, B closes a result, X ends what is on. The buttons stay
+    // latched, so A does not honk, B does not get out and X books no rider)
+    if ((a || b || x) && mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.({ a, b, x }))) { menuPadLatched = true; return true; }
     if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;
     menuPadLatched = false;
     return false;

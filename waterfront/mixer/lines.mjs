@@ -42,7 +42,6 @@ export const ENDS = Object.freeze({
   escaped: ['Brain slightly picked', 'A little synergy on you'],
   caught: ['Stuck in a quick sync'],
   late: ['You took it here'],
-  left: ['Nobody noticed'],
 });
 
 /** One of `list`, picked by a number in [0, 1). */

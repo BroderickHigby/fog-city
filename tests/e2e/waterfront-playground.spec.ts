@@ -1,20 +1,21 @@
 import { expect, test, type Page } from "@playwright/test";
 import { fullDriveScreen, misplaced, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder } from "./phone-screens.ts";
 
-// The Playground's own screens (waterfront/playground): the start card, the run box with its Stop button, the result card
-// and the city map, on a computer and on a phone. (Owner, 2026-12-24: "Way too much text and stuff going on on this
-// screen. Remove whatever we don't need. Esp for a mobile game".) The page, its styles, the city's streets and the
-// Playground are the real ones; the 3D game is a stand-in (waterfront-playground.scene.js).
+// The Playground's own screens (waterfront/playground): the line that offers a challenge at its marker, the run box with its
+// Stop button, the result card and the city map, on a computer and on a phone. (Owner, 2026-12-24: "Way too much text and
+// stuff going on on this screen. Remove whatever we don't need. Esp for a mobile game". Issues 489 and 491.) The page, its
+// styles, the city's streets and the Playground are the real ones; the 3D game is a stand-in (waterfront-playground.scene.js).
 type Challenge = { id: string; kind: string; name: string; start: { x: number; z: number } };
 type W = {
   __fogPlayground: {
     list(): Challenge[]; phase(): string; openMap(): void; closeMap(): void; state(): { last: { failed?: string } | null };
     setWaypoint(at: { id: string } | { x: number; z: number }): unknown; clearWaypoint(): void; start(id: string): unknown;
     waypoint(): { id: string | null; x: number; z: number; name: string } | null; goal(): { label: string; metres: number; side: number } | null; hopping(): boolean; currentId(): string | null;
+    padCard(press: { a?: boolean; b?: boolean; x?: boolean }): boolean;
     map(): { open: boolean; size: [number, number]; project(x: number, z: number): { x: number; y: number }; look(x: number, z: number, k?: number): void };
   };
   __stand: {
-    stand(x: number, z: number): boolean; first: string; car: { x: number; z: number };
+    stand(x: number, z: number): boolean; first: string; car: { x: number; z: number; speed: number; personBumps: number };
     game: { fare: { phase: "pickup" | "drop"; tripId: number } | null; walking: { x: number; z: number } | null; racing: boolean; autopilot: { x: number; z: number } | null };
   };
 };
@@ -50,23 +51,46 @@ const seen = (page: Page, sel: string) => page.evaluate((sel) => {
 }, sel);
 const middle = (r: { left: number; top: number; width: number; height: number }) => [r.left + r.width / 2, r.top + r.height / 2] as const;
 const phase = (page: Page, want: string) => page.waitForFunction((want) => (window as unknown as W).__fogPlayground.phase() === want, want, { timeout: 60_000 });
+/** Put the car `dx` metres from the first time trial's marker, at `speed` (m/s), and give the phase a few frames later. */
+const drive = (page: Page, dx: number, speed = 0) => page.evaluate(async ({ dx, speed }) => {
+  const { __fogPlayground: pg, __stand: { first, car, stand } } = window as unknown as W, c = pg.list().find((c) => c.id === first)!;
+  stand(c.start.x + dx, c.start.z); car.speed = speed;
+  for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
+  return pg.phase();
+}, { dx, speed });
 
 for (const [shape, use] of Object.entries(SHAPES)) {
   test.describe(shape, () => {
     test.use(use);
     const phone = "hasTouch" in use, { width, height } = use.viewport;
 
-    test("a challenge: a short card, and a Stop button that a press stops", async ({ page }) => {
+    test("a challenge is one line at the edge, gone when the car drives past", async ({ page }) => {
+      const errors = await openGame(page), key = phone ? "" : " Y";
+      expect(await drive(page, 3, 16), "at 36 mph").toBe("free");
+      expect(await drive(page, 8, 8), "slowly").toBe("intro");
+      const rolls = (await seen(page, "#pg-offer"))!;
+      expect(rolls.text).toBe("Time trial Play" + key);
+      expect(await drive(page, 14, 16), "driving on").toBe("intro");
+      expect(await drive(page, 30, 16)).toBe("free");
+      expect(await seen(page, "#pg-offer")).toBeNull();
+      // (a car that stands has a driver who reads one line more; a phone held sideways has no room for it)
+      expect(await drive(page, 3)).toBe("intro");
+      const line = (await seen(page, "#pg-offer"))!, more = shape === "a phone held sideways" ? "" : " Par [\\d:]+ [\\d.]+ mi";
+      expect(line.text).toMatch(new RegExp(`^Time trial${more} Play${key}$`));
+      expect(line.left >= 0 && line.top >= 0 && line.right <= width && line.bottom <= height).toBe(true);
+      if (phone) expect(line.height).toBeGreaterThanOrEqual(44);
+      // (the player's car is under the middle of the screen: nothing stands on it, and there is no card)
+      expect(line.right < width * 0.36 || line.bottom < height * 0.45, JSON.stringify(line)).toBe(true);
+      expect(await seen(page, ".pg-card")).toBeNull();
+      expect(errors).toEqual([]);
+    });
+
+    test("one press starts a challenge and one ends it, with no card; only a run to its end has one, and that goes by itself", async ({ page }) => {
       const errors = await openGame(page);
-      await page.evaluate(() => { const w = window as unknown as W, c = w.__fogPlayground.list().find((c) => c.id === w.__stand.first)!; w.__stand.stand(c.start.x, c.start.z); });
-      await phase(page, "intro");
-      const card = (await seen(page, ".pg-card"))!;
-      expect(card.words, card.text).toBeLessThan(40);
-      expect(card.left >= 0 && card.top >= 0 && card.right <= width && card.bottom <= height).toBe(true);
-      const start = (await seen(page, ".pg-card button.go"))!;
-      expect(start.text).toBe(phone ? "Start" : "Start Y A");
-      if (phone) expect(start.height).toBeGreaterThanOrEqual(44);
-      await page.mouse.click(...middle(start));
+      expect(await drive(page, 3)).toBe("intro");
+      await page.mouse.click(...middle((await seen(page, "#pg-offer"))!));
+      await phase(page, "count");
+      expect((await seen(page, "#pg-count"))!.text).toMatch(/^[123] Race to the finish!$/);
       await phase(page, "run");
       await expect(page.locator("#pg-run")).toBeVisible();
 
@@ -81,12 +105,33 @@ for (const [shape, use] of Object.entries(SHAPES)) {
         expect(arrow.left >= box.right || arrow.top >= box.bottom, "the arrow's label is clear of the box").toBe(true);
       }
       await page.mouse.click(...middle(stop), { delay: 120 });
+      await phase(page, "free");
+      await expect(page.locator("#place")).toBeVisible(); // (back with the next frame)
+      // (the car stands at its marker still, and that offers nothing now)
+      const frames = () => page.evaluate(async () => { for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done)); return (window as unknown as W).__fogPlayground.phase(); });
+      expect(await frames()).toBe("free");
+      for (const id of ["#pg-run", ".pg-card", "#pg-offer"]) expect(await seen(page, id), id).toBeNull();
+      // The other ways out: the key X, the controller's X, and driving away.
+      const start = async () => { await page.evaluate(() => { const w = window as unknown as W; w.__fogPlayground.start(w.__stand.first); }); await phase(page, "run"); expect(await frames()).toBe("run"); };
+      await start(); await page.keyboard.press("x"); await phase(page, "free");
+      await start(); expect(await page.evaluate(() => (window as unknown as W).__fogPlayground.padCard({ x: true }))).toBe(true); await phase(page, "free");
+      await start(); await page.evaluate(() => { (window as unknown as W).__stand.car.x += 300; });
+      expect(await frames(), "a detour").toBe("run");
+      await page.evaluate(() => { (window as unknown as W).__stand.car.x += 300; });
+      expect(await frames(), "far away").toBe("free");
+      expect(await seen(page, ".pg-card")).toBeNull();
+
+      await start(); await page.evaluate(() => { (window as unknown as W).__stand.car.personBumps++; });
       await phase(page, "result");
       const end = (await seen(page, ".pg-card"))!;
-      expect(end.text).toContain("Stopped");
-      expect(end.words, end.text).toBeLessThan(16);
-      expect(await seen(page, "#pg-run")).toBeNull();
-      await expect(page.locator("#place")).toBeVisible(); // (back with the next frame)
+      expect(end.text).toBe((await page.evaluate(() => { const w = window as unknown as W; return w.__fogPlayground.list().find((c) => c.id === w.__stand.first)!.name; })) + " People first You touched someone. " + (phone ? "Retry Drive on" : "Retry Y Drive on X"));
+      expect(end.left >= 0 && end.top >= 0 && end.right <= width && end.bottom <= height).toBe(true);
+      if (!phone) expect(end.left, "beside the car").toBeGreaterThan(width * 0.55);
+      await page.waitForTimeout(5_500);
+      expect(await frames(), "it waits for a car that stands").toBe("result");
+      await page.evaluate(() => { (window as unknown as W).__stand.car.x += 20; });
+      expect(await frames(), "the car drives on").toBe("free");
+      expect(await seen(page, ".pg-card")).toBeNull();
       expect(errors).toEqual([]);
     });
 
@@ -178,7 +223,7 @@ for (const [shape, use] of Object.entries(SHAPES)) {
         expect([end.map, end.fare, end.racing], what).toEqual([false, null, false]);
         if (button === "drive") expect(end.drives, what).toEqual([goal.x, goal.z]);
         else expect(end.off, what).toBeLessThan(2);
-        if (button === "go") { expect([end.phase, end.id], what).toEqual(["count", goal.id]); await page.keyboard.press("x"); await phase(page, "result"); await page.keyboard.press("x"); }
+        if (button === "go") { expect([end.phase, end.id], what).toEqual(["count", goal.id]); await page.keyboard.press("x"); }
       }
       expect(errors).toEqual([]);
     });
@@ -236,26 +281,41 @@ test.describe("phones of every size", () => {
       }
     };
     await everyPhone("a drive", "#pg-open", PHONE_CONTROLS.replace("#navcard, ", ""));
-    const { far, photo } = await page.evaluate(() => {
-      const pg = (window as unknown as W).__fogPlayground, list = pg.list(), byName = [...list].sort((a, b) => b.name.length - a.name.length);
-      return { far: byName[0]!, photo: list.find((c) => c.kind === "photo")! };
+    const { every, photo } = await page.evaluate(() => {
+      const list = (window as unknown as W).__fogPlayground.list();
+      return { every: [...new Set(list.map((c) => c.kind))].map((kind) => list.find((c) => c.kind === kind)!), photo: list.find((c) => c.kind === "photo")! };
     });
     await page.evaluate((id) => { (window as unknown as W).__fogPlayground.setWaypoint({ id }); }, photo.id);
     await page.waitForFunction(() => (window as unknown as W).__fogPlayground.goal());
     await everyPhone("a waypoint", "#pg-open, #pg-arrow .lab", PHONE_CONTROLS.replace("#navcard, ", ""));
     await page.evaluate(() => (window as unknown as W).__fogPlayground.clearWaypoint());
-    // The start card with the longest name: it may stand over the street card, not over the thumbs' controls.
-    await page.evaluate((c) => { (window as unknown as W).__stand.stand(c.start.x, c.start.z); }, far);
-    await phase(page, "intro");
-    await everyPhone("the start card", ".pg-card", PHONE_CONTROLS.replace("#navcard, ", ""));
+    // The line at the marker, of every kind.
+    expect(every.length).toBeGreaterThan(8);
+    for (const c of every) {
+      await page.evaluate((c) => { (window as unknown as W).__stand.stand(c.start.x, c.start.z); }, c);
+      await page.waitForFunction((id) => { const pg = (window as unknown as W).__fogPlayground; return pg.phase() === "intro" && pg.currentId() === id; }, c.id);
+      await everyPhone(c.kind, "#pg-offer");
+      await page.evaluate(() => { const { stand, car } = (window as unknown as W).__stand; stand(car.x + 400, car.z); });
+      await phase(page, "free");
+    }
     await page.evaluate((id) => { (window as unknown as W).__fogPlayground.start(id); }, photo.id);
     await phase(page, "run");
     await page.addStyleTag({ content: "#pg-toast{opacity:1!important}" });
     await page.evaluate(() => { document.getElementById("pg-toast")!.textContent = "Ferry Building clock tower: 2 to go"; });
     await everyPhone("a run", "#pg-run, #pg-arrow .lab, #pg-toast");
     await expect(page.locator("#pg-count")).toBeHidden();
-    await page.evaluate(() => { const go = document.getElementById("pg-count")!; go.textContent = "GO!"; go.hidden = false; document.getElementById("pg-toast")!.hidden = true; });
+    const count = (number: string, task: string | null) => page.evaluate(({ number, task }) => {
+      const box = document.getElementById("pg-count")!, [no, what] = [...box.children] as [HTMLElement, HTMLElement];
+      no.textContent = number; what.hidden = task === null; what.textContent = task;
+      box.hidden = false; document.getElementById("pg-toast")!.hidden = true;
+    }, { number, task });
+    await count("3", "Full speed past the camera!"); // (the longest; the run box and the arrow come with GO)
+    await everyPhone("the countdown", "#pg-count, #pg-count small");
+    await count("GO!", null);
     await everyPhone("the start of a run", "#pg-run, #pg-arrow .lab, #pg-count");
+    await page.evaluate(() => { (window as unknown as W).__stand.car.personBumps++; });
+    await phase(page, "result");
+    await everyPhone("the result", ".pg-card", "#hud nav button, #touch .thumbstick");
     expect(wrong).toEqual([]);
     expect(errors).toEqual([]);
   });

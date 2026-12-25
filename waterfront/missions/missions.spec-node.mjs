@@ -120,6 +120,18 @@ test('Stop ends it at once, at any time, and it costs nothing', async () => {
   }
 });
 
+test('one press ends it at once; one that is won already goes on to its result, and is paid', async () => {
+  let m = null;
+  const s = stage({ start(hands) { m = hands; return { step() {} }; } });
+  s.run.begin(s.row); await tick(); go(s.run, 1);
+  assert.equal(s.run.leave(), true); assert.equal(s.run.live(), null, 'under its start card'); assert.equal(s.told.at(-1).type, 'cancel');
+  s.run.begin(s.row); await tick(); go(s.run, 4); s.run.leave(); assert.equal(s.run.live(), null, 'on the way'); assert.equal(s.paid.length, 0); assert.equal(s.count('result'), 0, 'and no card about it');
+  s.run.begin(s.row); await tick(); go(s.run, 4); m.finish({ cash: 50, stars: 2 }); s.run.leave(); go(s.run, 0.1);
+  assert.equal(s.run.phase(), 'result', 'the end is not waited for'); assert.deepEqual(s.paid.map((p) => p.cents), [5000]);
+  s.run.leave(); assert.equal(s.run.live(), null); assert.equal(s.told.at(-1).type, 'finish', 'closing the result takes nothing back');
+  assert.equal(s.run.leave(), false, 'nothing is on');
+});
+
 test('a car that still rolls comes to a stand before GO; the ten-minute loop\'s mission stops nothing and shows no card', async () => {
   const s = stage({ start: () => ({ step() {} }) }), fast = { ...still, speed: 30 };
   s.run.begin(s.row); await tick(); go(s.run, 4, fast); assert.equal(s.count('go'), 0, 'it waits');
@@ -196,6 +208,35 @@ test('the radio calls one out to a player who drives about, now and then, and an
   assert.equal(calls[0], STARTS.firstS); assert.ok(calls.length >= 2 && calls.length <= 4, calls.join(' ')); assert.ok(calls[1] - calls[0] >= STARTS.nextS);
   assert.ok(offered / calls.length <= STARTS.offerS + 1);
   const none = createStarts(); for (let t = 0; t < 300; t++) assert.equal(none.step(there({ x: 9000, dt: 1, pick: () => ({ ...spot, meters: 9000 }) })).call, null, 'none that is far away');
+});
+
+test('the quiet minute after a game (issue 491): nothing comes by itself, and what the player goes to is there', () => {
+  const calling = (o) => there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }), ...o }), rest = { rest: true };
+  const s = createStarts(); let calls = 0;
+  for (let t = 0; t < 200; t++) if (s.step(calling(rest)).call) calls++;
+  assert.equal(calls, 0); assert.equal(s.step(calling()).call?.id, spot.id, 'after it');
+  assert.equal(s.step(calling(rest)).offer, null, 'an offer from before does not stand over into it');
+  // (past a ring too fast: an offer only at the one that the player was on their way to)
+  const past = (goal) => { const m = createStarts(); let seen = null; for (let x = 60; x > -20; x -= 0.4) seen = m.step(there({ x, speed: 22, rest: true, goal })).offer ?? seen; return seen; };
+  assert.equal(past(null), null); assert.equal(past(spot), spot);
+  // (slowly into the ring: that is what the player came for)
+  const slow = createStarts(); let out = null; for (let x = 40; x > 0; x -= 0.5) out = slow.step(there({ x, ...rest })).start ?? out; assert.equal(out, spot);
+});
+
+test('after a race its next offer comes at once, also in the quiet minute: one, and it goes like any other', () => {
+  const at = (o) => there({ x: 500, dt: 0.5, rest: true, pick: () => ({ ...spot, meters: 500 }), ...o }), s = createStarts();
+  s.soon(1); assert.equal(s.step(at()).call, null); assert.equal(s.step(at()).call?.id, spot.id);
+  let stood = 0; for (let t = 0; t < 400; t++) { const o = s.step(at()); assert.equal(o.call, null, 'no second one'); if (o.offer) stood += 0.5; }
+  assert.ok(Math.abs(stood - STARTS.offerS) <= 1, stood + ' s');
+  // (one that is up already stays, with all of its seconds)
+  const up = createStarts(); while (!up.step(at({ rest: false })).offer); up.soon(0.5); stood = 0; while (up.step(at()).offer) stood += 0.5; assert.ok(Math.abs(stood - STARTS.offerS) <= 1, stood + ' s');
+});
+
+test('an offer that stands behind something does not run out unseen', () => {
+  const s = createStarts(), at = (o) => there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }), ...o });
+  while (!s.step(at()).offer);
+  for (let t = 0; t < 60; t++) assert.ok(s.step(at({ seen: false })).offer, 'behind a note');
+  let stood = 0; while (s.step(at()).offer) stood++; assert.ok(stood >= STARTS.offerS - 2, stood + ' s');
 });
 
 // ---------------------------------------------------------------- which one

@@ -21,11 +21,10 @@
 //   street-events/   things that happen in the street right ahead of the player, one every 30 to 60 seconds: seen, not read
 //   hud-notes/       the one queue all of them speak through
 //
-// Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections? } or null.
+// Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections?, padCard?({ a, b, x }) } or null.
 //   ctx   = what main.js hands this file (below), plus:
-//             notes.note({...})     a short card on the HUD (hud-notes/)
-//             notes.mayIntroduce()  may a first-time explainer go out now (a note with `intro: true`)? They come in calm
-//                                   moments, minutes apart: when false, ask again later and mark nothing as told
+//             notes.note({...})     a short card on the HUD (hud-notes/): news in a few words, never how something works (that
+//                                   stands on the module's Career page)
 //             emit(type, detail), on(fn, types?)   the game's events (game-events.mjs)
 //             state()               the state of the last frame (below)
 //             hud.slot(name, node, { order })      a place on the driving HUD: 'left', 'right' or 'chips' (hud.js)
@@ -50,6 +49,7 @@
 //             driving   at the wheel of a car (free roam, a fare or a run), not on foot, not flying
 //             racing    a race owns the car (grid, countdown, running)
 //             run       the Playground run in progress: { id, kind } or null
+//             card      a Playground challenge says how it went
 //             mission   a mission has the screen (missions/): hold, and neither free nor roam. `paid`: its result card is up
 //             fare      'pickup' (on the way to a rider) or 'drop' (a rider on board), else null
 //             shift     a fare shift or the daily shift is on (their own combo scores the driving)
@@ -60,8 +60,13 @@
 //             calm      an ordinary fare or shift keeps a calm screen (quiet.mjs isCalm): the modules go on, but the HUD
 //                       shows only a slot child marked data-calm="now" (what the rider says, while they say it) and the
 //                       notes wait for one short note after the fare. Say nothing now that is stale by then
+//             rest      the quiet minute after a game (a race, a fare, a mission, a challenge, a delivery ...): nothing may
+//                       offer itself or start by itself. What the player goes to on their own is there (quiet.mjs createRest)
+//             rolling   at the wheel, and the car rolls: cards and notes have one line (quiet.mjs createRolling)
 //             onFoot, menu, intro, hold (true: nothing new on the HUD now: also while the map is open, and in the quiet) }
 //   info()     for tests and pictures; summary() rows for the Career panel: [{ id, label, value, of?, detail? }]
+//   padCard    new presses on the controller: A takes the module's offer that is on the screen (hud.onScreen), X ends what the
+//              player took up. True when it was the module's (main.js menuPad: the game does nothing else with it then)
 //   sections   the module's own pages in the Career panel: [{ id, title, order?, badge?(), render(host) }].
 //              render(host) fills the empty host element each time the page is shown and may return a function
 //              that is called when the page is left (stop timers there). badge() is a short text beside the
@@ -80,9 +85,9 @@
 //   act: { place(pose), travel(x, z), letGo({ loop }), shot(camera), door(), riderReady(id) } } (street-events/ and missions/ only)
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
-import { attachNotes, mayIntroduce, note, notes } from '../hud-notes/index.js';
-import { loopState, readPlayground } from './state.mjs';
-import { createHeldNotes, createQuiet, isCalm, runsNow } from './quiet.mjs';
+import { attachNotes, note, notes } from '../hud-notes/index.js';
+import { gameOn, loopState, readPlayground } from './state.mjs';
+import { createHeldNotes, createQuiet, createRest, createRolling, isCalm, runsNow } from './quiet.mjs';
 import { createHud } from './hud.js';
 import { addStyle, PANEL_BLOCKS_CSS } from './ui.js';
 import { attachCareer } from '../career/index.js';
@@ -125,8 +130,6 @@ const MODULES = Object.freeze([
 /** A module is switched off after this many frames that threw. */
 const MAX_FAULTS = 3;
 const RUN_PHASES = new Set(['count', 'run']);
-/** The Playground's phases with a card on screen (a challenge's start card, its result card). */
-const CARD_PHASES = new Set(['intro', 'result']);
 
 /** No obstacles (shared: never written). */
 const NONE = Object.freeze([]);
@@ -158,11 +161,11 @@ export function attachLoops(main) {
   };
   // (a fare shift or the daily shift is on: their own combo scores the driving)
   const shiftOn = () => { const c = document.body.classList; return c.contains('sticky-shift') || c.contains('daily-on'); };
-  const quiet = createQuiet(), calm = createQuiet({ is: isCalm });
+  const quiet = createQuiet(), calm = createQuiet({ is: isCalm }), rest = createRest(), rolling = createRolling();
   const look = (g, dt = 0) => {
     readPlayground(playground(), pg);
     const classes = document.body.classList, missions = globalThis.__fogMissions;
-    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), daily: classes.contains('daily-on'), card: CARD_PHASES.has(pg.phase), map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
+    return loopState(g, { mission: Boolean(missions?.live?.()), paid: missions?.phase?.() === 'result', racing: Boolean(race?.locked?.()), run: runNow(), shift: shiftOn(), daily: classes.contains('daily-on'), card: pg.phase === 'result', map: pg.map, quiet: quiet(classes, dt), calm: calm(classes, dt) });
   };
   let state = look(get());
   // (in the quiet and in the calm a module's note waits here, and the wait ends in one note: quiet.mjs)
@@ -190,13 +193,13 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, mayIntroduce }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen }, panel,
     claim, release, claimed };
 
   attachNotes({
-    // (and while Dax's or Bay FM's caption covers the column the notes are in, or on a phone held sideways the cable car
-    // at the grip or a coin viewer's look fills it; and while the race says how it ended: one note at a time)
-    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || Boolean(document.getElementById('sticky-finish-note')) || Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.coveredByCaption() || hud.cardsHoldNotes(),
+    // (one thing at a time: a note waits while somebody talks, while a card has the player's hands, and while the race or a
+    // rider says how it went)
+    busy: () => state.hold || state.calm || document.body.classList.contains('album-photo') || Boolean(document.getElementById('sticky-finish-note')) || Boolean(document.getElementById('lively-rating')?.classList.contains('on')) || hud.notesCovered(),
     covered: hud.notesCovered,
     place: (layer) => { layer.dataset.hold = 'keep'; hud.slot('left', layer, { order: 100 }); },
   });
@@ -208,6 +211,10 @@ export function attachLoops(main) {
     });
   } catch (error) { console.warn('[loops] playground bridge', error); }
 
+  // (a challenge at its marker offers itself in the same column: playground/index.js)
+  const atMarker = document.getElementById('pg-offer');
+  if (atMarker) hud.slot('left', atMarker, { order: 18 });
+
   for (const [id, attach] of MODULES) {
     try {
       const m = attach(ctx);
@@ -218,7 +225,7 @@ export function attachLoops(main) {
   // The first frames' costs (ms, each module's), kept to find the long frames of the start (startCost()).
   const start = new Float32Array(START_FRAMES * mods.length);
   let startN = 0;
-  let last = performance.now(), lastTick = get().simTick ?? 0, t = 0;
+  let last = performance.now(), lastTick = get().simTick ?? 0, t = 0, raced = false;
   function frame(ms) {
     const dt = Math.min(0.1, Math.max(0, (ms - last) / 1000));
     last = ms; t += dt;
@@ -228,8 +235,14 @@ export function attachLoops(main) {
     const ticks = Math.max(0, Math.min(600, tick - lastTick));
     lastTick = tick;
     state = look(g, dt);
+    // (the quiet minute runs on the game's own time: a paused or stepped game does not run it)
+    state.rest = rest(gameOn(state) || hud.playing(), ticks / 60, state.menu || state.map);
+    state.rolling = rolling(state.driving ? g.car.speed ?? 0 : null);
     hud.update(state);
     if (held.size() && !state.quiet && !state.calm) note(held.take());
+    // (a race takes the screen: the note that is up goes with the street, it would stand on the dark screen before the grid)
+    if (state.racing && !raced) notes.dismiss();
+    raced = state.racing;
     const f = { dt, ticks, t, g, state };
     const row = startN < START_FRAMES ? startN++ * mods.length : -1;
     let firstMs = 0, firsts = 0;
@@ -263,6 +276,12 @@ export function attachLoops(main) {
 
   const api = Object.freeze({
     state: () => ({ ...state }),
+    /** Is it the quiet minute after a game (state.rest)? For the parts of the game that are no module (playground/). */
+    resting: () => state.rest,
+    /** Does the player see this card of the left column at this moment? */
+    onScreen: hud.onScreen,
+    /** main.js's menu pad: new presses of A, B and X. True when a module took them. */
+    padCard: (press) => mods.some(({ m, off }) => !off && m.padCard?.(press) === true),
     modules: () => mods.map((x) => x.id),
     module: (id) => mods.find((x) => x.id === id)?.m ?? null,
     /** Every module's summary rows, for the Career panel: [{ module, id, label, value, of?, detail? }]. */

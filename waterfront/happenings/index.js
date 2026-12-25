@@ -31,8 +31,6 @@ const WRITE_S = 2, IDLE_WRITE_S = 30;
 const BUILD_EDGES = 250, BUILD_MS = 0.6;
 /** The last places a new happening keeps away from. */
 const RECENT = 3;
-/** A new happening's card tells its story this long (sim ticks, 6.5 s) before it says what to do. */
-const STORY_TICKS = 390;
 
 function newSeed() {
   try { return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] || 1; }
@@ -119,7 +117,7 @@ export function attachHappenings(ctx) {
   // ---------------------------------------------------------------- telling the game
   const note = (n) => { try { ctx.notes?.note?.({ kind: 'happening', label: 'Happening', ...n }); } catch { /* the notes are optional */ } };
   /** Told once: on the card for a few seconds, or in a note while the card can not show. (What only a player who took the
-   *  happening up wants to know, tell() leaves out unless the card is `up`.) */
+   *  happening up wants to know, tell() leaves out for the others.) */
   function news(onCard, n, cls = 'news') {
     if (ctx.hud?.shows?.(card.node, cls)) card.news(onCard); else note(n);
   }
@@ -132,8 +130,8 @@ export function attachHappenings(ctx) {
         recent.push({ x: h.x, z: h.z });
         if (recent.length > RECENT) recent.shift();
         photoBase = undefined; photoCam = null;
+        // (its name and what it pays, as an offer: no story and no note. The city map and the Happenings page say more)
         offer.make(); up = true;
-        news({ line: h.story, ticks: STORY_TICKS }, { title: h.title, line: h.line, tone: k.toneName, glyph: k.glyph, key: 'happening', priority: 1, ms: 6500 });
       } else if (s.type === 'done') {
         book();
         try { ctx.emit?.('happening', { id: h.id, kind: h.kind, title: h.title, cents: h.cents, xp: h.xp }); } catch { /* listeners never break the game */ }
@@ -141,8 +139,10 @@ export function attachHappenings(ctx) {
         news(null, { title: 'Made it: +' + money(h.cents), line: h.title + ' · ' + h.xp + ' XP', tone: 'mint', glyph: '✓', key: 'happening', priority: 1 }, 'over');
         if (waypointAt(h.target)) try { pg()?.clearWaypoint?.(); } catch { /* the waypoint is the Playground's */ }
       } else if (s.type === 'miss') {
-        const why = (s.why === 'fare' ? 'The ride fell through.' : 'The clock ran out.') + ' Another comes soon.';
-        if (up) news({ line: why, ticks: STORY_TICKS }, { title: 'Missed: ' + h.title, line: why, tone: 'coral', glyph: '·', key: 'happening', priority: 1, moment: true }, 'over');
+        // (whoever let it go by hears nothing of it)
+        const why = s.why === 'fare' ? 'The ride fell through.' : 'The clock ran out.';
+        up = offer.mine() || waypointAt(h.target) || Boolean(h.pass || h.aboard);
+        if (up) news({ line: why, ticks: 300 }, { title: 'Missed: ' + h.title, line: why, tone: 'coral', glyph: '·', key: 'happening', priority: 1, moment: true }, 'over');
         if (waypointAt(h.target)) try { pg()?.clearWaypoint?.(); } catch { /* the waypoint is the Playground's */ }
       } else if (s.type === 'stop') {
         offer.make();
@@ -230,7 +230,7 @@ export function attachHappenings(ctx) {
     view.paused = Boolean(h && h.state === 'live' && (h.kind === 'rush' ? Boolean(h.aboard) || !look.rushClock : !look.clock));
     view.seen = h && ctx.hud?.onScreen?.(card.node) ? f.ticks : 0;
     if (h?.state === 'live') up = offer.shows(awayOf(h, look.car), AREAS.has(h.kind), f.ticks, view.seen) || Boolean(h.pass) || Boolean(h.aboard);
-    else if (h?.state === 'done') up = true; // (a missed one says so only when the card was up: the player let it go)
+    else if (h?.state === 'done') up = true; // (a missed one says so only to a player who took it: tell())
     view.up = up; view.mine = offer.mine(); view.near = offer.near(); view.car = look.car;
     card.frame(h, view);
     // (while its card is up or the player follows it, no big street event: one thing at a time)

@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { prepareStreetDetail, prepareWorld } from '../world.mjs';
 import { makeIntersections } from '../intersections.mjs';
 import { makeRoute } from '../route.mjs';
+import { roadGround } from '../crossings/streets.mjs';
 import { createTraffic, streetExits, ACTIVE_RANGE, RESPAWN_HIDDEN } from '../traffic.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
@@ -76,6 +77,25 @@ test('left far behind it waits; it is not taken off its path and does not come b
   const there = { ...v.state };
   run(traffic, 25, () => far);
   assert.ok(lost(v.state, there) < 1 && v.lent && !v.gone);
+});
+
+test('a lent car that jumps over a car in its way comes down behind it: nothing holds it in the air', () => {
+  // (2026-12-25: the rule that keeps two cars out of each other did not look at their height, and the rocket wagon hung over the first car it jumped)
+  const traffic = make(), { v, at } = lent(traffic, 300), other = traffic.vehicles.find((o) => o !== v && o.active && o.model.heightM < 1.8);
+  assert.ok(v && other);
+  other.path = path;
+  const p = path.at(360, path.nearest(v.state.x, v.state.z).d);
+  Object.assign(other.state, { x: p.x, z: p.z, y: roadGround(world, p.x, p.z), heading: p.heading, speed: 0 });
+  other.lent = { ...v.lent, drive: () => {} }; // (it stands there)
+  let jumped = false, over = 0;
+  run(traffic, 14, at, () => {
+    const c = v.state, gap = 360 - path.nearest(c.x, c.z).s;
+    if (!jumped && gap < 13) { c.vy = 9; c.speed = 18; jumped = true; }
+    if (jumped && c.grounded === false) { c.speed = 18; over++; }
+  });
+  assert.ok(jumped && over > 20, 'it was in the air');
+  assert.ok(v.state.grounded !== false, 'it is down again');
+  assert.ok(path.nearest(v.state.x, v.state.z).s > 366, 'behind the car that stands there');
 });
 
 test('given back it obeys the signs again, in its own time, and lives on as everyday traffic', () => {

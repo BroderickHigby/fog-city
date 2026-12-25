@@ -16,14 +16,14 @@ const standIn = `
   const [roads, districts, boundary] = await Promise.all(['roads', 'districts', 'boundary'].map((name) => fetch('/tiles/sf/' + name + '.json').then((r) => r.json())));
   const car = { x: -2890, y: 4, z: -1790, heading: 4.5, speed: 0, steer: 0, hits: 0, lateral: 0, yawRate: 0, vy: 0, grounded: true, airTicks: 0, grip: 1, pitch: 0, roll: 0, sinceContact: 600, impactSpeed: 0, landingSpeed: 0, personBumps: 0, nearMisses: 0 };
   const game = { mode: 'driver', car, walking: null, riding: null, vehicle: 'taxi', fare: null, cameraMode: 'chase', autopilot: false, vehicles: [], weather: 'clear', simTick: 0 };
-  let wallet = { cents: 0, rides: 0, recent: {} };
+  let wallet = { cents: 0, rides: 0, recent: {} }, raceOn = false;
   const meter = {
     read: () => ({ ...wallet, available: true }),
     async adjust(id, cents) { if (!Object.hasOwn(wallet.recent, id)) wallet = { ...wallet, cents: wallet.cents + cents, recent: { ...wallet.recent, [id]: cents } }; },
   };
   attachLoops({
     $, scene: { add() {}, remove() {}, children: [] }, camera: { position: { x: car.x, y: 8, z: car.z + 12 } }, renderer: null,
-    roads, world: null, ground: () => 0, race: { locked: () => false, racing: () => false, paused: () => false }, meter,
+    roads, world: null, ground: () => 0, race: { locked: () => raceOn, racing: () => raceOn, paused: () => false }, meter,
     params: new URLSearchParams(location.search), storage: localStorage, menu(open) { $('options').hidden = !open; },
     touchScreen: matchMedia('(pointer: coarse)'), geography: { world: null, roads, districts, boundary }, audio: () => null,
     get: () => ({ ...game, menuOpen: !$('options').hidden }), act: { place: () => true, travel: () => true }, peopleNear: () => [],
@@ -31,7 +31,7 @@ const standIn = `
   // (the sim's clock: a tick a frame, and as many more as a test asks for)
   const clock = () => { game.simTick++; requestAnimationFrame(clock); };
   requestAnimationFrame(clock);
-  window.__stand = { game, emit: emitGameEvent, tick: (n) => { game.simTick += n; } };
+  window.__stand = { game, emit: emitGameEvent, tick: (n) => { game.simTick += n; }, race: (on) => { raceOn = on; } };
 `;
 
 const SHAPES = {
@@ -80,6 +80,12 @@ async function openLoops(page: Page) {
 const handsOn = (page: Page) => ({
   card: (id: string) => page.evaluate(async (id) => { const w = window as any; await w.__frames(3); return w.__cards().find((c: { id: string }) => c.id === id) ?? null; }, id),
   notes: (): Promise<string[]> => page.evaluate(() => (window as any).__notes()),
+  /** The card once it shows, or null when it does not within a minute and a quarter of the game's time. */
+  shows: (id: string) => page.evaluate(async (id) => {
+    const w = window as any, up = () => w.__cards().find((c: { id: string }) => c.id === id) ?? null;
+    for (let k = 0; k < 11 && !up(); k++) { w.__stand.tick(420); await w.__frames(3); }
+    return up();
+  }, id),
   /** (the loops take at most ten seconds of the game's time a frame) */
   tick: (n: number) => page.evaluate(async (n) => { const w = window as any; for (; n > 0; n -= 420) { w.__stand.tick(Math.min(n, 420)); await w.__frames(3); } }, n),
   /** (and three frames, so that what it did is on the screen: a card's time counts only there) */
@@ -93,27 +99,28 @@ for (const [shape, use] of Object.entries(SHAPES)) {
 
     test("one card of the loops shows at a time, in the order of the list", async ({ page }) => {
       const errors = await openLoops(page);
-      const got = await page.evaluate(async (strip) => {
+      const got = await page.evaluate(async () => {
         const w = window as any, { CARDS } = await import("/waterfront/loops/front.mjs" as string);
-        type Card = { id: string; with?: string; strip?: boolean };
+        type Card = { id: string; with?: string; on?: boolean };
         const nodes = [...document.querySelectorAll<HTMLElement>("#loops-hud .loops-col > *")].filter((n) => !["hud-notes", "flow-chain"].includes(n.id));
-        // (no cable car here, so no card of its grip)
-        const want = (CARDS as Card[]).filter((c) => (strip || !c.strip) && document.getElementById(c.id));
-        for (const n of nodes) { n.hidden = false; if (!n.textContent?.trim()) n.append("x"); for (const c of want) if (c.id === n.id && c.with) n.classList.add(c.with); }
-        await w.__frames(3);
+        // (no cable car here, so no card of its grip, and no challenge markers)
+        const want = (CARDS as Card[]).filter((c) => document.getElementById(c.id)), lastGame = want.map((c) => Boolean(c.on)).lastIndexOf(true);
+        for (const n of nodes) { n.hidden = true; if (!n.textContent?.trim()) n.append("x"); }
         const order: string[] = [];
-        for (let i = 0; i <= want.length; i++) {
-          const up = w.__cards().map((c: { id: string }) => c.id).filter((id: string) => strip || id !== "gigs-tracker");
-          if (!up.length) break;
-          order.push(up.join("+"));
-          const n = document.getElementById(up[0])!, c = want.find((k) => k.id === n.id && (!k.with || n.classList.contains(k.with)));
-          if (!c) break;
-          if (c.with) n.classList.remove(c.with);
-          if (!want.some((k) => k !== c && k.id === c.id && (!k.with || n.classList.contains(k.with)))) n.hidden = true;
+        for (let i = 0; i < want.length; i++) {
+          // (all that are left have something to say: one at a time shows, and then it goes)
+          for (const c of want.slice(i)) { const n = document.getElementById(c.id)!; n.hidden = false; if (c.with) n.classList.add(c.with); }
           await w.__frames(3);
+          order.push(w.__cards().map((c: { id: string }) => c.id).join("+"));
+          const c = want[i], n = document.getElementById(c.id)!;
+          if (c.with) n.classList.remove(c.with);
+          if (!want.slice(i + 1).some((k) => k.id === c.id)) n.hidden = true;
+          await w.__frames(3);
+          // (the last thing that the player took up is over: a quiet minute, in which nothing of the city offers itself)
+          if (i === lastGame) for (let k = 0; k < 9; k++) { w.__stand.tick(420); await w.__frames(3); }
         }
         return { order, want: want.map((c) => c.id) };
-      }, shape === "a phone held sideways");
+      });
       expect(got.want.length).toBeGreaterThan(12);
       expect(got.order).toEqual(got.want);
       expect(errors).toEqual([]);
@@ -130,6 +137,9 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       await page.evaluate(async () => { document.getElementById("options")!.hidden = false; await (window as any).__frames(3); });
       expect(await paintedOver(page, "#options")).toEqual([]);
       await expect(page.locator("#hud-notes")).toContainText("Relic found");
+      // (a race takes the screen: nothing of the street stands on the dark screen before the grid)
+      await page.evaluate(async () => { const w = window as any; document.getElementById("options")!.hidden = true; w.__stand.race(true); await w.__frames(3); });
+      await expect(page.locator("#hud-notes")).not.toContainText("Relic found");
       expect(errors).toEqual([]);
     });
 
@@ -171,12 +181,6 @@ for (const [shape, use] of Object.entries(SHAPES)) {
           w.__fogPlayground = { setWaypoint: (p: { x: number; z: number }) => (w.__way = { x: p.x, z: p.z }), waypoint: () => w.__way, clearWaypoint: () => { w.__way = null; } };
         });
         const clearWay = () => page.evaluate(() => { (window as any).__way = null; });
-        if (module === "lostfound") { // (not the first one of all: that one has a note, which says what to do)
-          await call(module, "leave", "vibe-ring");
-          await call(module, "keep");
-          await tick(420);
-          await notes();
-        }
         await call(module, start[0], start[1]);
         await notes();
         const info = await call(module, "info"), place = info.live ?? info.carried;
@@ -214,11 +218,9 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       });
     }
 
-    // (sideways a result has the only place and the notes wait for it: front.spec-node.mjs)
-    if (shape === "a phone held sideways") return;
     test("each thing is told once: on its card, or in a note while the card cannot show", async ({ page }) => {
       const errors = await openLoops(page), phone = shape !== "a computer";
-      const { card, notes, tick, call, carTo } = handsOn(page);
+      const { card, shows, notes, tick, call, carTo } = handsOn(page);
 
       await test.step("a happening", async () => {
         const h = await call("happenings", "startNow", "driveby");
@@ -248,14 +250,17 @@ for (const [shape, use] of Object.entries(SHAPES)) {
       await test.step("a lost item", async () => {
         await notes();
         await call("lostfound", "leave", "vibe-ring");
-        expect((await notes()).filter((n) => n.includes("Smart ring")), "the first one: what to do with it").toHaveLength(1);
+        expect(await card("lost-line"), "a minute's rest after the slow zone").toBeNull();
+        let c = await shows("lost-line");
+        expect(c.text).toContain("Left behind: Smart ring");
         await call("lostfound", "keep");
-        let c = await card("lost-line");
+        c = await card("lost-line");
         expect(c.text).toContain("on your shelf");
-        expect((await notes()).filter((n) => n.includes("Smart ring"))).toEqual([]);
+        expect((await notes()).filter((n) => n.includes("Smart ring")), "in no note, the first time either").toEqual([]);
         await tick(420);
         await call("lostfound", "leave", "napkin-deck");
-        c = await card("lost-line");
+        expect(await card("lost-line"), "a minute's rest after that one").toBeNull();
+        c = await shows("lost-line");
         expect(c.text).toContain("Left behind: Napkin pitch deck");
         expect(c.cut).toEqual([]);
         expect((await notes()).filter((n) => n.includes("Napkin"))).toEqual([]);
@@ -361,16 +366,21 @@ test.describe("phones of every size", () => {
           const orders = new Set<string>([r.go, bumpLine("landing", 12.4), "To the car: 60 s", ...CEO_CALLS.map((call: string) => `CEO: “${call}”`), ...EVENTS[r.id].flat().map(([words, heat]: [string, number]) => eventLine(r.id, words, heat))]);
           for (let t = 15; t < 105; t++) for (const rate of [-20, 0, 20]) for (const speed of [0, 25]) orders.add(orderLine(r.id, t, rate, speed));
           const ends = [100, 80, 60, 0].map((share) => { const s = startRun(r.id); s.ticks = 6000; s.good = 60 * share; s.utilSum = 600000; return endRun(s, { delivered: true }); });
-          for (const why of ["ruined", "left", "race", "run"]) ends.push(endRun(startRun(r.id), { why }));
+          ends.push(endRun(startRun(r.id), { why: "ruined" })); // (the only end without pay that has a last word)
           const views = [{ state: "offer", line: r.card, meta: "up to $90", button: r.button },
             ...[...orders].map((line) => ({ state: "run", temp: "221°F", arrow: "▲▲", line, clock: "+9:59", late: true, scale: { key: r.id, stops: [[0, 1, "#96f3d1"]] }, needle: .5 })),
             ...ends.map((e) => ({ state: "over", temp: e.grade ?? "–", line: e.line, clock: e.cents ? "+$90" : "No pay" }))];
           for (const view of views) { crate.frame({ tone: "#fff", label: "", meta: "", ...view }); strip(crate.node, view.line); }
         }
-        const night = { touch: true, key: "Z", left: 93, cornersLeft: 3, pitch: null, line: "", cents: 0, paid: false };
+        const night = { touch: true, left: 93, cornersLeft: 3, pitch: null, line: "", cents: 0, paid: false };
         for (const view of [{ state: "offer" }, { state: "far" }, ...["unseen", "looking", "spotted"].map((status) => ({ state: "run", status })), { state: "run", status: "cornered", pitch: { line: PITCHES[0], share: .4 } },
           ...(Object.values(ENDS).flat() as string[]).map((line) => ({ state: "over", line, cents: 8000, paid: true }))]) { party.frame({ ...night, ...view }); strip(party.node, party.info().line); }
         party.dispose();
+        // a mission's offer, with a name and a goal as long as a mission may have them (missions/table.mjs LIMITS)
+        const [missions, { MISSIONS, LIMITS }] = await Promise.all(["missions/hud.js", "missions/table.mjs"].map(load)), play = missions.createHud({ act: {} });
+        const long = (words: string, most: number) => { while (words.length > most) words = words.slice(0, words.lastIndexOf(" ")); return words; };
+        for (const row of [...MISSIONS, { ...MISSIONS[0], name: long("Skateboard down the hill", LIMITS.name), goal: long("Take the gold to the old pier now", LIMITS.goal) }]) { play.offer({ row, text: row.goal }); strip(play.nodes.offer, row.goal); }
+        for (const node of [play.nodes.layer, play.nodes.card, play.nodes.sheet]) node.remove();
         const note = document.createElement("div"), noteLayer = document.getElementById("hud-notes")!;
         noteLayer.id = ""; note.id = "hud-notes"; note.innerHTML = '<div class="note"><i class="glyph">R</i><div><small></small><b></b><span>It still works.</span></div></div>';
         for (const { name } of RELICS) { note.querySelector("small")!.textContent = "Relic · 12 of 50 · +$250"; note.querySelector("b")!.textContent = name; look(note); }
@@ -390,7 +400,7 @@ test.describe("phones of every size", () => {
       const load = (file: string) => import("/waterfront/" + file as string);
       const [{ createCard }, { PITCHES }] = await Promise.all(["mixer/card.js", "mixer/lines.mjs"].map(load));
       const line = PITCHES.reduce((a: string, b: string) => (b.length > a.length ? b : a));
-      createCard().frame({ state: "run", touch: true, key: "Z", left: 88, status: "cornered", cornersLeft: 2, pitch: { line, share: .4 }, line: "", cents: 0, paid: false });
+      createCard().frame({ state: "run", touch: true, left: 88, status: "cornered", cornersLeft: 2, pitch: { line, share: .4 }, line: "", cents: 0, paid: false });
     });
     for (const screen of PHONE_SCREENS) {
       await hold(screen);

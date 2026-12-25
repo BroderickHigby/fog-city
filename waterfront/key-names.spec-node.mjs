@@ -3,12 +3,49 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { withKey } from './key-names.mjs';
+import { deviceInHand, inHand, nameOf, padNames, usedKeys, withKey, withName } from './key-names.mjs';
 
 test('a label names its key at a keyboard, never on a touch screen', () => {
   assert.equal(withKey('Sound on', '0', false), 'Sound on · 0');
   assert.equal(withKey('Sound on', '0', true), 'Sound on');
   assert.equal(withKey('Sound on', '0'), 'Sound on · 0'); // (no screen here: a keyboard)
+});
+
+const pad = (pressed = -1, x = 0) => ({ connected: true, axes: [x, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === pressed, value: 0 })) });
+const holding = (p) => ({ navigator: { getGamepads: () => [p] } });
+
+test('the game names what the player used last: the controller or the keys (issue 561)', () => {
+  const later = performance.now() + 1000;
+  assert.equal(deviceInHand({}, later), 'keys');
+  assert.equal(deviceInHand(holding(pad()), later), 'pad', 'a page starts with the controller that is plugged in');
+  usedKeys(later + 100);
+  assert.equal(deviceInHand(holding(pad()), later + 200), 'keys', 'a key was pressed');
+  assert.equal(deviceInHand(holding(pad(-1, 0.1)), later + 300), 'keys', 'a stick that rests a little off its middle says nothing');
+  assert.equal(deviceInHand(holding(pad(2)), later + 400), 'pad', 'and a button');
+  assert.equal(deviceInHand({}, later + 500), 'keys', 'the controller is unplugged');
+});
+
+test('with a controller each prompt names its button, or none', () => {
+  assert.equal(withKey('Find a fare', 'E', false, true), 'Find a fare · X');
+  assert.equal(withKey('Get out', 'F', false, true), 'Get out · B');
+  assert.equal(withKey('Sound on', '0', false, true), 'Sound on', 'no button does that');
+  assert.equal(withKey('Get out', 'F', true, true), 'Get out');
+  assert.equal(inHand('F · Get in', true), 'B · Get in');
+  assert.equal(inHand('F · Get in', false), 'F · Get in');
+  assert.equal(inHand('C · First-person view', true), 'First-person view');
+  assert.equal(inHand('Space · Jump on   G · Grab', true), 'Y · Jump on   LB · Grab');
+  padNames({ Space: 'A' });
+  assert.equal(inHand('Space · Jump on', true), 'A · Jump on');
+});
+
+test('a thing with a button of its own says that one on a controller', () => {
+  assert.equal(withName('Go', 'Y', 'A', 'keys'), 'Go · Y');
+  assert.equal(withName('Go', 'Y', 'A', 'pad'), 'Go · A');
+  assert.equal(withName('Go', 'Y', 'A', 'touch'), 'Go');
+  assert.equal(nameOf('X', 'X', 'touch'), '');
+  assert.equal(nameOf('E', undefined, 'pad'), 'X', 'the button that goes with the key everywhere else');
+  assert.equal(nameOf('E', null, 'pad'), '', 'no button does that here');
+  assert.equal(withName('Go', 'Y', 'A'), 'Go · Y'); // (no screen here: a keyboard)
 });
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));

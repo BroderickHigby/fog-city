@@ -1068,10 +1068,12 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       // (owner's picture, Great Hwy, 2026-12-24: two cars inside each other). One that pushes on out of a deadlock may, but
       // close to the player only as the last way out.
       if (!v.hitTime && !(v.push > 0 && (v.stuck > PUSH_THROUGH_SECONDS || Math.hypot(c.x - player.x, c.z - player.z) > PUSH_THROUGH_M))) {
+        // (one that jumps over the other is not held in the air above it)
         const o = vehicles.find((other) => other !== v && other.active && !other.taken
+          && !(v.state.grounded === false && v.state.y > other.state.y + (other.model.heightM ?? 1.6) - 0.2)
           && bodyOverlap(v.state, v.model, other.state, other.model) > bodyOverlap(c, v.model, other.state, other.model) + 1e-6);
         if (o) {
-          v.state = { ...c, speed: 0, lateral: 0, yawRate: 0 };
+          v.state = { ...c, y: v.state.y, vy: v.state.vy, grounded: v.state.grounded, speed: 0, lateral: 0, yawRate: 0 }; // (it still falls)
           v.giving = v.braking = true;
           v.blocker = o;
           if (queued(v)) wait ??= 'queue';

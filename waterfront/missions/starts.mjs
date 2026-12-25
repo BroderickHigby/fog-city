@@ -5,6 +5,9 @@
 //   they come to a ring, it does not come to them. Whoever drives through one too fast, or stops just past it, gets it as an offer.
 //   The call: a player who drives about freely hears of one nearby: the first after 20 seconds, then one now and then. It stands on the
 //   screen as an offer for a few seconds and goes by itself. Whoever drives on has missed nothing.
+//   The quiet minute after a game (issue 491, loops/quiet.mjs createRest): no call and no offer comes by itself. What the player goes
+//   to is there (`goal`: the ring that their own point on the map stands at), and so is the one offer that the game before it asked
+//   for: after a race it comes at once, soon().
 export const STARTS = Object.freeze({
   /** In the ring: so near its middle (m), in a car and on foot, no faster than this (m/s: 20 mph), for so long (s). */
   carM: 5.2, footM: 4, slow: 8.94, holdS: 0.15,
@@ -21,14 +24,16 @@ export const STARTS = Object.freeze({
 });
 
 /**
- * step(p) once a frame. p: { dt (s of the game), free (nothing else is on), foot, x, z, speed, spots: [{ id, spot, x, z }] (all that are
- * open), pick() (the mission to call out now: { id, spot, x, z, meters } or null) }.
+ * step(p) once a frame. p: { dt (s of the game), free (nothing else is on), rest (the quiet minute), seen (false: the offer is behind
+ * something), foot, x, z, speed, spots: [{ id, spot, x, z }] (all that are open), goal (the one of them that the player's own point
+ * stands at, or null), pick() (the mission to call out now: { id, spot, x, z, meters } or null) }.
  * Returns { near: the spot whose file to fetch, or null; start: the spot whose mission starts now, or null; call: the one to call out
  * now, or null; offer: the one that is on offer, or null }: one object, filled again.
  */
 export function createStarts({ rules = {}, called = 0 } = {}) {
   const S = { ...STARTS, ...rules };
   let shut = null, passed = null, inside = 0, wait = called ? S.nextS : S.firstS, offer = null, left = 0, calls = 0, lx = Infinity, lz = Infinity;
+  let asked = false, wanted = false; // (soon(): the next call may come in the quiet minute; the offer that is up is one that may stay in it)
   const out = { near: null, start: null, call: null, offer: null };
   const same = (a, b) => Boolean(a && b) && a.id === b.id && a.spot === b.spot;
   return {
@@ -44,21 +49,24 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       const there = p.free && best && least <= (p.foot ? S.footM : S.carM) && (p.foot || Math.abs(p.speed) <= S.slow) && !same(best, shut);
       inside = there ? inside + p.dt : 0;
       if (there && inside >= S.holdS) { out.start = best; inside = 0; offer = null; }
-      else if (p.free && !p.foot && best && least <= S.passM && !same(best, shut) && !same(best, passed)) { passed = offer = best; left = S.offerS; wait = Math.max(wait, S.afterS); }
-      // (an offer runs on only while the player is free: what covers it for a moment does not use it up)
-      if (offer && (!p.free || (left -= p.dt) <= 0)) { if (p.free || (left -= p.dt * 0.5) <= 0) offer = null; }
-      if (p.free && !offer && !out.start && !p.foot && (wait -= p.dt) <= 0) {
+      else if (p.free && !p.foot && best && least <= S.passM && !same(best, shut) && !same(best, passed) && (!p.rest || same(best, p.goal))) { passed = offer = best; wanted = same(best, p.goal); left = S.offerS; wait = Math.max(wait, S.afterS); }
+      // (its seconds run only while the player sees it, and at half the pace while something else is on)
+      if (offer && ((p.rest && !wanted) || (left -= !p.free ? p.dt * 0.5 : p.seen === false ? 0 : p.dt) <= 0)) offer = null;
+      if (p.free && !offer && !out.start && !p.foot && (wait -= p.dt) <= 0 && (!p.rest || asked)) {
         const it = p.pick?.() ?? null;
         wait = it ? S.nextS : 5;
-        if (it && it.meters <= S.callM) { offer = it; left = S.offerS; calls++; out.call = it; }
+        if (it && it.meters <= S.callM) { offer = it; wanted = asked; left = S.offerS; calls++; out.call = it; }
+        asked = false;
       }
       out.offer = offer;
       return out;
     },
     /** A mission has begun, or ended at `spot`: the ring there is shut until the player has left it, and the calls wait. */
-    used(spot) { shut = spot ?? null; offer = passed = null; inside = 0; wait = Math.max(wait, S.afterS); },
+    used(spot) { shut = spot ?? null; offer = passed = null; asked = false; inside = 0; wait = Math.max(wait, S.afterS); },
+    /** Something has just ended well (a race): the next call comes in `seconds`, not after minutes, and not after the quiet one either. */
+    soon(seconds = 0) { if (offer) { wanted = true; left = S.offerS; } else { asked = true; wait = Math.min(wait, seconds); } },
     /** The player waved the offer off, or took it. */
-    away() { offer = null; wait = S.nextS; },
-    info: () => ({ offer, left: +left.toFixed(1), wait: +wait.toFixed(1), shut, calls }),
+    away() { offer = null; asked = false; wait = S.nextS; },
+    info: () => ({ offer, left: +left.toFixed(1), wait: +wait.toFixed(1), asked, shut, calls }),
   };
 }

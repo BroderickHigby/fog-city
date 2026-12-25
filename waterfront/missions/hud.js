@@ -3,7 +3,8 @@
 //
 //   start card   the icon, the name, the goal, for as long as the mission's own card time (run.mjs RUN.cardS). Then "GO!"
 //   goal box     top left, where the place and the cash were: the goal, one live text, up to six small signs that go out one by one
-//                (cars to lose), a bar, and "Stop"
+//                (cars to lose), a bar, and an ×, which is the sign of the key that ends it (X, and the controller's X. In a mission with
+//                guns X fires: key E ends that one, and stands beside the ×)
 //   arrow        top middle: to the target, with its distance
 //   flash        one or two words in the middle ("Too close!")
 //   result       the title, one to three stars, the pay, at most three short lines, "Retry" and "Next: ..."
@@ -11,7 +12,7 @@
 // Everything else of the game's screen is away while it runs (the body's class mission-live). A box is built once; from then on only its
 // text and its numbers change (a frame that changes nothing writes nothing).
 import { addStyle, el, money } from '../loops/ui.js';
-import { withKey } from '../key-names.mjs';
+import { holding, withName } from '../key-names.mjs';
 import { countdownText } from '../units.mjs';
 import { iconSvg } from './icons.mjs';
 
@@ -30,6 +31,7 @@ const CSS = `
 #mission-hud .signs i.out{color:#63d68f;animation:mission-pop .45s cubic-bezier(.2,1.6,.4,1)}
 #mission-hud .stop{width:44px;height:44px;margin:-4px 0;padding:0;border:0;border-radius:12px;background:none;color:#c6d0d5;font:700 22px/1 system-ui;cursor:pointer}
 #mission-hud .stop:is(:hover,:focus-visible){background:rgba(255,255,255,.12);color:#fff}
+#mission-hud .stop.named::after{content:"E";margin-left:5px;padding:1px 5px;border-radius:4px;background:#c6d0d5;color:#12171c;font:800 12px/1.2 system-ui}
 #mission-hud .bar{grid-column:1/-1;height:7px;margin:7px 4px 1px 0;border-radius:4px;background:rgba(255,255,255,.16);overflow:hidden}
 #mission-hud .bar i{display:block;height:100%;width:100%;transform-origin:0 50%;border-radius:4px;background:var(--k)}#mission-hud .bar.hot i{background:#ff4a38}
 #mission-hud .arrow{position:absolute;left:50%;top:max(16px,var(--pad-top,0px));width:56px;height:56px;margin-left:-28px;color:var(--k)}
@@ -61,7 +63,12 @@ const CSS = `
 #mission-offer{position:relative;display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:52px;padding:6px 10px 6px 8px;border:0;border-radius:14px;background:rgba(12,16,22,.9);box-shadow:inset 0 0 0 2px var(--t);color:#fff;font:600 13px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;text-align:left;cursor:pointer;pointer-events:auto}
 #mission-offer[hidden]{display:none}
 #mission-offer .icon{flex:none;width:36px;height:36px;padding:6px;box-sizing:border-box;border-radius:50%;background:var(--t);color:#10151b}#mission-offer svg{display:block;width:100%;height:100%}
-#mission-offer span{flex:1;min-width:0}#mission-offer b{display:block;font:800 16px/1.15 system-ui;text-wrap:balance}#mission-offer small{color:#cfd8dc;font-size:12.5px}
+#mission-offer span{flex:1;min-width:0}#mission-offer b{display:block;font:800 16px/1.15 system-ui,-apple-system,"Segoe UI",sans-serif;text-wrap:balance}#mission-offer small{display:block;color:#cfd8dc;font:600 12.5px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif}
+#mission-offer em{font-style:normal;white-space:nowrap}
+/* (a phone has less room beside the words, and held sideways a low strip: the name alone, also while the car stands) */
+/* (a long goal would take a third line on a phone: the start card says it) */
+@media (pointer:coarse){#mission-offer{gap:8px;padding:5px 8px 5px 7px}#mission-offer .icon{width:32px;height:32px;padding:5px}#mission-offer small.long{display:none}}
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#mission-offer small{display:none}}
 /* What the mission has the screen to itself for. The small map stays: it shows the streets and who is after you. What it says under them
    (the next turn of a way that is not the mission's, a rider at the curb) goes. */
 body.mission-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#race-caption,#act-hint,#act-prompt,#album-photo-btn,#pg-arrow,#hail,#navcard .navtext){display:none!important}
@@ -101,7 +108,7 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   addStyle('missions-css', CSS);
   // ---------------------------------------------------------------- while it runs
   const face = el('i', { class: 'icon' }), goal = el('div', { class: 'goal' }), live = el('span', { class: 'live' }), signs = el('span', { class: 'signs' });
-  const stop = el('button', { class: 'stop', type: 'button', text: '×', title: 'Stop the mission', attrs: { 'aria-label': 'Stop the mission' }, on: { click: () => act.stop() } });
+  const stop = el('button', { class: 'stop', type: 'button', text: '×', title: 'Stop the mission', attrs: { 'aria-label': 'Stop the mission', 'aria-keyshortcuts': 'X' }, on: { click: () => act.stop() } });
   const fill = el('i'), bar = el('div', { class: 'bar', hidden: true }, fill);
   const box = el('div', { class: 'box' }, face, el('div', null, goal, el('div', { class: 'under' }, signs, live)), stop, bar);
   const needle = drawing(ARROW), far = el('span'), arrow = el('div', { class: 'arrow', hidden: true }, needle, far);
@@ -111,10 +118,10 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   doc.body.append(layer, card, sheet);
   // ---------------------------------------------------------------- the offer
   // (also on the way to a rider, when the screen is calm and the loops' other cards are away)
-  const offer = el('button', { id: 'mission-offer', type: 'button', hidden: true, class: 'lp-tap', data: { calm: 'now' }, on: { click: () => act.take() } });
+  const play = el('em', { class: 'lp-go' }), offer = el('button', { id: 'mission-offer', type: 'button', hidden: true, class: 'lp-tap', data: { calm: 'now' }, on: { click: () => act.take() } });
   slot?.(offer);
 
-  let to = null, row = null, turned = null, told = '', offered = null, sign = [], buttons = { retry: null, next: null };
+  let to = null, row = null, turned = null, told = '', offered = null, held = null, sign = [], buttons = { retry: null, next: null };
   const body = doc.body.classList;
   const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   /** The words in the middle: they slam in, stand and go, on the browser's own clock. */
@@ -125,7 +132,7 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
     flash.animate([{ opacity: 0, transform: at + 'scale(2.1)' }, { opacity: 1, transform: at + 'scale(.94)', offset: Math.min(0.4, 0.14 / seconds) }, { opacity: 1, transform: at + 'scale(1)', offset: Math.min(0.5, 0.22 / seconds) }, { opacity: 1, transform: at + 'scale(1)', offset: 0.82 }, { opacity: 0, transform: at + 'scale(1.08)' }],
       { duration: seconds * 1000, easing: 'ease-out' });
   }
-  function dress(r) { row = r; for (const n of [layer, card, sheet]) n.style.setProperty('--k', r.color); face.innerHTML = iconSvg(r.icon); }
+  function dress(r) { row = r; for (const n of [layer, card, sheet]) n.style.setProperty('--k', r.color); face.innerHTML = iconSvg(r.icon); stop.setAttribute('aria-keyshortcuts', r.guns ? 'E' : 'X'); held = null; }
   const api = {
     // ---------------------------------------------------------------- what run.mjs calls
     card(r) {
@@ -159,8 +166,8 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
     /** `more`: { next: the row that "Next" starts, best } */
     result(r, out, { next = null, best = false } = {}) {
       layer.hidden = true; body.remove('mission-hot'); bar.classList.remove('hot'); body.add('mission-paid');
-      const button = (text, key, fn, className = '') => el('button', { type: 'button', class: className, text: key ? withKey(text, key) : text, on: { click: fn } });
-      const retry = button(next && out.won ? 'Again' : 'Retry', null, () => act.retry(), out.won ? '' : 'main'), go = next && button('Next: ' + next.name, null, () => act.next(), out.won ? 'main' : '');
+      const button = (text, fn, className = '') => el('button', { type: 'button', class: className, text, on: { click: fn } });
+      const retry = button(next && out.won ? 'Again' : 'Retry', () => act.retry(), out.won ? '' : 'main'), go = next && button('Next: ' + next.name, () => act.next(), out.won ? 'main' : '');
       buttons = { retry, next: go };
       sheet.style.setProperty('--n', next && out.won ? next.color : '#f7c774');
       const stars = [1, 2, 3].map((n) => { const s = drawing(STAR, n <= out.stars ? 'on' : ''); s.style.animationDelay = 0.12 + n * 0.16 + 's'; return s; });
@@ -182,22 +189,24 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
       row = null;
     },
     // ---------------------------------------------------------------- what index.js calls
-    /** The offer: { row, text } or null. */
+    /** The offer: { row, text } or null. One line while the car rolls (loops/hud.js .lp-more): the icon, the name, the key. */
     offer(o) {
       const key = o ? o.row.id + '|' + o.text : null;
-      if (key === offered) return;
-      if (!o) { offered = null; offer.hidden = true; return; }
-      if (!offered || offered.split('|')[0] !== o.row.id) {
-        offer.style.setProperty('--t', o.row.color);
-        offer.replaceChildren(icon(o.row.icon), el('span', null, el('b', { text: o.row.name }), el('small')), el('em', { class: 'lp-go', style: 'font-style:normal', text: withKey('Play', 'Y') }));
-        offer.setAttribute('aria-label', 'Play ' + o.row.name);
+      if (key !== offered) {
+        if (o) {
+          offer.style.setProperty('--t', o.row.color);
+          offer.replaceChildren(icon(o.row.icon), el('span', null, el('b', { text: o.row.name }), el('small', { class: o.text.length > 22 ? 'lp-more long' : 'lp-more', text: o.text })), play);
+          offer.setAttribute('aria-label', 'Play ' + o.row.name);
+        }
+        offered = key; offer.hidden = !o;
       }
-      write(offer.querySelector('small'), o.text);
-      offered = key; offer.hidden = false;
+      if (o) write(play, withName('Play', 'Y', 'A')); // (the player may take up the controller while it stands there)
     },
     offered: () => !offer.hidden,
     /** Each frame: the arrow turns to the target. `me`: { x, z }, `look`: the way the camera looks (radians clockwise from north). */
     frame(me, look) {
+      const device = holding();
+      if (device !== held) { held = device; stop.classList.toggle('named', Boolean(row?.guns) && device === 'keys'); }
       if (!to || !me) return;
       const dx = to.x - me.x, dz = to.z - me.z, d = Math.hypot(dx, dz), deg = Math.round(((Math.atan2(dx, -dz) - look) * 180) / Math.PI);
       if (arrow.hidden) arrow.hidden = false;

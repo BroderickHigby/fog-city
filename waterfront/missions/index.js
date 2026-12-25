@@ -15,7 +15,9 @@
 // (at.rolling: nothing stops), and shows no result card: the loop's card tells it.
 //
 // What holds the player ends first, as for every button of the city map (main.js letGo): no question, no penalty. Nothing of a mission
-// needs the player to be near its ring, or to finish it: "Stop" ends it at once, and so do a race, the fly view and a jump on the map.
+// needs the player to be near its ring, or to finish it: one press ends it at once (the × of its box, key X, the controller's X; key E
+// in one that is played with guns, where X fires), and so do a race, the fly view and a jump on the map. Then a minute is quiet
+// (loops/quiet.mjs createRest): no call, no offer.
 //
 // globalThis.__fogMissions, for the rest of the game: see the end of this file. ?missions=off leaves the module out; ?missions=<id>
 // has only that one.
@@ -27,7 +29,7 @@ import { ICONS } from './icons.mjs';
 import { createSpeaker } from './lines.mjs';
 import { createRings } from './rings.js';
 import { createRun } from './run.mjs';
-import { createStarts } from './starts.mjs';
+import { STARTS, createStarts } from './starts.mjs';
 import { MISSIONS } from './table.mjs';
 import { CALL } from './sounds.mjs';
 
@@ -75,7 +77,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   const speaker = createSpeaker((voice, text) => ctx.audio?.()?.voiceLine?.(voice, text, { gain: 0.85 }) === true, host);
   const hud = createHud({
     slot: ctx.hud ? (node) => ctx.hud.slot('left', node, { order: 6 }) : null,
-    act: { stop: () => run.close('cancel'), close: () => run.close('close'), retry: () => again(), next: () => { const n = following(); if (n) begin(n, { from: 'next' }); }, take: () => { const o = starts.info().offer; if (o) { starts.away(); begin(o, { from: 'offer' }); } } },
+    act: { stop: () => run.leave(), close: () => run.close('close'), retry: () => again(), next: () => { const n = following(); if (n) begin(n, { from: 'next' }); }, take: () => { const o = starts.info().offer; if (o) { starts.away(); begin(o, { from: 'offer' }); } } },
   });
   const starts = createStarts({ called: record.count() });
   const rings = createRings(ctx.scene, hands.env.ground);
@@ -127,14 +129,22 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   }
 
   // ---------------------------------------------------------------- each frame
-  const ask = { dt: 0, free: false, foot: false, x: 0, z: 0, speed: 0, spots: open, pick: () => { const at = me(), o = bestOffer(openRows(), record.of, at, { not: lastPlayed ? [lastPlayed] : [], within: Infinity }); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
+  const ask = { dt: 0, free: false, rest: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = bestOffer(openRows(), record.of, at, { not: lastPlayed ? [lastPlayed] : [], within: Infinity }); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
   const view = { x: 0, y: 0, z: 0 };
   let shown = 0; // (how long the result has been up, s)
+  /** Does the player see the offer now? (loops/hud.js: one thing at a time) */
+  const offerSeen = () => hud.offered() && ctx.hud?.onScreen?.(hud.nodes.offer) !== false;
+  /** The ring that the player's own point on the map stands at, or stood at until they came near it (playground/ takes it away there). */
+  function goalAt(at) {
+    const w = pg()?.waypoint?.() ?? null;
+    if (w) return w.id ? all.find((p) => keyOf(p) === w.id) ?? null : null;
+    return ask.goal && Math.hypot(ask.goal.x - at.x, ask.goal.z - at.z) <= STARTS.rearmM ? ask.goal : null;
+  }
   function frame(f) {
     const g = f.g, s = f.state, now = g.car;
     hands.frame(f); speaker.step(f.dt);
     if (!now) { hands.flush(f); return; }
-    if ((look -= f.dt) <= 0) { look = LOOK_S; const list = all.filter((p) => isOpen(p.row)); if (list.length !== open.length || list.some((p, i) => p !== open[i])) open = list; }
+    if ((look -= f.dt) <= 0) { look = LOOK_S; const list = all.filter((p) => isOpen(p.row)); if (list.length !== open.length || list.some((p, i) => p !== open[i])) open = list; ask.goal = goalAt(g.walking ?? now); }
     // (put elsewhere at once: not driven through what stands between)
     if (!last || Math.hypot(now.x - last.x, now.z - last.z) > 25 + Math.abs(now.speed) * f.ticks * (1.5 / 60)) last = { ...now };
     // Something else has the car: the mission ends, without a word.
@@ -147,16 +157,19 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     const live = run.live(), at = g.walking ?? now;
     shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;
-    ask.free = !live && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
+    ask.rest = Boolean(s.rest); ask.seen = !hud.offered() || offerSeen();
+    // (a delivery against the clock has the street, cold-chain/: no ring stops it, and no call covers its card)
+    const taken = Boolean(ctx.claimed?.('street'));
+    ask.free = !live && !taken && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
     const out = starts.step(ask);
     if (out.near && !files.has(out.near.id)) { files.add(out.near.id); Promise.resolve().then(out.near.row.load).catch(() => files.delete(out.near?.id)); }
     if (out.start) begin(out.start, { from: 'ring', here: !g.walking });
     if (out.call) call(out.call);
     hud.offer(out.offer && !live ? { row: out.offer.row, text: out.offer.row.goal } : null);
-    // (the light columns stand back while a fare is on: its own column is the one that leads)
+    // (the light columns stand back while a fare or a delivery is on: its own column is the one that leads)
     const cam = ctx.camera, e = cam.matrixWorld.elements;
     view.x = cam.position.x; view.y = cam.position.y; view.z = cam.position.z;
-    rings.frame(f.dt, open, view, Boolean(live) || s.racing || Boolean(s.run) || s.intro || s.quiet || hands.online() || s.fare === 'drop');
+    rings.frame(f.dt, open, view, Boolean(live) || s.racing || Boolean(s.run) || s.intro || s.quiet || hands.online() || s.fare === 'drop' || taken);
     if (live) hud.frame(at, Math.atan2(-e[8], e[10]));
     last = { x: now.x, y: now.y, z: now.z, heading: now.heading, speed: now.speed, lateral: now.lateral, grounded: now.grounded };
     hands.flush(f);
@@ -176,8 +189,13 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     const what = up.result ? (key === 'enter' || key === 'y' ? 'main' : key === 'r' ? 'retry' : key === 'n' ? 'next' : key === 'x' || key === 'escape' ? 'close' : null) : null;
     if (what && hud.press(what)) { event.preventDefault(); event.stopImmediatePropagation(); return; }
     if (up.result && GAS.has(key) && shown > DRIVE_ON_S) { hud.press('close'); return; }
-    if (key === 'y' && hud.offered() && ask.free) { event.stopImmediatePropagation(); hud.nodes.offer.click(); }
+    // (the key that ends it, whatever it is at)
+    if (!up.result && run.live() && key === (run.on().row.guns ? 'e' : 'x')) { event.preventDefault(); event.stopImmediatePropagation(); run.leave(); return; }
+    if (key === 'y' && takeOffer()) event.stopImmediatePropagation();
   }, true);
+
+  /** Key Y and the controller's A take the offer that stands on the screen. */
+  function takeOffer() { if (!ask.free || !offerSeen()) return false; hud.nodes.offer.click(); return true; }
 
   // The missions among the places of the city map and the small map (playground/index.js): the same objects every time.
   const onMap = new Map();
@@ -212,7 +230,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       return o ? { id: o.row.id, name: o.row.name, goal: o.row.goal, color: o.row.color, icon: o.row.icon, x: o.x, z: o.z, meters: o.meters } : null;
     },
     /** The purple line leads to its ring. */
-    guide(id) { const row = rowOf(id), at = me(), n = row && isOpen(row) && at && nearestSpot(row, at); return n ? Boolean(pg()?.setWaypoint?.({ x: n.x, z: n.z, name: row.name })) : false; },
+    guide(id) { const row = rowOf(id), at = me(), n = row && isOpen(row) && at && nearestSpot(row, at); return n ? Boolean(pg()?.setWaypoint?.({ id: keyOf(placeOf(row, n.spot)) })) : false; },
     /** Start it. from: 'loop' where the car is, at any speed, and no result card; else at its ring. retry: the same again from where it began. */
     play(id, { from = 'map', retry = false, spot = null } = {}) {
       const row = rowOf(id), at = me();
@@ -221,6 +239,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       const n = spot === null ? nearestSpot(row, at).spot : spot;
       return begin(placeOf(row, n), { from, here: from === 'loop' });
     },
+    /** A race is over: the next offer comes now (finish/). */
+    soon: (seconds = 0) => { if (!run.live()) starts.soon(seconds); },
     live: () => run.live(),
     /** Is the car held (the start card, the result)? main.js asks every tick. */
     holds: () => run.holds(),
@@ -237,8 +257,9 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     spots: () => open,
     /** For the city map and the small map (playground/index.js). */
     places, marks, startAt(key) { const p = all.find((o) => keyOf(o) === key); return p ? begin(p, { from: 'map' }) : false; },
-    /** main.js's menu pad: new presses of A and B. True when the result took them. */
-    padCard: ({ a = false, b = false } = {}) => (a ? hud.press('main') : b ? hud.press('close') : false),
+    /** main.js's menu pad: new presses of A, B and X. True when a mission took them: A plays (the result's big button, the offer), B
+     *  closes the result, X ends whatever is on. */
+    padCard: ({ a = false, b = false, x = false } = {}) => (a ? hud.press('main') || takeOffer() : b ? hud.press('close') : x ? run.leave() : false),
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ({ ...run.state(), offer: starts.info(), rings: rings.info(), up: hud.up(), calls }),

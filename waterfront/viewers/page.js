@@ -2,6 +2,7 @@
 // learned there (named right and seen, or caught and told right) and a waypoint; how a coin viewer works is folded.
 // Built from the blocks in loops/ui.js, drawn each time it is shown.
 import { el, howItWorks, item, money, rowIf, TONES, wayBtn } from '../loops/ui.js';
+import { nameOf } from '../key-names.mjs';
 import { GUIDE } from './rules.mjs';
 
 /**
@@ -15,15 +16,15 @@ export function createPage(src) {
     return item(v.place, { small: s.paid ? 'best ' + s.best : null, line: learned ? learned + ' of ' + marks.length + ' landmarks' : null, tone: TONES.mint, done: s.paid > 0, action: wayBtn(() => src.go(v.id), { where: v.place }) });
   }
   function render(host) {
-    const t = src.record.totals(), touch = src.touch();
+    const t = src.record.totals(), touch = src.touch(), key = nameOf('Y', 'A');
     host.append(el('div', null,
       t.paid ? null : el('p', { class: 'lp-say', text: 'An AI guide names what you see. Catch it when it is wrong.' }),
       el('div', { style: t.paid ? 'margin-bottom:14px' : '' }, rowIf('Landmarks learned', t.learned), rowIf('Wrong names caught', t.caught), rowIf('Missed', t.missed), rowIf('Paid', money(t.cents))),
       el('div', { class: 'lp-list' }, src.viewers.map(card)),
       howItWorks([
-        'Walk up to the binoculars at a lookout and ' + (touch ? 'tap Look' : 'press Z') + '. 25¢ buys a minute.',
+        'Walk up to the binoculars at a lookout and ' + (key ? 'press ' + key : 'tap Look') + '. 25¢ buys a minute.',
         'Look around' + (touch ? '' : ' (A and D, or drag; C for eye level)') + ': ' + GUIDE + ' names what is in the middle, and one name in 4 is wrong.',
-        (touch ? 'Tap Wrong!' : 'Press Z') + ' within 5 s of a wrong name. Flag a right one and it costs you.',
+        (key ? 'Press ' + key : 'Tap Wrong!') + ' within 5 s of a wrong name. Flag a right one and it costs you.',
       ])));
   }
   return {

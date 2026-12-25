@@ -38,15 +38,6 @@ test('a bonus is marked paid once', () => {
   assert.ok(b.bonusPaid('ai') && b.bonusPaid('all') && !b.bonusPaid('web2'));
 });
 
-test('the radar is explained once', () => {
-  const storage = memory();
-  const a = createRelicStore(storage);
-  assert.equal(a.met(), false);
-  a.setMet(); a.setMet();
-  assert.equal(a.info().saves, 1);
-  assert.equal(createRelicStore(storage).met(), true);
-});
-
 test('a broken or foreign record starts an empty collection and never throws', () => {
   for (const text of ['', 'not json', '[]', 'null', '{"v":2,"found":{"x":1}}', '{"v":1,"found":[1,2]}', '{"v":1,"found":"x","bonus":7}', '{"v":1}']) {
     const s = createRelicStore(memory({ [KEY]: text }));

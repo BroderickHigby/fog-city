@@ -89,26 +89,14 @@ export const whereText = (it) => 'In the garage, ' + (it.kind === 'paint' ? 'Pai
 
 const nb = (text) => String(text).replace(/ /g, '\u00a0');
 
-/** Where several prizes are: "In the garage, Paint", "In the garage, Paint and Horn". */
-export function whereAll(items) {
-  const kinds = [...new Set(items.map((it) => (it.kind === 'paint' ? 'Paint' : 'Horn')))];
-  return 'In the garage, ' + kinds.join(' and ');
-}
-
 /**
- * The rank-up note when the new rank brings prizes, in the order a player reads it: "New rank 6 · Fog Squinter",
- * "Marine layer pearl paint is yours", "In the garage, Paint · +$150" (`cash`: the rank's cash as text, or '').
- * The prize is the title, so a phone that shows no line still names it. Null with no prize: the rank's own note.
+ * What the note of a new rank says, one line and at most six words (issue 489): "Rank 4 · +$100", with a prize
+ * "Rank 6 · +$150 · New paint", with several "Rank 12 · +$450 · 4 prizes" (`cash`: the rank's cash as text, or '').
+ * A narrow card breaks it only after a dot.
  */
-export function rankNote(rank, title, items, cash = '') {
-  if (!items?.length) return null;
-  const one = items.length === 1 ? items[0] : null;
-  return {
-    // (no break inside "New rank 6" or the title: a narrow card wraps after the dot, "New rank 6 ·" over "Fog Squinter")
-    label: nb('New rank ' + rank) + ' · ' + nb(title),
-    title: one ? prizeName(one) + ' is yours' : items.length + ' prizes are yours',
-    line: whereAll(items) + (cash ? ' · ' + cash : ''),
-  };
+export function rankText(rank, items = [], cash = '') {
+  const prize = items.length > 1 ? items.length + ' prizes' : items.length ? 'New ' + items[0].kind : '';
+  return ['Rank ' + rank, cash, prize].filter(Boolean).map(nb).join(' · ');
 }
 
 /**

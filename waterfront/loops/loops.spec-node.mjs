@@ -34,7 +34,7 @@ test('a race, a Playground run, a fare, a shift and the autopilot each take free
   assert.equal(loopState({ ...driving, autopilot: true }).free, false);
 });
 
-test('a Playground card (start or result) holds the HUD columns but keeps free roam', () => {
+test('the result card of a Playground run holds the HUD columns but keeps free roam', () => {
   const card = loopState(driving, { card: true });
   assert.equal(card.card, true);
   assert.equal(card.hold, true, 'the columns step aside: the card has buttons where they are on a small window');
