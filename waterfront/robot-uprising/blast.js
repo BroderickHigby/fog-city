@@ -59,7 +59,7 @@ void main() {
     float edge = exp(-pow((r - .9) * 26., 2.)) * (.3 + n * n * 1.6);
     c = vec4(vec3(.8, .62, .45) * edge * (1. - vAge) * (1. - vAge), edge * .22 * (1. - vAge));
   } else if (vKind < 4.5 || vKind > 5.5) {
-    c = vec4((vKind > 5. ? vec3(.12, .7, .14) : vec3(.7, .3, .08)) * pow(1. - r, 1.9) * (1. - vAge) * (1. - vAge * .6) * (.75 + .5 * n) * (vKind > 4.1 ? .55 - .35 * day : 1.), 0.);
+    c = vec4((vKind > 5. ? vec3(.12, .7, .14) : vec3(.7, .3, .08)) * pow(1. - r, 1.9) * (1. - vAge) * (1. - vAge * .6) * (.75 + .5 * n) * (vKind > 4.1 ? .5 - .38 * day : 1.), 0.);
   } else {
     float a = smoothstep(.0, .55, (1. - r) + (n - .5) * .9) * smoothstep(1., .75, r) * .62 * (1. - smoothstep(.65, 1., vAge)) * min(1., vAge * 40.);
     c = vec4(vec3(.012, .010, .009) * a, a);

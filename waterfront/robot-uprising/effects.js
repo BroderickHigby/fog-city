@@ -121,7 +121,7 @@ export function createEffects(scene, random = Math.random) {
   function muzzle(at, dir) {
     for (let i = 0; i < 3; i++) {
       const l = (i ? .22 : .5) + random() * (i ? .28 : .55);
-      shots.push({ a: at.clone(), b: at.clone().add(v.copy(dir).add(w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(i ? 1.1 : .16)).normalize().multiplyScalar(l)), t: 0, life: .035 + random() * .03, own: random(), wide: (i ? .06 : .11) + random() * .05, tongue: true });
+      shots.push({ a: at.clone(), b: at.clone().add(v.copy(dir).add(w.set(random() - .5, random() - .5, random() - .5).multiplyScalar(i ? .75 : .16)).normalize().multiplyScalar(l)), t: 0, life: .035 + random() * .03, own: random(), wide: (i ? .06 : .11) + random() * .05, tongue: true });
     }
     if (random() < .5) blasts.puff('wisp', at.x, at.y, at.z, { vx: dir.x * 2, vy: .6, vz: dir.z * 2, life: .5 + random() * .3, size: .12, to: .7 });
   }
