@@ -1555,7 +1555,7 @@ async function start() {
   const forcedDoor = params.get('driverDoor');
   // Out of a car that moves (waterfront/bail): the driver steps or dives out, and the car (`empty`) rolls on by itself.
   // `empty.race`: in a race the driver is put back in the seat by the race's own reset. `flown`: how long the car is in the air (s).
-  let empty = null, jogOut = 0, bodyAsked = false, flown = 0;
+  let empty = null, jogOut = 0, bodyAsked = false, flown = 0, outAsked = null;
   // (a loose body also stops short of those a walker passes through: riders at a stop, kite fliers)
   const bodiesNear = walking.space.circles;
   walking.space.circles = (at) => [...bodiesNear(at), ...guests.filter((p) => Math.abs(p.x - at.x) < 7 && Math.abs(p.z - at.z) < 7 && Math.abs((p.y ?? at.y) - at.y) < 3 && notRobot(p)).map((p) => ({ x: p.x, z: p.z, r: .32, person: true }))];
@@ -1574,8 +1574,12 @@ async function start() {
     if (mode !== 'driver' || walking.player || !walking.ready || riding?.tram || doorBusy() || race.locked() && !inRace) return;
     comeOut(bail.thrown(before, vehicleSize()), inRace);
   }
+  const OUT_WAIT = 180;
   function comeOut(left, inRace) {
     if (!left) return false;
+    // (in the first seconds of a visit the walking body may still load: the driver stays at the wheel until it is here, OUT_WAIT ticks at most)
+    if (!walking.ready && simTick < (outAsked ??= simTick) + OUT_WAIT) { walking.preload(); return true; }
+    outAsked = null;
     if (mode === 'tour') chooseMode('driver');
     cancelDriverDoor();
     eyeLevel = false;
@@ -2494,6 +2498,7 @@ async function start() {
     if (walkPad && !walkPadHeld && !race?.padBack(car)) useKey();
     walkPadHeld = walkPad;
     // (the walking body loads during the first drive, so a dive out of the car has it at once; on a phone at the first exit)
+    if (outAsked !== null && (walking.ready || simTick >= outAsked + OUT_WAIT)) { if (mode === 'driver' && !walking.player) useKey(); outAsked = null; }
     if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
     gunplay?.padButtons(pad, padInMenu);
     if (doorWalk) stepDoorWalk(pad);
@@ -3399,6 +3404,7 @@ async function start() {
         race: { ...race.info(), tune: tuneSwitch, raceTune: Boolean(tuneNow()) },
         ghost: ghosts?.info() ?? null,
         multiplayer: multiplayer?.info() ?? null,
+        walkingBody: walking.ready,
         onFoot: walking.player && {...walking.player, eyeLevel, avatarVisible:walking.visible && !eyeLevel, move:walking.move, movePrompt:movePromptLabel, movePromptShown:!movePromptView.hidden},
         vehicle: riding?.record.model.id ?? ownCar,
         anyCar: { target: actTarget ? { kind: actTarget.kind, d: +actTarget.d.toFixed(2), id: actTarget.v?.id ?? actTarget.tram?.id ?? null, name: actTarget.name ?? null } : null,

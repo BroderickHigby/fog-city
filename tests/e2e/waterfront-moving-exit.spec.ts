@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 // Out of a moving car in the real game (waterfront/bail), at the top of Hyde Street, among its own cars and people.
 type Game = {
   __waterfront: {
-    info(): { mode: string; onFoot: { x: number; y: number; z: number; speed: number } | null; car: { x: number; z: number; speed: number; lateral: number; grounded: boolean } };
+    info(): { mode: string; walkingBody: boolean; onFoot: { x: number; y: number; z: number; speed: number } | null; car: { x: number; z: number; speed: number; lateral: number; grounded: boolean } };
     advance(n?: number): number; film(o: { clock: boolean } | null): boolean; placeCar(x: number, z: number, heading: number, speed?: number): boolean;
   };
 };
@@ -20,6 +20,20 @@ test("out of the car at 30 mph and out of a car in the air: on the feet again, a
   await page.waitForFunction(() => (window as unknown as Partial<Game>).__waterfront?.info().mode === "driver", null, { timeout: 600_000 });
   // (the sim runs only when the test says so)
   await page.evaluate(() => (window as unknown as Game).__waterfront.film({ clock: true }));
+  // F in the first seconds of a visit: nobody leaves the seat before the body that walks is there to be seen.
+  const early = await page.evaluate((top) => {
+    const w = (window as unknown as Game).__waterfront;
+    w.placeCar(top.x, top.z, top.heading, 13.4);
+    w.advance(10);
+    const there = w.info().walkingBody;
+    for (const type of ["keydown", "keyup"]) window.dispatchEvent(new KeyboardEvent(type, { key: "f", bubbles: true }));
+    w.advance(1);
+    return { there, out: Boolean(w.info().onFoot) };
+  }, TOP);
+  expect(early.out, "out with a body, or still at the wheel").toBe(early.there);
+  await page.waitForFunction(() => (window as unknown as Game).__waterfront.info().walkingBody, null, { timeout: 120_000 });
+  await page.evaluate(() => (window as unknown as Game).__waterfront.advance(1));
+  expect(await page.evaluate(() => Boolean((window as unknown as Game).__waterfront.info().onFoot)), "out as soon as it is there").toBe(true);
   // F at 30 mph: the driver tumbles after the car and stands again, and the empty car rolls on and comes to rest.
   const dive = await page.evaluate((top) => {
     const w = (window as unknown as Game).__waterfront, seen: { t: number; driver: number; speed: number; car: number; rolling: number }[] = [];
