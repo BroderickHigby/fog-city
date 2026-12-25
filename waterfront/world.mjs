@@ -34,7 +34,7 @@ import { replaceFortPointTiles } from './fort-point/index.mjs';
 import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXES, PIER_SEVEN, PIER_ONE } from './south-waterfront/sites.mjs';
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
-import { gradeCourse } from './city-surfaces/course-grade.mjs';
+import { gradeCourse, otherStreets } from './city-surfaces/course-grade.mjs';
 import { COURSES, START_COURSES, buildCourse } from './race/courses.mjs';
 import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
@@ -196,7 +196,9 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
     if (def.north || def.opening || def.sameRoad) continue;
     const c = buildCourse(roads, def);
     const lap = c.closed ? c.route.lap : c.route;
-    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade }));
+    // (`spare`: metres round the streets beside the course that keep their own ground)
+    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade,
+      spare: c.grade?.spare ? otherStreets(roads, lap, c.grade.spare) : null }));
     yield;
   }
   Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });

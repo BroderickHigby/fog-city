@@ -8,7 +8,8 @@ import test from 'node:test';
 import { loadRaceCity } from './field-table.mjs';
 import { COURSES as board } from '../../server/leaderboard/courses.mjs';
 import { advanceProgress, createProgress, rejoinProgress, respawnPose, COURSE } from './course.mjs';
-import { COURSES, courseCells, coursesByDistance } from './courses.mjs';
+import { buildCourse, COURSES, courseCells, coursesByDistance, START_COURSES } from './courses.mjs';
+import { otherStreets } from '../city-surfaces/course-grade.mjs';
 import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
 import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
@@ -245,4 +246,12 @@ test('park groups within 6 m of a park course (the Golden Gate Park loop, the Pa
     const n = alamo.route.nearest(g.x, g.z);
     assert.ok(n.dist - alamo.route.street(n.s).width / 2 >= PARK_HOLD.reach + (g.radius ?? PARK_HOLD.group), g.id + ' by the Alamo lap');
   }
+});
+
+test('a course\'s grade leaves the streets beside it their own ground (Midcrest Way below the Twin Peaks race)', () => {
+  const c = buildCourse(roads, START_COURSES.find((d) => d.id === 'twinpeaks')), other = otherStreets(roads, c.route, c.grade.spare);
+  const way = roads.edges.find((e) => e.id === 'c9005000');
+  assert.ok(way.points.every(([x, z]) => other(x, z)));
+  const p = c.route.at(300);
+  assert.equal(other(p.x, p.z), false);
 });

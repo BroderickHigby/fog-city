@@ -163,9 +163,10 @@ export const COURSES = Object.freeze([
   Object.freeze({
     // (downhill, not up: from the foot of Twin Peaks through the curves of upper Market St to the Castro, then straight
     // through downtown with the Ferry Building's clock tower at the end of the street)
+    // (it starts past Clayton St and Eagle St: the grade of the starting field would fold those streets, city-surfaces/road-folds.mjs)
     // (its grade ends before Steuart St, whose ground the small phone race has baked)
     // (`clear`: off the curb corner at Octavia St, and `aside`: off the houses on the right lane of upper Market St)
-    id: 'market', name: 'Market Street', short: 'Twin Peaks · the Castro · Civic Center · Ferry Building', laps: 1, level: 11, pace: 1.1, start: 130, runOut: 150, straight: true, grade: Object.freeze({ to: 6170, bank: .05, kerb: 5, most: 6 }), clear: Object.freeze({ c8759101: [1, [-2602.5, 2614]] }), aside: Object.freeze({ c8774103: 1.5, c8773101: 3, c8772103: 3, c8772102: 2, c8772101: 1 }),
+    id: 'market', name: 'Market Street', short: 'Twin Peaks · the Castro · Civic Center · Ferry Building', laps: 1, level: 11, pace: 1.1, start: 205, runOut: 150, straight: true, grade: Object.freeze({ from: 140, spare: 8, to: 6170, bank: .05, kerb: 5, most: 6 }), clear: Object.freeze({ c8759101: [1, [-2602.5, 2614]] }), aside: Object.freeze({ c8774103: 1.5, c8773101: 3, c8772103: 3, c8772102: 2, c8772101: 1 }),
     bounds: Object.freeze([-4700, 200, 0, 4700]),
     stops: Object.freeze([['n26152000', 'Market St'], ['n26180000', 'Market St'], ['n26185000', 'Market St'], ['n33567000', 'Market St'], ['n32920000', 'Market St'], ['n26175000', 'Market St'], ['n26165000', 'Market St'],
       ['n32923000', 'Market St'], ['n32922000', 'Market St'], ['n25829000', 'Market St'], ['n25830000', 'Market St'], ['n25827000', 'Market St'], ['n25820000', 'Market St'], ['n25814000', 'The Castro'],
@@ -212,7 +213,7 @@ export const START_COURSES = Object.freeze([
   Object.freeze({
     // (over the top of the city's best known viewpoint and down: up to the lookouts, round both peaks with the whole city
     // below, and down Portola Dr's long curves, 500 ft lower, to West Portal)
-    id: 'twinpeaks', name: 'Twin Peaks to West Portal', short: 'Twin Peaks Blvd · the lookout · Portola Dr · West Portal', laps: 1, pace: 1, start: 130, runOut: 150, straight: true, grade: Object.freeze({ kerb: 13, sigma: 25, most: 9, bank: .06 }),
+    id: 'twinpeaks', name: 'Twin Peaks to West Portal', short: 'Twin Peaks Blvd · the lookout · Portola Dr · West Portal', laps: 1, pace: 1, start: 130, runOut: 150, straight: true, grade: Object.freeze({ kerb: 13, spare: 8, sigma: 25, most: 9, bank: .06 }),
     bounds: Object.freeze([-7000, -4400, 4000, 6900]),
     stops: Object.freeze([['n26134000', 'Twin Peaks Blvd'], ['n26223000', 'Twin Peaks'], ['n32928000', 'Twin Peaks Blvd'], ['n32930000', 'Twin Peaks Blvd'], ['n22415000', 'Twin Peaks Blvd'], ['n22435000', 'Portola Dr'], ['n22436000', 'Portola Dr'],
       ['n22424000', 'Portola Dr'], ['n22433000', 'Portola Dr'], ['n22840000', 'Portola Dr'], ['n22837000', 'Portola Dr'], ['n22828000', 'Portola Dr'], ['n22830000', 'Portola Dr'], ['n22835000', 'Portola Dr'],
