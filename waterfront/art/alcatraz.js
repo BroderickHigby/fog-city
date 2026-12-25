@@ -42,16 +42,23 @@ function chaikin(points) {
 }
 const SHORE = chaikin(chaikin(SHORE_POINTS));
 
+// Its sides: from, along, and the length by itself.
+const SIDES = Float64Array.from(SHORE.flatMap((b, i) => {
+  const a = SHORE.at(i - 1), ex = b[0] - a[0], ey = b[1] - a[1];
+  return [a[0], a[1], b[1], ex, ey, ex * ex + ey * ey || 1];
+}));
+
 /** Distance to the shoreline in metres, positive on land. */
 function shoreDistance(u, v) {
-  let best = Infinity, inside = false;
-  for (let i = 0, j = SHORE.length - 1; i < SHORE.length; j = i++) {
-    const a = SHORE[j], b = SHORE[i];
-    if ((a[1] > v) !== (b[1] > v) && u < a[0] + (b[0] - a[0]) * (v - a[1]) / (b[1] - a[1])) inside = !inside;
-    const ex = b[0] - a[0], ey = b[1] - a[1];
-    const t = Math.min(1, Math.max(0, ((u - a[0]) * ex + (v - a[1]) * ey) / (ex * ex + ey * ey || 1)));
-    const d = Math.hypot(u - a[0] - ex * t, v - a[1] - ey * t);
-    if (d < best) best = d;
+  let best = Infinity, near = Infinity, inside = false;
+  for (let i = 0; i < SIDES.length; i += 6) {
+    const au = SIDES[i], av = SIDES[i + 1], ex = SIDES[i + 3], ey = SIDES[i + 4];
+    if ((av > v) !== (SIDES[i + 2] > v) && u < au + ex * (v - av) / ey) inside = !inside;
+    const t = Math.min(1, Math.max(0, ((u - au) * ex + (v - av) * ey) / SIDES[i + 5]));
+    const du = u - au - ex * t, dv = v - av - ey * t, away = du * du + dv * dv;
+    if (away > near) continue; // (farther than the nearest side so far: no root needed)
+    const d = Math.hypot(du, dv);
+    if (d < best) { best = d; near = away * 1.000001; }
   }
   return inside ? best : -best;
 }

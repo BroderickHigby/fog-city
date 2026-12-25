@@ -12,46 +12,51 @@ function hash(x, y, seed) {
 
 const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 
-// Gradient noise on an integer lattice that repeats every `period` cells. Range about -0.7..0.7.
-function makePeriodic(period, seed) {
+// Gradient directions on an integer lattice that repeats every `period` cells.
+function lattice(period, seed) {
   const gx = new Float32Array(period * period), gy = new Float32Array(period * period);
   for (let j = 0; j < period; j++) for (let i = 0; i < period; i++) {
     const a = hash(i, j, seed) * Math.PI * 2;
     gx[j * period + i] = Math.cos(a); gy[j * period + i] = Math.sin(a);
   }
-  return (x, y) => {
-    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
-    const x0 = ((xi % period) + period) % period, y0 = ((yi % period) + period) % period;
-    const x1 = (x0 + 1) % period, y1 = (y0 + 1) % period;
-    const d = (ix, iy, dx, dy) => gx[iy * period + ix] * dx + gy[iy * period + ix] * dy;
-    const u = fade(xf), v = fade(yf);
-    const a = d(x0, y0, xf, yf), b = d(x1, y0, xf - 1, yf), c = d(x0, y1, xf, yf - 1), e = d(x1, y1, xf - 1, yf - 1);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
-  };
+  return { gx, gy };
 }
 
-// Tileable fBm over the unit square: octave k has 2^k * base cells and repeats exactly.
-function periodicFbm(base, octaves, seed, { billow = false, gain = 0.5 } = {}) {
-  const layers = [];
-  for (let o = 0; o < octaves; o++) layers.push(makePeriodic(base << o, seed + o * 101));
-  return (u, v) => {
-    let sum = 0, amp = 1, norm = 0;
-    for (let o = 0; o < octaves; o++) {
-      const f = base << o;
-      let n = layers[o](u * f, v * f);
-      if (billow) n = Math.abs(n) * 2 - 0.5;
-      sum += n * amp; norm += amp; amp *= gain;
+// Tileable fBm over the unit square, one value for each pixel of a size x size picture: octave k has 2^k * base
+// cells and repeats exactly. What a column or a row has in common is worked out once for it.
+function periodicFbm(size, base, octaves, seed, { billow = false, gain = 0.5 } = {}) {
+  const sum = new Float64Array(size * size);
+  const cell = new Int32Array(size), next = new Int32Array(size), part = new Float64Array(size), eased = new Float64Array(size);
+  let amp = 1, norm = 0;
+  for (let o = 0; o < octaves; o++) {
+    const period = base << o, { gx, gy } = lattice(period, seed + o * 101);
+    for (let i = 0; i < size; i++) {
+      const x = i / size * period, xi = Math.floor(x);
+      cell[i] = xi % period; next[i] = (cell[i] + 1) % period; part[i] = x - xi; eased[i] = fade(x - xi);
     }
-    return sum / norm;
-  };
+    for (let j = 0; j < size; j++) {
+      const row = cell[j] * period, below = next[j] * period, yf = part[j], v = eased[j];
+      for (let i = 0; i < size; i++) {
+        const xf = part[i], u = eased[i], x0 = cell[i], x1 = next[i];
+        const a = gx[row + x0] * xf + gy[row + x0] * yf, b = gx[row + x1] * (xf - 1) + gy[row + x1] * yf;
+        const c = gx[below + x0] * xf + gy[below + x0] * (yf - 1), e = gx[below + x1] * (xf - 1) + gy[below + x1] * (yf - 1);
+        let n = a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
+        if (billow) n = Math.abs(n) * 2 - 0.5;
+        sum[j * size + i] += n * amp;
+      }
+    }
+    norm += amp; amp *= gain;
+  }
+  for (let p = 0; p < sum.length; p++) sum[p] /= norm;
+  return sum;
 }
 
-// Stretch each channel to the full 0..255 range so coverage thresholds mean the same thing.
-function normalise(values) {
+// Write one channel, stretched to the full 0..255 range so coverage thresholds mean the same thing.
+function writeChannel(data, channel, values) {
   let lo = Infinity, hi = -Infinity;
-  for (const v of values) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  for (let p = 0; p < values.length; p++) { const v = values[p]; if (v < lo) lo = v; if (v > hi) hi = v; }
   const span = hi - lo || 1;
-  return values.map((v) => (v - lo) / span);
+  for (let p = 0; p < values.length; p++) data[p * 4 + channel] = Math.round((values[p] - lo) / span * 255);
 }
 
 function texture(data, size, anisotropy) {
@@ -68,36 +73,32 @@ function texture(data, size, anisotropy) {
 
 /** R: banks (4 cells), G: lumps (8), B: billows (16), A: wisps (32). All tile on [0,1). */
 export function cloudNoiseTexture(anisotropy = 4, size = 256) {
-  const fields = [
-    periodicFbm(4, 5, 11),
-    periodicFbm(8, 4, 23),
-    periodicFbm(16, 3, 37, { billow: true }),
-    periodicFbm(32, 3, 53),
-  ];
-  const channels = fields.map((f) => {
-    const out = new Array(size * size);
-    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) out[j * size + i] = f(i / size, j / size);
-    return normalise(out);
-  });
   const data = new Uint8Array(size * size * 4);
-  for (let p = 0; p < size * size; p++) for (let c = 0; c < 4; c++) data[p * 4 + c] = Math.round(channels[c][p] * 255);
+  [
+    periodicFbm(size, 4, 5, 11),
+    periodicFbm(size, 8, 4, 23),
+    periodicFbm(size, 16, 3, 37, { billow: true }),
+    periodicFbm(size, 32, 3, 53),
+  ].forEach((values, channel) => writeChannel(data, channel, values));
   return texture(data, size, anisotropy);
 }
 
 /** Wave slopes (d height / du, d height / dv), encoded 0..255 around 128. RG and BA differ. */
 export function waterSlopeTexture(anisotropy = 4, size = 256) {
-  const fields = [periodicFbm(4, 5, 71, { gain: 0.46 }), periodicFbm(6, 4, 89, { gain: 0.55 })];
+  const fields = [periodicFbm(size, 4, 5, 71, { gain: 0.46 }), periodicFbm(size, 6, 4, 89, { gain: 0.55 })];
   const data = new Uint8Array(size * size * 4);
-  fields.forEach((f, layer) => {
-    const h = new Float32Array(size * size);
-    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) h[j * size + i] = f(i / size, j / size);
+  fields.forEach((field, layer) => {
+    const h = Float32Array.from(field);
     let max = 1e-6;
     const sx = new Float32Array(size * size), sy = new Float32Array(size * size);
-    for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
-      const at = (x, y) => h[((y + size) % size) * size + ((x + size) % size)];
-      sx[j * size + i] = at(i + 1, j) - at(i - 1, j);
-      sy[j * size + i] = at(i, j + 1) - at(i, j - 1);
-      max = Math.max(max, Math.abs(sx[j * size + i]), Math.abs(sy[j * size + i]));
+    for (let j = 0; j < size; j++) {
+      const row = j * size, above = ((j + 1) % size) * size, below = ((j + size - 1) % size) * size;
+      for (let i = 0; i < size; i++) {
+        const p = row + i;
+        sx[p] = h[row + (i + 1) % size] - h[row + (i + size - 1) % size];
+        sy[p] = h[above + i] - h[below + i];
+        max = Math.max(max, Math.abs(sx[p]), Math.abs(sy[p]));
+      }
     }
     for (let p = 0; p < size * size; p++) {
       data[p * 4 + layer * 2] = Math.round(128 + 127 * sx[p] / max);
@@ -119,12 +120,23 @@ function corner(ix, iz, seed) {
   return slot;
 }
 
+// The same for a whole cell, with its four corners side by side: the points of one cell come one after the other.
+const cellAt = new Int32Array(KEPT * 3).fill(0x7fffffff), cellTo = new Float64Array(KEPT * 8);
+function corners(ix, iz, seed) {
+  const slot = (Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663) ^ Math.imul(seed, 83492791)) & (KEPT - 1), at = slot * 3, to = slot * 8;
+  if (cellAt[at] !== ix || cellAt[at + 1] !== iz || cellAt[at + 2] !== seed) {
+    cellAt[at] = ix; cellAt[at + 1] = iz; cellAt[at + 2] = seed;
+    for (let k = 0; k < 4; k++) { const c = corner(ix + (k & 1), iz + (k >> 1), seed); cellTo[to + k * 2] = keptX[c]; cellTo[to + k * 2 + 1] = keptZ[c]; }
+  }
+  return to;
+}
+
 /** Non-periodic gradient noise, about -0.7..0.7, for the landform heightfields. */
 export function noise2(x, z, seed = 7) {
-  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
-  const d = (ix, iz, dx, dz) => { const k = corner(ix, iz, seed); return keptX[k] * dx + keptZ[k] * dz; };
+  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi, k = corners(xi, zi, seed);
   const u = fade(xf), v = fade(zf);
-  const a = d(xi, zi, xf, zf), b = d(xi + 1, zi, xf - 1, zf), c = d(xi, zi + 1, xf, zf - 1), e = d(xi + 1, zi + 1, xf - 1, zf - 1);
+  const a = cellTo[k] * xf + cellTo[k + 1] * zf, b = cellTo[k + 2] * (xf - 1) + cellTo[k + 3] * zf;
+  const c = cellTo[k + 4] * xf + cellTo[k + 5] * (zf - 1), e = cellTo[k + 6] * (xf - 1) + cellTo[k + 7] * (zf - 1);
   return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
 }
 
