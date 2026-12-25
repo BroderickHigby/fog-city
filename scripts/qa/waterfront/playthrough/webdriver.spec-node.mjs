@@ -1,6 +1,9 @@
 // webdriver.mjs: Safari for the robots. A small WebDriver of the test's own stands in for safaridriver: it runs the scripts it
 // gets in a page made of a few plain objects, so that these tests need no browser.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -54,6 +57,16 @@ test('a call brings the answer, lost numbers, errors of the page and the hosts i
   assert.deepEqual(got.seen, [], 'each one is told once');
 });
 
+test('a link to a new tab is told by its address and opens nothing; a link that the game stops is not told', async () => {
+  const page = standIn('http://127.0.0.1:1/', new Map());
+  vm.runInContext(WATCH, page);
+  const click = (link, stopped = false) => { const e = { defaultPrevented: stopped, preventDefault() { this.defaultPrevented = true; }, target: { closest: () => link } }; page.tell('click', e); return e.defaultPrevented; };
+  assert.equal(click({ href: 'https://example.com/view' }), true, 'no robot leaves the game');
+  click({ href: 'https://example.com/dead' }, true);
+  assert.equal(click(null), false, 'a button of the game works as before');
+  assert.deepEqual(unpack(await run(page, callScript(() => null))).seen, [['tab', 'https://example.com/view']]);
+});
+
 test('a page that comes again after it was left is no crash; one that the old page did not leave is', async () => {
   const storage = new Map(), load = async (leave) => {
     const page = standIn('http://127.0.0.1:1/', storage);
@@ -84,7 +97,7 @@ async function bench() {
       const body = text ? JSON.parse(text) : null, say = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ value })); };
       const command = req.url.replace(/^\/session\/[^/]+/, '');
       if (req.url === '/status') return say({ ready: true });
-      if (req.url === '/session') { seen.sessions++; return say({ sessionId: 's' + seen.sessions, capabilities: { browserVersion: '26.2' } }); }
+      if (req.url === '/session') { seen.sessions++; seen.wanted = body.capabilities.alwaysMatch; return say({ sessionId: 's' + seen.sessions, capabilities: { browserVersion: '26.2' } }); }
       seen.commands.push([req.method, command, body]);
       if (command === '/url') {
         const html = await (await fetch(body.url, { headers: { accept: 'text/html' } })).text();
@@ -102,7 +115,7 @@ async function bench() {
   });
   const start = () => ({ on() {}, kill() { driver.close(); } });
   return { asked, seen, game: `http://127.0.0.1:${game.address().port}/`, close: () => { game.closeAllConnections(); game.close(); driver.closeAllConnections(); driver.close(); },
-    launch: () => launchWebDriver('safari', { start, port: driver.address().port }) };
+    launch: (kind = 'safari') => launchWebDriver(kind, { start, port: driver.address().port }) };
 }
 
 test('a page opens through the server between, with the scripts, the guard, and the game\'s own address for the runner', async () => {
@@ -150,4 +163,28 @@ test('a tab that died is told once as a crash, whatever the driver says of it; a
       await browser.close();
     } finally { b.close(); }
   }
+});
+
+test("the robots' own window of Safari's engine can be hidden and shown again; Safari itself cannot", async () => {
+  const b = await bench(), window = spawn('bash', ['-c', 'trap "echo hidden" USR1; trap "echo shown" USR2; echo up; while :; do sleep .02; done']);
+  const says = async () => String((await once(window.stdout, 'data'))[0]).trim();
+  try {
+    assert.equal(await says(), 'up');
+    const browser = await b.launch('webkitgtk'), page = await (await browser.newContext()).newPage();
+    const file = b.seen.wanted['webkitgtk:browserOptions'].args.find((a) => a.startsWith('--pid-file=')).slice(11);
+    writeFileSync(file, String(window.pid)); // (webkit-window.py does this when it opens)
+    for (const [hidden, word] of [[true, 'hidden'], [false, 'shown']]) {
+      const said = says();
+      page.setHidden(hidden);
+      assert.equal(await said, word);
+    }
+    await browser.close();
+    assert.ok(!existsSync(file));
+  } finally { window.kill('SIGKILL'); b.close(); }
+  const c = await bench();
+  try {
+    const browser = await c.launch(), page = await (await browser.newContext()).newPage();
+    assert.equal(page.setHidden, undefined);
+    await browser.close();
+  } finally { c.close(); }
 });

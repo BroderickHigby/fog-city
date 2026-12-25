@@ -5,7 +5,8 @@
 //   PLAYTHROUGH_BROWSER=webkitgtk   WebKitGTK through WebKitWebDriver, on Linux. It is Safari's engine (page, scripts, WebGL and
 //                                   Web Audio rules) with other drawing and sound underneath: right for faults, not for frame rates.
 //                                   apt-get install webkit2gtk-driver xvfb gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
-//                                   gstreamer1.0-libav, then `xvfb-run -a -s "-screen 0 1600x1200x24" node …/run.mjs …`.
+//                                   gstreamer1.0-libav gir1.2-webkit2-4.1 gir1.2-gtk-3.0 python3-gi, then
+//                                   `xvfb-run -a -s "-screen 0 1600x1200x24" node …/run.mjs …`. The window is webkit-window.py.
 // What WebDriver has no command for, this file does itself:
 //   - scripts before the game's own: the page comes through a small server of this file (one a page), which sends the game's
 //     files on as they are and puts the scripts at the top of the HTML page's head;
@@ -13,21 +14,27 @@
 //   - the browser's guard (session.mjs hostGuard): the HTML page comes with a Content-Security-Policy that lets it reach its own
 //     server and nothing else;
 //   - a tab that crashed: Safari loads such a page again by itself, so a new page that the old one did not leave is a crash.
+//   - a link that opens a new tab: it is told (the context's 'page', with the address) and not opened.
 // Not here: touches and the DevTools protocol (the touch and the long scenarios play in Chrome).
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request as http } from 'node:http';
 import { request as https } from 'node:https';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const OWN = '/__playthrough/';
+
+const OWN_WINDOW = fileURLToPath(new URL('webkit-window.py', import.meta.url));
 
 /** The drivers: the program, the capabilities of a session, the browser's name in a report. */
 export const DRIVERS = Object.freeze({
   safari: { command: 'safaridriver', args: (port) => ['-p', String(port)], capabilities: { browserName: 'safari' }, name: 'Safari' },
   webkitgtk: { command: 'WebKitWebDriver', args: (port) => ['--port=' + port], capabilities: { browserName: 'MiniBrowser', 'webkitgtk:browserOptions': {
-    binary: '/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/MiniBrowser', args: ['--automation'] } }, name: 'WebKitGTK (the engine of Safari)' },
+    binary: process.env.PLAYTHROUGH_WEBKIT ?? OWN_WINDOW, args: [] } }, name: 'WebKitGTK (the engine of Safari)' },
 });
 
 /** The keys Playwright names, as WebDriver's characters (https://www.w3.org/TR/webdriver2/#keyboard-actions). A letter is itself. */
@@ -56,8 +63,8 @@ const PACK = "(k, v) => (typeof v === 'number' && !Number.isFinite(v) ? { $numbe
 export const unpack = (text) => JSON.parse(text, (k, v) => (v && typeof v === 'object' && typeof v.$number === 'string' ? Number(v.$number) : v));
 
 /**
- * The first script of every page: its errors and the hosts it was kept from, and an id. A page that goes leaves its id
- * behind; a new page that finds another id there came after a crash.
+ * The first script of every page: its errors, the hosts it was kept from, the links it opens in a new tab, and an id. A page
+ * that goes leaves its id behind; a new page that finds another id there came after a crash.
  */
 export const WATCH = `(() => {
   if (window.__wd) return;
@@ -68,6 +75,11 @@ export const WATCH = `(() => {
   document.addEventListener('securitypolicyviolation', (e) => put('blocked', e.blockedURI));
   const error = console.error;
   console.error = function (...all) { put('console', all.map(words).join(' ')); return error.apply(console, all); };
+  // (a link to a new tab ends here: the tab is told by its address, and no robot reaches another site)
+  addEventListener('click', (e) => {
+    const link = e.defaultPrevented ? null : e.target?.closest?.('a[href][target="_blank"]');
+    if (link) { e.preventDefault(); put('tab', link.href); }
+  });
   const id = performance.timeOrigin + '-' + performance.now();
   let crashed = false;
   try {
@@ -129,6 +141,8 @@ class Page extends EventEmitter {
     super();
     Object.assign(this, { wd, owner: context, scripts: [WATCH], server: null, origin: null, game: null, id: null, at: 'about:blank', state: null, dead: false });
     this.pictureType = 'png'; // (WebDriver gives no JPEG: session.picture names its file by this)
+    /** The page goes behind, as another tab or window over it does (document.hidden, no frame), or comes back. Undefined where it cannot. */
+    this.setHidden = context?.browser?.setHidden ?? undefined;
     const held = [], act = (id, type, more, actions) => this.wd('POST', '/actions', { actions: [{ type, id, ...more, actions }] });
     const key = (type, name) => act('keys', 'key', {}, [{ type, value: keyChar(name) }]);
     this.keyboard = {
@@ -187,6 +201,7 @@ class Page extends EventEmitter {
     for (const [kind, text] of got.seen) {
       if (kind === 'pageerror') this.emit('pageerror', new Error(text));
       else if (kind === 'blocked') this.emit('request', { url: () => (/^\w+:/.test(text) ? text : `https://${text}`) });
+      else if (kind === 'tab') this.owner.emit('page', { url: () => text, close: async () => {} });
       else this.emit('console', { type: () => 'error', text: () => text });
     }
     if (known !== got.id && got.crashed && !this.moving) this.emit('crash');
@@ -245,8 +260,9 @@ class Page extends EventEmitter {
   async exposeBinding() { throw new Error('Safari has no touches here: a touch scenario plays in Chrome'); }
 }
 
-class Context {
-  constructor(browser, options) { this.browser = browser; this.options = options; this.page = null; }
+/** One window of the browser. 'page': a link that opens a tab was chosen (the tab itself stays closed, see WATCH). */
+class Context extends EventEmitter {
+  constructor(browser, options) { super(); this.browser = browser; this.options = options; this.page = null; }
   async newPage() {
     if (this.page) throw new Error('One page a context');
     const id = await this.browser.takeSession();
@@ -272,6 +288,10 @@ export async function launchWebDriver(kind, { env = process.env, start = spawn, 
   const driver = DRIVERS[kind];
   if (!driver) throw new Error(`PLAYTHROUGH_BROWSER is ${Object.keys(DRIVERS).join(' or ')}, not "${kind}"`);
   port ??= await freePort();
+  // (our own window writes who it is into a file, so that it can be hidden: Page setHidden)
+  const options = driver.capabilities['webkitgtk:browserOptions'], place = options?.binary === OWN_WINDOW ? mkdtempSync(path.join(tmpdir(), 'fogcity-window-')) : null;
+  const pidFile = place && path.join(place, 'pid');
+  const capabilities = place ? { ...driver.capabilities, 'webkitgtk:browserOptions': { ...options, args: [...options.args, '--pid-file=' + pidFile] } } : driver.capabilities;
   let failed = null;
   const child = start(driver.command, driver.args(port), { stdio: ['ignore', 'ignore', 'inherit'], env });
   child.on('error', (e) => { failed = new Error(`${driver.command} did not start: ${e.message}`); });
@@ -287,7 +307,7 @@ export async function launchWebDriver(kind, { env = process.env, start = spawn, 
   }
   let waiting = null, version = '';
   const session = async () => {
-    const made = await wd('POST', '/session', { capabilities: { alwaysMatch: driver.capabilities } });
+    const made = await wd('POST', '/session', { capabilities: { alwaysMatch: capabilities } });
     version = made.capabilities?.browserVersion ?? '';
     return made.sessionId;
   };
@@ -296,12 +316,15 @@ export async function launchWebDriver(kind, { env = process.env, start = spawn, 
   const browser = {
     wd,
     version: () => `${driver.name} ${version}`.trim(),
+    /** Hides the browser's window, or shows it again. Null where it cannot be done. */
+    setHidden: place ? (on) => process.kill(Number(readFileSync(pidFile, 'utf8')), on ? 'SIGUSR1' : 'SIGUSR2') : null,
     async takeSession() { const id = waiting ?? await session(); waiting = null; return id; },
     async newContext(options = {}) { const c = new Context(browser, options); contexts.add(c); return c; },
     async close() {
       for (const c of contexts) await c.close();
       if (waiting) await wd('DELETE', `/session/${waiting}`).catch(() => {});
       child.kill();
+      if (place) rmSync(place, { recursive: true, force: true });
     },
   };
   return browser;
