@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { usedAt } from '../load-time/used-at.mjs';
 
 // Instanced garden trees from the game's vegetation models (public/models/vegetation/<kind>{,_lod1,_lod2}.glb).
 // One InstancedMesh per mesh of each level; node transforms are baked, so a model with many nodes (a palm)
@@ -16,6 +17,9 @@ export function createPlantKit(kinds, { near = 26, mid = 80, far = 320, shadows 
     const loader = new GLTFLoader();
     for (const [kind, set] of sets) {
       if (!set.placements.length) continue;
+      // (where each file is drawn: the loading poster waits for the ones that the view needs)
+      const at = set.placements.map((p) => [p.x, p.z]);
+      ['', '_lod1', '_lod2'].forEach((suffix, level) => usedAt([`models/vegetation/${kind}${suffix}.glb`], at, { reach: [near, mid, far][level] }));
       ['', '_lod1', '_lod2'].forEach((suffix, level) => loader.load(CITY_ASSET_ROOT + 'models/vegetation/' + kind + suffix + '.glb', (gltf) => {
         if (disposed) return;
         gltf.scene.updateMatrixWorld(true);

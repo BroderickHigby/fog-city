@@ -14,7 +14,8 @@ export const HOP_CSS = `
 @keyframes pg-hop{to{transform:translateX(178%)}}
 `;
 
-/** `city`: { whole(), built(), hold(on) } (main.js: is the rest of the city in, are the streets near the car, brakes and loading). `picture`: its address or null. */
+/** `city`: { whole(), stands(), built(), hold(on) } (main.js: is the rest of the city in, are the streets near the car, is all that is seen from it,
+ *  brakes and loading). `picture`: its address or null. */
 export function createHop({ city = {}, picture = null, now = () => performance.now() }) {
   let hop = null, node = null, job = null, last = 0;
   const whole = () => city.whole?.() ?? true;
@@ -27,7 +28,7 @@ export function createHop({ city = {}, picture = null, now = () => performance.n
   }
   function step(dt) {
     const was = hop.phase;
-    if (was !== 'move') hop = stepHop(hop, dt, { whole: whole(), built: city.built?.() ?? true });
+    if (was !== 'move') { const built = city.built?.() ?? true; hop = stepHop(hop, dt, { whole: whole(), built, stands: built || (city.stands?.() ?? false) }); }
     if (hop.phase === 'move') {
       if (!job.move()) { end(false); return false; }
       city.hold?.(true); // (after the move too: what is built counts from the new place)

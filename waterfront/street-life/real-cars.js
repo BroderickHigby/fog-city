@@ -15,6 +15,7 @@ import { ALLOY, fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { parkingShade } from '../parked-detail.mjs';
 import { vehicleFamilyTiers } from '../family-models.js';
 import { REAL_CAR_MODELS } from './kerb-cars.mjs';
+import { createStandIns } from '../air-perf/hand-over.js';
 import { pageQuality } from '../load-time/quality.js';
 import { boardColor, boardRole, hasBoards, plateBoxes, plateColor, plateMaterial, plateOf, platesOn } from '../car-finish/plates.js';
 
@@ -165,7 +166,7 @@ const idle = () => new Promise((done) => (globalThis.requestIdleCallback ? reque
 /**
  * The real-car layer under `parent`. show(cars) draws up to REAL_CAR_MAX of the given kerb cars
  * (nearest first) from loaded models and returns the Set of cars it drew; a car whose model is not
- * loaded yet is left to the kit (its load starts, and onReady() fires when it lands).
+ * loaded yet is left to the kit (its load starts, and onReady() fires when it lands, and again when it was seen).
  */
 export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = () => {}, closeUp = CLOSE_ON, whenIdle = idle, max = Math.max(REAL_CAR_MAX, ...REAL_CAR_ZONES.map((zone) => zone.max)) } = {}) {
   const fullDetail = REAL_CAR_SOURCE.near;
@@ -180,7 +181,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
   function want(id, close = false) {
     const key = close ? id + ':close' : id;
     if (models.has(key)) return models.get(key);
-    const rec = { state: 'loading', meshes: [], length: 4.6, triangles: 0 };
+    const rec = { state: 'loading', root: null, meshes: [], length: 4.6, triangles: 0 };
     models.set(key, rec);
     const room = close ? CLOSE_MAX : max;
     // (one near body takes the main thread some 20 ms to merge: once a family, when the page is idle)
@@ -189,6 +190,9 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
       if (close && (root.isObject3D || root.near === root.mid)) { rec.state = 'failed'; return; } // a family with one file
       const merged = root.isObject3D ? mergeFleetModel(root) : close ? mergeFleetModel(root.near) : mergeFleetModel(fullDetail ? root.near : root.mid, root.near);
       rec.width = merged.width; rec.length = merged.length; rec.triangles = merged.triangles;
+      rec.root = new THREE.Group();
+      rec.root.name = 'street-life:real-car:' + key;
+      group.add(rec.root);
       rec.meshes = merged.parts.map(({ key: part, geometry, material, shadow, plates }) => {
         const mesh = new THREE.InstancedMesh(geometry, material, room);
         mesh.name = `street-life:real-car:${id}:${part}`;
@@ -200,7 +204,7 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
         mesh.userData.tint = part === 'paint' ? 'paint' : plates ? 'plate' : part === 'board' ? 'board' : null;
         mesh.userData.board = part === 'board' || part === 'rack';
         if (mesh.userData.tint) mesh.setColorAt(0, new THREE.Color(1, 1, 1));
-        group.add(mesh);
+        rec.root.add(mesh);
         return mesh;
       });
       rec.state = 'ready';
@@ -209,6 +213,8 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
     return rec;
   }
 
+  // (a body that is new to the screen: the car keeps its old one as well, until two pictures showed all of the new one)
+  const standsIn = createStandIns(() => { if (!disposed) onReady(); });
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
   let showCount = 0;
   // (a struck car's rock is in the taxi's frame; the nose here is +z, so it turns the other way: kerb-cars.mjs)
@@ -226,37 +232,47 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
       if (!slot || slot.show !== showCount) return;
       compose(c, slot.rec);
       shade.place(slot.shadow, m4, slot.rec.width, slot.rec.length);
-      for (const mesh of slot.rec.meshes) { mesh.setMatrixAt(slot.i, mesh.userData.board && !hasBoards(c.id) ? NONE : m4); mesh.instanceMatrix.needsUpdate = true; }
+      for (const { rec, i } of [slot, ...slot.under]) {
+        compose(c, rec);
+        for (const mesh of rec.meshes) { mesh.setMatrixAt(i, mesh.userData.board && !hasBoards(c.id) ? NONE : m4); mesh.instanceMatrix.needsUpdate = true; }
+      }
     },
-    /** distance(car): metres from the viewer, for the near bodies. */
+    /** distance(car): metres from the viewer, for the near bodies. Returns the cars that need no other body. */
     show(cars, limit = REAL_CAR_MAX, distance = () => Infinity) {
       showCount++;
-      const drawn = new Set();
-      const by = new Map();
+      const drawn = new Set(), by = new Map();
+      const most = Math.min(max, limit);
       let closeCount = 0;
+      shown = 0;
       for (const c of cars) {
-        if (drawn.size >= Math.min(max, limit)) break;
+        if (shown >= most) break;
         const id = REAL_CAR_MODELS[c.type];
         if (!id) continue;
-        let rec = want(id);
+        const rec = want(id), bodies = [rec];
         if (rec.state !== 'ready') continue;
         const near = closeUp && !fullDetail && closeCount < CLOSE_MAX && distance(c) < (c.realClose ? CLOSE_LEAVE_M : CLOSE_M) ? want(id, true) : null;
         c.realClose = near?.state === 'ready';
-        if (c.realClose) { rec = near; closeCount++; }
-        if (!by.has(rec)) by.set(rec, []);
-        by.get(rec).push(c);
-        drawn.add(c);
+        if (c.realClose) { bodies.unshift(near); closeCount++; }
+        shown++;
+        c.realSlot = { rec: bodies[0], i: -1, show: showCount, shadow: -1, under: [] };
+        // (the best body, and under it the next ones down to the first that is on the screen already)
+        for (const body of bodies) {
+          if (!by.has(body)) by.set(body, []);
+          by.get(body).push(c);
+          if (!standsIn(body.root)) { drawn.add(c); break; }
+        }
       }
-      shown = drawn.size; triangles = 0;
+      triangles = 0;
       let shaded = 0;
       for (const rec of models.values()) {
         const list = by.get(rec) ?? [];
         triangles += rec.triangles * list.length;
         // Match the planned slot length (the kerb plan spaced the cars by it), within ±10 %.
         list.forEach((c, i) => {
-          c.realSlot = { rec, i, show: showCount, shadow: shaded };
+          const slot = c.realSlot;
           compose(c, rec);
-          shade.place(shaded++, m4, rec.width, rec.length);
+          if (slot.rec === rec) { slot.i = i; slot.shadow = shaded; shade.place(shaded++, m4, rec.width, rec.length); }
+          else slot.under.push({ rec, i });
           for (const mesh of rec.meshes) {
             mesh.setMatrixAt(i, mesh.userData.board && !hasBoards(c.id) ? NONE : m4);
             const { tint } = mesh.userData;
@@ -280,7 +296,10 @@ export function createRealCars(parent, { load = vehicleFamilyTiers, onReady = ()
       disposed = true;
       shade.dispose();
       group.removeFromParent();
-      for (const rec of models.values()) for (const mesh of rec.meshes) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
+      for (const rec of models.values()) {
+        rec.root?.removeFromParent();
+        for (const mesh of rec.meshes) { mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
+      }
       models.clear();
     },
   };

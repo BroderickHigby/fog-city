@@ -2,10 +2,13 @@ import { createSongGap } from './bay-fm/song-gap.mjs';
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
-import { startFirstTrack } from './bay-fm/first-track.mjs';
+import { nativeMusic, startFirstTrack } from './bay-fm/first-track.mjs';
+import { songFromMemory } from './bay-fm/memory-song.mjs';
 import { joinInProgress } from './bay-fm/live.mjs';
 import { firstSong } from './bay-fm/first-song.mjs';
 import { MUSIC_LEVEL, LINE_DUCK } from './mix.mjs';
+import { watchPlayer } from './phone-race/radio-watch.mjs';
+import { loadSignals } from './load-time/signals.mjs';
 import guideScript from './bay-fm/guide-lines.json';
 
 import tonight from './assets/radio/suno/all-i-want-is-tonight.mp3?url';
@@ -137,13 +140,11 @@ const remember = (key, value) => {
 // chosen host. `budget` (voice-budget.mjs) spaces every spoken line in the game.
 export function createCabRadio(context, bus, onChange, onLine = () => {}, isMuted = () => false, budget = undefined,
   { musicByDefault = false, startMuted = false } = {}) {
-  const player = new Audio();
+  const native = new Audio();
+  let player = native; // (on a website in Safari the first song has a player of its own, bay-fm/memory-song.mjs)
   const gain = context.createGain();
   gain.gain.value = MUSIC_LEVEL;
-  // (the player's own gain: the start song's one move on WebKit fades through it, bay-fm/first-track.mjs)
-  const moveGain = context.createGain();
-  context.createMediaElementSource(player).connect(moveGain);
-  moveGain.connect(gain);
+  context.createMediaElementSource(native).connect(gain);
   // (a line from Dax or the street: the music steps back, on a gain of its own; `trim` brings the song on air to the others' level)
   const step = context.createGain(), trim = context.createGain();
   let stepped = false;
@@ -161,18 +162,9 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     step.gain.setTargetAtTime(1 - depth, at, .015);
     step.gain.setTargetAtTime(1, at + seconds, .22);
   }
-  const fade = (level, seconds) => {
-    const at = context.currentTime;
-    moveGain.gain.cancelScheduledValues(at);
-    moveGain.gain.setValueAtTime(moveGain.gain.value, at);
-    moveGain.gain.linearRampToValueAtTime(level, at + seconds);
-    return new Promise(resolve => setTimeout(resolve, seconds * 1000));
-  };
-  // On WebKit the native player takes the first song's URL. ?songOpener=1 gives it the song's opening from memory, which
-  // frees the line for the street. Off since 2026-12-24: it hung or crashed WebKit on Linux in 7 of 32 starts (none of 24
-  // without it), and a longer silence that never loops did not repair it.
-  const nativeOpening = new URLSearchParams(globalThis.location?.search ?? '').get('songOpener') === '1';
-  player.preload = 'none';
+  native.preload = 'none';
+  // (In the apps the song's file is on the device already. ?memorySong=0: Safari's own player loads all of it at the press.)
+  const memorySong = /^http/.test(location.protocol) && new URLSearchParams(location.search).get('memorySong') !== '0';
   // A muted link overrides the saved station for this launch only.
   let enabled = !startMuted && remembered('bayFmOn', musicByDefault);
   let index = firstSong(broadcasts.map(([title]) => title)), hostOn = remembered('bayFmVoice', true), blocked = false;
@@ -185,7 +177,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   let generalCursor = 0;
   try { generalCursor = Number(globalThis.localStorage.getItem('bayFmGuideCursor')) || 0; } catch { /* Storage is optional. */ }
   const guide = createCityGuide({ places: guideScript.places, general: guideScript.general, generalCursor });
-  const host = createRadioHost(context, bus, gain, player, guide,
+  const host = createRadioHost(context, bus, gain, () => player, guide,
     () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
     { clipUrl, speak: builtInSpeaker(speakBuiltIn), host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => {
       // Continue the general rotation across page reloads and short rides.
@@ -216,18 +208,27 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     if (!player.src) {
       const url = broadcasts[index][1];
       if (musicByDefault && !isMuted()) {
-        cancelStream = startFirstTrack(player, url, position => {
+        const shown = () => document.body.classList.contains('city-shown'); // (the loading picture is gone)
+        const byAddress = position => {
           cancelStream = null;
           playing = false;
+          player = native;
           player.src = url;
           if (position > 0) {
             try { player.currentTime = position; } catch { /* Non-seekable stream. */ }
           }
           report();
           play();
-        }, !document.body.classList.contains('city-ready'), { nativeOpening, fade });
+        };
+        if (memorySong && !shown() && nativeMusic(navigator)) {
+          native.load(); // (in the press: Safari then lets it play the next song without another one)
+          const idle = () => loadSignals.marks().some(([name]) => name === 'city'); // (main.js: the first picture's files are in)
+          player = songFromMemory({ context, to: gain, url, idle });
+          listen();
+          player.addEventListener('error', () => byAddress(player.currentTime));
+        } else cancelStream = startFirstTrack(player, url, byAddress, !shown());
       }
-      if (!cancelStream) player.src = url;
+      if (!cancelStream && !player.src) player.src = url;
     }
     const src = player.src;
     player.play().then(() => { blocked = false; report(); }).catch(error => {
@@ -241,6 +242,8 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     host.cancel();
     cancelStream?.();
     cancelStream = null;
+    if (player !== native) player.close();
+    player = native;
     playing = false;
     index = (index + 1) % broadcasts.length;
     songGap.restart();
@@ -275,20 +278,25 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     if (!hostOn) host.cancel(true);
     report();
   }
-  for (const event of ['waiting','pause']) player.addEventListener(event, () => {
-    playing = false;
-    report();
-  });
-  player.addEventListener('playing',()=>{
-    playing = true;
-    blocked = false;
-    report();
-  });
-  // (the first song's opening on WebKit can end before the rest is in: it then goes on from the URL)
-  player.addEventListener('ended', () => { if (!cancelStream?.ended?.()) next(); });
+  function listen() {
+    for (const event of ['waiting','pause']) player.addEventListener(event, () => {
+      playing = false;
+      report();
+    });
+    player.addEventListener('playing',()=>{
+      playing = true;
+      blocked = false;
+      report();
+    });
+    player.addEventListener('ended', next);
+  }
+  listen();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { host.cancel(); player.pause(); } else play();
   });
+  // A song that stands still without an error is woken (phone-race/radio-watch.mjs says when that happens).
+  const look = watchPlayer(native, () => { native.pause(); play(); });
+  setInterval(() => look(performance.now(), enabled && !held && !blocked && !document.hidden && !native.paused && native.readyState >= 2), 1000);
   report();
   play();
   // Use playback, not the saved station switch. A blocked song leaves the car alone, and so does one that

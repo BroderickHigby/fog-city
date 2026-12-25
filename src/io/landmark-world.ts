@@ -25,16 +25,31 @@ export const PALACE_LAYOUT = palace;
 
 /** Every client's one replacement step: authored landmarks, then elevated street crossings. */
 export function replaceLandmarkWorld(tiles:TileCollider[],world:string|undefined):{tiles:TileCollider[];landmarkReplacements?:LandmarkWorldReplacement[]} {
-  const landmark=replacePalace(tiles,world);
+  const steps=replaceLandmarkWorldSteps(tiles,world);
+  for(;;){const step=steps.next();if(step.done)return step.value;}
+}
+
+/** The same with pauses, for a page that builds the citywide world while the game runs. */
+export function* replaceLandmarkWorldSteps(tiles:TileCollider[],world:string|undefined):Generator<void,{tiles:TileCollider[];landmarkReplacements?:LandmarkWorldReplacement[]},void> {
+  const landmark=yield* replacePalace(tiles,world);
+  yield;
   const spans=splitStreetSpans(landmark.tiles,world);
   const all=[...(landmark.landmarkReplacements??[]),...spans.replacements];
   return all.length?{tiles:spans.tiles,landmarkReplacements:all}:{tiles:spans.tiles};
 }
 
-function replacePalace(tiles:TileCollider[],world:string|undefined):{tiles:TileCollider[];landmarkReplacements?:LandmarkWorldReplacement[]} {
+/** Tiles read between two pauses. */
+const STEP_TILES=48;
+
+function* replacePalace(tiles:TileCollider[],world:string|undefined):Generator<void,{tiles:TileCollider[];landmarkReplacements?:LandmarkWorldReplacement[]},void> {
   if(world!==palace.world)return {tiles};
   const ids=new Set(palace.replacesBuildingIds);
-  const sources=tiles.flatMap(tile=>tile.buildings.filter(b=>ids.has(b.id)));
+  const sources:BuildingCollider[]=[],holders=new Set<TileCollider>();
+  let n=0;
+  for(const tile of tiles){
+    for(const b of tile.buildings)if(ids.has(b.id)){sources.push(b);holders.add(tile);}
+    if(++n%STEP_TILES===0)yield;
+  }
   // A small test/partial world that contains none of this site is left untouched.
   if(sources.length===0)return {tiles};
   if(sources.length!==ids.size)throw new Error(`Palace landmark expected ${ids.size} source buildings, found ${sources.length}`);
@@ -57,7 +72,7 @@ function replacePalace(tiles:TileCollider[],world:string|undefined):{tiles:TileC
   }));
   return {
     tiles:tiles.map(tile=>{
-      if(tile!==target&&!tile.buildings.some(b=>ids.has(b.id)))return tile;
+      if(tile!==target&&!holders.has(tile))return tile;
       return {...tile,buildings:[...tile.buildings.filter(b=>!ids.has(b.id)),...(tile===target?colliders:[])]};
     }),
     landmarkReplacements:[{id:palace.id,version:palace.version,sources,colliders}],

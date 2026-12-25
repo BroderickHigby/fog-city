@@ -9,6 +9,7 @@ import { DAX_DRIVE, createDax, stepDax, receiveHit, daxCircles, seeded, movedSpe
 import { RACE_TUNES } from './tune.mjs';
 import { BOOST } from './boost.mjs';
 import { CAR } from '../../src/sim/car.ts';
+import { standStill } from './car-step.mjs';
 
 /** A family car or the taxi races on the taxi's race tune, with its boost ceiling. */
 const TAXI = Object.freeze({ ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi });
@@ -168,9 +169,10 @@ export const orderFor = (course, seed, n = FIELD.length) => gridOrder(seed, n, c
 
 /**
  * The rivals on the grid of `course`: [{ key ('race:<id>'), entry, slot, d (rival-driver state) }].
- * `order` is gridOrder(); `ground`, `tireHeight` as createDax; `slots`: a grid of its own (the phone's race).
+ * `order` is gridOrder(); `ground`, `tireHeight` as createDax; `world`: the cars stand still on it, their springs at rest;
+ * `slots`: a grid of its own (the phone's race).
  */
-export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0, slots = gridSlots(course, entries.length + 1) } = {}) {
+export function createField(course, { seed = 1, entries = FIELD, order = gridOrder(seed, entries.length), ground = () => 0, tireHeight = () => 0, world = null, slots = gridSlots(course, entries.length + 1) } = {}) {
   const last = Math.max(1, entries.length - 1);
   // (rank, 0 the fastest to 1; `tier` in every other race, SPREAD. The nearer the front of the grid the faster, so the cars part at Go
   // and do not meet in the first corner; Dax is always among the fastest)
@@ -184,6 +186,11 @@ export function createField(course, { seed = 1, entries = FIELD, order = gridOrd
       // The opening grid keeps rivals off the tracks. Other events retain their usual kerb passing.
       avoidRailMedian: Boolean(course.opening),
       progress: { s: slot.s, best: slot.s, gate: 0, back: 0, dist: 0 } });
+    // (in the game, which has a `world`, the cars stand still on the grid from the first frame on)
+    if (world) {
+      const rest = standStill({ world, car: d.car, suspension: d.susp, tireHeight });
+      Object.assign(d, { car: rest.car, prev: rest.car, susp: rest.suspension });
+    }
     return { key: 'race:' + entry.id, entry, slot: slot.i, d, ...(course.opening ? { rank: ranks.get(i) } : { tier: ranks.get(i) }) };
   });
 }

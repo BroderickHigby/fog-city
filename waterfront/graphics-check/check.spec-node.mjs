@@ -62,6 +62,15 @@ test('each browser gets its own walk-through, landing as close to the switch as 
   assert.match(graphicsHelp('chrome', 'webgl1-only').title, /too old/);
 });
 
+test('the first line says in one plain sentence that the game cannot load and why; a phone gets no keys to press', () => {
+  for (const [family, reason, options] of [['chrome'], ['firefox'], ['safari'], ['other'], ['edge', 'webgl1-only'], ['chrome', 'no-webgl', { phone: true }], ['safari', 'no-webgl', { phone: true }]]) {
+    const help = graphicsHelp(family, reason, options);
+    assert.match(help.title, /^The game can't load, because this browser [^.]+\.$/);
+    assert.doesNotMatch([help.title, help.text, ...(help.keys ?? [])].join(' '), /webgl|gpu|context|driver|error/i);
+    if (options?.phone) assert.deepEqual(Object.keys(help), ['title', 'text']);
+  }
+});
+
 test('use manual depth comparison only for a confirmed all-dark shadow sampler', () => {
   // Emulate the one-pixel result of the throwaway context on each device.
   const results = [

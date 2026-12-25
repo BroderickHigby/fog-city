@@ -38,6 +38,18 @@ test('no step keeps its own cell maps: they all share the last one\'s', () => {
   assert.notEqual(world.cells, walk.cells);
 });
 
+test('the cells are copied once for the whole row, by the first site that changes them', () => {
+  const world = city(), given = [];
+  const seen = (site) => (grid) => { given.push(grid.cells); return site(grid); };
+  walkingWorld(world, [seen((grid) => grid), seen(opens('a', 10)), seen(opens('b', 50)), seen(opens('c', 90))]);
+  assert.deepEqual(given.map((cells) => cells === world.cells), [true, true, false, false]);
+  assert.equal(given[2], given[3]);
+  // (a site that is used alone leaves the world that it is given as it is)
+  const alone = opens('a', 10)(world);
+  assert.notEqual(alone.cells, world.cells);
+  assert.deepEqual(ids(world), ['a', 'b', 'c']);
+});
+
 test('a second pass moves into the grid the game already holds', () => {
   const walk = walkingWorld(city(), [opens('a', 10)]), { cells, cellBoxes } = walk;
   const full = city(), steps = [];
