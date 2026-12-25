@@ -171,7 +171,8 @@ void main() {
   color += sunLight * (.46 * pow(glint, 220.) + 2.7 * pow(glint, 1800.));
   float froth = (1. - smoothstep(.012, .14, rim)) * smoothstep(-.10, .34, chop.x + s.y);
   color += light * froth * vec3(.22, .29, .26);
-  gl_FragColor = vec4(color, 1.);
+  // Swimmers show through the water below them, less the flatter the view.
+  gl_FragColor = vec4(color, 1. - .42 * exp(-.22 * deep) * (1. - min(1., 3. * fresnel)));
 ${FINISH}`;
 
 // Short bubbly wakes are a single instanced draw confined to the swimmers,
@@ -202,7 +203,7 @@ export function addWater(group, pools, low) {
     sunDir: day.sunDir, sunLight: day.sunLight, skyLight: day.skyLight,
   };
   const material = new T.ShaderMaterial({
-    name:'Sutro water', uniforms, fog:true, defines:low ? {LOW:1} : {},
+    name:'Sutro water', uniforms, fog:true, transparent:true, defines:low ? {LOW:1} : {},
     vertexShader:VERTEX, fragmentShader:WATER,
   });
   if (!day.slopes) material.addEventListener('dispose', () => uniforms.slopes.value.dispose());
@@ -233,6 +234,7 @@ export function addWater(group, pools, low) {
     name:'Sutro wakes', uniforms, fog:true, transparent:true, depthWrite:false,
     defines:{WAKE:1}, vertexShader:VERTEX, fragmentShader:FOAM,
   }));
+  wakes.renderOrder = 1; // on the water, and both behind the hall's glass (2)
   group.add(wakes);
   wakes.visible = false;
   const last = [];

@@ -53,7 +53,7 @@ function floorboards(root) {
 }
 
 function rim(k,x0,z0,x1,z1) {
-  const {beam,rod,globe,pipe}=k;
+  const {beam,rod,pipe}=k;
   const length=Math.hypot(x1-x0,z1-z0),n=Math.ceil(length/2.8);
   for (const [y,width,color] of [[-.54,.95,0x7d8a72],[-.18,.15,oak],[-.038,.105,white]]) {
     beam(color,[x0,y,z0],[x1,y,z1],x0===x1&&y<0?.14:width,z0===z1&&y<0?.14:width);
@@ -62,7 +62,7 @@ function rim(k,x0,z0,x1,z1) {
   for(let i=0;i<n;i++) {
     const x=x0+(x1-x0)*i/n,z=z0+(z1-z0)*i/n;
     rod(white,x,.46,z,.032,.98);rod(green,x,.05,z,.075,.1);
-    globe(brass,x,.98,z,.056);
+    rod(brass,x,.94,z,.045,.05);
   }
 }
 

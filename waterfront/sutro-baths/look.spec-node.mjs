@@ -5,8 +5,9 @@ import test from 'node:test';
 import { FOOT } from '../../src/sim/foot.ts';
 import { buildWorld, circleBlockedBand, ROOF_STEP_M } from '../../src/sim/world.ts';
 import { outfitOf, parkPrint } from '../park-life/near-bodies.js';
+import { bodyDims, solvePose } from '../park-life/rig.mjs';
 import { PALMS, RINGS, RING_Y } from './fittings.mjs';
-import { swimLook } from './life.js';
+import { crawl, lane, swimLook, treading } from './life.js';
 import { GATE, SCRIPTS, SIGNS, fitScript } from './signs.mjs';
 import { POOLS, X, Y, Z, sutroWorld } from './site.mjs';
 import { PLANKS } from './timber.mjs';
@@ -89,5 +90,48 @@ test('swimmers wear dark wool', () => {
   for (let i = 0; i < 18; i++) {
     const { torso, pants, shorts } = swimLook(i);
     assert.ok(shorts && Math.max(...torso) < .16 && Math.max(...pants) < .16);
+  }
+});
+
+test('swimmers are barefoot with dark hair, and never an orange ball at the rim', () => {
+  for (let i = 0; i < 18; i++) {
+    const { shoes, skin, hair } = swimLook(i);
+    assert.deepEqual(shoes, skin);
+    assert.ok(Math.max(...hair) < .1);
+  }
+});
+
+test('pairs tread water clear of the rim and the lanes, chins above the surface', () => {
+  const lap = { set(x, y, z) { Object.assign(this, { x, y, z }); return this; } };
+  for (let seconds = 0; seconds < 300; seconds += .5) for (let i = 0; i < 12; i++) {
+    const d = bodyDims({ height: 1.60 + .045 * (i % 6), build: Math.sin(i) });
+    const { position: [x, y, z] } = treading(i, seconds, d);
+    const [left, back, right, front] = POOLS[1 + i % 6];
+    assert.ok(x > left + .9 && x < right - .9 && z > back + .9 && z < front - 3);
+    // The top of the head stands 15 to 40 cm above the water at -.34.
+    assert.ok(y + d.H + .34 > .15 && y + d.H + .34 < .5, `${i}: ${y + d.H + .34}`);
+    lane(12 + i % 6, seconds, lap);
+    assert.ok(Math.hypot(lap.x - x, lap.z - z) > 1.2, `swimmer ${i} at ${seconds}`);
+  }
+});
+
+test('every swimmer stays in one piece through the stroke, back at the surface and legs under it', () => {
+  const apart = (a, b) => Math.hypot(...a.map((v, k) => v - b[k]));
+  for (let i = 0; i < 18; i++) {
+    const d = bodyDims({ height: 1.60 + .045 * (i % 6), build: Math.sin(i) });
+    let over = 0, under = 0;
+    for (let t = 0; t < 4 * Math.PI; t += .1) {
+      const j = solvePose(d, crawl(t + i * 2.3));
+      assert.ok(apart(j.neck, j.head) < d.neck + 1.4 * d.headR, 'head');
+      for (const s of ['L', 'R']) {
+        for (const [a, b, long] of [['sh', 'el', d.upperArm], ['el', 'wr', d.forearm], ['hip', 'kn', d.thigh], ['kn', 'an', d.shin]])
+          assert.ok(Math.abs(apart(j[a + s], j[b + s]) - long) < .01, a + b);
+        assert.ok(j['an' + s][1] < 0 && j['kn' + s][1] < .02, 'legs');
+      }
+      assert.ok(Math.abs(j.head[1]) < d.headR, 'head at the waterline');
+      over = Math.max(over, j.wrL[1]);
+      under = Math.min(under, j.wrL[1]);
+    }
+    assert.ok(over > .1 && under < -.2, 'the arm recovers above the water and pulls below it');
   }
 });

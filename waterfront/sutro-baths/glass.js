@@ -110,6 +110,7 @@ export function glazing(root, day) {
     g.setIndex(indices);
     const mesh = new T.Mesh(g, material);
     mesh.name = 'Sutro · glass';
+    mesh.renderOrder = 2;
     root.add(mesh);
   }
   return { panel, gable, finish };

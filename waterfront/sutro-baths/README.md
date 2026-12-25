@@ -12,7 +12,7 @@ This is a playable interpretation of the 1896 building, fitted to the modern gam
 
 The 74 × 110 m pavilion, seven stair flights, regularized tank shapes, colors, clock, signs, diving tower and three chutes are design choices for this terrain. The 1896 plan is larger and includes other facilities. The adjacent historic Cliff House and utility buildings are outside this reconstruction.
 
-[Site coordinates and support heights](site.mjs) drive both [rendering](view.js) and the collision worlds. The cab stops outside. Walkers meet the stairs, walls, columns and pool rails. The [entry point](entry.js) loads the detailed hall only on a visit or within 1.1 km. [Water](water.js) projects the roof and gallery into ripples and shares one wake batch for swimmers. It approximates reflections without another scene render.
+[Site coordinates and support heights](site.mjs) drive both [rendering](view.js) and the collision worlds. The cab stops outside. Walkers meet the stairs, walls, columns and pool rails. The [entry point](entry.js) loads the detailed hall only on a visit or within 1.1 km. [Water](water.js) projects the roof and gallery into ripples and shares one wake batch for swimmers, whose bodies show through it below the surface. It approximates reflections without another scene render.
 
 Run `node --test waterfront/sutro-baths/*.spec-node.mjs` from the repository root. For a visual check use the direct link above, walk north past the clock end of the central aisle, turn east, follow the arcade south, go up to the street, and return. Check the west windows, stairs, water, full route and mobile movement.
 

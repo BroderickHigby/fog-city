@@ -18,16 +18,16 @@ export function lane(i,seconds,position) {
   const heading=(long ? Math.PI : Math.PI/2) + (q>2*len?Math.PI:0)
     + Math.sign(q-2*len)*(1-turn)*(run>0?-1:1)*Math.PI/2;
   if(long) position.set(-32.5+i*1.51,-.34,10+run);
-  else position.set(.5+run,-.34,tank[1]+(i===12?3:9.8));
+  else position.set(.5+run,-.34,tank[1]+(i===12?3:6.9));
   return heading;
 }
 
 export function crawl(t) {
-  const roll=.33*Math.sin(t), kick=.11*Math.sin(3*t);
+  const roll=.33*Math.sin(t), kick=.10*Math.sin(3*t);
   // A bent elbow clears the water on recovery. The opposite hand pulls
   // beneath the surface while the face rolls toward the recovering arm.
-  const p={hipY:-.085,pBend:1.40,cTurn:roll,hNod:-.44,hTurn:.76*Math.max(0,Math.sin(t)),
-    footL:[-.12,-.18+kick,.84],footR:[.12,-.18-kick,.84],
+  const p={hipY:-.055,pBend:1.50,cTurn:roll,hNod:-.22,hTurn:1.0*Math.max(0,Math.sin(t)),
+    footL:[-.11,-.14+kick,.88],footR:[.11,-.14-kick,.88],toeL:Math.PI,toeR:Math.PI,
     kneeL:[0,-1,.4],kneeR:[0,-1,.4]};
   for(const s of [-1,1]) {
     const side=s<0?'L':'R', reach=s*Math.cos(t),lift=s*Math.sin(t);
@@ -37,18 +37,29 @@ export function crawl(t) {
   return p;
 }
 
+// Head and shoulders above the water, hands sculling at the surface.
+export function treading(i,seconds,d) {
+  const side=i<6?-1:1, t=seconds*2.1+i*1.9;
+  const position=[-5.9+side*.62,-.03+.035*Math.sin(t)-(d.H-d.headR),POOLS[1+i%6][3]-3.4+.05*Math.sin(.7*t)];
+  const water=-.34-position[1], sweep=.16*Math.sin(t);
+  const pose=stand(d,{cBend:.10,cTurn:.12*Math.sin(.5*t),hNod:-.06+.07*Math.sin(1.3*t),hTurn:side*.35+.3*Math.sin(.31*seconds+i),
+    handL:[-.50-sweep,water-.05+.05*Math.cos(t),-.26],handR:[.50+sweep,water-.05+.05*Math.cos(t+.5),-.26]});
+  // Turned to each other, and a little to the walkway behind the rim.
+  return {position,heading:Math.PI+side*1.05,pose};
+}
+
 export const WATER_RANGE=350;
 
 // Wool suits hired from the baths in 1896: navy, black or dark red, knee
-// length, and a rubber cap over the hair.
+// length. Hair is dark and wet, one head in a cap.
 const WOOL=[[.016,.024,.05],[.02,.02,.024],[.105,.017,.013],[.018,.03,.034]];
-const CAPS=[[.05,.06,.1],[.13,.028,.02],[.42,.38,.29],[.03,.03,.035]];
+const HAIR=[[.022,.014,.010],[.035,.05,.085],[.05,.028,.015],[.012,.011,.012],[.09,.02,.016],[.035,.02,.012]];
 export function swimLook(i) {
   const look=lookFor({kind:'adult',seed:309+i*1107});
   look.skirt=false;look.shorts=look.shortSleeve=true;
   look.torso=look.pants=look.sleeve=WOOL[(i*5+(i>>2))%4];
-  look.style=0;
-  look.hair=CAPS[(i*3+1)%4];
+  look.style=0;look.shoes=look.skin;
+  look.hair=HAIR[i%6];
   return look;
 }
 // Waiting their turn on the tower and at the head of the chutes. [x, y, z, heading]
@@ -100,13 +111,10 @@ export function bathers(root,low,ground, startEye) {
       const {d,look}=bodies[i], heading=lane(i,seconds,p);
       people.person(p.toArray(),heading,solvePose(d,crawl(seconds*(3.02+.21*(i%4))+i*2.3)),d,look);
     }
-    // Resting bathers face the hall from the water side of the handrail.
+    // Pairs tread water and talk, far enough out that the rim hides no shoulder.
     for(let i=0;i<12;i++) {
-      const {d,look}=bodies[i];
-      const z=POOLS[1+i%6][3]-.38;
-      const p=stand(d,{cBend:.13,hTurn:.47*Math.sin(seconds*.8+i),hNod:-.1,
-        handL:[-.35,1.54,-.33],handR:[.35,1.54,-.33]});
-      people.person([i<6?-6:5,-1.57+.035*Math.sin(2*seconds+i),z],Math.PI,solvePose(d,p),d,look);
+      const {d,look}=bodies[i], {position,heading,pose}=treading(i,seconds,d);
+      people.person(position,heading,solvePose(d,pose),d,look);
     }
     visit(people,seconds,eye);
     people.end();

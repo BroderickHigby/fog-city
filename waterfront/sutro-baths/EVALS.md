@@ -17,7 +17,10 @@ and the [photo of May 1, 1896](https://commons.wikimedia.org/wiki/File:Sutro_Bat
 | 7 | Palms stand in pots and 30 rings hang over the big pool. Nobody can walk through a pot, and no path of a visitor crosses one. | A, P |
 | 8 | The water has no speckle from any view: far away it is a soft reflection, close up you see into the pool. | P |
 | 9 | Glass has old, uneven, salty panes. It darkens at dusk with the sky and glows from the lamps inside. | P |
-| 10 | Swimmers wear dark wool suits and caps. | A, P |
+| 10 | Swimmers wear dark wool suits, have dark wet hair and are barefoot. | A, P |
 | 11 | The route still works: from the street down the stairs, through the door, round the pools and back. | `site.spec-node.mjs` |
 | 12 | No frame rate loss on the MacBook: a pair of runs, main against this, standing in the hall and at the gate. | Mac |
 | 13 | Nothing of this loads until the player is within 1.1 km. | `entry.spec-node.mjs` |
+| 14 | Nobody hangs still at the pool's edge with only hair above the rim (it looked like an orange ball). Pairs tread water 3.4 m out, talking, with head and shoulders in view from the walkway. | A, P |
+| 15 | Close up, a swimmer's head, arms and legs stay joined through the whole stroke. The parts under the water show through it, darker with depth. | P |
+| 16 | The walk works both ways, by day and by night, with the real keys: Cliff House veranda, its steps, the avenue, the baths and back. | P |
