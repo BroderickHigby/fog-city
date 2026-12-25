@@ -22,6 +22,7 @@ import { SCRUB_MEAN, coverTextures } from './cover-scans.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
+import { housesInCell } from '../../src/sim/house-cells.ts';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
 import { YARD } from '../marina-landmarks/fort-mason-yard.mjs';
 import { PAVED_YARDS } from '../real-halls/yards.mjs';
@@ -84,7 +85,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     if (!cells) return 0;
     const cx = Math.floor(x / CELL_M), cz = Math.floor(z / CELL_M);
     let n = 0;
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += cells.get(cellKey(cx + i, cz + j))?.length ?? 0;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) n += housesInCell(cells, cellKey(cx + i, cz + j));
     return n;
   }
 
