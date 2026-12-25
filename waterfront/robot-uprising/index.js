@@ -9,6 +9,7 @@ import { createWaves, stepWaves } from './waves.mjs';
 import { TUNE, calm, createUprising, hit, lower, rise, step, taken, targets } from './uprising.mjs';
 import { createAim } from './aim.js';
 import { createEffects } from './effects.js';
+import { createPlayerFall } from './fall.js';
 import { createGuns } from './gun-models.js';
 import { createGunHud } from './hud.js';
 import { createPoser, gunPose, holdLong, lowHand } from './pose.js';
@@ -48,6 +49,9 @@ export function createGunplay(o) {
   const voice = () => { if (!sound) { const s = o.sound?.(); if (s) sound = createUprisingSound(s); } return sound; };
   const far = (x, z) => Math.hypot(x - camera.position.x, z - camera.position.z);
   const offered = () => !gun && o.allowed();
+  // alarm: {t, of} s of the warning before an attack
+  let alarm = null;
+  const falling = createPlayerFall({ height: (x, z) => { const y = o.walker()?.y ?? 0, g = o.ground(x, z, y); return Number.isFinite(g) ? g : y; }, wall: (x, z) => o.solid(x, z, o.walker()?.y ?? 0) });
   function startBlend() { blend.t = 0; blend.at.copy(camera.position); blend.q.copy(camera.quaternion); }
 
   function pull(next = last) {
@@ -191,6 +195,10 @@ export function createGunplay(o) {
       else if (e.type === 'swept') effects.sweep(r);
       else if (e.type === 'whole') effects.whole(r);
       else if (e.type === 'turn') voice()?.change(far(r.x, r.z));
+      else if (e.type === 'warn') { alarm = { t: 0, of: e.seconds }; hud.alarm(e.seconds); voice()?.warn(e.seconds); }
+      else if (e.type === 'attack') { alarm = null; punch = Math.max(punch, 1.6); voice()?.attack(); o.rumble?.(); }
+      else if (e.type === 'fall') { const w = o.walker(); if (w) falling.start(e.x, e.z, w.heading); hurt = 1; punch = 1.6; charge = 0; voice()?.fall(); o.rumble?.(); }
+      else if (e.type === 'up') { const at = falling.stop(), w = o.walker(); if (at && w && !o.solid(at.x, at.z, w.y)) o.standAt?.(at.x, at.z, at.heading); startBlend(); }
       else if (e.type === 'struck') { hurt = 1; punch = 1; voice()?.struck(); o.rumble?.(); }
       else if (e.type === 'overrun') {
         best = Math.max(best, e.broken); try { o.storage?.setItem(BEST, String(best)); } catch { /* kept for this visit */ }
@@ -228,7 +236,7 @@ export function createGunplay(o) {
     if (gun) {
       pointer.step(dt, playing ? pad : null, Boolean(target));
       const p = pad?.buttons;
-      trigger = playing && !o.busy() && (held || aim.button || Boolean(w ? (p?.[7]?.value ?? 0) > .35 : p?.[4]?.pressed));
+      trigger = playing && !o.busy() && !state.fall && (held || aim.button || Boolean(w ? (p?.[7]?.value ?? 0) > .35 : p?.[4]?.pressed));
       const needs = shotOf(gun, kind).charge;
       if (needs) { if (trigger && wait <= 0 && cells.get(gun.id).ready()) { if (!charge) voice()?.gather(needs); charge = Math.min(1, charge + dt / needs); } else charge = Math.max(0, charge - dt * 4); }
       if (trigger && wait <= 0 && (!needs || charge >= 1 || !cells.get(gun.id).ready())) fire();
@@ -240,7 +248,8 @@ export function createGunplay(o) {
       const ctx = { player: me, car: w ? null : { x: c.x, z: c.z, heading: c.heading, speed: c.speed, ...o.carHalf }, people: o.people, ground: o.ground, solid: o.solid, sees: o.sees, things: o.things };
       stepWaves(waves, state, dt, ctx); step(state, dt, ctx);
       events();
-    }
+    } else alarm = null;
+    falling.step(dt); if (alarm) alarm.t = Math.min(alarm.of, alarm.t + dt); state.stare = alarm ? alarm.t / alarm.of : 0;
     if (fight || packs.list.length) {
       stepPacks(packs, dt, { player: me, car: w ? null : { x: c.x, z: c.z, heading: c.heading, ...o.carHalf }, fight: state.on, empty: battery.charge < .12, spot: (random) => o.spot(me, random) });
       for (const e of packs.events) { battery.fill(); voice()?.pack(); hud.filled(); effects.spark(e.pack.x, e.pack.y + 1, e.pack.z, 18, { speed: 3, up: 4, tint: [.4, 2.4, 3.6], life: .5, floor: e.pack.y }); }
@@ -253,6 +262,7 @@ export function createGunplay(o) {
     const w = o.walker(), stickX = pad?.axes[0] ?? 0, stickY = pad?.axes[1] ?? 0, stick = Math.hypot(stickX, stickY) > .16;
     const x = keys.x || (stick ? stickX : 0), y = keys.y || (stick ? -stickY : 0), size = Math.min(1, Math.hypot(x, y));
     let want = aim.yaw, throttle = 0;
+    if (state.fall) return { input: { steer: 0, throttle: 0, brake: 0, actions: 0 } };
     if (size > .1) {
       const a = Math.atan2(x, y), back = sinceShot < .6 && Math.abs(a) > 1.9;
       want = aim.yaw + (back ? wrap(a + Math.PI) : a); throttle = back ? -1 : size;
@@ -269,11 +279,13 @@ export function createGunplay(o) {
   /** The eye over the right shoulder and where it looks (eye, dir): in front of any wall behind the player. */
   function shoulder() {
     const w = o.shown?.() ?? o.walker(); // (as drawn: between two ticks)
-    const cp = Math.cos(aim.pitch), first = o.eyeLevel(), fx = Math.sin(aim.yaw), fz = -Math.cos(aim.yaw);
+    const cp = Math.cos(aim.pitch), down = falling.far, first = o.eyeLevel() && !down, fx = Math.sin(aim.yaw), fz = -Math.cos(aim.yaw);
     dir.set(fx * cp, Math.sin(aim.pitch), fz * cp); side.set(-fz, 0, fx);
     eye.set(w.x, w.y + (first ? 1.66 : 1.58), w.z);
+    // (he is on the ground: it draws back, so that all of him is seen)
+    const middle = down ? falling.middle : null; if (middle) { eye.x += (middle[0] - w.x) * down; eye.z += (middle[2] - w.z) * down; dir.y -= .32 * down; dir.normalize(); }
     if (!first) {
-      const wide = Math.max(0, 1.2 - camera.aspect) * 1.4, back = 2.35 + wide;
+      const wide = Math.max(0, 1.2 - camera.aspect) * 1.4, back = 2.35 + wide + 1.5 * down;
       let r = 0; // (out from the head along the boom until a wall)
       for (let i = 1; i <= 8; i++) { const k = i / 8; v.copy(eye).addScaledVector(side, .52 * k).addScaledVector(dir, -back * k); if (o.wallAt(v.x, v.y, v.z)) break; r = k; }
       eye.addScaledVector(side, .52 * r).addScaledVector(dir, -back * r);
@@ -323,7 +335,7 @@ export function createGunplay(o) {
     }
     effects.day = o.daylight?.() ?? 1; if (state.bolts.length) effects.bolts(state.bolts, 0);
     if (gun) {
-      target = sightOn();
+      target = state.fall ? null : sightOn();
       const me = w ?? o.car(), root = o.busy() ? null : w ? (o.eyeLevel() ? null : o.footRoot()) : o.driverRoot();
       // The arm: along the sight, or at the robot it holds.
       const yaw = target ? Math.atan2(target.robot.x - me.x, -(target.robot.z - me.z)) : !w && aim.idle > 1.6 ? me.heading : Math.atan2(dir.x, -dir.z);
@@ -332,16 +344,22 @@ export function createGunplay(o) {
       const cell = cells.get(gun.id), shot = shotOf(gun, kind), long = Boolean(root && gun.long && w), off = Math.abs(wrap(yaw - me.heading));
       guns.frame(cell.at, cell.share, Math.max(kick, charge * 1.6));
       let bone = null;
-      if (root) {
+      const lying = Boolean(root && w && falling.pose(root));
+      if (lying) {
+        // (it lies on the street beside him, away from the body)
+        bone = lowHand(poser, root, aimAt, 0); const middle = falling.middle;
+        if (bone && middle) { v.setFromMatrixPosition(bone.matrixWorld); aimAt.set(v.x - middle[0], 0, v.z - middle[2]).normalize(); side.set(-aimAt.z, 0, aimAt.x); aimAt.addScaledVector(side, 1.1).normalize(); }
+      }
+      else if (root) {
         // (away from the body's front by more than a shoulder can turn: the gun is held low until the body has turned)
         const weight = w ? Math.max(0, Math.min(1, (2.5 - off) / .6)) : 1;
         bone = long ? holdLong(poser, root, guns, gun.id, { aim: aimAt, kick: kick * shot.kick * 2, weight, reload: cell.at, left: off < 2 }) : gunPose(poser, root, aimAt, kick * gun.kick, Boolean(w) && gun.id !== 'pistol' || (w && off < 1.2), weight);
       }
-      if (long && bone) { /* (in his hands) */ }
+      if (long && bone && !lying) { /* (in his hands) */ }
       else if (bone) { hand.setFromMatrixPosition(bone.matrixWorld).addScaledVector(aimAt, .085); hand.y += .015; }
       else if (w) { side.set(-dir.z, 0, dir.x).normalize(); hand.copy(camera.position).addScaledVector(dir, .52 - kick * gun.kick * .06).addScaledVector(side, .2).addScaledVector(UP, -.21); aimAt.copy(dir); }
       else { const c = o.car(), fx = Math.sin(c.heading), fz = -Math.cos(c.heading); hand.set(c.x + fx * .3 + fz * .75, c.y + 1.35, c.z + fz * .3 - fx * .75).addScaledVector(aimAt, .4); }
-      if (!long || !bone) { guns.group.position.copy(hand); v.copy(aimAt); v.y += kick * gun.kick * .22; guns.group.up.copy(UP); guns.group.lookAt(v.multiplyScalar(-1).add(hand)); }
+      if (!long || !bone || lying) { guns.group.position.copy(hand); v.copy(aimAt); v.y += kick * gun.kick * .22; guns.group.up.copy(UP); guns.group.lookAt(v.multiplyScalar(-1).add(hand)); }
       guns.group.visible = !o.busy(); placed = gun;
       if (seenShots.length || charge) { guns.group.updateWorldMatrix(true, true); guns.muzzle(gun.id, muzzle); }
       if (charge) effects.gathering(muzzle, aimAt, shot.look, charge);
@@ -355,7 +373,7 @@ export function createGunplay(o) {
     for (const r of state.robots.values()) if (r.fire > .02 && r.phase !== 'down') effects.burn(r, dt, far(r.x, r.z));
     packView.frame(packs.list, time);
     effects.frame(dt);
-    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (learned[AWAY] ? null : 'away') : offered() ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing, pad: Boolean(pad && padSeen), health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
+    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (learned[AWAY] ? null : 'away') : offered() ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.fall, pad: Boolean(pad && padSeen), health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
     warm();
   }
   /** Every program this will need, made ready while nothing happens: one a frame, from a second after the drive begins. */
@@ -370,7 +388,9 @@ export function createGunplay(o) {
   return {
     key, padButtons, tick, footInput, look, view, afterView, frame, pull, stow,
     /** Before any body is posed this frame. */
-    begin() { poser.begin(); },
+    begin() { poser.begin(); falling.begin(); },
+    /** The player is on the ground: no key moves him until he stands. */
+    get down() { return Boolean(state.fall); },
     get armed() { return Boolean(gun); },
     /** A gun hangs in the player's hand. */
     get low() { return low; },
@@ -387,7 +407,7 @@ export function createGunplay(o) {
         const r = state.robots.get(id), side = part.endsWith('R') ? 1 : -1, right = part.startsWith('arm') ? .24 * side : part.startsWith('leg') ? .1 * side : 0, up = part === 'head' ? 1.6 : part.startsWith('leg') ? .5 : 1.25;
         if (r) wound(r, TUNE.tear, { x: -Math.sin(r.heading), y: 0, z: Math.cos(r.heading) }, 1, { x: r.x + Math.cos(r.heading) * right, y: r.y + up - r.drop, z: r.z + Math.sin(r.heading) * right });
       } },
-    info: () => ({ gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
+    info: () => ({ gun: gun?.id ?? null, kind: gun ? shotOf(gun, kind).kind ?? null : null, gathering: charge, inFlight: inFlight.length, offered: offered(), low, on: state.on, robots: state.robots.size, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), stare: state.stare ?? 0, fall: state.fall?.t ?? null, falls: state.falls, best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
     dispose() { stow(); pointer.dispose(); hud.dispose(); effects.dispose(); guns.dispose(); crowd.dispose(); poser.begin(); },
   };
 }

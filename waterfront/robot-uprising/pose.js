@@ -72,6 +72,17 @@ export function robotPose(poser, root, r, time) {
   const lost = r.lost ?? 0;
   // (no legs: it drags itself along, bent forward; one: it swings over the other at each step)
   if ((lost & 48) === 48) poser.twist(b.spine, side, -.55 + .1 * Math.sin(time * 7 + r.id)); else if (lost & 48) poser.twist(b.spine, f, (lost & 16 ? 1 : -1) * (.16 + .12 * Math.sin(time * 8 + r.id)));
+  // The warning before an attack: arms at their sides, all heads tilt to the same side at once; then they bend forward to run.
+  const stare = r.body?.stare ?? 0;
+  if (stare) {
+    const tilt = Math.min(1, Math.max(0, (stare - .3) / .06)), bend = Math.min(1, Math.max(0, (stare - .8) / .15));
+    poser.twist(b.head, f, k * tilt * .42); poser.twist(b.spine, side, -k * bend * .5); poser.twist(b.head, side, k * bend * .4);
+    for (const [upper, fore, hand, s] of [[b.upR, b.foreR, b.handR, 1], [b.upL, b.foreL, b.handL, -1]]) {
+      if (!upper) continue;
+      to.copy(up).multiplyScalar(-1).addScaledVector(side, s * (.12 + .25 * bend)).addScaledVector(f, -.5 * bend).normalize(); poser.point(upper, fore, to, k); poser.point(fore, hand, to.addScaledVector(f, .9 * bend).normalize(), k);
+    }
+    return;
+  }
   if (open > .02) {
     poser.twist(b.spine, side, k * open * (.10 + recoil * .14)); poser.twist(b.head, side, -k * open * .08);
     to.copy(f).addScaledVector(side, -.12).addScaledVector(up, .02 + recoil * .22).normalize();

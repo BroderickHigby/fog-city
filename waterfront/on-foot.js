@@ -402,6 +402,8 @@ export function createOnFoot(scene, world, shadows, obstaclesAt, pavement, suppo
     },
     /** Walking begins at `foot` (a walker's state): the end of the driver's door sequence. */
     begin(foot) { walker = { ...foot }; move = idleMove(); mount = null; hold = null; still(); loadBody(); },
+    /** He stands again at another place near by (robot-uprising/: he got up from the ground). */
+    stand(x, z, heading) { if (walker) { walker = { ...walker, x, z, y: groundAt(x, z, walker.y), heading, speed: 0, vy: 0, grounded: true, dodge: null }; move = idleMove(); still(); } },
     get visible() { return Boolean(walker && bodies); },
     /** Before each tick of the game: what was drawn up to now is where the next frames come from. */
     tick() { last = posed(); },

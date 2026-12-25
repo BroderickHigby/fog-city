@@ -8,6 +8,9 @@ import { robotCrowd, robotMaterial, robotTime } from './skin.js';
 /** Where a limb ends once it is gone, on a body far away: [part, to its right, up] (m; skin.js draws the limb in to there). */
 const STUMPS = [['head', 0, 1.5], ['armR', .17, 1.4], ['armL', -.17, 1.4], ['legR', .1, .9], ['legL', -.1, .9]];
 
+/** Before an attack their eyes flare, all together, faster and faster (k 0..1 through the warning). */
+const glare = (k) => (k ? 1.2 + 1.3 * Math.max(0, Math.sin(26 * k * k + 6 * k)) : 0);
+
 export function createCrowdRobots() {
   const poser = createPoser(), suits = new Map(), worn = [], at = new Vector3(), joint = new Vector3(), way = new Vector3(), none = [];
   let state = null, effects = null, time = 0;
@@ -35,7 +38,7 @@ export function createCrowdRobots() {
       effects?.beginEyes();
       for (const r of state.robots.values()) {
         const b = r.body; b.x = r.x; b.y = r.y - r.drop - (r.v > .5 && (r.lost & 48) && !r.drop ? .07 * Math.abs(Math.sin(time * 8 + r.id)) : 0); b.z = r.z; b.sunk = r.drop; b.heading = r.heading; b.v = b.groundSpeed = r.v;
-        b.visible = r.phase !== 'down';
+        b.visible = r.phase !== 'down'; b.stare = r.phase === 'hunt' || r.phase === 'turn' ? state.stare ?? 0 : 0;
         // The gun in the arm: it opens in a third of a second and closes when the shots are done; each shot throws it up.
         const last = r.phase === 'aim' && r.fired ? r.t - TUNE.aim - (r.fired - 1) * TUNE.between : 9;
         b.open = Math.max(0, Math.min(1, (b.open ?? 0) + (r.phase === 'aim' && r.fired < TUNE.shots || last < .3 ? dt * 3.4 : -dt * 3)));
@@ -63,7 +66,7 @@ export function createCrowdRobots() {
         }
       }
       if (r.morph < .55 || !effects) return;
-      const fx = Math.sin(r.heading), fz = -Math.cos(r.heading), size = .017 * Math.min(1, (r.morph - .55) * 4) * (.9 + .1 * Math.sin(time * 9 + r.id));
+      const fx = Math.sin(r.heading), fz = -Math.cos(r.heading), size = .017 * Math.min(1, (r.morph - .55) * 4) * (.9 + .1 * Math.sin(time * 9 + r.id)) * (1 + glare(r.body.stare));
       if (r.body.open > .02 && b.handR && b.foreR && !(r.lost & LOST.armR)) {
         at.setFromMatrixPosition(b.handR.matrixWorld); way.setFromMatrixPosition(b.foreR.matrixWorld).sub(at).normalize().negate();
         effects.arm(at, way, r.body.open, r.body.charge, r.body.recoil);
@@ -76,7 +79,7 @@ export function createCrowdRobots() {
       const fx = Math.sin(r.heading), fz = -Math.cos(r.heading);
       for (const [part, right, up] of STUMPS) if (r.lost & LOST[part]) { way.set(-fz * right * 5, up > 1.45 ? 1 : up < 1 ? -1 : -.2, fx * right * 5).normalize(); effects.stump(joint.set(x - fz * right, y + up * height, z + fx * right), way, r.id, part); }
       if (r.body.open > .02 && !(r.lost & LOST.armR)) { way.set(fx, 0, fz); effects.arm(at.set(x + fx * .45 - fz * .18, y + 1.34 * height, z + fz * .45 + fx * .18), way, r.body.open, r.body.charge, r.body.recoil); }
-      if (!(r.lost & LOST.head)) for (const s of [-.034, .034]) effects.eye(x + fx * .11 - fz * s, y + 1.64 * height, z + fz * .11 + fx * s, .026);
+      if (!(r.lost & LOST.head)) for (const s of [-.034, .034]) effects.eye(x + fx * .11 - fz * s, y + 1.64 * height, z + fz * .11 + fx * s, .026 * (1 + glare(r.body.stare)));
     },
     /** Compiles ahead, one body a call: returns whether there is more to do. `compile(objects)` starts the work. */
     warm(groups, compile) {

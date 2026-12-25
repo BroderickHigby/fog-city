@@ -27,11 +27,19 @@ export const TUNE = Object.freeze({
   down: 5, gather: 1.1,         // a beaten robot lies in parts; the last `gather` s they fly together, and it is a person again
   spare: 25,                    // and stays one for so long
   health: 100, heal: 9, healAfter: 3.5,
+  many: 4, press: 1.9, pressFor: 1.2, // so many robots this near (m) for this long (s) bring the player down, whatever his health
+  room: 3.6, giveWay: 2.8,      // they step back this far (m), at this pace (m/s), while he is on the ground
+  breath: 1.6, upWith: 60,      // s before they come again once he stands, and the health he has at least
+  falls: 3,                     // the last fall in one wave ends the fight
   forget: 120,                  // a robot this far from the player goes back to being a person
   scrap: .5, swept: 5,          // one that was nobody (raid): s its scrap lies there before it gathers; s until a beaten one is cleared away
   lostAfter: 7, behind: 90,     // s with no way made before one is lost; and how far (m) such a one is left behind
   home: 11,                     // the longest walk home, s
 });
+
+/** The player on the ground: falling, lying there, getting up (s). Nobody touches him, and nobody stays there: slapstick, never injury. */
+export const FALL = Object.freeze({ down: 1.05, lie: .45, up: 1.65 });
+const FELL = FALL.down + FALL.lie + FALL.up;
 
 function next(s) {
   s.rng = (s.rng + 0x6d2b79f5) | 0;
@@ -59,7 +67,9 @@ const ease = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
 export function createUprising(seed = 7) {
   return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
     // (waves.mjs: how many more people may turn; how many did, and how many robots were left behind, since it last looked; the wave's strength)
-    taking: Infinity, takes: 0, strays: 0, grade: null, events: [] };
+    taking: Infinity, takes: 0, strays: 0, grade: null, events: [],
+    // fall: {t, x, z (the way he goes over)} while he is on the ground; falls in this wave; until when they stand and stare
+    fall: null, falls: 0, press: 0, quietTo: -99, warning: false };
 }
 /** Whether a person is a robot now (then the crowd does not draw them, and nobody bumps into them). */
 export const taken = (s, id) => s.robots.has(id);
@@ -77,7 +87,16 @@ function free(r, x, z, solid) {
 
 export function rise(s) {
   if (s.on) { s.spread = true; return; }
-  s.on = s.spread = true; s.spared.clear(); s.wave = 0; s.broken = 0; s.health = TUNE.health; s.hurtAt = -99; s.overrun = false; s.taking = Infinity; s.takes = s.strays = 0; s.grade = null;
+  s.on = s.spread = true; s.spared.clear(); s.wave = 0; s.broken = 0; s.health = TUNE.health; s.hurtAt = -99; s.overrun = false; s.taking = Infinity; s.takes = s.strays = 0; s.grade = null; s.fall = null; s.falls = s.press = 0; s.quietTo = -99; s.warning = false;
+}
+/** An attack is coming: for `seconds` all of them stand and stare at the player. Then they come. */
+export function warn(s, seconds) { s.warning = true; s.quietTo = s.t + seconds; s.events.push({ type: 'warn', seconds }); }
+function fall(s, all, player) {
+  // (away from where most of them are)
+  let x = 0, z = 0; for (const r of all) { const dx = player.x - r.x, dz = player.z - r.z, d = Math.hypot(dx, dz); if (d < 4 && r.phase !== 'down') { x += dx / (d || 1); z += dz / (d || 1); } }
+  const l = Math.hypot(x, z); if (l > .05) { x /= l; z /= l; } else { const a = next(s) * Math.PI * 2; x = Math.sin(a); z = Math.cos(a); }
+  s.fall = { t: 0, x, z }; s.falls++; s.press = 0; s.bolts.length = 0;
+  s.events.push({ type: 'fall', x, z, last: s.falls >= TUNE.falls });
 }
 /** A robot that was nobody: scrap on the ground at (x, z) that puts itself together and comes. */
 export function raid(s, { id, x, z, y, heading = 0 }) {
@@ -95,7 +114,7 @@ export function lower(s) { s.spread = false; }
 /** It is over: everyone turns back. */
 export function calm(s) {
   if (!s.on) return;
-  s.on = false; s.wave = 0; s.bolts.length = 0;
+  s.on = false; s.wave = 0; s.bolts.length = 0; s.warning = false; s.press = 0;
 }
 
 function take(s, p, ground) {
@@ -181,7 +200,7 @@ function fly(s, dt, { player, car, ground, solid }) {
  * ground(x, z, y), solid(x, z, y) -> bool, sees(a, b) -> bool (optional), things(point) -> the circles {x, z, r} of the cars near it (optional)}. What happened is in s.events until the caller clears them.
  */
 export function step(s, dt, ctx) {
-  if (!s.on && !s.robots.size) return;
+  if (!s.on && !s.robots.size && !s.fall) return;
   s.t += dt;
   const { player, car, ground, solid } = ctx;
   if (s.px !== undefined && Math.hypot(player.x - s.px, player.z - s.pz) < 2) { s.pvx = ease(s.pvx ?? 0, (player.x - s.px) / dt, 8, dt); s.pvz = ease(s.pvz ?? 0, (player.z - s.pz) / dt, 8, dt); }
@@ -203,6 +222,10 @@ export function step(s, dt, ctx) {
   const all = [...s.robots.values()];
   // (faster as the count goes up, so a fight that goes on gets harder)
   const heat = Math.min(1, s.broken / 45);
+  if (s.warning && s.t >= s.quietTo) { s.warning = false; if (s.on) s.events.push({ type: 'attack' }); }
+  if (s.fall && (car || (s.fall.t += dt) >= FELL)) { s.fall = null; s.health = Math.max(s.health, TUNE.upWith); s.quietTo = Math.max(s.quietTo, s.t + TUNE.breath); s.events.push({ type: 'up' }); if (s.on && s.falls >= TUNE.falls) lost(s); }
+  const quiet = Boolean(s.fall) || s.t < s.quietTo;
+  let close = 0;
   let striking = 0, aiming = 0;
   for (const r of all) { if (r.phase === 'strike') striking++; if (r.phase === 'aim') aiming++; }
   for (const r of all) {
@@ -214,7 +237,9 @@ export function step(s, dt, ctx) {
     if (d > (r.raid ? TUNE.behind : TUNE.forget)) { if (r.raid ? !r.gone : r.phase !== 'down' && r.phase !== 'back' && r.phase !== 'home') s.strays++; s.robots.delete(r.id); if (r.raid) s.events.push({ type: 'swept', robot: r }); continue; }
     if (r.raid && r.gone) { if (r.t > TUNE.swept) { s.robots.delete(r.id); s.events.push({ type: 'swept', robot: r }); } continue; }
     if (r.raid && !s.on && d < s.wave) { crumble(s, r, 0, 0, 'calm'); continue; }
-    if (s.on && r.phase === 'hunt') {
+    if (quiet && (r.phase === 'strike' || r.phase === 'aim')) { r.phase = 'hunt'; r.t = 0; r.wait = TUNE.restMin; }
+    if (d < TUNE.press && (r.phase === 'hunt' || r.phase === 'strike')) close++;
+    if (s.on && r.phase === 'hunt' && !quiet) {
       // (no nearer for a while and not just waiting for its turn: it has found no way)
       if (r.best === undefined || d < r.best - .6) { r.best = d; r.idle = 0; } else if (d < 9) { r.best = Math.min(r.best, d); r.idle = 0; }
       else if ((r.idle += dt) > TUNE.lostAfter) { r.best = undefined; s.strays++; if (r.raid) crumble(s, r, 0, 0, 'calm'); else { r.phase = 'back'; r.t = 0; s.spared.set(r.id, s.t + TUNE.spare); } continue; }
@@ -256,7 +281,10 @@ export function step(s, dt, ctx) {
       r.wait -= dt;
       const gap = car ? carGap(car, r.x, r.z) : d, near = car ? TUNE.carGap : TUNE.strike;
       face = Math.atan2(dx, -dz);
-      if (r.phase === 'strike') {
+      if (quiet) {
+        // (they stand and stare; from a man on the ground they step back)
+        if (s.fall && d < TUNE.room) { goX = -dx / d; goZ = -dz / d; speed = TUNE.giveWay; }
+      } else if (r.phase === 'strike') {
         if (r.t >= TUNE.windup && !r.struck) {
           r.struck = true;
           if (gap < near + .45 && Math.abs(r.y - player.y) < 1.6) {
@@ -305,7 +333,7 @@ export function step(s, dt, ctx) {
         }
       }
       if (r.turnTo !== null) { const c = Math.cos(r.turnTo), e = Math.sin(r.turnTo), x = goX * c - goZ * e; goZ = goX * e + goZ * c; goX = x; }
-      face = Math.atan2(goX, -goZ);
+      if (!(quiet && s.fall)) face = Math.atan2(goX, -goZ);
     }
     r.vx = ease(r.vx, goX * speed, speed ? 5 : 7, dt); r.vz = ease(r.vz, goZ * speed, speed ? 5 : 7, dt);
     const nx = r.x + r.vx * dt, nz = r.z + r.vz * dt;
@@ -341,5 +369,9 @@ export function step(s, dt, ctx) {
       if ((px || pz) && free(r, r.x + px, r.z + pz, solid)) { r.x += px; r.z += pz; }
     }
   }
-  if (s.on && s.health <= 0) { s.overrun = true; s.events.push({ type: 'overrun', broken: s.broken }); calm(s); }
+  // Too many of them on him, or no strength left: he goes down. (In the car nobody falls: there the fight is lost.)
+  if (!s.on || s.fall) return;
+  s.press = !car && !quiet && close >= TUNE.many ? s.press + dt : Math.max(0, s.press - dt * 2);
+  if (car) { if (s.health <= 0) lost(s); } else if (s.health <= 0 || s.press >= TUNE.pressFor) fall(s, all, player);
 }
+function lost(s) { s.overrun = true; s.events.push({ type: 'overrun', broken: s.broken }); calm(s); }

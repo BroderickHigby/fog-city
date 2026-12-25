@@ -56,6 +56,18 @@ export function createUprisingSound({ ctx, bus, audible = () => true }) {
     change(m) { const l = near(m); if (l > .04 && ok()) { const f = 130 + Math.random() * 90; tone({ gain: .07 * l, from: f, to: f * 4.6, type: 'sawtooth', attack: .5, release: .9 }); for (let i = 0; i < 4; i++) burst({ gain: .13 * l, from: 2600 + 500 * i, to: 1800, q: 7, type: 'bandpass', release: .05, at: .15 + i * .3 + Math.random() * .1 }); } },
     /** A wave begins: two low horns, one over the other. */
     wave() { if (ok()) for (const [f, at] of [[92, 0], [69, .42]]) { tone({ gain: .26, from: f, to: f * .97, type: 'sawtooth', attack: .05, release: .75, at }); tone({ gain: .18, from: f * 1.5, to: f * 1.45, type: 'square', attack: .05, release: .6, at }); } },
+    /** An attack is coming: three low notes that sink, a heart that beats faster and faster, and a cry of metal that swells until they come. */
+    warn(seconds) {
+      if (!ok()) return;
+      for (let i = 0; i < 3; i++) for (const [k, g] of [[1, .24], [1.414, .10], [2.01, .07]]) tone({ gain: g, from: [147, 139, 104][i] * k, to: [146, 137, 98][i] * k, type: k === 1 ? 'triangle' : 'sawtooth', attack: .04, release: i === 2 ? 1.1 : .42, at: i * .46 });
+      for (let k = 0, t = .2; t < seconds - .1; k++) { tone({ gain: .5, from: 78, to: 34, release: .16, at: t }); tone({ gain: .34, from: 66, to: 32, release: .14, at: t + .15 }); t += Math.max(.3, .95 - k * .14); }
+      tone({ gain: .13, from: 170, to: 1250, type: 'sawtooth', attack: seconds * .97, release: .1 }); tone({ gain: .10, from: 178, to: 1330, type: 'sawtooth', attack: seconds * .97, release: .1 });
+      burst({ gain: .3, from: 500, to: 5200, q: 2, type: 'bandpass', attack: seconds * .97, release: .1 });
+    },
+    /** They come. */
+    attack() { if (ok()) { burst({ gain: .7, from: 5200, to: 90, release: .7 }); tone({ gain: .7, from: 120, to: 28, attack: .004, release: .8 }); for (const f of [311, 329, 466]) tone({ gain: .13, from: f * 2, to: f, type: 'sawtooth', attack: .01, release: .6 }); } },
+    /** He goes down: a body on the street. */
+    fall() { if (ok()) { burst({ gain: .3, from: 1400, to: 300, release: .3 }); for (const [at, g] of [[.55, .6], [.72, .35]]) { tone({ gain: g, from: 105, to: 36, release: .2, at }); burst({ gain: g * .6, from: 700, to: 120, release: .14, at }); } } },
     /** The last robot of a wave is beaten. */
     held() { if (ok()) [523, 659, 784].forEach((f, i) => tone({ gain: .12, from: f, to: f, type: 'triangle', release: .3, at: .5 + i * .1 })); },
     /** A battery pack: the charge runs up. */

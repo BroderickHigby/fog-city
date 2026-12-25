@@ -1,7 +1,7 @@
 // The robots come in waves: each has more of them, and faster and tougher ones, and the next begins a few seconds after the
 // last robot of this one is beaten. People near the player are the first of a wave (the change, uprising.mjs); scrap that puts
 // itself together makes up the number. Pure and seeded: no three.js, DOM, clock or Math.random.
-import { TUNE, coming, raid } from './uprising.mjs';
+import { TUNE, coming, raid, warn } from './uprising.mjs';
 
 export const WAVE = Object.freeze({
   first: 7, more: 4,            // robots in wave 1, and how many more in each one after it
@@ -11,6 +11,7 @@ export const WAVE = Object.freeze({
   rest: 6,                      // s from the last robot beaten to the next wave
   near: 19.5, far: 40,          // m from the player where scrap comes together: never nearer than 60 ft
   ahead: Object.freeze({ speed: 6, near: 42, far: 75, wide: .3 }), // in a car that moves: on the way it goes
+  warn: 3.4,                    // s that they stand and stare before each attack (in the first wave, once people have turned)
   people: 1.6,                  // s for the people nearby to turn before scrap makes up the number
   firstId: 9200000,
 });
@@ -41,7 +42,7 @@ export function place(w, { player, car, ground, solid, sees }) {
   }
   return null;
 }
-function begin(w, s, n) { w.n = n; w.phase = 'fight'; w.t = 0; w.sent = 0; w.due = WAVE.people; s.takes = s.strays = 0; w.events.push({ type: 'wave', n }); }
+function begin(w, s, n) { w.n = n; w.phase = 'fight'; w.t = 0; w.sent = 0; w.due = WAVE.people; s.takes = s.strays = 0; s.falls = 0; warn(s, WAVE.warn + (n === 1 ? TUNE.turn : 0)); w.events.push({ type: 'wave', n }); }
 
 /** One tick, before uprising.mjs step(). ctx: as there. */
 export function stepWaves(w, s, dt, ctx) {
