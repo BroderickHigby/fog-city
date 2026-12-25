@@ -5,8 +5,8 @@ import test from 'node:test';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { CAR, makeCar, stepCar } from '../../src/sim/car.ts';
 import { NEUTRAL_INPUT } from '../../src/sim/contract.ts';
-import { blocksBand, meshGroundHeight, nearbyBuildings, pointInPolygon, surfaceHeight } from '../../src/sim/world.ts';
-import { DECK, TUNNEL, highwayLevel, highwayLines } from './index.mjs';
+import { blocksBand, circleBlocked, meshGroundHeight, nearbyBuildings, pointInPolygon, surfaceHeight } from '../../src/sim/world.ts';
+import { DECK, TUNNEL, highwayLevel, highwayLines, highwayWalls } from './index.mjs';
 import { lineCrossings, shape, streetCrossings } from './check.mjs';
 import { CLEAR_M, DECK_M, DIPS, PLAN } from './plan.mjs';
 
@@ -83,5 +83,14 @@ test('streets under and over the highway stay where they were', () => {
     if (p[8] === TUNNEL && [-2, 2].every(k => at[i + k][8] === TUNNEL)) { assert.ok(g > p[2] + 5, `${id} ${i * 5} m: hill over the tunnel`); assert.equal(surfaceHeight(world, p[0], p[1], g), g); }
     if (p[8] === DECK && p[2] - g > 4.5) assert.ok(surfaceHeight(world, p[0], p[1], g) < p[2] - 3, `${id} ${i * 5} m: ground under the deck`);
   }
+  // Nothing of a tunnel stands in the way up on the hill: a race starts on Lincoln Boulevard over one.
+  const mine = new Set(highwayWalls().map(b => b.id));
+  for (const { id, at } of lines) at.forEach((p, i) => {
+    if (p[8] !== TUNNEL || i % 2) return;
+    for (const off of [-p[3] - .2, 0, p[4] + .2]) {
+      const [x, z] = across(at, i, off);
+      if (ground(x, z) > p[2] + 5 && !nearbyBuildings(world, x, z, 3).some(b => !mine.has(b.id))) assert.equal(circleBlocked(world, x, z, 1), false, `${id} ${i * 5} m: a wall up on the hill`);
+    }
+  });
   assert.ok(DIPS.length);
 });
