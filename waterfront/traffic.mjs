@@ -560,8 +560,8 @@ const DRIVABLE = ['residential', 'collector', 'arterial'];
 
 // Every street a traffic car may carry on along: the directed exits of each node (`into`: those that lead to it).
 export function streetExits(roads) {
-  const exits = new Map(), into = new Map(), byId = new Map();
-  const add = (edge, reverse) => {
+  const exits = new Map(), into = new Map(), byId = new Map(), far = new Map();
+  const add = (edge, reverse, long) => {
     const from = reverse ? edge.b : edge.a, to = reverse ? edge.a : edge.b;
     if (!exits.has(from)) exits.set(from, []);
     if (!into.has(to)) into.set(to, []);
@@ -569,21 +569,34 @@ export function streetExits(roads) {
     const exit = { edge, from, to, points, bearing: Math.atan2(points[1][1] - points[0][1], points[1][0] - points[0][0]) };
     exits.get(from).push(exit);
     into.get(to).push(exit);
+    if (long) for (const key of cellsAlong(points)) { if (!far.has(key)) far.set(key, []); far.get(key).push(exit); }
   };
   for (const edge of roads.edges) {
     byId.set(edge.id, edge);
     if (!edge.name || !DRIVABLE.includes(edge.kind) || edge.points.length < 2) continue;
-    add(edge, false);
-    if (!edge.oneway) add(edge, true);
+    const [x, z] = edge.points[0], long = edge.points.some((p) => Math.abs(p[0] - x) > FAR_M || Math.abs(p[1] - z) > FAR_M);
+    add(edge, false, long);
+    if (!edge.oneway) add(edge, true, long);
   }
-  // The nodes by 200 m cell: [id, x, z].
+  // The nodes by 200 m cell: [id, x, z]. (`far`: the 206 streets that go on further than the nodes looked at around a car. In the
+  // middle of the Great Highway, half a mile without a corner, the player stood on no street.)
   const nodes = new Map();
   for (const [id, list] of exits) {
     const [x, z] = list[0].points[0], key = Math.floor(x / 200) + ',' + Math.floor(z / 200);
     if (!nodes.has(key)) nodes.set(key, []);
     nodes.get(key).push([id, x, z]);
   }
-  return { exits, into, byId, nodes };
+  return { exits, into, byId, nodes, far };
+}
+const FAR_M = 370;
+/** The 200 m cells that a line passes. */
+function cellsAlong(points) {
+  const keys = new Set();
+  for (let k = 1; k < points.length; k++) {
+    const [ax, az] = points[k - 1], [bx, bz] = points[k], i1 = Math.floor(Math.max(ax, bx) / 200), j1 = Math.floor(Math.max(az, bz) / 200);
+    for (let i = Math.floor(Math.min(ax, bx) / 200); i <= i1; i++) for (let j = Math.floor(Math.min(az, bz) / 200); j <= j1; j++) keys.add(i + ',' + j);
+  }
+  return keys;
 }
 const leadsOn = (exits, exit, dead) => (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on));
 // The exits that lead nowhere: onto a blocked street, or to a node with no way on but back (a cul-de-sac, the
@@ -634,7 +647,7 @@ const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 
 export function createTraffic(world, route, roads, intersections, { ambientCars = AMBIENT_CARS } = {}) {
   const vehicles = [],
     plans = [...sideRoutes(route, roads), ...waterfrontRoutes(route, roads), ...neighborhoodRoutes(roads)];
-  const streets = streetExits(roads), { exits, byId, nodes } = streets;
+  const streets = streetExits(roads), { exits, byId, nodes, far } = streets;
   // Streets a car could not get along (something stands in the road there: learned when a car is stuck with
   // nothing ahead of it), and with them every exit that leads nowhere. No car is sent that way again.
   // The car-free streets count as such from the start (car-free.mjs): cars still cross them where an open street does.
@@ -796,7 +809,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   function wayAt(x, z, heading, reach) {
     const fx = Math.sin(heading), fz = -Math.cos(heading), ci = Math.floor(x / 200), cj = Math.floor(z / 200);
     let way = null, least = reach;
-    for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) for (const [id] of nodes.get(i + ',' + j) ?? []) for (const exit of exits.get(id)) {
+    const look = (exit) => {
       const line = exit.points;
       for (let k = 1; k < line.length; k++) {
         const ax = line[k - 1][0], az = line[k - 1][1], dx = line[k][0] - ax, dz = line[k][1] - az, l2 = dx * dx + dz * dz;
@@ -804,7 +817,9 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), gap = Math.hypot(ax + t * dx - x, az + t * dz - z);
         if (gap < least) { least = gap; way = exit; }
       }
-    }
+    };
+    for (let i = ci - 2; i <= ci + 2; i++) for (let j = cj - 2; j <= cj + 2; j++) for (const [id] of nodes.get(i + ',' + j) ?? []) for (const exit of exits.get(id)) look(exit);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const exit of far.get(i + ',' + j) ?? []) look(exit);
     return way;
   }
   // The player's own street: the one they are on, followed straight on past the drawn range (looked up each half second).
