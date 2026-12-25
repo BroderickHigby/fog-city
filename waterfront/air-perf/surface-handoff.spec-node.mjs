@@ -148,7 +148,8 @@ test('the racing sedan keeps a drawable body alongside its wheels through both u
   function check(expected) {
     pose.x++;
     field.frame(1 / 60, [{ key: 'race:lark', entry, pose }], { x: 0, z: 0 });
-    const shown = scene.children.filter(o => o.visible && !o.isSprite);
+    // (the bodies: not the name, the shade on the road or the flares of the lamps)
+    const shown = scene.children.filter(o => o.visible && o.isGroup);
     assert.equal(shown.length, 1);
     assert.equal(shown[0].position.x, pose.x);
     const parts = [];
