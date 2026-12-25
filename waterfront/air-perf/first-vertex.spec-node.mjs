@@ -25,7 +25,8 @@ test('graphics that come back after a loss get the rule again', () => {
 test('only values that every corner of a triangle shares are flat', () => {
   // The rule above moves a flat value from the last corner to the first. A new flat value must be the same in all three
   // corners, or it changes the picture: check that, then add it here.
-  const known = ['vFcBuilding', 'vFcFrontage', 'vSlSeed'];
+  // (vLvCar and vLvPlan: the race number and stripes of one whole car, car-finish/livery.js)
+  const known = ['vFcBuilding', 'vFcFrontage', 'vLvCar', 'vLvPlan', 'vSlSeed'];
   const found = new Set();
   const read = (dir) => {
     for (const f of readdirSync(new URL(dir, import.meta.url), { withFileTypes: true })) {
