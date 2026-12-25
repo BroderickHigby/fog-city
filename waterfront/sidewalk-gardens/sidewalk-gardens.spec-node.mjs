@@ -69,3 +69,12 @@ test('drawn only on the stone, after the houses are planned, in three draws', ()
   hydrant.update({ x: 0, z: -60 }); assert.ok(!hydrant.near().some((o) => o.x === g.x && o.z === g.z));
   let draws = 0; layer.root.traverse((o) => { if (o.isMesh) draws++; }); assert.equal(draws, 3);
 });
+
+test('no sidewalk garden on the middle strip of a divided street', () => {
+  const half = (id, x, up) => ({ ...street, id, name: 'Wide St', kind: 'arterial', oneway: true, a: up ? 'n' : 's', b: up ? 's' : 'n', points: up ? [[x, 0], [x, -120]] : [[x, -120], [x, 0]] });
+  for (let i = 0; i < 12; i++) {
+    const layer = createSidewalkGardens(new T.Scene(), { edges: [half('u' + i, 8, true), half('d' + i, -8, false)] }, { stone: () => 3, houses: { district: () => 'Bernal Heights', doors: () => () => false }, material: new T.MeshBasicMaterial() });
+    layer.update({ x: 0, z: -60 });
+    for (const g of layer.near()) assert.ok(Math.abs(g.x) > 14, String(g.x));
+  }
+});

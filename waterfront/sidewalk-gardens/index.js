@@ -4,7 +4,7 @@
 import * as T from 'three';
 import { bushGeometry, bushMaterial } from '../landscape/bush.js';
 import { GREENS } from '../golden-gate-park/undergrowth.mjs';
-import { ACCENTS, KINDS, PATH_M, gardenPlants, gardenSide, gardensOf, lineOf } from './plan.mjs';
+import { ACCENTS, KINDS, PATH_M, gardenPlants, gardenSide, gardensOf, innerSides, lineOf } from './plan.mjs';
 
 export const REACH_M = 135;
 const PLANT_ROOM = 1100, SIDES_AT_ONCE = 3, MOVED_M = 8, CELL = 160, RIM = 0.07, RIM_TOP = 0.13, SOIL = 0.07, COLORS = [...GREENS, ...ACCENTS];
@@ -38,6 +38,8 @@ export function gardenShapes(gardens) {
 }
 
 export function createSidewalkGardens(scene, roads, { stone, houses, clear = () => () => true, things = () => [], material = null } = {}) {
+  // (the left curb of a divided street's half is its middle strip: planted-medians/)
+  const inner = innerSides(roads);
   const cells = new Map(), root = new T.Group();
   root.name = 'Sidewalk gardens'; scene.add(root);
   for (const edge of roads.edges) if (KINDS[edge.kind]) {
@@ -91,7 +93,7 @@ export function createSidewalkGardens(scene, roads, { stone, houses, clear = () 
       for (let i = Math.floor((eye.x - REACH_M) / CELL); i <= Math.floor((eye.x + REACH_M) / CELL); i++) for (let k = Math.floor((eye.z - REACH_M) / CELL); k <= Math.floor((eye.z + REACH_M) / CELL); k++) for (const edge of cells.get(i + ',' + k) ?? []) {
         if (seen.has(edge)) continue;
         seen.add(edge);
-        for (const dir of [1, -1]) {
+        for (const dir of inner.has(edge.id) ? [1] : [1, -1]) {
           const list = planned(edge, dir);
           if (!list) { waiting = true; continue; }
           for (const g of list) {

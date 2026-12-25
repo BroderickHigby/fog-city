@@ -3,6 +3,7 @@
 // the posts and the corners; a garden takes a part of a stretch. Every choice comes from a hash of the street side, so
 // a street looks the same each time.
 import { hash } from '../wild-hill/rules.mjs';
+import { medianEdges } from '../street-life/plan.mjs';
 import { hash01 } from '../street-furniture-plan.mjs';
 
 /** Share of the street sides with gardens. Downtown, Chinatown and the port have none. */
@@ -68,7 +69,7 @@ export function gardensOf(edge, dir, free) {
   return out;
 }
 /** Leaf colors past the greens of the parks: gray sage, lavender, orange poppy, pink, straw grass. */
-export const ACCENTS = Object.freeze([[0.12, 0.145, 0.105], [0.15, 0.10, 0.24], [0.46, 0.17, 0.03], [0.34, 0.08, 0.13], [0.24, 0.20, 0.085]]);
+export const ACCENTS = Object.freeze([[0.12, 0.145, 0.105], [0.12, 0.095, 0.17], [0.24, 0.13, 0.035], [0.17, 0.085, 0.085], [0.19, 0.165, 0.075]]);
 /** The plants of a garden: { row, t (between rows), across (m), height, wide, turn, color, light }. One color of flowers a garden. */
 export function gardenPlants(garden) {
   const out = [], n = Math.max(4, Math.round(garden.half * 2 / 0.36)), h = (i, salt) => hash(garden.seed, i, salt), accent = Math.floor(h(0, 31) * ACCENTS.length), rich = h(0, 32);
@@ -79,4 +80,26 @@ export function gardenPlants(garden) {
       wide, turn: h(i, 38) * 6.283, color: h(i, 39) < 0.2 + 0.3 * rich ? 5 + accent : Math.floor(h(i, 40) * 5), light: 0.95 + 0.5 * h(i, 41) });
   }
   return out;
+}
+const HALVES_M = 30;
+/** Does `o` run the other way, to the left of the longest part of `e` and close to it? */
+function besideLeft(e, o) {
+  let i = 1, most = 0;
+  e.points.forEach((p, k) => { const m = k ? Math.hypot(p[0] - e.points[k - 1][0], p[1] - e.points[k - 1][1]) : 0; if (m > most) { most = m; i = k; } });
+  const [ax, az] = e.points[i - 1], [bx, bz] = e.points[i], x = (ax + bx) / 2, z = (az + bz) / 2, l = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / l, tz = (bz - az) / l;
+  for (let k = 1; k < o.points.length; k++) {
+    const [cx, cz] = o.points[k - 1], dx = o.points[k][0] - cx, dz = o.points[k][1] - cz, m = dx * dx + dz * dz, t = m > 0 ? ((x - cx) * dx + (z - cz) * dz) / m : -1;
+    if (t < 0 || t > 1 || (dx * tx + dz * tz) / Math.sqrt(m) > -0.9) continue;
+    const left = (cx + dx * t - x) * tz - (cz + dz * t - z) * tx;
+    if (left > 0 && left < HALVES_M) return true;
+  }
+  return false;
+}
+/** The halves of divided streets, whose left curb is the middle strip and no sidewalk: edge ids. */
+export function innerSides(roads) {
+  // (by their nodes; or by their place, where one half is cut in two within a block, as Geary at Webster)
+  const set = new Set(medianEdges(roads)), byName = new Map();
+  for (const e of roads.edges) if (e.oneway && e.name && e.points?.length > 1) { if (!byName.has(e.name)) byName.set(e.name, []); byName.get(e.name).push(e); }
+  for (const list of byName.values()) for (const e of list) if (!set.has(e.id) && list.some((o) => o !== e && besideLeft(e, o))) set.add(e.id);
+  return set;
 }
