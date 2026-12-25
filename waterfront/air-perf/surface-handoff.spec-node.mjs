@@ -70,7 +70,9 @@ test('streamed road, ground and Ferry deck keep their base appearance until each
   await frame();
   assert.equal(stats.held, 9);
   assert.deepEqual(calls, [], 'crosswalks must not sample an empty albedo');
-  assert.equal(deck.map, null);
+  const plain = deck.map; // one white pixel holds the scan's place, so the shader program stays the same when it comes
+  assert.deepEqual([plain.image.width, plain.image.height, ...plain.image.data], [1, 1, 255, 255, 255, 255]);
+  const version = deck.version;
   assert.deepEqual(deck.color, tint);
   for (let i = 0; i < 20; i++) {
     for (const material of [...Object.values(materials), deck]) {
@@ -78,11 +80,12 @@ test('streamed road, ground and Ferry deck keep their base appearance until each
       assert.ok(maps.every(m => !m) || maps.every(m => m?.version > 0), 'no partial or version-zero set');
       draw(material);
     }
-    if (!deck.map) assert.deepEqual(deck.color, tint);
-    if (deck.map && city.state === 'ready') break;
+    if (deck.map === plain) assert.deepEqual(deck.color, tint);
+    if (deck.map !== plain && city.state === 'ready') break;
     await frame();
   }
-  assert.ok(deck.map?.version > 0 && deck.aoMap === deck.roughnessMap);
+  assert.ok(deck.map !== plain && deck.map?.version > 0 && deck.aoMap === deck.roughnessMap);
+  assert.equal(deck.version, version, 'the loaded maps need no second program');
   for (const material of Object.values(materials)) assert.ok(scan(material).every(m => m?.version > 0));
   assert.equal(calls.length, 1);
   assert.ok(calls[0] > 0);
