@@ -20,6 +20,7 @@ import { DRAWN_STARTS, FERRY_START } from './sticky/opening-starts.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
 import { thriftyThree } from './load-time/three-thrift.mjs';
 import { PROGRAMS_PLACE, writeLists } from './load-time/program-files.mjs';
+import { stepMarks } from './load-time/step-marks.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -353,7 +354,7 @@ await build({
   }, {
     name: 'local-photo-gallery-links',
     transformIndexHtml: html => html.replace('<!-- local-photo-galleries -->', links.join('\n        ')),
-  }],
+  }, ...(process.env.FC_STEPS ? [stepMarks(root)] : [])], // (FC_STEPS=1: the time of each step of the start and of each part of a frame, for a test)
   build: {
     // (the districts' fonts stay files: each loads only when its name shows)
     assetsInlineLimit: (file) => (file.endsWith('.woff2') ? false : undefined),

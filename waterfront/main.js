@@ -3361,13 +3361,16 @@ async function start() {
       accumulator += dt;
       // (behind the picture every car stands still on its springs: one step a picture keeps it there, and the time goes to the street)
       if (curtain.closed && !race.gridWaits()) accumulator = Math.min(accumulator, DT);
+      let steps = 0, second = 0;
       while (accumulator >= DT) {
+        if (++steps === 2) second = performance.now();
         previousCar = car;
         previousSprings = suspension;
         walking.tick();
         step();
         accumulator -= DT;
       }
+      if (steps > 1) airPhase.again = performance.now() - second; // (a frame that is on time has one: air-perf/ready.js createPurse)
     }
     // (the open menu pauses a race and its steps: the pad still works the menu, as the keys do)
     if (menuPadThisFrame({ mode, menuOpen: !$('options').hidden, simSteps: !racePaused })) menuPad(currentPad());
