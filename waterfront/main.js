@@ -72,6 +72,7 @@ import { attachRampTrucks } from './stunts/trucks.js';
 import {drawPlaza} from './city-surfaces/plaza.js';
 import {drawBridgeGates} from './city-surfaces/bridge-gates.js';
 import { createCameraInput } from './camera-input.js';
+import { createUnusedWindow } from './air-perf/unused-window.mjs';
 import { addLagoonWalk } from './fishermans-wharf/lagoon-walk.js';
 import { createOnFoot } from './on-foot.js';
 import { TIMING as DRIVER_DOOR, walkToward, turnToward, worldXZ } from './driver-door/script.mjs';
@@ -2316,6 +2317,9 @@ async function start() {
     keyPedal = 0;
     touch.clear(); touchDriving = false;
   });
+  // (a measured or filmed page never rests, nor one that still loads the city)
+  const unusedWindow = createUnusedWindow({ rest: () => !params.has('perf') && !params.has('trailer') && cityReady && !airPerf.busy() });
+  airPhase.resting = unusedWindow.resting;
   // Race Dax: the race tune (and the race key map) in race states, or as ?tune says.
   let raceKeyState = createRaceKeysState();
   const resetHint = createResetHintView({ parent: $('race-count')?.parentElement ?? document.body, storage: store, onReset: () => recover() }); // (the reset prompt: reset-hint/)
@@ -2854,7 +2858,7 @@ async function start() {
     if (needsReload) return;
     if (graphicsPaused) {
       previous = ms;
-    } else {
+    } else if (!unusedWindow.skip(ms)) {
       try { frame(ms); }
       catch (error) {
         failGame(error, 'Fog City could not draw the street. Reload to try again.');
