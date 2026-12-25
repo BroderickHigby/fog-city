@@ -122,6 +122,8 @@ interface Cell {
   /** Palms placed, and the distance tier of each (GLB palms) when they were placed. */
   palmCount?: number;
   palmKey?: string;
+  /** Its palms from before, which stand there until the better ones are drawn. */
+  palmsLeaving?: InstanceBlock[];
   built: Built | null;
 }
 
@@ -145,6 +147,8 @@ export interface StreetDetailOptions {
   };
   /** Per-pass culling (pass-cull.ts passCullFor(scene)): the pool is flushed at each screen render, per instance and per pass, instead of in update(). */
   passCull?: { add(entry: PassCulled): void; remove(entry: PassCulled): void };
+  /** Calls `leave` once these objects, new in the scene, are drawn: palms stay until their better version is. Without it: at once. */
+  whenDrawn?: (roots: THREE.Object3D[], leave: () => void) => void;
   /** Told about each cell's junction asphalt and paint, which people stand on (avatar-ground.ts). */
   surfaces?: {
     add(id: string, roots: readonly THREE.Object3D[]): void;
@@ -438,7 +442,7 @@ export class StreetDetailLayer {
     if (fresh || (eye && !(Math.abs(eye.x - this.tierX) < PALM_RETIER_M && Math.abs(eye.z - this.tierZ) < PALM_RETIER_M))) {
       this.palmVersion = palmModelVersion();
       if (eye) { this.tierX = eye.x; this.tierZ = eye.z; }
-      for (const cell of this.treeCells) if (cell.palmCount && (fresh || cell.palmKey !== this.palmKey(cell))) this.placePalms(cell);
+      for (const cell of this.treeCells) if (cell.palmCount && (fresh || cell.palmKey !== this.palmKey(cell))) this.placePalms(cell, true);
     }
     this.grass.update(x, z, Math.max(0, budgetMs - (performance.now() - start)));
     for (const cell of this.builtCells) cell.built?.furniture?.update(tick);
@@ -578,20 +582,28 @@ export class StreetDetailLayer {
     return view ? palmTierKey(cell.trees.filter(t => !this.knocked.has('tree:' + t[0])), this.treeClasses, view) : "";
   }
 
-  /** (Re)place a cell's palms in the pool; the foliage placements are left alone. */
-  private placePalms(cell: Cell): void {
-    if (cell.treesPlaced) for (const block of cell.treesPlaced) this.pool.release(block);
+  /** (Re)place a cell's palms in the pool; the foliage placements are left alone. `better`: another version of the same palms. */
+  private placePalms(cell: Cell, better = false): void {
+    const old = [...(cell.palmsLeaving ?? []), ...(cell.treesPlaced || [])];
+    const leave = (): void => {
+      for (const block of old) this.pool.release(block);
+      if (cell.palmsLeaving === old) cell.palmsLeaving = undefined;
+    };
     const trees = cell.trees.filter(t => !this.knocked.has('tree:' + t[0]));
     cell.treesPlaced = addPalms(trees, this.treeClasses, this.opts.ground, this.pool, this.palmView());
     cell.palmCount = cell.treesPlaced.length ? countPalms(trees, this.treeClasses) : 0;
     cell.palmKey = this.palmKey(cell);
+    if (!better || !this.opts.whenDrawn) { leave(); return; }
+    cell.palmsLeaving = old;
+    this.opts.whenDrawn(cell.treesPlaced.map(block => block.mesh), leave);
   }
 
   private dropTrees(cell: Cell): void {
     if (cell.treesPlaced === false) return;
     this.opts.foliage?.removePlacements(cell.key);
-    for (const block of cell.treesPlaced) this.pool.release(block);
+    for (const block of [...(cell.palmsLeaving ?? []), ...cell.treesPlaced]) this.pool.release(block);
     cell.treesPlaced = false;
+    cell.palmsLeaving = undefined;
     cell.palmCount = 0;
     cell.palmKey = undefined;
     this.treeCells.delete(cell);

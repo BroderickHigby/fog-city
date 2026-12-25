@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createLookAround, mayPrepare, GIVE_UP_FRAMES, UNASKED_FRAMES, MAX_OPEN, NEW_PER_FRAME, RADIUS_M, AHEAD_S } from './look-around.js';
+import { createLeftOut, createLookAround, isMissed, mayPrepare, GIVE_UP_FRAMES, HAND_OVER_MS, UNASKED_FRAMES, MAX_OPEN, NEW_PER_FRAME, RADIUS_M, AHEAD_S } from './look-around.js';
 import { installLookAround, lookAround } from '../../src/render/look-around.ts';
 
 const box = (x, z) => {
@@ -74,4 +74,88 @@ test('an object being prepared passes the view test from behind the camera, othe
   assert.equal(view.intersectsObject(other), false);
   lookAround.delete(behind);
   assert.equal(view.intersectsObject(behind), false);
+});
+
+test('what the gates left out of a picture is known until the next picture', () => {
+  const out = createLeftOut(), a = box(0, 20), b = box(5, 20);
+  assert.equal(out.size, 0);
+  out.add(a); out.add(a); out.add(b);
+  assert.equal(out.size, 0); // (that picture is still being drawn)
+  out.picture();
+  assert.equal(out.size, 2);
+  out.add(a); out.picture();
+  assert.equal(out.size, 1);
+  out.picture();
+  assert.equal(out.size, 0);
+});
+
+test('somebody would miss a solid thing in the street or a landmark, not a small or a far one', () => {
+  const camera = new T.PerspectiveCamera(50, 1.6); camera.updateMatrixWorld();
+  const sized = (size, z, more = {}) => {
+    const m = new T.Mesh(new T.BoxGeometry(size, size, size), new T.MeshBasicMaterial(more));
+    m.position.z = -z; m.updateMatrixWorld(true); m.geometry.computeBoundingSphere();
+    return m;
+  };
+  assert.equal(isMissed(sized(12, 100), camera), true, 'a house');
+  assert.equal(isMissed(sized(1, 100), camera), false, 'a small thing');
+  assert.equal(isMissed(sized(1, 5), camera), true, 'the same thing close by');
+  assert.equal(isMissed(sized(12, 100, { transparent: true }), camera), false, 'a pane of glass');
+  assert.equal(isMissed(sized(12, 100, { colorWrite: false }), camera), false, 'what only throws a shadow');
+  assert.equal(isMissed(sized(120, 1500), camera), false, 'a block of houses far away');
+  for (const name of ['landmark:tower', 'landmark-light:tower']) {
+    const tower = new T.Group(), wall = sized(120, 1500);
+    tower.name = name; tower.add(wall);
+    assert.equal(isMissed(wall, camera), true, name);
+  }
+  const out = createLeftOut(), house = sized(12, 100), cup = sized(1, 100);
+  out.add(cup); out.picture();
+  assert.equal(out.lacks(camera), false);
+  out.add(cup); out.add(house); out.picture();
+  assert.equal(out.lacks(camera), true);
+  assert.equal(out.parts().length, 2);
+});
+
+test('nobody misses a better version while the old one still stands there', () => {
+  const camera = new T.PerspectiveCamera(50, 1.6); camera.updateMatrixWorld();
+  const out = createLeftOut(), better = new T.Group(), wall = new T.Mesh(new T.BoxGeometry(12, 12, 12), new T.MeshBasicMaterial()), left = [];
+  wall.position.z = -60; better.add(wall); better.updateMatrixWorld(true); wall.geometry.computeBoundingSphere();
+  out.add(wall); out.picture();
+  assert.equal(out.lacks(camera), true);
+  out.whenDrawn([better], () => left.push('old'));
+  out.add(wall); out.picture();
+  assert.equal(out.lacks(camera), false);
+  out.picture();
+  assert.deepEqual(left, ['old']);
+  out.add(wall); out.picture();
+  assert.equal(out.lacks(camera), true); // (nothing stands in for it any more)
+});
+
+test('a model leaves only once two pictures had all of its better version', () => {
+  const out = createLeftOut(), better = new T.Group(), part = box(0, 20), other = box(9, 20), left = [];
+  better.add(new T.Group().add(part));
+  out.whenDrawn([better], () => left.push('old'));
+  out.add(part); out.picture();
+  out.add(part); out.picture();
+  assert.deepEqual(left, []); // (a part of it waits for its program)
+  out.add(other); out.picture(); // (something else is left out: no reason to wait)
+  assert.deepEqual(left, ['old']);
+  out.picture();
+  assert.deepEqual(left, ['old']);
+  out.whenDrawn([better], () => left.push('at once'));
+  out.picture();
+  assert.deepEqual(left, ['old']); // (the first picture may have been drawn before the better version came)
+  out.picture();
+  assert.deepEqual(left, ['old', 'at once']);
+});
+
+test('a model does not stay for ever, and one that leaves may bring the next', () => {
+  let t = 0;
+  const out = createLeftOut({ now: () => t }), part = box(0, 20), left = [];
+  out.whenDrawn([part], () => { left.push('first'); out.whenDrawn([part], () => left.push('second')); });
+  for (let i = 0; i < 9; i++) { t += 100; out.add(part); out.picture(); }
+  assert.deepEqual(left, []);
+  t += HAND_OVER_MS; out.add(part); out.picture();
+  assert.deepEqual(left, ['first']);
+  out.picture(); out.picture();
+  assert.deepEqual(left, ['first', 'second']);
 });

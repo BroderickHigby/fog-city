@@ -3,8 +3,7 @@
 // (position of 8, the gaps to the cars ahead and behind, a small list), the course list the Start race
 // button opens, and the park groups held off a course while a race runs. index.js drives it.
 import * as T from 'three';
-import { SLOTS, waitForSurfaceMaps } from '../air-perf/texture-gate.js';
-import { canWarm, warm } from '../load-time/warm.js';
+import { prepareModel as prepareRaceBody } from '../air-perf/hand-over.js';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
 import { prizeFor, dollars } from './ladder.mjs';
@@ -22,21 +21,7 @@ import { distanceText, miles } from '../units.mjs';
 // can admit the wheels several frames before the painted shell. Stage the
 // entire replacement off screen, including the tiers the chase camera can
 // switch to, while the old model continues to follow the suspension.
-export function prepareRaceBody(body) {
-  if (!body) return null;
-  const maps = new Set();
-  body.traverse(o => {
-    if (!o.isMesh) return;
-    for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
-      for (const slot of SLOTS) if (material[slot]?.isTexture) maps.add(material[slot]);
-    }
-  });
-  const textures = waitForSurfaceMaps([...maps]);
-  if (textures === true && !canWarm()) return null;
-  // Once the queue settles no part is withheld. Even a failed image should
-  // use the renderer's normal fallback rather than strand the driver view.
-  return Promise.all([textures, warm(body)]);
-}
+export { prepareRaceBody };
 
 // The grid borrows the fleet's geometry and textures. Only the paint belongs
 // to this car. An upgrade can be superseded by another tier or the final view.

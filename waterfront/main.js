@@ -204,6 +204,8 @@ import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
+import { landmarksInView } from './city/landmark-sight.mjs';
+import { createSight } from './air-perf/in-sight.mjs';
 import { createCurtain, CURTAIN } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
@@ -473,6 +475,7 @@ async function start() {
   });
   const startAreaMisses = world.startArea && params.get('startAreaAudit') === '1' ? auditStartWorld(world) : null;
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
+  airPhase.inSight = createSight(world); // (what a start waits for: air-perf/look-around.js isMissed)
   sceneLook.attach(scene, sky, { ground: terrainGround });
   markLoad('world');
   introMenu.status('Preparing streets and traffic…');
@@ -812,6 +815,7 @@ async function start() {
     lagoonMaterial:sky.lagoonMaterial, lagoonReflection:sky.lagoonReflection,
     surveyedMarin: !!scene.getObjectByName('atmosphere-landforms'),
     streetJson, roads, clearTreeSite, buildingCells: world.cells, intersections, breakables:street.breakables,
+    landmarksInView: (view, sites) => landmarksInView(world, view, sites),
     parkedTaken: (x,z) => !parked.open(x,z,5) || coitPlaza.occupied(x,z),
     replacedBuildings: replacedBuildings.concat(museumParc, replacedPortBuildings, pier39.replacedBuildings, pier35.replacedBuildings, ferryArch.replacedBuildings, pier41Buildings.replacedBuildings, franciscan.replacedBuildings, sheds.replacedBuildings, hydePier.replacedBuildings, turnaround.replacedBuildings, warehouse.replacedBuildings, rowingClubs.replacedBuildings, bakery.replacedBuildings),
     onTilePrepared(root) {
@@ -829,7 +833,7 @@ async function start() {
   });
   // The first frame looks at the car from behind, at its start. The camera stands there now: the programs of what
   // it sees come first (it used to stand at the Ferry Building's clock, looking north).
-  if (!reviewCamera) createChase(camera, world)(car, 0, true);
+  if (!reviewCamera) { createChase(camera, world)(car, 0, true); city.lookFrom(camera); }
   // The first frame's files are in too, and the line is idle while the rest of the start is built and that frame is drawn
   // (2 to 3 s): the files of the street round the camera take it now. (The rest of the city, 5.5 MB, took it before 2026-12-25:
   // the loading picture then stayed 4 s longer on a 12 Mbit/s line. It comes with the world's upgrade below, after the near street.)
@@ -1802,7 +1806,8 @@ async function start() {
   // The picture in front of the game stays until what stands behind it is ready to be seen (menu-starts/curtain.mjs): at the
   // page's start, and when a race or a jump puts the player in another part of the city. The class `playing` waits for it
   // too: until then the work behind it has the menu's wide budgets. (?photoLimit=<seconds>: for a test on a slow computer)
-  const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: 1000 * params.get('photoLimit') || CURTAIN.mostMs } });
+  const photoLimit = 1000 * params.get('photoLimit') || 0;
+  const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs, viewMs: Math.max(photoLimit, CURTAIN.viewMs) } });
   const FAR_MOVE_M = 200;
   let afterCurtain = null; // (a start that only begins when the game shows: Ride along, the flight)
   function showGame() {
@@ -3187,9 +3192,11 @@ async function start() {
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen), the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
-    if (!(airPhase.settling && !airPhase.programs && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
+    // (not while the poster only waits for what the pictures themselves bring: the first draw of each new program)
+    if (!(airPhase.settling && !airPhase.programs && curtain.waits !== 'view' && settleDraws && introMenu.ready && !warming && settleNow - lastSettleDraw < SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
       sceneLook.render(scene, camera);
+      airPhase.leftOut?.picture();
     }
     if (!introMenu.ready) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
@@ -3219,7 +3226,7 @@ async function start() {
     if (restBy && (worldReady.waitingFor !== 'city' || performance.now() > restBy)) { restBy = 0; if (world.startArea) upgradeWorld(); }
     if (mode === 'intro' && cityReady && !document.hidden) readySound();
     if (race.movesPlayer()) closeCurtain();
-    if (curtain.step(race.gridWaits() ?? (cityReady ? null : worldReady.waitingFor ?? 'quiet'), raw * 1000)) showGame();
+    if (curtain.step(race.gridWaits() ?? (cityReady ? null : worldReady.waitingFor ?? 'quiet'), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null)) showGame();
     airPhase.settling = readyHold && (curtain.building || (!cityReady && mode === 'intro'));
     if (mode === 'intro') {
       menuPan.hold(readyHold && !cityReady);

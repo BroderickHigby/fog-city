@@ -71,6 +71,7 @@
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
 import { phase } from './ready.js';
+import { isMissed } from './look-around.js';
 import { createStripUploader, uploadCostMs } from './strip-upload.mjs';
 
 /** <img> textures from this many pixels are decoded off the main thread (smaller ones decode quickly). */
@@ -787,6 +788,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
 
   // Draws ask for their waiting maps (only while any wait).
   const wanted = new Set(), wantedAt = new WeakMap();
+  const missed = new WeakSet(); // (of those: somebody would see that it is missing. Only a start asks: stats.wantedNear)
   if (renderer) {
     const direct = renderer.renderBufferDirect;
     // (air-perf 4) A material no draw has shown yet is left out while one of its maps waits: the object comes
@@ -800,6 +802,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
             const t = material[SLOTS[i]];
             if (!t || !waiting.has(t)) continue;
             held = true;
+            if (phase.settling && sc !== null && !missed.has(t) && cam === phase.view?.camera && isMissed(object, cam)) missed.add(t);
             if (!wanted.has(t)) {
               wanted.add(t); wantedAt.set(t, performance.now());
               if (t.source && sc !== null && lookFrom()) { const d = distanceOf(object); if (!Number.isNaN(d) && !(drawn.get(t.source) <= d)) drawn.set(t.source, d); }
@@ -916,9 +919,9 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     const camera = farOn && playable ? phase.view?.camera : null;
     stats.stale = camera && !(here.setFromMatrixPosition(camera.matrixWorld).distanceTo(doneEye) <= (farM - nearM) / 2) ? 1 : 0;
     stats.waiting = waiting.size + (farOn ? stats.growing + stats.stale + (job?.resize ? 1 : 0) : 0); stats.queued = decodeQueue.length; stats.copies = copies.size; stats.ready = ready.length; stats.inflight = inflight; stats.frames++;
-    // (maps a draw near the viewer is waiting for: a start waits for these, not for the far ones)
+    // (maps that a draw waits for and somebody would miss: a start waits for these, not for the far and the hidden ones)
     let near = 0;
-    for (const t of wanted) if (!((drawn.get(t.source) ?? 0) > WANT_NEAR_M)) near++;
+    for (const t of wanted) if (missed.has(t) && !((drawn.get(t.source) ?? 0) > WANT_NEAR_M)) near++;
     stats.wantedNear = near;
     stats.wanted = wanted.size; stats.uploadMs += performance.now() - t0;
     phase.spend?.(performance.now() - t0);

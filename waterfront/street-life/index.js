@@ -36,6 +36,7 @@ import { pageQuality } from '../load-time/quality.js';
 import { parkingShade } from '../parked-detail.mjs';
 import { skyShadeOn } from '../car-finish/sky-shade.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
+import { whenDrawn } from '../air-perf/hand-over.js';
 import { overlapsVehicleHeight } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
@@ -191,7 +192,9 @@ export function createStreetLife(parent, options = {}) {
     bodies.mesh.visible = near.mesh.visible;
     if (skyShadeOn) shade = parkingShade(parent, SHADE_MAX);
     lengths = new Map(families.map((id) => [id, bodyLength(shapes.get(id + ':2'))]));
-    plain.mesh.removeFromParent(); plain.mesh.dispose(); plain = null;
+    const boxes = plain.mesh;
+    plain = null;
+    whenDrawn([bodies.mesh], () => { boxes.removeFromParent(); boxes.dispose(); }); // (they stand there until the bodies can be drawn)
     if (pageQuality.level === 'low') releaseDistanceBodies();
     dirty = true;
   });

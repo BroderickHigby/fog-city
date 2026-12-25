@@ -20,7 +20,8 @@
   "^models/waterfront-fleet/distance-bodies\\.glb$"
  ],
  "standIn": [
-  "^models/ferry-building\\.glb$"
+  "^models/ferry-building\\.glb$",
+  "^models/(city-hall|coit-telegraph-hill|de-young|pier39-garage)\\.glb$"
  ],
  "shuffled": [
   "tiles/sf/world.colliders.bin"
@@ -60,6 +61,12 @@
   "models/coit-tower.glb": [
    [-1070,-769]
   ],
+  "models/coit-telegraph-hill.glb": [
+   [-1070,-769]
+  ],
+  "models/coit-telegraph-hill_far.glb": [
+   [-1070,-769]
+  ],
   "models/city-hall.glb": [
    [-2248,1801]
   ],
@@ -79,6 +86,9 @@
    [-2927,3456]
   ],
   "models/conservatory-of-flowers.glb": [
+   [-5862,2538]
+  ],
+  "models/conservatory-valley.glb": [
    [-5862,2538]
   ],
   "models/de-young.glb": [

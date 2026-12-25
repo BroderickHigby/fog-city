@@ -8,8 +8,8 @@ function rig() {
   const curtain = createCurtain({ now: () => t });
   return {
     curtain,
-    run(ms, missing = null, frameMs = 1000 / 60) {
-      for (const until = t + ms; t < until;) { t += frameMs; if (curtain.step(missing, frameMs)) return t; }
+    run(ms, missing = null, frameMs = 1000 / 60, lacks = null) {
+      for (const until = t + ms; t < until;) { t += frameMs; if (curtain.step(missing, frameMs, lacks)) return t; }
       return null;
     },
   };
@@ -46,6 +46,19 @@ test('nothing is waited for for ever', () => {
   curtain.close();
   const at = run(30000, 'city');
   assert.ok(at >= CURTAIN.mostMs && at < CURTAIN.mostMs + 400, `opened at ${at}`);
+});
+
+test('a picture that lacks something in view is waited for longer, but not for ever', () => {
+  const { curtain, run } = rig();
+  curtain.close();
+  assert.equal(run(CURTAIN.mostMs + 5000, 'city', 1000 / 60, 'view'), null);
+  assert.ok(curtain.closed && curtain.building);
+  assert.equal(curtain.waits, 'view');
+  assert.ok(run(1000, 'city') !== null); // (the view is whole now, and the other limit is over)
+  assert.equal(curtain.waits, null);
+  curtain.close();
+  const at = run(CURTAIN.viewMs + 5000, null, 1000 / 60, 'view');
+  assert.ok(at !== null && curtain.info().log.at(-1)[1] >= CURTAIN.viewMs, 'it goes after viewMs');
 });
 
 test('a computer that draws 5 frames a second is let in too', () => {

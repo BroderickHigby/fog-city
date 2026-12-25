@@ -476,6 +476,21 @@ test('shader gate: the menu makes linked programs ready to use, a few a frame, e
   assert.equal(prime([]), 0);
 });
 
+test('shader gate: behind the poster the programs that a picture waited for are read right after it, the most important first', async () => {
+  const { createReadAhead } = await import('./shader-gate.js');
+  let t = 0;
+  const taken = [], ahead = createReadAhead({ now: () => t, budgetMs: 40, take(program) { taken.push(program); t += 15; } });
+  ahead.awaits('far', 2); ahead.awaits('house', 2); ahead.awaits('tower', 1); ahead.awaits('road', 0);
+  ahead.awaits('house', 1); ahead.awaits('house', 2); // (a program is as important as the most important thing drawn with it)
+  ahead.frame(true);
+  assert.deepEqual(taken, ['road', 'house', 'tower']); // (15 ms each: the rest comes after the next picture)
+  ahead.frame(true);
+  assert.equal(taken.length, 3); // (that picture waited for nothing)
+  ahead.awaits('far', 2);
+  ahead.frame(false); // (the game is open, or the graphics process is busy)
+  assert.equal(taken.length, 3);
+});
+
 test('shader gate: the menu compiles what has changed since the warm-up, and nothing twice', async () => {
   const { createLateCompiler } = await import('./shader-gate.js');
   const material = { version: 0 }, other = { version: 0 };
