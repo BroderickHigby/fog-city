@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
 import { MASK, MASK_W, MASK_H, decodeDistance, KEEP_BELOW } from './mask-codec.mjs';
-import { parkRoads, parkPaths, kerbDistance, insidePolygon, EDGE, treeClear } from './site.mjs';
+import { parkRoads, parkPaths, kerbDistance, insidePolygon, EDGE, treeClear, nearestOnLine } from './site.mjs';
 import { plantPark, infillTrees } from './tree-plan.mjs';
-import { crossSection, shoulderLift, vergeRows, shoulderRows, kerbRamp, ROAD_LIFT, LAWN_LIFT, MAX_STEP, KERB, VERGE, SHOULDER } from './walk-profile.mjs';
+import { crossSection, shoulderLift, vergeRows, shoulderRows, kerbRamp, ROAD_LIFT, LAWN_LIFT, MAX_STEP, KERB, VERGE, SHOULDER, otherRoadBelow } from './walk-profile.mjs';
 import { CURB_HEIGHT, CURB_BASE_LIFT } from '../curbs.mjs';
 import { GRASS_RIPPLE } from '../landscape/driving-surface.mjs';
 
@@ -129,4 +129,13 @@ test('the trees: the same plan for the bake and the game, trunks off the drives 
 test('the lawn the car rides: the park ground stays within 5 cm of the tyre on grass', () => {
   assert.ok(Math.abs(LAWN_LIFT - GRASS_RIPPLE.height) <= 0.05);
   assert.ok(Math.abs(shoulderLift(SHOULDER.run) - GRASS_RIPPLE.height) <= 0.05);
+});
+
+test('the quick road test gives the same answer as reading every drive', () => {
+  let on = 0;
+  for (let i = 0; i < drives.length; i += 7) for (const [px, pz] of drives[i].points) for (const o of [-3, 0, 5]) {
+    const x = px + o, z = pz - o, slow = drives.some((d, k) => k !== i && nearestOnLine(x, z, d.points).d < d.half + 0.25);
+    assert.equal(otherRoadBelow(drives, i, x, z), slow); on += slow;
+  }
+  assert.ok(on > 10);
 });
