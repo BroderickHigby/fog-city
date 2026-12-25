@@ -22,6 +22,8 @@ export const lampLight = {
   map: null, origin: new Vector2(), base: 0,
   /** 0 by day, 1 at night (plan.mjs nightLevel). */
   level: { value: 0 },
+  /** The low sky's light in the road (linear), and the way to the sun it is brightest on: look/index.js sets both. */
+  sky: { value: new Vector3() }, sun: { value: new Vector2(0, 1) },
   /** x, y, z of the lamp's lens and its share (0..1). */
   lamps: new Float32Array(SHINE_LAMPS * 4),
 };
@@ -126,6 +128,8 @@ export function createLampLight() {
 export const ROAD_SHINE_GLSL = /* glsl */ `
 uniform float lampShine;
 uniform vec4 lampAt[${SHINE_LAMPS}];
+uniform vec3 roadSky;
+uniform vec2 roadSun;
 float shineOf(vec3 to, vec3 v, vec3 n, float nv, float a2) {
   float d2 = dot(to, to);
   vec3 l = to * inversesqrt(d2);
@@ -139,9 +143,13 @@ float shineOf(vec3 to, vec3 v, vec3 n, float nv, float a2) {
 vec3 roadShine(vec3 world, vec3 n, float rough) {
   vec3 to = cameraPosition - world, sum = vec3(0.);
   float far = 1. - smoothstep(70., 110., length(to));
-  if (far <= 0.) return sum;
   vec3 v = normalize(to);
-  float nv = max(dot(n, v), .02), a = rough * rough, a2 = a * a;
+  float nv = max(dot(n, v), .02);
+  // a sunset lies in the road: most far ahead, where the eye skims it, and toward the sun
+  float ahead = max(dot(normalize(-v.xz), roadSun), 0.);
+  vec3 sheen = roadSky * (pow(1. - nv, 9.) * mix(.35, 1., ahead * ahead));
+  if (far <= 0.) return sheen;
+  float a = rough * rough, a2 = a * a;
   for (int i = 0; i < ${SHINE_LAMPS}; i++)
     if (lampAt[i].w > 0.) sum += vec3(120., 88., 56.) * lampAt[i].w * shineOf(lampAt[i].xyz - world, v, n, nv, a2);
   for (int i = 0; i < ${HEAD_POOLS}; i++) {
@@ -153,7 +161,7 @@ vec3 roadShine(vec3 world, vec3 n, float rough) {
     sum += vec3(22., 1., .5) * (i == 0 ? .3 : min(1., headAt[i].w * 2.)) * smoothstep(0., .5, dot(normalize(back), way)) * shineOf(back, v, n, nv, a2);
   }
   sum *= far * lampShine;
-  return sum / (1. + .35 * max(sum.r, max(sum.g, sum.b))); // (a mirror of a lamp is no brighter than the picture can hold)
+  return sheen + sum / (1. + .35 * max(sum.r, max(sum.g, sum.b))); // (a mirror of a lamp is no brighter than the picture can hold)
 }`;
 
 /** For the finish: `lin` display colour (linear), at: world point, n: its normal, dist: metres from the eye. */

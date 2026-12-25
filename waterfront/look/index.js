@@ -24,6 +24,7 @@ import { createPost } from './post.js';
 import { nearGate } from './gate-fog.js';
 import { createFarShadow, farCastUniform } from './far-shadow.js';
 import { roofMask, veilColors } from './open-air.js';
+import { lampLight } from '../night-lights/lamp-light.js';
 import { bindWallSky } from '../city/wall-light.mjs';
 import { filterDepthComparisons, smoothShadowEdges } from './depth-filter.js';
 import { fitShadow, shadowReach } from './shadow-fit.js';
@@ -243,6 +244,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     const now = performance.now() / 1000;
     if (w.clouds) shadeDrift.set(-now * w.clouds.drift / 3400 % 1, -now * w.clouds.drift * 0.3 / 3400 % 1);
     if (gate) gateDrift.set(-now * gate.drift / 2400 % 1, now * gate.drift * 0.15 / 2400 % 1);
+    lampLight.sky.value.set(...w.street?.sky ?? [0, 0, 0]);
+    if (sky?.sunDirection) lampLight.sun.value.set(sky.sunDirection.x, sky.sunDirection.z).normalize();
     return {
       noise, fogColor: scene.fog?.color ?? null,
       bloom: w.bloom, street: w.street ?? null, sunDir: sky?.sunDirection ?? null,

@@ -15,6 +15,7 @@ export function addHeadLight(shader, world) {
   Object.assign(shader.uniforms, {
     headCount: headPools.count, headAt: { value: headPools.at }, headWay: { value: headPools.way },
     lampShine: lampLight.level, lampAt: { value: lampLight.lamps },
+    roadSky: lampLight.sky, roadSun: lampLight.sun,
   });
   shader.fragmentShader = POOL_UNIFORMS + ROAD_SHINE_GLSL + '\n' + shader.fragmentShader.replace('#include <lights_fragment_end>', `
           #include <lights_fragment_end>
