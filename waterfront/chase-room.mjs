@@ -25,6 +25,28 @@ export function insideCar(cars, x, y, z) {
   });
 }
 
+/** How deep over a car's body the boom may reach for each metre it stands above it: past that the car's roof or hood fills the bottom of the picture. */
+const OVER = .65;
+/**
+ * The same boom where it passes over these cars: up to the point from which too much of a roof or a hood would show, or
+ * Infinity. (Owner, 2026-12-24: the roof of the car behind filled the bottom third of the picture.)
+ */
+export function boomOver(cars, at, back) {
+  const start = cars.length ? at(0) : null;
+  let most = Infinity;
+  for (const c of cars) {
+    if (insideCar([c], start.x, c.y, start.z)) continue;
+    let from = null;
+    for (let r = .6; r < Math.min(back + .1, most); r += .1) {
+      const p = at(r), over = insideCar([c], p.x, c.y, p.z);
+      if (!over) { if (from !== null) break; continue; }
+      from ??= r;
+      if (insideCar([c], p.x, p.y - OVER * (r - from), p.z)) { most = Math.max(.5, r - .1); break; }
+    }
+  }
+  return most;
+}
+
 /**
  * How long the camera's boom may be (m): up to the first point of it that is in one of these cars, or Infinity when all
  * `back` metres of it are free. at(r): the point of the boom r metres behind the player's car, { x, y, z }.

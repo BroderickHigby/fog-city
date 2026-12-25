@@ -1,7 +1,7 @@
 // Rockets (arsenal.mjs): firing, lock-on, hits, bursts, what a blast does, and people kept safe.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createArsenal, stepArsenal, fire, lockOn, blastAt, verdict, launcherHud, ROCKET, BLAST } from './arsenal.mjs';
+import { createArsenal, stepArsenal, fire, lockOn, blastAt, verdict, launcherHud, ROCKET, BLAST, playerBlast } from './arsenal.mjs';
 
 const car = (key, x, z, heading = 0, extra = {}) => ({ key, x, y: 0, z, heading, speed: 0, half: { x: .95, y: .75, z: 2.3 }, mass: 1500, ...extra });
 const run = (a, ctx, ticks) => { const all = { events: [], blasts: [] }; for (let i = 0; i < ticks; i++) { const r = stepArsenal(a, ctx(i)); a = r.arsenal; all.events.push(...r.events); all.blasts.push(...r.blasts); } return { a, ...all }; };
@@ -127,4 +127,13 @@ test('a car whose place or speed is no number fires no rocket, draws none and mo
   assert.ok(events.some((e) => e.type === 'burst'), 'the player still fires');
   assert.ok(events.every((e) => e.by === undefined || !lost.some((c) => c.key === e.by)), 'the lost cars do not');
   for (const b of blasts) assert.ok([b.kick.x, b.kick.y, b.kick.z, b.spin.x, b.spin.y, b.spin.z].every(Number.isFinite), JSON.stringify(b));
+});
+
+test('the player\'s own rocket, and one soon after the last that threw him, only shove his car', () => {
+  const flip = { key: 'player', by: 'race:kit', outcome: 'flip', kick: { x: 6, y: 5, z: 0 }, spin: { x: 0, y: 0, z: 4 } };
+  assert.equal(playerBlast(flip, false), flip);
+  for (const b of [playerBlast(flip, true), playerBlast({ ...flip, by: 'player', outcome: 'explode', kick: { x: 9, y: 8, z: 0 } }, false)]) {
+    assert.equal(b.outcome, 'shove');
+    assert.ok(b.kick.y <= .45 * BLAST.up.flip + 1e-9 && b.kick.x > 0 && Math.abs(b.spin.z) < 4);
+  }
 });

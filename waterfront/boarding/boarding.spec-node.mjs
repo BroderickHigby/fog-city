@@ -5,6 +5,7 @@
 // moves, that the rider ends on the occupants' exact seated pose and starts the alighting from it,
 // that nothing pops from frame to frame, that no limb goes through the cab or the swinging door,
 // and that the walker's pose carries over at both handoffs. GLB images are dropped (no DOM).
+import { doorPace } from './door-times.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -364,7 +365,7 @@ for (const [name, brushes] of OPEN_CARS) {
       for (const mode of ['door-in', 'door-out']) {
         const E = mode === 'door-in' ? move.enter : move.leave, deep = {};
         assert(E.duration > 2.6 && E.duration < 3.6, 'a person takes about three seconds');
-        let prev = null, open = 0, stood = null;
+        let prev = null, open = 0, stood = null, hips = null;
         for (let i = 0; i <= Math.round(E.duration * FPS); i++) {
           const t = Math.min(E.duration, i / FPS), f = frameOf(mode, t), J = jointsOf(), V = vertices(rider());
           open = Math.max(open, f);
@@ -374,6 +375,9 @@ for (const [name, brushes] of OPEN_CARS) {
             for (const n of ['Pelvis', 'Head', 'L_Hand', 'R_Foot']) assert(J[n].distanceTo(walker.getObjectByName('Bip01_' + n).getWorldPosition(new T.Vector3())) < 1e-3, 'starts from the walker: ' + n);
           }
           if (prev) assert(maxDelta(V, prev) < 0.215, file + ' jumped ' + (maxDelta(V, prev) * 1000).toFixed(0) + ' mm at ' + mode + ' ' + t.toFixed(2));
+          // nobody drops onto the seat: at the pace the game plays it, the hips go about 5 cm in a frame at most
+          if (hips) assert(J.Pelvis.distanceTo(hips) * doorPace(t - 0.5 / FPS, mode === 'door-out') < 0.06, `${file} ${mode}: the hips drop at ${t.toFixed(2)}`);
+          hips = J.Pelvis.clone();
           prev = V;
           // both shoes stand still while the hand pulls the door
           if (mode === 'door-in' && t > 0.31 && t < 0.71) {
@@ -423,7 +427,8 @@ test('the view of the open door from above a parked car passes the chase camera\
   Object.assign(chase.rig, { boom: .9, rise: .7, aim: 1 }); // (the Foschia's)
   const over = open.cameraHint({ state: 'boarding' }, false, () => true);
   const at = (height, hw) => [{ key: 'curb', x: 2.4, y: 0, z: .6, height, box: { heading: 0, hl: 2.4, hw } }];
-  for (const [height, hw, want] of [[1.48, .92, over], [1.77, .98, over], [2.9, 1.2, null]]) {
+  // (a truck of 3.2 m: since 2026-12-25 the camera stands 2 feet higher, and from there it sees over one of 2.9 m)
+  for (const [height, hw, want] of [[1.48, .92, over], [1.77, .98, over], [2.9, 1.2, over], [3.2, 1.2, null]]) {
     chase.beside(player, null);
     chase.cars = at(height, hw);
     assert.equal(chase.beside(player, over), want, `a car ${height} m high`);

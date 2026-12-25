@@ -200,25 +200,6 @@ export function startProgress(ctx) {
     ctx.scene.add(marker);
   }
 
-  // ---- the fifth nitro bottle on the boost HUD (the larger tank)
-  let pip5 = null;
-  function fifthPip() {
-    const pips = document.querySelector('#race-boost .pips');
-    if (!pips) return;
-    const want = store.get().owned.upgrade.includes('nitro-tank') && !stock() && PLAYER_CARS.includes(ctx.vehicle?.() ?? 'taxi');
-    if (want && !pip5) {
-      pip5 = document.createElement('i'); pip5.className = 'progress-pip';
-      const can = document.createElement('s'), fill = document.createElement('b');
-      can.append(fill); pip5.append(can); pips.append(pip5);
-    }
-    if (pip5) pip5.hidden = !want;
-    if (!want || !pip5) return;
-    const units = raceInfo()?.m3?.boost?.units ?? 0;
-    const f = Math.max(0, Math.min(1, (units - BOOST.max) / BOOST.pip));
-    pip5.firstChild.firstChild.style.height = (f * 100).toFixed(0) + '%';
-    pip5.classList.toggle('ready', f >= 1 - 1e-6);
-  }
-
   // ---- once a frame (cheap): the marker, the loadout, the result card's button
   let still = 0, last = performance.now(), tick = 0, infoAt = -1, infoNow = null;
   // (race.info() once a frame at most, and only on the frames that read it)
@@ -248,7 +229,6 @@ export function startProgress(ctx) {
       rematchBtn.hidden = !open;
       if (open && rematchBtn.dataset.rival !== open) { rematchBtn.dataset.rival = open; rematchBtn.textContent = 'Rematch ' + STORIES[open].name.split(' ')[0] + ' · no stake'; }
     }
-    if (tick % 4 === 0) fifthPip();
     requestAnimationFrame(frame);
   }
   apply(true);

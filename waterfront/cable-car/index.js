@@ -11,6 +11,7 @@ import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { buildCableRoute, poseAt, GAUGE, CABLE_SPEED } from './route.mjs';
 import { initialCableState, stepCableCars, cablePose, tableHeadings, carAt, cableInfo, spacings, SERVICE } from './service.mjs';
 import { lerpMetre } from '../cablecar-jump/run.mjs';
+import { standingCrowd } from '../park-life/near-crowd.js';
 import { buildCablecarParts, boardTexture, personParts, CLOTHES, SKIN, UNIFORM, CAR } from './model.js';
 
 const NEAR_M = 170, PEOPLE_M = 140, VIEW_M = 1400;
@@ -188,6 +189,13 @@ export function createCablecars(scene, options) {
       queues.push({ x, z, y: ground(x, z) + 0.2, yaw: -Math.atan2(-p.tx, p.tz) });
     }
   }
+  // Near the camera both lines are real people, and `waiting` tells the simple ones below to stay out.
+  const rail = queues.findIndex((q, k) => k && Math.hypot(q.x - queues[k - 1].x, q.z - queues[k - 1].z) > 50);
+  const waiting = [queues.slice(0, rail), queues.slice(rail)].map((line, n) => {
+    const far = { visible: true }, { x, z } = line[line.length >> 1];
+    standingCrowd(group, 'cable car line ' + n, line.map((q, k) => ({ x: q.x, y: q.y, z: q.z, heading: -q.yaw - Math.sin((k + n * rail) * 2.3) * 0.4, seed: 63000 + n * 9001 + k * 1123 })), [x, z], far);
+    return far;
+  });
   const color = new T.Color(), m4 = new T.Matrix4(), local = new T.Matrix4(), q4 = new T.Quaternion(), e = new T.Euler(0, 0, 0, 'YXZ');
   const v3 = new T.Vector3(), one = new T.Vector3(1, 1, 1);
   let rider = null;
@@ -296,6 +304,7 @@ export function createCablecars(scene, options) {
       }
     }
     queues.forEach((qp, k) => {
+      if (!waiting[k < rail ? 0 : 1].visible) return; // (real people stand there: standingCrowd below)
       if (Math.hypot(qp.x - observer.x, qp.z - observer.z) > PEOPLE_M) return;
       local.makeRotationY(qp.yaw + Math.sin(k * 2.3) * 0.4).setPosition(qp.x, qp.y, qp.z);
       addPerson('stand', local, CLOTHES[(k * 3 + 1) % CLOTHES.length], SKIN[(k * 2) % SKIN.length], idx);

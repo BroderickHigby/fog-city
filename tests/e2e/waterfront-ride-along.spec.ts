@@ -37,7 +37,8 @@ type Ride = {
 
 test("Ride Along's first fare from the Marina start touches nothing on the way and pays its quote", async ({ page }: { page: Page }) => {
   test.setTimeout(900_000);
-  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  // (?parked=1: the city has no parked cars, waterfront/parked-share.mjs; a ride among rows of them is the harder one)
+  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&parked=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
   // The kerb cars standing near the cab before Ride Along books its first fare: the booking must not take
   // any of them away either (the first watch below compares against these).
