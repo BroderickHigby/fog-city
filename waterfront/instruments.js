@@ -119,7 +119,7 @@ export function createInstruments(outbound, geography) {
     if (turning) {
       arrow = cardArrow({ turn: next, metres: next.s - s });
       dir = next.name + ' · ' + formatDistance(next.s - s);
-    } else if (route === outbound && !detached && route.length - s < 150) dir = finished ? 'Arrived' : destination + ' · ' + formatDistance(route.length - s);
+    } else if ((finished || openingRace || mode === 'tour') && route === outbound && !detached && route.length - s < 150) dir = finished ? 'Arrived' : destination + ' · ' + formatDistance(route.length - s);
     let note = '';
     if (target) {
       const { metres: distance, bearing: turn } = fareDirection(route, target, car, pos);
