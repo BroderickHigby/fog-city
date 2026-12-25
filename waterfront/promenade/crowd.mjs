@@ -835,6 +835,8 @@ function bodiesAround(state,car){
   }
   return out;
 }
+/** How far (m) a car may roll before its rider takes a new way to the door: less than a rider at the door reaches. */
+const DOOR_MOVED=.08;
 /** The path to the cab's door: around the parked cars and the cab when a parked car is near, else around the cab alone. */
 function pathToDoor(state,car,p,stance){
   const bodies=bodiesAround(state,car);
@@ -899,7 +901,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       const accessible=doorDistance<(atBookedStop?34:10.8)&&Math.abs(along)<9.5&&Math.abs(across)<5.6;
       p.stillFor=speed<.55&&accessible?p.stillFor+DT:0;
       if(p.stillFor>(state.lively?LIVELY.startAfter:.55)){
-        p.approachPath=pathToDoor(state,car,p,doorStance);
+        p.approachPath=pathToDoor(state,car,p,doorStance);p.doorAt=door();
         if(p.approachPath.length)p.state='approaching';
       }
       break;
@@ -907,8 +909,11 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     case 'approaching':{
       if(speed>1.1&&phase==='pickup'){p.state='waiting';p.approachPath=null;p.stillFor=0;p.v=0;break;}
       if(!fare||phase==='expired'){p.state='leaving';break;}
-      if(!p.approachPath?.length)p.approachPath=pathToDoor(state,car,p,doorStance);
-      const stance=door(), waypoint=p.approachPath[0]??stance;
+      const stance=door();
+      // A car that rolls on while the rider walks takes its door along: the way ends at the door, not where it was.
+      if(p.doorAt&&Math.hypot(stance.x-p.doorAt.x,stance.z-p.doorAt.z)>DOOR_MOVED)p.approachPath=null;
+      if(!p.approachPath?.length){p.approachPath=pathToDoor(state,car,p,doorStance);p.doorAt=stance;}
+      const waypoint=p.approachPath[0]??stance;
       const entryHeading=car.heading+(move?.heading??BOARD.heading);
       // (lively fares: the rider runs to the cab, lively-fares/pace.mjs)
       let pace=state.lively?Math.max(.3,eagerPace(pathLeft(p.x,p.z,p.approachPath))):1.25, facing;
