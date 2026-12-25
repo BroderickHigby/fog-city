@@ -64,16 +64,102 @@ export function createStretch({ baseMs = STRETCH_BASE_MS, max = STRETCH_MAX, fra
     },
   };
 }
+// One purse (2026-12-25). In play eight kinds of work load the city, each with a few milliseconds of every frame of
+// its own: pictures 4, streets 3, street detail 2, first use of a program 3, far cells 3, lawns 4, the rest of the
+// city 4, and one whole model. Each is small alone. In the first half minute of a drive all of them have work, and together
+// they took more than a frame has: 16 to 35 pictures a second for 25 seconds, on a computer that draws 60 after that.
+// So in play they share one time, and it is what the frame has left:
+//   - take(name, ms) is how long this kind of work may go on now, never more than is left. 0: not in this frame.
+//   - The room of a frame is the rest of the time until the display shows the next picture: with a frame's own work of
+//     9 ms, 6 ms of a sixtieth of a second. Where not even LEAST_MS are left there, the picture misses that time with or
+//     without the work, so the room is what is left until the one after it. A slow computer keeps the share of its
+//     frame (phase.stretch).
+//   - Who asked and got nothing waits its turn: half of the next frame is kept for the one that has waited longest.
+//     What the player is about to drive through waits a half or a third as long as the rest (SOONER).
+//   - A long piece (a model, a step that cannot be cut) is paid back: the next frames load less, DEBT_FRAMES of them at most.
+//   - A frame that comes late all the same (the graphics process has too much to read) makes the room smaller for a while.
+// While the game waits for the city, on the menu, behind the open map and on a computer that needs a quarter of a second
+// for a picture each keeps the time of its own, as before. Off with ?share=0.
+export const DISPLAY_MS = 1000 / 60;
+/** A computer that needs this long for a picture (ms) loads as before (start-queue.js jobBudget). */
+export const SLOW_DRAW_MS = 250;
+/** The part of the time between two pictures that may be full, the least and the most time for loading, and the smallest piece (ms). */
+export const FILL = 0.9, LEAST_MS = 3, MOST_MS = 12, SMALLEST_MS = 0.3;
+export const DEBT_FRAMES = 4;
+export const SOONER = { streets: 3, programs: 3, pictures: 2, 'street detail': 2 };
+/** A frame's own work is judged by this many frames: the fourth longest, so three long ones change nothing. */
+export const OWN_FRAMES = 24;
+export function createPurse({ least = LEAST_MS, most = MOST_MS, displayMs = DISPLAY_MS } = {}) {
+  const own = [], waits = new Map(), denied = new Set();
+  let room = least, left = least, spent = 0, turn = null, trust = 1, usual = 0, pictures = 1;
+  return {
+    take(name, ms) {
+      if (turn === name) turn = null;
+      const have = Math.min(ms, left - (turn === null ? 0 : room / 2));
+      if (have < SMALLEST_MS) { denied.add(name); return 0; }
+      waits.delete(name);
+      return have;
+    },
+    spend(ms) { if (ms > 0) { left -= ms; spent += ms; } },
+    /** Once per frame, before all work: the last frame's own work, the time since it began (ms), and the stretch. */
+    frame(ownMs, intervalMs, stretch = 1) {
+      own.push(Math.max(0, ownMs));
+      if (own.length > OWN_FRAMES) own.shift();
+      const sorted = own.slice().sort((a, b) => b - a), small = least * stretch;
+      usual = sorted[Math.min(3, sorted.length >> 1)];
+      if (spent > SMALLEST_MS && intervalMs > (pictures + 0.6) * displayMs) trust = Math.max(0.5, trust * 0.8);
+      else trust = Math.min(1, trust + 0.01);
+      pictures = Math.max(1, Math.ceil((usual + small) / (displayMs * FILL)));
+      room = Math.max(small, Math.min(most * stretch, pictures * displayMs * FILL - usual) * trust);
+      left = room + Math.max(-DEBT_FRAMES * room, Math.min(0, left));
+      spent = 0;
+      // (who does not ask again has nothing to do any more)
+      for (const name of waits.keys()) if (!denied.has(name)) waits.delete(name);
+      for (const name of denied) waits.set(name, (waits.get(name) ?? 0) + 1);
+      denied.clear();
+      turn = null;
+      const rank = (name) => waits.get(name) * (SOONER[name] ?? 1);
+      for (const name of waits.keys()) if (turn === null || rank(name) > rank(turn)) turn = name;
+      return room;
+    },
+    /** The start of a drive: nothing is owed. */
+    reset() { left = room = least; spent = 0; trust = 1; turn = null; waits.clear(); denied.clear(); },
+    info: () => ({ room, left, own: usual, pictures, trust, waits: Object.fromEntries(waits) }),
+  };
+}
+
 phase.stretch = 1;
 phase.drawMs = 0; // (createStretch drawMs: the start queue's budget for the rest of the city)
 phase.spend = () => {};
+/** How long this kind of work may take in this frame (ms; 0: nothing now). `ms`: the time it had for itself. */
+phase.room = (name, ms) => ms;
+/** The open map: the streets round a chosen place are built ahead, and nobody sees the frames (city.js). */
+phase.expecting = false;
+/** What the game's steps after the first one took in this frame (ms, main.js): a frame that is on time has one step. */
+phase.again = 0;
 if (typeof requestAnimationFrame === 'function' && typeof location !== 'undefined' && new URLSearchParams(location.search).get('loadStretch') !== '0') {
   const meter = createStretch();
-  phase.spend = meter.spend;
-  let last = 0;
+  const purse = new URLSearchParams(location.search).get('share') !== '0' && typeof MessageChannel === 'function' ? createPurse() : null;
+  let last = 0, shared = false, began = 0, ended = 0, inside = 0, all = 0;
+  phase.spend = (ms) => { meter.spend(ms); if (ms > 0) all += ms; if (shared) purse.spend(ms); };
+  if (purse) {
+    phase.room = (name, ms) => (shared ? purse.take(name, ms) : ms);
+    phase.purse = () => ({ shared, ...purse.info() });
+  }
+  // (posted when a frame begins, it comes when the frame is drawn, before the work that follows it: between them is the frame's work)
+  const drawn = purse ? new MessageChannel() : null;
+  if (drawn) drawn.port1.onmessage = () => { ended = performance.now(); inside = all; };
   const tick = (t) => {
     requestAnimationFrame(tick);
     if (last) { phase.stretch = meter.frame(t - last); phase.drawMs = meter.drawMs(); }
+    if (purse) {
+      const sharing = !phase.settling && !phase.whole && !phase.expecting && !(phase.drawMs > SLOW_DRAW_MS) && document.body?.classList.contains('playing') === true;
+      if (sharing && !shared) purse.reset();
+      shared = sharing;
+      if (last) purse.frame((ended > began ? ended - began - inside : t - last - all) - phase.again, t - last, phase.stretch);
+      began = performance.now(); all = 0; phase.again = 0;
+      drawn.port2.postMessage(0);
+    }
     last = t;
   };
   requestAnimationFrame(tick);

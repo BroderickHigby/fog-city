@@ -188,10 +188,13 @@ const BUILD_BUDGET_MS = 3, DETAIL_BUDGET_MS = 2;
 const SETTLE_BUILD_BUDGET_MS = 40;
 /** The same while a place is chosen on the open map: its streets are built ahead (expect). */
 const EXPECT_BUILD_BUDGET_MS = 10;
-/** The budget of this frame (air-perf/ready.js): wide while the game waits for the city, and in play the same share of a slow frame. */
-const buildMs = (drivingMs) => {
+/** The budget of this frame (air-perf/ready.js): wide while the game waits for the city, and in play the same share of a slow frame,
+ *  as far as the frame has time left for this kind of work (below zero: nothing is built in this frame). */
+const buildMs = (kind, drivingMs) => {
   const airPhase = globalThis.__fcAirPhase;
-  return airPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1) : drivingMs * (airPhase?.stretch ?? 1);
+  if (airPhase?.settling) return SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1);
+  const ms = drivingMs * (airPhase?.stretch ?? 1);
+  return airPhase?.room ? airPhase.room(kind, ms) || -1 : ms;
 };
 /** Streaming looks ahead of the car by up to this far (a position's leadMax raises it, as flight does). */
 const LEAD_MAX_M = 70;
@@ -749,7 +752,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
       focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
       const buildT0 = performance.now();
-      streamer.update(focus.x, focus.z, buildMs(expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
+      streamer.update(focus.x, focus.z, !streamer.building() ? 0 : buildMs('streets', expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
       globalThis.__fcAirPhase?.spend?.(performance.now() - buildT0);
       air.update(camera);
       life.update(camera);
@@ -757,7 +760,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.update(x, z);
       far?.endFrame();
       updatePalace(x,z);
-      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,buildMs(DETAIL_BUDGET_MS));foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
+      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,!detail.building()?0:buildMs('street detail',DETAIL_BUDGET_MS));globalThis.__fcAirPhase?.spend?.(detail.builtMs);foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
       time += step;
       fcUniforms.fcTime.value = time;
       const k = 1 - Math.exp(-step / 1.2);
@@ -815,6 +818,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     expect(at) {
       if (!at && !expected) return;
       expected = at ? { x: at.x, z: at.z } : null;
+      if (globalThis.__fcAirPhase) globalThis.__fcAirPhase.expecting = expected !== null;
       streamer.expect(expected && { ...expected, radius: READY_RADIUS_M });
       far?.expect(expected && { ...expected, radius: FAR_READY_M });
       if (!expected || !streamLandmarks) return;

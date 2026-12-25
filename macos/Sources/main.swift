@@ -1,4 +1,5 @@
 import AppKit
+import os
 import WebKit
 
 /// WebKit gives the page each key first and sends back the keys the page did not use. A key that then
@@ -86,6 +87,15 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var smokeRunner: GameSmoke?
     private var shotRunner: StoreShotRunner?
     private var launchEvents: [String] = []
+    /// The Mac's own log keeps the same lines, also those of earlier starts:
+    /// log show --last 1d --predicate 'subsystem == "fun.fogcity.player"'
+    private let log = Logger(subsystem: "fun.fogcity.player", category: "launch")
+    /// When the player opened the app, or opened the game again in it: the start times count from here.
+    private var opened = Player.processStart
+    private var openings = 0
+    private var pagePainted = false
+    /// The steps of this start and their seconds, for the receipt of an automated run.
+    private var startSteps: [[String: Any]] = []
     private var pageErrors: [String] = []
     private var previousLaunch = ""
     private let clock = ISO8601DateFormatter()
@@ -99,6 +109,8 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if !qa { previousLaunch = UserDefaults.standard.string(forKey: "fogCityLaunchEvents") ?? "" }
+        // After a restart of the Mac every app opens again at the same moment. A whole city does not have to be one of them.
+        if !qa { NSApp.disableRelaunchOnLogin() }
         let settings = WKWebViewConfiguration()
         settings.websiteDataStore = qa ? .nonPersistent() : .default()
         #if DIRECT_DOWNLOAD
@@ -109,6 +121,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             let probe = GameSmoke.frameProbe(allowBackgroundTicks: !compositorProbe && !front)
             settings.userContentController.addUserScript(WKUserScript(source: probe,
                                                         injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            if CommandLine.arguments.contains("--look") {
+                let counts = GameSmoke.lookProbe(newShaders: CommandLine.arguments.contains("--new-shaders"))
+                settings.userContentController.addUserScript(WKUserScript(source: counts, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
         }
         if storeShots {
             settings.preferences.inactiveSchedulingPolicy = .none
@@ -200,6 +216,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             if !smoke, UserDefaults.standard.bool(forKey: Self.fullScreenKey) { window.toggleFullScreen(nil) }
         }
         window.makeFirstResponder(web)
+        reached("The window opens")
         if qa { web.setAllMediaPlaybackSuspended(true, completionHandler: nil) }
         if entryURL == BundledSite.origin {
             // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
@@ -218,7 +235,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         if smoke {
             smokeRunner = GameSmoke(web: web, window: window, pressUnusedKey: front) { [weak self] in
                 let facts: [String: Any] = ["pageErrors": self?.pageErrors ?? [], "appVersion": self?.appVersion ?? "",
-                                            "unusedKeys": (self?.window as? GameWindow)?.unusedKeys ?? 0]
+                                            "unusedKeys": (self?.window as? GameWindow)?.unusedKeys ?? 0, "start": self?.startSteps ?? []]
                 #if DIRECT_DOWNLOAD
                 await self?.updates?.settle()
                 let update: [String: Any] = self?.updates?.facts ?? [:]
@@ -375,6 +392,23 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         launchEvents.append(clock.string(from: Date()) + "  " + event)
         launchEvents = Array(launchEvents.suffix(24))
         if !qa { UserDefaults.standard.set(launchEvents.joined(separator: "\n"), forKey: "fogCityLaunchEvents") }
+        log.notice("\(event, privacy: .public)")
+    }
+
+    /// The player has waited so long for this step of the start.
+    private func reached(_ step: String) {
+        let seconds = Date().timeIntervalSince(opened)
+        startSteps.append(["step": step, "seconds": seconds])
+        record(String(format: "%.1f s  ", seconds) + step)
+    }
+
+    /// The moment this program began, before its first line ran: right after the press on the icon.
+    private static var processStart: Date {
+        var process = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride
+        var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&name, UInt32(name.count), &process, &size, nil, 0) == 0 else { return Date() }
+        let began = process.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(began.tv_sec) + Double(began.tv_usec) / 1_000_000)
     }
 
     /// The picture of the game that the page shows while it loads: the same file, in the same place, from the window's first
@@ -399,12 +433,18 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         openingCover = nil
     }
 
-    /// Messages of the game page (PageBridge): its first picture is on the screen, or an uncaught error.
-    /// The first few errors go into the launch record, once each.
+    /// Messages of the game page (PageBridge): its first picture is on the screen, the next step of the start, or an uncaught
+    /// error. The first few errors go into the launch record, once each.
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.webView === web, message.frameInfo.isMainFrame else { return }
         if PageBridge.painted(message.body) {
+            if !pagePainted { reached("The page shows its picture") }
+            pagePainted = true
             hideOpeningCover()
+            return
+        }
+        if let step = PageBridge.start(from: message.body) {
+            reached(step)
             return
         }
         #if DIRECT_DOWNLOAD
@@ -484,9 +524,15 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             shotRunner?.start()
             return
         }
+        openings += 1
+        if openings > 1 {
+            opened = Date()
+            startSteps = []
+        }
+        pagePainted = false
         record("Opening " + (bundled ? "bundled game" : "online game"))
         showOpeningCover()
-        let address = gameAddress(bundled: bundled, qa: smoke)
+        let address = smoke ? GameSmoke.address(gameAddress(bundled: bundled, qa: true)) : gameAddress(bundled: bundled)
         #if DIRECT_DOWNLOAD
         if let updates {
             web.setAllMediaPlaybackSuspended(true, completionHandler: nil) // (the game before, while it still runs behind the picture)

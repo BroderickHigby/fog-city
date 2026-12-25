@@ -558,9 +558,11 @@ export class FarLayer {
     // air-perf/ready.js sets the flag), several cells are built in a frame, so the wait is short.
     // In play a few milliseconds of a cell's steps a frame, more where frames are slow (stretch over 1: the
     // waterfront's ready.js measures it): there the same share of the frame builds more.
-    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void } }).__fcAirPhase;
-    const settling = airPhase?.settling === true;
-    const budget = settling ? 30 * (airPhase?.scale ?? 1) : (this.next ? 6 : 3) * (airPhase?.stretch ?? 1);
+    // And only as far as the frame has time left for them (`room`).
+    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void; room?: (kind: string, ms: number) => number } }).__fcAirPhase;
+    const settling = airPhase?.settling === true, share = (this.next ? 6 : 3) * (airPhase?.stretch ?? 1);
+    const budget = settling ? 30 * (airPhase?.scale ?? 1) : airPhase?.room?.("far cells", share) ?? share;
+    if (!(budget > 0)) { requestAnimationFrame(this.buildArrived); return; }
     const t0 = performance.now();
     do {
       let done: boolean | undefined = true;

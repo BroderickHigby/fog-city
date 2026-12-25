@@ -27,7 +27,7 @@ assert.equal((await fs.readdir(work)).length, 0, 'The folder must be empty: ' + 
 
 const page = (name) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Fog City</title><script type="module" src="./assets/game-${name}.js"></script></head>
-<body><img id="loading-view" src="./assets/opening.webp" alt="">
+<body><img id="loading-view" src="./assets/opening.png" alt="">
 <main id="world" tabindex="-1"><canvas width="320" height="200"></canvas></main>
 <button id="drive" disabled>Take the wheel</button><button id="mute" aria-pressed="true">Sound</button>
 <dialog id="game-recovery"><p id="recovery-message"></p></dialog></body></html>
@@ -52,16 +52,16 @@ if (${JSON.stringify(kind)} === 'good') {
   addEventListener('keyup', (e) => { if (e.key.toLowerCase() === 'w') gas = false; });
   setInterval(() => { if (gas && mode === 'driver') { car.speed = 10; car.z -= .5; } }, 50);
   byId('mute').onclick = () => byId('mute').setAttribute('aria-pressed', String(byId('mute').getAttribute('aria-pressed') !== 'true'));
-  byId('drive').onclick = () => { mode = 'driver'; };
+  byId('drive').onclick = () => { mode = 'driver'; document.body.classList.add('playing'); };
   byId('drive').disabled = false;
   window.__waterfront = { info: () => ({ mode, draws: 1, triangles: 2, car: { ...car }, cityLoad: { landmarks: 0, landmarksMissing: [] }, controls: {} }) };
   window.__waterfrontStatus = () => ({ mode });
-  document.body.classList.add('city-ready');
+  document.body.classList.add('city-ready', 'city-shown');
 }
 `;
 
-const still = await fs.readFile(path.join(root, 'waterfront/menu-starts/stills/marina-foschia-spider-golden.webp'));
-const same = { 'assets/opening.webp': still, 'city-assets/tiles/sf/roads.json': '{"roads":[]}', 'support/index.html': '<!doctype html><title>Support</title>' };
+const still = await fs.readFile(path.join(root, 'macos/Assets.xcassets/AppIcon.appiconset/icon_512x512.png'));
+const same = { 'assets/opening.png': still, 'city-assets/tiles/sf/roads.json': '{"roads":[]}', 'support/index.html': '<!doctype html><title>Support</title>' };
 for (let i = 0; i < 30; i++) same[`city-assets/blocks/block-${i}.glb`] = randomBytes(40_000);
 
 const commit = (name) => Buffer.from(name.padEnd(20, '.')).toString('hex');
@@ -69,7 +69,7 @@ const T0 = 1_800_000_000;
 /** Writes a version of the stand-in game into a folder. minute: when it was made; big: bytes of a new file of its own. */
 async function game(name, { kind = 'good', big = 0 } = {}) {
   const folder = path.join(work, 'games', name);
-  const files = { ...same, 'index.html': page(name), 'release.json': JSON.stringify({ revision: commit(name) }), 'opening-picture.json': '{"wide":"./assets/opening.webp"}',
+  const files = { ...same, 'index.html': page(name), 'release.json': JSON.stringify({ revision: commit(name) }), 'opening-picture.json': '{"wide":"./assets/opening.png"}',
     [`assets/game-${name}.js`]: script(name, kind), 'city-assets/tiles/sf/tile.txt': 'tile ' + name, ...(big ? { [`city-assets/new-${name}.glb`]: randomBytes(big) } : {}) };
   for (const [place, bytes] of Object.entries(files)) {
     await fs.mkdir(path.dirname(path.join(folder, place)), { recursive: true });
@@ -304,6 +304,17 @@ test('a game that needs a newer app is not taken', async () => {
   assert.equal(now.update.found, 'needs a newer app');
   assert.deepEqual(files(), []);
   goesOn(now);
+});
+
+test('each start writes down its seconds: to the window, the picture, the menu, the game and the drive', () => {
+  const steps = last.receipt.start, at = (step) => steps.find((it) => it.step.startsWith(step))?.seconds;
+  console.log(steps.map((it) => `  ${it.seconds.toFixed(1)} s  ${it.step}`).join('\n'));
+  const [open, picture, menu, shown, drive] = ['The window opens', 'The page shows its picture', 'The menu answers', 'The game shows', 'The player drives'].map(at);
+  assert(open > 0 && open < picture && open < menu, 'They count from the moment the app was opened');
+  assert(menu <= shown && shown <= drive && drive < 60, JSON.stringify(steps));
+  // (the log of macOS keeps them for later, with those of the starts before)
+  const log = execFileSync('/usr/bin/log', ['show', '--last', '15m', '--style', 'compact', '--predicate', 'subsystem == "fun.fogcity.player"'], { encoding: 'utf8', maxBuffer: 1e8 });
+  assert(log.split('\n').filter((line) => line.includes('The player drives')).length > 5, log.slice(-2000));
 });
 
 test('old versions leave the disk, and the app itself is as we signed it', async () => {

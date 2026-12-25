@@ -558,6 +558,11 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     photo.end(); photo = null;
   }
   let photoPictures = 0;
+  /** First uses have had their time in this frame (in play: also when the frame has none left for them, ready.js createPurse). */
+  const noTimeFor = (settling) => {
+    const left = (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1)) - firstUseMs;
+    return left <= 0 || (!settling && !(phase.room('programs', left) > 0));
+  };
   /** main.js: would a picture bring something that the last one left out? (null: nothing is left out behind a photo now) */
   phase.picture = () => photo && live ? pace.made() && (photo.ready() || sent.size > 0) : null;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
@@ -598,7 +603,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       }
       // (air-perf 4) the first draw of a program the gate compiled: a few per frame
       const isFresh = program !== undefined && fresh.has(program);
-      if (isFresh && !(pace && rank(object, material) === 0) && firstUseMs >= (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1))) { stats.skipped++; stats.firstUseWaits++; return; }
+      if (isFresh && !(pace && rank(object, material) === 0) && noTimeFor(settling)) { stats.skipped++; stats.firstUseWaits++; return; }
       if (pace && program !== undefined && !drawn.has(program)) {
         const r = rank(object, material);
         const holdBack = () => { stats.skipped++; readAhead.awaits(program, r); if (r < rankHeld) rankHeld = r; };
