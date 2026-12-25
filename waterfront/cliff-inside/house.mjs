@@ -48,6 +48,7 @@ export const cliffHouse = createHouse({
     { rooms: upstairs, floor: UP, thick: .4, wallTop: UP_CEILING, decks: [rect(-1, -5, inner, 5), upstairs.sitting, upstairs['sitting-1'], upstairs['landing-sitting']] },
     { rooms: on(TOWER), floor: TOWER, thick: .3, wallTop: TOWER_CEILING, decks: [rect(-4.6, -4.95, 4.6, 4.95)] },
   ],
-  stairs: STAIRS, lift: LIFT, solids, signOut: 6, signUp: 1.2,
+  stairs: STAIRS, lift: LIFT, solids, signOut: 1.4, signUp: -.35, // (under the canopy: the hotel's own lettering hangs over it)
+ 
   plan: { floor: FLOOR, tour: TOUR, windows: WINDOWS },
 });

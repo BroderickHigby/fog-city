@@ -27,7 +27,7 @@ const asked = [];
 page.on('request', (r) => { if (house.model && r.url().includes(house.model)) asked.push(r.url()); });
 await page.goto(`${opt.url ?? 'http://127.0.0.1:5199/waterfront/'}?perf=1&view=ferry&readyHold=1&weather=clear&quality=${opt.q ?? 'high'}`);
 await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro');
-await page.evaluate(() => { const { scene, renderer } = window.__fcFrameTest, draw = renderer.render.bind(renderer); window.__skip = true; renderer.render = (s, c) => { if (s !== scene || !window.__skip) draw(s, c); }; });
+await page.evaluate(() => { const { scene, renderer } = window.__fcFrameTest, draw = renderer.render.bind(renderer); window.__skip = true; renderer.render = (s, c) => { if (!window.__skip || (s !== scene && window.__skip !== 'all')) draw(s, c); }; });
 await page.waitForFunction(() => !document.getElementById('drive').disabled);
 await page.evaluate(() => document.getElementById('drive').click());
 await page.waitForFunction(() => window.__waterfront.info().mode === 'driver');
@@ -36,7 +36,8 @@ if (house.model) check(asked.length === 0, 'at the Ferry Building nothing of the
 
 const at = (u, v) => { const [x, z] = house.toWorld(u, v); return { x, z }; };
 await page.evaluate(({ x, z, h }) => { window.__waterfront.placeCar(x, z, h, 0); window.__waterfront.film({ clock: true }); }, { ...at(...path.car), h: heading(path.car, path.keys[0]) });
-const settle = async (min = 8, most = 60) => { for (let calm = 0, n = 0; n < most && calm < 5; n++) {
+/** Let the city load, with nothing drawn. */
+const settle = async (min = 8, most = 60) => { await page.evaluate(() => { window.__skip = 'all'; }); for (let calm = 0, n = 0; n < most && calm < 5; n++) {
   await page.evaluate(() => { window.__waterfront.tick(.1); window.__fcFrameTest.scene.updateMatrixWorld(); }); await page.waitForTimeout(400);
   calm = n > min && await page.evaluate(() => window.__waterfront.info().cityLoad?.settled !== false) ? calm + 1 : 0; } };
 await settle(20);
@@ -76,7 +77,8 @@ if (opt.keys !== '0') {
   check(inside && !house.insideAt(...house.toPlan(p.x, p.z), p.y - base), 'the walk went inside and ends outside');
 }
 for (const weather of (opt.weather ?? 'clear,night').split(',')) {
-  await page.evaluate((w) => { const s = document.getElementById('weather'); s.value = w; s.dispatchEvent(new Event('change')); }, weather);
+  await page.evaluate((w) => { const s = document.getElementById('weather'); s.value = w; s.dispatchEvent(new Event('change')); window.__skip = true; }, weather);
+  await page.waitForTimeout(6000); // (the sky's light on things is made anew)
   for (const v of views) {
     if (opt.only && !opt.only.split(',').includes(v.id)) continue;
     await put(...v.at, heading(v.at, v.to), v.floor === undefined ? undefined : base + v.floor);
