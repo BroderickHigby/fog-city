@@ -12,8 +12,6 @@ import { streetVehicles, electricVehicles } from '../street-vehicles.mjs';
 import { HANDLING } from './handling.mjs';
 import { familyDrive } from './rules.mjs';
 
-/** The player's own car on the road (race/tune.mjs QUICK_ROAD, as PR 376 sets it): the kinds are tuned under it. */
-const OWN = { pull: 17, full: 38, top: 67, kickdownTop: 67, brake: 6, brakeRise: .3, grip: 3.1, slide: 2.2, turnIn: 1.9, follow: true };
 const flat = () => 0, DT = 1 / 60, world = profileWorld(flat, { from: -60, to: 60 });
 const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: Array(4).fill('pavement') };
 /** extras.drive.grip of the sports cars' models. */
@@ -28,7 +26,6 @@ function drive(id, { speed = 0, throttle = 1, steer = 0, ticks, until, each }) {
   let car = { ...makeCar(-3500, 0, Math.PI / 2), speed }, suspension = restingSuspension(wheelSupports(car, flat)), tick = 0;
   for (; tick < ticks && !until?.(car); tick++) {
     const before = car, springs = suspension, limits = carLimits(car, suspension, road.wheels, 0, { manual: true, ride: view });
-    limits.quick = view.drive.quick ?? OWN;
     const gas = typeof throttle === 'function' ? throttle(car) : throttle;
     ({ car, suspension } = stepCarBody({ world, car, input: { throttle: gas * power, steer, brake: 0, actions: 0 }, suspension, limits, roadFeel: road, tireHeight: flat, dt: DT, player: true }));
     each?.(before, car, springs, suspension);

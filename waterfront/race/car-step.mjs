@@ -22,7 +22,8 @@ const HEAVY = .3;
  *  handbrake  the hand brake is held (Space, gamepad RB over half, the touch Drift button)
  *  nos        a NOS burst outside a race: 1, or 2 in its first hard push (street-nos.mjs)
  *  kickdown   the older kickdown tune of the sports cars (no more top speed on the quick car)
- *  ride       the sports car or street family car being driven (main.js riding.view), or null
+ *  ride       the sports car or street family car being driven (main.js riding.view), or null;
+ *             each kind has its own numbers (ride.drive.quick, any-car/handling.mjs)
  *  tune       a race tune (waterfront/race/tune.mjs) or null for today's handling
  */
 export function carLimits(car, suspension, wheels, wetness, { manual = false, tour = false, handbrake = false, kickdown = false, nos = 0, ride = null, tune = null } = {}) {
@@ -36,7 +37,7 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, to
   limits.serviceBrake = !(manual && handbrake);
   limits.quickReverse = manual;
   limits.arcadeCab = limits.quickReverse;
-  if (manual && !tune) { limits.roadTyres = true; limits.quick = nos ? QUICK_NOS[nos - 1] : QUICK_ROAD; }
+  if (manual && !tune) { limits.roadTyres = true; limits.quick = nos ? QUICK_NOS[nos - 1] : ride?.drive?.quick ?? QUICK_ROAD; }
   else if (tour && !tune) limits.quick = BRISK_TOUR;
   if (kickdown) limits.kickdown = true;
   if (suspension.tumble && tune) tune = { ...tune, drift: null, thrust: 0, kick: 0 }; // (a car on its roof drifts and boosts nothing)
