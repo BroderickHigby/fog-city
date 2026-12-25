@@ -1,28 +1,48 @@
-// Bent metal on the player's car: where a big crash hit, the body goes in and folds. Render only: nothing here feeds the
-// sim, and damage never changes how the car drives (owner, 2026-12-24). Pure: no three.js. dent-shader.js draws it.
-export const DENT = Object.freeze({ from: 11, full: 32, least: .05, most: .17, marks: 4, reach: Object.freeze([.85, .6, .75]), near: .9 }); // m/s; m
+// Bent metal on the player's car: where a crash hit, the body goes in and folds. In a roll each corner that meets the road
+// bends its own place. Render only: nothing here feeds the sim, and damage never changes how the car drives (owner,
+// 2026-12-24). Pure: no three.js. bend.js moves the metal, dent-shader.js breaks the light on the folds.
+export const DENT = Object.freeze({
+  from: 11, full: 27, least: .05, most: .34, worst: .42, // m/s; m: a 60 mph wall pushes the metal in by a foot
+  road: Object.freeze({ from: 2.2, full: 6.5, least: .05, most: .2 }), // a corner of a rolling car on the road
+  // The whole nose or tail of a hard crash caves in and buckles up: m more at `full`, and how far round the mark it goes.
+  cave: Object.freeze({ from: 18, full: 32, more: .3, reach: Object.freeze([1.3, 1, 1.45]) }),
+  marks: 6, reach: Object.freeze([.95, .65, .9]), near: .8,
+});
 
 export const createDents = () => ({ list: [] });
 
-/** Mark a crash: hit { x, z } on the body (car frame, x right, z back), speed m/s. The same place gets worse. */
+/**
+ * Mark a crash: hit { x, y, z } on the body (car frame: x right, y up, z back), speed m/s, `road`: a rolling car's corner
+ * on the road. The same place gets worse. Returns { ...mark, more } (`more`: m deeper than before), or null.
+ */
 export function addDent(dents, hit) {
-  if (!hit || hit.x === undefined || !(hit.speed >= DENT.from)) return false;
-  const depth = DENT.least + (DENT.most - DENT.least) * Math.min(1, (hit.speed - DENT.from) / (DENT.full - DENT.from));
-  const old = dents.list.find((d) => Math.hypot(d.x - hit.x, d.z - hit.z) < DENT.near);
-  if (old) { old.depth = Math.min(DENT.most, Math.max(old.depth, depth) + .02); return true; }
-  dents.list.push({ x: hit.x, y: .62, z: hit.z, depth });
+  const of = hit?.road ? DENT.road : DENT;
+  if (!hit || hit.x === undefined || !(hit.speed >= of.from)) return null;
+  const end = Math.abs(hit.z) / 2.25, side = Math.abs(hit.x) / .96, cave = !hit.road && end > side ? Math.max(0, Math.min(1, (hit.speed - DENT.cave.from) / (DENT.cave.full - DENT.cave.from))) : 0;
+  const depth = cave * DENT.cave.more + of.least + (of.most - of.least) * Math.min(1, (hit.speed - of.from) / (of.full - of.from)), y = hit.y ?? .62;
+  const old = dents.list.find((d) => Math.hypot(d.x - hit.x, d.y - y, d.z - hit.z) < DENT.near);
+  if (old) {
+    const was = old.depth;
+    old.depth = Math.min(Math.max(was, DENT.worst + cave * DENT.cave.more), Math.max(was, depth) + .02);
+    if (cave > 0) old.reach = DENT.cave.reach;
+    return { ...old, more: old.depth - was };
+  }
+  // (in and a little up at an end, in at a side, down on the roof)
+  const way = y > .95 ? [-.3 * Math.sign(hit.x), -1, 0] : end > side ? [0, .25 + .2 * cave, -Math.sign(hit.z)] : [-Math.sign(hit.x), .1, 0];
+  const mark = { x: hit.x, y, z: hit.z, depth, way, reach: cave > 0 ? DENT.cave.reach : DENT.reach };
+  dents.list.push(mark);
   if (dents.list.length > DENT.marks) dents.list.shift();
-  return true;
+  return { ...mark, more: depth };
 }
 
-/** How far in the metal is at a place on the body, m, before the folds (the shader's own sum). */
-export function dentAt(dents, x, y, z) {
-  let most = 0;
-  for (const d of dents.list) {
-    const r = Math.hypot((x - d.x) / DENT.reach[0], (y - d.y) / DENT.reach[1], (z - d.z) / DENT.reach[2]);
-    if (r >= 1) continue;
-    const k = 1 - r * r;
-    most = Math.max(most, d.depth * k * k);
-  }
-  return most;
+/** The folds, -1 to 1, with sharp ridges as in torn sheet metal (the shader's own sum). */
+export const foldAt = (x, y, z) => .55 * (1 - 2 * Math.abs(Math.sin(x * 7.5 + y * 5.5 + Math.sin(z * 7)))) + .45 * (1 - 2 * Math.abs(Math.sin(z * 8.5 - y * 9.5 + x * 3)));
+
+/** The share of a mark's depth that a place on the body goes in, 0 to 1. */
+export function shareAt(d, x, y, z) {
+  const a = (x - d.x) / d.reach[0], b = (y - d.y) / d.reach[1], c = (z - d.z) / d.reach[2], k = 1 - a * a - b * b - c * c;
+  return k > 0 ? k * k : 0;
 }
+
+/** How far in the metal is at a place on the body, m, before the folds. */
+export const dentAt = (dents, x, y, z) => dents.list.reduce((most, d) => Math.max(most, d.depth * shareAt(d, x, y, z)), 0);

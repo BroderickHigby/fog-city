@@ -95,7 +95,7 @@ const SLIP_M = .6;
  * The crash (suspension.mjs TUMBLE): a big hit this tick starts a tumble; while the car tumbles
  * the controls do nothing (the tyres hold nothing either: the suspension gives them no load).
  */
-export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false, wild = player, rideSurface = undefined }) {
+export function stepCarBody({ world, car, input, obstacles = [], contacts = [], suspension, dimensions, limits, roadFeel, tireHeight, dt, player = false, wild = player, wrecked = false, rideSurface = undefined }) {
   // (`player`: the car the player drives. In a race too it takes a car hit as its own change of speed and rights
   // itself where it lies, as outside a race (owner, 2026-12-04: "we shouldn't be so quick to press reset if you hit
   // a car"); the rivals keep the closing speed and the put-back on the course line.)
@@ -107,7 +107,7 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, wild && limits ? { ...limits, slip: SLIP_M } : limits, rideSurface), controls, limits, suspension.traction, dt);
   // (the ground itself, for the flight, the landing and a rollover: a truck's ramp too)
   const ground = (x, z) => { const h = surfaceHeight(world, x, z, car.y + ROOF_STEP_M); return rideSurface ? rideSurface({ h, slopeF: 0, slopeR: 0 }, x, z, car.heading, car.y).h : h; };
-  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, player && !wild ? null : { ground, player: wild, closed: Boolean(dimensions) });
+  const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, player && !wild ? null : { ground, player: wild, wrecked, closed: Boolean(dimensions) });
   // (never stuck on a kerb: kerb-physics.mjs unstick)
   const next = unstick(stepped.car, stepped.suspension, input, dt);
   let springs = crashed(next.suspension, before, advanced, contacts, raceRules);
