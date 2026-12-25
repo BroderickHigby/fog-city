@@ -1,7 +1,7 @@
 name: Waterfront playthrough
 # Bots play the waterfront game from the start menu on, as players do (scripts/qa/waterfront/playthrough):
 # the first visit (opening race, $1,000, Marina pickup, Fort Point drop-off), and a fare shift and a
-# ride along from each start of the menu. Each machine plays a few runs (18 machines, or 3 on a pull request), and the last
+# ride along from each start of the menu. Each machine plays a few runs (20 machines, or 3 on a pull request), and the last
 # job gathers what the bots hit (stuck cars, resets, unpaid fares, steps that never came) into one report:
 # the run's summary page and the playthrough-report artifact.
 # A run is a report, not a gate: the jobs are green unless the runner itself breaks.
@@ -12,6 +12,7 @@ name: Waterfront playthrough
 # plays about 8 runs in about an hour. Two seeds of every scenario do not fit in the limit of a machine's job.
 # A night plays every scenario, with seed 1 or seed 2 by the date, so two nights play both. A run by hand plays
 # seed 1, or the seeds its inputs name (for more than one seed, name the scenarios too).
+# The night also plays 22 of them in Safari's engine, on 4 machines more (job `safari`, list in safari.mjs), a pull request three.
 # A pull request plays 24 runs with seed 1 on 3 machines: some of each scenario file it changes and one of each kind
 # of play (pull-request.mjs). The whole list is 17 hours of machine time, and on 2026-12-24 a pull request that
 # changed two lines of a scenario held 6 of GitHub's 40 machines for hours, with 38 other jobs waiting.
@@ -56,7 +57,7 @@ jobs:
       max-parallel: 6
       matrix:
         # (the first list is a pull request's)
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2, 3]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]') }}
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1, 2, 3]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -102,9 +103,117 @@ jobs:
           path: ${{ runner.temp }}/playthrough
           if-no-files-found: ignore
 
+  # The same bots in WebKitGTK, the engine of Safari on Linux (playthrough/webdriver.mjs): its menus, storage, sound and
+  # scripts are Safari's, its graphics here are software, so nothing is said about frame rates. GitHub's Macs, which have
+  # Safari itself, gave no machine in seven tries on 2026-12-24.
+  safari:
+    name: Play in Safari's engine (machine ${{ matrix.shard }} of ${{ strategy.job-total }})
+    if: github.event_name != 'workflow_dispatch' || inputs.scenarios == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3, 4]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: WebKitGTK and what its window and its sound need
+        timeout-minutes: 20
+        # (a mirror that hangs or crawls: each try has its own end, and apt keeps the packages that it already has)
+        run: |
+          for try in 1 2 3; do
+            timeout 120 sudo apt-get update
+            timeout 400 sudo apt-get install -y --no-install-recommends webkit2gtk-driver xvfb dbus-x11 python3-gi \
+              gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav && break
+            if [ "$try" = 3 ]; then exit 1; fi
+            sleep 20
+          done
+          WebKitWebDriver --version
+      - name: Build the game
+        run: pnpm build:waterfront "$RUNNER_TEMP/waterfront"
+      - name: Play
+        env:
+          PLAYTHROUGH_BROWSER: webkitgtk
+          PT_WINDOW: 1280x720
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        # (exit code 1: a step of a scenario failed, which the report says; 2: the runner itself failed)
+        run: |
+          code=0
+          xvfb-run -a -s "-screen 0 1600x1200x24" node scripts/qa/waterfront/playthrough/run.mjs --dist "$RUNNER_TEMP/waterfront" \
+            --out "$RUNNER_TEMP/playthrough" --seed 1 --minutes 60 --workers 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }} \
+            --scenario "$(node scripts/qa/waterfront/playthrough/safari.mjs ${{ github.event_name == 'pull_request' && 'pr' || '' }})" || code=$?
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: safari-${{ matrix.shard }}
+          path: ${{ runner.temp }}/playthrough
+          if-no-files-found: ignore
+
+  # The keep list (issue 529, playthrough/keep.mjs): is what the owner likes still as good as it was? Every night its robots
+  # measure all lines and compare them with keep-numbers.json, and the lines that are judged by eye are pictured in two copies of
+  # the game, this night's and the one of a day before: the artifact has the same places side by side. The job is red when a line
+  # got worse, and its summary names the line and who repairs it.
+  keep:
+    name: Keep list against the day before
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      # (all commits, but of their files only those that a copy needs)
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the game, and the game of a day before
+        run: |
+          pnpm build:waterfront "$RUNNER_TEMP/now"
+          git worktree add --detach "$RUNNER_TEMP/day-before" "$(git rev-list -1 --first-parent --before='24 hours ago' HEAD)"
+          cd "$RUNNER_TEMP/day-before"
+          pnpm install --frozen-lockfile
+          pnpm build:waterfront "$RUNNER_TEMP/before"
+      - name: Robots play
+        env:
+          PLAYTHROUGH_CHANNEL: chrome
+          PT_WINDOW: 1280x720
+        # (exit code 1: a step failed, which the comparison says with its line; 2: the runner itself failed)
+        run: |
+          play() {
+            code=0
+            node scripts/qa/waterfront/playthrough/run.mjs --dist "$RUNNER_TEMP/$1" --out "$RUNNER_TEMP/keep/$1" --seed 1 --workers 1 \
+              --scenario "$(node scripts/qa/waterfront/playthrough/keep.mjs robots $2)" || code=$?
+            if [ "$code" -gt 1 ]; then exit "$code"; fi
+          }
+          play now
+          play before looks
+      - name: Compare
+        run: |
+          code=0
+          node scripts/qa/waterfront/playthrough/keep.mjs compare scripts/qa/waterfront/playthrough/keep-numbers.json "$RUNNER_TEMP/keep/now" || code=$?
+          node scripts/qa/waterfront/playthrough/keep.mjs compare "$RUNNER_TEMP/keep/before" "$RUNNER_TEMP/keep/now" --out "$RUNNER_TEMP/keep/list" || code=$?
+          exit "$code"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: keep-list
+          path: ${{ runner.temp }}/keep
+          if-no-files-found: ignore
+
   report:
     name: Report
-    needs: play
+    needs: [play, safari]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -120,12 +229,24 @@ jobs:
         with:
           pattern: playthrough-*
           path: ${{ runner.temp }}/parts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: safari-*
+          path: ${{ runner.temp }}/safari-parts
       - name: Gather the runs into one report
         run: |
           dirs=$(ls -d "$RUNNER_TEMP"/parts/*/ 2>/dev/null | paste -sd, -)
-          if [ -z "$dirs" ]; then echo "No runs came back." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
-          node scripts/qa/waterfront/playthrough/run.mjs --merge "$dirs" --out "$RUNNER_TEMP/report" || [ $? -eq 1 ]
-          cat "$RUNNER_TEMP/report/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$dirs" ]; then echo "No runs came back." >> "$GITHUB_STEP_SUMMARY"
+          else
+            node scripts/qa/waterfront/playthrough/run.mjs --merge "$dirs" --out "$RUNNER_TEMP/report" || [ $? -eq 1 ]
+            cat "$RUNNER_TEMP/report/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          dirs=$(ls -d "$RUNNER_TEMP"/safari-parts/*/ 2>/dev/null | paste -sd, -)
+          if [ -z "$dirs" ]; then echo "No runs came back from Safari's engine." >> "$GITHUB_STEP_SUMMARY"
+          else
+            node scripts/qa/waterfront/playthrough/run.mjs --merge "$dirs" --out "$RUNNER_TEMP/report/safari" || [ $? -eq 1 ]
+            (echo; echo "# In Safari's engine"; cat "$RUNNER_TEMP/report/safari/REPORT.md") >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v6
         with:
           name: playthrough-report

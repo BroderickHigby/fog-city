@@ -150,8 +150,13 @@ test('the view: one element, the pad edge resets once, nothing when not driving 
   pressed.v = true; tick({ menuOpen: true }); pressed.v = false; tick({});
   pressed.v = true; tick({ driving: false }); pressed.v = false; tick({});
   assert.equal(resets, 1, 'not with the menu open or on foot');
+  pressed.v = true; tick({ kinds: true }); pressed.v = false; tick({});
+  assert.equal(resets, 1, 'with the ray gun out the press changes the shot');
   assert.equal(view.info().device, 'pad');
   tick({ tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 });
   assert.equal(view.info().shown, true);
   assert.equal(view.info().text.title, 'Press D-pad ↑ to reset');
+  assert.equal(view.shown, true);
+  pressed.v = true; tick({ kinds: true, tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 }); pressed.v = false;
+  assert.equal(resets, 2, 'the screen asks for the button: it puts the car back, with a gun out too');
 });

@@ -97,7 +97,7 @@ export function fillControlGuide(container, raceTune, guns = false, pad = padPlu
       ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
     ],
     'Fares & races': [
-      ['Start a race','T'], ['Find a fare, or let the rider out','E'], ['Challenge Dax','H twice when Dax calls'], ['Career, gigs and relics','I'],
+      ['Start a race','T'], ['Find a fare, or let the rider out','E'], ['Fire a rocket in a race','X'], ['Challenge Dax','H twice when Dax calls'], ['Career, gigs and relics','I'],
     ],
     'On foot': [
       ['Get out','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
@@ -105,17 +105,18 @@ export function fillControlGuide(container, raceTune, guns = false, pad = padPlu
       ['Drive a nearby car','E'],
     ],
     Guns: guns && [
-      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Put it away','Same number'],
+      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Change the shot','Z / wheel'], ['Put it away','Same number'],
     ],
     'Camera & sound': [
       ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],
       ['City map','M / L'], ['Bay FM','B'], ['Weather','V'], ['Sound','0'], ['Menu','Esc'],
     ],
     Controller: [
-      ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], [raceTune ? 'Drift' : 'Brake','RB'],
-      ['Boost',raceTune ? 'LB / R3' : 'R3'], ['Sound horn','A'], ['Get out','B'], ['Find a fare','X'],
-      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Jump on foot',guns ? 'A' : 'Y'],
-      ...(guns ? [['Pull a gun','Y'], ['Shoot','RT on foot / LB in the car'], ['Change guns','D-pad ← / →']] : []),
+      ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], ['Boost',raceTune ? 'A / LB' : 'A'],
+      ['Drift','B + steer'], ['Get out, or in','Y'], ['Find a fare','X'], ['Sound horn','R3'],
+      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Fire a rocket in a race','Y'], ['Jump on foot','A'], ['Run on foot','R3'],
+      ['Look around','Right stick'], ['Look back','Hold L3'],
+      ...(guns ? [['Pull or change a gun','D-pad ← / →'], ['Put it away','D-pad ↓'], ['Shoot','RT on foot / LB in the car'], ['Change the shot','D-pad ↑ with the ray gun']] : []),
     ],
     'Controller menu': [
       ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],

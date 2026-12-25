@@ -14,6 +14,7 @@ import { createGuns } from './gun-models.js';
 import { createGunHud } from './hud.js';
 import { createPoser, gunPose, holdLong, lowHand } from './pose.js';
 import { createUprisingSound } from './sound.mjs';
+import { padUp } from '../pad-buttons.mjs';
 export { createCrowdRobots } from './crowd-robots.js';
 
 const BEST = 'fogcity-robots-best', PULLED = 'fogcity-gun-pulled', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', UP = new Vector3(0, 1, 0);
@@ -41,7 +42,7 @@ export function createGunplay(o) {
   const did = (k) => { try { return Boolean(o.storage?.getItem(k)); } catch { return false; } }, learned = { [PULLED]: did(PULLED), [RAISED]: did(RAISED), [AWAY]: did(AWAY) };
   const learn = (k) => { if (learned[k]) return; learned[k] = true; try { o.storage?.setItem(k, '1'); } catch { /* known for this visit */ } };
   const carries = () => !gun && Boolean(o.walker()) && o.carry() && o.allowed() && !o.busy();
-  const pointer = createAim(canvas, { ready: () => low, wheel: (by) => turnKind(by), armed: () => Boolean(gun), playing: () => o.playing() }), { aim } = pointer;
+  const pointer = createAim(canvas, { ready: () => low, wheel: (by) => turnKind(by), armed: () => Boolean(gun), playing: () => o.playing(), stick: o.stick }), { aim } = pointer;
   // The camera's own move from where it was to the shoulder and back again.
   const blend = { t: 1, of: .3, at: new Vector3(), q: new Quaternion() };
   const dir = new Vector3(), eye = new Vector3(), muzzle = new Vector3(), end = new Vector3(), v = new Vector3(), hand = new Vector3(), aimAt = new Vector3(), side = new Vector3();
@@ -201,16 +202,16 @@ export function createGunplay(o) {
     waves.events.length = 0;
   }
 
-  /** The controller: Y pulls the gun and puts it away, the D-pad's sides change it. Returns true when Y was used. */
+  /** The controller: the D-pad's sides pull the gun and change it, down puts it away (Y is the car door: pad-buttons.mjs). */
   function padButtons(p, menu) {
     pad = p; const b = (i) => Boolean(p?.buttons[i]?.pressed), pressed = (i) => { const now = b(i), edge = now && !padHeld[i]; padHeld[i] = now; return edge && !menu; };
-    const y = pressed(3), left = pressed(14), right = pressed(15), up = pressed(12);
+    const up = pressed(12), away = pressed(13), left = pressed(14), right = pressed(15);
     // (a controller that is connected counts from the start; a key of ours gives the words back to the keyboard until it is used)
     if (!p) padSeen = false; else if (!hadPad || p.buttons.some((x) => x.pressed) || Math.abs(p.axes[0]) > .3) padSeen = true;
     hadPad = Boolean(p);
-    if (y && (gun || o.allowed())) toggle(gun ?? last);
-    if (gun && up) turnKind();
-    if (gun && (left || right)) pull(GUNS[(GUNS.indexOf(gun) + (right ? 1 : GUNS.length - 1)) % GUNS.length]);
+    if (up && gun?.shots && padUp({ kinds: true, asked: o.resetAsked?.() }) === 'shot') turnKind();
+    if (gun && away) toggle(gun);
+    else if (left || right) { if (gun) pull(GUNS[(GUNS.indexOf(gun) + (right ? 1 : GUNS.length - 1)) % GUNS.length]); else if (o.allowed()) toggle(last); }
   }
 
   /** One fixed step. `held`: the fire key. */
@@ -386,6 +387,8 @@ export function createGunplay(o) {
     /** The city map takes the player somewhere else: he stands there at once, and does not get up at the old place. */
     letGo() { if (state.fall) { falling.stop(); state.fall.t = 99; } },
     get armed() { return Boolean(gun); },
+    /** The gun in hand has more than one kind of shot. */
+    get kinds() { return Boolean(gun?.shots); },
     /** A gun hangs in the player's hand. */
     get low() { return low; },
     get active() { return Boolean(gun) || state.robots.size > 0; },

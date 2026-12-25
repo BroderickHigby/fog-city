@@ -1,6 +1,6 @@
 // Race Dax: the NOS bottles' HUD side (owner, 2026-11-30: "let them know to grab it and press shift to
 // use it"). nos-hint.mjs decides when the hint shows; this draws it with the boost HUD, names the key
-// for the device in use (Shift; "tap Boost" on a touch screen; LB with a gamepad), stores the record,
+// for the device in use (Shift; "tap Boost" on a touch screen; A with a gamepad), stores the record,
 // and, for a bottle the player takes, starts the flash (fx.js) and the bottle's flight to the meter.
 import { deviceInHand } from '../key-names.mjs';
 import { createHint, firstCellMetre, hintText, readHint, stepHint, writeHint } from './nos-hint.mjs';

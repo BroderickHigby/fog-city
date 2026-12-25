@@ -8,7 +8,7 @@
 //   lab.events                  the module: startNow(kind, lead), info()
 //   lab.car, lab.cents()        the player's car; what the events have paid
 //   lab.aim = (car) => ...      where the driver goes now, { x, z, mph }, or null: along the street (to chase what an event leaves)
-//   `cars`: so many drive near the player; `parked: false`: none stand along the curbs (parked.mjs)
+//   `cars`: so many drive near the player; `parked`: how full the curbs are (parked.mjs), as in the game when left out (parked-share.mjs: none)
 import * as T from 'three';
 import { prepareStreetDetail, prepareWorld } from '../../../../waterfront/world.mjs';
 import { makeIntersections } from '../../../../waterfront/intersections.mjs';
@@ -25,6 +25,7 @@ import { circleBlocked } from '../../../../src/sim/world.ts';
 import { ringRoom } from '../../../../waterfront/missions/table.mjs';
 import { recoveryPose } from '../../../../waterfront/recovery.mjs';
 import { createParked } from './parked.mjs';
+import { PARKED_LEVEL } from '../../../../waterfront/parked-share.mjs';
 
 export const DT = 1 / 60, TICKS = 2, MPH = 0.44704;
 export function rng(seed) {
@@ -40,7 +41,7 @@ const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const outOf = (e) => Math.atan2(e.points[1][0] - e.points[0][0], -(e.points[1][1] - e.points[0][1]));
 const intoOf = (e) => Math.atan2(e.points.at(-1)[0] - e.points.at(-2)[0], -(e.points.at(-1)[1] - e.points.at(-2)[1]));
 
-export async function createLab({ read, scene = new T.Scene(), camera = new T.PerspectiveCamera(56, 844 / 390, 0.15, 14000), renderer = null, kinds, events = null, cars = 12, parked = true, seed = 1, audio = () => null } = {}) {
+export async function createLab({ read, scene = new T.Scene(), camera = new T.PerspectiveCamera(56, 844 / 390, 0.15, 14000), renderer = null, kinds, events = null, cars = 12, parked = PARKED_LEVEL, seed = 1, audio = () => null } = {}) {
   globalThis.document ??= noPage(); globalThis.innerWidth ??= 844; globalThis.innerHeight ??= 390;
   Math.random = rng(seed); // (the game's own dice, the same each time here)
   const json = async (name) => JSON.parse(new TextDecoder().decode(await read(name)));
@@ -48,7 +49,7 @@ export async function createLab({ read, scene = new T.Scene(), camera = new T.Pe
   const { furniture, markings } = prepareStreetDetail({ furniture: await json('street-furniture.json'), markings: await json('street-markings.json'), signs: await json('street-signs.json') });
   const ground = (x, z) => roadGround(world, x, z);
   const traffic = createTraffic(world, route, roads, makeIntersections(roads, await json('signals.json'), markings, furniture), { ambientCars: cars });
-  const curb = parked ? await createParked({ roads, world, ground, json, clear: ringRoom() }) : null;
+  const curb = parked ? await createParked({ roads, world, ground, json, clear: ringRoom(), level: Number(parked) }) : null;
   const people = []; // (the lab has none; a test may put some here: { x, z, r })
   const near = (p) => people.filter((o) => Math.hypot(o.x - p.x, o.z - p.z) < 60);
   const knocks = createKnocks({ floor: ground, blocked: (x, z, r) => circleBlocked(world, x, z, r), people: near });

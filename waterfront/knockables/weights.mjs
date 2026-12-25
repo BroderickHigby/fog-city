@@ -19,6 +19,11 @@ const row = (kg, size, low = 0.45) => Object.freeze({ kg, size: Object.freeze(si
 export const WEIGHTS = Object.freeze({
   // Street furniture (street-furniture-kit, street-furniture-layer)
   'litter-bin': row(45, [0.62, 1.02, 0.62], 0.42),
+  // (what falls out of a struck bin: knocks.mjs spillOf, drawn by spill-view.js)
+  'spill-bag': row(1.6, [0.34, 0.26, 0.3], 0.4),
+  'spill-cup': row(0.02, [0.09, 0.13, 0.09], 0.5),
+  'spill-box': row(0.12, [0.3, 0.06, 0.3], 0.5),
+  'spill-paper': row(0.03, [0.14, 0.11, 0.12], 0.5),
   bench: row(70, [1.83, 0.84, 0.66], 0.45),
   'bench-city': row(65, [1.6, 0.84, 0.66], 0.45),
   'bench-promenade': row(90, [2.2, 0.84, 0.7], 0.45),

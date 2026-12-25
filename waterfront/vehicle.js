@@ -8,11 +8,13 @@ import { createDriverDoor } from './driver-door/index.js';
 import { createTaxiLighting } from './taxi-lighting/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
-import { placeCabShadow, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
+import { placeCabShadow, thrownHeight, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
+import { createDents } from './wrecks/dents.mjs';
+import { dentPaint, dentUniforms, setDents } from './wrecks/dent-shader.js';
 import { fitHeadlight } from './taxi-lighting/lens.js';
 import { setShadeWeather, skyShadeOn, skyShadeQuad } from './car-finish/sky-shade.mjs';
 import { headPools, setOwnPool, setPoolWeather } from './night-lights/head-pools.mjs';
@@ -161,6 +163,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const paints = [];
   // Marks a hit leaves in the paint (car-finish/scuffs.mjs; race/index.js adds them), read by the paint's shader.
   const scuffs = body.userData.scuffs = createScuffs(SCUFFS), scuffed = scuffUniforms();
+  // Bent metal from a big crash (wrecks/ adds it).
+  const dents = body.userData.dents = createDents(), dented = dentUniforms();
   // Lamp points come from the model when it carries them (cab.extras.lampPoints, right side, model frame).
   // The old numbers are the fallback, so a cab without them still works. A sports car brings its own.
   const lampPoints = (!ride && convertible && cabNode.userData.lampPoints) || {};
@@ -189,6 +193,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       material.clearcoat = 0.87;
       material.clearcoatRoughness = 0.12;
       if (ride?.paint) Object.assign(material, ride.paint.finish);
+      body.userData.paintColor = () => (material.map ? (ride ? '#d9531c' : '#eceae4') : '#' + material.color.getHexString()); // (for the parts that fly off)
+      dentPaint(material, dented);
       streetShine(material, scuffed, ride?.paint?.street);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
@@ -284,6 +290,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     body,
     cabin,
     ride,
+    /** No roof: a driver in a hurry goes over the side (waterfront/bail). */
+    open: convertible,
     drive: model.getObjectByName('cab').userData.drive ?? null,
     setPaint(color) { for (const material of paints) material.color.set(color); },
     setVisible(visible) { chassis.visible = shadow.visible = visible; },
@@ -352,7 +360,8 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
         scuffed.fcToCar.value.copy(body.matrixWorld).invert();
       }
       scuffed.fcScuff.value.forEach((v, i) => { const k = scuffs.list[i]; if (k) v.set(k.x, k.y, k.z, k.w); else v.w = 0; });
-      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift);
+      setDents(dented, dents, body);
+      placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift, thrownHeight(susp));
     },
   };
 }

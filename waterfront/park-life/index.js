@@ -115,7 +115,7 @@ export function createParkLife(scene, ground) {
     const eye = camera.position;
     promenade = state.promenade ?? null; sidewalk = state.sidewalk ?? null;
     lamps.on = !!state.weather && !/^(clear|morning)$/.test(state.weather);
-    panhandle.update(eye, lamps.on, dt);
+    panhandle.update(eye, lamps.on, state.knocks);
     let nearest = Infinity;
     for (const g of groups) { g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * 0.8); nearest = Math.min(nearest, g.d); }
     if (nearest > WAKE_M) { if (awake) root.visible = false; visitors = []; folks = []; return; }

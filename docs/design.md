@@ -1364,6 +1364,14 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   `waterfront/physics/`; `?rockets=0` turns it off. The opening race (Ferry Building to Marina Boulevard) has no
   rockets, so a new player's first ten minutes teach driving first (asked by the first-loop thread, 2026-12-24);
   `?rockets=all` arms them there too.
+- 2026-12-24: **Out of the car while it moves** (user: "I should be able to get out of the car ... in the middle of the car
+  moving"). F works at any speed outside a race: a step out below 10 mph, above it over the side (or out of
+  the door of a car with a roof) with hands and feet, a push, a roll with the speed of the car, and up by hands and knees
+  (user, 2026-12-25: "jumping out of the car isn't realistic yet"). On a controller Y does what F does. While the car is
+  in the air F is a leap, and a very hard crash throws the driver out without a
+  key (user, 2026-12-25: "when the car jumps, you can have the guy come out of the car"); in a race the race puts driver
+  and car back on the course within 4 seconds. The empty car rolls on by its own physics and is parked at rest. Slapstick: no injury, and
+  nobody on foot is touched. Code: `waterfront/bail/`.
 - 2026-12-24 · **The Tensor Brick Run becomes the Compute Brick Run** (the live game's cold chain runs,
   `waterfront/cold-chain/`). Tensor is a chip brand and TENSOR trademarks exist, so the pallet carries "compute
   bricks" from Pier 30-32 to Cauldron Mind's rack at Pier 70 (an invented chip startup); the rules are unchanged

@@ -1,7 +1,7 @@
 // The playthrough bot's pure parts (bot-core.mjs) and the report (report.mjs): node --test.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal, withoutLoopPay, pressFor, pressHeld } from './bot-core.mjs';
+import { HAND, SKILLS, seeded, varySkill, speedPlan, driveInput, alongPath, planAround, nosePlan, rocketTarget, padFor, createStuck, stepStuck, createProgress, stepProgress, shiftTotal, withoutLoopPay, pressFor, pressHeld } from './bot-core.mjs';
 import { places, failures, summarize, markdown } from './report.mjs';
 
 // A straight street north (heading 0: -z), and one that turns right (east) after 60 m on a 12 m radius.
@@ -48,6 +48,8 @@ test('the driver: gas on an open street, steers back to the path, brakes when it
   assert.ok(go.throttle > .9 && go.brake === 0 && Math.abs(go.steer) < .01);
   const left = driveInput(car({ x: -2, speed: 10 }), straight, SKILLS.average);
   assert.ok(left.steer > .1, 'left of the path: steer right');
+  const near = car({ x: -.2, speed: 10 }), sharp = driveInput(near, straight, SKILLS.average, { turn: 2 });
+  assert.ok(Math.abs(sharp.steer * 2 - driveInput(near, straight, SKILLS.average).steer) < 1e-9, 'half the wheel in a car that turns twice as hard');
   const fast = driveInput(car({ speed: 30 }), straight, SKILLS.average);
   assert.ok(fast.throttle === 0 && fast.brake > .5);
 });
@@ -227,21 +229,36 @@ test('the pad: the game reads it as the driver meant it', () => {
   assert.equal(go.buttons[7], 1);
   assert.ok(go.axes[0] > .5 && go.axes[0] < .6);
   // (LT brakes a rolling car; at a standstill it would reverse it, so the handbrake holds the car)
-  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 8).buttons, { 5: 0, 6: 1, 7: 0, 11: 0 });
-  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 0).buttons, { 5: 1, 6: 0, 7: 0, 11: 0 });
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 8).buttons, { 0: 0, 5: 0, 6: 1, 7: 0 });
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, 0).buttons, { 0: 0, 5: 1, 6: 0, 7: 0 });
   // (and a car that rolls backwards stops with the handbrake, in a race with the gas: LT would push it on)
-  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, -3).buttons, { 5: 1, 6: 0, 7: 0, 11: 0 });
-  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, true, -3).buttons, { 4: 0, 5: 0, 6: 0, 7: 1 });
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, false, -3).buttons, { 0: 0, 5: 1, 6: 0, 7: 0 });
+  assert.deepEqual(padFor({ throttle: 0, brake: 1, steer: 0 }, true, -3).buttons, { 0: 0, 1: 0, 3: 0, 6: 0, 7: 1 });
   assert.equal(padFor({ reverse: .7, brake: 0, steer: 0 }, false, -3).buttons[6], .7, 'a wanted reverse goes on');
-  // (the kickdown, R3: pressed only with the gas down; never with the brake or the reverse)
-  assert.equal(go.buttons[11], 0, 'no kickdown unless the driver asks for it');
-  assert.equal(padFor({ throttle: 1, brake: 0, steer: 0, kickdown: true }).buttons[11], 1);
-  assert.equal(padFor({ throttle: 0, brake: 1, steer: 0, kickdown: true }, false, 8).buttons[11], 0);
-  assert.equal(padFor({ reverse: 1, steer: 0, kickdown: true }, false, 0).buttons[11], 0);
+  // (the boost, A: pressed only with the gas down; never with the brake or the reverse)
+  assert.equal(go.buttons[HAND.boost], 0, 'no kickdown unless the driver asks for it');
+  assert.equal(padFor({ throttle: 1, brake: 0, steer: 0, kickdown: true }).buttons[HAND.boost], 1);
+  assert.equal(padFor({ throttle: 0, brake: 1, steer: 0, kickdown: true }, false, 8).buttons[HAND.boost], 0);
+  assert.equal(padFor({ reverse: 1, steer: 0, kickdown: true }, false, 0).buttons[HAND.boost], 0);
   assert.equal(padFor({ reverse: .7, steer: 0 }, false, 0).buttons[6], .7);
   const race = padFor({ throttle: 1, brake: 0, steer: -1, boost: true }, true, 30);
-  assert.ok(race.axes[0] <= -.95 && race.buttons[4] === 1 && race.buttons[7] === 1 && race.buttons[6] === 0);
+  assert.ok(race.axes[0] <= -.95 && race.buttons[HAND.boost] === 1 && race.buttons[7] === 1 && race.buttons[6] === 0);
   assert.equal(padFor({ throttle: 0, brake: 0, steer: 0 }, true, 30).buttons[7], 0);
+  assert.equal(padFor({ throttle: 1, brake: 0, steer: 0, rocket: true }, true, 30).buttons[3], 1, 'Y fires a rocket in a race');
+  assert.equal(padFor({ throttle: 1, brake: 0, steer: 0, rocket: true }, false, 30).buttons[3], undefined, 'and only there');
+});
+
+test('a rocket goes at the nearest rival in the middle of the picture, not at one beside, behind, too near or too far', () => {
+  const at = (d, off = 0, heading = 0) => ({ key: d + ':' + off, x: d * Math.sin(heading + off), z: -d * Math.cos(heading + off) });
+  const c = { x: 0, z: 0, heading: 0 };
+  assert.equal(rocketTarget(c, []), null);
+  assert.equal(rocketTarget(c, [at(40)])?.key, '40:0');
+  assert.equal(rocketTarget(c, [at(55), at(30, .05), at(40)])?.key, '30:0.05', 'the nearest');
+  for (const [d, off, why] of [[40, .3, 'beside the nose'], [40, Math.PI, 'behind'], [12, 0, 'too near: the blast would reach the driver'], [90, 0, 'too far']])
+    assert.equal(rocketTarget(c, [at(d, off)]), null, why);
+  // (a car that drives south-east, across the +-pi seam of a bearing too)
+  for (const heading of [2.3, Math.PI, -3.1]) assert.ok(rocketTarget({ x: 0, z: 0, heading }, [at(40, .04, heading)]), `heading ${heading}`);
+  assert.equal(SKILLS.novice.rockets, false);
 });
 
 test('stuck: the gas is down, the car stands, and it says so once', () => {

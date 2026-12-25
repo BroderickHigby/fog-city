@@ -21,6 +21,7 @@
 //
 // globalThis.__fogMissions, for the rest of the game: see the end of this file. ?missions=off leaves the module out; ?missions=<id>
 // has only that one.
+import { cardPad } from '../pad-buttons.mjs';
 import { attachRowSpots, bestOffer, createRecord, nearestSpot, nextAfter } from './offers.mjs';
 import { streetHands } from '../street-events/env.js';
 import { holdToStop } from '../loops/hold-stop.js';
@@ -326,7 +327,12 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     places, marks, startAt(key) { const p = all.find((o) => keyOf(o) === key); return p ? begin(p, { from: 'map' }) : false; },
     /** main.js's menu pad: new presses of A, B and X. True when a mission took them: X takes the offer (as it takes a rider), and
      *  held down it ends whatever is on; on the result, and at the end of the story, A is the big button and B closes it. */
-    padCard: ({ a = false, b = false, x = false } = {}) => (ending.up() ? ((a || b || x) && ending.press(a ? 'main' : 'close')) : x ? takeOffer() || padLeave() : a ? hud.press('main') : b ? hud.press('close') : false),
+    padCard({ a = false, b = false, x = false, driving = false } = {}) {
+      const end = ending.up();
+      if (x) return end ? ending.press('close') : takeOffer() || padLeave();
+      const press = cardPad({ a, b, driving }), to = end ? ending : hud; // (A starts from a slow car only, B always closes: the same on every card)
+      return press.start ? to.press('main') : press.close && to.press('close') && press.taken;
+    },
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ({ ...run.state(), offer: starts.info(), rings: rings.info(), up: hud.up(), calls }),

@@ -6,7 +6,7 @@ const CSS = `
 #gun-hud[hidden], #gun-hud [hidden], #gun-sight[hidden], #gun-over[hidden] { display: none; }
 #gun-hint, #gun-box { display: flex; align-items: center; gap: 7px; width: fit-content; padding: 5px 10px 5px 6px; border-radius: 5px; background: rgba(15, 26, 29, .78); }
 #gun-hud kbd { min-width: 17px; box-sizing: border-box; padding: 3px 5px; border-radius: 4px; background: #ffffff24; color: #fff; font: 700 12px/1 Menlo, monospace; text-align: center; }
-#gun-hint kbd.pad { border-radius: 50%; background: #f2c14e; color: #22190a; }
+#gun-hint kbd.pad { border-radius: 10px; padding: 3px 7px; white-space: nowrap; background: #f2c14e; color: #22190a; }
 #gun-box:not([hidden]) + #gun-hint { margin-top: 5px; }
 #gun-box { padding: 6px 10px 6px 6px; }
 #gun-box .kinds { display: flex; gap: 3px; align-items: center; color: #8d9a9c; } #gun-box .kinds svg { display: block; width: 22px; height: 14px; } #gun-box .kinds svg.on { color: #7fd0ff; }
@@ -42,7 +42,7 @@ body.sticky-run-card #gun-hud { display: none; }
 /** The three kinds of shot, as they look: short streaks in a row, one large, a fan. */
 const KINDS = ['<path d="M1 7h5M9 7h5M17 7h4"/>', '<path stroke-width="5" d="M4 7h13"/>', '<path d="M2 7h5M10 5l9-3M10 7h10M10 9l9 3"/>'].map((d) => `<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">${d}</svg>`).join('');
 /** One short line, what to do and with what: on the keys, on a controller. */
-const TIPS = { pull: ['Pull a gun', '3', 'Y'], raise: ['Raise your gun', 'Click', 'Y'], away: ['Put it away', '', 'Y'] }; // (away: the number of the gun that is out)
+const TIPS = { pull: ['Pull a gun', '3', 'D-pad →'], raise: ['Raise your gun', 'Click', 'RT'], away: ['Put it away', '', 'D-pad ↓'] }; // (away: on the keys the number of the gun that is out)
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));

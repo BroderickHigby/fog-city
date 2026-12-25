@@ -7,8 +7,13 @@ import * as T from 'three';
 export const SLOT_COLOURS = Object.freeze(['#ffd23a', '#58c7ff', '#ff7a59', '#8de36b', '#d18bff', '#ff8fc7', '#5fe0c4', '#f4f1e8']);
 export const slotColour = (slot) => SLOT_COLOURS[((slot % SLOT_COLOURS.length) + SLOT_COLOURS.length) % SLOT_COLOURS.length];
 
-/** Beyond `hide` m a car is not drawn; a driver sits in it within `seat` m; the tag shows between `tagFrom` and `tagTo` m. */
-export const CAR_VIEW = Object.freeze({ hide: 450, seat: 30, tagFrom: 7, tagTo: 320, tagGrow: 30, tagMost: 7, saySeconds: 5 });
+/** Beyond `hide` m from the camera a car is not drawn; a driver sits in it within `seat` m; the tag shows between `tagFrom` and `tagTo` m. */
+export const CAR_VIEW = Object.freeze({ hide: 450, seat: 30, tagFrom: 2, tagNear: 7, tagTo: 320, tagGrow: 30, tagMost: 7, saySeconds: 5 });
+/**
+ * How large the tag is at `d` m. Nearer than `tagNear` it shrinks and so keeps its size on the screen: two players who start at the same
+ * place stand beside each other, and must read each other's name there. Beyond `tagGrow` it grows, to stay readable.
+ */
+export const tagScale = (d) => Math.min(CAR_VIEW.tagMost, Math.max(Math.min(1, d / CAR_VIEW.tagNear), d / CAR_VIEW.tagGrow));
 
 function drawTag(canvas, text, colour) {
   const g = canvas.getContext('2d');
@@ -125,8 +130,7 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         c.shown = on;
         c.tag.visible = c.tagOn && d > CAR_VIEW.tagFrom && d < CAR_VIEW.tagTo;
         if (c.tag.visible) {
-          // (the tag keeps a readable size as the car gets further away)
-          const k = Math.min(CAR_VIEW.tagMost, Math.max(1, d / CAR_VIEW.tagGrow));
+          const k = tagScale(d);
           c.tag.scale.set(3.9 * k, .65 * k, 1);
           c.tag.position.set(p.x, (p.y ?? 0) + 2.1 + .35 * k, p.z);
         }

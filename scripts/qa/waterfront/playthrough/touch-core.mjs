@@ -30,7 +30,7 @@ export function walkStick(steer, forward) {
  * The drive stick (up: gas, down: brake, then reverse) and the held buttons for one input in a car.
  * race: the race's auto gas is on (the game gives full gas with no thumb; a pull brakes).
  * tune: the race tune drives (its Drift button drifts and does not hold the car).
- * Returns { drive (-1 to 1), buttons: ['drift', 'shift'] }.
+ * Returns { drive (-1 to 1), buttons: ['drift', 'shift', 'rocket'] }. The right thumb presses one of them at a time.
  */
 export function driveStick(input, speed, { race = false, tune = false } = {}) {
   if (!input || input.foot) return { drive: 0, buttons: [] };
@@ -39,8 +39,10 @@ export function driveStick(input, speed, { race = false, tune = false } = {}) {
   // (a pull at a standstill is reverse: to stand still the thumb lets go and holds Drift, the hand brake)
   if (brake > 0 && speed > .5) return { drive: -Math.max(.3, brake), buttons: [] };
   if (brake > 0) return { drive: 0, buttons: tune ? [] : ['drift'] };
-  if (race) return { drive: 0, buttons: input.boost ? ['shift'] : input.drift && tune ? ['drift'] : [] };
-  // The touch gas is a cruise control (16 m/s and less in a bend): a thumb pushes it up all the way, or half
+  if (race) return { drive: 0, buttons: input.rocket ? ['rocket'] : input.boost ? ['shift'] : input.drift && tune ? ['drift'] : [] };
+  // (Boost on the street is full gas by itself; without it the touch gas holds 70 mph)
+  if (input.boost) return { drive: 0, buttons: ['shift'] };
+  // The touch gas is a cruise control (70 mph, and less in a bend): a thumb pushes it up all the way, or half
   // way for a creep.
   return { drive: throttle > .02 ? (throttle < .15 ? .5 : 1) : 0, buttons: [] };
 }

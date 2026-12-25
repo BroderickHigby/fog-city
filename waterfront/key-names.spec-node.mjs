@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { deviceInHand, inHand, nameOf, padNames, usedKeys, withKey, withName } from './key-names.mjs';
+import { deviceInHand, inHand, nameOf, usedKeys, withKey, withName } from './key-names.mjs';
 
 test('a label names its key at a keyboard, never on a touch screen', () => {
   assert.equal(withKey('Sound on', '0', false), 'Sound on · 0');
@@ -27,15 +27,13 @@ test('the game names what the player used last: the controller or the keys (issu
 
 test('with a controller each prompt names its button, or none', () => {
   assert.equal(withKey('Find a fare', 'E', false, true), 'Find a fare · X');
-  assert.equal(withKey('Get out', 'F', false, true), 'Get out · B');
+  assert.equal(withKey('Get out', 'F', false, true), 'Get out · Y');
   assert.equal(withKey('Sound on', '0', false, true), 'Sound on', 'no button does that');
   assert.equal(withKey('Get out', 'F', true, true), 'Get out');
-  assert.equal(inHand('F · Get in', true), 'B · Get in');
+  assert.equal(inHand('F · Get in', true), 'Y · Get in');
   assert.equal(inHand('F · Get in', false), 'F · Get in');
   assert.equal(inHand('C · First-person view', true), 'First-person view');
-  assert.equal(inHand('Space · Jump on   G · Grab', true), 'Y · Jump on   LB · Grab');
-  padNames({ Space: 'A' });
-  assert.equal(inHand('Space · Jump on', true), 'A · Jump on');
+  assert.equal(inHand('Space · Jump on   G · Grab', true), 'A · Jump on   LB · Grab');
 });
 
 test('a thing with a button of its own says that one on a controller', () => {
@@ -46,6 +44,15 @@ test('a thing with a button of its own says that one on a controller', () => {
   assert.equal(nameOf('E', undefined, 'pad'), 'X', 'the button that goes with the key everywhere else');
   assert.equal(nameOf('E', null, 'pad'), '', 'no button does that here');
   assert.equal(withName('Go', 'Y', 'A'), 'Go · Y'); // (no screen here: a keyboard)
+});
+
+test('with a controller the door is named by its button, and by its key again without one', () => {
+  assert.equal(inHand('F · Get out', false), 'F · Get out');
+  assert.equal(inHand('F · Get out', true), 'Y · Get out');
+  assert.equal(withName('Get out', 'E', 'Y', 'pad'), 'Get out · Y', 'of a car that the keys leave with E');
+  assert.equal(withName('Get out', 'E', 'Y', 'keys'), 'Get out · E');
+  assert.equal(withKey('Get back in', 'F', false, true), 'Get back in · Y');
+  assert.equal(withKey('Join', 'Y', false, true), 'Join', 'not a letter that is another button: Y gets the player out of the car');
 });
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));

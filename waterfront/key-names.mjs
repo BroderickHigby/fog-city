@@ -34,16 +34,14 @@ export function padPlugged(env = globalThis) {
 }
 
 /** The controller's button for a key (main.js, start-menu.js fillControlGuide). A key that is not here has none: then the words stand alone. */
-const PAD = { E: 'X', F: 'B', T: 'View', R: 'D-pad ↑', 'R now': 'D-pad ↑ now', Space: 'Y', G: 'LB', Esc: 'Start' };
-/** Another button for a key: with guns the jump is on A. */
-export const padNames = (more) => { Object.assign(PAD, more); };
+const PAD = Object.freeze({ E: 'X', F: 'Y', T: 'View', R: 'D-pad ↑', 'R now': 'D-pad ↑ now', Space: 'A', G: 'LB', Esc: 'Start' }); // (issue 518; Space: the jump on foot)
 
 /** `text` with the key or the controller's button that does the same, or on a touch screen `text` alone. */
 export const withKey = (text, key, touch = onTouch(), pad = !touch && deviceInHand() === 'pad') => {
   const name = touch ? null : pad ? PAD[key] : key;
   return name ? text + ' · ' + name : text;
 };
-/** A prompt that begins with its key ("F · Get in"), with what the player holds: "B · Get in". */
+/** A prompt that begins with its key ("F · Get in"), with what the player holds: "Y · Get in". */
 export const inHand = (label, pad = !onTouch() && deviceInHand() === 'pad') =>
   (pad ? label.replace(/(^|   )(E|F|G|R|T|C|Space) · /g, (_, before, key) => before + (PAD[key] ? PAD[key] + ' · ' : '')) : label);
 
