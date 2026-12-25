@@ -12,6 +12,7 @@ import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
 import { levelTile } from './road-level/index.mjs';
+import { addHighwayWalls, highwayLevel } from './highway/index.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
@@ -180,7 +181,8 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
     return field ? heightOnField(field,x,z) : 0;
   });
-  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates)))));
+  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addHighwayWalls(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates))))));
+  world.level = highwayLevel; // US 101 and Highway 1 pass over and under the streets
   yield;
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));

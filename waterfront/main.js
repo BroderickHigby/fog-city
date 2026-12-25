@@ -93,6 +93,7 @@ import { coffeeFloor,coffeeFootWorld } from './city-facades/mira/entry.mjs';
 import { restaurantFloor, restaurantFootWorld } from './soma-streets/restaurant-entry.mjs';
 import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
+import { REPLACED as highwayReplacements, highwayLevel } from './highway/index.mjs';
 import { createForecourt } from './street-fixes/forecourt.mjs';
 import { medianContact } from './street-fixes/great-highway-median.mjs';
 import { medianTop } from './marina-boulevard/median.mjs';
@@ -581,6 +582,7 @@ async function start() {
     'alamo-square': [LATE_SITES.alamo, () => import('./alamo-square/index.js')],
     lombard: [LATE_SITES.lombard, () => import('./lombard/index.js')],
     'great-highway': [LATE_SITES.greatHighway, () => import('./street-fixes/great-highway-view.js')],
+    highway: [LATE_SITES.highway, () => import('./highway/view.js')],
     ballpark: [LATE_SITES.ballpark, () => import('./ballpark/index.js')],
     harbor: [LATE_SITES.harbor, () => import('./harbor/index.js')],
     'marina-landmarks': [LATE_SITES.fortMason, () => import('./marina-landmarks/index.js')],
@@ -721,7 +723,7 @@ async function start() {
   let previousCar = car, previousSprings = suspension;
   const bodyFilter = createBodyFilter();
   let rendered = drivingPose(car, car, suspension, suspension, 1, vehicleSurface);
-  const trails = createTireTrails(scene, ground, curbs);
+  const trails = createTireTrails(scene, (x, z) => highwayLevel(x, z, car?.y ?? 0, ground(x, z)), curbs);
   let tireSound = 0, wheelSpray = 0;
   // What the objects of the survey stand on: the drawn sidewalk or junction, else the ground.
   const junctionTop = createJunctionTop(markings.junctions, terrainGround);
@@ -794,7 +796,7 @@ async function start() {
   clipStripes(addRoadMarkings(scene, route, roads, ground, junctionPaint));
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
-  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, greatHighway = null;
+  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, greatHighway = null, highway = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
@@ -803,7 +805,7 @@ async function start() {
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
-  const replacedIds = new Set([...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
+  const replacedIds = new Set([...highwayReplacements, ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   const museumParc=addMuseumParc(scene,world,startupFocus);
   const footPavement=createFootPavement();
@@ -848,6 +850,7 @@ async function start() {
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
+  startQueue.later('highway', LATE_SITES.highway, (m) => m.highwaySteps(scene, world, { asphalt: city.freewayAsphalt, shadows: !low }), r => { highway = r; }); // US 101 and Highway 1 in the Presidio
   let ballpark = null;
   startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.ballparkSteps(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
@@ -1177,7 +1180,7 @@ async function start() {
     view.setPaint(v.paint ?? parkedTint(v, PARKED_COLORS));
     view.setVisible(true);
     riding = { record: v, view };
-    car = at?.car ?? makeCar(v.state.x, v.state.z, v.state.heading, ground(v.state.x, v.state.z));
+    car = at?.car ?? makeCar(v.state.x, v.state.z, v.state.heading, highwayLevel(v.state.x, v.state.z, v.state.y, ground(v.state.x, v.state.z)));
     suspension = at?.springs ?? restingSuspension(wheelSupports(car, tireHeight));
     previousCar = car;
     previousSprings = suspension;
@@ -1226,7 +1229,7 @@ async function start() {
     } catch (error) { console.warn('Sports car unavailable', error); return; }
     finally { rideLoading = false; }
     if (!walking.player || v.taken || riding || staged || doorWalk || doorBusy()) return;
-    const at = makeCar(v.state.x, v.state.z, v.state.heading, ground(v.state.x, v.state.z));
+    const at = makeCar(v.state.x, v.state.z, v.state.heading, highwayLevel(v.state.x, v.state.z, v.state.y, ground(v.state.x, v.state.z)));
     // (a driver whose body did not load is not there: an empty car)
     if (v.occupied && !takeover.ready(v)) { takeover.unseat(v); v.occupied = false; }
     let planned = null;
@@ -1392,7 +1395,7 @@ async function start() {
   function takeTraffic(v) {
     if (rideLoading || riding || v.taken) return;
     const id = 'taken:' + v.id;
-    const state = makeCar(v.state.x, v.state.z, v.state.heading, ground(v.state.x, v.state.z));
+    const state = makeCar(v.state.x, v.state.z, v.state.heading, highwayLevel(v.state.x, v.state.z, v.state.y, ground(v.state.x, v.state.z)));
     const record = { id, model: v.model, mass: v.model.mass, state, home: state, seed: 0, paint: v.paint, awake: false, stray: true, viewKey: id, fromTraffic: v.id };
     v.taken = true;
     // The traffic slot leaves the street for good: nothing (crossings, the streetcars, the
@@ -1865,7 +1868,7 @@ async function start() {
     instruments.setRoute(next);
   }
   function recoverCab(safePose) {
-    const p = safePose ?? recoveryPose(car, roads, world, ground, nearbyObjects);
+    const p = safePose ?? recoveryPose(car, roads, world, (x, z) => highwayLevel(x, z, car.y, ground(x, z)), nearbyObjects);
     if (!p) { menu(false); return false; }
     if (autopilot) chooseMode('driver');
     cancelDriverDoor();
@@ -3029,6 +3032,7 @@ async function start() {
     marinaLandmarks?.update(camera.position);
     marinaHouses?.update(camera.position);
     greatHighway?.update(camera.position);
+    highway?.update(camera.position);
     marinaRestaurants?.update(camera.position);
     pradoFrontages?.update(camera.position);
     frontages.update(camera.position);
@@ -3291,7 +3295,7 @@ async function start() {
         });
       },
       // Put the player's car at (x, z) facing `heading`, rolling at `speed` (driving tests).
-      placeCar(x, z, heading, speed = 0) { if (!recoverCab({ x, z, heading, y: ground(x, z) })) return false; car = { ...car, speed }; previousCar = car; return true; },
+      placeCar(x, z, heading, speed = 0, feet = ground(x, z)) { if (!recoverCab({ x, z, heading, y: highwayLevel(x, z, feet, ground(x, z)) })) return false; car = { ...car, speed }; previousCar = car; return true; },
       // The route the cab follows now (a booked fare's, a waypoint's, or the start's own): its pose `s` metres along,
       // in its lane or `offset` m right of its middle, with the street's numbers there. For a test driver that
       // follows the arrows (scripts/qa/waterfront/playthrough).

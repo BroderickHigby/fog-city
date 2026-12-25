@@ -1,3 +1,4 @@
+import { clearHighwayTile } from './highway/tile.js';
 import { lombardRibbonDrop } from './lombard/site.mjs';
 import { createBatteryRestaurant } from './embarcadero/battery-restaurant.js';
 import {createPierNineteenGate} from './embarcadero/pier-nineteen-gate.js';
@@ -13,6 +14,7 @@ import { crossingRibbonDrop } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
 import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
+import { gradesTile } from './highway/index.mjs';
 import { isLevelled, keepSmallWhere, levelTile, tileIdAt } from './road-level/index.mjs';
 import { lowerFootings } from './road-level/footings.mjs';
 import { prepareTelegraphMesh } from './city-surfaces/telegraph-render.js';
@@ -353,6 +355,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     correctMarineDriveGltf(id,gltf.scene,terrain.map.get(id)?.ground);
     for (const n of terrain.around(id)) keepSmallWhere(terrain.map.get(n)?.ground, terrain.authoredHeight);
     prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground, (x, z) => terrain.map.get(terrain.idAt(x, z))?.ground);
+    if (gradesTile(id)) clearHighwayTile(gltf.scene);
     return gltf;
   };
   const conformed = { tiles: 0, vertices: 0 };
@@ -680,6 +683,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   return {
     frontageFootObstacles: angler.footObstacles,
     roadLight: materials.roadLight,
+    /** The freeways' asphalt, for the highway through the Presidio (highway/view.js). */
+    freewayAsphalt: shared.freewayUv,
     streetLife: life,
     /** Reads the street detail layers again (main.js, once the citywide street tables are in). */
     reloadStreetDetail: () => detail?.reload(),

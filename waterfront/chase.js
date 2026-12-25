@@ -86,7 +86,9 @@ export function createChase(camera, world) {
     room = Math.min(free, room + 3 * dt);
     if (room < Math.min(wall - 0.48, back)) wanted.copy(at(room));
     withCar = reset || !ready ? 0 : T.MathUtils.damp(withCar, free < back + trails ? 1 : 0, free < back + trails ? 14 : 3, dt);
-    wanted.y = Math.max(wanted.y, meshGroundHeight(world, wanted.x, wanted.z) + 0.55);
+    // (in a tunnel the camera stays under the hill, and on a viaduct over the deck: World.level)
+    const under = meshGroundHeight(world, wanted.x, wanted.z);
+    wanted.y = Math.max(wanted.y, (world.level?.(wanted.x, wanted.z, car.y + 2, under) ?? under) + 0.55);
     const aheadFor = (pitch) => (10.5 + on * 0.2 * Math.abs(car.speed)) * Math.max(0.25, Math.cos(pitch * 1.6));
     if (look?.subject) {
       const [right, height, rear] = look.subject;
