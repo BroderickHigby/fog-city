@@ -18,14 +18,17 @@ export function* lowerFootings(geometry, matrix, field, height) {
   if (!original) return 0;
   const position = geometry.getAttribute('position'), uv = geometry.getAttribute('uv');
   const point = new Vector3(), local = new Vector3(), inverse = matrix.clone().invert();
+  // (the walls of a house share their corners: each is asked for once, to the centimeter)
+  const lows = new Map();
   let moved = 0;
   for (let i = 0; i < position.count; i++) {
     if (i % 2048 === 2047) yield;
     point.fromBufferAttribute(position, i).applyMatrix4(matrix);
     const { x, y, z } = point;
     if (y > heightOnField(original, x, z) + FOOT_M) continue;
-    let low = height(x, z);
-    for (const [a, b] of [[AROUND_M, 0], [-AROUND_M, 0], [0, AROUND_M], [0, -AROUND_M]]) low = Math.min(low, height(x + a, z + b));
+    const corner = (Math.round(x * 100) + 5e6) * 1e7 + Math.round(z * 100) + 5e6;
+    let low = lows.get(corner);
+    if (low === undefined) lows.set(corner, low = Math.min(height(x, z), height(x + AROUND_M, z), height(x - AROUND_M, z), height(x, z + AROUND_M), height(x, z - AROUND_M)));
     if (!(low - UNDER_M < y)) continue;
     // (the wall's v is in metres above the house's ground: windows and doors stay where they are)
     if (uv) uv.setY(i, uv.getY(i) - (y - (low - UNDER_M)));
