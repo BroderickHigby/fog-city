@@ -489,6 +489,35 @@ merged yet builds, fits the host and boots
 | `test-results/web-build/` | `web-build.spec.ts` | the static builds it serves from `/fog/city/` (`site/`, and `split-site/` with the collider pack in parts), and `hosted-chase.png` |
 | `dist/` | `pnpm build` | the static web build (gitignored) |
 
+## Tests kept: no test goes missing without a reason
+
+`.github/scripts/tests-kept.mjs` reads the test files that a pull request changes, on main and on the
+change, and compares them test by test. It runs twice in CI: early in the first job as a warning, and in
+`CI gate`, where it stops the merge. The Mac script below runs it too. By hand:
+`node .github/scripts/tests-kept.mjs --base origin/main --head HEAD`.
+
+It stops a change when a test
+
+- is skipped (`skip`, `skipIf`, `runIf`, `fixme`, `{ skip }`, `t.skip()`), or marked `only`;
+- is deleted, or rewritten so much under a new title that it is no longer the same test;
+- may fail without a word (`todo`, `fails`), has no check left, or runs fewer cases of a written-out list.
+
+It lists for the reviewer, without a stop: easier limits, changed numbers, fewer or other checks, new names,
+and changes to the files that decide which tests run. The list is in the job's summary and beside the lines.
+
+The one way past is a reason in the pull request's text, one line for each file, with its name:
+
+```
+## Tests changed on purpose
+
+- `map.test.ts`: Escape opens the menu now, menu.test.ts checks that
+```
+
+The check prints the reason. It reads the text when it runs, so after writing a reason start only the failed
+job again. A line that names no file, or gives no reason, does not count.
+
+It reads code and does not run it: a list of cases that comes from another file or from data can shrink unseen.
+
 ## Merging: the tests-passed status
 
 Main's branch protection requires one status, `tests-passed`. Two things post it, and either

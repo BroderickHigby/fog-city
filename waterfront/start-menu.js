@@ -63,7 +63,9 @@ export function bindStartMenu({ cityStarts, params, sights }) {
 }
 
 // Share the game's decision with the entry and pause guides, including the controller bindings.
-export const gunControlsAvailable = (params) => params.get('guns') !== '0' && !inApp() && !onTouch();
+// The Mac app of fogcity.fun plays the whole game of the website; the apps of the App Store have no guns.
+const gunsHere = () => !inApp() || document.documentElement.dataset.fogCityShell === 'mac';
+export const gunControlsAvailable = (params) => params.get('guns') !== '0' && gunsHere() && !onTouch();
 
 // Keep the entry guide and pause menu on the same bindings. Each row names one action.
 // A touch screen has its controls on the screen, each with its name: there the guide says only what a controller does.
