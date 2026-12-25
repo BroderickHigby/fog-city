@@ -155,7 +155,7 @@ import { pier39Garage } from './pier39-garage/index.js';
 import { startProgress } from './progress/index.js';
 import { setDownWhenFree } from './progress/won-car.mjs';
 import { cityHall } from './city-hall/index.js';
-import { stepCrowds } from './park-life/near-crowd.js';
+import { crowdFolks, stepCrowds } from './park-life/near-crowd.js';
 import { oraclePark } from './oracle-park/index.js';
 import { addFerryArch } from './fishermans-wharf/ferry-arch.js';
 import { addPier41Buildings } from './pier41/buildings.js';
@@ -3014,7 +3014,7 @@ async function start() {
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
-    if (promenade) { promenade.state.closed = streetClosed; promenade.state.taken = gunplay?.active ? gunplay.taken : null; promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], race?.fans?.() ?? []); }
+    if (promenade) { promenade.state.closed = streetClosed; promenade.state.taken = gunplay?.active ? gunplay.taken : null; promenade.state.others = runClub.people().concat(trailLife.cyclists(), parkLifeCode?.parkFolks() ?? [], crowdFolks(), race?.fans?.() ?? []); }
     try { gunplay?.tick(DT, { held: foot('x') }); } catch (error) { reportError('gunplay', error); }
     // (while the empty car rolls it is the car that people get out of the way of, not the driver behind it)
     promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);
@@ -3373,7 +3373,7 @@ async function start() {
     pier39Garage(scene, camera.position);
     coitPlaza.update(camera.position);
     cityHall(scene, camera.position, camera, seconds);
-    stepCrowds(camera, seconds);
+    stepCrowds(camera, seconds, (x, z) => sidewalk(x, z) ?? ground(x, z));
     furniture?.update(camera.position);
     race.drawFans(dt, walking.player ?? rendered.car, furniture?.items());
     bikeShare?.update(camera.position);

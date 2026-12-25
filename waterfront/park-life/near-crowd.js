@@ -14,12 +14,23 @@ import { AHEAD_M, CLOSE_M, createNearBodies, lookLike } from './near-bodies.js';
 import { Figures } from './figures.js';
 import { stand } from './moves.mjs';
 import { bodyDims, rand, solvePose } from './rig.mjs';
+import { jointsOf, pointsOf } from './tumbled.mjs';
+import { upright } from '../promenade/tumble.mjs';
 
 /** Real bodies in one place: at most FAR_BODIES of the people beyond CLOSE_M, and everybody within it (up to the pool). */
 export const CROWD_NEAR_MAX = 14, FAR_BODIES = 8, CROWD_NEAR_M = 45;
 const TAU = Math.PI * 2;
 /** Every crowd made here, for tests and pictures: { name, parent, people() }. */
 export const crowds = new Set();
+
+const FOLKS_M = 70;
+const turnOf = (m) => Math.atan2(-m[8], m[0]);
+let nextId = 8e6, floorAt = null;
+/**
+ * The grown-ups of all crowds near the camera, for promenade.state.others: the player's car and the player on foot make
+ * them step aside, leap or tumble (promenade/tumble.mjs), and draw() shows them where that has them.
+ */
+export const crowdFolks = () => [...crowds].flatMap((c) => c.folks());
 
 /** Real bodies on this device? Not on a phone or a tablet; a computer keeps them at every quality setting. */
 export function bodiesHere() {
@@ -108,31 +119,52 @@ export function nearestInView(entries, eye, dir, reach = CROWD_NEAR_M) {
     .filter((e, i) => e.dist < CLOSE_M || i < FAR_BODIES);
 }
 
-export function createNearCrowd(parent, figures, { max = CROWD_NEAR_MAX, reach = CROWD_NEAR_M, on = bodiesHere(), bodies = null, after = null, shade = 60 } = {}) {
+export function createNearCrowd(parent, figures, { max = CROWD_NEAR_MAX, reach = CROWD_NEAR_M, on = bodiesHere(), bodies = null, after = null, shade = 60, knock = true } = {}) {
   const near = on ? bodies ?? createNearBodies(parent, max, { shoeContact: true }) : null;
   const eye = new T.Vector3(), dir = new T.Vector3(), turn = new T.Quaternion();
   // A soft shadow under everybody who stands or walks within `shade` metres (0: the place has its own).
   const shadows = near && shade ? new ContactShadows(40) : null;
   if (shadows) parent.add(shadows.mesh);
-  let shown = new Set(), drawn = [];
+  let shown = new Set(), drawn = [], folks = [];
+  const spot = new T.Vector3(), inner = new T.Matrix4();
+  /** The entry of somebody the car or the player can reach: as given, or where their fall has them. */
+  function meet(e, yaw) {
+    const { m } = e;
+    if (e.dist > FOLKS_M || m.kind !== 'adult') { if (m.person) m.person.fall = null; return e; }
+    const w = m.person ??= { id: nextId++, type: 'walker', knockable: true, v: 0, pointsNow: () => m.drawn && pointsOf(m.drawn.j, m.d, m.drawn.at) };
+    parent.localToWorld(spot.set(e.wx, e.wy, e.wz));
+    const { x, y, z } = spot, heading = e.wh + yaw;
+    folks.push(w);
+    if (!w.fall) { w.x = x; w.y = y; w.z = z; w.heading = heading; return e; }
+    Object.assign(w.fall.home, { x, z, heading });
+    const floor = floorAt ? y + floorAt(w.x, w.z) - floorAt(x, z) : y, body = w.fall.points ?? upright(w, floor);
+    spot.set(w.x, floor, w.z).applyMatrix4(inner);
+    return { ...e, wx: spot.x, wy: spot.y, wz: spot.z, wh: w.heading - yaw, pose: { ground: true }, body, at: { x: w.x, y: floor, z: w.z, heading: w.heading }, after: null };
+  }
   function draw(entries, camera, dt) {
-    figures.begin(); shadows?.begin(); drawn = entries;
+    figures.begin(); shadows?.begin(); drawn = entries; folks = [];
     let chosen = null;
     if (near && camera) {
       camera.getWorldPosition(eye); camera.getWorldDirection(dir);
       parent.updateWorldMatrix(true, false);
       parent.worldToLocal(eye); dir.applyQuaternion(parent.getWorldQuaternion(turn).invert());
       for (const e of entries) e.dist = Math.hypot(e.wx - eye.x, e.wy + 1 - eye.y, e.wz - eye.z);
+      if (knock) {
+        inner.copy(parent.matrixWorld).invert();
+        const yaw = turnOf(parent.matrixWorld.elements);
+        entries = entries.map((e) => meet(e, yaw));
+      }
       near.ahead(entries.filter((e) => e.dist < AHEAD_M).sort((a, b) => a.dist - b.dist));
       near.begin();
       chosen = near.choose(nearestInView(entries, eye, dir, reach));
     }
     shown = new Set();
     for (const e of entries) {
-      const j = solvePose(e.m.d, e.pose);
+      const j = e.body ? jointsOf(e.body, e.m.d, e.at) : solvePose(e.m.d, e.pose);
+      if (e.m.person) e.m.drawn = { j, at: e.at ?? { x: e.m.person.x, y: e.m.person.y, z: e.m.person.z, heading: e.m.person.heading } };
       const body = !!chosen?.has(e);
       if (body) { near.draw(e, j); shown.add(e.m); } else figures.person([e.wx, e.wy, e.wz], e.wh, j, e.m.d, e.m.look);
-      if (shadows && e.dist < shade && !e.pose.seated && !e.pose.ground) shadows.add(e.wx, e.wy + 0.01, e.wz, e.wh, 0.52, 0.46);
+      if (shadows && e.dist < shade && !e.pose.seated && (e.body || !e.pose.ground)) shadows.add(e.wx, e.wy + 0.01, e.wz, e.wh, 0.52, 0.46);
       e.after?.(e, j, body);
     }
     if (camera) near?.end(dt);
@@ -140,8 +172,8 @@ export function createNearCrowd(parent, figures, { max = CROWD_NEAR_MAX, reach =
     after?.();
   }
   /** Nobody near any more: hide the bodies and let them go. */
-  function rest() { shown = new Set(); shadows?.begin(); shadows?.end(); if (near) { near.begin(); near.end(60); } }
-  const crowd = { name: figures.group.name, parent, people: () => drawn, draw, rest, near, bodies: () => shown.size, isBody: (m) => shown.has(m), info: () => ({ bodies: shown.size, ...near?.info() }) };
+  function rest() { for (const w of folks) w.fall = null; folks = []; shown = new Set(); shadows?.begin(); shadows?.end(); if (near) { near.begin(); near.end(60); } }
+  const crowd = { name: figures.group.name, parent, people: () => drawn, folks: () => folks, draw, rest, near, bodies: () => shown.size, isBody: (m) => shown.has(m), info: () => ({ bodies: shown.size, ...near?.info() }) };
   crowds.add(crowd);
   return crowd;
 }
@@ -154,9 +186,9 @@ const living = new Set();
  * object with the simplest people) that one is shown beyond the radius, and always on a phone. main.js calls
  * stepCrowds(). Returns null where the simplest people do it alone.
  */
-export function livingCrowd(parent, figures, people, { centre, radius = 130, far = null, on = bodiesHere(), bodies = null, drawn = null, shade, max }) {
+export function livingCrowd(parent, figures, people, { centre, radius = 130, far = null, on = bodiesHere(), bodies = null, drawn = null, shade, max, knock }) {
   if (far && !on) { figures.group.visible = false; return null; }
-  const crowd = createNearCrowd(parent, figures, { on, bodies, after: drawn, shade, max });
+  const crowd = createNearCrowd(parent, figures, { on, bodies, after: drawn, shade, max, knock });
   if (far) figures.group.visible = false; else crowd.draw(people(0), null, 0);
   if (!on) return crowd;
   crowd.centre = centre;
@@ -175,8 +207,9 @@ export function livingCrowd(parent, figures, people, { centre, radius = 130, far
 
 const eyeAt = new T.Vector3();
 let lastT = null;
-/** One call in each rendered frame, before the picture is drawn. t: the game's clock (s). */
-export function stepCrowds(camera, t) {
+/** One call in each rendered frame, before the picture is drawn. t: the game's clock (s), floor(x, z): the height people walk on. */
+export function stepCrowds(camera, t, floor = null) {
+  floorAt = floor;
   const dt = lastT === null ? 0 : Math.max(0, Math.min(0.5, t - lastT));
   lastT = t;
   camera.getWorldPosition(eyeAt);

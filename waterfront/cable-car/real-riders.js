@@ -91,6 +91,6 @@ export function createRealRiders(parent, places, centre) {
     const holds = at ? (at[0] > 0 ? 'wrR' : 'wrL') : null; // (the fingers close round the pole)
     closeOn(crowd?.near, m, holds, at, p);
     return { m, wx: p.wx, wy: p.wy, wz: p.wz, wh: p.wh, pose: riderPose(m.d, p.kind, p.role, t, m.seed, at, m.nudge) };
-  }), { centre, radius: RIDERS_M, far, shade: 0, max: 16 });
+  }), { centre, radius: RIDERS_M, far, shade: 0, max: 16, knock: false });
   return crowd && { crowd, shown: (eye) => shownFrom(eye, centre) };
 }
