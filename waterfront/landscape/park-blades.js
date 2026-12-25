@@ -61,6 +61,8 @@ export function createParkBlades(field, { parks = PARKS, now = () => performance
   return {
     /** The city's other lawns: `lawnTest` as in park-turf.mjs cityGrass (undefined until it is ready), `coast` the boxes of the photographed coast. */
     addCity(lawnTest, coast = []) { city = { lawnTest, coast }; },
+    /** The planted ground of one park (city-parks/cover.mjs): `cover` as a rule of park-turf.mjs. */
+    addCover(id, bounds, cover) { field.addSite(parkRaster(id, bounds, cover)); },
     update(viewer) {
       if (city && city.lawnTest([viewer.x, viewer.z, viewer.x, viewer.z]) !== undefined) {
         field.addSite(parkRaster('city-lawns', CITY_BOUNDS, cityGrass({ lawnTest: city.lawnTest, except: [...parks.map((p) => p.bounds), ...city.coast] })));

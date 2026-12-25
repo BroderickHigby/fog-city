@@ -51,6 +51,7 @@ export function treads(points, width, ground) {
   return out;
 }
 
+// The steps go to the ground's mesh, which throws no shadow: in the shadow map's coarse grid they shaded themselves dark.
 function stair(m, { line, width, cheek }, ground) {
   const points = along(line, 0.36), steps = treads(points, width, ground), col = COL.concrete;
   const P = ([x, z, dx, dz], s, y) => [x - dz * s * width / 2, y, z + dx * s * width / 2];
@@ -58,11 +59,15 @@ function stair(m, { line, width, cheek }, ground) {
     const [, , dx, dz] = points[t.from];
     for (let k = t.from; k < t.to; k += Math.max(1, Math.min(6, t.to - k))) {
       const e = Math.min(t.to, k + 6), a = points[k], b = points[e];
-      m.paint.quadFacing(P(a, -1, t.y), P(a, 1, t.y), P(b, 1, t.y), P(b, -1, t.y), col, [0, 1, 0], PAT.stone);
-      for (const s of [-1, 1]) m.paint.quadFacing(P(a, s, t.y - 0.6), P(b, s, t.y - 0.6), P(b, s, t.y), P(a, s, t.y), tone(col, 0.86), [-dz * s, 0, dx * s], PAT.stone);
+      m.ground.quadFacing(P(a, -1, t.y), P(a, 1, t.y), P(b, 1, t.y), P(b, -1, t.y), col, [0, 1, 0]);
+      for (const s of [-1, 1]) m.ground.quadFacing(P(a, s, t.y - 0.6), P(b, s, t.y - 0.6), P(b, s, t.y), P(a, s, t.y), tone(col, 0.86), [-dz * s, 0, dx * s]);
     }
     const next = steps[i + 1];
-    const face = (p, low, high, s) => m.paint.quadFacing(P(p, -1, low), P(p, 1, low), P(p, 1, high), P(p, -1, high), tone(col, 0.72), [dx * s, 0, dz * s], PAT.stone);
+    // A riser with its worn, lighter edge on top: from below a stair is risers only, all in the same shade.
+    const face = (p, low, high, s) => {
+      const edge = high - 0.045, side = (y0, y1, shade) => m.ground.quadFacing(P(p, -1, y0), P(p, 1, y0), P(p, 1, y1), P(p, -1, y1), tone(col, shade), [dx * s, 0, dz * s]);
+      side(low, edge, 1); side(edge, high, 1.75);
+    };
     if (next) face(points[t.to], Math.min(t.y, next.y), Math.max(t.y, next.y), next.y > t.y ? -1 : 1);
     if (i === 0) face(points[0], t.y - 0.5, t.y, -1);
     if (!next) face(points.at(-1), t.y - 0.5, t.y, 1);
@@ -114,24 +119,45 @@ function court(m, fence, { ring }, ground) {
       const y = ground(x, z);
       m.metal.box(x - 0.035, x + 0.035, y, y + 3.05, z - 0.035, z + 0.035, COL.fenceGreen, 0, 'bottom');
       const next = side[k + 1];
+      if (next) for (const f of [-1, 1]) {
+        const top = [next[0], ground(next[0], next[1]) + 3.02, next[1]];
+        m.metal.quadFacing([x, y + 2.98, z], [top[0], top[1] - 0.04, top[2]], [top[0], top[1] + 0.02, top[2]], [x, y + 3.04, z], COL.fenceGreen, [-next[3] * f, 0, next[2] * f]);
+      }
       if (next && !(i === 1 && k === 1)) fence.panel([x, y, z], [next[0], ground(next[0], next[1]), next[1]], 3);
     });
   }
 }
 
+/** Chain link: a 6 cm diamond of 5 mm wire close by, and the share of the view it covers farther off. */
+function wire() {
+  const material = new T.MeshLambertMaterial({ name: 'city-park:fence', vertexColors: true, transparent: true, depthWrite: false, side: T.DoubleSide });
+  material.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 linkAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nlinkAt = uv;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 linkAt;').replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 link = vec2(linkAt.x + linkAt.y, linkAt.x - linkAt.y) / .06;
+      float linkPixel = max(length(dFdx(link)), length(dFdy(link)));
+      vec2 toWire = abs(fract(link) - .5);
+      float wires = smoothstep(.5 - .06 - linkPixel, .5 - .06 + linkPixel, max(toWire.x, toWire.y));
+      diffuseColor.a = mix(wires, .08, smoothstep(.2, .6, linkPixel));`);
+  };
+  material.customProgramCacheKey = () => 'city-park-link-v2';
+  return material;
+}
+
 function fences() {
-  const p = [], c = [];
+  const p = [], c = [], w = [];
   return {
     panel(a, b, h, net = false) {
-      const v = [a, b, [b[0], b[1] + h, b[2]], [a[0], a[1] + h, a[2]]], col = net ? [0.02, 0.02, 0.02] : [0.05, 0.09, 0.07];
-      for (const i of [0, 1, 2, 0, 2, 3]) { p.push(...v[i]); c.push(...col); }
+      const v = [a, b, [b[0], b[1] + h, b[2]], [a[0], a[1] + h, a[2]]], col = net ? [0.03, 0.03, 0.03] : [0.05, 0.085, 0.065];
+      const long = Math.hypot(b[0] - a[0], b[2] - a[2]), at = [[0, 0], [long, 0], [long, h], [0, h]];
+      for (const i of [0, 1, 2, 0, 2, 3]) { p.push(...v[i]); c.push(...col); w.push(...at[i]); }
     },
     mesh() {
       if (!p.length) return null;
       const g = new T.BufferGeometry();
-      g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3));
+      g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(w, 2));
       g.computeVertexNormals(); g.computeBoundingSphere();
-      const mesh = new T.Mesh(g, (fences.material ??= new T.MeshStandardMaterial({ name: 'city-park:fence', vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false, side: T.DoubleSide, roughness: 0.7 })));
+      const mesh = new T.Mesh(g, (fences.material ??= wire()));
       mesh.name = 'City park fences'; mesh.renderOrder = 2;
       return mesh;
     },

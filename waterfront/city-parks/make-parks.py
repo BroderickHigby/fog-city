@@ -146,9 +146,11 @@ def main():
         inside = nd.distance_transform_edt(path) * CELL
         outside = nd.distance_transform_edt(~path) * CELL
         signed = nd.gaussian_filter(np.where(path, inside - CELL / 2, -(outside - CELL / 2)), 0.8)
-        red = np.clip(128 + signed * STEP, 0, 255)
+        # Nothing is drawn under a stair: its treads lie on the slope there.
+        under = mask(lambda d: [d.line([at(P(p)) for p in f['line']], fill=255, width=max(1, int(round((f['width'] - 0.3) / CELL)))) for f in park.get('stairs', [])]) if park.get('stairs') else np.zeros_like(path)
+        red = np.where(under, 0, np.clip(128 + signed * STEP, 0, 255))
         soft = lambda m: nd.gaussian_filter(m.astype(float), 0.8) * 255
-        Image.fromarray(np.dstack([red, soft(bed), np.maximum(soft(paved), soft(extra) * (100 / 255))]).round().astype('uint8')).save(os.path.join(HERE, 'plans', park['id'] + '.png'), optimize=True)
+        Image.fromarray(np.dstack([red, np.where(under, 0, soft(bed)), np.maximum(soft(paved), soft(extra) * (100 / 255))]).round().astype('uint8')).save(os.path.join(HERE, 'plans', park['id'] + '.png'), optimize=True)
         cell = CELL * CELL
         # --- what stands in the park ---------------------------------------------------------------
         far_path, far_solid = nd.distance_transform_edt(~path) * CELL, nd.distance_transform_edt(~(paved | built | street)) * CELL

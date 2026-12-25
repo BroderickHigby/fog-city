@@ -8,6 +8,7 @@ import trees from './trees.json' with { type: 'json' };
 import { decodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
 import { along, treads, planGround, parkSteps } from './build.js';
 import { cityGrass, parkTufts } from '../landscape/park-turf.mjs';
+import { planCover } from './cover.mjs';
 import { mownTone } from '../landscape/mown-lawn.mjs';
 
 const planFile = (id) => new URL(`./plans/${id}.png`, import.meta.url);
@@ -76,4 +77,18 @@ test('the blades of a mapped lawn stand on it, in its color, and not in the park
   assert.ok(tufts.length > 0);
   for (let i = 0; i < tufts.length; i += 11) { assert.ok(tufts[i] < 3.0001); assert.ok(tufts[i + 8] < 0, 'marked as the drawn color'); assert.ok(tufts[i + 4] < 0.14); }
   for (let k = 0; k < 40; k++) { const [r, g, b] = mownTone(k * 91.3 - 3000, k * 57.1); assert.ok(g > r && r > b); }
+});
+
+test('ground cover stands in the beds, and none on a path, a court or a stair', () => {
+  const plan = data.plans[1], image = decodePng(readFileSync(planFile(plan.id))), cover = planCover(plan, image.data, image.width, data.cell);
+  assert.equal(cover([plan.x1 + 10, plan.z0, plan.x1 + 18, plan.z0 + 8]), null);
+  const at = cover([plan.x0, plan.z0, plan.x1, plan.z1]);
+  let beds = 0;
+  for (let k = 0; k < image.height; k += 3) for (let i = 0; i < image.width; i += 3) {
+    const o = (k * image.width + i) * 4, x = plan.x0 + (i + 0.5) * data.cell, z = plan.z0 + (k + 0.5) * data.cell, g = at(x, z);
+    if (g) { assert.ok(image.data[o] <= 112 && image.data[o + 2] <= 150); assert.ok(g.high < 0.3 && g.color[1] > g.color[0]); beds++; }
+  }
+  assert.ok(beds > 1000);
+  for (const { ring } of plan.courts) assert.equal(at((ring[0][0] + ring[2][0]) / 2, (ring[0][1] + ring[2][1]) / 2), null);
+  for (const { line } of plan.stairs) assert.equal(at((line[0][0] + line[1][0]) / 2, (line[0][1] + line[1][1]) / 2), null);
 });

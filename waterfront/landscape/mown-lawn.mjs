@@ -14,8 +14,8 @@ export const MOWN_DEEP = Object.freeze([0.05, 0.12, 0.028]), MOWN_DRY = Object.f
 
 /** The lawn's color (linear) at (x, z), into out[at .. at + 2]. */
 export function mownTone(x, z, out = [0, 0, 0], at = 0) {
-  const wide = groundNoise((x * 0.8 - z * 0.6) / 47 + 3.7, (x * 0.6 + z * 0.8) / 47), mid = groundNoise(x / 17 + 9.1, z / 17);
-  const t = smooth(0.18, 0.86, wide * 0.62 + mid * 0.38);
+  const wide = groundNoise((x * 0.8 - z * 0.6) / 47 + 3.7, (x * 0.6 + z * 0.8) / 47), mid = groundNoise(x / 31 + 9.1, z / 31);
+  const t = smooth(0.18, 0.86, wide * 0.68 + mid * 0.32);
   for (let i = 0; i < 3; i++) out[at + i] = MOWN_DEEP[i] + (MOWN_DRY[i] - MOWN_DEEP[i]) * t;
   return out;
 }

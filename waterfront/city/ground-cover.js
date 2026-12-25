@@ -22,6 +22,7 @@ import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
+import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
 
 /** Vertices this close to sea level are beach or shore: left alone. */
@@ -201,6 +202,7 @@ function coverTextures() {
 const COVER_PARS = /* glsl */ `
 uniform sampler2D fcCoverScrub;
 uniform sampler2D fcCoverBlades;
+${LAWN_OLIVE_GLSL.replace('lawnOlive', 'fcCoverOlive')}
 float fcCoverHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float fcCoverNoise( vec2 p ) {
   vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
@@ -252,6 +254,8 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
     vec3 lush = albedo * mix( vec3( 1.0 ), mix( vec3( dot( rel, vec3( 0.3, 0.6, 0.1 ) ) ), rel, 0.5 ), 0.6 * ( 1.0 - far * 0.4 ) );
     vec3 grass = mix( lush * vec3( 0.8, 0.86, 0.92 ), field, 0.3 );
     grass = mix( grass, vec3( 0.2, 0.165, 0.075 ) * ( 0.75 + 0.5 * sA.r / ${SCRUB_MEAN[0].toFixed(4)} ), dry * 0.8 );
+    // The olive of the city's parks: yards and lots were lime green beside them.
+    grass = fcCoverOlive( grass, 0.25 + 0.5 * dry );
     grass = mix( grass, vec3( 0.035, 0.06, 0.025 ), brush );
     // The packed scan is linear. RG are normals and B is luminance (mean 0.503).
     float pixelM = max( length( dFdx( p ) ), length( dFdy( p ) ) );
@@ -304,7 +308,7 @@ export function installNearCover(material) {
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v3|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v4|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -329,6 +333,6 @@ export function installFarCover(material) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v2`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v3`;
   material.needsUpdate = true;
 }

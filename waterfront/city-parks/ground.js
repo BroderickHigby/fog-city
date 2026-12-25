@@ -37,10 +37,13 @@ vec4 planGround(vec2 xz, vec3 toEye) {
   float onLawn = smoothstep(.12, .3, p.b) * (1. - smoothstep(.45, .6, p.b));
   vec3 asphalt = mix(vec3(.17, .165, .155), texture2D(planAsphalt, xz / 3.).rgb * 1.45, .6 * fine) * (.86 + .28 * broad);
   asphalt = mix(asphalt, vec3(.15, .125, .085), .55 * (1. - smoothstep(0., .45, d)) * n);
-  // Bark and leaf litter with ivy and low ground cover in it.
-  vec3 litter = mix(vec3(.066, .052, .032), vec3(.118, .092, .055), n) * (1. + (grain - .5) * .9);
-  vec3 ivy = lawnOlive(mix(vec3(.028, .062, .018), vec3(.062, .108, .03), grain), .3);
-  vec3 bed = mix(litter, ivy, smoothstep(.3, .62, lawnNoise(xz * .42 + 5.) * .5 + clump * .5 + (grain - .5) * .35 + (broad - .5) * .3));
+  // Leaf litter with low ground cover in it (cover.mjs grows the standing leaves): leaves the size of a hand at the
+  // feet, clumps farther off. The painted blades, read larger and turned, are the light and shade on the leaves.
+  float leaf = texture2D(lawnBladesMap, mat2(.6,.8,-.8,.6) * xz * .31).r - .5, small = texture2D(lawnBladesMap, xz * 1.3).r - .5;
+  float cover = smoothstep(.3, .56, lawnNoise(xz * .42 + 5.) * .5 + clump * .5 + (grain - .5) * .5 + leaf * .7 + (broad - .5) * .3);
+  vec3 litter = mix(vec3(.062, .05, .031), vec3(.13, .1, .058), smoothstep(-.25, .3, small + leaf * .5));
+  vec3 ivy = lawnOlive(mix(vec3(.034, .07, .02), vec3(.075, .125, .035), n * .6 + grain * .4), .3);
+  vec3 bed = mix(litter, ivy, cover) * max(.25, 1. + leaf * 1.5 + small * 1.1 + (clump - .5) * .5);
   vec3 lawn = mownLawn(mix(${vec(MOWN_DEEP)}, ${vec(MOWN_DRY)}, broad), xz, toEye);
   vec3 play = vec3(.062, .12, .098) * (.88 + .24 * lawnNoise(xz * 2.3)) * (.94 + .12 * grain);
   vec3 c = mix(bed, lawn, onLawn * (1. - onBed));
@@ -63,6 +66,6 @@ export function createPlanMaterial(texture, plan, renderer) {
       if (planned.a < .02) discard;
       diffuseColor = planned;`);
   };
-  material.customProgramCacheKey = () => 'city-park-ground-v2';
+  material.customProgramCacheKey = () => 'city-park-ground-v3';
   return material;
 }

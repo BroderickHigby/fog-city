@@ -618,7 +618,7 @@ async function start() {
   const pier41Buildings = addPier41Buildings(scene, world);
   const bikeTrail = makeMarinaTrail(northRoute, roads);
   const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);
-  const cityParks = createCityParks(scene, terrainGround, { quality, renderer });
+  const cityParks = createCityParks(scene, terrainGround, { quality, renderer, addCover: groundCover.addParkCover });
   const pier39 = createPier39(scene, world, ground, groundCover);
   attachPier39Night(scene, { ground, assetRoot: CITY_ASSET_ROOT });
   const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });

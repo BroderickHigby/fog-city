@@ -9,6 +9,7 @@
 import * as T from 'three';
 import data from './plans.json' with { type: 'json' };
 import { createPlanMaterial } from './ground.js';
+import { planCover } from './cover.mjs';
 import { planGround, parkSteps } from './build.js';
 
 export const BUILD_M = 600, DROP_M = 950, DETAIL_M = 420;
@@ -17,16 +18,21 @@ const PLANS = import.meta.env ? import.meta.glob('./plans/*.png', { eager: true,
 
 const distance = (p, x, z) => Math.hypot(Math.max(p.x0 - x, 0, x - p.x1), Math.max(p.z0 - z, 0, z - p.z1));
 
-export function createCityParks(scene, ground, { quality = 'high', renderer } = {}) {
-  const live = new Map(), loader = new T.TextureLoader();
+export function createCityParks(scene, ground, { quality = 'high', renderer, addCover } = {}) {
+  const live = new Map(), covered = new Set();
   const off = typeof location !== 'undefined' && new URLSearchParams(location.search).get('cityParks') === '0';
   let materials = null, job = null;
 
   function* build(plan) {
-    const texture = yield* wait(loader.loadAsync(PLANS[`./plans/${plan.id}.png`]));
+    // Set up whole before its first draw: the texture gate (air-perf) decodes with the flipY it sees first.
+    const image = Object.assign(new Image(), { src: PLANS[`./plans/${plan.id}.png`] });
+    yield* wait(image.decode());
+    const texture = new T.Texture(image);
+    texture.name = 'city-park-plan ' + plan.id;
     texture.colorSpace = T.NoColorSpace; texture.flipY = false; texture.generateMipmaps = true;
     texture.minFilter = T.LinearMipmapLinearFilter;
     texture.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() ?? 4);
+    texture.needsUpdate = true;
     const root = new T.Group(), detail = new T.Group();
     root.name = 'City park ' + plan.id;
     const material = createPlanMaterial(texture, plan, renderer);
@@ -37,6 +43,13 @@ export function createCityParks(scene, ground, { quality = 'high', renderer } = 
     materials ??= (yield* wait(import('../alamo-square/materials.js'))).createMaterials();
     yield* parkSteps(detail, plan, ground, materials, { shadows: quality !== 'low' });
     scene.add(root);
+    // Once a park: the field keeps the rule, about 0.3 MB for the largest park, and asks it only near the viewer.
+    if (addCover && !covered.has(plan.id)) {
+      covered.add(plan.id);
+      const { width, height } = image, canvas = Object.assign(document.createElement('canvas'), { width, height });
+      const context = canvas.getContext('2d', { willReadFrequently: true }); context.drawImage(image, 0, 0);
+      addCover('city-park-' + plan.id, [plan.x0, plan.z0, plan.x1, plan.z1], planCover(plan, context.getImageData(0, 0, width, height).data, width, data.cell));
+    }
     return { root, detail, texture, material };
   }
   /** Waits for a promise inside a step function, one look a frame. */
