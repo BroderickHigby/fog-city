@@ -64,7 +64,7 @@ export const PLAN = [
 ];
 
 /** Streets that go below the highway in a dip of their own: [edge, height, metres along it from, to]. */
-export const DIPS = [['c19445000', 48.9, 40, 110]];
+export const DIPS = [['c19445000', 48.9, 40, 80]];
 /** Streets that cross the highway at its own height: [street, x, z, radius]. The bank there is so flat that a street can lie on it. */
 export const CROSSINGS = [['c19939000', -7208, -1296, 70]];
 /** Road edges drawn, driven and leveled here instead of on the ground as surveyed. */
