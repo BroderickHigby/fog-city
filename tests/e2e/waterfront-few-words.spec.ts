@@ -53,6 +53,14 @@ async function drive(page: Page) {
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" }));
   }, { ...start, times });
   await roll(18);
+  // (the 20 s count from the moment the car may drive, and on a slow machine the first of these rolls come before it)
+  const sticksTold = () => page.evaluate(() => [...document.querySelectorAll("#touch .stick-legend")]
+    .some((word) => word.checkVisibility({ opacityProperty: true, visibilityProperty: true })));
+  await expect(async () => {
+    await roll(3);
+    await page.waitForTimeout(500);
+    expect(await sticksTold()).toBe(false);
+  }).toPass({ timeout: 90_000 });
   // (told once at the start of a drive: the three gigs of the day, one after the other)
   await expect(async () => {
     await roll(5);

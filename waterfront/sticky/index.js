@@ -36,7 +36,7 @@ import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
 import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
-import { fareTip, tipHidden } from './next-tip.mjs';
+import { fareTip, riderNear, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
 import { SHOW_S } from '../finish/look.mjs';
 
@@ -691,7 +691,7 @@ export function attachSticky(ctx) {
     const thing = nextThing(g, info);
     drawMarker(g, thing);
     // The race is a pin on the map, on foot too, and never a tip.
-    next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch() });
+    next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch(), rider: riderNear(g.hail) });
     if (!next.hidden) {
       // (a phone has the words of its pedals on the screen too: there a small arrow says "Next")
       const lead = onTouch() ? '▸ ' : 'Next: ', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '');
