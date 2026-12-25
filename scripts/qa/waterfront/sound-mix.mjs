@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// node scripts/qa/waterfront/sound-mix.mjs [--out <dir>] [--model foschia-spider] [--song <mp3>] [--trim <the song's own level in radio.js>]
+// node scripts/qa/waterfront/sound-mix.mjs [--out <dir>] [--model foschia-spider] [--song <mp3>] [--trim <the song's own level in radio.js>] [--steady 30,70,120]
 //
 // How loud is each part of the website game's sound? Plays the game's own sound code (car-sound.mjs, nos-sound.mjs,
 // radio-tone.mjs, the levels of mix.mjs) along a scripted drive, off line and in seconds, and prints the loudness of
 // each part in LUFS. With --out it keeps the WAV files, so two versions can be heard and compared. Not in the drive:
 // crashes, Dax's lines, and the steps the music and the engine take back under a voice. Needs ffmpeg.
 // The drive: 4 s idle, full gas, NOS at 16 s (one bottle) and 19 s (two), off the gas at 26 s.
+// With --steady: 5 s at each of these speeds (mph) in place of that drive, full gas all the time (the loudest engine).
 import { createServer } from 'node:http';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync } from 'node:fs';
@@ -20,8 +21,9 @@ const work = mkdtempSync(join(tmpdir(), 'sound-mix-')), out = resolve(value('out
 const song = resolve(value('song', join(RADIO, 'suno', 'dancing-all-night.mp3'))), line = join(RADIO, 'guide', 'a', 'bay-bridge.mp3');
 mkdirSync(out, { recursive: true });
 
-const drive = [];
-for (let i = 0, v = 0; i < 34 * 60; i++) {
+const steady = value('steady', '').split(',').filter(Boolean).map(Number);
+const drive = steady.flatMap((mph) => Array.from({ length: 5 * 60 }, () => [mph / 2.23694, 1, 0]));
+for (let i = 0, v = 0; !steady.length && i < 34 * 60; i++) {
   const t = i / 60, gas = t >= 4 && t < 26 ? 1 : 0, nos = (t >= 16 && t < 17) || (t >= 19 && t < 21) ? 1 : 0;
   v = gas ? v + (v < 27 ? 14.7 : Math.max(-3, Math.min(9, ((nos ? 80 : 67) - v) * 0.55))) / 60 : Math.max(0, v - 6 / 60);
   drive.push([v, gas, nos]);
@@ -62,7 +64,7 @@ function loudness(part, from, seconds) {
   const found = Number(log.slice(log.lastIndexOf('Summary:')).match(/I:\s+(-?[\d.]+)/)?.[1]);
   return found > -69 ? found.toFixed(1) : '-';
 }
-const rows = [['idle', 1, 3], ['pulling away', 4.5, 2], ['full gas, steady', 12, 4], ['NOS', 16.5, 1], ['NOS, two bottles', 19.5, 2], ['off the gas', 27, 4]];
+const rows = steady.length ? steady.map((mph, i) => [`${mph} mph`, 5 * i + 2.5, 2.8]) : [['idle', 1, 3], ['pulling away', 4.5, 2], ['full gas, steady', 12, 4], ['NOS', 16.5, 1], ['NOS, two bottles', 19.5, 2], ['off the gas', 27, 4]];
 console.log(['LUFS'.padEnd(18), 'engine', 'nos', 'music', 'host', 'all'].join('\t'));
 for (const [name, from, seconds] of rows) console.log([name.padEnd(18), ...['engine', 'nos', 'music', 'host', 'all'].map((p) => loudness(p, from, seconds))].join('\t'));
 if (out !== work) console.log(`WAV files: ${out} (${readdirSync(out).filter((f) => f.endsWith('.wav')).join(', ')})`);
