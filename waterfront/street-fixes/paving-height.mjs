@@ -53,3 +53,8 @@ export function createJunctionTop(junctions, ground) {
     return top === -Infinity ? null : top;
   };
 }
+
+/** (x, z) => the top of the harbor's own sidewalk or lot drawn there, or null. `harborGrade`: createHarborGrade's. */
+export function harborTop({ model, drawnGround }) {
+  return (x, z) => (model.deckAt(x, z) || model.lotAt(x, z) ? drawnGround(x, z) : null);
+}

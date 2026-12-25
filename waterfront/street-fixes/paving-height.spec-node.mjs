@@ -7,7 +7,8 @@ import { CURB_HEIGHT, makeCurbs, stoneTopIn, withEndRamps } from '../curbs.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { medianBlocks, medianTop } from '../marina-boulevard/median.mjs';
-import { createJunctionTop, createPaving } from './paving-height.mjs';
+import { gradeHarborWorld, harborSurfaces } from '../harbor-grade/grade.mjs';
+import { createJunctionTop, createPaving, harborTop } from './paving-height.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
 const { route, world, roads } = prepareWorld(read('world.colliders.bin'), file('roads'), file('boundary'));
@@ -68,4 +69,14 @@ test('a tree in the island of Marina Boulevard stands on it', () => {
   assert(Math.abs(top(...block.at(block.length / 2)) - 1.3) < 0.1);
   assert.equal(top(...block.at(block.length / 2, 4)), null);
   assert.equal(top(...block.at(-3)), null);
+});
+
+test('two hydrants beside Marina Boulevard stand on the harbor\'s sidewalk, and a lane has none of it', () => {
+  const own = prepareWorld(read('world.colliders.bin'), file('roads'), file('boundary')), { model } = gradeHarborWorld(own.world, own.roads);
+  const terrain = (x, z) => meshGroundHeight(own.world, x, z), top = harborTop({ model, drawnGround: harborSurfaces(model, own.world, terrain).drawnGround });
+  for (const [x, z] of [[-4430.8, -1127.8], [-4576, -1104.2]]) {
+    const lift = top(x, z) - terrain(x, z);
+    assert(top(x, z) !== null && lift > 0.3 && lift < 0.5, `${x}, ${z}: ${lift.toFixed(2)} m`);
+  }
+  assert.equal(top(-4430, -1115), null);
 });

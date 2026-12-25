@@ -94,7 +94,7 @@ import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
 import { createForecourt } from './street-fixes/forecourt.mjs';
 import { medianTop } from './marina-boulevard/median.mjs';
-import { createJunctionTop, createPaving } from './street-fixes/paving-height.mjs';
+import { createJunctionTop, createPaving, harborTop } from './street-fixes/paving-height.mjs';
 import { addStreetRepairs } from './street-repairs/index.js';
 import { tireFeedback } from './tire-feedback.mjs';
 import { createTireTrails } from './tire-trails.js';
@@ -719,7 +719,8 @@ async function start() {
   let tireSound = 0;
   // What the objects of the survey stand on: the drawn sidewalk or junction, else the ground.
   const junctionTop = createJunctionTop(markings.junctions, terrainGround);
-  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, junctionTop, medianTop(terrainGround)]);
+  const islandTop = medianTop(terrainGround), quayTop = harborTop(harborGrade);
+  const paving = createPaving([drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, junctionTop, islandTop, quayTop]);
   const standing = (x, z) => paving(x, z) ?? terrainGround(x, z);
   const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing, (x, z) => junctionTop(x, z) !== null));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
@@ -803,7 +804,7 @@ async function start() {
   markLoad('streets');
   introMenu.status('Loading the starting block…');
   // (street-life plants 900 m around at once, again every 150 m: only the sidewalks that are there already count)
-  const standingNow = (x, z) => curbTop(x, z) ?? forecourt.height(x, z) ?? curbs.stream.stoneTop(x, z) ?? terrainGround(x, z);
+  const standingNow = (x, z) => curbTop(x, z) ?? forecourt.height(x, z) ?? curbs.stream.stoneTop(x, z) ?? islandTop(x, z) ?? quayTop(x, z) ?? terrainGround(x, z);
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
     standing, standingNow,
     rendererName,
