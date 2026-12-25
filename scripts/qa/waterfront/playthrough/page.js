@@ -497,9 +497,16 @@ pt.setGoal = (goal) => { bot.goal = goal ?? { kind: 'idle' }; bot.input = null; 
   if (bot.goal.kind === 'idle') show(null, null);
   return true; };
 pt.setSkill = (profile, seed = 1) => { bot.random = seeded(seed); bot.profile = profile; bot.skill = varySkill(SKILLS[profile] ?? SKILLS.average, bot.random); bot.skill.react = (SKILLS[profile] ?? SKILLS.average).react; return bot.skill; };
-pt.padOn = (on) => { padState.on = Boolean(on); if (!on) setPad(NEUTRAL); return padState.on; };
+/** The controller is plugged in or taken away. The page hears of it as from a browser, which names a controller only after its first button. */
+pt.padOn = (on) => {
+  const was = padState.on;
+  padState.on = Boolean(on);
+  if (!on) setPad(NEUTRAL);
+  if (was !== padState.on) dispatchEvent(new Event(on ? 'gamepadconnected' : 'gamepaddisconnected'));
+  return padState.on;
+};
 /** One button of the pad pressed for `polls` polls, and for one whole frame at least (a tap: 0 horn, 1 use, 2 fare, 3 jump, 4 grab, 9 menu). */
-pt.tap = (button, polls = 8) => { padState.on = true; bot.taps.set(button, pressFor(polls, warp.frames)); return true; };
+pt.tap = (button, polls = 8) => { pt.padOn(true); bot.taps.set(button, pressFor(polls, warp.frames)); return true; };
 /** No finding of `type` for the next `seconds` of game time (a jump the scenario makes itself). */
 pt.quiet = (type, seconds = 3) => { quiet[type] = (bot.info?.simTick ?? 0) + seconds * HZ; return true; };
 pt.status = () => ({ goal: bot.goal.kind, input: bot.input, plan: bot.plan, error: bot.error, looks: bot.looks, polls: padState.polls, backoffs: bot.backoffs.length, recovers: bot.recovers.length, findings: pt.findings.length });
