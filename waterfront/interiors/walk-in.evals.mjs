@@ -89,6 +89,19 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
     }
   });
 
+  test(`${id}: an open door holds nobody in the corner behind it`, () => {
+    for (const [k, d] of house.doors.entries()) for (const side of [-1, 1]) {
+      const [x, z] = house.outside(d, -1), [bx, bz] = house.outside(d, 0), reach = d.half + .5;
+      const l = Math.hypot(bx - x, bz - z), spot = [x + side * reach * (bz - z) / l, z - side * reach * (bx - x) / l], y = floor(...spot);
+      if (y === null || y === undefined || !house.inside(...toPlan(...spot)) || circleBlockedBand(feet, ...spot, .3, y + ROOF_STEP_M, y + 1.6)) continue; // (no room for a person there)
+      const doors = house.createDoors(() => {}), [ox, oz] = house.outside(d, 1.5);
+      let p = makeFoot(spot[0], y, spot[1], 0);
+      for (let t = 0; t < 90; t++) doors.step(DT, [p]);
+      for (let t = 0; t < 360 && Math.hypot(ox - p.x, oz - p.z) > .4; t++) { p = { ...p, heading: Math.atan2(ox - p.x, p.z - oz) }; doors.step(DT, [p]); p = stepFoot(feet, p, RUN, [], doors.nearby(p), floor); }
+      assert.ok(Math.hypot(ox - p.x, oz - p.z) <= .4, `held at ${toPlan(p.x, p.z).map((n) => n.toFixed(2))}, door ${k}`);
+    }
+  });
+
   test(`${id}: the doors are shut in an empty street, open for a walker and shut behind them`, () => {
     const angles = house.doors.map(() => 0), doors = house.createDoors((k, a) => { angles[k] = a; });
     doors.step(DT, []);
