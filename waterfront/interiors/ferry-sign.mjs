@@ -4,7 +4,7 @@ import { meshGroundHeight } from '../../src/sim/world.ts';
 import { ferryMarketAt } from '../south-waterfront/ferry-arcade-foot.mjs';
 import { ferryTransform } from '../south-waterfront/plan.mjs';
 
-const OUT = -8.2, UP = 3.9; // meters in front of the clock tower's middle, meters over the ground
+const OUT = -8.2, UP = 4.7; // meters in front of the clock tower's middle, meters over the ground
 export function ferrySign(world) {
   const ferry = ferryTransform(), [x, z] = ferry.toWorld(0, OUT);
   return { id: 'ferry-building', at: [x, meshGroundHeight(world, ferry.x, ferry.z) + UP, z], within: (p) => ferryMarketAt(p) === 'Ferry Building Marketplace' };
