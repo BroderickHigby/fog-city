@@ -272,8 +272,9 @@ export function stepTumble(w, env) {
       break;
     }
     case 'lie':
+      // (a car that stands beside them: they wait a moment for it to go, and longer only if it is over them)
       if (f.t < .5 && f.body) { settle(f.body); stepFall(f.body, { wall: (x, z) => env.wall(x, z), height: (x, z) => env.height(x, z), things: [] }); f.points = f.body.p; lie(f.points); }
-      if (f.t > (f.kind === 'hit' ? TUMBLE.lie + TUMBLE.dazed * f.dazed : TUMBLE.roll + .3 * f.dazed) && !near(.9) || f.t > 6) { f.rise = gettingUp(f.points.map((p) => [...p]), env.height); f.heading0 = w.heading; next('up'); }
+      if (f.t > (f.kind === 'hit' ? TUMBLE.lie + TUMBLE.dazed * f.dazed : TUMBLE.roll + .3 * f.dazed) && !near(f.t < 3.5 ? .9 : .15) || f.t > 8) { f.rise = gettingUp(f.points.map((p) => [...p]), env.height); f.heading0 = w.heading; next('up'); }
       break;
     case 'up': {
       const time = f.kind === 'hit' ? TUMBLE.up : TUMBLE.up * .85, u = Math.min(1, f.t / time);
