@@ -1,7 +1,7 @@
 # Playground kinds: how to add a new kind of challenge
 
 The Playground (`waterfront/playground/`) has challenges of several kinds: stunt jump, time trial,
-delivery, drift zone, speed trap, photo hunt, smooth cargo. A kind is one module in this directory: its
+delivery, drift zone, speed trap, photo hunt, smooth cargo, hill spill, curb your wheels, search & park. A kind is one module in this directory: its
 name and look, its rules, its challenges, its run, its score. The Playground's own code (`index.js`,
 `map.js`, `view.js`) knows nothing about any one kind; it asks the kind. To add a kind you write one
 module, its spec, perhaps a view file, and add one line to two or three shared lists.
@@ -17,7 +17,9 @@ module, its spec, perhaps a view file, and add one line to two or three shared l
 
 Small examples to copy from: `trap.mjs` (the shortest), `drift.mjs` with `drift.view.js` (a view part),
 `trial.mjs` (a route along the streets), `photo.mjs` (`notify` with toasts, album photos and events).
-`cargo.mjs` (smooth cargo) builds its own routes in the west and south, fills a gauge in the run box,
+`park.mjs` (search & park) with `park.view.js` reads the city's own parking and street-cleaning rules for
+one block at a set hour, and `park.derive.mjs` (Node only) works its bays out from the kerb cars' gaps so the
+spec can check the committed data. `cargo.mjs` (smooth cargo) builds its own routes in the west and south, fills a gauge in the run box,
 shows toasts, and its spec drives the game's car on its routes and replays drives recorded in the game.
 
 ## Add a kind: the checklist
@@ -25,7 +27,8 @@ shows toasts, and its spec drives the game's car on its routes and replays drive
 1. Choose an **id** (lowercase letters and digits: `oranges`, `curb`), a **label** of one or two words
    (16 characters at most; the legend has room for about 12), a **colour** unlike the others, a **glyph**
    (one capital letter) and a **map icon**. Taken: `J` `#ff8a3d` jump, `T` `#62b8ff` trial, `D` `#7ee8c3`
-   delivery, `Z` `#ff5fb4` drift, `S` `#f7c774` trap, `P` `#b99bff` photo, `C` `#c3e86b` cargo.
+   delivery, `Z` `#ff5fb4` drift, `S` `#f7c774` trap, `P` `#b99bff` photo, `C` `#c3e86b` cargo, `O` `#e070ff` oranges,
+   `W` `#4fd36b` curb, `B` `#d9d9d9` park.
 2. Write `kinds/<id>.mjs`: a frozen object with the fields in "The kind object" below. Copy a small kind.
 3. Put the kind's challenges in its own `challenges: [...]` (see "A challenge"). Never change a
    challenge id once it ships: the personal bests are stored under it.

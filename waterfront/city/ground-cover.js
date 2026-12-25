@@ -23,6 +23,7 @@ import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
 import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
+import { OCEAN_BEACH_GLSL } from '../ocean-beach/ground.mjs';
 import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
 
 /** Vertices this close to sea level are beach or shore: left alone. */
@@ -283,7 +284,7 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
   albedo *= mix( 1.0, shade, 0.42 + 0.18 * cover ) * ( 1.0 - 0.55 * slope * cover );
   return albedo;
 }
-` + SUTRO_GROUND_GLSL;
+` + SUTRO_GROUND_GLSL + OCEAN_BEACH_GLSL;
 
 /** Shared near-ground material: grass and scrub over green vertices, slope and hillshade everywhere. */
 export function installNearCover(material) {
@@ -297,18 +298,29 @@ export function installNearCover(material) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${COVER_PARS}\n${POINT_LOBOS_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+  vec2 fcOb = fcOceanBeach( vFcWorld );
+  float fcObWet = 0.0;
   float fcBluff = fcPointLobos( vFcWorld.xz );
-  diffuseColor.rgb = mix( diffuseColor.rgb, vec3(0.092,0.164,0.034), fcBluff );`)
+  // (the beach too: planted ground takes no paving joints)
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3(0.092,0.164,0.034), max( fcBluff, step( 0.3, fcOb.x ) ) );
+  fcBluff = max( fcBluff, fcFunstonBluff( vFcWorld, fcOb.x ) );`)
       .replace('#include <roughnessmap_fragment>', `{
     vec3 fcCoverN = ( vec4( vNormal, 0.0 ) * viewMatrix ).xyz;
     if ( dot( fcCoverN, fcCoverN ) < 1e-6 ) fcCoverN = cross( dFdx( vFcWorld ), dFdy( vFcWorld ) );
     fcCoverN = normalize( fcCoverN );
     if ( fcCoverN.y < 0.0 ) fcCoverN = -fcCoverN;
     diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFcWorld.xz, fcCoverN, 0.0 ), vFcWorld.xz, fcCoverN, 0.0, fcBluff );
+    if ( fcOb.x > 0.0 ) {
+      float fcObPx = max( length( dFdx( vFcWorld.xz ) ), length( dFdy( vFcWorld.xz ) ) );
+      diffuseColor.rgb = mix( diffuseColor.rgb, fcOceanBeachGround( vFcWorld, fcCoverN, fcObPx, fcOb.y, fcObWet ), fcOb.x );
+      fcObWet *= fcOb.x;
+    }
   }
-#include <roughnessmap_fragment>`);
+#include <roughnessmap_fragment>
+  // Sand the last wave left wet shines a little.
+  roughnessFactor = mix( roughnessFactor, 0.42, fcObWet );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v6|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v9|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -329,10 +341,15 @@ export function installFarCover(material) {
       .replace('#include <common>', `#include <common>\nvarying vec3 vFcFarN;\n${COVER_PARS}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   float fcFarLand = step( 0.25, dot( vFcFarN, vFcFarN ) );
-  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0, 0.0 );`)
+  if ( fcFarLand > 0.5 ) diffuseColor.rgb = fcGroundCover( fcSutroGround( diffuseColor.rgb, vFarWorld.xz, normalize( vFcFarN ), 1.0 ), vFarWorld.xz, normalize( vFcFarN ), 1.0, fcFunstonBluff( vFarWorld, 0.0 ) );
+  if ( fcFarLand > 0.5 ) {
+    vec2 fcOb = fcOceanBeach( vFarWorld );
+    float fcObWet;
+    if ( fcOb.x > 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, fcOceanBeachGround( vFarWorld, normalize( vFcFarN ), 2.0, fcOb.y, fcObWet ), fcOb.x );
+  }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v5`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v8`;
   material.needsUpdate = true;
 }

@@ -43,9 +43,11 @@ export const FLOODLIT = Object.freeze([
   // nine tenths under a sky that still lit them. The lamps stand at the roadway and the piers and aim up: now a deep
   // sodium orange that keeps the paint's colour, strongest low and fading to the saddles, and a fifth of its night
   // strength while the sky is light (`dusk`, as the Ferry tower).)
-  { id: 'golden-gate-towers', root: 'golden_gate_bridge', meshes: ['towers'], color: '#ff8840', strength: 0.45, foot: 0.85, crown: 0.4, dusk: 0.2 },
+  // (2026-12-25: with the map the towers still glowed one flat orange from foot to saddle, brighter than the city, over
+  // a dark deck. Less than half now, thinning upward; the roadway lamps carry the deck, marine-drive/bridge-lamps.js.)
+  { id: 'golden-gate-towers', root: 'golden_gate_bridge', meshes: ['towers'], color: '#ff8840', strength: 0.2, foot: 0.85, crown: 0.12, dusk: 0.2 },
   // its far proxy (one mesh for the whole bridge): a softer wash so the bridge still reads from the air
-  { id: 'golden-gate-far', root: 'golden_gate_bridge', meshes: ['far_bridge'], color: '#ff8840', strength: 0.3, foot: 0.85, crown: 0.4, dusk: 0.2 },
+  { id: 'golden-gate-far', root: 'golden_gate_bridge', meshes: ['far_bridge'], color: '#ff8840', strength: 0.2, foot: 0.85, crown: 0.2, dusk: 0.2 },
   // Bay Bridge west span: The Bay Lights, white LEDs on the suspender cables, and pale tower floods.
   // (ferry-bridge-look: the night photographs show the cables as strings of light and the towers as dark steel with a
   // faint wash; at 3.2 and 0.12 the cables read as solid white bars and the towers as white posts. Now 1.6 (suspenders only: bay-bridge/bridge.js splitMainCables) and 0.035.)

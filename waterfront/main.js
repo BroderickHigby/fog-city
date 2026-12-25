@@ -191,6 +191,7 @@ import { createCoastalGround } from './landscape/ground.js';
 import { createCityParks } from './city-parks/index.js';
 import { createTwinPeaks, RADIO_HOUSE } from './twin-peaks/index.js';
 import { createCoronaHeights } from './corona-heights/index.js';
+import { createOceanBeach } from './ocean-beach/index.js';
 import { HUTS } from './city-parks/site.mjs';
 import {
   createDrivingSurface,
@@ -626,6 +627,7 @@ async function start() {
   const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);
   const cityParks = createCityParks(scene, terrainGround, { quality, renderer, addCover: groundCover.addParkCover });
   const twinPeaks = createTwinPeaks(scene, terrainGround, { quality, addCover: groundCover.addParkCover, radioRing: buildingRecords(world.tiles, new Set([RADIO_HOUSE]))[0]?.footprint });
+  const oceanBeach = createOceanBeach(scene, terrainGround, { quality });
   const coronaHeights = createCoronaHeights(scene, terrainGround, { quality, renderer, addCover: groundCover.addParkCover });
   const pier39 = createPier39(scene, world, ground, groundCover);
   attachPier39Night(scene, { ground, assetRoot: CITY_ASSET_ROOT });
@@ -2986,6 +2988,7 @@ async function start() {
     cityParks.update(sceneryViewer);
     twinPeaks.update(sceneryViewer);
     coronaHeights.update(sceneryViewer);
+    oceanBeach.update(sceneryViewer);
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, promenade, sidewalk });

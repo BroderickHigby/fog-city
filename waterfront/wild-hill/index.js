@@ -217,12 +217,12 @@ export function trailSteps(trails, ground) {
 /**
  * One wild hill, built near the viewer. `hill`: { name, id (its cover), off (its address switch), outline, bounds, trails,
  * rocks, banks, rules (wildHill of rules.mjs), mask() and bushes() (promises), first(group) and extra(meshers, group)
- * (step functions for what only this hill has; `first` runs at FAR_M, the rest at BUILD_M) }.
+ * (step functions for what only this hill has; `first` runs at FAR_M, the rest at BUILD_M), step (m between its clumps) }.
  */
 export function createWildHill(scene, ground, hill, { quality = 'high', addCover, shadows = quality !== 'low' } = {}) {
   const { name, bounds, outline, trails, rocks, banks = [], rules } = hill;
   const off = typeof location !== 'undefined' && new URLSearchParams(location.search).get(hill.off) === '0';
-  const reach = CLUMP_REACH[quality === 'low' ? 'low' : 'high'], spacing = quality === 'low' ? 2.6 : CLUMP_STEP;
+  const reach = CLUMP_REACH[quality === 'low' ? 'low' : 'high'], spacing = quality === 'low' ? 2.6 : hill.step ?? CLUMP_STEP;
   let maskAt = null, asked = false, covered = false, root = null, detail = null, job = null, early = null, clump = null, clumpLook = null, bush = null, bushLook = null, bushes = [];
   const cells = new Map(), _m = new T.Matrix4(), _q = new T.Quaternion(), _p = new T.Vector3(), _s = new T.Vector3(), _c = new T.Color(), _up = new T.Vector3(0, 1, 0);
   const away = (v) => Math.hypot(Math.max(bounds[0] - v.x, 0, v.x - bounds[2]), Math.max(bounds[1] - v.z, 0, v.z - bounds[3]));
@@ -237,7 +237,9 @@ export function createWildHill(scene, ground, hill, { quality = 'high', addCover
     detail = new T.Group(); detail.name = name + ' grass'; group.add(detail);
     const chert = rockMaterial();
     for (let shape = 0; shape < 4; shape++) {
-      const own = rocks.filter((r) => r[6] === shape), mesh = new T.InstancedMesh(rockGeometry(shape), chert, own.length);
+      const own = rocks.filter((r) => r[6] === shape);
+      if (!own.length) continue;
+      const mesh = new T.InstancedMesh(rockGeometry(shape), chert, own.length);
       own.forEach(([x, , z, r, tall, turn], i) => mesh.setMatrixAt(i, _m.compose(_p.set(x, ground(x, z) - 0.12 * tall, z), _q.setFromAxisAngle(_up, turn), _s.set(r, tall * 1.1, r))));
       mesh.name = name + ' chert'; mesh.castShadow = shadows; mesh.receiveShadow = true; mesh.computeBoundingSphere();
       group.add(mesh); yield;
