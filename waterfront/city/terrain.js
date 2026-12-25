@@ -104,12 +104,20 @@ export class TerrainCache {
     this.map = new Map();
     this.specs = new Map(manifest.tiles.map((t) => [t.id, t]));
     this.deltas = new Map();
+    this.near = { tx: NaN, tz: NaN, id: '', ground: undefined }; // the tile asked for last: the next vertex is nearly always in it
     this.pending = new Map();
     this.stats = { fetched: 0, failed: 0, evicted: 0, conformedTiles: 0, maxDeltaM: 0 };
     this.height = (x, z) => this.terrainAt(x, z) + this.deltaAt(x, z);
   }
 
   idAt(x, z) { return `t${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`; }
+
+  /** The tile under (x, z). */
+  tileAt(x, z) {
+    const tx = Math.floor(x / this.size), tz = Math.floor(z / this.size), near = this.near;
+    if (tx !== near.tx || tz !== near.tz) { near.tx = tx; near.tz = tz; near.id = this.idAt(x, z); near.ground = this.map.get(near.id)?.ground; }
+    return near;
+  }
 
   has(id) { return this.specs.has(id); }
 
@@ -126,6 +134,7 @@ export class TerrainCache {
       if (!c || typeof c !== 'object') return null;
       const collider = this.transform({ tileId: c.tileId ?? id, ground: c.ground ?? null, buildings: Array.isArray(c.buildings) ? c.buildings : [] });
       this.map.set(id, collider);
+      this.near.tx = NaN;
       this.stats.fetched++;
       this.trim(Infinity, 0, 0);
       return collider;
@@ -152,7 +161,7 @@ export class TerrainCache {
   }
 
   terrainAt(x, z) {
-    const g = this.map.get(this.idAt(x, z))?.ground;
+    const g = this.tileAt(x, z).ground;
     return g && inField(g, x, z) ? heightOnField(g, x, z) : 0;
   }
 
@@ -168,12 +177,11 @@ export class TerrainCache {
   }
 
   deltaAt(x, z) {
-    const id = this.idAt(x, z);
+    const { id, ground: field } = this.tileAt(x, z);
     let d = this.deltas.get(id);
     if (d === undefined) {
       // Neighbour tiles also supply building records. Their full ground lattice
       // only needs conforming when a drawn surface actually samples this tile.
-      const field = this.map.get(id)?.ground;
       if (!field) return 0;
       d = conformField(field, this.routeHeight, this.authoredHeight);
       this.deltas.set(id, d);
@@ -202,6 +210,7 @@ export class TerrainCache {
   drop(id) {
     this.map.delete(id);
     this.deltas.delete(id);
+    this.near.tx = NaN;
     this.stats.evicted++;
   }
 }
