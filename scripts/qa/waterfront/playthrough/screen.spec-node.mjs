@@ -54,6 +54,16 @@ test('words that another panel lies on are found, with both texts and the share 
     // (touch buttons without ids: each one is a panel)
     await page.evaluate(() => document.getElementById('hud').insertAdjacentHTML('beforeend', '<button style="top: 200px; width: 80px">Drift</button><button style="top: 200px; left: 200px; width: 80px">Boost</button><div id="fare" style="top: 195px; height: 40px; background: #123">Pick-up</div>'));
     assert.deepEqual((await look('#caption { top: 20px; }')).map((c) => [c.what, c.by, c.text]), [['button Drift', 'fare', 'Drift'], ['button Boost', 'fare', 'Boost']]);
+    // (a canvas over a panel hides only what lies under its drawing: the arrows over the small map)
+    await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { id: 'arrows', width: 300, height: 80 });
+      canvas.style.cssText = 'top: 94px; height: 80px';
+      document.getElementById('hud').append(canvas);
+      canvas.getContext('2d').fillRect(0, 74, 300, 6);
+    });
+    assert.deepEqual(await look('#caption, #fare { display: none; }'), [], 'a clear part of a canvas');
+    await page.evaluate(() => document.getElementById('arrows').getContext('2d').fillRect(0, 0, 300, 40));
+    assert.deepEqual((await look('#caption, #fare { display: none; }')).map((c) => [c.what, c.by, c.text]), [['note', 'arrows', 'You earned $1,000']]);
     assert.equal(await page.evaluate(() => document.querySelectorAll('style').length), 1, 'the look leaves the page as it was');
     await page.setViewportSize({ width: 480, height: 300 });
     assert.deepEqual(await look(), [], 'a window smaller than any phone’s is a bot’s own');

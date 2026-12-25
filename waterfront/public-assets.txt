@@ -253,6 +253,7 @@ models/props/coffee-truck_lod1.glb
 models/props/ice-cream-truck.glb
 models/r-evolution.glb
 models/repair-kiosk.glb
+models/robot-uprising/raygun.glb
 models/robotaxi.glb
 models/sidewalk-bot.glb
 models/spreckels-temple-of-music.glb

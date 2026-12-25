@@ -14,9 +14,9 @@ export function createSpeedLinesView(doc = globalThis.document) {
   let shown = false;
   return {
     el,
-    /** Each drawn frame: `want` 0..1, `boost` true while a boost fires. */
-    update(dt, want, boost) {
-      stepSpeedLines(state, dt, want, boost);
+    /** Each drawn frame: `want` 0..1, `boost` true while a boost fires; `v` the car's speed, m/s. */
+    update(dt, want, boost, v) {
+      stepSpeedLines(state, dt, want, boost, v);
       const on = state.level > 0;
       if (on !== shown) { shown = on; el.style.display = on ? 'block' : 'none'; }
       el.dataset.o = state.level.toFixed(3);

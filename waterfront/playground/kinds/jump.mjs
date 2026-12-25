@@ -51,6 +51,7 @@ export const jump = Object.freeze({
     return { ...c, crest, heading, runUp, start: { x: crest.x - fx * runUp, z: crest.z - fz * runUp, heading } };
   },
   goal: (c) => `Gold: ${feetText(c.par * JUMP_REACH)}, clean`,
+  task: () => 'Make a long jump!',
   createRun(ch) {
     return makeRun({ phase: 'approach', lastGround: null, takeoff: null, maxAir: 0 }, (s, st, events, hud) => {
       const car = s.car;

@@ -46,3 +46,10 @@ test('the quads reach a margin past the car, one by one and in a batch', () => {
     assert.equal(scene.children.length, 0);
   }
 });
+
+test('a car thrown up by a crash leaves a wide faint shade, not a black plate', () => {
+  const step = (lift) => { let most = 0; for (let x = 0; x < 2; x += .05) most = Math.max(most, Math.abs(hiddenSky(x, 0, 1, 2.4, lift) - hiddenSky(x + .05, 0, 1, 2.4, lift))); return most; };
+  assert.ok(hiddenSky(0, 0, 1, 2.4) > .9);
+  assert.ok(hiddenSky(0, 0, 1, 2.4, 2) < .75);
+  assert.ok(step(1) < .1, `the edge at 3 ft: ${step(1).toFixed(2)} in 2 inches`);
+});

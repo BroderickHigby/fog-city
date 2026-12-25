@@ -30,8 +30,14 @@ test('the doors are where the wall shader draws them', () => {
 test('door steps and awnings stay off the road', () => {
   const { points } = race; for (const [s, x, , z, nx, nz] of fronts.doors) { let best = Infinity, p = points[0]; for (const it of points) { const d = Math.hypot(it[0] - x - nx * .9, it[1] - z - nz * .9); if (d < best) { best = d; p = it; } } assert.ok(best > Math.min(p[4], p[5]) + .3, `the door at metre ${s}`); }
 });
+const HILL = new Set(['shrub', 'parapet']);
+test('the bare slope on Bay Street has shrubs, and a fence without gaps on its wall', () => {
+  const rows = read('./plaza.json'), shrubs = rows.filter((r) => r[0] === 'shrub'), fence = rows.filter((r) => r[0] === 'parapet'); assert.ok(shrubs.length > 50 && fence.length > 20);
+  for (const [i, r] of shrubs.entries()) for (const q of shrubs.slice(i + 1)) assert.ok(Math.hypot(q[1] - r[1], q[3] - r[3]) > 1.2);
+  for (let i = 1; i < fence.length; i++) { const [a, b] = [fence[i - 1], fence[i]]; assert.ok(Math.hypot(b[1] - a[1], b[3] - a[3]) < 2.4, `a gap in the fence at metre ${b[6]}`); assert.ok(Math.abs(b[2] - a[2]) < .7); }
+});
 test('the plaza: known things, clear of the road, of people, of palms and of each other', () => {
-  const rows = read('./plaza.json'), people = read('./people.json').rows, { points } = race; assert.ok(rows.length > 100 && new Set(rows.map((r) => r[0])).size === 6); assert.equal(rows.filter((r) => r[0] === 'bollard').length, 16);
+  const rows = read('./plaza.json').filter((r) => !HILL.has(r[0])), people = read('./people.json').rows, { points } = race; assert.ok(rows.length > 100 && new Set(rows.map((r) => r[0])).size === 6); assert.equal(rows.filter((r) => r[0] === 'bollard').length, 16);
   const [pack, boundary, street] = FILES.map((name, i) => { const b = readFileSync(new URL('../data/' + name, import.meta.url)); return i ? JSON.parse(b) : new Uint8Array(b); }), data = readPhoneRace({ pack, boundary, street, race }), palms = palmPlaces(race, crossings(race, data.curbs.segments, data.world.props));
   for (const [i, [kind, x, , z, , , s]] of rows.entries()) {
     assert.ok(SHAPES[kind], kind); assert.ok(fromPeople(people, x, z) > Math.max(SIZE[kind][0], SIZE[kind][1]) + .4, `${kind} at metre ${s}: somebody walks there`);

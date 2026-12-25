@@ -245,6 +245,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     if(camera){camera.updateMatrixWorld();pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);}
     const list=[];
     const people=state.people,pas=state.passenger;
+    const reachOf=(o)=>o.w.robot?o.d*.4:o.d; // (a robot that sprints needs a body that can run: it goes before others who stand nearer)
     const consider=(w)=>{
       const dx=w.x-cx,dz=w.z-cz,d=Math.hypot(dx,dz);if(d>FAR_M)return;
       if(d<warmRange)warmBody(w);
@@ -267,7 +268,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       lastLookSweep=time;
     }
     if(pas?.visible)consider(pas);
-    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||a.d-b.d||a.w.id-b.w.id);
+    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||reachOf(a)-reachOf(b)||a.w.id-b.w.id);
     lastPeople=list;
     humans.begin(dt,nearCap);runners.begin(dt,nearCap);shadows.begin();bags.begin();
     nearNow.clear();
@@ -288,8 +289,8 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
-        if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
-          nearNow.add(w.id);shadows.add(x,y,z,w.heading,.62,.5);
+        if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,w.robot?.away?-speed:speed,step,pose,item.activity)){
+          nearNow.add(w.id);shadows.add(x,y+(w.sunk??0),z,w.heading,.62,.5);
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
             if(root){
@@ -308,7 +309,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(!mesh)continue;
       const i=mesh===lod0?n0++:n1++;
       o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);
-      if(mesh===lod0)shadows.add(x,y,z,w.heading,.6,.48);
+      if(mesh===lod0)shadows.add(x,y+(w.sunk??0),z,w.heading,.6,.48);
       const moving=speed>.2;
       const clip=moving?walk:w.chat?talk:idle;
       const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
