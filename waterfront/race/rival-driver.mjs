@@ -121,6 +121,34 @@ export function pastStanding(near, cars, lane, half) {
   return fits[0] ?? lane;
 }
 
+/**
+ * Rolling to his place past the line (`park`) where cars stand: he keeps `gap` m behind one in his way, goes round it at `crawl` m/s
+ * with `side` m between their middles, and looks `ahead` m for the free side. Standing for `wait` s he backs up, `back` m at most for
+ * `most` s, while `behind` m are free there. (Nose to tail behind the player's car the first one had no room to turn out: ten cars
+ * stood back to the line, and the last ones in could not cross it, 2026-12-25.)
+ */
+const ROLL = Object.freeze({ gap: 6.5, crawl: 3.5, side: 2.35, ahead: 32, far: 80, near: 1, wait: .8, back: 4.5, most: 2.6, behind: 1 });
+/** The offset nearest to his own that is clear of every standing car on the way to his place, or the one that is clear the furthest. */
+export function rollLane(near, cars, park, half) {
+  const own = pastStanding(near, cars, clamp(park.lane, -half, half), half);
+  const still = cars.filter((q) => q.speed < 3 && q.s > near.s - 2 && q.s < Math.min(near.s + ROLL.ahead, park.s + 3));
+  const free = (l) => Math.min(Infinity, ...still.filter((q) => Math.abs(q.d - l) < ROLL.side).map((q) => q.s));
+  if (free(own) === Infinity) return own;
+  const lanes = [-half, half, 0, ...still.flatMap((q) => [q.d - ROLL.side - .05, q.d + ROLL.side + .05])].filter((l) => Math.abs(l) <= half);
+  return lanes.reduce((best, l) => (free(l) > free(best) || (free(l) === free(best) && Math.abs(l - near.d) < Math.abs(best - near.d)) ? l : best));
+}
+/** The speed at which he stops `gap` m short of a car in his way, and turns out round it toward `lane` at a crawl. */
+export function rollCap(near, cars, lane) {
+  let cap = Infinity;
+  for (const q of cars) {
+    const ds = q.s - near.s, gap = ds - 2 * CAR.halfLength, bv = Math.max(0, q.speed ?? 0);
+    if (!(ds > 0 && ds < ROLL.far && Math.abs(q.d - near.d) < ROLL.side - .1)) continue;
+    const stop = Math.sqrt(bv * bv + 2 * DAX_DRIVE.stopBrake * Math.max(0, gap - ROLL.gap));
+    cap = Math.min(cap, Math.abs(q.d - lane) >= ROLL.side && gap > ROLL.near ? Math.max(ROLL.crawl, stop) : stop);
+  }
+  return cap;
+}
+
 /** Going round a car: from this closing speed (m/s) he checks that he has `spare` times the time he needs to move across. */
 const ROUND = Object.freeze({ closing: 8, spare: 1.4 });
 /**
@@ -813,9 +841,18 @@ export function daxDrive(d0, ctx) {
     // first cars closed the road on the line, and the rest of the field stood before it)
     if (d.park && near.s < d.park.s - 1) {
       const half = Math.max(0, route.street(near.s).width / 2 - DAX_DRIVE.edge), to = Math.min(DAX_DRIVE.rollOn, Math.sqrt(3 * (d.park.s - near.s)));
-      const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * .6, cruise: to, lane: pastStanding(near, ctx.cars, clamp(d.park.lane, -half, half), half), drift: false, boost: false });
-      const caps = speedCaps(d, near, ctx, null, v);
-      if (caps.hold || v > caps.cap) return { input: stop, tune, dax: d, events };
+      const cars = carsOf(ctx), lane = rollLane(near, cars, d.park, half);
+      const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral * .6, cruise: to, lane, drift: false, boost: false, lookMin: v < 8 ? DAX_DRIVE.path.lookClose : undefined });
+      const people = speedCaps(d, near, { ...ctx, cars: [], player: null }, null, v), cap = Math.min(people.cap, rollCap(near, cars, lane));
+      const room = !cars.some((q) => q.s < near.s && near.s - q.s < 2 * CAR.halfLength + ROLL.behind && Math.abs(q.d - near.d) < 2 * CAR.halfWidth + .1);
+      d.waits = moving < .4 ? (d.waits ?? 0) + dt : 0;
+      if (d.waits > ROLL.wait && room && !people.hold) d.rollBack = { s: near.s, t: 0 };
+      if (d.rollBack) {
+        d.rollBack = { ...d.rollBack, t: d.rollBack.t + dt };
+        if (!room || people.hold || d.rollBack.t > ROLL.most || d.rollBack.s - near.s > ROLL.back) d.rollBack = null;
+        else return { input: { ...stop, brake: 0, throttle: c.speed > -DAX_DRIVE.path.backSpeed ? -.45 : 0 }, tune, dax: d, events };
+      }
+      if (people.hold || v > cap) return { input: stop, tune, dax: d, events };
       return { input: { ...a, drift: false, boost: false }, tune, dax: d, events };
     }
     const a = raceAutopilot(route, c, near, { lateral: DAX_DRIVE.lateral, cruise: 0, lane: d.lane || ctx.targetOffset(near.s), drift: false, boost: false });
