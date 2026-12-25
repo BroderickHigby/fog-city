@@ -42,6 +42,9 @@ export function trackBed(roads, muni, ground) {
 
 // Jefferson Street ends at Aquatic Park, whose promenade and its ramp are built to the surveyed ground: x, z, radius.
 const SHORE_END = [-2476.6, -1327.1, 16];
+// Where a street ends at the foot (or the head) of steep stairs, the hill begins before the last house: the Filbert Steps, Vallejo and Baker Streets. A
+// street cut level into it would leave a wall in front of the first step.
+const STAIR_ENDS = [[-854.2, -733.9, 12], [-1684.8, -286, 12], [-4516.8, 199, 12]];
 
 /** The streets that a race runs over. */
 export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flatMap(c => {
@@ -89,7 +92,7 @@ export function keeps(world, roads) {
     return Math.hypot(ax + dx * t - x, az + dz * t - z) < ASIDE;
   }));
   return (id, x, z, dx, dz) => {
-    if (Math.hypot(x - SHORE_END[0], z - SHORE_END[1]) < SHORE_END[2]) return GROUND;
+    if ([SHORE_END, ...STAIR_ENDS].some(p => Math.hypot(x - p[0], z - p[1]) < p[2])) return GROUND;
     if (id === EDGE_WEST || id === EDGE_EAST || TELEGRAPH.has(id)) return GROUND;
     for (const [a, b] of [[0, 0], [NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR]]) if (authored(x + a, z + b)) return GROUND;
     if (harbor.some(p => Math.hypot(p[0] - x, p[1] - z) < HARBOR)) return GROUND;
