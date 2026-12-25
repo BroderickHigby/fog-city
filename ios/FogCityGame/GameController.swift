@@ -3,8 +3,8 @@ import WebKit
 
 /// Hosts the game page. The page is the same one the website serves: it already has touch sticks,
 /// a portrait and a landscape layout and safe-area padding. This controller adds what only an app
-/// can do: the whole screen, no accidental page gestures, a restart on a lighter picture when the
-/// device runs out of memory, and a display that stays awake during a controller drive.
+/// can do: the whole screen, no accidental page gestures, one plain screen with "Try Again" when the
+/// device runs out of memory, and a display that stays awake during a drive.
 @MainActor
 final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate,
   WKScriptMessageHandler
@@ -13,7 +13,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   /// 7 GiB puts iPhones and iPads sold with 6 GB or less on the lighter picture.
   static func startsLight(memory: UInt64) -> Bool { memory < 7 << 30 }
 
+  /// The launch record, and the one of the launch before it: for a look from a connected Mac.
   private static let eventsKey = "fogCityLaunchEvents"
+  private static let previousKey = "fogCityPreviousLaunch"
   private static let lightKey = "fogCityLightPicture"
 
   /// `--smoke-test`: the automated check (GameCheck.swift).
@@ -27,11 +29,11 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   private var lightPicture = false
   private var canOpenGame = false
   private var recovery: UIView?
+  private var opening: UIView?
   private var check: GameCheck?
   private var shots: StoreShotRunner?
   private var events: [String] = []
   private var pageErrors: [String] = []
-  private var previousLaunch = ""
   private var revision = "live website"
   private var stops = 0
   /// A stop of the WebKit process before this time happened while the app was in the background.
@@ -39,8 +41,20 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
   /// The game stopped while the app was away: open it again when the player is back.
   private var reloadWhenActive = false
   private var lastPadInput = 0.0
+  /// `--game-query "firstVertex=0&raceCars=8"`: more options of the game page, for a measurement that a Mac starts on
+  /// a connected iPhone or iPad (`devicectl device process launch`). A player cannot pass arguments.
+  private let testOptions: [URLQueryItem] = {
+    let arguments = CommandLine.arguments
+    guard let at = arguments.firstIndex(of: "--game-query"), at + 1 < arguments.count else { return [] }
+    return URLComponents(string: "?" + arguments[at + 1])?.queryItems ?? []
+  }()
   private var activityTimer: Timer?
+  /// The lines of the small phone game about itself, one a second (PageBridge.trace): Documents/trace.jsonl, and
+  /// trace-before.jsonl from the launch before. For a look from a connected Mac. Nothing leaves the device.
+  private var traceFile: FileHandle?
   private let clock = ISO8601DateFormatter()
+  /// A knock in the hand for a hit, a boost and the start (PageBridge.buzz). An iPad has no motor for it: nothing happens.
+  private lazy var knock = UIImpactFeedbackGenerator(style: .medium)
 
   override var prefersStatusBarHidden: Bool { true }
   /// Keep both landscape directions on iPhone and for store screenshots. iPad can multitask.
@@ -61,18 +75,44 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       + (info["CFBundleVersion"] as? String ?? "?") + ")"
   }
 
+  // The loading picture: the game, full screen, with no words. It is the launch screen's own view
+  // (Opening.storyboard), under the clear web view, because WebKit can take several seconds to
+  // produce its very first frame. It goes when the page has drawn its copy of the picture
+  // (PageBridge.painted): some seconds before or after didFinish.
+  private func showOpening() {
+    guard opening == nil,
+      let picture = UIStoryboard(name: "Opening", bundle: nil).instantiateInitialViewController()?.view
+    else { return }
+    picture.frame = view.bounds
+    picture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    picture.isUserInteractionEnabled = false
+    view.insertSubview(picture, at: 0)
+    opening = picture
+  }
+
+  private func finishOpening() {
+    opening?.removeFromSuperview()
+    opening = nil
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
-    // The color of the launch screen and of the page's own theme (#172326): no flash between them.
+    // The color behind the launch screen's picture (Opening.storyboard has the same).
     let backdrop = UIColor(named: "LaunchBackground") ?? .black
     view.backgroundColor = backdrop
-    if !qa { previousLaunch = UserDefaults.standard.string(forKey: Self.eventsKey) ?? "" }
+    showOpening()
+    if !qa, let last = UserDefaults.standard.string(forKey: Self.eventsKey) {
+      UserDefaults.standard.set(last, forKey: Self.previousKey)
+    }
     lightPicture = chooseLightPicture()
+    if !qa { openTrace() }
 
     let settings = WKWebViewConfiguration()
     settings.websiteDataStore = qa ? .nonPersistent() : .default()
     settings.allowsInlineMediaPlayback = true
-    settings.mediaTypesRequiringUserActionForPlayback = .all
+    // (The page wakes its sound engine behind the loading picture. With the first tap it would hold the game for up to a third
+    // of a second. Nothing is heard before the first race.)
+    settings.mediaTypesRequiringUserActionForPlayback = []
     // (An automated run in a simulator with no window: WebKit can stop handing the page its frames.
     // The frame keeper hands them over after 1.5 s without one, and the receipts count both kinds.)
     if qa { settings.preferences.inactiveSchedulingPolicy = .none }
@@ -108,9 +148,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     web.allowsBackForwardNavigationGestures = false
     web.allowsLinkPreview = false
     web.isOpaque = false
-    web.backgroundColor = backdrop
-    web.underPageBackgroundColor = backdrop
-    web.scrollView.backgroundColor = backdrop
+    web.backgroundColor = .clear
+    web.underPageBackgroundColor = .clear
+    web.scrollView.backgroundColor = .clear
     // The page pads itself for the notch and the home indicator (viewport-fit=cover).
     web.scrollView.contentInsetAdjustmentBehavior = .never
     web.scrollView.bounces = false
@@ -130,31 +170,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       self, selector: #selector(enteredBackground),
       name: UIApplication.didEnterBackgroundNotification, object: nil)
 
-    if bundled {
-      // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
-      // An automated run (the check, the App Store screenshots) reaches no server at all.
-      let (ruleName, ruleList) =
-        qa
-        ? ("FogCityOfflineNetwork", offlineContentRules)
-        : ("FogCityGameNetwork", onlineContentRules)
-      WKContentRuleListStore.default().compileContentRuleList(
-        forIdentifier: ruleName, encodedContentRuleList: ruleList
-      ) { [weak self] rules, _ in
-        guard let self else { return }
-        guard let rules else {
-          self.showRecovery(
-            "The bundled game could not start its network rules. Close Fog City and open it again.",
-            retry: false)
-          return
-        }
-        self.web.configuration.userContentController.add(rules)
-        self.canOpenGame = true
-        self.openGame()
-      }
-    } else {
-      canOpenGame = true
-      openGame()
-    }
+    start()
 
     if smoke {
       let runner = GameCheck(web: web) { [weak self] in
@@ -170,6 +186,33 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
         MainActor.assumeIsolated { self?.checkActivity() }
       }
+    }
+  }
+
+  /// Open the game. The bundled game first gets its network rules.
+  private func start() {
+    guard bundled, !canOpenGame else {
+      canOpenGame = true
+      openGame()
+      return
+    }
+    // The bundled game reaches only the two Fog City game servers (multiplayer and leaderboard).
+    // An automated run (the check, the App Store screenshots) reaches no server at all.
+    let (ruleName, ruleList) =
+      qa
+      ? ("FogCityOfflineNetwork", offlineContentRules)
+      : ("FogCityGameNetwork", onlineContentRules)
+    WKContentRuleListStore.default().compileContentRuleList(
+      forIdentifier: ruleName, encodedContentRuleList: ruleList
+    ) { [weak self] rules, _ in
+      guard let self else { return }
+      guard let rules else {
+        self.showRecovery("The bundled game could not start its network rules")
+        return
+      }
+      self.web.configuration.userContentController.add(rules)
+      self.canOpenGame = true
+      self.openGame()
     }
   }
 
@@ -198,6 +241,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     guard canOpenGame else { return }
     recovery?.removeFromSuperview()
     recovery = nil
+    showOpening()
     if storeShots {
       // The screenshot run opens each scene itself, then ends the app as the check does.
       guard shots == nil,
@@ -212,7 +256,9 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       return
     }
     record("Opening " + (bundled ? "bundled game" : "online game"))
-    web.load(URLRequest(url: gameAddress(bundled: bundled, lightPicture: lightPicture, qa: smoke)))
+    let address = gameAddress(bundled: bundled, lightPicture: lightPicture, qa: smoke)
+    web.load(
+      URLRequest(url: testOptions.isEmpty ? address : address.appending(queryItems: testOptions)))
   }
 
   // MARK: The launch record
@@ -223,26 +269,43 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     if !qa { UserDefaults.standard.set(events.joined(separator: "\n"), forKey: Self.eventsKey) }
   }
 
-  /// Uncaught errors of the game page (PageBridge). The first few go into the launch record, once each.
+  private func openTrace() {
+    let files = FileManager.default
+    guard let folder = files.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+    let now = folder.appendingPathComponent("trace.jsonl")
+    let before = folder.appendingPathComponent("trace-before.jsonl")
+    if files.fileExists(atPath: now.path) {
+      try? files.removeItem(at: before)
+      try? files.moveItem(at: now, to: before)
+    }
+    files.createFile(atPath: now.path, contents: nil)
+    traceFile = try? FileHandle(forWritingTo: now)
+  }
+
+  /// Messages of the game page (PageBridge): its first picture is on the screen, or an uncaught error.
+  /// The first few errors go into the launch record, once each.
   func userContentController(
     _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
   ) {
-    guard message.webView === web, message.frameInfo.isMainFrame,
-      let line = PageBridge.line(from: message.body), pageErrors.count < 8,
+    guard message.webView === web, message.frameInfo.isMainFrame else { return }
+    if PageBridge.painted(message.body) {
+      finishOpening()
+      return
+    }
+    if let line = PageBridge.trace(from: message.body) {
+      traceFile?.write(Data((clock.string(from: Date()) + " " + line + "\n").utf8))
+      return
+    }
+    if let strength = PageBridge.buzz(from: message.body) {
+      knock.impactOccurred(intensity: strength)
+      return
+    }
+    guard let line = PageBridge.line(from: message.body), pageErrors.count < 8,
       !pageErrors.contains(line)
     else { return }
     pageErrors.append(line)
     record(line)
     check?.note(line)
-  }
-
-  private func copyDiagnostics() {
-    let lines = [
-      "Fog City for iPhone and iPad " + appVersion + " · game " + revision, "Current launch",
-      events.joined(separator: "\n"), "Previous launch",
-      previousLaunch.isEmpty ? "No previous record" : previousLaunch,
-    ]
-    UIPasteboard.general.string = lines.joined(separator: "\n")
   }
 
   // MARK: Active, away, awake
@@ -414,11 +477,7 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
     let detail = error as NSError
     guard !(detail.domain == NSURLErrorDomain && detail.code == NSURLErrorCancelled) else { return }
     record("Navigation failed: \(detail.domain) \(detail.code)")
-    let source =
-      bundled
-      ? "The bundled game could not open."
-      : "Fog City could not reach fogcity.fun. Check the internet connection."
-    showRecovery("\(source) \(detail.localizedDescription) (\(detail.domain) \(detail.code))")
+    showRecovery(bundled ? "The bundled game did not open" : "fogcity.fun did not open")
   }
 
   // MARK: When WebKit stops
@@ -435,58 +494,40 @@ final class GameController: UIViewController, WKNavigationDelegate, WKUIDelegate
       if UIApplication.shared.applicationState == .active { openGame() } else { reloadWhenActive = true }
       return
     }
+    // One sentence and one button, at once: a game that starts again by itself and stops again looks broken.
     stops += 1
     record("WebKit content process terminated")
-    if stops == 1, !qa {
-      // Most often the device had no memory left for the city. Start again once, on the lighter picture,
-      // and keep that choice for this build of the app.
-      if !lightPicture {
-        lightPicture = true
-        UserDefaults.standard.set(appVersion, forKey: Self.lightKey)
-        record("Changed to the lighter picture")
-      }
-      openGame()
-    } else {
-      showRecovery(
-        "The game stopped. The device may be short of memory. Close other apps, then try again.")
+    if !lightPicture, !qa {
+      // Most often the device had no memory left. "Try Again" uses the lighter picture, and so does this build from now on.
+      lightPicture = true
+      UserDefaults.standard.set(appVersion, forKey: Self.lightKey)
+      record("Changed to the lighter picture")
     }
+    showRecovery("The game stopped (\(stops))")
   }
 
-  private func showRecovery(_ message: String, retry: Bool = true) {
+  /// One sentence and one button. The reason goes into the launch record only.
+  private func showRecovery(_ reason: String) {
     guard recovery == nil else { return }
+    record("Could not load: " + reason)
+    finishOpening()
     let pane = UIView(frame: view.bounds)
     pane.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     pane.backgroundColor = UIColor(named: "LaunchBackground") ?? .black
-    let title = UILabel()
-    title.text = "Fog City couldn’t load"
-    title.font = .preferredFont(forTextStyle: .title2)
-    title.textColor = .white
-    title.textAlignment = .center
-    title.numberOfLines = 0
-    let detail = UILabel()
-    detail.text = message
-    detail.font = .preferredFont(forTextStyle: .body)
-    detail.textColor = UIColor(white: 0.85, alpha: 1)
-    detail.textAlignment = .center
-    detail.numberOfLines = 0
-    var rows: [UIView] = [title, detail]
-    if retry {
-      let again = UIButton(
-        configuration: .filled(),
-        primaryAction: UIAction(title: "Try Again") { [weak self] _ in self?.openGame() })
-      again.accessibilityIdentifier = "try-again"
-      rows.append(again)
-    }
-    rows.append(
-      UIButton(
-        configuration: .plain(),
-        primaryAction: UIAction(title: "Copy Diagnostics") { [weak self] _ in
-          self?.copyDiagnostics()
-        }))
-    let stack = UIStackView(arrangedSubviews: rows)
+    let line = UILabel()
+    line.text = "It looks like the game couldn’t load."
+    line.font = .preferredFont(forTextStyle: .title2)
+    line.textColor = .white
+    line.textAlignment = .center
+    line.numberOfLines = 0
+    let again = UIButton(
+      configuration: .filled(),
+      primaryAction: UIAction(title: "Try Again") { [weak self] _ in self?.start() })
+    again.accessibilityIdentifier = "try-again"
+    let stack = UIStackView(arrangedSubviews: [line, again])
     stack.axis = .vertical
     stack.alignment = .center
-    stack.spacing = 14
+    stack.spacing = 20
     stack.translatesAutoresizingMaskIntoConstraints = false
     pane.addSubview(stack)
     NSLayoutConstraint.activate([

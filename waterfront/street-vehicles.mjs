@@ -1,7 +1,6 @@
 // Collision shapes use the same body dimensions as the renderer.
 // Curb weights are representative of the five vehicle classes.
 import { EV_BASES } from './fleet-tiers.mjs';
-import { streetId, topOf } from './car-finish/car-number.mjs';
 import { bodyAfter, spinKick, CAR } from '../src/sim/car.ts';
 import specs from '../src/render/vehicle-models.json' with { type: 'json' };
 import sportsFamilies from './sports-families.json' with { type: 'json' };
@@ -14,7 +13,7 @@ const curbMassKg = {
   'cargo-van': 2270,
 };
 const equippedModels = [
-  {id:'surf-wagon', base:'utility-suv', heightM:1.77, mass:2075},
+  {id:'surf-wagon', base:'utility-suv', heightM:2.033, mass:2075},
   {id:'service-van', base:'cargo-van', heightM:2.349, mass:2310},
 ].map(({id,base,heightM,mass})=>{
   const body=specs.find(model=>model.id===base);
@@ -52,7 +51,7 @@ export const sportsVehicles = sportsFamilies.map((model) => withBody({ ...model,
 
 // A cab's lower bumper can pass above a parked or moving roof after a ramp launch.
 export function overlapsVehicleHeight(vehicle, cab) {
-  const roof = vehicle.state.y + topOf(vehicle.model, streetId(vehicle)); // (with the boards of a wagon that carries them)
+  const roof = vehicle.state.y + vehicle.model.dimensions.bodyHeight;
   return !(cab.y > roof + .08 || vehicle.state.y > cab.y + CAR.bodyHeight + .08);
 }
 
@@ -81,7 +80,7 @@ export function vehicleBody(vehicle) {
     // (for a walker standing on it or holding on: waterfront/foot-moves)
     y: c.y ?? 0,
     kind: vehicle.model.sports ? 'sports' : vehicle.model.id,
-    height: topOf(vehicle.model, streetId(vehicle)),
+    height: d.bodyHeight,
   };
 }
 

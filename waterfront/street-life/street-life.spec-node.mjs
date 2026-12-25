@@ -14,8 +14,6 @@ const index = roadIndex(roads);
 const district = districtLookup(json('districts.json'));
 const flat = () => 50;
 
-import { hasBoards } from '../car-finish/car-number.mjs';
-
 test('parking and building fronts reuse the default grid only for the same street graph', () => {
   const block = {edges: roads.edges.slice(0, 16)};
   const cached = sharedRoadIndex(block);
@@ -116,8 +114,8 @@ test('kerb plan: cars keep off hydrants, driveways and corners; trees keep off b
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   const hydrantPts = json('hydrants.json').hydrants.map((h) => [h.x, h.z]);
   const garagePts = [[-3700, 2200, 2.2]];
-  const { cars, trees } = planKerb(box, { roads, rules, degree, ground: flat, hydrants: pointGrid(hydrantPts), garages: pointGrid(garagePts), trees: pointGrid([]), district, buildings: [] });
-  assert.ok(cars.length > 280, String(cars.length));
+  const { cars, trees } = planKerb(box, { roads, rules, degree, ground: flat, hydrants: pointGrid(hydrantPts), garages: pointGrid(garagePts), trees: pointGrid([]), district, buildings: [], packed: true });
+  assert.ok(cars.length > 500, String(cars.length));
   for (const c of cars) {
     assert.ok(c.x >= box[0] && c.x < box[2] && c.z >= box[1] && c.z < box[3]);
     for (const h of hydrantPts) assert.ok(Math.hypot(h[0] - c.x, h[1] - c.z) >= c.half + 2.2 - 1e-6);
@@ -149,7 +147,7 @@ test('no parked car within 6 m of any postcard camera (scripts/qa/waterfront/pos
     const [x, y, z] = v.pose;
     const ground = () => y - 2; // every camera counts as a street camera here (the strictest case)
     const box = [x - 60, z - 60, x + 60, z + 60];
-    const { cars } = planKerb(box, { roads, rules, degree, ground, district, buildings: [] });
+    const { cars } = planKerb(box, { roads, rules, degree, ground, district, buildings: [], packed: true });
     for (const c of cars) {
       const end = Math.max(0, Math.hypot(c.x - x, c.z - z) - c.half);
       assert.ok(end > POSTCARD_CLEAR_M, `${v.id}: car ${c.id} ${end.toFixed(2)} m from the camera`);
@@ -168,7 +166,7 @@ test('no parked car within 6 m of any postcard camera (scripts/qa/waterfront/pos
 
 test('every kerb car names its type and its contact patch piece', () => {
   const kit = buildKit();
-  const { cars } = planKerb([-4000, 2000, -3800, 2200], { roads, rules: new Map(), degree: new Map(), ground: flat, district, buildings: [] });
+  const { cars } = planKerb([-4000, 2000, -3800, 2200], { roads, rules: new Map(), degree: new Map(), ground: flat, district, buildings: [], packed: true });
   assert.ok(cars.length > 20);
   for (const c of cars) { assert.ok(kit[c.patch], c.patch); assert.ok(CAR_TYPES.some((t) => t.id === c.type)); assert.ok(kit[c.patch].triangles <= 2); }
 });
@@ -383,7 +381,7 @@ test('a tile planned as the game plans it (its own footprints and its neighbours
       buildings.push(...footprintsNear(box, tile?.buildings, dx || dz ? 8 : Infinity));
     }
     assert.ok(buildings.length > 300, String(buildings.length));
-    const { cars } = planKerb(box, { roads, rules, degree, ground: flat, district, buildings, cameras: [] });
+    const { cars } = planKerb(box, { roads, rules, degree, ground: flat, district, buildings, cameras: [], packed: true });
     assert.ok(cars.length > 150, String(cars.length));
     for (const c of cars) {
       const fx = Math.sin(c.angle), fz = Math.cos(c.angle);
@@ -443,7 +441,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
   const camera = { position: new T.Vector3(-3750, 90, 2250) };
   life.update(camera);
   const cars = life.standingCars([-4000, 2000, -3500, 2500]).filter(c => c.slot);
-  const wagon = cars.find(c => c.type === 'wagon' && !hasBoards(c.id));
+  const wagon = cars.find(c => c.type === 'wagon');
   camera.position.set(wagon.x, 4, wagon.z);
   life.update(camera);
   const nearby = p => life.nearby(p, { onFoot: true });
@@ -464,7 +462,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
 
   // Longer parking slots must not stretch the vertical axis of the detailed mesh.
   for (const t of CAR_TYPES) {
-    const c = cars.find(c => c.type === t.id && !hasBoards(c.id));
+    const c = cars.find(c => c.type === t.id);
     camera.position.set(c.x, 4, c.z);
     life.update(camera);
     await Promise.resolve();
@@ -473,7 +471,6 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
     const bounds = new T.Box3(), matrix = new T.Matrix4();
     for (const mesh of rec.meshes) {
       mesh.getMatrixAt(i, matrix);
-      if (!matrix.elements[0] && !matrix.elements[2]) { assert.ok(mesh.userData.board); continue; } // (a wagon with no boards)
       bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(matrix));
     }
     const { body } = kerbCar(c);

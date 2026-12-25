@@ -195,7 +195,6 @@ export function distanceBodies(doc) {
   const faces = [];
   for (const node of doc.getRoot().listNodes()) for (const prim of node.getMesh()?.listPrimitives() ?? []) {
     if (/^lamp_cover$/.test(prim.getMaterial()?.getName() ?? '')) continue;
-    if (node.getName() === 'surf-wagon roof equipment') continue; // (nine wagons in ten have none: car-finish/plates.js)
     const c = corners(node, prim);
     for (let i = 0; i < c.length; i += 3) faces.push(c.slice(i, i + 3));
   }

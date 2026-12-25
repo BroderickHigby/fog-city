@@ -92,9 +92,8 @@ const SCUFF_COLOUR = /* glsl */ `
   }
   if (fcScuffAt > 0.0) {
     float run = fcCar.z + fcCar.x;
-    float lines = fcNoise(vec2(run * 2.2, fcCar.y * 95.0)) * 0.6 + fcNoise(vec2(run * 6.0, fcCar.y * 230.0)) * 0.4;
-    // (long thin bands along the car: cells of 20 by 12 cm showed as soft grey squares between the scratches)
-    float patchy = fcNoise(vec2(run * 1.6, fcCar.y * 38.0) + 7.0) * 0.6 + fcNoise(vec2(run * 4.0, fcCar.y * 130.0) + 3.0) * 0.4;
+    float lines = fcNoise(vec2(run * 3.0, fcCar.y * 95.0)) * 0.65 + fcNoise(vec2(run * 9.0, fcCar.y * 210.0)) * 0.35;
+    float patchy = fcNoise(vec2(run * 5.0, fcCar.y * 8.0) + 7.0);
     float cut = 1.0 - smoothstep(0.46, 0.7, lines + (1.0 - fcScuffAt) * 0.34);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62 + 0.03, fcScuffAt * (0.35 + 0.5 * patchy));
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.4, 0.39, 0.37), vec3(0.13), smoothstep(0.42, 0.68, patchy)), cut * fcScuffAt * 0.85);
@@ -132,6 +131,6 @@ export function streetShine(material, scuffs = null, look = null) {
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.85 * fcScuffAt;\n#endif');
     }
   };
-  material.customProgramCacheKey = () => oldKey + '|street-shine-4' + (scuffs ? '-scuffs' : '');
+  material.customProgramCacheKey = () => oldKey + '|street-shine-3' + (scuffs ? '-scuffs' : '');
   return material;
 }

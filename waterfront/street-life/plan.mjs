@@ -421,6 +421,7 @@ export function kerbSides(e, rules) {
  * ctx: { roads, rules (Map 'edge/side' -> Set of kinds), degree (Map node -> edges), ground,
  * hydrants, noPark, garages, trees (pointGrids), occupied(x, z), district(x, z), buildings: [{pts, box}],
  * water(x, z), skipTrees(x, z), looks(x, z, reach) (the looks of the mapped cars there, a Set),
+ * level (0 to 1: the part of the rows that stands; the game passes parkedLevel(), none today),
  * packed (tests: the full rows of before parked-share.mjs, the hardest case for stops and for the rules below) }. `buildings` are the footprints the city draws (box: [x0, x1, z0, z1]):
  * every one that reaches the planned box, the neighbouring tiles' too. `water` is the ground's water mask.
  */
@@ -636,7 +637,7 @@ export function lineDistance(pts, x, z) {
 }
 
 export function planKerb(box, ctx) {
-  const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [];
+  const [bx0, bz0, bx1, bz1] = box, cars = [], trees = [], level = ctx.level ?? 1;
   const inBox = (x, z) => x >= bx0 && x < bx1 && z >= bz0 && z < bz1;
   const nodes = ctx.nodes ?? new Map();
   const index = sharedRoadIndex(ctx.roads), junctions = junctionNodes(ctx.roads);
@@ -664,14 +665,14 @@ export function planKerb(box, ctx) {
       return null;
     };
     const taper = narrowingEnds(ctx.roads).get(e.id), bends = sharpBends(pts);
-    for (const { side, fill } of kerbSides(e, ctx.rules)) {
+    for (const { side, fill } of level > 0 ? kerbSides(e, ctx.rules) : []) {
       if (side === 'L' && medianEdges(ctx.roads).has(e.id)) continue;
       // (nor beside the median where the two halves of the boulevard come together and that list ends)
       if (side === 'L' && e.oneway && !ctx.packed && OPEN_STREETS.has(e.name)) continue;
       const dir = side === 'R' ? 1 : -1, seed = String(e.id) + side;
       const open = !ctx.packed && OPEN_STREETS.has(e.name);
       // (some stretches of four places are fuller and some nearly empty: a real row has gaps, not a pattern)
-      const share = (slot) => ctx.packed ? fill : open ? OPEN_SHARE : fill * CURB_SHARE * (0.4 + 1.2 * rand(seed + '|' + (slot >> 2), 7));
+      const share = (slot) => ctx.packed ? fill : open ? OPEN_SHARE * level : level * fill * CURB_SHARE * (0.4 + 1.2 * rand(seed + '|' + (slot >> 2), 7));
       let s = startGap + rand(seed, 1) * 3, slot = 0, vanSlot = -VAN_EVERY, last = null, before = null;
       while (s < total - endGap) {
         const key = seed + ':' + slot++;

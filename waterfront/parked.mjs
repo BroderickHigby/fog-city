@@ -18,7 +18,7 @@ import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
 import { propsNear } from '../src/sim/props.ts';
 import { parkedModel } from './sports-cars.mjs';
 import { carFree } from './car-free.mjs';
-import { carLook, CURB_SHARE, OPEN_APART_M, OPEN_STREETS } from './parked-share.mjs';
+import { carLook, keepsParked, CURB_SHARE, OPEN_APART_M, OPEN_STREETS } from './parked-share.mjs';
 import { keepOutLookup } from './street-life/keep-out.mjs';
 import { sharedRoadIndex, insideAnotherRoad, bothKerbsReserved } from './street-life/plan.mjs';
 
@@ -28,7 +28,8 @@ function hash(text) {
   for (const c of text) value = Math.imul(value ^ c.charCodeAt(0), 16777619);
   return value >>> 0;
 }
-export function createParked(world, roads, route, parking) {
+/** `level` (0 to 1): the part of the planned cars that stands; the game passes parkedLevel() (parked-share.mjs), none today. */
+export function createParked(world, roads, route, parking, level = 1) {
   const permissions = new Map(),
     cars = [];
   for (const rule of parking.rules) {
@@ -54,7 +55,7 @@ export function createParked(world, roads, route, parking) {
   const avenues = new Set(['Geary Blvd', 'Fulton St', 'Park Presidio Blvd', 'Clement St', 'Arguello Blvd', 'Castro St']);
   // (no car where the kerb offset lands in another road's lanes: a junction's mouth, a slip road; street-life/plan.mjs)
   const lanes = sharedRoadIndex(roads);
-  for (let ei = 0; ei < roads.edges.length; ei++) {
+  for (let ei = 0; level > 0 && ei < roads.edges.length; ei++) {
     const edge = roads.edges[ei];
     if (
       edge.widthM < 9.5 || bothKerbsReserved(edge) || carFree(edge) ||
@@ -108,7 +109,7 @@ export function createParked(world, roads, route, parking) {
               (o) => Math.hypot(o.x - c.x, o.z - c.z) < c.r + o.r + 0.1,
             ),
         );
-        if (!blocked) { cars.push(v); last = carLook(model.id); lastS = s; }
+        if (!blocked) { if (keepsParked(id, level)) cars.push(v); last = carLook(model.id); lastS = s; }
       }
     }
   }

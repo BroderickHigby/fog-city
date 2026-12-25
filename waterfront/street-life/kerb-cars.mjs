@@ -23,7 +23,6 @@ import { boxContact } from '../../src/sim/vehicle-contacts.ts';
 import { circleInBoxes } from '../../src/sim/collide.ts';
 import { SIM_VERSION } from '../../src/sim/contract.ts';
 import { propsNear } from '../../src/sim/props.ts';
-import { topOf } from '../car-finish/car-number.mjs';
 import { fleetDrawLift } from '../vehicle-ground.mjs';
 import { streetVehicles, kickRock, stepRock, keepClearOf } from '../street-vehicles.mjs';
 
@@ -57,7 +56,7 @@ export function kerbCar(c) {
       key, id: key, planId: c.id, x: NaN, y: 0, z: 0, heading: 0, speed: 0, modelId, model, color: c.color,
       // (the shape main.js reads a parked car by: bodyDistance, the door ring)
       state: { x: 0, y: 0, z: 0, heading: 0 },
-      body: { key, x: 0, z: 0, y: 0, kind: modelId, height: topOf(model, c.id), box: { heading: 0, hl: c.half, hw: d.halfWidth } },
+      body: { key, x: 0, z: 0, y: 0, kind: modelId, height: d.bodyHeight, box: { heading: 0, hl: c.half, hw: d.halfWidth } },
       angle: NaN,
     };
   }

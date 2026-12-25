@@ -4,6 +4,26 @@
 // player can shove from the start (parked.mjs) and the rest of the city's rows (street-life/plan.mjs). A place is empty
 // or taken when the row is planned, so no car comes or goes in view.
 
+/**
+ * How many parked cars the city has, for every source of them: 0 none, 1 the thinned rows and lots described below.
+ * Owner, 2026-12-25: "And getting rid of all the cars that are parked." To bring some back, raise this one number;
+ * ?parked=1 (or .5) does the same for one page. The player's own cars, and one the player took and left, are not counted here.
+ */
+export const PARKED_LEVEL = 0;
+export function parkedLevel(search = globalThis.location?.search ?? '') {
+  const asked = new URLSearchParams(search).get('parked');
+  return asked === null || asked === '' || !Number.isFinite(Number(asked)) ? PARKED_LEVEL : Math.min(1, Math.max(0, Number(asked)));
+}
+/** Does the car with this id (any stable text) stand at that level? The same cars each time, and a higher level only adds cars. */
+export function keepsParked(id, level = parkedLevel()) {
+  let h = 2166136261;
+  for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 0x5bd1e995);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296 < level;
+}
+/** The cars of a list of records ({ id }) that stand at the level. */
+export const thinParked = (cars, level = parkedLevel()) => cars.filter((v) => keepsParked(v.id, level));
+
 /** The streets of the main drive, Ferry Building to Fort Point, those beside it (the spec holds the list to the route), and the park's roads. */
 export const OPEN_STREETS = new Set(['The Embarcadero', 'Beach St', 'Mason St', 'Bay St', 'Laguna St', 'Marina Blvd', 'Marina Green Dr', 'Old Mason St', 'Crissy Field Ave', 'Long Ave', 'Marine Dr',
   // the roads of Golden Gate Park that stay open to cars (the closed ones: car-free.mjs)

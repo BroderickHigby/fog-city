@@ -1,3 +1,4 @@
+// (The city has no parked cars today, no-parked-cars.spec-node.mjs: these are the rows of ?parked=1, level 1.)
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -141,9 +142,9 @@ test('the main drive: at least 65 feet of free curb after each parked car, mappe
   assert.deepEqual(short, []);
 });
 
-test('the looks of a row agree where two planned tiles meet', () => {
+test('the looks of a row agree where two planned tiles meet', () => { // (full rows: in the game few cars stand that close)
   const [x0, z0, x1, z1] = MISSION, step = 100, tile = (c) => Math.floor((c.z - z0) / step), rows = new Map();
-  for (let z = z0; z < z1; z += step) for (const c of plan([x0, z, x1, z + step])) rows.set(sideOf(c), [...(rows.get(sideOf(c)) ?? []), c]);
+  for (let z = z0; z < z1; z += step) for (const c of plan([x0, z, x1, z + step], { packed: true })) rows.set(sideOf(c), [...(rows.get(sideOf(c)) ?? []), c]);
   let met = 0;
   const same = [];
   for (const row of rows.values()) for (const a of row) for (const b of row) {

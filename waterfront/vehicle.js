@@ -1,5 +1,3 @@
-import { fitPlate } from './car-finish/california-plate.js';
-import { PIPES } from './car-finish/exhaust-fire.js';
 import { placeVehicle } from './vehicle-ground.mjs';
 import { crossingBlend } from './soma-streets/crossing.mjs';
 import { createCabInterior } from './cab-interior.js';
@@ -162,8 +160,6 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   }
   const paints = [];
   // Marks a hit leaves in the paint (car-finish/scuffs.mjs; race/index.js adds them), read by the paint's shader.
-  body.userData.paintColor = () => paints[0]?.color ?? null; // (the flakes a hit knocks off: car-finish/bits-view.js)
-  body.userData.pipes = PIPES[rideId] ?? null; // (where the boost's fire comes out: car-finish/exhaust-fire.js)
   const scuffs = body.userData.scuffs = createScuffs(SCUFFS), scuffed = scuffUniforms();
   // Lamp points come from the model when it carries them (cab.extras.lampPoints, right side, model frame).
   // The old numbers are the fallback, so a cab without them still works. A sports car brings its own.
@@ -175,7 +171,6 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   // Sharp textures at the grazing angles the chase camera sees the sides and deck from.
   const anisotropy = renderer?.capabilities?.getMaxAnisotropy?.() ?? 1;
   const lifted = new Set();
-  let plate = null; // (the sports cars' plate is a mesh of its own: car-finish/california-plate.js)
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
@@ -197,7 +192,6 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       streetShine(material, scuffed, ride?.paint?.street);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
-    if (material.name === 'plate') plate = fitPlate(o, 'FOG CITY', anisotropy);
     // (the lower bumper and the floor were so black that the tires beside them did not show)
     // (only the taxi draws this trim from a picture on a white base: the supercar's black is the color itself)
     if (material.name === 'trim_black') material.color.multiplyScalar(material.map ? 2.4 : 1.4);
@@ -305,7 +299,6 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     setWeather(id, weather = id, { instant = false } = {}) {
       lighting.setWeather(weather === 'night' ? 'night' : id);
       setPoolWeather(weather);
-      plate?.setWeather(weather);
       setShadeWeather(weather);
       targetReflectionStrength = SKY_LEVEL[weather] ?? 1;
       if (instant) setReflectionStrength(targetReflectionStrength);

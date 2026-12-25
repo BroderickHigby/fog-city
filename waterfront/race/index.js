@@ -356,7 +356,6 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     spunNow = []; touchedRival = false; boostFired = null;
   }
-  let fireShown = null; // (test hook)
   function gain(units, source) { car3 = { ...car3, boost: gainBoost(car3.boost, units, source) }; }
 
   function ensureView() {
@@ -971,7 +970,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     scuffs = (rendered && body?.userData.scuffs) || null;
     if (scuffs) { followCar(scuffs, rendered); if (hit && hit.x !== undefined) addScuff(scuffs, hit); }
     setSpeedState(dt, rendered, [pose, ...fieldPoses.map((o) => o.pose)], firing(b));
-    fx.update(dt, { racing: tuneOn, car: rendered ?? viewer, drift: car3.drift, boost: fireShown ?? (firing(b) ? (b.fresh && b.t < BOOST.punchSeconds ? 2 : 1) : 0),
+    fx.update(dt, { racing: tuneOn, car: rendered ?? viewer, drift: car3.drift, boost: firing(b) ? (b.fresh && b.t < BOOST.punchSeconds ? 2 : 1) : 0,
       dax: pose && (view || inTaxi) ? pose : null, daxBoost: !pinned && dax && firing(dax.rc.boost) ? 1 : 0, daxDrift: pinned ? null : dax?.rc.drift ?? null, daxLoose: !pinned && Boolean(dax?.loose),
       others: nearestTo(fieldPoses, viewer).map((o) => ({ key: o.key, pose: o.pose, drift: o.drift, loose: o.loose })),
       burn: trailerBurn && state.phase === 'racing' ? launchBurnAt((state.tick - state.startTick) / HZ, trailerBurn) : 0, burnTop: trailerBurn?.top ?? 14,
@@ -1411,10 +1410,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     setTires(patches) { tires = patches; },
     /** Test hooks (?perf): Dax's base pace, and the game's own route driving for the player. */
     test({ daxPace, autopilot, routeAt, fxOwn, carScreen, carMask, course: pick, fieldHidden, costOff, chase: chaseTest, daxCrash, daxPin: pin, daxGone: gone, field, trafficClear, quiet, stunt, daxSeat, gridHold, gridStart, launchBurn } = {}) {
-      const { fieldKeep, fieldPin: fpin, boostFill, nosFlash, restartOpening, fire, touch } = arguments[0] ?? {};
-      // (fire: 1 a boost's fire, 2 its first punch, whatever the meter holds; null lets go: car-finish/exhaust-fire.js)
-      if (fire !== undefined) { fireShown = fire; return fire; }
-      if (touch) { lastHit = { ...touch, tick: state.tick }; return touch; } // ({ side, speed, x, z } in the car's own frame)
+      const { fieldKeep, fieldPin: fpin, boostFill, nosFlash, restartOpening } = arguments[0] ?? {};
       // (restartOpening: { pays }: the opening race again from its grid)
       if (restartOpening) return this.restartOpening(lastDrawn, restartOpening);
       // (taxi-wins, S36: fieldKeep [keys] keeps only those of the six others; fieldPin (key, tick) => { car, susp?, brake } | null

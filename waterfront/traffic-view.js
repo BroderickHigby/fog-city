@@ -10,7 +10,6 @@ import { parkingShade } from './parked-detail.mjs';
 import { skyShadeOn } from './car-finish/sky-shade.mjs';
 import { warm } from './load-time/warm.js';
 import { pageQuality } from './load-time/quality.js';
-import { dressCar } from './car-finish/plates.js';
 import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
 // Each moving car starts with its shared grid body or distant mesh.
 // After the menu is playable it swaps to the normal three distance tiers.
@@ -67,7 +66,6 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
       }
       o.material = paint.get(o.material);
     });
-    dressCar(root, v.id);
     root.visible = false;
     group.add(root);
     return {
