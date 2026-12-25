@@ -12,7 +12,7 @@ export function createGait(animal, floor) {
   const hip0 = at.get('hips'), len = (a, b) => at.get(a).distanceTo(at.get(b));
   const upper = len('thighL', 'shinL'), lower = len('shinL', 'footL'), shank = len('footL', 'toesL'), sole = at.get('toesL').y;
   const legs = S.map((n, i) => ({ n, side: i ? 1 : -1, hip: at.get('thigh' + n), foot: new T.Vector3(), from: new T.Vector3(), to: new T.Vector3(), up: false, lift: 0, k: 0, yaw: 0, yaw0: 0, down: false }));
-  const g = { phase: 0, bob: 0, neckYaw: 0, neckPitch: 0, jaw: 0.1, roar: 0, tail: [0, 0, 0, 0, 0, 0], lastHeading: 0, turn: 0, fall: 0, breath: 0, reach: 0, y: 0, lean: 0 };
+  const g = { x: 0, z: 0, phase: 0, bob: 0, neckYaw: 0, neckPitch: 0, jaw: 0.1, roar: 0, tail: [0, 0, 0, 0, 0, 0], lastHeading: 0, turn: 0, fall: 0, breath: 0, reach: 0, y: 0, lean: 0 };
   const pole = new T.Vector3(0, 0.15, -1), knee = new T.Vector3(), ankle = new T.Vector3(), hip = new T.Vector3(), local = new T.Vector3(), lean = new T.Quaternion(), body = new T.Quaternion(), inv = new T.Quaternion(), e = new T.Euler();
   let ready = false;
 
@@ -29,6 +29,9 @@ export function createGait(animal, floor) {
    * each foot that comes down. roar (0 to 1), snap (-1 back .. 1 forward): from the caller.
    */
   function frame(dt, s, { look = null, roar = 0, snap = 0, onStep = null } = {}) {
+    // (set down somewhere else: its feet go along)
+    if (ready && Math.hypot(s.x - g.x, s.z - g.z) > 5) ready = false;
+    g.x = s.x; g.z = s.z;
     if (!ready) { for (const l of legs) { spot(s, l, 0, l.foot); l.yaw = s.heading; } g.lastHeading = s.heading; ready = true; }
     const turn = dt > 0 ? wrap(s.heading - g.lastHeading) / dt : 0; g.lastHeading = s.heading;
     g.turn += (turn - g.turn) * (1 - Math.exp(-dt * 5));
@@ -50,7 +53,7 @@ export function createGait(animal, floor) {
       } else {
         if (l.up) { l.foot.y = floor(l.foot.x, l.foot.z); l.lift = 0; onStep?.(l.foot, 0.45 + 0.55 * run); }
         // (standing still: a foot left far from the body steps back under it)
-        if (rate === 0 && Math.hypot(l.foot.x - s.x, l.foot.z - s.z) > 2.6) { spot(s, l, 0, l.to); l.foot.lerp(l.to, 1 - Math.exp(-dt * 4)); l.yaw += wrap(s.heading - l.yaw) * (1 - Math.exp(-dt * 4)); }
+        if (rate === 0 && Math.hypot(l.foot.x - s.x, l.foot.z - s.z) > 2.6) { spot(s, l, 0, l.to); l.foot.lerp(l.to, 1 - Math.exp(-dt * 4)); l.foot.y = floor(l.foot.x, l.foot.z); l.yaw += wrap(s.heading - l.yaw) * (1 - Math.exp(-dt * 4)); }
         l.k = 0;
       }
       l.up = up;

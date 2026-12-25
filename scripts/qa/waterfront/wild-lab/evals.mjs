@@ -7,6 +7,12 @@ import { writeFileSync } from 'node:fs';
 /** Where a player drives past each one: points on the street, and the speed (m/s). */
 const PAST = {
   trex: { v: 14, road: [[-8961, 2899], [-9024, 2909], [-9126, 2932], [-9177, 2948], [-9235, 2968], [-9403, 3035], [-9523, 3083]] },
+  serpent: { v: 14, road: [[-10273, 3496], [-10260, 3581], [-10248, 3707], [-10162, 4540]] },
+  ufo: { v: 14, road: [[-4713, 4601], [-4742, 4775], [-4847, 4950]] },
+  runaway: { v: 15, road: [[-1420, 393], [-1363, 384], [-1217, 361], [-1078, 338], [-944, 318], [-799, 294], [-654, 271], [-448, 238]] },
+  bigfoot: { v: 12, road: [[-7336, -146], [-7392, -65], [-7362, 25], [-7287, 92], [-7230, 168], [-7148, 194], [-7064, 140], [-6969, 126], [-6881, 88]] },
+  whale: { v: 11, road: [[-6826, -1439], [-6871, -1459], [-6913, -1478], [-6990, -1494], [-7078, -1495], [-7148, -1505], [-7202, -1519], [-7244, -1537], [-7259, -1551]] },
+  plane: { v: 14, road: [[-6498, -906], [-6327, -871], [-5977, -821], [-5915, -821], [-5876, -846], [-5832, -883]] },
 };
 export default async function evals({ out, page, tick, shot, log }) {
   const ids = (process.env.WILD ?? Object.keys(PAST).join()).split(','), results = {};
@@ -22,6 +28,8 @@ export default async function evals({ out, page, tick, shot, log }) {
     await page.evaluate(([x, z, a, s]) => window.__waterfront.placeCar(x, z, a, s), [...road[0], h(road[0], road[1]), 0]);
     let waited = 0;
     for (; waited < 120 && !(await probe(id)).p; waited += DT) await tick(DT);
+    log(id, 'came after ' + waited.toFixed(1) + ' s');
+    if (waited >= 120) { r['found within 2 minutes'] = { pass: false }; continue; }
     await page.evaluate(([x, z, a, s]) => window.__waterfront.placeCar(x, z, a, s), [...road[0], h(road[0], road[1]), v]);
     let seen = 0, first = null, t = 0, next = 1, walls = 0, worst = 0, sunk = 0, keys = new Set(), modes = [], pics = 0;
     const hold = async (k, on) => { if (on === keys.has(k)) return; if (on) { keys.add(k); await page.keyboard.down(k); } else { keys.delete(k); await page.keyboard.up(k); } };
@@ -45,10 +53,11 @@ export default async function evals({ out, page, tick, shot, log }) {
     // --- a mission: it leaves the player alone
     await page.evaluate(([x, z, a]) => { document.body.classList.add('mission-live'); window.__waterfront.placeCar(x, z, a, 0); }, [...road[2], 0]);
     let bad = 0;
-    for (let i = 0; i < 12 / DT; i++) { await tick(DT); const { p } = await probe(id); if (i > 1 / DT && ['notice', 'chase', 'gloat'].includes(p?.mode)) bad++; }
+    for (let i = 0; i < 12 / DT; i++) { await tick(DT); const { p } = await probe(id); if (i > 1 / DT && ['notice', 'chase', 'gloat', 'rise', 'play', 'hunt', 'lift', 'calm', 'run', 'peek', 'cross', 'ride', 'come', 'rise', 'dive', 'drop'].includes(p?.mode)) bad++; }
     r['does not start in a mission'] = { pass: bad === 0, framesOn: bad };
     await page.evaluate(() => document.body.classList.remove('mission-live'));
     log(id, JSON.stringify(r, null, 1));
+    writeFileSync(out + '/evals.json', JSON.stringify(results, null, 1));
   }
   writeFileSync(out + '/evals.json', JSON.stringify(results, null, 1));
 }

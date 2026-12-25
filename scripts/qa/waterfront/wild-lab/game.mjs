@@ -12,7 +12,7 @@ const browser = await chromium.launch({ ...(existsSync(own) ? { executablePath: 
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } }), errors = [];
 page.on('pageerror', (e) => { errors.push(String(e)); log('PAGE', String(e).slice(0, 300)); });
 page.on('console', (m) => { if (/\[wild\]|\[loops\]|shader|Shader/i.test(m.text())) log(m.type(), m.text().slice(0, 500)); });
-await page.goto('http://127.0.0.1:4321/waterfront/?' + new URLSearchParams({ perf: '1', mute: '1', quality, analytics: 'off', weather: 'clear', ...(play.stay ? {} : { wild: id }) }), { waitUntil: 'domcontentloaded' });
+await page.goto('http://127.0.0.1:' + (process.env.PORT ?? 4321) + '/waterfront/?' + new URLSearchParams({ perf: '1', mute: '1', quality, analytics: 'off', weather: 'clear', ...(play.stay ? {} : { wild: id }) }), { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => { const b = document.getElementById('drive'); return window.__waterfront?.info?.().mode === 'intro' && b && !b.disabled && b.getClientRects().length > 0; }, null, { timeout: 600_000 });
 log('menu');
 await page.evaluate(() => document.getElementById('drive').click());
@@ -26,7 +26,7 @@ const drawing = (on) => page.evaluate((want) => {
   const gl = document.querySelector('#world canvas')?.getContext('webgl2') ?? null;
   for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements', 'blitFramebuffer']) if (want) delete gl[name]; else gl[name] = () => {};
 }, on);
-const shot = async (name) => { await drawing(true); await tick(1 / 60); await page.screenshot({ path: out + '/' + name + '.jpg', type: 'jpeg', quality: 88 }); await drawing(false); };
+const shot = async (name) => { await drawing(true); await tick(1 / 60); await page.screenshot({ path: out + '/' + name + '.jpg', type: 'jpeg', quality: 88, timeout: 60_000 }).catch((e) => log('no picture ' + name + ': ' + e.name)); await drawing(false); };
 await drawing(false);
 await play({ out, page, tick, state, shot, log });
 log('page errors: ' + errors.length);

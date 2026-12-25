@@ -44,6 +44,54 @@ export const VOICES = Object.freeze({
     let p = 0;
     return (t) => { p += (34 + 62 * Math.exp(-t * 26)) / RATE; return Math.tanh(Math.sin(TAU * p) * 1.7 * Math.exp(-t * 7.5) + f(n()) * 2.2 * Math.exp(-t * 15)) * Math.min(1, t * 300); };
   } },
+  // a long call over the sea: a horn that bends, with a howl on top
+  'sea-roar': { s: 3.4, make() {
+    const n = hiss(23), f1 = band(260, 90), f2 = band(700, 180), f3 = band(1500, 500);
+    let p = 0, q = 0, j = 0;
+    return (t) => {
+      const bend = Math.sin(Math.min(1, t / 2.6) * Math.PI); j += (n() - j) * 0.01;
+      const hz = 62 + 84 * bend + 60 * j; p += hz / RATE; q += (hz * 3.02) / RATE;
+      const x = (2 * (p % 1) - 1) * 0.8 + Math.sin(TAU * q) * 0.35 * bend + n() * (0.16 + 0.3 * bend);
+      return Math.tanh((f1(x) * 3 + f2(x) * (0.8 + 1.5 * bend) + f3(x) * bend) * 2.2 * (0.72 + 0.28 * Math.sin(TAU * 17 * t))) * swell(t, 0.25, 3.4, 1.4);
+    };
+  } },
+  // cheeks filling with water: a gurgle that climbs
+  'sea-gulp': { s: 1.05, make() {
+    const n = hiss(31), f = band(420, 160);
+    let p = 0;
+    return (t) => { const bob = 0.5 + 0.5 * Math.sin(TAU * (7 + 9 * t) * t); p += (90 + 260 * t * bob) / RATE; return Math.tanh((Math.sin(TAU * p) * 0.9 * bob + f(n()) * 1.6 * bob) * 1.6) * swell(t, 0.06, 1.05, 0.2) * 0.85; };
+  } },
+  // tons of water coming down
+  'sea-splash': { s: 1.9, make() {
+    const n = hiss(41), f1 = band(500, 600), f2 = band(1900, 1600), f3 = band(110, 90);
+    return (t) => { const x = n(); return Math.tanh((f1(x) * 2.2 * Math.exp(-t * 2.8) + f2(x) * 1.8 * Math.exp(-t * 2) * Math.min(1, t * 9) + f3(x) * 3 * Math.exp(-t * 5)) * 1.5) * swell(t, 0.012, 1.9, 0.6); };
+  } },
+  // Bigfoot in the woods: a long hollow call that slides up and away
+  'big-howl': { s: 2.4, make() { const n = hiss(71), f1 = band(420, 90), f2 = band(980, 200), f3 = band(240, 80); let p = 0, j = 0; return (t) => { j += (n() - j) * 0.008; p += (150 + 210 * Math.sin(Math.min(1, t / 1.5) * Math.PI * 0.62) - 60 * Math.max(0, t - 1.5) + 50 * j) / RATE; const x = Math.sin(TAU * p) + 0.45 * Math.sin(TAU * 2 * p) + 0.3 * (2 * (p % 1) - 1) + n() * 0.12; return Math.tanh((f1(x) * 2.2 + f2(x) * 0.9 + f3(x) * 1.6) * 1.9) * swell(t, 0.18, 2.4, 0.9); }; } },
+  // his hands on the back of the car
+  'big-drum': { s: 0.42, make() { const n = hiss(73), f = band(700, 500); return (t) => { let x = 0; for (const at of [0, 0.2, 0.3]) { const u = t - at; if (u > 0) x += Math.sin(TAU * (128 * u - 60 * u * u)) * Math.exp(-u * 16) + f(n()) * 0.9 * Math.exp(-u * 60); } return Math.tanh(x * 1.5) * swell(t, 0.002, 0.42, 0.06); }; } },
+  // a camera's shutter
+  'camera-click': { s: 0.28, make() { const n = hiss(79), f = band(3600, 1800); return (t) => { let x = 0; for (const at of [0, 0.11]) { const u = t - at; if (u > 0) x += f(n()) * 3 * Math.exp(-u * 95); } return Math.tanh(x) * swell(t, 0.001, 0.28, 0.05); }; } },
+  // the whale: two long notes that slide, with a groan under them
+  'whale-song': { s: 3.6, make() { let p = 0, q = 0; const n = hiss(83), f = band(180, 60); return (t) => { const a = t < 1.9 ? t / 1.9 : (t - 1.9) / 1.7, first = t < 1.9; p += (first ? 190 + 150 * Math.sin(a * Math.PI) : 420 - 230 * a) / RATE; q += (first ? 62 : 74 - 16 * a) / RATE; const g = Math.sin(a * Math.PI) ** 0.6; return Math.tanh((Math.sin(TAU * p + 0.6 * Math.sin(TAU * 6 * t)) * 0.8 + Math.sin(TAU * 2 * p) * 0.22 + Math.sin(TAU * q) * 0.7 + f(n()) * 0.8) * g * 1.3) * swell(t, 0.1, 3.6, 0.5) * 0.85; }; } },
+  // its breath
+  'whale-blow': { s: 1.6, make() { const n = hiss(89), f1 = band(620, 700), f2 = band(2100, 1500); return (t) => { const x = n(); return Math.tanh((f1(x) * 2 + f2(x) * 1.3) * Math.exp(-t * 2.4) * 1.5) * swell(t, 0.05, 1.6, 0.6); }; } },
+  // a round engine of a hundred years ago: seven cylinders, one of them late
+  'plane-engine': { s: 1.25, make() { const n = hiss(97), f1 = band(130, 60), f2 = band(340, 120); let p = 0, beat = 0, e = 0; return (t) => { p += 58 / RATE; if (p >= 1) { p -= 1; beat++; e = beat % 7 === 3 ? 0.5 : 1; } const x = e * Math.exp(-p * 7) * (1 + 0.5 * n()); return Math.tanh((f1(x) * 4 + f2(x) * 2.6 + 0.25 * x) * 0.55) * swell(t, 0.09, 1.25, 0.12); }; } },
+  // the same engine as it comes down over you
+  'plane-dive': { s: 2.8, make() { const n = hiss(101), f1 = band(240, 120), f2 = band(700, 240); let p = 0; return (t) => { const by = 1 / (1 + Math.exp((t - 1.5) * 6)); p += (74 + 46 * by) / RATE; const q = p % 1, x = Math.exp(-q * 6) * (1 + 0.6 * n()); return Math.tanh((f1(x) * 3.4 + f2(x) * 2.6 + 0.3 * x) * 1.8) * Math.exp(-((t - 1.4) ** 2) / 0.8) * swell(t, 0.05, 2.8, 0.4); }; } },
+  // a parcel caught: paper, and two bright notes
+  'parcel-pop': { s: 0.7, make() { const n = hiss(103), f = band(2600, 1800); return (t) => Math.tanh(f(n()) * 2.4 * Math.exp(-t * 26) + (Math.sin(TAU * 880 * t) * Math.exp(-t * 9) + (t > 0.09 ? Math.sin(TAU * 1318 * t) * Math.exp(-(t - 0.09) * 7) : 0)) * 0.42) * swell(t, 0.002, 0.7, 0.2); } },
+  // the foot gong of a cable car, struck twice
+  'cable-bell': { s: 1.3, make: () => (t) => { let x = 0; for (const at of [0, 0.19]) { const u = t - at; if (u > 0) for (const [hz, g, d] of [[612, 0.5, 3.2], [1236, 0.36, 4.5], [1874, 0.22, 7], [2790, 0.16, 11]]) x += Math.sin(TAU * hz * u) * g * Math.exp(-u * d); } return Math.tanh(x * 1.1) * swell(t, 0.002, 1.3, 0.2); } },
+  // steel on steel
+  'cable-squeal': { s: 1.8, make() { const n = hiss(61), f1 = band(2350, 60), f2 = band(3140, 90), f3 = band(300, 260); return (t) => { const x = n(); return Math.tanh((f1(x) * 3.4 * (0.6 + 0.4 * Math.sin(TAU * 6.3 * t)) + f2(x) * 2 + f3(x) * 0.9) * 1.1) * swell(t, 0.12, 1.8, 0.7) * 0.6; }; } },
+  // the saucer hanging there: three notes that beat against each other
+  'ufo-hum': { s: 1.7, make: () => (t) => (Math.sin(TAU * 74 * t) * 0.5 + Math.sin(TAU * 111.7 * t + 1.5 * Math.sin(TAU * 5 * t)) * 0.35 + Math.sin(TAU * 223 * t) * 0.12 * (1 + Math.sin(TAU * 9 * t))) * swell(t, 0.15, 1.7, 0.15) * 0.8 },
+  // its beam comes on: a warble that climbs
+  'ufo-beam': { s: 1.5, make() { let p = 0, q = 0; return (t) => { p += (260 + 420 * t + 90 * Math.sin(TAU * 11 * t)) / RATE; q += (523 + 840 * t) / RATE; return Math.tanh(Math.sin(TAU * p) * 1.1 + Math.sin(TAU * q) * 0.35 * Math.sin(TAU * 15 * t)) * swell(t, 0.05, 1.5, 0.5) * 0.6; }; } },
+  // gone: a whistle that falls away, with wind
+  'ufo-zip': { s: 1.6, make() { const n = hiss(53), f = band(900, 700); let p = 0; return (t) => { p += (1900 * Math.exp(-t * 2.2) + 110) / RATE; return Math.tanh(Math.sin(TAU * p) * 0.8 + f(n()) * 1.5 * Math.exp(-t * 2)) * swell(t, 0.03, 1.6, 0.8) * 0.8; }; } },
 });
 
 /** The samples of one voice, all at once (tests). */

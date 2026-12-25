@@ -54,13 +54,17 @@ export function createTrex({ seed = 7, home = PADDOCK, blocked = () => false } =
     // (it looks as far ahead as it needs to turn, and goes round what stands there)
     if (want > 0) {
       const free = (a, m) => !blocked(s.x + Math.sin(a) * m, s.z - Math.cos(a) * m), look = Math.min(d, 6 + s.speed * 0.9);
-      const open = (a) => [0.8, 2.5, look / 2, look].every((m) => free(a, m));
+      let ahead = [0.8, 2.5, look / 2, look];
+      const open = (a) => ahead.every((m) => free(a, m));
       s.veer = Math.max(0, s.veer - dt);
       if (!open(way)) {
         // (the side that is shorter, and then that side until it is past)
         if (!s.veer) { const [a, b] = [1, -1].map((k) => ROUND.findIndex((q) => q > 0 && open(way + q * k))); s.round = b < 0 || (a >= 0 && a <= b) ? 1 : -1; }
         s.veer = 4;
-        way += (ROUND.find((a) => open(way + a * s.round)) ?? Math.PI) * s.round;
+        let a = ROUND.find((q) => open(way + q * s.round));
+        // (a tight corner: the first way with room for a step)
+        if (a === undefined) { ahead = [0.8, 2.5]; a = ROUND.find((q) => open(way + q * s.round)); }
+        way += (a ?? Math.PI) * s.round;
       }
     }
     const off = wrap(way - s.heading);

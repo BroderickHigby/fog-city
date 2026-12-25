@@ -7,6 +7,12 @@
 //   kick.mjs    a shove for the player's car, taken in the car's own step (main.js)
 //   sounds.mjs  their voices, computed    puffs.js  dust and spray    layer.js  their marks on the city map
 //   trex*.      the T. rex of the bison paddock
+//   serpent*.   the sea monster off Ocean Beach
+//   ufo*.       the flying saucer over Twin Peaks
+//   runaway*.   the cable car that got away on California Street
+//   bigfoot*.   somebody large in the Presidio's woods
+//   whale*.     the giant whale under the Golden Gate Bridge
+//   plane*.     the old airmail plane of Crissy Field
 //
 // Nothing is loaded before the player is near (`wake`), and an animal out of sight costs one distance a frame.
 // They play only while the car is the player's own to throw around (state.roam): in a race, with a rider on board, in
@@ -28,16 +34,19 @@ export function attachWild(ctx) {
   const asked = ctx.params?.get('wild') ?? null;
   if (asked === 'off' || asked === '0') return null;
   const wake = (globalThis.location && ctx.params?.get('quality') === 'low') ? 0.6 : 1;
-  const puffs = createPuffs(ctx.scene, wake < 1 ? 48 : 90);
+  const puffs = createPuffs(ctx.scene, wake < 1 ? 80 : 150);
   const sound = createWildSound(() => { const a = ctx.audio?.(); return a ? { context: a.context, output: a.output, audible: a.audible } : null; });
   // (a page has one id of its own, so a line of the wallet is never paid twice and never taken for an old one)
   const page = Date.now().toString(36);
   const player = { x: 0, z: 0, y: 0, heading: 0, speed: 0, up: false, car: false, free: false };
   const hands = {
-    scene: ctx.scene, camera: ctx.camera, puffs, sound,
+    scene: ctx.scene, camera: ctx.camera, puffs, sound, roads: ctx.roads,
     floor: (x, z) => ctx.ground(x, z) + 0.08,
     // (no room for something as big as a truck: a building from the knee up, or open water)
     blocked: (x, z) => { const h = ctx.ground(x, z); return circleBlockedBand(ctx.world, x, z, 2, h + 0.5, h + 5) || Boolean(groundWater(ctx.world, x, z)); },
+    // (what stands around a point, people too: circles)
+    near: (x, z) => ctx.act?.near?.({ x, y: ctx.ground(x, z), z }) ?? [],
+    people: (x, z) => (ctx.act?.near?.({ x, y: ctx.ground(x, z), z }) ?? []).some((o) => o.person && Math.hypot(o.x - x, o.z - z) < 14),
     push: (p) => ctx.act?.push?.(p),
     kick: (k) => ctx.act?.kick?.(k), jolt: (a) => ctx.act?.jolt?.(a),
     ear: () => player,
@@ -78,7 +87,7 @@ export function attachWild(ctx) {
       if (!l || (l.state === 'failed' && t > l.again)) { if (d < row.wake * wake) load(row); continue; }
       if (l.state !== 'on') continue;
       // (one that chases is drawn wherever it is; else it is gone when its home is far)
-      const seen = d < row.wake * wake * FAR || l.it.near() < 260;
+      const seen = d < row.wake * wake * FAR || l.it.near() < (row.far ?? 260);
       l.it.show(seen);
       if (seen) l.it.frame(dt, player);
     }
@@ -94,7 +103,7 @@ export function attachWild(ctx) {
       const c = ctx.camera; c.updateMatrixWorld();
       const at = new Vector3(p.x, p.y, p.z), away = at.distanceTo(c.position), v = at.project(c), size = p.r / Math.max(1, away) / Math.tan((c.fov * Math.PI) / 360);
       // (in the picture: its middle inside the edges, and at least 4 % of the picture's height tall)
-      return { away, seen: v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 + size && size > 0.04, size, wall: hands.blocked(p.x, p.z), feet: (p.feet ?? []).map((f) => ({ ...f, over: f.y - hands.floor(f.x, f.z) })), ...it.info() };
+      return { away, seen: v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 + size && size > 0.04, size, wall: p.flies ? circleBlockedBand(ctx.world, p.x, p.z, p.r, p.y - 3, p.y + 4) : hands.blocked(p.x, p.z), feet: (p.feet ?? []).map((f) => ({ ...f, over: f.y - hands.floor(f.x, f.z) })), ...it.info() };
     },
     of: (id) => live.get(id)?.it ?? null,
   };
