@@ -200,7 +200,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   }
   let cancelStream = null, playing = false;
   const songGap = createSongGap(() => performance.now() / 1000);
-  const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:playing && !player.paused, elapsed:player.currentTime, ...host.status() });
+  const status = () => ({ enabled, hostOn, blocked, stepped, title:broadcasts[index][0], trackCount:broadcasts.length, playing:playing && !player.paused, elapsed:player.currentTime, ...host.status() });
   const report = () => onChange(status());
   // Cancelling a queued start must silence the preview without changing the
   // saved station preference or restarting the song when the car takes over.

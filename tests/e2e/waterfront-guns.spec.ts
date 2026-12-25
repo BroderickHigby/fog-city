@@ -4,9 +4,9 @@ import { expect, test, type Page } from "@playwright/test";
 // people nearby turn into robots and attack, shots break them, and it ends with everyone a person again.
 // The sim is run by window.__waterfront.advance.
 
-type Info = { gun: string | null; held: boolean; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; beaten: number | null; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
+type Info = { call: object | null; gun: string | null; held: boolean; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; beaten: number | null; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
 type Hooks = {
-  info(): { mode: string; car: { speed: number; x: number; z: number }; onFoot: { x: number; y: number; z: number } | null };
+  info(): { mode: string; radio?: { stepped: boolean }; car: { speed: number; x: number; z: number }; onFoot: { x: number; y: number; z: number } | null };
   advance(n: number): number;
   guns: { info(): Info | null; key(k: string): boolean; fire(): void; hurt(n: number): void; night(s?: number): boolean; people(): { id: number; x: number; y: number; z: number; feet: number }[]; lookAt(x: number, y: number, z: number): void };
 };
@@ -101,6 +101,10 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
   await expect(sky).toHaveValue("night", FRAMES);
   await advance(page, 130);
   await expect(page.locator("#gun-call"), "the radio says it, and the words are there to read").toBeVisible(FRAMES);
+  await expect.poll(() => page.evaluate(() => {
+    const h = (window as unknown as W).__waterfront;
+    return h.guns.info()!.call ? h.info().radio?.stepped : "the call is over";
+  }), { ...FRAMES, message: "the music steps back under the radio's voice" }).toBe(true);
   await advance(page, 4 * 60);
   expect((await night()).phase).toBe("night");
   await advance(page, 240);
