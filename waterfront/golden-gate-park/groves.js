@@ -95,10 +95,11 @@ export function createGroves(scene, groundFn, clearTreeSite, { low = false } = {
 }
 
 /**
- * A forest: trees [{ x, z, species, height, seed }] in the rectangle center +- half, drawn out to `edge` metres.
+ * A forest: trees [{ x, z, species, height, seed }] in the rectangle center +- half, drawn out to `edge` metres,
+ * with the light model out to `near` metres and the lightest beyond.
  * Forests share their models, materials and cards.
  */
-export function createForest(scene, groundFn, trees, { name, center, half, low = false, edge: edgeM = EDGE_M }) {
+export function createForest(scene, groundFn, trees, { name, center, half, low = false, edge: edgeM = EDGE_M, near: nearM = NEAR_M }) {
   const passCull = scene?.isScene ? passCullFor(scene) : null;
   const cull = (m) => { if (passCull) cullInstances(m, passCull); return m; };
   const root = new T.Group(); root.name = name + ' trees';
@@ -212,7 +213,7 @@ export function createForest(scene, groundFn, trees, { name, center, half, low =
       for (const t of tile.trees) {
         const y = ground(t), d = Math.hypot(t.x - eye.x, y + t.height * 0.4 - eye.y, t.z - eye.z);
         if (d > edgeM) continue;
-        const level = d < HERO_M ? 0 : d < NEAR_M ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;
+        const level = d < HERO_M ? 0 : d < nearM ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;
         const variant = models?.[t.species][t.seed % models[t.species].length];
         const card = d > cardM && variant?.card?.ready() && usesCard(eye.y, y, t.height, Math.hypot(t.x - eye.x, t.z - eye.z));
         if (!card && (level > 2 || !variant?.levels.length)) { farTree(t, y, d); counts[Math.max(3, level)]++; continue; }

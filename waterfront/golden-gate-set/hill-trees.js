@@ -3,7 +3,9 @@
 import { createForest } from '../golden-gate-park/groves.js';
 import { hillTrees, hasHillTrees, HILL_EYE, CLEAR_M, EDGE_M } from './hill-trees.mjs';
 
-const CENTER = [-5217, 4481], HALF = [943, 844], NEAR_M = 900;
+const CENTER = [-5217, 4481], HALF = [943, 844], START_M = 900;
+// The hill's woods are dense (400 trees within 150 m): the light model stops sooner than in the park.
+const LIGHT_M = 95;
 
 export function createHillTrees(scene, ground) {
   if (!hasHillTrees()) return { update() {}, info: () => ({ trees: 0 }) };
@@ -11,10 +13,10 @@ export function createHillTrees(scene, ground) {
   return {
     update(eye) {
       const out = Math.hypot(Math.max(0, Math.abs(eye.x - CENTER[0]) - HALF[0]), Math.max(0, Math.abs(eye.z - CENTER[1]) - HALF[1]));
-      if (!asked && out < NEAR_M) {
+      if (!asked && out < START_M) {
         asked = true;
         import('./sutro-forest-data.mjs').then((m) => {
-          forest = createForest(scene, ground, hillTrees(m.default), { name: 'Hill', center: CENTER, half: HALF, edge: EDGE_M });
+          forest = createForest(scene, ground, hillTrees(m.default), { name: 'Hill', center: CENTER, half: HALF, edge: EDGE_M, near: LIGHT_M });
         }).catch((error) => { asked = false; console.warn('[hill trees]', error); });
       }
       forest?.update(eye);
