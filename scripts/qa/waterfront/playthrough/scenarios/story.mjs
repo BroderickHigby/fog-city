@@ -151,7 +151,7 @@ function chapterPlay(hand) {
   return {
     id: hand === 'pad' ? 'story-chapters' : 'keys-story-chapters', task: '#573',
     title: `The story from its first chapter to its end ${hand === 'pad' ? 'with a controller' : 'by keyboard'}: only the one button that is offered each time`,
-    query, minutes: 50, page: [new URL('../words.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
+    query, minutes: 50, page: [new URL('../words.page.js', import.meta.url), new URL('./races.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url)],
     async run(s) {
       const names = Object.fromEntries((await s.step('Free drive: one line under the map names the first chapter', async () => {
         await s.boot(query);
