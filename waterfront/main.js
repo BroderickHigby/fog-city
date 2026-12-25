@@ -33,12 +33,14 @@ import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
+import { createNosSound } from './nos-sound.mjs';
+import { BUS_LEVEL } from './mix.mjs';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, groundWater, meshGroundHeight, segmentBlocked, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
-import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain } from './car-sound.mjs';
+import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain, stepPull } from './car-sound.mjs';
 import { loadWorld, waterfrontCurbs } from './world.mjs';
 import {
   advanceCab,
@@ -964,13 +966,15 @@ async function start() {
   // The Jefferson Street walkers keep game time (they used page time, so two loads placed them differently).
   wharfWest.street.crowd.clock = () => seconds;
   let audioContext, bus, radio, voiceBudget, muted = false;
+  let storyVoices = null; // (the story's spoken lines, story-voices: a chunk of its own, after the start)
   let cameraMode = 'chase',
     carSound,
     streetAudio,
+    nosSound, lineOnAir = false, lineEndedAt = -Infinity,
     overheard,
     requestedVoices = false,
     cableAudio,
-    engine,
+    engine, gearbox,
     lastInput = {},
     braking = false, hornHeld = false;
   let lastStat = 0,
@@ -1022,7 +1026,7 @@ async function start() {
     if (walking.player) footChase(walking.player, 0, true);
     else chase(car, 0, true);
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : .48, audioContext.currentTime, .05);
+    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, .05);
     (mode === 'intro' ? ($('fly-start').hidden ? $('drive') : $('fly-start')) : $('world')).focus({ preventScroll:true });
     lastHud = -1;
   }
@@ -1748,6 +1752,7 @@ async function start() {
       voiceBudget.setOnFoot(Boolean(walking.player));
       carSound = createCarSound(audioContext, bus, { radioAudible: radio.audible });
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
+      nosSound = createNosSound({ ctx: audioContext, bus, audible: () => !muted, onBang: (size) => radio.dip(.55 * size) });
       cableAudio = createCableAudio(audioContext, bus);
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
@@ -1756,7 +1761,7 @@ async function start() {
   function changeMute() {
     muted = !muted;
     if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : 0.48, audioContext.currentTime, 0.05);
+    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, 0.05);
     $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', '0');
     $('mute').setAttribute('aria-pressed', String(!muted));
   }
@@ -2684,9 +2689,9 @@ async function start() {
       handbrake: touchDriving ? touch.has('drift') : foot(' ') || (pad?.buttons[5]?.value ?? 0) > .5,
       kickdown: mode === 'driver' && Boolean(input.kickdown), ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) });
     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
-    // Let the gearbox ease torque during the same upshift heard in the engine (the electric taxi has none).
-    if (mode==='driver' && engine?.cut>0 && input.throttle>0)
-      input.throttle *= 1-.40*Math.sin(Math.PI*Math.min(1,engine.cut/engine.cutS));
+    // Let the gearbox ease torque during an upshift (the electric taxi has none).
+    if (mode==='driver' && engine && gearbox.cut>0 && input.throttle>0)
+      input.throttle *= 1-.40*Math.sin(Math.PI*Math.min(1,gearbox.cut/gearbox.cutS));
     const contacts = [];
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
@@ -2805,12 +2810,14 @@ async function start() {
       input.brake > 0.03 || (Math.abs(before.speed) >= 0.05 && before.speed * input.throttle < 0);
     // Each car its own powertrain: the electric taxi, the sports car being driven, or the
     // street family car's inline-four (a streetcar keeps the taxi's numbers for the dashboard only).
-    engine = stepPowertrain(engine, powertrainFor(riding, undefined, ownCar), car.speed, braking ? 0 : input.throttle, DT, {
+    const drivetrain = [powertrainFor(riding, undefined, ownCar), car.speed, braking ? 0 : input.throttle, DT, {
       wetness,
       soft: roadFeel.soft,
       load: car.grounded ? suspension.normalLoad.reduce((sum, n) => sum + Math.min(1, n), 0) / 4 : 0,
       boost: limits.race?.thrust > 0 ? 1 : 0, drift: limits.race?.drift && !limits.race.drift.exit ? 1 : 0,
-    }, Boolean(limits.kickdown));
+    }, Boolean(limits.kickdown)];
+    gearbox = stepPull(engine && gearbox, ...drivetrain);
+    engine = stepPowertrain(engine, ...drivetrain);
     lastInput = input;
     finished = navigation.length - pos.s < 12 && pos.dist < 10 && Math.abs(car.speed) < 0.7;
 
@@ -3076,7 +3083,18 @@ async function start() {
     // Let the music and countdown lead. The guide can speak once the field is moving.
     // (and a mission has the word: a line on air ends, the next one waits)
     if (Boolean(missions()?.live?.()) !== missionOn) { missionOn = !missionOn; if (missionOn) radio?.cancelBreak(true); }
-    if (mode !== 'intro' && !race.launching()) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player && !missionOn, weather});
+    // One voice at a time: a line from Dax or the street takes the air from the host, and he waits 8 s after it. The
+    // music and the engine step back under every voice.
+    if (streetAudio && radio) {
+      const line = streetAudio.speaking(), now = audioContext.currentTime;
+      if (line && !lineOnAir) radio.cancelBreak(true);
+      if (line) lineEndedAt = now;
+      lineOnAir = line;
+      radio.duck(line);
+      carSound?.duck(line || radio.onAir());
+      storyVoices?.frame(race.launching());
+    }
+    if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player && !missionOn, weather});
     streetcars.view(car);
     streetcars.passengers(transitPeople, camera);
     const onCableNow = riding?.tram?.system === 'cable';
@@ -3094,8 +3112,11 @@ async function start() {
         racePaused ? null : walking.player,
       );
     }
-    // A paused drive keeps the last speed. Release all engine and tyre layers while away.
-    carSound?.frame(mode === 'flight' || walking.player || riding?.tram || racePaused ? null : engine, tireSound, car.grounded, wheelSpray);
+    // The car's own sound and its NOS: silent on foot, on a streetcar, in the air, and while the drive is paused (it keeps
+    // its last speed then). No wind and no squeal (owner, 2026-12-03).
+    const silent = mode === 'flight' || walking.player || riding?.tram || racePaused;
+    carSound?.frame(silent ? null : engine, tireSound, car.grounded, wheelSpray);
+    nosSound?.frame(silent ? null : race.nos());
     camera.getWorldDirection(cameraDirection);
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
     if (mode === 'flight' || (mode === 'intro' && surveyViewer)) curbs.stream.update(sceneryViewer);
@@ -3520,6 +3541,8 @@ async function start() {
         radio: radio?.status(),
         voice: voiceBudget?.info() ?? null,
         engineSound: carSound?.info() ?? null,
+        nosSound: nosSound?.info() ?? null,
+        storyVoices: storyVoices?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
         harborReflection: sky.harborReflection?.info(),
@@ -3615,7 +3638,11 @@ async function start() {
       push(dv, most) { if (mode !== 'driver' || walking.player || riding?.tram || !car.grounded || car.speed >= most) return false; car = { ...car, speed: Math.min(most, car.speed + dv) }; race.flare(.12); return true; },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
-  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); };
+  const loadStoryVoices = () => import('./story-voices/index.js').then(m => {
+    storyVoices = m.attachStoryVoices({ audio: () => streetAudio, radio: () => radio, caption: { show: race.showLine, hide: race.hideLine }, busy: race.lineUp, clock: () => audioContext?.currentTime ?? 0 });
+  }).catch(error => console.warn('[story voices]', error));
+  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); storyVoicesWhenDriving(); };
+  const storyVoicesWhenDriving = () => (mode === 'intro' ? setTimeout(storyVoicesWhenDriving, 1000) : loadStoryVoices());
   // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area
   // need its ground and buildings, and their start then does not share the frames of the world upgrade)
   if (world.startArea) {

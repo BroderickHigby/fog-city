@@ -10,6 +10,7 @@ import { attachMenuClean } from '../menu-clean/index.js';
 import { createVoiceBudget } from '../voice-budget.mjs';
 import { startAudioContext } from '../audio-start.mjs';
 import { createCabRadio } from '../radio.js';
+import { BUS_LEVEL, createLimiter } from '../mix.mjs';
 import { withKey } from '../key-names.mjs';
 
 const $ = id => document.getElementById(id);
@@ -88,8 +89,11 @@ function openRadio(opening) {
   const audioContext = earlySound();
   soundBank(audioContext);
   const bus = audioContext.createGain();
-  bus.gain.value = isMuted() ? 0 : 0.48;
-  bus.connect(audioContext.destination);
+  bus.gain.value = isMuted() ? 0 : BUS_LEVEL;
+  // (a limiter last: a crash, NOS and a song at once stay clean)
+  const limiter = createLimiter(audioContext);
+  bus.connect(limiter.input);
+  limiter.output.connect(audioContext.destination);
   const voiceBudget = createVoiceBudget({ clock: () => audioContext.currentTime });
   const radio = createCabRadio(audioContext, bus, showRadio, line => {
     // The line on air. A voice that is heard needs no words on the screen (owner, 2026-12-24: "way too much text"); with

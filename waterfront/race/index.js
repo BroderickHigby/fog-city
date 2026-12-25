@@ -329,6 +329,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let help = createHelp();
   const stats = { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, steals: 0, rivalResets: [] };
   // The race moves (moves.mjs): what the player's car did since the last step, the push this tick, the last stretch's word.
+  const nosOut = { firing: false, t: 0, fresh: false, bursts: 0, empties: 0 };
   let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
   function resetM3() {
     moves = createMoves(); moveKick = 0; spunNow = []; touchedRival = false; boostFired = null; lastStretch = false;
@@ -404,9 +405,19 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   }
   function say(who, text) {
     const ticks = Math.round((2.6 + text.length * 0.045) * HZ);
-    // (few words on the screen: a line that is heard is not written there too)
-    caption = { who, text, until: state.tick + ticks, heard: story.said(who, text, state.tick) };
+    // (few words on the screen: a line that is heard is not written there too; and words with no recording never cover the
+    // words of a voice that is on the air: story-voices)
+    const guest = caption?.guest && state.tick < caption.until, heard = story.said(who, text, state.tick);
+    if (heard || !guest) caption = { who, text, until: state.tick + ticks, heard };
   }
+  /** A line that others speak (story-voices): the race's caption shows it. Only a voice that is heard comes here, so it goes before words alone. */
+  function showLine(who, text, seconds) {
+    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true };
+  }
+  /** Words of the race are up. */
+  const lineUp = () => Boolean(caption && !caption.guest && state.tick < caption.until);
+  /** Its voice is over: the caption goes with it. */
+  function hideLine() { if (caption?.guest) caption = null; }
   /** A line of the race story's script for an event (story.js), said when the voice queue allows. */
   function tell(trigger) { const t = story.line(trigger, state.tick); if (t) say('Dax', t); }
   function handle(events, car) {
@@ -857,7 +868,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const r = stepRaceCar(car3, { ...tune, boostCeiling: tune.boostCeiling ?? BOOST.ceiling.taxi, ...(stuntTune ? { stunt: stuntTune } : {}) }, controls, car, dt, spin);
     car3 = r.raceCar;
     for (const e of r.events) {
-      if (e.from === 'boost' && e.type === 'fire') { audio()?.effect?.('boost', e.fresh); boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
+      if (e.from === 'boost' && e.type === 'fire') { audio()?.effect?.('boost', e.fresh); boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; nosOut.bursts++; if (e.fresh) pay('boost', 'Boost'); if (e.fresh && state.phase === 'racing') tell('youBoost'); }
+      if (e.from === 'boost' && e.type === 'empty') nosOut.empties++;
       if (e.from === 'drift' && e.type === 'kick') { if (e.level >= 2 && state.phase === 'racing') tell('youDrift'); stats.kicks++; stats.best = Math.max(stats.best, e.level); pay('drift', 'Drift ' + e.level + ' · +' + e.kick.toFixed(1) + ' m/s', e.level); }
     }
     stats.driftSeconds = car3.drift.total;
@@ -1184,7 +1196,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who === 'Dax' ? 'DAX' : 'BAY FM' }), caption.text);
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
       }
     }
     story.hud();
@@ -1544,6 +1556,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       else others = others.map((it) => (it.key === key ? { ...it, d: again(it.d) } : it));
       return true;
     },
+    /** The player's NOS, for its sound (nos-sound.mjs). bursts and empties only count up. */
+    showLine, hideLine, lineUp,
+    nos: () => { const b = car3.boost; nosOut.firing = tuneOn && firing(b); nosOut.t = Math.max(0, b.t); nosOut.fresh = b.fresh; return nosOut; },
     /** Call fn({ tick, dt, phase }) on each fixed step of the race, after the rivals have moved. Returns the way to stop. */
     onTick(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     /**
