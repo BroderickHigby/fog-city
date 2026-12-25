@@ -116,7 +116,8 @@ if native:
     if frames["nativeCount"] < 1 or frames["backgroundCount"] != 0 or frames["visibility"] != "visible":
         raise SystemExit("Expected an actual visible WebKit presentation with no QA ticks")
 assert any(key.lower() == "w" and trusted for key, trusted in result["driving"]["keys"])
-assert result["gun"].get("id") in ("arc", "ray") and result["gun"]["shots"] >= 1, "The ray gun of the website did not come out and fire: %s" % result["gun"]
+if os.environ.get("FOG_CITY_RACE") != "1":  # (a race has no guns)
+    assert result["gun"].get("id") in ("arc", "ray") and result["gun"]["shots"] >= 1, "The ray gun of the website did not come out and fire: %s" % result["gun"]
 if result.get("look"):
     print("The opening: "+json.dumps(result["look"]["opening"]))
     print("The steps of the start: "+json.dumps(result.get("start", [])))

@@ -215,8 +215,8 @@ final class GameSmoke {
                 var gun: [String: Any] = [:]
                 #if DIRECT_DOWNLOAD
                 // The app from the website has the website's guns: 3 takes out the ray gun, and it fires.
-                // (The small stand-in game of macos/Tests has none.)
-                if (try? await web.evaluateJavaScript("Boolean(window.__waterfront.guns)")) as? Bool == true {
+                // (The small stand-in game of macos/Tests has none, and in a race they stay in the car.)
+                if !Self.races, (try? await web.evaluateJavaScript("Boolean(window.__waterfront.guns)")) as? Bool == true {
                     stage = "ray gun"
                     try post("3", 20, .keyDown)
                     try post("3", 20, .keyUp)
