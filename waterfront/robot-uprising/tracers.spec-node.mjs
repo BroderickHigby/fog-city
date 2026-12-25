@@ -120,3 +120,10 @@ test('the movie recordings decode once per context, respect mute and finish on d
   fx.dispose();
   assert.equal(ended.size, played.length);
 });
+
+test('a gun put away in the pause between two waves ends the count: the next attack begins with wave 1', t => {
+  const { game, run } = street(t);
+  assert.equal(game.info().wave, 1);
+  game.stow(true); game.test.state.robots.clear(); run(3, false);
+  assert.deepEqual([game.info().wave, game.info().phase], [0, 'off']);
+});
