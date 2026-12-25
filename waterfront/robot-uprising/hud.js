@@ -33,6 +33,9 @@ const CSS = `
 #gun-over small { display: block; font-size: 14px; font-weight: 600; color: #f0c493; letter-spacing: 0; }
 /* (the loops' cards on the left begin under this line) */
 @media (pointer: fine) { body.gun-line #loops-hud .loops-col[data-slot=left] { top: 150px; } body.gun-line #loops-hud.calm .loops-col[data-slot=left] { top: 62px; } }
+/* (a narrow window: the radio's words stand below the sight, not on the gun's line) */
+@media (max-width: 1100px) { body.gun-out #race-caption { top: auto; bottom: calc(var(--pad-bottom, 24px) + 12px); max-width: min(46vw, 460px); } }
+body:has(#gun-count:not([hidden])) #race-start-hint { display: none !important; }
 body.gun-out :is(#sticky-toast, #act-hint, #move-prompt, #act-prompt, #hud-notes .note[data-kind="gig"], #race-start-hint, #gigs-tracker) { display: none !important; }
 body.sticky-run-card #gun-hud { display: none; }
 `;
