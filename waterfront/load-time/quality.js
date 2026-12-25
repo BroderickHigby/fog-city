@@ -3,7 +3,7 @@
 // renderer is made once at start). No flag and no saved choice: the level this machine's GPU class
 // gets (air-perf, 2026-12-01: gpuClassLevel below; a MacBook Air's Apple M-chip gets Medium, a
 // Pro/Max/Ultra or a desktop GPU High), lowered by the frame-rate watch (waterfront/air-perf/governor.js)
-// when a first visit drops frames.
+// when a visit stays slow. The way back up from Low: quality-tries.mjs.
 //
 // (A phone or tablet with no flag and no saved choice starts at Low: device-profile.mjs.)
 //                      High                  Medium                 Low (main.js, ?quality=low)
@@ -24,6 +24,7 @@
 // texture size are High's (2026-12-03: the lowered ones made cars and shadows visibly soft).
 // Explicit High and Cinematic (?quality=cinema) keep their full resolution.
 import { browserHandheld } from '../device-profile.mjs';
+import { createTries } from './quality-tries.mjs';
 
 export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
@@ -101,6 +102,26 @@ export function qualityLevel(search = typeof location === 'undefined' ? '' : loc
   // (the watch's saved level: a lower one after slow frames, or High for a Medium machine whose frames were healthy)
   return LEVELS.includes(auto) && (LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) || (auto === 'high' && byGpu === 'medium')) ? auto : byGpu;
 }
+
+/** This computer's way back from Low (the watch reports to it: air-perf/governor.js). */
+export const qualityTries = createTries({ getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) }, AUTO_KEY);
+
+/** Before this page's level is chosen. A page that loads again still has our own flag in its address: it goes out, so that the
+ *  level is chosen anew. (A page that the system stopped comes back this way, and must not start at the same level.) */
+function beginVisit() {
+  const params = new URLSearchParams(location.search), own = globalThis.history?.state?.fcAutoQuality;
+  if (qualitySource() !== 'auto' || browserHandheld()) return;
+  if (own && params.get('quality') === own) {
+    const state = { ...history.state };
+    delete state.fcAutoQuality;
+    params.delete('quality');
+    const search = params.toString();
+    history.replaceState(state, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
+  }
+  qualityTries.begin();
+  globalThis.addEventListener?.('pagehide', () => qualityTries.end());
+}
+if (typeof window !== 'undefined') beginVisit();
 
 const source = typeof window === 'undefined' ? 'flag' : qualitySource();
 const level = typeof window === 'undefined' ? 'high' : qualityLevel();
