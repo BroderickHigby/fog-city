@@ -60,7 +60,7 @@ if (${JSON.stringify(kind)} === 'good') {
 }
 `;
 
-const still = await fs.readFile(path.join(root, 'waterfront/menu-starts/stills/marina-foschia-spider-golden.webp'));
+const still = await fs.readFile(path.join(root, 'waterfront/phone-race/title.webp'));
 const same = { 'assets/opening.webp': still, 'city-assets/tiles/sf/roads.json': '{"roads":[]}', 'support/index.html': '<!doctype html><title>Support</title>' };
 for (let i = 0; i < 30; i++) same[`city-assets/blocks/block-${i}.glb`] = randomBytes(40_000);
 
