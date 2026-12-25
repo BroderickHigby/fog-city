@@ -377,7 +377,7 @@ def edge_distance(x, z, ring):
     return best
 
 
-def plants(plan):
+def plants(plan, solids):
     rng = np.random.default_rng(1879); R = lambda: np.random.default_rng(int(rng.integers(1 << 30)))
     pink, white, violet, yellow, red, orange, coral = (lin(v) for v in ((226, 92, 150), (244, 240, 232), (140, 84, 190), (246, 200, 50), (206, 38, 40), (240, 122, 32), (244, 128, 108)))
     pool = lambda make, n: [make(R()) for _ in range(n)]
@@ -389,9 +389,22 @@ def plants(plan):
     for kind, kit in P.items(): first[kind] = sum(len(P[k]) for k in first)
     def stand(n, x, y, z, turn, size, tone): at.append([n] + [round(float(v), 3) for v in (x, y, z, turn, size, tone)])
     floor = plan['floor']; soil = floor + plan['curb'] - .06
+    points = [(k if isinstance(k, tuple) else k.arrays())[0][::3] for k in kinds]
+    def held(n, x, y, z, turn, size):
+        """The plant's turn and size with its leaves under the glass: turned, then made smaller until none go through it."""
+        p = points[n]; p = p[p[:, 1] > .1]
+        while size > .3:
+            for k in range(6):
+                a = turn + k * 1.047; c, s = math.cos(a), math.sin(a)
+                q = np.stack([x + (p[:, 0] * c + p[:, 2] * s) * size, y + p[:, 1] * size, z + (p[:, 2] * c - p[:, 0] * s) * size], 1)
+                if np.logical_or.reduce([(q @ ns.T <= ds - .08 * (np.abs(ns[:, 1]) < .99) + 1e-6).all(1) for ns, ds in solids]).all(): return a, size
+            size *= .93
+        return turn, size
     def set_(kind, x, z, y=soil, size=1.0, which=None):
         kit = P[kind]; k = int(rng.integers(len(kit))) if which is None else which % len(kit)
-        stand(first[kind] + k, x, y, z, rng.random() * 6.28, size * (.88 + .24 * rng.random()), .9 + .2 * rng.random())
+        n = first[kind] + k; turn, size = rng.random() * 6.28, size * (.88 + .24 * rng.random())
+        if kind != 'basket': turn, size = held(n, x, y, z, turn, size)
+        stand(n, x, y, z, turn, size, .9 + .2 * rng.random())
     def scatter(bed, kind, count, gap, inset, size=1.0, taken=None, tries=60):
         ring = bed_ring(bed); xs, zs = zip(*ring); taken = [] if taken is None else taken
         for _ in range(count):
@@ -469,7 +482,7 @@ def panes(size=128):
     return img
 
 
-def build(plan, lining, path):
+def build(plan, lining, solids, path):
     w = GlbWriter(); g = w.gltf; floor = plan['floor']; curb = floor + plan['curb']
     def image(name, pixels):
         g.setdefault('images', []).append({'name': name, 'bufferView': w._view(K.png(pixels), None), 'mimeType': 'image/png'}); g.setdefault('textures', []).append({'source': len(g['images']) - 1}); return len(g['textures']) - 1
@@ -578,7 +591,7 @@ def build(plan, lining, path):
     m.add([(cx, y, cz)] + [(x, y, z) for x, z in ring], [(0, 1, 0)] * (n + 1), lin((30, 52, 44)), [v for k in range(n) for v in (0, 1 + (k + 1) % n, 1 + k)])
     counts['water'] = write('water', m.arrays(), material('Pond water', .06))
     leaf = material('Hothouse leaves', .62, two=True)
-    kinds, at = plants(plan)
+    kinds, at = plants(plan, solids)
     for n, arrays in enumerate(kinds): counts[f'plant:{n}'] = write(f'plant:{n}', arrays, leaf)
     w.node('planting', extras={'at': at}, root=True)
     print('planted', len(at), 'triangles', sum(counts[f'plant:{a[0]}'] for a in at))

@@ -451,4 +451,4 @@ for mat,batch in batches.items(): write_batch(mat,batch)
 for i,at,parts in leaves:
     writer.node(f'door-leaf-{i}',children=[write_batch(m,b,parent=i) for m,b in parts.items()],translation=at,root=True)
 writer.write(str(ROOT/'public/models/conservatory-valley.glb'))
-conservatory_inside.build(PLAN,lining,str(ROOT/'public/models/conservatory-inside.glb'))
+conservatory_inside.build(PLAN,lining,wings+ends+centre+tower+hall,str(ROOT/'public/models/conservatory-inside.glb'))
