@@ -53,18 +53,19 @@ export function createTracerSound(ctx, bus, audible) {
   return {
     charge() { stopCharge(); charging = play('charge', .29); },
     stopCharge,
-    fire() {
+    fire(kind = 'rapid') {
       stopCharge();
-      const played = play('fire' + shot, .68);
+      const played = play('fire' + shot, kind === 'heavy' ? .95 : .68, kind === 'heavy' ? .66 : kind === 'spread' ? 1.16 : 1);
       shot = (shot + 1) % 5;
       return Boolean(played);
     },
     impact(distance, pan, ignite) {
       const near = 1 / (1 + distance * .045);
-      play('metal', .51 * near, [.95, 1.11, .89, 1.06, .97][shot], pan);
+      const heard = play('metal', .51 * near, [.95, 1.11, .89, 1.06, .97][shot], pan);
       if (ignite) play('burn', .29 * near, 1, pan);
+      return Boolean(heard);
     },
-    explosion(distance, pan) { play('break', .94 / (1 + distance * .027), 1, pan); },
+    explosion(distance, pan) { return Boolean(play('break', .94 / (1 + distance * .027), 1, pan)); },
     dispose() { for (const source of sources) source.stop(); sources.clear(); charging = null; },
   };
 }

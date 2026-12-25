@@ -85,8 +85,9 @@ export const RULES = Object.freeze({
   crash: Object.freeze({ from: 16, keep: .45, up: 1.7, more: .15, most: 4, off: .09, slap: .6, tail: 1.5, still: 1.5, weak: 1.8, power: .45 }),
   // Where the sim's car finds no way out (the inside of a corner in its side, or a rail on one side and a car on the other) it stands
   // still at once. Here it goes on: it loses `drop` of its speed in each tick, moves over to the middle by `over` metres, and its nose
-  // follows the street, `turn` radians a tick. `bend`: radians, a corner that is near; `lost`: m/s, more than any touch takes.
-  free: Object.freeze({ drop: .03, over: .14, turn: .05, bend: .5, lost: 3, nose: .7 }),
+  // follows the street, `turn` radians a tick. `bend`: radians, a corner that is near; `lost`: m/s, more than any touch takes; `heard`:
+  // m/s, the stop counts as a hit of this speed at most, or as the touch of the other car.
+  free: Object.freeze({ drop: .03, over: .14, turn: .05, bend: .5, lost: 3, nose: .7, heard: 6 }),
   // A rival holds his line against a player who comes up less than `firm` m/s quicker behind him. Who goes for the player (rough.mjs)
   // knocks his car, more than the two cars alone would do: `aside`, m/s away from him; `turn`, rad/s, his nose with it; `grip`, what the
   // tires hold for a moment. It is felt and takes a hand to catch. It never turns the car round, and for `hold` s it leaves him `keep` of
@@ -253,7 +254,8 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     const over = -Math.sign(d) * Math.min(F.over, Math.abs(d)), to = wrap((bend ? h1 : h) - before.heading), along = wrap(c.heading - before.heading);
     // (where the wall itself turned the car, it is on its way already: turned back to the street it dug into the same corner for four seconds)
     const turned = Math.abs(along) > .01 ? along : Math.max(-F.turn, Math.min(F.turn, to));
-    return { ...c, x: c.x + Math.cos(h) * over, z: c.z + Math.sin(h) * over, heading: before.heading + turned, speed: before.speed * (1 - F.drop), lateral: 0, yawRate: 0 };
+    // (and it was only a touch: the stop counted as a hit at up to 57 mph, which threw the car over when a rival touched it at 9 mph)
+    return { ...c, x: c.x + Math.cos(h) * over, z: c.z + Math.sin(h) * over, heading: before.heading + turned, speed: before.speed * (1 - F.drop), lateral: 0, yawRate: 0, impactSpeed: Math.min(c.impactSpeed ?? 0, Math.max(hit, F.heard)) };
   }
   /** A car after a hit of `v` m/s (RULES.crash) and its body, { car, susp }. `lost`: how the hit changed its speed, m/s; `keep`: the share of it that is left. */
   function thrown(c, susp, v, lost, keep = RULES.crash.keep) {
@@ -344,7 +346,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
     car = next.car;
     touch = { before, car, contacts, obstacles, prevSusp: springs, susp: springs };
     const hardest = Math.max(0, ...contacts.map((k) => k.speed)), ahead = Math.abs(wrap(before.heading - route.at(near.s).heading)) < .6;
-    car = freed(before, car, near.s, hardest);
+    car = touch.car = freed(before, car, near.s, hardest); // (as it is heard, too)
     if (tick < held.until && ahead && !(input.brake > .2)) { if (hardest > RULES.firm && !contacts.some((k) => k.key === held.key)) held.until = 0; else car = { ...car, speed: Math.max(car.speed, held.least) }; }
     // (the rail leads a car round every corner: a thumb held to one side, and nothing else, came in 1st or 2nd in 133 to 144 s.
     // A touch in a corner takes a good driver under a second)

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { chaseOf, createPhoneRace, fightOf, HZ, leadAt, paceOf, RULES } from './race.mjs';
 import { FILES, readPhoneRace } from './data/read.mjs';
+import { createCrash } from './crash.mjs';
 import { speedFor } from './help.mjs';
 
 const [pack, boundary, street, race] = FILES.map((name, i) => { const bytes = fs.readFileSync(new URL('./data/' + name, import.meta.url)); return i ? JSON.parse(bytes) : new Uint8Array(bytes); });
@@ -223,10 +224,10 @@ test('the inside of a corner does not stop a car: one who cuts the corners at a 
   }
 });
 
-test('a car between a rival and the rail goes on along the rail', () => {
-  let least = Infinity, met = 0;
-  for (const lateral of [4, 7]) {
-    const it = make({ parked }); it.start(); const { route } = it.course;
+test('a car between a rival and the rail goes on along the rail: a light touch takes little more than its own speed, and is never a crash', () => {
+  let most = -Infinity, met = 0;
+  for (const [seed, lateral] of [[1, 4], [1, 7], [2, 4], [6, 7]]) {
+    const it = make({ seed, parked }), crash = createCrash({ ground: it.ground }); it.start(); const { route } = it.course;
     for (let t = 0; t < HZ * 24; t++) {
       const { s } = it.progress, { speed, heading } = it.car;
       // (his right side is at the rail, and from second 7 on, once a second, somebody is beside him and comes over)
@@ -235,9 +236,12 @@ test('a car between a rival and the rail goes on along the rail', () => {
         it.rivals[0] = { ...r, d: { ...r.d, car: { ...r.d.car, x, z, heading, speed, lateral }, progress: { ...r.d.progress, s, best: s }, back: null, loose: null, reverse: 0 } };
       }
       it.step({ ...it.autopilot({ lane: route.street(s).width / 2 - .5, boost: false, cruise: 45, lateral: 30 }), throttle: 1 });
-      const hits = it.events.filter((e) => e.car).map((e) => e.speed); // (over 22 mph it is a crash, and that may cost him more)
-      if (it.seconds > 7 && hits.length && Math.max(...hits) < 10) { met++; least = Math.min(least, it.car.speed / speed); }
+      const hits = it.events.filter((e) => e.car).map((e) => e.speed), hit = Math.max(...hits), heard = Math.max(0, ...crash.step(it, { ...it.car, fx: 0, fz: -1 }, 1 / HZ).events.map((e) => e.speed)); // (over 22 mph it is a crash, and that may cost him more)
+      if (it.seconds > 7 && hits.length && hit < 10) {
+        const at = `seed ${seed}, ${it.seconds.toFixed(1)} s: a touch at ${(hit * 2.237).toFixed(0)} mph`; met++; most = Math.max(most, speed - it.car.speed - hit * 1.5);
+        assert.ok(!it.springs.tumble, `${at} threw him`); assert.ok(heard < 11, `${at} sounds like one at ${(heard * 2.237).toFixed(0)} mph`);
+      }
     }
   }
-  assert.ok(met >= 20, `he was hit ${met} times`); assert.ok(least > .7, `one tick left him ${(least * 100).toFixed(0)} % of his speed`);
+  assert.ok(met >= 40, `he was hit ${met} times`); assert.ok(most < 1.5, `one tick took ${(most * 2.237).toFixed(0)} mph more than one and a half times the touch's own speed`);
 });
