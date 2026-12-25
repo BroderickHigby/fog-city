@@ -253,7 +253,7 @@ const STEPS = {
     const label = await press('#mission-offer'); await go(12, 'stand', {}, LIVE); const l = await st(); check('one press starts it', l.phase === 'live' && l.from === 'offer', JSON.stringify([label, l.id]));
     check('the rider has found another car', (await page.evaluate(() => window.__waterfront.info().phase ?? null)) === null);
   },
-  /** Driving into the ring starts it: with nothing on, and on the way to a rider. Through it at speed: it is offered, and one press starts it. */
+  /** Driving into the ring starts it: with nothing on, and on the way to a rider. Through it at speed: it is offered (not in the quiet minute after a mission), and one press starts it. */
   async ring() {
     // (it drives there: a ring does not start for a player who was put down beside it)
     const before = async (m, ring) => {
@@ -265,8 +265,11 @@ const STEPS = {
       if (waits) check('a rider waits', (await booked()) === 'pickup'); else await picture('ring');
       await go(14, 'bold', { mph: 13 }, '(m) => Boolean(m.id)'); const q = await st(); check('the ring starts it' + (waits ? ' on the way to a rider' : ''), q.id === 'getaway' && q.from === 'ring', JSON.stringify([q.id, q.from]));
     }
-    await before(150, SOMA); await go(14, 'bold', { mph: 50 }, '(m) => m.up.offer || Boolean(m.id)'); await go(1, 'bold', { mph: 50 });
-    const q = await st(), text = await words('#mission-offer'); check('through it at speed: it is offered', q.id === null && q.up.offer && /Getaway/.test(text ?? ''), q.mph + ' mph: ' + text); await picture('ring-fast');
+    // (the quiet minute after a mission first: then a ring that they only drive through says nothing)
+    const through = async () => { await before(150, SOMA); await go(14, 'bold', { mph: 50 }, '(m) => m.up.offer || Boolean(m.id)'); await go(1, 'bold', { mph: 50 }); return st(); };
+    const soon = await through(); check('through it at speed in the quiet minute after a mission: no offer', soon.id === null && !soon.up.offer, soon.mph + ' mph');
+    await go(62, 'stand', {}, '() => !window.__fogLoops.resting()');
+    const q = await through(), text = await words('#mission-offer'); check('through it at speed: it is offered', q.id === null && q.up.offer && /Getaway/.test(text ?? ''), q.mph + ' mph: ' + text); await picture('ring-fast');
     await press('#mission-offer'); await go(12, 'stand', {}, LIVE); const l = await st(); check('and one press starts it there', l.id === 'getaway' && l.from === 'offer', JSON.stringify([l.id, l.from, l.at]));
   },
   /** The purple line to a ring (what the results card of the ten-minute loop asks for when a mission cannot begin at once). */
