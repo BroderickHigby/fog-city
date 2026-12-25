@@ -8,6 +8,7 @@
 //     --size 1280x720           or --touch: a phone held sideways, 844x390
 //     --url http://...          a dev server that runs already (default: it starts one of its own)
 //     --trace                   a line for every half second of a drive: where the car is, what the driver does, who is after it
+//     --sound                   with the game's sound: each recorded line that is heard, when, and that only one voice speaks at a time
 //
 // Software WebGL takes seconds for one picture of the whole city, so only the frames to look at are drawn; everything else runs in every
 // frame. A mission takes about as long as it does for a player. Ends with 1 when a check failed or the page threw.
@@ -16,7 +17,7 @@ import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const arg = (name, def = null) => { const i = process.argv.indexOf('--' + name); return i < 0 ? def : process.argv[i + 1]; }, has = (name) => process.argv.includes('--' + name);
-const touch = has('touch'), [width, height] = arg('size', touch ? '844x390' : '1280x720').split('x').map(Number), out = arg('out', '/tmp/missions');
+const touch = has('touch'), sound = has('sound'), [width, height] = arg('size', touch ? '844x390' : '1280x720').split('x').map(Number), out = arg('out', '/tmp/missions');
 mkdirSync(out, { recursive: true });
 let base = arg('url'), server = null;
 if (!base) {
@@ -26,14 +27,29 @@ if (!base) {
   base = 'http://127.0.0.1:' + server.httpServer.address().port;
 }
 const t0 = Date.now(), log = (...a) => console.log('[' + ((Date.now() - t0) / 1000).toFixed(0).padStart(4) + ' s]', ...a);
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', ...(process.env.FOGCITY_SESSION ? ['--fogcity-session=' + process.env.FOGCITY_SESSION] : [])] });
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', ...(sound ? ['--autoplay-policy=no-user-gesture-required'] : []), ...(process.env.FOGCITY_SESSION ? ['--fogcity-session=' + process.env.FOGCITY_SESSION] : [])] });
 const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch })).newPage(), errors = [], checks = [], pictures = [];
 page.on('pageerror', (e) => errors.push('pageerror: ' + String(e).slice(0, 300)));
 page.on('console', (m) => { if (m.type() === 'error' || /\[missions\]/.test(m.text())) errors.push(m.type() + ': ' + m.text().slice(0, 300)); });
 const check = (name, ok, detail = '') => { checks.push({ name, ok: Boolean(ok), detail }); log(ok ? 'PASS' : 'FAIL', name, detail); };
 
+// (every voice of the game is a file that is fetched, decoded and started: from its address to the moment it is heard. The loudspeaker of the
+// computer stays silent.)
+if (sound) await page.addInitScript(() => {
+  const files = new WeakMap(), body = Response.prototype.arrayBuffer, decode = BaseAudioContext.prototype.decodeAudioData, { start } = AudioBufferSourceNode.prototype, { stop } = AudioScheduledSourceNode.prototype, on = new WeakMap();
+  window.__lines = [];
+  Response.prototype.arrayBuffer = async function () { const bytes = await body.call(this); files.set(bytes, this.url); return bytes; };
+  BaseAudioContext.prototype.decodeAudioData = function (bytes, ...rest) { const url = files.get(bytes), out = decode.call(this, bytes, ...rest); out.then((buffer) => files.set(buffer, url), () => {}); return out; };
+  AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+    const file = /\/((?:story-voices|voices|bay-fm)\/[^?]+)\.\w+/.exec(files.get(this.buffer) ?? '')?.[1], m = window.__fogMissions?.state(), from = Math.max(when, this.context.currentTime);
+    if (file) { const line = { file, mission: m?.id ?? null, phase: m?.phase, t: m?.t ?? null, from, to: from + this.buffer.duration, heard: this.context.state === 'running' }; window.__lines.push(line); on.set(this, line); }
+    return start.call(this, when, ...rest);
+  };
+  AudioScheduledSourceNode.prototype.stop = function (when = 0) { const line = on.get(this); if (line) line.to = Math.min(line.to, Math.max(when, this.context.currentTime)); return stop.call(this, when); };
+});
+
 // ---------------------------------------------------------------- the game, and the hands on it
-const query = new URLSearchParams({ perf: '1', mute: '1', quality: 'low', analytics: 'off', opening: '0', view: 'marina', weather: 'clear', shaderGate: '0', portrait: '1', events: 'off' });
+const query = new URLSearchParams({ perf: '1', ...(sound ? {} : { mute: '1' }), quality: 'low', analytics: 'off', opening: '0', view: 'marina', weather: 'clear', shaderGate: '0', portrait: '1', events: 'off' });
 await page.goto(base + '/waterfront/?' + query, { waitUntil: 'domcontentloaded' });
 await page.waitForFunction(() => window.__waterfront?.info?.().mode === 'intro', null, { timeout: 600_000 });
 await page.waitForFunction(() => { const b = document.getElementById('drive'); return b && !b.disabled && b.getClientRects().length > 0; }, null, { timeout: 240_000 });
@@ -321,6 +337,11 @@ for (const step of steps) {
 }
 const perf = await page.evaluate(() => window.__fogLoops.info().perf?.missions ?? null);
 log('cost of the missions a frame', JSON.stringify(perf)); if (errors.length) log('errors', errors.length + '\n' + [...new Set(errors)].slice(0, 10).join('\n'));
+if (sound) {
+  const lines = await page.evaluate(() => window.__lines); for (const l of lines) log('  heard', l.from.toFixed(1), 'to', l.to.toFixed(1) + ' s', l.mission ? `${l.mission} ${l.phase} ${l.t?.toFixed(1)}` : '-', l.file);
+  const both = lines.filter((l) => lines.some((o) => o !== l && o.from <= l.from && o.to > l.from + 0.1));
+  check('voices are heard', lines.length > 0 && lines.every((l) => l.heard), lines.length + ' lines'); check('never two at a time', !both.length, both.map((l) => l.file).join(', '));
+}
 const seenBy = await page.evaluate(() => window.__play.camera);
 check('the camera never stood in a car', seenBy.bad === 0, `${seenBy.bad} of ${seenBy.frames} frames` + seenBy.first.map((l) => '\n    ' + l).join(''));
 check('the page threw nothing', !errors.some((e) => e.startsWith('pageerror')));
