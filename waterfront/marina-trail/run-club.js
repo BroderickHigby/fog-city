@@ -136,7 +136,7 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
           if(models.has(id))return;
           const gltf=await loader.loadAsync(RUNNERS.find(r=>r.id===id).url);
           // (one skin with the walkers' program, as in bikes.js)
-          try{await compactCrowdAvatar(gltf.scene,{alphaTest:HAIR_ALPHA_CUT});}catch{/* keep the authored parts */}
+          try{await compactCrowdAvatar(gltf.scene,{alphaTest:HAIR_ALPHA_CUT,side:T.FrontSide});}catch{/* keep the authored parts */}
           models.set(id,gltf);
         })).then(()=>{
           const templates=new Map();

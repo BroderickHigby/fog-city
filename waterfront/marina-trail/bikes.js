@@ -220,7 +220,7 @@ export function loadCyclists() {
       }
       // One skin with one program, the walkers' own: hair, face and body as three stopped the picture for 0.3 to 0.6 s at a
       // race start (Mac, 2026-12-25). The authored parts still work when a file cannot be joined.
-      try { await compactCrowdAvatar(root, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored parts */ }
+      try { await compactCrowdAvatar(root, { alphaTest: HAIR_ALPHA_CUT, side: T.FrontSide }); } catch { /* keep the authored parts */ }
       root.traverse((o) => {
         if (o.isMesh) {
           o.frustumCulled = false;

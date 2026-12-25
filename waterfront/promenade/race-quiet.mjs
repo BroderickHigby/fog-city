@@ -9,11 +9,14 @@ export const QUIET_M=500;
 export const UNSEEN_M=190;
 /** The car is put somewhere else (the grid may be only 25 m away), not driven there, when it goes this far in one tick (m). */
 const PUT_M=4,FAR_PUT_M=30;
+/** Fans line the curb of the opening race. On the grid, nobody else is nearer than this (m): fans and walkers are one cast of
+ *  14 bodies, so the same person stood there twice, and a walker went through a fan (Mac, 2026-12-25). */
+export const FANS_M=60;
 const AWAY=1e6,EVERY=15;
 
 const near=(w,car)=>Math.abs(w.x-car.x)<UNSEEN_M&&Math.abs(w.z-car.z)<UNSEEN_M;
 
-/** One tick, before the crowd's own. state.closed: a race has the street. */
+/** One tick, before the crowd's own. state.closed: a race has the street; state.fans: fans stand along it. */
 export function raceQuiet(state,car){
   if(!state.busy)return;
   const q=state.quiet??={on:false,was:false,driven:0,out:[],x:car.x,z:car.z,first:true};
@@ -30,10 +33,12 @@ export function raceQuiet(state,car){
   const headOf=(w)=>w.leader>=0?state.people[w.leader]:w,placeOf=(w)=>w.away??w;
   if(q.on){
     for(const w of state.people){
-      if(!w.busy||w.away)continue;
-      const head=headOf(w);
+      if(w.away)continue;
+      const head=headOf(w),place=placeOf(head);
+      const amongFans=state.fans&&put&&Math.hypot(place.x-car.x,place.z-car.z)<FANS_M;
+      if(!w.busy&&!amongFans)continue;
       if(w.onFare||w.fall||w.dodge||head.fall||head.dodge||state.hail?.id===w.id)continue;
-      if(put||!near(placeOf(head),car)&&!near(w,car)){w.away={x:w.x,z:w.z};w.x+=AWAY;q.out.push(w);changed=true;}
+      if(put||!near(place,car)&&!near(w,car)){w.away={x:w.x,z:w.z};w.x+=AWAY;q.out.push(w);changed=true;}
     }
   }else{
     q.out=q.out.filter(w=>{

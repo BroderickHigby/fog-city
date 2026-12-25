@@ -1605,6 +1605,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     },
     /** The fans at the curb, for promenade/tumble.mjs. */
     fans: () => fans?.people() ?? [],
+    /** Fans line the curb of this race (promenade/race-quiet.mjs). */
+    lined: () => Boolean(spectators && camera && course.opening),
     info: () => ({
       rematch: rematch && { ...rematch },
       phase: state.phase, t: state.t, tick: state.tick, raceId: state.raceId, openingRun: state.openingRun, races: state.races, wins: state.wins, losses: state.losses,

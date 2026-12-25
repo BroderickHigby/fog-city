@@ -62,7 +62,7 @@ function load(url) {
   crowdPrototype(url, read, async (bytes) => {
     loader ??= createGltfLoader();
     const gltf = await loader.parseAsync(bytes.buffer, '');
-    try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored primitives */ }
+    try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT, side: T.FrontSide }); } catch { /* keep the authored primitives */ }
     return gltf;
   }).then(({ gltf }) => {
     const box = new T.Box3().setFromObject(gltf.scene);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { characterFor } from '../../src/render/crowd-humans.ts';
 import { bodyDims, solvePose } from '../park-life/rig.mjs';
 import { stoneTopIn } from '../curbs.mjs';
 import { makeBallparkRoute } from '../route.mjs';
@@ -89,4 +90,14 @@ test('planted feet, raised signs and reactions as the taxi approaches from eithe
     assert.notEqual(fanPose(f, d, 0, car).hTurn, fanPose(f, d, 0, passed).hTurn);
   }
   assert.equal(actions.size, 7);
+});
+
+test('at the start line no two fans within 10 m wear the same body, and nobody stands in somebody else', () => {
+  const start = fans.map((f, slot) => ({ ...f, body: characterFor(slot) })).filter(f => Math.abs(f.s - course.start) < 60);
+  assert.ok(start.length > 20);
+  for (const [i, a] of start.entries()) for (const b of start.slice(i + 1)) {
+    const d = Math.hypot(a.x - b.x, a.z - b.z);
+    assert.ok(d > .6, 'two fans in one place at ' + a.s);
+    assert.ok(d > 10 || a.body !== b.body, 'the same person twice, ' + d.toFixed(1) + ' m apart at ' + a.s);
+  }
 });
