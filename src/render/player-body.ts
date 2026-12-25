@@ -155,6 +155,8 @@ interface Body {
    * a bone the clip does not animate would otherwise keep each frame's pose on top of the last.
    */
   saved: { pelvis: THREE.Vector3; turns: Array<[THREE.Object3D, THREE.Quaternion]> } | null;
+  /** The driver: each foot's own ground over or under the body's, m (applyFooting). */
+  footing?: number[];
 }
 
 /**
@@ -232,6 +234,86 @@ function reach(limb: Limb, target: THREE.Vector3, pole: THREE.Vector3): void {
 const _ankles = [new THREE.Vector3(), new THREE.Vector3()];
 const _soles = [new THREE.Quaternion(), new THREE.Quaternion()];
 const _fwd = new THREE.Vector3(), _right = new THREE.Vector3(), _pole = new THREE.Vector3(), _hand = new THREE.Vector3();
+
+/** The driver's sprint: the clip's own leg and arm swing, made this much wider at full pace, and the chest forward (rad). */
+export const SPRINT = Object.freeze({ from: 5.5, full: 9.5, legs: 0.42, arms: 0.35, lean: 0.17, clip: 5.01 });
+
+/** How much of the full sprint a body at `speed` (m/s) shows, 0 to 1. */
+export function sprintShare(speed: number): number {
+  const u = Math.max(0, Math.min(1, (speed - SPRINT.from) / (SPRINT.full - SPRINT.from)));
+  return u * u * (3 - 2 * u);
+}
+
+/**
+ * Open the sprint clip up into a full-out sprint: longer strides (each thigh swings further from under the hips, so the
+ * same steps cover more ground and the feet need not whirl), arms that drive, the chest forward and the eyes ahead.
+ */
+function applySprint(body: Body, k: number): void {
+  if (body.rig === undefined) body.rig = findRig(body.content);
+  const rig = body.rig;
+  if (!rig || k <= 0) return;
+  const head = body.content.getObjectByName("Bip01_Head");
+  const bones = [rig.spine, ...(head ? [head] : []), ...rig.legs.flatMap(l => [l.upper, l.end]), ...rig.arms.map(l => l.upper)];
+  body.saved = { pelvis: rig.pelvis.position.clone(), turns: bones.map(b => [b, b.quaternion.clone()] as [THREE.Object3D, THREE.Quaternion]) };
+  _fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
+  _right.crossVectors(_fwd, UP).normalize();
+  body.root.updateMatrixWorld(true);
+  rotateWorld(rig.spine, _q.setFromAxisAngle(_right, -SPRINT.lean * k));
+  if (head) rotateWorld(head, _q.setFromAxisAngle(_right, SPRINT.lean * 0.7 * k));
+  const swing = (limb: Limb, more: number): void => {
+    limb.upper.getWorldPosition(_a);
+    limb.lower.getWorldPosition(_b);
+    _u.subVectors(_b, _a);
+    const ahead = Math.atan2(_u.dot(_fwd), -_u.y);
+    if (Math.abs(ahead) < 1.9) rotateWorld(limb.upper, _q.setFromAxisAngle(_right, ahead * more * k));
+  };
+  for (const leg of rig.legs) {
+    leg.end.getWorldQuaternion(_soles[0]!);
+    swing(leg, SPRINT.legs);
+    leg.end.parent!.getWorldQuaternion(_qp);
+    leg.end.quaternion.copy(_qp.invert().multiply(_soles[0]!));
+    leg.end.updateMatrixWorld(true);
+  }
+  for (const arm of rig.arms) swing(arm, SPRINT.arms);
+}
+
+/** Each foot takes the height of its own ground over this time (s); within these limits (m). */
+const FOOTING = Object.freeze({ ease: 0.045, up: 0.45, down: 0.16, clear: 0.006 });
+
+/**
+ * Each foot on its own ground: on a slope, a curb or stairs the leg bends or reaches for the height under that shoe, and
+ * the body keeps its smooth path. Without it a stride uphill went into the street, and the whole body jumped at a step.
+ */
+function applyFooting(body: Body, support: HumanSupportHeight, dt: number): void {
+  if (body.rig === undefined) body.rig = findRig(body.content);
+  const rig = body.rig;
+  if (!rig) return;
+  const footing = body.footing ??= [0, 0], ease = 1 - Math.exp(-dt / FOOTING.ease), at = body.root.position.y;
+  body.saved ??= { pelvis: rig.pelvis.position.clone(), turns: [] };
+  body.saved.turns.push(...rig.legs.flatMap(l => [l.upper, l.lower, l.end]).map(b => [b, b.quaternion.clone()] as [THREE.Object3D, THREE.Quaternion]));
+  _fwd.set(Math.sin(body.yaw), 0, -Math.cos(body.yaw));
+  _pole.copy(_fwd).addScaledVector(UP, 0.1);
+  body.content.position.y = body.feet.standY;
+  body.root.updateMatrixWorld(true);
+  const shift = (leg: Limb, by: number): void => {
+    leg.end.getWorldQuaternion(_soles[0]!);
+    leg.end.getWorldPosition(_hand);
+    _hand.y += by;
+    reach(leg, _hand, _pole);
+    leg.end.parent!.getWorldQuaternion(_qp);
+    leg.end.quaternion.copy(_qp.invert().multiply(_soles[0]!));
+    leg.end.updateMatrixWorld(true);
+  };
+  rig.legs.forEach((leg, i) => {
+    leg.end.getWorldPosition(_hand);
+    const floor = support(_hand.x + _fwd.x * 0.08, at, _hand.z + _fwd.z * 0.08);
+    const want = floor === undefined ? 0 : Math.max(-FOOTING.down, Math.min(FOOTING.up, floor - at));
+    footing[i]! += (want - footing[i]!) * ease;
+    if (Math.abs(footing[i]!) > 0.002) shift(leg, footing[i]!);
+  });
+  const gaps = body.feet.gaps(support);
+  if (gaps.length === 2) rig.legs.forEach((leg, i) => { if (gaps[i]! < FOOTING.clear) shift(leg, Math.min(FOOTING.up, FOOTING.clear - gaps[i]!)); });
+}
 
 /** Lay a move's pose over the clip's (after the mixer, before the shoes' contact correction). */
 function applyPose(body: Body, pose: Readonly<BodyPose>): void {
@@ -469,6 +551,13 @@ export class PlayerBodies {
     return body;
   }
 
+  /** Make a body ahead of its first frame, hidden. True when it was made now (a few ms), false when it was there. */
+  prepare(id: string): boolean {
+    if (this.disposed || this.bodies.has(id)) return false;
+    this.body(id).root.visible = false;
+    return true;
+  }
+
   /** Optional contextual clips (crowd-activities.ts) for add()'s `activity`; null turns them off. */
   useActivities(bank: ActivityBank | null): void { this.activityBank = bank; }
 
@@ -567,8 +656,8 @@ export class PlayerBodies {
       // The taxi driver's Rocketbox clips are in place. Median toe speed in the
       // lowest 35 mm of a stance is 1.40 / 3.20 / 5.01 m/s, measured after
       // retargeting. Reverse the walk cycle as the driver steps backwards.
-      const pace = body.current === "walk" ? 1.40 : body.current === "run" ? 3.20 : 5.01;
-      action.timeScale = Math.sign(speed) * THREE.MathUtils.clamp(velocity / pace, 0.35, 1.65);
+      const pace = body.current === "walk" ? 1.40 : body.current === "run" ? 3.20 : SPRINT.clip * (1 + SPRINT.legs * sprintShare(velocity));
+      action.timeScale = Math.sign(speed) * THREE.MathUtils.clamp(velocity / pace, 0.35, 1.85);
     } else if (action && this.activityBank && body.current === "walk" && !dodge) {
       // Once below the slowest gait, queueing pedestrians still advance at their actual pace.
       action.timeScale = Math.min(2, velocity / this.walkSpeed);
@@ -578,6 +667,8 @@ export class PlayerBodies {
       : body.current === "sprint" ? Math.max(0.7, Math.min(1.5, velocity / this.sprintSpeed)) : 1;
     body.mixer.update(pose?.freeze ? 0 : Math.max(0, dt));
     if (pose) applyPose(body, pose);
+    else if (this.driverGait && !dodge && body.current === "sprint") applySprint(body, sprintShare(velocity) * action!.getEffectiveWeight());
+    if (this.driverGait && !pose && !dodge && this.supportHeight) applyFooting(body, this.supportHeight, dt);
     const running = Boolean(body.actions.jog) && (wanted === "jog" || wanted === "run")
       || this.driverGait && (wanted === "run" || wanted === "sprint");
     body.feet.update(!pose && running, this.supportHeight);
