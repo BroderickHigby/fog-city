@@ -5,10 +5,9 @@
 import { createDriftView } from './drift.view.js';
 import { createOrangesView } from './oranges.view.js';
 import { createCurbView } from './curb.view.js';
-import { createParkView } from './park.view.js';
 
 /** By kind id: create(ctx) -> { update(runState, dt), dispose() }; ctx = { challenge, scene, ground, camera, view, get }. */
-const VIEWS = { drift: createDriftView, oranges: createOrangesView, curb: createCurbView, park: createParkView };
+const VIEWS = { drift: createDriftView, oranges: createOrangesView, curb: createCurbView };
 
 export function createKindView(challenge, ctx) {
   return VIEWS[challenge.kind]?.({ ...ctx, challenge }) ?? null;

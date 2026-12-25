@@ -36,8 +36,10 @@ const STEP = 2.5;
 /** Wide corners whose asphalt reaches far past their node (street-markings.json): no bed there. [x, z, radius] */
 const OPEN = [[-2672, 6048, 19]];
 
+/** Geary at Masonic Avenue: the ground folds across the lanes there (city-surfaces/road-folds.json), so its halves stay as they are. */
+const KEPT = new Set(['c6041101', 'c6041201']);
 export function correctMedianRoads(roads) {
-  const narrow = new Map(), byName = new Map(), moves = (e) => WIDENED[e.name].was === e.widthM && e.points.length > 3;
+  const narrow = new Map(), byName = new Map(), moves = (e) => !KEPT.has(e.id) && WIDENED[e.name].was === e.widthM && e.points.length > 3;
   for (const e of roads.edges) if (e.oneway && WIDENED[e.name] && e.points.length > 1) { if (!byName.has(e.name)) byName.set(e.name, []); byName.get(e.name).push(e); }
   for (const [name, halves] of byName) for (const e of halves) {
     if (!moves(e)) continue;
