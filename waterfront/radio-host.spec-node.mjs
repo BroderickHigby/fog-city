@@ -1,7 +1,9 @@
+import { MUSIC_LEVEL, MUSIC_DUCKED } from './mix.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRadioHost} from './radio-host.mjs';
 import {createCityGuide} from './bay-fm/city-guide.mjs';
+import {GENERAL_GAP_SECONDS,LINE_GAP_SECONDS} from './bay-fm/city-guide.mjs';
 
 function fixture(t, {delayed=false, recorded=true, builtIn=false}={}){
   const spoken=[];
@@ -22,14 +24,14 @@ function fixture(t, {delayed=false, recorded=true, builtIn=false}={}){
 }
 const flush=()=>new Promise(r=>setImmediate(r));
 const at={x:10,z:10,driving:true,weather:'clear'};
-test('Bay FM tells the place fact once, ducks the song, shows the caption and waits 45 seconds',async t=>{
+test('Bay FM tells the place fact once, ducks the song, shows the caption and leaves a long quiet',async t=>{
   const f=fixture(t);
   f.host.update(at);await flush();assert.equal(f.host.status().speaking,'plane');
-  assert.equal(f.levels.at(-1),.16);
+  assert.equal(f.levels.at(-1),MUSIC_DUCKED);
   assert.deepEqual([f.captions.at(-1).place,f.captions.at(-1).voiced,f.captions.at(-1).host],['The plane',true,'a']);
-  f.sources.at(-1).onended();assert.equal(f.levels.at(-1),.55);assert.equal(f.captions.at(-1),null);
-  f.context.currentTime=40;f.host.update(at);await flush();assert.equal(f.host.status().spokenCount,1,'no second line inside the gap');
-  f.context.currentTime=160;f.host.update(at);await flush();
+  f.sources.at(-1).onended();assert.equal(f.levels.at(-1),MUSIC_LEVEL);assert.equal(f.captions.at(-1),null);
+  f.context.currentTime=LINE_GAP_SECONDS-5;f.host.update(at);await flush();assert.equal(f.host.status().spokenCount,1,'no second line inside the gap');
+  f.context.currentTime=GENERAL_GAP_SECONDS+10;f.host.update(at);await flush();
   assert.deepEqual([f.host.status().speaking,f.host.status().lastKind],['ident','general']);
   assert.deepEqual(f.host.status().played,['plane','ident']);
   assert.equal(f.player.currentTime,12);
@@ -63,12 +65,12 @@ test('with no recording the built-in voice reads the line: a different voice for
   f.host.update(at);await flush();
   assert.deepEqual([f.spoken.length,f.spoken[0].who,f.spoken[0].text],[1,'b','One two three four five six seven eight.']);
   assert.deepEqual([f.host.status().speaking,f.host.status().lastSource,f.host.status().lastVoiced,f.host.status().lastVoiceName],['plane','built-in',true,'Man']);
-  assert.equal(f.levels.at(-1),.16);assert.equal(f.captions.at(-1).source,'built-in');
+  assert.equal(f.levels.at(-1),MUSIC_DUCKED);assert.equal(f.captions.at(-1).source,'built-in');
   f.context.currentTime=6;f.host.update(at);await flush();assert.equal(f.spoken.length,1,'no second line over the first');
   f.spoken[0].onEnd(true);
-  assert.equal(f.host.status().speaking,null);assert.equal(f.levels.at(-1),.55);assert.equal(f.captions.at(-1),null);
-  f.context.currentTime=6+44;f.host.update(at);await flush();assert.equal(f.host.status().spokenCount,1,'45 seconds after the voice ended');
-  f.context.currentTime=6+150+1;f.host.update(at);await flush();
+  assert.equal(f.host.status().speaking,null);assert.equal(f.levels.at(-1),MUSIC_LEVEL);assert.equal(f.captions.at(-1),null);
+  f.context.currentTime=6+LINE_GAP_SECONDS-1;f.host.update(at);await flush();assert.equal(f.host.status().spokenCount,1,'the quiet starts when the voice ended');
+  f.context.currentTime=6+GENERAL_GAP_SECONDS+1;f.host.update(at);await flush();
   assert.deepEqual([f.spoken.length,f.spoken[1].who,f.host.status().lastKind],[2,'b','general']);
   f.host.cancel();assert.equal(f.spoken[1].cancelled,true,'mute or skip stops the built-in voice');
   assert.equal(f.host.status().speaking,null);
@@ -78,12 +80,12 @@ test('a built-in voice that never speaks leaves the caption up, and one that nev
   f.host.update(at);await flush();
   f.context.currentTime=3;f.spoken[0].onEnd(false);
   assert.deepEqual([f.host.status().speaking,f.host.status().lastSource,f.host.status().lastVoiced],['plane','caption',false]);
-  assert.equal(f.levels.at(-1),.55);assert.notEqual(f.captions.at(-1),null);
+  assert.equal(f.levels.at(-1),MUSIC_LEVEL);assert.notEqual(f.captions.at(-1),null);
   f.context.currentTime=20;f.host.update(at);await flush();assert.equal(f.host.status().speaking,null);assert.equal(f.captions.at(-1),null);
   const g=fixture(t,{recorded:false,builtIn:true});
   g.host.update(at);await flush();
   g.context.currentTime=60;g.host.update({...at,driving:false});await flush();
-  assert.equal(g.spoken[0].cancelled,true);assert.equal(g.host.status().speaking,null);assert.equal(g.levels.at(-1),.55);
+  assert.equal(g.spoken[0].cancelled,true);assert.equal(g.host.status().speaking,null);assert.equal(g.levels.at(-1),MUSIC_LEVEL);
 });
 
 test('the guide leaves the opening bars clear even when the song duration is unknown', async t => {

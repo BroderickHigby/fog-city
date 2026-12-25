@@ -183,27 +183,6 @@ export function createPrompt(container) {
   };
 }
 
-/** The streetcar's foot gong: two struck partials. */
-let bellContext = null;
-export function ringBell(volume = 0.32) {
-  try {
-    bellContext ??= new (globalThis.AudioContext ?? globalThis.webkitAudioContext)();
-    const ctx = bellContext, now = ctx.currentTime;
-    if (ctx.state === 'suspended') ctx.resume();
-    for (const [f, g, d] of [[1046, 1, 1.4], [2517, 0.42, 0.7], [1569, 0.3, 1]]) {
-      const osc = ctx.createOscillator(), gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = f;
-      gain.gain.setValueAtTime(volume * g, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + d);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + d + 0.05);
-    }
-    return true;
-  } catch { return false; }
-}
-
 /**
  * Drivers of taken traffic cars: each steps out on the driver's side, turns away from the car
  * and walks off along the street, then is gone. people() is drawn with the other guests.
