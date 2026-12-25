@@ -100,8 +100,8 @@ export const racing = (s) => s.phase === 'racing';
  * in the countdown the player's own grid slot (the street pose can face against the course: owner, 2026-12-03,
  * "i started facing the wrong way in a race"); otherwise the nearest street. */
 export const resetKind = (s) => (racing(s) ? 'respawn' : brakesHeld(s) ? 'grid' : 'street');
-/** True while the offer notice may show ("Honk to race Dax (H)"). */
-/** "Honk to race Dax (H)" is shown: the notice window is open and nothing blocks a race (a fare, on foot: `blocked`). */
+
+/** Dax waits for a honk (H): his call is open and nothing blocks a race (a fare, on foot: `blocked`). He says it; no line on the screen (few words, 2026-12-25). */
 export const noticeOpen = (s, blocked = null) => !blocked && s.phase === 'idle' && s.tick < s.noticeUntil && s.tick >= s.cooldownUntil;
 
 function line(events, who, list, n) { events.push({ type: 'caption', who, text: pick(list, n) }); }
