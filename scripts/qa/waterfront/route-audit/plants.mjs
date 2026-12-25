@@ -67,10 +67,11 @@ const page = await browser.newPage({ viewport: { width: 160, height: 90 } });
 page.setDefaultTimeout(400000);
 await page.goto(url + '?perf=1&view=ferry&readyHold=1&weather=clear&quality=high');
 await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro');
-await page.evaluate(() => { const { scene, renderer } = window.__fcFrameTest, render = renderer.render.bind(renderer); window.__skip = true; renderer.shadowMap.enabled = false; renderer.render = (s, c) => (s === scene && window.__skip ? undefined : render(s, c)); });
 await page.waitForFunction(() => { const r = window.__airPerf?.info?.().ready; return (!r || r.cityReady) && !document.getElementById('drive').disabled; });
 await page.evaluate(() => document.getElementById('drive').click());
 await page.waitForFunction(() => window.__waterfront.info().mode === 'driver');
+// (only now: the start waits for its first drawn frames)
+await page.evaluate(() => { const { scene, renderer } = window.__fcFrameTest, render = renderer.render.bind(renderer); window.__skip = true; renderer.shadowMap.enabled = false; renderer.render = (s, c) => (s === scene && window.__skip ? undefined : render(s, c)); });
 
 let seen = 0; const faults = new Map();
 for (const [n, p] of places.entries()) {
