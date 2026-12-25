@@ -73,3 +73,13 @@ test('a set of theirs is off every corner, stop and door, and clear of the older
     if (p.kind.startsWith('group-')) assert.ok(plan.every((q) => q.kind === 'group-parklet-umbrellas' || dist(q) >= 24 || !q.kind.startsWith('group-')), 'older set ' + p.key);
   }
 });
+
+test('a long row of tables carries a small set beside the same door, for where the next house stands proud', () => {
+  const rows = planTownPatios({ storefronts, roads, kit, stops, before: plan }).filter((p) => p.kind === 'group-restaurant-row');
+  assert.ok(rows.length > 100);
+  for (const p of rows) {
+    assert.equal(p.or.kind, 'bistro-set');
+    assert.equal(p.or.shop, p.shop);
+    assert.ok(Math.hypot(p.or.x - p.x, p.or.z - p.z) < p.width / 2, 'inside the ground the row was given');
+  }
+});

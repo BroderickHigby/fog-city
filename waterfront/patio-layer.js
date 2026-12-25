@@ -184,7 +184,11 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
     for (const p of plan) {
       const d2 = (p.x - position.x) ** 2 + (p.z - position.z) ** 2;
       if (d2 > PATIO_HIDE_M ** 2) continue;
-      if (!placed.has(p.key) || placed.get(p.key) === false) { placed.set(p.key, level(p)); }
+      if (!placed.has(p.key) || placed.get(p.key) === false) {
+        let y = level(p);
+        if (y === false && p.or && inWall(p)) { placed.delete(p.key); Object.assign(p, p.or, { or: null }); y = level(p); }
+        placed.set(p.key, y);
+      }
       const y = placed.get(p.key);
       if (y === false) continue;
       if (!models.has(p.kind)) load(p.kind);

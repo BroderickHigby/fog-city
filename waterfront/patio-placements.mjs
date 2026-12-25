@@ -14,7 +14,7 @@ export const PATIO_CAP = 40;
 export const TOWN_STREETS = Object.freeze(['Columbus Ave', 'Grant Ave', 'Polk St', 'Union St', 'Fillmore St', 'Divisadero St', 'Hayes St', 'Haight St',
   'Cole St', 'Castro St', '18th St', 'Church St', 'Valencia St', 'Mission St', '16th St', '20th St', '24th St', 'Cortland Ave', 'Clement St', 'Sacramento St',
   'Balboa St', '9th Ave', 'Irving St', 'Judah St', 'Noriega St', 'Taraval St', 'West Portal Ave', 'Ocean Ave', 'San Bruno Ave', 'Folsom St', '2nd St']);
-const TOWN_PER_STREET = 40, TOWN_SPACING_M = 13; // sets stand closer here than on the race's own streets
+const TOWN_PER_STREET = 40, TOWN_SPACING_M = 13, SPARE = 'bistro-set'; // sets stand closer here than on the race's own streets
 /** What stands on the other side of a door, by turns. No parklets here: these streets have no spare lane for one. */
 const DOOR_PIECES = Object.freeze(['planter-trough', 'menu-easel', null]);
 export const PATIO_LOD_M = 45;
@@ -224,7 +224,9 @@ export function planTownPatios({ storefronts = [], roads = null, kit = null, sto
       return stands(p) && ![...before, ...out].some((q) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 < TOWN_SPACING_M ** 2);
     });
     if (!side) continue;
-    out.push(at(side, entry));
+    // (`or`: a small set beside the door, for the layer to draw where the next house stands proud of the row's far end)
+    const spare = entry.id !== SPARE && byId.get(SPARE);
+    out.push(spare ? { ...at(side, entry), or: at(side, spare) } : at(side, entry));
     perStreet.set(street, (perStreet.get(street) ?? 0) + 1);
     const small = byId.get(DOOR_PIECES[Math.floor(hash01(shop.id + ':door') * DOOR_PIECES.length)]), beside = small && at(-side, small);
     if (beside && stands(beside)) out.push(beside);
