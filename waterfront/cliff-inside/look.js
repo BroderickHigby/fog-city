@@ -5,6 +5,7 @@ import { painted } from '../sutro-baths/craft.js';
 import { CLIFF } from '../sutro-baths/site.mjs';
 import { DOORS, FLOOR } from './plan.mjs';
 import { roomsInSteps } from './shape.mjs';
+import { between, drawParts } from '../interiors/drawn.js';
 
 const seeded = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const EXPOSURE = 1.5;
@@ -77,31 +78,11 @@ function* paintings() {
   return map;
 }
 
-/** Run a generator to its end, at most 5 ms of it in one picture of the game. */
-async function between(steps) {
-  for (;;) {
-    const start = performance.now();
-    do { const { value, done } = steps.next(); if (done) return value; } while (performance.now() - start < 5);
-    await new Promise((next) => setTimeout(next, 8));
-  }
-}
 function* everything() {
   const maps = {};
   for (const [name, draw] of Object.entries({ floor: parquet, paper: damask, wood: grain, carpet })) { maps[name] = draw(); yield; }
   maps.art = yield* paintings();
   return { ...(yield* roomsInSteps()), maps };
-}
-
-/** Paint that carries its own light: by day as drawn, after dark by the lamps. */
-function surface(name, night, map = null, more = {}) {
-  const material = new THREE.MeshBasicMaterial({ name: 'cliff-inside-' + name, map, vertexColors: true, fog: false, ...more });
-  if (map) { map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8; }
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.evening = night;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 lamps; uniform float evening;').replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix( color, lamps, evening );');
-  };
-  material.customProgramCacheKey = () => 'cliff-inside';
-  return material;
 }
 
 /** Two leaves of the painted street door: the same walnut, pane and gold as the closed panels beside them. */
@@ -124,16 +105,7 @@ export const cliffHouseLook = {
   build({ parts, maps }, { model }) {
     const group = new THREE.Group(), night = { value: 0 };
     group.name = 'cliff-house-inside';
-    const materials = [];
-    for (const [name, p] of Object.entries(parts)) {
-      const shape = new THREE.BufferGeometry();
-      shape.setAttribute('position', new THREE.BufferAttribute(p.position, 3)); shape.setAttribute('uv', new THREE.BufferAttribute(p.uv, 2));
-      shape.setAttribute('color', new THREE.BufferAttribute(p.day, 3)); shape.setAttribute('lamps', new THREE.BufferAttribute(p.night, 3));
-      const material = name === 'glass' ? new THREE.MeshBasicMaterial({ name: 'cliff-inside-glass', color: 0xdfeef0, transparent: true, opacity: .1, side: THREE.DoubleSide, depthWrite: false }) : surface(name, night, maps[name]);
-      if (name !== 'glass') { material.color.setScalar(EXPOSURE); materials.push(material); }
-      const mesh = new THREE.Mesh(shape, material);
-      mesh.name = 'cliff-inside-' + name; group.add(mesh);
-    }
+    group.add(...drawParts(parts, maps, { name: 'cliff-inside', night, exposure: EXPOSURE }));
     for (const { node } of this.leaves) group.add(node);
     // The street sees the hotel's own walls and painted panes; from a room one looks out through the real openings.
     const shell = model.getObjectByName('Cliff House rooms'), front = model.getObjectByName('Cliff House closed doors');

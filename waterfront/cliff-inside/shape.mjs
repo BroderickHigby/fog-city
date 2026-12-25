@@ -2,10 +2,10 @@
 // surfaces. There is no lamp in the scene: every corner carries its light by day (from the room's own windows) and
 // after dark (from its chandeliers), and the material goes from one to the other.
 import { outerWalls } from '../interiors/house.mjs';
+import { createPen, hex } from '../interiors/pen.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
 import { BAY, CAR, CEILING, DOORS, FLOOR, LIFT, ROOMS, STAIRS, THINGS, TOWER, TOWER_CEILING, U, UP, UP_CEILING, V, WAYS, WELL, WINDOWS } from './plan.mjs';
 
-const hex = (h) => [(h >> 16) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255].map((c) => c ** 2.2);
 const CREAM = hex(0xf3ead6), GOLD = hex(0xc79a4b), DARK = hex(0x4a2c1b), WALNUT = hex(0x7d5233), LINEN = hex(0xf6f1e6), IRON = hex(0x2c2a28), WHITE = [1, 1, 1], LEAF = hex(0x6fa04f), MARBLE = hex(0xe4e0d8);
 const PAPER = { hall: hex(0xc9a66b), dining: hex(0x7f9a80), parlor: hex(0xb4595a), gallery: hex(0x8d3f45), landing: hex(0xc9a66b), sitting: hex(0x86a3b8), tower: hex(0xe0cfa6) };
 const DRAPE = { hall: hex(0x8c2f2f), dining: hex(0x9c3336), parlor: hex(0x6d2436), gallery: hex(0x54402c), landing: hex(0x8c2f2f), sitting: hex(0x2f4d66), tower: hex(0x8c2f2f) };
@@ -44,73 +44,14 @@ export function drawRooms() { const steps = roomsInSteps(); for (;;) { const { v
 
 /** The same in small steps, so that the game can draw its pictures in between; returns { parts, pictures }. */
 export function* roomsInSteps() {
-  const parts = {};
-  let mat = 'plain', tint = WHITE, room = 'hall', T = null, bright = null;
-  const set = (o) => { ({ mat = mat, tint = tint, room = room, bright = null } = o); };
-  const part = () => (parts[mat] ??= { position: [], uv: [], day: [], night: [] });
-  function corner(p, n, uv) {
-    const at = T ? T.point(p) : p, dir = T ? T.turn(n) : n, to = part();
-    to.position.push(...at); to.uv.push(...uv);
-    if (bright !== null) { to.day.push(...tint.map((c) => c * bright)); to.night.push(...tint.map((c) => c * bright)); return; }
-    const l = lightAt(room, at, dir), k = shade(at, dir);
-    to.day.push(tint[0] * l[0] * k, tint[1] * l[1] * k, tint[2] * l[2] * k); to.night.push(tint[0] * l[3] * k, tint[1] * l[4] * k, tint[2] * l[5] * k);
-  }
   /** The dark at the foot of what stands on a floor. */
   function shade([u, y, v], n) {
-    if (n[1] < .9 || T) return 1;
+    if (n[1] < .9) return 1;
     let k = 1;
     for (const t of THINGS) if (Math.abs(y - t.floor) < .06) { const d = Math.hypot(Math.max(0, Math.abs(u - t.at[0]) - t.hu * .8), Math.max(0, Math.abs(v - t.at[1]) - t.hv * .8)); if (d < 1.2) k = Math.min(k, .62 + .38 * Math.min(1, d / .7)); }
     return k;
   }
-  /** Four corners (in order round the face), seen from the side `n` points to; cut in cells for the light. */
-  function quad(a, b, c, d, n, { cell = 1e9, uv = null, size = 1 } = {}) {
-    const mix = (p, q, t) => p.map((x, i) => x + (q[i] - x) * t), len = (p, q) => Math.hypot(...p.map((x, i) => x - q[i]));
-    const nx = Math.max(1, Math.ceil(Math.max(len(a, b), len(d, c)) / cell)), ny = Math.max(1, Math.ceil(Math.max(len(a, d), len(b, c)) / cell));
-    const e1 = b.map((x, i) => x - a[i]), e2 = d.map((x, i) => x - a[i]), e3 = c.map((x, i) => x - a[i]);
-    const side = (p, q) => (p[1] * q[2] - p[2] * q[1]) * n[0] + (p[2] * q[0] - p[0] * q[2]) * n[1] + (p[0] * q[1] - p[1] * q[0]) * n[2];
-    const flip = side(e1, e3) + side(e3, e2) < 0;
-    const at = (i, j) => mix(mix(a, b, i / nx), mix(d, c, i / nx), j / ny);
-    const map = (p, i, j) => (uv ? [uv[0] + (uv[2] - uv[0]) * (i / nx), uv[1] + (uv[3] - uv[1]) * (j / ny)] : Math.abs(n[1]) > .6 ? [p[0] / size, p[2] / size] : [(Math.abs(n[0]) > .7 ? p[2] : p[0]) / size, p[1] / size]);
-    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
-      const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([k, m]) => { const p = at(k, m); return [p, map(p, k, m)]; });
-      for (const t of flip ? [[0, 2, 1], [0, 3, 2]] : [[0, 1, 2], [0, 2, 3]]) for (const k of t) corner(q[k][0], n, q[k][1]);
-    }
-  }
-  const flat = (u0, v0, u1, v1, y, up, o) => quad([u0, y, v0], [u1, y, v0], [u1, y, v1], [u0, y, v1], [0, up, 0], o);
-  /** A box from its middle and half sizes; `skip` names faces nobody sees (x X y Y z Z). */
-  function box(u, y, v, a, h, b, skip = '', o) {
-    const p = (i, j, k) => [u + i * a, y + j * h, v + k * b];
-    if (!skip.includes('X')) quad(p(1, -1, -1), p(1, -1, 1), p(1, 1, 1), p(1, 1, -1), [1, 0, 0], o);
-    if (!skip.includes('x')) quad(p(-1, -1, -1), p(-1, -1, 1), p(-1, 1, 1), p(-1, 1, -1), [-1, 0, 0], o);
-    if (!skip.includes('Y')) quad(p(-1, 1, -1), p(1, 1, -1), p(1, 1, 1), p(-1, 1, 1), [0, 1, 0], o);
-    if (!skip.includes('y')) quad(p(-1, -1, -1), p(1, -1, -1), p(1, -1, 1), p(-1, -1, 1), [0, -1, 0], o);
-    if (!skip.includes('Z')) quad(p(-1, -1, 1), p(1, -1, 1), p(1, 1, 1), p(-1, 1, 1), [0, 0, 1], o);
-    if (!skip.includes('z')) quad(p(-1, -1, -1), p(1, -1, -1), p(1, 1, -1), p(-1, 1, -1), [0, 0, -1], o);
-  }
-  /** Turned on a lathe: [[radius, height], ...] from the bottom up. */
-  function lathe(u, v, profile, n = 10, pleat = 0) {
-    for (let k = 1; k < profile.length; k++) for (let i = 0; i < n; i++) {
-      const [r0, y0] = profile[k - 1], [r1, y1] = profile[k], a = (i / n) * 6.2832, b = ((i + 1) / n) * 6.2832, m = (a + b) / 2, l = Math.hypot(r1 - r0, y1 - y0) || 1;
-      const fold = (j) => 1 + (j % 2 ? pleat : -pleat), p = (r, t, y, j) => [u + r * fold(j) * Math.cos(t), y, v + r * fold(j) * Math.sin(t)], nr = (y1 - y0) / l, ny = (r0 - r1) / l, N = [Math.cos(m) * nr, ny, Math.sin(m) * nr];
-      if (r0 < 1e-4) tri(p(r1, a, y1, i), p(r1, b, y1, i + 1), p(0, a, y0, 0), N); else if (r1 < 1e-4) tri(p(r0, a, y0, i), p(r0, b, y0, i + 1), p(0, a, y1, 0), N);
-      else quad(p(r0, a, y0, i), p(r0, b, y0, i + 1), p(r1, b, y1, i + 1), p(r1, a, y1, i), N);
-    }
-  }
-  function tri(a, b, c, n) {
-    const e = b.map((x, i) => x - a[i]), f = c.map((x, i) => x - a[i]), s = (e[1] * f[2] - e[2] * f[1]) * n[0] + (e[2] * f[0] - e[0] * f[2]) * n[1] + (e[0] * f[1] - e[1] * f[0]) * n[2];
-    for (const p of s < 0 ? [a, c, b] : [a, b, c]) corner(p, n, [p[0], p[2]]);
-  }
-  /** A square bar from a to b. */
-  function bar(a, b, w, h = w) {
-    const d = b.map((x, i) => x - a[i]), l = Math.hypot(...d), e = d.map((x) => x / l), s = Math.abs(e[1]) > .95 ? [1, 0, 0] : [-e[2], 0, e[0]].map((x) => x / Math.hypot(e[0], e[2]));
-    const t = [e[1] * s[2] - e[2] * s[1], e[2] * s[0] - e[0] * s[2], e[0] * s[1] - e[1] * s[0]], p = (o, i, j) => o.map((x, k) => x + (s[k] * i * w) / 2 + (t[k] * j * h) / 2);
-    for (const [i, j, k, m, n] of [[1, -1, 1, 1, s], [-1, -1, -1, 1, s.map((x) => -x)], [-1, 1, 1, 1, t], [-1, -1, 1, -1, t.map((x) => -x)]]) quad(p(a, i, j), p(a, k, m), p(b, k, m), p(b, i, j), n);
-  }
-  const place = ({ at: [u, v], turn, floor }, draw) => {
-    const c = Math.cos(turn), s = Math.sin(turn);
-    T = { point: ([x, y, z]) => [u + x * c - z * s, floor + y, v + x * s + z * c], turn: ([x, y, z]) => [x * c - z * s, y, x * s + z * c] };
-    draw(); T = null;
-  };
+  const { set, corner, quad, flat, box, lathe, tri, bar, disc, place, packed } = createPen({ light: lightAt, shade, start: 'hall' });
 
   // --- walls, with the windows of the outside in them ---
   function wall(r, a, b, y0, y1, low = y0) {
@@ -300,11 +241,10 @@ export function* roomsInSteps() {
   // --- furniture (drawn round its own middle, looking along -v) ---
   const wood = (t = WALNUT) => set({ mat: 'wood', tint: t }), plain = (t) => set({ mat: 'plain', tint: t });
   const legs = (a, b, h, w = .025) => { for (const i of [-1, 1]) for (const j of [-1, 1]) box(i * a, h / 2, j * b, w, h / 2, w, 'yY'); };
-  function chair(u, v, turn) {
-    const c = Math.cos(turn), s = Math.sin(turn), at = (x, z) => [u + x * c - z * s, v + x * s + z * c], was = T, inner = { point: ([x, y, z]) => { const [p, q] = at(x, z); return was.point([p, y, q]); }, turn: ([x, y, z]) => was.turn([x * c - z * s, y, x * s + z * c]) };
-    T = inner; plain(DARK); legs(.19, .19, .45); plain(hex(0x8b2d2f)); box(0, .475, 0, .22, .03, .22, 'y'); plain(DARK);
-    for (const i of [-1, 1]) box(i * .19, .72, .2, .02, .24, .02, 'y'); box(0, .95, .2, .22, .05, .02); box(0, .7, .2, .05, .2, .012, 'yY'); T = was;
-  }
+  const chair = (u, v, turn) => place({ at: [u, v], turn }, () => {
+    plain(DARK); legs(.19, .19, .45); plain(hex(0x8b2d2f)); box(0, .475, 0, .22, .03, .22, 'y'); plain(DARK);
+    for (const i of [-1, 1]) box(i * .19, .72, .2, .02, .24, .02, 'y'); box(0, .95, .2, .22, .05, .02); box(0, .7, .2, .05, .2, .012, 'yY');
+  });
   const seat = (w, t) => { // (a sofa or an armchair of half width w)
     plain(t); box(0, .3, 0, w - .12, .14, .38, 'y'); box(0, .62, .33, w - .06, .34, .1); for (const i of [-1, 1]) { box(i * (w - .09), .36, -.02, .09, .26, .4, 'y'); }
     plain(t.map((x) => Math.min(1, x * 1.25))); for (let k = 0, n = Math.max(1, Math.round((w - .18) / .34)); k < n; k++) box(((k + .5) / n - .5) * 2 * (w - .2), .47, -.06, (w - .2) / n - .012, .05, .3, 'y');
@@ -312,12 +252,12 @@ export function* roomsInSteps() {
   };
   const DRAW = {
     table() {
-      plain(LINEN); lathe(0, 0, [[.56, .2], [.52, .5], [.5, .75]], 16, .035); disc(.5, .75, 16); plain(DARK); lathe(0, 0, [[.2, 0], [.06, .1], [.05, .25]], 6);
-      for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2 + Math.PI / 4, x = Math.cos(a), z = Math.sin(a); chair(x * .73, z * .73, a - Math.PI / 2 + Math.PI * 0); plain(WHITE); T2disc(x * .33, z * .33, .12, .762); plain(hex(0xb9c9cc)); lathe(x * .33 + z * .15, z * .33 - x * .15, [[.03, .752], [.008, .78], [.035, .85], [.03, .88]], 5); }
-      plain(GOLD); lathe(0, 0, [[.06, .752], [.015, .78], [.015, 1]], 6); set({ mat: 'lamp', tint: hex(0xffd9a0), bright: .95 }); lathe(0, 0, [[.12, .98], [.06, 1.14]], 8); disc(.06, 1.14, 8);
+      plain(LINEN); lathe(0, 0, [[.56, .2], [.52, .5], [.5, .75]], 16, .035); disc(0, 0, .5, .75, 16); plain(DARK); lathe(0, 0, [[.2, 0], [.06, .1], [.05, .25]], 6);
+      for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2 + Math.PI / 4, x = Math.cos(a), z = Math.sin(a); chair(x * .73, z * .73, a - Math.PI / 2 + Math.PI * 0); plain(WHITE); disc(x * .33, z * .33, .12, .762); plain(hex(0xb9c9cc)); lathe(x * .33 + z * .15, z * .33 - x * .15, [[.03, .752], [.008, .78], [.035, .85], [.03, .88]], 5); }
+      plain(GOLD); lathe(0, 0, [[.06, .752], [.015, .78], [.015, 1]], 6); set({ mat: 'lamp', tint: hex(0xffd9a0), bright: .95 }); lathe(0, 0, [[.12, .98], [.06, 1.14]], 8); disc(0, 0, .06, 1.14, 8);
     },
     sideboard() { wood(); box(0, .46, 0, 1.2, .46, .28, 'yZ'); plain(MARBLE); box(0, .94, 0, 1.24, .025, .3, 'yZ'); plain(GOLD); box(0, 1.65, .24, 1.1, .68, .04, 'Z'); set({ mat: 'art', tint: WHITE }); quad([-1, 1.05, .19], [1, 1.05, .19], [1, 2.2, .19], [-1, 2.2, .19], [0, 0, -1], { uv: cell(15) }); plain(GOLD); for (const x of [-.8, -.3, .35, .8]) { lathe(x, -.05, [[.05, .966], [.09, 1.02], [.09, 1.14], [.03, 1.22], [.03, 1.3]], 7); } plain(DARK); for (const x of [-.6, 0, .6]) box(x, .46, -.285, .26, .34, .006, 'Z'); },
-    palm() { plain(hex(0x5c7f86)); lathe(0, 0, [[.17, 0], [.27, .16], [.28, .4], [.23, .5]], 10); plain(hex(0x2c1f16)); disc(.22, .47, 10); plain(hex(0x6b4f30)); lathe(0, 0, [[.05, .46], [.035, 1.15]], 5);
+    palm() { plain(hex(0x5c7f86)); lathe(0, 0, [[.17, 0], [.27, .16], [.28, .4], [.23, .5]], 10); plain(hex(0x2c1f16)); disc(0, 0, .22, .47, 10); plain(hex(0x6b4f30)); lathe(0, 0, [[.05, .46], [.035, 1.15]], 5);
       plain(LEAF); for (let k = 0; k < 11; k++) { const a = k * 2.4, long = .62 + (k % 3) * .12, up = .55 - (k % 4) * .12, pts = [0, .35, .7, 1].map((t) => [Math.cos(a) * long * t, 1.1 + up * Math.sin(t * 2.6) + .1 * t - .25 * t * t, Math.sin(a) * long * t]), side = [-Math.sin(a), 0, Math.cos(a)], w = [.03, .12, .09, .005]; for (let j = 1; j < 4; j++) for (const face of [1, -1]) quad(pts[j - 1].map((x, i) => x - side[i] * w[j - 1]), pts[j - 1].map((x, i) => x + side[i] * w[j - 1]), pts[j].map((x, i) => x + side[i] * w[j]), pts[j].map((x, i) => x - side[i] * w[j]), [0, face, 0]); } },
     piano() { const black = hex(0x1b1715); plain(black); const ring = [[-.75, -.75], [.75, -.75], [.75, .1], [.5, .6], [.1, 1], [-.35, 1.05], [-.75, .8]]; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); quad([p[0], .62, p[1]], [q[0], .62, q[1]], [q[0], .98, q[1]], [p[0], .98, p[1]], [(q[1] - p[1]) / l, 0, -(q[0] - p[0]) / l]); if (i && i < ring.length - 1) { tri([ring[0][0], .98, ring[0][1]], [p[0], .98, p[1]], [q[0], .98, q[1]], [0, 1, 0]); tri([ring[0][0], .62, ring[0][1]], [p[0], .62, p[1]], [q[0], .62, q[1]], [0, -1, 0]); } }); for (const [x, z] of [[-.6, -.6], [.6, -.6], [-.2, .8]]) lathe(x, z, [[.05, 0], [.04, .3], [.07, .62]], 8); plain(LINEN); box(0, .72, -.84, .62, .02, .09); plain(black); box(0, .68, -.84, .7, .025, .1); box(0, 1.12, -.5, .4, .14, .012); plain(hex(0x54201f)); box(0, .5, -1.25, .35, .04, .16); plain(black); for (const i of [-1, 1]) box(i * .3, .23, -1.25, .025, .23, .12, 'yY'); },
     hearth() { plain(MARBLE); for (const i of [-1, 1]) box(i * .85, .55, 0, .25, .55, .28, 'yz'); box(0, .97, 0, .6, .13, .28, 'z'); box(0, 1.14, .02, 1.2, .045, .33, 'z'); plain(IRON); for (const i of [-1, 1]) quad([i * .6, 0, -.28], [i * .6, 0, .28], [i * .6, .84, .28], [i * .6, .84, -.28], [-i, 0, 0]); quad([-.6, 0, -.27], [.6, 0, -.27], [.6, .84, -.27], [-.6, .84, -.27], [0, 0, 1]); quad([-.6, .84, -.28], [.6, .84, -.28], [.6, .84, .28], [-.6, .84, .28], [0, -1, 0]); plain(DARK); for (const x of [-.2, 0, .2]) box(x, .12, 0, .16, .05, .06); set({ mat: 'lamp', tint: hex(0xff9a3c), bright: 1 }); for (const [x, h] of [[-.25, .3], [-.08, .45], [.1, .38], [.27, .26]]) lathe(x, 0, [[.05, .14], [.08, .22], [0, .14 + h]], 6); plain(GOLD); box(0, 2.15, -.2, 1.05, .8, .06, 'z'); set({ mat: 'art', tint: WHITE }); quad([-.9, 1.5, -.13], [.9, 1.5, -.13], [.9, 2.8, -.13], [-.9, 2.8, -.13], [0, 0, 1], { uv: cell(15) }); plain(GOLD); lathe(-.7, .1, [[.08, 1.186], [.1, 1.3], [.04, 1.42], [.05, 1.5]], 8); lathe(.7, .1, [[.08, 1.186], [.1, 1.3], [.04, 1.42], [.05, 1.5]], 8); wood(); box(0, 1.33, .08, .16, .14, .08); },
@@ -329,9 +269,7 @@ export function* roomsInSteps() {
     clock() { wood(DARK); box(0, .3, 0, .3, .3, .22, 'y'); box(0, 1.05, 0, .2, .5, .16, 'yY'); box(0, 1.9, 0, .28, .36, .2); box(0, 2.3, 0, .32, .04, .23); plain(LINEN); const p = (k) => [.19 * Math.cos(k * .5236), 1.92 + .19 * Math.sin(k * .5236), -.205]; for (let k = 0; k < 12; k++) tri([0, 1.92, -.205], p(k), p(k + 1), [0, 0, -1]); plain(IRON); box(.03, 1.97, -.212, .008, .07, .003); box(-.04, 1.9, -.212, .05, .007, .003); plain(GOLD); box(0, 1.05, -.165, .13, .4, .004); },
     scope() { wood(DARK); for (let k = 0; k < 3; k++) { const a = k * 2.094; bar([Math.cos(a) * .28, 0, Math.sin(a) * .28], [0, 1.2, 0], .035); } plain(GOLD); bar([0, 1.18, .25], [0, 1.42, -.45], .085); bar([0, 1.12, .42], [0, 1.18, .25], .055); lathe(0, 0, [[.06, 1.16], [.06, 1.26]], 8); },
   };
-  function disc(r, y, n) { T2disc(0, 0, r, y, n); }
-  function T2disc(u, v, r, y, n = 8) { for (let k = 0; k < n; k++) { const a = (k / n) * 6.2832, b = ((k + 1) / n) * 6.2832; tri([u, y, v], [u + r * Math.cos(a), y, v + r * Math.sin(a)], [u + r * Math.cos(b), y, v + r * Math.sin(b)], [0, 1, 0]); } }
-  for (const t of THINGS) { room = roomOf(ROOMS.find((r) => r.floor === t.floor && inRings(r, ...t.at)).id); place(t, DRAW[t.kind]); yield; }
+  for (const t of THINGS) { set({ room: roomOf(ROOMS.find((r) => r.floor === t.floor && inRings(r, ...t.at)).id) }); place(t, DRAW[t.kind]); yield; }
   // chandeliers: a brass stem, curved arms, a globe on each
   for (const l of LAMPS) {
     yield;
@@ -353,7 +291,5 @@ export function* roomsInSteps() {
   [-7.2, -9.6, -16.3, -18.4].forEach((v, k) => picture('gallery', k, [-1, 1.95, v], [1, 0], .8, .6)); [1, 3.4, 5.8, 8.1].forEach((u, k) => picture('gallery', 4 + k, [u, 1.95, -5.2], [0, -1], .8, .6));
   picture('parlor', 8, [-1, 1.95, 8.4], [1, 0], .8, .6); picture('parlor', 9, [-1, 1.95, 16.2], [1, 0], .8, .6); [-1, 1].forEach((t, k) => { picture('hall', 10 + k, [6.6, 6.1, t * 5], [0, -t], 1.5, 1.05); picture('dining', 12 + k, [-1.2, 1.95, t * 5.6], [-1, 0], .9, .65); picture('dining', 2 + k * 3, [-1.2, 1.95, t * 17.6], [-1, 0], .9, .65); picture('sitting', 14 - k, [-6.4, 6, t * 11], [0, -t], 1.1, .8); });
 
-  const packed = {};
-  for (const [name, p] of Object.entries(parts)) { packed[name] = {}; for (const [k, a] of Object.entries(p)) { packed[name][k] = new Float32Array(a); yield; } }
-  return { parts: packed, pictures };
+  return { parts: yield* packed(), pictures };
 }
