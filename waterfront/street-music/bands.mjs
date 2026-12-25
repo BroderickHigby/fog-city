@@ -7,7 +7,8 @@ export const STYLES = Object.freeze({
   'brass-band': 'brass', 'bucket-drummers': 'buckets', 'steel-pan': 'steel', fiddlers: 'fiddle',
 });
 /** Groups elsewhere in the city that already play or dance (park-life/activities.mjs), with the tune that fits them. */
-export const PARK_STYLES = Object.freeze({ band: 'funk', 'drum-circle': 'buckets', 'swing-class': 'jazz', conga: 'steel' });
+export const PARK_STYLES = Object.freeze({ band: 'funk', 'drum-circle': 'buckets', 'swing-class': 'jazz', conga: 'steel',
+  'town-player': 'folk', 'town-dancers': 'funk' });
 
 export const MIX = Object.freeze({
   /** Full volume to `near` m, nothing past `reach` m. */

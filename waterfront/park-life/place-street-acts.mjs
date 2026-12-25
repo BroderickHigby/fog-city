@@ -10,6 +10,7 @@ import { propsFromStreetDetail, propsNear } from '../../src/sim/props.ts';
 import { buildAlignment, pathAt } from '../streetcar/alignment.mjs';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { ACTIVITIES } from './activities.mjs';
+import { STYLES, PARK_STYLES } from '../street-music/bands.mjs';
 import { TOWN } from './town-places.mjs';
 import { PLAN, placeGroups } from './places.mjs';
 import { makeMarinaTrail, TRAIL_WIDTH } from '../marina-trail/alignment.mjs';
@@ -49,7 +50,7 @@ function lineGap(list, x, z) {
   return best;
 }
 const P = (p) => (Array.isArray(p) ? (p.length === 2 ? [p[0], 0, p[1]] : p) : [p.x, 0, p.z]);
-const others = placeGroups(PLAN.filter((p) => !p.act)).filter((g) => !g.path);
+const others = placeGroups(PLAN.filter((p) => !p.act || p.town)).filter((g) => !g.path);
 const out = [], frames = { 1: makeFrame(route, 20, 6990, 1), '-1': makeFrame(route, 20, 6990, -1) };
 
 function open(x, z, r, apart = 2) {
@@ -93,7 +94,13 @@ for (let s0 = FIRST_FROM; s0 < FIRST_TO; s0 += FIRST_EVERY) {
 }
 const first = out.length;
 k = 20;
-for (let s0 = FROM; s0 < TO; s0 += EVERY) if (place(ORDER[k % ORDER.length], s0, EVERY, k % 2 ? [-1, 1] : [1, -1])) k++;
+// (another band of the same tune close by, from town-acts.json: the next act of the order takes the place)
+const tuneOf = (act) => STYLES[act] ?? PARK_STYLES[act];
+const echo = (act, s) => { const p = framePoint(frames[1], s + EVERY / 2, 0, {}); return tuneOf(act) && others.some((o) => tuneOf(o.activity) === tuneOf(act) && Math.hypot(o.x - p.x, o.z - p.z) < 170); };
+for (let s0 = FROM; s0 < TO; s0 += EVERY) {
+  if (echo(ORDER[k % ORDER.length], s0)) k++;
+  if (place(ORDER[k % ORDER.length], s0, EVERY, k % 2 ? [-1, 1] : [1, -1])) k++;
+}
 const early = out.splice(0, first).sort((a, b) => a.s - b.s);
 out.unshift(...early.slice(0, FIRST_IN_FILE));
 out.push(...early.slice(FIRST_IN_FILE));
