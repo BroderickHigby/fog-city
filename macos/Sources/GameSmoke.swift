@@ -89,6 +89,7 @@ final class GameSmoke {
         (() => {
           const gl = WebGL2RenderingContext.prototype, met = new WeakSet(), kinds = new WeakMap();
           const seen = window.__macLook = { firsts: 0, pictures: 0, changed: 0 };
+          window.__fcSteps = []; // (a game built with FC_STEPS=1 writes the end of each step of its start here: waterfront/load-time/step-marks.mjs)
           const wrap = (name, before) => { const native = gl[name]; gl[name] = function (...given) { before(given); return native.apply(this, given); }; };
           // Each program by the name of its material, and when it was used first: [ms, name].
           const names = new WeakMap(), used = seen.used = [];
@@ -354,7 +355,8 @@ final class GameSmoke {
             (() => {
               const { marks, frames } = window.__macOpening, load = window.__fcLoad?.info?.() ?? {}, text = (it, most) => JSON.stringify(it ?? null).slice(0, most);
               const over = ms => frames.filter(it => it[1] > ms).length;
-              return { marks, frames: frames.length, over50: over(50), over100: over(100), over250: over(250),
+              const parts = (window.__fcSteps ?? []).map(([name, at], i, all) => [Math.round(at - (i ? all[i - 1][1] : at)), name]);
+              return { marks, frames: frames.length, longSteps: parts.filter(it => it[0] >= 5).sort((a, b) => b[0] - a[0]).slice(0, 90).map(it => it.join(' ').slice(0, 70)), over50: over(50), over100: over(100), over250: over(250),
                 longest: [...frames].sort((a, b) => b[1] - a[1]).slice(0, 10).map(it => it.join(' ')),
                 busy: Array.from(window.__macOpening.busy, ms => Math.min(9, Math.floor((ms ?? 0) / 10))).join('').replace(/(.{10})/g, '$1 '),
                 waits: text(window.__fcCurtain?.info?.().log, 2000), playable: text(load.playable, 900), shown: text(load.shown, 1500), steps: text(load.detail?.marks, 2500), stalls: text(load.detail?.stalls, 2500) };

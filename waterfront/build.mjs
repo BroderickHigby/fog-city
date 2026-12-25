@@ -16,6 +16,7 @@ import { smallPictures } from '../scripts/assets/small-pictures.mjs';
 import { encodeStreetPack } from './load-time/street-pack.mjs';
 import { sizeOpeningPlan, wireSize } from './load-time/opening-plan.mjs';
 import { cutColliderPack, inStartPack, splitTables, TABLE_SPLITS } from './load-time/start-area.mjs';
+import { stepMarks } from './load-time/step-marks.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -324,7 +325,7 @@ await build({
   }, {
     name: 'local-photo-gallery-links',
     transformIndexHtml: html => html.replace('<!-- local-photo-galleries -->', links.join('\n        ')),
-  }],
+  }, ...(process.env.FC_STEPS ? [stepMarks(root)] : [])], // (FC_STEPS=1: the time of each step of the start, for a test)
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022',
     // (FC_PROFILE_BUILD=1: readable function names for frame-time profiles, scripts/qa/waterfront/frame-test.mjs)
