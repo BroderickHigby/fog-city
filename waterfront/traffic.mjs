@@ -537,13 +537,13 @@ const LIMBO = 4e5;
 const DRIVABLE = ['residential', 'collector', 'arterial'];
 
 // Every street a traffic car may carry on along: the directed exits of each node.
-function streetExits(roads) {
+export function streetExits(roads) {
   const exits = new Map(), byId = new Map();
   const add = (edge, reverse) => {
     const from = reverse ? edge.b : edge.a;
     if (!exits.has(from)) exits.set(from, []);
     const points = reverse ? edge.points.slice().reverse() : edge.points;
-    exits.get(from).push({ edge, to: reverse ? edge.a : edge.b, points, bearing: Math.atan2(points[1][1] - points[0][1], points[1][0] - points[0][0]) });
+    exits.get(from).push({ edge, from, to: reverse ? edge.a : edge.b, points, bearing: Math.atan2(points[1][1] - points[0][1], points[1][0] - points[0][0]) });
   };
   for (const edge of roads.edges) {
     byId.set(edge.id, edge);
@@ -562,17 +562,16 @@ function streetExits(roads) {
 }
 // The exits that lead nowhere: onto a blocked street, or to a node with no way on but back (a cul-de-sac, the
 // edge of the map), and every exit that leads only to those.
-function deadExits(exits, blocked) {
-  const dead = new Set();
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const list of exits.values()) for (const exit of list) {
-      if (dead.has(exit)) continue;
-      if (!blocked.has(exit.edge.id) && (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;
-      dead.add(exit);
-      changed = true;
-    }
+export function deadExits(exits, blocked) {
+  const dead = new Set(), into = new Map(), ask = [];
+  // An exit is asked about once, and again only when a way on from its far end has turned out dead.
+  const leadsOn = (exit) => !blocked.has(exit.edge.id) && (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on));
+  for (const list of exits.values()) for (const exit of list) {
+    if (!into.has(exit.to)) into.set(exit.to, []);
+    into.get(exit.to).push(exit);
+    if (!leadsOn(exit)) { dead.add(exit); ask.push(exit); }
   }
+  while (ask.length) for (const exit of into.get(ask.pop().from) ?? []) if (!dead.has(exit) && !leadsOn(exit)) { dead.add(exit); ask.push(exit); }
   return dead;
 }
 const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); return (h ^ (h >>> 16)) >>> 0; };
