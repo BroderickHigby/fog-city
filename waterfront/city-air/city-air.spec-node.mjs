@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildRoofs, buildRoofsSteps, roofPlan, cleanRing, inside } from './roof-detail.mjs';
+import { armyFinish } from '../../src/render/facade-finish.ts';
 import { EAVE_M, FASCIA_M, PITCH } from './hip-roof.mjs';
 import { patchBuildingAir, patchRoadAir, patchFarAir, installCityAir } from './shaders.js';
 import { washingtonSquareTrees, northBeachStreetTrees, WASHINGTON_SQUARE } from './trees.mjs';
@@ -71,6 +72,38 @@ test('a Presidio barracks gets a hipped tile roof with eaves, the same house in 
     const [a, b, c] = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(base.pos, base.idx[t + k] * 3));
     assert.ok(b.sub(a).cross(c.sub(a)).normalize().dot(new THREE.Vector3().fromArray(base.nrm, base.idx[t] * 3)) > 0.99);
   }
+});
+
+test('a Presidio barracks with wings, or as wide as a hall, has red tile roofs with a flat deck on the wide part, not a flat top', () => {
+  // The whole post is one parcel: its use says nothing about a building (issue 446).
+  const post = { parcel: '1300001', use: 'Miscellaneous/Mixed-Use' };
+  assert.ok(roofPlan({ ...flat('fed-3', 40, 14, 9, -5500, -700), meta: post }).hip);
+  const ring = [[0, 0], [60, 0], [60, 30], [46, 30], [46, 14], [14, 14], [14, 30], [0, 30]].map(([x, z]) => [x - 5500, z - 700]);
+  const winged = { ...flat('fed-4', 60, 30, 12, -5500, -700), footprint: ring, meta: post };
+  assert.equal(roofPlan(winged).hip, null);
+  assert.equal(roofPlan(winged).wings.length, 3, 'the main block and two wings');
+  const hall = { ...flat('fed-5', 60, 45, 12, -5500, -700), meta: post };
+  assert.equal(roofPlan(hall).wings.length, 1);
+  assert.equal(roofPlan({ ...hall, footprint: hall.footprint.map(([x, z]) => [x + 3000, z]) }).wings, null, 'the same hall in the city');
+  for (const b of [winged, hall]) {
+    const { base, near } = buildRoofs([b]);
+    assert.equal(near.idx.length, 0, 'no equipment on a tile roof');
+    const top = Math.max(...base.pos.filter((_, i) => i % 3 === 1)) - b.topY;
+    assert.ok(top > 2.5 && top < 4, `${top} m`);
+    for (let t = 0; t < base.idx.length; t += 3) {
+      const [a, c, d] = [0, 1, 2].map((k) => new THREE.Vector3().fromArray(base.pos, base.idx[t + k] * 3));
+      assert.ok(c.sub(a).cross(d.sub(a)).normalize().dot(new THREE.Vector3().fromArray(base.nrm, base.idx[t] * 3)) > 0.99);
+    }
+  }
+});
+
+test('Army buildings in the Presidio are white or cream; the Montgomery Street barracks are brick', () => {
+  for (let i = 0; i < 40; i++) {
+    const [r, g, b] = armyFinish(`201006.${i}`, [0.3, 0.2, 0.1]).wall;
+    assert.ok(Math.min(r, g, b) > 0.5 && r >= b, `${[r, g, b]}`);
+  }
+  const [r, , b] = armyFinish('201006.0002089', [0.5, 0.5, 0.5]).wall;
+  assert.ok(r > 3 * b);
 });
 
 function compiled(material) {

@@ -16,7 +16,7 @@ pt.views.pg = (i) => {
     hooked: Boolean(p),
     phase: s?.phase ?? null, id: s?.id ?? null, t: s?.t ?? null,
     hud: s?.hud ? { clock: s.hud.clock, progress: s.hud.progress, lines: s.hud.lines } : null,
-    last: s?.last ?? null, bests: s?.bests ?? null, mapOpen: s?.mapOpen ?? false, waypoint: s?.waypoint ?? null, dismissed: s?.dismissed ?? null,
+    last: s?.last ?? null, bests: s?.bests ?? null, mapOpen: s?.mapOpen ?? false, hopping: p?.hopping?.() ?? false, waypoint: s?.waypoint ?? null, dismissed: s?.dismissed ?? null,
     card: card ? card.textContent.replace(/\s+/g, ' ').trim().slice(0, 240) : null,
     cardResult: Boolean(card?.classList.contains('pg-result')),
     openButton: Boolean(document.getElementById('pg-open') && !document.getElementById('pg-open').hidden),

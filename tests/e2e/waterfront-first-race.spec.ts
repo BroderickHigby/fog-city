@@ -16,7 +16,7 @@ import { expect, test, type Page } from "@playwright/test";
 //  - the course is clear: no parked car, kerb car or street traffic stands in the road ahead at any look, the
 //    taxi is never stopped on it and never needs the R reset;
 //  - a clumsy keyboard driver finishes in under three and a half minutes;
-//  - the finish pays exactly $1,000 and books the Marina pickup for Golden Gate Park (the game loops' own lines,
+//  - the finish pays exactly $1,000 and no passenger comes unasked (the game loops' own lines,
 //    waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request, a happening,
 //    are counted apart).
 
@@ -281,11 +281,11 @@ test("a new player races the first race from the menu to the finish with the key
   // the taxi without advancing past the passenger or requesting a ride.
   await page.waitForFunction(() => {
     const i = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
-    return i.race.phase === "idle" && i.booking && Object.keys(i.earnings.recent).some((k) => /^race:[^:]+:1:finish$/.test(k));
+    return i.race.phase === "idle" && Object.keys(i.earnings.recent).some((k) => /^race:[^:]+:1:finish$/.test(k));
   }, null, { timeout: 60_000 });
-  const { result, earnings, booking, phase, car } = await page.evaluate(() => {
+  const { result, earnings, booking, car } = await page.evaluate(() => {
     const i = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
-    return { result: i.race.field.result, earnings: i.earnings, booking: i.booking, phase: i.phase, car: i.car };
+    return { result: i.race.field.result, earnings: i.earnings, booking: i.booking, car: i.car };
   });
   expect(result).toMatchObject({ reward: 100_000, purse: 0 });
   expect(result!.position).toBeGreaterThanOrEqual(1);
@@ -295,18 +295,9 @@ test("a new player races the first race from the menu to the finish with the key
   expect({ cents: earnings.cents - loopCents, rides: earnings.rides }).toEqual({ cents: 100_000, rides: 0 });
   expect(raceLines.map(([k]) => k)).toEqual([expect.stringMatching(/^race:[^:]+:1:finish$/)]);
   expect(raceLines.map(([, v]) => v)).toEqual([100_000]);
-  expect(phase).toBe("pickup");
-  expect(booking).toMatchObject({
-    pickup: "Marina Blvd", pickupPoint: { label: "Marina Boulevard" },
-    drop: "Marine Dr", dropPoint: { label: "Fort Point · Golden Gate Bridge" },
-  });
-  const { pickupPoint, dropPoint } = booking!;
-  const dx = pickupPoint.x - car.x, dz = pickupPoint.z - car.z;
-  const ahead = dx * Math.sin(car.heading) - dz * Math.cos(car.heading);
-  expect(ahead).toBeGreaterThan(90);
-  expect(Math.hypot(dx, dz)).toBeLessThan(145);
-  // (the Presidio run: the first fare drops at Fort Point, marina-fare.mjs PRESIDIO_DROP)
-  expect(Math.hypot(dropPoint.x + 7230, dropPoint.z + 1640)).toBeLessThan(170);
+  // No passenger comes by itself after a race (owner, 2026-12-24): the player drives on, free, and asks for a fare
+  // when they want one. Nothing is booked at the finish, nor in the next ten seconds of driving.
+  expect(booking).toBeNull();
   // Down must keep braking when the racing controls hand off to the moving taxi.
   await page.keyboard.down("ArrowDown");
   const slowed = await page.evaluate(() => {
@@ -320,5 +311,12 @@ test("a new player races the first race from the menu to the finish with the key
   expect(slowed.controls.kickdown).toBeFalsy(); // (the kickdown is gone: an empty bottle does nothing)
   expect(slowed.braking).toBe(true);
   expect(slowed.speed).toBeLessThan(car.speed);
+  const later = await page.evaluate(() => {
+    const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
+    w.advance(600);
+    const { booking, race } = w.info();
+    return { booking, race: race.phase };
+  });
+  expect(later).toEqual({ booking: null, race: "idle" });
   expect(errors).toEqual([]);
 });

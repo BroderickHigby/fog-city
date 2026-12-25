@@ -41,7 +41,7 @@ function start(b, fresh) {
 }
 
 /**
- * One tick. `pressed`: the boost button is down this tick (Shift, gamepad LB or R3, touch Boost).
+ * One tick. `pressed`: the boost button is down this tick (Shift, gamepad A or LB, touch Boost).
  * Returns { boost, thrust (m/s^2), lateralScale, events }.
  */
 export function stepBoost(b, pressed, dt) {

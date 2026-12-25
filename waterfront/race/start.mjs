@@ -49,7 +49,7 @@ export function startButton({ inCar = false, driving = false, phase = 'idle', bl
   const key = startKeyName(device), k = key ? ' · ' + key : '';
   if (blocked === 'fare') return { shown: true, enabled: false, label: 'Start race · finish your fare first', where, reason: 'fare' };
   if (blocked) return { shown: true, enabled: false, label: 'Start race' + k, where, reason: blocked };
-  const label = where === 'here' ? `Start race${k} · ${START.stake}` : `Start race at the Ferry Building${k}`;
+  const label = where === 'here' ? `Start race${k}` : `Start race at the Ferry Building${k}`;
   return { shown: true, enabled: true, label, where, reason: null };
 }
 

@@ -62,7 +62,7 @@ export const FEATS = Object.freeze([
   // ---------------------------------------------------------------- Cabbie
   F('cabbie', 'cab-10', 'Regular', 75, 'Ten fares finished.', 'Find a fare and drive the rider there.', { goal: 10, unit: 'fares' }),
   F('cabbie', 'cab-50', 'Fifty fares', 250, 'Fifty fares finished.', 'A shift is five fares in a row.', { goal: 50, unit: 'fares' }),
-  F('cabbie', 'cab-long', 'Cross-town fare', 150, 'A fare of 3 miles or more.', 'Some riders go a long way: take the far ones.'),
+  F('cabbie', 'cab-long', 'Cross-town fare', 150, 'A mile with riders in one shift.', 'Rides in a row add up: keep going.'),
   F('cabbie', 'cab-clean-shift', 'Clean shift', 250, 'Five fares in one shift without a scrape.', 'Start a shift and drive five riders without touching a thing.'),
   F('cabbie', 'cab-requests', 'Five-star service', 150, 'Five riders\' requests met.', 'Riders ask for things on the way: do what they ask.', { goal: 5, unit: 'requests' }),
   F('cabbie', 'cab-happenings', 'Right place, right time', 100, 'Three happenings in the city.', 'Something happens somewhere for a few minutes: get there in time.', { goal: 3, unit: 'happenings' }),

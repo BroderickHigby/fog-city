@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { MP, cleanCar, cleanPose, cleanRoomCode, decode, encode, isOpenRoom, makeRoomCode, ordinal, packPose, raceTime, unpackPose } from './protocol.mjs';
 import { streetModel, streetVehicles } from '../street-vehicles.mjs';
 import { inviteUrl, multiplayerSetup } from './setup.mjs';
+import { CAR_VIEW, tagScale } from './cars.js';
 import { SMOOTH, createTrack } from './smooth.mjs';
 import { createLink } from './link.mjs';
 import { createIdentity } from './identity.mjs';
@@ -385,4 +386,13 @@ test('an invite made inside the apps opens the game\'s site; on the web it is th
   assert.equal(inviteUrl('fogcity-game://local/?analytics=off', 'QUAKE', { app: true }), 'https://fogcity.fun/?room=QUAKE');
   assert.equal(inviteUrl('https://fogcity.fun/?quality=low&room=OLD1', 'QUAKE'), 'https://fogcity.fun/?room=QUAKE');
   assert.equal(inviteUrl('http://127.0.0.1:5173/waterfront/?mp=1&mpUrl=http://127.0.0.1:9000', 'QUAKE', { local: true }), 'http://127.0.0.1:5173/waterfront/?mp=1&room=QUAKE');
+});
+
+test('the name above another player\'s car shows beside it too, never larger on the screen than at seven meters, and stays readable far away', () => {
+  // (two players who start at the same place: 3.8 m from car to car, 5.5 m from the camera)
+  assert.ok(CAR_VIEW.tagFrom < 3.8);
+  const onScreen = (d) => tagScale(d) / d;
+  for (let d = CAR_VIEW.tagFrom; d < CAR_VIEW.tagTo; d += .5) assert.ok(onScreen(d) <= onScreen(CAR_VIEW.tagNear) + 1e-9, `${d} m`);
+  assert.deepEqual([7, 20, 30].map(tagScale), [1, 1, 1]);
+  assert.ok(onScreen(200) > .03);
 });

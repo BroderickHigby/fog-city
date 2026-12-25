@@ -1,6 +1,7 @@
 // LC_ALL=C node --test waterfront/sticky/first-fare.spec-node.mjs
 // S1: a new player's first fare (dispatch booking 1) is a short trip, 300 to 600 m from the pick-up to the
-// drop-off by the street route, with the pick-up near the taxi; later bookings keep dispatch's own length.
+// drop-off by the street route, with the pick-up near the taxi; later bookings keep dispatch's own length in Ride along;
+// a ride the player drives is short every time (short-rides.spec-node.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,7 +32,7 @@ test('the first fare rides 300 to 600 m in both driving modes, from starts along
     assert.ok(d - p >= FIRST_FARE.min && d - p <= FIRST_FARE.max, `start ${s} ${manual ? 'driver' : 'tour'}: ${(d - p).toFixed(0)} m`);
     assert.ok(p - c <= 150, `pick-up ${(p - c).toFixed(0)} m ahead`);
     const later = dispatch.booking(car, 3, () => true, null, manual, []);
-    if (later) assert.ok(later.route.length > route.length, 'a later booking plans longer');
+    if (later && !manual) assert.ok(later.route.length > route.length, 'a later booking plans longer');
   }
   assert.equal(booked, 10, 'every start and mode gets a first fare (the checks above ran)');
 });

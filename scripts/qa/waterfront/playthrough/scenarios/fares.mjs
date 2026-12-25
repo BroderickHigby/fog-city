@@ -125,7 +125,7 @@ export function shiftCard(s, meter0, counts = {}) {
 
 function scenarioFor(start, name) {
   return {
-    id: 'fares-' + start,
+    id: 'fares-' + start, task: '#491',
     title: `Fare shift from ${name}`,
     query: { view: start },
     minutes: 40,

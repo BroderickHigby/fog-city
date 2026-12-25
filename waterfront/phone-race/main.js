@@ -180,12 +180,16 @@ async function boot() {
   showGas();
 
   const began = performance.now(), IDLE = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
-  let last = began, waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, idle = 0, done = false, padA = false, padMenu = false, rounds = came?.rounds ?? 0;
+  let waiting = 0, held = false, reset = true, input = IDLE, clock = 0, over = 0, idle = 0, padA = false, padMenu = false, rounds = came?.rounds ?? 0;
   // The website shows the title when the start of the street is there, and the rest comes behind it (`more` in street.js and
   // rivals.js). The race waits on the grid until all of it is here: the count begins when that is expected at its end.
   const fresh = [], late = [streetView, rivals].filter((it) => it.more);
-  let whole = !late.length;
-  const early = () => !whole && countWaits(race, ahead?.seconds());
+  // What boot() itself learns after a wait stands in this object, never in a `let` of its own. Safari's engine drops the program
+  // of an async function that has waited for some seconds, and what the next one sets no longer reaches a function that was
+  // optimized before: the count stood at "1" for ever in three of ten slow starts, with everything loaded and no error.
+  // (late-values.spec-node.mjs finds such a variable.)
+  const run = { last: began, whole: !late.length, warm: false, done: false }; // (warm: at the start everything takes its place first, and nothing is drawn)
+  const early = () => !run.whole && countWaits(race, ahead?.seconds());
   function go() {
     if (leaving || hud.screen === 'load') return;
     if (race.phase === 'grid') race.start();
@@ -263,10 +267,9 @@ async function boot() {
       if (e.type === 'boost') { buzz(.35); tale.boosts++; } if (e.type === 'go') { buzz(.5); purse.enter(); }
       if (e.type === 'finish') ended();
     }
-    if (race.phase === 'done') { over += DT; const now = next.step(DT); card(); if (drives ? over > 4 && !done : now) go(); }
+    if (race.phase === 'done') { over += DT; const now = next.step(DT); card(); if (drives ? over > 4 && !run.done : now) go(); }
   }
   const viewer = { x: 0, z: 0, dx: 0, dz: 0 }, forward = new T.Vector3(), look = { yaw: 0, pitch: 0 }, ASIDE = .17, TALL = .7; // (a phone held upright, up to 7 : 10, has the name above the car: style.css)
-  let warm = false; // (at the start everything takes its place first, and nothing is drawn)
   let front = 1; // 1: the first picture; 0: the race
   /**
    * The length of the camera's boom, for chase.js. The car stays large on a small screen: 6.1 m from the camera when it
@@ -301,7 +304,7 @@ async function boot() {
     const fresh = crash.take(); if (fresh.dust.length) effects.dust(fresh.dust);
     effects.update(pose, { drifting: race.drifting, boosting: race.boost.firing && !race.springs.tumble, dt, camera }); flying(dt, crash, fresh); rockets.frame(race, alpha, dt);
     renderer.info.reset();
-    if (warm) renderer.render(scene, camera);
+    if (run.warm) renderer.render(scene, camera);
   }
   function draw(alpha, dt) {
     clock += dt;
@@ -328,8 +331,8 @@ async function boot() {
   function frame(now) {
     if (failed || gone) return;
     requestAnimationFrame(frame);
-    const ms = now - last, woke = performance.now(); last = now;
-    if (!held && !done) {
+    const ms = now - run.last, woke = performance.now(); run.last = now;
+    if (!held && !run.done) {
       waiting = Math.min(waiting + ms / 1000, 5 * DT);
       while (waiting >= DT) { tick(); waiting -= DT; }
       if (fresh.length) { const [meshes, drawn] = fresh.shift(); drawEveryKind(renderer, scene, camera, meshes); drawn(); } // (the picture below covers it)
@@ -341,7 +344,7 @@ async function boot() {
     else if ((a && !padA) || (menu && !padMenu)) { if (held) hold(false); else if (credits.shown) credits.open(false); else if (!$('board').hidden) sheet(false); else go(); }
     padA = a; padMenu = menu;
     if (document.body.dataset.hand !== controls.hand) document.body.dataset.hand = controls.hand;
-    if (!held && !done && race.phase !== 'grid' && governor?.frame(ms, race.phase === 'count' ? 0 : Math.max(1, race.progress.best - race.course.start))) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
+    if (!held && !run.done && race.phase !== 'grid' && governor?.frame(ms, race.phase === 'count' ? 0 : Math.max(1, race.progress.best - race.course.start))) { view.pixels = governor.pixels; try { localStorage.setItem(PICTURE, JSON.stringify({ ...governor.saved, of: BUILD })); } catch { /* storage is optional */ } }
     trace.frame(ms, numbers, performance.now() - woke);
     if (drives && minutes && Date.now() > until && !leaving) freeHands();
   }
@@ -382,7 +385,7 @@ async function boot() {
   });
 
   // (the iPhone and iPad app asks this now and then, and keeps the screen on while a race runs: PageBridge.activity)
-  window.__waterfrontStatus = () => ({ mode: !held && !done && (drives || hud.screen === 'race') ? 'tour' : '' });
+  window.__waterfrontStatus = () => ({ mode: !held && !run.done && (drives || hud.screen === 'race') ? 'tour' : '' });
 
   // Every shader and picture is made ready behind the loading picture: the first metres of the race do not stop for them.
   if (came) turn(); // (what stands on the street is right for the way that is driven now)
@@ -390,7 +393,7 @@ async function boot() {
   rivals.frame(field(1), { x: camera.position.x + 80, z: camera.position.z }); // (their far shapes too)
   steadyShadows(scene); onePass(scene);
   const { slow, ...warmed } = await warmUp({ renderer, scene, camera, moved: (part) => { ready = steps.cars + (steps.ready - .01 - steps.cars) * part; bar(); } });
-  warm = true;
+  run.warm = true;
   for (let i = 0; i < 3; i++) { await new Promise(requestAnimationFrame); draw(1, DT); }
   if (query.get('perf') === '1') window.__phoneRace = { follow, looks, race, controls, setGas, purse: () => purse, board: () => board, next, renderer, scene, camera, street: streetView, light, trace, hud, sound, player, effects, crash, rockets, rivals, view, T, draw, tick, go, hold, lookAt, boom: (speed) => { follow.rig.boom = boom(speed); }, HZ };
   trace.step('warm', { slow }); step('ready', { ...numbers(), ...warmed, woke: sound.info().woke });
@@ -398,17 +401,17 @@ async function boot() {
   if (query.get('cost') === '1') { // (a test of the picture alone: cost.js)
     const { measureCost } = await import('./cost.js');
     await measureCost({ renderer, scene, camera, lookAt, trace, view, pictures: number('pictures', 10), places: query.get('places')?.split(',').map(Number) });
-    done = true; trace.step('done', numbers()); return;
+    run.done = true; trace.step('done', numbers()); return;
   }
-  if (whole || !race.back) title();
-  if (whole) hud.loading(0); // (nobody sees the bar now: at the next change of piece it begins empty)
-  last = performance.now();
+  if (run.whole || !race.back) title();
+  if (run.whole) hud.loading(0); // (nobody sees the bar now: at the next change of piece it begins empty)
+  run.last = performance.now();
   requestAnimationFrame(frame); sound.prepare();
   if (came && !drives && !ahead && !document.hidden) go(); // (it goes on at once. On the website a tap wakes the sound: there the title waits for it)
   if (drives) { setTimeout(() => { if (drives) go(); }, 1500); addEventListener('pointerdown', () => { if (drives) freeHands(true); }, { capture: true, once: true }); }
-  if (whole) return;
+  if (run.whole) return;
   await Promise.all(late.map((it) => it.more((meshes) => { steadyShadows(scene); onePass(scene); return new Promise((drawn) => { fresh.push([new Set(meshes), drawn]); }); })));
-  whole = true; if (hud.screen === 'load') title();
+  run.whole = true; if (hud.screen === 'load') title();
   hud.loading(0); trace.step('whole', streetView.info());
 }
 boot().catch(fail);

@@ -88,6 +88,15 @@ test('a stuck prompt goes after 4 s with no throttle (no nag on a parked car)', 
   assert.ok(off > 7.9 && off < 8.2, `goes 4 s after the pedal lifts (${off})`);
 });
 
+test('boxed in, then parked: the prompt goes after 4 s with no pedal and stays away', () => {
+  // To and fro at the curb beside a rider, then the car stands while the rider gets in (a robot's evening, 2026-12-25).
+  const { log } = drive(createResetHint(), 20, (t) => (t < 9 ? { speed: Math.floor(t) % 2 ? -1.8 : 1.8, throttle: Math.floor(t) % 2 ? -1 : 1 } : { speed: 0, throttle: 0 }));
+  assert.ok(log.find((r) => r.t > 8 && r.t < 9).show, 'boxed in');
+  const off = log.find((r) => r.t > 9 && !r.show).t;
+  assert.ok(off > 12.8 && off < 13.2, `goes 4 s after the pedal lifts (${off})`);
+  assert.ok(log.filter((r) => r.t > off).every((r) => !r.show), 'stays away');
+});
+
 test('race help: off the course and stuck show the race words; the prompt goes with the help', () => {
   const { log } = drive(createResetHint(), 4, (t) => ({ speed: 12, throttle: 1, race: t > 1 && t < 3 ? 'off' : null }));
   assert.equal(log.find((r) => r.show).reason, 'off');
@@ -150,8 +159,13 @@ test('the view: one element, the pad edge resets once, nothing when not driving 
   pressed.v = true; tick({ menuOpen: true }); pressed.v = false; tick({});
   pressed.v = true; tick({ driving: false }); pressed.v = false; tick({});
   assert.equal(resets, 1, 'not with the menu open or on foot');
+  pressed.v = true; tick({ kinds: true }); pressed.v = false; tick({});
+  assert.equal(resets, 1, 'with the ray gun out the press changes the shot');
   assert.equal(view.info().device, 'pad');
   tick({ tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 });
   assert.equal(view.info().shown, true);
   assert.equal(view.info().text.title, 'Press D-pad ↑ to reset');
+  assert.equal(view.shown, true);
+  pressed.v = true; tick({ kinds: true, tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 }); pressed.v = false;
+  assert.equal(resets, 2, 'the screen asks for the button: it puts the car back, with a gun out too');
 });

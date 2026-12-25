@@ -4315,6 +4315,8 @@
 {"id":"sig:n24574000:c4970000:far","kind":"signal","x":-248.65,"z":94.73},
 {"id":"sig:n24572000:c13403000:far","kind":"signal","x":-121.9,"z":-131},
 {"id":"sig:n24570000:c3142000:far","kind":"signal","x":-325.9,"z":-415.5},
+{"id":"sig:n24570000:c12555102:far","kind":"signal","x":-357.1,"z":-389.5},
+{"id":"sig:n24570000:c12554201:far","kind":"signal","x":-343,"z":-442.9},
 {"id":"sig:n24550000:c9082000:far","kind":"signal","x":124,"z":187.6},
 {"id":"sig:ferry-plaza:sb-city","kind":"signal","x":-61.5,"z":59.8},
 {"id":"sig:ferry-plaza:sb-median","kind":"signal","x":-48.5,"z":50.2},
