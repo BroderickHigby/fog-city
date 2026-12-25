@@ -571,6 +571,28 @@ test('solid things are drawn program by program, and else in three\'s own order'
   assert.deepEqual(list.sort(byProgram).map((i) => i.id), [6, 2, 4, 1, 3, 5]);
 });
 
+test('the road, the walls and the ground are drawn after what stands on them, also when their programs were made first', async () => {
+  const { byProgram, installUniformThrift } = await import('./uniform-thrift.js');
+  let sort = null;
+  const programs = new Map(), props = { get: (material) => ({ currentProgram: programs.get(material) }) };
+  const renderer = { properties: props, renderBufferDirect() {}, setOpaqueSort(by) { sort = by; } };
+  installUniformThrift({ renderer });
+  // (the order in which a start that waits for the street makes them: the street first, the car and the lamps later)
+  const names = ['fc:ground', 'fc:far', 'fc:building-flat', 'fc:building', 'fc:road-uv', 'fc:road', 'fc:water', 'paint', 'lamp_cobra', 'fc:signal-pole', ''];
+  const items = names.map((name, k) => {
+    const material = { id: 100 - k, name };
+    programs.set(material, { id: k, getUniforms: () => ({ map: {} }) });
+    renderer.renderBufferDirect(null, null, null, material, null, null);
+    return { groupOrder: 0, renderOrder: 0, material, materialVariant: 0, z: 1, id: k };
+  });
+  assert.equal(sort, byProgram);
+  assert.deepEqual(items.sort(sort).map((i) => i.material.name), ['paint', 'lamp_cobra', 'fc:signal-pole', '', 'fc:road-uv', 'fc:road', 'fc:building-flat', 'fc:building', 'fc:ground', 'fc:far', 'fc:water']);
+  // (a program that is made again, for another light, changes nothing of it)
+  programs.set(items[8].material, { id: 50, getUniforms: () => ({ map: {} }) });
+  renderer.renderBufferDirect(null, null, null, items[8].material, null, null);
+  assert.equal(items.sort(sort)[8].material.name, 'fc:ground');
+});
+
 test('files on their way put the frame-rate watch off for 30 seconds, not for the whole drive', () => {
   assert.equal(mayJudge(5000, false), false);
   assert.equal(mayJudge(10000, false), true);
