@@ -28,6 +28,14 @@ export function whenDrawn(roots, leave) {
   if (phase.leftOut) phase.leftOut.whenDrawn(roots, leave); else leave();
 }
 
+/** The same for parts that stand in the scene beside their old version from now on. `phase.coming` says which these are, for
+ *  the test of the start (scripts/qa/waterfront/start-view.mjs). */
+export function besideOld(parts, leave) {
+  const known = phase.coming ??= new WeakSet();
+  for (const o of parts) known.add(o);
+  whenDrawn(parts, () => { for (const o of parts) known.delete(o); leave(); });
+}
+
 /** `model`, which its caller puts into the scene now, takes over once it is ready. Resolves when the old version is gone. */
 export function takeOver(model, leave) {
   if (!phase.leftOut) { leave(); return Promise.resolve(); }
@@ -50,10 +58,8 @@ export function createStandIns(again = () => {}) {
     if (whole.has(body)) return false;
     if (!coming.has(body)) {
       let asked = false;
-      const parts = [body, ...rest], known = phase.coming ??= new WeakSet(); // (what has its simpler version beside it for now: scripts/qa/waterfront/start-view.mjs)
       coming.add(body);
-      for (const o of parts) known.add(o);
-      whenDrawn(parts, () => { whole.add(body); for (const o of parts) known.delete(o); if (asked) again(); });
+      besideOld([body, ...rest], () => { whole.add(body); if (asked) again(); });
       asked = true;
     }
     return !whole.has(body);

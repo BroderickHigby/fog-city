@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { createStandIns, prepareModel, takeOver, whenDrawn } from './hand-over.js';
+import { besideOld, createStandIns, prepareModel, takeOver, whenDrawn } from './hand-over.js';
 import { createLeftOut } from './look-around.js';
 import { phase } from './ready.js';
 
@@ -33,6 +33,15 @@ test('a better model is out of sight until it is ready, and the old one stays un
   phase.leftOut.asked(part); phase.leftOut.picture();
   await done;
   assert.deepEqual(left, ['stand-in']);
+});
+
+test('a litter bin that comes beside its old version is known as coming until two pictures had it', (t) => {
+  const before = phase.leftOut; phase.leftOut = createLeftOut(); t.after(() => { phase.leftOut = before; });
+  const left = [], bin = model();
+  new T.Scene().add(bin);
+  besideOld([bin], () => left.push('box'));
+  const picture = (late) => { phase.leftOut.asked(bin.children[0]); if (late) phase.leftOut.add(bin.children[0]); phase.leftOut.picture(); return [phase.coming.has(bin), left.length]; };
+  assert.deepEqual([picture(true), picture(true), picture(false)], [[true, 0], [true, 0], [false, 1]]);
 });
 
 test('the simpler body of a person is drawn until the better one was drawn whole', (t) => {
