@@ -269,8 +269,10 @@ ${concrete ? `if (vHgPart < -4.5) {
 }` : ''}
 ${brick ? `if (vHgPart > -1.5 && vHgPart < -.5 && vHgSlab.y > .22){
   // Continuous world coordinates preserve the brick bond over streamed joints.
-  vec3 paver=texture2D(uSidewalkBrick,vHgLocal.xz/3.2).rgb;
-  diffuseColor.rgb=paver*vec3(.94,.72,.62)*mix(1.,.64,hgWet);
+  // (alpha 0: the texture gate still holds the picture back. Then the brick's mean color, not black)
+  vec4 bond=texture2D(uSidewalkBrick,vHgLocal.xz/3.2);
+  vec3 paver=mix(vec3(.367,.231,.129),bond.rgb,bond.a);
+  diffuseColor.rgb=paver*vec3(.62,.42,.36)*mix(1.,.64,hgWet);
   hgHeight=.004*dot(paver,vec3(.3,.59,.11));
   hgRough=.93;
 }` : ''}`)
