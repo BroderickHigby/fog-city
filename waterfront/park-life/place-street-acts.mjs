@@ -10,7 +10,7 @@ import { propsFromStreetDetail, propsNear } from '../../src/sim/props.ts';
 import { buildAlignment, pathAt } from '../streetcar/alignment.mjs';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { ACTIVITIES } from './activities.mjs';
-import { TOWN } from './town-acts.mjs';
+import { TOWN } from './town-places.mjs';
 import { PLAN, placeGroups } from './places.mjs';
 import { makeMarinaTrail, TRAIL_WIDTH } from '../marina-trail/alignment.mjs';
 
@@ -97,7 +97,7 @@ for (let s0 = FROM; s0 < TO; s0 += EVERY) if (place(ORDER[k % ORDER.length], s0,
 const early = out.splice(0, first).sort((a, b) => a.s - b.s);
 out.unshift(...early.slice(0, FIRST_IN_FILE));
 out.push(...early.slice(FIRST_IN_FILE));
-// The rest of the city: the open ground nearest to each point of town-acts.mjs that a driver sees from the road, its players' backs away from it.
+// The rest of the city: the open ground nearest to each point of town-places.mjs that a driver sees from the road, its players' backs away from it.
 /** The nearest road point of `list` and the way to it. */
 function toRoad(list, x, z) {
   let best = null;

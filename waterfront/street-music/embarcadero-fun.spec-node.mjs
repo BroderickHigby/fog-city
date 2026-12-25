@@ -8,7 +8,7 @@ import { prepareWorld } from '../world.mjs';
 import { pathPoint } from '../../src/sim/roads.ts';
 import { roadHalfWidth } from '../../src/render/roads.ts';
 import { placeGroups } from '../park-life/places.mjs';
-import { TOWN } from '../park-life/town-acts.mjs';
+import { TOWN } from '../park-life/town-places.mjs';
 import { castGroup, ACTIVITIES } from '../park-life/activities.mjs';
 import { STYLES, bandsOf, createLiveMix, createStartle } from './bands.mjs';
 
