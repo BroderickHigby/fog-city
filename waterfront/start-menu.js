@@ -68,6 +68,15 @@ export function bindStartMenu({ cityStarts, params, sights }) {
 const gunsHere = () => !inApp() || document.documentElement.dataset.fogCityShell === 'mac';
 export const gunControlsAvailable = (params) => params.get('guns') !== '0' && gunsHere() && !onTouch();
 
+/**
+ * `fill()` writes a list of controls now and each time a controller comes or goes. A browser names a controller only after its
+ * first button, so never while the page opens: a list that was written once never showed the controller's part.
+ */
+export function keepControlGuide(fill, target = globalThis) {
+  fill();
+  for (const change of ['gamepadconnected', 'gamepaddisconnected']) target.addEventListener(change, () => fill());
+}
+
 // Keep the entry guide and pause menu on the same bindings. Each row names one action.
 // A touch screen has its controls on the screen, each with its name: there the guide says only what a controller does.
 // The controller's part shows only while one is plugged in (owner, 2026-12-24, at his keyboard: "How do you actually start
