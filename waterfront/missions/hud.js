@@ -59,8 +59,9 @@ const CSS = `
 #mission-offer .icon{flex:none;width:36px;height:36px;padding:6px;box-sizing:border-box;border-radius:50%;background:var(--t);color:#10151b}#mission-offer svg{display:block;width:100%;height:100%}
 #mission-offer span{flex:1;min-width:0}#mission-offer b{display:block;font:800 16px/1.15 system-ui;text-wrap:balance}#mission-offer small{color:#cfd8dc;font-size:12.5px}
 /* What the mission has the screen to itself for. The small map stays: it shows the streets and who is after you. */
-body.mission-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#act-hint,#act-prompt,#album-photo-btn,#pg-arrow){display:none!important}
+body.mission-live :is(#place,.shift-meter,#race-start,#race-start-hint,#mp-open,#sticky-next,#sticky-arrow,#bayfm-line,#caption-toggle,#race-caption,#act-hint,#act-prompt,#album-photo-btn,#pg-arrow){display:none!important}
 body.mission-live.mission-paid #hud header .shift-meter{display:flex!important}
+body.mission-paid #reset-hint{display:none!important}
 @media (pointer:coarse){
   #mission-hud .box{left:var(--pad-left,12px);top:var(--pad-top,10px);max-width:250px;min-width:200px;padding:4px 2px 4px 8px}
   #mission-hud .box .icon{width:30px;height:30px;padding:5px}#mission-hud .goal{font-size:17px}#mission-hud .under{min-height:16px}#mission-hud .live{font-size:13px}
