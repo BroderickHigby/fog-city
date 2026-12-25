@@ -94,7 +94,7 @@ export function bold({ mph = 75, grip = 6.5, brake = 8, gates = true } = {}) {
     if (!here || Math.abs(turn) > 0.9) fast = Math.min(fast, 9);
     // (somebody is in the way whatever he does: he brakes for them)
     if (most < 18 + v * 0.5) fast = Math.min(fast, Math.max(6, v - 4));
-    stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : 0;
+    stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : Math.abs(car.speed) < 3 && back <= 0 ? stuck + 0.8 * DT : 0;
     if (stuck > 0.6) { stuck = 0; back = 1.4; wheel = -Math.sign(turn) || 1; }
     if ((back -= 2 * DT) > 0) return () => ({ throttle: -1, steer: wheel, brake: 0, actions: 0 });
     return () => ({ throttle: v < fast - 0.3 ? 1 : v < fast + 1 ? 0.3 : 0, steer: Math.max(-1, Math.min(1, steer)), brake: v > fast + 1.5 ? 1 : 0, actions: 0 });
@@ -133,8 +133,9 @@ export function tailing({ mph = 60, ram = true, grip = 9 } = {}) {
     let on = i;
     for (let left = Math.max(7, 4 + v * 0.55); on < trail.length - 1 && left > 0; on++) left -= off(trail[on], trail[on + 1]);
     const near = ram && off(t, car) < 6 + v * 0.7 && Math.abs(angle(to(car, t) - car.heading)) < 0.8, aim = near ? t : trail[on], turn = angle(to(car, aim) - car.heading);
-    // (against a wall: back, the wheel the other way round, until the way is in front of it again)
-    stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : 0;
+    // (against a wall, or a parked car that he shoves along before him: back, the wheel the other way round, until the way is in front of
+    // it again)
+    stuck = Math.abs(car.speed) < 0.8 ? stuck + 2 * DT : Math.abs(car.speed) < 3 && back <= 0 ? stuck + 0.8 * DT : 0;
     if (stuck > 0.6) { stuck = 0; back = back > -1 ? 0 : 2.6; wheel = -Math.sign(turn) || 1; }
     if ((back -= 2 * DT) > 0 && !(back < 1.8 && Math.abs(turn) < 0.3)) return () => ({ throttle: -1, steer: wheel, brake: 0, actions: 0 });
     // (as fast as the arc to that point allows, and no faster than the bends of the trail that it can see)

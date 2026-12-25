@@ -16,6 +16,7 @@ import { RULES } from './director.mjs';
 
 export const PLACES = Object.freeze({
   straight: 0.52, // the street goes "straight on" up to this turn (rad, 30 degrees)
+  same: 1.2, // and where nothing does, round a bend of its own up to this (rad: South Van Ness Ave turns 45 degrees at Howard St)
   bend: 25, // it is looked at so far before and after a crossing too, where a wide street does not bend (m)
   ahead: 620, // how far on the road is worked out (m)
   step: 7, // a look every so many metres (between two corners of a short block there may be only 20 m of room)
@@ -72,11 +73,11 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
   }
   function straightOn(way, used) {
     const bearing = bearingOf(way.points.at(-2), way.points.at(-1)), before = bearingOff(way.points, true);
-    let next = null, least = PLACES.straight;
+    let next = null, least = PLACES.same + 0.1;
     for (const exit of exits.get(way.to) ?? []) {
       if (used.has(exit.edge.id)) continue;
       const turn = Math.min(Math.abs(angle(bearingOf(exit.points[0], exit.points[1]) - bearing)), Math.abs(angle(bearingOff(exit.points, false) - before))) + (exit.edge.name === way.edge.name ? 0 : 0.1);
-      if (turn < least) { least = turn; next = exit; }
+      if (turn < least && (turn < PLACES.straight || (way.edge.name && exit.edge.name === way.edge.name))) { least = turn; next = exit; }
     }
     return next;
   }
@@ -156,7 +157,7 @@ export function createPlaces({ streets, wayAt, ground, hides, markers = () => []
       const slope = slopeAt(route, s);
       if (Math.abs(slope) < slopeLeast || Math.abs(slope) > slopeMost || (down && slope > -slopeLeast)) continue;
       if (clear && joints.some((j) => j.ways > 2 && j.s > s - clear[0] && j.s < s + clear[1])) continue;
-      const p = route.at(s), q = { x: p.x, z: p.z };
+      const p = route.at(s), q = { x: p.x, z: p.z, s };
       if (!free(q) || near.some((m) => Math.hypot(m.x - q.x, m.z - q.z) < RULES.keepOffM)) continue;
       // (nearer than this it would appear before the player's eyes; and it is in sight in time)
       if (Math.hypot(q.x - car.x, q.z - car.z) < RULES.popM && sees(car, q, tall)) continue;

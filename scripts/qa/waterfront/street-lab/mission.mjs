@@ -7,6 +7,7 @@
 import { createRun } from '../../../../waterfront/missions/run.mjs';
 import { createChase } from '../../../../waterfront/missions/chase/index.js';
 import { streetHands } from '../../../../waterfront/street-events/env.js';
+import { createResetHint, stepResetHint } from '../../../../waterfront/reset-hint/reset-hint.mjs';
 import { DT, MPH } from './core.mjs';
 export * from './drivers.mjs';
 
@@ -56,7 +57,7 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
   await new Promise((r) => setTimeout(r, 0)); // (its file)
   for (let n = 0; n < 2000 && !run.state().ready; n++) await new Promise((r) => setTimeout(r, 4));
   const was = { aim: lab.aim, input: lab.input };
-  let out = null, most = 0, top = 0, stuck = 0, back = 0;
+  let out = null, most = 0, top = 0, stuck = 0, back = 0, hint = createResetHint(), told = 0, resets = 0;
   /** Whoever drives backs away from a wall, as people do: a second and a half in reverse, the wheel the other way round. */
   const backing = () => ({ throttle: -1, steer: lab.wheelBack, brake: 0, actions: 0 });
   const m = { run, chases, hud: list.now, log, lab, places: hands.places };
@@ -72,6 +73,10 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
       back = Math.max(0, back - 2 * DT);
       lab.input = holds ? () => ({ throttle: 0, steer: 0, brake: 1, actions: 0 }) : typeof wish === 'function' ? wish : back > 0 ? backing : null;
       lab.aim = () => (typeof wish === 'function' ? null : wish);
+      // (wedged between a parked car and a wall: the game says "Press R to reset", and a second later they do)
+      const { throttle = 1 } = lab.input?.(lab.car) ?? {}, help = stepResetHint(hint, { car: lab.car, throttle, driving: !holds, dt: 2 * DT });
+      hint = help.hint; told = help.reason === 'stuck' ? told + 2 * DT : 0;
+      if (told > 1 && lab.recover()) { told = 0; resets++; log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: 'reset', text: '' }); }
       const from = { ...lab.car };
       lab.frame(); film();
       clock += 2 * DT; top = Math.max(top, lab.car.speed);
@@ -90,7 +95,7 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
       const last = run.state();
       run.close('close');
       lab.aim = was.aim; lab.input = was.input;
-      return { out, seconds: out?.seconds ?? null, log, state: last, chases, ms: most / Math.max(1, clock * 30), topMph: top / MPH, play: m };
+      return { out, seconds: out?.seconds ?? null, log, state: last, chases, resets, ms: most / Math.max(1, clock * 30), topMph: top / MPH, play: m };
     },
   };
 }

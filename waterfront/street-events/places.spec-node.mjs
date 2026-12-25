@@ -6,12 +6,12 @@ import { streetExits } from '../traffic.mjs';
 import { RULES } from './director.mjs';
 import { PLACES, createPlaces } from './places.mjs';
 
-/** `bend`: the main street turns this much (rad) at its third corner. `hill(z)`: the height of the ground. `wall`: hides(a, b). */
-function town({ bend = 0, hill = () => 0, wall = () => false, markers, main = 12, oneway = false } = {}) {
+/** `bend`: the main street turns this much (rad) at its third corner, and is called `then` after it. `hill(z)`: the height of the ground. `wall`: hides(a, b). */
+function town({ bend = 0, hill = () => 0, wall = () => false, markers, main = 12, oneway = false, then = 'Main St' } = {}) {
   const edges = [], P = [[0, 0]];
   for (let i = 1; i <= 6; i++) { const a = i > 3 ? bend : 0; P.push([P[i - 1][0] + 200 * Math.sin(a), P[i - 1][1] - 200 * Math.cos(a)]); }
   const edge = (id, a, b, points, name, widthM, more = {}) => edges.push({ id, a, b, points, name, widthM, lanes: 2, oneway: false, kind: 'residential', ...more });
-  for (let i = 0; i < 6; i++) edge('m' + i, 'n' + i, 'n' + (i + 1), [P[i], P[i + 1]], 'Main St', main, { oneway });
+  for (let i = 0; i < 6; i++) edge('m' + i, 'n' + i, 'n' + (i + 1), [P[i], P[i + 1]], i < 3 ? 'Main St' : then, main, { oneway });
   for (let i = 0; i <= 6; i++) for (const side of [-1, 1]) edge('s' + i + side, 'n' + i, 'e' + i + side, [P[i], [P[i][0] + side * 150, P[i][1]]], 'Side St ' + i, 8);
   const streets = streetExits({ edges });
   /** traffic.mjs wayAt, over this town's few streets. */
@@ -42,9 +42,10 @@ test('the road ahead is the street straight on, corner after corner, from the pl
   assert.ok(Math.abs(places.ahead().s0 - 60) < 1e-6);
 });
 
-test('it follows a bend of 25 degrees, not one of 40; off the street, or across it, there is none', () => {
-  const far = (bend) => { const p = town({ bend }); p.look(car(-450)); return p.ahead().route.length; };
-  assert.equal(Math.round(far(0.44)), 800); assert.equal(Math.round(far(0.7)), 200); // (the street they are on ends there for them)
+test('it follows a bend of 25 degrees, one of 40 only on the same street; off the street, or across it, there is none', () => {
+  const far = (bend, then) => { const p = town({ bend, then }); p.look(car(-450)); return Math.round(p.ahead().route.length); };
+  assert.equal(far(0.44), 800); assert.equal(far(0.7), 800, 'South Van Ness Ave at Howard St: 45 degrees'); assert.equal(far(1.4), 200, 'round a corner');
+  assert.equal(far(0.4, 'High St'), 800); assert.equal(far(0.7, 'High St'), 200); // (the street they are on ends there for them)
   const places = town();
   places.look(car(-50, { x: PLACES.onStreet + 20 }));
   assert.equal(places.ahead(), null); assert.equal(places.spot({}, 105), null); assert.equal(places.sideStreet(), null);

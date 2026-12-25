@@ -35,8 +35,10 @@ test('who goes after it and rams it stops it, in two to four minutes, with a tok
   }
 });
 
-test('who stands still loses it soon, and is told before it is gone', async () => {
-  const r = await playMission(lab, row, { spot: 0, seed: 1, driver: brake });
+test('who stands still loses it soon, and is told before it is gone; far ahead it strolls, so that one crash is not the end', async () => {
+  let far = 0, near = 0;
+  const r = await playMission(lab, row, { spot: 0, seed: 1, driver: brake, each(m) { const { info: i } = m.run.state(); if (!i) return; if (i.far > FLEE.warnM + 25) far = Math.max(far, i.v); else if (i.far > FLEE.nearM && i.far < FLEE.farM) near = Math.max(near, i.v); } });
+  assert.ok(far > 5 && far < FLEE.cruise * FLEE.slow[2] + 1 && far < near * 0.7, `${far.toFixed(1)} m/s far ahead, ${near.toFixed(1)} nearer`);
   assert.equal(r.out?.won, false); assert.equal(r.out.title, 'It got away!'); assert.ok(r.seconds > 12 && r.seconds < 60, r.seconds.toFixed(0) + ' s');
   assert.ok(words(r).includes('It’s getting away!'));
 });

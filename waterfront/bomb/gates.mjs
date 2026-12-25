@@ -8,6 +8,8 @@ export const GATES = Object.freeze({
   firstM: 150, everyM: 215, most: 2,
   /** So far beside its middle the car is still through it (m); it pushes the car (m/s, each second) for so long (s), up to this speed (mph). */
   half: 3.1, push: 24, pushS: 0.8, toMph: 88,
+  /** None stands so far before a corner that turns more than this (m, rad): its push would throw the car into the houses there. */
+  cornerM: 120, sharp: 0.5,
   /** It rises in so long, and is gone in so long (s). */
   riseS: 0.7, goneS: 0.45,
   /** Looked for this often (s); off the road ahead for so long it goes (s); so far behind the car it goes at once (m). */
@@ -16,6 +18,19 @@ export const GATES = Object.freeze({
 /** What it needs of the street (street-events/places.mjs spot): room to see it, and no corner near its feet. (At a crossing the line of a wide
  *  street goes over to its middle and back again: a gate there would stand on the median.) */
 const NEEDS = Object.freeze({ width: 7, clear: [28, 24], room: 26, tall: 4.6, wide: 5, long: 3 });
+
+const way = (a, b) => Math.atan2(b.x - a.x, a.z - b.z), angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** How much the street turns at `s` (rad), between the `m` metres before it and the `m` after. (Over that much way the swing of a wide
+ *  street's line to the middle of a crossing and back is no corner.) */
+export function bend(route, s, m = 60) {
+  if (s < m || s + 10 + m > route.length) return 0;
+  return angle(way(route.at(s + 10), route.at(s + 10 + m)) - way(route.at(s - m), route.at(s)));
+}
+/** A sharp corner comes within the push of a gate at `s`. */
+export function cornerAfter(route, s) {
+  for (let on = 0; on <= GATES.cornerM; on += 15) if (Math.abs(bend(route, s + on)) > GATES.sharp) return true;
+  return false;
+}
 
 /** `places`: the road ahead (street-events/places.mjs); `ground(x, z)`: how high the street is. */
 export function createGates({ places, ground }) {
@@ -34,7 +49,7 @@ export function createGates({ places, ground }) {
     }
     if (!on || list.filter(stands).length >= GATES.most) return;
     // (the faster he is, the further off: he has five seconds to see it)
-    const p = places.spot(NEEDS, far ? far + GATES.everyM : Math.max(GATES.firstM, car.speed * 5), (q) => list.every((g) => Math.hypot(g.x - q.x, g.z - q.z) > 60), false);
+    const p = places.spot(NEEDS, far ? far + GATES.everyM : Math.max(GATES.firstM, car.speed * 5), (q) => list.every((g) => Math.hypot(g.x - q.x, g.z - q.z) > 60) && !cornerAfter(on.route, q.s), false);
     if (p) list.push({ n: ++made, x: p.x + Math.cos(p.heading) * across(p), y: ground(p.x, p.z), z: p.z + Math.sin(p.heading) * across(p), heading: p.heading, up: 0, off: 0, gone: null, hit: false });
   }
   /** (a spot is on the street's line; its lane is where a thing fits between what stands along the curbs) */

@@ -5,6 +5,7 @@
 import * as T from 'three';
 import { DT, TICKS, createLab } from './core.mjs';
 import { createChase } from '../../../../waterfront/chase.js';
+import { carsAmong } from '../../../../waterfront/chase-room.mjs';
 
 const q = new URLSearchParams(location.search), low = q.get('quality') !== 'high';
 const canvas = document.getElementById('c');
@@ -102,6 +103,17 @@ if (q.has('models')) {
   setGltfRenderer(renderer);
   view = await createTrafficView(scene, lab.traffic, null);
 } else boxes = lab.traffic.vehicles.map((v, i) => { const b = boxCar(v.model.lengthM, v.model.bodyWidthM ?? 1.9, v.model.heightM ?? 1.6, TONES[i % TONES.length]); scene.add(b); return b; });
+// (the cars along the curbs: plain boxes, in the sizes of the plan)
+const HIGH = { sedan: 1.46, hatch: 1.5, wagon: 1.5, suv: 1.8, pickup: 1.9, van: 2.3 }, parkedBoxes = new Map();
+function dressParked(c) {
+  const here = new Set(lab.parked?.near(c.x, c.z, 170) ?? []);
+  for (const [p, b] of parkedBoxes) if (!here.has(p)) { scene.remove(b); parkedBoxes.delete(p); }
+  for (const p of here) {
+    let b = parkedBoxes.get(p);
+    if (!b) { b = boxCar(p.half * 2, p.r * 2, HIGH[p.type] ?? 1.5, new T.Color(...p.color)); scene.add(b); parkedBoxes.set(p, b); }
+    b.position.set(p.x, p.y + 0.05, p.z); b.rotation.set(-(p.pitch ?? 0), p.angle + Math.PI, 0, 'YXZ');
+  }
+}
 const put = (node, c) => { node.position.set(c.x, c.y + 0.05, c.z); node.rotation.set(c.pitch ?? 0, -c.heading, -(c.roll ?? 0), 'YXZ'); };
 
 function dress(dt) {
@@ -111,6 +123,8 @@ function dress(dt) {
   if (view) view.update(c, dt);
   else lab.traffic.vehicles.forEach((v, i) => { boxes[i].visible = !v.taken && !v.gone && Math.hypot(v.state.x - c.x, v.state.z - c.z) < 310; if (boxes[i].visible) put(boxes[i], v.state); });
   sun.position.set(c.x - 70, c.y + 90, c.z + 40); sun.target.position.set(c.x, c.y, c.z);
+  dressParked(c);
+  chase.cars = carsAmong([...lab.traffic.nearby(c), ...lab.traffic.overhead(c), ...(lab.parked?.circles(c) ?? [])]);
   chase(c, dt);
 }
 const cash = document.getElementById('earnings');
@@ -151,7 +165,7 @@ if (q.has('mission')) {
   /** Begins it: { spot, driver: 'bold', mph, ... } (mission.mjs beginMission). Then lab.go(seconds) and lab.render(). */
   lab.begin = async ({ driver = 'bold', mph = 75, ...options } = {}) => {
     play?.end(); hud.clear();
-    play = await beginMission(lab, row, { mph, straight: true, ...options, driver: DRIVERS[driver]({ mph }), hud, cast, look(shot) { chase.near = T.MathUtils.damp(chase.near, shot?.near ?? 0, 5, TICKS * DT); if (!shot?.to) return; camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to.x, shot.to.y, shot.to.z); camera.updateMatrixWorld(); } });
+    play = await beginMission(lab, row, { mph, straight: true, ...options, driver: DRIVERS[driver]({ mph }), hud, cast, look(shot) { chase.near = T.MathUtils.damp(chase.near, shot?.near ?? 0, 5, TICKS * DT); chase.high = T.MathUtils.damp(chase.high, q.has('low') ? 0 : shot?.high ?? 0, 2.5, TICKS * DT); if (!shot?.to) return; camera.position.set(shot.x, shot.y, shot.z); camera.lookAt(shot.to.x, shot.to.y, shot.to.z); camera.updateMatrixWorld(); } });
     return play.m.run.state();
   };
   lab.go = (seconds) => { for (let n = Math.round(seconds / (TICKS * DT)); n > 0; n--) { play.step(); shown(TICKS * DT); hud.frame(lab.car, Math.atan2(camera.matrixWorld.elements[8] * -1, camera.matrixWorld.elements[10])); } return play.m.run.state(); };

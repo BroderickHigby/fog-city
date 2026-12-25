@@ -8,6 +8,7 @@
 //   lab.events                  the module: startNow(kind, lead), info()
 //   lab.car, lab.cents()        the player's car; what the events have paid
 //   lab.aim = (car) => ...      where the driver goes now, { x, z, mph }, or null: along the street (to chase what an event leaves)
+//   `cars`: so many drive near the player; `parked: false`: none stand along the curbs (parked.mjs)
 import * as T from 'three';
 import { prepareStreetDetail, prepareWorld } from '../../../../waterfront/world.mjs';
 import { makeIntersections } from '../../../../waterfront/intersections.mjs';
@@ -21,6 +22,9 @@ import { makeRoute } from '../../../../waterfront/route.mjs';
 import { attachStreetEvents } from '../../../../waterfront/street-events/index.js';
 import { makeCar } from '../../../../src/sim/car.ts';
 import { circleBlocked } from '../../../../src/sim/world.ts';
+import { ringRoom } from '../../../../waterfront/missions/table.mjs';
+import { recoveryPose } from '../../../../waterfront/recovery.mjs';
+import { createParked } from './parked.mjs';
 
 export const DT = 1 / 60, TICKS = 2, MPH = 0.44704;
 export function rng(seed) {
@@ -36,7 +40,7 @@ const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const outOf = (e) => Math.atan2(e.points[1][0] - e.points[0][0], -(e.points[1][1] - e.points[0][1]));
 const intoOf = (e) => Math.atan2(e.points.at(-1)[0] - e.points.at(-2)[0], -(e.points.at(-1)[1] - e.points.at(-2)[1]));
 
-export async function createLab({ read, scene = new T.Scene(), camera = new T.PerspectiveCamera(56, 844 / 390, 0.15, 14000), renderer = null, kinds, events = null, cars = 12, seed = 1, audio = () => null } = {}) {
+export async function createLab({ read, scene = new T.Scene(), camera = new T.PerspectiveCamera(56, 844 / 390, 0.15, 14000), renderer = null, kinds, events = null, cars = 12, parked = true, seed = 1, audio = () => null } = {}) {
   globalThis.document ??= noPage(); globalThis.innerWidth ??= 844; globalThis.innerHeight ??= 390;
   Math.random = rng(seed); // (the game's own dice, the same each time here)
   const json = async (name) => JSON.parse(new TextDecoder().decode(await read(name)));
@@ -44,15 +48,16 @@ export async function createLab({ read, scene = new T.Scene(), camera = new T.Pe
   const { furniture, markings } = prepareStreetDetail({ furniture: await json('street-furniture.json'), markings: await json('street-markings.json'), signs: await json('street-signs.json') });
   const ground = (x, z) => roadGround(world, x, z);
   const traffic = createTraffic(world, route, roads, makeIntersections(roads, await json('signals.json'), markings, furniture), { ambientCars: cars });
+  const curb = parked ? await createParked({ roads, world, ground, json, clear: ringRoom() }) : null;
   const people = []; // (the lab has none; a test may put some here: { x, z, r })
   const near = (p) => people.filter((o) => Math.hypot(o.x - p.x, o.z - p.z) < 60);
   const knocks = createKnocks({ floor: ground, blocked: (x, z, r) => circleBlocked(world, x, z, r), people: near });
   const meter = createTaximeter(null), lines = [];
   meter.watch((line) => lines.push(line));
   const state = { driving: true, free: true, roam: true, calm: false, quiet: false, hold: false, menu: false, onFoot: false, racing: false, run: null, fare: null, shift: false, intro: false };
-  const lab = { car: makeCar(0, 0, 0, 0), aim: null, state, world, roads, ground, traffic, knocks, meter, lines, people, scene, camera, tick: 0, weather: 'clear', drive: null, mph: 35 };
+  const lab = { car: makeCar(0, 0, 0, 0), aim: null, state, world, roads, ground, traffic, parked: curb, knocks, meter, lines, people, scene, camera, tick: 0, weather: 'clear', drive: null, mph: 35 };
   const get = () => ({ mode: 'driver', car: lab.car, walking: null, riding: null, menuOpen: false, weather: lab.weather, simTick: lab.tick, vehicles: traffic.vehicles });
-  lab.ctx = { scene, camera, renderer, roads, world, ground, floor: ground, knocks, traffic, people: near, meter, params: new URLSearchParams(events ? { events } : {}), storage: null, touchScreen: true, audio, get, emit() {}, on() {} };
+  lab.ctx = { scene, camera, renderer, roads, world, ground, floor: ground, knocks, traffic, people: near, standing: (p) => curb?.circles(p) ?? [], meter, params: new URLSearchParams(events ? { events } : {}), storage: null, touchScreen: true, audio, get, emit() {}, on() {} };
   lab.events = attachStreetEvents(lab.ctx, kinds ? { kinds } : {});
 
   // ---------------------------------------------------------------- a drive through the streets
@@ -107,6 +112,14 @@ export async function createLab({ read, scene = new T.Scene(), camera = new T.Pe
     lab.car = rig.car; lab.wheel = 0; lab.s = 8;
     return lab;
   };
+  /** The car is put back on the road, as by key R in the game. */
+  lab.recover = () => {
+    const c = lab.car, p = recoveryPose(c, roads, world, ground, (q) => [...traffic.nearby(q), ...(curb?.circles(q) ?? [])]);
+    if (!p) return false;
+    rig = createRig({ world, car: makeCar(p.x, p.z, p.heading, p.y) });
+    lab.car = rig.car; lab.s = lab.where(p.x, p.z).s;
+    return true;
+  };
   /** The human at the wheel: along the street in its lane, slower for a corner, behind whoever is ahead, or to where lab.aim says. */
   function drive() {
     const car = lab.car, way = lab.drive, pos = lab.where(car.x, car.z), wish = lab.aim?.(car) ?? null;
@@ -121,10 +134,11 @@ export async function createLab({ read, scene = new T.Scene(), camera = new T.Pe
       lab.tick++;
       const contacts = [], input = lab.input?.(lab.car) ?? drive();
       rig.car = lab.car;
-      const stepped = rig.step(input, { obstacles: traffic.nearby(lab.car), contacts });
+      const stepped = rig.step(input, { obstacles: [...traffic.nearby(lab.car), ...(curb?.circles(lab.car) ?? [])], contacts });
       lab.car = knocks.step(stepped, DT, contacts);
       lab.s = lab.where(lab.car.x, lab.car.z).s;
       lab.contacts = contacts;
+      curb?.step(contacts);
       traffic.update(contacts, lab.car, lab.tick, [], [], near);
     }
     lab.events?.frame({ dt: TICKS * DT, ticks: TICKS, t: lab.tick * DT, g: get(), state });

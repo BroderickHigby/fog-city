@@ -18,8 +18,8 @@ export const FLEE = Object.freeze({
    *  then it takes it easy for a while (s, m/s): whoever is after it has to get going first. */
   backM: 62, comeV: 31, comeUp: 14, comeM: 22, easyS: 8, easyV: 14,
   /** Its speed with a full battery (m/s: 43 mph), and the share of it that is left with an empty one. With the player near it goes at
-   *  this share of theirs, up to `most`; far ahead it is slower. */
-  cruise: 19, tired: 0.8, share: 0.86, most: 34, nearM: 70, farM: 140, slow: [0.9, 0.74],
+   *  this share of theirs, up to `most`; far ahead it is slower, and past `warnM` it strolls: one bad corner is not the end of the chase. */
+  cruise: 19, tired: 0.8, share: 0.86, most: 34, nearM: 70, farM: 140, slow: [0.9, 0.74, 0.5],
   /** After a hit it shoots off: so much faster than the player, for so long (s). */
   dashV: 8, dashS: 3.2,
   /** Followed this closely (m) it swerves: a new line every so many seconds, so fast across (m/s). */
@@ -103,7 +103,7 @@ export function createFlight({ streets, first, from, hands, tell = () => {}, ran
     else if (come) { v = Math.max(F.comeV, player.speed + F.comeUp); if (ahead !== null && ahead < -F.comeM) come = false; }
     else if (dash > 0) v = Math.max(v, player.speed) + F.dashV;
     else if (easy > 0) v = Math.max(F.easyV, Math.min(v, player.speed * F.share));
-    else if (far < F.nearM) v = Math.max(v, Math.min(F.most, player.speed * F.share)); else v *= far < F.farM ? F.slow[0] : F.slow[1];
+    else if (far < F.nearM) v = Math.max(v, Math.min(F.most, player.speed * F.share)); else v *= F.slow[far < F.farM ? 0 : far < F.warnM ? 1 : 2];
     want.speed = v; want.gap = way.car() - h.s; want.most = Math.min(HUNT.most, hands.slow?.(h, HUNT.most) ?? HUNT.most);
     want.d = 0; want.vd = 2.6;
     // close behind it: it swerves over the width that the street has

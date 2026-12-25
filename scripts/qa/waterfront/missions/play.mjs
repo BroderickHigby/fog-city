@@ -47,7 +47,7 @@ await page.evaluate(async () => {
   Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => (on ? [pad] : []) });
   const key = (i, v) => { pad.buttons[i].value = v; pad.buttons[i].pressed = v > 0.05; }, W = window.__waterfront, M = window.__fogMissions;
   const DRIVERS = { ...lab, stand: () => () => () => ({ throttle: 0, steer: 0, brake: 1 }), none: () => () => () => ({ throttle: 0, steer: 0, brake: 0 }) };
-  let who = null, name = '';
+  let who = null, name = '', helped = 0;
   // (what the lab's drivers look at, here in the game)
   const seen = { get run() { return M.test.run; }, get chases() { return M.test.run.on()?.chases ?? []; }, hud: { get target() { return M.test.run.on()?.target ?? null; } }, places: M.test.places, lab: { traffic: M.test.traffic, ctx: { traffic: M.test.traffic } } };
   const told = [], trace = []; M.on((e) => told.push(e));
@@ -88,7 +88,7 @@ await page.evaluate(async () => {
     if (camera.first.length < 12 && camera.bad % 5 === 1) camera.first.push([m.id, m.phase, (m.t ?? 0).toFixed(1), at, Math.round(i.car.speed * 2.237) + ' mph', 'camera ' + Math.hypot(i.camera[0] - i.car.x, i.camera[2] - i.car.z).toFixed(1) + ' m off, ' + (i.camera[1] - i.car.y).toFixed(1) + ' up'].join(' | '));
   };
   window.__play = {
-    told, trace, camera,
+    told, trace, camera, resets: [],
     /** `seconds` of the game, 30 frames each, with this driver. Ends early once `until` (code of a function) says so. Returns the seconds that went by. */
     async go(seconds, driver, options, until) {
       if (name !== driver + JSON.stringify(options)) { name = driver + JSON.stringify(options); who = DRIVERS[driver](options); }
@@ -98,6 +98,9 @@ await page.evaluate(async () => {
         pad.axes[0] = hand.steer ? Math.sign(hand.steer) * (0.1 + 0.9 * Math.min(1, Math.abs(hand.steer))) : 0;
         key(7, Math.max(0, hand.throttle)); key(6, hand.throttle < 0 || (hand.brake && W.info().car.speed > 0.4) ? 1 : 0);
         W.tick(1 / 30); watch();
+        // (wedged between a parked car and a tree: a second after the game says "Reset", they do)
+        const help = document.getElementById('reset-hint'); helped = help?.getClientRects().length && !help.hidden ? helped + 1 : 0;
+        if (helped > 30) { helped = 0; this.resets.push([M.state().id, +(M.state().t ?? 0).toFixed(1), help.textContent.slice(0, 60)]); dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true })); dispatchEvent(new KeyboardEvent('keyup', { key: 'r', bubbles: true })); }
         if (window.__trace && i % 15 === 0 && M.state().phase === 'live') trace.push(line(hand));
         await new Promise((next) => requestAnimationFrame(next));
         if (done?.(M.state(), W.info())) return (i + 1) / 30;

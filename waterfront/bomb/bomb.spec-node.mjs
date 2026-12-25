@@ -7,7 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { MPH, createLab } from '../../scripts/qa/waterfront/street-lab/core.mjs';
 import { bold, playMission } from '../../scripts/qa/waterfront/street-lab/mission.mjs';
 import { LIMITS, MISSIONS } from '../missions/table.mjs';
-import { GATES, createGates } from './gates.mjs';
+import { makeRoute } from '../route.mjs';
+import { GATES, cornerAfter, createGates } from './gates.mjs';
 import { GAME, clock, createFuse, lasts, settle } from './rules.mjs';
 
 const DT = 1 / 60, row = MISSIONS.find((r) => r.id === 'bomb'), whole = GAME.lines.length * GAME.partS;
@@ -78,6 +79,15 @@ test('beside a gate is not through it, and a gate that lies behind goes', () => 
     assert.equal(hits > 0, through, x + ' m'); assert.ok(gates.list.every((g) => g.z < car.z + 40), 'none stays behind');
     assert.ok(gates.next()?.z < car.z);
   }
+});
+
+test('none stands right before a sharp corner, where its push would throw the car into the houses', () => {
+  const street = (points) => makeRoute({ edges: [{ id: 'a', name: 'Main St', width: 20, lanes: 4, oneway: false, points }], districts: [] });
+  const round = street([[0, 0], [0, -400], [250, -650], [500, -900]]); // (45 degrees, as South Van Ness Ave at Howard St)
+  for (const [s, corner] of [[200, false], [240, false], [285, true], [390, true], [430, false], [600, false]]) assert.equal(cornerAfter(round, s), corner, 'at ' + s + ' m');
+  // (the line of a wide street goes over to the middle of each crossing and back: that is no corner)
+  const wide = street([[0, 0], [0, -385], [9, -400], [0, -415], [0, -900]]);
+  for (const s of [200, 300, 370, 430]) assert.equal(cornerAfter(wide, s), false, 'before a crossing, at ' + s + ' m');
 });
 
 test('"Retry" begins with the part that was lost, and with its speed', async () => {
