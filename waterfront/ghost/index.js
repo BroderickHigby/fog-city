@@ -15,6 +15,9 @@ const STYLE = `
   font: 600 11px/1 Menlo, monospace; color: #9fe8ff; background: #101d22e0; border: 1px solid #9fe8ff55; border-radius: 999px; }
 #race-ghost.ahead { color: #9ff0b4; border-color: #9ff0b455; } #race-ghost.behind { color: #ffb3a1; border-color: #ffb3a155; }
 #race-ghost[hidden] { display: none; }
+/* (the sign of the next turn stands where the pill hangs: it makes room, or a turn hides the time against the ghost) */
+body:has(#race-ghost:not([hidden])) #race-turn { top: 80px; }
+body:has(#race-ghost:not([hidden])) #race-recovery { top: 126px; }
 `;
 
 function createGhostLine() {

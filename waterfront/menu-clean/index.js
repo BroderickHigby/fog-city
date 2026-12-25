@@ -260,12 +260,23 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const button = $('early-race') ?? primaryBox.querySelector('button');
     button?.focus({ preventScroll: true });
   };
-  // Do not steal focus if the player already moved to another control.
-  const firstFocus = () => {
+  const nobody = (n) => !n || n === document.body || n.id === 'world';
+  // Do not steal focus if the player already moved to another control. The loading photo hides the menu until the same moment
+  // (menu-starts/loading-photo.mjs), and a hidden button takes no focus: then the next frames try again.
+  const firstFocus = (tries = 90) => {
     const a = document.activeElement;
-    if (a && a !== document.body && a.id !== 'world' && a.id !== 'fly-start') return;
+    if (!nobody(a) && a.id !== 'fly-start') return;
     focusPrimary();
+    if (nobody(document.activeElement) && !intro.hidden && tries > 0) requestAnimationFrame(() => firstFocus(tries - 1));
   };
+  // Nothing has the focus, for example after a click on the picture: the down arrow gives it to the first choice. The up arrow
+  // stays the gas, which starts the race (main.js).
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' || intro.hidden || !nobody(e.target) || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    if (intro.classList.contains('grid-options') || !more.hidden) step(1);
+    else focusPrimary();
+  });
   const ready = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { ready.disconnect(); firstFocus(); } });
   ready.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 

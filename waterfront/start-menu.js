@@ -73,7 +73,7 @@ export function fillControlGuide(container, raceTune) {
       ['Drift','Space + steer'], ['Sound horn','H'], ['Return to route','R'],
     ],
     'Fares & races': [
-      ['Find a fare','E'], ['Start a race','T'], ['Challenge Dax','H twice when Dax calls'], ['Career, gigs and relics','I'],
+      ['Find a fare','E'], ['Start a race','T'], ['Fire a rocket in a race','X'], ['Challenge Dax','H twice when Dax calls'], ['Career, gigs and relics','I'],
     ],
     'On foot': [
       ['Get out','F / tap S'], ['Walk','W A S D / arrows'], ['Run','Shift'],
@@ -87,7 +87,7 @@ export function fillControlGuide(container, raceTune) {
     Controller: [
       ['Steer','Left stick'], ['Gas','RT'], ['Brake, then reverse','LT'], [raceTune ? 'Drift' : 'Brake','RB'],
       ['Boost',raceTune ? 'LB / R3' : 'R3'], ['Sound horn','A'], ['Get out','B'], ['Find a fare','X'],
-      ['Return to route','D-pad ↑'], ['Start a race','View'],
+      ['Return to route','D-pad ↑'], ['Start a race','View'], ['Fire a rocket in a race','Y'],
     ],
     'Controller menu': [
       ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],
