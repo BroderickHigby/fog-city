@@ -97,7 +97,7 @@ function startPerson(id,site,path,index){
   return {id,site,path,direction,phase:'approach',pace:SPEEDS[index],v:0,
     x:from.away.x+(from.lip.x-from.away.x)*k,z:from.away.z+(from.lip.z-from.away.z)*k,
     heading:Math.atan2(from.lip.x-from.away.x,from.away.z-from.lip.z),base:JUNCTION_TOP,
-    timer:0,completed:0,waitTicks:0,evasion:null,role:'crosswalk',visible:true,knockable:true};
+    timer:0,completed:0,waitTicks:0,evasion:null,role:'crosswalk',visible:true,knockable:true,fall:null};
 }
 
 export function createCrosswalks({world,route,curbs,markings,intersections,roadside}){

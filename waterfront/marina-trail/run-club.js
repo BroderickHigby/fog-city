@@ -95,6 +95,9 @@ function warmup(gltf,leader) {
   // Baked once per outfit. Each attendee samples the same skeleton clip at a different phase.
   return {body, clip:bakeJack(body,gltf.animations,{standing:leader})};
 }
+/** The clip of a runner's file for who moves aside (the first one in the file only stands). */
+export const runClip=clips=>clips.find(c=>c.name==='run')??clips[0];
+
 export function createRunClub(scene,ground,socialSeed,knocks=null) {
   const social=createGreenVisitors(scene,ground,socialSeed);
   const group=new T.Group();group.name='Marina Run Club';scene.add(group);
@@ -139,7 +142,7 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
             anchor.rotation.y=p.leading?-Math.PI/2:Math.atan2(p.x-bench[0],p.z-bench[1]);
             const mixer=new T.AnimationMixer(model);
             const jack=mixer.clipAction(clip).play();mixer.setTime(i*.137);mixer.timeScale=.87+(i%5)*.029;
-            const run=mixer.clipAction(models.get(p.outfit).animations[0]);
+            const run=mixer.clipAction(runClip(models.get(p.outfit).animations));
             group.add(anchor);actors.push({mixer,jack,run,anchor,model,person:people[i],stage:p.leading?.461:0,body:createTumbleBody()});
           }
         }).catch(err=>{loaded=false;console.warn('Marina Run Club',err);});

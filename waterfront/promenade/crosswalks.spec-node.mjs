@@ -37,6 +37,13 @@ test('the Sacramento mast base clears both the Drumm traffic lane and the adjace
   assert.ok(distanceFromPole([nodes.get(edge.a),...(edge.points??[]),nodes.get(edge.b)])>.6);
 });
 
+test('after a restart nobody goes on with the fall from before',()=>{
+  const service=build(false),w=service.people[0];
+  w.fall={kind:'hit',phase:'lie',t:1};
+  service.reset();
+  assert.equal(w.fall,null);
+});
+
 test('a retreating crosswalk walker plants and turns before taking a running step toward the curb',()=>{
   const service=build(false), w=service.people[0];
   const {lip:near}=w.path[w.direction], {lip:far}=w.path[1-w.direction];

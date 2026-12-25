@@ -144,3 +144,22 @@ test('a leap or a hop: lands on the feet with bent knees, no foot slides, and th
   }
   assert.ok(n >= 10, String(n));
 });
+
+test('a leap down a slope: the shoes come down on the street, not above it', () => {
+  const lowest = (slope) => IDS.map((id) => {
+    const { steps } = film(id, (w) => leapAway(w, slope ? -Math.sign(slope) : 1, 0, 2.2, .9), 20, slope), i = steps.findIndex((s) => s.phase === 'land');
+    return i < 0 || steps[i].move === 'dive' ? 0 : Math.min(...[J.anL, J.anR].map((j) => steps[i].P[j][1] - steps[i].P[j][0] * slope));
+  });
+  const flat = Math.max(...lowest(0)), down = Math.max(...lowest(.17));
+  assert.ok(down < flat + .04, `${down.toFixed(2)} m over the street, ${flat.toFixed(2)} on the flat`);
+});
+
+test('a slow car that meets somebody who falls already: no new steps on the ground', () => {
+  const w = { id: 10_000_037, x: 0, z: 0, heading: 0, v: 0, knockable: true }, car = { x: 0, z: 2.6, heading: 0, speed: 12 };
+  knockOver(w, car, 0);
+  const env = { height: () => 0, wall: () => false, car: null, player: null, back: true, tick: 0 };
+  for (let i = 0; i < 8; i++) stepTumble(w, env);
+  assert.ok(w.fall.body && hips(w.fall.points)[1] > .6, 'still in the air');
+  knockOver(w, { ...car, speed: 4 }, 0);
+  assert.equal(w.fall.phase, 'air');
+});

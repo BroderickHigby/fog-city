@@ -20,7 +20,7 @@ import { passCullFor } from '../../src/render/pass-cull.ts';
 import { solvePose, clamp, rand, hash32 } from './rig.mjs';
 import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
-import { backOff, reactTo, reactionPose, LOUD_S, LOUD_M } from './react.mjs';
+import { backOff, playerSpot, reactTo, reactionPose, LOUD_S, LOUD_M } from './react.mjs';
 import { Figures } from './figures.js';
 import { Props } from './props.js';
 import { figureHeadphones } from './headphones.js';
@@ -158,7 +158,7 @@ export function createParkLife(scene, ground) {
     for (const g of scan.was) g.live = false;
     scan.was = live;
     figures.begin(); props.begin(); shadows.begin(); near.begin();
-    const player = state.player ?? state.car, onFoot = !!state.onFoot, sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
+    const player = state.player ?? state.car, onFoot = !!state.onFoot, spot = playerSpot(state), sports = !!state.ride?.sports, speed = Math.abs(state.car?.speed ?? 0);
     let people = 0, creatures = 0;
     const drawList = [];
     standing = []; visitors = []; folks = [];
@@ -227,7 +227,7 @@ export function createParkLife(scene, ground) {
             body = w.fall.points ?? upright(w, support(g, wx, wz));
             pose = { ground: true };
           } else { w.fall = null; w.x = wx; w.z = wz; w.heading = wh; w.y = support(g, wx, wz); }
-          if (Math.abs(wx - (state.car?.x ?? player?.x ?? 1e9)) < 70 && Math.abs(wz - (state.car?.z ?? player?.z ?? 1e9)) < 70 && !m.replaced) folks.push(w);
+          if (spot && Math.abs(wx - spot.x) < 70 && Math.abs(wz - spot.z) < 70 && !m.replaced) folks.push(w);
           else w.fall = null;
         }
         // What they ride or push goes where they go; a bike whose rider was thrown lies where it fell.

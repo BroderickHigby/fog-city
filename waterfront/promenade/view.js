@@ -354,6 +354,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     if(rehearsing)rehearse(car,otherPeople);
     humans.end();runners.end();bags.end();
     phones.count=films;phones.visible=films>0;if(films)phones.instanceMatrix.needsUpdate=true;
+    for(const [id,body] of fallers)if(!nearNow.has(id)){body.restore();fallers.delete(id);}
     seen.clear();for(const id of nearNow)seen.add(id);
     lod0.count=n0;lod1.count=n1;lod0.visible=n0>0;lod1.visible=n1>0;
     lod0.instanceMatrix.needsUpdate=lod1.instanceMatrix.needsUpdate=true;

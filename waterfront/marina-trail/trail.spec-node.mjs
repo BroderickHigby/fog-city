@@ -132,4 +132,7 @@ test('a rider moves onto the sidewalk before the car is there, from behind and f
   }
   const rider = createLaneRiders(lane)[6], beside = lane.at(rider.travel - 20, -3.4);
   assert.equal(carComes(rider, { ...beside, speed: 20 }), false, 'a car in its own lane passes');
+  const side = -Math.sign(Math.cos(beside.heading) * (beside.x - rider.x) + Math.sin(beside.heading) * (beside.z - rider.z));
+  assert.equal(carComes(rider, { ...beside, speed: 20, lateral: side * 2.6 }), true, 'a car that drifts out of its lane does not');
+  assert.equal(carComes(rider, { ...beside, speed: 20, lateral: side * -2.6 }), false, 'one that drifts away does');
 });

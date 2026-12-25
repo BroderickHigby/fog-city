@@ -102,8 +102,9 @@ export function knockOver(w, car, y) {
   const n = (w.falls = (w.falls ?? 0) + 1), pick = hash(w.id ^ n * 7919), rx = -fz, rz = fx;
   const side = Math.sign((w.x - car.x) * rx + (w.z - car.z) * rz) || (pick < .5 ? 1 : -1);
   const begin = w.fall?.points ?? w.pointsNow?.() ?? null, hipsUp = begin ? middleOf(begin)[1] - y : 1, more = hash(w.id ^ n * 31337);
+  const falls = !!w.fall?.body;
   const f = w.fall = { kind: 'hit', phase: 'air', t: 0, home: homeOf(w), points: null, again: 24, push: [fx, fz], mood: pick < .4 ? 'fist' : pick < .7 ? 'hands' : 'laugh', dazed: more, floors: new Map(), lift: 0 };
-  if (v < TUMBLE.thrown && !w.rides && hipsUp > .6 && !(w.fall?.body)) {
+  if (v < TUMBLE.thrown && !w.rides && hipsUp > .6 && !falls) {
     // Shoved off balance: a few steps with the push, then over.
     const go = 1.25 + v * .2, dx = fx + rx * side * .5, dz = fz + rz * side * .5, l = Math.hypot(dx, dz);
     Object.assign(f, { phase: 'stagger', begin, dx: dx / l, dz: dz / l, side: [rx * side, rz * side], go, topple: .85 + more * .4, again: 90 });
