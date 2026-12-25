@@ -20,7 +20,7 @@ export const BARGE = Object.freeze({ ...at(-70, 138), heading: 300 * deg });
 export const BARGE_REACH = 34;
 
 export const LANDING = Object.freeze({ x: -6845, z: -1528, r: 34 });
-export const CAR = Object.freeze({ x: -6884.7, z: -1463.5, heading: 114 * deg });
+export const CAR = Object.freeze({ x: -6884.3, z: -1464.4, heading: 114 * deg });
 
 /** Round the north-west tip of the island, clear of its rocks, then straight for the landing. */
 export const TIP = at(330, 90);
