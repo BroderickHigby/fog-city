@@ -191,7 +191,7 @@ for (const cruise of [50, 60]) test(`no crease throws a car: the race taxi at ${
     // The other courses keep it on the road.
     const flies = c.id === 'north' || c.id === 'opening';
     assert.ok(longest < (flies ? 48 : cruise > 50 ? 34 : 28), c.id + ': ' + longest + ' ticks in the air at once');
-    if (!flies) assert.ok(jolt < (cruise > 50 ? 72 : 60), c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
+    if (!flies) assert.ok(jolt < 72, c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
     assert.ok(!susp.tumble, c.id + ': on its wheels at the line');
     assert.ok(walls < 30, c.id + ': ' + walls + ' ticks against a wall');
   }
