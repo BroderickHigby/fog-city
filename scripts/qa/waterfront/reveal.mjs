@@ -28,7 +28,9 @@
 //   GPU="..."   play the quality of this graphics chip ("Apple M5 Max")
 //   LIMIT_S=40  more time behind the picture, for a slow computer
 //   COURSE=id   the second race (wharf; 0: none), or some, one after the other: castro,hills     JUMP=0  no jump
-//   VIEW=castro a street chosen in the menu, which opens by its address, and nothing else
+//   VIEW=castro a street chosen in the menu, which opens by its address, and nothing else. Some: castro,marina
+//   START=fillmore  the opening race at this place (waterfront/sticky/opening-starts.mjs), and nothing else. Some: fillmore,market
+//   MENU=1      with START: the page opens by its address, nobody presses Play, and the menu comes when the picture goes
 //   VISITS=2    the opening race once more at the end, with the files that the browser has stored
 //   COLD=1      a computer that has never drawn the game: each run makes every shader program new
 //   FIRST_MS=54 the same on a computer without a graphics chip, whose programs cost nothing: it plays a Mac's graphics process.
@@ -51,6 +53,8 @@ const SOON_S = Number(process.env.SOON_S ?? Infinity), SMOOTH_S = Number(process
 const FADE_IN_MS = 250, STAND_MS = 2000, SMOOTH_FOR_MS = 10000;
 /** The jump on the map: Alamo Square, on its hill more than two miles from the race at the wharf. */
 const JUMP = { x: -3602, z: 2120 };
+/** So many parts of the game are named in the report: those that the picture waited for last. */
+const HELD = 12;
 /** What a whole game says too: words of the browser on a test computer, and what is known about the street data. */
 const NOISE = /GL Driver Message|KHR_parallel_shader_compile|AudioContext was not allowed|ERR_(TUNNEL|PROXY|CONNECTION|INTERNET|NAME)|signal approaches have no safe/;
 
@@ -94,8 +98,9 @@ export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS 
   const built = frames.find((f) => f.built && f.front === 'on'), longest = Math.max(...frames.slice(1).map((f, i) => f.t - frames[i].t));
   const waited = built ? frames[at].t - built.t : 0;
   if (waited > WAIT_S * 1000 + 1500 + longest) out.wait = `${(waited / 1000).toFixed(1)} s`;
-  const held = {}; // (until when each part of the game was missing: s after the first frame)
-  for (const f of frames.slice(0, at)) for (const part of f.lacks ?? []) held[part] = +((f.t - built.t) / 1000).toFixed(1);
+  const until = {}; // (until when each part of the game was missing: s after the first frame; the last ones say what the picture waited for)
+  for (const f of frames.slice(0, at)) for (const part of f.lacks ?? []) until[part] = +((f.t - built.t) / 1000).toFixed(1);
+  const held = Object.fromEntries(Object.entries(until).sort((a, b) => b[1] - a[1]).slice(0, HELD));
   const shownS = (frames[at].t - pressed) / 1000;
   let long = [0, 0];
   for (let i = at + 1; i < frames.length && frames[i].t < frames[at].t + SMOOTH_FOR_MS; i++) {
@@ -108,7 +113,9 @@ export function judge(frames, { race = true, pressed = frames[0]?.t ?? 0, soonS 
 }
 
 /** In the page: one record a frame. */
-function record({ gpu, draw, limit, chosen, cold, firstMs, linkMs, watchMs }) {
+function record({ gpu, draw, limit, cold, firstMs, linkMs, watchMs }) {
+  // (a page with a place in its address starts by itself)
+  const chosen = /[?&](view|start)=/.test(location.search);
   let pressed = chosen;
   window.__pressedAt = 0;
   addEventListener('click', (e) => { if (e.target?.closest?.('#early-race')) { pressed = true; window.__pressedAt = performance.now(); } }, true);
@@ -172,7 +179,8 @@ function record({ gpu, draw, limit, chosen, cold, firstMs, linkMs, watchMs }) {
   const visible = (el) => Boolean(el && !el.hidden && getComputedStyle(el).display !== 'none' && +getComputedStyle(el).opacity > .05);
   /** The picture in front of the game. */
   function front() {
-    const root = document.documentElement.classList;
+    const root = document.documentElement.classList, hop = document.getElementById('pg-hop'); // (a jump on the map has a cover of its own: waterfront/playground/hop.js)
+    if (hop) return [hop.classList.contains('out') ? 'out' : 'on', hop];
     return [root.contains('loading-photo') ? 'on' : root.contains('loading-photo-out') ? 'out' : null, document.getElementById('loading-view')];
   }
   function onTop(el) {
@@ -242,23 +250,33 @@ async function main() {
   const [dist, outDir = 'reveal-out'] = process.argv.slice(2);
   if (!dist) throw Error('node scripts/qa/waterfront/reveal.mjs <built site> [out folder]');
   await mkdir(outDir, { recursive: true });
-  const [width, height] = (process.env.SIZE ?? '960x600').split('x').map(Number), view = process.env.VIEW, courses = (view ? '0' : process.env.COURSE ?? 'wharf').split(',').filter((id) => id !== '0');
+  const list = (name, or = '') => (process.env[name] ?? or).split(',').filter((id) => id && id !== '0'), menu = process.env.MENU === '1';
+  /** The places that open one after the other, each in an empty browser. Without any: the opening race, `courses` and a jump. */
+  const places = [...list('VIEW').map((view) => ({ name: 'chosen-' + view, address: `?view=${view}&enter=driver` })),
+    ...list('START').map((start) => ({ name: (menu ? 'menu-' : 'start-') + start, start, address: menu ? `?start=${start}` : '' }))];
+  const [width, height] = (process.env.SIZE ?? '960x600').split('x').map(Number), courses = places.length ? [] : list('COURSE', 'wharf');
   const server = await serveDir(dist, 0, { compress: /\.(html|js|mjs|css|json|map|svg|txt|glb|bin)$/, ...(process.env.LINE ? { line: createLine({ mbps: Number(process.env.LINE) }) } : {}) });
-  const jump = !view && process.env.JUMP !== '0', visits = view ? 1 : Number(process.env.VISITS ?? 1), software = !process.env.CHANNEL, lateMs = Number(process.env.LATE_S ?? 12) * 1000;
+  const jump = !places.length && process.env.JUMP !== '0', visits = places.length ? 0 : Number(process.env.VISITS ?? 1), software = !process.env.CHANNEL, lateMs = Number(process.env.LATE_S ?? 12) * 1000;
   const browser = await chromium.launch({ channel: process.env.CHANNEL, executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ['--mute-audio', '--ignore-gpu-blocklist', ...(software ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])] });
-  const context = await browser.newContext({ viewport: { width, height } }), errors = [], said = [];
-  await context.addInitScript(`window.__startView = (${installStartView})()`);
-  await context.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0', limit: String(LIMIT_S), chosen: Boolean(view), cold: process.env.COLD === '1', firstMs: Number(process.env.FIRST_MS ?? 0), linkMs: Number(process.env.LINK_MS ?? 60), watchMs: lateMs });
-  let page = null;
-  /** One visit, up to the press. */
-  async function visit() {
+  const errors = [], said = [];
+  let context = null, page = null;
+  /** One visit, up to the press. `fresh`: in an empty browser. */
+  async function visit({ start, address = '' } = {}, fresh = true) {
     await page?.close();
+    if (fresh) {
+      await context?.close();
+      context = await browser.newContext({ viewport: { width, height } });
+      await context.addInitScript(`window.__startView = (${installStartView})()`);
+      await context.addInitScript(record, { gpu: process.env.GPU ?? null, draw: process.env.DRAW !== '0', limit: String(LIMIT_S), cold: process.env.COLD === '1', firstMs: Number(process.env.FIRST_MS ?? 0), linkMs: Number(process.env.LINK_MS ?? 60), watchMs: lateMs });
+      // (a player gets the starts in a random order: this browser says that only this one is left)
+      if (start && !address) await context.addInitScript((id) => { localStorage.setItem('fog-city-starts.v1', JSON.stringify({ last: 'none', left: [id] })); Object.defineProperty(navigator, 'webdriver', { get: () => false }); }, start);
+    }
     page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (['warning', 'error'].includes(m.type()) && !NOISE.test(m.text())) said.push(m.text().slice(0, 200)); });
-    await page.goto(`http://127.0.0.1:${server.address().port}/${view ? `?view=${view}&enter=driver` : ''}`, { waitUntil: 'domcontentloaded' });
-    if (!view) await page.locator('#early-race').click({ timeout: 60000 });
+    await page.goto(`http://127.0.0.1:${server.address().port}/${address}`, { waitUntil: 'domcontentloaded' });
+    if (!address) await page.locator('#early-race').click({ timeout: 60000 });
   }
   const cut = () => page.evaluate(() => window.__reveal.splice(0));
   const phase = (want, ms = 300000) => page.waitForFunction((p) => window.__waterfront?.info().race.phase === p, want, { timeout: ms });
@@ -302,8 +320,14 @@ async function main() {
     for (const [rule, broke] of Object.entries(result)) if (rule !== 'info') console.log(`  ${broke ? 'FAIL' : 'pass'} ${rule}${broke ? ': ' + broke : ''}`);
   }
   try {
-    await visit();
-    await start(view ? 'chosen-' + view : 'first-start', { race: !view, opens: true });
+    for (const place of places) {
+      await visit(place);
+      await start(place.name, { race: !place.address, opens: true });
+    }
+    if (!places.length) {
+      await visit();
+      await start('first-start', { opens: true });
+    }
     for (const id of courses) {
       // (out of the race before, and into one that starts somewhere else)
       await leave();
@@ -319,7 +343,7 @@ async function main() {
       await start('jump', { race: false });
     }
     for (let n = 2; n <= visits; n++) {
-      await visit();
+      await visit({}, false);
       await start('visit-' + n, { opens: true });
     }
   } finally {
@@ -328,7 +352,7 @@ async function main() {
   }
   const broken = reports.flatMap(([name, r]) => Object.entries(r).filter(([rule, v]) => rule !== 'info' && v).map(([rule]) => `${name}: ${rule}`));
   if (errors.length) broken.push('page errors: ' + errors.join(' | '));
-  if (reports.length < visits + courses.length + jump) broken.push('a start is missing');
+  if (reports.length < places.length + visits + courses.length + jump) broken.push('a start is missing');
   console.log(broken.length ? `FAIL (${broken.length}): ${broken.join(', ')}` : 'PASS: the game shows only when it is ready');
   process.exit(broken.length ? 1 : 0);
 }

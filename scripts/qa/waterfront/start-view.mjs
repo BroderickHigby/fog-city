@@ -77,7 +77,7 @@ export function installStartView() {
   function seen(camera, things) {
     const { renderer, scene, Mesh, Paint, Target } = window.__fcFrameTest, undo = [], added = [], [w, h] = [renderer.domElement.width, renderer.domElement.height];
     const set = (o, key, value) => { const was = o[key]; undo.push(() => { o[key] = was; }); o[key] = value; };
-    const paint = (n, near = n > 0 ? -2 : 0) => { const m = new Paint({ fog: false, toneMapped: false, side: 2, polygonOffset: near < 0, polygonOffsetFactor: near, polygonOffsetUnits: near }); m.color.setRGB((n & 255) / 255, (n >> 8) / 255, 0); undo.push(() => m.dispose()); return m; };
+    const paint = (n, near = n > 0 ? -2 : 0) => { const m = new Paint({ fog: false, toneMapped: false, side: 2, polygonOffset: near < 0, polygonOffsetFactor: near, polygonOffsetUnits: near }); m.color.setRGB((n & 255) / 255, (n >> 8) / 255, n && 1); undo.push(() => m.dispose()); return m; }; // (full blue: no pixel that something painted by itself counts)
     const black = paint(0), one = new Map();
     const pieceOf = (o, id) => { const g = new o.geometry.constructor(), { start, count } = o.getGeometryRangeAt(id); g.setAttribute('position', o.geometry.attributes.position); g.setIndex(o.geometry.index); g.setDrawRange(start, count); return g; };
     const add = (shape, material, matrix) => { const m = new Mesh(shape, material); m.matrixAutoUpdate = false; m.matrixWorldAutoUpdate = false; m.frustumCulled = false; m.matrixWorld.fromArray(matrix); added.push(m); };
@@ -87,7 +87,9 @@ export function installStartView() {
       one.set(o, n + 1);
       if (former) add(former, paint(0, -4), o.matrixWorld.elements);
     }
+    const plain = Mesh.prototype.onBeforeRender, still = () => {};
     scene.traverse((o) => {
+      if (o.onBeforeRender !== plain) set(o, 'onBeforeRender', still); // (everything stays as the game drew it last: some hooks put people in their places)
       if (!o.material) return;
       if (!o.isMesh || !solid(o)) set(o, 'visible', false); else { set(o, 'material', one.has(o) ? paint(one.get(o)) : black); if (o.isInstancedMesh) set(o, 'instanceColor', null); }
     });
@@ -98,7 +100,7 @@ export function installStartView() {
     renderer.setRenderTarget(target); renderer.clear(); renderer.render(scene, camera);
     renderer.readRenderTargetPixels(target, 0, 0, w, h, px);
     renderer.setRenderTarget(before); target.dispose(); scene.remove(...added);
-    for (let i = 0; i < px.length; i += 4) { const n = px[i] + px[i + 1] * 256; if (n) share.set(n, (share.get(n) ?? 0) + 1 / (w * h)); }
+    for (let i = 0; i < px.length; i += 4) if (px[i + 2] === 255) { const n = px[i] + px[i + 1] * 256; share.set(n, (share.get(n) ?? 0) + 1 / (w * h)); }
     for (const back of undo.reverse()) back();
     return things.map((_, n) => share.get(n + 1) ?? 0);
   }
@@ -144,6 +146,8 @@ export function installStartView() {
       return [...out.values()].sort((a, b) => b[1] - a[1]);
     },
     get looks() { return looks.length; },
+    /** What each look found, by name: [[ms, the names]]. */
+    notes: () => looks.map((l) => [Math.round(l.t), [...l.things.values()].map((thing) => thing.name.slice(-120))]),
     /** As if these things had not been there (a check of the test itself). */
     forget(pattern) { for (const [key, t] of first) if (pattern.test(t.name)) first.delete(key); },
     /** What stands in that view now, at a place where nothing stood then. Ask twice with a pause in between: the second answer has only what stood still. */

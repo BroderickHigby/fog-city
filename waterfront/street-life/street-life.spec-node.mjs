@@ -399,6 +399,38 @@ test('a kerb car keeps its detailed form to 150 m and more; the far form is the 
   }
 });
 
+test('behind the loading poster the pieces are chosen from where the game opens, not from 10 m beside it', async t => {
+  const T = await import('three');
+  const { createStreetLife, RANGES } = await import('./index.js');
+  const { phase } = await import('../air-perf/ready.js');
+  t.after(() => { phase.settling = false; });
+  const scene = new T.Scene(), life = createStreetLife(scene, { roads, ground: () => 0, distanceBodies: Promise.resolve(null) });
+  t.after(() => life.dispose());
+  await life.loaded;
+  const geometry = new T.BufferGeometry();
+  geometry.userData.fcBuildings = [];
+  life.prepare('t-8_4', geometry, new T.Matrix4(), scene, new Map());
+  const camera = { position: new T.Vector3(-3750, 5, 2250), getWorldDirection: (v) => v.set(0, 0, -1) };
+  life.update(camera);
+  const cars = life.standingCars([-4000, 2000, -3500, 2500]);
+  const at = (x) => cars.filter((c) => Math.hypot(c.x - x, c.y - 5, c.z - 2250) < RANGES.carFar).length;
+  // Two places 2 m apart from which another number of the block's cars is near enough to be drawn.
+  let x = -3750;
+  while (at(x) === at(x + 2) && x < -2500) x++;
+  assert.notEqual(at(x), at(x + 2));
+  const drawnAfter = (settling) => {
+    phase.settling = false;
+    camera.position.x = x - 50; life.update(camera);
+    camera.position.x = x; life.update(camera);
+    assert.equal(life.info().shown.cars, at(x));
+    phase.settling = settling;
+    camera.position.x = x + 2; life.update(camera);
+    return life.info().shown.cars;
+  };
+  assert.equal(drawnAfter(true), at(x + 2), 'the poster waits: chosen again');
+  assert.equal(drawnAfter(false), at(x), 'on the road: every 10 m is enough');
+});
+
 test('a walker stays on a wagon roof while its detailed model loads', async t => {
   const T = await import('three');
   const { createStreetLife } = await import('./index.js');
