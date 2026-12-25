@@ -10,8 +10,8 @@
 // Weights are typical catalog weights of the real things: a 28 in traffic cone 7 lb, a steel litter bin
 // about 100 lb, a 6 ft bench 150 to 200 lb, a cafe table with two chairs about 100 lb, a 10 ft pop-up
 // canopy with leg weights about 90 lb, a full fruit crate 40 lb.
-// Not here, because they are built into the ground and stop a car: concrete planters, cabinets, bus
-// shelters, bollards. Trees, signs, lamp and signal posts have their weights in src/sim/props.ts and
+// What is bolted to the ground (planters, cabinets, bus shelters, hydrants) weighs here what the car feels
+// of it: enough to slow it, never to stop it. Not here, because they stop a car: bollards. Trees, signs, lamp and signal posts have their weights in src/sim/props.ts and
 // break above a speed (breakable-props.mjs); parked cars have theirs in street-vehicles.mjs.
 
 const row = (kg, size, low = 0.45) => Object.freeze({ kg, size: Object.freeze(size), low });
@@ -32,6 +32,14 @@ export const WEIGHTS = Object.freeze({
   'bike-rack': row(25, [0.76, 0.92, 0.1], 0.5),
   'bike-rack-u': row(30, [0.8, 0.92, 0.1], 0.5),
   'bike-rack-ring': row(15, [0.45, 0.92, 0.1], 0.5),
+  // Bike share (bike-share-layer.js): a city bike about 45 lb, an electric one 70 lb; a row of docks on its steel plates
+  'share-bike': row(24, [0.6, 1.08, 1.75], 0.45),
+  'bike-dock-row': row(340, [7.5, 1.05, 0.5], 0.3),
+  'planter-concrete': row(300, [1.22, 0.9, 1.22], 0.4),
+  'utility-cabinet': row(160, [1.1, 1.3, 0.6], 0.45),
+  'signal-cabinet': row(180, [0.8, 1.6, 0.7], 0.45),
+  'bus-shelter': row(420, [4.3, 2.6, 1.6], 0.45),
+  hydrant: row(90, [0.42, 0.79, 0.42], 0.4),
   cone: row(3.6, [0.36, 0.72, 0.36], 0.25),
   // Cafe patios (patio-layer)
   'bistro-set': row(45, [1.7, 0.87, 0.61], 0.5),

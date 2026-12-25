@@ -701,7 +701,7 @@ async function start() {
     obstacles: () => [...streetFurniture.footprints(), ...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? []), ...crossingCircles(.3).map(({ x, z, r }) => ({ x, z, reach: r }))],
   });
   // Bike-share stations from models/bike-share/stations.json on the same sidewalks; ?bikeshare=0 turns them off.
-  const bikeShare = params.get('bikeshare') === '0' ? null : createBikeShareLayer(scene, {
+  const bikeShare = params.get('bikeshare') === '0' ? null : createBikeShareLayer(scene, { knocks,
     routeSegments: routeCurbs.segments, stream: curbs.stream, assetRoot: CITY_ASSET_ROOT, shadows: !low,
   });
   const surface = createDrivingSurface(roads, lawns);

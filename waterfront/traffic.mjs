@@ -8,6 +8,7 @@ import {
   kickRock,
   stepRock,
   keepClearOf,
+  lying,
 } from './street-vehicles.mjs';
 import { makeCar } from '../src/sim/car.ts';
 import { circleBlockedBand, meshGroundHeight } from '../src/sim/world.ts';
@@ -18,6 +19,8 @@ import { makeRoute } from './route.mjs';
 
 const spacing = [64, 305, 703.27, 1237.65, 1697.65, 2307.65, 3057.65, 3807.65, 4777.65, 5277.65, 5777.65];
 const neutral = { throttle: 0, steer: 0, brake: 0, actions: 0 };
+/** A car on its roof scrapes to a stop; it goes, for another to come, once the player is this far off, m. */
+const scraping = { throttle: 0, steer: 0, brake: 0.55, actions: 0 }, WRECK_LEAVES_M = 170;
 // The two directions of a divided road may use separate edges. Walk the legal
 // directed exits so cars stay on the same carriageway as they leave a junction.
 function alongStreet(available) {
@@ -926,8 +929,22 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
   }
   // `others`: more cars it gives way to as to the player (a race's cars: race/race-traffic.mjs).
   // `people(point)`: the people near a point (circles with `person`); a car coasting from a hit stops short of them.
+  // The blows struck cars dealt other traffic last tick: a car thrown into another shoves it too.
+  let passedOn = [];
+  /** The other cars near a struck one, as bodies it can run into. */
+  function inItsWay(v) {
+    const out = [];
+    for (const o of vehicles) {
+      if (o === v || !o.active || o.taken || o.gone || Math.hypot(o.state.x - v.state.x, o.state.z - v.state.z) > 9) continue;
+      const body = o.body = vehicleBody(o);
+      for (const circle of vehicleCircles(o)) out.push({ ...circle, body });
+    }
+    return out;
+  }
   // `view`: where the camera is and which way it looks ({ x, z, fx, fz }): no car leaves the street before its eyes.
-  function update(contacts, player, tick = 0, pedestrians = [], others = [], people = () => [], view = null) {
+  function update(blows, player, tick = 0, pedestrians = [], others = [], people = () => [], view = null) {
+    const contacts = passedOn.length ? blows.concat(passedOn) : blows;
+    passedOn = [];
     // (a race, which gives its cars as `others` or has put cars off the map, and the waterfront tour keep the traffic they
     // were tuned with: twelve cars at most, all round the player)
     lastSeen = { player, view };
@@ -963,10 +980,16 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
       const hit = contacts.find((h) => h.key === v.id);
       if (hit && v.body) {
         c = receiveVehicleImpulse(v, hit);
-        v.rock = kickRock(v.rock, v.state, c);
+        v.rock = kickRock(v.rock, v.state, c, v.model.dimensions);
         v.hitTime = 2.2;
       }
       v.rock = stepRock(v.rock, DT);
+      if (lying(v.rock)) {
+        v.braking = false; v.wait = 'wreck'; v.giving = false; v.blocker = null; v.stuck = 0; v.hitTime = 2.2; v.sinceHit = 0;
+        if (Math.hypot(c.x - player.x, c.z - player.z) > WRECK_LEAVES_M) leave(v);
+        else v.state = Math.abs(c.speed) + Math.abs(c.lateral) + Math.abs(c.yawRate) < .02 ? c : advanceCab(world, c, scraping, [...keepClearOf(people(c)), ...inItsWay(v)], passedOn, 1, v.model.dimensions);
+        continue;
+      }
       let pos = v.path.nearest(c.x, c.z);
       if (!v.deadEnd && pos.s > v.path.length - 110 && pos.dist < 12) {
         const next = carryOn(v);
@@ -1033,7 +1056,7 @@ export function createTraffic(world, route, roads, intersections, { ambientCars 
         } else if (pushing) inputs = { ...inputs, throttle: Math.min(inputs.throttle, 0.35) };
       }
       v.braking = inputs.brake > 0.12;
-      v.state = advanceCab(world, c, inputs, v.hitTime ? keepClearOf(people(c)) : [], [], 1, v.model.dimensions);
+      v.state = advanceCab(world, c, inputs, v.hitTime ? [...keepClearOf(people(c)), ...inItsWay(v)] : [], v.hitTime ? passedOn : [], 1, v.model.dimensions);
       // It never drives into another car's body: in a bend the car ahead of it in the queue is not in front of its nose
       // (owner's picture, Great Hwy, 2026-12-24: two cars inside each other). One that pushes on out of a deadlock may, but
       // close to the player only as the last way out.

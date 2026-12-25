@@ -3,6 +3,7 @@ import { crossingBlend } from './soma-streets/crossing.mjs';
 import { sunkIn } from './above-road.mjs';
 import { turn } from './knockables/body.mjs';
 import { ROLL } from './rollover.mjs';
+import { rockLift } from './street-vehicles.mjs';
 import { deckSupports, restingSuspension } from './suspension.mjs';
 
 // The median road ribbon at the parked fleet is 15 cm above terrain. The
@@ -61,7 +62,7 @@ function raise(chassis, body, c, p, surface) {
 
 export function placeVehicle(chassis, body, c, springs, surface, lift, rock) {
   const p = vehiclePose(c, springs, surface, lift);
-  chassis.position.set(c.x, p.y, c.z);
+  chassis.position.set(c.x, p.y + rockLift(rock), c.z);
   chassis.rotation.set(p.pitch + (rock?.pitch ?? 0), -c.heading, -p.roll + (rock?.roll ?? 0), 'YXZ');
   if (body && p.springs?.turn) {
     // A car going over (rollover.mjs): the whole body, about its center of mass, in the world's own frame.

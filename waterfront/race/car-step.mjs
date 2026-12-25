@@ -87,6 +87,8 @@ export function holdStanding(car, input, limits, traction, dt) {
 
 /** The player's car slides past a corner it catches by at most this much sideways, m (reference-driving.ts `slip`): a third of its width. */
 const SLIP_M = .6;
+/** What the player's car feels of a blow with another car, and how much harder that one is thrown (reference-driving.ts `plow`). */
+const PLOW = Object.freeze({ felt: .3, throws: 1.35 });
 
 /**
  * The car and its springs one tick on: the sim's car step with these limits, then soft-ground
@@ -104,7 +106,7 @@ export function stepCarBody({ world, car, input, obstacles = [], contacts = [], 
   const raceRules = Boolean(limits?.race) && !player;
   const before = car;
   const controls = suspension.tumble ? IDLE : roadInput(car, input, limits);
-  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, wild && limits ? { ...limits, slip: SLIP_M } : limits, rideSurface), controls, limits, suspension.traction, dt);
+  const advanced = holdStanding(advanceCab(world, car, controls, obstacles, contacts, Math.min(1, suspension.traction), dimensions, wild && limits ? { ...limits, slip: SLIP_M, plow: PLOW } : limits, rideSurface), controls, limits, suspension.traction, dt);
   // (the ground itself, for the flight, the landing and a rollover: a truck's ramp too)
   const ground = (x, z) => { const h = surfaceHeight(world, x, z, car.y + ROOF_STEP_M); return rideSurface ? rideSurface({ h, slopeF: 0, slopeR: 0 }, x, z, car.heading, car.y).h : h; };
   const stepped = stepCurb(rollingResistance(advanced, roadFeel, dt), suspension, tireHeight, dt, before, player && !wild ? null : { ground, player: wild, wrecked, closed: Boolean(dimensions) });
@@ -130,7 +132,7 @@ export function hitClosing(before, advanced, contacts = [], race = false) {
   // a little more. A wall takes nothing and gives back a little, so it counts in full, as before.
   // A race keeps the closing speed: its flips stay as they were, for the leaderboard.)
   for (const k of contacts) {
-    const dv = Math.hypot((k.j ?? 0) * (k.nx ?? 0) + (k.jt ?? 0) * (k.tx ?? 0), (k.j ?? 0) * (k.nz ?? 0) + (k.jt ?? 0) * (k.tz ?? 0)) / CAR.mass;
+    const dv = Math.hypot((k.j ?? 0) * (k.nx ?? 0) + (k.jt ?? 0) * (k.tx ?? 0), (k.j ?? 0) * (k.nz ?? 0) + (k.jt ?? 0) * (k.tz ?? 0)) / CAR.mass * (k.felt ?? 1);
     if (!k.person && dv >= HEAVY * (k.speed ?? 0)) closing = Math.max(closing, race ? k.speed ?? 0 : Math.min(k.speed ?? 0, dv));
   }
   return closing;

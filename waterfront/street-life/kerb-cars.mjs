@@ -137,7 +137,7 @@ export function createKerbCars() {
       const k2 = ((2 * c.half) ** 2 + (2 * c.r) ** 2) / 12;
       const moved = { ...before, speed: sin * after.vx - cos * after.vz, lateral: cos * after.vx + sin * after.vz,
         yawRate: before.yawRate + spinKick(b.mass, k2, k.x - c.x, k.z - c.z, jx, jz) };
-      c.rock = kickRock(c.rock, before, moved);
+      c.rock = kickRock(c.rock, before, moved, dims(c));
       c.sim = moved;
       awake.add(c);
       out.push(c);
@@ -170,7 +170,7 @@ export function createKerbCars() {
       c.rock = stepRock(c.rock, dt);
       if (c.use) kerbCar(c); // a walker may still hold this body
       moved.push(c);
-      if (Math.abs(s.speed) + Math.abs(s.lateral) + Math.abs(s.yawRate) < AWAKE && !c.rock) awake.delete(c);
+      if (Math.abs(s.speed) + Math.abs(s.lateral) + Math.abs(s.yawRate) < AWAKE && (!c.rock || c.rock.air?.still)) awake.delete(c);
     }
     // (a car this one ran into takes the blow next tick, as a struck car does)
     hit(struck);
