@@ -8,7 +8,7 @@ const LOW = -.75, HIGH = .8;
 /** armed: a gun is up. ready: one hangs in the hand, and a click (not a drag, which turns the camera) raises it. stick: right-stick.mjs. */
 export function createAim(canvas, { armed, ready = () => false, wheel = () => {}, playing, stick = createRightStick({ doc: null }) }) {
   const aim = { yaw: 0, pitch: 0, idle: 9, pad: false, button: false };
-  let press = null, clicked = false;
+  let press = null, clicked = false, last = null; // (last: where the robot it goes along with was a tick ago)
   const doc = canvas.ownerDocument;
   const locked = () => doc.pointerLockElement === canvas;
   function hold() {
@@ -44,11 +44,21 @@ export function createAim(canvas, { armed, ready = () => false, wheel = () => {}
     aim, hold, free, locked,
     /** True once after a click that raises the gun. */
     click() { const was = clicked; clicked = false; return was; },
-    /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. */
-    step(dt, pad, slow = false) {
+    /** One tick: the right stick turns the view (eased, faster at its edge). `slow`: a robot is under the sight. `held`: 0..1, how far the gun is
+     * raised to aim: the stick turns less. `to`: {yaw, pitch}, how far off the nearest robot's chest is, or null: a held aim goes there. */
+    step(dt, pad, slow = false, held = 0, to = null, fresh = false) {
       aim.idle += dt;
-      const push = stick.read(pad, .14), ease = (v) => Math.sign(v) * Math.abs(v) ** 1.6, x = ease(push.x), y = ease(push.y), k = slow ? .55 : 1;
+      const push = stick.read(pad, .14), ease = (v) => Math.sign(v) * Math.abs(v) ** 1.6, x = ease(push.x), y = ease(push.y), k = (slow ? .55 : 1) * (1 - .45 * held);
       if (x || y) { aim.yaw = wrap(aim.yaw + x * dt * 3.1 * k); aim.pitch = clamp(aim.pitch - y * dt * 1.9 * k, LOW, HIGH); aim.idle = 0; aim.pad = true; }
+      // (quickly as the gun comes up; then it goes along with a robot that runs across, and draws a little nearer. A stick
+      // pushed hard the other way has its will)
+      if (held > 0 && to) {
+        const near = Math.hypot(to.yaw, to.pitch), away = x * to.yaw < 0 && Math.abs(x) > .3 && near > .05;
+        const bearing = wrap(aim.yaw + to.yaw), ran = last && last.id === to.id ? wrap(bearing - last.bearing) : 0;
+        const rate = fresh ? 14 : away ? 0 : near < .16 ? 2.6 : 0, go = -Math.expm1(-rate * dt), along = away || near > .2 ? 0 : clamp(ran, -.04, .04) * .4;
+        aim.yaw = wrap(aim.yaw + along + (to.yaw - along) * go); aim.pitch = clamp(aim.pitch + to.pitch * go, LOW, HIGH); if (go || along) aim.idle = 0;
+        last = { id: to.id, bearing };
+      } else last = null;
     },
     set(yaw, pitch = 0) { aim.yaw = wrap(yaw); aim.pitch = pitch; aim.button = false; },
     dispose() { globalThis.removeEventListener?.('blur', blur); doc.removeEventListener('wheel', roll); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerdown', down); doc.removeEventListener('pointerup', up); free(); },

@@ -1854,6 +1854,12 @@ async function start() {
     runRecord.weatherChanged(weather);
     applyWeather();
   }
+  // Robot night borrows the night: no address, no record. He gets his own sky back, unless he has chosen another meanwhile.
+  let ownSky = null;
+  function nightSky(on) {
+    if (on) { if (weather !== 'night') { ownSky = weather; weather = 'night'; applyWeather(); } }
+    else { if (ownSky && weather === 'night') { weather = ownSky; applyWeather(); } ownSky = null; }
+  }
   function cycleWeather() {
     chooseWeather(weatherIds[(weatherIds.indexOf(weather) + 1) % weatherIds.length]);
   }
@@ -2129,17 +2135,33 @@ async function start() {
     player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
     people: peopleBy,
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
-  if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), crowd: crowdRobots, storage: store, stick: rightStick,
+  let robotSpot = null;
+  if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), settings: $('mute').parentElement, crowd: crowdRobots, storage: store, stick: rightStick,
     // (not in a race, its grid or its countdown, on a streetcar, in the water or while the menu's own runs hold the car)
     allowed: () => mode === 'driver' && !race.locked() && !race.racing() && !multiplayer?.racing() && !riding?.tram && waterCrash.info().phase === 'driving' && !document.body.classList.contains('pg-live'),
     playing: () => !pageUp() && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
     // (a mission, a tumble out of the car and the investor mixer have their own hands: no gun hangs there)
     carry: () => !walking.riding && !document.body.classList.contains('mission-live') && !document.body.classList.contains('mixer-held'),
-    standAt: (x, z, heading) => walking.stand(x, z, heading), resetAsked: () => resetHint.shown,
+    resetAsked: () => resetHint.shown,
+    // (Robot night does not come in a mission, at the mixer or with a rider; a mission that begins ends it)
+    mission: () => document.body.classList.contains('mission-live'), waits: () => document.body.classList.contains('mission-live') || document.body.classList.contains('mixer-held') || Boolean(fareTarget(fare)) || lettingRiderOut(),
+    onAir: (on) => { if (on) radio?.cancelBreak?.(true); radio?.duck?.(on); carSound?.duck?.(on); },
+    nightSky, wallet: meter, map: () => globalThis.__fogPlayground ?? null,
+    // (the robots have won: beside his car, or where the nearest street has room)
+    comeBack(places) {
+      let at = null;
+      for (const p of places) if ((at = walking.standAt(car, p.x, p.z, p.heading))) break;
+      for (let i = 0; !at && i < 12; i++) { const p = robotSpot(car, Math.random); at = p && walking.standAt(car, p.x, p.z, car.heading); }
+      if (!at) return;
+      walking.begin(at); syncWalkingControls();
+    },
+    rayGun: () => new GLTFLoader().loadAsync(CITY_ASSET_ROOT + 'models/robot-uprising/raygun.glb'),
     walker: () => walking.player, shown: () => walking.shown ?? walking.player, car: () => car, carHalf: { hl: CAR.halfLength, hw: CAR.halfWidth }, eyeLevel: () => eyeLevel,
     people: () => promenade.state.people.concat(guests.filter((p) => !transitPeople.includes(p) && !trailLife.fliers.includes(p))),
+    // (whoever a shot can meet: the crowd, the people at the stops, the visitors of the green, the run club and the groups in the parks)
+    strollers: (at, reach) => promenade.state.people.concat(guests, runClub.people(), window.__parkLife?.membersNear?.(at.x, at.z, reach) ?? []),
     ground: robotGround, sees: (a, b) => { const y = Math.min(a.y, b.y); return !segmentBlocked(world, a.x, a.z, b.x, b.z, { bottom: y, top: y + .3 }); },
-    spot: createStreetSpots({ edges: roads.edges, ground: robotGround, solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .6, y + .3, y + 1.7) || circleBlocked(world, x, z, .6) || groundWater(world, x, z), cars: (at) => [...parked.nearby(at), ...city.streetLife.nearby(at, {}), ...strayNearby(at)] }),
+    spot: robotSpot = createStreetSpots({ edges: roads.edges, ground: robotGround, solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .6, y + .3, y + 1.7) || circleBlocked(world, x, z, .6) || groundWater(world, x, z), cars: (at) => [...parked.nearby(at), ...city.streetLife.nearby(at, {}), ...strayNearby(at)] }),
     solid: (x, z, y) => circleBlockedBand(footWorld, x, z, .3, y + .35, y + 1.7) || (groundWater(world, x, z) && footSupportHeight(x, z, y) == null),
     wallAt: (x, y, z) => circleBlockedBand(footWorld, x, z, .2, y - .2, y + .2),
     things: (p) => { const at = { x: p.x, z: p.z }; return [...parked.nearby(at), ...traffic.nearby(at), ...strayNearby(at), ...city.streetLife.nearby(at, {}), ...(walking.player ? carCircles(car) : [])]; },
@@ -2515,6 +2537,7 @@ async function start() {
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
     if (k === 'e') { event.preventDefault(); if (!driveKey()) requestRider(); }
+    if (k === 'r' && gunplay?.reload()) return; // (with the ray gun out R changes its drum)
     if (k === 'r') recover();
     if (k === 't' && !walking.player) race.start(car, raceBlocked());
     if (k === 'v') cycleWeather();
@@ -3143,6 +3166,7 @@ async function start() {
     const raw = Math.max(0, (ms - previous) / 1000);
     previous = ms;
     let dt = Math.min(raw, 0.16);
+    if (gunplay && !multiplayer?.racing()) dt *= gunplay.pace(dt); // (a moment of slow motion as a robot blows up)
     if (filmClock) { dt = filmClock.pending; filmClock.pending = 0; }
     seconds += dt;
     // (asked once a frame: race.paused has state of its own)
@@ -3176,7 +3200,7 @@ async function start() {
     (riding ? riding.view : cab).setVisible(crash.visible);
     drawWaterCrash(crash);
     gunplay?.begin();
-    walking.draw(dt, eyeLevel && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
+    walking.draw(dt, eyeLevel && !gunplay?.arms && !filmCam && !doorBusy() && mode !== 'flight', accumulator / DT);
     race.frame(dt, accumulator / DT, walking.player ?? car, walking.player ? null : rendered.car, wetness, walking.player ? null : (riding ? riding.view : cab).body, mode === 'intro');
     ghosts?.frame(accumulator / DT, camera.position);
     try { rockets?.frame(dt, accumulator / DT, walking.player ? null : (riding ? riding.view : cab).body); } catch (error) { reportError('rockets', error); }
@@ -3266,7 +3290,7 @@ async function start() {
     cityLamps?.update(camera.position);
     pier41Landings.update(camera.position);
     curbs.updateWet(dt);
-    runClub.update(dt,camera.position);
+    runClub.update(dt,camera.position,gunplay?.taken);
     wharfWest.update();
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
@@ -3526,7 +3550,7 @@ async function start() {
       raceTest: (options) => race.test(options),
       // (rockets in races: what they did, and the fire button for a test)
       // (guns and robots: what is going on, the keys, a shot, and where the sight points)
-      guns: Object.freeze({ info: () => gunplay?.info() ?? null, key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part),
+      guns: Object.freeze({ info: () => gunplay?.info() ?? null, people: () => gunplay?.test.people() ?? [], lookAt: (x, y, z) => gunplay?.test.lookAt(x, y, z), key: (k) => gunplay?.key(String(k)) ?? false, fire: () => gunplay?.test.fire(), aim: (yaw, pitch = 0) => gunplay?.test.aim(yaw, pitch), hurt: (n) => gunplay?.test.hurt(n), move: (id, x, z) => gunplay?.test.move(id, x, z), part: (id, part) => gunplay?.test.part(id, part), night: (s) => gunplay?.test.night(s) ?? false,
         robots: () => (gunplay ? [...gunplay.test.state.robots.values()].map((r) => ({ id: r.id, x: r.x, y: r.y, z: r.z, phase: r.phase, morph: r.morph, hp: r.hp, lost: r.lost, fire: r.fire })) : []) }),
       rockets: Object.freeze({ info: () => rockets?.info() ?? null, fire: () => rockets?.trigger() }),
       // The tyre contact the car step reads at points [x, z]: ground, tireHeight and its parts (the

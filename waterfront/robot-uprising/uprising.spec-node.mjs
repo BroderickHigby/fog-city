@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createUprising, rise, lower, calm, carGap, step, targets, hit, taken, TUNE } from './uprising.mjs';
+import { createUprising, canShow, comeBack, rise, lower, calm, carGap, show, step, targets, hit, taken, TUNE } from './uprising.mjs';
 import { GUNS, createCell, firstHit, pickTarget, spreadShot, unit } from './guns.mjs';
 
 const DT = 1 / 60;
@@ -36,8 +36,8 @@ test('they reach the player, strike, and the fight can be lost; then everyone tu
   const people = crowd(16), s = createUprising(), ctx = world(people);
   rise(s);
   let struck = 0, over = false;
-  run(s, ctx, 60, (u) => { for (const e of u.events) { struck += e.type === 'struck'; over ||= e.type === 'overrun'; } u.events.length = 0; });
-  assert.ok(struck >= 5); assert.ok(over); assert.equal(s.on, false);
+  run(s, ctx, 60, (u) => { for (const e of u.events) { struck += e.type === 'struck'; if (e.type === 'beaten') { over = true; assert.ok(u.beaten); comeBack(u); } } u.events.length = 0; return !over; });
+  assert.ok(struck >= 5); assert.ok(over); assert.equal(s.on, false); assert.equal(s.health, TUNE.health);
   assert.equal(s.robots.size, 0, 'everyone is a person again');
 });
 
@@ -171,4 +171,29 @@ test('robots that have reached the player never stand in one another or in the p
   });
   assert.ok(together >= 6, `${together} robots near the player`);
   assert.ok(closest > .6, `two robots ${closest.toFixed(2)} m apart`); assert.ok(atPlayer > .85, `a robot ${atPlayer.toFixed(2)} m from the player`);
+});
+
+// The owner, 2026-12-25: "I should be able to shoot the people, they should explode."
+test('anyone on the street who is shot at turns out to be a robot and blows up at once, in a fight or not', () => {
+  for (const fight of [false, true]) {
+    const s = createUprising(); if (fight) { rise(s); s.taking = 0; }
+    const people = crowd(12), before = structuredClone(people), w = world(people);
+    for (const p of people) {
+      const at = s.t, r = show(s, p, { x: 3, z: 0 }, w.ground); assert.ok(r, 'nobody ignores a shot'); assert.equal(taken(s, p.id), true);
+      let broke = null, metal = 0;
+      for (let i = 0; i < 60 && broke === null; i++) { s.events.length = 0; step(s, DT, w); metal = Math.max(metal, r.morph); if (s.events.some((e) => e.type === 'broke' && e.robot === r && e.how === 'shot')) broke = s.t - at; }
+      assert.ok(broke !== null && broke <= .25, `${broke} s`); assert.equal(metal, 1, 'it is all metal before it breaks: no person is hurt');
+    }
+    assert.deepEqual(people, before, 'their own records are not touched');
+    for (let i = 0; i < 60 * 40 && s.robots.size; i++) { s.events.length = 0; step(s, DT, { ...w, player: { x: -40, y: 0, z: 0 } }); if (fight && i === 60 * 20) calm(s); }
+    assert.equal(s.robots.size, 0, 'and later they are those people again');
+  }
+});
+test('one who is just turning back into a person is shown again; children, animals and anyone seated never are', () => {
+  const s = createUprising(), [p] = crowd(1), w = world([p]);
+  show(s, p, { x: 1, z: 0 }, w.ground); let again = false;
+  for (let i = 0; i < 60 * 12 && !again; i++) { step(s, DT, w); const r = s.robots.get(p.id); if (r && (r.phase === 'back' || r.phase === 'home')) again = Boolean(show(s, p, { x: 1, z: 0 }, w.ground)); }
+  assert.ok(again); assert.equal(s.robots.get(p.id).shown.x, 1); assert.equal(canShow(s, p), false, 'once is enough');
+  for (const no of ['child', 'animal', 'seated', 'aid', 'onFare']) assert.equal(canShow(s, { ...p, id: 77, [no]: true }), false, no);
+  assert.equal(canShow(s, { ...p, id: 77, visible: false }), false); assert.equal(canShow(s, { ...p, id: 77 }), true);
 });

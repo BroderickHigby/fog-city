@@ -266,6 +266,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     if(camera){camera.updateMatrixWorld();pv.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(pv);}
     const list=[];
     const people=state.people,pas=state.passenger;
+    const reachOf=(o)=>o.w.robot?o.d*.4:o.d; // (a robot that sprints needs a body that can run: it goes before others who stand nearer)
     const consider=(w)=>{
       const dx=w.x-cx,dz=w.z-cz,d=Math.hypot(dx,dz);if(d>FAR_M)return;
       if(d<warmRange)warmBody(w);
@@ -288,7 +289,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       lastLookSweep=time;
     }
     if(pas?.visible)consider(pas);
-    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||(b.w.fall?.points?1:0)-(a.w.fall?.points?1:0)||a.d-b.d||a.w.id-b.w.id);
+    list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||(b.w.fall?.points?1:0)-(a.w.fall?.points?1:0)||reachOf(a)-reachOf(b)||a.w.id-b.w.id);
     lastPeople=list;
     humans.begin(dt,nearCap);runners.begin(dt,nearCap);shadows.begin();bags.begin();
     nearNow.clear();
@@ -310,7 +311,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
         const falling=w.fall?.points??null;fallers.get(rigId)?.restore();
-        if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){
+        if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,w.robot?.away?-speed:speed,step,pose,item.activity)){
           nearNow.add(w.id);shadows.add(x,y+(w.sunk??0),z,w.heading,.62,.5);
           if(!low)casts((w.jog?runners:humans).rootOf(rigId),d<CAST_M*zoom);
           if(falling){

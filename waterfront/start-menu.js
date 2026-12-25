@@ -94,7 +94,7 @@ export function fillControlGuide(container, raceTune, guns = false) {
       ['Drive a nearby car','E'],
     ],
     Guns: guns && [
-      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Change the shot','Z / wheel'], ['Put it away','Same number'],
+      ['Pull a gun','1 / 2 / 3'], ['Aim','Mouse'], ['Shoot','Click / X'], ['Change the shot','Z / wheel'], ['Reload','R'], ['Put it away','Same number'],
     ],
     'Camera & sound': [
       ['Look around','Drag'], ['Look back','Hold Q'], ['Change camera','C'],
@@ -105,7 +105,7 @@ export function fillControlGuide(container, raceTune, guns = false) {
       ['Drift','B + steer'], ['Get out, or in','Y'], ['Find a fare','X'], ['Sound horn','R3'],
       ['Return to route','D-pad ↑'], ['Start a race','View'], ['Fire a rocket in a race','Y'], ['Jump on foot','A'], ['Run on foot','R3'],
       ['Look around','Right stick'], ['Look back','Hold L3'],
-      ...(guns ? [['Pull or change a gun','D-pad ← / →'], ['Put it away','D-pad ↓'], ['Shoot','RT on foot / LB in the car'], ['Change the shot','D-pad ↑ with the ray gun']] : []),
+      ...(guns ? [['Pull or change a gun','D-pad ← / →'], ['Put it away','D-pad ↓'], ['Aim','RT half way'], ['Shoot','RT on foot / LB in the car'], ['Change the shot','D-pad ↑ with the ray gun'], ['Reload','X with a gun out']] : []),
     ],
     'Controller menu': [
       ['Open menu','Start'], ['Move focus','D-pad'], ['Choose','A'], ['Close','B'],
@@ -113,7 +113,7 @@ export function fillControlGuide(container, raceTune, guns = false) {
   };
   const guide = document.createDocumentFragment();
   // (words that are not keys: "H twice when Dax calls" is one key, the honks only count while Dax's call is on screen, race/state.mjs)
-  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls', 'on', 'foot', 'in', 'the', 'car', 'Same', 'number']);
+  const modifiers = new Set(['/', '+', 'Hold', 'tap', 'twice', 'steer', 'arrows', 'when', 'Dax', 'calls', 'on', 'foot', 'in', 'the', 'car', 'Same', 'number', 'half', 'way']);
   for (const [title, bindings] of Object.entries(sections)) {
     if (!bindings || (onTouch() && !title.startsWith('Controller'))) continue;
     const section = document.createElement('section');
