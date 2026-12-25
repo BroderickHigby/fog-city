@@ -17,6 +17,7 @@ import { createUprisingSound } from './sound.mjs';
 export { createCrowdRobots } from './crowd-robots.js';
 
 const BEST = 'fogcity-robots-best', PULLED = 'fogcity-gun-pulled', RAISED = 'fogcity-gun-raised', AWAY = 'fogcity-gun-away', RELOADED = 'fogcity-gun-reloaded', UP = new Vector3(0, 1, 0);
+const POINT_BLANK = 2.7; // m
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /**
@@ -106,7 +107,9 @@ export function createGunplay(o) {
     const seen = (r) => o.sees({ x: me.x, y: me.y + 1.3, z: me.z }, { x: r.x, y: r.y + 1, z: r.z });
     if (w) {
       const behind = Math.hypot(eye.x - w.x, eye.z - w.z);
-      return pickTarget(list.filter((r) => (r.x - w.x) * dir.x + (r.z - w.z) * dir.z > -.2), eye, dir, { range: shotOf(gun, kind).range + behind, cone: aim.pad ? .075 : .03, clear: seen });
+      return pickTarget(list.filter((r) => (r.x - w.x) * dir.x + (r.z - w.z) * dir.z > -.2), eye, dir, { range: shotOf(gun, kind).range + behind, cone: aim.pad ? .075 : .03, clear: seen })
+        // (one that has its hands on him stands beside the line of the sight, over the shoulder: the gun finds it)
+        ?? pickBearing(list, w, aim.yaw, { range: POINT_BLANK, cone: .95, clear: seen });
     }
     // (both hands on the keys: whoever is nearest in front; with a mouse or stick: what it points at)
     const free = aim.idle > 1.6, yaw = free ? me.heading : Math.atan2(dir.x, -dir.z);

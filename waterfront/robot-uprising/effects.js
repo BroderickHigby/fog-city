@@ -113,13 +113,13 @@ export function createEffects(scene, random = Math.random) {
       if (p.old) continue; p.old = true;
       const a = random() * Math.PI * 2, out = (4 + random() * 9) * S;
       p.v.x = p.v.x * .5 + Math.cos(a) * out; p.v.z = p.v.z * .5 + Math.sin(a) * out; p.v.y = (3.5 + random() * 8) * Math.sqrt(S); p.hot = 1.25;
-      if (lit < 7 && random() < .62) { lit++; p.burn = 2.4 + random() * 1.4; p.trail = true; }
+      if (lit < 12 && random() < .8) { lit++; p.burn = 2.4 + random() * 1.4; p.trail = true; }
     }
     // First the flash, and for a moment the street is as bright as the fire.
     blasts.puff('flash', x, y + 2.4, z, { life: .13, size: 9 * S, to: 6 * S });
     blasts.puff('flash', x, y + 1.3, z, { life: .07, size: 4 * S, to: 5 * S });
-    blasts.puff('glow', x, y + .05, z, { life: .75, size: 13 * S, to: 8 * S });
-    blasts.puff('scorch', x, y + .03, z, { life: 14, size: 7.5 * S, to: 7.6 * S, wait: .4 });
+    for (const far of [13, 8, 5]) blasts.puff('glow', x, y + .05, z, { life: .9, size: far * S, to: far * .7 * S });
+    blasts.puff('scorch', x, y + .03, z, { life: 14, size: 4.6 * S, to: 4.65 * S, wait: .3 });
     // The push of air: a ring over the street, and the dust that it takes along.
     blasts.puff('ring', x, y + .06, z, { life: .42, size: 1, to: 17 * S });
     const n = Math.round(15 * S);

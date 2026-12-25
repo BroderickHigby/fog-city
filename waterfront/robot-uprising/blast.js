@@ -64,9 +64,11 @@ void main() {
   } else {
     // A burnt patch: black in the middle, thrown out in streaks, thin and broken at its edge.
     vec2 way = vAt / max(r, .001);
-    float streak = texture2D(noise, way * .19 + vSeed * vec2(3.3, 8.1)).r * .6 + texture2D(noise, way * .47 + vSeed).r * .4, out_ = r / (.42 + .75 * streak);
-    float a = (smoothstep(1., .1, out_) * (.55 + .75 * n) + .5 * smoothstep(.45, 0., r)) * smoothstep(1., .7, r) * .6 * (1. - smoothstep(.65, 1., vAge)) * min(1., vAge * 30.);
-    a = min(a, .8);
+    float streak = texture2D(noise, way * .31 + vSeed * vec2(3.3, 8.1)).r * .55 + texture2D(noise, way * .8 + vSeed).r * .45;
+    float grit = texture2D(noise, vAt * .9 + vSeed * vec2(5.3, 2.9)).r * .6 + texture2D(noise, vAt * 2.7 + vSeed).r * .4;
+    float out_ = r / (.46 + .5 * smoothstep(.25, .75, streak));
+    float a = smoothstep(-.12, .3, 1. - out_ + (grit - .5) * 1.1) * (.35 + .65 * smoothstep(1., .15, out_)) * (.55 + .7 * grit);
+    a = min(a * .85, .74) * smoothstep(1., .78, r) * (1. - smoothstep(.65, 1., vAge)) * min(1., vAge * 30.);
     c = vec4(vec3(.014, .012, .010) * a, a);
   }
   gl_FragColor = c * vFar;
