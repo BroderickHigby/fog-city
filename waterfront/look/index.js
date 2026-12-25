@@ -245,7 +245,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     if (gate) gateDrift.set(-now * gate.drift / 2400 % 1, now * gate.drift * 0.15 / 2400 % 1);
     return {
       noise, fogColor: scene.fog?.color ?? null,
-      bloom: w.bloom, sunDir: sky?.sunDirection ?? null,
+      bloom: w.bloom, street: w.street ?? null, sunDir: sky?.sunDirection ?? null,
       sunAir: w.sunAir ? { ...w.sunAir, color: sunAirColor.set(w.sunAir.color) } : null,
       mist: w.mist ? { ...w.mist, drift: mistDrift } : null,
       open: roofs && sky?.sunDirection ? { roofs, strength: w.openSky } : null,

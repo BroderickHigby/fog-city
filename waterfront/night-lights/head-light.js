@@ -1,4 +1,5 @@
 import { POOL_UNIFORMS, headPools } from './head-pools.mjs';
+import { ROAD_SHINE_GLSL, lampLight } from './lamp-light.js';
 import { pageQuality } from '../load-time/quality.js';
 
 // (phones keep the shorter road and paint shaders)
@@ -13,8 +14,10 @@ export function addHeadLight(shader, world) {
   if (!ON || shader.fragmentShader.includes('headPool(')) return;
   Object.assign(shader.uniforms, {
     headCount: headPools.count, headAt: { value: headPools.at }, headWay: { value: headPools.way },
+    lampShine: lampLight.level, lampAt: { value: lampLight.lamps },
   });
-  shader.fragmentShader = POOL_UNIFORMS + '\n' + shader.fragmentShader.replace('#include <lights_fragment_end>', `
+  shader.fragmentShader = POOL_UNIFORMS + ROAD_SHINE_GLSL + '\n' + shader.fragmentShader.replace('#include <lights_fragment_end>', `
           #include <lights_fragment_end>
-          if (headCount > 0) reflectedLight.directDiffuse += diffuseColor.rgb * vec3(5.6, 5.3, 4.7) * headPool(${world});`);
+          if (headCount > 0) reflectedLight.directDiffuse += diffuseColor.rgb * vec3(8., 7.6, 6.9) * headPool(${world});
+          if (lampShine > 0.) reflectedLight.directSpecular += roadShine(${world}, inverseTransformDirection(normal, viewMatrix), clamp(roughnessFactor * .5, .16, .42));`);
 }

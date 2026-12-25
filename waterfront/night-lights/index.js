@@ -11,7 +11,9 @@
 // Returns { info(), dispose() }. Data and pure rules: ./plan.mjs (spec: plan.spec-node.mjs).
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
-import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, LAMP_REACH, lampPlan, nightLevel, duskShare, DUSK_HAZE } from './plan.mjs';
+import { FLOODLIT, LAMP_CELL, LAMP_HEIGHT, LAMP_REACH, lampPlan, lampLit, nightLevel, duskShare, DUSK_HAZE } from './plan.mjs';
+import { lampLight } from './lamp-light.js';
+import { headPools } from './head-pools.mjs';
 import { LETTER_ENDS, LETTERING, endPoint } from '../aquatic-park/lettering.js';
 import { SHOREFRONT_Y } from '../aquatic-park/site.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
@@ -333,10 +335,10 @@ function lampCell(lamps, poolMat, headMat, ground = null, standing = null) {
         corner.set([u, v, 1], (q + k) * 3);
       });
     });
-    // a lamp with no post (city-lamps/) shows no head and no cone, its road stays lit; a knocked-over one gives no light
+    // a lamp with no post (city-lamps/) shows no head and no cone; it lights the road only where another layer's lamp stands
     if (l.post === false || l.out) {
       heads.set([hx, -1e4, hz], i * 3);
-      for (let k = l.out ? 0 : 4; k < per; k++) pos.set([hx, -1e4, hz], (b + k) * 3);
+      for (let k = lampLit(l) ? 4 : 0; k < per; k++) pos.set([hx, -1e4, hz], (b + k) * 3);
     }
   });
   place(false);
@@ -439,7 +441,7 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
     built = true;
     const byCell = new Map();
     for (const l of lampPlan(roads)) { if (!byCell.has(l.cell)) byCell.set(l.cell, []); byCell.get(l.cell).push(l); }
-    roadLight?.setLamps(byCell);
+    roadLight?.setLamps(byCell, standing);
     for (const lamps of byCell.values()) {
       const c = lampCell(lamps, poolMat, headMat, ground, standing);
       c.pools.visible = c.points.visible = false;
@@ -533,7 +535,7 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
   };
 
   function tick(camera, next) {
-    roadLight?.update(camera.position, next);
+    roadLight?.update(camera.position, next, camera);
     frame++;
     const now = performance.now();
     if (now >= scanAt) { scan(); scanAt = now + (now - startedAt < FAST_FOR ? SCAN_FAST : SCAN_SLOW); }
@@ -554,6 +556,7 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
   }
 
   const api = {
+    lampLight, headPools, // (?perf: pictures with the lamps off)
     /** Lamps changed (knocked over, stood up again, or their ground came in): their cells are laid again when next shown. */
     relight(lamps = null) {
       const keys = lamps && new Set(lamps.map((l) => l.cell));
