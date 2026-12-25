@@ -17,7 +17,8 @@ const SCANS = {
 } as const;
 type SurfaceMaterials = Pick<SharedMaterials, "ground" | "road" | "roadUv" | "freewayUv">;
 type BytesProvider = (path: string) => Promise<Uint8Array>;
-type Scan = { albedo: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture };
+/** normal and orm are missing when the caller asked for the colour alone. */
+type Scan = { albedo: THREE.Texture; normal?: THREE.Texture; orm?: THREE.Texture };
 
 export interface SurfaceTextureResult {
   loaded: readonly SurfaceName[];
@@ -36,10 +37,12 @@ export interface SurfaceTextures {
 const PARS = /* glsl */ `
 #define FC_HAS_SURFACE_SCAN
 uniform sampler2D fcSurfaceAlbedo;
-uniform sampler2D fcSurfaceNormal;
-uniform sampler2D fcSurfaceOrm;
 uniform vec3 fcSurfaceMean;
 uniform float fcSurfaceRepeatM;
+`;
+const RELIEF_PARS = /* glsl */ `
+uniform sampler2D fcSurfaceNormal;
+uniform sampler2D fcSurfaceOrm;
 uniform float fcSurfaceNormalStrength;
 `;
 
@@ -78,9 +81,10 @@ function colour(kind: SurfaceName): string {
   vec3 fcSurfaceRelative = clamp( textureGrad( fcSurfaceAlbedo, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb / fcSurfaceMean,
     vec3( 0.25 ), vec3( 2.0 ) );
   diffuseColor.rgb *= mix( vec3( 1.0 ), fcSurfaceRelative, fcSurfaceWeight * 0.85 );
-  vec3 fcSurfaceData = textureGrad( fcSurfaceOrm, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb;
   `;
 }
+
+const DATA = /* glsl */ `vec3 fcSurfaceData = textureGrad( fcSurfaceOrm, fcSurfaceUv, fcSurfaceGx, fcSurfaceGy ).rgb;`;
 
 const NORMAL = /* glsl */ `
   // Project the world-X axis onto the surface in view space. The bitangent faces
@@ -101,18 +105,23 @@ function install(material: THREE.MeshStandardMaterial, kind: SurfaceName, scan: 
   const before = material.onBeforeCompile;
   const cache = material.customProgramCacheKey;
   const spec = SCANS[kind];
+  const { albedo, normal, orm } = scan, relief = Boolean(normal && orm);
   const compile: THREE.Material["onBeforeCompile"] = function (this: THREE.MeshStandardMaterial, shader, renderer) {
     before.call(this, shader, renderer);
     Object.assign(shader.uniforms, {
-      fcSurfaceAlbedo: { value: scan.albedo }, fcSurfaceNormal: { value: scan.normal },
-      fcSurfaceOrm: { value: scan.orm }, fcSurfaceMean: { value: new THREE.Vector3(...spec.mean) },
-      fcSurfaceRepeatM: { value: spec.sizeM }, fcSurfaceNormalStrength: { value: spec.strength },
+      fcSurfaceAlbedo: { value: albedo }, fcSurfaceMean: { value: new THREE.Vector3(...spec.mean) },
+      fcSurfaceRepeatM: { value: spec.sizeM },
     });
     // This point is after the original road paint, kerbs, and procedural colour code.
     // Stock map/normalMap stay unset: several canonical surfaces do not have UV attributes.
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${PARS}`)
-      .replace("#include <roughnessmap_fragment>", `${colour(kind)}\n#include <roughnessmap_fragment>`)
+      .replace("#include <common>", `#include <common>\n${PARS}${relief ? RELIEF_PARS : ""}`)
+      .replace("#include <roughnessmap_fragment>", `${colour(kind)}${relief ? DATA : ""}\n#include <roughnessmap_fragment>`);
+    if (!relief) return;
+    Object.assign(shader.uniforms, {
+      fcSurfaceNormal: { value: normal }, fcSurfaceOrm: { value: orm }, fcSurfaceNormalStrength: { value: spec.strength },
+    });
+    shader.fragmentShader = shader.fragmentShader
       .replace("#include <metalnessmap_fragment>", `
   roughnessFactor = mix( roughnessFactor, clamp( fcSurfaceData.g, 0.54, 0.98 ), fcSurfaceWeight );
   #include <metalnessmap_fragment>
@@ -123,7 +132,7 @@ function install(material: THREE.MeshStandardMaterial, kind: SurfaceName, scan: 
   reflectedLight.indirectDiffuse *= fcSurfaceAo;
   reflectedLight.indirectSpecular *= fcSurfaceAo;`);
   };
-  const key = () => `${cache.call(material)}|fc:surface:${kind}:v2`;
+  const key = () => `${cache.call(material)}|fc:surface:${kind}:${relief ? "v2" : "albedo"}`;
   material.onBeforeCompile = compile;
   material.customProgramCacheKey = key;
   material.needsUpdate = true;
@@ -180,6 +189,8 @@ export function loadSurfaceTextures(
   options: {
     anisotropy?: number;
     tier?: "high" | "low";
+    /** albedo: the colour picture alone, one read for each pixel in place of three. none: plain streets, nothing loads. */
+    maps?: "all" | "albedo" | "none";
     onAsphaltAlbedo?: (texture: THREE.Texture) => void;
     /** A renderer that defers uploads can hold the scan back until every channel is drawable. */
     waitForMaps?: (textures: readonly THREE.Texture[]) => boolean | Promise<boolean>;
@@ -188,7 +199,7 @@ export function loadSurfaceTextures(
   // The node path evaluates filtered, metre-scaled asphalt and concrete directly.
   // Its shaders do not consume the legacy onBeforeCompile scan uniforms; avoid
   // downloading and decoding six unused 1K textures in that renderer.
-  if (isGpuMaterialsEnabled()) {
+  if (isGpuMaterialsEnabled() || options.maps === "none") {
     let disposed = false;
     return {
       ready: Promise.resolve({ loaded: [], failed: [], disposed: false }),
@@ -203,8 +214,9 @@ export function loadSurfaceTextures(
   const restore: Array<() => void> = [];
   const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
   const tier = options.tier ?? "high", low = tier === "low";
+  const channels = options.maps === "albedo" ? ["albedo"] as const : ["albedo", "normal", "orm"] as const;
   const ready = Promise.all((["asphalt", "concrete"] as const).map(async kind => {
-    const outcomes = await Promise.allSettled((["albedo", "normal", "orm"] as const).map(async channel => {
+    const outcomes = await Promise.allSettled(channels.map(async channel => {
       const path = `${SURFACE_TEXTURE_ROOT}${kind}_${channel}.webp`;
       return imageTexture(await bytesProvider(path), channel === "albedo", anisotropy, SCAN_PX[tier][channel === "albedo" ? "albedo" : "data"], low);
     }));
@@ -219,7 +231,7 @@ export function loadSurfaceTextures(
       if (state !== "disposed") failed.push(kind);
       return;
     }
-    const scan = { albedo: textures[0]!, normal: textures[1]!, orm: textures[2]! };
+    const scan: Scan = { albedo: textures[0]!, normal: textures[1], orm: textures[2] };
     owned.push(...textures);
     const targets = kind === "asphalt" ? [materials.road, materials.roadUv, materials.freewayUv] : [materials.ground];
     for (const material of targets) restore.push(install(material, kind, scan));

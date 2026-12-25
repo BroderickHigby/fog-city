@@ -14,9 +14,9 @@ export const PURSE = [50000, 25000, 10000, 5000, 0, 0, 0, 0];
 const CHASE_MONEY = [0, 20000, 100000];
 /**
  * race/ladder.mjs PRIZE (the race ladder, PR 323): a course with a level pays by place alone, with no Dax stake
- * and no purse. 1st pays more on each level; 4th or worse the player pays; a forfeit costs what last place does.
+ * and no purse. 1st pays more on each level; 4th or worse the player pays; leaving a race costs nothing.
  */
-export const LADDER = Object.freeze({ first: 100000, firstStep: 25000, second: 50000, third: 20000, back: Object.freeze([-25000, -50000, -75000, -100000, -100000]), forfeit: -100000 });
+export const LADDER = Object.freeze({ first: 100000, firstStep: 25000, second: 50000, third: 20000, back: Object.freeze([-25000, -50000, -75000, -100000, -100000]), forfeit: 0 });
 
 /**
  * What a ladder race of `level` pays for `position` (1 is first) of `cars`, or for a forfeit: cents, negative is
