@@ -22,7 +22,7 @@ import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wa
 import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
 import { holding, nameButtons, promptKeys, withKey } from './key-names.mjs';
-import { PAD, drivesOn, padBoost, padDrift, padHorn, padY } from './pad-buttons.mjs';
+import { PAD, cardTakes, drivesOn, padBoost, padDrift, padHorn, padY } from './pad-buttons.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
@@ -1979,8 +1979,10 @@ async function start() {
     }
     // (the city map covers the road: B closes it, and no button drives under it)
     if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); menuPadLatched = true; return true; }
-    // (a card that has the focus reads the pad itself: the run's results, the shift's sheet. Nothing is driven under it)
-    if (mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet')) { menuPadLatched = true; return true; }
+    // (a card that has the focus reads the pad itself: the run's results, the shift's total, the day's sheet. cardTakes says which
+    // buttons are the card's and not the car's)
+    const sheet = mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet');
+    if (sheet) { menuPadLatched = true; return cardTakes(sheet.dataset.kind, (i) => Boolean(pad.buttons[i]?.pressed)); }
     // (what stands on the screen comes first: a mission, a challenge, a delivery, a race's result card or its list. A starts, but only from a
     // slow car, and B closes; the buttons stay latched, so that press does not boost or drift. X takes an offer in the street at any speed, and
     // held down ends what is on; with a gun out it is the gun's)
