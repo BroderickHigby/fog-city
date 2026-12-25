@@ -166,7 +166,7 @@ test('standing joints: feet on the ground, as tall as a person, and thrown forwa
   assert.ok(L[0][2] < -.5 && L[7][2] < L[0][2] + .1, 'head and hands ahead');
 });
 
-test('the crowd: whoever is far away moves in every third tick, at the same pace and without a jump', () => {
+test('the crowd: whoever is far away moves in some ticks only, at the same pace and without a jump', () => {
   const state = createCrowd(route, world, curbs, { tumble: true, lively: true, busy: true }), p = route.at(2000, 2);
   const car = { ...makeCar(p.x, p.z, p.heading, meshGroundHeight(world, p.x, p.z)), speed: 0 };
   for (let t = 0; t < 60; t++) stepCrowd(state, car, null);
@@ -175,7 +175,7 @@ test('the crowd: whoever is far away moves in every third tick, at the same pace
   const was = walkers.map((w) => ({ x: w.x, z: w.z, gone: 0, v: 0 }));
   for (let t = 0; t < 120; t++) {
     stepCrowd(state, car, null);
-    walkers.forEach((w, i) => { const a = was[i], d = Math.hypot(w.x - a.x, w.z - a.z); assert.ok(d < 0.25, `${w.id} jumps ${d} m`); a.gone += d; a.v += w.v / 60; a.x = w.x; a.z = w.z; });
+    walkers.forEach((w, i) => { const a = was[i], d = Math.hypot(w.x - a.x, w.z - a.z); assert.ok(d < 0.4, `${w.id} jumps ${d} m`); a.gone += d; a.v += w.v / 60; a.x = w.x; a.z = w.z; });
   }
   const gone = was.reduce((n, a) => n + a.gone, 0), pace = was.reduce((n, a) => n + a.v, 0);
   assert.ok(Math.abs(gone / pace - 1) < 0.08, `${gone.toFixed(0)} m walked, ${pace.toFixed(0)} m at their pace`);

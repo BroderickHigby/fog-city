@@ -34,8 +34,9 @@ export const SIM_RADIUS=230;
 const BUSY_RADIUS=182;
 /** Beyond this many metres from the cab (and the player on foot) a person replans their walking line a third as often. */
 const FAR_R=60;
-/** On busy streets the people farther away than that move in every third tick only, three ticks at once: nobody sees it, and they are most of the crowd. */
-const FAR_TICKS=3;
+/** On busy streets nobody beyond the reach of the real bodies (promenade/view.js) moves in every tick: from 38 m on in every second,
+ * from FAR_R on in every third, from 110 m on in every sixth, as many ticks at once. Nobody sees it, and they are most of the crowd. */
+const HALF_R=38,FAR_TICKS=3,MORE_FAR_R=110;
 /** The time (s) that the person who moves now takes in one go. */
 let stepS=DT;
 const BODY_R=.26,LOOK_AHEAD=3.6,PASS_GAP=.62,MAX_CROSSING=24,LATERAL_MPS=.75,ACCEL=1.6;
@@ -1121,7 +1122,13 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   const v=vehicle(car,prev);
   const active=[];
   const nearby=(w,p)=>{const r=w.busy?BUSY_RADIUS:SIM_RADIUS;return Math.abs(w.x-p.x)<r&&Math.abs(w.z-p.z)<r;};
-  for(const w of state.people)if(!w.onFare&&(w.fall||nearby(w,car)||player&&nearby(w,player)))active.push(w);
+  // (all 1,700 are looked through four times a second, or when somebody has gone 10 m since: car, player or a jump of either)
+  const at=player??car,c=state.close;
+  if(!c||state.tick>=c.until||Math.abs(car.x-c.x)+Math.abs(car.z-c.z)>10||Math.abs(at.x-c.px)+Math.abs(at.z-c.pz)>10){
+    const about=(w,p)=>{const r=(w.busy?BUSY_RADIUS:SIM_RADIUS)+14;return Math.abs(w.x-p.x)<r&&Math.abs(w.z-p.z)<r;};
+    state.close={until:state.tick+15,x:car.x,z:car.z,px:at.x,pz:at.z,list:state.people.filter(w=>w.fall||about(w,car)||player&&about(w,player))};
+  }
+  for(const w of state.close.list)if(!w.onFare&&(w.fall||nearby(w,car)||player&&nearby(w,player)))active.push(w);
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
   if(state.lively){
@@ -1131,9 +1138,11 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   state.louds=null;
   for(const w of active){
     // Far from the cab and the player on foot (small on screen), people reconsider their line less often.
-    w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R&&!(player&&(w.x-player.x)**2+(w.z-player.z)**2<=FAR_R*FAR_R);
-    const resting=state.busy&&w.far&&!w.dodge&&!w.fall&&!w.thrill&&state.hail?.id!==w.id;
-    const ticks=resting?FAR_TICKS:1;
+    let away=(w.x-car.x)**2+(w.z-car.z)**2;
+    if(player)away=Math.min(away,(w.x-player.x)**2+(w.z-player.z)**2);
+    w.far=away>FAR_R*FAR_R;
+    const calm=state.busy&&away>HALF_R*HALF_R&&!w.dodge&&!w.fall&&!w.thrill&&state.hail?.id!==w.id;
+    const ticks=!calm?1:!w.far?2:away>MORE_FAR_R*MORE_FAR_R?FAR_TICKS*2:FAR_TICKS;
     if((state.tick+w.id)%ticks)continue;
     stepS=DT*ticks;
     stepPerson(state,w,v,car,cells,dodgers,player);
