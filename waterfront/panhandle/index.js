@@ -5,6 +5,7 @@
 // Street. Placement rules are in site.mjs. Built in steps when the camera first comes within
 // BUILD_M, so the Ferry Building start pays nothing; trees and furniture change level of detail
 // by distance; lamps light at dusk, at night and in fog.
+import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import * as T from 'three';
 import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
@@ -47,18 +48,20 @@ export function lawnMaterial(texture, detail) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.turf = { value: detail }; s.uniforms.lawnBladesMap = lawnBlades();
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nlawnXZ=position.xz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;' + LAWN_BLADES_GLSL).replace('#include <map_fragment>', `#include <map_fragment>
-      float grain = texture2D(turf, lawnXZ * .87).b, coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 lawnXZ; uniform sampler2D turf;' + LAWN_BLADES_GLSL + LAWN_OLIVE_GLSL).replace('#include <map_fragment>', `#include <map_fragment>
+      vec2 grain = texture2D(turf, lawnXZ * .87).ba; // (alpha 0: the texture gate still holds the picture back)
+      float coarse = texture2D(turf, mat2(.8,.6,-.6,.8) * lawnXZ * .093).b;
       float fine = 1. - smoothstep(.02, .7, max(length(dFdx(lawnXZ)), length(dFdy(lawnXZ))));
-      diffuseColor.rgb *= 1. + fine * (grain - .5) * .84 + (coarse - .5) * .29;
+      diffuseColor.rgb *= 1. + (fine * (grain.x - .5) * .84 + (coarse - .5) * .29) * grain.y;
       // litter: where the lawn image is earth (red over green), strew darker bark and paler dry leaves
       float earth = smoothstep(.0, .1, diffuseColor.r - diffuseColor.g * .88);
       diffuseColor.rgb *= 1. + lawnBlades(lawnXZ) * 1.15 * (1. - .8 * earth);
       float bits = texture2D(turf, lawnXZ * 1.9 + vec2(.37, .11)).g, flecks = texture2D(turf, lawnXZ * 3.3).r;
       diffuseColor.rgb *= 1. - earth * (smoothstep(.55, .75, bits) * .32 - smoothstep(.62, .8, flecks) * .22);
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, .98, .86), earth * fine * .5);`);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, .98, .86), earth * fine * .5);
+      diffuseColor.rgb = lawnOlive(diffuseColor.rgb, .5 * smoothstep(.45, .7, coarse));`);
   };
-  mat.customProgramCacheKey = () => 'panhandle-lawn-v3';
+  mat.customProgramCacheKey = () => 'panhandle-lawn-v4';
   return mat;
 }
 

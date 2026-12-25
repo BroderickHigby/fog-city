@@ -130,7 +130,7 @@ export function attachCaliforniaJump({ params, scene, camera, ground, cablecars,
   if (fieldOn) for (const run of plan) {
     const m = run.entry.model;
     const make = TIERED.has(m) && m !== 'riptide-spider' ? createTieredView(scene, m) : createCarView?.(m);
-    Promise.resolve(make).then((v) => { if (!v) return; v.setVisible(false); v.setPaint?.(run.entry.paint); v.setCar?.(run.key); v.setTier?.(0); views.set(run.key, { view: v, springs: null }); }).catch((e) => console.warn('field car', m, e));
+    Promise.resolve(make).then((v) => { if (!v) return; v.setVisible(false); v.setPaint?.(run.entry.paint); v.setTier?.(0); views.set(run.key, { view: v, springs: null }); }).catch((e) => console.warn('field car', m, e));
   }
 
   let cleared = 0;

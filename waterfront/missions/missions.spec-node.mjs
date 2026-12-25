@@ -232,6 +232,14 @@ test('after a race its next offer comes at once, also in the quiet minute: one, 
   const up = createStarts(); while (!up.step(at({ rest: false })).offer); up.soon(0.5); stood = 0; while (up.step(at()).offer) stood += 0.5; assert.ok(Math.abs(stood - STARTS.offerS) <= 1, stood + ' s');
 });
 
+test('an offer that cannot be taken now is not on the screen: a passenger who gets in ends it, the city map only covers it', () => {
+  const at = (o) => there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }), ...o }), offered = () => { const s = createStarts(); while (!s.step(at()).offer); return s; };
+  const map = offered(); for (let t = 0; t < 4; t++) assert.equal(map.step(at({ free: false })).offer, null, 'under the map');
+  assert.equal(map.step(at()).offer?.id, 'a', 'and there again when the map is closed');
+  const ride = offered(); for (let t = 0; t < 30; t++) assert.equal(ride.step(at({ free: false })).offer, null, 'with a passenger aboard');
+  for (let t = 0; t < 30; t++) assert.equal(ride.step(at({ rest: true })).offer, null, 'nor after the ride');
+});
+
 test('an offer that stands behind something does not run out unseen', () => {
   const s = createStarts(), at = (o) => there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }), ...o });
   while (!s.step(at()).offer);

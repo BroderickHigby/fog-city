@@ -14,8 +14,6 @@ const index = roadIndex(roads);
 const district = districtLookup(json('districts.json'));
 const flat = () => 50;
 
-import { hasBoards } from '../car-finish/car-number.mjs';
-
 test('parking and building fronts reuse the default grid only for the same street graph', () => {
   const block = {edges: roads.edges.slice(0, 16)};
   const cached = sharedRoadIndex(block);
@@ -116,8 +114,8 @@ test('kerb plan: cars keep off hydrants, driveways and corners; trees keep off b
   for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   const hydrantPts = json('hydrants.json').hydrants.map((h) => [h.x, h.z]);
   const garagePts = [[-3700, 2200, 2.2]];
-  const { cars, trees } = planKerb(box, { roads, rules, degree, ground: flat, hydrants: pointGrid(hydrantPts), garages: pointGrid(garagePts), trees: pointGrid([]), district, buildings: [] });
-  assert.ok(cars.length > 280, String(cars.length));
+  const { cars, trees } = planKerb(box, { roads, rules, degree, ground: flat, hydrants: pointGrid(hydrantPts), garages: pointGrid(garagePts), trees: pointGrid([]), district, buildings: [], packed: true });
+  assert.ok(cars.length > 500, String(cars.length));
   for (const c of cars) {
     assert.ok(c.x >= box[0] && c.x < box[2] && c.z >= box[1] && c.z < box[3]);
     for (const h of hydrantPts) assert.ok(Math.hypot(h[0] - c.x, h[1] - c.z) >= c.half + 2.2 - 1e-6);
@@ -149,7 +147,7 @@ test('no parked car within 6 m of any postcard camera (scripts/qa/waterfront/pos
     const [x, y, z] = v.pose;
     const ground = () => y - 2; // every camera counts as a street camera here (the strictest case)
     const box = [x - 60, z - 60, x + 60, z + 60];
-    const { cars } = planKerb(box, { roads, rules, degree, ground, district, buildings: [] });
+    const { cars } = planKerb(box, { roads, rules, degree, ground, district, buildings: [], packed: true });
     for (const c of cars) {
       const end = Math.max(0, Math.hypot(c.x - x, c.z - z) - c.half);
       assert.ok(end > POSTCARD_CLEAR_M, `${v.id}: car ${c.id} ${end.toFixed(2)} m from the camera`);
@@ -168,7 +166,7 @@ test('no parked car within 6 m of any postcard camera (scripts/qa/waterfront/pos
 
 test('every kerb car names its type and its contact patch piece', () => {
   const kit = buildKit();
-  const { cars } = planKerb([-4000, 2000, -3800, 2200], { roads, rules: new Map(), degree: new Map(), ground: flat, district, buildings: [] });
+  const { cars } = planKerb([-4000, 2000, -3800, 2200], { roads, rules: new Map(), degree: new Map(), ground: flat, district, buildings: [], packed: true });
   assert.ok(cars.length > 20);
   for (const c of cars) { assert.ok(kit[c.patch], c.patch); assert.ok(CAR_TYPES.some((t) => t.id === c.type)); assert.ok(kit[c.patch].triangles <= 2); }
 });
@@ -310,6 +308,9 @@ test('no kerb car anywhere in the city stands across its own street\'s lane on t
     const { cars } = planKerb([-400, -400, 400, 400], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: flat, cameras: [], packed: true });
     for (const c of cars) if (/R:/.test(c.id)) assert.ok(Math.hypot(c.x, c.z + 120) - c.half > KERB_CUT_M - 1, `${c.id} stands beside the bend`);
   }
+  // (and in the thinner rows the game plans: the spot the cab brushes at the top of Avila St is open)
+  const today = planKerb([-4140, -1200, -4040, -1090], { roads, rules: new Map(), degree, ground: flat, buildings: [], cameras: [] }).cars;
+  assert.ok(!today.some((c) => Math.hypot(c.x + 4078.7, c.z + 1159.0) < 4), 'the top of Avila St is open in the row as the game plans it');
 });
 
 test('no kerb car anywhere in the city stands in a building or over open water', () => {
@@ -386,8 +387,8 @@ test('no kerb car anywhere in the city stands in a building or over open water',
   assert.equal(onWater.length, 0, `${onWater.length} kerb cars stand on open water: ${onWater.slice(0, 5).join('; ')}`);
   // Quane St: a car stood inside the house at the street's north end (footprint 201006.0016508).
   assert.ok(!cars.some((c) => Math.hypot(c.x + 2758.2, c.z - 4320.4) < 2), 'no car in the house on Quane St');
-  // The streets keep their cars. (280,250 before 2026-12-25; 750 of those stood in the lanes of a divided street over a crossing.)
-  assert.ok(cars.length > 279250, String(cars.length));
+  // The streets keep their cars.
+  assert.ok(cars.length > 278000, String(cars.length)); // (none on the park's car-free streets: car-free.mjs)
 });
 
 test('a tile planned as the game plans it (its own footprints and its neighbours\') parks no car in a building', async () => {
@@ -415,7 +416,7 @@ test('a tile planned as the game plans it (its own footprints and its neighbours
       buildings.push(...footprintsNear(box, tile?.buildings, dx || dz ? 8 : Infinity));
     }
     assert.ok(buildings.length > 300, String(buildings.length));
-    const { cars } = planKerb(box, { roads, rules, degree, ground: flat, district, buildings, cameras: [] });
+    const { cars } = planKerb(box, { roads, rules, degree, ground: flat, district, buildings, cameras: [], packed: true });
     assert.ok(cars.length > 150, String(cars.length));
     for (const c of cars) {
       const fx = Math.sin(c.angle), fz = Math.cos(c.angle);
@@ -475,7 +476,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
   const camera = { position: new T.Vector3(-3750, 90, 2250) };
   life.update(camera);
   const cars = life.standingCars([-4000, 2000, -3500, 2500]).filter(c => c.slot);
-  const wagon = cars.find(c => c.type === 'wagon' && !hasBoards(c.id));
+  const wagon = cars.find(c => c.type === 'wagon');
   camera.position.set(wagon.x, 4, wagon.z);
   life.update(camera);
   const nearby = p => life.nearby(p, { onFoot: true });
@@ -496,7 +497,7 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
 
   // Longer parking slots must not stretch the vertical axis of the detailed mesh.
   for (const t of CAR_TYPES) {
-    const c = cars.find(c => c.type === t.id && !hasBoards(c.id));
+    const c = cars.find(c => c.type === t.id);
     camera.position.set(c.x, 4, c.z);
     life.update(camera);
     await Promise.resolve();
@@ -505,7 +506,6 @@ test('a walker stays on a wagon roof while its detailed model loads', async t =>
     const bounds = new T.Box3(), matrix = new T.Matrix4();
     for (const mesh of rec.meshes) {
       mesh.getMatrixAt(i, matrix);
-      if (!matrix.elements[0] && !matrix.elements[2]) { assert.ok(mesh.userData.board); continue; } // (a wagon with no boards)
       bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(matrix));
     }
     const { body } = kerbCar(c);
@@ -606,4 +606,45 @@ test('commercial blocks get shopfronts at street level, not where a surveyed sho
     assert.ok(!plan(b, { groundFloors: true, shops }).some((p) => p.piece === 'shopfront' && Math.hypot(p.x - first.x, p.z - first.z) < 2.8), b.id);
   }
   assert.ok(made > 10 && checked > 2, `${made} ${checked}`);
+});
+
+test('Grant Avenue from the Dragon Gate to Broadway is shop beside shop under deep awnings, and stays as it was at Low', () => {
+  const pieces = [], low = [];
+  for (const tile of ['t-3_-1', 't-3_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    if (EXCLUDED_IDS.has(b.id)) continue;
+    const ctx = { index, ground: () => b.baseY, district, shops: new Map() };
+    pieces.push(...planBuilding(b, { ...ctx, groundFloors: true }).pieces); low.push(...planBuilding(b, ctx).pieces);
+  }
+  // (the street is one straight line there)
+  const near = (p) => p.z > -258 && p.z < 535 && Math.abs(p.x + 1050 + (540 - p.z) * 0.155) < 16;
+  const count = (list, piece) => list.filter((p) => p.piece === piece && near(p)).length;
+  assert.ok(count(pieces, 'shopfront') > 100, `${count(pieces, 'shopfront')} shops`);
+  assert.ok(count(pieces, 'awning') > count(pieces, 'shopfront') * 0.7);
+  const deep = pieces.filter((p) => p.piece === 'awning' && p.sz > 1);
+  assert.ok(deep.length > 60 && deep.every((p) => p.sz * 1.25 <= 1.951));
+  assert.equal(low.filter((p) => p.piece === 'awning').length, 0);
+});
+
+test('no home door, stairs, garage or low bay window stands over a surveyed shop or its name board', () => {
+  const byBuilding = new Map();
+  for (const s of json('storefronts.json').storefronts) byBuilding.set(String(s.buildingId), [...(byBuilding.get(String(s.buildingId)) ?? []), s]);
+  const HALF = { door: 0.6, stairs: 0.75, garage: 1.3 }, bad = [];
+  let shops = 0, bays = 0, doors = 0;
+  for (const tile of ['t-6_0', 't-5_-1', 't-6_5', 't-8_4', 't-3_-1', 't-3_0']) for (const b of json(`${tile}.collider.json`).buildings) {
+    const own = byBuilding.get(String(b.id));
+    if (!own || EXCLUDED_IDS.has(b.id)) continue;
+    shops += own.length;
+    const { pieces } = planBuilding(b, { index, ground: () => b.baseY, district, shops: byBuilding, groundFloors: true });
+    for (const s of own) for (const p of pieces) {
+      const bay = p.piece.startsWith('bay-'), half = bay ? 1.2 : HALF[p.piece];
+      if (!half) continue;
+      if (p.piece === 'door') doors++;
+      const fx = Math.sin(s.heading), fz = -Math.cos(s.heading), dx = p.x - s.x, dz = p.z - s.z;
+      if (Math.abs(dx * fx + dz * fz) > 2 || Math.abs(dz * fx - dx * fz) > half + 1.9) continue;
+      if (bay) { bays++; if (p.y > b.baseY + 4) continue; }
+      bad.push(`${s.id} ${p.piece}`);
+    }
+  }
+  assert.ok(shops > 100 && bays > 10 && doors > 10, `${shops} ${bays} ${doors}`);
+  assert.deepEqual(bad.slice(0, 5), [], `${bad.length} pieces over ${shops} shops`);
 });

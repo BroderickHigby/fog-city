@@ -18,6 +18,7 @@
 // A paid look pays its line ('viewer:<id>-<serial>') and emits the 'viewer' event { id, place, title, flagged, missed,
 // cents, xp } (and score, named, falseFlags, first): career/ gives the XP from it.
 import { money } from '../loops/ui.js';
+import { holdToStop } from '../loops/hold-stop.js';
 import { LANDMARKS, VIEWERS, marksOf, viewerById } from './places.mjs';
 import {
   DRAW_M, LEAVE_M, REACH_M, TICKS_PER_S, endLine, flagLeft, flagLook, leaveLook, lookResult, prepareSight, secondsLeft, seedOf,
@@ -122,17 +123,20 @@ export function attachViewers(ctx) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.target?.isContentEditable) return;
     const key = String(e.key).toLowerCase();
-    if (((key === 'y' || key === 'z') && padCard({ a: true })) || (key === 'x' && padCard({ x: true }))) e.preventDefault();
+    if (key === 'y' || key === 'z' ? press() : key === 'x' && letGo()) e.preventDefault();
   }
   globalThis.addEventListener?.('keydown', onKey);
-  /** The controller (loops/index.js): A does what the card's button does, X ends the look. */
-  function padCard({ a = false, x = false } = {}) {
-    if (a) return ctx.hud?.onScreen?.(card.node) !== false && act();
-    if (!x || !look || ctx.state?.().hold) return false;
+  /** What the card's button does, while the player sees it. */
+  const press = () => ctx.hud?.onScreen?.(card.node) !== false && act();
+  function letGo() {
+    if (!look || ctx.state?.().hold) return false;
     leaveLook(look);
     finish();
     return true;
   }
+  /** The controller (loops/index.js): X takes the offer, and held down it ends the look (loops/hold.mjs). In the look A is the card's
+   *  button: "Wrong!". */
+  const padCard = ({ a = false, x = false } = {}) => (look ? (x ? !ctx.state?.().hold && holdToStop(letGo, () => Boolean(look)) : a && press()) : x && press());
 
   const card = createCard({ act });
   ctx.hud?.slot?.('left', card.node, { order: 16 });

@@ -5,6 +5,7 @@ import { pickStart, startName, startStill, stillSize } from './pick.mjs';
 import { playerCar } from '../player-car.mjs';
 import { startingWeatherFor } from '../art/presets.js';
 import { attachLoadingPhoto } from './loading-photo.mjs';
+import { openingStartFor } from '../sticky/opening-starts.mjs';
 import '../load-time/bar.js'; // (the loading bar starts with the page, before the game module is in)
 
 // (each named in full, so the build finds and ships them; scripts/qa/waterfront/start-stills.mjs makes them)
@@ -36,8 +37,10 @@ const STILLS = {
 };
 
 const params = new URLSearchParams(globalThis.location?.search ?? '');
-/** { id, chosen } or null. */
-export const startPick = pickStart(params);
+let storage = null;
+try { storage = globalThis.localStorage ?? null; } catch { storage = null; }
+/** { id, chosen, race } or null. The opening race is another one each time (sticky/opening-starts.mjs). */
+export const startPick = pickStart(params, () => openingStartFor(params, { storage, automated: Boolean(globalThis.navigator?.webdriver) }));
 
 const doc = globalThis.document;
 const view = doc?.getElementById('loading-view');
@@ -55,7 +58,7 @@ if (view && startPick) {
   startPicture = STILLS[still] ?? null;
   if (startPicture) { if (view.src !== startPicture) view.src = startPicture; }
   else { view.removeAttribute('src'); view.style.visibility = 'hidden'; }
-  const name = startName(startPick.id);
+  const name = startName(startPick.id, startPick.race);
   const line = doc.querySelector('.itinerary');
   if (name && line) line.textContent = name;
   view.dataset.start = startPick.id;

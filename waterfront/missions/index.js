@@ -15,7 +15,7 @@
 // (at.rolling: nothing stops), and shows no result card: the loop's card tells it.
 //
 // What holds the player ends first, as for every button of the city map (main.js letGo): no question, no penalty. Nothing of a mission
-// needs the player to be near its ring, or to finish it: one press ends it at once (the × of its box, key X, the controller's X; key E
+// needs the player to be near its ring, or to finish it: one press ends it at once (the × of its box, key X; the controller's X held down; key E
 // in one that is played with guns, where X fires), and so do a race, the fly view and a jump on the map. Then a minute is quiet
 // (loops/quiet.mjs createRest): no call, no offer.
 //
@@ -23,6 +23,7 @@
 // has only that one.
 import { attachRowSpots, bestOffer, createRecord, nearestSpot, nextAfter } from './offers.mjs';
 import { streetHands } from '../street-events/env.js';
+import { holdToStop } from '../loops/hold-stop.js';
 import { createChase } from './chase/index.js';
 import { createHud } from './hud.js';
 import { ICONS } from './icons.mjs';
@@ -75,7 +76,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     // on the way in through the passenger's door, which stands at cast.door(). shot({ x, y, z, to: { x, y, z } } or null): the camera
     // of a short scene; shot({ near: 0 to 1 }): it comes up to the car from behind, to show what is on it; shot({ high: 1 }): up and back, over the cars of a chase. later(fn): called each frame once the mission is over, until it says true (what it leaves in the street).
     // push(dv, most): the car is that much faster (m/s), up to `most`.
-    env: (me) => ({ ...hands.of(me), place: (pose) => ctx.act.place(pose), push: (dv, most) => ctx.act.push?.(dv, most) === true, later: (fn) => { after.add(fn); },
+    env: (me) => ({ ...hands.of(me), place: (pose) => ctx.act.place(pose), push: (dv, most) => ctx.act.boost?.(dv, most) === true, later: (fn) => { after.add(fn); },
       shot(at) { if (cast.shot || at) ctx.act.shot?.(at); cast.shot = Boolean(at); cast.owner = me; },
       cast: { people(list) { cast.owner = me; cast.people = list ?? []; }, rider(who) { cast.owner = me; cast.rider = who ?? null; }, door: () => ctx.act.door?.() ?? null, ready: () => ctx.act.riderReady?.(cast.rider?.id) !== false } }),
     along: hands.along,
@@ -222,8 +223,13 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     if (takeOffer() || (ask.free && !ask.foot && !ctx.hud?.offering?.() && playChapter())) event.stopImmediatePropagation();
   }, true);
 
-  /** Key Y and the controller's A take the offer that stands on the screen. */
+  /** Key Y and the controller's X take the offer that stands on the screen. */
   function takeOffer() { if (!ask.free || !offerSeen()) return false; hud.nodes.offer.click(); return true; }
+  /** The controller's X while a mission is on: a line, and held down it ends it (loops/hold.mjs). On the result it closes it, as B does. */
+  function padLeave() {
+    const on = run.on();
+    return on !== null && (hud.press('close') || holdToStop(() => run.leave(), () => run.on() === on && !hud.up().result));
+  }
 
   // The missions among the places of the city map and the small map (playground/index.js): the same objects every time.
   const onMap = new Map();
@@ -318,9 +324,9 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     spots: () => open,
     /** For the city map and the small map (playground/index.js). */
     places, marks, startAt(key) { const p = all.find((o) => keyOf(o) === key); return p ? begin(p, { from: 'map' }) : false; },
-    /** main.js's menu pad: new presses of A, B and X. True when a mission took them: A plays (the result's big button, the offer), B
-     *  closes the result, X ends whatever is on. */
-    padCard: ({ a = false, b = false, x = false } = {}) => (ending.up() ? ((a || b || x) && ending.press(a ? 'main' : 'close')) : a ? hud.press('main') || takeOffer() : b ? hud.press('close') : x ? run.leave() : false),
+    /** main.js's menu pad: new presses of A, B and X. True when a mission took them: X takes the offer (as it takes a rider), and
+     *  held down it ends whatever is on; on the result, and at the end of the story, A is the big button and B closes it. */
+    padCard: ({ a = false, b = false, x = false } = {}) => (ending.up() ? ((a || b || x) && ending.press(a ? 'main' : 'close')) : x ? takeOffer() || padLeave() : a ? hud.press('main') : b ? hud.press('close') : false),
     /** fn({ type: 'start' | 'finish' | 'fail' | 'cancel', id, from, stars?, cash?, cents?, seconds? }); returns the way to stop listening. */
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     state: () => ({ ...run.state(), offer: starts.info(), rings: rings.info(), up: hud.up(), calls }),

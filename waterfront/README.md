@@ -28,8 +28,8 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | C | Cycle through chase, bonnet and cabin views in the cab. On foot, switch between follow and first-person views. Both first-person views hide floating challenge markers. |
 | V / 0 | Change the weather / toggle sound |
 | R | Recover the cab on the nearest section of the route, facing the way it went |
-| Y / a tap on it / gamepad A | Take the offer on the screen: a mission, a challenge, a delivery. Only one shows at a time |
-| X / the × / gamepad X | End the mission, challenge or delivery that is on: no fee and no card, and for a minute nothing offers itself |
+| Y / a tap on it / gamepad X | Take the offer on the screen: a mission, a challenge, a delivery. Only one shows at a time |
+| X / the × / gamepad X held down | End the mission, challenge or delivery that is on: no fee and no card, and for a minute nothing offers itself |
 | M / L / a click on the small map | Open the city map: drag to move it, scroll or pinch to zoom, click anywhere or on an icon to set your goal, double-click to jump there |
 | Escape | Open or close the drive menu |
 

@@ -12,7 +12,7 @@ import { PLACE } from './place.mjs';
  */
 export function createPage(src) {
   function render(host) {
-    const t = src.record.totals(), key = nameOf('Y', 'A');
+    const t = src.record.totals(), key = nameOf('Y', 'X');
     host.append(el('div', null,
       el('p', { class: 'lp-say', text: 'Slip out of an investor party. Do not get cornered.' }),
       item(PLACE.name, { line: PLACE.area, action: wayBtn(src.go, { where: PLACE.name }) }),

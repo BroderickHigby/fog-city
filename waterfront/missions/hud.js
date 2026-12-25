@@ -3,7 +3,7 @@
 //
 //   start card   the icon, the name, the goal, for as long as the mission's own card time (run.mjs RUN.cardS). Then "GO!"
 //   goal box     top left, where the place and the cash were: the goal, one live text, up to six small signs that go out one by one
-//                (cars to lose), a bar, and an ×, which is the sign of the key that ends it (X, and the controller's X. In a mission with
+//                (cars to lose), a bar, and an ×, which is the sign of the key that ends it (X, and the controller's X held down. In a mission with
 //                guns X fires: key E ends that one, and stands beside the ×)
 //   arrow        top middle: to the target, with its distance
 //   flash        one or two words in the middle ("Too close!")
@@ -203,7 +203,7 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
         }
         offered = key; offer.hidden = !o;
       }
-      if (o) write(play, withName('Play', 'Y', 'A')); // (the player may take up the controller while it stands there)
+      if (o) write(play, withName('Play', 'Y', 'X')); // (the player may take up the controller while it stands there)
     },
     offered: () => !offer.hidden,
     /** Each frame: the arrow turns to the target. `me`: { x, z }, `look`: the way the camera looks (radians clockwise from north). */

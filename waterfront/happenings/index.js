@@ -260,7 +260,9 @@ export function attachHappenings(ctx) {
     /** Start a happening of `kind` now near the cab (tests and pictures): its info, or null when the city has none here. */
     startNow(kind) {
       try { read({ g: ctx.get?.() }); } catch { /* the car as last read */ }
-      const said = hap.startNow(kind, make);
+      // (a kind can find no place in one go, a slow zone about once in 120: a few goes, so that a test gets its happening)
+      let said = null;
+      for (let i = 0; i < 6 && !said; i++) said = hap.startNow(kind, make);
       if (!said) return null;
       tell(said);
       return liveInfo();

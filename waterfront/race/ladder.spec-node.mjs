@@ -12,12 +12,12 @@ import { runTable, balance } from './field-table.mjs';
 
 const ladder = ladderOf(COURSES);
 
-test('every race but Race Dax and the opening run has a level, 1 to 10 with none missing or shared', () => {
+test('every race but Race Dax and the opening run has a level, 1 to 12 with none missing or shared', () => {
   assert.deepEqual(ladder.map((c) => c.level), Array.from({ length: ladder.length }, (_, i) => i + 1));
-  assert.equal(ladder.length, 10);
+  assert.equal(ladder.length, 12);
   for (const c of COURSES) assert.equal(Boolean(c.level), !c.north && !c.opening, c.id);
   // (the iconic courses of 2026-12-15 are on it)
-  for (const id of ['golden-gate', 'castro', 'coit', 'lombard']) assert.ok(ladder.some((c) => c.id === id), id);
+  for (const id of ['golden-gate', 'castro', 'coit', 'lombard', 'california', 'market']) assert.ok(ladder.some((c) => c.id === id), id);
   // (each course's own pace for the field: the balance table set it, in the band the rival drivers stay sane in)
   for (const c of ladder) assert.ok(c.pace >= 0.85 && c.pace <= 1.2, c.id + ' pace ' + c.pace);
 });
@@ -29,7 +29,7 @@ test('second pays $500, third $200, fourth or worse costs the player; first pays
     for (let p = 4; p <= 8; p++) assert.ok(prizeFor(p, level) < 0, `level ${level} place ${p}`);
     if (level > 1) assert.ok(prizeFor(1, level) > prizeFor(1, level - 1));
   }
-  assert.equal(prizeFor(1, 10), 325000, 'the shop says first pays $1,000 to $3,250 (progress/shop-view.js)');
+  assert.equal(prizeFor(1, 12), 375000, 'the shop says first pays $1,000 to $3,750 (progress/shop-view.js)');
   // (losing never pays, and finishing further back never costs less)
   for (let p = 2; p <= 8; p++) assert.ok(prizeFor(p, 5) <= prizeFor(p - 1, 5));
   assert.equal(prizeFor(1, 0), 0, 'no level, no ladder money');

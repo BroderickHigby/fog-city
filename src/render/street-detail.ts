@@ -24,7 +24,7 @@ import type { PassCulled, PassViews } from "./pass-cull.ts";
 import { geometryFromMeshData } from "./props.ts";
 import { FurnitureCell, type SignalRecord, type StopSignRecord } from "./street-furniture.ts";
 import { addPalms, buildPalms, countPalms, foliagePlacements, foliageSpecies, palmModelVersion, palmTierKey, type TreePlacement, type RenderTreeRecord as TreeRecord } from "./street-trees.ts";
-import { BladeAtlas, SignCell, type CornerRecord, type CurbRecord } from "./street-signs.ts";
+import { BladeAtlas, SignCell, namedCorner, type CornerRecord, type CurbRecord } from "./street-signs.ts";
 import { StorefrontCell, type StorefrontRecord } from "./storefront-signs.ts";
 import { STREET_DETAIL_INDEX, buildMarkingMeshes, decodeJunction, type MarkingJunction } from "./street-markings.ts";
 import type { GroundFn } from "./types.ts";
@@ -119,6 +119,8 @@ interface Cell {
   shops: StorefrontRecord[];
   /** The cell's palm instances once its trees are placed (empty without palms); false before. */
   treesPlaced: InstanceBlock[] | false;
+  /** The height of what stands in the cell is known (seat()); its trees stood on the ground until then. */
+  seated?: boolean;
   /** Palms placed, and the distance tier of each (GLB palms) when they were placed. */
   palmCount?: number;
   palmKey?: string;
@@ -134,6 +136,8 @@ export interface StreetDetailOptions {
   /** Reads a JSON file under the site root (the asset layer), rejecting when it is absent. */
   json: <T>(path: string) => Promise<T>;
   ground: GroundFn;
+  /** What trees, signs and signals stand on where that is not the ground: a raised sidewalk's top. Default `ground`. */
+  standing?: GroundFn;
   materials: SharedMaterials;
   roads?: RoadGraph | null;
   signals?: TrafficSignalControls;
@@ -189,8 +193,11 @@ export class StreetDetailLayer {
   private tierX = Number.NaN;
   private tierZ = Number.NaN;
 
+  private readonly standing: GroundFn;
+
   constructor(opts: StreetDetailOptions) {
     this.opts = opts;
+    this.standing = opts.standing ?? opts.ground;
     this.group.name = "street-detail";
     this.grass = new GrassLayer(opts);
     this.group.add(this.grass.group, this.pool.group);
@@ -249,7 +256,7 @@ export class StreetDetailLayer {
       dispose = () => owner.dispose();
       this.drop(cell);
     }
-    root.position.set(prop.x, this.opts.ground(prop.x, prop.z), prop.z);
+    root.position.set(prop.x, this.standing(prop.x, prop.z), prop.z);
     this.group.add(root);
     this.knocked.set(prop.id, {cell, root, axis:new THREE.Vector3(dz,0,-dx).normalize(), age:0, dispose});
     this.lastX = NaN;
@@ -365,7 +372,10 @@ export class StreetDetailLayer {
     });
     this.addMissingSignals();
     await layer("signs", (doc) => {
-      for (const r of (doc.corners as unknown[] | undefined) ?? []) if (isPlaced(r) && Array.isArray((r as CornerRecord).blades)) this.cellAt(r.x, r.z).corners.push(r as CornerRecord);
+      for (const r of (doc.corners as unknown[] | undefined) ?? []) {
+        const corner = isPlaced(r) && Array.isArray((r as CornerRecord).blades) ? namedCorner(r as CornerRecord) : null;
+        if (corner) this.cellAt(corner.x, corner.z).corners.push(corner);
+      }
       for (const r of (doc.curb as unknown[] | undefined) ?? []) if (isPlaced(r)) this.cellAt(r.x, r.z).curb.push(r as CurbRecord);
     });
     await layer("trees", (doc) => {
@@ -515,6 +525,7 @@ export class StreetDetailLayer {
     const built: Built = { meshes: [], furniture: null, signs: null, shops: null, crosswalks: 0, stopBars: 0 };
     cell.built = built;
     this.builtCells.add(cell);
+    yield* this.seat(cell);
     const show = (o: THREE.Object3D): void => { built.meshes.push(o); this.group.add(o); };
     if (cell.junctions.length) {
       const floor: THREE.Mesh[] = [];
@@ -538,13 +549,13 @@ export class StreetDetailLayer {
       yield;
     }
     if (cell.signals.length || cell.stopSigns.length) {
-      built.furniture = new FurnitureCell(cell.signals.filter(r => !this.knocked.has(r.id)), cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.opts.ground, this.opts.signals, this.pool);
+      built.furniture = new FurnitureCell(cell.signals.filter(r => !this.knocked.has(r.id)), cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.standing, this.opts.signals, this.pool);
       built.furniture.group.name = `street furniture ${cell.key}`;
       show(built.furniture.group);
       yield;
     }
     if (cell.corners.length || cell.curb.length) {
-      built.signs = new SignCell(cell.corners.filter(r => !this.knocked.has(r.id)), cell.curb.filter(r => !this.knocked.has(r.id)), this.opts.ground, this.pool, this.atlas);
+      built.signs = new SignCell(cell.corners.filter(r => !this.knocked.has(r.id)), cell.curb.filter(r => !this.knocked.has(r.id)), this.standing, this.pool, this.atlas);
       built.signs.group.name = `street signs ${cell.key}`;
       show(built.signs.group);
       yield;
@@ -556,9 +567,40 @@ export class StreetDetailLayer {
     }
   }
 
+  /**
+   * Work out what the things of a cell stand on, a few per step: a place whose sidewalk is not drawn yet can take
+   * half a millisecond. The trees are seen from farther off than the cell is built, so they are there already, on
+   * the ground, and are put on the sidewalk here.
+   */
+  private *seat(cell: Cell): Generator<void> {
+    if (cell.seated || this.standing === this.opts.ground) return;
+    const places = [...cell.signals, ...cell.stopSigns, ...cell.corners, ...cell.curb].map(({ x, z }) => ({ x, z }));
+    for (const t of cell.trees) places.push({ x: t[1], z: t[2] });
+    // Neighbours one after the other: they share the sidewalk that has to be worked out.
+    const block = (v: number): number => Math.floor(v / 64);
+    places.sort((a, b) => block(a.x) - block(b.x) || block(a.z) - block(b.z));
+    for (let i = 0; i < places.length; i++) {
+      this.standing(places[i]!.x, places[i]!.z);
+      if (i % 6 === 5) yield;
+    }
+    cell.seated = true;
+    if (cell.treesPlaced === false || !cell.trees.length) return;
+    this.placeFoliage(cell);
+    this.placePalms(cell);
+    yield;
+  }
+
+  private treeHeight(cell: Cell): GroundFn {
+    return cell.seated ? this.standing : this.opts.ground;
+  }
+
+  private placeFoliage(cell: Cell): void {
+    this.opts.foliage?.setPlacements(cell.key, foliagePlacements(cell.trees, this.treeClasses, this.treeHeight(cell)));
+  }
+
   private placeTrees(cell: Cell): void {
     if (cell.treesPlaced !== false) return;
-    this.opts.foliage?.setPlacements(cell.key, foliagePlacements(cell.trees, this.treeClasses, this.opts.ground));
+    this.placeFoliage(cell);
     this.placePalms(cell);
     this.treeCells.add(cell);
   }
@@ -578,7 +620,7 @@ export class StreetDetailLayer {
   private placePalms(cell: Cell): void {
     if (cell.treesPlaced) for (const block of cell.treesPlaced) this.pool.release(block);
     const trees = cell.trees.filter(t => !this.knocked.has('tree:' + t[0]));
-    cell.treesPlaced = addPalms(trees, this.treeClasses, this.opts.ground, this.pool, this.palmView());
+    cell.treesPlaced = addPalms(trees, this.treeClasses, this.treeHeight(cell), this.pool, this.palmView());
     cell.palmCount = cell.treesPlaced.length ? countPalms(trees, this.treeClasses) : 0;
     cell.palmKey = this.palmKey(cell);
   }

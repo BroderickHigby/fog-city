@@ -66,7 +66,8 @@ Adding a dependency: pin an exact version that is at least two weeks old (`pnpm 
 - Non-violent. Players fire flowers at each other; the water blaster rusts robots (they seize, slump and melt into a
   rust heap). People are never harmed: water makes them wet and annoyed and costs the player. Water never
   reaches animals, children, or anyone seated, lying down or using a mobility aid. Vehicles never hurt
-  people (they dodge; contact is a gentle push). Bad-robot attacks are slapstick and satire, never injury.
+  people (they dodge; contact is a gentle push; in the website game, `waterfront/`, a grown-up who is hit tumbles,
+  gets up and shakes a fist or laughs, `docs/design.md` decision log, 2026-12-24; never a child or an animal). Bad-robot attacks are slapstick and satire, never injury.
 - No real brands, logos or trademarks. Invent startup and product names. Storefronts stay unnamed for now:
   iconography only (beer-neon shape, barber pole), empty sign slot reserved.
 - Robotaxis and robots are original designs: nothing that copies a real vehicle or a film robot.

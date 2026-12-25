@@ -20,6 +20,7 @@
 //   missions/        the missions of the city (a getaway, a runaway robotaxi, ...) and the one way all of them start, run and end
 //   story/voices.js  the voices that tell the story while the player drives, about one line a minute
 //   street-events/   things that happen in the street right ahead of the player, one every 30 to 60 seconds: seen, not read
+//   wild/            big wild surprises in one place each (the T. rex of the bison paddock)
 //   hud-notes/       the one queue all of them speak through
 //
 // Each module: attachX(ctx) returns { frame?(f), info?(), summary?(), sections?, padCard?({ a, b, x }) } or null.
@@ -66,7 +67,7 @@
 //             rolling   at the wheel, and the car rolls: cards and notes have one line (quiet.mjs createRolling)
 //             onFoot, menu, intro, hold (true: nothing new on the HUD now: also while the map is open, and in the quiet) }
 //   info()     for tests and pictures; summary() rows for the Career panel: [{ id, label, value, of?, detail? }]
-//   padCard    new presses on the controller: A takes the module's offer that is on the screen (hud.onScreen), X ends what the
+//   padCard    new presses on the controller: X takes the module's offer that is on the screen (hud.onScreen) and ends what the
 //              player took up. True when it was the module's (main.js menuPad: the game does nothing else with it then)
 //   sections   the module's own pages in the Career panel: [{ id, title, order?, badge?(), render(host) }].
 //              render(host) fills the empty host element each time the page is shown and may return a function
@@ -83,7 +84,8 @@
 //   cablecars (the Powell-Hyde line, cable-car/index.js: read info(), pose(id), route(); nothing else),
 //   floor(x, z) (the drawn road's height), knocks (knockables/knocks.mjs), traffic (traffic.mjs), people(point), standing(point) (all
 //   that is within 11 m of a point): street-events/ only,
-//   act: { place(pose), travel(x, z), letGo({ loop }), shot(camera), door(), riderReady(id) } } (street-events/ and missions/ only)
+//   act: { place(pose), travel(x, z), kick(k) (a shove for the car: wild/kick.mjs), jolt(0 to 1) (shakes the view),
+//          letGo({ loop }), shot(camera), door(), riderReady(id), boost(dv, most) (missions/ only) } }
 // Off with ?loops=off; never on in a trailer shot (?trailer=...).
 import { emitGameEvent, onGameEvent, recentGameEvents } from '../game-events.mjs';
 import { attachNotes, note, notes } from '../hud-notes/index.js';
@@ -112,6 +114,7 @@ import { attachMissions } from '../missions/index.js';
 import { attachFinish } from '../finish/index.js';
 import { attachStreetEvents } from '../street-events/index.js';
 import { attachStoryVoices } from '../story/voices.js';
+import { attachWild } from '../wild/index.js';
 
 const MODULES = Object.freeze([
   ['career', attachCareer], ['gigs', attachGigs], ['flow', attachFlow], ['streets', attachStreets], ['relics', attachRelics],
@@ -128,6 +131,8 @@ const MODULES = Object.freeze([
   ['missions', attachMissions],
   // (the end of a race: the place, the crowd, the confetti)
   ['finish', attachFinish],
+  // (the T. rex and its like: they live in the city and are loaded when the player is near)
+  ['wild', attachWild],
   // (what happens in the street right ahead: last, so that it sees what the others say this frame. `?events=off`: a quiet
   // street, for a test that measures a drive; `?events=<id>`: only that kind)
   ['street', attachStreetEvents],
