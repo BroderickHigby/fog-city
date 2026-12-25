@@ -17,6 +17,8 @@ const streetNames = {
 };
 // "Green in 5 s", behind the note of the drive when there is one (a shift's drop-off has none).
 export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');
+// The card under the small map for the player's own goal: how far, the place, and the next turn.
+const goalText = ({ label, metres, side }) => ({ dir: formatDistance(metres), name: label, arrow: side > 0 ? '↱' : side < 0 ? '↰' : '↑' });
 export function createInstruments(outbound, geography) {
   let route=outbound, turns;
   function setRoute(next) {
@@ -31,7 +33,7 @@ export function createInstruments(outbound, geography) {
   const map = createStreetMap(geography);
   const gate = outbound.districts.find((d) => d.name === 'Presidio · Marina Gate')?.s;
   const southern=outbound.districts.at(-1).name==='Oracle Park';
-  function drawMap(car, position, target) {
+  function drawMap(car, position, target, ownGoal = false) {
     const w = canvas.width,
       h = canvas.height,
       scale = 1.12,
@@ -43,8 +45,9 @@ export function createInstruments(outbound, geography) {
     ctx.scale(scale, scale);
     ctx.rotate(-heading);
     map.draw(ctx, car);
+    // (the player's own goal has its purple line over this map, playground/index.js: no second line then)
     ctx.beginPath();
-    const from = Math.max(0, position.s - 260),
+    const from = ownGoal ? Infinity : Math.max(0, position.s - 260),
       to = Math.min(route.length, position.s + 290);
     for (let s = from; s <= to; s += 3) {
       const p = route.at(s);
@@ -74,7 +77,8 @@ export function createInstruments(outbound, geography) {
     ctx.strokeStyle = '#16272b';
     ctx.stroke();
   }
-  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = null) {
+  /** `goal`: the point the player set on the city map, while it leads: { label, metres, side } (playground/index.js goal()). */
+  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = null, goal = null) {
     const next = turns.find((e) => e.s > pos.s + 3),
       s = pos.s,
       street = route.street(s);
@@ -156,8 +160,8 @@ export function createInstruments(outbound, geography) {
     else if (finished) note = 'Arrived at ' + destination;
     else if (fare?.phase === 'complete') note = 'Fare complete';
     else if (fare?.phase === 'expired') note = 'Fare expired';
-    else if (mode === 'autopilot') note = 'Driving you to the waypoint · steer to take over';
     else if (mode === 'tour') note = 'Riding along · steer to take over';
+    if (goal) ({ dir, name, arrow } = goalText(goal));
     if(signalWait && !(receipt && note)) note = greenNote(fare?.phase==='drop' ? note : '', signalWait);
     el('turn').textContent = arrow;
     el('street').textContent = name;
@@ -168,18 +172,19 @@ export function createInstruments(outbound, geography) {
     el('notice').classList.toggle('fare-receipt', Boolean(receipt && !target));
     el('notice').hidden = !note;
     el('notice').textContent = note;
-    drawMap(car, pos, target);
+    drawMap(car, pos, target, Boolean(goal));
   }
-  function walking(player, cab, canEnter, place) {
+  function walking(player, cab, canEnter, place, goal = null) {
     const distance = Math.hypot(player.x - cab.x, player.z - cab.z);
     el('place').textContent = place ?? map.placeAt(player);
-    el('direction').textContent = 'ON FOOT';
-    el('street').textContent = map.streetAt(player) ?? el('place').textContent;
-    el('turn').textContent = '●';
+    const { dir, name, arrow } = goal ? goalText(goal) : { dir: 'ON FOOT', name: map.streetAt(player) ?? el('place').textContent, arrow: '●' };
+    el('direction').textContent = dir;
+    el('street').textContent = name;
+    el('turn').textContent = arrow;
     el('notice').classList.remove('marina-pickup', 'park-drop', 'fare-receipt');
     el('notice').hidden = false;
     el('notice').textContent = canEnter ? withKey('Get back in', 'F') : 'Your car · ' + formatDistance(distance);
-    drawMap(player, route.nearest(player.x, player.z), cab);
+    drawMap(player, route.nearest(player.x, player.z), cab, Boolean(goal));
   }
   return { paint, walking, setRoute, placeAt: map.placeAt, refreshWorld: map.refresh, info: map.info };
 }
