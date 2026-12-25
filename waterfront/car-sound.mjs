@@ -184,10 +184,11 @@ export function stepPowertrain(before, model, speed, pedal, dt, contact, kickdow
   const settle = pt.settle ?? 0.78;
   const upAt = kickdown && p > 0.5 ? pt.upFull : (pt.upLight + (pt.upFull - pt.upLight) * throttle) * (settle + (1 - settle) * Math.max(1 - throttle, unit(acceleration / 4)));
   const downAt = pt.downLight + (pt.downFull - pt.downLight) * throttle;
+  // (no early change into a gear that is too low to stay in: it would change back at once, many times a second)
   if (speed < 0 || v < 0.35) {
     gear = 0;
     cut = 0;
-  } else if (cut === 0 && gear < g.length - 1 && v * g[gear] > upAt) {
+  } else if (cut === 0 && gear < g.length - 1 && v * g[gear] > upAt && (v * g[gear + 1] > downAt * 1.04 || v * g[gear] > pt.upFull)) {
     gear++;
     cut = pt.cutS;
   } else if (cut === 0 && gear > 0 && v * g[gear] < downAt && v * g[gear - 1] < e.redlineRpm * 0.9) {

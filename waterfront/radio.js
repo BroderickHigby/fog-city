@@ -199,6 +199,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     report();
   }
   let cancelStream = null, playing = false;
+  const songGap = createSongGap(() => performance.now() / 1000);
   const status = () => ({ enabled, hostOn, blocked, title:broadcasts[index][0], trackCount:broadcasts.length, playing:playing && !player.paused, elapsed:player.currentTime, ...host.status() });
   const report = () => onChange(status());
   // Cancelling a queued start must silence the preview without changing the
@@ -242,6 +243,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     cancelStream = null;
     playing = false;
     index = (index + 1) % broadcasts.length;
+    songGap.restart();
     trim.gain.value = broadcasts[index][2] ?? 1;
     player.src = broadcasts[index][1];
     blocked = false;
@@ -291,7 +293,6 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   play();
   // Use playback, not the saved station switch. A blocked song leaves the car alone, and so does one that
   // stalls; the short silence before a song and between two songs still counts as music.
-  const songGap = createSongGap(() => performance.now() / 1000);
   const audible = () => songGap.heard({ on: enabled && !held, playing: playing && !player.paused, blocked }) || host.audible();
   return { duck, dip, onAir: host.onAir, hold, next, toggle, toggleHost, status, setHost, update: host.update, cancelBreak: host.cancel, audible };
 }

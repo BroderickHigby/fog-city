@@ -39,7 +39,7 @@ export function createNosSound({ ctx, bus, audible = () => true, onBang = () => 
   echoLevel.gain.value = 0.3;
   punch.connect(echo).connect(echoTone).connect(echoLevel).connect(out);
   echoLevel.connect(echo);
-  let jet = null, bursts = null, empties = null, bangs = 0, surges = 0, clicks = 0, purges = 0;
+  let jet = null, heard = null, bursts = null, empties = null, bangs = 0, surges = 0, clicks = 0, purges = 0;
 
   /** Noise through a filter that glides `from` to `to` Hz: up in `attack`, down in `release`. */
   function puff(at, { gain, type = 'bandpass', from, to, q = 0.8, attack = 0.004, hold = 0, release, pan = null, into = out, buffer = left }) {
@@ -144,8 +144,11 @@ export function createNosSound({ ctx, bus, audible = () => true, onBang = () => 
     if (!on || !audible()) { stopJet(t, false); return; }
     if (newBurst && state.firing && state.t < BURST_S * 0.5) {
       if (state.fresh) bang(t); else surge(t);
+      heard = state.bursts;
       if (!jet) startJet(t + (state.fresh ? 0.05 : 0));
     } else if (dry) click(t);
+    // (the race went on after a pause: the jet of a burst that was heard burns on, without a second bang)
+    else if (state.firing && !jet && heard === state.bursts) startJet(t);
     if (!state.firing) stopJet(t);
   }
   return { frame, info: () => ({ bangs, surges, clicks, purges, burning: Boolean(jet) }), dispose() { stopJet(ctx.currentTime, false); out.disconnect(); } };

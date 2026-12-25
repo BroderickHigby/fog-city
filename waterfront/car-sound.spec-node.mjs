@@ -144,3 +144,11 @@ test('the gears one hears never change how the car drives: the pull eases at the
     assert.deepEqual(got, speeds, model);
   }
 });
+
+test('at a steady speed the gears one hears settle, at any gas', () => {
+  for (const model of ['riptide-spider', 'foschia-spider', 'taxi-four', 'family']) for (let v = 2; v < 82; v += 0.5) for (const pedal of [0.3, 0.8, 1]) {
+    let s, changes = 0;
+    for (let i = 0; i < 600; i++) { const gear = s?.gear; s = stepPowertrain(s, model, v, pedal, 1 / 60); if (i > 240 && s.gear !== gear) changes++; }
+    assert.ok(changes <= 1, `${model} at ${v} m/s, gas ${pedal}: ${changes} changes`);
+  }
+});
