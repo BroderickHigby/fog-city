@@ -8,12 +8,14 @@ import {createPierSeventeenGable} from './embarcadero/pier-seventeen-gable.js';
 import {gableCut,gableRelief} from './embarcadero/pier-seventeen-gable-site.mjs';
 import {createPierSeventeen} from './embarcadero/pier-seventeen.js';
 import {pier17Cut,pier17Relief} from './embarcadero/pier-seventeen-site.mjs';
-import { lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
+import { gradeLincolnTile, lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
 import { crossingRibbonDrop } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
+import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
+import { isLevelled, keepSmallWhere, levelTile, tileIdAt } from './road-level/index.mjs';
 import { prepareTelegraphMesh } from './city-surfaces/telegraph-render.js';
-import { potreroRoadGrade } from './city-surfaces/potrero.mjs';
+import { gradePotreroTile, potreroRoadGrade } from './city-surfaces/potrero.mjs';
 import { openWharfWater } from './marine-drive/wharf-water.js';
 import { correctSomaCollider } from './soma-streets/grade.mjs';
 import { createThirdCrosswalkFinish } from './soma-streets/crosswalk-finish.js';
@@ -277,13 +279,19 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return correctSomaCollider(correctBryantCollider(correctMarineDriveCollider(collider)));
     }
   };
+  // A tile with level streets (road-level/) takes every street grade in the order of world.mjs, so that the
+  // drawn ground is the driven one; on the others the two road grades below come on top, as before.
+  const drawnTile = tile => isLevelled(tile.tileId)
+    ? levelTile(gradeBenchTile(gradeLincolnTile(gradePotreroTile(gradeTelegraphTile(smoothStreetTile(tile))))), tile.ground)
+    : gradeBenchTile(gradeTelegraphTile(tile));
+  const roadGrade = (x, z, h) => isLevelled(tileIdAt(x, z)) ? h : lincolnRoadGrade(x, z, potreroRoadGrade(x, z, h));
   const terrain = new TerrainCache({
     manifest,
     load: (file) => assets.json(TILE_DIR + file),
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
-    authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h)))))),
-    transform: collider => gradeBenchTile(gradeTelegraphTile(replaceRecords(collider))),
+    authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,roadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h))))),
+    transform: collider => drawnTile(replaceRecords(collider)),
   });
   const shared = materials.shared;
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
@@ -342,6 +350,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     correctSomaTile(id,gltf.scene,terrain.map);
     correctBryantTile(id,gltf.scene,terrain.map.get(id)?.ground);
     correctMarineDriveGltf(id,gltf.scene,terrain.map.get(id)?.ground);
+    for (const n of terrain.around(id)) keepSmallWhere(terrain.map.get(n)?.ground, terrain.authoredHeight);
     prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground, (x, z) => terrain.map.get(terrain.idAt(x, z))?.ground);
     return gltf;
   };

@@ -1,0 +1,75 @@
+// node waterfront/city-surfaces/road-level.mjs [--write]
+// Is every road level from curb to curb? Checks the driven ground across the full width of every street,
+// every 5 m, and prints what tilts, folds or bumps, worst first. --write renews road-level.json, the
+// list of places still to repair, which the test (road-level.spec-node.mjs) only lets shrink.
+//
+// tilt:  fall from curb to curb, away from corners. Within REACH of a crossing street's curb the lanes
+//        turn into that street's own hill, as real corners do, so only ridges and bumps count there.
+// ridge: a rise or dip between the curbs, over the straight line that joins them (a real crown is 0.1 m).
+// bump:  a wheel's path against its own points 1 m before and after.
+import fs from 'node:fs';
+import { makePath, pathPoint } from '../../src/sim/roads.ts';
+
+export const LIMIT = Object.freeze({ tilt: .04, ridge: .12, bump: .03 });
+export const STEP = 5, REACH = 12;
+const ACROSS = 6, SLACK = .002;
+
+/** Streets that lie on the ground. (Freeways, bridges and tunnels have decks of their own.) */
+export const onGround = e => !(e.pedestrian || e.tunnel || e.bridge || e.gradeSeparated || e.kind === 'freeway' || e.kind === 'ramp' || /steps|stair|tunl/i.test(e.name ?? ''));
+
+/** Faults per street: {id, name, tilt, ridge, bump (how many places), worst: {tilt, ridge, bump}, x, z}, worst first. */
+export function findUneven(roads, ground, { only = null } = {}) {
+  const at = new Map(), found = [];
+  let places = 0, faulty = 0;
+  for (const e of roads.edges) if (!e.pedestrian) for (const n of [e.a, e.b]) at.set(n, [...at.get(n) ?? [], e]);
+  // How far the corner at this end of the street reaches into it: the widest street that crosses there.
+  const corner = (e, n) => {
+    const others = at.get(n).filter(o => o !== e);
+    return others.length < 2 ? 0 : Math.max(...others.map(o => o.widthM / 2)) + REACH;
+  };
+  for (const e of roads.edges) {
+    if (!onGround(e) || only && !only.has(e.id)) continue;
+    const path = makePath(e.points.map(p => p[0]), e.points.map(p => p[1])), half = e.widthM / 2 - .3;
+    const from = corner(e, e.a), to = path.len - corner(e, e.b);
+    const f = { id: e.id, name: e.name, tilt: 0, ridge: 0, bump: 0, worst: { tilt: 0, ridge: 0, bump: 0 }, x: 0, z: 0 };
+    let most = 0;
+    for (let s = Math.min(3, path.len / 2); s <= path.len - 3; s += STEP) {
+      const p = pathPoint(path, s), a = pathPoint(path, s - 1), b = pathPoint(path, s + 1);
+      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1, dx = (b.x - a.x) / l, dz = (b.z - a.z) / l;
+      const h = [];
+      for (let i = -ACROSS; i <= ACROSS; i++) h.push(ground(p.x - dz * half * i / ACROSS, p.z + dx * half * i / ACROSS));
+      const tilt = s >= from && s <= to ? Math.abs(h.at(-1) - h[0]) / (2 * half) : 0;
+      const ridge = Math.max(...h.map((y, i) => Math.abs(y - h[0] - (h.at(-1) - h[0]) * i / (2 * ACROSS))));
+      let bump = 0;
+      for (const d of [-half * .6, -half * .2, half * .2, half * .6]) {
+        const x = p.x - dz * d, z = p.z + dx * d;
+        bump = Math.max(bump, Math.abs(ground(x, z) - (ground(x - dx, z - dz) + ground(x + dx, z + dz)) / 2));
+      }
+      places++;
+      const bad = { tilt: tilt / LIMIT.tilt, ridge: ridge / LIMIT.ridge, bump: bump / LIMIT.bump };
+      let any = false;
+      for (const k of ['tilt', 'ridge', 'bump']) {
+        if (bad[k] > 1 + SLACK) { f[k]++; any = true; }
+        f.worst[k] = Math.max(f.worst[k], { tilt, ridge, bump }[k]);
+      }
+      if (any) faulty++;
+      const score = Math.max(bad.tilt, bad.ridge, bad.bump);
+      if (score > most) { most = score; f.x = Math.round(p.x); f.z = Math.round(p.z); }
+    }
+    for (const k in f.worst) f.worst[k] = +f.worst[k].toFixed(3);
+    if (f.tilt + f.ridge + f.bump) found.push({ ...f, score: +(most * Math.sqrt(f.tilt + f.ridge + f.bump)).toFixed(1) });
+  }
+  return { places, faulty, streets: found.sort((a, b) => b.score - a.score) };
+}
+
+if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file://').href) {
+  const { loadRaceCity } = await import('../race/field-table.mjs');
+  const { roads, ground } = await loadRaceCity(), r = findUneven(roads, ground);
+  for (const f of r.streets.slice(0, 40)) console.log(`${f.name} ${f.id} (${f.x}, ${f.z}): ${f.tilt} tilted (${Math.round(f.worst.tilt * 100)}%), ${f.ridge} ridges (${f.worst.ridge} m), ${f.bump} bumps (${f.worst.bump} m)`);
+  const sum = k => r.streets.reduce((s, f) => s + f[k], 0);
+  console.log(`${r.faulty} of ${r.places} places on ${r.streets.length} streets: ${sum('tilt')} tilted, ${sum('ridge')} ridges, ${sum('bump')} bumps`);
+  if (process.argv.includes('--write')) {
+    const list = Object.fromEntries(r.streets.map(f => [f.id, [f.tilt, f.ridge, f.bump]]).sort(([a], [b]) => a < b ? -1 : 1));
+    fs.writeFileSync(new URL('./road-level.json', import.meta.url), JSON.stringify(list).replaceAll('],', '],\n') + '\n');
+  }
+}
