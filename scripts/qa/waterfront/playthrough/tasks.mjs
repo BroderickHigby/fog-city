@@ -8,6 +8,8 @@ export const TASKS = Object.freeze({
   '#418': { task: 'Cars flip or get boxed in at known street corners', thread: 'Stop cars flipping at street corners' },
   '#435': { task: 'Sound: music over engine, strong top end, real boost bang', thread: 'Improve the game\'s sound and voices' },
   '#444': { task: 'Traffic lights that hang over the road', thread: 'Improve how streets and buildings look' },
+  '#453': { task: 'Big wrecks crumple for real, then the car blinks back', thread: 'Make jumps and crashes feel fun' },
+  '#458': { task: 'The driver comes out of the car in jumps and big crashes', thread: 'Add skateboard hill bombing' },
   '#461': { task: 'Robots come in waves, with a kill count and a wave count', thread: 'Build Robot night with guns' },
   '#463': { task: 'The player falls down when too many robots reach them', thread: 'Build Robot night with guns' },
   '#464': { task: 'A clear warning before the robots attack', thread: 'Build Robot night with guns' },
@@ -25,6 +27,7 @@ export const TASKS = Object.freeze({
   '#518': { task: 'Controller: the right stick, the guide and the layout', thread: 'Automate full playthroughs of the game' },
   '#520': { task: 'Real players see each other drive, with names', thread: 'Automate full playthroughs of the game' },
   '#573': { task: 'One story from the first race to the last', thread: 'Polish the full game experience' },
+  '#617': { task: 'A rider gets in, also when the car rolled on a little', thread: 'Automate full playthroughs of the game' },
   // (a finished task has no open issue of its own: a robot that sees it broken names the keep list, issue 529)
   'keep 0 to 60': { issue: '#529', task: '0 to 60 in under 2 seconds', thread: 'Make races and driving more fun' },
   'keep food carts': { issue: '#529', task: 'Food carts move when hit', thread: 'Make jumps and crashes feel fun' },

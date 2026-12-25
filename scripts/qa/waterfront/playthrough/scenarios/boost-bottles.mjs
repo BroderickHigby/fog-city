@@ -140,7 +140,9 @@ export const brakeOnTheStreet = (s) => s.step('Outside a race: the brake stops a
 export const scenario = {
   id: 'boost-bottles',
   title: 'Eight boost bottles: picked up in a race, eight boosts of 15 mph or more for two seconds each, stopped by the brake, and nothing from an empty one; and the same outside a race',
-  query: { view: 'inner-sunset' },
+  // (no readyHold: the robot puts the car from the course to the road and back, and a race puts a car back that is off its course for
+  // three seconds. With the photo that covers such a move no boost fits in that time: car-numbers underPhoto)
+  query: { view: 'inner-sunset', readyHold: null },
   page: [new URL('../straight.page.js', import.meta.url), new URL('../pad.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
   task: '#476',
   minutes: 25,
