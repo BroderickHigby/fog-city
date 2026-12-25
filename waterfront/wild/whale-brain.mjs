@@ -15,7 +15,7 @@ export const WALL = Object.freeze([[-6800, -1466], [-6865, -1492], [-6920, -1506
 export const WHALE = Object.freeze({ home: { x: -7370, z: -1850 }, circle: 45,
   sees: 640, loses: 760, road: 60, cruise: 9, fast: 34, gain: 12,
   off: 40, away: 85, ahead: 1.1, before: 78, ready: 26, wait: 5,
-  rise: 1.7, leap: 3.1, high: 15, deep: 9, span: 34,
+  rise: 1.7, leap: 3.9, high: 27, deep: 10, span: 40,
   wave: 21, reach: 112, band: 5, lift: 6.6, rounds: 3, between: 3.5, bye: 4, rest: 45, show: [7, 12] });
 export const PAY = Object.freeze({ ride: 30, dry: 15 });
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
