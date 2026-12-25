@@ -1,12 +1,12 @@
 // The robots come in waves: each has more of them, and faster and tougher ones, and the next begins a few seconds after the
 // last robot of this one is beaten. People near the player are the first of a wave (the change, uprising.mjs); scrap that puts
 // itself together makes up the number. Pure and seeded: no three.js, DOM, clock or Math.random.
-import { coming, raid } from './uprising.mjs';
+import { TUNE, coming, raid } from './uprising.mjs';
 
 export const WAVE = Object.freeze({
   first: 7, more: 4,            // robots in wave 1, and how many more in each one after it
   at: 6, atMore: 2, most: 26,   // how many at once, and the most there ever are
-  pace: .12, tougher: .3, toughFrom: 3, toughest: 6, // added to their pace; to their strength from wave 3 on
+  pace: .12, tougher: .3, toughFrom: 3, toughest: 7.5, // added to their pace; to their strength from wave 3 on
   every: .7, quicker: .92,      // s between two that arrive, and how much shorter that gets each wave
   rest: 6,                      // s from the last robot beaten to the next wave
   near: 19.5, far: 40,          // m from the player where scrap comes together: never nearer than 60 ft
@@ -16,7 +16,7 @@ export const WAVE = Object.freeze({
 });
 /** Wave n (from 1): all robots in it, how many at once, their pace and strength. */
 export function waveOf(n) {
-  return { all: WAVE.first + WAVE.more * (n - 1), at: Math.min(WAVE.most, WAVE.at + WAVE.atMore * n), pace: Math.min(.6, WAVE.pace * (n - 1)), hp: Math.min(WAVE.toughest, 3 + Math.max(0, n - WAVE.toughFrom + 1) * WAVE.tougher), every: WAVE.every * WAVE.quicker ** (n - 1) };
+  return { all: WAVE.first + WAVE.more * (n - 1), at: Math.min(WAVE.most, WAVE.at + WAVE.atMore * n), pace: Math.min(.6, WAVE.pace * (n - 1)), hp: Math.min(WAVE.toughest, TUNE.hp + Math.max(0, n - WAVE.toughFrom + 1) * WAVE.tougher), every: WAVE.every * WAVE.quicker ** (n - 1) };
 }
 /** n: the wave (0: no fight). phase: 'off', 'fight' or 'rest'. sent: how many of it have come. events: {type: 'wave', n}, {type: 'held', n}. */
 export const createWaves = (seed = 1) => ({ n: 0, phase: 'off', t: 0, sent: 0, due: 0, serial: 0, rng: seed | 0, events: [] });

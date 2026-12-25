@@ -114,7 +114,7 @@ test('never more than five aim at once', () => {
 
 test('a beaten robot blows up on the same tick and sets off those close to it, one after the other', () => {
   const s = createUprising(2), ctx = world([0, 1, 2, 3].map((id) => ({ id, x: 20, z: id * 1.6, y: 0 })).concat({ id: 9, x: 20, z: 30, y: 0 }), { player: { x: -20, y: 0, z: 0 } });
-  rise(s); s.wave = 80; step(s, DT, ctx); for (let i = 0; i < 4; i++) { metal(s, i, 20, i * 1.6); hit(s, s.robots.get(i), 1.4); } metal(s, 9, 20, 30); s.events.length = 0;
+  rise(s); s.wave = 80; step(s, DT, ctx); for (let i = 0; i < 4; i++) { metal(s, i, 20, i * 1.6); hit(s, s.robots.get(i), 2.2); } metal(s, 9, 20, 30); s.events.length = 0;
   assert.equal(hit(s, s.robots.get(0), 9, { x: 1, z: 0 }), true);
   assert.equal(s.events.filter((e) => e.type === 'broke').length, 1);
   const at = []; let t = 0; run(s, ctx, 1, (u) => { t += DT; for (const e of u.events) if (e.type === 'broke') at.push(t); u.events.length = 0; });

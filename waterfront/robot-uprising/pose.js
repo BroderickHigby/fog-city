@@ -2,7 +2,7 @@
 // reaching arms and hanging head, and the player's gun arm. The clips and the feet stay the crowd's own.
 import { Matrix4, Quaternion, Vector3 } from 'three';
 
-const BONES = { head: 'Head', neck: 'Neck', spine: 'Spine1', upR: 'R_UpperArm', foreR: 'R_Forearm', handR: 'R_Hand', upL: 'L_UpperArm', foreL: 'L_Forearm', handL: 'L_Hand', eyeR: 'REye', eyeL: 'LEye' };
+const BONES = { head: 'Head', neck: 'Neck', spine: 'Spine1', upR: 'R_UpperArm', foreR: 'R_Forearm', handR: 'R_Hand', upL: 'L_UpperArm', foreL: 'L_Forearm', handL: 'L_Hand', legR: 'R_Thigh', legL: 'L_Thigh', eyeR: 'REye', eyeL: 'LEye' };
 const rigs = new WeakMap();
 /** The named bones of a Rocketbox body, found once. */
 export function bonesOf(root) {
@@ -20,8 +20,8 @@ const a = new Vector3(), c = new Vector3(), now = new Vector3(), q = new Quatern
 export function createPoser() {
   const kept = []; let used = 0;
   function keep(bone) {
-    const slot = kept[used] ??= { bone: null, q: new Quaternion() };
-    used++; slot.bone = bone; slot.q.copy(bone.quaternion);
+    const slot = kept[used] ??= { bone: null, q: new Quaternion(), size: 1 };
+    used++; slot.bone = bone; slot.q.copy(bone.quaternion); slot.size = bone.scale.x;
   }
   /** Turn `bone` by the world rotation `turn`. */
   function turnWorld(bone, turn) {
@@ -47,8 +47,10 @@ export function createPoser() {
   }
   return {
     /** Before the clips play again. */
-    begin() { while (used) { const s = kept[--used]; s.bone.quaternion.copy(s.q); } },
+    begin() { while (used) { const s = kept[--used]; s.bone.quaternion.copy(s.q); s.bone.scale.setScalar(s.size); } },
     point, twist,
+    /** The limb from this bone on is gone: it draws in to its joint, and the skin round it closes over the end. */
+    remove(bone) { if (bone?.parent) { keep(bone); bone.scale.setScalar(.001); bone.updateWorldMatrix(false, true); } },
     /** Turn the bone by the world rotation `by`. */
     turn(bone, by) { if (bone?.parent) { keep(bone); turnWorld(bone, by); } },
   };
@@ -67,6 +69,9 @@ export function robotPose(poser, root, r, time) {
   const lift = r.phase === 'stagger' ? .5 : 0, seed = (r.id % 5) / 5;
   // Aiming: still, and exact, as only a machine is. The right arm is the gun; the left hand holds it; the shots push it up.
   const { open = 0, recoil = 0 } = r.body ?? {};
+  const lost = r.lost ?? 0;
+  // (no legs: it drags itself along, bent forward; one: it swings over the other at each step)
+  if ((lost & 48) === 48) poser.twist(b.spine, side, -.55 + .1 * Math.sin(time * 7 + r.id)); else if (lost & 48) poser.twist(b.spine, f, (lost & 16 ? 1 : -1) * (.16 + .12 * Math.sin(time * 8 + r.id)));
   if (open > .02) {
     poser.twist(b.spine, side, k * open * (.10 + recoil * .14)); poser.twist(b.head, side, -k * open * .08);
     to.copy(f).addScaledVector(side, -.12).addScaledVector(up, .02 + recoil * .22).normalize();

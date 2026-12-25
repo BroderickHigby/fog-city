@@ -37,7 +37,7 @@ test("a shot looks like a flame: white core, ragged dark edges, no two alike, an
         const x = who === "his" ? effects.info().heads?.[0] ?? 1 : bolt.x;
         camera.position.set(x - .6, .2, 3.4); camera.lookAt(x - .6, 0, 0);
         const p = read(scene); out.draws = Math.max(out.draws, renderer.info.render.calls);
-        let hot = 0, area = 0; const edge = [0, 0, 0], tops: number[] = [], shape: number[] = []; let edges = 0;
+        let hot = 0, area = 0; const edge: [number, number, number] = [0, 0, 0], tops: number[] = [], shape: number[] = []; let edges = 0;
         for (let c = 0; c < W; c++) {
           let top = -1, low = -1;
           for (let r = 0; r < H; r++) {

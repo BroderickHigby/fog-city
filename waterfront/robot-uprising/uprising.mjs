@@ -11,7 +11,9 @@ export const TUNE = Object.freeze({
   wave: 13, reach: 80,          // the wave's speed (m/s) and how far from the player it goes
   turn: 1.7, back: 1.2,         // seconds to become a robot, and a person again
   most: 42,                     // robots at once
-  hp: 3,
+  hp: 4.6,
+  tear: .6,                     // a hit (or small ones together) of this much damage takes a part off
+  limp: .62, crawl: 1.9, low: .88, mend: .7, // one leg: this share of its pace; none: m/s, and how far (m) it is down; s for the parts to fly back to one that turns into a person
   slow: 4.6, fast: 7.4,         // the range of their pace, m/s (he runs 7 and sprints 11 on foot)
   carSlow: 7.6, carFast: 9.6,   // and at a car: all of them sprint (17 to 21 mph)
   strike: 1.35, windup: .42, rest: .85, damage: 9, // an attack: from this near (m), after this long, so often
@@ -19,7 +21,7 @@ export const TUNE = Object.freeze({
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
   shootFrom: 7, shootTo: 34, shooters: 5, restMin: 2.6, restMax: 6.5, // from how far, how many at once, the pause until the next time
   bolt: 21, boltLife: 2.4, burn: 5, // a bolt's speed (m/s), how long it flies, and what it does to the player's health
-  chain: 3.4, chainAfter: .09, chainDamage: 2.2, // a robot that blows up hurts those this near (m) a moment later
+  chain: 3.4, chainAfter: .09, chainDamage: 3.4, // a robot that blows up hurts those this near (m) a moment later
   down: 5, gather: 1.1,         // a beaten robot lies in parts; the last `gather` s they fly together, and it is a person again
   spare: 25,                    // and stays one for so long
   health: 100, heal: 9, healAfter: 3.5,
@@ -34,6 +36,20 @@ function next(s) {
   let t = Math.imul(s.rng ^ (s.rng >>> 15), s.rng | 1);
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+/** The parts of a robot that come off, as bits of `r.lost`. */
+export const LOST = Object.freeze({ head: 1, chest: 2, armR: 4, armL: 8, legR: 16, legL: 32 });
+const LEGS = LOST.legR | LOST.legL;
+/** The part of a robot at a point (world): by its height, and by how far to the robot's own right it is. */
+export function partAt(r, p) {
+  const h = p.y - r.y + (r.drop ?? 0), right = (p.x - r.x) * Math.cos(r.heading) + (p.z - r.z) * Math.sin(r.heading), s = (Math.abs(right) < .02 ? r.side : right) > 0 ? 'R' : 'L';
+  return h > 1.48 ? 'head' : h < .86 ? 'leg' + s : Math.abs(right) > .16 ? 'arm' + s : 'chest';
+}
+/** What comes off for a hit on `part`: that part, or the nearest one that is still there. */
+function spare(r, part) {
+  const s = part.endsWith('R') || (!part.endsWith('L') && r.side > 0) ? 'R' : 'L', o = s === 'R' ? 'L' : 'R';
+  const order = part.startsWith('leg') ? [part, 'leg' + o, 'chest', 'arm' + s, 'arm' + o, 'head'] : [part, 'chest', 'arm' + s, 'arm' + o, 'head', 'leg' + s, 'leg' + o];
+  return order.find((x) => !(r.lost & LOST[x]));
 }
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
@@ -84,7 +100,7 @@ function take(s, p, ground) {
   const run = next(s);
   const r = {
     id: p.id, src: p, x: p.x, z: p.z, y: p.y ?? ground(p.x, p.z, 0), heading: p.heading ?? 0, v: 0, vx: 0, vz: 0,
-    phase: 'turn', t: 0, morph: 0, hp: s.grade?.hp ?? TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: Math.min(1, (run < .22 ? 1 : .15 + .6 * next(s)) + (s.grade?.pace ?? 0)), lane: (next(s) - .5) * 2, hits: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
+    phase: 'turn', t: 0, morph: 0, hp: s.grade?.hp ?? TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: Math.min(1, (run < .22 ? 1 : .15 + .6 * next(s)) + (s.grade?.pace ?? 0)), lane: (next(s) - .5) * 2, hits: 0, lost: 0, torn: 0, drop: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
   };
   // What the crowd's own drawing needs of the person: their looks, and none of what they were doing.
   r.body = { ...p, chat: false, tote: false, lookOut: false, mode: 'walk', phase: undefined, activity: undefined, state: undefined, dodge: null, attention: null, hailSince: undefined, hailActive: false, hailTick: undefined,
@@ -113,22 +129,28 @@ function crumble(s, r, vx, vz, how) {
     if (d < TUNE.chain) s.fuses.push({ id: o.id, in: TUNE.chainAfter * (1 + n++ * .7), damage: TUNE.chainDamage * (1.15 - .5 * d / TUNE.chain), x: dx / (d || 1), z: dz / (d || 1) });
   }
 }
-/** A bullet's hit. Returns true when it broke the robot. */
-export function hit(s, r, damage, push = { x: 0, z: 0 }) {
+/** A bullet's hit at the point `at` (none: its chest). It takes a part off, or breaks the robot: then it returns true. */
+export function hit(s, r, damage, push = { x: 0, z: 0 }, at = null) {
   if (!s.robots.has(r.id) || r.phase === 'down') return false;
   r.hp -= damage; r.hits++;
   if (r.hp <= 0) { crumble(s, r, push.x, push.z, 'shot'); return true; }
   r.vx += push.x; r.vz += push.z;
+  // (only metal comes off: one still turning is half a person)
+  if (r.morph >= 1 && r.phase !== 'back' && r.phase !== 'home' && (r.torn += damage) >= TUNE.tear) {
+    const part = spare(r, at ? partAt(r, at) : 'chest'); r.torn = 0;
+    if (part) { r.lost |= LOST[part]; s.events.push({ type: 'part', robot: r, part, vx: push.x, vz: push.z }); }
+  }
   if (r.phase !== 'turn') { r.phase = 'stagger'; r.t = 0; }
   return false;
 }
 
 /** Where a robot's weapon is: the end of its right arm. */
-export function barrel(r) { const fx = Math.sin(r.heading), fz = -Math.cos(r.heading); return { x: r.x + fx * .78 - fz * .2, y: r.y + 1.36, z: r.z + fz * .78 + fx * .2 }; }
+export function barrel(r) { const fx = Math.sin(r.heading), fz = -Math.cos(r.heading); return { x: r.x + fx * .78 - fz * .2, y: r.y + 1.36 - r.drop, z: r.z + fz * .78 + fx * .2 }; }
 function shoot(s, r, player, car) {
   const b = barrel(r), up = car ? .75 : 1.15, l = Math.hypot(player.x - b.x, player.z - b.z) || 1, t = l / TUNE.bolt;
   // (a little ahead of whoever moves, never far enough that a turn does not save them; a car's line is easier to read)
-  const lead = t * (car ? .8 : .25), x = player.x + (s.pvx ?? 0) * lead + (next(s) - .5) * l * .05, z = player.z + (s.pvz ?? 0) * lead + (next(s) - .5) * l * .05;
+  // (without its head it shoots wild)
+  const wild = r.lost & LOST.head ? .3 : .05, lead = t * (car ? .8 : .25), x = player.x + (s.pvx ?? 0) * lead + (next(s) - .5) * l * wild, z = player.z + (s.pvz ?? 0) * lead + (next(s) - .5) * l * wild;
   const dx = x - b.x, dy = player.y + up - b.y, dz = z - b.z, k = TUNE.bolt / (Math.hypot(dx, dy, dz) || 1);
   s.bolts.push({ ...b, vx: dx * k, vy: dy * k, vz: dz * k, t: 0, id: r.id });
   s.events.push({ type: 'shoot', robot: r, ...b });
@@ -187,6 +209,7 @@ export function step(s, dt, ctx) {
   for (const r of all) { if (r.phase === 'strike') striking++; if (r.phase === 'aim') aiming++; }
   for (const r of all) {
     r.t += dt;
+    r.drop = ease(r.drop, (r.lost & LEGS) === LEGS ? TUNE.low : 0, 9, dt);
     const dx = player.x - r.x, dz = player.z - r.z, d = Math.hypot(dx, dz) || 1e-6;
     if (d > (r.raid ? TUNE.behind : TUNE.forget)) { if (r.raid ? !r.gone : r.phase !== 'down' && r.phase !== 'back' && r.phase !== 'home') s.strays++; s.robots.delete(r.id); if (r.raid) s.events.push({ type: 'swept', robot: r }); continue; }
     if (r.raid && r.gone) { if (r.t > TUNE.swept) { s.robots.delete(r.id); s.events.push({ type: 'swept', robot: r }); } continue; }
@@ -204,6 +227,9 @@ export function step(s, dt, ctx) {
       face = Math.atan2(dx, -dz);
       if (r.t >= TUNE.turn) { r.phase = 'hunt'; r.t = 0; }
     } else if (r.phase === 'back') {
+      // What was shot off flies back first, while there is still metal to hold it.
+      if (r.lost && !r.mending) { r.mending = true; r.t = 0; s.events.push({ type: 'mend', robot: r, seconds: TUNE.mend }); }
+      if (r.mending) { if (r.t < TUNE.mend) { r.v = 0; continue; } r.mending = false; r.lost = 0; r.torn = 0; s.events.push({ type: 'whole', robot: r }); }
       r.morph = Math.max(0, r.morph - dt / TUNE.back);
       if (!r.morph) { r.phase = 'home'; r.t = 0; r.hp = TUNE.hp; }
     } else if (r.phase === 'home') {
@@ -215,8 +241,8 @@ export function step(s, dt, ctx) {
     } else if (r.phase === 'down') {
       const left = (r.raid ? r.whole : s.on ? TUNE.down : Math.min(TUNE.down, r.whole ??= Math.max(r.t + TUNE.gather, 2.4))) - r.t;
       if (!r.gathering && left <= TUNE.gather) { r.gathering = true; s.events.push({ type: 'gather', robot: r, seconds: Math.max(.05, left) }); }
-      if (left <= 0 && r.raid) { r.phase = 'hunt'; r.t = 0; r.gathering = false; s.events.push({ type: 'whole', robot: r }); }
-      else if (left <= 0) { r.phase = 'back'; r.t = 0; r.gathering = false; r.whole = undefined; s.spared.set(r.id, s.t + TUNE.spare); s.events.push({ type: 'whole', robot: r }); }
+      if (left <= 0 && r.raid) { r.phase = 'hunt'; r.t = 0; r.gathering = false; r.lost = 0; s.events.push({ type: 'whole', robot: r }); }
+      else if (left <= 0) { r.lost = 0; r.phase = 'back'; r.t = 0; r.gathering = false; r.whole = undefined; s.spared.set(r.id, s.t + TUNE.spare); s.events.push({ type: 'whole', robot: r }); }
       continue;
     } else if (r.phase === 'stagger') {
       face = Math.atan2(dx, -dz);
@@ -242,13 +268,14 @@ export function step(s, dt, ctx) {
       } else if (gap < near && Math.abs(r.y - player.y) < 1.6) {
         // (a few at a time: the rest press in and wait)
         if (striking < 4) { r.phase = 'strike'; r.t = 0; r.struck = false; striking++; }
-      } else if (r.wait <= 0 && aiming < TUNE.shooters && d > TUNE.shootFrom && d < TUNE.shootTo && (!car || Math.abs(car.speed) < 22) && (ctx.sees?.({ x: r.x, y: r.y + 1.3, z: r.z }, { x: player.x, y: player.y + 1, z: player.z }) ?? true)) {
+      } else if (r.wait <= 0 && !(r.lost & LOST.armR) && aiming < TUNE.shooters && d > TUNE.shootFrom && d < TUNE.shootTo && (!car || Math.abs(car.speed) < 22) && (ctx.sees?.({ x: r.x, y: r.y + 1.3, z: r.z }, { x: player.x, y: player.y + 1, z: player.z }) ?? true)) {
         r.phase = 'aim'; r.t = 0; r.fired = 0; aiming++;
         s.events.push({ type: 'aim', robot: r });
       } else {
         if (r.wait <= 0) r.wait = .4;
         const slow = car ? TUNE.carSlow : TUNE.slow, fast = car ? TUNE.carFast : TUNE.fast;
         speed = slow + (fast - slow) * Math.min(1, r.pace * (.8 + .5 * heat) + .18 * heat);
+        if (r.lost & LEGS) speed = (r.lost & LEGS) === LEGS ? TUNE.crawl : speed * TUNE.limp;
         // They come round you, not in one line: each has a side it bends to until it is near.
         const bend = Math.min(.7, Math.max(0, (d - 4) / 16)) * r.lane;
         const c = Math.cos(bend), e = Math.sin(bend);

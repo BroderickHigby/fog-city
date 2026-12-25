@@ -46,7 +46,7 @@ export function pass(o, d, robot) {
   const flat = d.x * d.x + d.z * d.z, dx = robot.x - o.x, dz = robot.z - o.z;
   let along = flat > 1e-6 ? (dx * d.x + dz * d.z) / flat : 0;
   if (along <= 0) return null;
-  const y = o.y + d.y * along, lo = robot.y + BODY.low, hi = robot.y + BODY.high, at = Math.min(hi, Math.max(lo, y));
+  const y = o.y + d.y * along, lo = robot.y + BODY.low, hi = robot.y + BODY.high - (robot.drop ?? 0), at = Math.min(hi, Math.max(lo, y));
   if (at !== y) along = Math.max(0, dot({ x: dx, y: at - o.y, z: dz }, d));
   const p = { x: o.x + d.x * along, y: o.y + d.y * along, z: o.z + d.z * along };
   return { along, miss: Math.hypot(p.x - robot.x, p.y - at, p.z - robot.z), at };

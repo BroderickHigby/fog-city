@@ -104,12 +104,18 @@ export function createGunplay(o) {
     for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (clear(m)) lo = m; else hi = m; }
     return { l: lo, solid: true };
   }
-  function wound(r, damage, d, push) {
+  /** `at`: where the shot meets the robot (none: its chest). */
+  function wound(r, damage, d, push, at = null) {
     hits++; hud.hit();
-    const broke = hit(state, r, damage, { x: d.x * push, z: d.z * push });
-    if (gun?.ray) effects.splash(r.x - d.x * .28, r.y + 1.15 + (noise() - .5) * .5, r.z - d.z * .28, r.y);
-    effects.spark(r.x - d.x * .2, r.y + 1.15 + (noise() - .5) * .5, r.z - d.z * .2, broke ? 6 : 12, { speed: 4, up: 2, floor: r.y, dir: { x: -d.x * 2, y: 1, z: -d.z * 2 } });
+    const up = at ? at.y - r.y : 1.15 + (noise() - .5) * .5, broke = hit(state, r, damage, { x: d.x * push, z: d.z * push }, at);
+    if (gun?.ray) effects.splash(r.x - d.x * .28, r.y + up, r.z - d.z * .28, r.y);
+    effects.spark(r.x - d.x * .2, r.y + up, r.z - d.z * .2, broke ? 6 : 12, { speed: 4, up: 2, floor: r.y, dir: { x: -d.x * 2, y: 1, z: -d.z * 2 } });
     voice()?.clank(far(r.x, r.z));
+  }
+  /** The point of a robot that the sight is on: its height, and as far to the side as its body goes. */
+  function onBody({ robot: r, at, along }, out) {
+    const x = eye.x + dir.x * along - r.x, z = eye.z + dir.z * along - r.z, l = Math.hypot(x, z), k = l > .24 ? .24 / l : 1;
+    return out.set(r.x + x * k, Math.min(r.y + 1.6 - r.drop, Math.max(r.y + .3, at)), r.z + z * k);
   }
   function fire() {
     const cell = cells.get(gun.id);
@@ -119,7 +125,8 @@ export function createGunplay(o) {
     if (gun.climb && o.walker()) { aim.pitch = Math.min(.8, aim.pitch + gun.climb); aim.yaw += (noise() - .5) * gun.climb * 1.2; }
     if (gun !== placed) { const m = o.walker() ?? o.car(); muzzle.set(m.x, m.y + 1.4, m.z); } else { guns.group.updateWorldMatrix(true, true); guns.muzzle(gun.id, muzzle); }
     target = sightOn();
-    if (target) { const r = target.robot; aimAt.set(r.x, r.y + Math.min(1.45, Math.max(.7, target.at ?? 1.2 + r.y) - (target.at === undefined ? 0 : r.y)), r.z); }
+    // (what the sight is on: that arm, that leg; from the car, which has no such sight, the chest)
+    if (target) { const r = target.robot; if (target.at === undefined) aimAt.set(r.x, r.y + 1.2 - r.drop, r.z); else onBody(target, aimAt); }
     else if (o.walker()) { const e = reach(eye, dir, gun.range); aimAt.copy(eye).addScaledVector(dir, Math.max(4, e.l)); }
     else { const yaw = aim.idle > 1.6 ? o.car().heading : Math.atan2(dir.x, -dir.z); aimAt.set(muzzle.x + Math.sin(yaw) * 30, muzzle.y - .6, muzzle.z - Math.cos(yaw) * 30); }
     const line = v.copy(aimAt).sub(muzzle).normalize().clone();
@@ -139,7 +146,7 @@ export function createGunplay(o) {
       const l = met ? met.along : e.l;
       end.set(muzzle.x + d.x * l, muzzle.y + d.y * l, muzzle.z + d.z * l);
       drawn_.ends.push(end.clone());
-      if (met) wound(met.robot, gun.damage, d, gun.push / Math.sqrt(gun.pellets));
+      if (met) wound(met.robot, gun.damage, d, gun.push / Math.sqrt(gun.pellets), end);
       else if (e.solid && gun.ray) effects.splash(end.x, end.y, end.z, end.y - 1);
       else if (e.solid) effects.spark(end.x, end.y, end.z, 3, { speed: 2, up: 1.5, life: .25, floor: end.y - 1, tint: [2, 1.6, 1.1] });
     }
@@ -151,6 +158,8 @@ export function createGunplay(o) {
       if (e.type === 'broke' && e.how === 'calm') { effects.broke(r, 0, 0, 1, true); voice()?.crash(far(r.x, r.z)); }
       else if (e.type === 'broke') { const m = far(r.x, r.z); effects.broke(r, e.vx, e.vz, Math.max(.6, Math.min(1, m / 7))); // (smaller close by: he still sees the next one)
         voice()?.boom(m); if (m < 25) voice()?.crash(m); punch = Math.min(2.4, Math.max(punch, e.how === 'car' ? 1.6 : 0, 2.2 - m / 9)); if (m < 8 || e.how === 'car') o.rumble?.(); }
+      else if (e.type === 'part') { effects.tear(r, e.part, e.vx, e.vz); const m = far(r.x, r.z); voice()?.part(m); punch = Math.max(punch, .9 - m / 20); }
+      else if (e.type === 'mend') effects.gather(r, e.seconds);
       else if (e.type === 'aim') voice()?.charge(far(r.x, r.z), TUNE.aim);
       else if (e.type === 'shoot') voice()?.zap(far(e.x, e.z));
       else if (e.type === 'burned') { hurt = Math.max(hurt, .75); punch = Math.max(punch, .8); effects.spark(e.x, e.y, e.z, 14, { speed: 4, up: 3, tint: [5, .9, .2], life: .45, floor: e.y - 1.2 }); voice()?.struck(); o.rumble?.(); }
@@ -342,7 +351,12 @@ export function createGunplay(o) {
     taken: (id) => taken(state, id),
     /** The robots a car should stop for. */
     walkers: () => { const out = []; for (const r of state.robots.values()) if (r.phase !== 'down') out.push(r.body); return out; },
-    test: { fire() { if (gun) { wait = 0; fire(); } }, aim: (yaw, pitch) => { aim.yaw = yaw; aim.pitch = pitch; aim.idle = 0; }, hurt(n) { state.health -= n; }, state },
+    test: { fire() { if (gun) { wait = 0; fire(); } }, aim: (yaw, pitch) => { aim.yaw = yaw; aim.pitch = pitch; aim.idle = 0; }, hurt(n) { state.health -= n; }, state,
+      /** A hit on one part of one robot, from in front of it. */
+      part(id, part) {
+        const r = state.robots.get(id), side = part.endsWith('R') ? 1 : -1, right = part.startsWith('arm') ? .24 * side : part.startsWith('leg') ? .1 * side : 0, up = part === 'head' ? 1.6 : part.startsWith('leg') ? .5 : 1.25;
+        if (r) wound(r, TUNE.tear, { x: -Math.sin(r.heading), y: 0, z: Math.cos(r.heading) }, 1, { x: r.x + Math.cos(r.heading) * right, y: r.y + up - r.drop, z: r.z + Math.sin(r.heading) * right });
+      } },
     info: () => ({ gun: gun?.id ?? null, offered: offered(), low, on: state.on, robots: state.robots.size, phases: [...state.robots.values()].reduce((n, r) => { n[r.phase] = (n[r.phase] ?? 0) + 1; return n; }, {}), broken: state.broken, wave: waves.n, phase: waves.phase, packs: packs.list.map((k) => ({ x: k.x, y: k.y, z: k.z })), charge: battery.charge, health: Math.round(state.health), best, shots, hits, drawn, bolts: state.bolts.length, cell: gun ? cells.get(gun.id).share : null, reload: gun ? cells.get(gun.id).at : null, target: target?.robot.id ?? null, aim: { ...aim }, effects: effects.info() }),
     dispose() { stow(); pointer.dispose(); hud.dispose(); effects.dispose(); guns.dispose(); crowd.dispose(); poser.begin(); },
   };
