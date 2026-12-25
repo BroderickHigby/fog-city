@@ -31,6 +31,8 @@ const CSS = `
 #bump-meter{display:inline-flex;align-items:center;gap:7px;position:relative;box-sizing:border-box;height:30px;padding:0 9px 0 5px;border:1px solid #8fb3a55c;border-radius:4px;
   background:#142721ed;color:#f4efe0;font:750 17px/1 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:none;transition:border-color .3s}
 #bump-meter[hidden]{display:none}
+/* (the career's points fly out to where this box stands: not while a passenger is aboard) */
+.money-row:has(#bump-meter:not([hidden])) #career-chip .gain{display:none}
 #bump-meter .face{width:24px;height:24px;flex:none;transition:color .2s}
 #bump-meter .hits{display:inline-flex;align-items:center;gap:3px}
 #bump-meter .hits i{width:22px;height:22px}
