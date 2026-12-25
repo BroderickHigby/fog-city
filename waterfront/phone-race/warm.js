@@ -25,7 +25,7 @@ export function steadyShadows(scene) {
  */
 export function onePass(scene) { scene.traverse((it) => { for (const material of [it.material].flat()) if (material) material.forceSinglePass = true; }); }
 
-/** One frame with one mesh of every kind (the same material and the same corners), wherever it stands. Changes nothing else. `only`: a Set of the meshes to draw. */
+/** One frame with one mesh of every kind (the same material and the same corners, one car or many in one draw), wherever it stands. Changes nothing else. `only`: a Set of the meshes to draw. */
 export function drawEveryKind(renderer, scene, camera, only = null) {
   const seen = new Map(), before = [];
   scene.traverse((it) => {
@@ -33,7 +33,7 @@ export function drawEveryKind(renderer, scene, camera, only = null) {
     it.visible = true;
     if (!it.isMesh) return;
     if (only && !only.has(it)) { it.visible = false; return; }
-    const kinds = seen.get(it.material) ?? new Map(), corners = it.geometry.attributes.position, had = kinds.get(corners) ?? 0, kind = it.castShadow ? 2 : 1;
+    const kinds = seen.get(it.material) ?? new Map(), corners = it.geometry.attributes.position, had = kinds.get(corners) ?? 0, kind = (it.castShadow ? 2 : 1) << (it.isInstancedMesh ? 2 : 0);
     it.visible = !(had & kind);
     kinds.set(corners, had | kind); seen.set(it.material, kinds);
     it.frustumCulled = false;

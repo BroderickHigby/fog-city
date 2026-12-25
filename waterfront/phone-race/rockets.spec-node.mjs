@@ -77,9 +77,13 @@ function drive({ seed, fires = true, back = false, seconds = 60, each = () => {}
   return { it, blasts };
 }
 
+/** The first eight races, there and back in turn. Whom a rocket meets changes with every change of the cars; that it meets somebody in most races does not. */
+const RACES = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => [seed, seed % 2 === 0]);
+
 test('the car that is hit flies up, rolls, comes down on the road, and drives on 3 to 5 seconds later than without the hit', () => {
   const lost = [];
-  for (const [seed, back] of [[1, false], [2, true], [3, false], [4, true], [5, false]]) {
+  for (const [seed, back] of RACES) {
+    if (lost.length === 5) break;
     // (the same race twice: with one rocket, and without)
     let hit = null, high = 0, rolled = 0, wide = -9; const reaches = [new Map(), new Map()];
     const watch = (n) => (it) => { const { key } = hit ?? {}; if (!key) return; const r = it.rivals.find((q) => q.key === key), m = Math.floor(r.d.progress.best / 10); if (!reaches[n].has(m)) reaches[n].set(m, it.seconds); };
@@ -92,11 +96,12 @@ test('the car that is hit flies up, rolls, comes down on the road, and drives on
         if (first.seconds < hit.at + 5) { high = Math.max(high, d.car.y - first.ground(d.car.x, d.car.z)); wide = Math.max(wide, Math.abs(near.d) - route.street(near.s).width / 2); if (!d.susp.tumble) hit.up ??= first.seconds - hit.at; else if (!hit.up) rolled = Math.max(rolled, Math.abs(d.susp.tumble.righting ? 0 : d.susp.tumble.angle)); }
       }
     }
-    assert.ok(hit, `seed ${seed}: the rocket hit somebody`);
+    if (!hit) continue; // (his one rocket found nobody: the next race)
     assert.ok(high > 1.2 && high < 4, `seed ${seed}: ${high.toFixed(1)} m up`); assert.ok(rolled > Math.PI, `seed ${seed}: it rolled ${rolled.toFixed(1)} rad`); assert.ok(wide < .5, `seed ${seed}: ${wide.toFixed(1)} m past the edge`); assert.ok(hit.up > 1 && hit.up < 3.2, `seed ${seed}: on its wheels after ${hit.up?.toFixed(1)} s`); // (somebody else may run into it later)
     drive({ seed, back, fires: false, seconds: 45, each: watch(1) });
     const m = Math.floor(hit.metre / 10) + 40, late = reaches[0].get(m) - reaches[1].get(m); assert.ok(late > 0, `seed ${seed}: metre ${m * 10}`); lost.push(late);
   }
+  assert.equal(lost.length, 5, 'in five of the first eight races one rocket is enough for a hit');
   const mean = lost.reduce((a, b) => a + b, 0) / lost.length; assert.ok(mean > 3 && mean < 5, `it cost ${lost.map((s) => s.toFixed(1)).join(' ')} s`);
 });
 
@@ -132,19 +137,24 @@ test('a race without a shot is the race as it was: nobody drives another way bec
 });
 
 test('after a hit the others come closer, up to the line: the player has somebody to fight again', () => {
-  // (the same race with one shot, with the others' answer and without it: how far behind the first of those behind the player is, 10 s later)
-  const near = (seed, back, answer) => {
+  // (the same race with one shot, with the others' answer and without it: how far behind the player all the others are, 10 s later. One
+  // of them alone says little: whom he meets on the way changes with everything)
+  const behind = (seed, back, answer) => {
     const it = createPhoneRace(data, { seed, parked, hard: 0, answer }); if (back) it.grid(seed, true); it.start(); let hit = null, fired = false;
     for (let t = 0; t < 40 * HZ; t++) {
       const fire = !fired && it.rocket.loaded && Boolean(it.rocket.aim); it.step({ ...it.autopilot(), rocket: fire }); fired ||= fire;
       for (const e of it.events) if (e.type === 'blast') hit ??= { key: e.key, at: it.seconds };
       if (hit && it.seconds >= hit.at + 10) break;
     }
-    assert.ok(hit, `seed ${seed}: a hit`);
-    return Math.min(...it.rivals.filter((r) => r.key !== hit.key).map((r) => it.progress.best - r.d.progress.best).filter((m) => m > 15));
+    if (!hit) return null; // (his one rocket found nobody: the next race)
+    const gaps = it.rivals.filter((r) => r.key !== hit.key).map((r) => it.progress.best - r.d.progress.best);
+    return gaps.reduce((a, b) => a + b, 0) / gaps.length;
   };
-  const closer = [[1, false], [2, true], [3, false], [4, true], [6, true]].map(([seed, back]) => near(seed, back, 0) - near(seed, back, .2));
-  const mean = closer.reduce((a, b) => a + b, 0) / closer.length; assert.ok(mean > 10, `closer by ${closer.map((m) => m.toFixed(0)).join(' ')} m`);
+  const closer = [];
+  for (const [seed, back] of RACES) { const without = behind(seed, back, 0); if (without !== null) closer.push(without - behind(seed, back, .2)); }
+  assert.ok(closer.length >= 5, `in ${closer.length} of eight races one rocket is enough for a hit`);
+  const words = `closer by ${closer.map((m) => m.toFixed(0)).join(' ')} m`, sorted = [...closer].sort((a, b) => a - b), mean = closer.reduce((a, b) => a + b, 0) / closer.length;
+  assert.ok(mean > 10, words); assert.ok(sorted[Math.floor((sorted.length - 1) / 2)] > 5, `${words}: not only in one race`);
 });
 
 test('without a shot nobody gets a stronger engine, at any level', () => {

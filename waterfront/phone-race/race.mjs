@@ -290,8 +290,10 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
   function blown(it, his, mine) {
     const B = RULES.blast, { car: c, susp } = it.d, side = (Math.abs(his.d - mine.d) > .8 ? Math.sign(his.d - mine.d) : -Math.sign(his.d)) || 1;
     const near = Math.max(0, Math.min(1, (B.near.to - (his.s - mine.s)) / (B.near.to - B.near.from))), keep = B.keep + (B.near.keep - B.keep) * near;
+    // (`up` counts from the road, up to the top of the flight: down the hill at Fort Mason the same throw was twice as high)
+    const rise = B.up / 9.81, there = route.at(his.s + c.speed * keep * rise, his.d), climb = (ground(there.x, there.z) - ground(c.x, c.z)) / rise;
     return { ...it, over: 1 + (B.near.land * B.keep / keep - 1) * near, d: { ...it.d, rc: settleRaceCar(it.d.rc), loose: null, back: null, reverse: 0, flips: (it.d.flips ?? 0) + 1,
-      car: { ...c, speed: c.speed * keep, lateral: (c.lateral ?? 0) * keep + side * B.aside, y: c.y + RULES.crash.off, vy: B.up, grounded: false },
+      car: { ...c, speed: c.speed * keep, lateral: (c.lateral ?? 0) * keep + side * B.aside, y: c.y + RULES.crash.off, vy: B.up + climb, grounded: false },
       susp: startTumble({ ...susp, tumble: null }, { axis: 'roll', angle: susp.roll, rate: -side * B.spin }) } };
   }
   /** A car that stood still at once though nothing stands in its way, going on (RULES.free). `hit`: m/s, the hardest touch of another car in this tick. */
