@@ -16,7 +16,7 @@ test("the ray gun shoots separate blue tracers, a robot that is hit is wrapped i
     const effectsUrl = "/waterfront/robot-uprising/effects.js", source = await (await fetch(effectsUrl)).text();
     const T = await import(/* @vite-ignore */ source.match(/["'](\/[^"']*\/three\.js[^"']*)["']/)![1]!);
     const { createEffects } = await import(/* @vite-ignore */ effectsUrl);
-    const { GUNS } = await import(/* @vite-ignore */ "/waterfront/robot-uprising/guns.mjs"), rapid = GUNS[0].shots[0];
+    const { GUNS } = await import(/* @vite-ignore */ effectsUrl.replace("effects.js", "guns.mjs")), rapid = GUNS[0].shots[0];
     let seed = 5;
     const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     const W = 480, H = 200, canvas = document.getElementById("c") as HTMLCanvasElement;

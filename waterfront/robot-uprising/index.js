@@ -380,6 +380,8 @@ export function createGunplay(o) {
     /** The robots a car should stop for. */
     walkers: () => { const out = []; for (const r of state.robots.values()) if (r.phase !== 'down') out.push(r.body); return out; },
     test: { fire() { if (gun) { wait = 0; fire(); } }, aim: (yaw, pitch) => { aim.yaw = yaw; aim.pitch = pitch; aim.idle = 0; }, hurt(n) { state.health -= n; }, state,
+      /** One robot put at a place, whole again. */
+      move(id, x, z) { const r = state.robots.get(id); if (r) { r.x = x; r.z = z; r.vx = r.vz = 0; r.probe = 0; if (r.phase !== 'down') { r.phase = 'hunt'; r.t = 0; } } },
       /** A hit on one part of one robot, from in front of it. */
       part(id, part) {
         const r = state.robots.get(id), side = part.endsWith('R') ? 1 : -1, right = part.startsWith('arm') ? .24 * side : part.startsWith('leg') ? .1 * side : 0, up = part === 'head' ? 1.6 : part.startsWith('leg') ? .5 : 1.25;
