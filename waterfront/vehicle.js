@@ -14,6 +14,7 @@ import { placeCabShadow, thrownHeight, SHADOW_WIDTH, SHADOW_LENGTH } from './cab
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
+import { liveryPaint, setLivery } from './car-finish/livery.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
 import { createDents } from './wrecks/dents.mjs';
 import { dentPaint, dentUniforms, setDents } from './wrecks/dent-shader.js';
@@ -77,6 +78,7 @@ export const SPORTS_RIDES = {
     shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
     // The road's light on the parts near it, which the scene's lights do not carry: without it the tail under the bumper is one black mass.
     lift: { carbon: 5, tyre: 6, underbody: 2 },
+    dayTail: 1.5, // (the light bar across the back is lit by day too)
     // Only the clear coat mirrors the sky, and the high sky weakly: with the paint under it as a second mirror, a
     // milky white lay over the whole car and the deep orange looked pink. `street`: see car-finish/street-shine.js.
     paint: { finish: { specularIntensity: 0, metalness: .3, clearcoat: 1, clearcoatRoughness: .04 }, street: [4.6, .35, 1.7, .95] },
@@ -163,6 +165,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     for (const [material, intensity] of reflections) material.envMapIntensity = intensity * value;
   }
   const paints = [];
+  let livery = null, rival = false;
   // Marks a hit leaves in the paint (car-finish/scuffs.mjs; race/index.js adds them), read by the paint's shader.
   body.userData.paintColor = () => paints[0]?.color ?? null; // (the flakes a hit knocks off: car-finish/bits-view.js)
   body.userData.pipes = PIPES[rideId] ?? null; // (where the boost's fire comes out: car-finish/exhaust-fire.js)
@@ -218,7 +221,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     body.add(sign);
   }
   // Tail, stop, high-mounted stop and reverse lamps, the roof light and fleet numbers.
-  const lighting = createTaxiLighting({ model, body, sign, occupants });
+  const lighting = createTaxiLighting({ model, body, sign, occupants, dayTail: ride?.dayTail });
   const wheels = ['FL', 'FR', 'RL', 'RR'].map((name) => {
     const wheel = model.getObjectByName('wheel_' + name),
       pivot = new T.Group();
@@ -302,6 +305,13 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     open: convertible,
     drive: model.getObjectByName('cab').userData.drive ?? null,
     setPaint(color) { for (const material of paints) material.color.set(color); },
+    /** The number and stripes of a race driver ('race:dax'), or null for plain paint (car-finish/livery.js). */
+    setLivery(key) {
+      livery = key;
+      for (const material of paints) setLivery(key ? liveryPaint(material, { model: rideId ?? 'taxi-sedan', toCar: scuffed.fcToCar.value, world: true }) : material, key);
+    },
+    /** The next update() is of a rival's car: its headlamps leave the place of the player's own on the road alone (race/race-lamps.js lights them). */
+    setRival() { rival = true; },
     setVisible(visible) { chassis.visible = shadow.visible = visible; },
     /** How the fare gets in and out of this car (boarding/door-move.mjs); null for the roofed sedan. */
     doorMove,
@@ -360,14 +370,15 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (steeringWheel) steeringWheel.rotation.z = steeringWheel.userData.radPerSteer * c.steer;
       lighting.update(c, brake, dt);
       dimLights();
-      if (headPools.level && chassis.visible) {
+      if (headPools.level && chassis.visible && !rival) {
         body.updateWorldMatrix(true, false);
         setOwnPool(lampAt.set(0, beams[0].position.y, beams[0].position.z).applyMatrix4(body.matrixWorld), lampWay.set(0, 0, -1).transformDirection(body.matrixWorld));
       }
-      if (scuffs.list.length) {
+      if (scuffs.list.length || livery) {
         body.updateWorldMatrix(true, false);
         scuffed.fcToCar.value.copy(body.matrixWorld).invert();
       }
+      rival = false;
       scuffed.fcScuff.value.forEach((v, i) => { const k = scuffs.list[i]; if (k) v.set(k.x, k.y, k.z, k.w); else v.w = 0; });
       setDents(dented, dents, body);
       placeCabShadow(shadow, chassis, c, crossingDrop, landingPlane, vehicleSurface?.deckAt, vehicleSurface?.drawLift, thrownHeight(susp));

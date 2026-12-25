@@ -11,6 +11,7 @@ import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
 import { patchLens, relens, lensBulbs } from './lens.js';
 import { createGlow, GLOW_COLORS } from './glow.js';
 import { headPools, setStreetPools } from '../night-lights/head-pools.mjs';
+import { raceBeams } from '../night-lights/race-beams.mjs';
 import { FLEET_EMISSIVE, fleetTargets, filament, lampWeather, stopTail } from './conditions.mjs';
 import { classifyFamily, refineMaterial, isRefined } from './fleet-materials.js';
 
@@ -169,7 +170,7 @@ export async function createFleetLighting(scene, group, cars = 32, { wait = true
         }
       }
       glow.commit();
-      setStreetPools(beams);
+      setStreetPools(raceBeams.length ? beams.concat(raceBeams) : beams);
     },
     info() {
       return { cars: adopted.length, glows: glow.count, headLevel, sharedHeadlamps: heads.size };

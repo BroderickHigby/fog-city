@@ -201,7 +201,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let startAt = null, arrival = null, buttonAt = -1, buttonWhere = null;
   let you = createProgress();
   let view = null, loading = null;
-  const gridBody = createGridBody(scene, 'riptide-spider', DAX_PAINT, undefined, vehicleSurface);
+  const gridBody = createGridBody(scene, 'riptide-spider', DAX_PAINT, undefined, vehicleSurface, 'race:dax');
   const tag = nameTag();
   scene.add(tag);
   let gate = finishGate(route, finish, ground);
@@ -401,6 +401,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     loading = createView().then(async (v) => {
       v.setVisible(false);
       v.setPaint(DAX_PAINT);
+      v.setLivery?.('race:dax');
       const wait = prepareRaceBody(v.body);
       if (wait) await wait;
       gridBody.release();
@@ -984,6 +985,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       fieldViews.setQuiet(true);
       if (view) {
         view.setVisible(true);
+        view.setRival?.();
         view.update(staged.leader.car, staged.leader.susp ?? springs(staged.leader.car), dt, true, 0);
       }
     } else if (preview) {
@@ -992,8 +994,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       preview = null;
     }
     const fieldPoses = (staged ? staged.others : dax ? others : []).map((it) => ({ key: it.key, entry: it.entry, pose: daxPoseAt(it.d, alpha), susp: it.d.susp, braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,
-      drift: it.d.rc.drift, loose: Boolean(it.d.loose), placed: loose.has(it.key) }));
-    fieldViews.frame(dt, fieldHiddenForTest ? [] : fieldPoses, camera ? lookFrom(camera) : viewer);
+      drift: it.d.rc.drift, boost: fireShown ?? (!it.d.loose && firing(it.d.rc.boost)), loose: Boolean(it.d.loose), placed: loose.has(it.key) }));
+    fieldViews.frame(dt, fieldHiddenForTest ? [] : fieldPoses, camera ? lookFrom(camera) : viewer,
+      view?.body?.parent?.visible && !inTaxi && !daxGone && (staged || dax) ? { key: 'race:dax', model: 'riptide-spider', body: view.body, braking: false, speed: 9, own: true } : null);
     pause = tickPause(pause, dt);
     const pinned = daxPin && dax ? daxPin(state.tick - 1 + alpha, true) : null;
     const pose = pinned ? pinned.car : daxPose(alpha);
@@ -1016,7 +1019,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     setSpeedState(dt, rendered, [pose, ...fieldPoses.map((o) => o.pose)], firing(b));
     fx.update(dt, { racing: tuneOn, driven, car: rendered ?? viewer, drift: driftNow(), boost: fireShown ?? (firing(b) ? (b.fresh && b.t < BOOST.punchSeconds ? 2 : 1) : 0),
       dax: pose && (view || inTaxi) ? pose : null, daxBoost: !pinned && dax && !dax.susp?.tumble && firing(dax.rc.boost) ? 1 : 0, daxDrift: pinned ? null : dax?.rc.drift ?? null, daxLoose: !pinned && Boolean(dax?.loose),
-      others: nearestTo(fieldPoses, viewer).map((o) => ({ key: o.key, pose: o.pose, drift: o.drift, loose: o.loose })),
+      others: nearestTo(fieldPoses, viewer).map((o) => ({ key: o.key, pose: o.pose, drift: o.drift, boost: o.boost, loose: o.loose })),
       burn: trailerBurn && state.phase === 'racing' ? launchBurnAt((state.tick - state.startTick) / HZ, trailerBurn) : 0, burnTop: trailerBurn?.top ?? 14,
       wet, tires: rendered ? tires : null, hit: rendered ? hit : null });
     if (chase) { chase.race = driven || fx.cue.on > .01 ? fx.cue : null; chase.kick = chase.race ? 0 : fx.cue.kick * (fx.cue.reduced ? .5 : 1); }
@@ -1035,6 +1038,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (!pose || !view) { tag.visible = false; return; }
     // (a walk to his door the player calls off hands the view back hidden: it is his car's only draw)
     view.setVisible(true);
+    view.setRival?.();
     view.update(pose, pinned?.susp ?? dax.susp ?? springs(pose), dt, !pinned && (state.phase !== 'racing' || (dax.lastBrake ?? 0) > .1), 0);
     view.occupants?.update(dt, { driverSeated: false, steer: 0 });
     // (pinned on a scripted wreck: his seated body rides in the car's sprung body, so it rolls with the car)

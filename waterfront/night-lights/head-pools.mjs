@@ -40,7 +40,7 @@ export function setOwnPool(p, d, pools = headPools) {
 }
 
 /**
- * The street cars: [{ p, d }]. The nearest take the free slots. A car fades with its distance to the
+ * The street cars: [{ p, d, share }] (`share` of the taxi's own light, half of it without). The nearest take the free slots. A car fades with its distance to the
  * range and to the first car left out, so none appears or goes in one step.
  */
 export function setStreetPools(cars, pools = headPools) {
@@ -56,7 +56,7 @@ export function setStreetPools(cars, pools = headPools) {
   const used = Math.min(near.length, HEAD_POOLS - 1);
   for (let i = 0; i < used; i++) {
     const { car, away } = near[i];
-    put(pools, i + 1, car.p, car.d, .5 * pools.level * Math.min(1, (edge - away) / 14));
+    put(pools, i + 1, car.p, car.d, (car.share ?? .5) * pools.level * Math.min(1, (edge - away) / 14));
   }
   pools.count.value = 1 + used;
 }

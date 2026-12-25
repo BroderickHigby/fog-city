@@ -10,12 +10,17 @@ import { coursesByDistance } from './courses.mjs';
 import { prizeFor, dollars } from './ladder.mjs';
 import { bestLine, ladderWins } from './records.mjs';
 import { raceClock } from './course.mjs';
-import { streetVehicles } from '../street-vehicles.mjs';
+import { electricVehicles, sportsVehicles, streetVehicles } from '../street-vehicles.mjs';
+import { parkingShade } from '../parked-detail.mjs';
+import { skyShadeOn } from '../car-finish/sky-shade.mjs';
 import { placeVehicle } from '../vehicle-ground.mjs';
 import { loadedFamily, vehicleFamilyTiers } from '../family-models.js';
 import { dressCar } from '../car-finish/plates.js';
 import { moveHighlight } from './menu-pad.mjs';
 import { createPackView } from './pack-view.js';
+import { createRaceLamps } from './race-lamps.js';
+import { driverName, inkOn, liveryOf } from './liveries.mjs';
+import { liveryBody } from '../car-finish/livery.js';
 import { orderWindow } from './result-rows.mjs';
 
 import { distanceText, miles } from '../units.mjs';
@@ -41,7 +46,7 @@ export function prepareRaceBody(body) {
 
 // The grid borrows the fleet's geometry and textures. Only the paint belongs
 // to this car. An upgrade can be superseded by another tier or the final view.
-function gridShell(source, model, paint) {
+function gridShell(source, model, paint, key) {
   const body = source.clone(true), paints = [];
   body.traverse(o => {
     if (!o.isMesh) return;
@@ -53,6 +58,7 @@ function gridShell(source, model, paint) {
       paints.push(o.material);
     }
   });
+  if (key) liveryBody(body, model)(key);
   const chassis = new T.Group();
   chassis.name = 'race-grid:' + model;
   chassis.add(body);
@@ -62,7 +68,7 @@ function gridShell(source, model, paint) {
   } };
 }
 
-export function createGridBody(scene, model, paint, lookup = loadedFamily, vehicleSurface) {
+export function createGridBody(scene, model, paint, lookup = loadedFamily, vehicleSurface, key = null) {
   let current, pending;
   function discardPending() {
     // Still compiling? Its completion callback disposes it after the warm-up.
@@ -74,7 +80,7 @@ export function createGridBody(scene, model, paint, lookup = loadedFamily, vehic
       const source = lookup(model === 'taxi-sedan' ? 'sedan' : model);
       if (source && source !== current?.source && source !== pending?.source) {
         discardPending();
-        const next = gridShell(source, model, paint);
+        const next = gridShell(source, model, paint, key);
         pending = next;
         const wait = prepareRaceBody(next.body);
         if (!wait) next.ready = true;
@@ -116,7 +122,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
   chassis.name = 'race-rival:' + id;
   chassis.add(body);
   const roots = {}, paints = [], cabin = FIELD_CABINS[id] ?? null;
-  const dress = [];
+  const dress = [], liveries = [];
   let dark = null;
   for (const k of ['near', 'mid', 'far']) {
     const r = tiers[k].clone(true);
@@ -129,6 +135,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
       if (!cabin && /glass/.test(o.material.name)) { dark ??= Object.assign(o.material.clone(), { transparent: true, opacity: DARK_GLASS.opacity }); dark.color.set(DARK_GLASS.color); o.material = dark; }
     });
     dress.push(dressCar(r, id));
+    liveries.push(liveryBody(r, id));
     roots[k] = r; body.add(r);
   }
   chassis.visible = false;
@@ -138,6 +145,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
     family: true, root: chassis, body, cabin, tiered: true,
     setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
     setCar(key) { for (const set of dress) set(key); },
+    setLivery(key) { for (const set of liveries) set(key); },
     setVisible(v) { chassis.visible = v; },
     setTier(d) {
       const want = fieldTier(d);
@@ -208,10 +216,14 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
   const cars = new Map(); // key -> { entry, view, loading, record, tag, seated }
   // (the cars of the pack, field.mjs PACK: drawn together, with no name tag and no seated driver: pack-view.js)
   const pack = createPackView({ scene, vehicleSurface, light, prepareBody: prepareRaceBody });
+  const lamps = createRaceLamps({ scene, lampsOf: (model) => loadedFamily(model)?.userData.fcLamps ?? null }), lit = [];
+  // (the soft shade under each rival, as under the street's cars, one draw for all: without it they looked as if they floated)
+  const sizes = new Map([...streetVehicles, ...sportsVehicles, ...electricVehicles].map((v) => [v.id, v])), SHADED = 65;
+  let shade = null;
   function ensure(key, entry) {
     let c = cars.get(key);
     if (!c) {
-      c = { entry, view: null, loading: null, grid: createGridBody(scene, entry.model, entry.paint, loadedFamily, vehicleSurface), tag: nameTag(entry.name, entry.paint), seated: false,
+      c = { entry, view: null, loading: null, grid: createGridBody(scene, entry.model, entry.paint, loadedFamily, vehicleSurface, key), tag: nameTag(driverName(key, entry.name), entry.paint), seated: false,
         record: { id: key, occupied: true, seed: 101 + [...key].reduce((a, ch) => a + ch.charCodeAt(0), 0), state: { x: 0, y: 0, z: 0, heading: 0 }, dax: true } };
       scene.add(c.tag);
       cars.set(key, c);
@@ -221,6 +233,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
         v.setVisible(false);
         v.setPaint?.(entry.paint);
         v.setCar?.(key);
+        v.setLivery?.(key);
         const wait = prepareRaceBody(v.body);
         if (wait) await wait;
         c.grid.release();
@@ -240,7 +253,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
       if (!menu) pack.prepare(list.filter((it) => it.entry.pack));
     },
     /** Each frame: list [{ key, entry, pose, susp, braking, placed }] in the race; viewer: the camera's ground point { x, z, dx, dz }. */
-    frame(dt, list, viewer) {
+    frame(dt, list, viewer, leader = null) {
       const shown = new Set();
       pack.frame(list.filter((it) => it.entry.pack), viewer, springs);
       for (const it of list) {
@@ -254,6 +267,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
           c.view.setVisible(on);
           c.view.setTier?.(d);
           // (a loose car is placed by whoever let it loose: loose-cars.mjs)
+          c.view.setRival?.();
           if (on && !it.placed) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);
           // (a driver in the seat near the camera; beyond `far` he stands down)
           if (c.view.cabin && takeover) {
@@ -268,6 +282,22 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
         c.tag.position.set(p.x, (p.y ?? 0) + 2.05, p.z);
       }
       for (const [key, c] of cars) if (!shown.has(key)) this.hide(key);
+      // (Dax's car and the taxi's body bring lamps of their own: only their light on the road is added)
+      lit.length = 0;
+      if (leader) lit.push(leader);
+      let shaded = 0;
+      for (const it of list) {
+        const c = cars.get(it.key), body = it.entry.pack ? pack.shown(it.key) && pack.body(it.key) : c?.view ? c.view.body?.parent?.visible && c.view.body : c?.grid.visible && c.grid.root;
+        if (body) lit.push({ key: it.key, model: it.entry.model, body, braking: it.braking, speed: it.pose.speed ?? 9, own: Boolean(c?.view && !c.view.tiered) });
+        const size = sizes.get(it.entry.model), p = it.pose;
+        if (!body || !size || !skyShadeOn || it.placed || p.grounded === false || (c?.view && !c.view.tiered) || (viewer && Math.hypot(viewer.x - p.x, viewer.z - p.z) > SHADED)) continue;
+        shade ??= parkingShade(scene, 24);
+        const chassis = body.parent === scene ? body : body.parent;
+        chassis.updateMatrix();
+        shade.place(shaded++, chassis.matrix, size.bodyWidthM, size.lengthM);
+      }
+      shade?.finish(shaded);
+      lamps.frame(dt, lit);
     },
     hide(key) {
       const c = cars.get(key);
@@ -275,10 +305,11 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
       c.view?.setVisible(false); c.grid.hide(); c.tag.visible = false;
       if (c.seated) { takeover?.unstage(c.record); takeover?.unseat(c.record); c.seated = false; }
     },
-    hideAll() { for (const key of cars.keys()) this.hide(key); pack.dispose(); },
+    hideAll() { for (const key of cars.keys()) this.hide(key); pack.dispose(); lamps.hide(); shade?.dispose(); shade = null; },
     /** The drawn chassis of a rival's car, or null before it is loaded. */
     root: (key) => pack.root(key) ?? cars.get(key)?.view?.root ?? cars.get(key)?.grid.root ?? null,
     packInfo: () => pack.info(),
+    lampInfo: () => lamps.info(),
     info: () => [...cars].map(([key, c]) => ({ key, loaded: Boolean(c.view), gridBody: c.grid.visible, seated: c.seated, model: c.entry.model, tier: c.view?.tier?.() ?? 'full' })),
   };
 }
@@ -331,7 +362,7 @@ export function createStandingsHud() {
       if (text === last) return;
       last = text;
       el.innerHTML = rows.map((r) => `<div style="display:flex;gap:6px;align-items:center;${r.player ? 'color:#ffd23a' : ''}"><span style="width:16px;text-align:right">${r.place}</span>`
-        + `<span style="width:8px;height:8px;border-radius:2px;background:${r.colour}"></span><span style="flex:1">${r.name}${r.done ? ' ✓' : ''}</span>`
+        + `<span style="width:20px;height:14px;border-radius:3px;text-align:center;font:700 10px/14px system-ui,sans-serif;background:${r.colour};color:${inkOn(r.colour)}">${liveryOf(r.key)?.number ?? ''}</span><span style="flex:1">${r.name}${r.done ? ' ✓' : ''}</span>`
         + `<span style="opacity:.8">${r.out ? 'out' : r.gapS === null ? '' : '+' + r.gapS.toFixed(1)}</span></div>`).join('');
     },
     hide() {

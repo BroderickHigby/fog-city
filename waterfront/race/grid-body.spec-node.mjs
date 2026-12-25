@@ -44,6 +44,7 @@ test('grid paint and suspension belong to the rival, shared street geometry stay
 test('a delayed taxi gets a tag only with a body, then hands the same pose to its detailed view', async (t) => {
   const load = t.mock.method(GLTFLoader.prototype, 'loadAsync', async () => ({ scene: mesh() }));
   const scene = new T.Scene(), taxi = Promise.withResolvers();
+  const bodies = () => scene.children.filter(o => o.name !== 'race-lamps' && o.name !== 'parked:contact');
   const field = createFieldViews({ scene, rivalView: () => taxi.promise });
   const entry = { name: 'Moss', model: 'taxi-sedan', paint: '#1d2027' };
   const frame = () => field.frame(1 / 60, [{ key: 'race:moss', entry, pose }], { x: 0, z: 0 });
@@ -53,16 +54,17 @@ test('a delayed taxi gets a tag only with a body, then hands the same pose to it
   assert.equal(load.mock.callCount(), 0, 'the grid does not start a download');
   await vehicleFamilyFar('sedan');
   frame();
-  const far = scene.children.find(o => !o.isSprite);
+  const far = bodies().find(o => !o.isSprite);
   assert.ok(far.visible && tag.visible);
   assert.equal(field.info()[0].loaded, false);
   let released = false;
   far.children[0].material.addEventListener('dispose', () => { released = true; });
   const mid = await vehicleFamily('sedan');
   frame();
-  const proxy = scene.children.find(o => !o.isSprite);
+  const proxy = bodies().find(o => !o.isSprite);
   assert.ok(released);
-  assert.equal(scene.children.length, 2, 'only one car and one tag');
+  assert.equal(bodies().length, 2, 'only one car and one tag');
+  assert.equal(scene.children.filter(o => o.name === 'race-lamps').length, 1, 'one draw for the lamps of the whole field');
   assert.equal(proxy.children[0].geometry, mid.geometry);
   assert.equal(proxy.children[0].material.color.getHexString(), '1d2027');
   field.hideAll();

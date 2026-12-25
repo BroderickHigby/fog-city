@@ -51,6 +51,8 @@ import { createDriftCamera, stepDriftCamera } from '../drift-visuals/camera.mjs'
 export const FX = Object.freeze({
   /** The field's other cars: no smoke from a car past `smokeFar` m from the camera (each keeps at most TYRE_SMOKE.caps.other particles). */
   smokeFar: 160,
+  /** ... and fire out of the pipes of at most `count` of them at a time, no further than `far` m. */
+  otherFire: Object.freeze({ count: 2, far: 70 }),
   sparks: Object.freeze({ count: 220, life: .46, perHit: 44, speed: 9 }),
   lean: Object.freeze({ base: .044, perLevel: .015, rate: 5 }),
   lines: Object.freeze({ boost: 1 }),
@@ -118,6 +120,9 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   const bits = FULL ? createBits(scene) : null; // (small pieces off a hard hit)
   const flames = { player: createExhaustFire(0), dax: createExhaustFire(.53) };
   scene.add(flames.player.group, flames.dax.group);
+  // (the other rivals share a few: a car keeps the one it has until its fire is out)
+  const spare = FULL ? Array.from({ length: FX.otherFire.count }, (_, i) => ({ fire: createExhaustFire(.21 + i * .47), key: null })) : [];
+  for (const { fire } of spare) scene.add(fire.group);
   let ownBody = null, embers = 0;
   const lines = createSpeedLinesView(); // (moving streaks: speed-lines.mjs)
   const grit = scene?.isScene ? createRoadRushView(scene, ground) : null; // (the grit on the road at speed: road-rush.mjs)
@@ -236,6 +241,28 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     }
   }
 
+  /** The fire of the other rivals: the burst of a car near the camera takes a free one. */
+  function otherFires(others, dt) {
+    // (in view: a car behind the camera would hold a fire that nobody sees)
+    if (camera) camera.getWorldDirection(face);
+    const near = (o) => {
+      if (!o.boost || !camera) return Boolean(o.boost);
+      const x = o.pose.x - camera.position.x, z = o.pose.z - camera.position.z;
+      return Math.hypot(x, z) < FX.otherFire.far && x * face.x + z * face.z > -4;
+    };
+    for (const o of others) {
+      if (!near(o) || spare.some((f) => f.key === o.key)) continue;
+      const free = spare.find((f) => f.key === null);
+      if (free) free.key = o.key;
+    }
+    for (const f of spare) {
+      if (f.key === null) continue;
+      const o = others.find((it) => it.key === f.key);
+      fireFrom(f.fire, o?.pose ?? null, o && near(o) ? 1 : 0, dt);
+      if (!f.fire.group.visible) f.key = null;
+    }
+  }
+
   /** A car's tyres this frame: smoke while it drifts (or spins), spray on a wet road. */
   function tyres(key, pose, drifting, loose, wet, dt, level = 0, burn = 0) {
     if (!drifting && !loose && !(burn > 0) && wet < .2) { stopTyres(smokeSim, key); return; }
@@ -276,7 +303,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     maskCar(on) { smokeView.maskCar(on); },
     /** The player's drawn car (its body group): his own smoke is never drawn over it. */
     setCar(body) { ownBody = body; smokeView.setCar(body); },
-    smoke: smokeView.rest, ownSmoke: smokeView.own, marks, sparks, flames, cue,
+    smoke: smokeView.rest, ownSmoke: smokeView.own, marks, sparks, flames, spare, cue,
     /**
      * Per drawn frame. s: { racing (race states: the camera cue blends in), car (the rendered
      * player car), drift ({ phase, level, side }), boost (the player's burst is firing: 1, the
@@ -343,6 +370,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
       lit = s.boost > 1;
       fireFrom(flames.player, own, s.boost, dt, ownBody);
       fireFrom(flames.dax, s.dax, s.daxBoost, dt);
+      otherFires(s.others ?? [], dt);
       // The camera cue: blends with 0.5 s; the boost kick in over 0.25 s and out over 0.6 s.
       const toward = (v, target, inS, outS) => v + (target - v) * (1 - Math.exp(-dt * 3 / (target > v ? inS : outS)));
       const quickDrive = s.racing || s.driven;
