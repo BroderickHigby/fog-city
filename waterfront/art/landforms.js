@@ -138,9 +138,9 @@ function compileFeature(f, lift = 0) {
       const a = pts[i], b = pts[i + 1];
       const ex = b.x - a.x, ez = b.z - a.z, len2 = ex * ex + ez * ez || 1;
       const t = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / len2));
-      const px = a.x + ex * t - x, pz = a.z + ez * t - z;
-      const r = Math.sqrt(px * px + pz * pz);
-      const w = a.w + (b.w - a.w) * t;
+      const px = a.x + ex * t - x, pz = a.z + ez * t - z, w = a.w + (b.w - a.w) * t, away = px * px + pz * pz;
+      if (away > w * w * 1.000001) continue; // (the most common answer, without the root)
+      const r = Math.sqrt(away);
       if (r >= w) continue;
       const v = (a.h + (b.h - a.h) * t) * bell(r / w);
       if (v > best) best = v;
@@ -153,14 +153,15 @@ function compileShore(shore) {
   const pts = shore.line.map(([lat, lon]) => local(lat, lon));
   return (x, z) => {
     // signed distance to the polyline, positive on the east (land) side of north-to-south travel
-    let bestD = Infinity, sign = 1;
+    let bestD = Infinity, nearest = Infinity, sign = 1;
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
       const ex = b.x - a.x, ez = b.z - a.z, len2 = ex * ex + ez * ez || 1;
       const t = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.z) * ez) / len2));
-      const px = x - (a.x + ex * t), pz = z - (a.z + ez * t);
+      const px = x - (a.x + ex * t), pz = z - (a.z + ez * t), away = px * px + pz * pz;
+      if (away > nearest) continue;
       const d = Math.hypot(px, pz);
-      if (d < bestD) { bestD = d; sign = ex * pz - ez * px < 0 ? 1 : -1; }
+      if (d < bestD) { bestD = d; nearest = away * 1.000001; sign = ex * pz - ez * px < 0 ? 1 : -1; }
     }
     return Math.max(-30, Math.min(shore.cap, sign * bestD * shore.grade));
   };
@@ -247,23 +248,29 @@ const PALETTE = {
   bluff: hexToLinear('#8c846d'), town: hexToLinear('#77726c'), rock: hexToLinear('#8a847c'), shore: hexToLinear('#5c564d'),
 };
 
+// The colour in work: each step mixes the next one into it.
+const tint = new Float64Array(3);
+const lay = (c) => { tint[0] = c[0]; tint[1] = c[1]; tint[2] = c[2]; };
+const mixIn = (c, t) => { tint[0] += (c[0] - tint[0]) * t; tint[1] += (c[1] - tint[1]) * t; tint[2] += (c[2] - tint[2]) * t; };
+
+/** Writes the colour of the ground at one vertex into `tint`. */
 function albedoAt(mass, x, z, h, nx, ny, nz, flatShore) {
-  const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-  if (mass.rock) return mix3(PALETTE.rock, PALETTE.shore, smooth(8, 0, h));
+  if (mass.rock) { lay(PALETTE.rock); mixIn(PALETTE.shore, smooth(8, 0, h)); return; }
   const n = fbm2(x / 900, z / 900, 3, 77);
   if (mass.id === 'marin') {
     const exposure = nx * .32 + nz * .53;
     const patch = smooth(-.43, .42, n - exposure);
-    const meadow = mix3(PALETTE.meadow, PALETTE.brush, patch);
-    const slope = mix3(meadow, PALETTE.ravine, smooth(.2,.75,patch - exposure) * .55);
-    return mix3(slope, PALETTE.bluff, (1 - smooth(5,38,h)) * smooth(.03,.26,1-ny));
+    lay(PALETTE.meadow); mixIn(PALETTE.brush, patch);
+    mixIn(PALETTE.ravine, smooth(.2,.75,patch - exposure) * .55);
+    mixIn(PALETTE.bluff, (1 - smooth(5,38,h)) * smooth(.03,.26,1-ny));
+    return;
   }
   const north = Math.max(0, -nz) * (1 - ny) * 3; // north-facing slopes hold trees
-  let c = mix3(PALETTE.grass, PALETTE.scrub, smooth(-0.3, 0.5, n));
+  lay(PALETTE.grass); mixIn(PALETTE.scrub, smooth(-0.3, 0.5, n));
   const trees = mass.trees ?? 0;
-  c = mix3(c, PALETTE.forest, Math.min(1, smooth(0.1, 0.6, north + n * 0.4) + smooth(450, 750, h) * 0.6 + trees * smooth(-0.6, 0.2, n)));
-  if (flatShore) c = mix3(c, PALETTE.town, 0.85);
-  return mix3(c, PALETTE.shore, smooth(10, 0, h));
+  mixIn(PALETTE.forest, Math.min(1, smooth(0.1, 0.6, north + n * 0.4) + smooth(450, 750, h) * 0.6 + trees * smooth(-0.6, 0.2, n)));
+  if (flatShore) mixIn(PALETTE.town, 0.85);
+  mixIn(PALETTE.shore, smooth(10, 0, h));
 }
 
 function pushBox(out, box, mass) {
@@ -291,70 +298,73 @@ function pushBox(out, box, mass) {
   out.index.push(base, base + 2, base + 1, base, base + 3, base + 2);
 }
 
-// Drop the grid vertices (from `base` on) that no kept triangle uses: most of a grid is open water.
-function compact(out, base) {
-  const count = out.positions.length / 3 - base;
-  const remap = new Int32Array(count).fill(-1);
-  let next = 0;
-  for (let k = 0; k < out.index.length; k++) {
-    const v = out.index[k] - base;
-    if (v < 0) continue;
-    if (remap[v] < 0) remap[v] = next++;
-    out.index[k] = base + remap[v];
+/** One landmass on its grid. Most of a grid is open water: only the vertices that a triangle uses are made. */
+function buildMass(mass) {
+  const field = makeHeightField(mass);
+  const shoreFn = mass.shore ? compileShore(mass.shore) : null;
+  const nx = Math.max(2, Math.round((field.maxX - field.minX) / mass.res) + 1);
+  const nz = Math.max(2, Math.round((field.maxZ - field.minZ) / mass.res) + 1);
+  const dx = (field.maxX - field.minX) / (nx - 1), dz = (field.maxZ - field.minZ) / (nz - 1);
+  const H = new Float32Array(nx * nz);
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) H[j * nx + i] = field.height(field.minX + i * dx, field.minZ + j * dz);
+  const at = (i, j) => H[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
+  // The triangles, and the vertices in the order in which the triangles ask for them.
+  const index = new Uint32Array((nx - 1) * (nz - 1) * 6), number = new Int32Array(nx * nz).fill(-1), used = new Int32Array(nx * nz);
+  let corners = 0, count = 0;
+  const vertex = (k) => { if (number[k] < 0) { number[k] = count; used[count++] = k; } return number[k]; };
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+    if (Math.max(H[a], H[b], H[c], H[d]) < -1.5) continue; // fully under water
+    const p = vertex(a), q = vertex(c), r = vertex(b), s = vertex(d);
+    index[corners++] = p; index[corners++] = q; index[corners++] = r;
+    index[corners++] = r; index[corners++] = q; index[corners++] = s;
   }
-  const keep = (arr, size = 3) => {
-    const src = arr.slice(base * size), dst = new Array(next * size);
-    for (let v = 0; v < count; v++) if (remap[v] >= 0) for (let c = 0; c < size; c++) dst[remap[v] * size + c] = src[v * size + c];
-    arr.length = base * size;
-    for (const x of dst) arr.push(x);
-  };
-  keep(out.positions); keep(out.normals); keep(out.albedo); keep(out.shade, 1);
+  const positions = new Float32Array(count * 3), normals = new Float32Array(count * 3), albedo = new Float32Array(count * 3), shade = new Float32Array(count);
+  // Average over a wider patch when distant surveyed gullies are smaller than a screen pixel.
+  const span = mass.normalSpan ?? 1;
+  for (let v = 0; v < count; v++) {
+    const i = used[v] % nx, j = (used[v] - i) / nx, o = v * 3;
+    const x = field.minX + i * dx, z = field.minZ + j * dz, h = at(i, j);
+    const gx = (at(i + span, j) - at(i - span, j)) / (2 * dx * span);
+    const gz = (at(i, j + span) - at(i, j - span)) / (2 * dz * span);
+    const len = Math.hypot(gx, 1, gz), east = -gx / len, up = 1 / len, south = -gz / len;
+    const coast = shoreFn && h < 60 ? shoreFn(x, z) : 0;
+    albedoAt(mass, x, z, h, east, up, south, coast > 2 && h - coast < 12);
+    positions[o] = x; positions[o + 1] = h; positions[o + 2] = z;
+    normals[o] = east; normals[o + 1] = up; normals[o + 2] = south;
+    albedo.set(tint, o);
+    // Ravines sit in their own shade and ridges catch the sky: the hills get their folds back.
+    const hollow = ((at(i + 2, j) + at(i - 2, j) + at(i, j + 2) + at(i, j - 2)) / 4 - h) / (dx + dz);
+    shade[v] = Math.min(1.12, Math.max(.6, 1 - hollow * 1.5));
+  }
+  return { positions, normals, albedo, shade, index: index.subarray(0, corners) };
 }
 
 /** All landmasses merged into one indexed geometry: position, normal, aAlbedo. */
 export function buildLandGeometry(masses = LANDMASSES) {
-  const out = { positions: [], normals: [], albedo: [], shade: [], index: [] };
+  const parts = [];
   for (const mass of masses) {
-    if (mass.island) { mass.island.push(out); continue; }
-    const field = makeHeightField(mass);
-    const shoreFn = mass.shore ? compileShore(mass.shore) : null;
-    const nx = Math.max(2, Math.round((field.maxX - field.minX) / mass.res) + 1);
-    const nz = Math.max(2, Math.round((field.maxZ - field.minZ) / mass.res) + 1);
-    const dx = (field.maxX - field.minX) / (nx - 1), dz = (field.maxZ - field.minZ) / (nz - 1);
-    const H = new Float32Array(nx * nz);
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) H[j * nx + i] = field.height(field.minX + i * dx, field.minZ + j * dz);
-    const at = (i, j) => H[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
-    const base = out.positions.length / 3;
-    // Average over a wider patch when distant surveyed gullies are smaller than a screen pixel.
-    const span = mass.normalSpan ?? 1;
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const x = field.minX + i * dx, z = field.minZ + j * dz, h = at(i, j);
-      const gx = (at(i + span, j) - at(i - span, j)) / (2 * dx * span);
-      const gz = (at(i, j + span) - at(i, j - span)) / (2 * dz * span);
-      const len = Math.hypot(gx, 1, gz);
-      const n = [-gx / len, 1 / len, -gz / len];
-      const flatShore = shoreFn ? h < 60 && shoreFn(x, z) > 2 && h - shoreFn(x, z) < 12 : false;
-      out.positions.push(x, h, z);
-      out.normals.push(...n);
-      out.albedo.push(...albedoAt(mass, x, z, h, n[0], n[1], n[2], flatShore));
-      // Ravines sit in their own shade and ridges catch the sky: the hills get their folds back.
-      const hollow = ((at(i + 2, j) + at(i - 2, j) + at(i, j + 2) + at(i, j - 2)) / 4 - h) / (dx + dz);
-      out.shade.push(Math.min(1.12, Math.max(.6, 1 - hollow * 1.5)));
-    }
-    for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
-      const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
-      if (Math.max(H[a], H[b], H[c], H[d]) < -1.5) continue; // fully under water
-      out.index.push(base + a, base + c, base + b, base + b, base + c, base + d);
-    }
-    compact(out, base);
-    for (const box of mass.boxes ?? []) pushBox(out, box, mass);
+    const own = { positions: [], normals: [], albedo: [], shade: [], index: [] };
+    if (mass.island) { mass.island.push(own); parts.push(own); continue; }
+    parts.push(buildMass(mass));
+    for (const box of mass.boxes ?? []) pushBox(own, box, mass);
+    if (own.shade.length) parts.push(own);
   }
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(out.positions, 3));
-  g.setAttribute('normal', new T.Float32BufferAttribute(out.normals, 3));
-  g.setAttribute('aAlbedo', new T.Float32BufferAttribute(out.albedo, 3));
-  g.setAttribute('aShade', new T.Float32BufferAttribute(out.shade, 1));
-  g.setIndex(out.positions.length / 3 > 65535 ? new T.Uint32BufferAttribute(out.index, 1) : new T.Uint16BufferAttribute(out.index, 1));
+  const merge = (name) => {
+    const all = new Float32Array(parts.reduce((n, part) => n + part[name].length, 0));
+    let to = 0;
+    for (const part of parts) { all.set(part[name], to); to += part[name].length; }
+    return all;
+  };
+  const g = new T.BufferGeometry(), shade = merge('shade');
+  g.setAttribute('position', new T.BufferAttribute(merge('positions'), 3));
+  g.setAttribute('normal', new T.BufferAttribute(merge('normals'), 3));
+  g.setAttribute('aAlbedo', new T.BufferAttribute(merge('albedo'), 3));
+  g.setAttribute('aShade', new T.BufferAttribute(shade, 1));
+  const index = new (shade.length > 65535 ? Uint32Array : Uint16Array)(parts.reduce((n, part) => n + part.index.length, 0));
+  let first = 0, to = 0;
+  for (const part of parts) { for (let k = 0; k < part.index.length; k++) index[to++] = first + part.index[k]; first += part.shade.length; }
+  g.setIndex(new T.BufferAttribute(index, 1));
   return g;
 }
 
