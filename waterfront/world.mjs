@@ -169,9 +169,11 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
     const index = neighborhoodTiles.indexOf(parkTile);
     neighborhoodTiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
   }
-  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile).map(gradeBenchTile).map(tile => levelTile(tile))));
+  // (streets level; the tiles with a place that lays its own ground below come after it)
+  const LATER = new Set(['t0_2', 't-1_2', 't-2_2']);
+  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile).map(gradeBenchTile))).map(tile => LATER.has(tile.tileId) ? tile : levelTile(tile));
   yield;
-  const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings)).map(tile=>removeTreeTowers(tile,replacedPortBuildings));
+  const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider).map(tile => LATER.has(tile.tileId) ? levelTile(tile) : tile), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings)).map(tile=>removeTreeTowers(tile,replacedPortBuildings));
   yield;
   const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{

@@ -374,6 +374,7 @@ function rectTouchesRing(x0, z0, x1, z1, ring) {
  * stay flat on the promenade right up to the railing. Call once, right after buildWorld, before
  * any curbs, props or harbor are built from the ground. Returns {model, changed, maxRaise, maxDrop}.
  */
+const SURVEY_M = 10; // the cells of the surveyed ground
 export function gradeHarborWorld(world, roads, options = {}) {
   const original = (x, z) => meshGroundHeight(world, x, z);
   const model = options.model ?? buildGradeModel({ roads, ground: original, ...options });
@@ -391,6 +392,22 @@ export function gradeHarborWorld(world, roads, options = {}) {
   };
   const edits = [];
   const seen = new Map();
+  // The decks are laid on the survey's 10 m cells. A tile with a finer lattice (road-level/) takes its height
+  // from the corners of the 10 m cell around the sample, so its road plane is the same plane.
+  const corners = new Map();
+  const corner = (x, z) => {
+    const key = x + ',' + z;
+    if (!corners.has(key)) corners.set(key, decide(x, z, SURVEY_M));
+    return corners.get(key);
+  };
+  const decideFine = (x, z) => {
+    if (onStreet(x, z)) return null;
+    const x0 = Math.floor(x / SURVEY_M) * SURVEY_M, z0 = Math.floor(z / SURVEY_M) * SURVEY_M, u = (x - x0) / SURVEY_M, v = (z - z0) / SURVEY_M;
+    const near = u + v <= 1, p = near ? u : 1 - u, q = near ? v : 1 - v, a = near ? 0 : SURVEY_M, b = SURVEY_M - a;
+    const on = [[x0 + a, z0 + a, 1 - p - q], [x0 + b, z0 + a, p], [x0 + a, z0 + b, q]].filter(c => c[2] > 1e-9);
+    if (on.every(c => corner(c[0], c[1]) === null)) return null;
+    return Math.max(original(x, z), on.reduce((y, c) => y + c[2] * (corner(c[0], c[1]) ?? original(c[0], c[1])), 0));
+  };
   const boxes = [...model.sites.map((s) => s.bbox), ...model.lots.map((l) => l.bbox)];
   // Decide every sample first (on the ungraded ground), then write: neighbouring tiles repeat
   // their border samples, and both copies must get the same value.
@@ -398,14 +415,14 @@ export function gradeHarborWorld(world, roads, options = {}) {
   for (const tile of world.tiles) {
     const g = tile.ground;
     if (!g) continue;
-    const c = g.cellSizeM, gx1 = g.x0 + (g.nx - 1) * c, gz1 = g.z0 + (g.nz - 1) * c;
+    const step = g.cellSizeM, c = Math.max(step, SURVEY_M), gx1 = g.x0 + (g.nx - 1) * step, gz1 = g.z0 + (g.nz - 1) * step;
     for (const b of boxes) {
       if (b[2] + c < g.x0 || b[0] - c > gx1 || b[3] + c < g.z0 || b[1] - c > gz1) continue;
-      const ix0 = Math.max(0, Math.floor((b[0] - c - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((b[2] + c - g.x0) / c));
-      const iz0 = Math.max(0, Math.floor((b[1] - c - g.z0) / c)), iz1 = Math.min(g.nz - 1, Math.ceil((b[3] + c - g.z0) / c));
+      const ix0 = Math.max(0, Math.floor((b[0] - c - g.x0) / step)), ix1 = Math.min(g.nx - 1, Math.ceil((b[2] + c - g.x0) / step));
+      const iz0 = Math.max(0, Math.floor((b[1] - c - g.z0) / step)), iz1 = Math.min(g.nz - 1, Math.ceil((b[3] + c - g.z0) / step));
       for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-        const x = g.x0 + ix * c, z = g.z0 + iz * c, key = x + ',' + z;
-        if (!seen.has(key)) seen.set(key, decide(x, z, c));
+        const x = g.x0 + ix * step, z = g.z0 + iz * step, key = x + ',' + z;
+        if (!seen.has(key)) seen.set(key, step < SURVEY_M ? decideFine(x, z) : decide(x, z, step));
         const value = seen.get(key);
         if (value !== null) writes.push([g, iz * g.nx + ix, value]);
       }

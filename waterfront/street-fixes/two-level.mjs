@@ -37,7 +37,7 @@ const ROWS = [
   { id: 'c6943102', name: "Holladay Ave", lanes: 1, was: 7.8, widthM: 4.4, points: [[-1014.1,5441.51],[-1010.21,5435.47],[-1000.47,5367.26],[-994.64,5324.34],[-994.53,5316.51]] },
   { id: 'c6943202', name: "Holladay Ave", lanes: 1, was: 7.8, widthM: 4.4, points: [[-1004.18,5342.48],[-1016.55,5434.86],[-1014.1,5441.51]] },
   { id: 'c3276099', name: "Delancey St", lanes: 1, was: 7.8, widthM: 4.8, points: [[223.22,1190.42],[224.88,1179],[252.63,1143.61],[305.61,1090.74]] },
-  { id: 'c3277000', name: "Bryant St", lanes: 4, was: 18, widthM: 12.4, points: [[357.88,1029.59],[344.98,1034.62],[240.78,1139.66],[211.28,1180.93],[185.59,1210.49],[139.27,1253.63]] },
+  { id: 'c3277000', name: "Bryant St", lanes: 4, lanesTo: 3, was: 18, widthM: 10, points: [[357.88,1029.59],[344.98,1034.62],[240.78,1139.66],[211.28,1180.93],[185.59,1210.49],[139.27,1253.63]] },
 ];
 export const TWO_LEVEL_FIXES = Object.freeze(ROWS.map(({ points, name, ...f }) => Object.freeze({ ...f, before: points, after: points })));
 /** Their corners, whose paint, signals and posts follow (street-widths-make.mjs). */

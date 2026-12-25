@@ -7,25 +7,40 @@ import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { findUneven, onGround } from '../city-surfaces/road-level.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { useStations } from './index.mjs';
-import { solveStreets } from './solve.mjs';
+import { ungradeCourse } from '../city-surfaces/course-grade.mjs';
+import { GAPS, keeps } from './keeps.mjs';
+import { CREST_KEPT, GROUND, solveStreets } from './solve.mjs';
 import { indexStations, levelHeights } from './surface.mjs';
 import { packStreets, unpackStreets } from './pack.mjs';
 
 const file = new URL('./stations.mjs', import.meta.url);
 const save = text => fs.writeFileSync(file, '// Written by bake.mjs, read by pack.mjs.\nexport const STATIONS = `' + text + '`;\n');
 useStations('');
-const { world, roads } = await loadRaceCity(), old = (x, z) => meshGroundHeight(world, x, z);
-const solved = solveStreets(roads.edges.filter(onGround), old), first = findUneven(roads, old), own = new Set(first.streets.map(f => f.id));
-for (const [id, { moved }] of solved) if (moved > .05) own.add(id.split('/')[0]); // (beside a street that was: solve.mjs settle)
+const { world, roads } = await loadRaceCity(), driven = (await loadRaceCity()).world;
+// (a tile with level streets has no race course grade of its own any more: course-grade.mjs)
+for (const grade of [world.californiaCrest, world.hydeCrest, ...[...world.courseGrades].reverse(), world.courseGrade]) ungradeCourse(grade);
+const old = (x, z) => meshGroundHeight(world, x, z);
+const solved = solveStreets(roads.edges.filter(onGround), old, keeps(world, roads), (x, z) => meshGroundHeight(driven, x, z)), first = findUneven(roads, old), own = new Set(first.streets.map(f => f.id));
+for (const [id, { moved, kept }] of solved) if (moved > .05 || kept.some(k => k >= CREST_KEPT)) own.add(id.split('/')[0]); // (beside a street that was: solve.mjs settle)
 
 let text = '', left = first;
 for (let round = 0; round < 3; round++) {
   // A street that keeps its ground is written only where a level one is near it.
   const near = new Set(), key = (x, z) => Math.round(x / 40) + ',' + Math.round(z / 40);
   for (const id of solved.keys()) if (own.has(id.split('/')[0])) for (const [x, z] of solved.get(id).points) for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) near.add(key(x + 40 * i, z + 40 * k));
-  const streets = [];
-  for (const [id, { half, points }] of solved) {
-    if (own.has(id.split('/')[0])) { streets.push({ half, own: true, points }); continue; }
+  const streets = GAPS.map(({ half, own, points }) => ({ half, own, points: points.map(p => [...p, 0, 0]) }));
+  for (const [id, { half, points, kept, mid }] of solved) {
+    if (own.has(id.split('/')[0])) {
+      // (in runs: where the ground is kept, where a crest is, and the rest)
+      const kind = i => kept[i] === GROUND && kept[i - 1] === GROUND ? 0 : mid[i - 1] ? 2 : 1;
+      for (let a = 0, i = 1; i < points.length; i++) {
+        if (i + 1 < points.length && kind(i) === kind(i + 1)) continue;
+        const run = points.slice(a, i + 1), k = kind(i);
+        streets.push({ half, own: k > 0, sharp: k === 2, points: k === 0 ? run.map(p => [p[0], p[1], 0, 0]) : k === 2 ? run.flatMap((p, j) => j ? [mid[a + j - 1], p] : [p]) : run });
+        a = i;
+      }
+      continue;
+    }
     let run = [];
     for (const p of [...points, null]) if (p && near.has(key(p[0], p[1]))) run.push([p[0], p[1], 0, 0]);
       else { if (run.length > 1) streets.push({ half, own: false, points: run }); run = []; }

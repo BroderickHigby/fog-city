@@ -6,7 +6,8 @@ import { heightOnField } from '../../src/sim/world.ts';
 import { regradeGround, regradePavement } from '../marine-drive/render.js';
 import { addGoldenEye, restaurantStart, restaurantEnd } from './golden-eye.js';
 import { Builder } from '../south-waterfront/models.js';
-import { streetXZ, podiums, podiumTile, somaSource, thirdSurface, folsomSurface, stairs, stairSurface, loadingSurface } from './grade.mjs';
+import { levelSource } from '../road-level/index.mjs';
+import { zones, streetXZ, podiums, podiumTile, somaSource, thirdSurface, folsomSurface, stairs, stairSurface, loadingSurface } from './grade.mjs';
 
 const wall=[.47,.445,.39], trim=[.54,.55,.51], recess=[.083,.098,.095];
 const teal=[.11,.24,.225], rail=[.17,.22,.214], steel=[.205,.214,.213];
@@ -75,9 +76,10 @@ function addFrontage(builder,site) {
 
 export function correctSomaTile(id,root,fields) {
   const ground=fields.get(id)?.ground, survey=somaSource(ground);
-  if(!survey)return;
+  if(!survey&&!(levelSource(ground)&&zones.has(id)))return;
   root.updateMatrixWorld(true);
-  root.traverse(mesh=>{
+  // (with level streets the whole tile is laid in one step: prepareTelegraphMesh)
+  if(!levelSource(ground))root.traverse(mesh=>{
     if(!mesh.isMesh)return;
     const name=mesh.material?.name;
     if(name==='ground')regradeGround(mesh,survey.original,ground,survey.changed);

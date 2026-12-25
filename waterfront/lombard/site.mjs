@@ -328,7 +328,7 @@ export function kerbLines() {
   const s0 = CENTRE.find((p) => p.u >= HYDE_KERB_U + 0.4).s, s1 = [...CENTRE].reverse().find((p) => p.u <= LEAVENWORTH_KERB_U - 0.4).s;
   const thin = (line) => line.filter((p, i) => i === 0 || i === line.length - 1 || Math.abs(CENTRE.find((c) => c.s >= p.s - 1e-6)?.k ?? 0) > 0 || i % 2 === 0);
   for (const side of [1, -1]) {
-    const line = thin(edgeLine(side, 0.12, s0, s1));
+    const line = thin(edgeLine(side, 0.04, s0, s1));
     if (side > 0) {
       const a = line.filter((p) => p.u <= MONTCLAIR.road[0]), b = line.filter((p) => p.u >= MONTCLAIR.road[1]);
       // the mouth's two sides run from the roadway edge to the house line
@@ -349,7 +349,7 @@ export function addLombardWalls(world) {
   if (!walls?.segments || !walls.cells || walls.lombard) return world;
   const CELL = 50, key = (cx, cz) => (cx + 1048576) * 2097152 + (cz + 1048576);
   // a post is a small cross, a hand wider than it is drawn (a bumper is tested at points): solid from every side, with room to walk past
-  const post = ([u, v]) => { const r = BOLLARD_R + 0.14; return [[fromUV(u - r, v), fromUV(u + r, v)], [fromUV(u, v - r), fromUV(u, v + r)]]; };
+  const post = ([u, v]) => { const r = BOLLARD_R + 0.18; return [[fromUV(u - r, v), fromUV(u + r, v)], [fromUV(u, v - r), fromUV(u, v + r)]]; };
   const lines = [...kerbLines(), ...BOLLARDS.flatMap(post), ...[...END_WALLS, ...STAIR_WALLS].map((w) => w.map((p) => fromUV(...p)))];
   for (const line of lines) {
     const free = line.length === 2 && Math.hypot(line[1][0] - line[0][0], line[1][1] - line[0][1]) < 0.5 ? 0.02 : 0.4; // (a post ends where it is drawn)

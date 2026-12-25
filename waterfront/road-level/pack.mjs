@@ -1,5 +1,5 @@
 // stations.mjs: the streets of surface.mjs as one string of small numbers (bake.mjs writes it).
-// Per street: half width (cm), 1 if it is laid level (0: it only keeps its ground), how many stations,
+// Per street: half width (cm), 1 if it is laid level (0: it only keeps its ground; 2: level, with the sharp crest of a jump), how many stations,
 // then per station x and z (dm), height (cm) and fall across (1/1000). Each of these four is written as
 // its difference from what the two stations before it lead to expect, zigzag, 5 bits a digit, digit
 // columns together, which is what makes the file small once it is zipped.
@@ -7,8 +7,8 @@ const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_
 
 export function packStreets(streets) {
   const heads = [], columns = [[], [], [], []];
-  for (const { half, own, points } of streets) {
-    heads.push(Math.round(half * 100), own ? 1 : 0, points.length);
+  for (const { half, own, sharp, points } of streets) {
+    heads.push(Math.round(half * 100), own ? sharp ? 2 : 1 : 0, points.length);
     for (let k = 0; k < 4; k++) {
       let a = 0, b = 0;
       points.forEach((p, i) => {
@@ -43,12 +43,12 @@ export function unpackStreets(text) {
   for (;;) {
     const half = head() / 100;
     if (!half) break;
-    const own = head() === 1, n = head(), points = Array.from({ length: n }, () => [0, 0, 0, 0]);
+    const kind = head(), n = head(), points = Array.from({ length: n }, () => [0, 0, 0, 0]);
     for (let k = 0; k < 4; k++) {
       let a = 0, b = 0;
       for (let i = 0; i < n; i++) { const v = columns[k]() + (i > 1 ? 2 * b - a : b); points[i][k] = v / [10, 10, 100, 1000][k]; a = b; b = v; }
     }
-    streets.push({ half, own, points });
+    streets.push({ half, own: kind > 0, sharp: kind === 2, points });
   }
   return streets;
 }
