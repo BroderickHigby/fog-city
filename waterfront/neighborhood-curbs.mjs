@@ -38,7 +38,7 @@
 // return the mesh: a falsy return leaves that chunk without contact.
 import {makePath} from '../src/sim/roads.ts';
 import {groundWater,blocksBand,pointInPolygon,cellKey} from '../src/sim/world.ts';
-import {CURB_STEP,CURB_WIDTH,MARINA_WALK_WIDTH,CURB_BASE_LIFT,curbGround,curbSample,curbSegment,curbGeometry,stoneTopIn,binHeight,curbCellKey,insertCurbCell} from './curbs.mjs';
+import {CURB_STEP,CURB_WIDTH,MARINA_WALK_WIDTH,CURB_BASE_LIFT,curbGround,curbSample,curbSegment,curbGeometry,withEndRamps,stoneTopIn,binHeight,curbCellKey,insertCurbCell} from './curbs.mjs';
 import {harborCurbCut} from './harbor-grade/cuts.mjs';
 
 export const CHUNK_M=64;
@@ -558,20 +558,20 @@ export function createNeighborhoodCurbs(roads,world,options={}){
           if(plannedChunks.size>=24)plannedChunks.delete(plannedChunks.keys().next().value);
           plannedChunks.set(id,chunk);
         }
-        read(chunk.segments);
+        read(chunk);
       }
     }
   }
   function plannedContact(x,z) {
     if (ready(x,z)) return contact(x,z);
     let height=0;
-    plannedAround(x,z,segments=>{height=Math.max(height,binHeight(segments,x,z));});
+    plannedAround(x,z,chunk=>{height=Math.max(height,binHeight(chunk.segments,x,z));});
     return height;
   }
-  /** The top of the sidewalk at a place whose chunk need not be live, or null: where a street tree or a sign stands. */
+  /** The top of the drawn sidewalk (its end ramps too) at a place whose chunk need not be live, or null: where a street tree or a sign stands. */
   function plannedStoneTop(x,z) {
     let top=null;
-    plannedAround(x,z,segments=>{const y=stoneTopIn(segments,x,z);if(y!==null&&(top===null||y>top))top=y;});
+    plannedAround(x,z,chunk=>{const y=stoneTopIn(chunk.drawn??=withEndRamps(chunk.segments),x,z);if(y!==null&&(top===null||y>top))top=y;});
     return top;
   }
   return {

@@ -48,7 +48,7 @@ import {
   DT,
 } from './journey.mjs';
 import { clipStripes } from './embarcadero/markings.js';
-import { CURB_BASE_LIFT } from './curbs.mjs';
+import { CURB_BASE_LIFT, withEndRamps } from './curbs.mjs';
 import { boardingPose, parkedCarState, stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { createCab, addReflection, REFLECTION_HDR_URL, SPORTS_RIDES } from './vehicle.js';
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
@@ -93,7 +93,7 @@ import { restaurantFloor, restaurantFootWorld } from './soma-streets/restaurant-
 import { createFootPavement } from './foot-pavement.js';
 import { addStreetFixes } from './street-fixes/index.js';
 import { createForecourt } from './street-fixes/forecourt.mjs';
-import { createPavingHeight } from './street-fixes/paving-height.mjs';
+import { createJunctionTop, createPavingHeight } from './street-fixes/paving-height.mjs';
 import { addStreetRepairs } from './street-repairs/index.js';
 import { tireFeedback } from './tire-feedback.mjs';
 import { createTireTrails } from './tire-trails.js';
@@ -620,6 +620,7 @@ async function start() {
   const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });
   const chinaBasin = createChinaBasin(scene, ground, sky.waterY);
   const curbTop = stoneTop(routeCurbs.segments);
+  const drawnCurbTop = stoneTop(withEndRamps(routeCurbs.segments)); // (its end ramps too)
   const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);
   const pavement = createCurbView(
     scene,
@@ -711,9 +712,11 @@ async function start() {
   let rendered = drivingPose(car, car, suspension, suspension, 1, vehicleSurface);
   const trails = createTireTrails(scene, ground, curbs);
   let tireSound = 0;
-  const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, (x, z) => curbTop(x, z) ?? forecourt.height(x, z) ?? curbs.stream.plannedStoneTop(x, z)));
+  // What the objects of the survey stand on: the drawn sidewalk or junction, else the ground.
+  const standing = createPavingHeight(terrainGround, [drawnCurbTop, forecourt.height, curbs.stream.plannedStoneTop, createJunctionTop(markings.junctions, terrainGround)]);
+  const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, knocks, standing));
   const cityLamps = params.get('cityLamps') === '0' ? null : createCityLamps(scene, { roads, world, ground, fixtures: street.lampFixtures,
-    surface: (x, z) => curbTop(x, z) ?? forecourt.height(x, z) ?? curbs.stream.plannedStoneTop(x, z), model: street.mastParts(), low, shadows: !low });
+    surface: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), model: street.mastParts(), low, shadows: !low });
   street.setCityLamps(cityLamps);
   parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));
   parked.cars.push(...steinerParkedCars(world)); // alamo-square: parked cars on Steiner at Postcard Row
@@ -792,7 +795,6 @@ async function start() {
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   markLoad('streets');
   introMenu.status('Loading the starting block…');
-  const standing = createPavingHeight(terrainGround, [curbTop, forecourt.height, curbs.stream.plannedStoneTop]);
   // (street-life plants 900 m around at once, again every 150 m: only the sidewalks that are there already count)
   const standingNow = (x, z) => curbTop(x, z) ?? forecourt.height(x, z) ?? curbs.stream.stoneTop(x, z) ?? terrainGround(x, z);
   const cityLoad = createCity(scene, startupFocus, terrainGround, {

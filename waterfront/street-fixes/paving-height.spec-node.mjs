@@ -3,14 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { prepareWorld, prepareStreetDetail } from '../world.mjs';
-import { makeCurbs, stoneTopIn } from '../curbs.mjs';
+import { CURB_HEIGHT, makeCurbs, stoneTopIn, withEndRamps } from '../curbs.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
-import { createPavingHeight } from './paving-height.mjs';
+import { createJunctionTop, createPavingHeight } from './paving-height.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url)), file = (n) => JSON.parse(read(n + '.json'));
 const { route, world, roads } = prepareWorld(read('world.colliders.bin'), file('roads'), file('boundary'));
-const { markings, signs } = prepareStreetDetail({ markings: file('street-markings'), furniture: file('street-furniture'), signs: file('street-signs') });
+const { markings, furniture, signs } = prepareStreetDetail({ markings: file('street-markings'), furniture: file('street-furniture'), signs: file('street-signs') });
 const curbs = makeCurbs(route, roads, world), hood = createNeighborhoodCurbs(roads, world, { route, markings });
 const ground = (x, z) => meshGroundHeight(world, x, z);
 const routeTop = (x, z) => stoneTopIn(curbs.segments.filter((s) => Math.hypot(s.a.x - x, s.a.z - z) < 12), x, z);
@@ -38,10 +38,27 @@ test('a chunk asked for ahead goes live as the same stone, made once', () => {
   assert.deepEqual(stream.liveChunks().map(key).sort(), plain.liveChunks().map(key).sort());
 });
 
-test('the first paved surface that answers stands, and each place is worked out once', () => {
+test('the highest paved surface stands, and each place is worked out once', () => {
   let asked = 0;
-  const h = createPavingHeight(() => 1, [() => { asked++; return null; }, (x) => (x > 0 ? 2 : null), () => 3]);
-  assert.deepEqual([h(1, 0), h(-1, 0), h(1, 0)], [2, 3, 2]);
+  const h = createPavingHeight(() => 1, [() => { asked++; return null; }, (x) => (x > 0 ? 4 : null), () => 3]);
+  assert.deepEqual([h(1, 0), h(-1, 0), h(1, 0)], [4, 3, 4]);
   assert.equal(asked, 2);
   assert.equal(createPavingHeight(() => 1, [() => undefined])(0, 0), 1);
+});
+
+test('a signal inside a junction stands on its asphalt, and the end of a sidewalk slopes down to the street', () => {
+  const top = createJunctionTop(markings.junctions, ground);
+  let inside = 0;
+  for (const s of furniture.signals.slice(0, 600)) {
+    const y = top(s.x, s.z);
+    if (y === null) continue;
+    inside++;
+    assert(y - ground(s.x, s.z) > 0.05 && y - ground(s.x, s.z) < 0.6, `${s.id}: ${(y - ground(s.x, s.z)).toFixed(2)} m`);
+  }
+  assert(inside > 50, `${inside} signals stand on junction asphalt`);
+  assert.equal(top(0, -3000), null);
+  const flat = { a: { x: 0, z: 0, nx: 0, nz: 1, y: 0, outerY: 0 }, b: { x: 5, z: 0, nx: 0, nz: 1, y: 0, outerY: 0 }, dx: 5, dz: 0, len: 5, width: 2 };
+  const drawn = withEndRamps([flat]), at = (x) => stoneTopIn(drawn, x, 1);
+  assert.equal(at(2), CURB_HEIGHT);
+  assert(at(-0.45) < CURB_HEIGHT && at(-0.45) > at(-0.8) && at(5.45) < CURB_HEIGHT);
 });
