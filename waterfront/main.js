@@ -242,6 +242,8 @@ import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/
 import { createEmbarcaderoMetro } from './metro/index.js';
 import { createStreetcars } from './streetcar/index.js';
 import { addStreetRow2 } from './street-row-2/index.js';
+import { addTrackBed } from './embarcadero/track-bed.js';
+import { MEDIAN_PALMS } from './embarcadero/median-palms.mjs';
 import { createCablecars, PLAYER_SPOT } from './cable-car/index.js';
 import { createCableAudio } from './cable-car/audio.js';
 import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';
@@ -273,8 +275,8 @@ const wetResponse = -Math.expm1(-DT / 1.2);
 const openTop = params.get('cab') !== 'sedan';
 // The car the player drives and fares ride in: the taxi or the sports car chosen in the garage (player-car.mjs).
 const ownCar = playerCar(params), ownRide = Object.hasOwn(SPORTS_RIDES, ownCar) ? ownCar : null;
-// (first-race polish, owner 2026-12-03: "make the race start in the daytime": the game opens in clear
-// daylight whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
+// (first-race polish, owner 2026-12-03: "make the race start in the daytime": the game opens in golden
+// hour, presets.js OPENING_WEATHER, whatever the hour in San Francisco; ?weather=auto follows the city's clock as before)
 const startingWeather = startingWeatherFor(params);
 const introMenu = bindStartMenu({ cityStarts, params, sights: WATERFRONT_VIEWS });
 // (crash-report.mjs: a run the browser killed is reported once, then this run keeps its own record)
@@ -672,6 +674,8 @@ async function start() {
     quality: low ? 'low' : 'high',
   });
   addStreetRow2(scene, { streetcars, ground, low });
+  // Their tracks go on north to Pier 35 (?trackBed=0 leaves them away).
+  addTrackBed(scene, { streetcars, roads, ground, raised: (x, z) => curbTop(x, z) != null, palms: MEDIAN_PALMS, low });
   // The Powell–Hyde cable car line (waterfront/cable-car): Hyde & Beach to Powell & Market.
   const cablecars = createCablecars(scene, { roads, ground, site: turnaroundSite, quality: low ? 'low' : 'high',
     start: params.has('perf') ? params.get('cableAt') : null });
