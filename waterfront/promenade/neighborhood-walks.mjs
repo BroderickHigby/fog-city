@@ -202,7 +202,23 @@ function turnAround(w) {
   w.wait = 0.9 + 0.27 * (w.person.id % 5);
 }
 
-export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures } = {}) {
+/** Does this curb face the other half of its street? (the curbs' own line can run against the edge's points) */
+function facesOtherHalf(seg, edge) {
+  let best = Infinity, left = 0;
+  for (let i = 1; i < edge.points.length; i++) {
+    const [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i], l = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / l, tz = (bz - az) / l;
+    const x = seg.a.x - ax, z = seg.a.z - az, t = Math.max(0, Math.min(l, x * tx + z * tz)), d = Math.hypot(x - tx * t, z - tz * t);
+    if (d < best) { best = d; left = x * tz - z * tx; }
+  }
+  return left > 0;
+}
+/** A chunk without the curbs of middle strips: nobody strolls in the plants between the halves of a street. `halves`: edges by id (halvesOf). */
+export const sidewalksOnly = (chunk, halves) => !halves?.size ? chunk
+  : { ...chunk, segments: chunk.segments.filter(s => !halves.has(s.edge) || !facesOtherHalf(s, halves.get(s.edge))) };
+/** The halves of divided streets by id, from the ids of innerSides (sidewalk-gardens/plan.mjs). */
+export const halvesOf = (roads, ids) => new Map(roads.edges.filter(e => ids.has(e.id)).map(e => [e.id, e]));
+
+export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures, halves } = {}) {
   const shoppers = createFerryShoppers(world, apronHeight);
   const districts = RESIDENT_BLOCKS.map((block) => ({ block, walks: null }));
   let visible = [], elapsed = 0, locals = new WeakMap();
@@ -233,7 +249,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       if (!locals.has(chunk)) {
         if (planned) continue;
         planned = true;
-        locals.set(chunk, localRoutes(chunk, world).map(route => start(route, elapsed)));
+        locals.set(chunk, localRoutes(sidewalksOnly(chunk, halves), world).map(route => start(route, elapsed)));
       }
       active.push(...locals.get(chunk));
     }

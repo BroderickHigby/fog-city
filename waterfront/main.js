@@ -234,7 +234,8 @@ import { firstPeople } from './promenade/warm-people.mjs';
 import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
 import { createCrowdRobots, createGunplay } from './robot-uprising/index.js';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
-import { createNeighborhoodWalkers } from './promenade/neighborhood-walks.mjs';
+import { createNeighborhoodWalkers, halvesOf } from './promenade/neighborhood-walks.mjs';
+import { innerSides } from './sidewalk-gardens/plan.mjs';
 import { createCrosswalks, pedestrianSpeedLimit } from './promenade/crosswalks.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { createMarkers } from './markers.js';
@@ -861,7 +862,7 @@ async function start() {
   if (world.startArea) { startArea.rest(); startArea.restTables(); }
   const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street });
   const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {
-    apronHeight: forecourt.height,
+    apronHeight: forecourt.height, halves: halvesOf(roads, innerSides(roads)),
     fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],
   });
   if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view'); // (what the first frame shows is first in the GPU's queue)
