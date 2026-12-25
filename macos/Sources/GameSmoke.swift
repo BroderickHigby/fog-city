@@ -9,8 +9,9 @@ final class GameSmoke {
     /// With `--front` the QA window is the key window. Then a key the page does not use comes back
     /// to the window, as it does for a player, and the receipt counts it (`unusedKeys`).
     private let pressUnusedKey: Bool
-    private let facts: @MainActor () -> [String: Any]
-    init(web: WKWebView, window: NSWindow, pressUnusedKey: Bool = false, facts: @escaping @MainActor () -> [String: Any] = { [:] }) {
+    /// What the app adds to the receipt. The run ends when it has answered.
+    private let facts: @MainActor () async -> [String: Any]
+    init(web: WKWebView, window: NSWindow, pressUnusedKey: Bool = false, facts: @escaping @MainActor () async -> [String: Any] = { [:] }) {
         self.web = web; self.window = window; self.pressUnusedKey = pressUnusedKey; self.facts = facts
     }
 
@@ -130,7 +131,7 @@ final class GameSmoke {
                         result["screenshotJPEG"] = jpeg.base64EncodedString()
                     }
                 }
-                finish(result)
+                await finish(result)
             } catch {
                 if stage == "driving" { try? post("w", 13, .keyUp) }
                 let snapshot = try? await web.evaluateJavaScript("""
@@ -142,7 +143,7 @@ final class GameSmoke {
                       speed:g?.car.speed || 0, grounded:g?.car.grounded || false, inputs:g?.controls || {},
                       draws:g?.draws || 0, presentation:window.__macPresentationProbe?.() || {} }; })()
                     """)
-                finish(["pass": false, "stage": stage, "error": error.localizedDescription,
+                await finish(["pass": false, "stage": stage, "error": error.localizedDescription,
                         "snapshot": snapshot ?? [:], "history": history, "url": web.url?.absoluteString ?? ""])
             }
         }
@@ -173,8 +174,8 @@ final class GameSmoke {
         NSError(domain: "FogCitySmoke", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
     }
 
-    private func finish(_ result: [String: Any]) {
-        var value = result.merging(facts()) { receipt, _ in receipt }
+    private func finish(_ result: [String: Any]) async {
+        var value = result.merging(await facts()) { receipt, _ in receipt }
         // JSONSerialization raises an exception (try? does not catch it) for NaN or infinity.
         if !JSONSerialization.isValidJSONObject(value) {
             value = ["pass": false, "stage": stage, "error": "The receipt held a value JSON cannot write",

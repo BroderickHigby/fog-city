@@ -21,8 +21,14 @@ if [[ "$mode" == release || -e "$site" ]]; then
   done
   revision=$(plutil -extract revision raw "$site/release.json")
   [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid bundled game revision." >&2; exit 1; }
+  # (the list that newer games are compared with, macos/Update)
+  [[ "$(plutil -extract revision raw "$app/Contents/Resources/game-files.json")" == "$revision" ]] || { echo "The list of the game's files is of another game." >&2; exit 1; }
 fi
 plutil -lint "$info"
+if [[ "$mode" == release ]]; then
+  [[ "$(plutil -extract FogCityUpdates raw "$info")" == https://fogcity.fun/ && "$(plutil -extract FogCityUpdateKeys raw "$info")" -ge 1 ]] ||
+    { echo "This app would not get a newer game: see FogCityUpdates and FogCityUpdateKeys in its Info.plist." >&2; exit 1; }
+fi
 [[ "$(plutil -extract CFBundleIdentifier raw "$info")" == fun.fogcity.player ]]
 [[ "$(plutil -extract LSMinimumSystemVersion raw "$info")" == 15.0 ]]
 version=$(plutil -extract CFBundleShortVersionString raw "$info")

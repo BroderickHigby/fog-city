@@ -67,6 +67,18 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var window: NSWindow!
     private var web: WKWebView!
     private var entryURL = gameSite
+    /// The game as the page gets it. Nil: the app carries no game, and opens the one on the website.
+    private var site: BundledSite?
+    #if DIRECT_DOWNLOAD
+    /// Brings each newer game of the website (macos/Update). The App Store edition has none: the store updates the app.
+    private var updates: GameUpdates?
+    /// The game page gets this name of the app (`data-fog-city-shell`), and can tell the two editions apart.
+    private let shell = "mac"
+    private let testsUpdates = GameUpdates.isTested
+    #else
+    private let shell = "mac-store"
+    private let testsUpdates = false
+    #endif
     private var canOpenGame = false
     private var errorPane: NSView?
     /// The loading photo, over the web view until the page has drawn its own copy (PageBridge.painted).
@@ -76,7 +88,6 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var launchEvents: [String] = []
     private var pageErrors: [String] = []
     private var previousLaunch = ""
-    private var siteRevision = "live website"
     private let clock = ISO8601DateFormatter()
     private var pages: [PageWindow] = []
     private var pageCascade = NSPoint.zero
@@ -90,6 +101,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         if !qa { previousLaunch = UserDefaults.standard.string(forKey: "fogCityLaunchEvents") ?? "" }
         let settings = WKWebViewConfiguration()
         settings.websiteDataStore = qa ? .nonPersistent() : .default()
+        #if DIRECT_DOWNLOAD
+        if testsUpdates { settings.websiteDataStore = GameUpdates.testData }
+        #endif
         if smoke {
             settings.preferences.inactiveSchedulingPolicy = .none
             let probe = GameSmoke.frameProbe(allowBackgroundTicks: !compositorProbe && !front)
@@ -101,17 +115,29 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             settings.userContentController.addUserScript(WKUserScript(source: StoreShot.frameKeeper,
                                                         injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
-        settings.userContentController.addUserScript(WKUserScript(source: PageBridge.script(shell: "mac"),
+        settings.userContentController.addUserScript(WKUserScript(source: PageBridge.script(shell: shell),
                                                     injectionTime: .atDocumentStart, forMainFrameOnly: true))
         settings.userContentController.add(self, name: PageBridge.channel)
         if let root = Bundle.main.url(forResource: "Game", withExtension: nil),
            FileManager.default.fileExists(atPath: root.appendingPathComponent("index.html").path) {
-            settings.setURLSchemeHandler(BundledSite(root: root), forURLScheme: "fogcity-game")
+            let site = BundledSite(root: root)
+            settings.setURLSchemeHandler(site, forURLScheme: "fogcity-game")
             entryURL = BundledSite.origin
-            if let data = try? Data(contentsOf: root.appendingPathComponent("release.json")),
-               let version = try? JSONDecoder().decode([String: String].self, from: data) {
-                siteRevision = version["revision"] ?? "bundled"
+            self.site = site
+            #if DIRECT_DOWNLOAD
+            // (an automated run plays the game that the app carries, except the check of the updates)
+            if !qa || testsUpdates {
+                updates = GameUpdates(site: site, game: root, host: .init(
+                    record: { [weak self] line in self?.record(line) },
+                    isSeen: { [weak self] in self?.testsUpdates == true || self?.gameIsSeen == true },
+                    reopen: { [weak self] in self?.reloadGame() },
+                    tell: { [weak self] notice in self?.show(notice) }))
             }
+            if updates != nil {
+                settings.userContentController.addUserScript(WKUserScript(source: GameUpdates.pageScript,
+                                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
+            #endif
         }
         record("Started " + ProcessInfo.processInfo.operatingSystemVersionString + " · app " + appVersion + " · game " + siteRevision)
         settings.mediaTypesRequiringUserActionForPlayback = .all
@@ -190,10 +216,22 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
         if smoke {
             smokeRunner = GameSmoke(web: web, window: window, pressUnusedKey: front) { [weak self] in
-                ["pageErrors": self?.pageErrors ?? [], "unusedKeys": (self?.window as? GameWindow)?.unusedKeys ?? 0,
-                 "appVersion": self?.appVersion ?? ""]
+                let facts: [String: Any] = ["pageErrors": self?.pageErrors ?? [], "appVersion": self?.appVersion ?? "",
+                                            "unusedKeys": (self?.window as? GameWindow)?.unusedKeys ?? 0]
+                #if DIRECT_DOWNLOAD
+                await self?.updates?.settle()
+                let update: [String: Any] = self?.updates?.facts ?? [:]
+                return facts.merging(["update": update]) { own, _ in own }
+                #else
+                return facts
+                #endif
             }
-            smokeRunner?.start()
+            Task {
+                #if DIRECT_DOWNLOAD
+                await updates?.reloadWhenNewer()
+                #endif
+                smokeRunner?.start()
+            }
         } else if !storeShots {
             activityTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.checkActivity() }
@@ -261,6 +299,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
         let app = submenu("Fog City")
         app.addItem(withTitle: "About Fog City", action: #selector(showAbout), keyEquivalent: "").target = self
+        #if DIRECT_DOWNLOAD
+        if updates != nil { app.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "").target = self }
+        #endif
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Fog City", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Quit Fog City", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -290,9 +331,19 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     @objc private func openSupport() { _ = NSWorkspace.shared.open(supportPage) }
     @objc private func openPrivacy() { _ = NSWorkspace.shared.open(privacyPage) }
 
-    /// The standard panel, with the build of the game inside this app. A support request can name it.
+    /// The commit that the game was built from.
+    private var siteRevision: String {
+        guard let site else { return "live website" }
+        let release = site.files.bytes("release.json").flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
+        return release?["revision"] ?? "bundled"
+    }
+
+    /// The standard panel, with the build of the game that plays. A support request can name it.
     @objc private func showAbout() {
-        let build = siteRevision.count == 40 ? String(siteRevision.prefix(7)) : siteRevision
+        var build = siteRevision.count == 40 ? String(siteRevision.prefix(7)) : siteRevision
+        #if DIRECT_DOWNLOAD
+        if let game = updates?.version { build += "\n" + Date(timeIntervalSince1970: Double(game.time)).formatted(date: .long, time: .shortened) }
+        #endif
         let centered = NSMutableParagraphStyle()
         centered.alignment = .center
         let credits = NSAttributedString(string: "Game build " + build + "\nfogcity.fun", attributes: [
@@ -308,13 +359,12 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
 
     /// The picture of the game that the page shows while it loads: the same file, in the same place, from the window's first
-    /// moment. The build of the game names it (waterfront/build.mjs, opening-picture.json). The online game has no files in the
-    /// app, so there the window is dark until the page draws.
+    /// moment. The build of the game names it (waterfront/build.mjs, opening-picture.json: "./assets/…"). The online game has no
+    /// files in the app, so there the window is dark until the page draws.
     private func showOpeningCover() {
-        guard !qa, openingCover == nil, let game = Bundle.main.url(forResource: "Game", withExtension: nil),
-              let list = try? Data(contentsOf: game.appendingPathComponent("opening-picture.json")),
+        guard !qa || testsUpdates, openingCover == nil, let game = site?.files, let list = game.bytes("opening-picture.json"),
               let name = (try? JSONDecoder().decode([String: String].self, from: list))?["wide"],
-              let picture = NSImage(contentsOf: game.appendingPathComponent(name)) else { return }
+              let picture = game.bytes(name.hasPrefix("./") ? String(name.dropFirst(2)) : name).flatMap(NSImage.init(data:)) else { return }
         let cover = NSView(frame: web.bounds)
         cover.autoresizingMask = [.width, .height]
         cover.wantsLayer = true
@@ -338,6 +388,9 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             hideOpeningCover()
             return
         }
+        #if DIRECT_DOWNLOAD
+        if updates?.heard(message.body) == true { return }
+        #endif
         guard let line = PageBridge.line(from: message.body), pageErrors.count < 8, !pageErrors.contains(line) else { return }
         pageErrors.append(line)
         record(line)
@@ -375,8 +428,26 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        menuItem.action != #selector(reloadGame) || canOpenGame
+        #if DIRECT_DOWNLOAD
+        if menuItem.action == #selector(checkForUpdates), let updates {
+            menuItem.title = updates.menuTitle
+            return updates.canCheck
+        }
+        #endif
+        return menuItem.action != #selector(reloadGame) || canOpenGame
     }
+
+    #if DIRECT_DOWNLOAD
+    @objc private func checkForUpdates() { updates?.check() }
+
+    private func show(_ notice: GameUpdates.Notice) {
+        let alert = Self.pageDialog(notice.line, buttons: notice.button.map { [$0, "Later"] } ?? ["OK"])
+        alert.buttons.last?.keyEquivalent = notice.button == nil ? "\r" : "\u{1b}" // (Escape: Later)
+        ask(alert, from: web) { yes in
+            if yes { notice.act() }
+        }
+    }
+    #endif
 
     @objc private func reloadGame() {
         guard canOpenGame else { return }
@@ -396,7 +467,19 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
         record("Opening " + (bundled ? "bundled game" : "online game"))
         showOpeningCover()
-        web.load(URLRequest(url: gameAddress(bundled: bundled, qa: smoke)))
+        let address = gameAddress(bundled: bundled, qa: smoke)
+        #if DIRECT_DOWNLOAD
+        if let updates {
+            web.setAllMediaPlaybackSuspended(true, completionHandler: nil) // (the game before, while it still runs behind the picture)
+            updates.open(in: web) { [weak self] in
+                guard let self else { return }
+                if !self.qa, NSApp.isActive { self.web.setAllMediaPlaybackSuspended(false, completionHandler: nil) }
+                self.web.load(URLRequest(url: address))
+            }
+            return
+        }
+        #endif
+        web.load(URLRequest(url: address))
     }
 
     // MARK: Keeping the display awake
@@ -572,6 +655,10 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private func showError(_ reason: String, retryable: Bool = true) {
         guard errorPane == nil else { return }
         record("Could not load: " + reason)
+        #if DIRECT_DOWNLOAD
+        // (a new game that never started on this Mac gives way to the one before it)
+        if updates?.giveWay(reason) == true { return }
+        #endif
         hideOpeningCover()
         let pane = NSVisualEffectView(frame: web.bounds)
         pane.autoresizingMask = [.width, .height]

@@ -1,0 +1,57 @@
+# The Mac app of fogcity.fun/mac always plays the newest game (macos/Update). This builds it on a Mac and runs the pass or
+# fail tests of its updates: macos/Tests/update-flow.mjs starts the app again and again against a server on the same machine.
+# It also checks that the App Store edition compiles, which has none of that code.
+name: Mac app
+
+on:
+  push:
+    branches: ['claude/mac-app-*']
+    paths:
+      - 'macos/**'
+      - 'scripts/mac-app/**'
+      - '.github/workflows/mac-app.yml'
+  pull_request:
+    paths:
+      - 'macos/**'
+      - 'scripts/mac-app/**'
+      - '.github/workflows/mac-app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# (a push to a branch with an open pull request starts two runs: the newer one replaces the other)
+concurrency:
+  group: mac-app-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  updates:
+    name: Newer games come in, wrong ones stay out
+    runs-on: macos-26-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            macos
+            scripts/mac-app
+            src/ui/loading
+            waterfront/menu-starts/stills
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Choose a released Xcode 26
+        run: |
+          for app in /Applications/Xcode_26*.app; do
+            if [[ "$app" =~ /Xcode_26(\.[0-9]+)*\.app$ ]]; then echo "DEVELOPER_DIR=$app/Contents/Developer" >> "$GITHUB_ENV"; fi
+          done
+      - name: Both editions compile
+        run: |
+          xcodebuild -version
+          check=(xcrun swiftc -swift-version 5 -typecheck -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target x86_64-apple-macosx15.0)
+          "${check[@]}" -D DIRECT_DOWNLOAD macos/Sources/*.swift macos/Update/*.swift
+          "${check[@]}" macos/Sources/*.swift
+      - name: Newer games come in, wrong ones stay out
+        run: node macos/Tests/update-flow.mjs "$RUNNER_TEMP/updates"
