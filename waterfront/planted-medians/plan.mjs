@@ -6,29 +6,43 @@
 // The real one has a grass strip about 5 m wide with a row of Canary Island date palms, open at each crossing. The
 // correction narrows each half on its inner side only: the outer curbs, the nodes and the ends stay where they are, so
 // traffic, parked cars, curbs, paint and tree clearance all read one record.
+//
+// Geary, Van Ness, Sunset, Portola and Park Presidio have the same fault: halves that overlap by up to 5 m, one gray
+// field of six lanes. They get room for one stone strip (2.35 m) or, on Sunset Boulevard, two.
 import { hash } from '../wild-hill/rules.mjs';
+import { CURB_WIDTH } from '../curbs.mjs';
 
 export const DOLORES = Object.freeze({ name: 'Dolores St', gap: 5.05, lanes: 2, was: 14.7, least: 11 });
+/** Every street whose halves are drawn too wide: the strip it gets, m, its width in the data, and the least a half keeps. */
+export const WIDENED = Object.freeze({
+  [DOLORES.name]: DOLORES,
+  'Geary Blvd': { gap: 2.8, lanes: 3, was: 14.7, least: 11 }, 'Van Ness Ave': { gap: 2.8, lanes: 3, was: 14.7, least: 11 }, 'Portola Dr': { gap: 2.8, lanes: 3, was: 14.7, least: 11 },
+  'Park Presidio Blvd': { gap: 2.8, lanes: 3, was: 14.7, least: 10.4 }, 'Sunset Blvd': { gap: 5.05, lanes: 2, was: 11.4, least: 8 },
+});
 /** Palms stand this far apart, m, and this far from the end of the grass. */
 export const PALM_EVERY = 13.5, PALM_END = 4;
 /** Bed ends this far from the corner of the street's full width (crosswalk and turn room), its edge this far inside the curb face. */
 export const BED_END = 9, EDGE = 0.38;
-/** Room between the curbs of the two halves that a bed needs, and the most that is still a middle strip and no meadow, m. */
-export const ROOM = Object.freeze([4.65, 9]);
-const PLANTED = new Set(['Geary Blvd', 'Webster St', 'Diamond Heights Blvd', 'Sunset Blvd', 'Junipero Serra Blvd', 'Evans Ave', 'Font Blvd', 'Mansell St', 'Monterey Blvd',
+/**
+ * Room between the curbs of the two halves, m: from the first, one half lays a stone strip 2.35 m wide (the one that
+ * comes first in the road list, neighborhood-curbs.mjs), from the second both do; past the third it is no middle strip.
+ */
+export const ROOM = Object.freeze([2.65, 4.65, 9]);
+const PLANTED = new Set(['Geary Blvd', 'Van Ness Ave', 'Webster St', 'Diamond Heights Blvd', 'Sunset Blvd', 'Junipero Serra Blvd', 'Evans Ave', 'Font Blvd', 'Mansell St', 'Monterey Blvd',
   'Alemany Blvd', 'Park Presidio Blvd', 'Sloat Blvd', 'Cesar Chavez St', 'Potrero Ave', 'Portola Dr', 'Lake Merced Blvd', "O'Shaughnessy Blvd", 'Laguna Honda Blvd', 'Lincoln Way', 'Geneva Ave', 'Cargo Way']);
 const STEP = 2.5;
 
-export function correctDoloresRoads(roads) {
+export function correctMedianRoads(roads) {
   const halves = new Map(), narrow = new Map();
-  for (const e of roads.edges) if (e.oneway && e.name === DOLORES.name && e.widthM === DOLORES.was && e.points.length > 3) halves.set(e.a + '>' + e.b, e);
+  for (const e of roads.edges) if (e.oneway && WIDENED[e.name]?.was === e.widthM && e.points.length > 3) halves.set(e.name + e.a + '>' + e.b, e);
   for (const e of halves.values()) {
-    const other = halves.get(e.b + '>' + e.a);
+    const other = halves.get(e.name + e.b + '>' + e.a), rule = WIDENED[e.name];
     if (!other) continue;
     const mid = Math.floor(e.points.length / 2), x = (e.points[mid - 1][0] + e.points[mid][0]) / 2, z = (e.points[mid - 1][1] + e.points[mid][1]) / 2;
     const far = onLine(other.points.slice(1, -1), x, z);
     // Each half gives up as much as the strip lacks, at most down to two lanes and a row of parked cars.
-    if (far) narrow.set(e, Math.max(0, Math.min(DOLORES.was - DOLORES.least, (DOLORES.gap - (far.d - DOLORES.was)) / 2)));
+    const less = far ? Math.max(0, Math.min(rule.was - rule.least, (rule.gap - (far.d - rule.was)) / 2)) : 0;
+    if (less > 0.01) narrow.set(e, less);
   }
   if (!narrow.size) return roads;
   return { ...roads, edges: roads.edges.map((e) => {
@@ -40,7 +54,7 @@ export function correctDoloresRoads(roads) {
       const a = p[Math.max(1, i - 1)], b = p[Math.min(p.length - 2, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       return [Math.round((q[0] - (b[1] - a[1]) / l * less / 2) * 100) / 100, Math.round((q[1] + (b[0] - a[0]) / l * less / 2) * 100) / 100];
     });
-    return { ...e, points, widthM: Math.round((DOLORES.was - less) * 100) / 100, lanes: DOLORES.lanes };
+    return { ...e, points, widthM: Math.round((e.widthM - less) * 100) / 100, lanes: WIDENED[e.name].lanes };
   }) };
 }
 
@@ -61,8 +75,8 @@ function onLine(points, x, z) {
  * across, half is the half width of the grass or soil. A bed breaks where the strip gets too narrow or too wide.
  */
 export function medianBeds(roads) {
-  const halves = new Map(), beds = [];
-  for (const e of roads.edges) if (e.oneway && e.name && (e.name === DOLORES.name || PLANTED.has(e.name)) && e.points.length > 3) halves.set(e.name + e.a + '>' + e.b, e);
+  const halves = new Map(), beds = [], order = new Map();
+  roads.edges.forEach((e, i) => { if (e.oneway && e.name && (e.name === DOLORES.name || PLANTED.has(e.name)) && e.points.length > 3) halves.set(e.name + e.a + '>' + e.b, e), order.set(e, i); });
   for (const e of halves.values()) {
     const other = halves.get(e.name + e.b + '>' + e.a);
     if (!other || e.id > other.id) continue;
@@ -78,10 +92,11 @@ export function medianBeds(roads) {
         left -= l;
       }
       const far = onLine(theirs, x, z), room = far ? far.d - (e.widthM + other.widthM) / 2 : 0;
-      if (!far || room < ROOM[0] || room > ROOM[1]) { flush(); continue; }
+      if (!far || room < ROOM[0] || room > ROOM[2]) { flush(); continue; }
       // The middle between the two inner curbs, for halves of different width too.
-      const nx = (far.x - x) / far.d, nz = (far.z - z) / far.d, at = e.widthM / 2 + room / 2;
-      rows.push({ s, x: x + nx * at, z: z + nz * at, nx, nz, half: room / 2 - EDGE });
+      const nx = (far.x - x) / far.d, nz = (far.z - z) / far.d, one = room < ROOM[1], wide = one ? CURB_WIDTH : room;
+      const at = e.widthM / 2 + (one && order.get(other) < order.get(e) ? room - wide / 2 : wide / 2);
+      rows.push({ s, x: x + nx * at, z: z + nz * at, nx, nz, half: wide / 2 - EDGE });
     }
     flush();
   }
@@ -114,7 +129,9 @@ export function bedPlants(bed, trunk = () => false) {
   if (bed.lawn) return [];
   const out = [], first = Math.round(bed.rows[0].x * 3 + bed.rows[0].z);
   for (let i = 1; i < bed.rows.length - 1; i++) for (let k = 0; k < 4; k++) {
-    const a = bed.rows[i], h = (salt) => hash(first + i, k, salt);
+    const a = bed.rows[i];
+    if (a.bare || bed.rows[i - 1].bare || bed.rows[i + 1].bare) continue;
+    const h = (salt) => hash(first + i, k, salt);
     if (h(81) > 0.8) continue;
     const height = 0.32 + 0.42 * h(82), wide = 0.42 + 0.34 * h(83), across = (h(84) * 2 - 1) * Math.max(0, a.half - wide), along = (k / 4 + h(85) / 4 - 0.5) * STEP;
     const x = a.x + a.nx * across - a.nz * along, z = a.z + a.nz * across + a.nx * along;

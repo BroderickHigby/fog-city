@@ -31,7 +31,7 @@ import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs'
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
 import { registerMedianPalms } from './embarcadero/median-palms.mjs';
-import { correctDoloresRoads, registerDoloresPalms } from './planted-medians/plan.mjs';
+import { correctMedianRoads, registerDoloresPalms } from './planted-medians/plan.mjs';
 import { registerHillstoneTrees } from './businesses/hillstone/trees.mjs';
 import { propsFromStreetDetail, propIndex } from '../src/sim/props.ts';
 import { replaceFortPointTiles } from './fort-point/index.mjs';
@@ -156,7 +156,7 @@ export async function prepareWorldSliced(bytes, sourceRoads, boundary, again, pa
 }
 
 function* prepareWorldSteps(bytes, sourceRoads, boundary, again) {
-  const roads = again?.roads ?? correctDoloresRoads(correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
+  const roads = again?.roads ?? correctMedianRoads(correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
   const packTiles = bytes instanceof Uint8Array ? decodeColliderPack(bytes).tiles : bytes;
   const landmarks = replaceLandmarkWorld(packTiles, 'sf').tiles;
   const ballpark = replaceBallparkTiles(landmarks);

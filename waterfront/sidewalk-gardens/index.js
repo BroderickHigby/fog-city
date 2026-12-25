@@ -4,7 +4,7 @@
 import * as T from 'three';
 import { bushGeometry, bushMaterial } from '../landscape/bush.js';
 import { GREENS } from '../golden-gate-park/undergrowth.mjs';
-import { ACCENTS, PATH_M, gardenPlants, gardenSide, gardensOf, lineOf } from './plan.mjs';
+import { ACCENTS, KINDS, PATH_M, gardenPlants, gardenSide, gardensOf, lineOf } from './plan.mjs';
 
 export const REACH_M = 135;
 const PLANT_ROOM = 1100, SIDES_AT_ONCE = 3, MOVED_M = 8, CELL = 160, RIM = 0.07, RIM_TOP = 0.13, SOIL = 0.07, COLORS = [...GREENS, ...ACCENTS];
@@ -40,7 +40,7 @@ export function gardenShapes(gardens) {
 export function createSidewalkGardens(scene, roads, { stone, houses, clear = () => () => true, things = () => [], material = null } = {}) {
   const cells = new Map(), root = new T.Group();
   root.name = 'Sidewalk gardens'; scene.add(root);
-  for (const edge of roads.edges) if (edge.kind === 'residential' || edge.kind === 'collector') {
+  for (const edge of roads.edges) if (KINDS[edge.kind]) {
     const seen = new Set(), line = lineOf(edge.points), n = Math.ceil(line.length / 40) || 1;
     for (let i = 0; i <= n; i++) { const { x, z } = line.point(line.length * i / n); seen.add(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)); }
     for (const key of seen) { if (!cells.has(key)) cells.set(key, []); cells.get(key).push(edge); }

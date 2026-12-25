@@ -632,7 +632,9 @@ async function start() {
   const groundCover = createCoastalGround(scene, (x,z)=>pierCut(x,z)||harborGrade.model.bankAt(x,z) ? harborGrade.drawnGround(x,z) : ground(x,z), renderer, bikeTrail.clearance);
   const cityParks = createCityParks(scene, terrainGround, { quality, renderer, addCover: groundCover.addParkCover });
   // ?medians=0 shows the middle strips as bare stone.
-  const plantedMedians = params.get('medians') === '0' ? null : createPlantedMedians(scene, roads, terrainGround, { renderer, low: quality === 'low' });
+  const plantedMedians = params.get('medians') === '0' ? null : createPlantedMedians(scene, roads, terrainGround, { renderer, low: quality === 'low',
+    // (a strip at the border of a chunk may belong to the next one)
+    bare: (x, z) => curbs.stream.stoneTop(x, z) == null && [-3, 3].every((a) => [-3, 3].every((b) => curbs.stream.chunkAt(x + a, z + b))) });
   const twinPeaks = createTwinPeaks(scene, terrainGround, { quality, addCover: groundCover.addParkCover, radioRing: buildingRecords(world.tiles, new Set([RADIO_HOUSE]))[0]?.footprint });
   const oceanBeach = createOceanBeach(scene, terrainGround, { quality });
   const coronaHeights = createCoronaHeights(scene, terrainGround, { quality, renderer, addCover: groundCover.addParkCover });

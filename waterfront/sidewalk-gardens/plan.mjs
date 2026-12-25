@@ -7,9 +7,9 @@ import { hash01 } from '../street-furniture-plan.mjs';
 
 /** Share of the street sides with gardens. Downtown, Chinatown and the port have none. */
 export const GARDEN_SHARE = Object.freeze({
-  'Sunset/Parkside': 0.55, 'Inner Sunset': 0.55, 'Outer Richmond': 0.5, 'Inner Richmond': 0.5, 'Seacliff': 0.6, 'Presidio Heights': 0.5, 'Pacific Heights': 0.4, 'Marina': 0.4,
+  'Sunset/Parkside': 0.65, 'Inner Sunset': 0.55, 'Outer Richmond': 0.6, 'Inner Richmond': 0.5, 'Seacliff': 0.6, 'Presidio Heights': 0.5, 'Pacific Heights': 0.4, 'Marina': 0.4,
   'Western Addition': 0.45, 'Hayes Valley': 0.5, 'Japantown': 0.4, 'Haight Ashbury': 0.55, 'Lone Mountain/USF': 0.5, 'Castro/Upper Market': 0.55, 'Noe Valley': 0.6, 'Mission': 0.5,
-  'Bernal Heights': 0.65, 'Potrero Hill': 0.6, 'Glen Park': 0.6, 'Twin Peaks': 0.4, 'West of Twin Peaks': 0.55, 'Excelsior': 0.5, 'Outer Mission': 0.5, 'Portola': 0.5,
+  'Bernal Heights': 0.65, 'Potrero Hill': 0.6, 'Glen Park': 0.6, 'Twin Peaks': 0.4, 'West of Twin Peaks': 0.55, 'Excelsior': 0.6, 'Outer Mission': 0.5, 'Portola': 0.5,
   'Visitacion Valley': 0.45, 'Oceanview/Merced/Ingleside': 0.5, 'Bayview Hunters Point': 0.45, 'Russian Hill': 0.3, 'Nob Hill': 0.2, 'North Beach': 0.2,
 });
 /** The planted strip, m from the curb's face. People walk past it from 1.35 m on (promenade/neighborhood-walks.mjs). */
@@ -17,7 +17,9 @@ export const STRIP = Object.freeze({ from: 0.3, to: 1.04 });
 /** Free sidewalk that stays beside a garden (4 feet), m. */
 export const PATH_M = 1.25;
 const MIDDLE = (STRIP.from + STRIP.to) / 2, HALF = (STRIP.to - STRIP.from) / 2;
-const STEP = 0.5, CORNER = 11, SHORTEST = 1.6, LONGEST = 5, GAP = 1.4, KEPT = 0.68, KINDS = new Set(['residential', 'collector']);
+/** The kinds of street with gardens; a wide street has fewer. */
+export const KINDS = Object.freeze({ residential: 1, collector: 1, arterial: 0.75 });
+const STEP = 0.5, CORNER = 11, SHORTEST = 1.6, LONGEST = 5, GAP = 1.4, KEPT = 0.68;
 
 export function lineOf(points) {
   const at = [0];
@@ -30,7 +32,7 @@ export function lineOf(points) {
 }
 /** Is `edge` a street that may have gardens on side `dir` (1 right, -1 left)? */
 export function gardenSide(edge, dir, district) {
-  return KINDS.has(edge.kind) && edge.widthM <= 20 && edge.points?.length > 1 && hash01('garden:' + edge.id + ':' + dir) < (GARDEN_SHARE[district] ?? 0);
+  return KINDS[edge.kind] && edge.widthM <= 20 && edge.points?.length > 1 && hash01('garden:' + edge.id + ':' + dir) < (GARDEN_SHARE[district] ?? 0) * KINDS[edge.kind];
 }
 /** A point `out` m past the curb of side `dir`, beside the point `p` of the middle line. */
 export const beside = (edge, dir, p, out) => ({ x: p.x - p.tz * dir * (edge.widthM / 2 + out), z: p.z + p.tx * dir * (edge.widthM / 2 + out) });

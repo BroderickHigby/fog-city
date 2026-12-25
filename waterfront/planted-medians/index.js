@@ -18,7 +18,7 @@ export function bedSurface(beds, ground) {
     const half = r.half * (ENDS[Math.min(i, rows.length - 1 - i)] ?? 1), first = xyz.length / 3;
     ACROSS.forEach((u, k) => { const x = r.x + r.nx * half * u, z = r.z + r.nz * half * u; xyz.push(x, ground(x, z) + CURB_BASE_LIFT + CURB_HEIGHT + CROWN[k], z); });
     // (nx, nz) may point to either side of the way the rows run: wind the faces up.
-    if (i) { const n = ACROSS.length, p = rows[i - 1], up = (r.x - p.x) * r.nz - (r.z - p.z) * r.nx < 0; for (let k = 0; k < n - 1; k++) { const a = first - n + k, b = a + 1, c = first + k, d = c + 1; index.push(...(up ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); } }
+    if (i && !r.bare && !rows[i - 1].bare) { const n = ACROSS.length, p = rows[i - 1], up = (r.x - p.x) * r.nz - (r.z - p.z) * r.nx < 0; for (let k = 0; k < n - 1; k++) { const a = first - n + k, b = a + 1, c = first + k, d = c + 1; index.push(...(up ? [a, c, b, b, c, d] : [a, b, c, b, d, c])); } }
   });
   return { xyz, index };
 }
@@ -29,7 +29,7 @@ function plain(lawn) {
   return t;
 }
 
-export function createPlantedMedians(scene, roads, ground, { renderer, low = false, material = (lawn) => createPlanMaterial(plain(lawn), { x0: 0, z0: 0, x1: 1, z1: 1 }, renderer) } = {}) {
+export function createPlantedMedians(scene, roads, ground, { renderer, low = false, bare = () => false, material = (lawn) => createPlanMaterial(plain(lawn), { x0: 0, z0: 0, x1: 1, z1: 1 }, renderer) } = {}) {
   const beds = medianBeds(roads).map((bed) => ({ ...bed, x: bed.rows[bed.rows.length >> 1].x, z: bed.rows[bed.rows.length >> 1].z, reach: (bed.rows.at(-1).s - bed.rows[0].s) / 2 }));
   const root = new T.Group();
   root.name = 'Planted medians'; scene.add(root);
@@ -45,12 +45,22 @@ export function createPlantedMedians(scene, roads, ground, { renderer, low = fal
     plants.instanceColor = new T.InstancedBufferAttribute(new Float32Array(PLANT_ROOM * 3), 3);
     plants.name = 'planted median plants'; plants.count = 0; plants.receiveShadow = true; root.add(plants);
   }
+  let found = 0;
+  /** Rows where the streamed curbs have no stone after all (a junction patch, a turn pocket) carry nothing. */
+  function checked(near, viewer) {
+    for (const bed of near) if (Math.hypot(bed.x - viewer.x, bed.z - viewer.z) - bed.reach < 150) {
+      let news = false;
+      for (const r of bed.rows) if (!r.bare && [-1, 1].some((u) => bare(r.x + r.nx * r.half * u, r.z + r.nz * r.half * u))) { r.bare = news = true; found++; }
+      if (news) bed.plants = null;
+    }
+    return found;
+  }
   return {
     root, beds,
     update(viewer) {
       if (Math.hypot(viewer.x - lastX, viewer.z - lastZ) < MOVED_M) return;
       lastX = viewer.x; lastZ = viewer.z;
-      const near = beds.filter((b) => Math.hypot(b.x - viewer.x, b.z - viewer.z) - b.reach < REACH_M), key = near.map((b) => b.id).join();
+      const near = beds.filter((b) => Math.hypot(b.x - viewer.x, b.z - viewer.z) - b.reach < REACH_M), seen = checked(near, viewer), key = near.map((b) => b.id).join() + '|' + seen;
       root.visible = near.length > 0;
       if (!near.length) return;
       if (!grounds) build();
@@ -78,6 +88,6 @@ export function createPlantedMedians(scene, roads, ground, { renderer, low = fal
       plants.count = n; plants.visible = n > 0; plants.instanceMatrix.needsUpdate = true; plants.instanceColor.needsUpdate = true;
       if (n) plants.computeBoundingSphere();
     },
-    info: () => ({ beds: beds.length, shown: shown ? shown.split(',').length : 0, plants: plants?.count ?? 0 }),
+    info: () => ({ beds: beds.length, shown: shown ? shown.split('|')[0].split(',').length : 0, plants: plants?.count ?? 0 }),
   };
 }
