@@ -94,7 +94,7 @@ const STREET = /* glsl */ `
         float studs = ( step( 0.3, max( stud.x, stud.y ) ) - 0.5 ) * ( 1.0 - smoothstep( 0.008, 0.022, fcPixelM ) );
         float collar = 1.0 - smoothstep( -fcEdgeAA, fcEdgeAA, d - r * 1.45 - 0.05 );
         tone *= 1.0 - coverFade * collar * ( 0.2 + iron * ( 0.32 + 0.22 * studs + 0.3 * rim ) );
-        fcWearGloss += 0.16 * coverFade * iron;
+        fcWearGloss += 0.03 * coverFade * iron; // (more, and the sun turns it into a white plate)
       }
     }
     // Grit and leaf dust the sweeper leaves, broken up so it never reads as a painted stripe.
