@@ -2,11 +2,11 @@
 // out, beats five waves on foot with the ray gun, walks through a battery pack, and then only stands there. The page notes each picture
 // of the fight (robots.page.js); what the tasks ask for is read from these notes.
 import { StepFailed } from '../session.mjs';
-import { RAY, fight, gunLook, keyHands, wait } from './guns.mjs';
+import { RAY, fight, gunLook, keyHands, loseTheFight, wait } from './guns.mjs';
 
 const FEET = 3.28084;
 /** What the tasks ask for, in seconds, feet and robots. */
-export const WANT = Object.freeze({ waves: 5, warning: 3, pause: [5, 10], feet: 60, announced: 2, up: 4, free: 2, packs: 3, fill: .5, hands: 1, words: 8 });
+export const WANT = Object.freeze({ waves: 5, warning: 3, pause: [5, 10], feet: 60, announced: 2, packs: 3, fill: .5, hands: 1, words: 8 });
 
 const [T, WAVE, PHASE, STARE, HEALTH, DOWN, BROKEN, NEAR, RUSH, SAYS, PACKS] = Array.from({ length: 11 }, (_, k) => k);
 const round = (v, n = 1) => (v === null || !Number.isFinite(v) ? null : +v.toFixed(n));
@@ -43,29 +43,11 @@ export function wavesOf({ looks, seen }) {
   });
 }
 
-/** The falls in the notes: [{ crowd, down, free }, ...]. crowd: seconds that four robots stood within his reach before it. down: until he stood again. free: from then on to the next fall. */
-export function fallsOf({ looks }) {
-  const out = [];
-  let since = null, crowd = null, last = null;
-  for (const l of looks) {
-    if (l[DOWN] && !last?.[DOWN]) {
-      const before = out.at(-1);
-      if (before?.up) before.free = l[T] - before.up;
-      out.push({ at: l[T], crowd, up: null, down: null, free: null }); // (they step back when he falls: how long they stood there tells the look before)
-    }
-    if (!l[DOWN] && last?.[DOWN]) { const f = out.at(-1); f.up = l[T]; f.down = l[T] - f.at; }
-    since = l[NEAR] >= 4 ? since ?? l[T] : null;
-    crowd = since === null ? null : l[T] - since;
-    last = l;
-  }
-  return out.map(({ crowd, down, free }) => ({ crowd: round(crowd), down: round(down), free: round(free) }));
-}
-
 const no = (list, words) => { if (list.length) throw new StepFailed(words(list), { list }); };
 
 export const scenario = {
   id: 'guns-waves',
-  title: 'Robot night on foot: five waves beaten one after the other, the warning, the pause, the packs, and the fall of a player who only stands there',
+  title: 'Robot night on foot: five waves beaten one after the other, the warning, the pause, the packs, and the defeat of a player who only stands there',
   query: { view: 'ferry' }, page: ['pad', 'robots'].map((name) => new URL(`../${name}.page.js`, import.meta.url)), task: '#461', minutes: 40,
   async run(s) {
     const hand = keyHands(s), notes = { looks: [], seen: [] }, counts = []; // counts: how many robots are beaten and what the screen says, in the pause after each wave
@@ -93,12 +75,12 @@ export const scenario = {
       for (let n = 1; n <= WANT.waves; n++) {
         let helped = 0;
         const a = await gunLook(s), v = await fight(s, hand, async (v) => {
-          if (n > 1 && !v.fallen && (v.health < 40 || v.near.filter((r) => r.metres < 3).length >= 3)) { await s.eval(() => window.__pt.robots.rescue(12)); helped++; }
-          return v.pause || v.over;
+          if (n > 1 && v.beaten === null && (v.health < 40 || v.near.filter((r) => r.metres < 3).length >= 3)) { await s.eval(() => window.__pt.robots.rescue(12)); helped++; }
+          return v.pause;
         }, 240), b = v ?? await gunLook(s);
         await take();
-        beaten.push({ wave: n, robots: b.broken - a.broken, seconds: +(b.t - a.t).toFixed(1), falls: b.falls, health: b.health, ...(helped ? { helped } : {}) });
-        if (!v?.gun || !v.pause) throw new StepFailed(v ? `The robots won in wave ${n}` : `Wave ${n} was not beaten in 240 s`, { beaten, over: b.over });
+        beaten.push({ wave: n, robots: b.broken - a.broken, seconds: +(b.t - a.t).toFixed(1), health: b.health, ...(helped ? { helped } : {}) });
+        if (!v?.gun || !v.pause) throw new StepFailed(v ? `The robots won in wave ${n}` : `Wave ${n} was not beaten in 240 s`, { beaten });
         counts.push({ wave: n, beaten: v.broken, shown: +(v.count?.match(/^\d+/)?.[0] ?? NaN), says: v.count });
         if (n === 1 || n === WANT.waves) await s.picture(`after-wave-${n}`);
         if (n < WANT.waves && !await wait(s, (v) => !v.pause, 15, async () => {})) throw new StepFailed(`No wave comes within 15 s after wave ${n}`, { beaten });
@@ -147,14 +129,9 @@ export const scenario = {
       return { before: Math.round(a.charge * 100), after: Math.round(b.charge * 100), seconds: touched === null ? 0 : +(v.t - touched).toFixed(1), packs: waves.map((w) => w.packs) };
     }, { task: '#465' });
 
-    await s.step('Without a shot he falls when four of them stand round him, stands again within 4 seconds, and has 2 seconds of his own', async () => {
+    await s.step('Without a shot he is beaten, and three seconds later he stands beside his car, whole', async () => {
       if (!(await gunLook(s)).gun) await hand.pull(RAY);
-      await s.eval(() => window.__pt.robots.begin());
-      const v = await wait(s, (v) => v.over, 180, async () => {}), own = await s.eval(() => window.__pt.robots.take()), falls = fallsOf(own);
-      if (!v) throw new StepFailed('The robots did not beat a player who only stands there in 180 s', { falls });
-      no(falls.slice(0, -1).filter((f) => f.down === null || f.down > WANT.up), (list) => `He lay on the ground for ${list[0].down} s`);
-      no(falls.filter((f) => f.free !== null && f.free < WANT.free), (list) => `${list[0].free} s after he stood he was down again`);
-      return { falls };
+      return loseTheFight(s);
     }, { task: '#463' });
     await s.eval(() => window.__pt.robots.end());
   },

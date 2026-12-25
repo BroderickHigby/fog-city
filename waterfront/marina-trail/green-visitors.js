@@ -74,7 +74,7 @@ export function createGreenVisitors(scene,ground,seed){
     ready=[];sites=[];
   }
 
-  function update(dt,camera){
+  function update(dt,camera,taken=()=>false){
     const distance=Math.hypot(camera.x-CENTRE[0],camera.z-CENTRE[1]);
     if(started&&distance>LEAVE)end();
     if(!started&&distance<ENTER)start();
@@ -94,7 +94,9 @@ export function createGreenVisitors(scene,ground,seed){
         const partnerHeightDelta=other?other.anchor.position.y+other.headHeight-anchor.position.y-member.headHeight:0;
         const {activity,intensity}=state;
         member.performed=member.actor.update({...state,dt,partnerHeightDelta});
-        shadows.add(state.x,anchor.position.y,state.z,state.heading,.56,activity==='pushup' ? .55+intensity*.95 : .50);
+        if(member.body.pose(member.actor.root,member.person))continue;
+        anchor.visible=!taken(member.person.id);member.person.lying=member.performed==='pushup';
+        if(anchor.visible)shadows.add(state.x,anchor.position.y,state.z,state.heading,.56,activity==='pushup' ? .55+intensity*.95 : .50);
       }
     }
     shadows.end();

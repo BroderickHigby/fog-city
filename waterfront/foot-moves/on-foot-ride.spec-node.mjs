@@ -126,3 +126,22 @@ test('a sprint goes up and down stairs at full speed, on the ground, and the dra
     }
   }
 });
+
+// The owner, 2026-12-25, with a controller: "I got stuck" (hanging on a parked car with both arms up: only the jump button let go).
+test('a run into a parked car or van takes no hold of it, and every push of the stick frees hands that hold one', (t) => {
+  for (const [kind, height, hl] of [['sedan', 1.48, 2.15], ['van', 2.1, 2.6]]) {
+    const { walking, taxi } = setup(t, kind, height, hl), push = { throttle: 1, steer: 0, brake: 0, actions: 0 };
+    walking.begin({ x: -6, y: 0, z: .4, heading: Math.PI / 2, speed: 0, sprint: false, vy: 0, grounded: true, dodge: null });
+    for (let i = 0; i < 240; i++) { walking.step({ ...push, brake: i % 2 }, taxi); assert.notEqual(walking.move.phase, 'hold', `${kind}: he hangs on it at tick ${i}`); }
+    for (const [way, input] of Object.entries({ back: { throttle: -1 }, ahead: { throttle: 1 }, left: { steer: -1 }, right: { steer: 1 } })) {
+      walking.begin({ x: -1.4, y: 0, z: .4, heading: Math.PI / 2, speed: 0, sprint: false, vy: 0, grounded: true, dodge: null });
+      walking.step(idle, taxi); walking.grab();
+      for (let i = 0; i < 40; i++) walking.step(idle, taxi);
+      assert.equal(walking.move.phase, 'hold', `${kind}: the grab button takes hold`);
+      let n = 0; for (; n < 60 && walking.move.phase === 'hold'; n++) walking.step({ ...idle, ...input }, taxi);
+      assert.ok(n < 12, `${kind}: ${way} does not free him`);
+      for (let i = 0; i < 90; i++) walking.step({ ...idle, throttle: -1 }, taxi);
+      assert.ok(walking.move.phase === 'ground' && Math.hypot(walking.player.x + 1.4, walking.player.z - .4) > 1, `${kind}: he walks away after ${way}`);
+    }
+  }
+});

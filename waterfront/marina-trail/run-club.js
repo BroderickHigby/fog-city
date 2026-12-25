@@ -148,8 +148,8 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
   });
   let loaded=false,attempt=0,clock=0,props=false;
   return {
-    update(dt,camera) {
-      social.update(dt,camera);
+    update(dt,camera,taken=()=>false) {
+      social.update(dt,camera,taken);
       clock+=dt;
       group.visible=Math.hypot(camera.x-bench[0],camera.z-bench[1])<265;
       if(!group.visible)return;
@@ -173,7 +173,18 @@ export function createRunClub(scene,ground,socialSeed,knocks=null) {
           }
         }).catch(err=>{loaded=false;console.warn('Marina Run Club',err);});
       }
-      for(const mixer of actors)mixer.update(dt);
+      for(const a of actors){
+        // (one who is a robot now, robot-uprising/, is drawn there)
+        const w=a.person,down=!!w.fall?.points;a.anchor.visible=!taken(w.id);
+        a.body.restore();
+        // On their own way (aside, or back to their place) they jog; the rest of the time they jump.
+        if(w.v>.1!==a.run.isRunning()){const go=w.v>.1;a.jack.setEffectiveWeight(go?0:1);if(go)a.run.reset().play();else a.run.stop();}
+        a.mixer.update(dt);
+        // (the leader comes down off the bench)
+        const off=Math.min(1,Math.hypot(w.x-(a.homeX??=w.x),w.z-(a.homeZ??=w.z))/.4);
+        a.anchor.position.set(w.x,ground(w.x,w.z)+.05+(gone?0:a.stage)*(1-off),w.z);a.anchor.rotation.y=-w.heading;
+        if(down)a.body.pose(a.model,w);
+      }
     },
     nearby:p=>Math.hypot(p.x-bench[0],p.z-bench[1])<34?[...obstacles,...contacts(),...social.nearby(p)]:social.nearby(p),
     info:()=>({runners:actors.length?actors.length-1:0, leader:actors.length>0,visible:group.visible,social:social.info()})
