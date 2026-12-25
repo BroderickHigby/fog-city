@@ -947,6 +947,7 @@ async function start() {
   // The Jefferson Street walkers keep game time (they used page time, so two loads placed them differently).
   wharfWest.street.crowd.clock = () => seconds;
   let audioContext, bus, radio, voiceBudget, muted = false;
+  let storyVoices = null; // (the story's spoken lines, story-voices: a chunk of its own, after the start)
   let cameraMode = 'chase',
     carSound,
     streetAudio,
@@ -2963,6 +2964,7 @@ async function start() {
       lineOnAir = line;
       radio.duck(line);
       carSound?.duck(line || radio.onAir());
+      storyVoices?.frame(race.launching());
     }
     if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});
     streetcars.view(car);
@@ -3394,6 +3396,7 @@ async function start() {
         voice: voiceBudget?.info() ?? null,
         engineSound: carSound?.info() ?? null,
         nosSound: nosSound?.info() ?? null,
+        storyVoices: storyVoices?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
         harborReflection: sky.harborReflection?.info(),
@@ -3481,7 +3484,10 @@ async function start() {
     act: { place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); } } };
   const loadLoops = () => import('./loops/index.js').then(m => m.attachLoops(loopsCtx)).catch(error => console.warn('[loops]', error));
-  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); };
+  const loadStoryVoices = () => import('./story-voices/index.js').then(m => {
+    storyVoices = m.attachStoryVoices({ audio: () => streetAudio, radio: () => radio, caption: { show: race.showLine, hide: race.hideLine }, clock: () => audioContext?.currentTime ?? 0 });
+  }).catch(error => console.warn('[story voices]', error));
+  const loopsWhenIdle = () => { if (globalThis.requestIdleCallback) requestIdleCallback(loadLoops, { timeout: 5000 }); else setTimeout(loadLoops, 1500); setTimeout(loadStoryVoices, 3000); };
   // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area
   // need its ground and buildings, and their start then does not share the frames of the world upgrade)
   if (world.startArea) {

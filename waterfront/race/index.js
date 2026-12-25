@@ -400,6 +400,14 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     caption = { who, text, until: state.tick + ticks };
     story.said(who, text, state.tick);
   }
+  /** A line that others speak (story-voices): the race's caption shows it, when none of its own is up. False when one is. */
+  function showLine(who, text, seconds) {
+    if (caption && state.tick < caption.until) return false;
+    caption = { who, text, until: state.tick + Math.round(seconds * HZ), guest: true };
+    return true;
+  }
+  /** Its voice is over: the caption goes with it. */
+  function hideLine() { if (caption?.guest) caption = null; }
   /** A line of the race story's script for an event (story.js), said when the voice queue allows. */
   function tell(trigger) { const t = story.line(trigger, state.tick); if (t) say('Dax', t); }
   function handle(events, car) {
@@ -1176,7 +1184,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (box.dataset.key !== key) {
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who === 'Dax' ? 'DAX' : 'BAY FM' }), caption.text);
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
       }
     }
     story.hud();
@@ -1528,6 +1536,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       return true;
     },
     /** The player's NOS, for its sound (nos-sound.mjs). bursts and empties only count up. */
+    showLine, hideLine,
     nos: () => { const b = car3.boost; nosOut.firing = tuneOn && firing(b); nosOut.t = Math.max(0, b.t); nosOut.fresh = b.fresh; return nosOut; },
     /** Call fn({ tick, dt, phase }) on each fixed step of the race, after the rivals have moved. Returns the way to stop. */
     onTick(fn) { listeners.add(fn); return () => listeners.delete(fn); },
