@@ -64,6 +64,7 @@ import { createKnocks } from './knockables/knocks.mjs';
 import { createSpillView } from './knockables/spill-view.js';
 import { createWrecks } from './wrecks/index.js';
 import { drivingPose, createBodyFilter } from './driving-pose.mjs';
+import { createTouchdown } from './touchdown.mjs';
 import { createPassengerDoor } from './passenger-door.mjs';
 import { keyboardSteering } from './keyboard-steering.mjs';
 import { bindTouchDriving } from './touch-driving.mjs';
@@ -726,7 +727,7 @@ async function start() {
   let roadFeel = { grip: 1, drag: 0, soft: 0 };
   let suspension = restingSuspension(wheelSupports(car, tireHeight));
   let previousCar = car, previousSprings = suspension;
-  const bodyFilter = createBodyFilter();
+  const bodyFilter = createBodyFilter(), touchdown = createTouchdown();
   let rendered = drivingPose(car, car, suspension, suspension, 1, vehicleSurface);
   const trails = createTireTrails(scene, ground, curbs);
   let tireSound = 0, wheelSpray = 0;
@@ -1178,7 +1179,7 @@ async function start() {
     suspension = at?.springs ?? restingSuspension(wheelSupports(car, tireHeight));
     previousCar = car;
     previousSprings = suspension;
-    bodyFilter.reset();
+    bodyFilter.reset(); touchdown.clear();
     engine = undefined;
     Object.assign(chase.rig, view.ride.chase);
     if (cameraMode === 'cabin') cameraMode = 'chase';
@@ -1293,7 +1294,7 @@ async function start() {
     suspension = restingSuspension(wheelSupports(car, tireHeight));
     previousCar = car;
     previousSprings = suspension;
-    bodyFilter.reset();
+    bodyFilter.reset(); touchdown.clear();
     engine = undefined;
     Object.assign(chase.rig, taxiRig);
   }
@@ -1491,7 +1492,7 @@ async function start() {
     suspension = restingSuspension(wheelSupports(car, tireHeight));
     previousCar = car;
     previousSprings = suspension;
-    bodyFilter.reset();
+    bodyFilter.reset(); touchdown.clear();
     engine = undefined;
     Object.assign(chase.rig, view.ride.chase);
     // A cable car rider sees from the running board; C switches to the chase view.
@@ -1872,7 +1873,7 @@ async function start() {
     car = makeCar(p.x,p.z,p.heading,p.y);
     curbs.stream.reset(car);
     pos = navigation.nearest(car.x, car.z);
-    bodyFilter.reset();
+    bodyFilter.reset(); touchdown.clear();
     suspension = restingSuspension(wheelSupports(car,tireHeight));
     previousCar = car;
     previousSprings = suspension;
@@ -1898,7 +1899,7 @@ async function start() {
     waterCrash.reset();
     if (walking.player) { walking.enter(); syncWalkingControls(); }
     changeLeg(targetRoute);
-    bodyFilter.reset();
+    bodyFilter.reset(); touchdown.clear();
     leg=0;
     car = spawnCab(world, navigation, s);
     curbs.stream.reset(car);
@@ -2705,6 +2706,8 @@ async function start() {
     );
     if (perf && contacts.length) lastContact = { ...contacts[contacts.length - 1], tick: simTick };
     streetAudio?.contact(before, car, previousSuspension, suspension, contacts, obstacles, streetViewer);
+    const landed = touchdown.tick(car, DT, Boolean(walking.player || suspension.tumble));
+    if (landed) race.thump(car, landed, wetness);
     if (
       !promenade &&
       ((previousPhase === 'pickup' && fare?.phase === 'drop') ||
@@ -2790,6 +2793,8 @@ async function start() {
       const film=mode!=='intro' && !look.userLooking && !riding ? cab.boarding.cameraHint(promenade?.passenger(),
         fare?.phase === 'drop' && Math.abs(car.speed) < 3 && Math.hypot(car.x-fare.drop.x,car.z-fare.drop.z) < 8, parkedBeside) : null;
       chase(car, dt, false, suspension.offset, chase.beside(car, film) ?? look);
+      const knock = touchdown.shake(race.calm);
+      if (knock) { camera.rotateX(knock.x); camera.rotateZ(knock.z); }
     } else if (cameraMode === 'cabin') {
       cab.interior.view(camera, cameraInput.sample(dt,currentPad()));
     } else {
@@ -2941,7 +2946,8 @@ async function start() {
     keepWhole();
     rendered = drivingPose(previousCar, car, previousSprings, suspension, accumulator / DT, vehicleSurface);
     walking.drawn(accumulator / DT);
-    rendered.suspension = race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt);
+    touchdown.frame(dt);
+    rendered.suspension = touchdown.press(race.lean(bodyFilter.apply(rendered.car, rendered.suspension, dt), dt));
     cab.driverDoor.setAlpha(accumulator / DT);
     riding?.view.driverDoor.setAlpha(accumulator / DT);
     if (riding) {

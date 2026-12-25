@@ -1356,6 +1356,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     /** The player's NOS now, in a race and outside one (the sound reads it): `t` s into the burst, `fresh`: it began with the hard push; `bursts` and `empties` count up. */
     nos() { const b = meterNow(); return { firing: firing(b), t: Math.max(0, b.t), fresh: b.fresh, bursts: car3.boost.bursts + street.bursts, empties, units: b.units }; },
     /** Item 6: the drawn body of the player's race car leans out of a drift (main.js, before it is drawn). */
+    /** The end of a jump (touchdown.mjs): its dust and sparks, and whether the player asked for less motion. */
+    thump: (c, strength, wet) => fx.thump(c, strength, wet), calm: fx.reduced,
     lean: (susp, dt) => (tuneOn ? fx.lean(susp, car3.drift, dt) : susp),
     /**
      * Dax's car for the player's car and the walker: his contact circles, each carrying his body
