@@ -13,9 +13,10 @@
 // openColliderPack gives the same tiles with their houses still packed: each house is made when
 // somebody first asks for it. As objects the city's houses take some 125 MB in Safari's engine,
 // packed 13 MB, and a drive asks for those near the car. `tile.buildings` makes all of a tile.
-// These functions make only what they give back, and take plain tiles too: houseAt, housesIn (by
-// id), housesBoxes, housesCount, housesReach (how far the houses stand), and tileWith (a copy of
-// the tile with another ground). housesMade tells how many houses of a tile somebody asked for.
+// These functions make only what they give back, and take plain tiles too: houseAt, housesIn and
+// eachHouseIn (by id), housesBoxes, housesCount, housesReach (how far the houses stand), and
+// tileWith (a copy of the tile with another ground). housesMade tells how many houses of a tile
+// somebody asked for.
 
 import type { BuildingCollider, Heightfield, TileCollider } from "./world.ts";
 
@@ -181,7 +182,7 @@ class PackedHouses {
   private readonly first: number;
   /** Where the vertices of each house begin. */
   private readonly from: Uint32Array;
-  /** Do the numbers of the records never fall? `find` needs it. */
+  /** Do the numbers of the records never fall? `places` is quick then. */
   private readonly inOrder: boolean;
   private houses: Array<BuildingCollider | undefined> | null = null;
   private all: BuildingCollider[] | null = null;
@@ -232,11 +233,14 @@ class PackedHouses {
     return this.all;
   }
 
-  /** The houses with one of these ids, in the order of the records. */
-  find(ids: ReadonlySet<string>): BuildingCollider[] {
-    if (this.all || !this.inOrder) return this.list().filter((b) => ids.has(b.id));
+  /** Where the houses with one of these ids stand, in the order of the records. Makes none. */
+  places(ids: ReadonlySet<string>): number[] {
     const { reader, first, count } = this;
     const found: number[] = [];
+    if (!this.inOrder) {
+      for (let i = 0; i < count; i++) if (ids.has(reader.id(first + i))) found.push(i);
+      return found;
+    }
     for (const [num, id] of numbersOf(ids)) {
       let lo = 0;
       let hi = count;
@@ -248,7 +252,7 @@ class PackedHouses {
       // (the parts of a house and its tower have the same number)
       for (; lo < count && reader.number(first + lo) === num; lo++) if (reader.id(first + lo) === id) found.push(lo);
     }
-    return found.sort((a, b) => a - b).map((i) => this.house(i));
+    return found.sort((a, b) => a - b);
   }
 }
 
@@ -260,12 +264,22 @@ export function housesPacked(tile: TileCollider): boolean {
 }
 
 /**
- * The houses of a tile that have one of these ids, in the tile's order. The others of a packed tile stay packed.
- * `ids` is a constant: a set that gets other ids later is not read again.
+ * Gives each house of a tile that has one of these ids, with its place in the tile, in the tile's order. The
+ * others of a packed tile stay packed. `ids` is a constant: a set that gets other ids later is not read again.
  */
-export function housesIn(tile: TileCollider | null | undefined, ids: ReadonlySet<string>): BuildingCollider[] {
+export function eachHouseIn(
+  tile: TileCollider | null | undefined, ids: ReadonlySet<string>, take: (house: BuildingCollider, i: number) => void,
+): void {
   const houses = tile && packedTiles.get(tile);
-  return houses ? houses.find(ids) : tile?.buildings?.filter((b) => ids.has(b.id)) ?? [];
+  if (houses) for (const i of houses.places(ids)) take(houses.house(i), i);
+  else tile?.buildings?.forEach((b, i) => { if (ids.has(b.id)) take(b, i); });
+}
+
+/** The houses of a tile that have one of these ids, in the tile's order (eachHouseIn). */
+export function housesIn(tile: TileCollider | null | undefined, ids: ReadonlySet<string>): BuildingCollider[] {
+  const found: BuildingCollider[] = [];
+  eachHouseIn(tile, ids, (house) => found.push(house));
+  return found;
 }
 
 /** House `i` of a tile, the same object as `tile.buildings[i]`. The others of a packed tile stay packed. */

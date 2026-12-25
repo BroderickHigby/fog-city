@@ -13,6 +13,7 @@ import {
   circleBlocked,
   decodeColliderPack,
   groundHeight,
+  eachHouseIn,
   houseAt,
   housesBoxes,
   housesCount,
@@ -164,7 +165,9 @@ describe("collider pack reader: synthetic packs", () => {
     expect(tiles.map(housesMade)).toEqual([1, 0, 1, 1]);
     expect(housesIn(tiles[0], new Set(["201006.0000001-2", "201006.0000001"]))).toEqual(tiles[0]!.buildings); // (the tile's order)
     expect(housesIn(tiles[0], ids)[0]).toBe(tiles[0]!.buildings[1]);
-    expect(housesIn(undefined, ids)).toEqual([]);
+    const places = (all: typeof tiles) => all.map((t) => { const at: number[] = []; eachHouseIn(t, ids, (b, i) => at.push(t.buildings[i] === b ? i : -1)); return at; });
+    expect([places(tiles), places(plain)]).toEqual([[[1], [], [0], [0]], [[1], [], [0], [0]]]);
+    expect([housesIn(undefined, ids), housesIn(null, ids)]).toEqual([[], []]);
   });
 
   it("gives a tile another ground without asking for its houses, which both tiles share", () => {
