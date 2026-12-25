@@ -158,6 +158,9 @@ test('the start world answers like the full world inside the start area, and bec
   const keep = new Set(createParked(world, staged.roads, staged.route, staged.parking).cars.map(v => v.id));
   parked.retire(id => keep.has(id));
   assert.deepEqual(parked.cars.map(v => v.id), todayParked);
+  // (and each kept car is the car of the full plan: a blocked place before it did not change its model)
+  const fullParked = new Map(createParked(world, staged.roads, staged.route, staged.parking).cars.map(v => [v.id, v.model.id]));
+  assert.deepEqual(parked.cars.filter(v => fullParked.get(v.id) !== v.model.id).map(v => v.id), []);
   assert.equal(restAsked, 1);
   assert.equal(world.startArea, undefined);
   assert.equal(world.cells, cells);

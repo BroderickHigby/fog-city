@@ -5,7 +5,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { marinaLanternGeometry, roadLampGeometry } from '../src/render/lamp-fixtures.ts';
 import { marinaLamps, surveyedMarinaBlock } from './marina-landmarks/residential-lamps.mjs';
-import { meshGroundHeight, circleBlockedBand } from '../src/sim/world.ts';
+import { meshGroundHeight, circleBlockedBand, nearbyBuildings, pointInPolygon } from '../src/sim/world.ts';
 import { createBreakableProps } from './breakable-props.mjs';
 import { propsNear, PROP_SPECS } from '../src/sim/props.ts';
 import { knockedMatrix } from './knockables/pose.js';
@@ -15,6 +15,8 @@ import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
+import { createHydrantSpot } from './street-fixes/hydrant-spots.mjs';
+import { createSidewalkBacks, openGround } from './street-fixes/sidewalk-back.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
@@ -23,7 +25,7 @@ import { passCullFor } from '../src/render/pass-cull.ts';
 import { createLampModels } from './street-lamp-models.js';
 import { installSidewalkAge } from './city/street-age.mjs';
 import { createCurbPaint } from './curb-paint.mjs';
-import { dressParkWalks } from './ggp-ground/kerbs.js';
+import { dressParkWalks, inGoldenGatePark, inPanhandle } from './ggp-ground/kerbs.js';
 
 export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
@@ -38,7 +40,10 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
   stone.side = T.DoubleSide;
   const curbZone = aged ? createCurbPaint(roads, markings) : null;
   if (aged) installSidewalkAge(stone);
+  const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)));
   function add(geometry, segments) {
+    const back = backs.add(segments);
+    let index = 0;
     const { positions, indices } = geometry;
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(positions, 3));
@@ -47,6 +52,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     const zones = curbZone && new Float32Array(segments.length * 24);
     let vertex = 0;
     for (const segment of segments) {
+      const behind = back.backs[index++];
       const finish=isHowardMedianPaving(segment) ? -4 :
         segment.width===MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge),segment.a.x,segment.a.z);
       for (const point of [segment.a, segment.b]) {
@@ -58,7 +64,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
           part[vertex] = face === 2 || face === 3 ? finish : 3;
         }
         if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);
-        else { footCurb(positions, slab, vertex - 6); bankCurb(positions, slab, part, vertex - 6); }
+        else { footCurb(positions, slab, vertex - 6); bankCurb(positions, slab, part, vertex - 6, point === segment.a ? behind.a : behind.b); }
       }
     }
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));
@@ -69,6 +75,7 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     const mesh = new T.Mesh(g, stone);
     mesh.receiveShadow = true;
     scene.add(mesh);
+    mesh.userData.sidewalkBack = back.handle;
     dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)
     return mesh;
   }
@@ -83,11 +90,16 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     onRemove(chunk, mesh) {
       if (mesh) {
         scene.remove(mesh);
+        backs.remove(mesh.userData.sidewalkBack);
         mesh.geometry.dispose();
       }
     },
   });
-  return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, setWet:stone.userData.setWet, updateWet:stone.userData.step };
+  return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, backTop: backs.height,
+    /** The drawn paving for a tree's square of soil: not on the Ferry forecourt or in a park, which have their own ground. */
+    pavingAt(x, z) { const at = inGoldenGatePark(x, z) || inPanhandle(x, z) ? null : backs.paving(x, z); return at && !ferry.has(at.seg) ? at : null; },
+    get strips() { return backs.count; },
+    setWet:stone.userData.setWet, updateWet:stone.userData.step };
 }
 function radial() {
   const canvas = document.createElement('canvas');
@@ -121,7 +133,7 @@ function fixtureEmission(style) {
     polygonOffset:true,polygonOffsetFactor:-1,opacity:0});
 }
 
-export function createRoadside(scene, route, world, curbs, roads, knocks = null) {
+export function createRoadside(scene, route, world, curbs, roads, knocks = null, standing = (x, z) => meshGroundHeight(world, x, z), crossing = undefined) {
   const fixtures = [], lamps = { mast: [], lantern: [], ferry: [], embarcadero: [] };
   const bySegment = new Map();
   const obstruction = (x, z, r) => {
@@ -268,12 +280,14 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
     propLoader.loadAsync(CITY_ASSET_ROOT + 'models/hydrant.glb'),
   ]).then(([data, hero, low]) => {
     const grid = new Map();
+    const wall = (x, z) => nearbyBuildings(world, x, z, .3).some((b) => pointInPolygon(x, z, b.footprint));
+    const spot = roads ? createHydrantSpot(roads, wall, crossing) : (h) => h;
     for (const h of data.hydrants) {
       let hash = 0;
       for (const ch of h.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
       const key = Math.floor(h.x / HYDRANT_CELL) + ',' + Math.floor(h.z / HYDRANT_CELL);
       if (!grid.has(key)) grid.set(key, []);
-      grid.get(key).push({ x: h.x, y: h.y, z: h.z, yaw: (hash % 360) * Math.PI / 180 });
+      grid.get(key).push({ x: h.x, y: h.y, z: h.z, yaw: (hash % 360) * Math.PI / 180, placed: false });
     }
     const tier = (gltf, label, cap, shadow) => {
       const parts = [];
@@ -296,7 +310,7 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
     const m4 = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), pos = new T.Vector3(), one = new T.Vector3(1, 1, 1);
     const fill = (parts, list) => {
       for (const inst of parts) {
-        list.forEach((p, i) => inst.setMatrixAt(i, m4.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw), one).multiply(inst.userData.local)));
+        list.forEach((p, i) => inst.setMatrixAt(i, m4.compose(pos.set(p.x, p.top ??= standing(p.x, p.z), p.z), q.setFromAxisAngle(up, p.yaw), one).multiply(inst.userData.local)));
         inst.count = list.length;
         inst.visible = list.length > 0;
         inst.instanceMatrix.needsUpdate = true;
@@ -315,8 +329,10 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
       for (let i = -reach; i <= reach; i++) {
         for (let j = -reach; j <= reach; j++) {
           for (const p of grid.get((cx + i) + ',' + (cz + j)) ?? []) {
-            const d = Math.hypot(p.x - camera.x, p.z - camera.z);
-            if (d < HYDRANT_FAR.m && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
+            let d = Math.hypot(p.x - camera.x, p.z - camera.z);
+            // (off the road when it first comes into view: all 4,223 at once would hold the start for 0.3 s)
+            if (d < HYDRANT_FAR.m && !p.placed) { const s = spot(p); p.placed = true; p.none = !s; if (s) { p.x = s.x; p.z = s.z; d = Math.hypot(p.x - camera.x, p.z - camera.z); } }
+            if (d < HYDRANT_FAR.m && !p.none && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
           }
         }
       }

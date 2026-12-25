@@ -73,7 +73,8 @@ const excused = new Set(["signal", "stop", "people", "player"]);
 
 test("beside five junctions of the city, a game minute each: no car stands in one", async ({ page }) => {
   test.setTimeout(900_000);
-  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  // (?parked=1: the city has no parked cars, waterfront/parked-share.mjs; the rows it can bring back are watched here)
+  await page.goto("/waterfront/?view=ferry&weather=clear&quality=low&perf=1&parked=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
   // (under the software renderer a frame takes seconds: click from the page, not with the pointer)
   await page.evaluate(() => (document.getElementById("drive") as HTMLButtonElement).click());

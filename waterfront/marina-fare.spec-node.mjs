@@ -67,7 +67,7 @@ test('the pickup stays ahead on Marina Blvd and the ride follows joined streets 
 test('a late finish or a parked row still gets a forward stop, never a blocked or wrong-way booking', () => {
   const degree = new Map();
   for (const edge of roads.edges) for (const id of [edge.a, edge.b]) degree.set(id, (degree.get(id) ?? 0) + 1);
-  const { cars } = planKerb([-3800, -1300, -3440, -975], { roads, rules: new Map(), degree, ground: () => 0 });
+  const { cars } = planKerb([-3800, -1300, -3440, -975], { roads, rules: new Map(), degree, ground: () => 0, packed: true });
   const busy = createCityDispatch(roads, world, parked, { standing: () => cars });
   for (const [delta, side] of [[-6, -2], [0, 1.75], [20, 4]]) {
     const at = north.at(finish + delta, side);
