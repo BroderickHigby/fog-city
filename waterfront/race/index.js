@@ -1116,7 +1116,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (b.shown) {
       const label = retry ? 'Race again' + (startHint.device() === 'touch' ? '' : startHint.device() === 'pad' ? ' · View' : ' · T') : btn.ownerDocument?.defaultView?.matchMedia('(pointer: coarse)').matches
         ? b.label.replace('Start race', 'Race').replace(' · T', '')
-        : b.label;
+        : b.label.replace('Start race ·', 'Race ·'); // (few words on the road: "Race · T")
       if (btn.textContent !== label) btn.textContent = label;
       if (btn.disabled === b.enabled) btn.disabled = !b.enabled;
     }
