@@ -36,8 +36,8 @@ export function blast(random, v = [0, 0]) {
   return out;
 }
 
-/** The car that flies burns for a moment: one call for each `BURN.each` s. */
-export const BURN = Object.freeze({ each: .055, for: 1.25 });
+/** The car that flies burns for a moment: one call for each `BURN.each` s, from `BURN.from` s after the hit on (before that its smoke stood dark in the middle of the ball). */
+export const BURN = Object.freeze({ from: .28, each: .055, for: 1.5 });
 export function burning(random, v = [0, 0]) {
   const around = (n) => (random() - .5) * 2 * n, more = (a, b) => a + random() * (b - a), go = [v[0] * .55, more(.5, 2), v[1] * .55];
   return [

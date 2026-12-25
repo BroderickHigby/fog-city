@@ -6,7 +6,7 @@ import { ROCKET } from './rockets.mjs';
 import { seeded } from '../race/rival-driver.mjs';
 
 const CAR = [30, -40]; // (a car on its way at 112 mph)
-const all = (seed) => { const random = seeded(seed); return { launch: launch(random, CAR), blast: blast(random, CAR), burning: Array.from({ length: Math.ceil(BURN.for / BURN.each) }, () => burning(random, CAR)).flat(), fizzle: fizzle(random) }; };
+const all = (seed) => { const random = seeded(seed); return { launch: launch(random, CAR), blast: blast(random, CAR), burning: Array.from({ length: Math.ceil((BURN.for - BURN.from) / BURN.each) }, () => burning(random, CAR)).flat(), fizzle: fizzle(random) }; };
 const ends = (p) => p.after + p.life, SEEDS = Array.from({ length: 40 }, (_, i) => i + 1);
 
 test('all pieces of a shot are there at once: none takes the place of another that one still sees', () => {

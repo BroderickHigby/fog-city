@@ -65,8 +65,9 @@ void main() {
   }
   float size = mix( how.x, how.y, sqrt( clamp( age, 0., 1. ) ) ); p.y += ${(GO.rise / 2).toFixed(2)} * t * t * step( .5, kind );
   vec4 seen = viewMatrix * vec4( p, 1. ); float far = - seen.z;
-  // (nobody drives through a wall of fire: a piece goes out before the camera is in it)
-  vNear = smoothstep( 3., 9., far ); if ( vNear <= 0. ) return;
+  // (nobody drives through a wall of fire: a piece gets smaller and goes out before the camera is in it. So the fire never covers more
+  // than two or three screens in one frame: six and a half were too much work for a tablet of 2018.)
+  vNear = smoothstep( 4., 11., far ); if ( vNear <= 0. ) return; size *= .45 + .55 * vNear;
   vHigh = p.y + vAt.y * size - road; // (it fades out where it would cut the road)
   seen.xy += vAt * size; gl_Position = projectionMatrix * seen;
 }`;
@@ -98,7 +99,7 @@ void main() {
   float soft = ( 1. - r ) * ( 1. - r );
   if ( vKind < ${(KIND.glow + .5).toFixed(1)} ) { gl_FragColor = vec4( mix( vec3( 1., .5, .15 ), vec3( 1., .88, .62 ), soft * ( 1. - age ) ) * soft * ( 1. - age ) * ( 1. - age ) * vNear * 1.15, 0. ); return; }
   if ( vKind > ${(KIND.ring - .5).toFixed(1)} ) { float line = smoothstep( .78, .93, r ) * smoothstep( 1., .95, r ) * ( 1. - age ); gl_FragColor = vec4( vec3( .95, .88, .78 ) * line * .5, line * .4 ); return; }
-  if ( vKind > ${(KIND.mark - .5).toFixed(1)} ) { float n = texture2D( clouds, vAt * .4 + seed ).g, burnt = smoothstep( .02, .5, 1. - r + ( n - .5 ) * 1.6 ) * smoothstep( 0., .02, age ) * ( 1. - smoothstep( .7, 1., age ) ); gl_FragColor = vec4( vec3( .012, .011, .010 ) * burnt, burnt * .78 ); return; }
+  if ( vKind > ${(KIND.mark - .5).toFixed(1)} ) { float n = texture2D( clouds, vAt * .4 + seed ).g, burnt = smoothstep( .02, .5, 1. - r + ( n - .5 ) * 1.6 ) * smoothstep( 1., .62, r ) * smoothstep( 0., .02, age ) * ( 1. - smoothstep( .7, 1., age ) ); gl_FragColor = vec4( vec3( .012, .011, .010 ) * burnt, burnt * .78 ); return; }
   if ( vKind > ${(KIND.light - .5).toFixed(1)} ) { gl_FragColor = vec4( vec3( 1., .44, .12 ) * soft * ( 1. - age ) * ( .85 + .15 * sin( now * 57. + seed * 9. ) ) * .8, 0. ); return; }
   // Fire and smoke: lumps that roll up, hot in the middle and early, eaten away from the rim. In daylight their upper left side is lit.
   float fire = step( vKind, ${(KIND.fire + .5).toFixed(1)} ), old = smoothstep( 0., 1., age ); vec2 q = vAt * .3 + vec2( seed * 3.7, seed * 7.3 - age * .16 ), bent = ( texture2D( clouds, q * .8 - vec2( 0., age * .1 ) ).gg - .5 ) * vec2( .34, .3 );
@@ -155,8 +156,8 @@ export function createRocketView({ scene, coat, body, ground, smoke, seed = 5 })
     tell(race) {
       for (const e of race.events) {
         const it = race.rivals.find(({ key }) => key === e.key);
-        if (e.type === 'launch') { const v = speedOf(race.car), { heading: h } = race.car; body.updateMatrixWorld(); p.set(0, TUBE.y, TUBE.z + TUBE.long / 2).applyMatrix4(body.matrixWorld); fire.burst(launch(fire.random, v, [-Math.sin(h), Math.cos(h)]), p.x, p.y, p.z, ground(p.x, p.z)); slid = 0; }
-        else if (e.type === 'blast') { fire.burst(blast(fire.random, it ? speedOf(it.d.car) : undefined), e.x, ground(e.x, e.z), e.z); if (it) burns.set(it.key, { left: BURN.for, next: 0 }); }
+        if (e.type === 'launch') { const { car } = race, back = [-Math.sin(car.heading), Math.cos(car.heading)], far = TUBE.z + TUBE.long / 2, x = car.x + back[0] * far, z = car.z + back[1] * far, road = ground(x, z); fire.burst(launch(fire.random, speedOf(car), back), x, road + TUBE.y, z, road); slid = 0; }
+        else if (e.type === 'blast') { fire.burst(blast(fire.random, it ? speedOf(it.d.car) : undefined), e.x, ground(e.x, e.z), e.z); if (it) burns.set(it.key, { left: BURN.for, next: BURN.from }); }
         else if (e.type === 'fizz') { const road = ground(e.x, e.z); fire.burst(fizzle(fire.random), e.x, road + .8, e.z, road); }
       }
     },
@@ -166,7 +167,7 @@ export function createRocketView({ scene, coat, body, ground, smoke, seed = 5 })
       let n = 0; const puffs = [];
       // In the tube: the next one slides in from behind when it is loaded.
       slid = loaded ? Math.min(1, slid + dt / .22) : 0;
-      if (loaded) { body.updateMatrixWorld(); const back = (1 - slid) * (1 - slid) * .9; m.multiplyMatrices(body.matrixWorld, own.copy(seat).multiply(pose(0, 0, .08 + back))); mesh.setMatrixAt(n++, m); }
+      if (loaded) { body.updateWorldMatrix(true, false); const back = (1 - slid) * (1 - slid) * .9; m.multiplyMatrices(body.matrixWorld, own.copy(seat).multiply(pose(0, 0, .08 + back))); mesh.setMatrixAt(n++, m); }
       list.slice(0, POOL - 1).forEach((it, i) => {
         const s = it.was[0] + (it.s - it.was[0]) * alpha, d = it.was[1] + (it.d - it.was[1]) * alpha, { x, z, heading } = route.at(s, d), next = route.at(s + 2, d), low = ground(x, z), to = race.rivals.find(({ key }) => key === it.key), gap = to ? to.d.progress.s - s : 99;
         const y = low + ROCKET.low + (TUBE.y - ROCKET.low) * Math.exp(-it.t * 5) + (ROCKET.high - ROCKET.low) * ease(it.t / ROCKET.climb) * ease(gap / ROCKET.dive), was = heights.get(it.id) ?? { s, y }, rise = s > was.s ? (y - was.y) / (s - was.s) : 0; heights.set(it.id, { s, y });
