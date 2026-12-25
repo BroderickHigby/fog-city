@@ -702,7 +702,7 @@ export function planKerb(box, ctx) {
         // (a car of the next tile still counts for the looks and the vans of this row)
         if (!inBox(x, z)) { last = carLook(type.id); if (last === 'van') vanSlot = slot; continue; }
         if (ctx.hydrants?.near(x, z, half + 2.2) || ctx.garages?.near(x, z, half + 0.2) || ctx.noPark?.near(x, z, half + 4)) continue;
-        if (ctx.occupied?.(x, z) || (open && (ctx.looks?.(x, z, OPEN_APART_M).size || mid - half < OPEN_END_M || total - mid - half < OPEN_END_M))) continue;
+        if (open && (ctx.looks?.(x, z, OPEN_APART_M).size || mid - half < OPEN_END_M || total - mid - half < OPEN_END_M)) continue;
         if (nearPostcardCamera(x, z, half, ctx.ground, ctx.cameras)) continue;
         const fx = e.oneway || dir > 0 ? p.tx : -p.tx, fz = e.oneway || dir > 0 ? p.tz : -p.tz;
         const reach = half * 0.9;
@@ -722,6 +722,8 @@ export function planKerb(box, ctx) {
         if (!Number.isFinite(yf) || !Number.isFinite(yb) || Math.abs(yf - yb) > L * 0.4) continue;
         last = carLook(type.id);
         if (last === 'van') vanSlot = slot;
+        // (last, so a mapped car that was pushed away or back does not change the rest of the row)
+        if (ctx.occupied?.(x, z)) continue;
         const color = CAR_PAINT[Math.floor(rand(key, 5) * CAR_PAINT.length)];
         cars.push({ piece: 'car-' + type.id, far: 'carfar-' + type.id, patch: 'carpatch-' + type.id, type: type.id, x, y: (yf + yb) / 2 + 0.005, z, angle: Math.atan2(fx, fz),
           pitch: -Math.atan2(yf - yb, 2 * k), sx: L / type.L, sy: 1, sz: L / type.L, color, id: key, r: type.W / 2, half });

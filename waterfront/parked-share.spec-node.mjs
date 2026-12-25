@@ -42,12 +42,19 @@ test('Marina Boulevard has the emptiest rows', () => {
   assert.ok(cars.length > 12 && cars.length < 80, `cars ${cars.length}`);
 });
 
+// A mapped car in the row between two planned ones: those two are not side by side.
+const between = (a, b) => mapped.cars.some((v) => {
+  const { x, z } = v.state ?? v, dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz), t = ((x - a.x) * dx + (z - a.z) * dz) / l;
+  return t > 2 && t < l - 2 && Math.abs((x - a.x) * dz - (z - a.z) * dx) / l < 3;
+});
+
 test('two cars with one look never stand side by side', () => {
   for (const box of [MARINA, MISSION]) {
     const cars = plan(box);
     for (let i = 1; i < cars.length; i++) {
       // (a street can leave the box and come back: those two are not neighbors)
-      if (sideOf(cars[i]) === sideOf(cars[i - 1]) && Math.hypot(cars[i].x - cars[i - 1].x, cars[i].z - cars[i - 1].z) < 60) assert.notEqual(carLook(cars[i].type), carLook(cars[i - 1].type), cars[i].id);
+      if (sideOf(cars[i]) === sideOf(cars[i - 1]) && Math.hypot(cars[i].x - cars[i - 1].x, cars[i].z - cars[i - 1].z) < 60
+        && !(carLook(cars[i].type) === carLook(cars[i - 1].type) && between(cars[i - 1], cars[i]))) assert.notEqual(carLook(cars[i].type), carLook(cars[i - 1].type), cars[i].id);
     }
     for (const c of cars) assert.ok(!mapped.looks(c.x, c.z, 6).has(carLook(c.type)), `${c.id} beside a mapped car with its look`);
   }
@@ -71,6 +78,14 @@ test('a row is planned the same twice, also after a mapped car was shoved away',
   v.state = { ...at, x: at.x + 1 };
   assert.deepEqual(plan(MISSION).map((c) => c.id + c.type), before);
   v.state = at;
+});
+
+test('a car that stands in a place of the row takes only that place: the others keep their model and spot', () => {
+  const free = plan(MISSION), gone = new Set(free.filter((_, i) => i % 7 === 3).map((c) => c.id)), spots = free.filter((c) => gone.has(c.id));
+  const blocked = (x, z) => !mapped.open(x, z, 5) || spots.some((c) => Math.hypot(c.x - x, c.z - z) < .01);
+  const say = (c) => `${c.id} ${c.type} ${c.x} ${c.z}`;
+  assert.ok(gone.size > 50);
+  assert.deepEqual(plan(MISSION, { occupied: blocked }).map(say), free.filter((c) => !gone.has(c.id)).map(say));
 });
 
 test('the main drive: every car stands alone, with room before and after it to get back on the road', () => {

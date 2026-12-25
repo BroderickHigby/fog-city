@@ -35,7 +35,8 @@ const vertexShader = /* glsl */ `
     vec3 base = modelMatrix[3].xyz, mid = base + vec3(0.0, uSpace.y * .5, 0.0), to = mid - cameraPosition;
     float d = length(to), r = uSpace.z;
     vec3 look = to / d;
-    // the square stands in front of the fire, so what is nearer hides it; close to it or inside, it fills the view
+    // the square stands in front of the fire, so the ground does not cut it; close to it or inside, it fills the view
+    // (the depth of a pixel is that of the first fire on its ray: a wall between the square and the fire hides the fire)
     float at = max(d - r, .4), wide = d > r * 1.05 ? at * r / sqrt(d * d - r * r) : at * 4.0;
     vec3 right = normalize(vec3(-look.z, 0.0, look.x) + vec3(1e-5, 0.0, 0.0)), up = cross(right, look);
     vec3 world = cameraPosition + look * at + (right * position.x + up * position.y) * wide;
@@ -45,6 +46,7 @@ const vertexShader = /* glsl */ `
 const fragmentShader = /* glsl */ `
   precision highp sampler3D;
   uniform sampler3D tNoise; uniform vec4 uSpace, uBall, uSpray; uniform float uAge, uSeed, uDay;
+  uniform mat4 projectionMatrix; // (three.js sets it for the whole program)
   varying vec3 vP; varying vec3 vEye;
   float puff(vec3 q) { return abs(texture(tNoise, q).r - .5) * 3.2; } // round lobes with sharp folds between them
   void main() {
@@ -57,7 +59,7 @@ const fragmentShader = /* glsl */ `
     if (jump > 0.0) step *= .72;
     float s = near + step * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
     float radius = uBall.x, high = uBall.y, heat = uBall.z, left = uBall.w;
-    vec3 sum = vec3(0.0); float clear = 1.0;
+    vec3 sum = vec3(0.0); float clear = 1.0, front = -1.0;
     for (int i = 0; i < STEPS; i++, s += step) {
       if (s > far) break;
       vec3 p = vEye + dir * s, q = (p - vec3(0.0, high, 0.0)) / radius;
@@ -104,9 +106,12 @@ const fragmentShader = /* glsl */ `
           clear *= 1.0 - stop;
         }
       }
+      if (front < 0.0 && clear < .97) front = s;
       if (clear < .02) break;
     }
     if (clear > .996) discard;
+    vec4 clip = projectionMatrix * vec4(mat3(viewMatrix) * (dir * (front < 0.0 ? near : front)), 1.0);
+    gl_FragDepth = clamp(clip.z / clip.w * .5 + .5, 0.0, 1.0);
     gl_FragColor = vec4(sum * 1.15, 1.0 - clear);
   }`;
 

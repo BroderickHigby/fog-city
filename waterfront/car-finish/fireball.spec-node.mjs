@@ -71,3 +71,12 @@ test('the rocket blasts use the same fire and keep no plain ball', () => {
   assert.match(text, /createFireballs\(/);
   assert.doesNotMatch(text, /IcosahedronGeometry/);
 });
+
+test('each pixel has the depth of the first fire on its ray, so a wall in front of the fire hides it', () => {
+  const scene = new Scene(), balls = createFireballs({ scene, count: 1 });
+  const { fragmentShader, depthTest } = scene.children[0].material;
+  assert.ok(depthTest);
+  assert.match(fragmentShader, /gl_FragDepth = /);
+  assert.match(fragmentShader, /front = s;/);
+  balls.dispose();
+});
