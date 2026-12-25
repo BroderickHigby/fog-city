@@ -1,7 +1,7 @@
 // Where the houses open to the street (pure): garage doors, front stairs and shop fronts, from the planned pieces.
 import { GARAGE, SHOP, STAIRS } from './kit.mjs';
 
-const WIDTH = { garage: GARAGE.width + 0.4, stairs: STAIRS.width, shopfront: SHOP.width, awning: SHOP.width }, REACH = 9, CELL = 16;
+const WIDTH = { garage: GARAGE.width + 0.4, stairs: STAIRS.width, shopfront: SHOP.width, awning: SHOP.width }, REACH = 15, CELL = 16;
 
 /** (x, z, r) => does an opening of `pieces`, or a trunk of `trees` ([id, x, z]), need the sidewalk within r of the point? */
 export function openings(pieces, trees = []) {

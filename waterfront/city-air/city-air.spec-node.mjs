@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { characterizeBuildings, parcelWall } from '../../src/render/building-character.ts';
-import { buildRoofs, buildRoofsSteps, edgePaint, roofPlan, cleanRing, inside } from './roof-detail.mjs';
+import { buildRoofs, buildRoofsSteps, CROWN_OUT_M, edgePaint, roofPlan, cleanRing, inside } from './roof-detail.mjs';
 import { armyFinish } from '../../src/render/facade-finish.ts';
 import { EAVE_M, FASCIA_M, PITCH } from './hip-roof.mjs';
 import { patchBuildingAir, patchRoadAir, patchFarAir, installCityAir } from './shaders.js';
@@ -12,7 +12,7 @@ import { createSharedMaterials } from '../../src/render/materials.ts';
 const flat = (id, w, d, h, x = 0, z = 0, meta = {}) => ({ id, baseY: 10, topY: 10 + h, meta,
   footprint: [[x, z], [x + w, z], [x + w, z + d], [x, z + d]] });
 
-test('a three-storey flat gets a parapet, and every vertex stays over its footprint', () => {
+test('a three-storey flat gets a parapet; all of it but the cornice stays over its footprint', () => {
   const b = flat('sf-flat-1', 8, 22, 11, 100, 200, { use: 'residential' });
   const { base, near, ranges } = buildRoofs([b]);
   assert.equal(ranges.length, 1);
@@ -26,11 +26,79 @@ test('a three-storey flat gets a parapet, and every vertex stays over its footpr
   }
 });
 
+test('cornices stand out from free walls only, end closed at a neighbor, and stay out of its wall', () => {
+  let crowned = 0, plain = 0;
+  for (let i = 0; i < 60; i++) {
+    // Three in a row along x: a much lower one, the house, and one twice as tall.
+    const row = [flat(`low-${i}`, 8, 20, 5, -8, 0), flat(`mid-${i}`, 8, 20, 11, 0, 0), flat(`tall-${i}`, 8, 20, 22, 8, 0)];
+    const { crowns, ranges } = buildRoofs(row);
+    const [, , , , , first, count] = ranges.find(([id]) => id === `mid-${i}`);
+    if (!count) { plain++; continue; }
+    crowned++;
+    let out = 0;
+    for (let k = first; k < first + count; k++) {
+      const v = crowns.idx[k] * 3, x = crowns.pos[v], y = crowns.pos[v + 1], z = crowns.pos[v + 2];
+      assert.ok(x <= 8 + 1e-6, `${x} in the taller neighbor`);
+      assert.ok(x >= -CROWN_OUT_M - 1e-6 && z >= -CROWN_OUT_M - 1e-6 && z <= 20 + CROWN_OUT_M + 1e-6);
+      assert.ok(y > 21 - 0.7 && y < 21 + 1.2, `height ${y}`);
+      if (Math.abs(x - 8) < 1e-6 && z < -0.2) out++;
+    }
+    assert.ok(out >= 2, 'the end beside the taller house is closed');
+  }
+  assert.ok(crowned >= 36 && plain >= 6, `${crowned} with a cornice, ${plain} plain`);
+});
+
+test('a wall over a light well or a narrow gap has no cornice', () => {
+  let bare = 0;
+  for (let i = 0; i < 20; i++) {
+    const { ranges, crowns } = buildRoofs([flat(`gap-${i}`, 8, 20, 12, 0, 0), flat(`other-${i}`, 8, 20, 12, 10, 0)]);
+    const mine = ranges.find(([id]) => id === `gap-${i}`);
+    for (let k = mine[5]; k < mine[5] + mine[6]; k++) if (Math.abs(crowns.nrm[crowns.idx[k] * 3] - 1) < 1e-6 && crowns.pos[crowns.idx[k] * 3] > 8.05) assert.fail('a cornice in the gap');
+    if (mine[6]) bare++;
+  }
+  assert.ok(bare > 10);
+});
+
+test('no gap at a corner: the two cornices of a free corner share their mitre', () => {
+  const list = Array.from({ length: 12 }, (_, i) => flat(`corner-${i}`, 10, 20, 12, i * 100, 0));
+  const { crowns, ranges } = buildRoofs(list);
+  const spec = ranges.find((r) => r[6] > 0), points = new Map();
+  for (let k = spec[5]; k < spec[5] + spec[6]; k++) {
+    const v = crowns.idx[k] * 3, key = [0, 1, 2].map((a) => crowns.pos[v + a].toFixed(3)).join(' ');
+    points.set(key, (points.get(key) ?? new Set()).add([0, 2].map((a) => crowns.nrm[v + a].toFixed(2)).join(' ')));
+  }
+  for (const [key, normals] of points) assert.ok(normals.size >= 2, `${key} belongs to one wall only`);
+});
+
+test('a stair head stands back from the front where the roof has room, has its house\'s paint and a door', () => {
+  let heads = 0;
+  for (let i = 0; i < 80; i++) {
+    const b = flat(`head-${i}`, 12, 24, 12), paint = [0.6, 0.2, 0.1];
+    const steps = buildRoofsSteps([b], () => false, Infinity, () => paint);
+    let r; do r = steps.next(); while (!r.done);
+    const { base, near } = r.value, side = [];
+    for (let v = 0; v < base.vertexCount; v++) if (base.pos[v * 3 + 1] > b.topY + 2.2 && base.nrm[v * 3 + 1] === 0) side.push(v);
+    if (!side.length) continue;
+    heads++;
+    for (const v of side) {
+      const x = base.pos[v * 3], z = base.pos[v * 3 + 2];
+      assert.ok(Math.min(x, 12 - x, z, 24 - z) > 2.5, `(${x}, ${z}) at the edge`);
+      const [red, green] = [base.col[v * 3], base.col[v * 3 + 1]];
+      assert.ok(red > green * 1.2, 'the house is red');
+    }
+    let door = 0;
+    for (let v = 0; v < near.vertexCount; v++) if (near.nrm[v * 3 + 1] === 0 && Math.abs(near.pos[v * 3 + 1] - b.topY - 2.08) < 1e-6) door++;
+    assert.equal(door, 2);
+  }
+  assert.ok(heads > 40, String(heads));
+});
+
 test('the same parcel always gets the same roof; skipped, deck and tiny parcels get none', () => {
   const b = flat('sf-flat-2', 12, 30, 14);
   const a = buildRoofs([b]), c = buildRoofs([b]);
   assert.deepEqual(a.base.pos, c.base.pos);
   assert.deepEqual(a.near.idx, c.near.idx);
+  assert.deepEqual(a.crowns.pos, c.crowns.pos);
   assert.equal(buildRoofs([b], (id) => id === 'sf-flat-2').ranges.length, 0);
   assert.equal(roofPlan({ ...b, underY: 12 }), null);
   assert.equal(roofPlan(flat('tiny', 2, 3, 10)), null);
@@ -46,8 +114,8 @@ test('triangle cost stays near 100 per parcel on a North Beach block', () => {
 });
 
 test('triangles face outward (winding matches the normals)', () => {
-  const { base, near } = buildRoofs([flat('sf-tower', 30, 30, 60, 0, 0, { use: 'office' }), flat('sf-flat-3', 10, 25, 12)]);
-  for (const B of [base, near]) for (let t = 0; t < B.idx.length; t += 3) {
+  const { base, near, crowns } = buildRoofs([flat('sf-tower', 30, 30, 60, 0, 0, { use: 'office' }), flat('sf-flat-3', 10, 25, 12), flat('sf-flat-9', 10, 25, 12, 40, 0)]);
+  for (const B of [base, near, crowns]) for (let t = 0; t < B.idx.length; t += 3) {
     const [a, b, c] = [B.idx[t], B.idx[t + 1], B.idx[t + 2]].map((i) => [B.pos[i * 3], B.pos[i * 3 + 1], B.pos[i * 3 + 2]]);
     const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
@@ -181,7 +249,9 @@ test('the outside of a roof edge has the paint of its wall; the cap, the inside 
     faces++;
     assert.equal(painted.base.nrm[v * 3 + 1], 0, 'only upright faces change');
     assert.ok(painted.base.pos[v * 3 + 1] >= b.topY - 0.06);
-    assert.deepEqual(c, edgePaint(paints.get(id)));
+    // (a stair head is a box: each side has its own share of light)
+    const paint = edgePaint(paints.get(id)), share = c[0] / paint[0];
+    assert.ok(share > 0.8 && share < 1.001 && c.every((x, k) => Math.abs(x - paint[k] * share) < 1e-9));
   }
   assert.ok(faces >= 6 * 8, `${faces} corners`);
 });

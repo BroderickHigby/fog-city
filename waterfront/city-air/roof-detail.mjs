@@ -50,6 +50,7 @@ const WELL = lin(0x1e1c1a);
 const DECK = [0x8a6a4c, 0x7a5d43, 0x9b7b58].map(lin);
 const SOLAR = lin(0x1d2533);
 const BRICK = [0x8a4a38, 0x7b4636, 0x9a6a55].map(lin);
+const DOOR = [0x4d3a2c, 0x5c6460, 0x37474a, 0x6e6a62].map(lin);
 const TANK = [0x6f6459, 0x8b8f8f].map(lin);
 
 /** Footprint without the closing duplicate, near-duplicate or collinear points. */
@@ -115,12 +116,13 @@ class Buffers {
 
 /**
  * An axis-in-plan box (5 faces: no bottom). (cx, cz) centre, (ux, uz) unit long axis,
- * hw/hd half width along/across, y0..y1. `top` colours the lid.
+ * hw/hd half width along/across, y0..y1. `top` colours the lid, which reaches `eave` over the sides.
  */
-function box(B, cx, cz, ux, uz, hw, hd, y0, y1, side, top = side) {
+function box(B, cx, cz, ux, uz, hw, hd, y0, y1, side, top = side, eave = 0) {
   const vx = -uz, vz = ux;
   const P = (a, b, y) => [cx + ux * hw * a + vx * hd * b, y, cz + uz * hw * a + vz * hd * b];
-  B.quad([P(-1, -1, y1), P(-1, 1, y1), P(1, 1, y1), P(1, -1, y1)], [0, 1, 0], top);
+  const ea = 1 + eave / hw, eb = 1 + eave / hd;
+  B.quad([P(-ea, -eb, y1), P(-ea, eb, y1), P(ea, eb, y1), P(ea, -eb, y1)], [0, 1, 0], top);
   const sides = [[[-1, -1], [1, -1], [-vx, -vz]], [[1, -1], [1, 1], [ux, uz]], [[1, 1], [-1, 1], [vx, vz]], [[-1, 1], [-1, -1], [-ux, -uz]]];
   for (const [[a0, b0], [a1, b1], [nx, nz]] of sides) {
     const shade = 0.82 + 0.18 * Math.max(0, nx * 0.3 - nz * 0.95);
@@ -158,6 +160,50 @@ function fixWinding(B, from) {
   }
 }
 
+/** How far a cornice stands out from its wall at most, m. */
+export const CROWN_OUT_M = 0.62;
+/** Share of the buildings that end in a plain edge. */
+const PLAIN_TOP = 0.28;
+
+/**
+ * The cornice along the open walls of a flat-roofed building: a dark underside that leans out, a face and a top
+ * that runs back to the parapet. Two open walls meet in a mitre; beside a neighbor the
+ * cornice ends in a closed end. `open[i]`: edge i has nothing in front of it. `top`: height of the parapet's cap.
+ */
+function addCrown(B, pts, open, top, out, paint) {
+  const n = pts.length, ccw = ringArea(pts) > 0;
+  const normals = pts.map((a, i) => {
+    const c = pts[(i + 1) % n], dx = c[0] - a[0], dz = c[1] - a[1], len = Math.hypot(dx, dz) || 1;
+    return ccw ? [dz / len, -dx / len] : [-dz / len, dx / len];
+  });
+  // Where the cornice's corner lies, a unit away from the wall: square at an end, on the mitre between two walls.
+  const corner = (i, k) => {
+    const other = k === 0 ? (i + n - 1) % n : (i + 1) % n, a = normals[i], b = normals[other];
+    const dot = a[0] * b[0] + a[1] * b[1];
+    if (!open[other] || dot < -0.3) return [a, true];
+    return [[(a[0] + b[0]) / (1 + dot), (a[1] + b[1]) / (1 + dot)], false];
+  };
+  // (street-life puts bracketed cornices on old fronts: this one stays inside those.)
+  // Height below the cap and distance from the wall, up the cornice: underside, face, top.
+  const line = [[-0.62, 0.02], [-0.36, out], [-0.02, out], [0.015, 0]];
+  const tones = [0.4, 1, 1.05].map((k) => scale(paint, k));
+  for (let i = 0; i < n; i++) {
+    if (!open[i]) continue;
+    const a = pts[i], c = pts[(i + 1) % n], [nx, nz] = normals[i];
+    const [ma, endA] = corner(i, 0), [mc, endC] = corner(i, 1);
+    const at = (p, m, [h, o]) => [p[0] + m[0] * o, top + h, p[1] + m[1] * o];
+    for (let k = 0; k < 3; k++) {
+      const lo = line[k], hi = line[k + 1], dy = hi[0] - lo[0], d = hi[1] - lo[1], l = Math.hypot(dy, d);
+      B.quad([at(a, ma, lo), at(c, mc, lo), at(c, mc, hi), at(a, ma, hi)], [nx * dy / l, -d / l, nz * dy / l], tones[k]);
+    }
+    for (const [p, m, end, sign] of [[a, ma, endA, -1], [c, mc, endC, 1]]) {
+      if (!end) continue;
+      const t = ccw ? [-nz * sign, nx * sign] : [nz * sign, -nx * sign];
+      B.quad(line.map((q) => at(p, m, q)), [t[0], 0, t[1]], scale(paint, 0.9));
+    }
+  }
+}
+
 /** How a parcel reads from the air: its kind decides parapet, equipment and finishes. */
 export function roofPlan(b) {
   const pts = cleanRing(b.footprint);
@@ -178,19 +224,20 @@ export function roofPlan(b) {
 
 /**
  * Roof detail for one parcel into B. Returns the index counts it added to the base part
- * (seen at every distance) and to the near part (small items). `wall`: the paint of its walls, linear.
+ * (seen at every distance), to the near part (small items) and to `crowns` (cornices, seen from the streets around).
+ * `wall`: the paint of its walls, linear.
  */
-export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null, wall = null) {
+export function addRoof(base, near, crowns, b, plan = roofPlan(b), neighbourTop = null, wall = null) {
   if (!plan) return null;
   const { pts, H, area, shed, tower, commercial, residential, year } = plan;
   const id = String(b.id), y = b.topY;
   const r = (n) => rand(id, n);
-  const b0 = base.idx.length, n0 = near.idx.length;
+  const b0 = base.idx.length, n0 = near.idx.length, c0 = crowns.idx.length;
   // A hipped tile roof in the Presidio: nothing else stands on it.
   if (plan.hip || plan.wings) {
     for (const box of plan.wings ?? [plan.hip]) addHipRoof(base, box, y, r, area < 260);
     fixWinding(base, b0);
-    return { base: base.idx.length - b0, near: 0 };
+    return { base: base.idx.length - b0, near: 0, crowns: 0 };
   }
   const ccw = ringArea(pts) > 0;
   const trim = commercial ? CONCRETE[Math.floor(r(1) * CONCRETE.length)] : TRIM[Math.floor(r(1) * TRIM.length)];
@@ -219,6 +266,18 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null, 
       const i2 = base.v(ic[0], y + 0.02, ic[1], ...sn, inner), i3 = base.v(ia[0], y + 0.02, ia[1], ...sn, inner);
       base.idx.push(i0, i1, i2, i0, i2, i3);
     }
+  }
+  // Cornice, on the walls that stand free and look over open ground: a street or a yard, not a light well.
+  if (!shed && !tower && H >= 5 && r(90) >= PLAIN_TOP) {
+    const cap = y + (H >= 4.5 && r(2) > 0.08 ? 0.4 + r(3) * 0.7 : 0);
+    const open = pts.map((a, i) => {
+      const c = pts[(i + 1) % pts.length], dx = c[0] - a[0], dz = c[1] - a[1], len = Math.hypot(dx, dz);
+      if (len < 3) return false;
+      const nx = (ccw ? dz : -dz) / len, nz = (ccw ? -dx : dx) / len;
+      const clear = (t, d, h) => neighbourTop(a[0] + dx * t + nx * d, a[1] + dz * t + nz * d, id) < h;
+      return !neighbourTop || (clear(0.5, 11, y - 3) && clear(0.5, 5, y - 3) && [0.04, 0.35, 0.65, 0.96].every((t) => clear(t, 0.7, cap - 0.7)));
+    });
+    if (open.some(Boolean)) addCrown(crowns, pts, open, cap, Math.min(CROWN_OUT_M, (commercial ? 0.42 : 0.28) + r(91) * 0.2), scale(trim, 0.7));
   }
   // Long axis of the roof, for equipment rows (the longest edge).
   let ux = 1, uz = 0, best = 0;
@@ -259,8 +318,14 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null, 
   // Stair head: most flats of three storeys and more have one.
   if (!shed && !tower && H >= 8 && area >= 70 && r(10) < 0.78) {
     const hw = 1.05 + r(11) * 0.35, hd = 1.35 + r(12) * 0.45;
-    const at = spot(hw, hd, 0.45);
-    if (at) box(base, at[0], at[1], ux, uz, hw, hd, y, y + 2.3 + r(13) * 0.4, scale(trim, 0.95), scale(INNER, 1.2));
+    // In the middle of the roof where it has room, so the street sees little of it.
+    const at = spot(hw, hd, 2.6, 24) ?? spot(hw, hd, 1.2) ?? spot(hw, hd, 0.45);
+    if (at) {
+      const y1 = y + 2.25 + r(13) * 0.3, body = wall ? edgePaint(wall) : scale(trim, 0.7), vx = -uz, vz = ux, turn = r(92) < 0.5 ? 1 : -1;
+      box(base, at[0], at[1], ux, uz, hw, hd, y, y1, body, scale(INNER, 1.2), 0.16);
+      const door = (a, h) => [at[0] + vx * (hd + 0.03) * turn + ux * a, y + h, at[1] + vz * (hd + 0.03) * turn + uz * a];
+      near.quad([door(-0.45, 0.12), door(0.45, 0.12), door(0.45, 2.08), door(-0.45, 2.08)], [vx * turn, 0, vz * turn], DOOR[Math.floor(r(93) * DOOR.length)]);
+    }
   }
   // Light wells: dark notches, usually against a party wall.
   if (residential && area >= 110 && r(14) < 0.65) {
@@ -318,12 +383,13 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null, 
   }
   fixWinding(base, b0);
   fixWinding(near, n0);
-  return { base: base.idx.length - b0, near: near.idx.length - n0 };
+  fixWinding(crowns, c0);
+  return { base: base.idx.length - b0, near: near.idx.length - n0, crowns: crowns.idx.length - c0 };
 }
 
 /**
- * Roof detail for many parcels. Each parcel gets an index range in the base part and one in
- * the near part, so a hidden parcel (a landmark took its place) can be collapsed later.
+ * Roof detail for many parcels. Each parcel gets an index range in the base part, one in
+ * the near part and one in the cornices, so a hidden parcel (a landmark took its place) can be collapsed later.
  */
 export function buildRoofs(buildings, skip = () => false) {
   const steps = buildRoofsSteps(buildings, skip, Infinity);
@@ -332,7 +398,7 @@ export function buildRoofs(buildings, skip = () => false) {
 
 /** buildRoofs as steps of `chunk` parcels (a generator that returns the same result), for a frame budget. */
 export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6, wallOf = null) {
-  const base = new Buffers(), near = new Buffers();
+  const base = new Buffers(), near = new Buffers(), crowns = new Buffers();
   // Parcels by 20 m cell, for the party-wall test: the top of whatever stands at (x, z).
   const grid = new Map(), rings = new Map();
   for (const b of buildings) {
@@ -358,13 +424,13 @@ export function* buildRoofsSteps(buildings, skip = () => false, chunk = 6, wallO
   for (const b of buildings) {
     if (++seen % chunk === 0) yield;
     if (!b || typeof b.id !== 'string' || skip(b.id)) continue;
-    const bi = base.idx.length, ni = near.idx.length;
-    const out = addRoof(base, near, b, roofPlan(b), neighbourTop, wallOf?.(b) ?? null);
-    if (!out || (out.base === 0 && out.near === 0)) continue;
+    const bi = base.idx.length, ni = near.idx.length, ci = crowns.idx.length;
+    const out = addRoof(base, near, crowns, b, roofPlan(b), neighbourTop, wallOf?.(b) ?? null);
+    if (!out || (out.base === 0 && out.near === 0 && out.crowns === 0)) continue;
     parcels++;
-    ranges.push([b.id, bi, out.base, ni, out.near]);
+    ranges.push([b.id, bi, out.base, ni, out.near, ci, out.crowns]);
   }
-  return { base, near, ranges, parcels };
+  return { base, near, crowns, ranges, parcels };
 }
 
 export { Buffers as RoofBuffers };

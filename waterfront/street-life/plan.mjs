@@ -13,7 +13,7 @@ import { inPresidio } from '../city-air/hip-roof.mjs';
 import { carFree } from '../car-free.mjs';
 import { carLook, CURB_SHARE, OPEN_APART_M, OPEN_END_M, OPEN_GAP_M, OPEN_SHARE, OPEN_SHIFT_M, OPEN_STEP_M, OPEN_STREETS } from '../parked-share.mjs';
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
-import { cleanRing, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
+import { cleanRing, edgePaint, inside, rand, roofPlan, ringArea } from '../city-air/roof-detail.mjs';
 import { AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { NB_EMBARCADERO, SB_BIKE_LANE } from '../street-repairs/sites.mjs';
 import { STREET_COLORS } from '../fleet-colors.mjs';
@@ -39,22 +39,38 @@ export function roadIndex(roads, cell = 40) {
   return { cell, grid, edges };
 }
 
-/** The street a wall faces: the nearest parallel road on its outward side, 0.8 to 9 m past its kerb. */
-export function streetFacing(index, mx, mz, ux, uz, nx, nz) {
-  const l = index.grid.get(Math.floor(mx / index.cell) + ',' + Math.floor(mz / index.cell));
-  if (!l) return null;
+/** How far behind the road's edge a house's front may stand (m): a front yard, and a wall the wide road of the map reaches. */
+export const FRONT_YARD_M = 17, FRONT_TIGHT_M = -1;
+/**
+ * The street a wall faces: the nearest parallel road on its outward side, 0.8 to 9 m past its kerb. With
+ * `clear(x, z)` (no other building there) also a house behind its front yard, or one that stands close to the
+ * road, as long as nothing is built between: they had bare walls without a door.
+ */
+export function streetFacing(index, mx, mz, ux, uz, nx, nz, clear = null) {
+  const usual = clear && streetFacing(index, mx, mz, ux, uz, nx, nz);
+  if (usual) return usual;
+  const from = clear ? FRONT_TIGHT_M : 0.8, to = clear ? FRONT_YARD_M : 9;
   let best = null;
-  for (const s of l) {
-    const [ax, az, bx, bz, hw, ei] = s;
-    const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
-    if (len < 1) continue;
-    if (Math.abs((dx * ux + dz * uz) / len) < 0.9) continue;
-    const t = ((mx - ax) * dx + (mz - az) * dz) / (len * len);
-    if (t < -0.15 || t > 1.15) continue;
-    const px = ax + dx * t, pz = az + dz * t;
-    const out = (px - mx) * nx + (pz - mz) * nz; // the road's distance out of the wall
-    if (out < hw + 0.8 || out > hw + 9) continue;
-    if (!best || out < best.d) best = { d: out, hw, edge: ei, sidewalk: out - hw };
+  const seen = new Set();
+  for (const reach of clear ? [0, 13, 26] : [0]) {
+    const k = Math.floor((mx + nx * reach) / index.cell) + ',' + Math.floor((mz + nz * reach) / index.cell);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    for (const s of index.grid.get(k) ?? []) {
+      const [ax, az, bx, bz, hw, ei] = s;
+      const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+      if (len < 1) continue;
+      if (Math.abs((dx * ux + dz * uz) / len) < 0.9) continue;
+      const t = ((mx - ax) * dx + (mz - az) * dz) / (len * len);
+      if (t < -0.15 || t > 1.15) continue;
+      const px = ax + dx * t, pz = az + dz * t;
+      const out = (px - mx) * nx + (pz - mz) * nz; // the road's distance out of the wall
+      if (out < hw + from || out > hw + to) continue;
+      if (!best || out < best.d) best = { d: out, hw, edge: ei, sidewalk: out - hw };
+    }
+  }
+  if (best && clear) {
+    for (let d = 0.8; d < best.d - best.hw + 0.8; d += 1.6) if (!clear(mx + nx * d, mz + nz * d)) return null;
   }
   return best;
 }
@@ -134,6 +150,9 @@ const GARAGES = [0xe9e5dc, 0xcfc9bd, 0x7d6a55, 0x9a9a94, 0x56606a].map(lin);
 const CLOTH = [0x2f5a3c, 0x6e2424, 0x1f2c48, 0x1c1c1e, 0xa58c62, 0x9b2f22, 0x3a6b6a].map(lin);
 const pick = (list, r) => list[Math.floor(r * list.length) % list.length];
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+/** Share of the homes whose bay windows have the paint of the walls. */
+export const BAY_IN_HOUSE_PAINT = 0.68;
 
 /** The parapet roof-detail.mjs gives the parcel (its cap is where a cornice goes). */
 export function parapetTop(b) {
@@ -217,7 +236,7 @@ function apart(entry, garage, wide, u0, lw) {
 
 /**
  * Pieces for one building. ctx: { index (roadIndex), ground(x, z), district(x, z), shops: Map
- * buildingId -> storefront records, painted(id, nx, nz): a wall with a painting, groundFloors: false leaves commercial blocks as they were (Low) }.
+ * buildingId -> storefront records, painted(id, nx, nz): a wall with a painting, built(x, z, id): another building stands there, paintOf(id): the paint of its walls, groundFloors: false leaves commercial blocks as they were (Low) }.
  * Returns { pieces, garages: [[x, z, halfWidth]] }.
  */
 export function planBuilding(b, ctx) {
@@ -237,7 +256,9 @@ export function planBuilding(b, ctx) {
   const units = Number.isFinite(meta.units) ? meta.units : 1;
   // The baked wall colour is not what the wall shader shows (city-air and the facade sets change it),
   // so bays and trim take the style's palette, pulled toward a pale neutral that sits with any wall.
-  const body = mix(pick(PALETTE[style] ?? PALETTE.edwardian, r(1)), lin(0xdcd8cf), 0.3);
+  // Two in three houses paint their bays like their walls; the others keep them light.
+  const paint = style !== 'commercial' && r(7) < BAY_IN_HOUSE_PAINT ? ctx.paintOf?.(id) ?? null : null;
+  const light = mix(pick(PALETTE[style] ?? PALETTE.edwardian, r(1)), lin(0xdcd8cf), 0.3), body = paint ? edgePaint(paint) : light;
   const doorCol = pick(DOORS, r(2)), garageCol = r(3) < 0.35 ? body : pick(GARAGES, r(4));
   const top = parapetTop(b);
   const ccw = ringArea(pts) > 0;
@@ -257,7 +278,8 @@ export function planBuilding(b, ctx) {
     }
   }
   // Shipyard and power plant sheds have no home's bays, garages or stoops.
-  if (inShipyard(cx, cz) || (tall && style !== 'commercial')) return out;
+  if (inShipyard(cx, cz)) return out;
+  const clear = ctx.built ? (x, z) => !ctx.built(x, z, id) : null;
 
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], c = pts[(i + 1) % pts.length];
@@ -267,7 +289,7 @@ export function planBuilding(b, ctx) {
     let nx = ccw ? uz : -uz, nz = ccw ? -ux : ux;
     const mx = (a[0] + c[0]) / 2, mz = (a[1] + c[1]) / 2;
     if (inside(pts, mx + nx * 0.1, mz + nz * 0.1)) { nx = -nx; nz = -nz; }
-    const street = streetFacing(ctx.index, mx, mz, ux, uz, nx, nz);
+    const street = streetFacing(ctx.index, mx, mz, ux, uz, nx, nz, clear);
     if (!street) continue;
     // (a wall with a painting keeps its crown and nothing else: painted-walls/)
     const plain = ctx.painted?.(id, nx, nz) === true;
@@ -293,6 +315,15 @@ export function planBuilding(b, ctx) {
       }
       continue;
     }
+    if (tall) {
+      // An apartment tower: one entrance with an awning in the middle of each street face.
+      const [x, z] = at(len / 2, 0), y = ctx.ground(...at(len / 2, 0.6));
+      if (clear && street.sidewalk > 0.3 && !plain && len > 7 && !id.endsWith('-tower') && b.topY - y > 8 && !overShop(len / 2, 2)) {
+        P('door', x, y, z, angle, 1.35, 1.12, 1, doorCol);
+        P('awning', x, y + 2.75, z, angle, 3.2 / AWNING.width, 1, street.sidewalk > 2.6 ? 1.5 : 1, pick(CLOTH, r(6)));
+      }
+      continue;
+    }
     const lots = Math.max(1, Math.round(len / 7.6)), lw = len / lots;
     for (let k = 0; k < lots; k++) {
       const u0 = k * lw, uc = u0 + lw / 2, lr = (n) => rand(id + ':' + i + ':' + k, n);
@@ -305,7 +336,7 @@ export function planBuilding(b, ctx) {
       const garageP = { victorian: 0.4, edwardian: 0.55, marina: 0.92, stucco: 0.72, modern: 0.85 }[style] ?? 0.5;
       // (a "-tower" record stands on its own podium's plan, and the podium's record has the street doors)
       const atStreet = !plain && !id.endsWith('-tower') && !row;
-      let hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && !army && lr(2) < garageP;
+      let hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && street.sidewalk < 12.5 && !army && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
       const bayPlan = plain || army || style === 'modern' ? [] : marina || style === 'stucco'
@@ -325,13 +356,13 @@ export function planBuilding(b, ctx) {
       let rise = Math.min(wantRise, maxRun * 0.9);
       if (rise < 0.5) rise = 0;
       const nominal = STAIRS.steps * STAIRS.rise, nominalRun = STAIRS.steps * STAIRS.run;
-      if (atStreet && (!army || k === lots >> 1) && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
+      if (atStreet && (!army || k === lots >> 1) && street.sidewalk > 0.3 && entryU > DOOR_HALF && entryU < len - DOOR_HALF) {
         const [ex, ez] = at(entryU, 0);
         if (rise > 0) {
           const run = Math.min(maxRun, Math.max(rise * 1.1, rise / nominal * nominalRun));
           const [sx2, sz2] = at(entryU, run);
           const y0 = Math.min(ctx.ground(ex + nx * 0.2, ez + nz * 0.2), ctx.ground(sx2, sz2)) - 0.04;
-          P('stairs', ex, y0, ez, angle, 1, rise / nominal, run / nominalRun, body);
+          P('stairs', ex, y0, ez, angle, 1, rise / nominal, run / nominalRun, light);
         }
         P('door', ex, g + rise, ez, angle, 1, 1, 1, doorCol);
       }
@@ -345,7 +376,7 @@ export function planBuilding(b, ctx) {
       // Bays: from above the garage or the raised entry to just under the cornice.
       const angled = style === 'victorian' ? lr(5) < 0.85 : style === 'edwardian' ? lr(5) < 0.35 : false;
       for (const bu of bayPlan) {
-        const yb = g + (overShop(bu, BAY.width / 2) ? SHOP_TOP : row ? 3.9 : hasGarage ? 2.85 : Math.max(rise + 0.5, 1.6));
+        const yb = g + (overShop(bu, BAY.width / 2) ? SHOP_TOP : row ? 3.9 : hasGarage ? 2.85 : Math.max(rise + 0.5, street.sidewalk < 0.8 ? 3.4 : 1.6));
         const hb = top - 0.35 - yb - (cornice ? 0.5 : 0.1);
         if (hb < 3.5) continue;
         const n = Math.max(1, Math.min(3, Math.round((hb - BAY.base - BAY.cap) / BAY.storey)));
@@ -357,7 +388,7 @@ export function planBuilding(b, ctx) {
       }
       // The crown: a bracketed cornice, or a red tile pent roof on Mission Revival stucco.
       const [x, z] = at(uc, 0);
-      if (cornice) P('cornice', x, top + 0.04 - CORNICE.height, z, angle, (lw + 0.04) / CORNICE.width, 1, style === 'victorian' ? 1 : 0.8, body, 'cornice-far');
+      if (cornice) P('cornice', x, top + 0.04 - CORNICE.height, z, angle, (lw + 0.04) / CORNICE.width, 1, style === 'victorian' ? 1 : 0.8, light, 'cornice-far');
       else if ((marina && lr(6) < (district === 'Marina' || district === 'Seacliff' ? 0.75 : 0.35)) || (style === 'stucco' && lr(6) < 0.2)) {
         P('tile-roof', x, top - 0.6, z, angle, (lw + 0.02) / TILE_ROOF.width, 1, 1, [1, 1, 1]);
       }
@@ -589,9 +620,19 @@ export function footprintsNear(box, records, margin = 8) {
     for (const [x, z] of b.footprint) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     if (x1 < box[0] - margin || x0 > box[2] + margin || z1 < box[1] - margin || z0 > box[3] + margin) continue;
     const pts = cleanRing(b.footprint);
-    if (pts) out.push({ pts, box: [x0, x1, z0, z1] });
+    if (pts) out.push({ id: b.id, pts, box: [x0, x1, z0, z1] });
   }
   return out;
+}
+/** (x, z, id) => does a building other than `id` stand there? `list`: [{ id, pts, box }]. */
+export function builtAt(list, cell = 24) {
+  const grid = new Map();
+  for (const b of list) for (let i = Math.floor(b.box[0] / cell); i <= Math.floor(b.box[1] / cell); i++) for (let j = Math.floor(b.box[2] / cell); j <= Math.floor(b.box[3] / cell); j++) {
+    const k = i + ',' + j, l = grid.get(k);
+    if (l) l.push(b); else grid.set(k, [b]);
+  }
+  return (x, z, id) => (grid.get(Math.floor(x / cell) + ',' + Math.floor(z / cell)) ?? [])
+    .some((b) => b.id !== id && x >= b.box[0] && x <= b.box[1] && z >= b.box[2] && z <= b.box[3] && inside(b.pts, x, z));
 }
 /** Does test(building) hold for a building whose box reaches the square of half-side `reach` about (x, z)? */
 function someBuilding(grid, x, z, reach, test) {

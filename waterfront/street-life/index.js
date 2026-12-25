@@ -21,7 +21,7 @@
 import { fleetDrawLift } from '../vehicle-ground.mjs';
 import * as THREE from 'three';
 import { buildKit } from './kit.mjs';
-import { planBuilding, planKerb, sharedRoadIndex, districtLookup, pointGrid, footprintsNear } from './plan.mjs';
+import { planBuilding, planKerb, sharedRoadIndex, districtLookup, pointGrid, footprintsNear, builtAt } from './plan.mjs';
 import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
@@ -274,31 +274,31 @@ export function createStreetLife(parent, options = {}) {
     const start = performance.now();
     const garages = [];
     t.pieces = [];
-    const ctx = { index, ground, district: data.district, shops: data.shops, groundFloors: options.groundFloors === true, painted: options.painted };
-    const buildings = [];
+    const ctx = { index, ground, district: data.district, shops: data.shops, groundFloors: options.groundFloors === true, painted: options.painted, paintOf: options.paintOf };
+    const buildings = [], box = t.box;
     for (const id of t.ids) {
-      const b = t.records.get(id);
-      if (!b) continue;
-      const pts = cleanRing(b.footprint);
-      if (pts) {
-        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-        for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-        buildings.push({ pts, box: [x0, x1, z0, z1] });
-      }
-      if (skip(id)) continue;
-      const { pieces, garages: g } = planBuilding(b, ctx);
-      t.pieces.push(...pieces);
-      garages.push(...g);
+      const b = t.records.get(id), pts = b && cleanRing(b.footprint);
+      if (!pts) continue;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const [x, z] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+      buildings.push({ id, pts, box: [x0, x1, z0, z1] });
     }
-    t.garages = garages;
-    const box = t.box;
-    // A car or a tree at the tile's edge stands beside the next tile's buildings.
+    // A front, a car or a tree at the tile's edge stands beside the next tile's buildings.
     const m = /^t(-?\d+)_(-?\d+)$/.exec(t.tileId);
     if (m && colliders) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         if (dx || dz) buildings.push(...footprintsNear(box, colliders.get(`t${Number(m[1]) + dx}_${Number(m[2]) + dz}`)?.buildings));
       }
     }
+    if (options.yards !== false) ctx.built = builtAt(buildings);
+    for (const id of t.ids) {
+      const b = t.records.get(id);
+      if (!b || skip(id)) continue;
+      const { pieces, garages: g } = planBuilding(b, ctx);
+      t.pieces.push(...pieces);
+      garages.push(...g);
+    }
+    t.garages = garages;
     const nb = NORTH_BEACH_BOX;
     const { cars, trees } = planKerb(box, {
       roads, rules: data.rules, degree, ground, hydrants: data.hydrants, noPark: data.noPark,
