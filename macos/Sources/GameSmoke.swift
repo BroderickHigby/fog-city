@@ -116,8 +116,28 @@ final class GameSmoke {
                     try post("q", 12, .keyUp)
                     try await Task.sleep(nanoseconds: 700_000_000)
                 }
+                var gun: [String: Any] = [:]
+                #if DIRECT_DOWNLOAD
+                // The app from the website has the website's guns: 3 takes out the ray gun, and it fires.
+                // (The small stand-in game of macos/Tests has none.)
+                if (try? await web.evaluateJavaScript("Boolean(window.__waterfront.guns)")) as? Bool == true {
+                    stage = "ray gun"
+                    try post("3", 20, .keyDown)
+                    try post("3", 20, .keyUp)
+                    gun = try await waitFor("""
+                        (() => {
+                          const guns = window.__waterfront.guns, now = guns.info();
+                          if (!now?.gun) return null;
+                          if (!now.shots) { guns.fire(); return null; }
+                          return { id: now.gun, shots: now.shots };
+                        })()
+                        """, timeout: 20)
+                    note("The gun fires: "+String(describing: gun))
+                }
+                #endif
                 var result: [String: Any] = ["pass": true, "menu": ready, "driving": driving,
                         "menuSeconds": readySeconds, "elapsedSeconds": Date().timeIntervalSince(launch),
+                        "gun": gun,
                         "source": web.url?.scheme == "fogcity-game" ? "bundled" : "online",
                         "minimumSystemVersion": Bundle.main.object(forInfoDictionaryKey: "LSMinimumSystemVersion") ?? "",
                         "runtime": ProcessInfo.processInfo.operatingSystemVersionString]
