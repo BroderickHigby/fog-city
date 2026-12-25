@@ -1840,6 +1840,11 @@ body:has(#intro.grid-start:not([hidden],.grid-options)) #vignette { background: 
   text-align: center; white-space: nowrap; font: 400 60px/1.25 cursive; --glow: #0007;
   color: #fff6df; text-shadow: 0 2px 4px #000b, 0 0 10px #0006, 0 0 24px var(--glow), 0 0 40px var(--glow); animation: district-name 4.5s ease-in-out both;
 }
+/* (the arrow to the drop-off or to the player's own goal keeps its place under the top edge: the name stands beneath its label) */
+body:has(#sticky-arrow:not([hidden])) #district-name { top: max(206px, 27vh); }
+body:has(#pg-arrow.way:not([hidden])) #district-name { top: max(244px, 32vh); }
+@media (max-height: 550px), (max-width: 600px) { body:has(#sticky-arrow:not([hidden]), #pg-arrow.way:not([hidden])) #district-name { top: 146px; } }
+@media (pointer: coarse) and (max-width: 460px) and (orientation: portrait) { body:has(#pg-arrow.way:not([hidden])) #district-name { top: calc(var(--pad-top, 10px) + 244px); } }
 @keyframes district-name {
   0% { opacity: 0; clip-path: inset(-20% 100% -20% 0); }
   25% { opacity: 1; clip-path: inset(-20% -5% -20% 0); }

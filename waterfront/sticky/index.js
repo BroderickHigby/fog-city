@@ -415,13 +415,16 @@ export function attachSticky(ctx) {
   let payUntil = 0;
   // The next rider waits just ahead as soon as one is paid (owner, 2026-12-25: "just taking crazy taxi"). Nobody has to take
   // them: a player who drives on loses nothing, and that rider goes away (pickup-left.mjs).
-  const NEXT_MS = 8000, NEXT_EVERY_MS = 300;
-  let nextUntil = 0, nextTry = 0;
-  function offerNext(g) {
+  // (seconds of the game, not of the clock on the wall: a slow computer takes longer to let the last rider out)
+  const NEXT_S = 10, NEXT_EVERY_MS = 300;
+  let nextLeft = 0, nextTry = 0;
+  function offerNext(g, dt) {
+    if (nextLeft <= 0) return;
+    nextLeft -= dt;
     const now = performance.now();
-    if (!nextUntil || now < nextTry) return;
+    if (now < nextTry) return;
     nextTry = now + NEXT_EVERY_MS;
-    if (now > nextUntil || !shift.on || shift.done || g.target || missionLive(globalThis.__fogMissions)) { nextUntil = 0; return; }
+    if (nextLeft <= 0 || !shift.on || shift.done || g.target || missionLive(globalThis.__fogMissions)) { nextLeft = 0; return; }
     if (mayAskRider(g)) act.nextRider?.();
   }
   let toldTrip = null; // (the trip of a rider a game loop names: a regular)
@@ -518,7 +521,7 @@ export function attachSticky(ctx) {
             if (seen.firstFareMs === null) seen.firstFareMs = Math.round(performance.now());
           }
           seen.restAt = performance.now();
-          if (g.mode === 'driver' && !document.body.classList.contains('daily-on')) nextUntil = seen.restAt + NEXT_MS;
+          if (g.mode === 'driver' && !document.body.classList.contains('daily-on')) nextLeft = NEXT_S;
         }
       }
     }
@@ -530,11 +533,11 @@ export function attachSticky(ctx) {
     // (in Ride along the shift card waits until the rider is out: fare-run.mjs tickShift)
     if (!paused) shift = tickShift(shift, dt, { tour: g.mode === 'tour' });
     // A rider comes only when the player asks (E, the button, "Again"): owner, 2026-12-24. "Again" found nobody: ask again.
-    if (!paused) offerNext(g);
+    if (!paused) offerNext(g, dt);
     if (g.target || trip) seen.asked = false;
     if (!paused && seen.asked && shift.on && !shift.done && !g.target && !trip && performance.now() - seen.askAt > 6000) askRider();
     // (paid, and no new rider asked for: the shift is over, with no card in the way)
-    if (shift.on && !shift.done && !seen.asked && !g.target && !shift.current && shift.fares.length && performance.now() - seen.restAt > REST_MS) { store.shift(shift.cents, shift.fares.length); api.stopShift(); }
+    if (shift.on && !shift.done && !seen.asked && !g.target && !shift.current && shift.fares.length && nextLeft <= 0 && performance.now() - seen.restAt > REST_MS) { store.shift(shift.cents, shift.fares.length); api.stopShift(); }
     if (shift.on && shift.done) endShift();
   }
 
