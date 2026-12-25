@@ -15,7 +15,7 @@ export const CONTEXT = ['next-sight', 'sight-street-view'];
 export const MORE = ['daily-card', 'tour', 'fly-start', 'intro-weather', 'qa-ride-start', 'board-panel', 'help'];
 
 /** The front's labels for items whose own text is long. */
-export const LABELS = { 'sticky-intro-race': 'Race', drive: 'Take the wheel', 'intro-location': 'Start', 'cab-style': 'Car', 'intro-weather-quality': 'Quality' };
+export const LABELS = { 'sticky-intro-race': 'Race', drive: 'Free drive', 'intro-location': 'Start', 'cab-style': 'Car', 'intro-weather-quality': 'Quality' };
 
 /**
  * Where each present item goes. keys: the keys of the items in the menu now (ids, or 'daily-card',

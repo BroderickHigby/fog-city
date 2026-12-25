@@ -3,29 +3,32 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { PerspectiveCamera } from 'three';
-import { makeFoot, stepFoot } from '../../src/sim/foot.ts';
+import { FOOT, makeFoot, stepFoot } from '../../src/sim/foot.ts';
 import { circleBlocked, circleBlockedBand, meshGroundHeight, ROOF_STEP_M } from '../../src/sim/world.ts';
 import { createChase } from '../chase.js';
+import { PACE } from '../on-foot.js';
 import { cameraRig, STREET_RIG } from './camera.mjs';
 
 const GO = { steer: 0, throttle: 1, brake: 0, actions: 0 }, DT = 1 / 60;
+/** The player's own two paces (waterfront/on-foot.js): the run with no key, and the sprint with Shift. */
+const RUN = { ...GO, throttle: PACE.run / FOOT.walk }, SPRINT = { ...GO, throttle: PACE.sprint / FOOT.sprint, brake: 1 };
 const file = (path) => new URL('../../' + path, import.meta.url);
 
 export function walkInEvals(test, house, { cars, feet, roads }) {
   const { id, plan, toWorld, toPlan } = house, floor = house.floor(cars), base = house.ground ?? meshGroundHeight(cars, house.at.x, house.at.z);
   const from = (u, v) => { const [x, z] = toWorld(u, v); return makeFoot(x, floor(x, z) ?? meshGroundHeight(cars, x, z), z, 0); };
   /** Walk with the real step of the game, doors and all. */
-  function walk(p, stops, doors, each = () => {}) {
+  function walk(p, stops, doors, each = () => {}, pace = GO, close = .12) {
     for (const [u, v] of stops) {
       const [x, z] = toWorld(u, v);
       let tick = 0;
-      for (; tick < 4000 && Math.hypot(x - p.x, z - p.z) > .12; tick++) {
+      for (; tick < 4000 && Math.hypot(x - p.x, z - p.z) > close; tick++) {
         p = { ...p, heading: Math.atan2(x - p.x, p.z - z) };
         doors?.step(DT, [p]);
-        p = stepFoot(feet, p, GO, [], doors?.nearby(p) ?? [], floor);
+        p = stepFoot(feet, p, pace, [], doors?.nearby(p) ?? [], floor);
         each(p);
       }
-      assert.ok(Math.hypot(x - p.x, z - p.z) <= .13, `${id}: cannot reach ${[u, v]}, stands at ${toPlan(p.x, p.z).map((n) => n.toFixed(2))}`);
+      assert.ok(Math.hypot(x - p.x, z - p.z) <= close + .01, `${id}: cannot reach ${[u, v]}, stands at ${toPlan(p.x, p.z).map((n) => n.toFixed(2))}`);
     }
     return p;
   }
@@ -44,14 +47,19 @@ export function walkInEvals(test, house, { cars, feet, roads }) {
     assert.ok(!house.inside(...toPlan(p.x, p.z)), 'and back in the open');
   });
 
-  test(`${id}: a runner who tries every direction leaves only through a door`, () => {
+  for (const [name, pace, close] of [['run', RUN, .3], ['sprint', SPRINT, .4]]) test(`${id}: the same way at the player's ${name}, doors and all`, () => {
+    const p = walk(from(...plan.tour[0]), plan.tour.slice(1), house.createDoors(() => {}), () => {}, pace, close);
+    assert.ok(!house.inside(...toPlan(p.x, p.z)), 'and back in the open');
+  });
+
+  for (const [name, pace] of [['runner', GO], ['player at a run', RUN], ['player at a sprint', SPRINT]]) test(`${id}: a ${name} who tries every direction leaves only through a door`, () => {
     let seed = 7;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (const [u, v] of plan.tour.filter((q) => house.inside(...q))) for (let run = 0; run < 10; run++) {
       let p = from(u, v);
       for (let tick = 0; tick < 900; tick++) {
         if (tick % 90 === 0) p = { ...p, heading: random() * 6.283 };
-        p = stepFoot(feet, p, { ...GO, actions: tick % 70 < 3 ? 1 : 0 }, [], [], floor);
+        p = stepFoot(feet, p, { ...pace, actions: tick % 70 < 3 ? 1 : 0 }, [], [], floor);
         const [a, b] = toPlan(p.x, p.z);
         if (!house.inside(a, b)) { assert.ok(house.doors.some((d) => house.inDoorway(d, a, b, .6)), `through a wall at ${[a, b]}`); break; }
         assert.ok(p.y < base + plan.floor + 1.6, `on top of something at ${[a, b, p.y - base]}`);
