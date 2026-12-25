@@ -164,10 +164,11 @@ function* footprintResiduals(dv, blocks, buildings, points, edges, coords, resto
   for (let b = 0, seen = 0; b < buildings; b++) { footprint(b); if (index - seen > PART / 2) { seen = index; yield; } }
   // ESCAPE extensions add two words each. Their placement doesn't affect
   // reversibility, since the same grouping applies to both directions.
-  for (; index < edges; index++) {
-    const p = points + 4 * index;
-    if (restore) { dv.setInt16(p, coords[index], true); dv.setInt16(p + 2, coords[edges + index], true); }
-    else { coords[index] = dv.getInt16(p, true); coords[edges + index] = dv.getInt16(p + 2, true); }
+  // (a counter of its own: `index` is read by `footprint`, and a value set after a yield can stay old there in Safari's engine)
+  for (let i = index; i < edges; i++) {
+    const p = points + 4 * i;
+    if (restore) { dv.setInt16(p, coords[i], true); dv.setInt16(p + 2, coords[edges + i], true); }
+    else { coords[i] = dv.getInt16(p, true); coords[edges + i] = dv.getInt16(p + 2, true); }
   }
 }
 
