@@ -144,6 +144,23 @@ describe("building character and relief",()=>{
     layer.unregister("tile");finish(layer);expect(layer.stats().registered).toBe(0);layer.dispose();expect(parent.children).toHaveLength(0);
   });
 
+  it("keeps the details of the other buildings while one is replaced or a tile leaves",()=>{
+    const parent=new THREE.Group(),layer=new BuildingDetailLayer(parent);
+    const row=(name:string,z:number)=>Array.from({length:4},(_,i)=>sample(name+i,i*22,z).character);
+    layer.register("here",row("a",0));layer.register("there",row("b",40));finish(layer,45,20);
+    const mesh=parent.getObjectByName("building-character-details") as THREE.Mesh,before=mesh.geometry;
+    const drawn=()=>{const index=mesh.geometry.getIndex()!;let n=0;for(let i=0;i<index.count;i+=3)if(index.getX(i)!==index.getX(i+1))n++;return n;};
+    const all=drawn();expect(layer.stats().buildings).toBe(8);
+    layer.hide(["a1"]);
+    expect(parent.children).toEqual([mesh]);expect(mesh.geometry).toBe(before);expect(layer.settled()).toBe(false);
+    const seven=drawn();expect(seven).toBeLessThan(all);expect(seven).toBeGreaterThan(all*.7);
+    finish(layer,45,20);expect(layer.stats().buildings).toBe(7);expect(drawn()).toBe(seven);expect(mesh.geometry).not.toBe(before);
+    layer.unregister("there");expect(drawn()).toBeGreaterThan(0);expect(drawn()).toBeLessThan(seven*.6);
+    finish(layer,45,20);expect(layer.stats().buildings).toBe(3);
+    const three=mesh.geometry;layer.hide(["far away"]);finish(layer,45,20);expect(mesh.geometry).toBe(three);
+    layer.dispose();expect(parent.children).toHaveLength(0);
+  });
+
   it("leaves distant buildings and overhead spans free of added physical detail",()=>{
     const parent=new THREE.Group(),layer=new BuildingDetailLayer(parent),b=sample("bridge",1000,1000).character;
     layer.register("far",[b]);finish(layer);expect(layer.stats().triangles).toBe(0);

@@ -674,10 +674,9 @@ body.playing #perf { top: 97px; }
 #trip-loss { color:#ffb293; }
 #trip-loss[hidden] { display:none; }
 
-/* Race Dax (waterfront/race): the fade to the grid, the countdown and result banner, the
+/* Race Dax (waterfront/race): the countdown and result banner, the
    position line, the stake and result card, Dax's caption and the meter below zero. */
-#race-fade { position: fixed; inset: 0; background: #05090a; opacity: 0; pointer-events: none; z-index: 30;
-  display: flex; align-items: center; justify-content: center; color: var(--gold, #d8b26a); font: 13px/1.4 Menlo, monospace; letter-spacing: .08em; }
+#race-fade { position: fixed; inset: 0; background: #05090a; opacity: 0; pointer-events: none; z-index: 30; } /* (the Presidio chase's cut: race/story.js) */
 #race-route { display: contents; }
 #race-turn, #race-recovery {
   position: fixed; left: 50%; top: 58px; transform: translateX(-50%); z-index: 20; pointer-events: none;
@@ -719,8 +718,6 @@ body.playing #perf { top: 97px; }
   pointer-events: none; text-align: center; color: #fff4d7;
   text-shadow: 0 3px 18px rgba(0, 0, 0, .75);
 }
-/* (the countdown's first digits over the loading picture: menu-starts/early-count.mjs) */
-#early-count { position: fixed; z-index: 30; top: 34%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; font: 800 120px/1 'Avenir Next', sans-serif; color: var(--gold); text-shadow: 0 3px 18px rgba(0, 0, 0, .75); }
 #race-count.digit { font: 800 120px/1 'Avenir Next', sans-serif; color: var(--gold); }
 #race-count.go { font: 800 110px/1 'Avenir Next', sans-serif; color: #9cf27a; letter-spacing: .04em; }
 #race-count.banner { font: 750 34px/1.15 'Avenir Next', sans-serif; padding: 14px 26px; background: var(--panel); border-radius: 6px; max-width: 80vw; }
@@ -821,19 +818,26 @@ body:has(#race-status:not([hidden])) #sticky-toast small { font-size: 10px; }
 }
 /* The opening menu stays anchored over the city and scrolls within short viewports. */
 #loading-view { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-body:not(.city-ready) #world canvas { visibility: hidden; }
-/* The loading photo (menu-starts/loading-photo.mjs): while the city loads, the start's picture alone with a thin bar at the
-   bottom. At the first frame the picture stands over the live game and fades (.loading-photo-out, FADE_MS there). */
+html:not(.loading-photo-again) body:not(.city-shown) #world canvas { visibility: hidden; }
+/* The loading photo (menu-starts/loading-photo.mjs): the start's picture alone with a thin bar at the bottom, in front of
+   everything, until the game behind it is ready to be seen. Then it fades (.loading-photo-out, FADE_MS there). It comes back
+   (.loading-photo-again) while the game puts the player in another part of the city. */
+html.loading-photo #loading-view, html.loading-photo-out #loading-view { position: fixed; z-index: 70; }
+html.loading-photo-again #loading-view { animation: photo-in .25s ease-out; }
+@keyframes photo-in { from { opacity: 0; } }
 html.menu-coming #intro { visibility: hidden; }
 #early-race { -webkit-tap-highlight-color: transparent; } /* (after the tap its place is under the photo) */
 html.loading-photo :is(#intro, #vignette) { opacity: 0; visibility: hidden; }
 html.loading-photo #vignette { transition: opacity .3s ease-out, visibility 0s .3s; }
 html.loading-photo-out :is(#intro, #vignette) { transition: opacity .45s ease-out; }
-html.loading-photo-out #loading-view { z-index: 1; opacity: 0; transition: opacity .45s ease-in-out; }
-#load-dock { position: fixed; z-index: 2; inset: auto 0 max(env(safe-area-inset-bottom), clamp(18px, 6vh, 56px)); width: min(300px, 44vw); margin: 0 auto; pointer-events: none; }
+html.loading-photo-out #loading-view { opacity: 0; transition: opacity .45s ease-in-out; }
+#load-dock { position: fixed; z-index: 71; inset: auto 0 max(env(safe-area-inset-bottom), clamp(18px, 6vh, 56px)); width: min(300px, 44vw); margin: 0 auto; pointer-events: none; }
 #load-dock::before { content: ''; position: fixed; inset: auto 0 0; height: 24vh; background: linear-gradient(0deg, #04101899, transparent); }
 #load-dock #load-bar { position: relative; height: 4px; margin: 0; background: #ffffff47; box-shadow: none; }
 #load-dock #load-retry { position: relative; display: block; min-height: 44px; margin: 14px auto 0; padding: 0 22px; border: 1px solid #ffffff80; border-radius: 22px; background: #172326d9; color: #fff8e5; font-weight: 600; pointer-events: auto; }
+/* (on the way to another place nothing measures the wait: a light runs along the line) */
+html.loading-photo-again #load-dock::after { content: ''; display: block; height: 4px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--gold), transparent) no-repeat 0 / 40% 100% #ffffff47; animation: load-run 1.1s ease-in-out infinite; }
+@keyframes load-run { from { background-position: -66% 0; } to { background-position: 166% 0; } }
 html.loading-photo-out #load-dock { opacity: 0; transition: opacity .45s ease-out; }
 html:not(.loading-photo, .loading-photo-out) #load-dock { display: none; }
 /* In the iPhone app the page's ground is clear, so the app's own view (the launch screen's color or picture) shows until the
@@ -868,24 +872,25 @@ html[data-fog-city-shell='ios'], html[data-fog-city-shell='ios'] body { backgrou
 #load-bar.done { opacity: 0; transition: opacity .3s ease-out .3s; }
 #load-status[data-percent]::after { content: ' ' attr(data-percent); }
 #game-recovery {
-  max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #788985;
-  border-radius: 8px; background: #17282d; color: #fff8e5;
+  max-width: min(24rem, 80vw); padding: 1.5rem; border: 1px solid #f3cf91;
+  border-radius: 8px; background: #17282d; color: #fff8e5; font-size: 1.15rem; text-align: center;
 }
 #script-help {
   position: absolute; inset: 0; z-index: 2; overflow: auto;
   text-align: center; padding: max(24px, 14dvh) 20px; background: #0c1b24;
 }
 body:has(#script-help) #intro { display: none; }
-#script-help a, #recovery-mac { display: block; margin-top: 1rem; color: var(--gold); }
+#script-help a, #recovery-mac { display: block; margin-top: 1rem; font-size: 1rem; color: var(--gold); }
 #game-recovery::backdrop { background: #0e1b22b8; }
-#recovery-message { margin: 0 0 1rem; }
-#game-recovery.graphics { width: min(30rem, 92vw); max-width: none; padding: 1.6rem 1.8rem 1.4rem; border-color: #f3cf91; text-align: center; }
-.graphics-help h2 { margin: 0 0 1rem; font-size: 1.55rem; line-height: 1.2; color: #f3cf91; }
+#recovery-message { margin: 0 0 1rem; text-wrap: balance; }
+#game-recovery.graphics { width: min(30rem, 92vw); max-width: none; padding: 1.6rem 1.8rem 1.4rem; }
+.graphics-help h2 { margin: 0 0 1rem; font-size: 1.55rem; line-height: 1.2; color: #f3cf91; text-wrap: balance; }
 .graphics-help h3 { margin: 0 0 .9rem; font-size: 1.15rem; color: #fff8e5; }
 .graphics-help section { min-height: 9.5rem; }
-.graphics-text { margin: .7rem 0 0; color: #d5dddb; }
-.graphics-primary, #game-recovery.graphics #retry-game { padding: .8rem 1.4rem; font: inherit; font-size: 1.1rem; font-weight: 700; background: #f3cf91; color: #17282d; border: 0; border-radius: 8px; cursor: pointer; }
+.graphics-text { margin: .7rem 0 1rem; font-size: 1rem; color: #d5dddb; }
+.graphics-primary, #game-recovery #retry-game { padding: .8rem 1.4rem; font: inherit; font-size: 1.1rem; font-weight: 700; background: #f3cf91; color: #17282d; border: 0; border-radius: 8px; cursor: pointer; }
 .graphics-primary.copied { background: #9fd8a8; }
+#game-recovery.graphics #retry-game.graphics-quiet { padding: .5rem .8rem; font-size: 1rem; font-weight: 600; background: none; color: #f3cf91; border: 1px solid #f3cf9166; }
 .graphics-keys { margin: 1rem 0 0; opacity: .35; transition: opacity .3s; }
 .graphics-keys.show { opacity: 1; }
 .graphics-keys kbd { display: inline-block; min-width: 2.2em; padding: .3rem .5rem; border: 1px solid #f3cf91; border-bottom-width: 3px; border-radius: 6px; background: #0e1b22; font: 600 1rem system-ui, sans-serif; }

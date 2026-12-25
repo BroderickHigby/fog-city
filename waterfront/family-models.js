@@ -64,14 +64,26 @@ function optionalFamily(id, file) {
   return optional.get(url);
 }
 /**
- * The starter for street traffic and parked cars until the full tiers arrive.
- * A missing grid file or family uses the usual distant mesh, then the middle.
+ * The distant mesh of a family (an electric car's is its donor's). A missing grid
+ * file or family uses the usual distant mesh, then the middle.
  */
 export function vehicleFamilyFar(id) {
   id = EV_BASES.get(id) ?? id;
   const fallback = () => optionalFamily(id, FLEET_TIER_FILES[2]).then(far => far ?? vehicleFamily(id));
   return grid.has(id) ? grid.get(id).then(root => root ?? fallback()) : fallback();
 }
+/**
+ * The family whose distant mesh a street car wears until its own tiers arrive, right after the first picture. The surfers' wagon and the workshop
+ * van have one file each (278 and 229 kB), so they start as the plain car and van that they were made from. The first race's street has no van near
+ * its grid: there the vans start as the grid's off-roader, and no file but the grid's own is on the line before the first picture.
+ */
+const STARTERS = new Map([...EV_BASES, ['surf-wagon', 'utility-suv'], ['service-van', 'cargo-van']]);
+export function starterFamily(id) {
+  const first = STARTERS.get(id) ?? id;
+  return grid.size && !grid.has(first) && first.startsWith('cargo-van') ? 'utility-suv' : first;
+}
+/** The starter for street traffic and parked cars: views that take vehicleFamilyTiers' meshes as soon as they are in. */
+export const vehicleFamilyStarter = (id) => vehicleFamilyFar(starterFamily(id));
 const tiers = new Map();
 /** {near, mid, far} family roots. A tier without its own file is the middle root. */
 export function vehicleFamilyTiers(id) {
@@ -83,7 +95,7 @@ export function vehicleFamilyTiers(id) {
     const distant = () => optionalFamily(base, FLEET_TIER_FILES[2]);
     // A phone at Low draws the middle mesh up close too: the near files are about 2 MB each (device-profile.mjs).
     const near = pageQuality.handheld ? null : optionalFamily(id, FLEET_TIER_FILES[0]);
-    const pending = Promise.all([near, midRoot, grid.has(base) ? midRoot.then(distant) : distant()])
+    const pending = Promise.all([near, midRoot, grid.size ? midRoot.then(distant) : distant()])
       .then(([near, mid, far]) => ({ near: near ?? mid, mid, far: far ?? mid }));
     tiers.set(id, pending);
     pending.catch(() => tiers.delete(id));

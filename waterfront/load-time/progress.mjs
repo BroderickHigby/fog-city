@@ -2,30 +2,32 @@
 // (./bar.js draws it). Pure: no DOM and no clock of its own, so ./progress.spec-node.mjs replays
 // recorded loads through it.
 //
-// A share of the wait is a statement about time, so the bar is aimed at a moment: the first frame
-// of the street. That moment is estimated again whenever the page learns something:
+// A share of the wait is a statement about time, so the bar is aimed at a moment: the game shows
+// (the loading picture goes, ../menu-starts/curtain.mjs). That moment is estimated again whenever
+// the page learns something:
 //   bytes    what the start still has to download, at the speed this connection has shown. The
 //            build writes the start's files and their sizes into the page (./opening-plan.mjs).
-//   stages   what is still to build after the downloads (streets, city, first frame), at the speed
-//            this device has shown. The stage times are those of the reference Mac (REFERENCE).
+//   stages   what is still to build after the downloads (streets, city, first frame, the last things
+//            near the player), at the speed this device has shown. The stage times are those of the reference Mac (REFERENCE).
 // From where it is, the bar then runs straight to HOLD_AT at that moment (past the moment the next
 // mark is due, at LATE_PACE: no long task carries it far ahead). A good estimate gives a straight
 // line. An estimate that was too short makes the bar slow down: it never stops and never goes back,
 // and it reaches the end only when the game says the street is on screen.
 
 /** Start-up marks (./timings.js markLoad) the bar listens for, in order. */
-export const STAGES = ['world', 'streets', 'city', 'built', 'playable'];
+export const STAGES = ['world', 'streets', 'city', 'built', 'playable', 'shown'];
 /**
  * Seconds each part takes on the reference Mac (M5 Max, Chrome, 2026-12-13) when no download holds
- * it up: `first` from the page opening to the 'world' mark, each other part up to its own mark.
+ * it up: `first` from the page opening to the 'world' mark, each other part up to its own mark;
+ * `shown` from the first frame, drawn behind the picture, to the end of the picture.
  * Measure them again after a change to the start (scripts/qa/waterfront/load-bar.mjs prints them).
  */
-export const REFERENCE = Object.freeze({ first: 1.75, streets: 1.1, city: 0.95, built: 0.6, playable: 0.9 });
+export const REFERENCE = Object.freeze({ first: 1.75, streets: 1.1, city: 0.95, built: 0.6, playable: 0.9, shown: 2 });
 /**
  * Safari is slower in the same stages, most of all on the first frame, where each shader is
  * translated for Metal (the same Mac, 2026-12-13: 1.7, 1.6, 0.55 and 3.8 s after a 1.0 s world build).
  */
-export const WEBKIT = Object.freeze({ first: 1, streets: 1.3, city: 1.4, built: 0.75, playable: 3.1 });
+export const WEBKIT = Object.freeze({ first: 1, streets: 1.3, city: 1.4, built: 0.75, playable: 3.1, shown: 1.5 });
 /** The long task that builds the world, on the reference Mac: bar.js times it to learn the device's speed. */
 export const REFERENCE_PREPARE_S = 0.8;
 /** The straight part of the bar ends here; the rest waits for the first frame. */
@@ -81,7 +83,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   const measured = (t) => (since === null || got - base < RATE_AFTER_BYTES || t - since < RATE_AFTER_S ? null : Math.max((got - base) / (t - since), 1));
   /** Bytes a second: the average since the bar began to watch (files complete in bursts, the average does not). */
   const speed = (t) => measured(t) ?? rate;
-  /** Seconds from t to the first frame. */
+  /** Seconds from t to the moment the game shows. */
   function eta(t) {
     if (done !== null) return 0;
     const r = speed(t);
@@ -90,7 +92,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
       const network = Math.max(0, first - got) / r;
       const device = Math.max(0, takes('first') - t);
       const build = takes('streets') + takes('city') + takes('built') + takes('playable');
-      return Math.max(network, device, 0.1) + Math.max(build, late / r + tail);
+      return Math.max(network, device, 0.1) + Math.max(build, late / r + tail) + takes('shown');
     }
     let build = 0, current = null, from = reached.get('world');
     for (const stage of STAGES.slice(1)) {
@@ -101,7 +103,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     if (!current) return 0.05;
     build -= Math.min(Math.max(0, t - from), takes(current) * (1 - STAGE_FLOOR));
     // On a slow connection the city stage waits for the street's own files (tiles, cars, people).
-    const network = reached.has('city') ? 0 : Math.max(0, first + late - got) / r + tail;
+    const network = reached.has('city') ? 0 : Math.max(0, first + late - got) / r + tail + takes('shown');
     return Math.max(build, network, 0.05);
   }
   /** Seconds from t to the next mark (STAGES), as eta() takes it. */
@@ -135,7 +137,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   /** Aim again from where the bar is. Returns the path from t: [[seconds from t, share], ...]. */
   function aim(t) {
     const from = shown(t);
-    if (done === null && from < HOLD_AT) {
+    if (done === null && from < HOLD_AT - 0.0005) { // (closer than that it goes on along the path it has, into the creep)
       let at = t + Math.max(0.05, eta(t));
       knots = [[t, from]];
       // Straight to HOLD_AT at that moment, but past the moment the next mark is due at LATE_PACE.
@@ -160,19 +162,19 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
     /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac). */
     prepared(seconds) { if (seconds > 0) { k = clamp(seconds / REFERENCE_PREPARE_S, 0.6, 8); timed = true; } },
-    /** The first frame is on screen: run to the end in `seconds`. */
+    /** The game shows: run to the end in `seconds`. */
     finish(t, seconds = 0.25) {
       if (done === null) { done = t; knots = [[t, shown(t)], [t + seconds, 1]]; }
       return aim(t);
     },
     eta, shown, aim,
     /**
-     * After the first frame: seconds each stage took, for `learned` on the next visit. `own` names the
+     * Once the game shows: seconds each stage took, for `learned` on the next visit. `own` names the
      * stages whose time is the device's own and not the downloads'. `fast` says the 'world' mark came
      * about when this device alone would reach it: then the first part and the streets are the
      * device's own. The city waits for the street's own files (tiles, cars, people): it is the
-     * device's own only if every file of the plan was in when it began. The last two stages run with
-     * every file in hand.
+     * device's own only if every file of the plan was in when it began. The two stages after it run
+     * with every file in hand. The last one waits for the near streets, on this device and its usual line.
      */
     result() {
       if (done === null || !reached.has('world')) return null;
@@ -180,11 +182,11 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
       const out = { first: reached.get('world') }, own = fast ? ['first'] : [];
       let from = reached.get('world');
       for (const stage of STAGES.slice(1)) {
-        const at = stage === 'playable' ? done : reached.get(stage);
+        const at = stage === 'shown' ? done : reached.get(stage);
         if (!(at >= from)) return null;
         out[stage] = at - from;
         const filesIn = stage !== 'city' || (allIn !== null && allIn <= from);
-        if (stage === 'built' || stage === 'playable' || (fast && filesIn)) own.push(stage);
+        if (stage === 'built' || stage === 'playable' || stage === 'shown' || (fast && filesIn)) own.push(stage);
         from = at;
       }
       return { ...out, fast, own };

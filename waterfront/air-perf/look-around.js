@@ -25,11 +25,14 @@ export const MAX_OPEN = 12, NEW_PER_FRAME = 2;
 export const SHAPE_BYTES = 600_000;
 /** An object that is not ready after this many frames gives its place back, and is tried again later. */
 export const GIVE_UP_FRAMES = 240;
+/** What is there gives way to its better version after this long in view in any case (a program that never gets ready). On a
+ *  first visit the walls of the Ferry Building took 11 s: their first draws come after everything that is missing. */
+export const HAND_OVER_MS = 60_000;
 /** An object the renderer does not even ask for (no instances, another layer) gives its place back after this many. */
 export const UNASKED_FRAMES = 4;
 
 const plainHook = T.Object3D.prototype.onBeforeRender;
-const sphere = new T.Sphere();
+const sphere = new T.Sphere(), eye = new T.Vector3();
 
 /** True for a mesh that may be drawn out of view without a side effect. */
 export function mayPrepare(o) {
@@ -101,27 +104,117 @@ export function createLookAround({ open = lookAround, now = () => performance.no
   };
 }
 
+/** The street round the car, as far as its detailed tiles are waited for (../city.js READY_RADIUS_M). */
+const STREET_M = 450;
+/** Whatever is this near counts, behind a house too. */
+const CLOSE_M = 40;
+const LANDMARK = /^landmark(-light)?:/;
+/** A thing smaller than this part of the picture (as a disc) may come later. */
+const SMALL = 1e-3;
+/** Would somebody see that this part is missing? It is solid, not small, in the street or on a landmark that the start shows
+ *  (`phase.landmarks`: ../city/first-landmarks.js), and no row of houses hides it (`phase.inSight`: in-sight.mjs). */
+export function isMissed(object, camera) {
+  if (![object.material].flat().some((m) => m && !m.transparent && m.colorWrite)) return false;
+  const bounds = object.boundingSphere ?? object.geometry?.boundingSphere;
+  if (!bounds) return true;
+  sphere.copy(bounds).applyMatrix4(object.matrixWorld);
+  const d = eye.setFromMatrixPosition(camera.matrixWorld).distanceTo(sphere.center), across = sphere.radius * camera.projectionMatrix.elements[5] / d;
+  if (d <= sphere.radius) return true;
+  if (across * across * Math.PI / 4 * camera.projectionMatrix.elements[0] / camera.projectionMatrix.elements[5] < SMALL) return false;
+  let reach = STREET_M;
+  for (let o = object; o; o = o.parent) if (LANDMARK.test(o.name)) {
+    const seen = phase.landmarks?.(o.name.replace(LANDMARK, ''));
+    if (seen !== undefined) return seen;
+    reach = Infinity;
+  }
+  const away = d - sphere.radius;
+  return away < CLOSE_M || (away < reach && (phase.inSight?.(object, camera, reach) ?? true));
+}
+
+/**
+ * What the gates left out of a picture: it stands in the view, and its program or its picture is not ready. The poster in
+ * front of the game waits until nothing is (../menu-starts/curtain.mjs), and a model that is there stays until nothing of
+ * its better version is left out.
+ */
+export function createLeftOut({ now: clock = () => performance.now() } = {}) {
+  let now = new Set(), last = new Set();
+  // The better versions that wait: { roots, leave, pictures, since, seen: a part of it is in the picture that is being drawn,
+  // late: and one of these was left out }, and which of them each root belongs to.
+  const waits = new Set(), byRoot = new Map();
+  const none = [];
+  const forget = (w) => {
+    waits.delete(w);
+    for (const root of w.roots) { const all = byRoot.get(root); all.delete(w); if (!all.size) byRoot.delete(root); }
+  };
+  /** Is this a part of a better version whose old one still stands there? */
+  const isBetter = (object) => { for (let o = object; o; o = o.parent) if (byRoot.has(o)) return true; return false; };
+  return {
+    add(object) {
+      now.add(object);
+      if (waits.size) for (let o = object; o; o = o.parent) for (const w of byRoot.get(o) ?? none) w.late = true;
+    },
+    /** This picture asks for the object, whether it can be drawn or not. */
+    asked(object) { if (waits.size) for (let o = object; o; o = o.parent) for (const w of byRoot.get(o) ?? none) w.seen = true; },
+    get size() { return last.size; },
+    /** The parts themselves, for tests. */
+    parts: () => [...last],
+    /** Does the picture of this camera lack something that somebody would miss? */
+    lacks(camera) { for (const o of last) if (isMissed(o, camera) && !isBetter(o)) return true; return false; },
+    /** All of it, for tests. */
+    missing: (camera) => [...last].filter((o) => isMissed(o, camera) && !isBetter(o)),
+    /** A picture was drawn: the answers are about it from now on. */
+    picture() {
+      [last, now] = [now, last]; now.clear();
+      for (const w of [...waits]) {
+        const { seen, late } = w;
+        w.seen = w.late = false;
+        // (out of the view both stay: its programs would be drawn for the first time when the player looks there)
+        if (seen) { w.since ??= clock(); w.pictures++; }
+        const done = seen && w.pictures > 1 && (!late || clock() - w.since > HAND_OVER_MS);
+        if (!done && w.roots.some((root) => root.parent)) continue;
+        forget(w); // (or it is gone from the scene itself)
+        w.leave();
+      }
+    },
+    /** A better version is in the scene: `leave` (it takes the old one away) runs once two pictures showed it and the last one had all of it. */
+    whenDrawn(roots, leave) {
+      const w = { roots, leave, pictures: 0, since: null, seen: false, late: false };
+      waits.add(w);
+      for (const root of roots) { if (!byRoot.has(root)) byRoot.set(root, new Set()); byRoot.get(root).add(w); }
+    },
+  };
+}
+
 /** Before the gates: the draws that get through them. Returns install(), for after the gates: the draws that are asked for. */
 export function installLookAroundDraws({ renderer, enabled = true }) {
-  if (!enabled || typeof requestAnimationFrame !== 'function') return { stats: { on: false }, install() {} };
-  const picker = createLookAround();
+  const leftOut = createLeftOut();
+  if (typeof requestAnimationFrame !== 'function') return { stats: { on: false }, leftOut, install() {} };
+  const picker = enabled ? createLookAround() : null;
   const inner = renderer.renderBufferDirect;
+  let through = false;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
-    if (sc !== null && sc.isScene && !renderer.__fcProgramOnly) picker.reached(object);
+    through = true;
+    if (picker && sc !== null && sc.isScene && !renderer.__fcProgramOnly) picker.reached(object);
     return inner.call(this, cam, sc, geometry, material, object, group);
   };
   return {
-    stats: picker.stats,
+    stats: picker?.stats ?? { on: false }, leftOut,
     install() {
-      installLookAround();
+      if (picker) installLookAround();
       const outer = renderer.renderBufferDirect;
       renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
         if (lookAround.size > 0 && sc !== null && sc.isScene) {
           if (renderer.__fcMenuDraw?.(cam, sc, geometry, material, object, group)) return;
-          picker.asked(object);
+          picker?.asked(object);
         }
-        return outer.call(this, cam, sc, geometry, material, object, group);
+        through = false;
+        const seen = sc !== null && cam === phase.view?.camera;
+        if (seen) leftOut.asked(object);
+        const out = outer.call(this, cam, sc, geometry, material, object, group);
+        if (!through && seen) leftOut.add(object);
+        return out;
       };
+      if (!picker) return;
       const at = new T.Vector3(), before = new T.Vector3(), way = { x: 0, z: 0 };
       let last = 0;
       const tick = (t) => {

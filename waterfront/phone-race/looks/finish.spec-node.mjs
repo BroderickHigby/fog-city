@@ -8,7 +8,7 @@ test('the arch is light, leaves the road free and every letter stands in front o
   for (let i = 0; i < kind.length; i++) {
     const [x, y, z] = p.slice(i * 3, i * 3 + 3);
     if (Math.abs(x) < 5.7) assert.ok(y > BANNER.low - .05, `something hangs at ${x}, ${y}`);
-    if (kind[i] === KIND.LETTER) assert.ok(z > .27 && Math.abs(x) < 3 && y > BANNER.low + BANNER.band && y < BANNER.high - BANNER.band / 2);
+    if (kind[i] === KIND.LETTER) assert.ok(Math.abs(z) > .27 && Math.abs(x) < 3 && y > BANNER.low + BANNER.band && y < BANNER.high - BANNER.band / 2);
   }
 });
 

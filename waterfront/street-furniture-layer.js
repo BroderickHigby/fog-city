@@ -31,6 +31,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CHUNK_M } from './neighborhood-curbs.mjs';
 import { FURNITURE_KINDS, planFurniture, hash01 } from './street-furniture-plan.mjs';
+import { usedAt } from './load-time/used-at.mjs';
 import { knockedMatrix } from './knockables/pose.js';
 // The light kinds a car knocks over (knockables/knocks.mjs); before, the car drove through every item here.
 const KNOCKED_HERE = new Set(['litter-bin', 'bench', 'news-rack', 'bike-rack']);
@@ -117,26 +118,35 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
   });
   const knockPose = new T.Matrix4();
 
-  // Models listed in the manifest replace the boxes as they arrive.
+  // Models listed in the manifest replace the boxes as they arrive: all kinds at once, each one's light model first, which
+  // stands close by too until the full one is in. (One file after the other, full models first, was the last thing that the
+  // loading picture waited for: ten turns on a line that was full of the rest of the city by then.)
+  async function show(kind, file, light) {
+    const parts = (name) => modelParts(new URL(name, new URL(assetRoot + 'models/street/', location.href)).href);
+    if (light) usedAt(['models/street/' + file], 0, { light: true });
+    const full = parts(file);
+    full.catch(() => {}); // (told below)
+    try {
+      const few = light ? await parts(light) : null;
+      if (few && !disposed) { setParts(kind, few); setParts(kind, few, far); sources[kind] = light; }
+    } catch (error) { console.warn('street furniture: ' + kind + ' has no far model (' + error.message + ')'); }
+    try {
+      const all = await full;
+      if (!disposed) { setParts(kind, all); sources[kind] = file; }
+    } catch (error) { console.warn('street furniture: ' + kind + ' stays ' + sources[kind] + ' (' + error.message + ')'); }
+  }
   fetch(assetRoot + 'models/street/furniture.json')
     .then((r) => (r.ok ? r.json() : { models: {} }))
     .catch(() => ({ models: {} }))
-    .then(async ({ models = {}, lod1 = {}, lodM: switchM }) => {
+    .then(({ models = {}, lod1 = {}, lodM: switchM }) => {
       if (switchM > 0) lodM = switchM;
-      const href = (file) => new URL(file, new URL(assetRoot + 'models/street/', location.href)).href;
-      for (const kind of kinds) {
-        const file = models[kind];
-        if (!file || disposed) continue;
-        try { setParts(kind, await modelParts(href(file))); sources[kind] = file; }
-        catch (error) { console.warn('street furniture: ' + kind + ' stays a placeholder (' + error.message + ')'); continue; }
-        if (!lod1[kind] || disposed) continue;
-        try { setParts(kind, await modelParts(href(lod1[kind])), far); }
-        catch (error) { console.warn('street furniture: ' + kind + ' has no far model (' + error.message + ')'); }
-      }
+      for (const kind of kinds) if (models[kind] && !disposed) void show(kind, models[kind], lod1[kind]);
     });
-  streetJson?.('storefronts.json')
+  // (again when the shops of the whole city are in: load-time/start-area.mjs)
+  const readDoors = () => streetJson?.('storefronts.json')
     .then((doc) => { doors = (doc?.storefronts ?? []).map((r) => ({ x: r.x, z: r.z })); planKey = ''; })
     .catch((error) => console.warn('street furniture: no storefronts (' + error.message + ')'));
+  readDoors();
 
   function replan() {
     const chunks = stream?.liveChunks?.() ?? [];
@@ -204,6 +214,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
 
   const layer = {
     group,
+    refresh: readDoors,
     update(position) {
       if (disposed) return;
       if (frame++ % 15 === 0) replan();

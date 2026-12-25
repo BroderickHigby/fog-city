@@ -129,9 +129,10 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     lastPlace = { x: car.x, z: car.z, place: district?.name ?? 'San Francisco' };
     return lastPlace.place;
   }
-  /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). */
-  function refresh() {
-    atlas = new MapAtlas({ tiles: world.tiles, roads, boundary, districts });
+  /** The world's tiles changed (the full world after a start-area world: load-time/start-area.mjs). In steps (air-perf/steps.mjs):
+   *  the map goes on with the old atlas until the new one is whole. */
+  function* refresh() {
+    atlas = yield* MapAtlas.inSteps({ tiles: world.tiles, roads, boundary, districts });
     cached = null;
     job = null; // (a repaint under way was of the old atlas)
   }

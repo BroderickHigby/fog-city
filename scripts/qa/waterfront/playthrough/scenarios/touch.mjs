@@ -29,7 +29,7 @@ async function open(s, name, query) {
   await s.boot({ ...(/^(phone|android)/.test(name) ? { portrait: '1' } : {}), ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
   // (a player taps once the loading view is gone: before the city's first frame Ride along and Start race are
   // disabled, and the start menu still moves its buttons)
-  for (let t0 = Date.now(); !(await s.eval(() => document.body.classList.contains('city-ready'))); ) {
+  for (let t0 = Date.now(); !(await s.eval(() => document.body.classList.contains(window.__fcCurtain ? 'city-shown' : 'city-ready'))); ) {
     if (Date.now() - t0 > 120000) throw new StepFailed('The loading view did not go within 120 s of real time');
     await sleep(250);
   }

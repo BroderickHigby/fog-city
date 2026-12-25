@@ -1,5 +1,5 @@
 // The loading bar, at the bottom of the loading photo or under the start button: how much of the
-// wait for the first frame is behind the player. ./progress.mjs is the model (and says what the bar
+// wait until the game shows is behind the player. ./progress.mjs is the model (and says what the bar
 // means); this file feeds it what the page can measure and draws it. It runs with the first small
 // script of the page (waterfront/menu-starts/index.js), seconds before the game module.
 //
@@ -34,7 +34,7 @@ const LEARN = 0.5;
 const wire = (size) => (Array.isArray(size) ? size[0] : size);
 const whole = (size) => (Array.isArray(size) ? size[1] : size);
 
-/** The stage times this device showed before: { first, streets, city, built, playable } seconds, or null. */
+/** The stage times this device showed before: { first, streets, city, built, playable, shown } seconds, or null. */
 export function recall(text) {
   try {
     const saved = JSON.parse(text ?? 'null');
@@ -52,7 +52,7 @@ export function remember(result, before) {
   if (!result) return null;
   const out = { v: 1 };
   // Only the stages whose time was the device's own and not the downloads' (progress.mjs result).
-  const keys = result.own ?? ['built', 'playable'];
+  const keys = result.own ?? ['built', 'playable', 'shown'];
   for (const key of ['first', ...STAGES.slice(1)]) {
     const old = before?.[key], now = keys.includes(key) ? result[key] : undefined;
     const value = now > 0 && old > 0 ? old + (now - old) * LEARN : now > 0 ? now : old;
@@ -76,7 +76,7 @@ function install() {
 
 function begin() {
   const status = document.getElementById('load-status');
-  if (!status || document.getElementById('load-bar') || document.body.classList.contains('city-ready')) return;
+  if (!status || document.getElementById('load-bar') || document.body.classList.contains('city-shown')) return;
   /** The page's clock (ms) when the city was asked for: the bar's time 0. */
   const origin = onlineStartMs;
 
@@ -215,7 +215,7 @@ function begin() {
   const ticker = setInterval(refresh, TICK_MS);
   refresh();
 
-  // ---------------------------------------------------------------- the first frame, or a failed start
+  // ---------------------------------------------------------------- the game shows, or a failed start
   function close(done) {
     if (over) return;
     over = true;
@@ -238,7 +238,7 @@ function begin() {
   }
   const recovery = document.getElementById('game-recovery');
   const seen = new MutationObserver(() => {
-    if (document.body.classList.contains('city-ready')) close(true);
+    if (document.body.classList.contains('city-shown')) close(true);
     else if (recovery?.open) close(false);
   });
   seen.observe(document.body, { attributes: true, attributeFilter: ['class'] });

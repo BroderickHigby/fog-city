@@ -223,7 +223,8 @@ export class TileStreamer {
 
   /** True when every tile within `radius` of (x, z) is built (or failed); tiles further out may still be arriving. */
   settledWithin(x: number, z: number, radius: number): boolean {
-    if (this.dirty || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
+    // (`dirty`, a tile that has just come or gone, asks for a new selection. It says nothing about these: each is looked at.)
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
     const r = Math.min(radius, this.radius);
     for (const bounds of this.bounds) {
       if (distanceToBounds(bounds, x, z) > r) continue;
@@ -233,6 +234,11 @@ export class TileStreamer {
       if (state !== "ready" && state !== "failed") return false;
     }
     return true;
+  }
+
+  /** The details of the nearest buildings stand. They follow the tiles, and are built anew when a landmark takes a building's place. */
+  detailsSettled(): boolean {
+    return this.characters.settled();
   }
 
   /** Street/terrain coverage for the first view, without waiting for distant scenery. */
@@ -282,7 +288,8 @@ export class TileStreamer {
     }
     this.startLoads();
     this.pump(budgetMs);
-    this.characters.update(x,z,Math.min(1,budgetMs));
+    // (1 ms of a drive's 3 or 4 a frame, and a third of a wider budget: while the game waits behind its poster, or on a slow computer)
+    this.characters.update(x,z,Math.max(Math.min(1,budgetMs),budgetMs/3));
   }
 
   buildingDetailInfo():BuildingDetailStats{return this.characters.stats();}
@@ -305,7 +312,10 @@ export class TileStreamer {
   }
 
   private startLoads(): void {
-    const max = this.opts.maxConcurrent ?? 3;
+    // While the city is built behind the menu or the loading picture (the waterfront's air-perf/ready.js), three times as many
+    // at once: the tiles are small, so each turn would mostly wait for the line's answer.
+    const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
+    const max = (this.opts.maxConcurrent ?? 3) * (settling ? 3 : 1);
     while (this.queue.length > 0 && this.inFlight < max) {
       const id = this.queue.shift()!;
       if (this.records.has(id)) continue;

@@ -7,6 +7,10 @@ import { STARLIGHT } from './art/starlight.js';
 export function createLowSky(scene,renderer){
  const hemi=new T.HemisphereLight(0xe4efff,0x565b67,1.7),sun=new T.DirectionalLight(0xffce9e,2);
  sun.position.set(-900,420,-460);scene.add(hemi,sun);
+ // The fog is in the scene from the start, as in the full atmosphere; setWeather gives its color and density.
+ // The start's own compile (air-perf/start-queue.js) runs before the first setWeather: without a fog it made
+ // 213 programs that no picture draws, and the first picture then waited for 121 of them once more, with fog.
+ scene.fog = new T.FogExp2(0x808890, .0002);
  const wu={deep:{value:new T.Color()},horizon:{value:new T.Color()},zenith:{value:new T.Color()},sunDir:{value:new T.Vector3()},sunTint:{value:new T.Color()},
    time:{value:0},waves:{value:1},fogDensity:{value:0},slope:{value:waterSlopeTexture(2)},spec:{value:0}};
  // Share the full atmosphere's water inputs with local pools. Keep sunTint

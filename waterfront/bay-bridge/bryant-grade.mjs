@@ -26,8 +26,32 @@ function heightAt(samples, distances, s, column) {
   return samples[i - 1][column] + u * (samples[i][column] - samples[i - 1][column]);
 }
 
+// Farther than this from a street's line its weight in `terrace` is exactly zero: 20 m to the side of
+// Bryant (13 + 7) and 10 m past its end, 7 m from Delancey. Only one point in five of the box below is
+// nearer, so ask in strips first, before the two projections.
+const STRIP = 8;
+function nearStrips(points, reach) {
+  const strips = new Map();
+  for (let i = 1; i < points.length; i++) {
+    const [ax, az] = points[i - 1], [bx, bz] = points[i];
+    for (let row = Math.floor((Math.min(az, bz) - reach) / STRIP); row <= Math.floor((Math.max(az, bz) + reach) / STRIP); row++) {
+      // The part of the segment that a point of this strip can be near.
+      const z0 = row * STRIP - reach, z1 = (row + 1) * STRIP + reach;
+      const f0 = bz === az ? 0 : Math.max(0, Math.min(1, Math.min((z0 - az) / (bz - az), (z1 - az) / (bz - az))));
+      const f1 = bz === az ? 1 : Math.max(0, Math.min(1, Math.max((z0 - az) / (bz - az), (z1 - az) / (bz - az))));
+      const x0 = ax + (bx - ax) * f0, x1 = ax + (bx - ax) * f1, span = strips.get(row) ?? [Infinity, -Infinity];
+      strips.set(row, [Math.min(span[0], x0 - reach, x1 - reach), Math.max(span[1], x0 + reach, x1 + reach)]);
+    }
+  }
+  return strips;
+}
+const bryantStrips = nearStrips(bryantSections, Math.hypot(20, 10) + 0.1), delanceyStrips = nearStrips(delanceySections, 7.1);
+const within = (strips, x, row) => { const span = strips.get(row); return Boolean(span) && x >= span[0] && x <= span[1]; };
+
 function terrace(x, z, base) {
   if (x < 116 || x > 377 || z < 1010 || z > 1280) return { y: base };
+  const row = Math.floor(z / STRIP);
+  if (!within(bryantStrips, x, row) && !within(delanceyStrips, x, row)) return { y: base };
   const q = project(bryantSections, stations, x, z);
   const upper = heightAt(bryantSections, stations, q.s, 2);
   const lower = heightAt(bryantSections, stations, q.s, 3);
