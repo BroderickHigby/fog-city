@@ -16,6 +16,15 @@ export const ROUTE_HINT = Object.freeze([
 ]);
 /** Tall enough to read on the skyline from the whole route. */
 export const SKYLINE_LANDMARKS = new Set(['golden-gate-bridge', 'bay-bridge-west', 'sutro-tower', '415-mission', '600-montgomery']);
+/**
+ * Light versions of the landmarks with the largest files: some 100 kB and at most 1,200 triangles, in the same place. Past 700
+ * to 900 m they replace the full models (../city-hall/, ../coit-park/, ../ggp-concourse/, ../pier39-garage/), and at a start they
+ * stand there until those are in (first-landmarks.js). (Oracle Park's is a stand-in for the whole ballpark, so it is not here.)
+ */
+export const LIGHT_LANDMARKS = Object.freeze({
+  'city-hall': 'models/city-hall_far.glb', 'coit-tower': 'models/coit-telegraph-hill_far.glb',
+  'de-young': 'models/de-young_far.glb', 'pier39-garage': 'models/pier39-garage_far.glb',
+});
 /** The old route corridor width (kept for callers; splitLandmarks no longer filters by it). */
 export const ROUTE_LANDMARK_M = 2600;
 /** Landmarks this close to the spawn load before the city reports ready. */

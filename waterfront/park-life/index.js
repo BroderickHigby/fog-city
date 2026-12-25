@@ -136,7 +136,7 @@ export function createParkLife(scene, ground) {
       const isNear = nearSet.has(e);
       joints.set(e.m, { j, e, near: isNear });
       if (isNear) e.wy += near.draw(e, j);
-      else figures.person([wx, wy, wz], wh, j, m.d, m.look);
+      if (!isNear || near.coming(m)) figures.person([wx, wy, wz], wh, j, m.d, m.look);
       const flat = e.pose.ground;
       shadows.add(wx, e.gy, wz, wh, flat ? 0.7 * m.d.H / 1.72 : 0.55 * m.d.H / 1.72, flat ? 1.5 * m.d.H / 1.72 : 0.5 * m.d.H / 1.72);
       people++;

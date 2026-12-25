@@ -21,7 +21,7 @@ export const budgetGroup = kind => (kind === 'place' ? 'place' : 'station');
 // clears the caption. speak(hostId, text, {onEnd(ok)}) reads a line with a built-in voice and
 // returns {cancel(), voiceName}, or null when there is none. budget (voice-budget.mjs) is asked
 // before every line. musicOn() is false while Bay FM's music is off: the host still talks then.
-export function createRadioHost(context, bus, musicGain, player, guide, canSpeak,
+export function createRadioHost(context, bus, musicGain, music, guide, canSpeak,
   { clipUrl = () => null, onLine = () => {}, host: firstHost = 'a', speak = () => null,
     budget = OPEN_BUDGET, musicOn = () => true } = {}) {
   const voiceGain = context.createGain();
@@ -81,8 +81,9 @@ export function createRadioHost(context, bus, musicGain, player, guide, canSpeak
     // Bay FM's music is off: the host talks with no song to fit around.
     if (!musicOn()) return true;
     // A stream can have an unknown duration while its first bars buffer.
-    if (player.paused || player.ended || player.currentTime < musicLeadInSeconds || player.readyState < 3) return false;
-    return !Number.isFinite(player.duration) || player.duration - player.currentTime > length + lastBarsSeconds;
+    const { paused, ended, currentTime, readyState, duration } = music();
+    if (paused || ended || currentTime < musicLeadInSeconds || readyState < 3) return false;
+    return !Number.isFinite(duration) || duration - currentTime > length + lastBarsSeconds;
   }
   async function load(url) {
     if (buffers.has(url)) return buffers.get(url);

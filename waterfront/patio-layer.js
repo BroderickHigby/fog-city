@@ -1,6 +1,5 @@
-import {terraceTables,hillstoneShop} from './businesses/hillstone/site.mjs';
 // Sidewalk patios in front of real cafes, bakeries, restaurants and bars (the patio kit,
-// public/models/patio/). The plan is patio-placements.mjs on storefronts.json; this file draws it.
+// public/models/patio/). The plan is patio-placements.mjs on storefronts.json, made ahead (patio-plan.mjs); this file draws it.
 //
 // A placement shows only when its kerb-side probes (past the patio by the 1.5 m clear path and the kerb
 // zone) are on sidewalk stone (`sidewalk(x, z)` gives the stone top or null) at nearly one height: that
@@ -9,7 +8,7 @@ import {terraceTables,hillstoneShop} from './businesses/hillstone/site.mjs';
 // A model loads only once a placement of that kind is within PATIO_HIDE_M.
 // Lamps: materials named light_* glow; setWeather(lamps, weather) raises them at night and dusk.
 //
-// main.js: const patio = createPatioLayer(scene, {roads, streetJson, sidewalk, assetRoot, shadows});
+// main.js: const patio = createPatioLayer(scene, {sidewalk, assetRoot, shadows});
 //          patio.update(camera.position) once a frame. ?patio=0 turns it off.
 import * as T from 'three';
 import { knockedMatrix } from './knockables/pose.js';
@@ -18,7 +17,8 @@ import { createPieceView, pieceMesh } from './knockables/piece-view.js';
 import { weightOf } from './knockables/weights.mjs';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { CURB_HEIGHT } from './curbs.mjs';
-import { planPatios, PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';
+import { PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';
+import PLAN from './patio-plan.json';
 
 const LAMP_DAY = 0.4, LAMP_NIGHT = 3.2;
 
@@ -43,7 +43,7 @@ async function modelParts(loader, url) {
   return parts;
 }
 
-export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked = null, assetRoot = '', shadows = true, knocks = null } = {}) {
+export function createPatioLayer(scene, { sidewalk, blocked = null, assetRoot = '', shadows = true, knocks = null } = {}) {
   const group = new T.Group();
   group.name = 'patio';
   scene.add(group);
@@ -56,14 +56,10 @@ export function createPatioLayer(scene, { roads, streetJson, sidewalk, blocked =
   const last = new T.Vector3(Infinity, 0, Infinity);
   const matrix = new T.Matrix4(), rotation = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1), at = new T.Vector3();
 
-  Promise.all([
-    fetch(base.href + 'patio.json').then((r) => (r.ok ? r.json() : null)),
-    streetJson('storefronts.json'),
-    streetJson('muni.json').catch(() => ({ stops: [] })),
-  ]).then(([doc, shops, muni]) => {
+  fetch(base.href + 'patio.json').then((r) => (r.ok ? r.json() : null)).then((doc) => {
     if (!doc || disposed) return;
     kit = doc;
-    plan = planPatios({ storefronts: (shops?.storefronts ?? []).filter(shop=>shop.id!==hillstoneShop), roads, kit, stops: muni?.stops ?? [] }).concat(terraceTables);
+    plan = PLAN;
     dirty = true;
   }).catch((error) => console.warn('patio: no plan (' + error.message + ')'));
 

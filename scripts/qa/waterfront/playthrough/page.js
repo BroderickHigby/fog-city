@@ -643,7 +643,7 @@ pt.view = () => {
   if (!w) return { ready: false, status: window.__waterfrontStatus?.() ?? null, failure: window.__waterfrontFailure ?? null };
   const i = w.info(), r = i.race, dialog = document.getElementById('game-recovery');
   return {
-    ready: true, tick: i.simTick, t: +(i.simTick / HZ).toFixed(2), mode: i.mode, weather: i.weather, vehicle: i.vehicle,
+    ready: true, shown: !window.__fcCurtain || document.body.classList.contains('city-shown'), tick: i.simTick, t: +(i.simTick / HZ).toFixed(2), mode: i.mode, weather: i.weather, vehicle: i.vehicle,
     car: { x: i.car.x, z: i.car.z, y: i.car.y, heading: i.car.heading, speed: i.car.speed, grounded: i.car.grounded, hits: i.car.hits, personBumps: i.car.personBumps },
     onFoot: i.onFoot ? { x: i.onFoot.x, z: i.onFoot.z, y: i.onFoot.y, heading: i.onFoot.heading } : null,
     route: { s: i.routeMetres, length: i.routeLength, cross: i.crossTrack }, waitingFor: i.waitingFor, finished: i.finished,

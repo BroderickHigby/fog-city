@@ -4,6 +4,7 @@
 // carriageways and the open middles of the junctions.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { meshGroundHeight } from '../../../../src/sim/world.ts';
 import { prepareWorld, prepareTables } from '../../../../waterfront/world.mjs';
 import { blocksBand, circleBlockedBand, groundHeight, nearbyBuildings, pointInPolygon } from '../../../../src/sim/world.ts';
 import { hydrantSpots } from '../../../../waterfront/street-fixes/hydrant-spots.mjs';
@@ -24,7 +25,7 @@ export function loadCity({ fits = plain(FITS_FILE) } = {}) {
   const json = (f) => applyStreetFits(f, plain(f), fits);
   const { world, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
   const tables = prepareTables({ streetTrees: json('street-trees.json'), rawMarkings: json('street-markings.json'), rawFurniture: json('street-furniture.json'),
-    rawSigns: json('street-signs.json'), rawLawns: json('street-grass.json'), signals: json('signals.json') }, roads, world);
+    rawSigns: json('street-signs.json'), rawLawns: json('street-grass.json'), signals: json('signals.json') }, roads, (x, z) => meshGroundHeight(world, x, z));
   return { world, roads, tables };
 }
 

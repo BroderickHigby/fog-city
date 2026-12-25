@@ -128,35 +128,59 @@ function tileAligned(sorted: readonly TileCollider[]): Map<number, Heightfield> 
  * a UI thread should build once at load (or in a worker), not per frame.
  */
 export function buildWorld(tiles: readonly TileCollider[], roads: RoadsFile | null = null, boundary: BoundaryFile | null = null, gameplay?: Readonly<GameplayWorldData>): World {
-  const sorted = [...tiles].sort((a, b) => (a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0));
-  const cells = new Map<number, BuildingCollider[]>();
-  const boxLists = new Map<number, number[]>();
-  for (const t of sorted) {
-    for (const b of t.buildings) {
-      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
-      for (const [x, z] of b.footprint) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (z < minZ) minZ = z;
-        if (z > maxZ) maxZ = z;
-      }
-      for (let cx = Math.floor(minX / CELL); cx <= Math.floor(maxX / CELL); cx++) {
-        for (let cz = Math.floor(minZ / CELL); cz <= Math.floor(maxZ / CELL); cz++) {
-          const key = cellKey(cx, cz);
-          let list = cells.get(key);
-          let boxes = boxLists.get(key);
-          if (!list || !boxes) {
-            cells.set(key, (list = []));
-            boxLists.set(key, (boxes = []));
-          }
-          list.push(b);
-          boxes.push(minX, minZ, maxX, maxZ);
+  const steps = buildWorldSteps(tiles, roads, boundary, gameplay);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Tiles and cells indexed between two pauses of buildWorldSteps. */
+const STEP_TILES = 12;
+const STEP_CELLS = 2000;
+
+/** Add one tile's buildings to the 50 m cells they overlap. */
+function indexBuildings(t: TileCollider, cells: Map<number, BuildingCollider[]>, boxLists: Map<number, number[]>): void {
+  for (const b of t.buildings) {
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (const [x, z] of b.footprint) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (z < minZ) minZ = z;
+      if (z > maxZ) maxZ = z;
+    }
+    for (let cx = Math.floor(minX / CELL); cx <= Math.floor(maxX / CELL); cx++) {
+      for (let cz = Math.floor(minZ / CELL); cz <= Math.floor(maxZ / CELL); cz++) {
+        const key = cellKey(cx, cz);
+        let list = cells.get(key);
+        let boxes = boxLists.get(key);
+        if (!list || !boxes) {
+          cells.set(key, (list = []));
+          boxLists.set(key, (boxes = []));
         }
+        list.push(b);
+        boxes.push(minX, minZ, maxX, maxZ);
       }
     }
   }
+}
+
+/** buildWorld in steps, for a page that builds the citywide world while the game runs: the same world, with a pause every few tiles. */
+export function* buildWorldSteps(tiles: readonly TileCollider[], roads: RoadsFile | null = null, boundary: BoundaryFile | null = null, gameplay?: Readonly<GameplayWorldData>): Generator<void, World, void> {
+  const sorted = [...tiles].sort((a, b) => (a.tileId < b.tileId ? -1 : a.tileId > b.tileId ? 1 : 0));
+  const cells = new Map<number, BuildingCollider[]>();
+  const boxLists = new Map<number, number[]>();
+  let n = 0;
+  for (const t of sorted) {
+    indexBuildings(t, cells, boxLists);
+    if (++n % STEP_TILES === 0) yield;
+  }
   const cellBoxes = new Map<number, Float64Array>();
-  for (const [key, boxes] of boxLists) cellBoxes.set(key, Float64Array.from(boxes));
+  n = 0;
+  for (const [key, boxes] of boxLists) {
+    cellBoxes.set(key, new Float64Array(boxes));
+    if (++n % STEP_CELLS === 0) yield;
+  }
   const groundIndex = new Map<number, TileCollider[]>();
   for (const t of sorted) {
     const g = t.ground;
@@ -380,6 +404,29 @@ export function groundHeight(world: World, x: number, z: number): number {
 export function meshGroundHeight(world: World, x: number, z: number): number {
   const g = fieldAt(world, x, z);
   return g && (g.neverSea || g.surveyedWater?.(x, z) !== true) ? heightOnField(g, x, z) : 0;
+}
+
+/**
+ * meshGroundHeight for a long run of points that lie close together: it remembers the last tile's
+ * heightfield. Make one for the run and drop it after: it does not see a tile that is replaced later.
+ */
+export function meshGroundReader(world: World): (x: number, z: number) => number {
+  const tg = world.tileGround;
+  if (!tg) return (x, z) => meshGroundHeight(world, x, z);
+  let ix = NaN;
+  let iz = NaN;
+  let g: Heightfield | undefined;
+  return (x, z) => {
+    const tx = Math.floor(x / TILE_SIZE_M);
+    const tz = Math.floor(z / TILE_SIZE_M);
+    if (tx !== ix || tz !== iz) {
+      g = tg.get(cellKey(tx, tz));
+      ix = tx;
+      iz = tz;
+    }
+    if (!g) return meshGroundHeight(world, x, z);
+    return g.surveyedWater?.(x, z) !== true ? heightOnField(g, x, z) : 0;
+  };
 }
 
 /**

@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSharedMaterials } from "../../src/render/materials.ts";
-import { WINDOW_ATLAS_ANCHORS, patchWindowAtlasShader } from "../../src/render/window-atlas.ts";
+import { WINDOW_ATLAS_ANCHORS, loadWindowAtlas, patchWindowAtlasShader } from "../../src/render/window-atlas.ts";
 
 /** The real building fragment shader, as materials.ts builds it before the window atlas touches it. */
 function buildingFragment(): string {
@@ -26,12 +26,13 @@ describe("window atlas shader edit", () => {
   });
 
   it("inserts the atlas code and leaves no name undeclared", () => {
-    for (const [steps, cellPx] of [[6, 256], [0, 128]] as const) {
+    for (const [steps, cellPx, cell] of [[6, null, "#define FC_ATLAS_CELL_PX ( float( textureSize( fcWindowDay, 0 ).x )"], [0, 128, "const float FC_ATLAS_CELL_PX = 128.0;"]] as const) {
       const patched = patchWindowAtlasShader(source, steps, cellPx);
       expect(patched).not.toBeNull();
       const text = patched!;
       expect(text).toContain("#define FC_HAS_WINDOW_ATLAS");
-      expect(text).toContain(`const float FC_ATLAS_CELL_PX = ${cellPx.toFixed(1)};`);
+      expect(text).toContain(cell);
+      expect(text.split("FC_ATLAS_MEAN_LOD").length, "declared once, used once").toBe(3);
       // Every fcAtlas / fcWindow name used in main() is declared by the inserted block.
       const declared = new Set([...text.matchAll(/\b(?:uniform\s+\w+|vec[23]|float|const\s+float|const\s+vec2)\s+(fc(?:Atlas|Window)\w+)/g)].map(m => m[1]));
       const used = new Set([...text.matchAll(/\b(fc(?:Atlas|Window)\w+)\b/g)].map(m => m[1]));
@@ -45,7 +46,7 @@ describe("window atlas shader edit", () => {
   });
 
   it("shares one daylight reflection across fallback, low and high rooms, masked by the finished sash", () => {
-    for (const fragment of [source, patchWindowAtlasShader(source, 0, 128)!, patchWindowAtlasShader(source, 6, 256)!]) {
+    for (const fragment of [source, patchWindowAtlasShader(source, 0, 128)!, patchWindowAtlasShader(source, 6, null)!]) {
       const reflection = "totalEmissiveRadiance += fcDayReflection * fcWin;";
       expect(fragment.split(reflection)).toHaveLength(2);
       expect(fragment.indexOf(reflection)).toBeGreaterThan(fragment.indexOf("fcWin *= 1.0 - mullion"));
@@ -67,5 +68,35 @@ describe("window atlas shader edit", () => {
     const other = source.replace("float blindLevel = mix( 0.12, 0.9, h );", "float blindLevel = mix( 0.10, 0.9, h );");
     expect(other).not.toBe(source);
     expect(patchWindowAtlasShader(other, 6, 256)).not.toBeNull();
+  });
+});
+
+describe("window atlas pictures", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  /** The wall shader once the sheets are in; `side`: the size the browser decodes them at. */
+  async function load(side: number, tier: "high" | "low", file: () => Uint8Array | Blob) {
+    const decoded: Blob[] = [];
+    vi.stubGlobal("createImageBitmap", async (blob: Blob) => { decoded.push(blob); return { width: side, height: side, close() {} }; });
+    const shared = createSharedMaterials(), atlas = loadWindowAtlas(shared, async () => file(), { tier });
+    expect(await atlas.ready).toEqual({ loaded: true, disposed: false });
+    const shader = { uniforms: {} as Record<string, THREE.IUniform>, defines: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    shared.building.onBeforeCompile(shader as never, null as never);
+    return { decoded, text: shader.fragmentShader, atlas };
+  }
+
+  it("a small copy is worn as it is, and the program reads the size of the sheet it has", async () => {
+    const copy = new Blob([new Uint8Array([1])]);
+    const { decoded, text, atlas } = await load(1024, "high", () => copy);
+    expect(decoded).toEqual([copy, copy, copy]);
+    expect(decoded.every((blob) => blob === copy), "the texture gate knows the copy by its Blob").toBe(true);
+    expect(text).toContain("textureSize( fcWindowNight, 0 )");
+    atlas.dispose();
+  });
+
+  it("a phone's sheets keep one size, and the program holds it as a number", async () => {
+    const { text, atlas } = await load(512, "low", () => new Uint8Array([1]));
+    expect(text).toContain("const float FC_ATLAS_CELL_PX = 64.0;");
+    expect(text).not.toContain("textureSize( fcWindow");
+    atlas.dispose();
   });
 });

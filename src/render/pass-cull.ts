@@ -173,16 +173,30 @@ export interface MeshCells {
   boxes: Float32Array; count: number;
   /** Groups of up to 4 x 4 cells: their box (6 numbers), then the first cell and the cell count (8 numbers each). */
   groups: Float32Array; groupCount: number;
-  matrix: Float64Array; version: number; changes: number;
+  matrix: Float64Array; shape: Shape; changes: number;
 }
 const cellCache = new WeakMap<THREE.Object3D, MeshCells | null>();
 
-/** The mesh's cells if they are built and still match its world matrix and vertices; null if it is left to its sphere. */
+/**
+ * What a mesh's cells were made from: the ids and versions of its positions and its triangles. A mesh can get
+ * a whole new geometry (the lawns around the player are made anew as they move on), and every new one starts
+ * at version 0: by the version alone the new lawn would be tested by the cells of the place before.
+ */
+interface Shape { position: number; version: number; index: number; indexVersion: number }
+const shapeOf = (geometry: THREE.BufferGeometry): Shape => {
+  const position = geometry.getAttribute("position") as Counted | undefined, index = geometry.getIndex() as Counted | null;
+  return { position: position?.id ?? -1, version: position?.version ?? 0, index: index?.id ?? -1, indexVersion: index?.version ?? 0 };
+};
+/** (three numbers every attribute; its types do not say so) */
+type Counted = THREE.BufferAttribute & { readonly id: number };
+
+/** The mesh's cells if they are built and still match its world matrix and its shape; null if it is left to its sphere. */
 function knownCells(mesh: THREE.Mesh): MeshCells | null | undefined {
   const known = cellCache.get(mesh);
   if (!known) return known;
-  const e = mesh.matrixWorld.elements, version = (mesh.geometry.getAttribute("position") as THREE.BufferAttribute).version ?? 0;
-  if (known.version !== version) return undefined;
+  const position = mesh.geometry.getAttribute("position") as Counted | undefined, index = mesh.geometry.getIndex() as Counted | null, made = known.shape;
+  if (made.position !== (position?.id ?? -1) || made.version !== (position?.version ?? 0) || made.index !== (index?.id ?? -1) || made.indexVersion !== (index?.version ?? 0)) return undefined;
+  const e = mesh.matrixWorld.elements;
   const m = known.matrix;
   for (let i = 0; i < 16; i++) if (m[i] !== e[i]) return undefined;
   return known;
@@ -191,14 +205,14 @@ function knownCells(mesh: THREE.Mesh): MeshCells | null | undefined {
 /**
  * Build a mesh's cells, yielding now and then so the work can be spread over frames. Each triangle
  * marks every cell its footprint (x, z box) overlaps, with its height range, clipped to the cell.
- * A mesh rebuilt more than three times (it moves, or its vertices change) is left to its sphere.
+ * A mesh rebuilt more than three times (it moves, or its shape changes) is left to its sphere.
  */
 function* buildCells(mesh: THREE.Mesh): Generator<void, MeshCells | null> {
   const geometry = mesh.geometry, position = geometry?.getAttribute("position");
   if (!position || (mesh as THREE.SkinnedMesh).isSkinnedMesh || geometry.morphAttributes.position) { cellCache.set(mesh, null); return null; }
   const changes = (cellCache.get(mesh)?.changes ?? -1) + 1;
   if (changes > 3) { cellCache.set(mesh, null); return null; }
-  const e = Float64Array.from(mesh.matrixWorld.elements), version = (position as THREE.BufferAttribute).version ?? 0;
+  const e = Float64Array.from(mesh.matrixWorld.elements), shape = shapeOf(geometry);
   const matrix = new THREE.Matrix4().fromArray(e);
   const n = position.count, world = new Float32Array(n * 3), p = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
@@ -247,7 +261,7 @@ function* buildCells(mesh: THREE.Mesh): Generator<void, MeshCells | null> {
     }
     k++;
   }
-  const made: MeshCells = { boxes: sorted, count: placed, groups, groupCount: k, matrix: e, version, changes };
+  const made: MeshCells = { boxes: sorted, count: placed, groups, groupCount: k, matrix: e, shape, changes };
   cellCache.set(mesh, made);
   return made;
 }

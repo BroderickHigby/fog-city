@@ -266,8 +266,9 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     button?.focus({ preventScroll: true });
   };
   const nobody = (n) => !n || n === document.body || n.id === 'world';
-  // Do not steal focus if the player already moved to another control. The loading photo hides the menu until the same moment
-  // (menu-starts/loading-photo.mjs), and a hidden button takes no focus: then the next frames try again.
+  // Do not steal focus if the player already moved to another control. The loading photo hides the menu until body.city-shown
+  // (menu-starts/loading-photo.mjs), and a hidden button takes no focus: then the next frames try again. (It began at the first
+  // frame, body.city-ready, until 2026-12-25: the photo then stayed longer than the tries, and A and Enter did nothing after it.)
   const firstFocus = (tries = 90) => {
     const a = document.activeElement;
     if (!nobody(a) && a.id !== 'fly-start') return;
@@ -282,7 +283,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     if (intro.classList.contains('grid-options') || !more.hidden) step(1);
     else focusPrimary();
   });
-  const ready = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { ready.disconnect(); firstFocus(); } });
+  const ready = new MutationObserver(() => { if (document.body.classList.contains('city-shown')) { ready.disconnect(); firstFocus(); } });
   ready.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   // (re-arrange only when a build adds an item to the menu, not on every text update such as a clock)

@@ -37,6 +37,8 @@ import { pageQuality } from '../load-time/quality.js';
 import { parkingShade } from '../parked-detail.mjs';
 import { skyShadeOn } from '../car-finish/sky-shade.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
+import { whenDrawn } from '../air-perf/hand-over.js';
+import { phase } from '../air-perf/ready.js';
 import { overlapsVehicleHeight, rockLift } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
@@ -48,7 +50,9 @@ export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar
 const KEEP_M = 15;
 const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
 const TREE_RADIUS = 900, TREE_STEP = 150;
-const REFRESH_M = 10;
+// The camera moves so far (m), or turns so far (the cosine), before the pieces are chosen again. Behind the loading poster
+// they are chosen from the very place where the game opens: else some come a moment after the poster went.
+const REFRESH_M = 10, REFRESH = { m: REFRESH_M, cos: .985 }, REFRESH_SETTLING = { m: .5, cos: .9999 };
 // (the shade a car throws on the road fades out with the traffic's: traffic-view.js)
 const SHADE_M = 65, SHADE_MAX = 80;
 const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
@@ -193,7 +197,9 @@ export function createStreetLife(parent, options = {}) {
     bodies.mesh.visible = near.mesh.visible;
     if (skyShadeOn) shade = parkingShade(parent, SHADE_MAX);
     lengths = new Map(families.map((id) => [id, bodyLength(shapes.get(id + ':2'))]));
-    plain.mesh.removeFromParent(); plain.mesh.dispose(); plain = null;
+    const boxes = plain.mesh;
+    plain = null;
+    whenDrawn([bodies.mesh], () => { boxes.removeFromParent(); boxes.dispose(); }); // (they stand there until the bodies can be drawn)
     if (pageQuality.handheld) releaseDistanceBodies();
     dirty = true;
   });
@@ -543,7 +549,8 @@ export function createStreetLife(parent, options = {}) {
         if (best) plan(best, p);
       }
       camera.getWorldDirection?.(dir);
-      if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > REFRESH_M || dir.dot(lastDir) < 0.985) {
+      const step = phase.settling ? REFRESH_SETTLING : REFRESH;
+      if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > step.m || dir.dot(lastDir) < step.cos) {
         lastDir.copy(dir);
         if (camera.projectionMatrix && camera.matrixWorldInverse) {
           camera.updateMatrixWorld?.();
