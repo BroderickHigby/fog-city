@@ -15,7 +15,7 @@ import { seeded } from '../race/rival-driver.mjs';
 export const QUICKER = Object.freeze({ power: 6.75, drive: 18.92, top: 56, most: 62, brake: 26, theirs: 22, plan: 14, straight: 57, meter: 100 });
 const SPIDER = RACE_TUNES.riptide; // (the player's car; a slower car of the full game is slower here too)
 export const quicker = (tune, brake = QUICKER.brake, Q = QUICKER) => Object.freeze({ ...tune, power: Q.power * (tune.power / SPIDER.power), drive: Q.drive * (tune.drive / SPIDER.drive), top: Q.top * (tune.top / SPIDER.top),
-  maxSpeed: Q.most, boostCeiling: Q.most - (SPIDER.boostCeiling - tune.boostCeiling), boostCap: Q.meter, brake });
+  maxSpeed: Q.most, boostCeiling: Q.most - (SPIDER.boostCeiling - tune.boostCeiling), boostCap: Q.meter, brake, burst: 1 }); // (burst: a bottle here keeps its one second)
 
 /**
  * On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five are less

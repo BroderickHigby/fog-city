@@ -74,7 +74,7 @@ export const RACE_TUNES = Object.freeze({
  * friction ellipse, so a turn without the brake is as it was.
  */
 export const SHARP = Object.freeze({ brake: 23, stop: 36, brakeTurn: .8, trail: .7, lateral: 29.3, turnCap: 34, maxYaw: 2.2, steer: 4.6, yaw: 5.4, yawAccel: 26, tire: 8, driftIn: 1.9, driftPivot: 1.35 });
-export const PLAYER_TUNES = Object.freeze(Object.fromEntries(Object.entries(RACE_TUNES).map(([key, tune]) => [key, Object.freeze({ ...tune, ...SHARP })])));
+export const PLAYER_TUNES = Object.freeze(Object.fromEntries(Object.entries(RACE_TUNES).map(([key, tune]) => [key, Object.freeze({ ...tune, ...SHARP, burst: BOOST.burstSeconds })])));
 /** The race test driver (autopilot.mjs) in that car: he trusts two thirds of its grip. */
 export const PLAYER_DRIVE = Object.freeze({ lateral: 20, turn: 1.7 });
 /**

@@ -94,7 +94,7 @@ export function stepDaxBoost(d, s, dt) {
   }
   if (DAX_BOOST.driftCorners.some((c) => Math.abs(s - c) < DAX_BOOST.driftZone)) boost = gainBoost(boost, BOOST.gains.driftPerS * dt, 'drift');
   // (a press is a rising edge: the button is let go on the tick after)
-  const b = stepBoost(boost, press && !d.press, dt);
+  const b = stepBoost(boost, press && !d.press, dt, { seconds: BOOST.rivalSeconds });
   const fired = b.events.some((e) => e.type === 'fire');
   return { dax: { boost: b.boost, next, press, bursts: d.bursts + (fired ? 1 : 0) }, thrust: b.thrust, fired };
 }

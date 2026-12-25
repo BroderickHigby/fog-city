@@ -9,6 +9,7 @@ export const SPEED_LINES = Object.freeze({
   count: 84,
   inner: .46, innerBoost: .3, // where a streak is born: share of the way from the screen's centre to its corner
   outer: 1.08, // where it dies
+  horizon: .02, // the sine of the angle under the screen's middle where the street's streaks begin
   speed: [1.1, 2.3], // shares of that way per second, at 10 m/s of the car's own speed (each streak its own)
   slowest: 2, // (and never slower than at 20 m/s: a boost from a stand)
   length: [.1, .3], // a streak's length, as a share of the way
@@ -79,8 +80,11 @@ export function speedLineShapes(state, w, h) {
     const head = k.r, tail = Math.max(lerp(S.inner, S.innerBoost, state.boost) * .9, k.r - k.length * (.6 + .8 * state.level));
     if (head <= tail) continue;
     const cos = Math.cos(k.angle), sin = Math.sin(k.angle);
+    // (without a boost only the street streaks by: nothing flies through the sky; the last bit under the horizon fades in)
+    const street = Math.max(state.boost, Math.min(1, Math.max(0, (sin - S.horizon) / .15)));
+    if (street <= 0) continue;
     // (it fades in as it leaves the middle and holds to the edge)
-    const fade = Math.min(1, (head - S.innerBoost) / .22);
+    const fade = Math.min(1, (head - S.innerBoost) / .22) * street;
     out.push({ x0: cx + cos * tail * reach, y0: cy + sin * tail * reach, x1: cx + cos * head * reach, y1: cy + sin * head * reach,
       half: Math.max(.6, k.width * reach * (1 + .6 * state.boost)), alpha: k.alpha * fade * state.level });
   }

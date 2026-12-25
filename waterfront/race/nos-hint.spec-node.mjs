@@ -2,7 +2,8 @@
 // first bottle while the boost is unused, never again once the player has fired a boost (remembered).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NOS_HINT, hintText, readHint, writeHint, createHint, stepHint, firstCellMetre } from './nos-hint.mjs';
+import { BOOST_KEY, NOS_HINT, hintText, readHint, writeHint, createHint, stepHint, firstCellMetre } from './nos-hint.mjs';
+import { createRaceKeysState, raceKeys } from './input.mjs';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m }; };
 /** Drive the rule frame by frame at 60 Hz: plan(t) gives the frame's inputs; returns the shows and the last state. */
@@ -83,4 +84,14 @@ test('a broken or blocked storage never throws; first bottle metre', () => {
   assert.equal(writeHint({ setItem: () => { throw new Error('full'); } }, { approached: true, used: true }), false);
   assert.equal(firstCellMetre([{ type: 'gold', s: 100 }, { type: 'boost', s: 430 }, { type: 'boost', s: 420 }]), 420);
   assert.equal(firstCellMetre([]), null);
+});
+
+test('the button named beside the bottles is the button that works, on a keyboard and on a gamepad', () => {
+  const BUTTONS = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5 };
+  const pad = (n) => ({ connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === n, value: i === n ? 1 : 0 })) });
+  assert.equal(raceKeys(createRaceKeysState(), {}, pad(BUTTONS[BOOST_KEY.pad]), 20, 1 / 60).input.boost, true, BOOST_KEY.pad);
+  assert.equal(raceKeys(createRaceKeysState(), {}, pad(9), 20, 1 / 60).input.boost, false);
+  assert.equal(raceKeys(createRaceKeysState(), { boost: true }, null, 20, 1 / 60).input.boost, true);
+  assert.equal(BOOST_KEY.keys, 'Shift');
+  assert.equal(BOOST_KEY.touch, null, 'a phone has its own Boost button on the screen');
 });

@@ -460,3 +460,32 @@ test('past the line a rival goes by the standing player on the side it is on, no
   assert.equal(pastStanding(me, you(125, 2.6), 3.2, 3.7), -3.7, 'no room on this side');
   for (const free of [you(90, 0), you(180, 0), you(125, 0, 20), []]) assert.equal(pastStanding(me, free, -3.2, 3.7), -3.2);
 });
+
+test('a wall ahead and a car against his tail: he stops pushing back on it and tries the way ahead (he stood 6 s in the hill race, 2026-12-25)', () => {
+  const s0 = 1200, lane = targetOffset(s0), ahead = standing(s0, lane), beside = standing(s0 - 5.2, lane + 2.35), behind = standing(s0 - 10.4, lane);
+  let d = { ...createDax(route, { s: s0 - 5.4, offset: lane, seed: 3, ground }), nextMistake: Infinity };
+  let pushing = 0, longest = 0;
+  for (let i = 0; i < 60 * 6; i++) {
+    d = stepDax(d, { ...base, obstacles: [...ahead.circles, ...beside.circles, ...behind.circles] }).dax;
+    pushing = d.back && Math.abs(d.car.speed) < .3 && d.car.sinceContact < .1 ? pushing + dt : 0;
+    longest = Math.max(longest, pushing);
+  }
+  assert.ok(longest < DAX_DRIVE.path.reverseMin + .5, 'pushed back on a standing car for ' + longest.toFixed(2) + ' s');
+});
+
+test('spun round beside the road, he turns across it and not away from it (Dax was lost behind the houses, 2026-12-25)', () => {
+  for (const side of [-1, 1]) {
+    // (nose back down the course, turned a little so that the short way round leads off the road)
+    const s0 = 1200, half = route.street(s0).width / 2, d0 = createDax(route, { s: s0, offset: side * (half - 1), seed: 3, ground });
+    const heading = wrap(d0.car.heading + Math.PI - side * .3);
+    let d = { ...d0, car: { ...d0.car, heading }, prev: { ...d0.car, heading }, nextMistake: Infinity, rejoin: 0 }, far = 0, back = null;
+    for (let i = 0; i < 60 * 8 && back === null; i++) {
+      d = stepDax(d, base).dax;
+      const near = route.nearest(d.car.x, d.car.z);
+      far = Math.max(far, near.d * side - half);
+      if (Math.abs(wrap(d.car.heading - route.at(near.s).heading)) < .4 && near.dist < half) back = i / 60;
+    }
+    assert.ok(back !== null, `side ${side}: faces the course again`);
+    assert.ok(far < 3, `side ${side}: ${far.toFixed(1)} m past the curb`);
+  }
+});

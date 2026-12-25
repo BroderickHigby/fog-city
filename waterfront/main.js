@@ -2443,7 +2443,8 @@ async function start() {
     keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*(pedalTarget<0 && car.speed>1 ? RACE_KEYS.brakeRamp : 5.5));
     const easedSteer=keySteer*(.62+.38*Math.abs(keySteer));
     return {
-      boost: foot('shift') || !!pad?.buttons[11]?.pressed, // (NOS: race/street-nos.mjs)
+      // (LB too, as in a race and as the label by the bottles says; with a gun out LB shoots) (NOS: race/street-nos.mjs)
+      boost: foot('shift') || [4, 11].some((i) => pad?.buttons[i]?.pressed && !(i === 4 && (gunplay?.armed || gunplay?.low))),
       throttle: pedalTarget ? keyPedal : (pad?.buttons[7]?.value ?? 0) - (pad?.buttons[6]?.value ?? 0),
       steer: wheel || easedSteer,
       brake: foot(' ') ? 1 : (pad?.buttons[5]?.value ?? 0),
