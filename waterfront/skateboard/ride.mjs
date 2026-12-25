@@ -4,7 +4,7 @@
 // The hill does the work: gravity along the slope against rolling and air drag. Where the street falls away faster than
 // the board can (the edge of every cross street on a steep block, a kicker ramp) the board flies, and lands where its own
 // arc meets the street. A rider steers, tucks and jumps; there is nothing to stop with. What ends a ride is contact:
-// a car, a wall, a post or a curb taken head on (BAIL). Then ragdoll.mjs has the body.
+// a car, a wall, a post or a curb taken head on (BAIL). Then the body falls (ragdoll.mjs).
 //
 // env (skateboard/index.js, or a test):
 //   height(x, z, y)   the height of what the board rolls on near height y (street, sidewalk, kicker ramp)
@@ -14,7 +14,9 @@
 //   things            what stands and moves near the rider: [{ key, x, z, y, top, vx, vz, r } or with box { heading, hl, hw }
 //                     instead of r; person: true for somebody on foot; quiet: true for a post: no near miss]
 
-export const G = 9.81;
+import { G, gapTo } from '../bail/things.mjs';
+
+export { G, gapTo };
 export const RIDE = Object.freeze({
   /** Rolling drag (m/s^2) and air drag (1/m) standing up and tucked: about 38 and 48 mph on a 20 % street. */
   roll: 0.14, airStand: 0.0062, airTuck: 0.0038,
@@ -42,15 +44,6 @@ export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function makeRide(x, y, z, heading, speed = 0, slope = 0) {
   return { x, y, z, heading, speed, vy: 0, slope, grounded: true, off: 0, air: 0, high: 0, lean: 0, tuck: 0, pushing: 0, hopped: false, passing: {} };
-}
-
-/** How far a point is from a thing's side in plan (m, negative inside). */
-export function gapTo(thing, x, z) {
-  const dx = x - thing.x, dz = z - thing.z;
-  if (!thing.box) return Math.hypot(dx, dz) - thing.r;
-  const s = Math.sin(thing.box.heading), c = -Math.cos(thing.box.heading);
-  const a = Math.abs(dx * s + dz * c) - thing.box.hl, b = Math.abs(-dx * c + dz * s) - thing.box.hw;
-  return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b);
 }
 
 /** The way out of a thing at a point (unit, plan). */

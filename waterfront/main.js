@@ -1443,7 +1443,7 @@ async function start() {
     if (riding && !walking.player) { leaveRide(); return true; }
     if (doorWalk) { doorWalk = null; unstageRide(); return true; }
     if (!walking.player) { toggleWalking(); return true; }
-    if (walking.riding) return true;
+    if (walking.riding) { walking.leaveMount(); return true; }
     const t = interactTarget();
     if (!t) return false;
     if (t.kind !== 'taxi') parkEmpty(); // (another car: the empty one stops where it is)
@@ -1622,6 +1622,20 @@ async function start() {
     }
     menu(false);
     lastHud = -1;
+  }
+  /** Out of whatever the player drives and onto a skateboard at `foot` (waterfront/skateboard/index.js `rider`); false when it cannot be now. */
+  function mountBoard(foot, rider) {
+    if (mode === 'intro' || mode === 'flight' || race.locked() || doorBusy() || rideLoading || riding?.tram || waterCrash.info().phase !== 'driving') return false;
+    if (mode === 'tour') chooseMode('driver');
+    cancelDriverDoor();
+    if (riding) parkRide();
+    car = { ...car, speed: 0, lateral: 0, yawRate: 0 };
+    previousCar = car;
+    eyeLevel = false;
+    walking.begin(foot);
+    walking.mount(rider);
+    syncWalkingControls();
+    return true;
   }
   // The driver's door (waterfront/driver-door): getting out and back in is a short sequence on
   // the driver's own body. `doorWalk` is the walk to the door before getting in; `doorSettle`
@@ -2165,7 +2179,7 @@ async function start() {
     // that is not played with them)
     allowed: () => mode === 'driver' && !race.locked() && !race.racing() && !multiplayer?.racing() && !riding?.tram && waterCrash.info().phase === 'driving' && !document.body.classList.contains('pg-live') && missions()?.guns?.() !== false,
     playing: () => !pageUp() && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
-    // (a mission, a tumble out of the car and the investor mixer have their own hands: no gun hangs there)
+    // (a mission, the skateboard, a tumble out of the car and the investor mixer have their own hands: no gun hangs there)
     carry: () => !walking.riding && !document.body.classList.contains('mission-live') && !document.body.classList.contains('mixer-held'),
     resetAsked: () => resetHint.shown,
     // (Robot night does not come in a mission, at the mixer or with a rider; a mission that begins ends it)
@@ -3200,7 +3214,7 @@ async function start() {
       }
     }
     actPrompt = promptFor({ onFoot: Boolean(walking.player), target: actTarget, vehicle: riding?.tram && !walking.player ? (riding.tram.system === 'cable' ? (riding.tram.gripman ? 'grip' : 'cable') : 'tram') : riding ? 'car' : 'taxi', speed, busy, name: actTarget?.name, guide });
-    if (walking.riding) actPrompt = { label: '', action: null };
+    if (walking.riding) actPrompt = walking.canLeave ? { label: 'F · Get off', action: 'leave' } : { label: '', action: null };
     if (!walking.player && !riding && !busy && (promenade?.holdCab() || door.fraction > 0)) actPrompt = { label: 'Wait for your rider', action: null };
     if (riding?.tram && performance.now() < tramRefused) actPrompt = { label: 'No room to step off here', action: null };
     if (!walking.player && (wrecks.busy() || (race.locked() && !race.canLeave(car)))) actPrompt = { label: '', action: null };
@@ -3841,7 +3855,7 @@ async function start() {
   attachPlayground({
     scene, roads, world, ground, camera, race, geography: { world, roads, districts, boundary },
     get: () => ({
-      mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null,
+      mode, car, walking: walking.player, riding: walking.canLeave ? 'board' : riding ? (riding.tram ? 'tram' : 'car') : null,
       fare, menuOpen: !$('options').hidden, cameraMode, eyeLevel: eyeLevel || walking.riding, autopilot, autopilotEnded,
     }),
     act: {
@@ -3862,12 +3876,12 @@ async function start() {
   // The loops (waterfront/loops): the cabbie rank, gigs, free-roam flow, streets driven, relics. A separate chunk, loaded
   // when the browser is idle after the start: nothing of it is on the way to the first frame.
   const loopsCtx = { $, scene, camera, renderer, roads, world, ground, race, meter, params, storage: store, menu, touchScreen, geography: { world, roads, districts, boundary }, audio: () => streetAudio,
-    get: () => ({ mode, car, walking: walking.player, riding: riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare,
+    get: () => ({ mode, car, walking: walking.player, riding: walking.canLeave ? 'board' : riding ? (riding.tram ? 'tram' : 'car') : null, vehicle: riding?.record?.model?.id ?? 'taxi', fare,
       menuOpen: !$('options').hidden, cameraMode, autopilot: Boolean(autopilot), vehicles: traffic.vehicles, weather, simTick,
       // (on a streetcar or a cable car: which one, and at a cable car's grip the grip, the brake and the bells rung)
       tram: riding?.tram ? { id: riding.tram.id, system: riding.tram.system === 'cable' ? 'cable' : 'street', gripman: Boolean(riding.tram.gripman),
         grip: Boolean(riding.tram.grip), brake: Boolean(riding.tram.brake), bells: bellCount } : null }),
-    cablecars,
+    cablecars, foot: { walking, chase: footChase, mount: mountBoard, shadows: !low },
     // (for what happens in the street, street-events/: the drawn road's height, what the car throws about, the traffic, the people near a
     // point, and all that stands or moves within 11 m of it: parked cars, walls, people, as circles)
     floor: streetFloor, knocks, traffic, people: point => nearbyObjects(point).filter(o => o.person), standing: point => nearbyObjects(point),

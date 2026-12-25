@@ -42,6 +42,9 @@ export const LINES = Object.freeze({
     won: ['Passenger', 'It was cake! It was always cake!'],
     lost: ['Passenger', 'Frosting. Frosting everywhere.'],
   },
+  skate: {
+    call: ['Bay FM', 'One board, one very steep hill, no brakes. Who wants it?'],
+  },
 });
 /** These cut in on whoever speaks. All others wait for nobody: said while somebody speaks, they are not said. */
 const FIRST = new Set(['call', 'in', 'won', 'lost']);
