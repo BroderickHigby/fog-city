@@ -243,21 +243,21 @@ function materials(sky){
       float c=gPool(p,vec3(18.22,6.65,11.8),vec3(.46,.62,.86));
       return vec3(.94,.80,.57)*a+vec3(.63,.75,.73)*b+vec3(.13,.17,.13)*c;
     }`;
+  // (the strengths are numbers beside the text, so that steel, roof and monitor share one graphics program, and wood and stucco another one)
+  const lit={room:[4.10,.26],paving:[.47,.12],steel:[.48,.06]};
   for(const key of ['stucco','steel','wood','roof','paving','room','monitor']){
-    const m=all[key];
+    const m=all[key],eaves=key==='wood'||key==='stucco';
     m.onBeforeCompile=shader=>{
       bind(shader);
+      const [amount,fill]=lit[key]??[0,0];
+      shader.uniforms.uGable={value:key==='wood'?new T.Vector4(.53,1.05,amount,fill):new T.Vector4(.89,.29,amount,fill)};
       if(m.map){
-        const patina=key==='wood'?'.53+1.05*grain':'.89+.29*grain';
-        const source=T.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;',`float grain=dot(sampledDiffuseColor.rgb,vec3(.32,.49,.19));diffuseColor.rgb*=${patina};`);
+        const source=T.ShaderChunk.map_fragment.replace('diffuseColor *= sampledDiffuseColor;','float grain=dot(sampledDiffuseColor.rgb,vec3(.32,.49,.19));diffuseColor.rgb*=uGable.x+uGable.y*grain;');
         shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',source);
       }
-      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+gPool);
-      let expression='vec3(0.)';
-      if(key==='room')expression='pierGLight(vPierGable)*4.10*(vColor.rgb+.26)';
-      if(key==='paving')expression='pierGLight(vPierGable)*.47*(vColor.rgb+.12)';
-      if(key==='steel')expression='pierGLight(vPierGable)*.48*(vColor.rgb+.06)';
-      if(key==='wood'||key==='stucco')expression=`vec3(.72,.55,.29)*.43*(
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform vec4 uGable;\n'+gPool);
+      let expression='uGable.z>0.?pierGLight(vPierGable)*uGable.z*(vColor.rgb+uGable.w):vec3(0.)';
+      if(eaves)expression=`vec3(.72,.55,.29)*.43*(
         gPool(vPierGable,vec3(12.90,8.56,-.25),vec3(.98,.90,1.5))+
         gPool(vPierGable,vec3(19.85,8.56,-.25),vec3(.98,.90,1.5))+
         gPool(vPierGable,vec3(28.41,8.64,-.25),vec3(1.22,.87,1.5)))`;
@@ -267,7 +267,7 @@ function materials(sky){
         float m=min(f.x,f.y),aa=max(fwidth(m),.002);
         diffuseColor.rgb*=mix(.73,1.,smoothstep(.004-aa,.012+aa,m));`);
     };
-    m.customProgramCacheKey=()=>'pier17-receiving-'+key;
+    m.customProgramCacheKey=()=>'pier17-receiving-'+(eaves?'eaves':key==='paving'?key:'lit');
   }
   const useSky=!!sky?.tCloud;
   all.glass.onBeforeCompile=shader=>{
