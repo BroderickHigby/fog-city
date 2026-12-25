@@ -70,8 +70,25 @@ await page.evaluate(async () => {
     return [(m.t ?? 0).toFixed(1), Math.round(c.x) + ',' + Math.round(c.z), (c.heading * 57.3).toFixed(0) + ' deg', Math.round(c.speed * 2.237) + ' mph', 'gas ' + hand.throttle.toFixed(1) + ' wheel ' + hand.steer.toFixed(2) + ' brake ' + hand.brake,
       m.live ?? '', ...h.map((q) => (q.on ? q.mode : q.how) + ' ' + q.gap + '/' + q.d + ' ' + q.v + (q.hits ? ' hit ' + q.hits : '')), beside(c), knock(i)].filter(Boolean).join(' | ');
   };
+  /** The car that the camera stands in, if it does: one of the street (a hunter is one of them), or the player's own. */
+  const camera = { frames: 0, bad: 0, first: [] };
+  const cameraIn = (i) => {
+    const [x, y, z] = i.camera, box = (o, hl, hw, h) => {
+      const dx = x - o.x, dz = z - o.z, s = Math.sin(o.heading), k = Math.cos(o.heading);
+      return Math.abs(dx * s - dz * k) < hl && Math.abs(dx * k + dz * s) < hw && y > (o.y ?? 0) - 0.3 && y < (o.y ?? 0) + h;
+    };
+    if (box(i.car, 2.1, 0.85, 1.1)) return 'the own car';
+    const v = M.test.traffic.vehicles.find((o) => !o.gone && !o.taken && Math.hypot(o.state.x - x, o.state.z - z) < 6 && box(o.state, o.model.dimensions.halfLength, o.model.dimensions.halfWidth, o.model.dimensions.bodyHeight));
+    return v ? (v.lent ? 'one of the mission: ' : 'a car: ') + v.model.id : null;
+  };
+  const watch = () => {
+    const i = W.info(), at = cameraIn(i), m = M.state(); camera.frames++;
+    if (!at) return;
+    camera.bad++;
+    if (camera.first.length < 12 && camera.bad % 5 === 1) camera.first.push([m.id, m.phase, (m.t ?? 0).toFixed(1), at, Math.round(i.car.speed * 2.237) + ' mph', 'camera ' + Math.hypot(i.camera[0] - i.car.x, i.camera[2] - i.car.z).toFixed(1) + ' m off, ' + (i.camera[1] - i.car.y).toFixed(1) + ' up'].join(' | '));
+  };
   window.__play = {
-    told, trace,
+    told, trace, camera,
     /** `seconds` of the game, 30 frames each, with this driver. Ends early once `until` (code of a function) says so. Returns the seconds that went by. */
     async go(seconds, driver, options, until) {
       if (name !== driver + JSON.stringify(options)) { name = driver + JSON.stringify(options); who = DRIVERS[driver](options); }
@@ -80,7 +97,7 @@ await page.evaluate(async () => {
         const wish = M.holds() ? null : who(W.info().car, seen), hand = typeof wish === 'function' ? wish() : { throttle: 0, steer: 0, brake: 1 };
         pad.axes[0] = hand.steer ? Math.sign(hand.steer) * (0.1 + 0.9 * Math.min(1, Math.abs(hand.steer))) : 0;
         key(7, Math.max(0, hand.throttle)); key(6, hand.throttle < 0 || (hand.brake && W.info().car.speed > 0.4) ? 1 : 0);
-        W.tick(1 / 30);
+        W.tick(1 / 30); watch();
         if (window.__trace && i % 15 === 0 && M.state().phase === 'live') trace.push(line(hand));
         await new Promise((next) => requestAnimationFrame(next));
         if (done?.(M.state(), W.info())) return (i + 1) / 30;
@@ -124,7 +141,7 @@ async function begins(id, pic) {
 async function drives(id, driver, options, seconds, shots = {}) {
   const left = Object.entries(shots); let spent = 0;
   while (spent < seconds) {
-    const hit = left.length ? `(m, i) => m.phase === "result" || !m.id || (m.phase === "live" && [${left.map(([, f]) => '(' + f + ')').join(',')}].some((f) => f(m, i)))` : OVER;
+    const hit = left.length ? `(m, i) => m.phase === "result" || !m.id || ((m.phase === "live" || m.phase === "over") && [${left.map(([, f]) => '(' + f + ')').join(',')}].some((f) => f(m, i)))` : OVER;
     spent += await go(seconds - spent, driver, options, hit);
     const s = await st();
     if (s.phase === 'result' || !s.id) break;
@@ -167,7 +184,7 @@ const STEPS = {
   /** Four black cars, and a driver who fights back. */
   async fight() {
     if ((await st()).id !== 'getaway') { await page.evaluate(() => window.__fogMissions.play('getaway')); await begins('getaway'); }
-    const s = await drives('getaway', 'fighting', { mph: 50 }, 170, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")' });
+    const s = await drives('getaway', 'fighting', { mph: 50 }, 170, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")', over: '(m) => m.phase === "over"' });
     check('a computer driver gets away', s.phase === 'result' && s.out?.won, JSON.stringify(s.out));
     await go(0.6); await picture('getaway-result');
     check('the result says the pay', /\$\d/.test(await words('#mission-result') ?? ''), (await words('#mission-result')) ?? 'no card');
@@ -265,6 +282,8 @@ for (const step of steps) {
 }
 const perf = await page.evaluate(() => window.__fogLoops.info().perf?.missions ?? null);
 log('cost of the missions a frame', JSON.stringify(perf)); if (errors.length) log('errors', errors.length + '\n' + [...new Set(errors)].slice(0, 10).join('\n'));
+const seenBy = await page.evaluate(() => window.__play.camera);
+check('the camera never stood in a car', seenBy.bad === 0, `${seenBy.bad} of ${seenBy.frames} frames` + seenBy.first.map((l) => '\n    ' + l).join(''));
 check('the page threw nothing', !errors.some((e) => e.startsWith('pageerror')));
 writeFileSync(out + '/report.json', JSON.stringify({ size: [width, height], touch, checks, pictures, errors: [...new Set(errors)], perf }, null, 1));
 const bad = checks.filter((c) => !c.ok); log(`${checks.length - bad.length} of ${checks.length} passed` + (bad.length ? ': ' + bad.map((c) => c.name).join('; ') : ''));
