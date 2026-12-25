@@ -8,13 +8,14 @@
 // Works on three's own record of a material (renderer.properties): `currentProgram`, `uniformsList`, the state of the lights,
 // and `__version`, the material.version that the program was made for.
 
+import { twoPasses } from './two-sides.mjs';
+
 /** Materials that get their new program in one frame. */
 export const CHANGES_A_FRAME = 2;
 /** A change does not wait for longer than this: then a draw makes it, whatever it costs, one a frame. */
 export const CHANGE_WAIT_MS = 4000;
 
-/** three.js draws the back and then the front of a see-through material and sets needsUpdate for each: not a change to wait for. */
-const twoPasses = (material) => material.transparent === true && material.forceSinglePass === false;
+// (three.js draws the back and then the front of a see-through material and sets needsUpdate for each: not a change to wait for)
 
 /** props(material): three's record; compile(object, material): makes the program for the material as it is now; the rest as in mirror-first-draws.mjs. */
 export function createChanges({ props, compile, ready, may, first, isDrawn, now = () => performance.now(), waitMs = CHANGE_WAIT_MS }) {

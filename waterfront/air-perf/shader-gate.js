@@ -54,6 +54,7 @@ import { COST_MS, MENU_COST_MS, SETTLE_COST_MS, createStoredWatch, installFirstD
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
 import { createChanges } from './changed-materials.mjs';
 import { createMirrorGate } from './mirror-first-draws.mjs';
+import { createSidesGate } from './two-sides.mjs';
 import { createShadowGate } from './shadow-first-draws.mjs';
 import { isMissed, mayPrepare } from './look-around.js';
 import { lookAround } from '../../src/render/look-around.ts';
@@ -425,6 +426,12 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     },
   }) : null;
   if (changes) stats.changes = changes.stats;
+  // What shows both sides and is see-through has two programs (two-sides.mjs).
+  const sides = pace && !freePass ? createSidesGate({
+    programsOf: (m) => props.get(m).programs?.values() ?? [], isDrawn: (p) => drawn.has(p), ready: isReady, may: () => pace.may(),
+    first: (p) => { readProgram(p); read.add(p); linked.add(p); drawn.add(p); fresh.delete(p); pending.delete(p); },
+  }) : null;
+  if (sides) stats.sides = sides.stats;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     if (mirrors && live && cam.userData.mirror === true && sc !== null && sc === scene && material) {
       if (driving) { if (!mirrors.lets(object, material, renderer.getRenderTarget())) return; return direct.call(this, cam, sc, geometry, material, object, group); }
@@ -432,6 +439,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       if (had !== undefined && drawn.has(had)) { direct.call(this, cam, sc, geometry, material, object, group); drawn.add(props.get(material).currentProgram); mirrors.drew(object, material); return; }
     }
     if (changes && driving && live && sc !== null && sc === scene && material && props.get(material).currentProgram !== undefined && !isMine(object)) changes.before(object, material);
+    if (sides && driving && live && sc !== null && sc === scene && material && props.get(material).currentProgram !== undefined && !isMine(object) && !sides.lets(material)) { stats.skipped++; return; }
     // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
     if (live && sc !== null && sc.isScene && material && !renderer.debug.checkShaderErrors
       && (object.frustumCulled !== false || object.userData.crowdCompact === true || (pace && waitsToo(sc, material, object)))) {
