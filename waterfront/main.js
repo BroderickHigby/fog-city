@@ -999,7 +999,7 @@ async function start() {
   const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);
   const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);
   const updateBusinesses=createBusinessFronts(scene);
-  const passing = createTourPassing();
+  const passing = createTourPassing(parkedLevel() > 0 ? (point, r) => city.streetLife.kerbCarsNear(point, r) : null);
   let tourPlaced = false;
   const tourStall = createTourStallMonitor(), standoff = createStandoffMonitor();
   // (a fare's stops are booked clear of the kerb-parked cars that stand: no car is moved for a stop, fare-kerb.mjs)
