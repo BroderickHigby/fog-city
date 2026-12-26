@@ -73,7 +73,15 @@ const STATE = String.raw`(() => {
     photo: (() => {
       if (!window.__fcPoster) return null;
       const view = document.getElementById('loading-view');
-      return { on: document.documentElement.classList.contains('loading-photo') && Boolean(view?.complete && view.naturalWidth), gone: !view || view.hidden };
+      const root = document.documentElement.classList;
+      const loading = root.contains('loading-photo');
+      let curtain = null;
+      try {
+        const info = window.__fcCurtain?.info();
+        if (info) curtain = { phase: info.phase, waits: info.waits };
+      } catch { /* keep the original visibility check even on an older page */ }
+      return { on: loading && Boolean(view?.complete && view.naturalWidth), gone: !view || view.hidden,
+        loading, fading: root.contains('loading-photo-out'), shown: body.contains('city-shown'), curtain };
     })(),
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
     revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
@@ -214,6 +222,7 @@ async function play(report, read, drive, online) {
   report.restTiming = {};
   const whole = await until(report, read, (s) => s && !s.restPending, REST_MS, 'The rest of the city after the start area', restTiming(report.restTiming));
   report.restSeconds = whole.elapsedMs / 1000;
+  if (whole.photo && !whole.photo.gone) log(report.player, 'Poster at settlement ' + JSON.stringify(whole.photo));
   if (report.files?.waiting()) await until(report, read, () => !report.files.waiting(), GRACE_MS + 15000, 'A later try for a refused file');
   if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
   report.ok = true;
