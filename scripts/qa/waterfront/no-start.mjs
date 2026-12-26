@@ -27,6 +27,11 @@ const JARGON = /web ?gl|gpu|script|module|shader|error|http|json|fetch|console|e
 
 const [dist] = process.argv.slice(2);
 if (!dist) throw Error('node scripts/qa/waterfront/no-start.mjs <built site>');
+const selected = (process.env.ONLY || undefined)?.split(',').map((name) => name.trim());
+const names = Object.keys(FAULTS).filter((name) => !selected || selected.includes(name));
+if (!names.length || selected?.some((name) => !Object.hasOwn(FAULTS, name))) {
+  throw Error('Invalid ONLY selection. Choose from ' + Object.keys(FAULTS).join(', '));
+}
 const server = /^https?:/.test(dist) ? null : await serveDir(dist, 0, { compress: /\.(html|js|mjs|css|json|svg|bin)$/ });
 const origin = server ? `http://127.0.0.1:${server.address().port}/` : dist;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--mute-audio', '--ignore-gpu-blocklist', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -75,7 +80,7 @@ async function tryStart(name, { no3d, phone, refused, afterPress, lost, says = /
   } finally { await context.close(); }
 }
 
-const names = Object.keys(FAULTS).filter((name) => !process.env.ONLY || process.env.ONLY.split(',').includes(name)), results = new Map();
+const results = new Map();
 const queue = [...names];
 await Promise.all(Array.from({ length: AT_ONCE }, async () => {
   for (let name; (name = queue.shift());) results.set(name, await tryStart(name, FAULTS[name]).catch((error) => ({ broken: [String(error.message).split('\n')[0]] })));
