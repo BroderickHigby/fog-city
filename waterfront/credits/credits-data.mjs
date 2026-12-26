@@ -13,7 +13,7 @@ const CC_BY_SA_3 = 'https://creativecommons.org/licenses/by-sa/3.0/';
 const CC0 = 'https://creativecommons.org/publicdomain/zero/1.0/';
 
 /**
- * @typedef {{what:string, who:string, licence:string, licenceUrl?:string, url?:string, linkWho?:boolean}} CreditEntry
+ * @typedef {{what:string, who:string, licence:string, licenceUrl?:string, url?:string, linkWho?:boolean, website?:boolean}} CreditEntry
  * @typedef {{title:string, note?:string, shareAlikeNote?:string, entries:CreditEntry[], more?:Array<{label:string, href:string}>}} CreditGroup
  */
 
@@ -41,9 +41,10 @@ export const GAME_CREDITS = [
       { what: 'Walkers, runners and drivers', who: 'Microsoft Rocketbox avatar library, © 2020 Microsoft',
         licence: 'MIT', licenceUrl: 'https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md', url: 'https://github.com/microsoft/Microsoft-Rocketbox' },
       // Oracle Park signs (public/textures/oracle-park/): two public-domain marks; the names and marks stay their owners' trademarks.
-      { what: 'Oracle Park: the Coca-Cola script on the left-field bottle', who: 'The Coca-Cola Company, via Wikimedia Commons',
+      // (website: the App Store edition's signs have neither: app-store/edition.mjs)
+      { website: true, what: 'Oracle Park: the Coca-Cola script on the left-field bottle', who: 'The Coca-Cola Company, via Wikimedia Commons',
         licence: 'Public domain (trademark of its owner)', url: 'https://commons.wikimedia.org/wiki/File:Coca-Cola_logo.svg' },
-      { what: 'Oracle Park: the SF cap mark on the King Street banners and the flags', who: 'San Francisco Giants, via Wikimedia Commons',
+      { website: true, what: 'Oracle Park: the SF cap mark on the King Street banners and the flags', who: 'San Francisco Giants, via Wikimedia Commons',
         licence: 'Public domain (trademark of its owner)', url: 'https://commons.wikimedia.org/wiki/File:San_Francisco_Giants_Cap_Insignia.svg' },
     ],
   },
@@ -77,6 +78,9 @@ export const GAME_CREDITS = [
   {
     title: 'Sound',
     entries: [
+      // public/audio/city-fx-*.mp3 (sound-bank.mjs). The recordings below stay as its fallback.
+      { what: 'City and car sounds: the electric motor, tires on asphalt and in the wet, horn, bells, doors, footsteps, curb hits, crashes, pickups, the race start and finish', who: 'Made for Fog City with OpenAI Sound, an AI sound generator, December 2026', licence: 'OpenAI terms of use', licenceUrl: 'https://openai.com/policies/terms-of-use/', url: 'https://openai.com/policies/terms-of-use/' },
+      { what: 'Voices in the story and the missions, the passengers’ shouts, and the radio host’s Robot night warning', who: 'Made for Fog City with Kokoro, an open AI voice, December 2026', licence: 'Apache License 2.0', licenceUrl: 'https://www.apache.org/licenses/LICENSE-2.0', url: 'https://pypi.org/project/kokoro/' },
       { what: 'Inline-four engine on a dynamometer (taxi engine option, street cars)', who: 'Chippy569 (Freesound)', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://freesound.org/people/Chippy569/packs/9658/' },
       { what: 'Flat-plane V8 engine (sports cars)', who: 'PritzProductions (Freesound)', licence: 'CC0 1.0', licenceUrl: CC0, url: 'https://freesound.org/people/PritzProductions/sounds/241083/' },
       { what: 'Kerb sounds: a car landing hit (cut and pitched)', who: 'JustInvoke (Freesound)', licence: 'CC BY 4.0', licenceUrl: CC_BY_4, url: 'https://freesound.org/people/JustInvoke/sounds/446135/' },
@@ -96,3 +100,6 @@ export const GAME_CREDITS = [
 
 /** Every entry, flat. */
 export const allCreditEntries = () => GAME_CREDITS.flatMap(group => group.entries);
+
+/** The credits of the App Store edition: without what only the website shows. */
+export const appStoreCredits = (groups = GAME_CREDITS) => groups.map((g) => ({ ...g, entries: g.entries.filter((e) => !e.website) }));

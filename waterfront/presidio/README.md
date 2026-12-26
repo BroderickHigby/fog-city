@@ -63,3 +63,13 @@ Keep `correctPresidioTile` before the conform pass. It runs once per geometry.
 `node --test waterfront/presidio/presidio.spec-node.mjs` checks the graph, the source match,
 the route, static collision (buildings, kerbs, props), a ride-along drive with the game's own
 physics, the drawn pavement on the real tile, and the junction records against the pipeline.
+
+## The forest
+
+`make-forest.mjs` bakes `forest.json`: blue gum, Monterey cypress and Monterey pine on the ridges and slopes, where the
+Army planted them from the 1880s. It is a plausible forest in the right places, not a survey: no tree-by-tree record is
+used. The open grounds (parade grounds, cemetery, fairways, Crissy Field, the west bluffs) are drawn by hand from the
+game's own roads and terrain. Trunks keep off roads, paths, buildings and trees already on the map, and no tree stands in
+front of the Golden Gate Bridge towers as seen from the open stretch of Lincoln Boulevard.
+
+The trees are solid, so the drawn ones and the colliders come from the same file. Low quality (phones) has neither.

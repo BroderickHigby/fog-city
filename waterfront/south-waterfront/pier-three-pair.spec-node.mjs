@@ -8,6 +8,7 @@ const shell=new Builder(),plaster=new Builder(),glass=new Builder(),lamp={p:[],c
 const bounds={from:68.30084,to:79.33};
 addPierThreePair({p:(x,y,d)=>[x,y,d],builder:shell,stucco:plaster,glass,lighting:lamp,...bounds});
 const material=new MeshBasicMaterial({side:DoubleSide});
+const tint=glass.c; // (geometry() lets a builder's own lists go: ../spent-lists.mjs)
 const [solid,near,clear]=[shell,plaster,glass].map(b=>new Mesh(b.geometry(),material));
 const inward=new Vector3(0,0,-1);
 const distance=(x,y,mesh)=>new Raycaster(new Vector3(x,y,1),inward,0,10).intersectObject(mesh)[0]?.distance;
@@ -53,5 +54,5 @@ test('continuous capped plinth connects both sills and the two grounded light so
   }
   assert.ok(desk.length&&shelves.length&&Math.min(...desk)>71.23);
   assert.ok(upper.every(x=>x>73.15&&x<76.43),'outer two offices remain unlit');
-  assert.ok(glass.c.every(channel=>channel<.08),'clear sash uses dark linear tint in the shared environment-lit material');
+  assert.ok(tint.every(channel=>channel<.08),'clear sash uses dark linear tint in the shared environment-lit material');
 });

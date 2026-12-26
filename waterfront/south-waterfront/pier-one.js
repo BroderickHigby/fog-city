@@ -48,7 +48,8 @@ function addRoof(zone, ring, height, disposables) {
 
 // Port headquarters occupies the original tapered transit shed. Its landside bulkhead
 // is a separate surveyed building. Only the shed is redrawn on the new pile deck.
-export function addPierOneShed(zone, record, floor, disposables) {
+// `glazing`: the pier sheds' SashGlass (sash-glass.mjs), or null at Low.
+export function addPierOneShed(zone, record, floor, disposables, glazing = null) {
   const builder=zone.solid;
   const roof = record.topY;
   const ring = polygonArea(record.footprint) > 0 ? record.footprint : record.footprint.slice().reverse();
@@ -71,6 +72,13 @@ export function addPierOneShed(zone, record, floor, disposables) {
       const start = bay * bayWidth + 0.52, end = (bay + 1) * bayWidth - 0.52;
       const glass = bay % 3 === 0 ? [0.18,0.26,0.29] : [0.20,0.29,0.32];
       for (const [sill, head] of [[floor + 0.75, floor + 4.2], [roof - 4.0, roof - 1.45]]) {
+        if (glazing) {
+          const cols = Math.max(4, Math.round((end - start) / 0.72)), rows = Math.max(3, Math.round((head - sill) / 0.62));
+          glazing.window([at(start,sill,0.07), at(end,sill,0.07), at(end,head,0.07), at(start,head,0.07)], end - start, head - sill, cols, rows, 0.024, mullion,
+            (bay * 0.37 + i * 0.61 + sill * 0.13) % 1);
+          builder.beam(at(start, sill - 0.10, 0.10), at(end, sill - 0.10, 0.10), 0.22, 0.10, trim);
+          continue;
+        }
         panel(start, end, sill, head, 0.07, glass);
         for (let pane = 1; pane < 4; pane++) {
           const x = start + (end - start) * pane / 4;

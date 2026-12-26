@@ -18,8 +18,10 @@ import { recordRace, STORIES, RIVAL_IDS, rivalCard } from './rivals-story.mjs';
 import { upgradedTune, isBoardRun } from './upgrades.mjs';
 import { createLoadout } from './apply-loadout.js';
 import { itemOf, forSale, priceText, CARS } from './catalog.mjs';
+import { createWonCarParking, planWonCar } from './won-car.mjs';
 import { createTaximeter, signedDollars } from '../taximeter.mjs';
 import { BOOST } from '../race/boost.mjs';
+import { PLAYER_CARS } from '../player-car.mjs';
 
 /** The Pier 39 garage entrance on Beach Street (between Powell and Stockton), the garage marker. */
 export const GARAGE_MARKER = Object.freeze({ x: -1568.9, z: -1367.2, r: 5, leave: 9, still: .8, wait: .6 });
@@ -53,8 +55,9 @@ export async function openGarage(ctx = {}, tab = 'paint') {
 
 /**
  * ctx: { race, meter, cab (the player's taxi view), scene, audio() (street audio or null), car() (the
- * player's car), vehicle() (the model id the player drives), parked (main.js's parked cars), ground(x, z),
- * params, $ }.
+ * player's car), vehicle() (the model id the player drives), ground(x, z), params, $, and for a won car
+ * by the taxi: taxi() (the taxi's state), setDown(record) and pickUp(id) (main.js: a stray in the street,
+ * or out of it), carBlocked(model, state), inCar(id) (the player is in the car of that record) }.
  */
 export function startProgress(ctx) {
   const c = progressCore(ctx.meter);
@@ -71,7 +74,7 @@ export function startProgress(ctx) {
     raceTune(tune) {
       if (!tune) return tune;
       const v = ctx.vehicle?.() ?? 'taxi';
-      if (v !== 'taxi') return tune; // (taxi upgrades: a won car races as the game already races it)
+      if (!PLAYER_CARS.includes(v)) return tune; // (upgrades fit the player's own car: a won car races as the game already races it)
       return upgradedTune(tune, store.get().owned.upgrade, { stock: stock() });
     },
     raceFinished(race) {
@@ -84,7 +87,7 @@ export function startProgress(ctx) {
         events = out.events;
       });
       for (const e of events) if (e.type === 'won') store.grant('car', e.car, 'rival');
-      lastRace = { id: race.id, events, rematch: race.rematch, stock: stock() && (ctx.vehicle?.() ?? 'taxi') === 'taxi' };
+      lastRace = { id: race.id, events, rematch: race.rematch, stock: stock() && PLAYER_CARS.includes(ctx.vehicle?.() ?? 'taxi') };
       c.changed();
     },
     cardRows() {
@@ -113,6 +116,13 @@ export function startProgress(ctx) {
     choose: (kind, id) => { const ok = store.choose(kind, id); c.changed(); return ok; },
     setting: (name, value) => store.setSetting(name, value),
     rematch: (rival) => startRematch(rival),
+    /** The player gets a car that they own and sits in it at once (the end of the story). True when it worked. */
+    async drive(id) {
+      const item = itemOf('car', id), where = item && store.owns('car', id) ? await parkWonCar(item) : false;
+      if (where === 'driving') return true;
+      const record = where && wonParking.out();
+      return Boolean(record && ctx.enter && (await ctx.enter(record)));
+    },
   };
   globalThis.fogCityProgress = api;
 
@@ -127,25 +137,25 @@ export function startProgress(ctx) {
     takeFares: () => { c.garage?.close(); document.getElementById('hail')?.click(); },
     startRace: () => { c.garage?.close(); (document.getElementById('race-start'))?.click(); } };
 
-  // ---- a won car beside the taxi (the any-car takeover then drives it: E)
-  let parkedWon = null;
-  async function parkWonCar(item) {
-    if (!ctx.parked || !ctx.car) return false;
-    const { rideRecord } = await import('../sports-cars.mjs');
-    const { sportsVehicles, streetVehicles } = await import('../street-vehicles.mjs');
-    const { makeCar } = await import('../../src/sim/car.ts');
-    const model = [...sportsVehicles, ...streetVehicles].find((m) => m.id === item.model);
-    if (!model) return false;
-    if (parkedWon) { const i = ctx.parked.cars.indexOf(parkedWon); if (i >= 0 && !parkedWon.occupied) ctx.parked.cars.splice(i, 1); }
-    const car = ctx.car();
-    // (8 m behind the taxi, as ?cab=<sports car> puts the taxi 8 m behind the car)
-    const x = car.x - Math.sin(car.heading) * 8, z = car.z + Math.cos(car.heading) * 8;
-    const r = rideRecord(model, makeCar(x, z, car.heading, ctx.ground?.(x, z) ?? car.y ?? 0));
-    r.id = 'parked:won:' + item.id;
-    r.paint = item.paint;
-    ctx.parked.cars.push(r);
-    parkedWon = r;
-    return true;
+  // ---- a won car by the taxi: set down in the street as a stray (main.js setDownCar), driven with F or E beside it
+  // (one placement at a time: won-car.mjs createWonCarParking)
+  const wonParking = createWonCarParking({
+    plan: async (item) => {
+      const { sportsVehicles, streetVehicles } = await import('../street-vehicles.mjs');
+      const { makeCar } = await import('../../src/sim/car.ts');
+      const taxi = ctx.taxi?.() ?? ctx.car();
+      return planWonCar(item, [...sportsVehicles, ...streetVehicles], taxi,
+        (x, z, heading) => makeCar(x, z, heading, ctx.ground?.(x, z) ?? taxi.y ?? 0),
+        (model, state) => Boolean(ctx.carBlocked?.(model, state)));
+    },
+    setDown: (record) => ctx.setDown(record),
+    pickUp: (id) => ctx.pickUp?.(id),
+    inCar: (id) => ctx.inCar?.(id),
+  });
+  /** 'behind' or 'ahead' (of the taxi) when the car is set down, 'driving' when the player is in it, false with no room. */
+  function parkWonCar(item) {
+    if (!ctx.setDown || !ctx.car) return Promise.resolve(false);
+    return wonParking.park(item);
   }
 
   // ---- the pause menu's entry
@@ -197,25 +207,6 @@ export function startProgress(ctx) {
     ctx.scene.add(marker);
   }
 
-  // ---- the fifth nitro bottle on the boost HUD (the larger tank)
-  let pip5 = null;
-  function fifthPip() {
-    const pips = document.querySelector('#race-boost .pips');
-    if (!pips) return;
-    const want = store.get().owned.upgrade.includes('nitro-tank') && !stock() && (ctx.vehicle?.() ?? 'taxi') === 'taxi';
-    if (want && !pip5) {
-      pip5 = document.createElement('i'); pip5.className = 'progress-pip';
-      const can = document.createElement('s'), fill = document.createElement('b');
-      can.append(fill); pip5.append(can); pips.append(pip5);
-    }
-    if (pip5) pip5.hidden = !want;
-    if (!want || !pip5) return;
-    const units = raceInfo()?.m3?.boost?.units ?? 0;
-    const f = Math.max(0, Math.min(1, (units - BOOST.max) / BOOST.pip));
-    pip5.firstChild.firstChild.style.height = (f * 100).toFixed(0) + '%';
-    pip5.classList.toggle('ready', f >= 1 - 1e-6);
-  }
-
   // ---- once a frame (cheap): the marker, the loadout, the result card's button
   let still = 0, last = performance.now(), tick = 0, infoAt = -1, infoNow = null;
   // (race.info() once a frame at most, and only on the frames that read it)
@@ -245,7 +236,6 @@ export function startProgress(ctx) {
       rematchBtn.hidden = !open;
       if (open && rematchBtn.dataset.rival !== open) { rematchBtn.dataset.rival = open; rematchBtn.textContent = 'Rematch ' + STORIES[open].name.split(' ')[0] + ' · no stake'; }
     }
-    if (tick % 4 === 0) fifthPip();
     requestAnimationFrame(frame);
   }
   apply(true);

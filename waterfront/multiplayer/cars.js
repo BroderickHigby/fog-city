@@ -7,8 +7,13 @@ import * as T from 'three';
 export const SLOT_COLOURS = Object.freeze(['#ffd23a', '#58c7ff', '#ff7a59', '#8de36b', '#d18bff', '#ff8fc7', '#5fe0c4', '#f4f1e8']);
 export const slotColour = (slot) => SLOT_COLOURS[((slot % SLOT_COLOURS.length) + SLOT_COLOURS.length) % SLOT_COLOURS.length];
 
-/** Beyond `hide` m a car is not drawn; a driver sits in it within `seat` m; the tag shows between `tagFrom` and `tagTo` m. */
-export const CAR_VIEW = Object.freeze({ hide: 450, seat: 30, tagFrom: 7, tagTo: 320, tagGrow: 30, tagMost: 7 });
+/** Beyond `hide` m from the camera a car is not drawn; a driver sits in it within `seat` m; the tag shows between `tagFrom` and `tagTo` m. */
+export const CAR_VIEW = Object.freeze({ hide: 450, seat: 30, tagFrom: 2, tagNear: 7, tagTo: 320, tagGrow: 30, tagMost: 7, saySeconds: 5 });
+/**
+ * How large the tag is at `d` m. Nearer than `tagNear` it shrinks and so keeps its size on the screen: two players who start at the same
+ * place stand beside each other, and must read each other's name there. Beyond `tagGrow` it grows, to stay readable.
+ */
+export const tagScale = (d) => Math.min(CAR_VIEW.tagMost, Math.max(Math.min(1, d / CAR_VIEW.tagNear), d / CAR_VIEW.tagGrow));
 
 function drawTag(canvas, text, colour) {
   const g = canvas.getContext('2d');
@@ -20,6 +25,9 @@ function drawTag(canvas, text, colour) {
   g.fillStyle = '#ffffff'; g.textBaseline = 'middle';
   g.fillText(text, x + 18, 33, w - 26);
 }
+
+/** What a driver's tag shows: their name, and who is "it" in a game of tag. */
+function nameTag(c) { drawTag(c.canvas, (c.it ? 'IT · ' : '') + c.name, c.it ? '#ff7a59' : c.colour); c.texture.needsUpdate = true; }
 
 /**
  * createView(model) -> Promise of a ride view ({ update(car, springs, dt, braking, door), setVisible,
@@ -49,8 +57,8 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
   function hideEntry(e) { e.view?.setVisible(false); unseat(e); }
 
   return {
-    /** A driver in the room: their place, name and car model. */
-    set(slot, { name, car }) {
+    /** A driver in the room: their place, name and car model; tag false: no name over the car (a driver the player hid). */
+    set(slot, { name, car, tag = true }) {
       let c = cars.get(slot);
       if (!c) {
         const canvas = document.createElement('canvas');
@@ -60,10 +68,11 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         const tag = new T.Sprite(new T.SpriteMaterial({ map: texture, depthWrite: false, depthTest: false, transparent: true }));
         tag.renderOrder = 5; tag.visible = false; tag.name = 'mp:tag:' + slot;
         scene.add(tag);
-        c = { slot, name: null, car: null, colour: slotColour(slot), tag, canvas, texture, views: new Map(), shown: false };
+        c = { slot, name: null, car: null, colour: slotColour(slot), tag, canvas, texture, views: new Map(), shown: false, tagOn: true };
         cars.set(slot, c);
       }
-      if (c.name !== name) { c.name = name; drawTag(c.canvas, name, c.colour); c.texture.needsUpdate = true; }
+      c.tagOn = tag !== false;
+      if (c.name !== name) { c.name = name; nameTag(c); }
       if (c.car !== car) {
         // (they changed cars: the old one leaves the street)
         if (c.car) { const old = c.views.get(c.car); if (old) hideEntry(old); }
@@ -71,12 +80,24 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         if (c.views.get(car)?.failed) c.views.delete(car);
       }
     },
+    /** Who is "it" in the room's game of tag: a slot, or null. */
+    markIt(slot) {
+      for (const c of cars.values()) if (c.name !== null && Boolean(c.it) !== (c.slot === slot)) { c.it = c.slot === slot; if (!(c.sayFor > 0)) nameTag(c); }
+    },
+    /** A driver says a line: their tag shows it for a few seconds, then their name again. */
+    say(slot, text) {
+      const c = cars.get(slot);
+      if (!c || c.name === null) return;
+      c.sayFor = CAR_VIEW.saySeconds;
+      drawTag(c.canvas, text, c.colour); c.texture.needsUpdate = true;
+    },
     /** A driver has left the room. */
     remove(slot) {
       const c = cars.get(slot);
       if (!c) return;
       for (const e of c.views.values()) hideEntry(e);
       c.tag.visible = false; c.shown = false;
+      c.sayFor = 0; c.it = false;
       c.name = null; // (the place may be taken by someone else: their name is drawn afresh)
     },
     /**
@@ -89,6 +110,7 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         const c = cars.get(it.slot);
         if (!c?.car) continue;
         seen.add(it.slot);
+        if (c.sayFor > 0 && (c.sayFor -= dt) <= 0) nameTag(c);
         const p = it.pose, e = entryOf(c);
         const d = viewer ? Math.hypot(viewer.x - p.x, viewer.z - p.z) : 0;
         e.record.state = p;
@@ -106,10 +128,9 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
           }
         }
         c.shown = on;
-        c.tag.visible = d > CAR_VIEW.tagFrom && d < CAR_VIEW.tagTo;
+        c.tag.visible = c.tagOn && d > CAR_VIEW.tagFrom && d < CAR_VIEW.tagTo;
         if (c.tag.visible) {
-          // (the tag keeps a readable size as the car gets further away)
-          const k = Math.min(CAR_VIEW.tagMost, Math.max(1, d / CAR_VIEW.tagGrow));
+          const k = tagScale(d);
           c.tag.scale.set(3.9 * k, .65 * k, 1);
           c.tag.position.set(p.x, (p.y ?? 0) + 2.1 + .35 * k, p.z);
         }

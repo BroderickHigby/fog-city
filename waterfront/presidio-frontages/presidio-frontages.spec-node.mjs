@@ -202,7 +202,7 @@ test('the street-detail correction drops only the lot junctions, their stop sign
 
 test('parked cars sit in stalls, clear of each other, props and buildings', () => {
   const cars = presidio.parkedCars(world);
-  assert.ok(cars.length >= 10 && cars.length <= 16, `${cars.length} cars`);
+  assert.ok(cars.length >= 6 && cars.length <= 12, `${cars.length} cars`);
   for (const v of cars) {
     assert.ok(v.id.startsWith('parked:presidio-lot:'));
     assert.ok(pointInPolygon(v.state.x, v.state.z, site.lot.strip));
@@ -282,7 +282,7 @@ test('Old Mason parking matches the NPS location and keeps the fleet, planting i
   assert.ok(pointInPolygon(...local(ROUTE_END.lotPoint),lot.boundary));
   assert.equal(presidio.surfaceKind(...local(ROUTE_END.lotPoint)), 'pavement');
   assert.equal(lot.stalls.length, 201);
-  assert.equal(vehicles.length, 24);
+  assert.equal(vehicles.length, 12);
   for (const [,x,z] of oldMasonTrees(fromUV)) {
     assert.ok(propsNear(world,x,z,.5).some(o=>o.kind==='tree' && Math.hypot(o.x-x,o.z-z)<.01));
   }

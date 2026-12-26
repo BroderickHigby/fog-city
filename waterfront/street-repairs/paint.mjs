@@ -1,6 +1,6 @@
 // Pure layout for the street repairs: stripes {a, b, width, color, kind, lift}, convex polygons
 // {points, color, kind, lift}, posts [{x, z}] and hedge stations [{x, z, turn}]. No three.js here.
-import { NB_EMBARCADERO, BIKE_LANE, DON_CHEE_POCKET, PIER35_CROSSWALK, RAILS, PIER5_HEDGE, JEFFERSON_SETTS, ROAD_WEAR } from './sites.mjs';
+import { NB_EMBARCADERO, BIKE_LANE, SB_BIKE_LANE, DON_CHEE_POCKET, PIER35_CROSSWALK, RAILS, PIER5_HEDGE, JEFFERSON_SETTS, ROAD_WEAR } from './sites.mjs';
 
 /** An edge polyline as a frame: at(s, lateral) with lateral positive to the right of travel. */
 export function edgeFrame(points) {
@@ -138,6 +138,33 @@ export function northboundBikeLane(segments, { skip = () => false } = {}) {
     }
   }
   return { stripes, polys, posts, blocks: blocks.length, strips: strips.length };
+}
+
+/** The same lane on the southbound side by the plaza: no curb strips there, so it follows the road's own line. */
+export function plazaBikeLane(roads, o = SB_BIKE_LANE, L = BIKE_LANE) {
+  const e = edgeOf(roads, o.edge), stripes = [], polys = [], posts = [];
+  if (!e) return { stripes, polys, posts };
+  const F = edgeFrame(e.points), half = e.widthM / 2, end = Math.min(o.merge, F.len), cross = F.project(...o.crossing.at).s;
+  const lane = L.gutter + L.edge, buf0 = lane + L.green + L.line;
+  const bands = [
+    [lane + L.green / 2, L.green, 'green', 'bike', L.liftGreen], [L.gutter + L.edge / 2, L.edge, 'white', 'bike-edge', L.liftWhite],
+    [lane + L.green + L.line / 2, L.line, 'white', 'bike-line', L.liftWhite], [buf0 + L.buffer + L.outer / 2, L.outer, 'white', 'buffer-line', L.liftWhite],
+  ];
+  for (const [from, to] of [[o.from, cross - o.crossing.clear], [cross + o.crossing.clear, end]]) {
+    for (let s = from; s < to - 1e-6; s += o.step) {
+      const s1 = Math.min(to, s + o.step);
+      for (const [d, width, color, kind, lift] of bands) stripes.push({ a: F.at(s, half - d), b: F.at(s1, half - d), width, color, kind, lift });
+    }
+    for (let s = from + 1.5; s + L.buffer < to; s += L.hatchEvery) {
+      stripes.push({ a: F.at(s, half - buf0 - 0.04), b: F.at(s + L.buffer * 0.9, half - buf0 - L.buffer + 0.04), width: L.hatchWidth, color: 'white', kind: 'hatch', lift: L.liftWhite });
+    }
+    for (let s = from + L.firstStencil; s < to - 6; s += L.every) {
+      const st = bikeStencil(F.at(s, half - lane - L.green / 2), F.dir(s), L.liftGlyph);
+      stripes.push(...st.stripes); polys.push(...st.polys);
+    }
+    for (let s = from + L.posts[0]; s < to - 2; s += L.postEvery) { const [x, z] = F.at(s, half - buf0 - L.buffer / 2); posts.push({ x, z }); }
+  }
+  return { stripes, polys, posts };
 }
 
 /** Row 6: the southbound green bike pocket and lane arrows on the approach to Mission Street. */
@@ -278,7 +305,7 @@ export function pier35StopLine(roads, o = ROAD_WEAR, x = PIER35_CROSSWALK) {
  */
 export function roadWear(roads, o = ROAD_WEAR) {
   const out = [], rnd = seeded(29);
-  const guarded = new Set([...NB_EMBARCADERO, ...JEFFERSON_SETTS.edges]);
+  const guarded = new Set([...NB_EMBARCADERO, SB_BIKE_LANE.edge, ...JEFFERSON_SETTS.edges]);
   for (const id of o.edges) {
     const e = edgeOf(roads, id);
     if (!e) continue;

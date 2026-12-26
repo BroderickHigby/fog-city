@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWorld, circleTouchesPolygon, closestOnBoundary, createInitialState, pointInPolygon, segmentBlocked, step } from "../../src/sim/index.ts";
+import { boxBlocked, buildWorld, circleTouchesPolygon, closestOnBoundary, createInitialState, nearbyBuildings, pointInPolygon, segmentBlocked, step } from "../../src/sim/index.ts";
 import { loadWorld } from "../helpers.ts";
 
 const { world, manifest } = loadWorld("dev");
@@ -64,5 +64,27 @@ describe("building queries", () => {
     expect(segmentBlocked(w, 10, 10, 3, 10)).toBe(true); // into the L's upright
     expect(segmentBlocked(w, 2, 2, 3, 3)).toBe(true); // wholly inside
     expect(segmentBlocked(w, -25, -40, -25, -10)).toBe(false); // a zero-height footprint is no wall
+  });
+});
+
+describe("nearbyBuildings and the footprint bounds check", () => {
+  const square = (id: string, x: number, z: number, r = 5) => ({
+    id, baseY: 0, topY: 10, footprint: [[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]] as Array<[number, number]>,
+  });
+
+  it("lists each id once, in file order, inside one cell and across cells", () => {
+    const world = buildWorld([{ tileId: "a", ground: null, buildings: [square("p", 20, 20), square("q", 30, 30), square("p", 20, 20), square("edge", 50, 20)] }]);
+    expect(nearbyBuildings(world, 25, 25, 1).map((b) => b.id)).toEqual(["p", "q", "edge"]);
+    expect(nearbyBuildings(world, 50, 25, 4).map((b) => b.id)).toEqual(["p", "q", "edge"]);
+    const list = nearbyBuildings(world, 25, 25, 1);
+    list.length = 0;
+    expect(nearbyBuildings(world, 25, 25, 1)).toHaveLength(3);
+  });
+
+  it("a turned box touches a footprint its centre is almost a half-diagonal away from", () => {
+    const world = buildWorld([{ tileId: "a", ground: null, buildings: [square("p", 0, 0)] }]);
+    const box = { x: 5 + 2.2, z: 0, heading: Math.PI / 4, hl: 2.4, hw: 0.95 };
+    expect(boxBlocked(world, box, 0.4)).toBe(true);
+    expect(boxBlocked(world, { ...box, x: 5 + 2.4 }, 0.4)).toBe(false);
   });
 });

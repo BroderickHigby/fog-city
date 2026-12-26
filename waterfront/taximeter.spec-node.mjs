@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fareTarget, updateFare } from './journey.mjs';
-import { createTaximeter, priceFare, quoteRide, scoreRide, signedDollars } from './taximeter.mjs';
+import { chargeWaterCrash, createTaximeter, priceFare, quoteRide, scoreRide, signedDollars, WATER_CRASH_CENTS } from './taximeter.mjs';
 
 const pickup = { s: 50, x: 0, z: 0, heading: 0 };
 const drop = { s: 1050, x: 0, z: -1000, heading: 0 };
@@ -34,13 +34,25 @@ test('waiting at a signal pauses the deadline, lateness accrues by elapsed time 
   const atLight = updateFare({ ...fare, left: 1 }, car, 5, true);
   assert.equal(atLight.left, 1);
   const late = updateFare(atLight, car, 3);
-  assert.equal(priceFare(late), 2400);
+  assert.equal(priceFare(late), 2450, 'two seconds late at 25 cents a second');
   const depleted = updateFare(late, car, 300);
   assert.equal(priceFare(depleted), 0);
   assert.equal(depleted.phase, 'complete');
   assert.equal(fareTarget(depleted), null);
   assert.equal(updateFare(depleted, car, 1), depleted);
 
+});
+
+test('a crash into the water with the rider aboard costs $5 and the ride goes on; with no rider aboard nothing', () => {
+  const crashed = chargeWaterCrash(fare);
+  assert.deepEqual([WATER_CRASH_CENTS, crashed.damageCents, crashed.lastFault, priceFare(crashed)], [500, 500, 'Water crash', 2000]);
+  assert.equal(updateFare(crashed, car, 1 / 60).phase, 'drop', 'the ride goes on');
+  assert.equal(chargeWaterCrash(chargeWaterCrash(fare)).damageCents, 1000, 'each crash costs the fee');
+  for (const phase of ['pickup', 'complete']) assert.equal(chargeWaterCrash({ ...fare, phase }).damageCents ?? 0, 0, phase);
+  assert.equal(chargeWaterCrash(null), null);
+  // (a fare with less than the fee left ends there, as a collision that spends the last cent does)
+  const spent = updateFare(chargeWaterCrash({ ...fare, damageCents: 2200 }), car, 1 / 60);
+  assert.deepEqual([spent.damageCents, priceFare(spent), spent.phase, spent.depleted], [2500, 0, 'complete', true]);
 });
 
 test('the shift preserves earlier earnings and credits only the remaining fare once', async () => {
@@ -51,7 +63,7 @@ test('the shift preserves earlier earnings and credits only the remaining fare o
   await meter.settle(trip);
   await meter.settle(trip);
   const shift = createTaximeter(storage).read();
-  assert.equal(shift.cents, 44126);
+  assert.equal(shift.cents, 44176);
   assert.equal(shift.rides, 50);
 });
 
@@ -96,4 +108,14 @@ test('the signed balance groups thousands and says "down" below zero', () => {
   assert.equal(signedDollars(-100000), '$1,000 down');
   assert.equal(signedDollars(-95750), '$957.50 down');
   assert.equal(signedDollars(-123456789), '$1,234,567.89 down');
+});
+
+test('who watches the wallet hears of each new line once, a fare as a ride; a listener that breaks harms nobody', async () => {
+  const meter = createTaximeter(null, () => 'x'), heard = [];
+  meter.watch(() => { throw Error('a broken listener'); });
+  meter.watch((line) => heard.push(line));
+  await meter.adjust('happening:se-1', 700); await meter.adjust('happening:se-1', 700); await meter.adjust('race:2', -500); await meter.adjust(null, 100); await meter.adjust('half', 0.5);
+  await meter.settle({ ...fare, tripId: 'ride-9', phase: 'complete' }); await meter.settle({ ...fare, tripId: 'ride-9', phase: 'complete' });
+  assert.deepEqual(heard, [{ id: 'happening:se-1', cents: 700, ride: false }, { id: 'race:2', cents: -500, ride: false }, { id: 'ride-9', cents: 2500, ride: true }]);
+  assert.equal(meter.read().cents, 2700);
 });

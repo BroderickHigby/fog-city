@@ -1,3 +1,5 @@
+import { startLoadingPhoto } from './loading-photo.mjs';
+
 // A normal web visit can stop at the platform choice. Bundled apps, game
 // invitations, direct camera / route links and explicit launches still boot.
 export function offerPlatforms(protocol, params, ua = '') {
@@ -6,6 +8,9 @@ export function offerPlatforms(protocol, params, ua = '') {
   return [...params.keys()].every(k => k.startsWith('utm_') ||
     ['ref', 'fbclid', 'gclid', 'ttclid', 'analytics', 'mp', 'board', 'mute', 'weather', 'quality'].includes(k));
 }
+
+/** Can this device use one of our apps? (An Android phone can use neither the Mac's nor the iPhone's.) */
+export const appsHelp = (ua = '') => !/Android/.test(ua);
 
 // Zero for direct starts, otherwise the first gesture that requests the 3D city.
 // Cancel or Back to grid must not reset the clock while a download is in flight.
@@ -20,20 +25,21 @@ export function prepareOnline($, eligible, cancel) {
     if (!assets.isConnected) return;
     assets.remove();
     if (eligible) onlineStartMs = performance.now();
+    // (before the packs: the bar then goes under the picture, load-time/bar.js)
+    startLoadingPhoto();
     const graph = document.importNode(assets.content, true);
     graph.querySelector('script').addEventListener('error', () => {
       cancel();
-      window.__fcDownloadFailed();
+      window.__fcShowFailure();
     });
     window.__fcStartPacks();
     document.head.append(graph);
   }
   if (!eligible) { load(); return null; }
   const platforms = $('platforms');
-  $('play-iphone').onclick = () => $('phone-play').showModal();
   $('start-options').addEventListener('click', load, { once: true });
   return {
-    mount(box) { box.append(platforms); platforms.hidden = false; },
+    mount(box) { box.append(platforms); platforms.hidden = !appsHelp(globalThis.navigator?.userAgent); },
     choose(choosing) {
       intro.classList.toggle('choosing', choosing);
       if (!choosing) load();

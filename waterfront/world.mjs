@@ -1,3 +1,4 @@
+import { correctRouteSignals } from './embarcadero/signal-arms.mjs';
 import { sutroExterior } from './sutro-baths/site.mjs';
 import { canneryWorld } from './embarcadero/cannery-north-site.mjs';
 import { jeffersonDisplayWorld } from './embarcadero/jefferson-display-site.mjs';
@@ -9,6 +10,9 @@ import { replaceMiraSite } from './city-facades/mira/site.mjs';
 import { gradeLincolnTile } from './city-surfaces/lincoln.mjs';
 import { surveyedThirdCrossing } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
+import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
+import { levelTile } from './road-level/index.mjs';
+import { addHighwayWalls, highwayLevel } from './highway/index.mjs';
 import { gradePotreroTile } from './city-surfaces/potrero.mjs';
 import { addPlazaLawns } from './city-surfaces/neighborhoods.mjs';
 import { bridgeGates, addGateColliders } from './city-surfaces/bridge-gates.mjs';
@@ -23,16 +27,19 @@ import {replaceHaslettTile,visitorTree} from './hyde-pier/visitor-site.mjs';
 import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
+import { correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
+import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
+import { registerMedianPalms } from './embarcadero/median-palms.mjs';
 import { registerHillstoneTrees } from './businesses/hillstone/trees.mjs';
-import { propsFromStreetDetail, propIndex } from '../src/sim/props.ts';
+import { propsFromStreetDetail, propIndex, propIndexSteps } from '../src/sim/props.ts';
 import { replaceFortPointTiles } from './fort-point/index.mjs';
 import { SUPPRESS as retiredPortFootprints, CENTRAL_BULKHEADS, CENTRAL_ROOF_BOXES, PIER_SEVEN, PIER_ONE } from './south-waterfront/sites.mjs';
 import { BALLPARK_TREES, replaceBallparkTiles } from './ballpark/records.mjs';
 import { gradeHarborWorld } from './harbor-grade/grade.mjs';
-import { gradeCourse } from './city-surfaces/course-grade.mjs';
-import { COURSES, buildCourse } from './race/courses.mjs';
+import { gradeCourse, otherStreets } from './city-surfaces/course-grade.mjs';
+import { COURSES, START_COURSES, buildCourse } from './race/courses.mjs';
 import { gradeOpeningReturn } from './sticky/opening-grade.mjs';
 import { gradeHydeCrest } from './cablecar-jump/crest.mjs';
 import { gradeCaliforniaCrest } from './california-jump/crest.mjs';
@@ -57,21 +64,27 @@ import {surveyPier41WaterTile} from './pier41/water.mjs';
 import {replacePier41BuildingTile} from './pier41/building-records.mjs';
 import { replaceFerryArchTile } from './fishermans-wharf/ferry-arch-site.mjs';
 import { replacePier39EntranceTile } from './pier39/entrance-colliders.mjs';
+import { removeTreeTowers } from './presidio/tree-towers.mjs';
 import { westBluffBoundary, replaceHutTile } from './marine-drive/west-bluff-site.mjs';
 import { beachBoundary } from './aquatic-park/beach-access.mjs';
 import { dryWharfDecks } from './fishermans-wharf/sites.mjs';
 import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
+import { forestProps, hasForest } from './presidio/forest.mjs';
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
 import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
-import { decodeStreetPack } from './load-time/street-pack.mjs';
+import { decodeStreetPack, decodeStreetPackSteps } from './load-time/street-pack.mjs';
+import { runSteps } from './air-perf/steps.mjs';
+import { inOneCopy } from './foot-building.mjs';
+import { adopt, adoptSteps, mergeTiles, mergeTables } from './load-time/start-area.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { decodeColliderPack } from '../src/sim/pack.ts';
+import { decodeColliderPack, decodeColliderPackSteps } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
-import { buildWorld, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
+import { buildWorldSteps, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
-import { replaceLandmarkWorld } from '../src/io/landmark-world.ts';
+import { PLAZA_TREES, plazaRecords } from './real-halls/peace-plaza.mjs';
+import { replaceLandmarkWorldSteps } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
 import { makeCurbs } from './curbs.mjs';
 import { trimJunctionCurbs } from './embarcadero/curbs.mjs';
@@ -95,17 +108,17 @@ export function removeStalePierBuildings(tile, sources) {
 }
 
 export function prepareStreetDetail(source) {
-  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))}))));
+  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctStreetWidthDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))})))));
   // The northbound Drumm approach has a second working head and a suspended
   // Sacramento street name on the far curb. KartaView frames 4413433 and 4570115
   // bracket its position; the near-side signal retains the surveyed stop line.
   const drumm = detail.furniture?.signals?.find(s => s.id === 'sig:n24574000:c4970000');
   const farId = 'sig:n24574000:c4970000:far';
-  const furniture = drumm && !detail.furniture.signals.some(s => s.id === farId)
+  const furniture = correctRouteSignals(drumm && !detail.furniture.signals.some(s => s.id === farId)
     ? {...detail.furniture, signals:[...detail.furniture.signals, {
         ...drumm, id:farId, approach:'c4970000', x:-248.65, z:94.73, arm:5.8, armLabel:'Sacramento',
       }]}
-    : detail.furniture;
+    : detail.furniture);
   if (!detail.signs?.corners) return {...detail,furniture};
   // Clay at Grant and Grant at Washington. Only style the photographed streets here.
   const corners = detail.signs.corners.map(corner => {
@@ -118,52 +131,109 @@ export function prepareStreetDetail(source) {
   return { ...detail, furniture, signs: { ...detail.signs, corners } };
 }
 
-export function prepareWorld(bytes, sourceRoads, boundary) {
-  const roads = correctLombardRoads(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))));
-  const landmarks = replaceLandmarkWorld(decodeColliderPack(bytes).tiles, 'sf').tiles;
-  const ballpark = replaceBallparkTiles(landmarks);
-  const replacedPortBuildings = [...ballpark.sources];
-  const tiles = correctMarineDriveTiles(replaceFortPointTiles(ballpark.tiles).tiles.map(tile => removeStalePierBuildings(tile, replacedPortBuildings)));
+/** roads.json as the game uses it. */
+export const correctRoads = sourceRoads => correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
+
+// bytes: an FCWC pack, or its decoded tiles (start-area merge). `again` passes
+// the roads, shore and route of an earlier pass, so the full world built after a
+// start-area world keeps the same road objects (load-time/start-area.mjs).
+export const prepareWorld = (bytes, sourceRoads, boundary, again = null) => runSteps(prepareWorldSteps(bytes, sourceRoads, boundary, again));
+
+/** Tiles changed between two pauses. */
+const STEP_TILES = 24;
+/** `change` on every tile, a few a step. */
+function* eachTile(tiles, change) {
+  const out = new Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) {
+    if (i && i % STEP_TILES === 0) yield;
+    out[i] = change(tiles[i]);
+  }
+  yield;
+  return out;
+}
+
+// The same steps with pauses between them, so the full world after a start-area world does not stop the
+// game for the whole build: whoever runs them (air-perf/start-queue.js) does a few milliseconds of it after a frame.
+function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
+  const roads = again?.roads ?? correctRoads(sourceRoads);
+  const packTiles = bytes instanceof Uint8Array ? (yield* decodeColliderPackSteps(bytes)).tiles : bytes;
+  let tiles = (yield* replaceLandmarkWorldSteps(packTiles, 'sf')).tiles;
+  yield;
+  const replacedPortBuildings = [];
+  // (the records that the ballpark, a pier shed or another model stands for, in the order of these passes)
+  tiles = yield* eachTile(tiles, tile => {
+    const ballpark = replaceBallparkTiles([tile]);
+    replacedPortBuildings.push(...ballpark.sources);
+    return ballpark.tiles[0];
+  });
+  tiles = yield* eachTile(tiles, tile => replaceFortPointTiles([tile]).tiles[0]);
+  tiles = yield* eachTile(tiles, tile => removeStalePierBuildings(tile, replacedPortBuildings));
+  tiles = correctMarineDriveTiles(tiles);
+  yield;
   // The drive needs static ground, buildings and shore. Traffic routing over
   // every SF lane is much more expensive and isn't used by this entry point.
-  const shore = westBluffBoundary(beachBoundary(correctStreetBoundary(boundary)));
-  const neighborhoodTiles = tiles.map(tile => districtLandmarkTile(replaceCoitStair(tile), replacedPortBuildings));
+  const shore = again ? again.boundary : westBluffBoundary(beachBoundary(correctStreetBoundary(boundary)));
+  tiles = yield* eachTile(tiles, tile => {
+    const changed = districtLandmarkTile(replaceCoitStair(tile), replacedPortBuildings);
+    return changed.tileId === 't-7_2' ? { ...changed, buildings: [...changed.buildings, ...plazaRecords()] } : changed;
+  });
   // The 2010 survey classified the crown of the west palm on the glasshouse
   // approach as a narrow building. The park tree layer supplies its real trunk.
-  const parkTile = neighborhoodTiles.find(tile => tile.tileId === 't-12_5');
+  const parkTile = tiles.find(tile => tile.tileId === 't-12_5');
   if (parkTile) {
-    const index = neighborhoodTiles.indexOf(parkTile);
-    neighborhoodTiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
+    const index = tiles.indexOf(parkTile);
+    tiles[index] = { ...parkTile, buildings:parkTile.buildings.filter(b => b.id !== '201006.0169595') };
   }
-  const gradedTiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(neighborhoodTiles.map(addFieldBuilding).map(smoothStreetTile).map(gradeTelegraphTile).map(gradePotreroTile).map(gradeLincolnTile)));
-  const streetTiles = dryWharfDecks(correctStreetTiles(gradedTiles.map(tile=>splitPowerhouse(tile)).map(replaceMiraSite).map(correctBryantCollider).map(correctSomaCollider), replacedPortBuildings)).map(replacePier39EntranceTile).map(replaceFerryArchTile).map(replacePier41BuildingTile).map(surveyPier41WaterTile).map(replaceFranciscanTile).map(replacePier45ShedsTile).map(replaceHydePierTile).map(replaceHydeClubsTile).map(replaceHaslettTile).map(replaceTurnaroundTile).map(addMunicipalGate).map(tile=>replaceHutTile(tile,replacedPortBuildings));
-  const fields = new Map(streetTiles.map(tile=>[tile.tileId,tile.ground]));
+  for (const change of [addFieldBuilding, smoothStreetTile, gradeTelegraphTile, gradePotreroTile, gradeLincolnTile, gradeBenchTile]) tiles = yield* eachTile(tiles, tile => change(tile));
+  // (streets level; the tiles with a place that lays its own ground below come after it)
+  const LATER = new Set(['t0_2', 't-1_2', 't-2_2']);
+  tiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(tiles));
+  yield;
+  for (const change of [tile => LATER.has(tile.tileId) ? tile : levelTile(tile), splitPowerhouse, replaceMiraSite, correctBryantCollider, correctSomaCollider, tile => LATER.has(tile.tileId) ? levelTile(tile) : tile]) tiles = yield* eachTile(tiles, tile => change(tile));
+  tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings));
+  yield;
+  for (const change of [replacePier39EntranceTile, replaceFerryArchTile, replacePier41BuildingTile, surveyPier41WaterTile, replaceFranciscanTile, replacePier45ShedsTile, replaceHydePierTile, replaceHydeClubsTile,
+    replaceHaslettTile, replaceTurnaroundTile, addMunicipalGate, tile => replaceHutTile(tile, replacedPortBuildings), tile => removeTreeTowers(tile, replacedPortBuildings)]) tiles = yield* eachTile(tiles, tile => change(tile));
+  const fields = new Map(tiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
     return field ? heightOnField(field,x,z) : 0;
   });
-  const world=sutroExterior(canneryWorld(jeffersonDisplayWorld(buildWorld(addGateColliders(streetTiles.map(fitHarborOfficeCollider).map(addBatteryRestaurant),gates)))));
+  yield;
+  for (const change of [fitHarborOfficeCollider, addBatteryRestaurant]) tiles = yield* eachTile(tiles, tile => change(tile));
+  const built = yield* buildWorldSteps(addHighwayWalls(addGateColliders(tiles, gates)));
+  // (nobody else holds the new world yet: the sites may change its cells themselves)
+  const world = inOneCopy(new WeakSet([built.cells, built.cellBoxes]), () => sutroExterior(canneryWorld(jeffersonDisplayWorld(built))));
+  world.level = highwayLevel; // US 101 and Highway 1 pass over and under the streets
+  yield;
   if (shore) {
     const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));
     world.walls = buildWalls(shore, { ...roads, edges }, { water: (x, z) => groundWater(world, x, z) });
   }
   gradeHarborWorld(world, roads);
+  yield;
   addLombardWalls(world); // the kerb lines of Lombard Street's crooked block
-  const route = makeRoute(extendItinerary(buildItinerary(roads), roads));
+  const route = again?.route ?? makeRoute(extendItinerary(buildItinerary(roads), roads));
   // The race course carriageway as smooth as the real street (city-surfaces/course-grade.mjs).
   Object.defineProperty(world, 'courseGrade', { value: gradeCourse(world, route), configurable: true, enumerable: false, writable: true });
+  yield;
   // The opening sprint follows the north course exactly, so grade only its return
   // carriageway and the independent courses. Shared streets keep their first grade.
   const courseGrades = [gradeOpeningReturn(world, roads, route)];
-  for (const def of COURSES) {
-    if (def.north || def.opening) continue;
+  yield;
+  for (const def of [...COURSES, ...START_COURSES]) {
+    if (def.north || def.opening || def.sameRoad) continue;
     const c = buildCourse(roads, def);
     const lap = c.closed ? c.route.lap : c.route;
-    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade }));
+    // (`spare`: metres round the streets beside the course that keep their own ground)
+    courseGrades.push(gradeCourse(world, lap, { from: 0, to: lap.length, keep: [], append: true, sigma: 15, slopeSigma: 20, ...c.grade,
+      spare: c.grade?.spare ? otherStreets(roads, lap, c.grade.spare) : null }));
+    yield;
   }
   Object.defineProperty(world, 'courseGrades', { value: courseGrades, configurable: true, enumerable: false, writable: true });
   // The Hyde St crest at Chestnut St, the cable car jump (cablecar-jump/crest.mjs), after the courses: a sample they graded keeps theirs.
   Object.defineProperty(world, 'hydeCrest', { value: gradeHydeCrest(world, roads), configurable: true, enumerable: false, writable: true });
+  yield;
   // The California St crest at Powell St, the California jump (california-jump/crest.mjs).
   Object.defineProperty(world, 'californiaCrest', { value: gradeCaliforniaCrest(world, roads), configurable: true, enumerable: false, writable: true });
   return { world, gates, boundary: shore, replacedPortBuildings, route, roads };
@@ -171,24 +241,49 @@ export function prepareWorld(bytes, sourceRoads, boundary) {
 
 // The Marina trail and the opening race always use the corrected north pavement,
 // even when the player starts on the separate Ballpark route.
+/** The drawn curbs along one route (one lap of a closed one). */
+export const routeCurbsOf = (route, roads, world) => trimJunctionCurbs(makeCurbs(route.lap ?? route, roads, world), { roads, world });
+
 export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
-  const build = leg => trimJunctionCurbs(makeCurbs(leg, roads, world), { roads, world });
+  const build = leg => routeCurbsOf(leg, roads, world);
   const routeCurbs = build(route);
   const northSegments = route === northRoute ? routeCurbs.segments : build(northRoute).segments;
   return { routeCurbs, northSegments };
 }
 
-export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null) {
+// startArea (optional, load-time/start-area.mjs): openingPack then holds only
+// the start-area tiles and startArea.rest() gives the other tiles. The result
+// gets full(): it builds the citywide world with the same code and moves it
+// into the start world's objects. Until then, only start-area tiles exist.
+export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null, startArea = null) {
   async function read(file, format) {
     const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
     return response[format]();
   }
   const cache = new Map();
+  let tableArea = startArea; // (startArea turns null when the street pack comes whole)
+  const restPack = (run = runSteps) => Promise.resolve().then(() => startArea.rest())
+    .then(bytes => bytes && run(decodeStreetPackSteps(new Uint8Array(bytes)))).catch(() => null);
+  let restNow = startArea?.now ? restPack() : null;
+  // With startArea, the opening tables hold only the records near the start
+  // (splitTables) and startArea.restTables() the others.
+  const restTables = () => Promise.resolve().then(() => (startArea ?? tableArea).restTables?.())
+    .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes)))).catch(() => null);
+  let partTables = null; // the start tables while the rest is still to come
+  // The tables that the world itself does not use: citywide in the objects that the layers hold.
+  const wholeShops = all => { for (const file of ['storefronts.json', 'storefront-names.json', 'hydrants.json']) adopt(partTables[file], all[file]); };
   if (openingTables) {
+    const restNow = tableArea?.now ? restTables() : null;
     const tables = Promise.resolve(openingTables)
       .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes))))
-      .catch(() => null);
+      .catch(() => null)
+      .then(async data => {
+        if (!data || !tableArea) return data;
+        if (!tableArea.now) return (partTables = data);
+        const rest = await restNow;
+        return rest ? mergeTables(data, rest) : null; // no rest: every table from its own file
+      });
     for (const file of STREET_TABLES)
       cache.set(file, tables.then(data => data?.[file] ?? read(file, 'json')));
   }
@@ -197,7 +292,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     if (!cache.has(file)) cache.set(file, read(file, 'json'));
     return cache.get(file);
   }
-  const [
+  let [
     pack,
     roads,
     shore,
@@ -212,7 +307,16 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   ] = await Promise.all([
     // A failed early fetch, dev build or old HTML shell uses the normal load path.
     Promise.resolve(openingPack).then(bytes => bytes && decodeStreetPack(new Uint8Array(bytes)).buffer)
-      .catch(() => null).then(bytes => bytes ?? read('world.colliders.bin', 'arrayBuffer')),
+      .catch(() => null).then(async bytes => {
+        if (bytes && startArea?.now) {
+          // A start away from the Ferry Building: the whole city before the first frame.
+          const rest = await restNow;
+          if (rest) return mergeTiles(decodeColliderPack(new Uint8Array(bytes)).tiles, decodeColliderPack(rest).tiles);
+          bytes = null;
+        }
+        if (!bytes) startArea = null; // the citywide file below holds every tile
+        return bytes ?? read('world.colliders.bin', 'arrayBuffer');
+      }),
     streetJson('roads.json'),
     streetJson('boundary.json'),
     streetJson('signals.json'),
@@ -224,10 +328,114 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     streetJson('street-grass.json'),
     streetJson('districts.json'),
   ]);
+  if (Array.isArray(pack)) startArea = null;
+  if (partTables && !startArea) {
+    // The street pack came whole after all: so do the tables, before the start.
+    const rest = await restTables();
+    const all = rest ? mergeTables(partTables, rest)
+      : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
+    ({ 'street-markings.json': rawMarkings, 'street-furniture.json': rawFurniture, 'street-trees.json': streetTrees,
+      'street-signs.json': rawSigns, 'street-grass.json': rawLawns } = all);
+    wholeShops(all);
+    partTables = null;
+  }
+  const result = prepareWorld(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore);
+  // (the whole city is in: the packs' bytes, some 30 MB, would stay with the functions below for as long as the game runs)
+  if (!startArea) pack = restNow = tableArea = null;
+  let full = null;
+  let clearTrees = null;
+  const clearTreeSite = (...args) => clearTrees(...args);
+  const upgrade = async () => {
+    const run = startArea.run ?? (steps => runSteps(steps));
+    // The files first: a download that fails here leaves the start-area world whole, and the retry begins from it.
+    const rest = await restPack(run);
+    const bytes = rest ?? new Uint8Array(await read('world.colliders.bin', 'arrayBuffer')); // (the rest failed: every tile again)
+    let all = null;
+    if (partTables) {
+      const others = await restTables();
+      all = others ? mergeTables(partTables, others)
+        : Object.fromEntries(await Promise.all(STREET_TABLES.map(async file => [file, await read(file, 'json')])));
+    }
+    await run(upgradeSteps(bytes, Boolean(rest), all));
+    pack = tableArea = null; // (the packs' bytes are not read again: the world holds every tile now)
+    return result.world;
+  };
+  // All the rest in steps (air-perf/steps.mjs), so the game draws on meanwhile. Nothing of the running game changes before the
+  // citywide world is whole; then it moves into the objects that the game holds already.
+  function* upgradeSteps(bytes, isRest, all) {
+    let tiles = bytes;
+    if (isRest) {
+      const restTiles = (yield* decodeColliderPackSteps(bytes)).tiles;
+      // (decoded again: the world-level grades write into the heights of their tiles)
+      tiles = mergeTiles((yield* decodeColliderPackSteps(new Uint8Array(pack))).tiles, restTiles);
+      yield;
+    }
+    const whole = yield* prepareWorldSteps(tiles, roads, shore, result);
+    yield;
+    let grounds = whole.world; // (the tree clearance that the game asks later keeps this function, and so must not keep a second world)
+    const next = all && (yield* prepareTablesSteps({ streetTrees: all['street-trees.json'], rawMarkings: all['street-markings.json'],
+      rawFurniture: all['street-furniture.json'], rawSigns: all['street-signs.json'], rawLawns: all['street-grass.json'], signals }, result.roads, (x, z) => meshGroundHeight(grounds, x, z)));
+    // The props index is kept per world object: build the citywide one and move it into the kept one.
+    const index = next && (yield* propIndexSteps(Object.assign(whole.world, { props: next.props })));
+    yield* adoptSteps(result.world, whole.world);
+    grounds = result.world;
+    adopt(result.gates, whole.gates);
+    adopt(result.replacedPortBuildings, whole.replacedPortBuildings);
+    if (next) {
+      for (const key of ['lawns', 'trees', 'markings', 'furniture', 'signs']) adopt(tables[key], next[key]);
+      Object.assign(propIndex(result.world), index);
+      tables.intersections.forRoute = next.intersections.forRoute;
+      clearTrees = next.clearTreeSite;
+      wholeShops(all);
+      partTables = null;
+    }
+    delete result.world.startArea;
+  }
+  // Non-enumerable, so the full world has exactly today's keys once it is in.
+  if (startArea) Object.defineProperty(result.world, 'startArea', { value: startArea.area ?? true, configurable: true, writable: true, enumerable: false });
+  // (a failed upgrade is forgotten, so the next call reads the files again)
+  const fullWorld = () => full ??= startArea
+    ? upgrade().catch(error => { full = null; throw error; })
+    : Promise.resolve(result.world);
+  const raw = { streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals };
+  const tables = prepareTables(raw, result.roads, (x, z) => meshGroundHeight(result.world, x, z));
+  // The tree clearance knows the junction paint it was made with: the citywide one replaces it at the upgrade.
+  clearTrees = tables.clearTreeSite;
+  const { lawns, markings, intersections } = tables;
+  for (const [file, value] of Object.entries({
+    'roads.json': result.roads,
+    'street-grass.json': lawns,
+    'street-trees.json': tables.trees,
+    'street-markings.json': markings,
+    'street-furniture.json': tables.furniture,
+    'street-signs.json': tables.signs,
+  })) {
+    cache.set(file, Promise.resolve(value));
+  }
+  result.world.props = tables.props;
+  propIndex(result.world);
+  return {
+    ...result,
+    full: fullWorld,
+    clearTreeSite,
+    streetJson,
+    parking,
+    lawns,
+    districts,
+    intersections,
+  };
+}
+
+// The street tables as the game uses them: corrected, with the extra trees and
+// lawns, the props and the junction rules. Run once on the start tables and
+// again on the citywide tables (load-time/start-area.mjs).
+const prepareTables = (raw, roads, groundAt) => runSteps(prepareTablesSteps(raw, roads, groundAt));
+/** Trees checked between two pauses. */
+const STEP_TREES = 4000;
+function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, groundAt) {
   const lawns = addPlazaLawns(rawLawns);
-  const result = prepareWorld(new Uint8Array(pack), roads, shore);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
-  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMissionPalms(streetTrees)));
+  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(registerFerryPalms(streetTrees)))));
   const fanClass = wharfTrees.classes.length;
   const ballparkPalms = BALLPARK_TREES.map(([id, x, z, , height]) => [id, x, z, fanClass, height]);
   // Rincon Park by Harrison: crown widths from SF's 2025 8 cm orthophoto.
@@ -237,38 +445,31 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     const measurements = rinconDiameters.get(tree[0]);
     return measurements ? [...tree.slice(0, 5), ...measurements] : tree;
   });
-  const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
+  const trees = registerStreetCrowns({ ...wharfTrees, classes: [...wharfTrees.classes, 'fan-palm'], trees: [...surveyedTrees, ...parkCanopy.filter(tree => tree[3] === 2), ...canopy, ...upperFortTrees, visitorTree, ...PIER45_PLAZA_TREES, ...PLAZA_TREES, ...RAINBOW_TREES, ...MARINE_DRIVE_TREES, ...oldMasonTrees(fromUV), ...ballparkPalms] });
   const parkForms = (pioneerPark.forms ?? ['upright-broadleaf', 'spreading-broadleaf']).map(name => trees.classes.indexOf(name));
   for (const [id, x, z, form, height, width] of pioneerPark.rows) {
     trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);
   }
+  yield;
   const { markings, furniture, signs } = prepareStreetDetail({
     markings: rawMarkings,
     furniture: rawFurniture,
     signs: rawSigns,
   });
   // Filter after local additions and corrections, before both rendering and collision indexing.
-  const clearTreeSite = createTreeClearance(result.roads, markings, (x, z) => meshGroundHeight(result.world, x, z));
-  trees.trees = trees.trees.filter(row => clearStreetTree(clearTreeSite, row, trees.classes));
-  for (const [file, value] of Object.entries({
-    'roads.json': result.roads,
-    'street-grass.json': lawns,
-    'street-trees.json': trees,
-    'street-markings.json': markings,
-    'street-furniture.json': furniture,
-    'street-signs.json': signs,
-  })) {
-    cache.set(file, Promise.resolve(value));
+  yield;
+  const clearTreeSite = createTreeClearance(roads, markings, groundAt);
+  yield;
+  const standing = [];
+  for (const [i, row] of trees.trees.entries()) {
+    if (i && i % STEP_TREES === 0) yield;
+    if (clearStreetTree(clearTreeSite, row, trees.classes)) standing.push(row);
   }
-  result.world.props = propsFromStreetDetail({ furniture, trees, signs });
-  propIndex(result.world);
-  return {
-    ...result,
-    clearTreeSite,
-    streetJson,
-    parking,
-    lawns,
-    districts,
-    intersections: makeIntersections(result.roads, signals, markings, furniture),
-  };
+  trees.trees = standing;
+  yield;
+  // The Presidio's forest is drawn by its own module (presidio/forest.js); here its trunks stop a car.
+  const props = propsFromStreetDetail({ furniture, trees: hasForest() ? { ...trees, trees: [...trees.trees, ...forestProps()] } : trees, signs });
+  yield;
+  return { lawns, trees, markings, furniture, signs, props, clearTreeSite, intersections: makeIntersections(roads, signals, markings, furniture) };
 }
+

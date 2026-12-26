@@ -155,12 +155,13 @@ describe("native instance buffer ownership", () => {
     vi.spyOn(skeleton, "dispose").mockImplementation(() => { events.push("skeleton"); originalDispose(); });
     const bank = Object.create(PlayerBodies.prototype);
     bank.bodies = new Map([["crowd", { root, seen: false, yaw: 0, materials: [], skeletons: new Set([skeleton]),
-      mixer: { stopAllAction: () => events.push("stop"), uncacheRoot: () => events.push("uncache") } }]]);
+      mixer: { stopAllAction: () => events.push("stop") } }]]);
     bank.end(); bank.remove(new Set(["crowd"]));
     expect(root.visible).toBe(false); expect(root.parent).toBe(parent);
     expect(f.info.memory.uniformBuffers).toBe(2); expect(retained.size).toBe(1); expect(events).toHaveLength(0);
     bank.remove(new Set());
-    expect(events).toEqual(["stop", "uncache", "object", "skeleton"]);
+    // (the mixer is the body's own and goes with it: its bindings are not taken apart first)
+    expect(events).toEqual(["stop", "object", "skeleton"]);
     expect(f.backend.destroyUniformBuffer).toHaveBeenCalledTimes(2); expect(f.info.memory.uniformBuffersSize).toBe(0);
     expect(retained.size).toBe(0); expect(bank.bodies.size).toBe(0); expect(root.parent).toBeNull();
     expect(geometryDisposed).not.toHaveBeenCalled(); expect(materialDisposed).not.toHaveBeenCalled();

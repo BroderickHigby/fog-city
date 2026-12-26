@@ -104,31 +104,61 @@ test('unsupported MP3 and denied blob URLs leave playback to the native player',
   assert.equal(f.player.src, '');
 });
 
-test('an early start streams a prefix and continues byte for byte, without blocking the street', async t => {
+test('an early start streams the opening, more only when the decoder runs low, and the rest once the street is on screen', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const f = radio(t);
-  const prefix = 768 * 1024;
-  const ranges = [];
-  const output = [];
-  f.buffer.appendBuffer = chunk => output.push(chunk.length);
-  fetch.mock.mockImplementation(async (_, options) => {
-    const offset = ranges.length ? prefix : 0;
-    ranges.push(options.headers.Range);
-    const size = offset ? 35 : prefix;
-    const range = 'bytes ' + offset + '-' + (offset + size - 1) + '/' + (prefix + 35);
-    return new Response(new Uint8Array(size), { status: 206, headers: { 'Content-Range': range } });
+  const prefix = 384 * 1024, part = 256 * 1024, total = prefix + 3 * part + 35;
+  let shown = false, bufferedEnd = 0;
+  const player = Object.assign(new EventTarget(), { src: '', currentTime: 0 });
+  const output = [], ranges = [];
+  const buffer = Object.assign(new EventTarget(), {
+    buffered: { get length() { return bufferedEnd > 0 ? 1 : 0; }, end: () => bufferedEnd },
+    appendBuffer(chunk) { output.push(chunk.length); },
   });
-  f.start(true); f.open(); await flush();
-  f.buffer.dispatchEvent(new Event('updateend')); await flush();
-  t.mock.timers.tick(14999); await flush();
-  assert.deepEqual(ranges, ['bytes=0-786431']);
-  assert.equal(f.ended(), false);
-  t.mock.timers.tick(1); await flush();
-  f.buffer.dispatchEvent(new Event('updateend')); await flush();
-  assert.deepEqual(ranges, ['bytes=0-786431', 'bytes=786432-']);
-  assert.deepEqual(output, [prefix, 35]);
-  assert.deepEqual(f.fallback, []);
-  assert.equal(f.ended(), true);
+  let stream, ended = false;
+  const original = globalThis.MediaSource;
+  t.after(() => { if (original) globalThis.MediaSource = original; else delete globalThis.MediaSource; });
+  globalThis.MediaSource = class extends EventTarget {
+    static isTypeSupported() { return true; }
+    constructor() { super(); stream = this; }
+    addSourceBuffer() { return buffer; }
+    endOfStream() { ended = true; }
+  };
+  t.mock.method(URL, 'createObjectURL', () => 'blob:first');
+  t.mock.method(URL, 'revokeObjectURL', () => {});
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const range = options.headers.Range;
+    ranges.push(range);
+    const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(range);
+    const end = to ? Number(to) : total - 1, size = end + 1 - Number(from);
+    return new Response(new Uint8Array(size), { status: 206, headers: { 'Content-Range': 'bytes ' + from + '-' + end + '/' + total } });
+  });
+  const fallback = [];
+  const stop = startFirstTrack(player, 'song.mp3', time => fallback.push(time), true, { shown: () => shown, pollMs: 500 });
+  t.after(stop);
+  const appended = async () => { await flush(); buffer.dispatchEvent(new Event('updateend')); await flush(); };
+  stream.dispatchEvent(new Event('sourceopen')); await flush();
+  bufferedEnd = 16; // (what the opening holds once appended)
+  await appended();
+  // 16 s in the decoder and the player at the start: it waits, with no request and no watchdog.
+  t.mock.timers.tick(9000); await flush();
+  assert.deepEqual(ranges, ['bytes=0-' + (prefix - 1)]);
+  assert.deepEqual(fallback, []);
+  // Less than 6 s left: the next 256 kB, not the rest.
+  player.currentTime = 10.5;
+  t.mock.timers.tick(500); await flush();
+  bufferedEnd = 26.7;
+  await appended();
+  assert.deepEqual(ranges, ['bytes=0-' + (prefix - 1), 'bytes=' + prefix + '-' + (prefix + part - 1)]);
+  t.mock.timers.tick(500); await flush();
+  assert.equal(ranges.length, 2);
+  // The street is on screen: the rest in one request, then the stream ends.
+  shown = true;
+  t.mock.timers.tick(500); await flush();
+  await appended();
+  assert.deepEqual(ranges.slice(2), ['bytes=' + (prefix + part) + '-']);
+  assert.deepEqual(output, [prefix, part, 2 * part + 35]);
+  assert.deepEqual(fallback, []);
+  assert.equal(ended, true);
 });
 
 test('use native audio on WebKit, including mobile browsers with their own branding', () => {

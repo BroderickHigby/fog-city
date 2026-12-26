@@ -5,7 +5,7 @@ import type { BuildingCollider } from "../sim/world.ts";
 import { hashString, unit } from "./hash.ts";
 import { MeshBuilder, facadeGrid, srgb, type FacadeCode, type MeshData, type RGB } from "./tile-geometry.ts";
 import { geometryFromMeshData } from "./props.ts";
-import { parcelFinish } from "./facade-finish.ts";
+import { armyFinish, inPresidio, parcelFinish } from "./facade-finish.ts";
 import { windowProfileRect } from "./building-window-profile.ts";
 import { addFacadeAttachments, type WallPoint } from "./urban-attachments.ts";
 import type { GroundFn } from "./types.ts";
@@ -23,6 +23,8 @@ export interface BuildingCharacter {
   footprint:ReadonlyArray<readonly[number,number]>;
   minX:number;maxX:number;minZ:number;maxZ:number;
   underY?:number;
+  /** An Army building in the Presidio: no awnings, fire escapes or window air conditioners. */
+  army?:true;
 }
 
 /** Classify only from the available visual record; unknown dates remain unknown. */
@@ -36,18 +38,40 @@ export function buildingFamily(height:number,glazing:number,year:number|null,col
 }
 
 const position=new THREE.Vector3();
-/** Attach `_building`=[seed, world baseY, height, family] without rewriting the shipped GLB. */
-export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,colliders:ReadonlyMap<string,BuildingCollider>):BuildingCharacter[] {
+/** Metres of rising ground one step of `_ground` holds: a byte reaches 25.5 m up a wall. */
+export const WALL_GROUND_STEP_M=.1;
+/**
+ * Attach `_building`=[seed, world baseY, height, family] without rewriting the shipped GLB.
+ * With `ground`, also `_ground`: how far the ground stands above the building's base at each wall
+ * vertex, so the shader can lift window sills that a hill would bury.
+ */
+export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,colliders:ReadonlyMap<string,BuildingCollider>,ground?:GroundFn):BuildingCharacter[] {
+  const steps=characterizeSteps(geo,matrix,colliders,ground);
+  for(;;){const step=steps.next();if(step.done)return step.value;}
+}
+
+/** Corners read between two steps of characterizeSteps: a few milliseconds of work where the ground is looked up. */
+const CHARACTER_STEP=1000;
+
+/** characterizeBuildings a few buildings at a time: a dense tile in one go was 50 to 230 ms between two frames. */
+export function* characterizeSteps(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,colliders:ReadonlyMap<string,BuildingCollider>,ground?:GroundFn):Generator<void,BuildingCharacter[],void> {
   const ranges=geo.userData.fcBuildings as Array<[string,number,number]>|undefined;
   const index=geo.getIndex(),pos=geo.getAttribute("position"),uv=geo.getAttribute("uv"),facade=geo.getAttribute("_facade"),color=geo.getAttribute("color");
   if(!ranges||!index||!pos||!uv||!facade)return [];
   const values=new Float32Array(pos.count*4);
   const finishes=new Uint8Array(pos.count*4);
+  // Four bytes a vertex: Metal wants vertex strides in fours, and a lone byte would be re-packed.
+  const rise=ground?new Uint8Array(pos.count*4):null;
   for(let i=0;i<pos.count;i++){values[i*4]=-1;values[i*4+3]=-1;}
   const out:BuildingCharacter[]=[];
+  // The range that wrote each corner last.
+  const done=new Uint32Array(pos.count);
+  let read=0,mark=0;
   for(const [id,first,count]of ranges){
+    mark++;
+    if(read>=CHARACTER_STEP){read=0;yield;}
     if(typeof id!=="string"||!Number.isInteger(first)||!Number.isInteger(count)||first<0||count<=0)continue;
-    const end=Math.min(first+count,index.count),collider=colliders.get(id);
+    const end=Math.min(first+count,index.count),collider=colliders.get(id);read+=count;
     const walls=new Map<string,CharacterWall>();
     let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,minY=Infinity,maxY=-Infinity;
     let baseY=collider?.baseY??0,code:FacadeCode|undefined,wall:RGB=[.55,.52,.47];
@@ -83,18 +107,25 @@ export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matr
     }
     if(!code||!Number.isFinite(baseY)||!Number.isFinite(maxY)||maxY-baseY<=.5)continue;
     const height=collider?collider.topY-baseY:maxY-baseY;
-    const seed=unit(hashString(id)),family=buildingFamily(height,code.glazing,code.year,wall);
-    const finish=parcelFinish(id,family,wall);
+    const seed=unit(hashString(id)),army=inPresidio(minX,minZ),family=army?3:buildingFamily(height,code.glazing,code.year,wall);
+    const finish=army?armyFinish(id,wall):parcelFinish(id,family,wall);
     const channels=finish.wall.map(v=>Math.round(Math.min(1,Math.max(0,v))*255));
     for(let at=first;at<end;at++){
-      const i=index.getX(at);if(i>=pos.count)continue;
+      const i=index.getX(at);if(i>=pos.count||done[i]===mark)continue; // (triangles share corners)
+      done[i]=mark;
+      if(rise&&++read>=CHARACTER_STEP){read=0;yield;}
       values[i*4]=seed;values[i*4+1]=baseY;values[i*4+2]=height;values[i*4+3]=family;
       finishes[i*4]=channels[0]!;finishes[i*4+1]=channels[1]!;finishes[i*4+2]=channels[2]!;finishes[i*4+3]=finish.sash;
+      if(rise&&facade.getW(i)<.5){
+        const p=worldVertex(i),up=ground!(p[0],p[2])-(p[1]-uv.getY(i));
+        rise[i*4]=Number.isFinite(up)?Math.min(255,Math.max(0,Math.round(up/WALL_GROUND_STEP_M))):0;
+      }
     }
-    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls:[...walls.values()],footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{})});
+    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls:[...walls.values()],footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{}),...(army?{army}:{})});
   }
   geo.setAttribute("_building",new THREE.BufferAttribute(values,4));
   geo.setAttribute("_frontage",new THREE.Uint8BufferAttribute(finishes,4,true));
+  if(rise)geo.setAttribute("_ground",new THREE.Uint8BufferAttribute(rise,4,true));
   return out;
 }
 
@@ -160,7 +191,7 @@ export function addBuildingCharacter(mb:MeshBuilder,b:Readonly<BuildingCharacter
     return new THREE.Vector3(w.ax+(w.bx-w.ax)/length*p.along+w.nx*p.out,p.y,w.az+(w.bz-w.az)/length*p.along+w.nz*p.out);
   };
   const safe=(points:readonly THREE.Vector3[],w:CharacterWall):boolean=>points.every(p=>p.y>=Math.max(b.baseY+3.25,w.bottom+.02)&&p.y<=w.top-.12&&(!ground||p.y>=ground(p.x,p.z)+3.35));
-  addFacadeAttachments(b,walls,grid.floorH,grid.colW,win,{
+  if(!b.army)addFacadeAttachments(b,walls,grid.floorH,grid.colW,win,{
     box:(w,at,width,height,depth,col)=>{
       if(mb.indexCount/3+12>stop)return false;
       const len=Math.hypot(w.bx-w.ax,w.bz-w.az);
@@ -265,13 +296,27 @@ export class BuildingDetailLayer {
   private readonly hidden=new Set<string>();
   private dirty=true;private key="";private x=Infinity;private z=Infinity;
   private pending:Generator<void,{mesh:MeshData;count:number;styles:number[]},void>|null=null;private count=0;private styles=[0,0,0,0,0];
+  private parts:MeshData["ranges"]=[]; // (what the mesh shows: a building, its first index, how many)
   private readonly parent:THREE.Object3D;
   private readonly ground:GroundFn|undefined;
   constructor(parent:THREE.Object3D,ground?:GroundFn){this.parent=parent;this.ground=ground;this.mesh=new THREE.Mesh(new THREE.BufferGeometry(),this.material);this.mesh.name="building-character-details";this.mesh.receiveShadow=true;this.mesh.castShadow=true;}
   register(tile:string,buildings:readonly BuildingCharacter[]):void{this.tiles.set(tile,buildings);this.dirty=true;}
-  unregister(tile:string):void{if(this.tiles.delete(tile)){this.clear();this.dirty=true;}}
-  hide(ids:Iterable<string>):void{for(const id of ids)this.hidden.add(id);this.clear();this.dirty=true;}
-  private clear():void{this.pending=null;this.key="";this.count=0;this.styles=[0,0,0,0,0];this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mesh.geometry=new THREE.BufferGeometry();}
+  unregister(tile:string):void{
+    const buildings=this.tiles.get(tile);
+    if(this.tiles.delete(tile))this.drop(new Set(buildings!.map(b=>b.id)));
+  }
+  hide(ids:Iterable<string>):void{const gone=new Set(ids);for(const id of gone)this.hidden.add(id);this.drop(gone);}
+  /** These buildings lose their details at once. The others keep theirs until the new set is built: all of them were bare until then. */
+  private drop(gone:ReadonlySet<string>):void{
+    const index=this.mesh.geometry.getIndex(),left=this.parts.filter(([id])=>!gone.has(id));
+    if(index&&left.length<this.parts.length){
+      if(left.length)for(const [id,start,count] of this.parts)if(gone.has(id))for(let i=start;i<start+count;i+=3){const at=index.getX(i);index.setX(i+1,at);index.setX(i+2,at);} // (a triangle of one point)
+      index.needsUpdate=true;
+      if(left.length)this.parts=left;else this.clear();
+    }
+    this.dirty=true;
+  }
+  private clear():void{this.pending=null;this.key="";this.count=0;this.parts=[];this.styles=[0,0,0,0,0];this.mesh.removeFromParent();this.mesh.geometry.dispose();this.mesh.geometry=new THREE.BufferGeometry();}
   update(x:number,z:number,budgetMs=1):void{
     if(this.dirty||Math.hypot(x-this.x,z-this.z)>20){
       this.dirty=false;this.x=x;this.z=z;
@@ -280,7 +325,7 @@ export class BuildingDetailLayer {
       if(key!==this.key){this.key=key;const ground=this.ground;this.pending=(function*(){const mb=new MeshBuilder(),styles=[0,0,0,0,0];let count=0;for(const b of nearest){const before=mb.indexCount;mb.beginRange(b.id);addBuildingCharacter(mb,b,BUILDING_DETAIL_TRIANGLES,ground);mb.endRange();if(mb.indexCount>before){count++;styles[b.family]=styles[b.family]!+1;}yield;}return{mesh:mb.build(),count,styles};})();}
     }
     const start=performance.now();
-    while(this.pending){const next=this.pending.next();if(next.done){this.mesh.geometry.dispose();this.mesh.geometry=geometryFromMeshData(next.value.mesh);this.count=next.value.count;this.styles=next.value.styles;this.pending=null;if(next.value.mesh.indices.length)this.parent.add(this.mesh);else this.mesh.removeFromParent();break;}if(performance.now()-start>=budgetMs)break;}
+    while(this.pending){const next=this.pending.next();if(next.done){this.mesh.geometry.dispose();this.mesh.geometry=geometryFromMeshData(next.value.mesh);this.count=next.value.count;this.styles=next.value.styles;this.parts=next.value.mesh.ranges;this.pending=null;if(next.value.mesh.indices.length)this.parent.add(this.mesh);else this.mesh.removeFromParent();break;}if(performance.now()-start>=budgetMs)break;}
   }
   settled():boolean{return !this.dirty&&!this.pending;}
   stats():BuildingDetailStats{const triangles=(this.mesh.geometry.getIndex()?.count??0)/3;return{buildings:this.count,triangles,drawCalls:triangles>0?1:0,pending:!this.settled(),registered:[...this.tiles.values()].reduce((n,b)=>n+b.length,0),styles:Object.fromEntries(FAMILY_NAMES.map((name,i)=>[name,this.styles[i]!])) as BuildingDetailStats["styles"]};}

@@ -131,6 +131,25 @@ const waitNet = (page: Page, fn: string, timeout = 90_000) =>
   page.waitForFunction(`(() => { const n = window.__fogcityNet, city = window.__fogcity.state(); return (${fn}); })()`, null, { timeout });
 const cityXp = (page: Page) => net(page, (_n, city) => ((city.ext.progression as { players: Record<string, { xp: number }> } | undefined)?.players.p1?.xp ?? 0));
 
+/**
+ * What each browser and the relay saw, for the log of a failed run. A match that stops for one player looks the same from outside
+ * whether the page has stopped, its link has closed or the relay has gone: this says which.
+ */
+async function report(...contexts: BrowserContext[]): Promise<void> {
+  const say = (what: Promise<string>): Promise<string> => Promise.race([what.catch(String), new Promise<string>((done) => setTimeout(() => done("no answer in 30 s"), 30_000))]);
+  for (const context of contexts) for (const page of context.pages()) {
+    const state = await say(page.evaluate(async () => {
+      const n = (window as unknown as NetWindow).__fogcityNet, match = n?.match();
+      const from = performance.now(), tick = match?.tick;
+      const frame = await new Promise<string>((done) => { requestAnimationFrame(() => done(`a frame came after ${Math.round(performance.now() - from)} ms`)); setTimeout(() => done("no frame in 20 s"), 20_000); });
+      return JSON.stringify({ info: n?.info(), stats: n?.stats(), match: match && { tick, then: n?.match()?.tick, players: Object.fromEntries(Object.entries(match.players).map(([id, p]) => [id, p.mode])) }, settlements: n?.settlements(), frame });
+    }));
+    const { problems, said } = page as Page & { problems?: string[]; said?: string[] };
+    console.log(`${state}\npage errors: ${JSON.stringify(problems ?? [])}\nconsole (latest last):\n${(said ?? []).slice(-12).join("\n")}`);
+  }
+  console.log(`relay: ${relay?.exitCode === null ? "running" : `ended with ${relay?.exitCode}`} ${await say(health().then((h) => JSON.stringify(h)))}\n${relayLog.slice(-2000)}`);
+}
+
 test.describe("online Bot Sweep", () => {
   test.describe.configure({ mode: "serial" });
   // Four city boots (two browsers, then a reload each) at up to 7 minutes apiece, plus the match.
@@ -269,11 +288,7 @@ test.describe("online Bot Sweep", () => {
       await waitNet(b, `n.info()?.phase === "none"`);
       for (const page of [a, b]) expect((page as Page & { problems?: string[] }).problems).toEqual([]);
     } catch (error) {
-      // What each browser and the relay saw, for the failure report.
-      for (const context of [first, second]) for (const page of context.pages()) {
-        console.log(await page.evaluate(() => { const n = (window as unknown as NetWindow).__fogcityNet; return JSON.stringify({ info: n?.info(), stats: n?.stats(), settlements: n?.settlements() }); }).catch(String));
-      }
-      console.log(relayLog.slice(-2000), JSON.stringify(await health().catch(() => null)));
+      await report(first, second);
       throw error;
     } finally {
       await close();
@@ -313,6 +328,9 @@ test.describe("online Bot Sweep", () => {
       for (const page of [a, b]) await waitNet(page, `n.info()?.phase === "results" && n.settlements().some((s) => s.status === "paid")`, 120_000);
       for (const page of [a, b]) { await page.getByRole("button", { name: "Back to city" }).click(); await waitNet(page, `n.info()?.phase === "none"`); }
       for (const page of [a, b]) expect((page as Page & { problems?: string[] }).problems).toEqual([]);
+    } catch (error) {
+      await report(first, second);
+      throw error;
     } finally {
       await close();
     }
@@ -351,6 +369,9 @@ test.describe("online Bot Sweep", () => {
       for (const page of [a, b]) await waitNet(page, `n.info()?.phase === "results" && n.settlements().some((s) => s.status === "paid")`, 120_000);
       for (const page of [a, b]) { await page.getByRole("button", { name: "Back to city" }).click(); await waitNet(page, `n.info()?.phase === "none"`); }
       for (const page of [a, b]) expect((page as Page & { problems?: string[] }).problems).toEqual([]);
+    } catch (error) {
+      await report(first, second);
+      throw error;
     } finally {
       await close();
     }
@@ -398,6 +419,9 @@ test.describe("online Bot Sweep", () => {
       for (const page of [a, b]) await waitNet(page, `n.info()?.phase === "lobby" && n.info().members.length === 2 && n.info().members.every((m) => !m.ready)`);
       for (const page of [a, b]) { await page.getByRole("button", { name: "Leave room" }).click(); await waitNet(page, `n.info()?.phase === "none"`); }
       for (const page of [a, b]) expect((page as Page & { problems?: string[] }).problems).toEqual([]);
+    } catch (error) {
+      await report(first, second);
+      throw error;
     } finally {
       await close();
     }

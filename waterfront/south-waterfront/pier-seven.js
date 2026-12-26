@@ -13,15 +13,22 @@ function point(along, across, y) {
 function boardTexture() {
   const size = 512, data = new Uint8Array(size * size * 4);
   const wave = a => Math.sin(a * Math.PI * 2);
+  // (u and v are whole 512ths, so a wave of u*7+v or u*29+v*127 is one of a short row of values: look it up.
+  // A quarter of a million pixels, before the first picture.)
+  const row7 = Float64Array.from({length:size*8}, (_,k) => wave(k/size));
+  const row29 = Float64Array.from({length:size*156}, (_,k) => wave(k/size));
+  const bend3 = Float64Array.from({length:size}, (_,x) => wave(x/size*3)*.2), bend5 = Float64Array.from({length:size}, (_,x) => wave(x/size*5)*.11);
+  const long = new Float64Array(size);
   for (let y=0; y<size; y++) {
-    const board = Math.floor(y/32), row = y%32;
+    const board = Math.floor(y/32), row = y%32, v = y / size, tint = 6*wave(board*.47);
+    if (row===0) for (let x=0; x<size; x++) long[x] = wave(x/size*2+board*.31);
+    const seam = row===0 ? -40 : row===1 ? -15 : 0;
     for (let x=0; x<size; x++) {
-      const u = x / size, v = y / size;
-      const grain = row*.28 + .24*wave(u*2+board*.31) + .15*wave(u*7+v);
-      const seam = row===0 ? -40 : row===1 ? -15 : 0;
+      const u = x / size;
+      const grain = row*.28 + .24*long[x] + .15*row7[x*7+y];
       const nails = (x%128 < 3 && (row===6||row===25)) ? -42 : 0;
-      const weather = wave(u*2+v+wave(u*3)*.2) * wave(v*2-u+wave(u*5)*.11);
-      const variation = 6*wave(board*.47) + 9*wave(grain) + 4*wave(grain*3) + 4*wave(u*29+v*127) + 16*weather;
+      const weather = wave(u*2+v+bend3[x]) * wave(v*2-u+bend5[x]);
+      const variation = tint + 9*wave(grain) + 4*wave(grain*3) + 4*row29[x*29+y*127] + 16*weather;
       const tone = Math.round(variation+seam+nails), i=(y*size+x)*4;
       data[i]=128+tone; data[i+1]=113+tone; data[i+2]=92+tone; data[i+3]=255;
     }

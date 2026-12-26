@@ -106,6 +106,10 @@ const clearDrive = treeClear(drives);
 const infill = groveInfill(primary, (x, z) => inPark(x, z) && clearDrive(x, z) && !keepAt(x, z) && sdf(hard, x, z) > 2 && sdf(soft, x, z) > 1.6);
 writeFileSync(path.join(HERE, 'grove-infill.json'), JSON.stringify(infill));
 const trees = primary.concat(infillTrees(infill));
+// valley.js plants the Conservatory valley's beds itself, narrower than they are mapped, so the ground round
+// the flowers is lawn too: as aerial it showed as pale patches. (After the infill: no tree stands in a bed.)
+const valleyBed = (a) => a.what === 'landuse:flowerbed' && a.rings[0].every(([x, z]) => x > -5915 && x < -5790 && z > 2570 && z < 2650);
+for (const a of data.areas) if (a.kind === 'keep' && valleyBed(a)) rasterPolygon(a.rings, (i) => { keep[i] = 0; });
 const smooth = (e0, e1, v) => { const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 for (const t of trees) {
   const R = t.crown * 1.1 + 1;

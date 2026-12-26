@@ -23,8 +23,9 @@
     { "tag": "v2", "new_sqlite_classes": ["Online"] }
   ],
   "vars": {
-    // The game pages that may use these rooms.
-    "ALLOWED_ORIGINS": "https://fogcity.fun,https://www.fogcity.fun",
+    // The game pages that may use these rooms. fogcity-game://local is the game inside the Mac, iPhone and
+    // iPad apps (macos/Sources/GameSite.swift: the copy of the game the app carries).
+    "ALLOWED_ORIGINS": "https://fogcity.fun,https://www.fogcity.fun,fogcity-game://local",
     // Set to the OAuth client id (fogcity.fun as an authorised JavaScript origin) to turn "Sign in with Google" on.
     "GOOGLE_CLIENT_ID": ""
   }

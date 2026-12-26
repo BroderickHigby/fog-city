@@ -11,10 +11,14 @@ final class GameSmoke {
     static let displayError = "The Mac cannot present verification frames. Unlock the Mac, keep the display on and retry."
     static var hasDisplay: Bool { CGDisplayIsActive(CGMainDisplayID()) != 0 }
 
-    init(web: WKWebView, window: NSWindow, nativeFrames: Bool) {
-        self.web = web
-        self.window = window
+    /// With `--front` the QA window is the key window. Then a key the page does not use comes back
+    /// to the window, as it does for a player, and the receipt counts it (`unusedKeys`).
+    private let pressUnusedKey: Bool
+    /// What the app adds to the receipt. The run ends when it has answered.
+    private let facts: @MainActor () async -> [String: Any]
+    init(web: WKWebView, window: NSWindow, nativeFrames: Bool, pressUnusedKey: Bool = false, facts: @escaping @MainActor () async -> [String: Any] = { [:] }) {
         self.nativeFrames = nativeFrames
+        self.web = web; self.window = window; self.pressUnusedKey = pressUnusedKey; self.facts = facts
     }
 
     // WebKit may suppress rAF in a fully occluded window, even with its CPU scheduling enabled.
@@ -56,14 +60,14 @@ final class GameSmoke {
     private let launch = Date()
     private var stage = "loading"
     private var history: [String] = []
-    private func note(_ value: String) {
+    func note(_ value: String) {
         history.append(value)
         FileHandle.standardError.write(Data((value + "\n").utf8))
     }
 
     func webContentProcessDidTerminate() {
         // The page can no longer answer the polling loop or provide a snapshot.
-        Self.finish(["pass": false, "stage": stage, "error": "WebKit content process terminated",
+        Self.emit(["pass": false, "stage": stage, "error": "WebKit content process terminated",
                 "history": history, "url": web.url?.absoluteString ?? ""])
     }
 
@@ -105,32 +109,31 @@ final class GameSmoke {
                 // A populated spawn can hide an empty stretch farther along the street.
                 let demo = CommandLine.arguments.contains("--cinematic")
                 let minimumMetres = demo ? 100 : 5
-                try postW(.keyDown)
+                try post("w", 13, .keyDown)
                 let driving = try await waitFor("""
                     (() => {
                       const g=window.__waterfront.info();
-                      const d=Math.hypot(g.car.x-\(x), g.car.z-\(z));
+                      const d=Math.hypot(g.car.x - \(x), g.car.z - \(z));
                       return d > \(minimumMetres) && g.car.grounded && g.mode === 'driver' ? {
                         mode:g.mode, metres:d, speed:g.car.speed, grounded:g.car.grounded, draws:g.draws,
                         triangles:g.triangles, keys:window.__macSmokeKeys, presentation:window.__macPresentationProbe(), landmarks:g.cityLoad?.landmarks, missing:g.cityLoad?.landmarksMissing,
                         httpResources:performance.getEntriesByType('resource').filter(r => /^https?:/.test(r.name)).length,
-                        soundOff:document.getElementById('mute').getAttribute('aria-pressed') === 'false'
+                        soundOff:document.getElementById('mute').getAttribute('aria-pressed') === 'false',
+                        shell:document.documentElement.dataset.fogCityShell || '', secureContext:isSecureContext,
+                        macLink:(a => a ? getComputedStyle(a).display : 'absent')(document.querySelector('.mac-link'))
                       } : null;
                     })()
                     """, timeout: demo ? 105 : 50)
-                try postW(.keyUp)
+                try post("w", 13, .keyUp)
                 let bundled = web.url?.scheme == "fogcity-game"
-                var result: [String: Any] = ["pass": true, "menu": ready, "driving": driving,
-                        "menuSeconds": readySeconds,
-                        "source": bundled ? "bundled" : "online",
-                        "minimumSystemVersion": Bundle.main.object(forInfoDictionaryKey: "LSMinimumSystemVersion") ?? "",
-                        "runtime": ProcessInfo.processInfo.operatingSystemVersionString]
+                var street: [String: Any]?
+                var shot: String?
                 if CommandLine.arguments.contains("--capture-drive") {
                     if bundled {
                         // At first motion the registry may still report zero landmarks. The
                         // authored Ferry preview is already valid, as in the web release probe.
                         stage = "populated waterfront"
-                        result["street"] = try await waitFor("""
+                        street = try await waitFor("""
                             (() => {
                               const city = window.__waterfront, g = city.info(), load = g.cityLoad;
                               const cars = city.vehiclesNear(g.car.x, g.car.z, 180);
@@ -160,27 +163,53 @@ final class GameSmoke {
                             """, timeout: 60)
                     }
                     stage = "driving image"
-                    let config = WKSnapshotConfiguration()
-                    config.snapshotWidth = 800
-                    config.afterScreenUpdates = false
-                    if let image = try? await web.takeSnapshot(configuration: config),
-                       let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
-                       let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.78]) {
-                        result["screenshotJPEG"] = jpeg.base64EncodedString()
-                    } else if bundled {
-                        throw failure("The bundled game did not produce a driving image")
-                    }
+                    shot = await picture()
+                    if bundled && shot == nil { throw failure("The bundled game did not produce a driving image") }
                 }
+                if pressUnusedKey {
+                    // Q (look back) is a key the game reads but does not claim, so WebKit sends it back.
+                    try post("q", 12, .keyDown)
+                    try post("q", 12, .keyUp)
+                    try await Task.sleep(nanoseconds: 700_000_000)
+                }
+                let look: [String: Any] = try await CommandLine.arguments.contains("--look") ? oneMinute() : [:]
+                var gun: [String: Any] = [:]
+                #if DIRECT_DOWNLOAD
+                // The app from the website has the website's guns: 3 takes out the ray gun, and it fires.
+                // (The small stand-in game of macos/Tests has none.)
+                if (try? await web.evaluateJavaScript("Boolean(window.__waterfront.guns)")) as? Bool == true {
+                    stage = "ray gun"
+                    try post("3", 20, .keyDown)
+                    try post("3", 20, .keyUp)
+                    gun = try await waitFor("""
+                        (() => {
+                          const guns = window.__waterfront.guns, now = guns.info();
+                          if (!now?.gun) return null;
+                          if (!now.shots) { guns.fire(); return null; }
+                          return { id: now.gun, shots: now.shots };
+                        })()
+                        """, timeout: 20)
+                    note("The gun fires: "+String(describing: gun))
+                }
+                #endif
+                var result: [String: Any] = ["pass": true, "menu": ready, "driving": driving,
+                        "menuSeconds": readySeconds, "elapsedSeconds": Date().timeIntervalSince(launch),
+                        "gun": gun, "look": look,
+                        "source": bundled ? "bundled" : "online",
+                        "minimumSystemVersion": Bundle.main.object(forInfoDictionaryKey: "LSMinimumSystemVersion") ?? "",
+                        "runtime": ProcessInfo.processInfo.operatingSystemVersionString]
+                result["street"] = street
+                result["screenshotJPEG"] = shot
                 if nativeFrames {
                     let presentation = try await web.evaluateJavaScript("window.__macPresentationProbe()") as? [String: Any]
                     guard Self.hasDisplay, presentation?["visibility"] as? String == "visible" else {
                         throw failure(Self.displayError)
                     }
                 }
-                result["elapsedSeconds"] = Date().timeIntervalSince(launch)
-                Self.finish(result)
+
+                await finish(result)
             } catch {
-                if stage == "driving" { try? postW(.keyUp) }
+                if stage == "driving" { try? post("w", 13, .keyUp) }
                 let snapshot = try? await web.evaluateJavaScript("""
                     (() => { const g=window.__waterfront?.info(); return { title:document.title,
                       status:document.getElementById('load-status')?.textContent || '',
@@ -190,10 +219,54 @@ final class GameSmoke {
                       speed:g?.car.speed || 0, grounded:g?.car.grounded || false, inputs:g?.controls || {},
                       draws:g?.draws || 0, street:window.__macStreet || {}, presentation:window.__macPresentationProbe?.() || {} }; })()
                     """)
-                Self.finish(["pass": false, "stage": stage, "error": error.localizedDescription,
+                await finish(["pass": false, "stage": stage, "error": error.localizedDescription,
                         "snapshot": snapshot ?? [:], "history": history, "url": web.url?.absoluteString ?? ""])
             }
         }
+    }
+
+    /// What the player sees now, as base64 of a JPEG.
+    private func picture() async -> String? {
+        let config = WKSnapshotConfiguration()
+        config.snapshotWidth = 800
+        config.afterScreenUpdates = false
+        guard let image = try? await web.takeSnapshot(configuration: config), let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff),
+              let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.78]) else { return nil }
+        return jpeg.base64EncodedString()
+    }
+
+    /// `--look`: one minute of a ride along in a window that everybody can see: pictures after 5, 15, 30 and 60 seconds (is the
+    /// city complete?) and the time of every frame. Then the player's hands are on the wheel again.
+    private func oneMinute() async throws -> [String: Any] {
+        stage = "one minute of play"
+        _ = try await web.evaluateJavaScript("""
+            (() => {
+              const times = window.__macFrameTimes = [];
+              let last = 0;
+              const step = now => { if (last) times.push(now - last); last = now; requestAnimationFrame(step); };
+              requestAnimationFrame(step);
+              document.getElementById('ride').click();
+              return true;
+            })()
+            """)
+        let began = Date()
+        var pictures: [[String: Any]] = []
+        for second in [5.0, 15.0, 30.0, 60.0] {
+            let wait = second - Date().timeIntervalSince(began)
+            if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            if let jpeg = await picture() { pictures.append(["second": Int(second), "jpeg": jpeg]) }
+        }
+        let frames = try await web.evaluateJavaScript("""
+            (() => {
+              const all = [...window.__macFrameTimes].sort((a, b) => a - b), at = share => all[Math.min(all.length - 1, Math.floor(all.length * share))] || 0;
+              const game = window.__waterfront.info();
+              document.getElementById('ride').click();
+              return { frames: all.length, seconds: all.reduce((sum, ms) => sum + ms, 0) / 1000, middle: at(.5), slowest5of100: at(.95), slowest1of100: at(.99),
+                longest: at(1), over50: all.filter(ms => ms > 50).length, visibility: document.visibilityState, mode: game.mode, draws: game.draws };
+            })()
+            """)
+        return ["pictures": pictures, "frames": (frames as? [String: Any]) ?? [:]]
     }
 
     private func waitFor(_ javascript: String, timeout: Double = 150) async throws -> [String: Any] {
@@ -222,12 +295,12 @@ final class GameSmoke {
         throw failure("Timed out during " + stage)
     }
 
-    private func postW(_ type: NSEvent.EventType) throws {
+    private func post(_ key: String, _ keyCode: UInt16, _ type: NSEvent.EventType) throws {
         guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
                                            timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil,
-                                           characters: "w", charactersIgnoringModifiers: "w",
-                                           isARepeat: false, keyCode: 13) else { throw failure("Couldn't create keyboard input") }
+                                           characters: key, charactersIgnoringModifiers: key,
+                                           isARepeat: false, keyCode: keyCode) else { throw failure("Couldn't create keyboard input") }
         window.sendEvent(event)
     }
 
@@ -235,7 +308,17 @@ final class GameSmoke {
         NSError(domain: "FogCitySmoke", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
     }
 
-    static func finish(_ value: [String: Any]) {
+    private func finish(_ result: [String: Any]) async {
+        var value = result.merging(await facts()) { receipt, _ in receipt }
+        // JSONSerialization raises an exception (try? does not catch it) for NaN or infinity.
+        if !JSONSerialization.isValidJSONObject(value) {
+            value = ["pass": false, "stage": stage, "error": "The receipt held a value JSON cannot write",
+                     "detail": String(describing: value)]
+        }
+        Self.emit(value)
+    }
+
+    static func emit(_ value: [String: Any]) {
         if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) {
             FileHandle.standardOutput.write(data)
             FileHandle.standardOutput.write(Data([10]))

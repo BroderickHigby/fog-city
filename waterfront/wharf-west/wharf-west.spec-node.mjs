@@ -10,6 +10,7 @@ import {addShips, FAR_M} from './ships.js';
 import {streetPoint, CRAB_STANDS, PYLONS, PLANTERS, BOLLARDS, LANES, STREET} from './jefferson-site.mjs';
 import {crowdPlan} from './crowd.js';
 import {addWharfWest} from './index.js';
+import {createKnocks} from '../knockables/knocks.mjs';
 
 const tiles = decodeColliderPack(readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url))).tiles
   .filter((t) => /^t-(4|5|6)_-/.test(t.tileId));
@@ -78,7 +79,7 @@ test('the hook joins the street props to the pier contact list without a second 
   const s = CRAB_STANDS[0], [x, z] = streetPoint(s.x, s.off);
   const found = pierSite.nearby({x, z});
   assert.ok(found.length >= 2, 'pier entries and the crab stand');
-  assert.ok(found.some((o) => Math.hypot(o.x - x, o.z - z) < .5 && o.r > 1));
+  assert.ok(found.some((o) => Math.hypot(o.x - x, o.z - z) < .5 && o.r > .4));
   assert.ok(site.street.crowd.count() > 20);
   // The per-frame hook (camera, crowd, night lights) runs without error and lights the signs at night.
   const hook = site.street.crowd.figures.m.head.mesh, cam = new T.PerspectiveCamera();
@@ -110,4 +111,35 @@ test('the Jefferson walkers follow the game clock, not page time, once main.js h
     game = 13.5;                     // a second of game time: they walk on
     assert.notDeepEqual(shot(3), first);
   } finally { performance.now = realNow; }
+});
+
+test('a crab stand moves when a car hits it: it leaves the street mesh and is drawn where it lies', () => {
+  const scene = new T.Scene(), knocks = createKnocks({floor: ground});
+  const {street} = addWharfWest(scene, world);
+  street.loosen(knocks);
+  const [x, z, h] = streetPoint(CRAB_STANDS[0].x, CRAB_STANDS[0].off);
+  const near = street.nearby({x, z}).filter((o) => o.knock === 'crab-stand:0');
+  assert.ok(near.length > 1, 'the stand is a row of circles');
+  for (const o of near) assert.ok(Math.hypot(o.x - x, o.z - z) < 1.8);
+  const mesh = scene.getObjectByName('Jefferson Street crab stands, pylons, planters and banners');
+  const total = mesh.geometry.attributes.position.count;
+  // Along the street into the end of the counter, 25 mph.
+  let car = {x: x - Math.sin(h) * 5, z: z + Math.cos(h) * 5, y: ground(x, z), heading: h, speed: 11, lateral: 0};
+  for (let i = 0; i < 120; i++) {
+    car = {...car, x: car.x + Math.sin(car.heading) * car.speed / 60, z: car.z - Math.cos(car.heading) * car.speed / 60};
+    car = knocks.step(car, 1 / 60);
+    street.update();
+  }
+  assert.ok(knocks.knocked('crab-stand:0'));
+  assert.ok(car.speed < 10 && car.speed > 3, 'the car keeps ' + car.speed);
+  const drawn = mesh.geometry.groups.reduce((n, g) => n + g.count, 0);
+  assert.ok(drawn < total && drawn > total * .6, `${drawn} of ${total}`);
+  const loose = scene.getObjectByName('Jefferson Street loose stands'), box = new T.Box3().setFromObject(loose.children[0]);
+  const at = box.getCenter(new T.Vector3()), pose = knocks.pose('crab-stand:0');
+  assert.ok(Math.hypot(pose.x - x, pose.z - z) > 1.5, 'it slid');
+  assert.ok(Math.hypot(at.x - pose.x, at.z - pose.z) < 1.2, 'it is drawn where it lies');
+  assert.ok(box.min.y > ground(at.x, at.z) - .3);
+  assert.ok(!street.nearby({x, z}).some((o) => o.knock === 'crab-stand:0'));
+  knocks.reset(); street.update();
+  assert.equal(mesh.geometry.groups.length, 0, 'Restart puts it back');
 });

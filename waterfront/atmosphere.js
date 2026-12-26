@@ -45,6 +45,7 @@ import { PRESETS, WEATHER_IDS, DEFAULT_WEATHER } from './art/presets.js';
 import { displayHexToScene, hexToLinear, acesFilmic, linearToSrgb } from './art/tonemap.js';
 import { cloudNoiseTexture, waterSlopeTexture } from './art/noise.js';
 import { createSkyUniforms, createSkyMaterial, createSkyMesh, horizonRadiance } from './art/sky.js';
+import { stripTexture } from './cloud-strip/shader.js';
 import { createHarborReflection } from './art/harbor-reflection.js';
 import { createWater, createLagoonMaterial } from './art/water.js';
 import { createLandforms } from './art/landforms.js';
@@ -89,6 +90,7 @@ export function resolvePreset(p) {
     lowLit: displayHexToScene(clouds.low.lit), lowShade: displayHexToScene(clouds.low.shade),
     high: [clouds.high.cover, clouds.high.altitude, clouds.high.softness, clouds.high.opacity],
     highLit: displayHexToScene(clouds.high.lit), highShade: displayHexToScene(clouds.high.shade),
+    strip: clouds.strip ?? 1, stripNear: clouds.near ?? 1,
     bankAmount: clouds.bank.amount, bankHeight: Math.sin(clouds.bank.height * RAD),
     bankAz: wrapAngle(clouds.bank.azimuth * RAD), bankHalfWidth: (clouds.bank.width / 2) * RAD,
     bankColor: displayHexToScene(clouds.bank.color), bankRim: clouds.bank.rim,
@@ -124,7 +126,8 @@ export function createAtmosphere(scene, renderer, options = {}) {
 
   const cloudTex = cloudNoiseTexture(anisotropy);
   const slopeTex = waterSlopeTexture(anisotropy);
-  const U = createSkyUniforms(cloudTex);
+  const stripTex = stripTexture();
+  const U = createSkyUniforms(cloudTex, stripTex);
 
   const sky = createSkyMesh(createSkyMaterial(U, { reversedDepth }));
   const water = createWater(U, slopeTex);
@@ -171,7 +174,8 @@ export function createAtmosphere(scene, renderer, options = {}) {
     bounds:new T.Box3(new T.Vector3(-4839,1,-960),new T.Vector3(-4699,2,-715)), layer:24, everyFrame
   });
   let weatherId = DEFAULT_WEATHER, waterY = 0, lastSeconds = null, envId = null;
-  const phase = { lowA: [0, 0], lowB: [0, 0], high: 0, bank: 0, w1: [0, 0], w2: [0, 0], w3: [0, 0] };
+  let stripIn = stripTex.userData.ready ? 1 : 0; // the baked clouds fade in once their picture is on the GPU
+  const phase = { lowA: [0, 0], lowB: [0, 0], high: 0, bank: 0, strip: 0, w1: [0, 0], w2: [0, 0], w3: [0, 0] };
   const sunDirection = new T.Vector3();
   const tmp = new T.Vector3();
 
@@ -191,6 +195,8 @@ export function createAtmosphere(scene, renderer, options = {}) {
     U.uLow.value.fromArray(s.low);
     U.uLowLit.value.fromArray(s.lowLit);
     U.uLowShade.value.fromArray(s.lowShade);
+    U.uStrip.value.x = s.strip * stripIn;
+    U.uStripNear.value = s.stripNear;
     U.uHigh.value.fromArray(s.high);
     U.uHighLit.value.fromArray(s.highLit);
     U.uHighShade.value.fromArray(s.highShade);
@@ -233,6 +239,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
     envId = id;
   }
 
+  let fogShown = null;
   // The scene fog colour: the display colour of the horizon across the camera's view.
   function updateFogColour(camera) {
     camera.getWorldDirection(tmp);
@@ -248,16 +255,26 @@ export function createAtmosphere(scene, renderer, options = {}) {
       const disp = aces ? acesFilmic(lin, exposure) : lin.map((x) => Math.min(1, x));
       r += linearToSrgb(disp[0]) * w; g += linearToSrgb(disp[1]) * w; b += linearToSrgb(disp[2]) * w; wsum += w;
     }
-    fog.color.setRGB(r / wsum, g / wsum, b / wsum, T.SRGBColorSpace);
+    r /= wsum; g /= wsum; b /= wsum;
+    // (a change of under a quarter of one color level is not sent: the fog color goes to every shader program)
+    const was = fogShown;
+    if (was && Math.max(Math.abs(r - was[0]), Math.abs(g - was[1]), Math.abs(b - was[2])) < 0.001 && fog.color.r === was[3]) return;
+    fog.color.setRGB(r, g, b, T.SRGBColorSpace);
+    fogShown = [r, g, b, fog.color.r];
   }
 
   function advance(s, ds) {
+    // (behind the loading picture they are there at once: the sky does not change before the player's eyes)
+    if (stripIn < 1 && stripTex.userData.ready) stripIn = globalThis.__fcAirPhase?.settling ? 1 : Math.min(1, stripIn + ds / 1.5);
+    U.uStrip.value.x = s.strip * stripIn;
     const vl = s.windLow;
     phase.lowA = [mod(phase.lowA[0] - vl[0] * ds, 32000), mod(phase.lowA[1] - vl[1] * ds, 32000)];
     // the detail layer runs a little faster and across, so the banks change shape as they drift
     phase.lowB = [mod(phase.lowB[0] - (vl[0] * 1.3 - vl[1] * 0.25) * ds, 6400), mod(phase.lowB[1] - (vl[1] * 1.3 + vl[0] * 0.25) * ds, 6400)];
     phase.high = mod(phase.high - (Math.hypot(s.windHigh[0], s.windHigh[1]) / 52000) * ds, 1);
     phase.bank = mod(phase.bank + s.bankDrift * ds, 1);
+    phase.strip = mod(phase.strip - s.bankDrift * 0.35 * ds, 1);
+    U.uStrip.value.y = phase.strip;
     U.uWindLow.value.set(phase.lowA[0], phase.lowA[1], phase.lowB[0], phase.lowB[1]);
     U.uWindHigh.value.set(phase.high, 0, phase.bank, 0);
     // water: swell along the wind, chop and ripples on rotated frames (match ROT_A / ROT_B in GLSL)
@@ -323,7 +340,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
     for (const m of [sky, water.mesh, envSky, land?.mesh]) { if (!m) continue; m.geometry.dispose(); m.material.dispose(); }
     harborReflection.dispose();
     lagoonReflection.dispose(); lagoonMaterial.dispose();
-    cloudTex.dispose(); slopeTex.dispose();
+    cloudTex.dispose(); stripTex.dispose(); slopeTex.dispose();
     for (const rt of envTargets.values()) rt.dispose();
     pmrem?.dispose();
     if (scene.fog === fog) scene.fog = null;

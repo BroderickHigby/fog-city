@@ -1,7 +1,7 @@
 // air-perf: the GPU class and the frame-rate watch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nextStep, median, shadowEveryFor, fastWindow, shouldRaise } from './governor.js';
+import { mayJudge, nextStep, median, shadowEveryFor, fastWindow, shouldRaise } from './governor.js';
 import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
 
 test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integrated and software Low', () => {
@@ -73,6 +73,13 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   for (let i = 0; i < 6; i++) q.pump({ x: 0, z: 0 }, false);
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(built, ['near']);
+  // (?readyHold=1 waits only for the parts a drive builds from there: a phone never pumps the far ones)
+  assert.equal(q.pending(), 2);
+  assert.equal(q.pendingNear({ x: 0, z: 0 }), 0, 'far parts do not hold a start at the grid');
+  assert.equal(q.pendingNear({ x: -5900, z: 0 }), 2, 'near parts do');
+  // (the loading picture waits for a district only where the player is put into it)
+  assert.equal(q.pendingHere({ x: -5900, z: 0 }), true);
+  assert.equal(q.pendingHere({ x: -4900, z: 500 }), false, 'what stands farther away comes while the player drives');
   // (a queued part runs in its own task: wait for it, then one more turn so a second part would show)
   const builtTo = async (n) => { for (let i = 0; i < 2000 && built.length < n; i++) await new Promise((r) => setTimeout(r, 1)); await new Promise((r) => setImmediate(r)); };
   for (let i = 0; i < 3; i++) q.pump({ x: -5900, z: 0 }); // (menu: the one nearest the camera first)
@@ -175,6 +182,13 @@ test('Take the wheel can skip the scenery wait only on a loaded street without a
   for (const query of ['readyHold=1', 'readyAll=1', 'qa=1']) assert.equal(canDrive(query), false);
 });
 
+test('every start of a player is held until the city is ready, a chosen street too; measured pages and fixed cameras are not', async () => {
+  const { readyHoldAllowed } = await import('./ready.js');
+  const held = (query) => readyHoldAllowed(new URLSearchParams(query));
+  for (const query of ['', 'view=castro', 'view=marina&weather=night', 'opening=0', 'perf=1&readyHold=player']) assert.equal(held(query), true, query);
+  for (const query of ['perf=1', 'perf=1&view=ferry', 'sight=coit-tower', 'readyHold=0', 'fly=1']) assert.equal(held(query), false, query);
+});
+
 test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a kept start begins then', async () => {
   const { createReadiness, createStartHold, playBudgetMs } = await Promise.all([import('./ready.js'), import('./texture-gate.js')])
     .then(([r, t]) => ({ ...r, playBudgetMs: t.playBudgetMs }));
@@ -186,6 +200,10 @@ test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a k
   why = 'textures'; now = 500; assert.equal(ready.check(), false, 'busy again');
   assert.equal(ready.waitingFor, 'textures');
   assert.deepEqual(ready.log().map(([, w]) => w), ['city', null, 'textures']);
+  // (what the pictures themselves bring to an end, a part that waits for its program, is no arrival: the quiet time goes on)
+  why = null; now = 520; assert.equal(ready.check(), false);
+  why = 'view'; now = 900; assert.equal(ready.check(), false);
+  why = null; now = 910; assert.equal(ready.check(), true);
   let isReady = false;
   const hold = createStartHold({ ready: () => isReady, maxMs: 1000, now: () => now });
   assert.equal(hold.ask('tour'), false, 'pressed early: kept');
@@ -302,4 +320,398 @@ test('texture gate: a far picture is a quarter of its size; a small one is left 
   assert.equal(uploadKey(t), uploadKey({ ...t }));
   assert.notEqual(uploadKey(t), uploadKey({ ...t, anisotropy: 8 }));
   assert.notEqual(uploadKey(t), uploadKey({ ...t, colorSpace: '' }));
+});
+
+test('a queued part in steps runs a little after each frame, and all at once at the start', async () => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const { runSteps } = await import('./steps.mjs');
+  let time = 0;
+  const steps = (log, n) => function* () { for (let i = 0; i < n; i++) { log.push(i); time += 3; yield; } return 'done'; };
+  assert.equal(runSteps(steps([], 4)()), 'done');
+  assert.equal(runSteps('finished'), 'finished');
+  const q = createStartQueue({ at: { x: 0, z: 0 }, now: () => time });
+  const near = [], far = [], got = [];
+  q.later('near', [100, 0], steps(near, 5), (r) => got.push(r));
+  assert.deepEqual([near.length, got], [5, ['done']], 'near the start: complete at once');
+  q.later('far', [-1600, 0], steps(far, 9), (r) => got.push(r), () => got.push('late'));
+  q.started();
+  const frame = async () => { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); };
+  while (!far.length) await frame();
+  assert.equal(far.length, 2, 'two steps of 3 ms fill the 4 ms of a frame');
+  assert.equal(q.pending(), 1);
+  assert.equal(got.length, 1, 'not handed over before it is complete');
+  for (let i = 0; i < 6; i++) await frame();
+  assert.deepEqual([far.length, got.slice(1), q.pending()], [9, ['done', 'late'], 0]);
+});
+
+test('a part that fails in the middle of its steps is dropped and the next one is built', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js');
+  t.mock.method(console, 'warn', () => {});
+  const q = createStartQueue({ at: { x: 0, z: 0 } }), got = [];
+  q.later('broken', [-1600, 0], function* () { yield; throw Error('no'); }, () => got.push('broken'));
+  q.later('fine', [-1700, 0], function* () { yield; return 1; }, () => got.push('fine'));
+  q.started();
+  for (let i = 0; i < 20 && q.pending(); i++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); }
+  assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
+});
+
+test('the rest of the city comes in a minute too on a computer that draws a picture in three seconds', async () => {
+  const { jobBudget, STEP_MS, SLOW_SHARE } = await import('./start-queue.js');
+  const { createStretch, STRETCH_MAX } = await import('./ready.js');
+  // Quick frames keep the few milliseconds.
+  for (const ms of [0, 8, 16, 33, 100, 250]) assert.equal(jobBudget(STEP_MS, ms), STEP_MS, `${ms} ms`);
+  // Slower ones give more, and never more than half of the time.
+  let before = 0;
+  for (const ms of [300, 400, 600, 1000, 3000]) { const b = jobBudget(STEP_MS, ms); assert.ok(b > before && b <= ms * SLOW_SHARE, `${ms} ms: ${b}`); before = b; }
+  // How long the work takes: 10 s of it, with the meter that the game asks.
+  const city = (drawMs, work = 10000) => {
+    const meter = createStretch();
+    let time = 0, stretch = 1;
+    for (let left = work; left > 0;) {
+      const took = Math.min(left, jobBudget(STEP_MS * stretch, meter.drawMs()));
+      left -= took; time += drawMs + took;
+      meter.spend(took);
+      stretch = meter.frame(drawMs + took);
+      assert.ok(stretch <= STRETCH_MAX);
+    }
+    return time / 1000;
+  };
+  assert.ok(city(3000) < 60, `3 s a picture: ${city(3000)} s`);
+  assert.ok(city(1000) < 60, `1 s a picture: ${city(1000)} s`);
+  assert.ok(city(200) < 120, `0.2 s a picture: ${city(200)} s`);
+  // One long picture between quick ones changes nothing.
+  const meter = createStretch();
+  for (const ms of [16, 16, 16, 900, 16, 16]) { meter.frame(ms); assert.equal(jobBudget(STEP_MS, meter.drawMs()), STEP_MS); }
+});
+
+test('the game\'s own long work goes first, a little after each frame, and hands over its result or its error', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js');
+  const { phase } = await import('./ready.js');
+  let time = 0;
+  const q = createStartQueue({ at: { x: 0, z: 0 }, now: () => time }), did = [];
+  const work = function* (name, n) { for (let i = 0; i < n; i++) { did.push(name); time += 3; yield; } return name + ' done'; };
+  q.later('far', [-1600, 0], () => did.push('far'), () => {});
+  q.started();
+  const frame = async (parts) => { q.pump({ x: 0, z: 0 }, false, parts); await new Promise((ok) => setTimeout(ok, 2)); };
+  for (let i = 0; i < 5; i++) await frame(false);
+  assert.deepEqual(did, [], 'no part before the whole city is in');
+  const city = q.job('the whole city', work('city', 5)), after = q.job('after it', work('after', 1));
+  assert.equal(q.pending(), 3);
+  await frame(false);
+  assert.deepEqual(did, ['city', 'city'], 'two steps of 3 ms fill the 4 ms of a frame');
+  assert.equal(q.info().running, 'the whole city');
+  for (let i = 0; i < 5; i++) await frame(false);
+  assert.deepEqual([await city, await after, did.length, q.pending()], ['city done', 'after done', 6, 1]);
+  assert.deepEqual([q.info().built, q.info().order, q.info().jobs.map(([name]) => name)], [0, [], ['the whole city', 'after it']]);
+  const broken = q.job('broken', (function* () { yield; throw Error('no'); })());
+  broken.catch(() => {});
+  for (let i = 0; i < 3; i++) await frame(false);
+  await assert.rejects(broken, /no/);
+  assert.equal(q.info().failed, 0, 'who asked for the job has its error');
+  // (?buildSteps=0: in one go, for measurements)
+  t.after(() => { delete phase.whole; });
+  phase.whole = true;
+  did.length = 0;
+  q.job('whole', work('whole', 7));
+  await frame(false);
+  assert.equal(did.length, 7);
+  delete phase.whole;
+  for (let i = 0; i < 6 && q.pending(); i++) await frame(true);
+  assert.equal(did.at(-1), 'far');
+});
+
+test('a linking shader program is asked about within a small time a frame, and not at every draw', async () => {
+  const { createReadyAsker } = await import('./shader-gate.js');
+  let t = 0;
+  const program = (linked = () => false, cost = 0.4) => ({ n: 0, isReady() { this.n++; t += cost; return linked(); } });
+  const asker = createReadyAsker({ now: () => t });
+  let done = false;
+  const a = program(() => done);
+  asker.frame();
+  for (let i = 0; i < 5; i++) assert.equal(asker.ready(a), false);
+  assert.equal(a.n, 1);
+  for (let i = 0; i < 40; i++) { asker.frame(); asker.ready(a); }
+  assert.ok(a.n >= 5 && a.n <= 9, `${a.n} questions in 40 frames`);
+  done = true;
+  for (let i = 0; i < 9; i++) { asker.frame(); asker.ready(a); }
+  const n = a.n;
+  assert.equal(asker.ready(a), true);
+  assert.equal(a.n, n); // (a linked program is not asked about again)
+  // many at once: the frame's time is the limit, and each gets its turn
+  const many = Array.from({ length: 30 }, () => program());
+  asker.frame();
+  for (const p of many) asker.ready(p);
+  assert.ok(many.filter((p) => p.n).length <= 3);
+  for (let i = 0; i < 40; i++) { asker.frame(); for (const p of many) asker.ready(p); }
+  assert.ok(many.every((p) => p.n > 0));
+});
+
+test('the first seconds of each drive have no limit on questions', async () => {
+  const { createStartWindow } = await import('./shader-gate.js');
+  const free = createStartWindow(5000);
+  assert.equal(free(false, 0), false);
+  assert.equal(free(true, 1000), true);
+  assert.equal(free(true, 5999), true);
+  assert.equal(free(true, 6000), false);
+  assert.equal(free(false, 7000), false);
+  assert.equal(free(true, 8000), true); // (back from the menu: a new drive)
+});
+
+test('in Chrome a frame stops asking once a question was slow, and asks again in the next one', async () => {
+  const { createReadyAsker } = await import('./shader-gate.js');
+  let t = 0, cost = 0.01;
+  const programs = Array.from({ length: 40 }, () => ({ n: 0, linked: false, isReady() { this.n++; t += cost; return this.linked; } }));
+  const asker = createReadyAsker({ now: () => t, turnsOff: true });
+  for (let i = 0; i < 5; i++) { asker.frame(); for (const p of programs) asker.ready(p, 2); }
+  assert.ok(programs.every((p) => p.n === 5)); // (quick questions: everyone, every frame)
+  cost = 50;
+  asker.frame();
+  for (const p of programs) asker.ready(p, 2);
+  assert.equal(programs.reduce((n, p) => n + p.n, 0), 201); // (one slow answer ends this frame's questions)
+  cost = 0.01;
+  for (const p of programs) p.linked = true;
+  asker.frame();
+  assert.ok(programs.every((p) => asker.ready(p, 2)));
+});
+
+test('questions about linked programs are limited only in the engine of Safari, unless the address says so', async () => {
+  const { asksLimited } = await import('./shader-gate.js');
+  const p = (s) => new URLSearchParams(s);
+  assert.equal(asksLimited(p(''), 'Google Inc.'), false);
+  assert.equal(asksLimited(p(''), 'Apple Computer, Inc.'), true);
+  assert.equal(asksLimited(p('askLimit=1'), 'Google Inc.'), true);
+  assert.equal(asksLimited(p('askLimit=0'), 'Apple Computer, Inc.'), false);
+});
+
+test('pictures go up in strips in every browser, unless the address says so', async () => {
+  const { stripsAllowed } = await import('./governor.js');
+  assert.equal(stripsAllowed(new URLSearchParams('')), true);
+  assert.equal(stripsAllowed(new URLSearchParams('texStrips=0')), false);
+});
+
+test('shader gate: the menu makes linked programs ready to use, a few a frame, each one once', async () => {
+  const { createPrimer } = await import('./shader-gate.js');
+  let t = 0;
+  const make = (linked) => ({ linked, uses: 0, asked: 0, isReady() { this.asked++; return this.linked; }, getUniforms() { this.uses++; t += 2; }, getAttributes() {} });
+  const programs = Array.from({ length: 10 }, () => make(true));
+  const prime = createPrimer({ now: () => t, budgetMs: 4 });
+  assert.equal(prime(programs), 2); // (2 ms each, 4 ms a frame)
+  for (let i = 0; i < 8; i++) prime(programs);
+  assert.ok(programs.every((p) => p.uses === 1));
+  // Programs that are still linking are not used, end the frame's questions, and do not stop the ones behind them.
+  const waiting = Array.from({ length: 6 }, () => make(false)), late = make(true);
+  const all = [...programs, ...waiting, late];
+  prime(all);
+  assert.equal(waiting.reduce((n, p) => n + p.asked, 0), 4);
+  for (let i = 0; i < 6; i++) prime(all);
+  assert.equal(late.uses, 1);
+  assert.ok(waiting.every((p) => p.uses === 0));
+  assert.equal(prime([]), 0);
+});
+
+test('shader gate: behind the poster the programs that a picture waited for are read right after it, the most important first', async () => {
+  const { createReadAhead } = await import('./shader-gate.js');
+  let t = 0;
+  const taken = [], ahead = createReadAhead({ now: () => t, budgetMs: 40, take(program) { taken.push(program); t += 15; } });
+  ahead.awaits('far', 2); ahead.awaits('house', 2); ahead.awaits('tower', 1); ahead.awaits('road', 0);
+  ahead.awaits('house', 1); ahead.awaits('house', 2); // (a program is as important as the most important thing drawn with it)
+  ahead.frame(true);
+  assert.deepEqual(taken, ['road', 'house', 'tower']); // (15 ms each: the rest comes after the next picture)
+  ahead.frame(true);
+  assert.equal(taken.length, 3); // (that picture waited for nothing)
+  ahead.awaits('far', 2);
+  ahead.frame(false); // (the game is open, or the graphics process is busy)
+  assert.equal(taken.length, 3);
+});
+
+test('shader gate: the menu compiles what has changed since the warm-up, and nothing twice', async () => {
+  const { createLateCompiler } = await import('./shader-gate.js');
+  const material = { version: 0 }, other = { version: 0 };
+  const mesh = (m, more = {}) => ({ isMesh: true, material: m, children: [], geometry: { attributes: { position: 1 } }, ...more });
+  const a = mesh(material), b = mesh(material), pair = mesh([material, other]), many = mesh(material, { isInstancedMesh: true });
+  const scene = { children: [a, b, pair, many, { children: [] }] };
+  const handed = [];
+  const step = createLateCompiler({ compile: (list) => handed.push(...list), read: 3, most: 2, rest: 1 });
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.ok(handed.includes(pair) && handed.includes(many));
+  assert.equal(handed.filter((o) => o === a || o === b).length <= 1, true); // (the same material on the same kind of object)
+  const n = handed.length;
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.equal(handed.length, n);
+  other.version++; // (its maps came in)
+  for (let i = 0; i < 20; i++) step(scene);
+  assert.deepEqual(handed.slice(n), [pair]);
+});
+
+test('graphics commands: a dark spot light is sent once, then only when it is lit; a matrix array only when it changes', async () => {
+  const { skipDark, sendChanged } = await import('./uniform-thrift.js');
+  let sent = 0;
+  const light = { setValue() { sent++; } }, rgb = (v) => ({ color: { r: v, g: v, b: v } });
+  skipDark(light);
+  for (let i = 0; i < 3; i++) light.setValue(null, rgb(0));
+  assert.equal(sent, 1);
+  light.setValue(null, rgb(1)); light.setValue(null, rgb(1));
+  assert.equal(sent, 3); // (a lit light always goes to three, which compares its numbers)
+  light.setValue(null, rgb(0)); light.setValue(null, rgb(0));
+  assert.equal(sent, 4);
+  let arrays = 0;
+  const matrices = { setValue() { arrays++; } }, value = [{ elements: new Array(16).fill(0) }];
+  sendChanged(matrices);
+  matrices.setValue(null, value); matrices.setValue(null, value);
+  assert.equal(arrays, 1);
+  value[0].elements[13] = 2;
+  matrices.setValue(null, value); matrices.setValue(null, value);
+  assert.equal(arrays, 2);
+});
+
+test('solid things are drawn program by program, and else in three\'s own order', async () => {
+  const { byProgram } = await import('./uniform-thrift.js');
+  const item = (id, material, program, z, renderOrder = 0) => ({ groupOrder: 0, renderOrder, material: { id: material, __fcProgram: program }, materialVariant: 0, z, id });
+  const list = [item(1, 1, 7, 1), item(2, 2, 3, 1), item(3, 3, 7, 1), item(4, 1, 7, 0), item(5, 9, 1, 0, 2), item(6, 4, undefined, 0)];
+  assert.deepEqual(list.sort(byProgram).map((i) => i.id), [6, 2, 4, 1, 3, 5]);
+});
+
+test('the road, the walls and the ground are drawn after what stands on them, also when their programs were made first', async () => {
+  const { byProgram, installUniformThrift } = await import('./uniform-thrift.js');
+  let sort = null;
+  const programs = new Map(), props = { get: (material) => ({ currentProgram: programs.get(material) }) };
+  const renderer = { properties: props, renderBufferDirect() {}, setOpaqueSort(by) { sort = by; } };
+  installUniformThrift({ renderer });
+  // (the order in which a start that waits for the street makes them: the street first, the car and the lamps later)
+  const names = ['fc:ground', 'fc:far', 'fc:building-flat', 'fc:building', 'fc:road-uv', 'fc:road', 'fc:water', 'paint', 'lamp_cobra', 'fc:signal-pole', ''];
+  const items = names.map((name, k) => {
+    const material = { id: 100 - k, name };
+    programs.set(material, { id: k, getUniforms: () => ({ map: {} }) });
+    renderer.renderBufferDirect(null, null, null, material, null, null);
+    return { groupOrder: 0, renderOrder: 0, material, materialVariant: 0, z: 1, id: k };
+  });
+  assert.equal(sort, byProgram);
+  assert.deepEqual(items.sort(sort).map((i) => i.material.name), ['paint', 'lamp_cobra', 'fc:signal-pole', '', 'fc:road-uv', 'fc:road', 'fc:building-flat', 'fc:building', 'fc:ground', 'fc:far', 'fc:water']);
+  // (a program that is made again, for another light, changes nothing of it)
+  programs.set(items[8].material, { id: 50, getUniforms: () => ({ map: {} }) });
+  renderer.renderBufferDirect(null, null, null, items[8].material, null, null);
+  assert.equal(items.sort(sort)[8].material.name, 'fc:ground');
+});
+
+test('files on their way put the frame-rate watch off for 30 seconds, not for the whole drive', () => {
+  assert.equal(mayJudge(5000, false), false);
+  assert.equal(mayJudge(10000, false), true);
+  assert.equal(mayJudge(20000, true), false);
+  assert.equal(mayJudge(30000, true), true);
+});
+
+test('new programs go out a few at a time while the graphics process is slow, and freely when it is not', async () => {
+  const { createFirstDrawPace, FIRST_PRICE, COST_MS, BEHIND_MS, PATIENCE_MS, A_SECOND } = await import('./first-draw-pace.mjs');
+  const drive = (price, usual = 1) => {
+    let t = 0, freeAt = 0, cost = 0, most = 0, frames = 0, left = 100;
+    const pace = createFirstDrawPace({ now: () => t, fence: () => (freeAt = Math.max(freeAt, t) + cost), passed: (at) => t >= at });
+    for (let i = 0; i < 5; i++) { cost = usual; pace.frame(); t += 16; }
+    while (left > 0 && frames < 5000) {
+      let n = 0;
+      while (left > 0 && pace.may()) { left--; n++; }
+      cost = usual + n * price; pace.frame(); t += 16; frames++;
+      most = Math.max(most, n);
+    }
+    return { most, frames, left };
+  };
+  const stored = drive(0), cold = drive(60);
+  assert.equal(stored.left, 0); assert.ok(stored.frames <= 12, `${stored.frames} frames`);
+  assert.equal(cold.left, 0); assert.ok(cold.most <= COST_MS / FIRST_PRICE, `${cold.most} in one frame`);
+  assert.ok(cold.frames < 100 * (60 + BEHIND_MS + 32) / 16);
+  // (small programs between the dear ones do not open the gate)
+  let t = 0, freeAt = 0, cost = 0, worst = 0;
+  const pace = createFirstDrawPace({ now: () => t, fence: () => (freeAt = Math.max(freeAt, t) + cost), passed: (at) => t >= at });
+  for (let i = 0; i < 1200; i++) { let ms = 0; while (pace.may()) ms += pace.stats.firsts % 10 < 6 ? 2 : 80; worst = Math.max(worst, ms); cost = 1 + ms; pace.frame(); t += 16; }
+  assert.ok(worst <= 330, `${worst} ms in one frame`);
+  // (a chip that needs a second for every frame: the city still fills, at some four a second)
+  assert.ok(drive(60, 1000).frames < (PATIENCE_MS + 100 / A_SECOND * 1000 + 1000) / 16);
+});
+
+test('the menu finds one object for each program that no frame has drawn, the smallest, and puts its pictures back', async () => {
+  const { createDrawPicker, withStandIns } = await import('./menu-draws.mjs');
+  const T = await import('three');
+  const programs = new Map(), done = new Set();
+  const a = new T.MeshStandardMaterial(), b = new T.MeshStandardMaterial(), c = new T.MeshStandardMaterial();
+  programs.set(a, 'A'); programs.set(b, 'B'); // (c is not compiled yet)
+  const root = new T.Group();
+  const big = new T.Mesh(new T.SphereGeometry(1, 64, 64), a), small = new T.Mesh(new T.BoxGeometry(), a), other = new T.Mesh(new T.BoxGeometry(), b);
+  const hidden = new T.Group(); hidden.visible = false; hidden.add(new T.Mesh(new T.PlaneGeometry(), a));
+  root.add(big, small, other, hidden, new T.Mesh(new T.BoxGeometry(), c));
+  const picker = createDrawPicker({ programOf: (m) => programs.get(m), drawn: (p) => done.has(p), able: (o) => o.isMesh });
+  assert.deepEqual(new Set(picker.frame(root).map((f) => f.object)), new Set([small, other]));
+  done.add('A');
+  assert.deepEqual(picker.frame(root).map((f) => f.object), [other]);
+  const own = new T.Texture(); own.channel = 1; b.map = own;
+  withStandIns(b, () => { assert.notEqual(b.map, own); assert.equal(b.map.channel, 1); });
+  assert.equal(b.map, own);
+});
+
+test('a program that three released does not keep the start waiting, and no waiting program blocks the others', async () => {
+  const { settlePending } = await import('./shader-gate.js');
+  const make = (linked) => ({ program: {}, usedTimes: 1, linked });
+  const isReady = (p) => p.linked;
+  const gone = { ...make(false), program: undefined }, unused = { ...make(false), usedTimes: 0 };
+  const pending = new Map([[gone, 0], [unused, 0]]);
+  assert.equal(settlePending(pending, { isReady, now: 10, maxMs: 1000 }), 0);
+  // twelve that never link stand in front of a linked one: it leaves on the second call
+  for (let i = 0; i < 12; i++) pending.set(make(false), 0);
+  const good = make(true); pending.set(good, 0);
+  settlePending(pending, { isReady, now: 10, maxMs: 1000 });
+  settlePending(pending, { isReady, now: 20, maxMs: 1000 });
+  assert.equal(pending.has(good), false);
+  assert.equal(pending.size, 12);
+  assert.equal(settlePending(pending, { isReady, now: 1001, maxMs: 1000 }), 0);
+  const waits = make(false); pending.set(waits, 0);
+  assert.equal(settlePending(pending, { isReady: () => assert.fail('asked'), now: 10, maxMs: 1000, most: 0 }), 1);
+});
+
+test('the start waits for the programs that are left, for some seconds at most, and not on a chip that would not finish', async () => {
+  const { createLeftOver, LEFT_MS, LEFT_LOOK_MS } = await import('./shader-gate.js');
+  let t = 0;
+  const now = () => t;
+  /** Asks 10 times a second for ms; `rate` programs go out a second. The last answer and how many went out. */
+  const run = (rule, ms, rate, from = 0) => { let yes, drawn = from; for (const end = t + ms; t < end; t += 100) { drawn += rate / 10; yes = rule.ask(100, true, drawn); } return [yes, drawn]; };
+  assert.equal(createLeftOver({ now }).ask(100, false, 0), false); // stored: no wait
+  assert.equal(createLeftOver({ now }).ask(0, true, 0), false);
+  assert.equal(run(createLeftOver({ now }), LEFT_MS - 500, 15)[0], true);
+  assert.equal(run(createLeftOver({ now }), LEFT_MS + 500, 15)[0], false);
+  assert.equal(run(createLeftOver({ now }), LEFT_LOOK_MS + 500, 1)[0], false); // a slow chip
+  // time in which the start waits for something else does not count
+  const broken = createLeftOver({ now });
+  const [, drawn] = run(broken, 1000, 15);
+  broken.pause(); t += 5000;
+  assert.equal(run(broken, LEFT_MS - 1500, 15, drawn)[0], true);
+});
+
+test('programs count as stored after twenty quick questions, and never again after a slow row', async () => {
+  const { createStoredWatch, createFirstDrawPace, STORED_READS, MOST } = await import('./first-draw-pace.mjs');
+  const watch = createStoredWatch();
+  for (let i = 0; i < STORED_READS - 1; i++) watch.note(1);
+  assert.equal(watch.stored(), false); // not known yet
+  watch.note(1);
+  assert.equal(watch.stored(), true);
+  // a stored visit is not paced, whatever the markers say
+  const pace = createFirstDrawPace({ fence: () => 0, passed: () => true, now: () => 0, stored: watch.stored });
+  let n = 0; while (n <= MOST && pace.may()) n++;
+  assert.equal(n, MOST);
+  watch.note(200);
+  assert.equal(watch.stored(), false);
+  for (let i = 0; i < 100; i++) watch.note(0.1);
+  assert.equal(watch.stored(), false);
+});
+
+test('new programs that go out while eight markers are on the way wait for a marker of their own', async () => {
+  const { createFirstDrawPace } = await import('./first-draw-pace.mjs');
+  let t = 0, made = 0, passedTo = 0;
+  const pace = createFirstDrawPace({ fence: () => ++made, passed: (m) => m <= passedTo, now: () => t });
+  for (let i = 0; i < 8; i++) { t += 16; pace.frame(); }
+  pace.note(); t += 16; pace.frame(); // no ninth marker
+  assert.equal(made, 8);
+  passedTo = 8; t += 16;
+  assert.equal(pace.clear(), false); // all eight are passed, the new program is not known to be
+  pace.frame();
+  assert.equal(made, 9);
+  assert.equal(pace.clear(), false);
+  passedTo = 9; pace.frame();
+  assert.equal(pace.clear(), true);
 });

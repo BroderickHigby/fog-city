@@ -1,10 +1,12 @@
 // Integrate the colour of repeated punched windows and narrow fins as their width falls
 // below a screen pixel. This follows the actual projection, including review-camera zoom.
 import { Color } from 'three';
+import { addPyramidBase } from './pyramid-base.mjs';
 
 export function stabilizeTower(model) {
   const pyramid = model.name === 'landmark:600-montgomery';
   if (!pyramid) return;
+  addPyramidBase(model);
   const names = ['glass_dark','precast_white','precast_shade'];
   const average = new Color(0xc7c4bd);
   const patched = new Map();

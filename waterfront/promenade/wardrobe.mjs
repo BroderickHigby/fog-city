@@ -2,7 +2,9 @@
 // shading and creases. Slot 0 keeps the original Rocketbox colours.
 import { Vector3 } from 'three';
 import { characterFor } from '../../src/render/crowd-humans.ts';
+import { dyedBody } from '../../src/render/crowd-avatar-compact.ts';
 import { RIDER_FILES } from '../occupants/roster.mjs';
+import { soonDrawn } from '../air-perf/first-stretch.mjs';
 import { discoLook, discoWardrobe } from './disco.mjs';
 
 const dyes = [
@@ -40,33 +42,13 @@ export function dyeSlot(id) {
   return (Math.floor(id / RIDER_FILES.length) + 3 * model) % dyes.length;
 }
 
-function dyed(original, slot) {
-  const material = original.clone();
-  material.onBeforeCompile = shader => {
-    shader.uniforms.fabricDye = { value: dyes[slot] };
-    shader.fragmentShader = 'uniform vec3 fabricDye;\n' + shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      `#include <map_fragment>
-      // The compact avatar's first roughness texel is the body. Face and
-      // hair use the other texels. Isolate the saturated red, magenta and
-      // blue textiles from warm hands, necks and arms on the body map.
-      if (vRoughnessMapUv.x < .33) {
-        vec3 c = diffuseColor.rgb;
-        float cool = smoothstep(.012, .042, c.b - c.g);
-        float red = smoothstep(.01, .08, c.r - 5. * c.g) * smoothstep(-.005, .002, c.b - c.g);
-        float light = dot(c, vec3(.30, .55, .15));
-        diffuseColor.rgb = mix(c, light * fabricDye, max(cool, red));
-      }`);
-  };
-  return material;
-}
-
 export function streetPrint(id) {
   return discoLook(id, RIDER_FILES[characterFor(id, RIDER_FILES.length)]);
 }
 
 export function createWardrobe() {
   const dressed = new WeakSet(), styles = new Map(), retro = discoWardrobe();
+  let first = true;
   return {
     dress(root, id) {
       if (dressed.has(root)) return;
@@ -77,9 +59,10 @@ export function createWardrobe() {
       if (!slot && !print) return;
       root.traverse(mesh => {
         if (!mesh.userData.crowdCompact || !mesh.material.roughnessMap) return;
+        if (first) { first = false; if (mesh.skeleton) soonDrawn(retro.sample(mesh)); }
         if (print) return retro.fit(mesh, print, file);
         const key = mesh.material.id * dyes.length + slot;
-        if (!styles.has(key)) styles.set(key, dyed(mesh.material, slot));
+        if (!styles.has(key)) styles.set(key, dyedBody(mesh.material, dyes[slot]));
         mesh.material = styles.get(key);
       });
     },

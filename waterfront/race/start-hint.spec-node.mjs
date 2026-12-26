@@ -14,7 +14,7 @@ test('the start key is T, not R (R stays the crash reset) and not H (the horn); 
   assert.equal(START.padButton, 8);
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.match(main, /if \(k === 'r'\) recover\(\);/, 'R is the reset');
-  assert.match(main, /if \(k === 't' && !walking\.player\) race\.start\(car, raceBlocked\(\)\);/, 'T starts a race');
+  assert.match(main, /if \(k === 't' && !walking\.player\) race\.start\(car, raceStartBlocked\(\)\);/, 'T starts a race');
   // No other key handler takes T, and no other game code reads gamepad button 8.
   assert.equal((main.match(/k === 't'/g) ?? []).length, 1);
   assert.doesNotMatch(main, /buttons\[8\]/);
@@ -25,9 +25,9 @@ test('the button names the key for the device: T, View on a gamepad, none on a t
   assert.equal(startKeyName('pad'), 'View');
   assert.equal(startKeyName('touch'), '');
   const at = (device, where = 'here') => startButton({ inCar: true, driving: true, phase: 'idle', where, device }).label;
-  assert.equal(at('keys'), 'Start race · T · $1,000');
-  assert.equal(at('pad'), 'Start race · View · $1,000');
-  assert.equal(at('touch'), 'Start race · $1,000');
+  assert.equal(at('keys'), 'Start race · T');
+  assert.equal(at('pad'), 'Start race · View');
+  assert.equal(at('touch'), 'Start race');
   assert.equal(at('touch', 'ferry'), 'Start race at the Ferry Building');
   assert.equal(startButton({ inCar: true, driving: true, phase: 'idle', blocked: 'busy', device: 'touch' }).label, 'Start race');
   // (always there while driving a car before a race; never on foot, in a streetcar or during a race)
@@ -37,8 +37,8 @@ test('the button names the key for the device: T, View on a gamepad, none on a t
 });
 
 test('the pop-up words name the device', () => {
-  assert.equal(startHintText('keys'), 'Press T to start a race · or honk at Dax');
-  assert.equal(startHintText('pad'), 'Press View to start a race · or honk at Dax');
+  assert.equal(startHintText('keys'), 'T starts a race');
+  assert.equal(startHintText('pad'), 'View starts a race');
   assert.match(startHintText('touch'), /^Tap Start race \(top right\)/);
 });
 

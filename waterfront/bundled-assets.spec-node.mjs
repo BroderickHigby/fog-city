@@ -6,11 +6,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { decodeStreetPack } from './load-time/street-pack.mjs';
+import { mergeTiles } from './load-time/start-area.mjs';
+import { decodeColliderPack } from '../src/sim/pack.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseSync } from 'vite';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -83,21 +86,71 @@ test('the public release ships every file its code asks for by URL', { timeout: 
     assert.match(scripts[0], /assets\/grid-[\w-]+\.js$/);
     assert.match(scripts[1], /assets\/game-[\w-]+\.js$/);
     assert.ok(fs.statSync(path.join(out, scripts[0])).size < 200000, 'keep the first control independent of the renderer');
-    const earlyPack = entry.match(/fetch\('\.\/(assets\/streets-[a-f0-9]{16}\.bin)'\)/);
-    assert.ok(earlyPack, 'start fetching the compressed pack while the game module loads');
+
+    // Follow the emitted modules, including re-exports. Counting preload tags
+    // alone would miss requests that only start once the browser parses a file.
+    function staticGraph(entry) {
+      const files = new Set([path.resolve(out, entry)]);
+      for (const file of files) {
+        const { staticImports, staticExports } = parseSync(file, fs.readFileSync(file, 'utf8')).module;
+        for (const { moduleRequest } of [...staticImports, ...staticExports.flatMap(e => e.entries)]) {
+          if (moduleRequest) files.add(path.resolve(path.dirname(file), moduleRequest.value));
+        }
+      }
+      return files;
+    }
+    const deferred = entry.match(/<template id="play-assets">([\s\S]*?)<\/template>/);
+    assert.ok(deferred?.[1].includes(scripts[1]), 'hold the game script until Play');
+    assert.doesNotMatch(entry.replace(deferred[0], ''), /rel="modulepreload"/);
+    const menu = staticGraph(scripts[0]);
+    assert.equal(menu.size, 1, 'the download menu must not pull in game dependencies');
+    const play = staticGraph(scripts[1]);
+    assert.ok(play.delete(path.resolve(out, scripts[0])), 'reuse the same menu and radio on Play');
+    assert.ok(play.size <= 6, 'expected at most six more scripts on Play, got ' + play.size);
+    for (const page of files.filter(file => file.endsWith('.html') && file !== path.join(out, 'index.html'))) {
+      const html = fs.readFileSync(page, 'utf8');
+      for (const file of play) {
+        if (path.basename(file).startsWith('modulepreload-polyfill-')) continue;
+        assert.ok(!html.includes(path.basename(file)), 'do not preload game code on ' + page);
+      }
+    }
+
+    const earlyPack = entry.match(/fetch\(pick\('\.\/(assets\/streets-start-[a-f0-9]{16}\.bin)'\)\)/);
+    assert.ok(earlyPack, 'start fetching the compressed start-area pack while the game module loads');
+    // (the rest packs are fetched by name from ./assets/ after the first frame)
+    const restName = entry.match(/'(streets-rest-[a-f0-9]{16}\.bin)'/);
+    assert.ok(restName, 'name the rest of the street pack');
+    const restPack = [restName[0], 'assets/' + restName[1]];
+    assert.ok(fs.existsSync(path.join(out, restPack[1])), 'ship the rest of the street pack');
+    const restTables = entry.match(/'(street-tables-rest-[a-f0-9]{16}\.bin)'/);
+    assert.ok(restTables && fs.existsSync(path.join(out, 'assets', restTables[1])), 'name and ship the rest of the street tables');
     assert.ok(!entry.includes('world.colliders.bin'), 'do not preload the raw copy as well');
-    const inflated = gunzipSync(fs.readFileSync(path.join(out, earlyPack[1])));
-    const source = fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'));
-    assert.equal(Buffer.compare(decodeStreetPack(inflated), source), 0, 'preserve every collision record');
+    const pack = file => decodeColliderPack(decodeStreetPack(gunzipSync(fs.readFileSync(path.join(out, file))))).tiles;
+    const source = decodeColliderPack(fs.readFileSync(path.join(out, 'city-assets/tiles/sf/world.colliders.bin'))).tiles;
+    assert.deepEqual(mergeTiles(pack(earlyPack[1]), pack(restPack[1])), source, 'preserve every collision record');
+    // Brotli browsers get a second copy of every pack with the same bytes inside.
+    const gzipPacks = files.filter(f => /\/assets\/(streets-(start|rest)|street-tables-(start|rest)|walk-[01])-[a-f0-9]{16}\.bin$/.test(f));
+    assert.equal(gzipPacks.length, 6);
+    for (const gz of gzipPacks) {
+      const br = brotliDecompressSync(fs.readFileSync(gz.replace(/\.bin$/, '.br.bin')));
+      assert.equal(Buffer.compare(br, gunzipSync(fs.readFileSync(gz))), 0, 'same bytes in ' + path.basename(gz));
+    }
     assert.ok(files.some(f => /cab-cross-open-web-[\w-]+\.glb$/.test(f)));
     assert.ok(!files.some(f => /cab-cross-open-[\w-]{8}\.glb$/.test(f)));
     const mac = fs.readFileSync(path.join(out, 'mac/index.html'), 'utf8');
     assert.match(mac, /macos-desktop\/Fog-City-macOS\.dmg/);
     assert.doesNotMatch(mac, /unzip|\.zip/i);
+    // The App Store listing names these two pages, and the apps open them offline (privacy/privacy.spec-node.mjs).
+    for (const page of ['privacy', 'support']) {
+      assert.match(fs.readFileSync(path.join(out, page, 'index.html'), 'utf8'), /mailto:broderick@daringly\.io/, page);
+    }
     const songs = new Set(files.filter(f => f.endsWith('.mp3')).map(f => path.basename(f).replace(/-[\w-]{8}\.mp3$/, '.mp3')));
     const radio = path.join(here, 'assets/radio');
     const suno = fs.readdirSync(path.join(radio, 'suno')).filter(f => f.endsWith('.mp3'));
-    assert.equal(suno.length, 14);
+    assert.equal(suno.length, 18);
+    for (const track of ['every-light-turned-green', 'take-the-long-way-down-geary', 'last-patch-of-sun', 'there-you-are']) {
+      assert.ok(suno.includes(track + '.mp3'), 'missing Bay FM original ' + track);
+    }
     assert.ok(songs.has('all-i-want-is-tonight.mp3'));
     const vocals = new Set([...suno, 'love-is-the-funk.mp3', 'foolish-game.mp3']);
     for (const song of vocals) assert.ok(songs.has(song), 'missing vocal track ' + song);

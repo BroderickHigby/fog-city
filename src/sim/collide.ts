@@ -97,6 +97,25 @@ function samplePoints(hl: number, hw: number): Array<[number, number]> {
 const SAMPLE_L = [1, -1, 1, -1, 0, 0, 1, -1, 1, 1, -1, -1] as const;
 const SAMPLE_F = [1, 1, -1, -1, 1, -1, 0, 0, 0.5, -0.5, 0.5, -0.5] as const;
 
+/** [min x, min z, max x, max z] of each footprint, worked out once. Footprints do not change after the world loads. */
+const footprintBounds = new WeakMap<ReadonlyArray<readonly [number, number]>, readonly [number, number, number, number]>();
+
+function boundsOf(poly: ReadonlyArray<readonly [number, number]>): readonly [number, number, number, number] {
+  let b = footprintBounds.get(poly);
+  if (!b) {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const [x, z] of poly) {
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (z < z0) z0 = z;
+      if (z > z1) z1 = z;
+    }
+    b = [x0, z0, x1, z1];
+    footprintBounds.set(poly, b);
+  }
+  return b;
+}
+
 /**
  * Deepest penetration of an oriented box into one polygon, as the push (dx, dz) that removes it,
  * or null when they do not overlap.
@@ -112,6 +131,10 @@ function boxPolygonPush(
   hw: number,
   poly: ReadonlyArray<readonly [number, number]>,
 ): [number, number] | null {
+  // Most footprints in the 50 m cells round a car are nowhere near it. The box lies within
+  // hl + hw of its centre, so past that margin (and a centimetre) nothing below can touch.
+  const bounds = boundsOf(poly), reach = hl + hw + 0.01;
+  if (cx + reach < bounds[0] || cx - reach > bounds[2] || cz + reach < bounds[1] || cz - reach > bounds[3]) return null;
   let bestD2 = 0;
   let px = 0;
   let pz = 0;

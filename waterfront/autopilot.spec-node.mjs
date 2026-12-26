@@ -11,7 +11,7 @@ import { makeIntersections, drivingRule } from './intersections.mjs';
 import { createTraffic, followingSpeed } from './traffic.mjs';
 import { stepCurb, wheelSupports, restingSuspension } from './suspension.mjs';
 import { propsFromStreetDetail, propsNear } from '../src/sim/props.ts';
-import { autopilotArrived, autopilotRefusal, routeError, takesWheel } from './autopilot.mjs';
+import { autopilotArrived, takesWheel } from './autopilot.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../public/tiles/sf/' + f, import.meta.url));
 const file = (n) => JSON.parse(read(n + '.json'));
@@ -58,18 +58,6 @@ test('a waypoint ahead on the same block is a way of its own street alone', () =
 test('no way is offered from off the streets, nor to a spot far from any', () => {
   assert.equal(dispatch.routeTo({ x: 3000, z: -3000, heading: 0, speed: 0 }, { x: -1500, z: -600 }).error, 'off-street');
   assert.equal(dispatch.routeTo(ferry, { x: 3000, z: -3000 }).error, 'no-street');
-  assert.equal(routeError('off-street'), 'Drive onto a street first');
-  assert.equal(routeError('no-street'), 'No drivable street there');
-  assert.equal(routeError('no-way'), 'No way there by road');
-});
-
-test('the autopilot is refused while walking, on a fare, in a race or a run, and from a streetcar', () => {
-  assert.equal(autopilotRefusal({}), null);
-  assert.equal(autopilotRefusal({ walking: true }), 'Get in a car first');
-  assert.equal(autopilotRefusal({ fare: true }), 'Finish the fare first');
-  assert.equal(autopilotRefusal({ raceLocked: true, walking: true }), 'Not during a race');
-  assert.equal(autopilotRefusal({ runActive: true }), 'Not during a challenge run');
-  assert.equal(autopilotRefusal({ aboardTram: true }), 'Not from a streetcar');
 });
 
 test('any steering, throttle or brake input takes the wheel back; resting controls do not', () => {

@@ -397,6 +397,13 @@ interface EngineBuffers {
 const rendered = new WeakMap<BaseAudioContext, Map<string, EngineBuffers>>();
 
 function buffers(ctx: BaseAudioContext, e: EngineProfile): EngineBuffers {
+  const steps = engineBufferSteps(ctx, e);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/** The loops of one engine, one loop a step (4 to 8 ms each), so that a menu can make them ahead of the drive:
+ * the synth then finds them ready. A run that was left half done is simply dropped. */
+export function* engineBufferSteps(ctx: BaseAudioContext, e: EngineProfile = INLINE_FOUR): Generator<void, EngineBuffers, void> {
   let per = rendered.get(ctx);
   if (!per) rendered.set(ctx, (per = new Map()));
   const have = per.get(e.id);
@@ -407,11 +414,10 @@ function buffers(ctx: BaseAudioContext, e: EngineProfile): EngineBuffers {
     b.copyToChannel(data, 0);
     return b;
   };
-  const made: EngineBuffers = {
-    on: e.bankRpms.map((rpm) => make(renderEngineLoop(rate, rpm, true, e))),
-    off: e.bankRpms.map((rpm) => make(renderEngineLoop(rate, rpm, false, e))),
-    pops: Array.from({ length: POP_VARIANTS }, (_, v) => make(renderPop(rate, v))),
-  };
+  const made: EngineBuffers = { on: [], off: [], pops: [] };
+  for (const rpm of e.bankRpms) { made.on.push(make(renderEngineLoop(rate, rpm, true, e))); yield; }
+  for (const rpm of e.bankRpms) { made.off.push(make(renderEngineLoop(rate, rpm, false, e))); yield; }
+  for (let v = 0; v < POP_VARIANTS; v++) made.pops.push(make(renderPop(rate, v)));
   per.set(e.id, made);
   return made;
 }

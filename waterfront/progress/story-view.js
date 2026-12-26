@@ -6,6 +6,7 @@ import { itemOf } from './catalog.mjs';
 
 // Side silhouettes (viewBox 0 0 200 80, nose to the right): body path, the two wheel centres.
 const SHAPES = {
+  'foschia-spider': { d: 'M14 56 L16 42 L30 38 L62 34 L78 27 L82 38 L112 38 L124 27 L142 38 L176 43 L190 51 L190 56 Z', w: [50, 160] },
   'riptide-spider': { d: 'M14 56 L18 46 L46 41 L74 30 L104 29 L124 38 L170 42 L188 48 L190 56 Z', w: [50, 160] },
   'longshore-roadster': { d: 'M12 56 L14 45 L50 40 L80 31 L108 31 L130 39 L172 43 L188 49 L189 56 Z', w: [48, 158] },
   'taxi-sedan': { d: 'M10 56 L12 42 L44 38 L64 22 L130 22 L150 37 L184 41 L190 56 Z', w: [46, 156] },

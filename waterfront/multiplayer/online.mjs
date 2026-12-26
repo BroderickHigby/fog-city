@@ -1,6 +1,7 @@
 // Who is online: one socket to the server's /mp/online (server/multiplayer/online.mjs). Every few seconds
 // this page says where the player is; the answer, everyone else's places, goes to online-store.mjs for the
-// maps. A hidden tab says nothing (and drops off the others' maps); a lost connection tries again, slower each time.
+// maps. A hidden tab says nothing (and drops off the others' maps); a lost connection tries again, slower each time,
+// but not after the server closed a banned account or an old game version.
 import { ONLINE, MP } from './protocol.mjs';
 import { clearOnline, setOnline } from './online-store.mjs';
 
@@ -33,7 +34,8 @@ export function startOnline({ base, session, where, WebSocketImpl = globalThis.W
       try { m = JSON.parse(event.data); } catch { return; }
       if (m?.t === 'online') setOnline(m, now());
     });
-    ws.addEventListener('close', () => { open = false; clearTimer(timer); timer = null; clearOnline(); again(); });
+    // (4005: the account was closed for abuse; 4004: this game is too old. Coming back is pointless, as in link.mjs)
+    ws.addEventListener('close', (event) => { open = false; clearTimer(timer); timer = null; clearOnline(); if (event?.code === 4004 || event?.code === 4005) stopped = true; else again(); });
     ws.addEventListener('error', () => { /* close follows */ });
   }
   function again() {

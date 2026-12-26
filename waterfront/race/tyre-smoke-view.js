@@ -56,13 +56,14 @@ export function shapesTexture() {
   let seed = 23;
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   // (value noise on a lattice, three octaves: the eroded edge of a billow)
-  const lattice = Array.from({ length: 4 }, () => Array.from({ length: 33 * 33 }, rnd));
+  const lattice = Array.from({ length: 4 }, () => Float64Array.from({ length: 33 * 33 }, rnd));
   const noise = (k, x, y, f) => {
     const L = lattice[k], X = x * f, Y = y * f, i = Math.floor(X), j = Math.floor(Y), u = X - i, v = Y - j;
-    const at = (a, b) => L[((b & 31) * 33) + (a & 31)];
-    const s = (t) => t * t * (3 - 2 * t);
-    return at(i, j) * (1 - s(u)) * (1 - s(v)) + at(i + 1, j) * s(u) * (1 - s(v)) + at(i, j + 1) * (1 - s(u)) * s(v) + at(i + 1, j + 1) * s(u) * s(v);
+    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v), i0 = i & 31, i1 = (i + 1) & 31, j0 = (j & 31) * 33, j1 = ((j + 1) & 31) * 33;
+    return L[j0 + i0] * (1 - su) * (1 - sv) + L[j0 + i1] * su * (1 - sv) + L[j1 + i0] * (1 - su) * sv + L[j1 + i1] * su * sv;
   };
+  // (painted before the first picture: 65,536 points, each under 9 to 14 lobes)
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   for (let k = 0; k < 4; k++) {
     // (a low, wide billow: overlapping lobes along a base a third of the way up, smaller ones above)
     const lobes = [];
@@ -75,11 +76,10 @@ export function shapesTexture() {
     const tall = k >= 2;
     for (let i = 0; i < (tall ? 6 : 3); i++) lobes.push([.25 + rnd() * .5, .52 + rnd() * (tall ? .3 : .16), .09 + rnd() * .08, .35 + rnd() * .35]);
     const ox = (k % 2) * N, oy = Math.floor(k / 2) * N;
-    const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
       const x = (px + .5) / N, y = 1 - (py + .5) / N; // y up
       let d = 0;
-      for (const [lx, ly, r, a] of lobes) { const q = ((x - lx) ** 2 + ((y - ly) * 1.2) ** 2) / (r * r); d += a * Math.exp(-q * 1.3); }
+      for (let l = 0; l < lobes.length; l++) { const lobe = lobes[l], dx = x - lobe[0], dy = (y - lobe[1]) * 1.2, q = (dx * dx + dy * dy) / (lobe[2] * lobe[2]); d += lobe[3] * Math.exp(-q * 1.3); }
       // (soft saturation: no flat white inside, the densest middle about 0.85)
       const core = 1 - Math.exp(-1.3 * d);
       const e = .5 * noise(k, x, y, 5) + .3 * noise(k, x + .3, y, 11) + .2 * noise(k, x, y + .7, 23);

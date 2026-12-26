@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoom } from '../room.mjs';
 import { MP, RACE, encode } from '../../../waterfront/multiplayer/protocol.mjs';
+import { createLink } from '../../../waterfront/multiplayer/link.mjs';
+import { seatConnection } from '../seat.mjs';
 
 function setup(code = 'TEST2') {
   let t = 1_000_000;
@@ -79,6 +81,45 @@ test('a driver who goes quiet is dropped, and one who floods is closed', () => {
   for (let i = 0; i < MP.burst + 5; i++) say(a, { t: 'ping', c: i });
   assert.equal(a.c.closed.code, 4008);
   assert.equal(room.count, 0);
+});
+
+test('a line that is dead for 20 seconds: what piled up on it does not throw the driver out', async () => {
+  // (the game's own end of the connection and the room, with a line between them that can hold everything back)
+  let t = 1_000_000, dead = false, page = null, ping = null;
+  const room = createRoom({ code: 'TEST2', now: () => t }), held = [], heard = [], closed = [];
+  const carry = (f) => { if (dead) held.push(f); else f(); };
+  const ben = room.join({ send: (text) => heard.push(JSON.parse(text)), close() {} }, { name: 'Ben', account: 'b', car: 'taxi' });
+  const conn = { send: (text) => carry(() => page.onmessage({ data: text })), close: (code) => closed.push(code) };
+  const seat = seatConnection({ room, conn, verify: async () => ({ name: 'Ana', account: 'a' }), setTimer() {}, clearTimer() {} });
+  class Socket {
+    constructor() { page = this; }
+    send(text) { carry(() => seat.message(text)); }
+  }
+  const link = createLink({ url: 'ws://x/mp/room/TEST2', hello: () => ({}), WebSocketImpl: Socket, now: () => t, setTimer() {}, clearTimer() {}, clearRepeat() {}, setRepeat: (f) => { ping = f; }, on: {} });
+  page.onopen();
+  await new Promise((r) => setImmediate(r));
+  /** Ana drives for so many seconds, and sends her place as often as the game does; how many of them went out. */
+  const drive = (seconds) => {
+    let sent = 0;
+    for (let n = 1; n <= seconds * MP.poseHz; n++) {
+      t += 1000 / MP.poseHz;
+      if (link.send({ t: 'p', c: Math.round(t), s: [Math.round(t / 100) - 10_000, 0, 0, 0, 10, 0, 0, 0, 0], f: 0 })) sent++;
+      if (n % (MP.poseHz * MP.pingMs / 1000) === 0) { ping(); room.message(ben, encode({ t: 'ping', c: 0 })); }
+      room.tick();
+    }
+    return sent;
+  };
+  assert.equal(drive(20), 20 * MP.poseHz, 'on a line that works every place goes out');
+  dead = true;
+  drive(20);
+  dead = false;
+  for (const f of held.splice(0)) f();
+  assert.deepEqual(closed, []);
+  assert.equal(room.count, 2);
+  assert.equal(link.status, 'open');
+  heard.length = 0;
+  assert.equal(drive(1), MP.poseHz);
+  assert.equal(heard.filter((m) => m.t === 'p').at(-1).s[0], Math.round(t / 100) - 10_000, 'Ben sees where she is now');
 });
 
 test('a page that reconnects takes its old place', () => {
@@ -190,4 +231,91 @@ test('the lobby holds everyone up to its size, and a race in it takes the first 
   const view = drivers[0].last('race');
   assert.equal(view.phase, 'grid', 'eight in: the race goes to the grid');
   assert.equal(view.entrants.length, RACE.most);
+});
+
+test('a preset line reaches everyone else; free text, unknown ids and a flood do not', () => {
+  const { join, say, advance } = setup();
+  const a = join('Ana'), b = join('Ben');
+  const lines = () => b.c.got.filter((m) => m.t === 'say');
+  say(a, { t: 'say', k: 'follow' });
+  assert.deepEqual(lines(), [{ t: 'say', i: 0, k: 'follow' }]);
+  assert.equal(a.last('say'), undefined);
+  say(a, { t: 'say', k: 'hi' });
+  assert.equal(lines().length, 1, 'too soon');
+  advance(2000);
+  for (const k of ['you are bad', 'toString', '__proto__', 7, null, { k: 'hi' }]) say(a, { t: 'say', k });
+  assert.equal(lines().length, 1);
+  say(a, { t: 'say', k: 'hi' });
+  assert.equal(lines().length, 2);
+  assert.equal(a.c.closed, null);
+});
+
+test('two drivers press "Race again" at once: one race, both in it', () => {
+  const { join, say } = setup();
+  const a = join('Ana'), b = join('Ben');
+  join('Cy');
+  say(a, { t: 'race', a: 'propose', course: 'hills' });
+  say(b, { t: 'race', a: 'propose', course: 'hills' });
+  assert.deepEqual([a.last('race').phase, a.last('race').by, a.last('race').in], ['gather', 0, [0, 1]]);
+  assert.equal(b.last('err'), undefined);
+  // (another course while one is being gathered is still refused)
+  say(b, { t: 'race', a: 'propose', course: 'wharf' });
+  assert.equal(b.last('err').code, 'busy');
+});
+
+test('reports: the room passes a report on, tells the reporter, and shows a reset name to everyone', async () => {
+  let t = 1_000_000;
+  const reports = [];
+  let answer = { ok: true, renamed: null };
+  const room = createRoom({ code: 'OPEN3', now: () => t, onReport: (r) => { reports.push(r); return Promise.resolve(answer); } });
+  const conn = () => { const c = { got: [], send(text) { c.got.push(JSON.parse(text)); }, close() {} }; return c; };
+  const ca = conn(), cb = conn(), cc = conn(), cd = conn();
+  const a = room.join(ca, { name: 'Ana', account: 'acct-a', pid: 'pid-a', car: 'taxi' });
+  const b = room.join(cb, { name: 'Rude-Name', account: 'acct-b', pid: 'pid-b', car: 'taxi' });
+  const visitor = room.join(cc, { name: 'Visitor', account: null, car: 'taxi' });
+  const cy = room.join(cd, { name: 'Cy', account: 'acct-c', pid: 'pid-c', car: 'taxi' });
+  // (the public id goes with each driver; a driver without an account has none)
+  assert.deepEqual(cc.got.find((m) => m.t === 'welcome').players.map((p) => p.pid ?? null), ['pid-a', 'pid-b', null]);
+  assert.equal(ca.got.filter((m) => m.t === 'join').at(-1).p.pid, 'pid-c');
+  room.message(a, encode({ t: 'report', i: b.slot, why: 'name' }));
+  assert.deepEqual(ca.got.at(-1), { t: 'reported', i: b.slot });
+  assert.deepEqual(reports, [{ by: 'acct-a', target: 'acct-b', name: 'Rude-Name', why: 'name', where: 'room', code: 'OPEN3' }]);
+  // (the same driver again, or oneself: nothing more is passed on)
+  room.message(a, encode({ t: 'report', i: b.slot, why: 'name' }));
+  room.message(a, encode({ t: 'report', i: a.slot, why: 'name' }));
+  assert.equal(reports.length, 1);
+  // (a visitor without an account is told reports need one)
+  room.message(visitor, encode({ t: 'report', i: b.slot, why: 'name' }));
+  assert.equal(cc.got.at(-1).code, 'report');
+  // (the directory resets the name: the room shows the new one to everyone, the driver too)
+  answer = { ok: true, renamed: 'FogRunner-0042' };
+  room.message(cy, encode({ t: 'report', i: b.slot, why: 'name' }));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(reports.length, 2);
+  for (const c of [ca, cb, cc, cd]) assert.deepEqual(c.got.filter((m) => m.t === 'name').at(-1), { t: 'name', i: b.slot, name: 'FogRunner-0042' });
+  assert.equal(room.info().players.find((p) => p.slot === b.slot).name, 'FogRunner-0042');
+});
+
+test('no message any driver gets during a race carries an account id: the others only ever get the public id', () => {
+  const { join, say, advance } = setup();
+  const a = join('Ana', { pid: 'pid-ana' }), b = join('Ben', { pid: 'pid-ben' }), c = join('Cy');
+  say(a, { t: 'race', a: 'propose', course: 'wharf' });
+  for (const p of [b, c]) say(p, { t: 'race', a: 'in' });
+  for (const p of [a, b, c]) say(p, { t: 'race', a: 'ready' });
+  assert.equal(a.last('race').phase, 'countdown');
+  advance(RACE.countdownMs);
+  advance(61_000);
+  say(b, { t: 'race', a: 'finish', ms: 61_000 });
+  assert.equal(a.last('race').done.length, 1);
+  // (a row names its driver by the public id, so the time stays theirs when the slot goes to the next driver in)
+  assert.equal(a.last('race').done[0].pid, 'pid-ben');
+  // (a driver who comes in while the race runs is welcomed with the race as it stands)
+  const late = join('Di');
+  assert.equal(late.last('welcome').race.done.length, 1);
+  advance(2_000);
+  say(a, { t: 'race', a: 'finish', ms: 63_000 });
+  say(c, { t: 'race', a: 'quit' });
+  assert.equal(a.last('race').phase, 'result');
+  assert.deepEqual(a.last('race').rows.map((r) => r.pid ?? null), ['pid-ben', 'pid-ana', null], 'the result rows too; Cy has no account');
+  for (const who of [a, b, c, late]) assert.equal(JSON.stringify(who.c.got).includes('acct-'), false, JSON.stringify(who.c.got.filter((m) => m.t === 'race').at(-2)));
 });

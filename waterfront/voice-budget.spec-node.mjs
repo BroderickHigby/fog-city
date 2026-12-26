@@ -36,14 +36,14 @@ function hostFixture(t, budget, { musicOn = () => true, paused = false } = {}) {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) }));
   const player = { currentTime: 12, duration: 600, paused };
   const guide = createCityGuide({ places, general });
-  const host = createRadioHost(context, {}, { gain: { setTargetAtTime() {} } }, player, guide, () => !budget.onFoot,
+  const host = createRadioHost(context, {}, { gain: { setTargetAtTime() {} } }, () => player, guide, () => !budget.onFoot,
     { clipUrl: (who, id) => who + '/' + id, budget, musicOn });
   return { context, host, sources, gainCalls };
 }
 const flush = () => new Promise((r) => setImmediate(r));
 const driving = { x: 0, z: 0, driving: true, weather: 'clear' };
 
-test('Bay FM host waits 90 seconds between lines; place facts may follow each other, station chatter may not', async (t) => {
+test('Bay FM host leaves a long quiet between lines; place facts may follow each other, station chatter may not', async (t) => {
   let clock = 0;
   const budget = createVoiceBudget({ clock: () => clock });
   const f = hostFixture(t, budget);
@@ -51,11 +51,11 @@ test('Bay FM host waits 90 seconds between lines; place facts may follow each ot
   await at(2);
   assert.equal(f.host.status().spokenCount, 1);
   assert.equal(f.host.status().lastBreak, 'plane');
-  await at(60); assert.equal(f.host.status().spokenCount, 1, 'second place fact blocked inside 90 s');
-  await at(93); assert.equal(f.host.status().spokenCount, 2);
+  await at(60); assert.equal(f.host.status().spokenCount, 1, 'second place fact blocked inside the quiet');
+  await at(125); assert.equal(f.host.status().spokenCount, 2);
   assert.equal(f.host.status().lastBreak, 'boat', 'a second place fact after the gap');
-  await at(250); assert.equal(f.host.status().lastBreak, 'ident');
-  await at(410); assert.equal(f.host.status().spokenCount, 3, 'two station lines never play in a row');
+  await at(370); assert.equal(f.host.status().lastBreak, 'ident');
+  await at(620); assert.equal(f.host.status().spokenCount, 3, 'two station lines never play in a row');
   assert.equal(budget.info().lastGroup, 'station');
 });
 

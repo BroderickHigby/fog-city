@@ -42,9 +42,11 @@ export function failureReport(kind, error, { stage = null, env = {} } = {}) {
   };
 }
 
-export const START_FAILED = 'The starting block could not load. Reload to try again.';
-export const NO_WEBGL = 'Fog City needs 3D graphics (WebGL 2), and this browser has them turned off. Turn on graphics ' +
-  'acceleration (Chrome: Settings, System, "Use graphics acceleration when available"; then relaunch), or try another browser.';
+// What the player reads, in plain words. (The first sentence of START_FAILED also stands in index.html, for a page whose own
+// scripts do not come.)
+export const START_FAILED = 'The game could not load. Check your internet connection, then try again.';
+export const NO_WEBGL = 'The game can\'t load, because this browser has its 3D graphics turned off. Turn them on in its settings, ' +
+  'or open fogcity.fun in another browser.';
 
 /** What the failure dialog says when the start fails: no WebGL is the one a player can fix themselves. */
 export function startFailureMessage(error) {

@@ -16,11 +16,15 @@
 // two texture reads more per ground pixel; nothing per frame on the CPU.
 import * as THREE from 'three';
 import { POINT_LOBOS_GLSL } from './point-lobos.mjs';
-import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
+import { DUNES_GLSL } from './dunes.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
+import { SCRUB_MEAN, coverTextures } from './cover-scans.js';
 import { createPavementMask } from '../../src/render/pavement.ts';
 import { roadHalfWidth, sidewalkWidth } from '../../src/render/roads.ts';
 import { cellKey } from '../../src/sim/world.ts';
 import { plazaAreas } from '../embarcadero/terminal-plaza.mjs';
+import { YARD } from '../marina-landmarks/fort-mason-yard.mjs';
+import { PAVED_YARDS } from '../real-halls/yards.mjs';
 import { SUTRO_GROUND_GLSL, sutroGroundUniforms } from '../golden-gate-set/ground.js'; // Sutro Tower's hill, Mount Sutro, Twin Peaks
 
 /** Vertices this close to sea level are beach or shore: left alone. */
@@ -32,7 +36,6 @@ const TINT = 0.92;
 /** Building-index cell size of src/sim/world.ts (world.cells). */
 const CELL_M = 50;
 /** Linear mean of art/land-scrub.webp (measured with magick, 1 x 1 resize in linear RGB). */
-const SCRUB_MEAN = [0.1725, 0.1243, 0.0266];
 
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
 const _c = new THREE.Color();
@@ -65,6 +68,7 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     if (r) roadMask.addPolygon([[node.x - r, node.z - r], [node.x + r, node.z - r], [node.x + r, node.z + r], [node.x - r, node.z + r]]);
   }
   for (const area of plazaAreas) if (area.kind !== 'turf' && area.kind !== 'planting') roadMask.addPolygon(area.ring);
+  for (const ring of [YARD, ...PAVED_YARDS]) roadMask.addPolygon(ring);
 
   /** Building footprints round a box, from the world's 50 m building index. */
   function footprintMask(x0, z0, x1, z1) {
@@ -85,7 +89,8 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
   }
 
   /** Near-tile ground: cover green everywhere a triangle does not touch pavement. Returns vertices changed. */
-  function tintNear(geo, matrixWorld) {
+  const tintNear = (geo, matrixWorld) => runSteps(tintNearSteps(geo, matrixWorld));
+  function* tintNearSteps(geo, matrixWorld) {
     const pos = geo.getAttribute('position'), col = geo.getAttribute('color');
     if (!pos || !col) return 0;
     geo.computeBoundingBox();
@@ -93,25 +98,37 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     const feet = footprintMask(box.min.x - 2, box.min.z - 2, box.max.x + 2, box.max.z + 2);
     const paved = new Uint8Array(pos.count);
     const index = geo.index, count = index?.count ?? pos.count;
+    // (each vertex is looked up once: one on pavement settles all the triangles around it)
+    const looked = new Uint8Array(pos.count);
+    const onPavement = (i, p) => (looked[i] ||= roadMask.contains(p[0], p[1]) ? 2 : 1) === 2;
+    // (a vertex that keeps its color anyway needs no answer, and a triangle whose three are settled needs no test:
+    // a level street has many small ones side by side)
+    for (let i = 0; i < pos.count; i++) {
+      if (i % 4000 === 3999) yield;
+      _c.fromBufferAttribute(col, i);
+      if (chroma(_c.r, _c.g, _c.b) > 0.3) paved[i] = 1; // already a park green or a painted surface
+    }
     for (let i = 0; i + 2 < count; i += 3) {
+      if (i % 1500 === 1497) yield;
       const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, d = index ? index.getX(i + 2) : i + 2;
+      if (paved[a] && paved[b] && paved[d]) continue;
       _a.fromBufferAttribute(pos, a).applyMatrix4(matrixWorld);
       _b.fromBufferAttribute(pos, b).applyMatrix4(matrixWorld);
       _d.fromBufferAttribute(pos, d).applyMatrix4(matrixWorld);
       const A = [_a.x, _a.z], B = [_b.x, _b.z], D = [_d.x, _d.z];
-      if (roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
+      if (onPavement(a, A) || onPavement(b, B) || onPavement(d, D) || roadMask.intersectsTriangle(A, B, D)) paved[a] = paved[b] = paved[d] = 1;
     }
     let n = 0;
     for (let i = 0; i < pos.count; i++) {
+      if (i % 1000 === 999) yield;
       if (paved[i]) continue;
       _v.fromBufferAttribute(pos, i).applyMatrix4(matrixWorld);
       if (_v.y < SHORE_Y) continue;
       // Footprints by point (dilated 2.5 m): yards and gaps between buildings grow green, while
       // the ground under a building, which its walls hide, keeps its colour.
-      if (feet && [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].some(([dx, dz]) => feet.contains(_v.x + dx, _v.z + dz))) continue;
-      _c.fromBufferAttribute(col, i);
-      if (chroma(_c.r, _c.g, _c.b) > 0.3) continue; // already a park green or a painted surface
-      _c.lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
+      const { x, z } = _v;
+      if (feet && (feet.contains(x, z) || feet.contains(x + 2.5, z) || feet.contains(x - 2.5, z) || feet.contains(x, z + 2.5) || feet.contains(x, z - 2.5))) continue;
+      _c.fromBufferAttribute(col, i).lerp(hash(_v.x, _v.z) < 0.5 ? COVER_A : COVER_B, TINT);
       col.setXYZ(i, _c.r, _c.g, _c.b);
       n++;
     }
@@ -174,25 +191,10 @@ export function createGroundCover({ roads = null, cells = null } = {}) {
     return n;
   }
 
-  return { tintNear, tintFar, roadMask };
+  return { tintNear, tintNearSteps, tintFar, roadMask };
 }
 
 // ------------------------------------------------------------------ shaders
-
-const loader = new THREE.TextureLoader();
-let scans = null;
-function coverTextures() {
-  if (scans) return scans;
-  // Uniform-only textures have no standard material slot for the upload gate
-  // to discover. Queue them with the other surface scans as soon as decoded.
-  const queue = texture => waitForSurfaceMaps([texture]);
-  const scrub = loader.load(new URL('../art/land-scrub.webp', import.meta.url).href, queue);
-  const blades = loader.load(new URL('../landscape/turf-detail.webp', import.meta.url).href, queue);
-  scrub.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [scrub, blades]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
-  scans = { scrub, blades };
-  return scans;
-}
 
 const COVER_PARS = /* glsl */ `
 uniform sampler2D fcCoverScrub;
@@ -203,12 +205,33 @@ float fcCoverNoise( vec2 p ) {
   return mix( mix( fcCoverHash( i ), fcCoverHash( i + vec2( 1.0, 0.0 ) ), f.x ),
               mix( fcCoverHash( i + vec2( 0.0, 1.0 ) ), fcCoverHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+${DUNES_GLSL}
 // Grass and scrub over green ground, and the slope, aspect and hillshade term over all ground.
 // p: world x/z in metres; wn: smooth world normal; far: 1 on the far lattice (coarser detail).
 vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
   float hi = max( albedo.r, max( albedo.g, albedo.b ) ), lo = min( albedo.r, min( albedo.g, albedo.b ) );
   float chroma = ( hi - lo ) / max( hi, 0.001 );
   float cover = smoothstep( 0.22, 0.42, chroma ) * smoothstep( 0.0, 0.02, albedo.g - max( albedo.r, albedo.b ) );
+  // Ocean Beach: ice plant on the dunes, and on the strip between the two roads, which the tiles store as paving.
+  vec2 dune = fcDuneMask( p );
+  if ( dune.y > 0.0 ) albedo = mix( albedo, fcDunes( p, 0.0, max( length( dFdx( p ) ), length( dFdy( p ) ) ) ), dune.y );
+  if ( far < 0.5 && dune.y < 0.5 ) {
+    // The green comes from vertices 10 m apart, so between grass and bare ground it was a smear. Grass
+    // ends at a line: the middle of that ramp, frayed by noise at the scale of a clump. The line is as
+    // soft as a pixel is large, so it does not shimmer far away.
+    float mixed = cover * ( 1.0 - cover ) * 4.0;
+    float footM = max( length( dFdx( p ) ), length( dFdy( p ) ) );
+    float fray = ( fcCoverNoise( p * 0.23 ) - 0.5 ) * 0.42 + ( fcCoverNoise( p * 1.9 ) - 0.5 ) * 0.3 * ( 1.0 - smoothstep( 0.2, 0.8, footM ) );
+    float soft = clamp( footM * 0.25, 0.05, 0.4 );
+    float edge = smoothstep( 0.5 - soft, 0.5 + soft, cover + fray );
+    float light = dot( albedo, vec3( 0.21, 0.72, 0.07 ) );
+    // Bare ground by the Crissy Field shore is sandy soil, not city paving.
+    float shore = smoothstep( -6800.0, -6700.0, p.x ) * ( 1.0 - smoothstep( -4860.0, -4800.0, p.x ) ) * ( 1.0 - smoothstep( -800.0, -760.0, p.y ) );
+    vec3 bare = mix( light * vec3( 1.08, 1.0, 0.86 ), vec3( 0.34, 0.275, 0.185 ) * ( 0.72 + 0.4 * fcCoverNoise( p * 0.31 ) + 0.16 * fcCoverNoise( p * 2.3 ) ), shore );
+    albedo = mix( albedo, mix( bare, vec3( 0.117, 0.193, 0.045 ), edge ), mixed );
+    albedo = mix( albedo, bare, shore * ( 1.0 - edge ) );
+    cover = mix( cover, edge, min( 1.0, mixed * 3.0 ) );
+  }
   float slope = 1.0 - clamp( wn.y, 0.0, 1.0 );           // 0 flat, 0.29 at 45 degrees
   float south = clamp( wn.z / max( length( wn.xz ), 0.05 ), -1.0, 1.0 ) * smoothstep( 0.01, 0.08, slope );
   if ( cover > 0.001 ) {
@@ -225,12 +248,12 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
     // Preserve the scrub's light and shade without transferring its pale stones to grass.
     vec3 field = dot( scan, vec3( 0.21, 0.72, 0.07 ) ) * vec3( 0.38, 1.06, 0.21 );
     // Dry patches on sunny, steep and exposed ground; darker scrub on north-facing slopes.
-    float patches = fcCoverNoise( p * 0.021 ) * 0.65 + fcCoverNoise( p * 0.083 ) * 0.35;
-    float dry = clamp( ( patches - 0.5 ) * 0.9 + 0.32 * max( south, 0.0 ) + 1.6 * slope - 0.05, 0.0, 0.55 );
+    float patches = fcCoverNoise( p * 0.0087 + 3.1 ) * 0.4 + fcCoverNoise( p * 0.027 ) * 0.35 + fcCoverNoise( p * 0.11 ) * 0.25;
+    float dry = clamp( ( patches - 0.42 ) * 2.2 + 0.32 * max( south, 0.0 ) + 1.2 * slope, 0.06, 0.8 );
     float brush = clamp( ( 0.3 * max( -south, 0.0 ) + 1.2 * slope ) * smoothstep( 0.45, 0.7, fcCoverNoise( p * 0.047 + 7.3 ) ), 0.0, 0.6 );
     vec3 lush = albedo * mix( vec3( 1.0 ), mix( vec3( dot( rel, vec3( 0.3, 0.6, 0.1 ) ) ), rel, 0.5 ), 0.6 * ( 1.0 - far * 0.4 ) );
-    vec3 grass = mix( lush * vec3( 0.69, 0.93, 0.92 ), field, 0.4 );
-    grass = mix( grass, vec3( 0.26, 0.21, 0.09 ) * ( 0.75 + 0.5 * sA.r / ${SCRUB_MEAN[0].toFixed(4)} ), dry * 0.55 );
+    vec3 grass = mix( lush * vec3( 0.8, 0.86, 0.92 ), field, 0.3 );
+    grass = mix( grass, vec3( 0.2, 0.165, 0.075 ) * ( 0.75 + 0.5 * sA.r / ${SCRUB_MEAN[0].toFixed(4)} ), dry * 0.8 );
     grass = mix( grass, vec3( 0.035, 0.06, 0.025 ), brush );
     // The packed scan is linear. RG are normals and B is luminance (mean 0.503).
     float pixelM = max( length( dFdx( p ) ), length( dFdy( p ) ) );
@@ -245,6 +268,7 @@ vec3 fcGroundCover( vec3 albedo, vec2 p, vec3 wn, float far, float bluff ) {
       grass = mix( grass, rock, stone * bluff );
     }
     albedo = mix( albedo, grass, cover );
+    if ( dune.x > 0.0 ) albedo = mix( albedo, fcDunes( p, 1.0, pixelM ), cover * dune.x );
   }
   // Far ground that stays paved: break the flat lattice colour with the scan's large-scale tone.
   if ( far > 0.5 ) {
@@ -283,7 +307,7 @@ export function installNearCover(material) {
   }
 #include <roughnessmap_fragment>`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v1|point-lobos:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:ground-cover:v4|point-lobos:v1`;
   material.needsUpdate = true;
 }
 
@@ -308,6 +332,6 @@ export function installFarCover(material) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( fcFarLand > 0.5 ) normal = normalize( mat3( viewMatrix ) * normalize( vFcFarN ) );`);
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v1`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:far-cover:v3`;
   material.needsUpdate = true;
 }

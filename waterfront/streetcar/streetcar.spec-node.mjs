@@ -22,6 +22,7 @@ import {buildAlignment,pathAt,frameLocal} from './alignment.mjs';
 import {initialState,stepStreetcars,carPose,vehicleBox,nearbyBodies,CAB_KEY} from './service.mjs';
 import {boxesOverlap,clearAhead,impactBody,footprintCircles,FOOTPRINT} from './physics.mjs';
 import {buildTrackGeometry,TRACK_RGB} from './track-view.js';
+import {BLOCK,paveTrackway} from './cobbles.mjs';
 import {islandContact} from './index.js';
 
 const read=f=>fs.readFileSync(new URL('../../public/tiles/sf/'+f,import.meta.url));
@@ -311,4 +312,24 @@ test('never overlaps the cab guide lane or a traffic path',()=>{
     }
   }
   assert.ok(checked>100,'traffic paths near the block were checked');
+});
+
+test('paving stones lie on the trackway slab only, and follow the rails without a jump',()=>{
+  const b=buildTrackGeometry(al,ground),slab=TRACK_RGB.slab;
+  let paved=0;
+  for(let v=0;v<b.lane.length/2;v++){
+    const isSlab=[0,1,2].every(k=>Math.abs(b.c[v*3+k]-slab[k])<1e-6);
+    assert.equal(b.lane[v*2]<-1,isSlab,`vertex ${v}`);
+    if(!isSlab)continue;
+    paved++;
+    const l=frameLocal(al.ref,b.p[v*3],b.p[v*3+2]);
+    assert.ok(Math.abs(l.d-b.lane[v*2])<.05&&Math.abs(l.a-b.lane[v*2+1])<.3,`vertex ${v}: ${l.a.toFixed(2)} ${l.d.toFixed(2)} is not ${b.lane[v*2+1].toFixed(2)} ${b.lane[v*2].toFixed(2)}`);
+  }
+  assert.ok(paved>1000);
+  assert.equal(b.geometry().getAttribute('uv').count,b.lane.length/2);
+  assert.ok(BLOCK.along<BLOCK.across&&BLOCK.across<.3,'small stones, laid across the track');
+  const shader={vertexShader:'#include <common>\n#include <begin_vertex>',fragmentShader:'#include <common>\n#include <color_fragment>'};
+  paveTrackway({}).onBeforeCompile(shader);
+  assert.match(shader.fragmentShader,/laneHash\( cell \)/);
+  assert.doesNotMatch(shader.fragmentShader,/texture2D|sampler/);
 });

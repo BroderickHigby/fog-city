@@ -107,6 +107,18 @@ export class CrowdHumans {
     return this.requestKind(this.characterIndex(id));
   }
 
+  /**
+   * Make this person's body ahead of its first frame, hidden, and keep it while the caller asks each frame.
+   * True when it was made now (a few ms: one a frame is enough), so the caller can dress it.
+   */
+  prepare(id: number): boolean {
+    if (this.disposed) return false;
+    const index = this.characterIndex(id), bodies = this.kinds[index];
+    if (!bodies) { void this.requestKind(index); return false; }
+    this.seen.set(id, this.time);
+    return bodies.prepare(String(id));
+  }
+
   /** Apply actual road/ground support to current characters and ones still loading. */
   setSupportHeight(height: HumanSupportHeight): void {
     this.supportHeight = height;

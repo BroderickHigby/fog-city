@@ -19,6 +19,13 @@ test('on a phone the turn line goes under the position line; on a desktop the po
   assert.equal(turnLineTop({ status: 104, width: 1280 }), TURN_LINE.top);
   assert.equal(turnLineTop({ status: 104, caption: 170, width: 390 }), 178);
 });
+test('the turn line leaves the time against the ghost free, which hangs under the position line', () => {
+  // (a computer 1280 px wide: the position line ends at 53 px, the ghost's pill at 75)
+  assert.equal(turnLineTop({ status: 53, ghost: 75, width: 1280 }), 83);
+  assert.equal(turnLineTop({ status: 53, ghost: 75, caption: 120, width: 1280 }), 128);
+  assert.equal(turnLineTop({ status: 104, ghost: 126, width: 390 }), 134);
+  assert.equal(turnLineTop({ status: 53, ghost: 0, width: 1280 }), TURN_LINE.top);
+});
 
 test('the bottle reflects at full strength by day and dims at night, never under the floor', () => {
   assert.equal(bottleEnvIntensity(BOTTLE_LIGHT.day), BOTTLE_LIGHT.env);

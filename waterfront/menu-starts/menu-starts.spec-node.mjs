@@ -1,20 +1,19 @@
-// The start is picked as the page opens, and the loading picture is that street (pick.mjs).
+// The start is picked as the page opens, and one poster stands in front of all of them (pick.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { cityStarts } from '../city-dispatch.mjs';
-import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, STILL_STARTS, WATERFRONT_STARTS, pickStart, startLook, startName, startStill } from './pick.mjs';
+import { DEFAULT_START, OPENING_START, NEIGHBORHOOD_STARTS, OWN_START, WATERFRONT_STARTS, pickStart, posterSize, startName } from './pick.mjs';
 
 const q = (s) => new URLSearchParams(s);
 
 test('a page with no chosen start begins on the first race\'s grid, and at Marina Green when the opening race is off', () => {
   assert.equal(DEFAULT_START, 'marina');
-  for (let i = 0; i < 5; i++) assert.deepEqual(pickStart(q('')), { id: OPENING_START, chosen: false, opening: true });
-  assert.deepEqual(pickStart(q('weather=night')), { id: OPENING_START, chosen: false, opening: true });
+  for (let i = 0; i < 5; i++) assert.deepEqual(pickStart(q('')), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' });
+  assert.deepEqual(pickStart(q('weather=night')), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' });
   assert.deepEqual(pickStart(q('opening=0')), { id: 'marina', chosen: false });
   assert.deepEqual(pickStart(q('perf=1')), { id: 'marina', chosen: false });
-  assert.deepEqual(pickStart(q('perf=1&opening=1')), { id: OPENING_START, chosen: false, opening: true });
+  assert.deepEqual(pickStart(q('perf=1&opening=1')), { id: OPENING_START, chosen: false, opening: true, race: 'ferry' });
   assert.ok(startName(OPENING_START));
 });
 
@@ -31,19 +30,13 @@ test('the neighborhood names are the dispatch planner\'s, and the menu\'s starts
   assert.equal(startName('district-excelsior'), null);
 });
 
-test('the loading picture: day or night for the default start, none for any other start', () => {
-  assert.equal(startLook('night'), 'night'); assert.equal(startLook('blue-hour'), 'night');
-  for (const w of ['clear', 'morning', 'dusk', 'fog']) assert.equal(startLook(w), 'day');
-  assert.equal(startStill('marina', 'night'), 'marina-night.webp');
-  assert.equal(startStill(OPENING_START, 'clear'), 'race-grid-day.webp');
-  assert.equal(startStill('castro', 'night'), null);
-  assert.equal(startStill('district-excelsior', 'clear'), null);
-  const dir = fileURLToPath(new URL('./stills/', import.meta.url));
-  for (const id of STILL_STARTS) for (const w of ['clear', 'night']) assert.ok(existsSync(dir + startStill(id, w)), startStill(id, w));
+test('phones get the smaller poster, held either way; tablets, laptops and a screen that names no size the wide one', () => {
+  const size = (w, h) => posterSize(Math.min(w, h));
+  for (const [w, h] of [[402, 874], [874, 402], [375, 667], [440, 956], [412, 915]]) assert.equal(size(w, h), 'phone');
+  for (const [w, h] of [[744, 1133], [1024, 1366], [1440, 900], [2560, 1440], [0, 0]]) assert.equal(size(w, h), 'wide');
 });
 
-test('the page sets the picture before the game loads, and no longer shows Marina Boulevard for every start', () => {
+test('the page sets the poster before the game loads', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.ok(!/id="loading-view"[^>]*src=/.test(html), 'no fixed picture');
   assert.ok(html.indexOf('./menu-starts/index.js') > 0 && html.indexOf('./menu-starts/index.js') < html.indexOf('./main.js'));
 });

@@ -1,0 +1,182 @@
+{
+ "method": 1,
+ "files": {
+  "models/ferry-building.glb": {
+   "source": "616d4e6c2bec7c8fb510e89a9da4c71ada11470170cb10771177f2a7cbba624f",
+   "web": "04663c537dcfaa76bcbcd80390fa0a7dd0ff982d0a61a449f1eeb274dbd71d62",
+   "bytes": 7968924
+  },
+  "models/crowd/dax.glb": {
+   "source": "95cc7cb2713f2238d315d2749101900adf8000bb709fea96f3fb775e07d1a52d",
+   "web": "b639e28feb6abf67c551c5bba7d3dc24bb869d81b4d37bda4e6e1e3c60ed9e7f",
+   "bytes": 1550264
+  },
+  "models/crowd/Female_Adult_01.glb": {
+   "source": "15f947a96bc013260204467dbf04a14a3bc6e3fc2ba230c9da3ef41c7ecd256d",
+   "web": "9a45ff96697c75d6ef0e0b18299ce26c3e3c583b409178f061fff4109bbf6a9a",
+   "bytes": 1119412
+  },
+  "models/crowd/Female_Adult_02.glb": {
+   "source": "e8b2b4d9e1a02b5fb9b1cbfef0fa81e196a344da0ee894b2daabffca3ec776b3",
+   "web": "6a6e66c69540c09103f969966270f459c884ed58035ed7e1492cb7610a02c97f",
+   "bytes": 877640
+  },
+  "models/crowd/Female_Adult_03.glb": {
+   "source": "2728933dda49db2685f971016004cbaeeb6160cc1632e03934b6d3e48b1dee3d",
+   "web": "aca270a11fa45079419e4dc13da067eda6cdd13b38f64c0b417eef1d98c284a4",
+   "bytes": 1223608
+  },
+  "models/crowd/Female_Adult_05.glb": {
+   "source": "559e19d4fb0dd224399c6e45fc6ad0bca1eb3860b65aedfb7e5f9f0d3cd73c88",
+   "web": "d0b479560053c8fc749ae28c20a364e3977f5730c326cd1007028ead57db8fef",
+   "bytes": 1099984
+  },
+  "models/crowd/Female_Adult_07.glb": {
+   "source": "d954e06fbdfb60ba50ba9ce91aeeb427849103eb7bd2a48a88afd57f4dd2b131",
+   "web": "bc7cb311919d0509f5bfacb7c9898a85ab2130641f0acbd3d2cc3d3483254a7e",
+   "bytes": 1142988
+  },
+  "models/crowd/Female_Adult_09.glb": {
+   "source": "ed013ffcb646fedd6c3b27eee1ca3ef5dd402b89918ec661dd2c4279c1f40389",
+   "web": "1c8ee3174cce7c56110dfd58d80161f0718b93710b159829ec49e8fab1b60c24",
+   "bytes": 1149732
+  },
+  "models/crowd/Female_Adult_11.glb": {
+   "source": "a76ce1aa97db2410e368915bd58b444349e1f7b426fcf34ab96f5380a8d47cc2",
+   "web": "89f43a2566bdd2c943a935decbb2b181a0cf4ac1513ba0caabfb9bf5fd9518c2",
+   "bytes": 1135512
+  },
+  "models/crowd/Male_Adult_02.glb": {
+   "source": "63bd02082bdd8d3dac63f7ae1cb4f6c008aa64beda774d5cc3ba388aa163e5a4",
+   "web": "1ae29eac6c1cbeea625cad691c9797b9b18bd62ff083728bfd393dfbbd468c73",
+   "bytes": 774832
+  },
+  "models/crowd/Male_Adult_03.glb": {
+   "source": "abd84a87cc7b10f1e9f4f00f183d76d1a9beac675f424b5ee8ed53e61d23a831",
+   "web": "7e111a6e0cf7801a84b2690762a6b685ef019726b43ea96cdc424d49e4ccb4f0",
+   "bytes": 1425380
+  },
+  "models/crowd/Male_Adult_04.glb": {
+   "source": "92cd8e66a1397c8b23c5daa38da1b22fabf03b1c94ad686f350f708445db30ab",
+   "web": "ef7b4bf2663121b90dfe8a8a26f874ba6cafa5cd02131eff56f649ad965718a2",
+   "bytes": 1155464
+  },
+  "models/crowd/Male_Adult_06.glb": {
+   "source": "f17dfcf69ade30b086ffb41cd7980e604b4bf828059740f02e9da50d980a6764",
+   "web": "755fc7853d95597741a2570f9eec7192bbc02bf99acf2cd50ed17e920056a5a1",
+   "bytes": 1105532
+  },
+  "models/crowd/Male_Adult_08.glb": {
+   "source": "d3dbac870fbf05c65fadca583a9c42bd282f7fae1f617a1c879b748670343263",
+   "web": "884f48f6102a3d9a3a4fae3d73b27c64d512964ab0bdbf1b30a29a04fc69be76",
+   "bytes": 1051768
+  },
+  "models/crowd/Male_Adult_10.glb": {
+   "source": "0225013f137b8ba4759be815accf22a79f9b8cbed9b26b41925ec98f46abdc8b",
+   "web": "2ebe86c284f009d857497db42526433905b8c2fe7f3a147d009608b758d91314",
+   "bytes": 1058784
+  },
+  "models/crowd/Male_Adult_12.glb": {
+   "source": "ecea52827cb058947ccf6059677261353d26618b3c309d55b0c8180847067acc",
+   "web": "f1296e3686b83fa1869350f24a361b8f1cef91b3393911251797bde109b7db97",
+   "bytes": 992788
+  },
+  "models/hydrant.glb": {
+   "source": "6c3fae91a0245c58c2205a7997c77da654cc050dd0455a4cd22711dba2076fdc",
+   "web": "4faec85d7d61f2d7254f87f889ad6fd2e20ed4b530bdd094b1cc88baa4328908",
+   "bytes": 110312,
+   "most": 256
+  },
+  "models/traffic-cone.glb": {
+   "source": "1fbe2ca297be15039059fc38605c2e254dbe7e40592d1bc19550a148e6ce82b1",
+   "web": "20901199566426f7aad24ac9d3de9e4e16f7a81c6e7733fe1bc6ac30889c905f",
+   "bytes": 35960,
+   "most": 256
+  },
+  "models/street/bench-promenade_lod1.glb": {
+   "source": "a3bd5eeae8570170a80f045adf0f3b223010309de987c4cb1eb1d0ae5302f469",
+   "web": "2082007ce3ce27d2135567eadca59ef9bf15a6fcf8bc07ccf89bbe17fb5f424e",
+   "bytes": 102012,
+   "most": 256
+  },
+  "models/street/bench-promenade_b_lod1.glb": {
+   "source": "1582f2ec82c15b6cbeb1cf339a2e8b43b20bce0ab966b2215b2d0b2b877af262",
+   "web": "b0886ce09cac4a4ae1e4fe376efa0326a5cd7a9fb49f2b5b78c39f94387a65f0",
+   "bytes": 102984,
+   "most": 256
+  },
+  "models/street/litter-bin_lod1.glb": {
+   "source": "e1ef4ac5011d636dff16dd64fb100117480aaba8a730aabeb3c466dcb4996733",
+   "web": "3373709e0752d7928f9eecc9baef749cac7535ebc59fcddcdfb21e3732a0e9d1",
+   "bytes": 116328,
+   "most": 256
+  },
+  "models/street/lamp-cobra_lod1.glb": {
+   "source": "76e76fb4f98a732c7dcbb784ff867977d2000afc3823bb68b32e92081d30a09b",
+   "web": "f12996f4d5e22399a67569ec572928bc3e755d8aa7d46be2f5bea5b4f26445bf",
+   "bytes": 82308,
+   "most": 256
+  },
+  "models/street/bench-city_lod1.glb": {
+   "source": "13dd791844307f3c7ce07bda255934529a9305f1629da4b86f3adf508befcb9a",
+   "web": "f82277d4f5dfe4ba73f50d95222b91dc4097cc1cc181ab804bbfaf96ea3a3912",
+   "bytes": 73588,
+   "most": 256
+  },
+  "models/street/news-rack_lod1.glb": {
+   "source": "7a692780594c084866f97c7653c2a3aeea6b44ec99cc6518519f0dc116ed8d3f",
+   "web": "1a91891afc0b5addf66218db8a45afc2e04b27026dd8354d52a8c2bb6bb902bd",
+   "bytes": 58572,
+   "most": 256
+  },
+  "models/street/bike-rack-u_lod1.glb": {
+   "source": "fc102af25e4872bc0fc7eeb851ecba411ff92edda7ccfbecdb3ccc6490fd7bc7",
+   "web": "98fe47c92cf2d41d78b0d8bb6fcfc5a4f9a39ceefcaec2c00979d96af25e7a0d",
+   "bytes": 32924,
+   "most": 256
+  },
+  "models/r-evolution.glb": {
+   "source": "f52c6f5427dc9e67a0723d99c72ddf8b339924aacaefb592490043dda580cc3e",
+   "web": "feda0cee56da2f51904ca95bf07fd6170f238e11a56288a7c6157d142ed68f2c",
+   "bytes": 223896,
+   "tight": {
+    "flat": [
+     "frame"
+    ]
+   }
+  },
+  "models/bike-share/bike-station-08.glb": {
+   "source": "d91ee9ec519530f1332bf25d5cb3b23e62f730a5bfa1ca54f316d75f4d8800ed",
+   "web": "4aed10004317b40a1b3f2d31c8f43ed5d85fc3b4978c2ad5494ce44adee90e41",
+   "bytes": 1508920
+  },
+  "models/bike-share/bike-station-12.glb": {
+   "source": "163bd9c2b316ea1e3711b868045df85228f2096a56c348df9d32eec1b5bbb15e",
+   "web": "9073085f675ece8aa99c620eeb2727d2000055446d98314db75d4cecde2c29b0",
+   "bytes": 1603580
+  },
+  "models/bike-share/bike-station-19.glb": {
+   "source": "403a4320caf3dc20c8cc753934c7dd945b1d01f45a668f4faf50907a3af70416",
+   "web": "2c7ede9ea8646013dbedaca223c8d0671523d08874d599141fb2261357138d52",
+   "bytes": 1769872
+  },
+  "models/bike-share/bike-station-08_lod1.glb": {
+   "source": "82a14d4004b3885541d34ee7c349eb8268c79902213299370878e06ac8fe39e7",
+   "web": "325e291213e5a54e9ddb702af48e80113693c239b2b3c7566ca1ff29cb205a1b",
+   "bytes": 978300,
+   "most": 512
+  },
+  "models/bike-share/bike-station-12_lod1.glb": {
+   "source": "6cc464f9cbb9711df17b48a73bf59d2ba0cd90fcd611818743a085950a489842",
+   "web": "3ec64f26e405ffff65fb0ee6f617493e319fa50b5c1f5e336a3de408c2c89937",
+   "bytes": 1098696,
+   "most": 512
+  },
+  "models/bike-share/bike-station-19_lod1.glb": {
+   "source": "0fa303e1a822c8d799e0b62c577db7f267e37386973213e3b339d12576df1c78",
+   "web": "602b313efc739de7c6e66b361be0b8d9405d8fad86e8440b0b33a0ef5ae10c65",
+   "bytes": 1336248,
+   "most": 512
+  }
+ }
+}

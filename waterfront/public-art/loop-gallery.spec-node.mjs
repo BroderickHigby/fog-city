@@ -6,6 +6,8 @@ import { LOOP_WORKS } from './loop-catalog.mjs';
 import { LOOP_MODEL_IDS, loopGeometry, createLoopGallery } from './loop-gallery.js';
 import { LOOP_VIEWS, artStreetStart } from './loop-views.mjs';
 import { NAGA_SITE } from './pond-site.mjs';
+import { loadRaceCity } from '../race/field-table.mjs';
+import { onCourse } from '../race/race-traffic.mjs';
 import { WATERFRONT_VIEWS } from '../sights/views.mjs';
 
 test('the organizer roster, geometry and accessible sight links cover the same installations', () => {
@@ -77,4 +79,24 @@ test('driving in and out of a sculpture streams a single mesh and keeps its cach
   assert.equal(scene.getObjectByName('public-art:naga').position.y, 3.58);
   gallery.dispose();
   assert.equal(scene.children.length, 0);
+});
+
+test('the sculptures on a race course are away for the race and back after it', async () => {
+  const city = await loadRaceCity();
+  const on = (id) => LOOP_WORKS.filter((w) => onCourse(city.courses.find((c) => c.id === id), w.x, w.z)).map((w) => w.id).sort();
+  assert.deepEqual(on('ggp'), ['kind', 'smile']);
+  for (const c of city.courses) if (c.id !== 'ggp') assert.deepEqual(on(c.id), [], c.id);
+  const gallery = createLoopGallery(new T.Group(), () => 0);
+  const smile = LOOP_WORKS.find((w) => w.id === 'smile'), at = { x: smile.x, z: smile.z };
+  const lod = () => gallery.info().installations.find((i) => i.id === 'smile').lod;
+  gallery.update(at, 0);
+  assert.ok(gallery.nearby(at, 5).length > 0 && lod() === 'near');
+  gallery.setAside((x, z) => onCourse(city.courses.find((c) => c.id === 'ggp'), x, z));
+  gallery.update(at, 0);
+  assert.equal(gallery.nearby(at, 5).length, 0);
+  assert.equal(lod(), 'off');
+  gallery.setAside(null);
+  gallery.update(at, 0);
+  assert.ok(gallery.nearby(at, 5).length > 0 && lod() === 'near');
+  gallery.dispose();
 });

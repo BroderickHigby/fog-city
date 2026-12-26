@@ -105,7 +105,7 @@ const ROAD_AIR = /* glsl */ `
     float lum = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
     float asphalt = 1.0 - smoothstep( 0.2, 0.45, lum );
     diffuseColor.rgb *= 1.0 - 0.24 * airK * asphalt;
-    // Double yellow on two-way arterials (8.5 to 15 m ribbons), only where the stripe meshes
+    // Double yellow on two-way arterials (8.5 to 12.6 m ribbons), only where the stripe meshes
     // (markings.js, near the car) no longer reach: filtered coverage, no shimmer.
     vec2 ruv = vFcRoadUv;
     vec3 dpx = dFdx( vFcWorld ), dpy = dFdy( vFcWorld );
@@ -114,7 +114,8 @@ const ROAD_AIR = /* glsl */ `
     float widthM = abs( det ) > 1e-9 ? clamp( length( ( dpx * duy.y - dpy * dux.y ) / det ), 4.0, 60.0 ) : 12.0;
     float acrossM = ( ruv.x - 0.5 ) * widthM;
     float fm = max( fwidth( acrossM ), 0.02 );
-    float lane = step( 8.5, widthM ) * ( 1.0 - step( 15.5, widthM ) ) * step( 9.0, ruv.y );
+    // (13.8 and 14.7 m ribbons are all one-way: they get no center line)
+    float lane = step( 8.5, widthM ) * ( 1.0 - step( 12.6, widthM ) ) * step( 9.0, ruv.y );
     float yellow = 0.0;
     yellow += clamp( ( min( -0.04, acrossM + 0.5 * fm ) - max( -0.15, acrossM - 0.5 * fm ) ) / fm, 0.0, 1.0 );
     yellow += clamp( ( min( 0.15, acrossM + 0.5 * fm ) - max( 0.04, acrossM - 0.5 * fm ) ) / fm, 0.0, 1.0 );

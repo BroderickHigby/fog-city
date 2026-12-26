@@ -33,6 +33,14 @@ export const BIKE_LANE = Object.freeze({
   northLimitX: -1196,
 });
 
+/**
+ * The southbound green bike lane by the plaza in front of the Ferry Building, at the curb on the city side
+ * (photograph of August 4, 2026: "The Embarcadero (San Francisco)", Wikimedia Commons, CC BY 3.0 PL). It
+ * starts past the Washington Street crosswalk, breaks at the plaza crossing and moves off the curb into the
+ * green pocket at Don Chee Way. Stations are meters along the edge.
+ */
+export const SB_BIKE_LANE = Object.freeze({ edge: 'c12553103', from: 27, merge: 318, crossing: Object.freeze({ at: Object.freeze([-61.5, 59.8]), clear: 6.5 }), step: 2 });
+
 /** Southbound approach to Mission Street from Don Chee Way (2025-08-17 photograph). */
 export const DON_CHEE_POCKET = Object.freeze({
   edge: 'c12553102',

@@ -115,7 +115,7 @@ export function jogSteer(state,w,track,env){
   const here=lineCost(w,w.jogLine,others,blocked,env);
   w.jogHold=Math.max(0,(w.jogHold??0)-DT);
   const urgent=here.closeIn<1.1||here.free<1.4;
-  if(urgent||!w.jogHold&&((state.tick+w.id)%JOG.replan===0||here.free<1.4+w.v*.5)){
+  if(urgent||!w.jogHold&&((state.tick+w.id)%(w.far?JOG.replan*3:JOG.replan)===0||here.free<1.4+w.v*.5)){
     let best=w.jogLine,bestCost=here.cost;
     for(let u=a;u<=b+1e-6;u+=.08){
       const c=lineCost(w,u,others,blocked,env).cost;

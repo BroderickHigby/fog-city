@@ -6,6 +6,7 @@
 import { Builder, rgb, hash01, pointInRing, distanceToRing, resample, offsetLine } from './geometry.mjs';
 import { earclip } from './bowl.mjs';
 import { FOOTPRINT, PLAZA, PLINTH, COVE_EDGE, SOUTH_SHORE, PORTWALK, PORTWALK_Y } from './plan.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const SITE = Object.freeze({
   portwalkWidth: 7.3, railHeight: 1.07, lampSpacing: 19, ripRapOut: 8.5, waterY: 0,
@@ -98,13 +99,15 @@ function ripRap(rocks, edge, { top, inland, out, per, ground, seed }) {
  * Build the site. y0: field level; ground(x, z): drawn ground. Returns { builders, detail,
  * info, deckY, portwalk }.
  */
-export function buildSite({ y0, ground, quality = 'high' }) {
+export function* siteSteps({ y0, ground, quality = 'high' }) {
   const out = { paving: new Builder('site-paving'), solid: new Builder('site-solid'), steel: new Builder('site-steel'), sign: new Builder('site-sign'), lamp: new Builder('site-lamp') };
   const detail = { solid: new Builder('site-detail-solid'), steel: new Builder('site-detail-steel'), lamp: new Builder('site-detail-lamp') };
 
+  yield;
   // ---- Floor of the open areas inside the outline (centre field, fan lot, concourses). ----
   floor(out.paving, FOOTPRINT, (x, z) => Math.max(y0 - 0.05, ground(x, z) + 0.06), PAVING, 7);
 
+  yield;
   // ---- Willie Mays Plaza. ----
   const plazaY = (x, z) => ground(x, z) + 0.07;
   floor(out.paving, PLAZA, plazaY, PLAZA_PAVING, 2.5);
@@ -189,6 +192,7 @@ export function buildSite({ y0, ground, quality = 'high' }) {
     }
   }
 
+  yield;
   // ---- Portwalk on McCovey Cove. ----
   const deckY = PORTWALK_Y;
   const portwalk = PORTWALK;
@@ -249,6 +253,8 @@ export function buildSite({ y0, ground, quality = 'high' }) {
   const tri = [...Object.values(out), ...Object.values(detail)].reduce((n, b) => n + b.triangles, 0);
   return { builders: out, detail, deckY, portwalk, info: { triangles: tri, deckY, rocks: rocks.triangles } };
 }
+/** buildSite, all its steps at once. */
+export function buildSite(...args) { return runSteps(siteSteps(...args)); }
 
 /** Willie Mays Plaza has 24 palms in five radial rows. Locations follow the USDA
  * NAIP plaza crowns and OpenStreetMap's mapped palm rows. The two overlapping

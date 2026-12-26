@@ -6,7 +6,7 @@ import { MP, cleanAt, decode, onlineList } from '../../waterfront/multiplayer/pr
 
 /**
  * One connection. me: the stored entry ({ id, name, x, z, h, at } or null before hello); save(entry) keeps it
- * with the socket; entries() -> every connection's entry; verify(token) -> { name } | null (async).
+ * with the socket; entries() -> every connection's entry; verify(token) -> { name, pid } | { banned } | null (async).
  * Returns the text to send back, or null; throws { code, reason } when the socket should close.
  */
 export async function onlineMessage({ text, me, save, entries, verify, newId, now }) {
@@ -17,7 +17,8 @@ export async function onlineMessage({ text, me, save, entries, verify, newId, no
     if (m.v !== MP.version) throw { code: 4004, reason: 'version' };
     let who = null;
     try { who = typeof m.session === 'string' ? await verify(m.session) : null; } catch { /* a guest without a name of its own */ }
-    save({ id: newId(), name: who?.name ?? friendlyName(), x: null, z: null, h: 0, at: now() });
+    if (who?.banned) throw { code: 4005, reason: 'banned' };
+    save({ id: newId(), name: who?.name ?? friendlyName(), ...(who?.pid ? { pid: who.pid } : {}), x: null, z: null, h: 0, at: now() });
     return null;
   }
   if (m.t !== 'at') return null;

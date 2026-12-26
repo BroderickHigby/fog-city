@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { fleetDrawLift, vehicleFamilyTiers } from '../family-models.js';
 
-export const GHOST_VIEW = Object.freeze({ model: 'sedan', hide: 420, tagFrom: 14, tagTo: 160, colour: 0x9fe8ff, glow: 0x1f6f8c, opacity: .42 });
+export const GHOST_VIEW = Object.freeze({ model: 'sedan', near: 13, hide: 420, tagFrom: 14, tagTo: 160, colour: 0x9fe8ff, glow: 0x1f6f8c, opacity: .42 });
 
 function tagTexture(canvas, text) {
   const g = canvas.getContext('2d');
@@ -53,7 +53,7 @@ export function createGhostView({ scene }) {
     /** pose: { x, y, z, heading, pitch }; viewer: { x, z } (the camera's ground point). */
     update(pose, viewer) {
       const d = viewer ? Math.hypot(viewer.x - pose.x, viewer.z - pose.z) : 0;
-      group.visible = loaded && d < GHOST_VIEW.hide;
+      group.visible = loaded && d > GHOST_VIEW.near && d < GHOST_VIEW.hide; // (near is from the camera, about 8 m behind the player: never a ghost inside the player's own car, on the grid or level with it)
       if (group.visible) {
         group.position.set(pose.x, pose.y + fleetDrawLift(pose.x, pose.z), pose.z);
         group.rotation.set(pose.pitch ?? 0, -pose.heading, 0, 'YXZ');

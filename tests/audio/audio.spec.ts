@@ -26,6 +26,26 @@ const mission = (page: Page) => page.evaluate(() => {
   return `${p?.missionId ?? ""}:${p?.stepId ?? ""}`;
 });
 
+interface ShownSubtitle { line: string; mode: string; text: string }
+/**
+ * Keeps every subtitle the page shows, from its first moment (before `page.goto`), and returns a reader of them.
+ * The opening lines play once, some 10 s in all: on a slow CI runner they were over before the test looked
+ * (four runs in December), so the test reads what was shown, not what is on the screen now.
+ */
+async function keepSubtitles(page: Page): Promise<() => Promise<ShownSubtitle[]>> {
+  await page.addInitScript(() => {
+    const shown: ShownSubtitle[] = [];
+    Object.assign(window, { __shownSubtitles: shown });
+    new MutationObserver(() => {
+      const el = document.querySelector<HTMLElement>(".fc-subtitles");
+      if (!el || el.hidden) return;
+      const now = { line: el.dataset.line ?? "", mode: el.dataset.mode ?? "", text: el.textContent ?? "" }, last = shown.at(-1);
+      if (last?.line !== now.line || last.text !== now.text || last.mode !== now.mode) shown.push(now);
+    }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "data-line", "data-mode"] });
+  });
+  return () => page.evaluate(() => (window as unknown as { __shownSubtitles: ShownSubtitle[] }).__shownSubtitles);
+}
+
 async function bootGame(page: Page, errors: string[]): Promise<void> {
   await page.goto("/?world=sf&gfx=default&radius=300&pr=0.75");
   await page.waitForFunction(() => window.__fogcity?.ready && window.__fogcityAudio, {}, { timeout: 150_000 });
@@ -86,25 +106,23 @@ test("real controls play Hot Desk with subtitles, contextual music, the car radi
   await page.route("**/audio/voice/test-tone.ogg", (route) => route.fulfill({ body: TONE, contentType: "audio/ogg" }));
   await page.route("**/audio/voice/missing-line.ogg", (route) => route.fulfill({ status: 404, body: "" }));
 
+  const shownSubtitles = await keepSubtitles(page);
   await bootGame(page, errors);
   // Nothing sounds before a gesture; the opening lines show as subtitles anyway.
   expect((await audio(page)).unlocked).toBe(false);
   const subtitles = page.locator(".fc-subtitles");
-  await expect(subtitles).toBeVisible({ timeout: 120_000 });
-  await expect(subtitles).toContainText("Your cofounder:");
-  // The subtitle shows the opening line cue by cue, so by the time this reads it the cue may be any part
-  // of the line: check the line id and that the text shown is a piece of that line's own text.
-  // (one read of both, so the line id and the text come from the same cue; that read must be an opening cue)
-  const readCue = () => subtitles.evaluate((el) => ({ line: el.getAttribute("data-line") ?? "", text: el.textContent ?? "" }));
-  let cue = await readCue();
-  await expect.poll(async () => (cue = await readCue()).line, { timeout: 30_000 }).toMatch(/^hot-desk\.arrive\.line[01]$/);
+  // The subtitle shows the opening line cue by cue: check a cue's line id and that its text is a piece of that
+  // line's own text.
+  const openingCue = async () => (await shownSubtitles()).find((s) => /^hot-desk\.arrive\.line[01]$/.test(s.line));
+  await expect.poll(async () => (await openingCue())?.text ?? "", { timeout: 120_000 }).toContain("Your cofounder:");
+  const cue = (await openingCue())!;
   const lineIndex = Number(cue.line.slice(-1));
   const hotDesk = JSON.parse(readFileSync(join(ROOT, "content/missions/hot-desk.json"), "utf8")) as { steps: { id: string; lines?: { text: string }[] }[] };
   const opening = hotDesk.steps.find((s) => s.id === "arrive")!.lines![lineIndex]!.text;
   const shown = cue.text.replace(/^\s*Your cofounder:\s*/, "").trim();
   expect(shown.length).toBeGreaterThan(0);
   expect(opening).toContain(shown);
-  expect((await audio(page)).subtitle?.mode).toBe("text");
+  expect(cue.mode).toBe("text");
   await page.screenshot({ path: "test-results/audio-subtitles.png" });
 
   // A real key: Escape opens the pause screen and unlocks audio. The radio (in the car at the

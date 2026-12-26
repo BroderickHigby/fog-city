@@ -201,7 +201,7 @@ test('Coit Tower far tier: wanted past 700 m, kept to 650 m, never at 650 m or n
 test('the far tier swaps the landmark for its light model by distance', async () => {
   const added = [];
   const root = { name: 'landmark:coit-tower', visible: true, position: { x: -1070, y: 80, z: -769 } };
-  const scene = { add: (m) => added.push(m), getObjectByName: (n) => (n === root.name ? root : null) };
+  const scene = { add: (m) => added.push(m), children: [{ name: 'landmarks', children: [root] }] };
   const state = addCoitPlaza(scene, () => 0);
   state.update({ x: -1070, y: 120, z: -400 });
   assert.equal(root.visible, true, 'near: the full model');

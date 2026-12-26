@@ -124,7 +124,8 @@ function count(sim, key, rate, dt) {
 }
 function alive(sim, owner) { let n = 0; for (const p of sim.list) if (p.owner === owner) n++; return n; }
 function capOf(owner) { const C = TYRE_SMOKE.caps; return owner === 'player' ? C.player : owner === 'dax' ? C.dax : C.other; }
-function push(sim, p) {
+/** Put a particle in the sim (its owner's cap holds). Also for the dust off soft ground: car-finish/dust.mjs. */
+export function push(sim, p) {
   // (over its cap a car's oldest particle goes first)
   if (alive(sim, p.owner) >= capOf(p.owner)) { const i = sim.list.findIndex((q) => q.owner === p.owner); if (i >= 0) sim.list.splice(i, 1); }
   sim.list.push(p);

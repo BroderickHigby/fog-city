@@ -1,7 +1,10 @@
+import { createRightStick } from './right-stick.mjs';
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
-export function createCameraInput(canvas, enabled) {
+/** `stick`: the right stick as this player wants it (right-stick.mjs). A push to a side looks to that side, a push down looks down. */
+export function createCameraInput(canvas, enabled, stick = createRightStick({ doc: null })) {
   let yaw = 0, pitch = 0, drag = null, held = 0, lookBack = false;
   canvas.style.touchAction = 'none';
   canvas.addEventListener('pointerdown', event => {
@@ -26,17 +29,18 @@ export function createCameraInput(canvas, enabled) {
   function clear() { drag=null; held=0; yaw=0; pitch=0; lookBack=false; }
   addEventListener('blur', clear);
   return {
+    /** Set by whoever aims with the mouse and the stick (robot-uprising/): its look, or null for the player's own. */
+    aim: null,
     clear,
     setRear(pressed) { lookBack=pressed; },
-    sample(dt, pad) {
-      const axis = i => {
-        const v = pad?.axes[i] ?? 0;
-        return Math.abs(v)>.16 ? Math.sign(v)*(Math.abs(v)-.16)/.84 : 0;
-      };
-      const x = axis(2), y = axis(3);
+    /** One frame. `over`: the camera hangs over its subject and looks down when it goes up; from a walker's own eyes up is up. */
+    sample(dt, pad, over = true) {
+      const aimed = this.aim?.();
+      if (aimed) { drag = null; held = 0; yaw = pitch = 0; return lookBack ? { ...aimed, yaw: Math.PI } : aimed; }
+      const { x, y } = stick.read(pad, .16);
       if (x || y) {
-        yaw = wrap(yaw-x*dt*2.55);
-        pitch = clamp(pitch+y*dt*1.50,-.15,.68);
+        yaw = wrap(yaw+x*dt*2.55);
+        pitch = clamp(pitch+(over ? y : -y)*dt*1.50,-.15,.68);
         held = .9;
       } else if (!drag) {
         held = Math.max(0,held-dt);

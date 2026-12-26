@@ -1,10 +1,11 @@
 import {curbsideDoorPoint,boardingPath} from '../passenger-door.mjs';
-import { BOARD, ALIGHT, VAULT, VAULT_OUT } from '../boarding/script.mjs';
+import { BOARD, ALIGHT } from '../boarding/script.mjs';
 import {willReachWalker} from './crosswalks.mjs';
 import {LIVELY,eagerPace,pathLeft} from '../lively-fares/pace.mjs';
 import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
+import {wayAround,clearance} from './walk-around.mjs';
 // The promenade's people, as a deterministic simulation stepped at the game's DT. No three.js,
 // DOM, clock or Math.random: every choice comes from a per-person seeded generator, so the same
 // cab inputs give the same crowd. State is plain data, updated in place for speed.
@@ -25,6 +26,8 @@ export {DT};
 export const PROFILE=DODGE_PROFILE.person;
 /** Keep the sidewalks active around both the parked cab and its driver on foot. */
 export const SIM_RADIUS=230;
+/** Beyond this many metres from the cab (and the player on foot) a person replans their walking line a third as often. */
+const FAR_R=60;
 const BODY_R=.26,LOOK_AHEAD=3.6,PASS_GAP=.62,MAX_CROSSING=24,LATERAL_MPS=.75,ACCEL=1.6;
 const SEED=0x5f3759df;
 
@@ -211,7 +214,7 @@ export function createCrowd(route,world,curbs,options={}){
     }
   }
   const surface=makeSurface(world,curbs,options.curbTop,options.apronHeight,options.deckHeight);
-  const state={tick:0,lively:!!options.lively,riderReady:options.riderReady,convertible:!!options.convertible,vaultExit:options.vaultExit ?? !!options.convertible,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],crossing:[]};
+  const state={tick:0,lively:!!options.lively,riderReady:options.riderReady,doorMove:options.doorMove??null,people,tracks,tents,pigeons,passenger:null,fareKey:null,prevCar:null,stats:{dodges:0,overrides:0,waits:0,minClear:Infinity},surface,route,world,curbs,traffic:options.traffic??[],standing:options.standing??(()=>[]),crossing:[]};
   for(const w of people){
     // Nobody starts inside a prop or a stall: walkers step along their run until clear.
     const track=tracks[w.track];
@@ -299,15 +302,17 @@ function obstacleBlocks(track,s,dir,u,ahead,pad=0){
 }
 function grid(state,active,guests){
   const cells=new Map();
-  const add=w=>{const k=Math.floor(w.x/3)+','+Math.floor(w.z/3);let c=cells.get(k);if(!c)cells.set(k,c=[]);c.push(w);};
+  // (numeric cell keys: a string per person per tick was most of the crowd's garbage; air-perf 2026-12-03)
+  const add=w=>{const k=cellKey(Math.floor(w.x/3),Math.floor(w.z/3));let c=cells.get(k);if(!c)cells.set(k,c=[]);c.push(w);};
   for(const w of active)add(w);
   for(const w of guests)if(w.visible!==false)add(w);
   if(state.passenger?.visible)add(state.passenger);
   return cells;
 }
+const cellKey=(cx,cz)=>(cx+32768)*65536+(cz+32768);
 function near(cells,x,z,fn){
   const cx=Math.floor(x/3),cz=Math.floor(z/3);
-  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=cells.get((cx+i)+','+(cz+j));if(c)for(const o of c)fn(o);}
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const c=cells.get(cellKey(cx+i,cz+j));if(c)for(const o of c)fn(o);}
 }
 /** People in the corridor ahead: the nearest along-distance at lateral offset u, or Infinity. */
 function peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz){
@@ -351,8 +356,9 @@ function dodgeSpot(state,w,v,others){
     if(Number.isNaN(u))continue;
     if(sweepClearance(v,x,z)<PROFILE.margin+.15)continue;
     if(others.some(o=>o!==w&&Math.hypot((o.dodge?o.dodge.tx:o.x)-x,(o.dodge?o.dodge.tz:o.z)-z)<.6))continue;
-    // Sidewalk first: stepping off into the road is the last choice.
-    const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?3:0);
+    // Sidewalk first: stepping off into the road is the last choice. While a race has the street (state.closed)
+    // even the farthest free place on the sidewalk comes before the road: the field stops for a person on it.
+    const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?(state.closed?12:3):0);
     if(!best||cost<best.cost)best={x,z,cost};
   }
   return best;
@@ -427,14 +433,29 @@ function crossingClear(v,car,c){
 }
 
 // ------------------------------------------------------------------ one person, one tick
+// Walkers ask for the same few metres ahead of them many times a second, so the answers are kept on a
+// grid of 20 by 10 cm for a second (the side streets' curbs arrive while the player drives).
+const RAISED_S=5,RAISED_U=10,RAISED_TICKS=60;
+/** Is the strip raised at s along and u across? (a curb's or deck's contact of at least 10 cm) */
+function raisedAt(state,track,s,u){
+  const age=Math.floor(state.tick/RAISED_TICKS);
+  let memo=track.raised;
+  if(!memo||memo.age!==age||memo.curbs!==state.curbs)memo=track.raised={age,curbs:state.curbs,at:new Map()};
+  const i=Math.round(s*RAISED_S),j=Math.round(u*RAISED_U),key=i*4096+j;
+  let up=memo.at.get(key);
+  if(up===undefined){
+    framePoint(track.frame,i/RAISED_S,j/RAISED_U,tmp2);
+    memo.at.set(key,up=state.curbs.contact(tmp2.x,tmp2.z)>=.1);
+  }
+  return up;
+}
 /** Along-distance to where the raised strip stops under line u (a hole, a driveway), or Infinity. */
 function stripEnds(state,track,w,u,ahead){
   const run=track.runs[w.run];
   for(let d=.6;d<=ahead;d+=.9){
     const s=w.s+w.dir*d;
     if(run&&(s>run[1]||s<run[0]))return Infinity;
-    framePoint(track.frame,s,u,tmp2);
-    if(state.curbs.contact(tmp2.x,tmp2.z)<.1)return d;
+    if(!raisedAt(state,track,s,u))return d;
   }
   return Infinity;
 }
@@ -472,8 +493,12 @@ function steer(state,w,track,cells,car,player){
   const cabNear=Math.abs(car.x-w.x)<9&&Math.abs(car.z-w.z)<9;
   const passing=playerAhead(state,player,w,tx,tz,nx,nz);
   const playerBlock=u=>passing&&Math.abs(u-passing.u)<.72?passing.distance:Infinity;
-  const blocked=(u,ahead)=>Math.min(playerBlock(u),obstacleBlocks(track,w.s,w.dir,u,ahead),peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz),
-    track.kind==='strip'?stripEnds(state,track,w,u,ahead):Infinity,cabNear?cabBlocks(car,w,u,ahead,tx,tz,nx,nz):Infinity);
+  const blocked=(u,ahead)=>{
+    let free=Math.min(playerBlock(u),obstacleBlocks(track,w.s,w.dir,u,ahead),peopleBlock(cells,w,track,u,ahead,tx,tz,nx,nz));
+    if(cabNear)free=Math.min(free,cabBlocks(car,w,u,Math.min(ahead,free),tx,tz,nx,nz));
+    // The strip's end costs the most to look for (a curb lookup every 0.9 m), so look last, and no farther than what is already in the way.
+    return track.kind==='strip'?Math.min(free,stripEnds(state,track,w,u,Math.min(ahead,free))):free;
+  };
   // Joggers plan their own line and pace (runners/gait.mjs: early passing, no weaving, eased pace).
   if(w.jog&&w.leader<0){jogSteer(state,w,track,{a,b,blocked,maxCrossing:MAX_CROSSING});return;}
   // A pair walks side by side, or in single file where the walkway is too narrow for two.
@@ -496,7 +521,7 @@ function steer(state,w,track,cells,car,player){
   // Choose a lateral line every few ticks (staggered), or at once when the current one is blocked.
   const ahead=LOOK_AHEAD+w.v*1.2;
   const here=together?Infinity:blocked(w.u,ahead);
-  if(!together&&((state.tick+w.id)%8===0||here<1.6)){
+  if(!together&&((state.tick+w.id)%(w.far?24:8)===0||here<1.6)){
     let pick=w.uLine??w.uPref,cost=Infinity;
     for(let u=a;u<=b+1e-6;u+=.16){
       const base=Math.abs(u-w.uPref)*.9+Math.abs(u-w.u)*.6;
@@ -641,7 +666,8 @@ function stepPerson(state,w,v,car,cells,others,player){
     case 'wait':{
       w.v=0;w.timer-=DT;
       const c=w.crossing,lead=w.leader>=0?state.people[w.leader]:null;
-      const canCross=()=>crossingClear(v,car,c)&&!state.traffic.some(other=>
+      // (state.closed, set by main.js: a race has the street, so nobody steps off the curb; a short gap in the sidewalk stays open)
+      const canCross=()=>!(state.closed&&c.len>=4)&&crossingClear(v,car,c)&&!state.traffic.some(other=>
         other.active&&willReachWalker(w,{x:c.bx,z:c.bz},other,w.pref));
       // A jogger runs on through a crossing that passes the same check now, at the pace it arrived.
       if(w.jog&&!lead&&canCross()){w.mode='cross';w.v=jogCarry(w);break;}
@@ -798,6 +824,25 @@ function walkOffDestination(state, exit) {
   }
   return fallback;
 }
+// The cab and the cars at the curb a rider has to walk around. `standing(car)` gives them as the
+// driving contacts do: circles that carry their vehicle's `body` (vehicleBody).
+function bodiesAround(state,car){
+  const out=[{x:car.x,z:car.z,heading:car.heading,hl:CAR.halfLength,hw:CAR.halfWidth}], seen=new Set();
+  for(const {body} of state.standing(car)){
+    if(!body?.box||seen.has(body.key))continue;
+    seen.add(body.key);
+    out.push({x:body.x,z:body.z,...body.box});
+  }
+  return out;
+}
+/** How far (m) a car may roll before its rider takes a new way to the door: less than a rider at the door reaches. */
+const DOOR_MOVED=.08;
+/** The path to the cab's door: around the parked cars and the cab when a parked car is near, else around the cab alone. */
+function pathToDoor(state,car,p,stance){
+  const bodies=bodiesAround(state,car);
+  if(bodies.length<2)return boardingPath(car,p,stance);
+  return wayAround(p,curbsideDoorPoint(car,stance),bodies,(x,z)=>solidAt(state.world,x,z,BODY_R));
+}
 function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
   const key=fare?(fare.tripId ?? (Math.round(fare.pickup.s*10)+':'+Math.round(fare.drop.s*10)+':'+(fare.riderId??'dispatch'))):null;
   let p=state.passenger;
@@ -817,7 +862,9 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
   }
   if(!p)return;
   const phase=fare?.phase??null,speed=Math.abs(car.speed);
-  const door=()=>curbsideDoorPoint(car,BOARD.stance);
+  // An open car's own door (boarding/door-move.mjs), or the sedan's rear door.
+  const move=state.doorMove, doorStance=move?.stance??BOARD.stance, exitPoint=move?.exit??ALIGHT.exit;
+  const door=()=>curbsideDoorPoint(car,doorStance);
   const walkTo=(x,z,pace,facing,accel=ACCEL)=>{
     const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz);
     p.v=Math.min(pace,p.v+accel*DT,d/DT);
@@ -854,7 +901,7 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       const accessible=doorDistance<(atBookedStop?34:10.8)&&Math.abs(along)<9.5&&Math.abs(across)<5.6;
       p.stillFor=speed<.55&&accessible?p.stillFor+DT:0;
       if(p.stillFor>(state.lively?LIVELY.startAfter:.55)){
-        p.approachPath=boardingPath(car,p,BOARD.stance);
+        p.approachPath=pathToDoor(state,car,p,doorStance);p.doorAt=door();
         if(p.approachPath.length)p.state='approaching';
       }
       break;
@@ -862,14 +909,17 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
     case 'approaching':{
       if(speed>1.1&&phase==='pickup'){p.state='waiting';p.approachPath=null;p.stillFor=0;p.v=0;break;}
       if(!fare||phase==='expired'){p.state='leaving';break;}
-      if(!p.approachPath?.length)p.approachPath=boardingPath(car,p,BOARD.stance);
-      const stance=door(), waypoint=p.approachPath[0]??stance;
-      const entryHeading=car.heading+BOARD.heading;
+      const stance=door();
+      // A car that rolls on while the rider walks takes its door along: the way ends at the door, not where it was.
+      if(p.doorAt&&Math.hypot(stance.x-p.doorAt.x,stance.z-p.doorAt.z)>DOOR_MOVED)p.approachPath=null;
+      if(!p.approachPath?.length){p.approachPath=pathToDoor(state,car,p,doorStance);p.doorAt=stance;}
+      const waypoint=p.approachPath[0]??stance;
+      const entryHeading=car.heading+(move?.heading??BOARD.heading);
       // (lively fares: the rider runs to the cab, lively-fares/pace.mjs)
       let pace=state.lively?Math.max(.3,eagerPace(pathLeft(p.x,p.z,p.approachPath))):1.25, facing;
-      if(state.convertible){
+      if(move){
         // Through the last half stride the rider slows and turns toward the
-        // rail. Travel direction still follows the waypoints around the body.
+        // handle. Travel direction still follows the waypoints around the body.
         const toRail=Math.hypot(stance.x-p.x,stance.z-p.z);
         const travel=Math.atan2(waypoint.x-p.x,p.z-waypoint.z);
         const turn=Math.max(0,Math.min(1,(.65-toRail)/.58));
@@ -879,10 +929,11 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       const d=walkTo(waypoint.x,waypoint.z,pace,facing,state.lively?LIVELY.accel:ACCEL);
       baseHere();
       if(d<.16&&p.approachPath.length>1){p.approachPath.shift();break;}
-      if(p.approachPath.length<=1 && d<.05 && speed<.55){
-        if(state.convertible && Math.abs(wrap(entryHeading-p.heading))>.08)break;
-        p.x=stance.x;p.z=stance.z;p.v=0;
-        if(!state.convertible)turnToward(p,entryHeading,5);
+      if(p.approachPath.length<=1 && d<(move?.1:.05) && speed<.55){
+        // The move through an open car's door starts from where the rider stands, still turning to it.
+        if(move && Math.abs(wrap(entryHeading-p.heading))>.3)break;
+        if(!move){p.x=stance.x;p.z=stance.z;turnToward(p,entryHeading,5);}
+        p.v=0;
         // Leave the walker at the door until the exact matching skinned rider can take over.
         if (state.riderReady && !state.riderReady(p.id)) break;
         p.state='boarding';p.boardT=0;p.visible=false;
@@ -895,15 +946,14 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
         p.approachPath=null;p.visible=true;p.stillFor=0;
         break;
       }
-      const entry=state.convertible?VAULT:BOARD;
-      p.boardT+=DT*entry.playbackRate*(state.lively?LIVELY.board:1);
-      if(p.boardT>=entry.duration){p.state='boarded';p.boardedAt=state.tick;p.stillFor=0;}
+      p.boardT+=move ? DT*(state.lively?LIVELY.door:1) : DT*BOARD.playbackRate*(state.lively?LIVELY.board:1);
+      if(p.boardT>=(move?.enter??BOARD).duration){p.state='boarded';p.boardedAt=state.tick;p.stillFor=0;}
       break;
     case 'boarded':{
       p.stillFor=speed<.7?p.stillFor+DT:0;
       if((phase==='complete'||phase==='expired'||!fare)&&car.grounded!==false&&p.stillFor>.35){
         const exitRoute=fare?.streetRoute ?? state.route;
-        const point=curbsideDoorPoint(car,ALIGHT.exit);
+        const point=curbsideDoorPoint(car,exitPoint);
         p.x=point.x;p.z=point.z;baseHere();
         const nearby=exitRoute.nearest(point.x,point.z);
         const side=fare?.depleted ? (nearby.d<0?-1:1) : fare?.drop.side;
@@ -913,10 +963,10 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
           // An abandoned booking can end blocks from its route. Walk locally
           // from the landing instead of crossing the city toward the old stop.
           p.localWalk={x:point.x,z:point.z};
-          const outward=car.heading+ALIGHT.heading;
+          const outward=car.heading+(move?.exitHeading??ALIGHT.heading), bodies=bodiesAround(state,car).slice(1);
           for (let m=.5;m<=5;m+=.5) {
             const x=point.x+m*Math.sin(outward),z=point.z-m*Math.cos(outward);
-            if (solidAt(state.world,x,z,BODY_R)) break;
+            if (solidAt(state.world,x,z,BODY_R) || bodies.some(b=>clearance(b,{x,z})<BODY_R)) break;
             p.localWalk={x,z};
           }
         }
@@ -925,19 +975,20 @@ function updatePassenger(state,car,fare,v,doorFraction,boardPoint){
       break;
     }
     case 'exiting':{
-      const exitMotion = state.vaultExit ? VAULT_OUT : ALIGHT;
-      p.exitT+=DT*exitMotion.playbackRate*(state.lively?LIVELY.exit:1);
-      if(p.exitT>=exitMotion.duration){
-        const point=curbsideDoorPoint(car,ALIGHT.exit);
-        p.x=point.x;p.z=point.z;p.heading=car.heading+ALIGHT.heading;
-        p.visible=true;p.v=0;p.state='alighting';baseHere();
+      p.exitT+=move ? DT*(state.lively?LIVELY.door:1) : DT*ALIGHT.playbackRate*(state.lively?LIVELY.exit:1);
+      if(p.exitT>=(move?.leave??ALIGHT).duration){
+        const point=curbsideDoorPoint(car,exitPoint);
+        p.x=point.x;p.z=point.z;p.heading=car.heading+(move?.exitHeading??ALIGHT.heading);
+        p.visible=true;p.v=0;p.state='alighting';p.exitPath=null;baseHere();
       }
       break;
     }
     case 'alighting':{
       if(p.localWalk){p.state='walking-off';p.arrival=0;break;}
       const e=p.exit,pt=framePoint(e.track.frame,e.s,Math.max(.9,e.u),{});
-      const d=walkTo(pt.x,pt.z,state.lively?LIVELY.hopAway:1.2);baseHere();
+      p.exitPath??=wayAround(p,pt,bodiesAround(state,car),(x,z)=>solidAt(state.world,x,z,BODY_R));
+      const next=p.exitPath[0], d=walkTo(next.x,next.z,state.lively?LIVELY.hopAway:1.2);baseHere();
+      if(p.exitPath.length>1){if(d<.12)p.exitPath.shift();break;}
       if(d<.25){p.state='walking-off';p.walkS=e.s;p.destination=walkOffDestination(state,e);p.arrival=0;}
       break;
     }
@@ -981,6 +1032,8 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
   const cells=grid(state,active,guests);
   const dodgers=active.filter(w=>w.dodge);
   for(const w of active){
+    // Far from the cab and the player on foot (small on screen), people reconsider their line less often.
+    w.far=(w.x-car.x)**2+(w.z-car.z)**2>FAR_R*FAR_R&&!(player&&(w.x-player.x)**2+(w.z-player.z)**2<=FAR_R*FAR_R);
     stepPerson(state,w,v,car,cells,dodgers,player);
     if(w.dodge&&!dodgers.includes(w))dodgers.push(w);
     if(!w.dodge&&w.attention&&state.tick>=w.attention.start&&w.v<.2){

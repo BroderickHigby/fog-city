@@ -21,14 +21,32 @@ import { ferryTransform } from '../south-waterfront/plan.mjs';
 export const FERRY_PAVING = -5;
 
 /** One endpoint in curbGeometry's six-vertex layout. Only the two bottom vertices move.
- * The road ribbon stops short of the curb here, so extend the vertical faces to the ground.
+ * A curb's sides stop a little above the asphalt, and the ground lies lower still: from a car a strip of
+ * lawn or lot showed under every curb. So the vertical faces go down to the ground.
  * Unfold their UVs down the face too: sampling a single row turns the grain into stripes. */
-export function finishFerryCurb(positions, slab, part, start) {
+export function footCurb(positions, slab, start) {
   const drop = CURB_BASE_LIFT + 0.01;
   for (const i of [start, start + 5]) {
     positions[i * 3 + 1] -= drop;
     slab[i * 2 + 1] += (i === start ? -1 : 1) * (CURB_HEIGHT + drop);
   }
+}
+/** How far behind a strip its paving runs down to the ground where no wall stands near, meters. */
+export const BANK_M = 0.9;
+/** The back of a strip as paving that slopes to the ground. A vertical back read as a second curb on a median
+ * or a plaza, one behind the other. The slope passes below the asphalt before it can reach a street.
+ * `back` (sidewalk-back.mjs): its run and the height of its far edge. */
+export function bankCurb(positions, slab, part, start, back) {
+  const from = (start + 2) * 3, to = (start + 3) * 3, low = (start + 5) * 3;
+  const dx = positions[to] - positions[from], dz = positions[to + 2] - positions[from + 2], m = Math.hypot(dx, dz) || 1;
+  positions[low] += dx / m * back.m; positions[low + 2] += dz / m * back.m;
+  positions[low + 1] = back.y;
+  slab[(start + 5) * 2 + 1] = slab[(start + 4) * 2 + 1] + Math.hypot(back.m, positions[to + 1] - back.y);
+  part[start + 4] = part[start + 5] = part[start + 3];
+}
+/** The forecourt's strips also take the plaza's paving. */
+export function finishFerryCurb(positions, slab, part, start) {
+  footCurb(positions, slab, start);
   part[start + 2] = part[start + 3] = FERRY_PAVING;
 }
 

@@ -8,16 +8,16 @@ import { junctionPatches, inPatch } from './curbs.mjs';
 
 /**
  * Remove the stripes inside the patches from one addRoadMarkings mesh geometry (four vertices
- * and six indices per stripe). Returns the number removed.
+ * and six indices per stripe). The junction paint after `userData.stripeIndices` belongs in the box and stays. Returns the number removed.
  */
 export function clipStripes(geometry, patches = junctionPatches()) {
   const pos = geometry.getAttribute('position'), index = geometry.getIndex();
   if (!pos || !index || index.count % 6) return 0;
-  const keep = [];
+  const keep = [], stripes = geometry.userData?.stripeIndices ?? index.count;
   let removed = 0;
   for (let i = 0; i < index.count; i += 6) {
     const first = index.getX(i), corners = [0, 1, 2, 3].map((k) => [pos.getX(first + k), pos.getZ(first + k)]);
-    if (corners.some(([x, z]) => inPatch(patches, x, z))) { removed++; continue; }
+    if (i < stripes && corners.some(([x, z]) => inPatch(patches, x, z))) { removed++; continue; }
     for (let k = 0; k < 6; k++) keep.push(index.getX(i + k));
   }
   if (removed) geometry.setIndex(keep);

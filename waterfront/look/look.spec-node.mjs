@@ -4,6 +4,7 @@
 // multipliers against a stub renderer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { LOOK_LEVELS, DEFAULT_LOOK_LEVEL, lookSettings, scaleLook, weatherLook, lookLevelFromParams } from './settings.js';
 import { fitShadow, frustumSphere, shadowReach } from './shadow-fit.js';
@@ -24,6 +25,13 @@ test('every level has the same keys, and cost rises with the level', () => {
   assert.ok(medium.ao.samples <= high.ao.samples && high.ao.samples <= ultra.ao.samples);
   assert.ok(medium.shadow.mapSize <= high.shadow.mapSize && high.shadow.mapSize <= ultra.shadow.mapSize);
   assert.equal(lookSettings('nonsense').level, DEFAULT_LOOK_LEVEL);
+});
+
+test('the page behind the canvas adds nothing to the picture of the game', () => {
+  // (Low draws straight to the canvas. A leaf that covers half a pixel writes .5 there, and the browser adds half of what is behind.)
+  const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  const behind = [...css.matchAll(/#world canvas\s*\{([^}]*)\}/g)].flatMap(([, rule]) => [...rule.matchAll(/background[^:]*:\s*([^;]+);/g)].map(([, value]) => value));
+  assert.deepEqual(behind, ['#000']);
 });
 
 test('every weather has light multipliers', () => {
