@@ -47,14 +47,19 @@ try {
     let last = null, same = 0;
     for (let i = 0; i < 400 && same < 4; i++) {
       await page.waitForTimeout(500);
-      const k = await page.evaluate(() => { const w = window.__waterfront?.info(); return w?.cityLoad?.settled ? w.triangles + ':' + w.draws : null; });
+      const k = await page.evaluate(() => {
+        const w = window.__waterfront.info();
+        if (!w.cityLoad?.settled) return null;
+        const shot = window.__trailer.info();
+        if (shot.field && (!shot.fieldCars?.length || !shot.fieldCars.every(car => car.loaded === true))) return null;
+        return w.triangles + ':' + w.draws;
+      });
       same = k && k === last ? same + 1 : 0; last = k;
     }
-    if (same < 4) throw Error('Jump staging timed out before the city settled with stable geometry');
+    if (same < 4) throw Error('Jump staging timed out waiting for a settled city, stable geometry and any required field cars');
     await page.waitForTimeout(3000);
   }
-  const info = await page.evaluate(() => window.__trailer.info());
-  checkErrors(info);
+  const info = await checkedShotInfo();
   if (info.preload?.unsettled > 0 || info.preload?.back === false) {
     throw Error(`Trailer preload did not settle: ${JSON.stringify(info.preload)}`);
   }
@@ -65,18 +70,29 @@ try {
   if (!Number.isSafeInteger(n) || n < 1) throw Error('Expected at least one frame');
   await frameDirectory(frames);
   for (let f = 0; f < n; f++) {
-    await page.evaluate(async (dt) => { window.__waterfront.tick(dt); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }, 1 / fps);
+    const failure = await page.evaluate(async (dt) => {
+      window.__waterfront.tick(dt);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return window.__waterfrontFailure;
+    }, 1 / fps);
+    checkRecovery(failure);
     await writeFile(path.join(frames, String(f).padStart(5, '0') + '.jpg'), await page.screenshot({ type: 'jpeg', quality: 95 }));
     if (f % 150 === 0) log(`frame ${f}/${n}`);
   }
-  const end = await page.evaluate(() => window.__trailer.info());
-  checkErrors(end);
+  const end = await checkedShotInfo();
   execFileSync('ffmpeg', ['-loglevel', 'error', '-n', '-framerate', String(fps), '-i', path.join(frames, '%05d.jpg'), '-c:v', 'libx264', '-crf', '15', '-preset', 'slow', '-pix_fmt', 'yuv420p', out]);
   log(`wrote ${out} (${n} frames); shot errors ${JSON.stringify(end.errors ?? [])}; page errors ${errors.length}`);
 } finally { await browser.close(); }
 
-function checkErrors(info) {
+function checkRecovery(failure) {
+  if (failure) throw Error(`Game recovery: ${failure.error_message ?? failure.message ?? 'unknown failure'}`);
+}
+
+async function checkedShotInfo() {
+  const { info, failure } = await page.evaluate(() => ({ info: window.__trailer.info(), failure: window.__waterfrontFailure }));
+  checkRecovery(failure);
   if (errors.length || info.errors?.length) {
     throw Error(`Capture failed; page errors: ${JSON.stringify(errors)}; shot errors: ${JSON.stringify(info.errors ?? [])}`);
   }
+  return info;
 }
