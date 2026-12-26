@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bayThings } from './phone-bay-street.mjs';
+import { NOW, readCourse } from './phone-course.mjs';
 import { levelWalk } from './phone-level.mjs';
 import { looseParts, openStreet } from './phone-street-file.mjs';
-import { FILES, readPhoneRace } from '../../waterfront/phone-race/data/read.mjs';
 import { finder } from '../../waterfront/phone-race/looks/road-shape.mjs';
 import { roadGround } from '../../waterfront/crossings/streets.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
@@ -19,14 +19,16 @@ const read = (name) => fs.readFileSync(new URL('../../' + name, import.meta.url)
 
 /** Where every thing stands in the baked street: [[kind, x, y, z, turn, extra, meter of the race], ...], in the order of the race. lift(x, z): levelWalk().lift, for the hydrants of the city's list. */
 export async function findThings(dir, lift = () => 0) {
-  const { list, load } = await openStreet(dir), route = JSON.parse(read('waterfront/phone-race/data/route.json')).points;
+  const { list, load } = await openStreet(dir), { race: { points: route }, data: { world } } = readCourse();
   const parts = ['solid', 'solid2'].flatMap((cls) => looseParts(load(cls), list.classes[cls].chunks)).map((p) => ({ ...p, x: (p.lo[0] + p.hi[0]) / 2, y: (p.lo[1] + p.hi[1]) / 2, z: (p.lo[2] + p.hi[2]) / 2, w: Math.max(p.hi[0] - p.lo[0], p.hi[2] - p.lo[2]), h: p.hi[1] - p.lo[1] }));
   const small = parts.filter((p) => p.w < 9.5 && p.h < 9), cells = new Map(), rows = [];
   for (const p of small) for (let x = Math.floor(p.lo[0] / 4); x <= Math.floor(p.hi[0] / 4); x++) for (let z = Math.floor(p.lo[2] / 4); z <= Math.floor(p.hi[2] / 4); z++) { const k = `${x},${z}`; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); }
   const around = (x, z, r) => { const got = new Set(); for (let i = Math.floor((x - r) / 4); i <= Math.floor((x + r) / 4); i++) for (let k = Math.floor((z - r) / 4); k <= Math.floor((z + r) / 4); k++) for (const p of cells.get(`${i},${k}`) ?? []) if (Math.hypot(p.x - x, p.z - z) < r) got.add(p); return [...got]; };
   const is = (p, color, slack = 3) => p.color.every((v, i) => Math.abs(v - color[i]) <= slack), turn = (dx, dz) => Math.atan2(-dz, dx); // the turn that points +x at (dx, dz)
   const along = (x, z) => { let best = 1e9, at = 0; route.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - z); if (d < best) { best = d; at = i; } }); return { s: at * 5, away: best, h: route[at][3] }; };
-  const put = (kind, x, y, z, angle = 0, extra = 0) => { const { s, away } = along(x, z); if (away < 260 && !rows.some((r) => r[0] === kind && Math.hypot(r[1] - x, r[3] - z) < .3 && Math.abs(r[2] - y) < .5)) rows.push([kind, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +angle.toFixed(3), +extra.toFixed(2), s]); };
+  // (what looks like one but stands higher than that over the street belongs to a house: a pot on a roof, a lamp on a wall)
+  const HIGH_M = 1.2, ofHouse = (kind, x, y, z) => /^(bin|lamp|bench|stake)$/.test(kind) && y - meshGroundHeight(world, x, z) > HIGH_M;
+  const put = (kind, x, y, z, angle = 0, extra = 0) => { const { s, away } = along(x, z); if (away < 260 && !ofHouse(kind, x, y, z) && !rows.some((r) => r[0] === kind && Math.hypot(r[1] - x, r[3] - z) < .3 && Math.abs(r[2] - y) < .5)) rows.push([kind, +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +angle.toFixed(3), +extra.toFixed(2), s]); };
 
   // --- signals: a flat plate 1.5 m tall, and hoods in front of it that say which way it looks ---
   const heads = [], poles = new Map();
@@ -99,21 +101,20 @@ export const ferryBollards = () => crossingStones(ferryTransform(), () => 0).map
 
 /** The hydrants that stand on a sidewalk. Some points of the list lie on the road or between the tracks of the streetcars. */
 export function onWalks(rows, race) {
-  const near = finder(race), CURB = .4, TRACKS = 2000; // (metres; the tracks run on the left of the road up to there)
+  const near = finder(race), CURB = .4;
   return rows.filter(([kind, x, , z]) => {
     if (kind !== 'hydrant') return true;
     const at = near(x, z); if (!at) return true;
     const p = race.points[Math.min(race.points.length - 1, Math.round(at.s / race.step))];
-    return at.lat < 0 ? at.s > TRACKS && -at.lat > p[4] + CURB : at.lat > p[5] + CURB;
+    return at.lat < 0 ? at.s > NOW.tracks && -at.lat > p[4] + CURB : at.lat > p[5] + CURB;
   });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, out] = process.argv.slice(2);
   if (!dir || !out) throw new Error('usage: phone-street-things.mjs STREET_DIR OUT.json');
-  const [pack, boundary, street, race] = FILES.map((name, i) => { const b = read('waterfront/phone-race/data/' + name); return i ? JSON.parse(b) : new Uint8Array(b); }), { world, curbs } = readPhoneRace({ pack, boundary, street, race });
-  const { lift } = levelWalk({ race, curbs, ground: (x, z) => meshGroundHeight(world, x, z) });
-  const rows = onWalks(bayThings(await findThings(dir, lift), race, (x, z) => roadGround(world, x, z) + lift(x, z)), race);
+  const { race, data: { world, curbs } } = readCourse(), { lift } = NOW.bay ? levelWalk({ race, curbs, ground: (x, z) => meshGroundHeight(world, x, z) }) : { lift: () => 0 };
+  const found = await findThings(dir, lift), rows = onWalks(NOW.bay ? bayThings(found, race, (x, z) => roadGround(world, x, z) + lift(x, z)) : found, race);
   fs.writeFileSync(out, '[\n' + rows.map((r) => JSON.stringify(r)).join(',\n') + '\n]\n');
   console.log(Object.entries(Object.groupBy(rows, (r) => r[0])).map(([k, v]) => `${v.length} ${k}`).join(', '));
 }

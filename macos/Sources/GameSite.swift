@@ -32,7 +32,8 @@ func isGameSite(_ url: URL) -> Bool {
 /// - bundled: the game files are inside the app. The page sends no visit counts (`analytics=off`):
 ///   the apps never send analytics. Multiplayer and the shared leaderboard stay on, and
 ///   `onlineContentRules` lets the page reach only their two servers.
-/// - lightPicture: the game's lighter picture (`?quality=low`), for a device with little memory.
+/// - lightPicture: a device with little memory, or one where the game stopped before: the lighter picture
+///   (`quality=low`), pictures at half their size a side (`texMax=256`) and 8 cars in a race.
 /// - qa: the test hooks and the fixed start of the automated check. A check never joins a real lobby,
 ///   writes to the shared leaderboard or counts as a visit (`mp=0`, `board=0`, `analytics=off`), also
 ///   when it opens the live website. (The App Store screenshots set the same three in StoreShots.swift.)
@@ -44,7 +45,11 @@ func gameAddress(bundled: Bool, lightPicture: Bool = false, qa: Bool = false) ->
     } else if bundled {
         options.append(URLQueryItem(name: "analytics", value: "off"))
     }
-    if lightPicture { options.append(URLQueryItem(name: "quality", value: "low")) }
+    if lightPicture {
+        // (An iPhone chooses `quality=low` by itself: without the other two, a restart loaded the same game again.)
+        options += [URLQueryItem(name: "quality", value: "low"), URLQueryItem(name: "texMax", value: "256"),
+                    URLQueryItem(name: "raceCars", value: "8")]
+    }
     if qa { options += [URLQueryItem(name: "perf", value: "1"), URLQueryItem(name: "view", value: "ferry")] }
     let base = bundled ? bundledGameSite : gameSite
     return options.isEmpty ? base : base.appending(queryItems: options)

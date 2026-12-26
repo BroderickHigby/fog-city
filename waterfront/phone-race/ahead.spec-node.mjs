@@ -55,7 +55,9 @@ test('the bar only goes forward, and is full when the game says so', async () =>
   look(0); await give('one', 'abcd'); look(.2); await end('one'); look(.1); await give('two', 'abcd'); await end('two'); look(.9);
   assert.deepEqual(seen, [...seen].sort((a, b) => a - b)); assert.ok(seen.at(-1) < 1);
   assert.equal(it.part(1), 1);
-  assert.ok(Number([...kept.values()][0]) >= .3, 'the next visit knows how long this device works after the last file');
+  const work = [...kept.values()][0]; assert.ok(Number(work) >= .3, 'the next visit knows how long this device works after the last file');
+  await new Promise((done) => setTimeout(done, 400)); it.part(1);
+  assert.equal([...kept.values()][0], work, 'what the game asks after its start is no work of the start');
 });
 
 test('a file that breaks off is asked for again, and after the last try the game hears of it', async () => {

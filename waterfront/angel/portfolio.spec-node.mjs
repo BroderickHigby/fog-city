@@ -237,8 +237,6 @@ test('buzz and notes through the store: only where a stake is open, once a day; 
     notes += n;
   }
   assert.ok(notes >= 2);
-  assert.equal(await p.teach(), true);
-  assert.equal(await p.teach(), false);
   const v = p.version();
   p.refresh();
   assert.equal(p.version(), v, 'nothing changed: the same version');

@@ -68,7 +68,7 @@ export function* lombardSteps(scene, world, { quality = 'high', ground } = {}) {
     near.add(mesh);
     yield;
   }
-  const hydrangeas = createHydrangeas(materials, ground, { shadows });
+  const hydrangeas = createHydrangeas(materials, ground, { shadows, leaves: quality !== 'low' });
   near.add(hydrangeas.group);
   // round masses of blossom and leaf: the bougainvillea on 1040, the shrubs of the gardens
   yield;

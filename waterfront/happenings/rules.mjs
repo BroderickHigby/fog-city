@@ -7,7 +7,8 @@
 //   - the time to the next happening runs while the player drives (at the wheel, not in a hold, not in a shift):
 //     free roam and fares alike, so a player who does fare after fare meets one when the rider gets out;
 //   - a happening starts only in free roam proper (state.free: no fare booked or aboard, no race, no run, no shift,
-//     no menu, no autopilot): it never interrupts what the player chose to do;
+//     no menu, no autopilot), and not in the quiet minute after a game (state.rest): it never interrupts what the player
+//     chose to do;
 //   - a live happening's clock runs only while nothing else owns the player: not in a hold (start screen, menu,
 //     race, Playground run or card), not in a shift, not with a fare booked or aboard (a rush's clock runs on the way
 //     to a rider: that rider is the point of it). A place is judged only while the player is at the wheel.
@@ -45,7 +46,7 @@ export function gateOf(state, hudShown = true, out = {}) {
   const playing = Boolean(s.driving) || Boolean(s.onFoot);
   // (filled into `out`: the frame reuses one object)
   out.drive = Boolean(s.driving) && !busy;
-  out.free = Boolean(s.free) && !busy && Boolean(hudShown);
+  out.free = Boolean(s.free) && !busy && !s.rest && Boolean(hudShown);
   out.clock = playing && !busy && !s.fare;
   out.rushClock = playing && !busy && s.fare !== 'drop';
   out.judge = Boolean(s.driving) && !busy;

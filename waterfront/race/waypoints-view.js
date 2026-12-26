@@ -5,7 +5,9 @@
 // cullStaticInstances(mesh, passCullFor(scene)). The HUD: the next turn ("Left · 120 m") and, off the
 // course, an arrow back to it.
 import * as T from 'three';
+import { soonDrawn } from '../air-perf/first-stretch.mjs';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
+import { isRealTurn } from '../turn-ahead.mjs';
 import { WAYPOINTS, courseCorners, cornerBoards, courseGates, turnWarning, backToCourse } from './waypoints.mjs';
 import { circleBlocked, segmentBlocked } from '../../src/sim/world.ts';
 
@@ -42,7 +44,7 @@ function gateTexture() {
   const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
   return t;
 }
-const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, toneMapped: false, fog: false, depthWrite: false });
+const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, forceSinglePass: true, toneMapped: false, fog: false, depthWrite: false }); // (flat: one pass draws both sides, with one program)
 
 function hudElement(doc, id) {
   // Each course caches its own boards, but only one course owns the HUD at a time.
@@ -53,13 +55,14 @@ function hudElement(doc, id) {
   (doc.getElementById?.('race-route') ?? doc.body).append(el);
   return el;
 }
-/** The turn line's place (CSS px from the top): at least `top`, 8 px under a shown caption, and on a phone
- * (width <= `phone`) 8 px under the position line; "Back to the course" goes `back` px under it. */
+/** The turn line's place (CSS px from the top): at least `top`, 8 px under a shown caption and under the time against the
+ * ghost, and on a phone (width <= `phone`) 8 px under the position line; "Back to the course" goes `back` px under it. */
 export const TURN_LINE = Object.freeze({ top: 58, gap: 8, back: 46, phone: 640 });
-/** caption, status: the bottom (px) of Dax's caption and of the position line, 0 when not shown; width: the view's. */
-export function turnLineTop({ caption = 0, status = 0, width = 1024 } = {}) {
+/** caption, status, ghost: the bottom (px) of Dax's caption, of the position line and of the ghost's time, 0 when not shown;
+ * width: the view's. */
+export function turnLineTop({ caption = 0, status = 0, ghost = 0, width = 1024 } = {}) {
   const L = TURN_LINE;
-  return Math.round(Math.max(L.top, caption > 0 ? caption + L.gap : 0, width <= L.phone && status > 0 ? status + L.gap : 0));
+  return Math.round(Math.max(L.top, caption > 0 ? caption + L.gap : 0, ghost > 0 ? ghost + L.gap : 0, width <= L.phone && status > 0 ? status + L.gap : 0));
 }
 const ARROW = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/></svg>';
 
@@ -74,8 +77,10 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     return !segmentBlocked(world, ax, az, bx, bz, { bottom: Math.min(ay, by), top: Math.max(ay, by) + 0.2 }) || !segmentBlocked(world, ax, az, bx, bz, { bottom: y - 0.1, top: y + 0.1 });
   } : () => true;
   const corners = courseCorners(route, from, to);
+  // (the warning "Right · 400 ft" is for real turns and for bends sharp enough to brake for, not for each jog: turn-ahead.mjs)
+  const told = corners.filter((c) => c.sharp || isRealTurn(route, c));
   // (the next lap's turns too, for the warning at the end of a lap)
-  const lapCorners = lapLength > 0 && laps > 1 ? [...corners, ...corners.map((c) => ({ ...c, s: c.s + lapLength }))] : corners;
+  const lapCorners = lapLength > 0 && laps > 1 ? [...told, ...told.map((c) => ({ ...c, s: c.s + lapLength }))] : told;
   const boards = corners.flatMap((c, i) => cornerBoards(route, c, { inside, seen, ground, prev: i ? corners[i - 1].s : from }).map((b) => ({ ...b, corner: i })));
   const gates = courseGates(route, from, to, corners);
   const registry = scene?.isScene ? passCullFor(scene) : null;
@@ -106,7 +111,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
   const drawn = [];
   for (const mesh of [boardMesh, gateMesh]) {
     mesh.castShadow = false; mesh.receiveShadow = false; mesh.visible = false; mesh.renderOrder = 3;
-    scene.add(mesh); drawn.push(mesh);
+    scene.add(mesh); drawn.push(mesh); soonDrawn(mesh);
     if (registry) cullStaticInstances(mesh, registry);
   }
   const doc = globalThis.document;
@@ -128,7 +133,7 @@ export function createWaypoints({ scene, route, world, ground, from, to, camera 
     const width = globalThis.innerWidth ?? 1024;
     const map = width <= TURN_LINE.phone && doc.getElementById('navcard')?.getBoundingClientRect();
     const status = Math.max(bottomOf('race-status'), map && map.top < 150 ? map.bottom : 0);
-    const top = turnLineTop({ caption: bottomOf('race-caption'), status, width });
+    const top = turnLineTop({ caption: bottomOf('race-caption'), status, ghost: bottomOf('race-ghost'), width });
     if (turnEl && turnEl.style.top !== top + 'px') turnEl.style.top = top + 'px';
     if (backEl && backEl.style.top !== top + TURN_LINE.back + 'px') backEl.style.top = top + TURN_LINE.back + 'px';
   };

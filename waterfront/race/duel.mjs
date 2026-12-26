@@ -9,7 +9,7 @@
 import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, createHelp, stepHelp, upright } from './course.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxGain, readyCells } from './rival-driver.mjs';
 import { raceAutopilot } from './autopilot.mjs';
-import { RACE_TUNES } from './tune.mjs';
+import { PLAYER_DRIVE, PLAYER_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from './race-car.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { BOOST, gainBoost, pipsReady, firing, inSlipstream, nearMisses } from './boost.mjs';
@@ -37,7 +37,7 @@ export function runDuel({ world, route, cells, ground = () => 0, seed = 1, paceB
   let car = makeCar(grid.player.x, grid.player.z, grid.player.heading, ground(grid.player.x, grid.player.z));
   let susp = restingSuspension(wheelSupports(car, tireHeight));
   let rc = createRaceCar(0), you = createProgress(COURSE.start), help = createHelp(), pickups = createPickups(cells);
-  const tune = { ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
+  const tune = { ...PLAYER_TUNES.taxi, boostCeiling: PLAYER_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
   const speeds = new Float64Array(HZ);
   let tick = 0, hits = 0, hitQuiet = 0, spins = 0, respawns = 0, graceUntil = -1, slip = 0, daxSlip = 0, nearMemory = new Map(), nearCount = 0;
   let youAt = null, daxAt = null, leadChanges = 0, leader = null, playerBursts = 0, playerCells = 0;
@@ -90,7 +90,7 @@ export function runDuel({ world, route, cells, ground = () => 0, seed = 1, paceB
       rc = settleRaceCar(rc); moves = settleMoves(moves); kick = 0; help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
     }
     const pos = route.nearest(car.x, car.z);
-    const auto = youAt ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { lateral: 17, cruise: 60, drift: true, boost: true,
+    const auto = youAt ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { ...PLAYER_DRIVE, cruise: 60, drift: true, boost: true,
       pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;

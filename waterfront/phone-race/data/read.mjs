@@ -7,14 +7,16 @@ import { makeRoute } from '../../route.mjs';
 import { CURB_BEVEL, binHeight, curbCellKey, curbSegment, insertCurbCell } from '../../curbs.mjs';
 
 export const FILES = Object.freeze(['world.colliders.bin', 'boundary.json', 'street.json', 'route.json']);
+/** Not every course has it: more tiles of the first file's kind, with a height every 2.5 m. */
+export const FINE = 'world.fine.bin';
 
 /**
- * The race's world from its four files: { pack (bytes), boundary, street, race } (the parsed JSON).
+ * The race's world from its files: { pack, fine (bytes; not every course has the second), boundary, street, race } (the parsed JSON).
  * Returns { world, route, race, curbs }: `world` for the car (src/sim), `route` as makeRoute gives it,
  * `race` = route.json, `curbs` = { segments, contact(x, z) } as makeCurbs gives them.
  */
-export function readPhoneRace({ pack, boundary, street, race }) {
-  const { tiles } = decodeColliderPack(pack);
+export function readPhoneRace({ pack, fine = null, boundary, street, race }) {
+  const tiles = [pack, fine].filter(Boolean).flatMap((bytes) => decodeColliderPack(bytes).tiles);
   for (const [tile, building, underY] of street.undersides) tiles[tile].buildings[building].underY = underY;
   const world = buildWorld(tiles);
   world.walls = buildWalls(boundary, null, { water: (x, z) => groundWater(world, x, z) });

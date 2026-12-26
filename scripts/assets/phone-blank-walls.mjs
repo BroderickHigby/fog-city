@@ -3,13 +3,14 @@
 // node scripts/assets/phone-blank-walls.mjs STREET_DIR waterfront/phone-race/looks/blank-walls.json
 import fs from 'node:fs';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { readCourse } from './phone-course.mjs';
 import { replaced } from '../../waterfront/phone-race/looks/fronts-kit.mjs';
 
 const [dir, out] = process.argv.slice(2);
 if (!dir || !out) throw new Error('usage: phone-blank-walls.mjs STREET_DIR OUT.json');
 await MeshoptDecoder.ready;
 const list = JSON.parse(fs.readFileSync(`${dir}/street-list.json`)), bytes = fs.readFileSync(`${dir}/street-shapes.bin`);
-const route = JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/data/route.json', import.meta.url))).points;
+const route = readCourse().race.points;
 
 function load(cls) {
   const e = list.classes[cls], stream = (key, Kind) => { const [, items, at, length] = e.streams[key], w = items * Kind.BYTES_PER_ELEMENT, t = new Uint8Array(e.corners * w); MeshoptDecoder.decodeVertexBuffer(t, e.corners, w, bytes.subarray(at, at + length)); return new Kind(t.buffer); };

@@ -8,6 +8,9 @@ import { ALL_CHALLENGES, ALL_DISTRICTS, CHALLENGES, MORE_DISTRICTS } from '../ch
 import { AREA_CHALLENGES } from '../areas/index.mjs';
 import { createRun as runsCreateRun } from '../runs.mjs';
 
+/** Words and letters of what the countdown says: read in three seconds, with the car on the line. */
+const TASK = { words: 5, letters: 28 };
+
 // (the Playground's own run rules share RULES with the kinds' rules, which sit under the kind ids)
 const OWN_RULES = ['markerReach', 'markerSpeed', 'rearm', 'countdown'];
 const FLAGS = ['placed', 'countsUp', 'snaps'];
@@ -25,7 +28,7 @@ function fakeCanvas() {
   return { g, drawn };
 }
 
-test('every kind has the interface: id, label, colour, glyph, icon, rules, resolve, goal, createRun', () => {
+test('every kind has the interface: id, label, colour, glyph, icon, rules, resolve, goal, task, createRun', () => {
   assert.ok(KIND_LIST.length >= 6);
   for (const k of KIND_LIST) {
     assert.match(k.id, /^[a-z][a-z0-9]*$/, `kind id ${k.id}`);
@@ -33,7 +36,7 @@ test('every kind has the interface: id, label, colour, glyph, icon, rules, resol
     assert.ok(typeof k.label === 'string' && k.label.length > 0 && k.label.length <= 16, `${k.id}: label`);
     assert.match(k.colour, /^#[0-9a-f]{6}$/i, `${k.id}: colour is #rrggbb`);
     assert.match(k.glyph, /^[A-Z]$/, `${k.id}: glyph is one capital letter`);
-    for (const f of ['icon', 'resolve', 'goal', 'createRun']) assert.equal(typeof k[f], 'function', `${k.id}: ${f}()`);
+    for (const f of ['icon', 'resolve', 'goal', 'task', 'createRun']) assert.equal(typeof k[f], 'function', `${k.id}: ${f}()`);
     assert.ok(k.rules && typeof k.rules === 'object', `${k.id}: rules`);
     for (const f of FLAGS) assert.ok(k[f] === undefined || typeof k[f] === 'boolean', `${k.id}: ${f} is true, false or left out`);
     assert.ok(k.notify === undefined || typeof k.notify === 'function', `${k.id}: notify`);
@@ -104,6 +107,13 @@ test('people first, for every kind: the Playground makes its runs through the gu
     tried.push(k.id);
   }
   assert.ok(tried.length >= 5, tried.join(' '));
+});
+
+test('what to do, under the countdown: a few words, for every challenge', () => {
+  for (const c of ALL_CHALLENGES) {
+    const text = KINDS[c.kind].task(c);
+    assert.ok(text.split(' ').length <= TASK.words && text.length <= TASK.letters, `${c.id}: ${text}`);
+  }
 });
 
 test('what a run tells: every kind answers each event of a run with nothing or with one short line', () => {

@@ -94,10 +94,10 @@ test('the tiles: what the player has touched in sight, the rest behind "more to 
   const rows = [{ module: 'flow', id: 'best', label: 'Best chain', value: 'None yet' }, { module: 'flow', id: 'tips', label: 'Flow tips', value: '$12' },
     { module: 'relics', id: 'relics', label: 'Relics found', value: 0, of: 50 }, null];
   const pages = pageList(own, [page('gigs', 10, { main: true, badge: () => null }), page('angel', 20, { badge: () => '2 open' }), page('flow', 30), page('relics', 50, { badge: () => '0 of 50' }),
-    page('viewers', 76, { badge: () => { throw new Error('broken'); } })]);
+    page('mixer', 76, { badge: () => { throw new Error('broken'); } })]);
   const { used, more } = tilesOf(pages, rows);
   assert.deepEqual(used.map((t) => [t.id, t.text]), [['gigs', null], ['angel', '2 open'], ['flow', '$12']], 'a main page always, a badge or a number that says something');
-  assert.deepEqual(more.map((t) => [t.id, t.text]), [['relics', null], ['viewers', null]], 'no zero is shown');
+  assert.deepEqual(more.map((t) => [t.id, t.text]), [['relics', null], ['mixer', null]], 'no zero is shown');
   // (a text too long for a tile is left out, the page stays in sight)
   assert.deepEqual(tileOf(page('x', 1), [{ module: 'x', value: 12_345, of: 678_901_234 }]), { id: 'x', title: 'X', text: null, main: true });
   assert.deepEqual(tilesOf([own]), { used: [], more: [] });

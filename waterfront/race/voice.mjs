@@ -30,10 +30,19 @@ function shuffled(n, seed) {
 const hash = (s) => { let h = 2166136261; for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
 
 /**
- * Ask for a line of `trigger` at `tick` (asked at `askedAt`, default now). Returns { voice, line }:
- * line is { trigger, id, text, priority } or null when the rules hold it back.
+ * Does a line fit what happened? `cab`: the player drives a cab (his own supercar is none); `hit`: 'car' when he ran into a
+ * car, so no line about a wall, a lamp post or a curb.
  */
-export function request(v, trigger, tick, askedAt = tick) {
+export function lineFits(text, { cab = true, hit = null } = {}) {
+  if (!cab && /\b(cab|cabbie|taxi)\b/i.test(text)) return false;
+  return hit !== 'car' || !/\b(wall|lamp|pole|curb)\b/i.test(text);
+}
+
+/**
+ * Ask for a line of `trigger` at `tick` (asked at `askedAt`, default now). Returns { voice, line }:
+ * line is { trigger, id, text, priority } or null when the rules hold it back. `scene`: lineFits().
+ */
+export function request(v, trigger, tick, askedAt = tick, scene = undefined) {
   const def = DAX_LINES[trigger];
   if (!def) return { voice: v, line: null };
   const H = VOICE.hz;
@@ -46,7 +55,7 @@ export function request(v, trigger, tick, askedAt = tick) {
   // (none twice in one race: skip a used one; a bag of used lines says nothing)
   for (let k = bag.i; k < bag.order.length; k++) {
     const idx = bag.order[k], id = trigger + '-' + idx;
-    if (v.used.includes(id)) continue;
+    if (v.used.includes(id) || !lineFits(def.lines[idx], scene)) continue;
     const order = bag.order.slice();
     [order[bag.i], order[k]] = [order[k], order[bag.i]];
     const voice = { ...v, lastAt: tick, lastTrigger: trigger, at: { ...v.at, [trigger]: tick }, bags: { ...v.bags, [trigger]: { ...bag, order, i: bag.i + 1 } }, used: [...v.used, id] };

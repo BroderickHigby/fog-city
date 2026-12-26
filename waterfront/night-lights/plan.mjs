@@ -11,6 +11,7 @@
 
 import { nodeClearance, pointAt, polylineLength, roadHalfWidth } from '../../src/render/roads.ts';
 import { rand01 } from '../../src/render/hash.ts';
+import { fixed } from '../fixed.mjs';
 
 /** Floodlit landmarks: model root node, meshes to light, colour (display hex), strength, falloff. */
 export const FLOODLIT = Object.freeze([
@@ -21,7 +22,7 @@ export const FLOODLIT = Object.freeze([
   // (ferry-bridge-look, 2026-12-01: the tower read as one clipped white shape. The night photographs show each stage
   // lit from the ledge below it, brightest at its foot and falling off upward, the cornices and openings dark: `bands`
   // are those ledges in metres above the tower mesh's foot (shaft base 18 m, quoin band 21.2, clock band 32.6,
-  // window band 42.3, belfry floor 46.95, terrace 55.5, upper stage 62.1); a stage's top keeps `bandLow` of its foot.)
+  // window band 42.3, belfry floor 46.95, the blocks 52.9, square stage 57.7, round colonnades 63.4: south-waterfront/ferry-crown.js); a stage's top keeps `bandLow` of its foot.)
   // (retakes-v1, trailer editor on S28 at dusk: "the tower is still floodlit pure white with a bloom halo". The flood is an
   // added wash: at dusk it came on at 90 % over stone the sky still lights, so the tower clipped and its joints and clock
   // faces went (its west and north faces still have the low sun on them). `dusk`: the share of the flood's night strength while the sky is light (duskShare); full night is unchanged.)
@@ -29,7 +30,7 @@ export const FLOODLIT = Object.freeze([
   // sees it 650 m off, through 30 % of the lit dusk haze, which already makes the stone bright: there the flood clipped.
   // `dusk` is now the share near the tower and `duskFar` the share through haze (duskFloodShare, DUSK_HAZE).)
   { id: 'ferry-tower', root: 'ferry_building', meshes: ['tower'], color: '#ffe2b0', strength: 0.52, foot: 0.9, crown: 0.8,
-    bands: [0, 3.2, 14.6, 24.3, 28.95, 37.5, 44.1], bandLow: 0.42, bandLength: 4.5, dusk: 0.5, duskFar: 0.09, duskColor: '#ffd09a' },
+    bands: [0, 3.2, 14.6, 24.3, 28.95, 34.9, 39.7, 45.4], bandLow: 0.42, bandLength: 4.5, dusk: 0.5, duskFar: 0.09, duskColor: '#ffd09a' },
   { id: 'ferry-front', root: 'ferry_building', meshes: ['building'], color: '#ffd59a', strength: 0.28, foot: 1.0, crown: 0.35, dusk: 0.5 },
   // City Hall: not here. city-hall.glb and city-hall_far.glb carry their own light_tower_flood materials
   // (NightLights in src/render/lights.ts lights them); a second wash would double them.
@@ -98,8 +99,8 @@ function planLamps(roads) {
       const s = n > 1 ? s0 + i * step : (s0 + s1) / 2, p = pointAt(e.points, s);
       const side = (i + first) % 2 === 0 ? 1 : -1, nx = -p.dz * side, nz = p.dx * side;
       const x = p.x + nx * off, z = p.z + nz * off;
-      lamps.push({ x: +x.toFixed(2), y: +(a.y + grade * s).toFixed(2), z: +z.toFixed(2), cell: keyOf(x, z),
-        gx: +(p.dx * grade).toFixed(4), gz: +(p.dz * grade).toFixed(4), nx, nz, edge: ei, i, n: lamps.length, post: undefined, out: false });
+      lamps.push({ x: fixed(x, 2), y: fixed(a.y + grade * s, 2), z: fixed(z, 2), cell: keyOf(x, z),
+        gx: fixed(p.dx * grade, 4), gz: fixed(p.dz * grade, 4), nx, nz, edge: ei, i, n: lamps.length, post: undefined, out: false });
     }
   }
   return lamps;

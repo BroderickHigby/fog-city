@@ -145,8 +145,8 @@ test('fold counts different things once each', () => {
 test('fold: what counts for each kind of gig', () => {
   const moves = (tpl, e, more) => fold(gig(tpl, more), e).have > 0;
   // fares
-  assert.equal(moves('fare-long', fare({ metres: 800 })), false);
-  assert.equal(moves('fare-long', fare({ metres: 805 })), true, 'half a mile');
+  assert.equal(moves('fare-long', fare({ metres: 400 })), false);
+  assert.equal(moves('fare-long', fare({ metres: 403 })), true, 'a quarter mile');
   assert.equal(moves('fare-long', fare({ metres: 1400, mode: 'ride_along' })), false);
   // races
   assert.equal(moves('race-finish', race({ how: 'line' })), true);
@@ -232,7 +232,7 @@ test('a broken record starts fresh and never throws', () => {
 test('a record with bad fields keeps what is good', () => {
   const good = { n: 4, tpl: 'fare-4', arg: null, goal: null, need: 4, cents: 15000, have: 2, seen: [], done: false, show: 0 };
   const raw = JSON.stringify({
-    v: 1, key: 'abc', rng: 99, serial: 2, ticks: 1000.7, swapAt: 9e12, swaps: 'many', first: true, taught: 'yes', done: -3, paidCents: 4000.9,
+    v: 1, key: 'abc', rng: 99, serial: 2, ticks: 1000.7, swapAt: 9e12, swaps: 'many', first: true, done: -3, paidCents: 4000.9,
     slots: { S: { n: 5, tpl: 'no-such-gig', need: 3, cents: 5000, have: 1 }, M: good, L: { n: 6, tpl: 'fare-1', need: 1, cents: 5000, have: 0 } },
     recent: { S: ['fare-1', 7, 'no-such-gig', 'fare-2'], M: 'x' }, last: { S: 'fare', M: 'weather' }, sizes: { S: 2, M: -1 },
     log: [{ n: 9, title: 'Finish a fare', size: 'S', cents: 5000 }, { n: 'x' }, null], owed: [{ id: 'gig:abc:9', cents: 5000 }, { id: 'fare:1', cents: 5 }, { id: 'gig:abc:8', cents: -1 }],
@@ -245,7 +245,6 @@ test('a record with bad fields keeps what is good', () => {
   assert.deepEqual(rec.slots, { S: null, M: good, L: null }, 'an unknown gig and a gig of the wrong size go; the good one stays');
   assert.equal(rec.serial, 9, 'the highest number the record has seen');
   assert.equal(rec.first, false);
-  assert.equal(rec.taught, false);
   assert.equal(rec.swapAt, 1000 + SWAP_TICKS, 'the swap is never locked for longer than its rule');
   assert.deepEqual([rec.done, rec.paidCents, rec.swaps], [0, 4000, 0]);
   assert.deepEqual(rec.recent, { S: ['fare-1', 'fare-2'], M: [], L: [] });
@@ -588,14 +587,12 @@ test('progress survives a reload', () => {
   for (let i = 0; i < 3; i++) gigs.event(street({ id: 'c' + i }));
   gigs.step(5000);
   gigs.swap('L', full());
-  gigs.teach();
   gigs.flush();
   const again = createGigs({ storage, seed: 999 });
   assert.deepEqual(again.record(), gigs.record());
   assert.deepEqual(again.info(), gigs.info());
   assert.deepEqual([again.slot('M').have, again.slot('S').have], [1, 3]);
   assert.equal(again.swapIn(), SWAP_TICKS);
-  assert.equal(again.taught(), true);
   assert.equal(again.step(0), false, 'three open gigs: nothing to deal');
   assert.equal(again.dirty(), false);
 });

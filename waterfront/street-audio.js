@@ -36,7 +36,7 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
   });
   function play(id, gain, rate, cutoff = 0, pan = 0) {
     const buffer = sounds.get(id);
-    if (!buffer || ctx.state !== 'running') return;
+    if (!buffer || ctx.state !== 'running' || !Number.isFinite(gain + rate + cutoff + pan)) return; // (a browser throws at a value that is no number)
     const source = ctx.createBufferSource(),
       trim = ctx.createGain(),
       stereo = ctx.createStereoPanner();
@@ -152,6 +152,11 @@ export function createStreetAudio(ctx, bus, audible = () => true, budget = undef
     silenceSpeech: reactions.silence,
     /** Says a recorded line (race/story.js): true when it has a recording, false for caption only. */
     voiceLine: (voice, text, options) => audible() && ctx.state === 'running' && gameVoices.play(voice, text, options),
+    /** Fetches lines that may be said at any moment (a mission is offered, a passenger got in). */
+    readyLines: (voice, texts) => { if (audible()) gameVoices.ready(voice, texts); },
+    /** A recorded line (Dax, the race's radio, a street shout) is on air or on its way. */
+    speaking: gameVoices.speaking,
+    fadeLine: gameVoices.fade,
     robotVoice: robot,
     voices: () => ({ ...gameVoices.info(), street: reactions.info(), robot }),
     // (is the game's sound on: race/story.js speaks Dax's lines only then)

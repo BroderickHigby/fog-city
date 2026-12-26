@@ -3,8 +3,7 @@
 // (position of 8, the gaps to the cars ahead and behind, a small list), the course list the Start race
 // button opens, and the park groups held off a course while a race runs. index.js drives it.
 import * as T from 'three';
-import { SLOTS, waitForSurfaceMaps } from '../air-perf/texture-gate.js';
-import { canWarm, warm } from '../load-time/warm.js';
+import { prepareModel as prepareRaceBody, whenDrawn } from '../air-perf/hand-over.js';
 import { fleetPaint } from '../taxi-lighting/fleet-materials.js';
 import { coursesByDistance } from './courses.mjs';
 import { prizeFor, dollars } from './ladder.mjs';
@@ -22,21 +21,7 @@ import { distanceText, miles } from '../units.mjs';
 // can admit the wheels several frames before the painted shell. Stage the
 // entire replacement off screen, including the tiers the chase camera can
 // switch to, while the old model continues to follow the suspension.
-export function prepareRaceBody(body) {
-  if (!body) return null;
-  const maps = new Set();
-  body.traverse(o => {
-    if (!o.isMesh) return;
-    for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
-      for (const slot of SLOTS) if (material[slot]?.isTexture) maps.add(material[slot]);
-    }
-  });
-  const textures = waitForSurfaceMaps([...maps]);
-  if (textures === true && !canWarm()) return null;
-  // Once the queue settles no part is withheld. Even a failed image should
-  // use the renderer's normal fallback rather than strand the driver view.
-  return Promise.all([textures, warm(body)]);
-}
+export { prepareRaceBody };
 
 // The grid borrows the fleet's geometry and textures. Only the paint belongs
 // to this car. An upgrade can be superseded by another tier or the final view.
@@ -63,6 +48,8 @@ function gridShell(source, model, paint) {
 
 export function createGridBody(scene, model, paint, lookup = loadedFamily, vehicleSurface) {
   let current, pending;
+  const leaving = new Set(); // (they stay until the body that follows them was drawn whole)
+  const place = (it, pose, susp) => { it.chassis.visible = true; placeVehicle(it.chassis, it.body, pose, susp, vehicleSurface); };
   function discardPending() {
     // Still compiling? Its completion callback disposes it after the warm-up.
     if (pending?.ready) pending.dispose();
@@ -83,20 +70,28 @@ export function createGridBody(scene, model, paint, lookup = loadedFamily, vehic
         });
       }
       if (pending?.ready) {
-        current?.dispose();
+        const old = current;
         current = pending;
         pending = null;
         scene.add(current.chassis);
+        if (old) {
+          leaving.add(old);
+          whenDrawn([current.chassis], () => { if (leaving.delete(old)) old.dispose(); });
+        }
       }
       if (!current) return false;
-      current.chassis.visible = true;
-      placeVehicle(current.chassis, current.body, pose, susp, vehicleSurface);
+      for (const old of leaving) place(old, pose, susp);
+      place(current, pose, susp);
       return true;
     },
-    hide() { if (current) current.chassis.visible = false; },
+    /** The car's own view is there, and this body goes along until that was drawn whole (release). */
+    follow(pose, susp) { for (const it of leaving) place(it, pose, susp); if (current) place(current, pose, susp); },
+    hide() { for (const it of leaving) it.chassis.visible = false; if (current) current.chassis.visible = false; },
     get visible() { return Boolean(current?.chassis.visible); },
     get root() { return current?.chassis ?? null; },
     release() {
+      for (const it of leaving) it.dispose();
+      leaving.clear();
       current?.dispose();
       discardPending();
       current = null;
@@ -131,6 +126,7 @@ export async function createTieredView(scene, id, vehicleSurface) {
   chassis.visible = false;
   scene.add(chassis);
   let tier = 'near';
+  const met = new Set([tier]); // (the tiers that were shown before)
   return {
     family: true, root: chassis, body, cabin, tiered: true,
     setPaint(color) { if (color) for (const m of paints) m.color.set(color); },
@@ -138,7 +134,9 @@ export async function createTieredView(scene, id, vehicleSurface) {
     setTier(d) {
       const want = fieldTier(d);
       if (want === tier) return;
-      roots[tier].visible = false; roots[want].visible = true; tier = want;
+      const old = tier, hide = () => { if (tier !== old) roots[old].visible = false; };
+      roots[want].visible = true; tier = want;
+      if (met.has(want)) hide(); else { met.add(want); whenDrawn([roots[want]], hide); }
     },
     tier: () => tier,
     setReflection() {}, setWeather() {},
@@ -200,6 +198,9 @@ function nameTag(text, colour) {
   return s;
 }
 
+/** What of a car's view stands in the scene. */
+export const viewRoot = (view) => view.root ?? view.body?.parent ?? null;
+
 export function createFieldViews({ scene, rivalView = null, takeover = null, springs = null, vehicleSurface, light = false }) {
   const cars = new Map(); // key -> { entry, view, loading, record, tag, seated }
   // (the cars of the pack, field.mjs PACK: drawn together, with no name tag and no seated driver: pack-view.js)
@@ -218,13 +219,14 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
         v.setPaint?.(entry.paint);
         const wait = prepareRaceBody(v.body);
         if (wait) await wait;
-        c.grid.release();
+        // (both follow the car until the full body was drawn whole)
+        whenDrawn([viewRoot(v)].filter(Boolean), () => c.grid.release());
         c.view = v; c.loading = null;
       }).catch((error) => { console.warn('Rival car unavailable', entry.model, error); c.loading = null; });
     }
     return c;
   }
-  let quiet = false;
+  let quiet = false, bare = false;
   return {
     /** No name tags (the trailer's clean frame, race test quiet; drift-takes-2). */
     setQuiet(on) { quiet = Boolean(on); },
@@ -237,6 +239,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     /** Each frame: list [{ key, entry, pose, susp, braking, placed }] in the race; viewer: the camera's ground point { x, z, dx, dz }. */
     frame(dt, list, viewer) {
       const shown = new Set();
+      bare = false;
       pack.frame(list.filter((it) => it.entry.pack), viewer, springs);
       for (const it of list) {
         if (it.entry.pack) continue;
@@ -250,6 +253,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
           c.view.setTier?.(d);
           // (a loose car is placed by whoever let it loose: loose-cars.mjs)
           if (on && !it.placed) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);
+          if (on && !it.placed) c.grid.follow(p, it.susp ?? springs?.(p)); else c.grid.hide();
           // (a driver in the seat near the camera; beyond `far` he stands down)
           if (c.view.cabin && takeover) {
             if (d < FIELD_VIEW.far && !c.seated) { takeover.seat(c.record, c.view.cabin); takeover.stage(c.record, c.view); c.seated = true; }
@@ -257,7 +261,7 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
             // (the seated body loads in the background: once it is there, it casts no shadow)
             if (c.seated && !c.shadowOff) c.view.body.traverse((o) => { if (o.isSkinnedMesh) { o.castShadow = false; c.shadowOff = true; } });
           }
-        } else if (on && !it.placed) c.grid.draw(p, it.susp ?? springs?.(p));
+        } else if (on && !it.placed) { if (!c.grid.draw(p, it.susp ?? springs?.(p))) bare = true; }
         else if (!on) c.grid.hide();
         c.tag.visible = Boolean(c.view || c.grid.visible) && !quiet && d > FIELD_VIEW.tagFrom && d < FIELD_VIEW.tagTo;
         c.tag.position.set(p.x, (p.y ?? 0) + 2.05, p.z);
@@ -273,6 +277,8 @@ export function createFieldViews({ scene, rivalView = null, takeover = null, spr
     hideAll() { for (const key of cars.keys()) this.hide(key); pack.dispose(); },
     /** The drawn chassis of a rival's car, or null before it is loaded. */
     root: (key) => pack.root(key) ?? cars.get(key)?.view?.root ?? cars.get(key)?.grid.root ?? null,
+    /** A car in view had no body to be drawn in, in the last frame. */
+    waiting: () => pack.waiting() || bare,
     packInfo: () => pack.info(),
     info: () => [...cars].map(([key, c]) => ({ key, loaded: Boolean(c.view), gridBody: c.grid.visible, seated: c.seated, model: c.entry.model, tier: c.view?.tier?.() ?? 'full' })),
   };

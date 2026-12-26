@@ -26,7 +26,7 @@ import { distanceText } from '../units.mjs';
 
 export const TUNE = Object.freeze({
   askShare: 0.55, dryRun: 2,
-  detour: 180, sample: 10,
+  detour: 180, detourFull: 900, sample: 10,
   lateShare: 0.25, lateLeast: 8,
   hardLanding: 4.5,
   airTicks: 30, crest: 0.2,
@@ -140,12 +140,14 @@ export function routeFacts(route, fromS, toS, sights, ground = null) {
   const a = Math.min(fromS, toS), b = Math.max(fromS, toS);
   const xs = [], zs = [];
   for (let s = a; s < b + TUNE.sample; s += TUNE.sample) { const p = route.at(Math.min(s, b)); xs.push(p.x); zs.push(p.z); }
+  // (a short ride has no time for a long way round: short-rides.mjs)
+  const detour = TUNE.detour * Math.min(1, (b - a) / TUNE.detourFull);
   let best = null;
   for (const sight of sights ?? []) {
     let d = Infinity;
     for (let i = 0; i < xs.length; i++) { const e = Math.hypot(xs[i] - sight.x, zs[i] - sight.z); if (e < d) d = e; }
     const off = Math.max(0, d - sight.radius);
-    if (off <= TUNE.detour && (!best || off < best.off)) best = { id: sight.id, name: sight.name, x: sight.x, z: sight.z, radius: sight.radius, off: Math.round(off) };
+    if (off <= detour && (!best || off < best.off)) best = { id: sight.id, name: sight.name, x: sight.x, z: sight.z, radius: sight.radius, off: Math.round(off) };
   }
   out.sight = best;
   if (typeof ground === 'function' && xs.length >= 5) {

@@ -8,6 +8,7 @@ import * as T from 'three';
 import { acesFilmic, acesFilmicInverse, hexToSrgb, srgbToLinear } from './tonemap.js';
 import { PRESETS, WEATHER_IDS, WEATHER_CHOICES } from './presets.js';
 import { horizonRadiance } from './sky.js';
+import { waterDisc } from './water.js';
 import { LANDMASSES, makeHeightField, compressDistance } from './landforms.js';
 import { createAtmosphere, resolvePreset } from '../atmosphere.js';
 import { toLocal } from '../../src/geo/project.ts';
@@ -157,4 +158,16 @@ test('golden hour: a low warm sun, between the day and the dusk', () => {
   const { golden, clear, dusk } = PRESETS;
   assert.ok(golden.sun.elevation < clear.sun.elevation / 2);
   assert.ok(golden.sun.elevation > dusk.sun.elevation);
+});
+
+test('the bay disc faces up and has only small triangles under the camera', () => {
+  const g = waterDisc(), p = g.attributes.position, v = [0, 1, 2].map(() => new T.Vector3()); let area = 0;
+  for (let i = 0; i < g.index.count; i += 3) {
+    v.forEach((q, k) => q.fromBufferAttribute(p, g.index.getX(i + k)));
+    const n = v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0]));
+    assert.ok(n.y > 0); area += n.y / 2;
+    const near = Math.min(...v.map((q) => q.length())), far = Math.max(...v.map((q) => q.length()));
+    if (near < .001) assert.ok(far * 13790 < 25, 'a long sliver under the camera');
+  }
+  assert.ok(Math.abs(area - Math.PI) < .01, 'the whole disc, once');
 });

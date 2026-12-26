@@ -332,6 +332,7 @@ export const oranges = Object.freeze({
       total: c.bursts.reduce((a, [, n]) => a + n, 0) };
   },
   goal: (c) => `${c.total} ${CARGO[c.cargo]?.plural ?? 'pieces'} · gold ${c.medals[2]}`,
+  task: (c) => `Catch the ${CARGO[c.cargo]?.plural ?? 'pieces'}!`,
   /** `extra.ground`: the road's height under the car (the game's; else the block's profile); `extra.seed`: another spill (specs). */
   createRun(ch, extra = {}) {
     const cargo = makeCargo(ch, seeded(extra.seed ?? ch.id));

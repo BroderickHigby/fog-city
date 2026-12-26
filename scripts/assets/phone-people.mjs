@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Makes the small people of the phone race from the full game's crowd (public/models/crowd, Microsoft Rocketbox, MIT): about
 // 1,000 triangles each, one small picture for all of them, and their steps as places of every corner at a few moments, so a
-// phone draws them without bones. The motions are the crowd's own walk, run and idle, and the full game's clap and wave.
+// phone draws them without bones. The motions are the crowd's own walk, run and idle, the full game's clap and wave, and two cheers made here.
 //   node scripts/assets/phone-people.mjs waterfront/phone-race/looks        writes people.bin and people.webp
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,15 @@ import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), MODELS = path.resolve(HERE, '../../public/models');
 export const BODIES = ['Female_Adult_01', 'Male_Adult_06', 'Female_Adult_07', 'Male_Adult_08', 'Female_Adult_03', 'Male_Adult_04', 'Female_Adult_02', 'Male_Adult_12'];
 /** Moments of each motion; the drawing blends between them. */
-export const CLIPS = [['walk', 14], ['run', 10], ['idle', 6], ['clap', 10], ['wave', 8]];
+export const CLIPS = [['walk', 14], ['run', 10], ['idle', 6], ['clap', 10], ['wave', 8], ['cheer', 8], ['fist', 8]];
+/**
+ * The two motions of a finish line, made here from the way somebody waits: only the arms are set. seconds: of one round; hop: metres
+ * off the ground; arms(side, t): where the upper arm and the forearm point, as [out to that side, up, to the front], or null.
+ */
+const CHEERS = {
+  cheer: { seconds: .8, hop: .07, arms: (side, t) => { const a = Math.sin(t * Math.PI * 2); return [[.52 - .1 * a, .84, .22], [.2 + .26 * a, 1, .06 + .08 * a]]; } }, // both hands over the head
+  fist: { seconds: .7, hop: 0, arms: (side, t) => { const a = .5 + .5 * Math.sin(t * Math.PI * 2); return side === 'R' ? [[.42, .25 + .75 * a, .62 - .35 * a], [.02, 1, .16 - .1 * a]] : null; } }, // one fist goes up and down
+};
 const TRIANGLES = 1050, HAIR = 130, LIGHT = 300; // (LIGHT: for the shadows and for people some way off)
 export const PICTURE = 1024, COLUMNS = 4, ROWS = 2; // one tall field for each body: clothes above, head and hair below
 const FIELD = { body: [0, 0, 256, 288], face: [0, 288, 160, 224], hair: [160, 288, 96, 224] };
@@ -80,6 +88,21 @@ export function twoBytes(x, y, z) {
   return [a, b].map((v) => Math.round((v * .5 + .5) * 255));
 }
 
+/** Turns the arms of the standing body `scene` to the moment t (0 to 1) of a cheer. */
+function raise(scene, arms, t) {
+  const bone = (name) => scene.getObjectByName(`Bip01_${name}`), at = (it) => it.getWorldPosition(new T.Vector3()), up = new T.Vector3(0, 1, 0);
+  const left = at(bone('L_UpperArm')).sub(at(bone('R_UpperArm'))).setY(0).normalize(), front = new T.Vector3().crossVectors(left, up);
+  for (const side of ['L', 'R']) {
+    const to = arms(side, t); if (!to) continue;
+    [['UpperArm', 'Forearm'], ['Forearm', 'Hand']].forEach(([from, next], i) => {
+      const it = bone(`${side}_${from}`), now = at(bone(`${side}_${next}`)).sub(at(it)).normalize(), [out, high, ahead] = to[i];
+      const want = left.clone().multiplyScalar(side === 'L' ? out : -out).addScaledVector(up, high).addScaledVector(front, ahead).normalize();
+      const whole = new T.Quaternion().setFromUnitVectors(now, want).multiply(it.getWorldQuaternion(new T.Quaternion()));
+      it.quaternion.copy(it.parent.getWorldQuaternion(new T.Quaternion()).invert().multiply(whole)); scene.updateMatrixWorld(true);
+    });
+  }
+}
+
 /** One body: { index, uv, row (of each corner), motion (a row of moments for every place of the body), speed: metres a second of its own walk and run }. */
 async function body(name, k, glb, solid, more) {
   const { scene, animations } = await new GLTFLoader().parseAsync(glb, ''), meshes = [];
@@ -114,10 +137,11 @@ async function body(name, k, glb, solid, more) {
   const motion = new Uint16Array(spotsOf.length * moments * 4), v = new T.Vector3(), n = new T.Vector3(), whole = new T.Matrix4(), one = new T.Matrix4(), low = {}, feet = [];
   let column = 0;
   for (const [name_, count] of CLIPS) {
-    mixer.stopAllAction(); const clip = clips.get(name_), action = mixer.clipAction(clip); action.play();
+    mixer.stopAllAction(); const own = CHEERS[name_], clip = clips.get(own ? 'idle' : name_), action = mixer.clipAction(clip); action.play();
     let least = Infinity; const rows = [];
     for (let f = 0; f < count; f++) {
-      action.time = clip.duration * f / count; mixer.update(0); scene.updateMatrixWorld(true);
+      action.time = clip.duration * f / count; mixer.update(0); scene.updateMatrixWorld(true); if (own) raise(scene, own.arms, f / count);
+      const hop = own ? own.hop * Math.max(0, Math.sin(f / count * Math.PI * 2)) : 0;
       for (const mesh of meshes) mesh.skeleton.update();
       const all = new Map(corners.map((c) => {
         const [mesh, i] = from[c], { skinIndex, skinWeight, normal } = mesh.geometry.attributes, { boneMatrices } = mesh.skeleton;
@@ -125,7 +149,7 @@ async function body(name, k, glb, solid, more) {
         for (let b = 0; b < 4; b++) { const w = skinWeight.getComponent(i, b); if (w) { one.fromArray(boneMatrices, skinIndex.getComponent(i, b) * 16); for (let e = 0; e < 16; e++) whole.elements[e] += one.elements[e] * w; } }
         whole.multiply(mesh.bindMatrix).premultiply(mesh.bindMatrixInverse).premultiply(mesh.matrixWorld);
         v.fromArray(spots, c * 3).applyMatrix4(whole); n.fromBufferAttribute(normal, i).transformDirection(whole);
-        least = Math.min(least, v.y); return [c, [v.x, v.y, v.z, n.x, n.y, n.z]];
+        least = Math.min(least, v.y); v.y += hop; return [c, [v.x, v.y, v.z, n.x, n.y, n.z]];
       }));
       rows.push(spotsOf.map((same) => { const [x, y, z] = all.get(same[0]), way = [3, 4, 5].map((d) => same.reduce((sum, c) => sum + all.get(c)[d], 0)), long = Math.hypot(...way) || 1; return [x, y, z, ...way.map((w) => w / long)]; }));
     }
@@ -141,7 +165,7 @@ async function body(name, k, glb, solid, more) {
     }
     column += count;
   }
-  return { name, seconds: CLIPS.map(([it]) => +clips.get(it).duration.toFixed(4)), index, light, uv: Uint16Array.from(corners.flatMap((c) => uvs.slice(c * 2, c * 2 + 2)), (t) => Math.round(t * 65535)), row, motion, rows: spotsOf.length, corners: corners.length, moments, speed: feet, low };
+  return { name, seconds: CLIPS.map(([it]) => +(CHEERS[it]?.seconds ?? clips.get(it).duration).toFixed(4)), index, light, uv: Uint16Array.from(corners.flatMap((c) => uvs.slice(c * 2, c * 2 + 2)), (t) => Math.round(t * 65535)), row, motion, rows: spotsOf.length, corners: corners.length, moments, speed: feet, low };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

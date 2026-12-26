@@ -138,13 +138,6 @@ export function moveText(e, name = '') {
   return '';
 }
 
-/** The result card's row: ['Moves', '2 spinouts · 3 passes · 1.2 s air'], or none. */
-export function moveRows(stats) {
-  const n = (k, one) => (k ? k + ' ' + one + (k > 1 ? (one.endsWith('s') ? 'es' : 's') : '') : '');
-  const text = [n(stats.spinouts, 'spinout'), n(stats.passes, 'pass'), n(stats.slings, 'slingshot'), stats.air ? stats.air.toFixed(1) + ' s air' : '', n(stats.burns, 'full burn')].filter(Boolean).join(' · ');
-  return text ? [['Moves', text]] : [];
-}
-
 /** A finish within this many seconds is a photo finish. */
 export const PHOTO = .3;
 /**

@@ -14,6 +14,8 @@ import { SKY_FUNCS } from '../art/sky.js';
 
 /** Metres the glass stands behind the wall face: stone, deco, brick, houses, curtain wall; then a wall of no known kind. */
 export const DEPTHS = Object.freeze([0.32, 0.28, 0.24, 0.13, 0.12, 0.16]);
+/** The street's own light on a wall in shade, against the sky's: red, green, blue. About the same brightness. */
+export const BOUNCE = Object.freeze([1.25, 1.01, 0.73]);
 /** Metres the roof edge and the sills stand out. */
 export const EAVE = 0.42, SILL = 0.1;
 
@@ -128,7 +130,13 @@ const EDITS = [
   [LIGHTS, `${LIGHTS}
   reflectedLight.directDiffuse *= fcSunIn;
   reflectedLight.directSpecular *= fcSunIn;
-  reflectedLight.indirectDiffuse *= fcFillIn;`],
+  reflectedLight.indirectDiffuse *= fcFillIn;
+  if ( vFcFacade.w < 0.5 && uWallSky > 0.5 ) {
+    // Half of what lights a wall in shade is the street and the sunlit fronts across it, not the blue sky: without
+    // that warm half every paint turned to the same blue-gray. Only as strong as the sky is blue and the sun is up.
+    float skyBlue = clamp( ( uZenith.b - uZenith.r ) / max( uZenith.b, 0.01 ), 0.0, 1.0 );
+    reflectedLight.indirectDiffuse *= mix( vec3( 1.0 ), vec3( ${BOUNCE.join(', ')} ), skyBlue * smoothstep( 0.05, 0.3, uSunDir.y ) * ( 1.0 - fcNight ) );
+  }`],
 ];
 
 /** Light a building wall material (src/render/materials.ts). Call before the facade kit wraps it. */

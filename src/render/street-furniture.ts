@@ -123,6 +123,9 @@ interface Protos {
   backplate: THREE.BufferGeometry;
   arm: THREE.BufferGeometry;
   armPole: THREE.BufferGeometry;
+  /** The upper coat of a blue pole and of a blue mast. */
+  poleCoat: THREE.BufferGeometry;
+  armPoleCoat: THREE.BufferGeometry;
   lens: THREE.BufferGeometry;
   pedHead: THREE.BufferGeometry;
   post: THREE.BufferGeometry;
@@ -202,6 +205,13 @@ function backplate(): THREE.BufferGeometry {
   shape.lineTo(w - r, -h).quadraticCurveTo(w, -h, w, -h + r).lineTo(w, h - r).quadraticCurveTo(w, h, w - r, h)
     .lineTo(-w + r, h).quadraticCurveTo(-w, h, -w, h - r).lineTo(-w, -h + r).quadraticCurveTo(-w, -h, -w + r, -h);
   return join([new THREE.ShapeGeometry(shape, 3).rotateY(Math.PI).translate(0, 0, .02), new THREE.ShapeGeometry(shape, 3).translate(0, 0, .035)]);
+}
+
+/** A thin sleeve around a tapered pole from COAT_Y to its top: the second paint of a blue pole, with no new material. */
+const COAT_Y = 3.05;
+function coat(top: number, foot: number, height: number, sides: number): THREE.BufferGeometry {
+  const over = .006, at = foot + (top - foot) * COAT_Y / height;
+  return new THREE.CylinderGeometry(top + over, at + over, height - COAT_Y, sides, 1, true).translate(0, (height + COAT_Y) / 2, 0);
 }
 
 /** Flared, many-sided skirt at the foot of a pole: [radius, height] rings from the ground. */
@@ -334,6 +344,8 @@ function getProtos(): Protos {
     armPole: join([new THREE.CylinderGeometry(.1, .14, ARM_Y + .3, 10).translate(0, (ARM_Y + .3) / 2, 0),
       skirt([[.33, 0], [.33, .09], [.27, .16], [.25, .62], [.19, .72], [.145, .8]]), new THREE.SphereGeometry(.112, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, ARM_Y + .3, 0),
       new THREE.BoxGeometry(.32, .34, .27).translate(0, ARM_Y, 0), ...brackets()]),
+    poleCoat: coat(.058, .075, POLE_H, 9),
+    armPoleCoat: coat(.1, .14, ARM_Y + .3, 10),
     lens,
     pedHead: walkSignal(),
     post: new THREE.CylinderGeometry(0.035, 0.035, 2.45, 6).translate(0, 1.22, 0),
@@ -350,8 +362,8 @@ function getProtos(): Protos {
   return protos;
 }
 
-/** The paint of a pole and its arm, per instance. */
-const GRAY_POLE = new THREE.Color(0x868c8c), BLUE_POLE = new THREE.Color(0x64808a), SIGN_POST = new THREE.Color(0x6a706d);
+/** The paint of a pole and its arm, per instance. The waterfront's are dark blue, and pale blue from 10 ft up (photos). */
+const GRAY_POLE = new THREE.Color(0x868c8c), BLUE_POLE = new THREE.Color(0x356787), PALE_BLUE_POLE = new THREE.Color(0x8fafce), SIGN_POST = new THREE.Color(0x6a706d);
 
 /** Lamp colours, lit and dark (linear). */
 const LAMP = {
@@ -415,9 +427,10 @@ export class FurnitureCell {
       return block;
     };
 
-    const paints: Record<"pole" | "mast", THREE.Color[]> = { pole: [], mast: [] };
+    const paints: Record<"pole" | "mast" | "arm", THREE.Color[]> = { pole: [], mast: [], arm: [] };
     const paint = (block: InstanceBlock | null, colors: readonly THREE.Color[]): void => { colors.forEach((c, i) => block?.setColorAt(i, c)); block?.commitColors(); };
     const poles: THREE.Matrix4[] = [], armPoles: THREE.Matrix4[] = [], arms: THREE.Matrix4[] = [];
+    const poleCoats: THREE.Matrix4[] = [], armPoleCoats: THREE.Matrix4[] = [];
     const heads: THREE.Matrix4[] = [], pedHeads: THREE.Matrix4[] = [], lenses: THREE.Matrix4[] = [];
     const aspects: Aspect[] = ["red", "yellow", "green"];
     const lamp = (sig: SignalRecord, kind: Aspect | "ped"): void => {
@@ -436,6 +449,8 @@ export class FurnitureCell {
         const side = sig.armRight ? -1 : 1, along = (t: number): number => side * sig.arm * t;
         armPoles.push(place(sig.x, sig.z, sig.heading).clone());
         paints.mast.push(sig.blue ? BLUE_POLE : GRAY_POLE);
+        paints.arm.push(sig.blue ? PALE_BLUE_POLE : GRAY_POLE);
+        if (sig.blue) armPoleCoats.push(armPoles[armPoles.length - 1]!);
         arms.push(place(sig.x, sig.z, sig.heading + (sig.armRight ? Math.PI : 0), 0, ARM_Y, 0, sig.arm).clone());
         const second = sig.armHeads === 2, tip = 1 - .2 / sig.arm;
         for (const t of second ? [tip, .7] : [tip]) addHead(sig, along(t), armRise(t) - .12, -.17);
@@ -448,6 +463,7 @@ export class FurnitureCell {
       } else {
         poles.push(place(sig.x, sig.z, sig.heading).clone());
         paints.pole.push(sig.blue ? BLUE_POLE : GRAY_POLE);
+        if (sig.blue) poleCoats.push(poles[poles.length - 1]!);
       }
       if (!sig.bare) addHead(sig, 0, HEAD_Y, -HEAD_OUT);
       if (sig.ped !== null) {
@@ -458,7 +474,10 @@ export class FurnitureCell {
     }
     paint(inst(p.pole, p.metal, poles, "signal poles", true, true), paints.pole);
     paint(inst(p.armPole, p.metal, armPoles, "signal mast poles", true, true), paints.mast);
-    paint(inst(p.arm, p.metal, arms, "signal mast arms", true, true), paints.mast);
+    paint(inst(p.arm, p.metal, arms, "signal mast arms", true, true), paints.arm);
+    const pale = (mats: THREE.Matrix4[]): THREE.Color[] => mats.map(() => PALE_BLUE_POLE);
+    paint(inst(p.poleCoat, p.metal, poleCoats, "signal pole upper paint", false, true), pale(poleCoats));
+    paint(inst(p.armPoleCoat, p.metal, armPoleCoats, "signal mast upper paint", false, true), pale(armPoleCoats));
     inst(p.head, p.housing, heads, "signal heads");
     inst(p.backplate, p.housing, heads, "signal backplates", false);
     inst(p.pedHead, p.housing, pedHeads, "pedestrian heads");

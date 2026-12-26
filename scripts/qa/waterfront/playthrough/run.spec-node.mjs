@@ -5,7 +5,12 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
-import { freshRuns, main, merge, parseOptions, planRuns, runName, skillFor } from './run.mjs';
+import { freshRuns, loadScenarios, main, merge, parseOptions, planRuns, runName, skillFor } from './run.mjs';
+import { addonScript } from './session.mjs';
+
+test('the page files that a scenario names are there', async () => {
+  for (const { id, page } of await loadScenarios()) for (const file of [page ?? []].flat()) assert.doesNotThrow(() => addonScript(file), `${id}: ${file}`);
+});
 
 test('a new --out gets an empty runs/; one with the run files of an earlier run is refused', () => {
   const out = mkdtempSync(path.join(os.tmpdir(), 'pt-run-'));

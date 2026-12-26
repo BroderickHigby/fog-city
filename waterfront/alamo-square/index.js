@@ -20,7 +20,7 @@ export { steinerParkedCars } from './steiner-parked.mjs';
 
 export { REPLACED_IDS };
 
-export function* alamoSquareSteps(scene, world, { quality = 'high', ground, terrain = ground, clearTreeSite } = {}) {
+export function* alamoSquareSteps(scene, world, { quality = 'high', ground, terrain = ground, clearTreeSite, knocks = null } = {}) {
   const root = new T.Group();
   root.name = 'Alamo Square';
   const shadows = quality !== 'low';
@@ -30,7 +30,8 @@ export function* alamoSquareSteps(scene, world, { quality = 'high', ground, terr
   root.add(row.object);
   // Trees, benches and bins are culled per instance and per pass at each screen render (src/render/pass-cull.ts).
   const passCull = scene?.isScene ? passCullFor(scene) : null;
-  const park = yield* parkSteps(materials, terrain, ground, { shadows, quality, passCull, clearTreeSite });
+  const park = yield* parkSteps(materials, terrain, ground, { shadows, quality, passCull, clearTreeSite, knocks });
+  let seen = 0;
   root.add(park.object);
   // v2: the first row of houses on Fulton, Scott and Hayes, facing the park (lighter tier).
   yield;
@@ -56,6 +57,8 @@ export function* alamoSquareSteps(scene, world, { quality = 'high', ground, terr
   return {
     replacedIds: [...REPLACED_IDS, ...neighbours.ids, ...corner.ids],
     object: root,
+    /** Once a frame: the benches and bins a car has struck, where they are now. */
+    update() { if (knocks && (seen !== knocks.changes() || knocks.moving())) { seen = knocks.changes(); park.moved(); } },
     info,
     dispose() {
       root.removeFromParent();

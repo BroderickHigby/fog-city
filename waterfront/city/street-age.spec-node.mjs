@@ -45,3 +45,12 @@ test('the sidewalk wears after its concrete is poured and before the brick cover
   const pour = src.indexOf('hgHeight = hgC.a;'), wear = src.indexOf('float dirt = 0.0;'), brick = src.indexOf('vec3 paver=');
   assert.ok(pour > 0 && wear > pour && brick > wear);
 });
+
+test('half of the windows have a blind, drawn on the pane before its edges are shaded, and only with street wear', t => {
+  const aged = createCityMaterials(), plain = createCityMaterials({ streetWear: false });
+  t.after(() => { aged.dispose(); plain.dispose(); });
+  const src = compile(aged.shared.building).fragmentShader;
+  const blind = src.indexOf('float down = who > 0.5'), edge = src.indexOf('vec2 paneEdge'), part = src.indexOf('float partM');
+  assert.ok(blind > 0 && edge > blind && part > edge);
+  assert.doesNotMatch(compile(plain.shared.building).fragmentShader, /float partM|float down = who/);
+});

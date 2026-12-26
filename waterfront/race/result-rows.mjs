@@ -1,10 +1,13 @@
-import { distanceText } from '../units.mjs';
-// Rows of the race result card (race/index.js) that depend on who raced. The "Gap" row is the gap to Dax
-// (state.gapM, the duel's own count). In a rival's rematch Dax does not race, so the row is left out: the
-// card's own rows give each car's time (playthrough progress-rematch-wes, 2026-12-14: "Gap 2734 m" after a
-// rematch won by 20.6 s on a 2.9 km course).
-/** The Gap row, or none: `rematch` is { rival } for a rematch, else null. */
-export const gapRows = (gapM, rematch = null) => (rematch && rematch.rival !== 'dax' ? [] : [['Gap', distanceText(gapM)]]);
+// Rows of the race result card (race/index.js). At most ten, so that with the place and the prize above them the card
+// is no longer than twelve lines (owner, 2026-12-24: "way too much text"): the money, the time, and the cars round the
+// player. The gap to Dax, the drifts, the boost and the moves were rows too; the order's own times say the gap.
+export const CARD_ROWS = 10;
+
+/** The card's rows. `money`, `best`, `news` (the rivals' lines, a rematch offer: the first two): rows [label, text]; `order`: orderWindow()'s. */
+export function resultCardRows({ money, balance, time, best = [], order = [], news = [] }) {
+  const head = [...money, ['Balance', balance], ['Time', time], ...best], said = news.slice(0, 2);
+  return [...head, ...order.slice(0, Math.max(0, CARD_ROWS - head.length - said.length)), ...said].slice(0, CARD_ROWS);
+}
 
 /** The rows of a long order worth showing: the first `top`, and `around` cars each way of the player: [{ place, ...row }]. Eight cars or fewer: all. */
 export function orderWindow(rows, { top = 3, around = 2, all = 8 } = {}) {

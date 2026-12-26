@@ -53,14 +53,16 @@ When a native implementation must differ, compare the same route, inputs and out
 ```text
 SF data + authored assets + gameplay rules + audio
   ├─ Waterfront game ── public web build ── standalone Mac WebKit bundle
-  └─ Shared data and exports ── native scenes and device controls
+  ├─ Small race ── iPhone and iPad WebKit bundle
+  └─ Shared data and exports ── native Marina scene and device controls
 ```
 
 | Target | What to verify |
 | --- | --- |
 | [Web](waterfront/README.md) | The public entry is the waterfront. Keep the download chooser light, the renderer deferred until Play for normal visits, and direct links, free drive and saved preferences working. |
 | [Standalone Mac](macos/README.md) | Package the verified waterfront files. Drive offline after a cold launch. Check shader stalls, light and shadow, sound, keyboard and recovery. Verify the signed disk image and drag-to-Applications flow before distributing it. |
-| [iPhone, iPad and Mac Catalyst](ios/README.md) | Check the native scene and its exporter separately. Test both landscape rotations on iPhone, wide and tall iPad windows, reachable thumbsticks, and keyboard on Catalyst. The Marina slice has narrower coverage than the full city. |
+| [iPhone and iPad](ios/README.md) | Check the bundled [small race](waterfront/phone-race/README.md) in FogCityGame offline. Verify both landscape rotations on iPhone, wide and tall iPad windows and reachable thumbsticks. Identify full-city test builds separately. |
+| [Fog City Marina](ios/README.md) | Check the native RealityKit scene and exporter separately, including keyboard input on Mac. The FogCity scheme covers a slice of Marina Boulevard. |
 | Vision Pro and other ports | Check the actual branch and exported area. For a headset, verify 360° head tracking, scale, comfort, controls and spatial sound. Report cloud tests, simulator drives and physical device results separately. Keep experimental engines isolated from the shipping game. |
 
 ### Shared contracts

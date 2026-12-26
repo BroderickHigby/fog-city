@@ -6,6 +6,12 @@ pt.views.raceUi = () => {
   const shown = (el) => Boolean(el && !el.hidden && el.getBoundingClientRect().width > 0 && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none');
   const text = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
   const start = $('race-start'), list = $('race-courses'), card = $('race-card');
+  // How many px one shown thing lies on another, 0 beside each other.
+  const over = (a, b) => {
+    const [p, q] = [a, b].map((el) => el.getBoundingClientRect());
+    return Math.min(p.right, q.right) > Math.max(p.left, q.left) ? Math.max(0, Math.round(Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top))) : 0;
+  };
+  const ghost = $('race-ghost'), turn = $('race-turn');
   return {
     // (on a desktop the button is drawn only on a touch screen: style.css hides it, T is the way; `shown` is its own state)
     button: start ? { shown: !start.hidden, drawn: shown(start), disabled: Boolean(start.disabled), label: text(start) } : null,
@@ -14,6 +20,8 @@ pt.views.raceUi = () => {
     actions: shown($('race-actions')),
     notice: shown($('notice')) ? text($('notice')) : null,
     count: shown($('race-count')) ? text($('race-count')) : null,
+    // (a race driven again: the time against the own best run, and the sign of the next turn under it)
+    ghost: shown(ghost) ? { text: text(ghost), turn: shown(turn) ? text(turn) : null, over: shown(turn) ? over(ghost, turn) : 0 } : null,
     menuOpen: shown($('options')),
   };
 };

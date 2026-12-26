@@ -264,7 +264,8 @@ export function createAtmosphere(scene, renderer, options = {}) {
   }
 
   function advance(s, ds) {
-    if (stripIn < 1 && stripTex.userData.ready) stripIn = Math.min(1, stripIn + ds / 1.5);
+    // (behind the loading picture they are there at once: the sky does not change before the player's eyes)
+    if (stripIn < 1 && stripTex.userData.ready) stripIn = globalThis.__fcAirPhase?.settling ? 1 : Math.min(1, stripIn + ds / 1.5);
     U.uStrip.value.x = s.strip * stripIn;
     const vl = s.windLow;
     phase.lowA = [mod(phase.lowA[0] - vl[0] * ds, 32000), mod(phase.lowA[1] - vl[1] * ds, 32000)];

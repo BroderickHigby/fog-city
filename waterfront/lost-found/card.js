@@ -1,8 +1,9 @@
 // The lost item's line on the driving HUD (waterfront/lost-found): the left column, order 14. While an item is carried it
 // makes an offer for a few seconds ("◍ Smart ring +$14 Go") and goes; it is back while the player follows it ("◍ Smart
 // ring 4:10") or is near the owner ("◍ Smart ring 0.1 mi Go"; loops/offer.mjs), and 5 s after the end. On a desktop a
-// second, quieter line says where the owner is. A click (or a tap, or Tab and Enter) sets the waypoint to
-// the owner, whose own line then says how far; the focus never stays on the line, so the keys stay with the car.
+// second, quieter line says where the owner is while the car stands (loops/hud.js .lp-more). A click (or a tap, or Tab
+// and Enter) sets the waypoint to the owner, whose own line then says how far; the focus never stays on the line, so the
+// keys stay with the car.
 // The line tells its own news for a few seconds: what was left in the cab, the owner's thanks, what stands on the shelf.
 // A note says it only while the line is not on the screen (index.js; owner, 2026-12-24: less text).
 //
@@ -61,7 +62,7 @@ export function createCard({ go = () => false } = {}) {
   const where = el('span', { class: 'll-where' }), pill = el('span', { class: 'lp-go', text: 'Go' });
   const node = el('button', { id: 'lost-line', class: 'lp-tap', type: 'button', hidden: true, title: 'Set the waypoint to the owner', attrs: { 'aria-label': 'Lost item: set the waypoint to the owner' } },
     el('span', { class: 'll-top' }, glyph, name, el('span', { class: 'll-meta' }, meta, clock), pill),
-    el('span', { class: 'll-sub' }, where));
+    el('span', { class: 'll-sub lp-more' }, where));
   node.addEventListener('click', () => {
     // (the keys stay with the car: a click must not leave the focus on the HUD)
     node.blur();
@@ -120,7 +121,7 @@ export function createCard({ go = () => false } = {}) {
     }
     const title = view.state === 'carry' ? 'Owner at ' + whereText(c) + ': click to set the waypoint' + (paused ? ' (the clock waits while your shift runs)' : '') : '';
     if (title !== texts.title) { texts.title = title; node.title = title; }
-    const cls = view.state + (late ? ' late' : '') + (paused ? ' paused' : '') + (view.state === 'carry' ? '' : ' over') + (news ? ' news' : '');
+    const cls = view.state + (late ? ' late' : '') + (paused ? ' paused' : '') + (view.state === 'carry' ? '' : ' over') + (news ? ' news' : '') + (view.state === 'carry' && mine ? ' mine' : '');
     if (cls !== texts.cls) {
       texts.cls = cls;
       node.classList.toggle('returned', view.state === 'returned');
@@ -128,7 +129,8 @@ export function createCard({ go = () => false } = {}) {
       node.classList.toggle('over', view.state !== 'carry');
       node.classList.toggle('late', late);
       node.classList.toggle('paused', paused);
-      node.classList.toggle('news', news);
+      node.classList.toggle('news', news); // (these two: its place in loops/front.mjs)
+      node.classList.toggle('mine', view.state === 'carry' && mine);
       node.tabIndex = view.state === 'carry' ? 0 : -1;
     }
   }

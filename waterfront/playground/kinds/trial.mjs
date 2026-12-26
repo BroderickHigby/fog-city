@@ -12,7 +12,9 @@ const RULES = Object.freeze({ cruise: 21 }); // m/s: par = route length / cruise
 export const trialPar = (length) => Math.round(length / RULES.cruise);
 export function trialScore(seconds, par) {
   const score = Math.round(1000 * par / Math.max(1, seconds));
-  return { score, medal: medalFor(seconds, [par * 1.35, par * 1.15, par], true), detail: clock(seconds) + ' · par ' + parClock(par) };
+  // Summing frame times can put an exact finish a few picoseconds past par.
+  const atPar = Math.abs(seconds - par) < 1e-9;
+  return { score, medal: medalFor(atPar ? par : seconds, [par * 1.35, par * 1.15, par], true), detail: clock(seconds) + ' · par ' + parClock(par) };
 }
 
 export const trial = Object.freeze({
@@ -35,6 +37,7 @@ export const trial = Object.freeze({
     return { ...c, course, par: trialPar(course.length), start: { x: course.startPose.x, z: course.startPose.z, heading: course.startPose.heading } };
   },
   goal: (c) => `Par ${parClock(c.par)} · ${miles(c.course.length)} mi`,
+  task: () => 'Race to the finish!',
   /** `extra.course`: the course to run (the challenge's own when left out). */
   createRun(ch, extra = {}) {
     const c = extra.course ?? ch.course, par = ch.par;

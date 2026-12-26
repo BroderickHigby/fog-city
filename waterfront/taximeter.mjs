@@ -88,10 +88,11 @@ export function chargeWaterCrash(fare) {
   return { ...fare, damageCents: Math.min(fare.quoteCents, (fare.damageCents ?? 0) + WATER_CRASH_CENTS), lastFault: 'Water crash' };
 }
 
-export function scoreRide(fare, before, after) {
+/** `tipped`: what was hit is a car and the passenger's tip answers for it (the bump meter, waterfront/bumps): the fare stays. */
+export function scoreRide(fare, before, after, tipped = false) {
   if (fare?.phase !== 'drop') return fare;
   const people = Math.max(0, after.personBumps - before.personBumps);
-  const hits = Math.max(0, after.hits - before.hits);
+  const hits = tipped ? 0 : Math.max(0, after.hits - before.hits);
   if (!people && !hits) return fare;
   const charge = people * 1000 + hits * hitCents(after.impactSpeed);
   return { ...fare, damageCents: Math.min(fare.quoteCents, (fare.damageCents ?? 0) + charge),
@@ -101,6 +102,7 @@ export function scoreRide(fare, before, after) {
 export function createTaximeter(storage, newId = () => crypto.randomUUID()) {
   let shift = emptyShift();
   let persistent = Boolean(storage);
+  const watchers = [];
   function restore() {
     if (!persistent) return;
     try {
@@ -126,6 +128,7 @@ export function createTaximeter(storage, newId = () => crypto.randomUUID()) {
         try { storage.setItem(storageKey, JSON.stringify(shift)); }
         catch { persistent = false; }
       }
+      for (const fn of watchers) { try { fn({ id, cents: amount, ride }); } catch { /* a listener never breaks the wallet */ } }
     };
     if (globalThis.navigator?.locks && persistent) {
       try { await globalThis.navigator.locks.request(storageKey, credit); }
@@ -141,5 +144,7 @@ export function createTaximeter(storage, newId = () => crypto.randomUUID()) {
     if (!id || !Number.isSafeInteger(deltaCents)) return;
     await book(id, deltaCents, false);
   }
-  return {newTrip:newId, settle, adjust, read:() => ({...shift, available:persistent})};
+  /** Tells `fn({ id, cents, ride })` each time a new line is booked: the money that flies to the cash (street-events/pay.js). */
+  const watch = (fn) => { watchers.push(fn); };
+  return {newTrip:newId, settle, adjust, watch, read:() => ({...shift, available:persistent})};
 }

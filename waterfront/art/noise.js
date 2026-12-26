@@ -107,13 +107,22 @@ export function waterSlopeTexture(anisotropy = 4, size = 256) {
   return texture(data, size, anisotropy);
 }
 
+// The directions at the lattice's corners, kept: the points of a heightfield ask for the same few corners again and again.
+const KEPT = 4096, keptAt = new Int32Array(KEPT * 3).fill(0x7fffffff), keptX = new Float64Array(KEPT), keptZ = new Float64Array(KEPT);
+function corner(ix, iz, seed) {
+  const slot = (Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663) ^ Math.imul(seed, 83492791)) & (KEPT - 1), at = slot * 3;
+  if (keptAt[at] !== ix || keptAt[at + 1] !== iz || keptAt[at + 2] !== seed) {
+    const a = hash(ix, iz, seed) * Math.PI * 2;
+    keptAt[at] = ix; keptAt[at + 1] = iz; keptAt[at + 2] = seed;
+    keptX[slot] = Math.cos(a); keptZ[slot] = Math.sin(a);
+  }
+  return slot;
+}
+
 /** Non-periodic gradient noise, about -0.7..0.7, for the landform heightfields. */
 export function noise2(x, z, seed = 7) {
   const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
-  const d = (ix, iz, dx, dz) => {
-    const a = hash(ix, iz, seed) * Math.PI * 2;
-    return Math.cos(a) * dx + Math.sin(a) * dz;
-  };
+  const d = (ix, iz, dx, dz) => { const k = corner(ix, iz, seed); return keptX[k] * dx + keptZ[k] * dz; };
   const u = fade(xf), v = fade(zf);
   const a = d(xi, zi, xf, zf), b = d(xi + 1, zi, xf - 1, zf), c = d(xi, zi + 1, xf, zf - 1), e = d(xi + 1, zi + 1, xf - 1, zf - 1);
   return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;

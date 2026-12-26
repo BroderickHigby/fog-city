@@ -9,11 +9,13 @@
 //   node scripts/assets/phone-cover.mjs --url http://127.0.0.1:4173/ [--channel chrome]
 //
 // Writes the page's covers, waterfront/phone-race/title.webp and title-tall.webp (build the game again after it), and the first for the
-// app's launch screen, ios/FogCityGame/Assets.xcassets/LaunchPicture.imageset (LaunchScreen.storyboard, GameController).
+// app's launch screen, ios/FogCityGame/Assets.xcassets/LaunchPicture.imageset (Opening.storyboard, GameController). With FC_COURSE=gate,
+// and a build of that piece, it writes the two covers of the second piece into its own folder.
 import { chromium } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { COURSE_ID, NOW } from './phone-course.mjs';
 
 const top = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), launch = 'ios/FogCityGame/Assets.xcassets/LaunchPicture.imageset/';
 const argv = process.argv.slice(2), opt = (name) => { const i = argv.indexOf('--' + name); return i >= 0 ? argv[i + 1] : undefined; };
@@ -22,10 +24,10 @@ const PHONE = [1440, 648], WIDE = [1920, 864], TALL = [720, 1440];
 /** The window in which the game is drawn, and the files made from it. */
 const VIEWS = [
   [PHONE, [
-    ['waterfront/phone-race/title.webp', PHONE, 'image/webp', .66],
-    [launch + 'cover.png', WIDE, 'image/png'], // (no .jpg in this repository: tests/assets/privacy.test.ts)
+    [`${NOW.folder}title.webp`, PHONE, 'image/webp', .66],
+    ...(COURSE_ID === 'piers' ? [[launch + 'cover.png', WIDE, 'image/png']] : []), // (no .jpg in this repository: tests/assets/privacy.test.ts)
   ]],
-  [TALL, [['waterfront/phone-race/title-tall.webp', TALL, 'image/webp', .66]]],
+  [TALL, [[`${NOW.folder}title-tall.webp`, TALL, 'image/webp', .66]]],
 ];
 
 const browser = await chromium.launch({ channel: opt('channel'), executablePath: process.env.CHROME_PATH || process.env.CHROMIUM_PATH || undefined,

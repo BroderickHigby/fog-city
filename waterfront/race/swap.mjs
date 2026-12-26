@@ -66,6 +66,6 @@ export function stepSwap(sw, { dt, runner = null } = {}) {
 /** The line on the result banner: who won, in which car, and the money (as the stake card says). */
 export function resultLine({ won, how = 'line', playerInDaxCar = false, daxInTaxi = false }) {
   if (won) return playerInDaxCar ? 'You won in Dax\'s car. Dax pays $1,000.' : 'You won. Dax pays $1,000.';
-  if (how === 'forfeit') return 'You left the race. You lose $1,000.';
+  if (how === 'forfeit') return 'You left the race.';
   return daxInTaxi ? 'Dax won in your car. You lose $1,000.' : 'Dax won. You lose $1,000.';
 }

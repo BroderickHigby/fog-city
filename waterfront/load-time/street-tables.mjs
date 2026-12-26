@@ -6,6 +6,7 @@ export const STREET_TABLES = [
   'roads.json', 'boundary.json', 'signals.json', 'street-markings.json',
   'street-furniture.json', 'street-trees.json', 'street-signs.json',
   'parking.json', 'street-grass.json', 'districts.json',
+  'storefronts.json', 'storefront-names.json', 'hydrants.json',
 ];
 
 // Codes are column + 1. Keep 9..13 free for JSON whitespace.

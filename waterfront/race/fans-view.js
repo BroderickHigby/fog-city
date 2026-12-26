@@ -58,7 +58,7 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
   const light = low || matchMedia('(pointer: coarse)').matches;
   const budget = light ? 32 : 60, reach = light ? 83 : 132;
   const root = new T.Group();
-  root.name = 'Ferry Building to Marina Boulevard fans';
+  root.name = course.name + ' fans';
   scene.add(root);
   const figures = new Figures(budget), shadows = new ContactShadows(budget);
   root.add(figures.group, shadows.mesh);
@@ -109,8 +109,9 @@ export function createFans(scene, camera, course, world, junctions, { segments, 
       const { m, x, z, heading } = f;
       const joints = solvePose(m.d, f.pose);
       shadows.add(x, f.wy, z, heading, .5, .44);
-      if (skinned.has(f)) f.wy += near.draw(f, joints);
-      else figures.person([x, f.wy, z], heading, joints, m.d, m.look);
+      const y = f.wy, isNear = skinned.has(f);
+      if (isNear) f.wy += near.draw(f, joints);
+      if (!isNear || near.coming(m)) figures.person([x, y, z], heading, joints, m.d, m.look);
       if (!f.sign) continue;
       if (!cards.has(f.sign)) {
         const card = makeCard(f.sign);

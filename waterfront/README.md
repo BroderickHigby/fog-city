@@ -1,6 +1,6 @@
 # Fog City waterfront
 
-Start on The Embarcadero at the Ferry Building. Press **W**, **↑**, **Enter**, **Space** or **Start race** for the 4.8 km run past Pier 39 to Marina Boulevard. Hold **W** or **↑** through the countdown to accelerate. On a touchscreen, tap **Start race** once to accelerate automatically at Go. Steer with the left stick and pull the right stick down to brake. Finish in any place to earn $1,000, then brake at the green marker ahead to collect a passenger. Follow the floating arrows through the Marina Gate, past Crissy Field and along Marine Dr to Fort Point under the Golden Gate Bridge, and stop at the gold marker before the clock runs out. The opening drive has no stake. Choosing a wager from the in-game race list still risks $1,000. Bay FM starts on the first input unless you switched music off. **B** toggles music and **M** mutes the game. The northbound course keeps times and ghosts locally, separate from the previous southbound records.
+Start on The Embarcadero at the Ferry Building. Press **W**, **↑**, **Enter**, **Space** or **Start race** for the 4.8 km run past Pier 39 to Marina Boulevard. Hold **W** or **↑** through the countdown to accelerate. On a touchscreen, tap **Start race** once to accelerate automatically at Go. Steer with the left stick and pull the right stick down to brake. Finish in any place to earn $1,000, then brake at the green marker ahead to collect a passenger. Follow the floating arrows through the Marina Gate, past Crissy Field and along Marine Dr to Fort Point under the Golden Gate Bridge, and stop at the gold marker before the clock runs out. The opening drive has no stake. Choosing a wager from the in-game race list still risks $1,000. Bay FM starts on the first input unless you switched music off. **B** toggles music, **M** opens the city map and **0** mutes the game. The northbound course keeps times and ghosts locally, separate from the previous southbound records.
 
 **Free drive** starts without a race. At the opening grid, drive as soon as the nearby road is ready while the rest of the scenery loads. Choose **Menu → Free race · Ferry Building** to start the opening race from free drive. Choose **Options** for neighborhoods, garage and other modes. On touchscreens use the left stick to steer and the right stick to accelerate or brake. **Ride along** books successive local passengers, and **Find a fare** books from the street you are driving on. Each trip follows connected surface streets to a different curb. The dispatch considers one-way directions, room to board, and recent destinations. It uses city geography for the minimap and checks distant sidewalks before sending the cab there. The Ferry Building, Marina, Presidio, Crissy Field and Oracle Park remain available as starting views. The [city fare planner](./city-dispatch.mjs) excludes the Taylor Street stair approaches recorded in the [Macondray Lane historic district survey](https://npgallery.nps.gov/GetAsset/9987094d-30e8-40b0-ac9e-4c8a1701d1b4).
 
@@ -20,20 +20,28 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | W / ↑ | Accelerate |
 | S / ↓ | Brake while moving forward, then reverse |
 | A, D / ←, → | Steer |
-| Space | Apply the handbrake for a deliberate drift |
-| J / touch Jump / standard gamepad Y | Jump while grounded |
-| Drag the view / right stick | Look around, then release to recenter |
+| Space / gamepad B or the right bumper | Apply the handbrake for a deliberate drift |
+| Shift / gamepad A | Boost: one bottle a press |
+| F / gamepad Y | Get out, also of a moving car, or in. In a race gamepad Y fires a rocket |
+| J / touch Jump / gamepad A | Jump while grounded |
+| Drag the view / right stick | Look around, then release to recenter. The stick looks where it is pushed, with and without a gun; **Menu → Settings → Right stick** (there with a controller) swaps the sides or the heights. |
 | Hold Q / click the left stick | Look behind the cab |
-| H / bottom gamepad face button | Sound the cab horn |
+| H / click the right stick | Sound the cab horn; on foot that click runs |
 | C | Cycle through chase, bonnet and cabin views in the cab. On foot, switch between follow and first-person views. Both first-person views hide floating challenge markers. |
-| V / M | Change the weather / toggle sound |
-| R | Recover the cab on the nearest section of the route |
-| L | Open the city map: drag to move it, scroll or pinch to zoom, click anywhere or on an icon to set a waypoint |
+| V / 0 | Change the weather / toggle sound |
+| R | Recover the cab on the nearest section of the route, facing the way it went |
+| Y / a tap on it / gamepad X | Take the offer on the screen: a mission, a challenge, a delivery. Only one shows at a time |
+| X / the × / gamepad X held down | End the mission, challenge or delivery that is on: no fee and no card, and for a minute nothing offers itself |
+| M / L / a click on the small map | Open the city map: drag to move it, scroll or pinch to zoom, click anywhere or on an icon to set your goal, double-click to jump there |
 | Escape | Open or close the drive menu |
 
 A quick steering-key press makes a small correction. Holding the key winds on lock, and releasing recenters the wheel. Touch steering starts at the thumb’s landing point and centers when released. Drag a little to change lanes or farther for a tight turn. The touch brake uses the service brakes. On a gamepad, steer with the left stick. The right trigger accelerates. The left trigger brakes, then reverses. The right bumper applies the handbrake. Controllers with dual rumble give a short pulse on curb strikes and landings. **Ride along** drives the same simulated cab using throttle, brake and steering. A driving input takes the wheel. Start a taxi fare from the menu and stop at the curb for the rider to board, then let them out at the destination. Restart and recovery are available in the menu.
 
-**The map.** L opens a full-screen map of the city drawn from the game's own streets, blocks, parks and shoreline, with district names, landmarks, an icon for each of the Playground's things to do and a legend that filters them. The white arrow is your car and turns with it. A click sets a waypoint on the nearest street, or on a thing to do, and the [route finder](./playground/waypoint.mjs) lays the shortest way along the streets, one-way streets the right way. A band of purple chevrons on the road, a line on the small map and an arrow over the car lead there, and the way is found again after a missed turn. Right-click the map, or use Clear waypoint, to remove it. The code is in [playground/map.js](./playground/map.js) and [playground/guide.js](./playground/guide.js).
+**The map.** M, L or a click on the small map opens a full-screen map of the city drawn from the game's own streets, blocks, parks and shoreline, with district names, landmarks, an icon for each of the Playground's things to do and a legend that filters them. The white arrow is your car and turns with it. A click makes the nearest street, or a thing to do, your goal, and the [route finder](./playground/waypoint.mjs) lays the shortest way along the streets, one-way streets the right way. Purple arrows over the street, a band of purple chevrons on it and a purple line on the small map lead there, the box under the small map says the place and how far it is, and the way is found again after a missed turn. Your goal goes before all else: a booked pickup is called off at once, and with a rider in the car the goal leads and the ride's clock runs on. Right-click the map, or use Clear, to remove it.
+
+The picked place has a card with its buttons, the same for every place: **Start now** (only where there is something to start: it takes you there and begins), **Jump there** and **Drive there**. None of them ever refuses. What holds you (a race, a ride, a pickup, a walk, the fly view) ends by itself with no card and no fee, a loading picture covers a jump until the streets there stand, and the car stands on the road and faces along it. The rules are in [playground/travel.mjs](./playground/travel.mjs), the change of place in [playground/hop.mjs](./playground/hop.mjs) and what ends in `letGo()` in [main.js](./main.js). The code is in [playground/map.js](./playground/map.js) and [playground/guide.js](./playground/guide.js).
+
+**Missions.** Short things to do, one to three minutes each: lose four black cars as a **Getaway driver**, catch a **Runaway robotaxi**, keep a **Bomb on board** above 50 mph. A glowing ring in the street starts one: drive into it slowly, or drive through it and press the button of its offer. So do its sign on the city map, a call on Bay FM and "Next" on the last result; after the first race the Getaway driver begins by itself. Being far away never ends one, **X** (the × on a touch screen) ends it at once and costs nothing, and "Retry" begins with the part that was lost. How they work and how to add one: [missions/README.md](./missions/README.md).
 
 **Ghost races.** Every race is recorded. Your best run on each course is kept on this device, and from your second race on a course a see-through car drives that run beside you while a pill under the race clock shows the gap in seconds. With the [leaderboard](../server/leaderboard/README.md) on, a new best sends its run to the board, and the Leaderboard panel in the start menu chooses whose ghost you race: the next driver ahead of you (the default), the course leader, your own best, or none. A ghost has no body: nothing hits it. The code is in [ghost](./ghost/index.js).
 
@@ -47,11 +55,13 @@ Also not on Low: every car near the camera shades the road under and around it (
 
 ## Driving and art
 
+**Streets cut into a hill.** The ground is a 10 m survey, so a steep hill beside a street can run over its lanes. `node waterfront/city-surfaces/road-folds.mjs` lists such streets, worst first. To repair one, add its id to `city-surfaces/road-bench-streets.mjs`, run `node waterfront/city-surfaces/bake-road-bench.mjs`, then `road-folds.mjs --write`. The test in `city-surfaces/road-bench.spec-node.mjs` fails when a street folds more than the list in `road-folds.json` allows.
+
 The cab uses the shared fixed-step vehicle model for steering, wheel slip, weight transfer, grade, walls and vehicle collisions. Four additional unsprung wheel masses meet the waterfront’s 16 cm sidewalk faces. Braking transfers load to the front tires. Cornering loads the outside tires. Turf, sand and soft marsh change grip and rolling resistance under individual tires. If only one side runs onto a soft shoulder, the drag on that side pulls the nose toward it. Each spring supports the chassis and pushes against its wheel. The side of the car that climbs the curb rises first. Under hard braking the left and right wheels can deliver different impulses. With one side on grass, the wheel on pavement can pull the nose toward that side. A front wheel needs contact to turn the car. Rolling tires leave impressions on soft ground and displace surface water on wet pavement.
 
 At the Ferry Building, stop and press **F** to get out. Walk under the clock tower through the middle arch and straight through the open doors to explore the market hall. Press **C** to see it at eye level. The hall is an imagined interior.
 
-Open the map with **L**, pick a street and choose **Drive me there**. Steer, accelerate or brake to take over. Clearing or replacing the waypoint also returns control.
+Open the map with **M**, pick a street and choose **Drive there**. Steer, accelerate or brake to take over. Clearing or replacing the waypoint also returns control.
 
 The chase camera sits 2.06 m above the ground at rest. Speed changes its following distance and field of view. The [cab model](./assets/cab/README.md) includes a hinged curbside rear door. The [driver and rider](./occupants/README.md) follow chassis motion. The same rider walks up, vaults the closed rear door of the convertible or boards the sedan through its open door, settles in the rear seat and gets out at the destination.
 
@@ -61,7 +71,7 @@ Two articulated N Judah trains share the [surface alignment](./metro/route.mjs) 
 
 The two stunt lots have parked trucks with driveable rear decks. Enter from the low end under power to launch. Use `?view=stunt-lot` for Old Mason Street or `?view=stunt-beach` for Crissy Field East Beach.
 
-The countdown plays three rising chimes and a short flourish on Go. Bay FM opens with All I Want Is Tonight by Broderick Higby and rotates 16 vocal tracks during the race, manual driving and Ride Along. The city guide lowers the music while speaking. The in-game Menu includes the [music credits](./assets/radio/credits.html). The [art catalog](./public-art/loop-catalog.mjs) records each sculpture’s artist and mapped location.
+The countdown plays three rising chimes and a short flourish on Go. Bay FM opens with a random song, never the last visit’s, and rotates 20 vocal tracks during the race, manual driving and Ride Along. The music and the engine step back while the city guide speaks. `mix.mjs` holds every level; `node scripts/qa/waterfront/sound-mix.mjs --steady 30,70,120` measures them, and the music must stay louder than the engine at each speed. The in-game Menu includes the [music credits](./assets/radio/credits.html). The [art catalog](./public-art/loop-catalog.mjs) records each sculpture’s artist and mapped location.
 
 Crossings, traffic control locations, street names, buildings, ground and trees come from the SF snapshot. Traffic-light timings, taxi fares, ambient traffic, weather and sound are simulated locally. Asphalt, glass and cab paint use [Poly Haven’s CC0 Venice Sunset HDR](https://polyhaven.com/a/venice_sunset). On wet roads, puddles reflect nearby buildings and lamps. The reflection reduces its resolution and draw distance when frames run long. High and low quality settings share the same street and vehicle physics.
 
@@ -75,6 +85,7 @@ The hosted game can count unique visitors, sessions and a few game events in [Po
 | --- | --- |
 | `$pageview`, `$pageleave` | Sent by PostHog; every event also carries `platform` (`web-desktop`, `web-touch`, `mac-app`, `ios-app`), `quality` (`high`, `low`) and the release `revision` |
 | `game_start` | `mode` (`drive`, `ride_along`, `flight`), `area`, `picked` (chosen in the menu or the URL) |
+| `time_played` | `seconds` in sight since the first `game_start` of the visit: each minute, and when the page is hidden or left. The largest one of a session is its time played ([play-clock.mjs](./play-clock.mjs)) |
 | `fare_complete` | `mode`, `cents`, `metres` |
 | `race_start` | `course`, `rematch` |
 | `race_finish` | `course`, `rematch`, `won`, `how`, `position`, `field`, `seconds` |

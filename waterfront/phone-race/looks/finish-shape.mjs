@@ -1,5 +1,6 @@
 // The finish arch as plain numbers, in metres: two truss towers on ballast blocks and a truss beam with a banner. No three.js here.
 // Local frame: x to the right of the course, -z forward, so the driver sees the +z side. y = 0 is the foot of the arch.
+// Its back says START: the way back begins under it (way-back.mjs).
 export const BANNER = { low: 4.9, high: 6.5, band: .44 }, TOWER_M = .4;
 const PLAIN = 0, CHECKERED = 1, CLOTH = 2, LETTER = 3, BALLAST = 4;
 export const KIND = { PLAIN, CHECKERED, CLOTH, LETTER, BALLAST };
@@ -8,8 +9,9 @@ export const KIND = { PLAIN, CHECKERED, CLOTH, LETTER, BALLAST };
 const LETTERS = {
   F: [[0, 0, 1, 7], [1, 6, 4, 7], [1, 3.1, 3.4, 4.1]], I: [[0, 0, 1, 7]], N: [[0, 0, 1, 7], [3.2, 0, 4.2, 7], [1, 7, 3.2, 0, 1.25]],
   S: [[0, 0, 4, 1], [3, 1, 4, 3], [0, 3, 4, 4], [0, 4, 1, 6], [0, 6, 4, 7]], H: [[0, 0, 1, 7], [3, 0, 4, 7], [1, 3, 3, 4]],
+  T: [[0, 6, 4, 7], [1.5, 0, 2.5, 6]], A: [[0, 0, 1, 7], [3, 0, 4, 7], [1, 6, 3, 7], [1, 2.6, 3, 3.6]], R: [[0, 0, 1, 7], [1, 6, 4, 7], [3, 3.9, 4, 6], [1, 2.9, 4, 3.9], [1.9, 2.9, 3.75, 0, 1.25]],
 };
-const WIDE = { F: 4, I: 1, N: 4.2, S: 4, H: 4 }, GAP = 1.15;
+const WIDE = { F: 4, I: 1, N: 4.2, S: 4, H: 4, T: 4, A: 4, R: 4 }, GAP = 1.15;
 
 /** half: metres from the middle of the road to the middle of a tower. Returns { position, normal, kind, index }. */
 export function arch(half) {
@@ -44,12 +46,14 @@ export function arch(half) {
   for (const [y0, y1, k] of [[BANNER.low, BANNER.low + BANNER.band, CHECKERED], [BANNER.low + BANNER.band, BANNER.high - BANNER.band / 2, CLOTH], [BANNER.high - BANNER.band / 2, BANNER.high, CHECKERED]]) {
     quad([-w, y0, z], [w, y0, z], [w, y1, z], [-w, y1, z], k); quad([w, y0, -z], [-w, y0, -z], [-w, y1, -z], [w, y1, -z], k);
   }
-  const text = [...'FINISH'], unit = .74 / 7, total = text.reduce((sum, c) => sum + WIDE[c] + GAP, -GAP), low = mid + BANNER.band / 4 - .37;
-  let x = -total / 2;
-  for (const c of text) {
-    const at = (p, q) => [(x + p) * unit * 1.25, low + q * unit, z + .05];
-    for (const [x0, y0, x1, y1, slant] of LETTERS[c]) slant ? quad(at(x1 - slant + .25, y1), at(x1 + .25, y1), at(x0 + slant - .25, y0), at(x0 - .25, y0), LETTER) : quad(at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), LETTER);
-    x += WIDE[c] + GAP;
+  for (const [word, side] of [['FINISH', 1], ['START', -1]]) { // (side -1: the same, turned round)
+    const text = [...word], unit = .74 / 7, total = text.reduce((sum, c) => sum + WIDE[c] + GAP, -GAP), low = mid + BANNER.band / 4 - .37;
+    let x = -total / 2;
+    for (const c of text) {
+      const at = (p, q) => [(x + p) * unit * 1.25 * side, low + q * unit, (z + .05) * side];
+      for (const [x0, y0, x1, y1, slant] of LETTERS[c]) slant ? quad(at(x1 - slant + .25, y1), at(x1 + .25, y1), at(x0 + slant - .25, y0), at(x0 - .25, y0), LETTER) : quad(at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), LETTER);
+      x += WIDE[c] + GAP;
+    }
   }
   return { position, normal, kind, index };
 }

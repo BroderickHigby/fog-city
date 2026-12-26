@@ -5,9 +5,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NOW, readCourse } from './phone-course.mjs';
 import { openStreet } from './phone-street-file.mjs';
 
-const fract = (v) => v - Math.floor(v), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), SEEN_M = 34, DOOR_M = 22, FROM_M = 2150;
+const fract = (v) => v - Math.floor(v), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), SEEN_M = 34, DOOR_M = 22;
 /** The dice of the wall shader (fcHash). */
 export function hash(x, y) { let a = fract(x * 123.34), b = fract(y * 456.21); const d = a * (a + 45.32) + b * (b + 45.32); a += d; b += d; return fract(a * b); }
 /** The width of one house bay (two windows) in metres, for the share of glass g: fcGrid in the wall shader. */
@@ -41,10 +42,10 @@ export function lines(walls) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, out] = process.argv.slice(2); if (!dir || !out) throw new Error('usage: phone-house-fronts.mjs STREET_DIR OUT.json');
-  const { points: course, step } = JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/data/route.json', import.meta.url)));
+  const { points: course, step } = readCourse().race;
   const nearest = (x, z) => { let best = Infinity, i = 0; course.forEach((c, k) => { const d = Math.hypot(c[0] - x, c[1] - z); if (d < best) { best = d; i = k; } }); return { d: best, s: i * step, to: [(course[i][0] - x) / best, (course[i][1] - z) / best] }; };
   const { load } = await openStreet(dir), cm = (v) => Math.round(v * 100) / 100, front = [];
-  for (const w of wallsOf(load('building'))) { const x = (w.a[0] + w.b[0]) / 2, z = (w.a[1] + w.b[1]) / 2, near = nearest(x, z); if (near.d < SEEN_M && near.s > FROM_M && w.n[0] * near.to[0] + w.n[1] * near.to[1] > -.25) front.push(Object.assign(w, near)); }
+  for (const w of wallsOf(load('building'))) { const x = (w.a[0] + w.b[0]) / 2, z = (w.a[1] + w.b[1]) / 2, near = nearest(x, z); if (near.d < SEEN_M && near.s > NOW.houses && w.n[0] * near.to[0] + w.n[1] * near.to[1] > -.25) front.push(Object.assign(w, near)); }
   const roofs = lines(front).map((l) => [Math.round(nearest(...l.points[l.points.length >> 1]).s), cm(l.y), ...l.tone, cm(l.n[0]), cm(l.n[1]), l.points.flat().map(cm)]).sort((a, b) => a[0] - b[0]);
   const entries = front.filter((w) => w.d < DOOR_M && w.n[0] * w.to[0] + w.n[1] * w.to[1] > .5).flatMap((w) => doors(w.u0, w.u1, w.seed, w.g).map(({ u, own }) => {
     const t = (u - w.u0) / (w.u1 - w.u0); return [Math.round(w.s), cm(w.a[0] + (w.b[0] - w.a[0]) * t), cm(w.base + w.foot0 + (w.foot1 - w.foot0) * t), cm(w.a[1] + (w.b[1] - w.a[1]) * t), cm(w.n[0]), cm(w.n[1]), cm(own), ...w.tone];

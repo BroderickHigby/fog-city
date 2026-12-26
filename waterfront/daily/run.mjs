@@ -73,6 +73,12 @@ export function raceDone(run, position, { forfeit = false } = {}) {
   return { ...run, phase: 'done', step: 4, race: { position, purse } };
 }
 
+/** The player leaves the shift, at any time: over, with no race and no total for the day. The fares driven so far are still paid. */
+export function leaveRun(run) {
+  if (run.phase === 'done') return run;
+  return { ...run, phase: 'done', current: null, race: null, left: true };
+}
+
 /** The daily total (cents): the fares with tips and multiplier, plus the race purse. Never the stake. */
 export const faresCents = (run) => run.fares.reduce((n, f) => n + f.total, 0);
 export const dailyTotal = (run) => faresCents(run) + (run.race?.purse ?? 0);

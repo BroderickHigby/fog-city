@@ -42,9 +42,9 @@ test('the card says first finish, a new best, or how far off it was', () => {
 });
 
 test('a podium place goes one level up; below it, at the top and off the ladder there is no next race', () => {
-  for (let level = 1; level < 10; level++) assert.equal(nextUp(COURSES, at(level), 3), at(level + 1));
+  for (let level = 1; level < 12; level++) assert.equal(nextUp(COURSES, at(level), 3), at(level + 1));
   assert.equal(nextUp(COURSES, at(4), 4), null);
-  assert.equal(nextUp(COURSES, at(10), 1), null);
+  assert.equal(nextUp(COURSES, at(12), 1), null);
   assert.equal(nextUp(COURSES, COURSES.find((c) => c.north), 1), null);
   assert.equal(nextUp(COURSES, COURSES.find((c) => c.opening), 1), null);
 });
@@ -54,5 +54,5 @@ test('the ladder count takes first places on ladder courses only', () => {
   r.finished(at(1).id, { seconds: 90, place: 1 });
   r.finished(at(2).id, { seconds: 90, place: 2 });
   r.finished('north', { seconds: 90, place: 1 });
-  assert.deepEqual(ladderWins(COURSES, r), { won: 1, of: 10 });
+  assert.deepEqual(ladderWins(COURSES, r), { won: 1, of: 12 });
 });

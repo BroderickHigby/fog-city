@@ -19,7 +19,7 @@ test('the shared guide points to existing platform instructions and regression c
   const guide = read('AGENTS.md');
   const links = new Set(Array.from(guide.matchAll(/\]\(([^)#]+)(?:#[^)]*)?\)/g), m => m[1]));
   for (const path of ['waterfront/README.md', 'macos/README.md', 'ios/README.md',
-    'docs/quality.md', 'docs/roadmap.md', 'scripts/qa/waterfront/README.md', '.github/workflows/waterfront-pages.yml']) {
+    'waterfront/phone-race/README.md', 'docs/quality.md', 'docs/roadmap.md', 'scripts/qa/waterfront/README.md', '.github/workflows/waterfront-pages.yml']) {
     assert.ok(links.has(path), 'Missing guide reference to ' + path);
   }
   for (const path of links) {

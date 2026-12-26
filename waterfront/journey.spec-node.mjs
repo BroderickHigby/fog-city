@@ -93,7 +93,8 @@ test('tyres unload at speed, lose grip in the air, and settle after landing',()=
   const slow=cross(5),fast=cross(25);
   assert.equal(slow.airborneTicks,0);assert(slow.pitch>.06);
   assert(fast.airborneTicks>2&&fast.airborneTicks<20);
-  assert(fast.peak>CURB_HEIGHT+.02);assert.equal(fast.s.groundedWheels,4);
+  assert(fast.peak>CURB_HEIGHT-.02&&fast.peak<CURB_HEIGHT+.05);// (firm, 2026-12-24: over the curb without a leap)
+  assert.equal(fast.s.groundedWheels,4);
   assert.equal(fast.s.atRest,true);assert.equal(fast.s.offset,0);
 });
 test('only the velocity component pointing across a straight kerb gets a climbing impulse',()=>{

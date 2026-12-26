@@ -36,3 +36,10 @@ test('no parked car within 20 m of a cross street, and none inside another', () 
     cars.slice(1).forEach((car, i) => assert.ok(Math.hypot(car.x - cars[i].x, car.z - cars[i].z) > 4.5));
   }
 });
+test('the cars of the parking lot at the last corner stand far from the race, and none inside another', () => {
+  const lot = json('../looks/lot.json'); assert.ok(lot.length > 40 && lot.length < 90);
+  for (const [i, a] of lot.entries()) {
+    let best = Infinity, p; for (const it of data.race.points) { const d = Math.hypot(it[0] - a.x, it[1] - a.z); if (d < best) { best = d; p = it; } } assert.ok(best > Math.max(p[4], p[5]) + 3.4, `car ${i}`);
+    for (const b of lot.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 2.29, `car ${i}`);
+  }
+});

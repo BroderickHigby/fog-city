@@ -7,6 +7,7 @@ import { lawnBlades } from './lawn-blades.js';
 import { lawnMaterial } from '../panhandle/index.js';
 import { createGround } from '../alamo-square/park.js';
 import { createParkGroundMaterial } from '../ggp-ground/ground-material.js';
+import { parkWalkMaterials } from '../ggp-ground/walk-material.js';
 
 // The textures need a page; the patches do not look at them.
 T.TextureLoader.prototype.load = () => new T.Texture();
@@ -22,6 +23,8 @@ test('each park ground compiles with the painted blades', () => {
     panhandle: () => lawnMaterial(new T.Texture(), new T.Texture()),
     'alamo square': () => createGround(() => 0, null).material,
     'golden gate park': () => createParkGroundMaterial(null),
+    'golden gate park walks': () => parkWalkMaterials(null).walk,
+    'panhandle walks': () => parkWalkMaterials(null).walkFree,
   };
   for (const [name, make] of Object.entries(grounds)) {
     const shader = compile(make());

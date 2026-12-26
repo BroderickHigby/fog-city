@@ -7,7 +7,7 @@ import { createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, 
 import { receiveHit, daxCircles, daxGain, readyCells, seedOf } from '../race/rival-driver.mjs';
 import { createField, gridSlots, orderFor, stepRivals, standings, carView, fieldOf, rivalDrive, spreadOn, leaderGone } from '../race/field.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
-import { RACE_TUNES } from '../race/tune.mjs';
+import { PLAYER_TUNES } from '../race/tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from '../race/race-car.mjs';
 import { carLimits, stepCarBody } from '../race/car-step.mjs';
 import { BOOST, gainBoost, inSlipstream } from '../race/boost.mjs';
@@ -36,7 +36,7 @@ export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1
   let car = makeCar(ps.x, ps.z, ps.heading, ground(ps.x, ps.z));
   let susp = restingSuspension(wheelSupports(car, tireHeight));
   let rc = createRaceCar(0), you = { ...createProgress(ps.s) }, help = createHelp(), pickups = createPickups(cells);
-  const tune = { ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
+  const tune = { ...PLAYER_TUNES.taxi, boostCeiling: PLAYER_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
   const speeds = new Float64Array(HZ), at = new Map();
   let first = null, graceUntil = -1;
   let held = 0; // (s with a rival close ahead in the player's own way)
@@ -51,7 +51,7 @@ export function runNoviceRace({ world, course, cells, ground = () => 0, seed = 1
     const spread = spreadOn(you.best - course.start, leaderGone(course, rivals));
     const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, t), spread });
     const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots: course.boostSpots ?? [],
-      done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z }, player: youIn ? null : carView('player', car, near),
+      done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z }, player: youIn ? null : carView('player', car, near), finished: youIn ? carView('player', car, near) : null,
       pace: (it) => drive(it).pace,
       chase: (it) => (youIn ? 0 : drive(it).chase),
       leadS: (it) => (it.d.progress.best - you.best) / 20, cells: (it) => readyCells(cells, pickups, tick, it.d.progress.s) });

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { readCourse } from './phone-course.mjs';
 import { openStreet } from './phone-street-file.mjs';
 import { seenFrom } from './phone-seen.mjs';
 
@@ -172,7 +173,7 @@ export async function thinStreet(dir, out, points) {
 if (isMainThread && process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, out] = process.argv.slice(2);
   if (!dir || !out || path.resolve(dir) === path.resolve(out)) throw new Error('usage: phone-thin.mjs STREET_DIR OUT_DIR (another folder)');
-  const { points } = JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/data/route.json', import.meta.url)));
+  const { points } = readCourse().race;
   const { report, file } = await thinStreet(dir, out, points);
   console.log(Object.entries(report).map(([cls, counts]) => `${cls} ${counts.join(' -> ')}`).join(', ') + `; file ${file.map((v) => v.toFixed(1)).join(' -> ')} MB`);
 }

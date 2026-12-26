@@ -66,9 +66,11 @@ node <tools>/make-survey.mjs <response.json> waterfront/marina-landmarks/survey.
   [Wikimedia Commons, CC BY-SA 4.0](https://commons.wikimedia.org/wiki/File:George_R._Moscone_Recreation_Center_in_San_Francisco,_2017-02-10_%E2%80%94_01.jpg)
   (looked at only; not shipped).
 - **The fitness court.** Placed from the survey's 1,706 sq ft Fitness Area in the east triangle of
-  Marina Green, the blue court in the photo. Equipment forms are generic outdoor-gym pieces (bar
-  rig, rings, dip bars, plyo boxes, sit-up bench) and the feature wall is blank: the program's name
-  and graphics are not used.
+  Marina Green, the blue court in the photo. Sizes follow
+  published plans of this kind of court (2 ft tiles, 1 ft edge ramp, 6 ft wall under a 9 ft 11 in
+  header, boxes in three heights: [installation bid, Gadsden State](https://www.gadsdenstate.edu/skins/userfiles/files/PW%2024-06%20Assembly%20and%20Installation%20of%20Outdoor%20Fitness%20Court%20Equipment.pdf)).
+  Equipment forms are generic, the mural (bay, headlands, bridge) is our own and the letters name
+  the park: the program's name, sponsors and graphics are not used.
 
 ## Gashouse Cove fuel dock
 

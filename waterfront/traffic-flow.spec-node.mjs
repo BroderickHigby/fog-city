@@ -7,7 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { prepareStreetDetail, prepareWorld } from './world.mjs';
 import { makeIntersections } from './intersections.mjs';
-import { createTraffic, ACTIVE_RANGE, RESPAWN_HIDDEN, STUCK_LEAVE_SECONDS, AMBIENT_CARS } from './traffic.mjs';
+import { makeRoute } from './route.mjs';
+import { bodyOverlap, createTraffic, ACTIVE_RANGE, RESPAWN_HIDDEN, STUCK_LEAVE_SECONDS, AMBIENT_CARS } from './traffic.mjs';
+
+import { carFree, CAR_FREE_EDGES } from './car-free.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../public/tiles/sf/' + f, import.meta.url));
 const { route, world, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
@@ -28,7 +31,7 @@ const inJunction = (x, z) => {
     for (const p of cells.get((Math.floor(x / 50) + i) + ',' + (Math.floor(z / 50) + j)) ?? []) if (Math.hypot(p[0] - x, p[1] - z) < 8) return true;
   return false;
 };
-const DRAWN = 310; // traffic-view.js
+const DRAWN = 328; // traffic-view.js DRAWN_M
 const run = (traffic, player, seconds, each = () => {}, from = 0) => {
   for (let tick = from + 1; tick <= from + 60 * seconds; tick++) { traffic.nearby(player); traffic.update([], player, tick); each(tick); }
 };
@@ -68,10 +71,10 @@ test('round a standing player the streets keep moving traffic, and no car stands
 test('a car with nowhere left to go leaves the street within seconds, out of the player\'s sight', () => {
   const traffic = createTraffic(world, route, roads, intersections);
   const v = traffic.vehicles.find((x) => x.kind === 'neighborhood');
-  // Parked at the end of a street that goes no further, the player 40 m away.
+  // Parked at the end of a street that goes no further, the player 40 m away and looking the other way.
   const stop = v.path.length - 17, p = v.path.at(stop, v.path.lane(stop));
   Object.assign(v, { state: { ...v.state, x: p.x, z: p.z, heading: p.heading, speed: 0 }, deadEnd: true });
-  const player = { x: p.x + 40, z: p.z };
+  const player = { x: p.x + 40, z: p.z, heading: Math.PI / 2 };
   run(traffic, player, 2);
   assert(Math.hypot(v.state.x - p.x, v.state.z - p.z) < 3, 'it does not vanish at once');
   run(traffic, player, STUCK_LEAVE_SECONDS + 1, () => {}, 120);
@@ -113,6 +116,40 @@ test('two cars giving way to each other push on, also where one of them is close
   assert(worst < 60 * 5, `they stood nose to nose for ${(worst / 60).toFixed(1)} s`);
 });
 
+test('a stuck car stays in the street while the player looks at it, and leaves once they look away', () => {
+  // (owner, 2026-12-24: "the cars just disappear")
+  const traffic = createTraffic(world, route, roads, intersections);
+  const a = traffic.vehicles.find((x) => x.kind === 'neighborhood'), s = a.s + 60, p = a.path.at(s, a.path.lane(s));
+  const sin = Math.sin(p.heading), cos = Math.cos(p.heading), player = { x: p.x - sin * 40, z: p.z + cos * 40, heading: p.heading, speed: 0 };
+  a.state = { ...a.state, x: p.x, z: p.z, heading: p.heading, speed: 0 };
+  const stand = (seconds, look, from) => {
+    for (let tick = from + 1; tick <= from + 60 * seconds; tick++) {
+      if (Math.hypot(a.state.x - p.x, a.state.z - p.z) > 30) return tick;
+      a.state = { ...a.state, x: p.x, z: p.z, heading: p.heading, speed: 0 }; // (wedged)
+      traffic.nearby(player); traffic.update([], player, tick, [], [], undefined, { x: player.x, z: player.z, fx: sin * look, fz: -cos * look });
+    }
+    return null;
+  };
+  assert.equal(stand(STUCK_LEAVE_SECONDS * 2 + 10, 1, 0), null, 'it left in plain view');
+  assert(stand(STUCK_LEAVE_SECONDS * 2 + 10, -1, 6000), 'it never left');
+});
+
+test('a car put back on the street after a race never appears in plain view', () => {
+  // (owner, 2026-12-24: "the cars just disappear and pop in at will"; race/index.js restoreCourse)
+  const traffic = createTraffic(world, route, roads, intersections), v = traffic.vehicles.find((x) => x.kind === 'neighborhood');
+  const at = v.path.at(v.s + 60, v.path.lane(v.s + 60)), here = { ...v.state, x: at.x, z: at.z, heading: at.heading, speed: 0 };
+  const sin = Math.sin(at.heading), cos = Math.cos(at.heading), player = { x: at.x - sin * 40, z: at.z + cos * 40, heading: at.heading, speed: 0 };
+  const back = (look) => {
+    v.gone = false; v.state = { ...here, x: here.x + 1e5, z: here.z + 1e5 };
+    traffic.nearby(player); traffic.update([], player, 1, [], [], undefined, { x: player.x, z: player.z, fx: sin * look, fz: -cos * look });
+    assert.equal(traffic.seenAt(here), look > 0);
+    traffic.putBack(new Map([[v, here]]));
+    return v.state === here;
+  };
+  assert(back(-1), 'behind the camera it is back where it was');
+  assert(!back(1), 'it appeared 40 m ahead of the player');
+});
+
 test('a car another part of the game has put off the map (a race\'s closed course) is left there', () => {
   const traffic = createTraffic(world, route, roads, intersections);
   const v = traffic.vehicles[3], held = { ...v.state, x: v.state.x + 1e5, z: v.state.z + 1e5, speed: 0 };
@@ -136,4 +173,29 @@ test('a car backing off from the player\'s car holds instead of reversing into a
   };
   assert(backed(false) > 2, 'with nothing behind it, it backs off: ' + backed(false).toFixed(2) + ' m');
   assert(backed(true) < 0.3, 'with a race\'s car behind it, it stands: ' + backed(true).toFixed(2) + ' m');
+});
+
+test('no traffic on the car-free streets of Golden Gate Park, also round a player who drives there', () => {
+  for (const id of CAR_FREE_EDGES) assert(roads.edges.some((e) => e.id === id), id);
+  const player = { x: -6300, z: 2550, heading: -Math.PI / 2, speed: 0 }, traffic = createTraffic(world, route, roads, intersections);
+  let near = 0;
+  run(traffic, player, 90, (tick) => {
+    if (tick % 30) return;
+    for (const v of traffic.vehicles) if (v.active) { near++; assert(!carFree(v.path.street(v.s)), `${v.id} on ${v.path.street(v.s).name}`); }
+  });
+  assert(near > 100, 'cars still drive on the streets round it');
+});
+
+test('cars that queue in a bend do not end up inside each other', () => {
+  // (owner's picture, 2026-12-24: two cars half inside each other below the Cliff House, where the street bends)
+  const edge = roads.edges.find((e) => e.id === 'c10544000'), traffic = createTraffic(world, route, roads, intersections);
+  const path = makeRoute({ edges: [{ id: edge.id, name: edge.name, width: edge.widthM, lanes: edge.lanes, oneway: edge.oneway, points: edge.points }], districts: [] });
+  const player = { ...path.at(330, path.lane(330)), speed: 0 };
+  let worst = 0, who = '';
+  run(traffic, player, 120, (tick) => {
+    if (tick % 30) return;
+    const near = traffic.vehicles.filter((v) => v.active && Math.hypot(v.state.x - player.x, v.state.z - player.z) < 80);
+    for (const a of near) for (const b of near) if (a.index < b.index) { const deep = bodyOverlap(a.state, a.model, b.state, b.model); if (deep > worst) { worst = deep; who = `${a.id} and ${b.id} at ${tick / 60} s`; } }
+  });
+  assert(worst < 0.3, `${who}: ${worst.toFixed(2)} m inside each other`);
 });

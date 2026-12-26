@@ -10,8 +10,8 @@ import { addStyle, el, count } from '../loops/ui.js';
 const CSS = `
 #career-chip{appearance:none;-webkit-appearance:none;position:relative;display:inline-flex;align-items:baseline;gap:4px;margin:0;padding:0 0 0 7px;border:0;border-left:1px solid #adc6b94c;border-radius:0;background:none;color:#c3d1c2;font:inherit;font-size:10px;line-height:1.25;white-space:nowrap;cursor:pointer;pointer-events:auto;-webkit-tap-highlight-color:transparent}
 #career-chip::after{content:"";position:absolute;inset:-7px -9px -7px -4px}
-#career-chip .star{color:#f7c774;font-size:11px;line-height:1;display:inline-block}
-#career-chip b{color:#ebead7;font-weight:700;font-size:12px;line-height:1}
+#career-chip .star{color:#f7c774;font-size:11px;line-height:1.25;display:inline-block}
+#career-chip b{color:#ebead7;font-weight:700;font-size:12px;line-height:1.25}
 #career-chip:hover b{color:#f7c774}
 #career-chip:focus-visible{outline:2px solid #f7c774;outline-offset:4px;border-radius:2px}
 #career-chip .bar{position:absolute;left:7px;right:0;bottom:-3px;height:2px;border-radius:1px;background:#adc6b938;overflow:hidden}
@@ -21,9 +21,9 @@ const CSS = `
 /* One more item in the box: on a narrow phone the box may now be wider than the place name above it, and its
    other items must not break into two lines for that ("128 rides"). */
 .shift-meter>span{white-space:nowrap}
-/* Touch: the tap target is larger than the chip. */
+/* Touch: the tap target is larger than the chip (44 px high at least: phone-screens.ts). */
 @media (pointer:coarse){
-  #career-chip::after{inset:-16px -16px -16px -8px}
+  #career-chip::after{inset:-17px -16px -17px -8px}
   #career-chip .bar{bottom:-2px}
   #career-chip .gain{margin-left:12px}
 }

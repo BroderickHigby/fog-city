@@ -47,6 +47,10 @@ test('privacy: says what the apps, the website and online play keep, and how to 
   assert.match(text, /They block every other address/);
   assert.match(text, /The apps send no analytics, show no ads and do not track you/);
   assert.match(text, /The website's analytics are off in the apps/);
+  // the Mac app from the website gets newer games from there: it says so, and sends nothing about the player with it
+  assert.match(text, /the Mac app from our website also gets newer versions of the game/);
+  assert.match(text, /it asks fogcity\.fun for a newer version and gets the files that changed\. It sends no information about you/);
+  assert.match(text, /The apps from the App Store do not do this/);
   // the two game servers, what each is for, and how long they keep an account
   assert.match(text, /multiplayer server runs rooms and races between players, and shows who is online/);
   assert.match(text, /leaderboard server keeps the fastest times, the daily shift totals and the ghost races/);
@@ -80,6 +84,17 @@ test('privacy: the analytics claims match the code', () => {
   assert.match(code, /persistence: 'localStorage'/, 'no cookies');
   assert.match(code, /disable_session_recording: true/, 'no session recordings');
   assert.match(code, /autocapture: false/);
+});
+
+test('privacy: the claims about the Mac app\'s newer games match its code', () => {
+  const app = (file) => fs.readFileSync(path.join(root, 'macos', file), 'utf8');
+  assert.match(app('Info.plist'), /<key>FogCityUpdates<\/key><string>https:\/\/fogcity\.fun\/<\/string>/);
+  assert.doesNotMatch(app('AppStore-Info.plist'), /FogCityUpdate/);
+  const swift = fs.readdirSync(path.join(root, 'macos/Update')).map((file) => app('Update/' + file)).join('\n');
+  assert.equal(swift.match(/URLSession\(configuration/g).length, 1, 'one place talks to the network');
+  assert.match(swift, /httpAdditionalHeaders = \["User-Agent": "Fog City for Mac", "Accept-Language": "en"\]/, 'no version of the Mac, no language of the player');
+  assert.match(swift, /httpCookieStorage = nil/);
+  assert.doesNotMatch(swift, /httpBody|httpMethod|uploadTask|IOPlatform|hostName|NSUserName/, 'it only reads');
 });
 
 test('privacy: the report claims match both servers', () => {
@@ -140,7 +155,7 @@ test('privacy: hidden drivers stay on the device, one button deletes every onlin
       if (entry.isDirectory()) { if (entry.name !== 'node_modules') walk(file); } else if (/\.(?:m?js|html|swift)$/.test(entry.name) && !entry.name.endsWith('.spec-node.mjs')) files.push(file);
     }
   };
-  for (const dir of ['waterfront', 'macos/Sources', 'ios/FogCityGame']) walk(path.join(root, dir));
+  for (const dir of ['waterfront', 'macos/Sources', 'macos/Update', 'ios/FogCityGame']) walk(path.join(root, dir));
   assert.ok(files.length > 100);
   for (const file of files) assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\bgeolocation\b|CoreLocation|CLLocationManager/, path.relative(root, file));
 });

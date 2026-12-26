@@ -34,7 +34,7 @@ export const RULES = Object.freeze({
   // The districts are looked at every this many ticks.
   districtEvery: 60,
   // Counts.
-  fares10: 10, fares50: 50, fareLong: 3 * MILE, shift: 5, requests: 5, happenings: 3, nightRelics: 3,
+  fares10: 10, fares50: 50, shiftLong: MILE, shift: 5, requests: 5, happenings: 3, nightRelics: 3,
   medals5: 5, districts20: 20, courses: 3, jumps: 25,
   flowX3: 3, flowX5: 5, flowMoves: 20, flowCents: 5000,
   // Around town: lost items given back, the coin viewers (viewers/places.mjs has seven), a startup's exit multiple,
@@ -158,7 +158,7 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
     jumpsAt: [-1e9, -1e9],
     routes: routes.map(() => ({ dir: 0, next: 0, idle: 0 })),
     slow: 0, district: -1, want: false, wantX: 0, wantZ: 0,
-    shiftOn: false, shiftFares: 0, shiftClean: true,
+    shiftOn: false, shiftFares: 0, shiftMetres: 0, shiftClean: true,
     nightRelics: 0, lastWeather: null,
     changed: false, soft: false,
   };
@@ -275,7 +275,7 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
     // (a bump into a person on the way is no clean drive either: they step aside, the try ends)
     const hit = hits > s.hits || people > s.people;
     // A fare shift: five fares in it without a scrape.
-    if (facts.shift) { if (!s.shiftOn) { s.shiftOn = true; s.shiftFares = 0; s.shiftClean = true; } if (hit) s.shiftClean = false; }
+    if (facts.shift) { if (!s.shiftOn) { s.shiftOn = true; s.shiftFares = 0; s.shiftMetres = 0; s.shiftClean = true; } if (hit) s.shiftClean = false; }
     else s.shiftOn = false;
     // (a menu over the game: nothing counts, nothing is lost; the autopilot, the ride-along or on foot: every try ends)
     if (facts.pause) { baseline(car, v); return out; }
@@ -331,12 +331,11 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
         // (a ride-along fare is the game's driving, not the player's)
         if (e.mode === 'ride_along') break;
         rec.n.fares++; s.changed = true;
-        if ((e.metres ?? 0) >= RULES.fareLong) push(rec, out, 'cab-long');
         if (WEATHERS.includes(facts.weather)) {
           rec.weathers[facts.weather] = 1;
           if (facts.weather === 'fog') push(rec, out, 'sky-fog-fare');
         }
-        if (s.shiftOn) { s.shiftFares++; if (s.shiftClean && s.shiftFares >= RULES.shift) push(rec, out, 'cab-clean-shift'); }
+        if (s.shiftOn) { s.shiftFares++; s.shiftMetres += e.metres ?? 0; if (s.shiftMetres >= RULES.shiftLong) push(rec, out, 'cab-long'); if (s.shiftClean && s.shiftFares >= RULES.shift) push(rec, out, 'cab-clean-shift'); }
         break;
       }
       case 'race':
@@ -399,6 +398,28 @@ export function createJudge({ hills = HILLTOPS, routes = ROUTES, sights = SIGHTS
         if (e.kind === 'exit' && e.cents > 0 && e.mult > 1) push(rec, out, 'angel-exit');
         if (e.kind === 'exit' && e.mult >= RULES.unicorn) push(rec, out, 'angel-10x');
         if (e.kind === 'stake' && e.open >= RULES.stakes) push(rec, out, 'angel-four');
+        break;
+      // ---- the cold chain runs: `day` is the city's calendar day of the run
+      case 'coldchain':
+        if (e.delivered && e.cents > 0) {
+          if (e.run === 'dough' && e.grade === 'A') push(rec, out, 'cold-rise');
+          if (e.run === 'bricks' && e.utilization >= 100 && e.inBand >= 1) push(rec, out, 'cold-cool'); // (the utilization is rounded)
+          if (Number.isSafeInteger(e.day) && (e.run === 'dough' || e.run === 'bricks')) {
+            const day = e.day + ':';
+            // (only today's runs are kept: another day's are dropped)
+            for (const k in rec.coldruns) if (!k.startsWith(day)) { delete rec.coldruns[k]; s.changed = true; }
+            if (!rec.coldruns[day + e.run]) { rec.coldruns[day + e.run] = 1; s.changed = true; }
+            if (rec.coldruns[day + 'dough'] && rec.coldruns[day + 'bricks']) push(rec, out, 'cold-day');
+          }
+        }
+        break;
+      // ---- out of the investor mixer
+      case 'mixer':
+        if (e.escaped) {
+          if (e.unseen) push(rec, out, 'mixer-ghost');
+          if (e.clean && (e.weather === 'clear' || e.weather === 'morning' || e.weather === 'golden')) push(rec, out, 'mixer-sun');
+          if (e.clock > 0 && e.seconds <= e.clock / 2) push(rec, out, 'mixer-quick');
+        }
         break;
       default: return out;
     }

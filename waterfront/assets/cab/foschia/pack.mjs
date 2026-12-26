@@ -5,6 +5,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMaterialsEmissiveStrength, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { exactFilters } from '../../../load-time/exact-filters.mjs';
+import { oneWheel } from './one-wheel.mjs';
 
 const [, , from, to] = process.argv;
 await MeshoptEncoder.ready;
@@ -49,4 +50,8 @@ doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({
 for (const a of root.listAccessors()) if (!a.listParents().some(p => p.propertyType !== 'Root')) a.dispose();
 // Stored smaller for the start of the game: the same positions and texture coordinates behind meshopt's filters,
 // and the normals as 12-bit octahedral vectors, at most 0.06 degrees off (1.77 to 1.44 MB gzip on 2026-12-24).
-await writeFile(to, await exactFilters(Buffer.from(await io.writeBinary(doc)), { normalBits: 12 }));
+const packed = await exactFilters(Buffer.from(await io.writeBinary(doc)), { normalBits: 12 });
+// And one wheel for all four (1.33 to 1.03 MB with Brotli).
+const { glb, why } = await oneWheel(packed);
+if (why) console.warn('The car keeps four wheels in its file: ' + why);
+await writeFile(to, glb);

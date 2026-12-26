@@ -24,7 +24,7 @@ void main() {
     float t = s*nearZ / mix(farZ,nearZ,s);
     p.xyz += d*t;
     float width = clamp(-p.z*.016, .042, .17);
-    p.xy += (vec2(-axis.y,axis.x)*v.y + axis*v.x*.22)*width;
+    p.xy += (vec2(-axis.y,axis.x)*v.y + axis*v.x*.22)*width*style.x;
   } else if (style.z == 2. || style.z == -1.) {
     p += modelViewMatrix * vec4(v.x*style.x,0.,v.y*style.x,0.);
   } else {
@@ -132,13 +132,13 @@ function batch(group, name, size, fragmentShader, field) {
 }
 
 export function createRayEffects(group) {
-  const field=noiseField(), fire=batch(group,'combustion',192,combustion,field), lights=batch(group,'tracers',40,light);
-  const burns=new Map(), blasts=[], rays=[];
+  const field=noiseField(), fire=batch(group,'combustion',260,combustion,field), lights=batch(group,'tracers',80,light);
+  const burns=new Map(), blasts=[], rays=[], aflame=[];
   const delta=new T.Vector3(), p=new T.Vector3();
   const heat=(r,k,t,seed)=>{
     for(let i=0;i<9;i++){
       const a=seed+i*2.4, u=(t*1.55+i*.38)%1, size=.16+.14*(1-u);
-      fire.add(r.x+Math.sin(a)*.21,r.y+.41+i%4*.29+u*.58,r.z+Math.cos(a)*.21,
+      fire.add(r.x+Math.sin(a)*.21,r.y-(r.drop??0)+.41+i%4*.29+u*.58,r.z+Math.cos(a)*.21,
         size,size*(1.25+u),k*(1-u*u),1.07-.27*u,t*4+i);
     }
     lights.add(r.x,r.y+.035,r.z,1.18,0,.34*k,2,1);
@@ -156,20 +156,25 @@ export function createRayEffects(group) {
     if(blasts.length>=6) blasts.shift();
     blasts.push({x:r.x,y:r.y,z:r.z,id:r.id,t:0});
   }
-  function tracer(a,b,time,floor) {
-    if(rays.length>=6)rays.shift();
-    rays.push({a:a.clone(),b:b.clone(),t:0,time,floor});
+  /** size: 1 for a fast round, more for a heavy one. */
+  function tracer(a,b,time,floor,size=1) {
+    if(rays.length>=16)rays.shift();
+    rays.push({a:a.clone(),b:b.clone(),t:0,time,floor,size});
   }
+  /** A robot that burns, told each frame: k 0..1 how much of it. */
+  function burn(r,k,t) { aflame.push([r,k,t]); }
   function frame(dt) {
+    for(const [r,k,t] of aflame) heat(r,k,t,r.id);
+    aflame.length=0;
     for(let j=rays.length-1;j>=0;j--){
-      const ray=rays[j], {a,b,time,t}=ray;
+      const ray=rays[j], {a,b,time,t,size}=ray;
       if(t>=time){rays.splice(j,1);continue;}
       delta.subVectors(b,a);
       const u=Math.min(1,(t+Math.min(.02,dt*.5))/time);
       p.copy(a).addScaledVector(delta,u);
-      lights.add(a.x,a.y,a.z,0,delta.y,1.65,1,u,delta.x,delta.z);
-      if(t<.048)lights.add(a.x,a.y,a.z,.28,.22,1.45*(1-t/.048),0);
-      lights.add(p.x,ray.floor+.045,p.z,1.18,0,.6,2);
+      lights.add(a.x,a.y,a.z,size,delta.y,1.65,1,u,delta.x,delta.z);
+      if(t<.048)lights.add(a.x,a.y,a.z,.28*Math.sqrt(size),.22*Math.sqrt(size),1.45*(1-t/.048),0);
+      if(ray.floor!==null)lights.add(p.x,ray.floor+.045,p.z,1.18*Math.sqrt(size),0,.6,2);
       ray.t+=dt;
     }
     for(const [r,b] of burns){
@@ -206,10 +211,10 @@ export function createRayEffects(group) {
     fire.finish(); lights.finish();
   }
   return {
-    tracer,impact,explode,frame,
-    active:()=>Boolean(rays.length||burns.size||blasts.length),
+    tracer,impact,burn,explode,frame,
+    active:()=>Boolean(rays.length||burns.size||blasts.length||aflame.length),
     info:()=>({tracers:rays.length,burning:burns.size,blasts:blasts.length,lastBlast:blasts.at(-1)?.id??null}),
-    clear(){rays.length=blasts.length=0; burns.clear();},
+    clear(){rays.length=blasts.length=aflame.length=0; burns.clear();},
     dispose(){field.dispose();},
   };
 }

@@ -29,27 +29,27 @@ const D = 'body.drive-hud';
 const H = 'body.loop-hud';
 export const LOOP_HUD_CSS = [
   // (gone for the whole loop)
-  `${H} #place, ${H} .shift-meter, ${H} #race-start, ${H} #pg-open, ${H} #pg-way, ${H} #album-photo-btn,`
+  `${H} #place, ${H} #race-start, ${H} #album-photo-btn,`
   + ` ${H} #sticky-next, ${H} #sticky-arrow, ${H} #caption-toggle, ${H} #bayfm-line, ${H} #notice, ${H} #act-prompt, ${H} #act-hint,`
   + ` ${H} #race-start-hint, ${H} #sticky-toast small, ${H} #sticky-toast b + *, ${H} #pg-toast, ${H} #sticky-finish-note small { display: none !important; }`,
   // (an ordinary fare or shift: one direction cue, the map card with its street, and the fare's own card)
-  `${D} #place, ${D} .shift-meter, ${D} #race-start, ${D} #pg-open, ${D} #album-photo-btn, ${D} #sticky-next,`
-  + ` ${D} #sticky-arrow, ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #notice:empty { display: none !important; }`,
+  `${D} #place, ${D} #race-start, ${D} #album-photo-btn, ${D} #sticky-next,`
+  + ` ${D} #bayfm-line, ${D} #caption-toggle, ${D} #act-hint, ${D} #act-prompt, ${D} #race-start-hint, ${D} #notice:empty { display: none !important; }`,
   // (the fare: the clock only, not the price)
   `${H} #trip-meter > div:first-child { display: none !important; }`,
-  // (the small map card: the turn arrow and its distance, not the street name or the Find a fare button)
-  `${H} #navcard #street, ${H} #navcard #hail { display: none !important; }`,
+  // (the small map card: the street and the next turn, not the Find a fare button)
+  `${H} #navcard #hail:not(.let-out) { display: none !important; }`,
   // (the horn is a toy for free roam, not a loop control)
   `${H} #touch [data-key="horn"], ${H} #touch [data-key="rocket"], ${H} #race-rockets { display: none !important; }`,
   // (a local's spoken line lies over the taxi: the voice still plays)
   `${H} #lively-caption, body.sticky-run-card #race-caption { display: none !important; }`,
   // (a phone: less again; the voices still play)
   `@media (pointer: coarse), (max-height: 500px) { ${H} #race-caption, ${H} #race-gap, ${H} #race-clock, ${H} #sticky-toast { display: none !important; } }`,
-  // (a phone: what is left is larger, readable at arm's length; the turn line takes the street name's room)
+  // (a phone: what is left is larger, readable at arm's length; the turn line and the street)
   `@media (pointer: coarse), (max-height: 500px) { ${H} #navcard #direction { font-size: 14px !important; font-weight: 700; letter-spacing: .02em; }`
   + ` ${H} #trip-meter small { font-size: 12px !important; } ${H} #trip-meter strong { font-size: 20px !important; } }`,
   // (after a loop that ended early: its note and the Race button, and nothing over them)
-  ['#bayfm-line', '#caption-toggle', '#notice', '#pg-open', '#album-photo-btn', '#hail', '#sticky-next', '#sticky-arrow', '#act-prompt', '#act-hint', '#lively-caption', '#race-caption', '#race-start-hint']
+  ['#bayfm-line', '#caption-toggle', '#notice', '#album-photo-btn', '#hail', '#sticky-next', '#sticky-arrow', '#act-prompt', '#act-hint', '#lively-caption', '#race-caption', '#race-start-hint']
     .map((id) => `body.loop-again ${id}`).join(', ') + ' { display: none !important; }',
   // (one line at a time: the race's money note first, in the tutorial line's place, then the tutorial line)
   `${H}:has(#sticky-finish-note) #sticky-coach { visibility: hidden; }`,

@@ -16,7 +16,10 @@ if [ -z "${FOG_CITY_SITE_DIR:-}" ]; then
   rm -rf "$game"
   exit 0
 fi
-for required in index.html release.json city-assets/tiles/sf/roads.json; do
+# The full game has the city's roads; the small phone game (waterfront/phone-race/build.mjs) has one street.
+part=city-assets/tiles/sf/roads.json
+[ -s "$FOG_CITY_SITE_DIR/street/street-list.json" ] && part=street/street-shapes.bin
+for required in index.html release.json "$part"; do
   if [ ! -s "$FOG_CITY_SITE_DIR/$required" ]; then
     echo "error: Incomplete static game in FOG_CITY_SITE_DIR: missing $required" >&2
     exit 1

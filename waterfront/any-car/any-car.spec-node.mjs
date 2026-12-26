@@ -31,7 +31,7 @@ test('the prompt always says what F does now', () => {
   assert.equal(promptFor({ onFoot: true, target: { kind: 'tram' } }).label, 'F · Board the streetcar');
   assert.equal(promptFor({ onFoot: true }).action, null);
   assert.equal(promptFor({ onFoot: false, vehicle: 'car', speed: 0.1 }).label, 'F · Get out');
-  assert.equal(promptFor({ onFoot: false, vehicle: 'car', speed: 5 }).label, 'Stop to get out');
+  assert.deepEqual(promptFor({ onFoot: false, vehicle: 'car', speed: 5 }), { label: 'F · Jump out', action: 'jump' });
   assert.equal(promptFor({ onFoot: false, vehicle: 'tram', speed: TAKE_SPEED - 0.1 }).label, 'F · Get off');
   assert.equal(promptFor({ onFoot: false, vehicle: 'tram', speed: 6 }).action, null);
   assert.equal(promptFor({ onFoot: false, busy: true }).action, null);

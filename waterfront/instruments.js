@@ -1,4 +1,4 @@
-import { fareDirection } from './fare-arrows.mjs';
+import { goalDirection, mapArrow } from './goal-arrow.mjs';
 import { createReceiptLine } from './fare-receipt.mjs';
 import { withKey } from './key-names.mjs';
 import { createStreetMap } from './street-map.js';
@@ -7,21 +7,14 @@ const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 const formatDistance = (m) => distanceText(m).replace(' ', '\u00a0'); // (a narrow card never breaks between a number and its unit)
 const marinaPickup = 'Pick up on Marina Boulevard';
 const parkDrop = 'Drop off at Fort Point';
-const streetNames = {
-  'The Embarcadero': 'The Embarcadero',
-  'Beach St': 'Beach Street',
-  'Mason St': 'Mason Street',
-  'Bay St': 'Bay Street',
-  'Laguna St': 'Laguna Street',
-  'Marina Blvd': 'Marina Boulevard',
-};
 // "Green in 5 s", behind the note of the drive when there is one (a shift's drop-off has none).
 export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');
+// The line of the map card for the player's own goal: the place and how far, in a straight line as the arrow points.
+const goalLine = ({ label, metres }) => label + ' · ' + formatDistance(metres);
 export function createInstruments(outbound, geography) {
-  let route=outbound, turns;
+  let route=outbound;
   function setRoute(next) {
     route=next;
-    turns=next.streets.filter((seg,i)=>i>0 && seg.name!==next.streets[i-1].name);
   }
   setRoute(outbound);
   const receiptLine = createReceiptLine();
@@ -31,7 +24,19 @@ export function createInstruments(outbound, geography) {
   const map = createStreetMap(geography);
   const gate = outbound.districts.find((d) => d.name === 'Presidio · Marina Gate')?.s;
   const southern=outbound.districts.at(-1).name==='Oracle Park';
-  function drawMap(car, position, target) {
+  // (letters of 12 px on the screen, whatever the size of the map there; its size is read now and then, a read costs layout)
+  let letters = 22, tall = 1, namesMost = 4, lettersAt = -Infinity, keep = [];
+  function sizeLetters() {
+    const now = performance.now();
+    if (now - lettersAt < 2000) return;
+    lettersAt = now;
+    const shown = canvas.clientWidth;
+    if (shown) { letters = 12 * canvas.width / shown; tall = (canvas.height / canvas.clientHeight) / (canvas.width / shown); namesMost = shown > 150 ? 4 : 2; }
+    // (the Map button stands on the map: no street name beneath it)
+    const box = canvas.getBoundingClientRect(), button = document.getElementById('pg-open')?.getBoundingClientRect(), kx = canvas.width / box.width, ky = canvas.height / box.height;
+    keep = button?.width && box.width ? [{ x0: (button.left - box.left) * kx, x1: (button.right - box.left) * kx, y0: (button.top - box.top) * ky, y1: (button.bottom - box.top) * ky }] : [];
+  }
+  function drawMap(car, position, target, street = null, ownGoal = false) {
     const w = canvas.width,
       h = canvas.height,
       scale = 1.12,
@@ -43,8 +48,9 @@ export function createInstruments(outbound, geography) {
     ctx.scale(scale, scale);
     ctx.rotate(-heading);
     map.draw(ctx, car);
+    // (the player's own goal has its purple line over this map, playground/index.js: no second line then)
     ctx.beginPath();
-    const from = Math.max(0, position.s - 260),
+    const from = ownGoal ? Infinity : Math.max(0, position.s - 260),
       to = Math.min(route.length, position.s + 290);
     for (let s = from; s <= to; s += 3) {
       const p = route.at(s);
@@ -61,6 +67,8 @@ export function createInstruments(outbound, geography) {
       ctx.lineWidth = 3;
       ctx.stroke();
     }
+    sizeLetters();
+    map.names(ctx, car, { w, h, scale, cx: w * 0.5, cy: h * 0.7, tall, keep }, letters, street, namesMost);
     ctx.rotate(heading);
     ctx.beginPath();
     ctx.moveTo(0, -11);
@@ -74,14 +82,14 @@ export function createInstruments(outbound, geography) {
     ctx.strokeStyle = '#16272b';
     ctx.stroke();
   }
-  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = false) {
-    const next = turns.find((e) => e.s > pos.s + 3),
-      s = pos.s,
+  /** `goal`: the point the player set on the city map, while it leads: { label, metres, bearing } (playground/index.js goal()). */
+  function paint(car, pos, gear, rpm, mode, fare, target, finished, riderState, receipt, signalWait, openingRace = null, goal = null) {
+    const s = pos.s,
       street = route.street(s);
     const detached = pos.dist > Math.max(25, street.width * 0.5 + 10);
     const districtMetres=route===outbound ? s : outbound.nearest(car.x,car.z).s;
     // The road runs on past the finish to let the field slow down.
-    const destination = openingRace ? 'Marina Blvd' : route.districts.at(-1).name;
+    const destination = openingRace ? openingRace.to : route.districts.at(-1).name;
     const place = detached || route!==outbound
       ? map.placeAt(car)
       : southern
@@ -101,53 +109,28 @@ export function createInstruments(outbound, geography) {
                   : districtMetres < outbound.length - 250
                     ? 'Presidio'
                     : 'Crissy Field';
-    el('place').textContent = openingRace && !detached && s < 470 ? 'Ferry Building' : place;
+    el('place').textContent = openingRace && !detached && s < 470 ? openingRace.place : place;
     el('speed').textContent = Math.round(Math.hypot(car.speed, car.lateral) * 2.23694);
     el('trans').textContent = car.speed < -0.2 ? 'R' : 'D' + (gear + 1);
     el('rev').style.width = clamp((rpm / 4900) * 100, 0, 100) + '%';
-    let dir = 'TO ' + destination.toUpperCase(),
-      name = streetNames[street.name] ?? street.name,
+    // The card says where the player is, always: the street, large, and above it what comes next: the stop of the
+    // fare, straight ahead of the arrow, else the next cross street (owner, 2026-12-24: "I don't have what street I'm
+    // coming up on"). No turn is told: the player finds the way (owner, 2026-12-25, goal-arrow.mjs). The district has its own line, district-name/.
+    const { here, ahead } = map.streets(car, !target);
+    let dir = ahead ? 'Next: ' + ahead.name : place,
       arrow = '↑';
-    if (detached) {
-      const join = route.at(pos.s),
-        a = Math.atan2(join.x - car.x, car.z - join.z) - car.heading,
-        angle = Math.atan2(Math.sin(a), Math.cos(a));
-      dir = (target ? 'FARE ROUTE · ' : 'NEARBY STREET · ') + formatDistance(pos.dist);
-      name = map.streetAt(car) ?? place;
-      arrow = Math.abs(angle) < 0.36 ? '↑' : Math.abs(angle) > 2.6 ? '↶' : angle > 0 ? '↱' : '↰';
-    } else if (next && next.s - s < 175) {
-      const delta = route.at(next.s + 12).heading - route.at(next.s - 12).heading;
-      const sign = Math.atan2(Math.sin(delta), Math.cos(delta));
-      arrow = sign > 0 ? '↱' : '↰';
-      dir = 'TURN IN ' + formatDistance(next.s - s);
-      name = streetNames[next.name] ?? next.name;
-    } else if (route.length - s < 150) {
-      dir = destination.toUpperCase();
-      name = finished ? 'Arrived' : formatDistance(route.length - s) + ' ahead';
-    }
+    if ((finished || openingRace || mode === 'tour') && route === outbound && !detached && route.length - s < 150) dir = finished ? 'Arrived' : destination + ' · ' + formatDistance(route.length - s);
     let note = '';
     if (target) {
-      const { metres: distance, bearing: turn } = fareDirection(route, target, car, pos);
+      const { metres: distance, bearing: turn } = goalDirection(target, car);
       const pickup = fare.phase === 'pickup';
       const boarding = pickup && ['approaching','boarding'].includes(riderState);
       const close = distance < (fare.manual ? 8 : 5);
       note = pickup ? (boarding ? 'Passenger boarding · stay stopped'
         : close ? 'Stop beside the rider' : fare.parkRide ? marinaPickup : '')
         : 'Drop off passenger · '+Math.ceil(fare.left)+' s';
-      dir = boarding ? 'PASSENGER BOARDING' : close ? 'HOLD THE BRAKE'
-        : (pickup ? 'PICKUP' : 'DROPOFF') + ' ' + formatDistance(distance);
-      // (the card has one distance, to the stop: not a second one to the end of the drawn route)
-      if (name.endsWith(' ahead')) name = streetNames[route.street(target.s).name] ?? route.street(target.s).name;
-      arrow = close ? '●' : Math.abs(turn)>2.35 ? '↶' : Math.abs(turn)<.35 ? '↑' : turn>0 ? '↱' : '↰';
-      if (!close && !boarding && !detached && next && next.s < target.s && next.s - s < 175) {
-        const delta = route.at(next.s + 8).heading - route.at(next.s - 8).heading;
-        const corner = Math.atan2(Math.sin(delta),Math.cos(delta));
-        if (Math.abs(corner) > .3) {
-          arrow = corner > 0 ? '↱' : '↰';
-          dir = 'TURN IN ' + formatDistance(next.s - s);
-          name = streetNames[next.name] ?? next.name;
-        }
-      }
+      dir = boarding ? 'Passenger boarding' : close ? 'Hold the brake' : (pickup ? 'Pickup' : 'Drop-off') + ' · ' + formatDistance(distance);
+      arrow = close ? '●' : mapArrow(turn);
       if (!pickup && fare.tripId) note = close ? 'Pull over to let your passenger out' : fare.parkRide ? parkDrop + ' · ' + Math.ceil(fare.left) + ' s' : '';
       // (owner, 2026-12-24: two hints under the car were too much; the drop-off arrow and the map card already say where)
     } else if (receipt) note = receiptLine(receipt, performance.now() / 1000);
@@ -156,11 +139,13 @@ export function createInstruments(outbound, geography) {
     else if (finished) note = 'Arrived at ' + destination;
     else if (fare?.phase === 'complete') note = 'Fare complete';
     else if (fare?.phase === 'expired') note = 'Fare expired';
-    else if (mode === 'autopilot') note = 'Driving you to the waypoint · steer to take over';
     else if (mode === 'tour') note = 'Riding along · steer to take over';
+    if (goal) { dir = goalLine(goal); arrow = mapArrow(goal.bearing); }
     if(signalWait && !(receipt && note)) note = greenNote(fare?.phase==='drop' ? note : '', signalWait);
     el('turn').textContent = arrow;
-    el('street').textContent = name;
+    el('street').textContent = here ?? place;
+    // (a phone hides the map in a race: the street stands by the speed there, style.css)
+    if (el('meter').dataset.street !== (here ?? place)) el('meter').dataset.street = here ?? place;
     el('direction').textContent = dir;
     // Only generic directions repeat the arrow. Keep braking, boarding and traffic signals.
     el('notice').classList.toggle('marina-pickup', note === marinaPickup);
@@ -168,18 +153,19 @@ export function createInstruments(outbound, geography) {
     el('notice').classList.toggle('fare-receipt', Boolean(receipt && !target));
     el('notice').hidden = !note;
     el('notice').textContent = note;
-    drawMap(car, pos, target);
+    drawMap(car, pos, target, here, Boolean(goal));
   }
-  function walking(player, cab, canEnter, place) {
+  function walking(player, cab, canEnter, place, goal = null) {
     const distance = Math.hypot(player.x - cab.x, player.z - cab.z);
     el('place').textContent = place ?? map.placeAt(player);
-    el('direction').textContent = 'ON FOOT';
-    el('street').textContent = map.streetAt(player) ?? el('place').textContent;
-    el('turn').textContent = '●';
+    el('direction').textContent = goal ? goalLine(goal) : 'On foot';
+    const { here } = map.streets(player, false);
+    el('street').textContent = here ?? el('place').textContent;
+    el('turn').textContent = goal ? mapArrow(goal.bearing) : '●';
     el('notice').classList.remove('marina-pickup', 'park-drop', 'fare-receipt');
     el('notice').hidden = false;
     el('notice').textContent = canEnter ? withKey('Get back in', 'F') : 'Your car · ' + formatDistance(distance);
-    drawMap(player, route.nearest(player.x, player.z), cab);
+    drawMap(player, route.nearest(player.x, player.z), cab, here, Boolean(goal));
   }
-  return { paint, walking, setRoute, placeAt: map.placeAt, refreshWorld: map.refresh, info: map.info };
+  return { paint, walking, setRoute, placeAt: map.placeAt, districtAt: map.districtAt, refreshWorld: map.refresh, info: map.info };
 }

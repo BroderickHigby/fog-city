@@ -35,7 +35,7 @@ shows toasts, and its spec drives the game's car on its routes and replays drive
    one entry in `VIEWS` in `views.js`. Append at the end of each list; other branches add theirs there too.
 6. Write `kinds/<id>.spec-node.mjs` (see "Test it"). Then run every Playground spec:
    `node --test 'waterfront/playground/**/*.spec-node.mjs'` (about 10 s; keep your file under about 20 s).
-7. Look at the start card, the run box, the toasts, the result card and the map legend in the light
+7. Look at the line at the marker, the countdown, the run box, the toasts, the result card and the map legend in the light
    Playground page (desktop, phone landscape, phone portrait), then check in the full game only what needs
    the real car on the real street.
 
@@ -48,7 +48,8 @@ export const trap = Object.freeze({
   placed: true,                         // the car is put on the start line, standing
   icon(g) { ... },                      // the map icon
   resolve(c, env) { return { ...c, start: { x, z, heading } }; },
-  goal: () => 'Gold: 72 mph',           // a short line for the start card and the map
+  goal: () => 'Gold: 72 mph',           // a short line at the marker and on the map
+  task: () => 'Full speed past the camera!', // what to do, under the countdown
   createRun(ch, extra) { return makeRun(init, body); },
   notify: (e, ch) => null,              // optional: what a run's event shows
   challenges: [ ... ],                  // optional: the kind's own challenges
@@ -58,13 +59,14 @@ export const trap = Object.freeze({
 | Field | Needed | Read by | What it is |
 |---|---|---|---|
 | `id` | yes | everything | The kind's id; challenges name it in `kind`. Not one of `markerReach`, `markerSpeed`, `rearm`, `countdown` (the Playground's own keys in `RULES`). |
-| `label` | yes | card, run box, map, marker badge | "Speed trap". 16 characters at most. |
-| `colour` | yes | card edge, run box, marker column, map pin | `#rrggbb`. (The field is spelled as the code has it; text on screen is US English.) |
+| `label` | yes | the line at the marker, run box, map, marker badge | "Speed trap". 16 characters at most: it is the name on the line while the car rolls past. |
+| `colour` | yes | the line's icon, run box, marker column, map pin | `#rrggbb`. (The field is spelled as the code has it; text on screen is US English.) |
 | `glyph` | yes | marker badge, small map pins | One capital letter, used by no other kind. |
 | `icon(g)` | yes | map pins, legend, list | Draws on a 2D canvas in a box from -1 to 1. Fill and stroke are already dark ink, `lineWidth` 0.2, round caps: draw with `beginPath`/`stroke`/`fill`, set nothing else. |
 | `rules` | yes | the kind, `RULES[id]` | Numbers the kind runs by (seconds, metres, m/s). Frozen. |
 | `resolve(c, env)` | yes | `index.js` at attach, the specs | Turns challenge data into points in the game's frame. See below. |
-| `goal(c, where)` | yes | start card (`where` = `'card'`), map selection (`'map'`) | One short line: "Par 1:05 · 1.4 mi". Gets the resolved challenge. |
+| `goal(c, where)` | yes | the line at the marker (`where` = `'card'`), map selection (`'map'`) | One short line: "Par 1:05 · 1.4 mi". Gets the resolved challenge. At the marker it shows only while the car stands. |
+| `task(c)` | yes | under the countdown | What to do, for the three seconds that the player waits: five words and 28 characters at most ("Slide inside the ring!"). A `snaps` kind gets its key beside it. |
 | `createRun(ch, extra)` | yes | `index.js` at Start | Returns `{ step(sample), state }`, normally from `makeRun`. See "The run". |
 | `placed` | no | `index.js` `begin` | `true`: at Start the car is put at `start` (needs `start.heading`), standing, before the countdown. Without it the run starts where the car is. |
 | `countsUp` | no | run box | `true`: the clock shows time gone (a trial) and never turns red. Without it the clock is time left, red under 10 s. |
@@ -80,9 +82,10 @@ Plain data, frozen: `{ id, kind, district, name, line, ...what your resolve read
 - `id`: lowercase words with dashes, unique among all challenges, unchanged forever (`cargo-california`).
 - `district`: a Playground district (`embarcadero`, `wharf`, `telegraph`, `russian`, `marina`, `presidio`,
   `ggp`, `soma`, `civic`, `alamo`, `nob`) or one of `MORE_DISTRICTS`.
-- `name`: the card's title and the marker's badge (40 characters at most; the badge cuts long ones).
-- `line`: one line under the title that says what to do, in the game's dry voice (100 characters at most).
-  "Catch the oranges before they reach Leavenworth." Invented names only, no real brands or people.
+- `name`: its title on the city map and the marker's badge (40 characters at most; the badge cuts long ones).
+- `line`: one line on the city map that says what it is, in the game's dry voice (100 characters at most).
+  "Catch the oranges before they reach Leavenworth." Invented names only, no real brands or people. Nobody reads it at the
+  wheel: what a driver has to know is in `label`, `goal` and `task`.
 
 ## resolve(c, env)
 
@@ -132,8 +135,10 @@ The run box (`hud`):
 People first, for every kind: `createRun` in `index.mjs` checks the sample before your body sees it; when
 `car.personBumps` goes up the run fails ("People first: you touched someone. No score."). The registry
 check tries it on every kind whose runs need no real streets; a kind that needs them checks it in its own spec.
-The Playground also ends a run when the player stops it (X or the Stop button), a race starts, or the
-game leaves the driver mode.
+A run that is played to its end (done or failed) has a result card. It goes by itself once the player drives on. The player
+ends a run at any time, and then there is no card and no penalty: Stop, the key X, the controller's X, or driving 400 m
+farther from the target than they had come. A race, a mission, or leaving the driver mode ends it the same way (`index.js`
+`quit`).
 
 ## Events and toasts
 
@@ -232,9 +237,9 @@ const id = 'trap-king';                          // a placed kind: Start puts th
 await pg.page.evaluate((id) => {
   const sb = window.__sandbox, c = window.__fogPlayground.list().find((o) => o.id === id);
   Object.assign(sb.game.car, { x: c.start.x, z: c.start.z, heading: c.start.heading ?? 0, speed: 0, personBumps: 0, hits: 0 });
-  sb.vstep(3);                                   // frames at 30 a second: the start card shows
+  sb.vstep(3);                                   // frames at 30 a second: the line at the marker shows
 }, id);
-await pg.shot('/tmp/fogcity/shots/<you>-card.png');
+await pg.shot('/tmp/fogcity/shots/<you>-offer.png');
 await pg.key('y');                               // Start (Y), then the countdown
 await pg.step(100);                              // 3.3 s of frames: past "GO!"
 await pg.page.evaluate(() => {                   // drive: each frame, move the car the way your run reads it
@@ -297,3 +302,4 @@ Kept stable from cfdfb09 on: anything added is optional, and a kind written for 
 - This README and `kinds.spec-node.mjs` (the registry check): no change to the interface.
 - 22fe32e: smooth cargo, a kind like any other: no change to the interface.
 - `target.way`: a point on the way, whose distance is not shown (time trial, smooth cargo).
+- `task(c)`: the order under the countdown. The start card is gone: a challenge is one line at the edge of the screen.

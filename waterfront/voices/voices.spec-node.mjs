@@ -64,6 +64,19 @@ test('the voice player plays a recorded line, stops the one on air, and gives no
   assert.deepEqual([player.info().played, player.info().missing, player.info().last.state], [2, 1, 'caption']);
 });
 
+test('words with no recording leave the line on air alone: it still counts as speaking, while it loads too', async t => {
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(0) }));
+  const player = createVoicePlayer(fakeAudio().ctx, {}, (v) => (v === 'dax' ? '/line.mp3' : null));
+  player.play('dax', 'Hold my oat milk.');
+  const line = player.info().air;
+  player.play('street-1', 'Hey!');
+  assert.equal(player.speaking(), true);
+  assert.equal(player.info().air, line);
+  await flush();
+  assert.equal(line.state, 'playing');
+  assert.equal(player.info().last.state, 'caption');
+});
+
 test('the built-in robot voice is on only with ?robotVoice=1', () => {
   assert.equal(robotVoiceOn(''), false);
   assert.equal(robotVoiceOn('?robotVoice=0'), false);
@@ -79,7 +92,7 @@ test('Bay FM: a line with no recording is a caption, and the radio never reaches
   const captions = [];
   const context = { state: 'running', currentTime: 2, createGain: () => ({ gain: { value: 0 }, connect() {} }) };
   const guide = createCityGuide({ places: [{ id: 'plane', place: 'The plane', x: 0, z: 0, radius: 100, text: 'One two three four five.' }], general: [] });
-  const host = createRadioHost(context, {}, { gain: { setTargetAtTime() {} } }, { currentTime: 12, duration: 120, paused: false }, guide, () => true,
+  const host = createRadioHost(context, {}, { gain: { setTargetAtTime() {} } }, () => ({ currentTime: 12, duration: 120, paused: false }), guide, () => true,
     { clipUrl: () => null, speak, onLine: l => captions.push(l) });
   host.update({ x: 0, z: 0, driving: true, weather: 'clear' });
   await flush();

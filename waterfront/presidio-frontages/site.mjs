@@ -35,6 +35,7 @@ import { propsNear } from '../../src/sim/props.ts';
 import { makeCar } from '../../src/sim/car.ts';
 import { makePath } from '../../src/sim/roads.ts';
 import { streetVehicles, vehicleCircles } from '../street-vehicles.mjs';
+import { parkedPick } from '../sports-cars.mjs';
 import { CURB_STEP, CURB_WIDTH, curbGround, curbSample, curbSegment, segmentHeight } from '../curbs.mjs';
 
 const T = Math.atan2(-1038.01 + 1028.25, -4840.27 + 4900.76);
@@ -690,7 +691,7 @@ export function createPresidioSite({ world, roads, routeCurbs }) {
       if (chosen.length >= count) break;
       if (chosen.some((c) => Math.abs(c.s.u - s.u) < LOT.pitch * 1.5 && c.s.row === s.row)) continue;
       const seed = Math.imul(chosen.length + 3, 2246822519) >>> 0;
-      const model = streetVehicles[seed % streetVehicles.length];
+      const model = parkedPick(streetVehicles, seed, seed >>> 9);
       // Half the cars nose in, half back in.
       const heading = (seed >>> 7) % 2 ? s.heading : s.heading + Math.PI;
       const y = w ? meshGroundHeight(w, s.x, s.z) : 0;
@@ -705,8 +706,8 @@ export function createPresidioSite({ world, roads, routeCurbs }) {
     }
     return chosen.map((c) => c.v);
   }
-  const parkedCars = (w=world,count=14) => pickCars(site.stalls,w,count,-4772.8);
-  const terminusParkedCars = (w=world,count=24) => pickCars(site.terminusLot.stalls,w,count,-5472);
+  const parkedCars = (w=world,count=8) => pickCars(site.stalls,w,count,-4772.8);
+  const terminusParkedCars = (w=world,count=12) => pickCars(site.terminusLot.stalls,w,count,-5472);
   return {
     site, cuts, curbFill, surfaces, contact, surfaceKind, paved, obstacles, nearby, parkedCars, terminusParkedCars,
     replacedBuildings: REPLACED_BUILDINGS,

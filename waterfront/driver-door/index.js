@@ -97,7 +97,7 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
   if (!occupants?.claimDriver) throw TypeError('createDriverDoor needs the occupants module (claimDriver)');
   const doors = readDoors(model);
   const driverSide = (cabin?.driver?.seatX ?? -1) < 0 ? 'L' : 'R';
-  let seq = null, rig = null, rigRoot = null, metrics = null, alpha = 1, disposed = false, lastInfo = null;
+  let seq = null, flung = null, rig = null, rigRoot = null, metrics = null, alpha = 1, disposed = false, lastInfo = null;
   // A hand taken off the keyed motion for a moment (waterfront/driver-takeover): {side, p, x, y, w, lean, twist}.
   let reaching = null;
   const G = { heading: 0, origin: new T.Vector3(), inv: new T.Matrix4(), groupQ: new T.Quaternion(), upright: new T.Quaternion() };
@@ -267,7 +267,11 @@ export function createDriverDoor({ occupants, model, cabin = null } = {}) {
     /** The sequence time of the frame being drawn. */
     get drawTime() { return seq ? seq.before + (seq.t - seq.before) * alpha : 0; },
     /** The door fraction of `side` ('L' | 'R') now, as a share of the node's open angle. */
-    fraction(side) { return seq && seq.plan.side === side ? doorAt(seq.kind, seq.plan, Math.max(this.drawTime, seq.doorT ?? 0)) : 0; },
+    fraction(side) { return flung?.side === side ? flung.open : seq && seq.plan.side === side ? doorAt(seq.kind, seq.plan, Math.max(this.drawTime, seq.doorT ?? 0)) : 0; },
+    /** A door that the driver throws open to jump out of the moving car (waterfront/bail): { side, open (0 to 1) } or null. */
+    fling(d) { flung = d?.open ? d : null; },
+    /** The top of the shut driver's door: { top (m over the street), wide (m from the car's middle) }. */
+    sill() { const d = doors[driverSide]; return d && { top: d.beltY, wide: Math.abs(d.hinge[0]) - 0.05 }; },
     /**
      * Take one hand off the keyed motion to a point of the car frame, or give it back (null):
      * {side: 'L' | 'R', p, x, y (as a grip: palm centre, wrist-to-knuckles, palm normal), w: 0 to 1,

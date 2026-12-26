@@ -21,29 +21,30 @@ export function setShadeWeather(weather) { share.value = SKY_SHARE[weather] ?? S
 
 /**
  * The part of the sky (0 to 1) hidden at a road point (x, z) metres from the middle of a car with half
- * width hw and half length hl. The shader below is the same sum.
+ * width hw and half length hl, thrown `lift` metres up by a crash (its tires then hide nothing). The shader below is the same sum.
  */
-export function hiddenSky(x, z, hw, hl) {
+export function hiddenSky(x, z, hw, hl, lift = 0) {
   const qx = Math.abs(x) - hw + CORNER, qz = Math.abs(z) - hl + CORNER;
   const d = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - CORNER;
-  const h = d > 0 ? SIDE : GAP;
+  const h = (d > 0 ? SIDE : GAP) + lift;
   const edge = Math.min(1, Math.max(0, (SHADE_MARGIN - d) / (SHADE_MARGIN * .6)));
   const sky = .5 * (1 - d / Math.hypot(d, h)) * edge * edge * (3 - 2 * edge);
   const r = Math.hypot((Math.abs(x) - .85 * hw) / (.3 * hw), (Math.abs(z) - .61 * hl) / (.17 * hl));
   const t = Math.min(1, Math.max(0, 1 - r));
-  return 1 - (1 - sky) * (1 - .6 * t * t * (3 - 2 * t));
+  return 1 - (1 - sky) * (1 - .6 * t * t * (3 - 2 * t) / (1 + 4 * lift));
 }
 
 const HIDDEN = /* glsl */`
 varying vec4 vShade; // place in the car's frame and its half size, m
 uniform float fcSkyShare;
+uniform float fcLift; // how high a crash has thrown the car, m
 float hiddenSky(vec2 p, vec2 size) {
   vec2 q = abs(p) - size + ${CORNER};
   float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${CORNER};
-  float h = d > 0.0 ? ${SIDE} : ${GAP};
+  float h = (d > 0.0 ? ${SIDE} : ${GAP}) + fcLift;
   float sky = 0.5 * (1.0 - d / length(vec2(d, h))) * smoothstep(0.0, 1.0, (${SHADE_MARGIN} - d) / ${(SHADE_MARGIN * .6).toFixed(3)});
   float tire = 1.0 - length((abs(p) - vec2(0.85, 0.61) * size) / (vec2(0.3, 0.17) * size));
-  return 1.0 - (1.0 - sky) * (1.0 - 0.6 * smoothstep(0.0, 1.0, tire));
+  return 1.0 - (1.0 - sky) * (1.0 - 0.6 * smoothstep(0.0, 1.0, tire) / (1.0 + 4.0 * fcLift));
 }
 `;
 
@@ -51,8 +52,10 @@ float hiddenSky(vec2 p, vec2 size) {
 export function skyShadeMaterial() {
   const material = new T.ShadowMaterial({ color: 0x000000, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -1 });
   material.name = 'car:sky-shade';
+  material.userData.lift = { value: 0 };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.fcSkyShare = share;
+    shader.uniforms.fcLift = material.userData.lift;
     shader.vertexShader = 'varying vec4 vShade;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
       #include <begin_vertex>
       mat4 shadeTo = modelMatrix;
@@ -65,7 +68,7 @@ export function skyShadeMaterial() {
     shader.fragmentShader = HIDDEN + shader.fragmentShader.replace('opacity * ( 1.0 - getShadowMask() )',
       'opacity * hiddenSky(vShade.xy, vShade.zw) * mix(1.0, fcSkyShare, getShadowMask())');
   };
-  material.customProgramCacheKey = () => 'car-sky-shade-2';
+  material.customProgramCacheKey = () => 'car-sky-shade-3';
   return material;
 }
 

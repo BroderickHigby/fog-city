@@ -33,6 +33,13 @@ export const KERB_SOUND = Object.freeze({
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
+/** The end of a real jump (event.jump): the whole car's weight on the road, the curb's thud an octave and more down. */
+export function jumpThud(event, loud = clamp01(event.gain ?? event.level ?? 0)) {
+  if (!event.jump) return [];
+  const level = clamp01(event.level ?? 0);
+  return [{ clip: 'kerb-drop', gain: loud * 0.95, rate: 0.62 - 0.14 * level, delay: 0.004 }, { clip: 'kerb-clunk', gain: loud * 0.6, rate: 0.6 - 0.1 * level, delay: 0.02 }];
+}
+
 /**
  * The recorded layers for one impact event (impacts.mjs) of kind 'curb' or 'landing', or null for any
  * other kind. `n` counts the strikes so far (it picks the climb variant and the small pitch jitter).
@@ -54,6 +61,7 @@ export function kerbPlan(event, n = 0) {
   if (event.kind === 'landing') {
     layers.push({ clip: 'kerb-drop', gain: loud, rate: rate - 0.06, delay: 0 });
     if (level >= k.landingClunk) layers.push({ clip: 'kerb-clunk', gain: loud * 0.7, rate: rate - 0.04, delay: 0.012 });
+    layers.push(...jumpThud(event, loud));
   } else if (event.sub === 'drop') {
     layers.push({ clip: 'kerb-drop', gain: loud, rate, delay: 0 });
     if (level >= k.clunk) layers.push({ clip: 'kerb-clunk', gain: loud * 0.55, rate, delay: 0.01 });

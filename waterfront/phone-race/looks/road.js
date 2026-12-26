@@ -2,6 +2,7 @@
 // Two meshes and one 512 px picture. All the paint is drawn in the shader from three numbers a corner carries: metres
 // from the right curb, metre of the race, and metres to the next crossing. So it stays sharp close up and costs no memory.
 import * as T from 'three';
+import { BIKES_END } from '../here.mjs';
 import { STONE, bands } from './concrete.mjs';
 import { crossings, curbShape, finder, inPieces, roadShape } from './road-shape.mjs';
 import { drawStretches } from '../stretches.mjs';
@@ -27,7 +28,6 @@ float dash( float s, float on, float period, float px ) {
 }`;
 
 const CURB_M = 420; // further away a curb is thinner than a pixel
-const BIKES_END = 2026; // metre of the race where the bike lane ends: the road gets too narrow for it
 const ROAD = /* glsl */ `
 #define BIKES_END ${BIKES_END}.
 float d = vRoad.x, s = vRoad.y, ahead = vRoad.z, code = abs( vRoad.w ), width = mod( code, 100. );
@@ -40,20 +40,24 @@ if ( close > 0. ) fine = plain( roadMap, vAt, .5, level );
 float grain = ( fine.r - .5 ) * close, left = width - d;
 
 // Aged asphalt: warm mid gray, lighter where tires polish it, darker where oil drips between them.
-float tone = .106 * ( 1. + ( wide.g - .5 ) * .34 + ( broad - .5 ) * .42 + grain * .95 );
+float tone = .106 * ( 1. + ( wide.g - .5 ) * .5 + ( broad - .5 ) * .42 + grain * .95 );
 float lane0 = oneWay ? ( bikes ? 3.9 : 2.3 ) : 2.35, lanes = oneWay ? ( width > 12. ? 3. : width > 9. ? 2. : 1. ) : ( width > 14. ? 4. : 2. );
 float edge0 = oneWay ? .5 : lane0, laneW = ( width - lane0 - edge0 ) / lanes, inLane = ( d - lane0 ) / laneW, lane = floor( inLane );
 float mid = abs( fract( inLane ) - .5 ) * laneW, onLane = step( 0., inLane ) * step( inLane, lanes );
 if ( ! crossing ) {
   float oil = 1. - smoothstep( .15, .75, mid ), track = 1. - smoothstep( .1, .45, abs( mid - .82 ) );
-  tone *= 1. - onLane * oil * ( .10 + .16 * wide.g ) + onLane * track * .07;
+  tone *= 1. - onLane * oil * ( .16 + .24 * wide.g ) + onLane * track * .11;
   tone *= 1. - .10 * ( 1. - onLane ) * smoothstep( .35, .8, wide.g ); // drips under parked cars
 }
 // Utility cuts: long patches with their own tone, one here and there.
 float plot = floor( s / 23. ), dice = fract( sin( plot * 12.9898 + lane * 78.233 ) * 43758.5453 );
-if ( dice > .72 && ! crossing ) {
-  float a = mod( s, 23. ), patchOn = span( a, 3. + dice * 4., 3. + dice * 4. + 2.5 + 12. * fract( dice * 17. ), ps ) * span( fract( inLane ), .14, .62 + .3 * fract( dice * 31. ), pd / laneW );
-  tone *= mix( 1., .66 + .5 * fract( dice * 53. ), patchOn * onLane );
+float rimOf = 0.; // the tar around a patch
+if ( dice > .5 ) {
+  float a = mod( s, 23. ), patchOn = 1., from = 3. + dice * 4., to = from + 2.5 + 12. * fract( dice * 17. ), x0 = .14 * laneW, x1 = ( .62 + .3 * fract( dice * 31. ) ) * laneW, x = fract( inLane ) * laneW;
+  // (how far inside the patch: its edge is sealed with a line of tar as wide as a hand)
+  float inA = min( a - from, to - a ), inX = min( x - x0, x1 - x ); patchOn = clamp( inA / ps + .5, 0., 1. ) * clamp( inX / pd + .5, 0., 1. );
+  rimOf = max( line( inA, .05, ps ) * step( -.05, inX ), line( inX, .05, pd ) * step( -.05, inA ) ) * onLane * step( .35, fract( dice * 97. ) );
+  tone *= mix( 1., .60 + .52 * fract( dice * 53. ), patchOn * onLane * ( crossing ? .6 : 1. ) );
 }
 vec3 ink = vec3( 1.10, 1., .87 ) * tone;
 float net = wide.b;
@@ -61,6 +65,13 @@ float net = wide.b;
 float cracked = ( 1. - smoothstep( .01, .10 + vFar * .006, net ) ) * ( 1. - smoothstep( 20., 55., vFar ) );
 float seam = line( ( fract( inLane + .5 ) - .5 ) * laneW + ( fine.g - .5 ) * .10 - .16, .03, pd ) * step( .5, inLane ) * step( inLane, lanes - .5 ) * smoothstep( .42, .56, broad );
 ink *= 1. - .38 * cracked * ( .25 + .75 * smoothstep( .42, .56, broad ) ); ink *= 1. - .5 * seam;
+// Sealed cracks: tar poured in a wandering line right across the road, and along one lane or another.
+if ( ! crossing ) {
+  float cell = floor( s / 8.7 ), own = fract( sin( cell * 41.37 ) * 4375.85 ), shake = ( fine.g - .5 ) * .16;
+  float across = line( mod( s, 8.7 ) - 4.35 + shake + .30 * sin( d * 1.3 + own * 40. ) + .13 * sin( d * 3.7 + own * 90. ) + ( own - .5 ) * ( d - width * .5 ) * .16, .07, ps ) * step( .42, own ) * step( width * ( fract( own * 7. ) - .5 ), d ) * step( d, width * ( .6 + fract( own * 13. ) ) );
+  float along = line( ( fract( inLane ) - .5 ) * laneW + shake + .20 * sin( s * .9 + dice * 60. ) + .08 * sin( s * 2.9 ) + .9 * ( fract( dice * 11. ) - .5 ), .06, pd ) * onLane * step( .55, fract( dice * 23. ) ) * span( mod( s, 23. ), 1., 13. + 9. * fract( dice * 5. ), ps );
+  ink *= 1. - .52 * max( rimOf, max( across, along ) );
+}
 // Manhole covers.
 vec2 lid = vec2( ( fract( inLane ) - .5 ) * laneW - .9, mod( s, 61. ) - 20. - 20. * dice );
 float hole = 1. - smoothstep( .33, .33 + pd * 1.5, length( lid ) );
@@ -132,7 +143,7 @@ function paint(material, body, map, rough) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>' + HEAD + LINES)
       .replace('#include <color_fragment>', body).replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${rough};`);
   };
-  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':6';
+  material.customProgramCacheKey = () => 'phone-look:' + material.name + ':7';
   return material;
 }
 

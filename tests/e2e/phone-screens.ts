@@ -18,13 +18,24 @@ export async function fullDriveScreen(page: Page) {
     const $ = (id: string) => document.getElementById(id)!;
     for (const id of ["navcard", "hail", "race-start", "touch-interact"]) $(id).hidden = false;
     $("touch-interact").textContent = "Get out";
-    $("race-start").textContent = "Race · $1,000";
+    $("race-start").textContent = "Race";
     $("place").textContent = "Financial District/South Beach"; // (the longest name of a district)
     $("earnings").textContent = "$1,364.06";
     $("ride-count").textContent = "12 rides";
     $("menu").insertAdjacentHTML("beforebegin", '<button id="album-photo-btn"><svg viewBox="0 0 24 24"></svg><span>Photo</span></button><button id="mp-open">Multiplayer</button>');
   });
 }
+
+/** The game's buttons as they are on foot (waterfront/main.js, syncWalkingControls()): one stick walks and turns. */
+export const onFootScreen = (page: Page) => page.evaluate(() => {
+  const $ = (id: string) => document.getElementById(id)!, key = (k: string) => document.querySelector<HTMLElement>(`#touch [data-key="${k}"]`)!;
+  for (const id of ["meter", "hail", "race-start"]) $(id).hidden = true;
+  $("drive-stick").parentElement!.hidden = true;
+  for (const k of ["drift", "horn"]) key(k).hidden = true;
+  $("jump").hidden = false;
+  key("shift").textContent = "Run";
+  $("touch-interact").textContent = "Get in";
+});
 
 /** Hold the open page as one phone after another: `await hold(PHONE_SCREENS[0])`. (The page needs isMobile and hasTouch.) */
 export async function phoneHolder(page: Page) {

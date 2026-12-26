@@ -9,7 +9,7 @@
 // ground gives the car). Turf tears at a lower shear than the tyre's friction
 // limit, so a driven or cornering tyre can lift earth before the car slides.
 import { wheelOffsets } from './suspension.mjs';
-import { REFERENCE_DRIVE, referenceDriveSpeed } from '../src/sim/reference-driving.ts';
+import { REFERENCE_DRIVE, referenceDriveSpeed, rearPivot } from '../src/sim/reference-driving.ts';
 import { DT } from '../src/sim/contract.ts';
 
 const clamp01 = (value) => Math.max(0, Math.min(1, value));
@@ -56,11 +56,13 @@ export function tireFeedback(car, suspension, brake, wetness, surfaces, drive) {
   const demand = driveDemand(car, drive, brake);
   // Centripetal and drive force share out across the tyres by their load.
   const cornering = car.speed * car.yawRate;
+  const turnsAbout = drive?.quick?.follow || (drive?.race?.driftPivot && !drive.race.drift) ? rearPivot(car.speed) : 0;
   return wheelOffsets.map(([right, rear], index) => {
     const x = car.x + cos * right - sin * rear;
     const z = car.z + sin * right + cos * rear;
     const forward = car.speed - car.yawRate * right;
-    const lateral = car.lateral - car.yawRate * rear;
+    // (at town speeds the car turns about its rear axle, src/sim/reference-driving.ts rearPivot: the rear wheels roll)
+    const lateral = car.lateral - car.yawRate * (rear - turnsAbout);
     const surface = surfaces?.[index] ?? 'pavement',
       paved = surface === 'pavement';
     const steering = wheelSteer(car.steer, index);

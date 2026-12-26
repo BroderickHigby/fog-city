@@ -38,7 +38,8 @@ test('lamp models: LOD1 everywhere, LOD0 for the nearest lamps, falls and weathe
   });
   models.setWeather('dusk');
   assert.deepEqual(await models.ready, [true]);
-  assert.deepEqual(requested, ['/root/models/street/lamp-cobra.glb', '/root/models/street/lamp-cobra_lod1.glb']);
+  await Promise.all(models.full);
+  assert.deepEqual(requested, ['/root/models/street/lamp-cobra_lod1.glb', '/root/models/street/lamp-cobra.glb']);
   // names, counts and the emitter material object are unchanged; geometry is the LOD1 model
   assert.equal(scene.getObjectByName('waterfront-mast-frames'), pole);
   assert.equal(pole.count, 30);
@@ -123,4 +124,25 @@ test('lamp models: at a screen render the far batch draws only lamps in view, an
   registry.disabled = true;
   registry.run({ shadowMap: { enabled: false }, domElement: { height: 660 } }, scene, camera);
   assert.equal(pole.count + near.count, 30);
+});
+
+test('lamp models: the light model comes first and stands in close by; the full one follows, or the light one stays', async () => {
+  for (const comes of [true, false]) {
+    const scene = new T.Scene(), points = [{ x: 0, y: 0, z: 0, heading: 0 }], warn = console.warn;
+    const batch = (material) => { const mesh = new T.InstancedMesh(new T.BoxGeometry(), material, 1); scene.add(mesh); return mesh; };
+    const pole = batch(new T.MeshStandardMaterial()), head = batch(new T.MeshStandardMaterial()), emitter = batch(new T.MeshBasicMaterial());
+    let bring;
+    const close = new Promise((resolve, reject) => { bring = () => (comes ? resolve(fakeModel(32)) : reject(new Error('gone'))); });
+    const models = createLampModels(scene, '/root/', { mast: { pole, head, emitter, points } }, { load: async (url) => (url.includes('_lod1') ? fakeModel(6) : close) });
+    assert.deepEqual(await models.ready, [true], 'every lamp has its model before the full one is here');
+    const camera = new T.PerspectiveCamera(); camera.position.set(4, 1.6, 6); camera.updateMatrixWorld();
+    pole.onBeforeRender(null, scene, camera);
+    const near = scene.getObjectByName('waterfront-mast-frames-near'), corners = (detail) => fakeModel(detail).scene.children[0].geometry.getAttribute('position').count;
+    assert.equal(near.count, 1);
+    assert.equal(near.geometry.getAttribute('position').count, corners(6));
+    assert.equal(near.geometry.getAttribute('lampHide'), undefined, 'the near copy is not the one that hides');
+    assert.equal((await models.parts('mast')).length, 2, 'and the other layers have the lamp');
+    console.warn = () => {}; bring(); await Promise.all(models.full); console.warn = warn;
+    assert.equal(near.geometry.getAttribute('position').count, corners(comes ? 32 : 6));
+  }
 });

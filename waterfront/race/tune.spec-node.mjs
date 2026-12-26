@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RACE_TUNES, HOT_TUNE, CURRENT_TUNES, RACE_KEYS, activeTune, carClass, tuneParam, TUNE_START_METRE, QUICK_ROAD } from './tune.mjs';
+import { RACE_TUNES, PLAYER_TUNES, HOT_TUNE, CURRENT_TUNES, RACE_KEYS, activeTune, carClass, tuneParam, TUNE_START_METRE, QUICK_ROAD } from './tune.mjs';
 import { raceKeys, createRaceKeysState, raceStick } from './input.mjs';
 import { carLimits } from './car-step.mjs';
 import { keyboardSteering } from '../keyboard-steering.mjs';
@@ -16,7 +16,7 @@ test('the race tunes: per-car order, inside the people-safety caps and the engin
   const { taxi, longshore, riptide } = RACE_TUNES;
   for (const t of [taxi, longshore, riptide, HOT_TUNE]) {
     assert.ok(t.lateral * RACE_LATERAL_MARGIN <= RACE_TURN_CAP, 'path turn inside 22 m/s^2');
-    assert.ok(t.maxYaw <= 1.2 && t.maxSpeed <= CAR.speedCap);
+    assert.ok(t.maxYaw <= 1.2 && t.maxSpeed <= CAR.quickCap);
     assert.ok(t.boostCeiling <= t.maxSpeed);
     assert.ok(t.brake >= 10 && t.trail >= .5 && t.trail < 1);
   }
@@ -53,6 +53,14 @@ test('the physics pass: brakes 16 to 17 m/s^2 (hot 19 to 20), a quick launch tha
   for (const t of Object.values(CURRENT_TUNES)) assert.ok(t.aero === undefined && t.drive === undefined && t.driftReward === undefined, 'current: as before');
 });
 
+test('the player\'s car: the race tune with a much sharper turn, inside its own cap', () => {
+  for (const [key, t] of Object.entries(PLAYER_TUNES)) {
+    assert.ok(t.lateral >= 1.5 * RACE_TUNES[key].lateral && t.maxYaw > RACE_TUNES[key].maxYaw && t.steer > RACE_TUNES[key].steer);
+    assert.equal(t.top, RACE_TUNES[key].top);
+    for (const v of [15, 30, 54, t.maxSpeed]) assert.ok(raceLateral(t, v) * RACE_LATERAL_MARGIN <= t.turnCap + 1e-9, key + ' at ' + v);
+  }
+});
+
 test('the owner\'s switch: ?tune=today|race|hot, and the race tune in race states only by default', () => {
   const p = (q) => new URLSearchParams(q);
   assert.equal(tuneParam(p('tune=race')), 'race');
@@ -62,11 +70,11 @@ test('the owner\'s switch: ?tune=today|race|hot, and the race tune in race state
   assert.equal(tuneParam(p('tune=fast')), null);
   assert.equal(tuneParam(p('')), null);
   assert.equal(activeTune(null, false, 'taxi'), null, 'outside a race the taxi drives as today');
-  assert.equal(activeTune(null, true, 'taxi'), RACE_TUNES.taxi);
-  assert.equal(activeTune(null, true, 'riptide-spider'), RACE_TUNES.riptide);
-  assert.equal(activeTune(null, true, 'longshore-roadster'), RACE_TUNES.longshore);
+  assert.equal(activeTune(null, true, 'taxi'), PLAYER_TUNES.taxi);
+  assert.equal(activeTune(null, true, 'riptide-spider'), PLAYER_TUNES.riptide);
+  assert.equal(activeTune(null, true, 'longshore-roadster'), PLAYER_TUNES.longshore);
   assert.equal(activeTune('today', true, 'taxi'), null, '?tune=today drives today\'s handling also in a race');
-  assert.equal(activeTune('race', false, 'taxi'), RACE_TUNES.taxi);
+  assert.equal(activeTune('race', false, 'taxi'), PLAYER_TUNES.taxi);
   assert.equal(activeTune('hot', false, 'riptide-spider'), HOT_TUNE);
   assert.equal(activeTune('current', false, 'taxi'), CURRENT_TUNES.taxi, '?tune=current: the race tune before the physics pass');
   assert.equal(activeTune('current', true, 'riptide-spider'), CURRENT_TUNES.riptide);
@@ -92,13 +100,17 @@ test('the race key map: a 20/s brake ramp, reverse after 0.3 s at a standstill, 
   // M3: Space is the drift button: it never brakes and never fires the old hand brake.
   ({ input: out } = raceKeys(createRaceKeysState(), { handbrake: true, right: true }, null, 20, dt));
   assert.ok(out.brake === 0 && out.handbrake === false && out.drift === true);
-  // Shift is gas and the boost button; gamepad RB drifts, LB and R3 boost.
+  // Shift is gas and the boost button; on a gamepad A or LB boosts, B or RB drifts (../pad-buttons.mjs).
   ({ input: out } = raceKeys(createRaceKeysState(), { gas: true, boost: true }, null, 20, dt));
   assert.ok(out.boost === true && out.drift === false && out.kickdown === false);
   const padRb = { axes: [0], buttons: Object.assign([], { 5: { value: 1 } }) }, padLb = { axes: [0], buttons: Object.assign([], { 4: { pressed: true, value: 1 } }) };
   assert.equal(raceKeys(createRaceKeysState(), {}, padRb, 20, dt).input.drift, true);
   assert.equal(raceKeys(createRaceKeysState(), {}, padRb, 20, dt).input.brake, 0);
   assert.equal(raceKeys(createRaceKeysState(), {}, padLb, 20, dt).input.boost, true);
+  const padA = { axes: [0], buttons: Object.assign([], { 0: { pressed: true, value: 1 } }) }, padB = { axes: [0], buttons: Object.assign([], { 1: { pressed: true, value: 1 } }) };
+  ({ input: out } = raceKeys(createRaceKeysState(), {}, padA, 20, dt)); assert.ok(out.boost === true && out.drift === false && out.brake === 0);
+  ({ input: out } = raceKeys(createRaceKeysState(), {}, padB, 20, dt)); assert.ok(out.drift === true && out.boost === false && out.brake === 0);
+  for (const pad of [padA, padB]) { ({ input: out } = raceKeys(createRaceKeysState(), { quiet: true }, pad, 20, dt)); assert.ok(!out.boost && !out.drift, 'the press that closed a card drives nothing'); }
   // Gamepad: LT wins over RT; the stick has an inner deadzone and a 1.5 response.
   const pad = { axes: [.5], buttons: Object.assign([], { 6: { value: .8 }, 7: { value: 1 } }) };
   ({ input: out } = raceKeys(createRaceKeysState(), {}, pad, 20, dt));

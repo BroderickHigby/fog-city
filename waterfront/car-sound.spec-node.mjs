@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stepPowertrain, powertrain, powertrainFor } from './car-sound.mjs';
+import { stepPowertrain, stepPull, powertrain, powertrainFor } from './car-sound.mjs';
 import { referenceDriveSpeed } from '../src/sim/reference-driving.ts';
 import { CROSS_PLANE_V8, FLAT_PLANE_V8, INLINE_FOUR, LOOP_PEAK, bankWeights, renderEngineLoop } from '../src/audio/vehicle-synth.ts';
 import { AVAS_TOP_MPS, evMix } from '../src/audio/ev-synth.ts';
@@ -18,12 +18,26 @@ function run(model, seconds, pedal = 1, kickdown = true) {
   return trace;
 }
 
-test('the Riptide Spider revs to its 9,000 rpm wail through a quick six-speed', () => {
+test('the Riptide Spider pulls through a quick six-speed and stays under its 9,000 rpm redline', () => {
   const t = run('riptide-spider', 12);
   const top = Math.max(...t.map((s) => s.rpm));
-  assert(top > 8200 && top <= FLAT_PLANE_V8.redlineRpm, `top ${top}`);
+  assert(top > 7000 && top <= FLAT_PLANE_V8.redlineRpm, `top ${top}`);
   assert(t.at(-1).gear >= 4);
   assert(t.every((s) => s.dash.rpm <= 4900 && s.cut <= s.cutS));
+});
+
+test('no scream at speed: a sports car holds 120 mph near 6,000 rpm, and 159 mph with NOS stays under the redline', () => {
+  for (const model of ['foschia-spider', 'riptide-spider']) {
+    let v = 0, s;
+    const hold = (to, seconds, boost) => { for (let i = 0; i < seconds * 60; i++) { v = Math.min(to, v + 14 / 60); s = stepPowertrain(s, model, v, 1, DT, { boost }); } return s; };
+    const fast = hold(120 / 2.237, 12, 0);
+    assert(fast.gear === 5 && fast.rpm > 5400 && fast.rpm < 6700, `${model} ${fast.gear} ${fast.rpm}`);
+    // (no hunting between two gears at a steady speed)
+    const gears = new Set();
+    for (let i = 0; i < 300; i++) { s = stepPowertrain(s, model, v, 1, DT, null); gears.add(s.gear); }
+    assert.equal(gears.size, 1);
+    assert(hold(159 / 2.237, 5, 1).rpm < 9000);
+  }
 });
 
 test('the Longshore GT Roadster stays a low-revving V8 and idles at 750', () => {
@@ -114,4 +128,35 @@ test('the menu can make the engine loops ahead, one a step, and the synth then r
   assert.ok(all > loops, 'the pops too');
   for (const run = carSoundSteps(ctx, model); !run.next().done;);
   assert.equal(made, all, 'made once for a context');
+});
+
+test('the gears one hears never change how the car drives: the pull eases at the speeds the races are balanced on', () => {
+  // Upshift speeds (m/s) at full gas with an even gain of 6 m/s each second.
+  const want = { 'foschia-spider': [16.8, 22.9, 30, 37.9, 45.4], 'riptide-spider': [15.4, 21.5, 28.7, 36.6, 44.2] };
+  for (const [model, speeds] of Object.entries(want)) {
+    let v = 0, s, gear = 0;
+    const got = [];
+    for (let i = 0; i < 600; i++) {
+      s = stepPull(s, model, v += 0.1, 1, DT, { load: 1 });
+      if (s.gear > gear) { got.push(Math.round(v * 10) / 10); assert.equal(s.cut, s.cutS); }
+      gear = s.gear;
+    }
+    assert.deepEqual(got, speeds, model);
+  }
+});
+
+test('at a steady speed the gears one hears settle, at any gas', () => {
+  for (const model of ['riptide-spider', 'foschia-spider', 'taxi-four', 'family']) for (let v = 2; v < 82; v += 0.5) for (const pedal of [0.3, 0.8, 1]) {
+    let s, changes = 0;
+    for (let i = 0; i < 600; i++) { const gear = s?.gear; s = stepPowertrain(s, model, v, pedal, 1 / 60); if (i > 240 && s.gear !== gear) changes++; }
+    assert.ok(changes <= 1, `${model} at ${v} m/s, gas ${pedal}: ${changes} changes`);
+  }
+});
+
+test('the road grows with speed: at 100 mph more than twice as loud as at 55, none at a stop, no wind', () => {
+  const at = (mph) => run('riptide-spider', mph / 2.237).params.roarGain;
+  const run = (model, v) => { let s; for (let i = 0; i < 30; i++) s = stepPowertrain(s, model, v, 1, 1 / 60, { load: 1 }); return s; };
+  assert.equal(at(0), 0);
+  assert.ok(at(100) > 2 * at(55));
+  assert.ok(at(120) > at(100) && at(150) === at(140), 'it stops growing at the top');
 });

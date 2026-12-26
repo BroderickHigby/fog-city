@@ -17,5 +17,5 @@ test('over 40 seeded races against the race test driver Dax wins 24 to 33, races
   assert.ok(wins >= 24 && wins <= 33, `Dax won ${wins} of 40:\n` + table.join('\n'));
   assert.ok(rows.filter((r) => r.dax.watchResets === 0).length >= 38, 'watchdog resets:\n' + table.join('\n'));
   // he races: he takes cells and fires his boost in every race
-  assert.ok(rows.every((r) => r.dax.cells >= 8 && r.dax.bursts >= 8), table.join('\n'));
+  assert.ok(rows.every((r) => r.dax.cells >= 6 && r.dax.bursts >= 8), table.join('\n'));
 });

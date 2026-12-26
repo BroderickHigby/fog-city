@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CALM_CLASSES, createHeldNotes, createQuiet, isCalm, isQuiet, LINGER_S, MOST_HELD, QUIET_CLASSES, RUNS_QUIET, runsNow } from './quiet.mjs';
-import { loopState } from './state.mjs';
+import { CALM_CLASSES, createHeldNotes, createQuiet, createRest, createRolling, isCalm, isQuiet, LINGER_S, MOST_HELD, QUIET_CLASSES, REST_S, ROLL_MPS, RUNS_QUIET, runsNow, STAND_MPS } from './quiet.mjs';
+import { gameOn, loopState } from './state.mjs';
 
 const classes = (...on) => ({ contains: (c) => on.includes(c) });
 
@@ -87,4 +87,45 @@ test('as the quiet starts each module runs once more, to take down what it offer
   assert.equal(runsNow('happenings', true, false), false);
   assert.equal(runsNow('viewers', true), false, 'a module that never ran waits for the end of the quiet');
   for (const id of RUNS_QUIET) assert.equal(runsNow(id, true, false), true, id);
+});
+
+test('a minute of rest after a game: from its end on, on the game\'s own time, and a new game begins it again', () => {
+  assert.equal(REST_S, 60);
+  const rest = createRest();
+  assert.equal(rest(false, 1), false, 'a drive that begins with no game before it');
+  assert.equal(rest(true, 1), false, 'while the game is on it is no rest: what belongs to the game shows');
+  let s = 0;
+  while (rest(false, 0.5) && s < 100) s += 0.5;
+  assert.equal(s, REST_S - 0.5);
+  assert.equal(rest(false, 1), false, 'then the city may offer something');
+  // the menu and the map do not use it up
+  rest(true, 1);
+  for (let k = 0; k < 500; k++) assert.equal(rest(false, 1, true), true);
+  assert.equal(rest(false, 30), true);
+  // another game in the middle of it: a whole minute after that one
+  assert.equal(rest(true, 1), false);
+  assert.equal(rest(false, 59), true);
+  assert.equal(rest(false, 1), false);
+});
+
+test('a game is everything that has the player: a race, a challenge and its result, a mission, a rider, a shift, the ten-minute loop', () => {
+  const g = { mode: 'driver', car: {}, fare: null, menuOpen: false }, on = (o, more = {}) => gameOn(loopState({ ...g, ...more }, o));
+  assert.equal(on({}), false);
+  for (const o of [{ racing: true }, { run: { id: 'drift-beach', kind: 'drift' } }, { card: true }, { mission: true }, { shift: true }, { quiet: true }, { calm: true }]) assert.equal(on(o), true, JSON.stringify(o));
+  for (const phase of ['pickup', 'drop']) assert.equal(on({}, { fare: { phase } }), true, phase);
+  assert.equal(on({}, { fare: { phase: 'finished' } }), false);
+  assert.equal(on({ map: true }), false);
+});
+
+test('the car rolls from 9 mph on, and stands again under 3 mph: a line does not come and go in slow traffic', () => {
+  const rolling = createRolling();
+  assert.ok(ROLL_MPS > 2 * STAND_MPS);
+  assert.equal(rolling(0), false);
+  assert.equal(rolling(ROLL_MPS - 0.1), false);
+  assert.equal(rolling(ROLL_MPS + 0.1), true);
+  assert.equal(rolling(-(STAND_MPS + 0.1)), true, 'in reverse too');
+  assert.equal(rolling(STAND_MPS - 0.1), false);
+  assert.equal(rolling(ROLL_MPS - 0.1), false);
+  rolling(20);
+  assert.equal(rolling(null), false, 'on foot nobody rolls');
 });

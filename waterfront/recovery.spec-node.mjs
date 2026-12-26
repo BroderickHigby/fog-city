@@ -10,6 +10,14 @@ test('a stranded cab can recover beyond a local search radius and skips the rais
   assert.ok(pose); assert.ok(Math.abs(pose.x)<3); assert.equal(pose.y,3);
 });
 
+test('a reset puts the car in the lane that goes its own way; on a one-way street there is only that way', () => {
+  const street={name:'Polk St',kind:'residential',widthM:10,lanes:2,oneway:false,points:[[0,0],[0,-100]]}, world=buildWorld([]);
+  const reset=(edge,heading)=>recoveryPose({x:4,z:-50,heading},{edges:[edge]},world,()=>0,()=>[]);
+  const north=reset(street,.6); assert.ok(Math.abs(north.heading)<1e-6); assert.ok(Math.abs(north.x-1.6)<1e-6);
+  const south=reset(street,-2.6); assert.ok(Math.abs(Math.abs(south.heading)-Math.PI)<1e-6); assert.ok(Math.abs(south.x+1.6)<1e-6); assert.ok(Math.abs(south.z+50)<1e-6);
+  for (const heading of [.6,-2.6]) assert.ok(Math.abs(reset({...street,oneway:true},heading).heading)<1e-6);
+});
+
 test('a stuck ride-along rejoins a clear lane and intentional waits reset its timer', async () => {
   const {createTourStallMonitor,clearTourLane}=await import('./recovery.mjs');
   const {makeRoute}=await import('./route.mjs');

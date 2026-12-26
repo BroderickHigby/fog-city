@@ -8,8 +8,8 @@ import test from 'node:test';
 import fs from 'node:fs';
 import { prepareWorld } from '../world.mjs';
 import { COURSE, finishMetre, gridPoses } from './course.mjs';
-import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed } from './rival-driver.mjs';
-import { carView } from './field.mjs';
+import { createDax, stepDax, receiveHit, daxCircles, DAX_DRIVE, SPIN_TUNE, seedOf, movedSpeed, narrowsAhead, filesIn, freePlace, pastStanding, rollLane, rollCap, daxDrive } from './rival-driver.mjs';
+import { carView, parkingPlace, PARKING } from './field.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { RACE_TUNES } from './tune.mjs';
 import { roadGround } from '../crossings/streets.mjs';
@@ -112,9 +112,9 @@ test('a hit on his rear quarter pushes him, turns him and spins him out; he gath
   assert.ok(dv > 1, 'pushed by ' + dv.toFixed(2) + ' m/s');
   assert.ok(Math.abs(r.dax.lastHit.kick) <= RACE_CONTACT.bodyKick + 1e-9);
   assert.ok(r.spun && r.dax.spins >= 1, 'spun out');
-  // the nose went round: at least 100 degrees off the course at some tick
+  // the nose went round: at least 95 degrees off the course at some tick (100 on the soft springs before 2026-12-24)
   const worst = Math.max(...r.trace.map((p) => Math.abs(p.off)));
-  assert.ok(worst > 1.75, 'nose off the course by ' + (worst * 180 / Math.PI).toFixed(0) + ' degrees');
+  assert.ok(worst > 1.66, 'nose off the course by ' + (worst * 180 / Math.PI).toFixed(0) + ' degrees');
   // and he recovers: back facing the course, on it, driving at speed, within 8 s, with no reset
   const end = r.trace.at(-1);
   assert.ok(Math.abs(end.off) < .5 && end.dist < 9 && end.v > 10, 'recovered: ' + JSON.stringify(end));
@@ -415,4 +415,120 @@ test('a big T-bone flips him by the player\'s rule, and after 2 s at rest on his
   assert.equal(reset.why, 'flip');
   assert.ok(!d.susp.tumble && d.resets === 1, 'back on his wheels, on the course');
   assert.ok(Math.hypot(d.car.speed, d.car.lateral) >= 7, 'rolling');
+});
+
+test('where the street narrows a car at its side moves in before the walls do, on the brakes when it is late', async () => {
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const coit = (await loadRaceCity()).courses.find((c) => c.id === 'coit').route; // (Grant Ave: 11 m wide to s 211, then 7.8 m between houses)
+  const far = narrowsAhead({ world, route: coit }, { s: 140, d: -6 }, 40), late = narrowsAhead({ world, route: coit }, { s: 200, d: -8 }, 40), mid = narrowsAhead({ world, route: coit }, { s: 195, d: 0 }, 40);
+  assert.ok(far.left > -6 && far.right > 0, JSON.stringify(far));
+  assert.ok(late.cap < 25 && late.cap < far.cap, JSON.stringify(late));
+  assert.equal(mid.cap, Infinity);
+});
+
+test('two files into a sharp corner: the third car abreast lets two go first, on a straight nobody does', async () => {
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const lombard = (await loadRaceCity()).courses.find((c) => c.id === 'lombard').route; // (Bay St turns into Hyde St at s 295)
+  const cars = [{ s: 273, d: 3, speed: 15 }, { s: 272, d: 0, speed: 14 }], ctx = { route: lombard, pack: true, cars };
+  assert.equal(filesIn(ctx, { s: 270, d: -3 }), 12);
+  assert.equal(filesIn({ ...ctx, cars: cars.slice(1) }, { s: 270, d: -3 }), Infinity);
+  assert.equal(filesIn({ ...ctx, cars: cars.map((q) => ({ ...q, s: q.s - 150 })) }, { s: 120, d: -3 }), Infinity);
+  assert.equal(filesIn({ ...ctx, pack: false }, { s: 270, d: -3 }), Infinity);
+});
+
+test('past the line the cars of a big field park two by two, the first furthest, and leave the line free', () => {
+  const places = Array.from({ length: 23 }, (_, n) => parkingPlace({ length: 3000 }, 2700, n));
+  assert.equal(places[0].s, 2700 + PARKING.most);
+  assert.ok(places.every((p, n) => p.s >= 2700 + PARKING.least && (n < 2 || p.s < places[n - 2].s)));
+});
+
+test('seven cars put back at one spot stand clear of each other, on the road', async () => {
+  const { loadRaceCity } = await import('./field-table.mjs');
+  const route = (await loadRaceCity()).courses.find((c) => c.id === 'coit').route, cars = [];
+  for (let i = 0; i < 7; i++) { const p = freePlace(route, 1163, () => 0, cars); cars.push({ s: p.s, d: p.off }); }
+  assert.deepEqual(cars[0], { s: 1163, d: 0 });
+  for (const [i, a] of cars.entries()) {
+    assert.ok(Math.abs(a.d) + .95 < route.street(a.s).width / 2, JSON.stringify(a));
+    for (const b of cars.slice(i + 1)) assert.ok(Math.abs(a.s - b.s) > 4.6 || Math.abs(a.d - b.d) > 2, JSON.stringify([a, b]));
+  }
+});
+
+test('past the line a rival goes by the standing player on the side it is on, not across behind his car', () => {
+  const me = { s: 100, d: 2.5 }, you = (s, d, speed = 0) => [{ key: 'player', s, d, speed }];
+  assert.equal(pastStanding(me, you(125, .4), -3.2, 3.7), 3.7);
+  assert.equal(pastStanding({ s: 100, d: -1 }, you(125, .4), 3.2, 3.7), -3.7);
+  assert.equal(pastStanding(me, you(125, 2.6), 3.2, 3.7), -3.7, 'no room on this side');
+  for (const free of [you(90, 0), you(180, 0), you(125, 0, 20), []]) assert.equal(pastStanding(me, free, -3.2, 3.7), -3.2);
+});
+
+test('a wall ahead and a car against his tail: he stops pushing back on it and tries the way ahead (he stood 6 s in the hill race, 2026-12-25)', () => {
+  const s0 = 1200, lane = targetOffset(s0), ahead = standing(s0, lane), beside = standing(s0 - 5.2, lane + 2.35), behind = standing(s0 - 10.4, lane);
+  let d = { ...createDax(route, { s: s0 - 5.4, offset: lane, seed: 3, ground }), nextMistake: Infinity };
+  let pushing = 0, longest = 0;
+  for (let i = 0; i < 60 * 6; i++) {
+    d = stepDax(d, { ...base, obstacles: [...ahead.circles, ...beside.circles, ...behind.circles] }).dax;
+    pushing = d.back && Math.abs(d.car.speed) < .3 && d.car.sinceContact < .1 ? pushing + dt : 0;
+    longest = Math.max(longest, pushing);
+  }
+  assert.ok(longest < DAX_DRIVE.path.reverseMin + .5, 'pushed back on a standing car for ' + longest.toFixed(2) + ' s');
+});
+
+test('spun round beside the road, he turns across it and not away from it (Dax was lost behind the houses, 2026-12-25)', () => {
+  for (const side of [-1, 1]) {
+    // (nose back down the course, turned a little so that the short way round leads off the road)
+    const s0 = 1200, half = route.street(s0).width / 2, d0 = createDax(route, { s: s0, offset: side * (half - 1), seed: 3, ground });
+    const heading = wrap(d0.car.heading + Math.PI - side * .3);
+    let d = { ...d0, car: { ...d0.car, heading }, prev: { ...d0.car, heading }, nextMistake: Infinity, rejoin: 0 }, far = 0, back = null;
+    for (let i = 0; i < 60 * 8 && back === null; i++) {
+      d = stepDax(d, base).dax;
+      const near = route.nearest(d.car.x, d.car.z);
+      far = Math.max(far, near.d * side - half);
+      if (Math.abs(wrap(d.car.heading - route.at(near.s).heading)) < .4 && near.dist < half) back = i / 60;
+    }
+    assert.ok(back !== null, `side ${side}: faces the course again`);
+    assert.ok(far < 3, `side ${side}: ${far.toFixed(1)} m past the curb`);
+  }
+});
+
+test('a rival of a big field keeps his boost with a slower car close ahead, and until his nose is round the corner (2026-12-25)', () => {
+  const s0 = 1200, lane = targetOffset(s0);
+  const fires = (turn, ahead) => {
+    const d0 = createDax(route, { s: s0, offset: lane, seed: 3, ground });
+    const car = { ...d0.car, speed: 30, heading: d0.car.heading + turn };
+    const d = { ...d0, car, prev: car, nextMistake: Infinity, push: Infinity, clock: 10, rc: { ...d0.rc, boost: { ...d0.rc.boost, units: 100 } } };
+    const q = ahead && { key: 'race:x', s: s0 + ahead, d: lane, speed: 28, lateral: 0, heading: d0.car.heading, x: 0, z: 0 };
+    return stepDax(d, { ...base, pack: true, cars: q ? [q] : [] }).events.some((e) => e.type === 'burst');
+  };
+  assert.equal(fires(0, 0), true, 'a free street');
+  assert.equal(fires(0, 20), false, 'into the back of the next car');
+  assert.equal(fires(0, 60), true, 'far enough ahead');
+  assert.equal(fires(.6, 0), false, 'still across the street');
+});
+
+test('past the line a rival rolls round the cars that stand in his way, with room to turn out', () => {
+  const car = (s, d, speed = 0) => ({ key: 'race:a', s, d, speed }), park = { s: 200, lane: 3.2 }, me = { s: 100, d: 3 };
+  assert.equal(rollLane(me, [], park, 5), 3.2, 'nobody there: his own place');
+  assert.equal(rollLane(me, [car(208, 3.2)], park, 5), 3.2, 'the one parked before him is not in his way');
+  const round = rollLane(me, [car(115, 3)], park, 5);
+  assert.ok(Math.abs(round - 3) >= 2.35 && Math.abs(round) <= 5, 'round it: ' + round);
+  const between = rollLane(me, [car(115, 3), car(118, -4.5)], park, 5);
+  assert.ok(Math.abs(between - 3) >= 2.35 && Math.abs(between + 4.5) >= 2.35, 'between the two: ' + between);
+  // (he stops far enough behind it to turn out, and goes on round it at a crawl; never into its back)
+  assert.equal(rollCap(me, [car(108, 3)], 3), 0, 'no way round: he waits behind it');
+  assert.ok(rollCap(me, [car(108, 3)], .5) > 2 && rollCap(me, [car(108, 3)], .5) < 5, 'round it at a crawl');
+  assert.equal(rollCap(me, [car(105, 3)], .5), 0, 'nose to tail');
+  assert.equal(rollCap(me, [car(108, 0)], 3), Infinity, 'beside his way');
+});
+test('nose to tail with a standing car past the line a rival backs up, not into the one behind him', () => {
+  const route = { at: (s, d = 0) => ({ x: -d, z: s, heading: Math.PI }), nearest: (x, z) => ({ s: z, d: -x, dist: Math.abs(x) }), street: () => ({ width: 11 }), length: 1000 };
+  const drive = (behind) => {
+    let dax = { ...createDax(route, { s: 100, offset: 0, seed: 3 }), park: { s: 180, lane: 3.2 }, clock: 0 }, back = false;
+    for (let i = 0; i < 90; i++) {
+      const r = daxDrive(dax, { route, dt: 1 / 60, racing: false, pack: true, finish: 60, cars: [{ key: 'player', s: 104.9, d: 0, speed: 0, lateral: 0, heading: Math.PI }, ...behind], targetOffset: () => 0 });
+      dax = r.dax; back ||= r.input.throttle < 0;
+    }
+    return back;
+  };
+  assert.equal(drive([]), true);
+  assert.equal(drive([{ key: 'race:b', s: 95, d: 0, speed: 0, lateral: 0, heading: Math.PI }]), false);
 });

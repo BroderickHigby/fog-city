@@ -5,6 +5,12 @@
 /** [file in waterfront/assets/radio/, how loud it is played]. (They measure -16.1, -18.5, -18.3 and -18.4 LUFS: with this all four play at -17.5.) */
 export const SONGS = Object.freeze([['foolish-game', .85], ['funkorama', 1.12], ['this-beat', 1.1], ['origami', 1.11]]);
 
+/** The number of the song that the radio begins with: by chance, but never the one of the last time (last: its number, or null). */
+export function firstSong(count, last = null, chance = Math.random) {
+  const others = Array.from({ length: count }, (_, i) => i).filter((i) => i !== last);
+  return others[Math.floor(chance() * others.length)] ?? 0;
+}
+
 const KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], HZ = [44100, 48000, 32000], SAMPLES = 1152, SIDE = 32; // (MPEG-1 Layer III, two channels)
 const word = (bytes, at) => new DataView(bytes.buffer, bytes.byteOffset).getUint32(at), text = (bytes, at) => String.fromCharCode(...bytes.subarray(at, at + 4));
 
