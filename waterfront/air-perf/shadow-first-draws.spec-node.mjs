@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { FrontSide as front, BackSide as back, DoubleSide as both } from 'three';
 import { PATIENCE_MS } from './first-draw-pace.mjs';
 import { installShaderGate } from './shader-gate.js';
 import { phase } from './ready.js';
@@ -172,4 +173,38 @@ test('unculled scenery waits in a drive, the player car and separate passes do n
   assert.equal(w.drawn, 2);
   w.frame();
   assert.equal(w.batches[0].objects.at(-1), street);
+});
+
+test('the two mirror passes wait on their own programs when only the front face is linked', t => {
+  const w = world(t), o = mesh(), mirror = { userData: { mirror: true } };
+  const paint = Object.assign(o.material, { side: both, transparent: true, forceSinglePass: false, version: 0 });
+  const record = w.renderer.properties.get(paint);
+  record.currentProgram = {};
+  queue(w, [o]);
+  const linked = new Set([front]), compiled = [];
+  const programs = [front, back].map(side => ({ isReady: () => linked.has(side), getAttributes() {}, getUniforms() {} }));
+  w.renderer.getRenderTarget = () => 'water';
+  w.renderer.setRenderTarget = () => {};
+  w.renderer.compile = () => {
+    compiled.push(paint.side);
+    // Three prepares back then front for DoubleSide, leaving front current.
+    record.currentProgram = programs[paint.side === both ? front : paint.side];
+  };
+  const reflect = () => {
+    for (const side of [back, front]) {
+      paint.side = side; paint.version++;
+      w.renderer.renderBufferDirect(mirror, scene, o.geometry, paint, o, side);
+    }
+    paint.side = both;
+  };
+  reflect();
+  w.frame();
+  assert.equal(paint.side, both);
+  reflect();
+  assert.deepEqual([...w.made], [front]);
+  assert.deepEqual(compiled, [back, front]);
+  linked.add(back);
+  w.frame();
+  reflect();
+  assert.deepEqual([...w.made], [front, back]);
 });

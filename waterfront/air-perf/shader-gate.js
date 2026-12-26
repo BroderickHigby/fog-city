@@ -630,14 +630,24 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // The mirrors draw into a target of their own and need other programs for it (mirror-first-draws.mjs).
   const mirrors = pacedDrive ? createMirrorGate({
     ...timing,
-    compile(object, target) {
-      if (Array.isArray(object.material)) return null;
-      const material = props.get(object.material);
+    compile(object, target, side) {
+      const paint = object.material;
+      if (!paint || Array.isArray(paint)) return null;
+      const material = props.get(paint);
       if (!material.currentProgram || !scene || !camera) return undefined;
-      const was = renderer.getRenderTarget(), record = { ...material };
-      try { renderer.setRenderTarget(target); stand.list = [object]; renderer.compile(stand, camera, scene); return material.currentProgram; }
+      const was = renderer.getRenderTarget(), record = { ...material }, originalSide = paint.side;
+      try {
+        // Three restores DoubleSide after drawing. Compiling both here would
+        // leave its front program current even for a queued back-face pass.
+        paint.side = side;
+        renderer.setRenderTarget(target);
+        stand.list = [object];
+        renderer.compile(stand, camera, scene);
+        return material.currentProgram;
+      }
       catch { return null; }
       finally {
+        paint.side = originalSide;
         stand.list = [];
         renderer.setRenderTarget(was);
         Object.assign(material, record);

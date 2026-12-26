@@ -23,7 +23,7 @@ export const MIRROR_COMPILES = 2;
 export const MIRROR_WAIT_MS = 4000;
 
 /**
- * compile(object, target) makes the program for that render target and returns it, undefined when the object has none for the
+ * compile(object, target, side) makes the program for that render target and face and returns it, undefined when the object has none for the
  * screen yet (it is asked again), or null when it cannot; ready(program) asks if it is linked; may() asks the pace for one first
  * draw; first(program) runs before that draw; isDrawn(program): the gate's own list.
  */
@@ -55,7 +55,7 @@ export function createMirrorGate({ compile, ready, may, first, isDrawn, now = ()
       const entry = entryOf(object, material);
       if (entry.done) return true;
       if (now() - entry.since < waitMs) {
-        if (!entry.program) { queue.set(entry, { object, target }); stats.held++; return false; }
+        if (!entry.program) { queue.set(entry, { object, target, side: material.side }); stats.held++; return false; }
         if (!isDrawn(entry.program) && (!ready(entry.program) || !may())) { stats.held++; return false; }
       }
       else if (forced++ > 0) { stats.held++; return false; }
@@ -66,10 +66,10 @@ export function createMirrorGate({ compile, ready, may, first, isDrawn, now = ()
     frame() {
       forced = 0;
       let left = MIRROR_COMPILES;
-      for (const [entry, { object, target }] of queue) {
+      for (const [entry, { object, target, side }] of queue) {
         if (left-- === 0) break;
         queue.delete(entry);
-        const program = compile(object, target);
+        const program = compile(object, target, side);
         if (program) entry.program = program;
         else if (program === null) entry.done = true; // (nothing to wait for: its first draw makes it)
       }
