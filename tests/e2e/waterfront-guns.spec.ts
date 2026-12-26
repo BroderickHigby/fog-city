@@ -26,6 +26,21 @@ const FRAMES = { timeout: 60_000 };
 const rested = (page: Page) => page.evaluate(() => { const g = (window as unknown as W).__waterfront.guns, i = g.info()!; if (i.on) g.hurt(i.health - 100); });
 const advance = (page: Page, n: number) => page.evaluate((n) => { (window as unknown as W).__waterfront.advance(n); }, n);
 
+// Keep the 60 s browser deadline. Avoid waiting for a render between each advance and read.
+// At 60 Hz the two 1.5 s phases at 0.35 and 0.7 allow 32 + 63 fixed steps.
+async function checkRecovery(page: Page) {
+  await page.waitForFunction(() => {
+    const h = (window as unknown as W).__waterfront;
+    let beaten = h.guns.info()!.beaten;
+    for (let ticks = 0; beaten !== null && ticks < 95; ticks++) {
+      h.advance(1);
+      beaten = h.guns.info()!.beaten;
+    }
+    if (beaten !== null) throw Error('Still beaten after three seconds, game time ' + beaten);
+    return true;
+  }, undefined, FRAMES);
+}
+
 test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots break them, and it ends with people", async ({ page }) => {
   test.setTimeout(900_000);
   const errors: string[] = [];
@@ -68,7 +83,7 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
   await expect(page.locator("#gun-beaten"), "one big word").toHaveText("FLATTENED", FRAMES);
   expect((await guns(page))!.best).toBeGreaterThan(1);
-  await expect.poll(async () => { await advance(page, 30); return (await guns(page))!.beaten; }, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
+  await checkRecovery(page);
   const back = (await guns(page))!;
   expect(back.health, "whole again").toBe(100);
   expect(back.gun, "the gun is away").toBeNull();
@@ -142,7 +157,7 @@ test("on foot: beaten, he is back on his feet beside his car, and can walk; and 
   await advance(page, 60);
   await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
   await expect(page.locator("#gun-beaten")).toHaveText("FLATTENED", FRAMES);
-  await expect.poll(async () => { await advance(page, 30); return (await guns(page))!.beaten; }, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
+  await checkRecovery(page);
   expect((await guns(page))!.held, "both arms are free: no gun in his hands").toBe(false);
   const back = (await foot())!;
   expect(back.feet, "beside his car").toBeLessThan(100);
