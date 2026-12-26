@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CHALLENGES, forward, resolveChallenge } from './challenges.mjs';
+import { createRun } from './runs.mjs';
+import { MPH } from './kinds/shared.mjs';
+
+const traps = CHALLENGES.filter((c) => c.kind === 'trap');
+assert.ok(traps.length);
+for (const data of traps) {
+  const ch = resolveChallenge(data);
+  const { fx, fz } = forward(ch.heading);
+  for (const target of [70, 92, 110]) test(ch.id + ' shows the earned speed at ' + target, () => {
+    const mismatches = [];
+    for (let i = -12; i < 12; i++) {
+      const speed = (target + i / 100) / MPH, mph = speed * MPH;
+      const run = createRun(ch);
+      let out;
+      for (const a of [-1, 1]) {
+        const car = { x: ch.gate.x + fx * a, z: ch.gate.z + fz * a, speed, personBumps: 0 };
+        out = run.step({ t: 1 + a / speed, dt: 2 / speed, car });
+      }
+      assert.equal(out.status, 'done');
+      const { medal, score, detail } = out.result;
+      assert.equal(score, Math.round(mph * 10));
+      assert.equal(medal, mph >= 110 ? 'gold' : mph >= 92 ? 'silver' : mph >= 70 ? 'bronze' : null);
+      if ((parseFloat(detail) >= target) !== (mph >= target)) mismatches.push(mph);
+    }
+    assert.deepEqual(mismatches, []);
+  });
+}
