@@ -7,7 +7,8 @@
 //
 //   node scripts/qa/waterfront/reel/record-shot.mjs --url http://127.0.0.1:<port>/waterfront/ --query '<shot query>'
 //        --out <file.mp4> [--seconds <s>] [--fps 30] [--size 1920x1080]
-import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
+import { frameDirectory, frameSize } from './frames.mjs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -16,7 +17,7 @@ const args = process.argv.slice(2);
 const opt = (name, def = null) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : def; };
 const base = opt('url'), query = opt('query'), out = opt('out');
 if (!base || !query || !out) { console.error('usage: record-shot.mjs --url <game url> --query <shot query> --out <file.mp4> [--seconds s] [--fps 30] [--size 1920x1080]'); process.exit(2); }
-const fps = +opt('fps', 30), [width, height] = opt('size', '1920x1080').split('x').map(Number);
+const fps = +opt('fps', 30), [width, height] = frameSize(opt('size', '1920x1080'), fps);
 const url = new URL(base);
 url.search = query.replace(/^\?/, '') + '&hold=1&quality=cinema&texGate=0';
 if (!url.searchParams.has('perf')) url.searchParams.set('perf', '1');
@@ -55,15 +56,15 @@ try {
   const seconds = +opt('seconds', kind === 'trailer' ? info.duration : info.length);
   log(`${kind} ${info.id ?? info.preset} staged; ${seconds} s at ${fps} fps`);
   await page.evaluate((kind) => { window.__waterfront.film({ clock: true }); return kind === 'trailer' ? window.__trailer.roll() : window.__trailer.run(); }, kind);
-  await rm(frames, { recursive: true, force: true });
-  await mkdir(frames, { recursive: true });
   const n = Math.round(seconds * fps);
+  if (!Number.isSafeInteger(n) || n < 1) throw Error('Expected at least one frame');
+  await frameDirectory(frames);
   for (let f = 0; f < n; f++) {
     await page.evaluate(async (dt) => { window.__waterfront.tick(dt); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); }, 1 / fps);
     await writeFile(path.join(frames, String(f).padStart(5, '0') + '.jpg'), await page.screenshot({ type: 'jpeg', quality: 95 }));
     if (f % 150 === 0) log(`frame ${f}/${n}`);
   }
   const end = await page.evaluate(() => window.__trailer.info());
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-framerate', String(fps), '-i', path.join(frames, '%05d.jpg'), '-c:v', 'libx264', '-crf', '15', '-preset', 'slow', '-pix_fmt', 'yuv420p', out]);
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-n', '-framerate', String(fps), '-i', path.join(frames, '%05d.jpg'), '-c:v', 'libx264', '-crf', '15', '-preset', 'slow', '-pix_fmt', 'yuv420p', out]);
   log(`wrote ${out} (${n} frames); shot errors ${JSON.stringify(end.errors ?? [])}; page errors ${errors.length}`);
 } finally { await browser.close(); }

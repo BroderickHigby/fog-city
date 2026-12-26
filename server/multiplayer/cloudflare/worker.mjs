@@ -8,7 +8,8 @@
 //
 // Bindings and variables (wrangler.jsonc): ROOMS, DIRECTORY (Durable Objects), ASSETS (optional static
 // files), ALLOWED_ORIGINS (comma-separated game page origins; this Worker's own origin always may),
-// GOOGLE_CLIENT_ID (optional: turns "Sign in with Google" on).
+// GOOGLE_CLIENT_ID (optional: turns "Sign in with Google" on), ADMIN_TOKEN (optional secret, set with
+// `wrangler secret put ADMIN_TOKEN`: turns on the owner's review routes /mp/admin/, app.mjs).
 import { DurableObject } from 'cloudflare:workers';
 import { createApp, originAllowed } from '../app.mjs';
 import { createDirectory } from '../directory.mjs';
@@ -26,12 +27,13 @@ export class Directory extends DurableObject {
     super(ctx, env);
     const kv = { get: (k) => ctx.storage.get(k), put: (k, v) => ctx.storage.put(k, v), delete: (k) => ctx.storage.delete(k) };
     this.directory = createDirectory({ kv, googleClientId: String(env.GOOGLE_CLIENT_ID ?? '') });
-    this.app = createApp({ directory: this.directory, origins: origins(env), clientIp: (request) => request.headers.get('cf-connecting-ip') ?? 'unknown' });
+    this.app = createApp({ directory: this.directory, origins: origins(env), clientIp: (request) => request.headers.get('cf-connecting-ip') ?? 'unknown', adminToken: String(env.ADMIN_TOKEN ?? '') });
   }
   // (called by the rooms, object to object)
   verify(token) { return this.directory.verify(token); }
   report(code, count) { this.directory.report(code, count); }
   record(result) { return this.directory.record(result); }
+  flag(report) { return this.directory.flag(report); }
   async fetch(request) {
     return await this.app.handle(request) ?? new Response('Not found', { status: 404 });
   }
@@ -51,7 +53,8 @@ export class Room extends DurableObject {
     const directory = directoryOf(this.env);
     this.room = createRoom({ code,
       onChange: (count) => { this.ctx.waitUntil(directory.report(code, count).catch(() => {})); },
-      onResult: (result) => { this.ctx.waitUntil(directory.record(result).catch((error) => console.error('multiplayer: result not kept: ' + String(error?.message ?? error)))); } });
+      onResult: (result) => { this.ctx.waitUntil(directory.record(result).catch((error) => console.error('multiplayer: result not kept: ' + String(error?.message ?? error)))); },
+      onReport: (report) => { const kept = directory.flag(report); this.ctx.waitUntil(kept.catch(() => {})); return kept; } });
     this.timer = setInterval(() => {
       this.room.tick();
       // (an open room says it is still here, so the directory keeps sending drivers to it)

@@ -1,13 +1,6 @@
-// The taxi's own drive sound (owner, 2026-12-04: "some sort of noise for the taxi when it's
-// driving, so it still sounds good"). The earlier electric synth (src/audio/ev-synth.ts) was
-// mostly road roar and whine and was taken out the day before; this one is a soft, musical
-// hum: a few pure tones in a chord (root, fifth, octave, with a slightly detuned twin for
-// warmth) that glide up with road speed, over a low bed of tyre noise. It is silent at a
-// standstill, never louder than a quiet radio, and has no wind, no squeal and no whine.
-//
-// driveMix is pure (the specs and the offline render check it); SoftElectricDrive is the
-// handful of Web Audio nodes that play it. It takes the same `set(params | null)` calls as the
-// other voices in car-sound.mjs (params from stepPowertrain: speed in m/s, torque -1..1).
+// OpenAI Sound motor and rolling layers. The existing quiet procedural drive is
+// the offline fallback until the shared effects pack has decoded.
+import { rollingEffect } from './sound-bank.mjs';
 
 const unit = (v) => (v <= 0 ? 0 : v >= 1 ? 1 : v);
 const fin = (v, d) => (Number.isFinite(v) ? v : d);
@@ -68,6 +61,8 @@ export class SoftElectricDrive {
     this.out = ctx.createGain();
     this.out.gain.value = 0;
     this.out.connect(bus);
+    this.motor = rollingEffect(ctx, this.out, 'motor');
+    this.road = rollingEffect(ctx, this.out, 'asphalt');
     this.toneFilter = ctx.createBiquadFilter();
     this.toneFilter.type = 'lowpass';
     this.toneFilter.frequency.value = 700;
@@ -102,17 +97,23 @@ export class SoftElectricDrive {
   /** Once a frame: the powertrain's params (`speed`, `torque`), or null to fade to silence. */
   set(p) {
     const t = this.ctx.currentTime;
-    if (!p) { this.out.gain.setTargetAtTime(0, t, 0.15); return; }
+    if (!p) { this.motor(0); this.road(0); this.out.gain.setTargetAtTime(0, t, 0.15); return; }
     this.out.gain.setTargetAtTime(1, t, 0.08);
     const mix = driveMix(p.speed, p.torque);
+    // Keep the motor in a low register even on a long downhill or boosted run.
+    const speed = unit(p.speed / 55);
+    const sampled = this.motor(mix.tone * 1.8, .72 + .73 * speed + .06 * Math.max(0, p.torque));
+    const rolling = p.grounded !== false;
+    const road = this.road(rolling ? Math.min(.15, p.roarGain ?? mix.tyre) : 0, .8 + .48 * speed);
     for (const { osc, ratio } of this.tones) osc.frequency.setTargetAtTime(mix.rootHz * ratio, t, 0.09);
-    this.toneGain.gain.setTargetAtTime(mix.tone, t, 0.16);
+    this.toneGain.gain.setTargetAtTime(sampled ? 0 : mix.tone, t, 0.09);
     this.toneFilter.frequency.setTargetAtTime(mix.toneCutoff, t, 0.12);
-    this.tyreGain.gain.setTargetAtTime(mix.tyre, t, 0.2);
+    this.tyreGain.gain.setTargetAtTime(road || !rolling ? 0 : mix.tyre, t, 0.09);
     this.tyreFilter.frequency.setTargetAtTime(mix.tyreCutoff, t, 0.2);
   }
 
   dispose() {
+    this.motor(0); this.road(0);
     for (const { osc } of this.tones) { try { osc.stop(); } catch { /* Already stopped. */ } }
     try { this.tyre.stop(); } catch { /* Already stopped. */ }
     this.out.disconnect();

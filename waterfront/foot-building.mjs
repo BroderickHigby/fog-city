@@ -1,13 +1,29 @@
 import { buildWorld } from '../src/sim/world.ts';
 
+/** The cell maps that the replacement now running may change in place (inOneCopy). */
+let ours = null;
+
+/**
+ * Run `change`, one of a row of replacements, each made on the world that the one before it gave. The first replacement
+ * copies the city's cells (some 20,000), and `copies` (a WeakSet, kept for the row) remembers them, so the next ones
+ * change that copy instead of making one more each. Nothing may read the cells of an earlier world of the row afterwards.
+ */
+export function inOneCopy(copies, change) {
+  const before = ours;
+  ours = copies;
+  try { return change(); } finally { ours = before; }
+}
+
 // Preserve every unrelated collision cell. Door leaves may extend beyond the
 // source footprint, so include cells reached only by the replacement.
 export function replaceFootBuilding(world, source, parts) {
   const index = (buildings) => buildWorld([{ tileId: 'interior', ground: null, buildings }]);
   const old = index([source]),
     updated = index(parts);
-  const cells = new Map(world.cells),
-    cellBoxes = new Map(world.cellBoxes);
+  const mine = ours?.has(world.cells) && ours.has(world.cellBoxes);
+  const cells = mine ? world.cells : new Map(world.cells),
+    cellBoxes = mine ? world.cellBoxes : new Map(world.cellBoxes);
+  ours?.add(cells).add(cellBoxes);
   for (const key of new Set([...old.cells.keys(), ...updated.cells.keys()])) {
     const existing = cells.get(key) ?? [],
       bounds = cellBoxes.get(key) ?? new Float64Array();

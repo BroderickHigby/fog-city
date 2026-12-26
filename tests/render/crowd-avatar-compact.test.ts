@@ -31,7 +31,7 @@ describe("existing textured crowd characters in one draw", () => {
 });
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { compactCrowdAvatar, type AvatarPixels } from "../../src/render/crowd-avatar-compact.ts";
+import { compactCrowdAvatar, saveCrowdMemory, type AvatarPixels } from "../../src/render/crowd-avatar-compact.ts";
 
 function skins(root: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
@@ -91,7 +91,13 @@ describe("compact prototype preservation", () => {
     }
     expect(result[0]!.skeleton.bones.map(b => b.name)).toEqual(originals[0]!.skeleton.bones.map(b => b.name));
     expect(result[0]!.geometry.getAttribute("position").count).toBe(originals.reduce((sum, mesh) => sum + mesh.geometry.getAttribute("position").count, 0));
-    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...Object.keys(originals[0]!.geometry.attributes),"uv1","uv2"])].sort());
+    // (every body has colors at its vertices, so that all people share one graphics program: white where the file has none)
+    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...Object.keys(originals[0]!.geometry.attributes),"uv1","uv2","color"])].sort());
+    if (!originals[0]!.geometry.getAttribute("color")) {
+      const white = result[0]!.geometry.getAttribute("color");
+      expect(white.itemSize).toBe(4);
+      for (let i = 0; i < white.count; i++) for (let k = 0; k < 4; k++) expect(white.getComponent(i, k)).toBe(1);
+    }
     for (const attr of Object.keys(originals[0]!.geometry.attributes).filter(name=>!["uv","uv1","uv2"].includes(name))) {
       const merged = result[0]!.geometry.getAttribute(attr); let at = 0;
       for (const mesh of originals) { const a = mesh.geometry.getAttribute(attr);
@@ -219,4 +225,58 @@ it("releases compact atlas resources when its crowd owner was disposed before lo
   await vi.waitFor(()=>expect(disposal).toHaveBeenCalledOnce(),{timeout:5000});
   expect((disposal.mock.contexts[0] as PlayerBodies).renderCost.drawCalls).toBe(1);
   expect(crowd.loaded).toBe(0);expect(crowd.group.children).toHaveLength(0);
+});
+
+describe("a crowd body on a phone (saveCrowdMemory)", () => {
+  afterEach(() => saveCrowdMemory());
+  /** The three parts with maps of 256 x 512 as a browser has them: a decoded picture, read through a canvas. */
+  async function body(): Promise<{ map: THREE.DataTexture; normalMap: THREE.DataTexture; geometry: THREE.BufferGeometry; canvases: string[] }> {
+    const canvases: string[] = [];
+    vi.stubGlobal("OffscreenCanvas", class {
+      width: number; height: number;
+      constructor(width: number, height: number) { this.width = width; this.height = height; canvases.push(`${width}x${height}`); }
+      getContext() { return { drawImage() {}, getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(90) }) }; }
+    });
+    const { root, source } = simple();
+    for (const mesh of source) {
+      const { map, normalMap } = mesh.material as THREE.MeshStandardMaterial;
+      for (const texture of [map, normalMap]) if (texture) texture.source = new THREE.Source({ width: 256, height: 512 });
+      mesh.geometry.setAttribute("uv", new THREE.Float32BufferAttribute([-.01, .25, .5, .25, .25, .9], 2)); // (inside the gutter, as the real bodies are)
+    }
+    const compact = await compactCrowdAvatar(root), material = compact.material as THREE.MeshStandardMaterial;
+    owned.push({ dispose() { compact.geometry.dispose(); material.map!.dispose(); material.normalMap!.dispose(); material.roughnessMap!.dispose(); material.dispose(); compact.skeleton.dispose(); } });
+    return { map: material.map as THREE.DataTexture, normalMap: material.normalMap as THREE.DataTexture, geometry: compact.geometry, canvases };
+  }
+
+  it("reads every map at the side it is given, and the atlas and its UVs follow", async () => {
+    saveCrowdMemory({ side: 256 });
+    const { map, geometry, canvases } = await body();
+    expect(new Set(canvases)).toEqual(new Set(["128x256"]));
+    expect([map.image.width, map.image.height]).toEqual([128 + 32, 3 * (256 + 32)]);
+    // The first corner of the second part, at (-.01, .25) on its own map: 1.28 texels left of it, 64 down.
+    const uv = geometry.getAttribute("uv");
+    expect(uv.getX(3) * map.image.width).toBeCloseTo(16 - .01 * 128, 4);
+    expect(uv.getY(3) * map.image.height).toBeCloseTo(288 + 16 + .25 * 256, 4);
+  });
+
+  it("lets the atlas bytes go after their upload, and a later update keeps what the chip has", async () => {
+    saveCrowdMemory({ side: 256, releaseBytes: true });
+    const { map, normalMap } = await body();
+    for (const texture of [map, normalMap]) {
+      const { width, height } = texture.image;
+      expect(texture.image.data).toBeInstanceOf(Uint8Array);
+      expect(texture.source.dataReady).toBe(true);
+      texture.onUpdate!(texture); // three: the upload is done
+      expect(texture.image).toMatchObject({ width, height, data: null });
+      expect(texture.source.dataReady).toBe(false);
+      expect(texture.onUpdate).toBeNull();
+    }
+  });
+
+  it("keeps the full side and the bytes everywhere else", async () => {
+    const { map, canvases } = await body();
+    expect(new Set(canvases)).toEqual(new Set(["256x512"]));
+    expect(map.image.width).toBe(256 + 32);
+    expect(map.onUpdate ?? null).toBeNull();
+  });
 });

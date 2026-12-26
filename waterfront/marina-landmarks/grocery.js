@@ -18,7 +18,7 @@ const C = {
   canopy: rgb(0xe9e6dc),
   canopyUnder: rgb(0xb5b2a8),
   signSlot: rgb(0x3a3f42),
-  asphalt: rgb(0x44464a),
+  asphalt: rgb(0x625d58),
   walk: rgb(0xb3afa6),
   stripe: rgb(0xeeeeea),
   blue: rgb(0x2c5aa0),
@@ -184,7 +184,7 @@ function planter(kit, near, ring, ground, seed, trees) {
 function lot(kit, near, ground, trees) {
   const paved = LOT.paved.map(([s, t]) => W(s, t));
   const fp = GROCERY.footprint;
-  kit.ground.drape(paved, ground, 0.045, C.asphalt, 4, [fp]);
+  kit.b.asphalt.drape(paved, ground, 0.045, C.asphalt, 4, [fp]);
   // Walks along the front, east and west walls.
   for (const ring of [
     [[-3.2, 0], [84.5, 0], [84.5, 3.0], [-3.2, 3.0]],

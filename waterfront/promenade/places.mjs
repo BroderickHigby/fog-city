@@ -67,18 +67,20 @@ export function makeFrame(route,s0,s1,side){
   }
   return {s0,s1:s0+(n-1)*STEP,side,n,cx,cz,nx,nz,hw};
 }
-function sample(f,s){
-  const t=Math.min(f.n-1-1e-9,Math.max(0,(s-f.s0)/STEP)),i=Math.floor(t),k=t-i;
-  return {i,k};
-}
 /** World point of (s, u) on a frame, with the unit along-direction (+s) and outward normal. */
 export function framePoint(f,s,u,out={}){
-  const {i,k}=sample(f,s),j=i+1;
-  const c=(a)=>a[i]+(a[j]-a[i])*k;
-  const nx=c(f.nx),nz=c(f.nz),l=Math.hypot(nx,nz)||1,off=c(f.hw)+u;
-  out.x=c(f.cx)+nx/l*off;out.z=c(f.cz)+nz/l*off;
+  // (inlined interpolation, no per-call objects: the crowd calls this thousands of times a tick)
+  const t=Math.min(f.n-1-1e-9,Math.max(0,(s-f.s0)/STEP)),i=Math.floor(t),k=t-i,j=i+1;
+  const nx=f.nx[i]+(f.nx[j]-f.nx[i])*k,nz=f.nz[i]+(f.nz[j]-f.nz[i])*k,l=Math.hypot(nx,nz)||1,off=f.hw[i]+(f.hw[j]-f.hw[i])*k+u;
+  out.x=f.cx[i]+(f.cx[j]-f.cx[i])*k+nx/l*off;out.z=f.cz[i]+(f.cz[j]-f.cz[i])*k+nz/l*off;
   // Along +s is the outward normal turned back a quarter (it is the right normal for side +1).
   out.nx=nx/l;out.nz=nz/l;out.tx=f.side>0?out.nz:-out.nz;out.tz=f.side>0?-out.nx:out.nx;
+  return out;
+}
+/** framePoint(f,s,0) of every sample: x, z and the outward normal, four numbers each. */
+function samplePoints(f){
+  const out=new Float64Array(f.n*4),p={};
+  for(let i=0;i<f.n;i++){framePoint(f,f.s0+i*STEP,0,p);out[i*4]=p.x;out[i*4+1]=p.z;out[i*4+2]=p.nx;out[i*4+3]=p.nz;}
   return out;
 }
 /** Nearest (s, u) on a frame to a world point, searched within `window` metres of `hint`. */
@@ -86,10 +88,11 @@ export function frameProject(f,x,z,hint,window=6){
   let lo=0,hi=f.n-1;
   if(Number.isFinite(hint)){lo=Math.max(0,Math.floor((hint-window-f.s0)/STEP));hi=Math.min(f.n-1,Math.ceil((hint+window-f.s0)/STEP));}
   let best=Infinity,bs=f.s0;
-  const p={};
+  // (the samples' own points are kept: each of some 2,000 trees and lamps is compared with every sample of its frame)
+  const p={},at=f.samples??=samplePoints(f);
   for(let i=lo;i<=hi;i++){
-    const s=f.s0+i*STEP;framePoint(f,s,0,p);
-    const dx=x-p.x,dz=z-p.z,along=dx*p.tx+dz*p.tz,u=dx*p.nx+dz*p.nz;
+    const s=f.s0+i*STEP,k=i*4;
+    const dx=x-at[k],dz=z-at[k+1],nx=at[k+2],nz=at[k+3],along=dx*(f.side>0?nz:-nz)+dz*(f.side>0?-nx:nx),u=dx*nx+dz*nz;
     // Mostly the along error; the lateral term breaks ties where a frame bends back near itself.
     const score=along*along+.05*u*u;
     if(score<best){best=score;bs=s+Math.max(-STEP,Math.min(STEP,along));}

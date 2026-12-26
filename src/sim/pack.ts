@@ -43,6 +43,18 @@ function pad7(n: number): string {
 
 /** Decode a pack. Throws on a wrong magic or version, or a truncated or inconsistent buffer. */
 export function decodeColliderPack(bytes: Uint8Array): ColliderPack {
+  const steps = decodeColliderPackSteps(bytes);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Tiles decoded between two pauses of decodeColliderPackSteps. */
+const STEP_TILES = 12;
+
+/** decodeColliderPack in steps, for a page that decodes the citywide pack while the game runs: the same tiles, with a pause every few. */
+export function* decodeColliderPackSteps(bytes: Uint8Array): Generator<void, ColliderPack, void> {
   if (bytes.byteLength < 64) throw new Error("FCWC: truncated header");
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const magic = String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!);
@@ -68,8 +80,8 @@ export function decodeColliderPack(bytes: Uint8Array): ColliderPack {
 
   let vOff = verticesOff;
   const vEnd = verticesOff + vertexBytes;
-  const tiles: PackedTile[] = [];
-  for (let ti = 0; ti < tileCount; ti++) {
+  /** One tile. (Every tile's vertices follow those of the tile before it.) */
+  const decodeTile = (ti: number): PackedTile => {
     const tr = tilesOff + ti * TILE_RECORD_BYTES;
     const ix = dv.getInt16(tr, true);
     const iz = dv.getInt16(tr + 2, true);
@@ -114,13 +126,18 @@ export function decodeColliderPack(bytes: Uint8Array): ColliderPack {
       const id = `201006.${pad7(num)}${part ? `-${part}` : ""}${flags & 1 ? "-tower" : ""}`;
       buildings.push({ id, footprint, baseY: base / 100, topY: (base + height) / 100 });
     }
-    tiles.push({
+    return {
       tileId: `t${ix}_${iz}`,
       ix,
       iz,
       buildings,
       ground: { x0: ix * tileSizeM, z0: iz * tileSizeM, cellSizeM, nx: s, nz: s, heights, water },
-    });
+    };
+  };
+  const tiles: PackedTile[] = [];
+  for (let ti = 0; ti < tileCount; ti++) {
+    tiles.push(decodeTile(ti));
+    if ((ti + 1) % STEP_TILES === 0) yield;
   }
   if (vOff !== vEnd) throw new Error("FCWC: vertex stream does not match the building records");
   return { origin, tileSizeM, tiles };

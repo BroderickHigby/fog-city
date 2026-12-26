@@ -16,7 +16,7 @@ import { ContactShadows } from '../../src/render/contact-shadows.ts';
 import { passCullFor } from '../../src/render/pass-cull.ts';
 import { solvePose, clamp, rand } from './rig.mjs';
 import { ACTIVITIES, castGroup } from './activities.mjs';
-import { placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
+import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
 import { reactTo, reactionPose } from './react.mjs';
 import { Figures, lookFor } from './figures.js';
 import { Props } from './props.js';
@@ -39,8 +39,8 @@ export function parkLife(scene, ground, dt, camera, state = {}) {
 
 export function createParkLife(scene, ground) {
   const root = new T.Group(); root.name = 'park life'; scene.add(root);
-  const groups = placeGroups().map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
-  const panhandle = createPanhandle(scene, ground);
+  const quality = new URLSearchParams(globalThis.location?.search ?? '').get('quality');
+  const groups = placeGroups(PLAN, { low: quality === 'low' }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
   const stats = { live: 0, people: 0, near: 0, creatures: 0, props: 0, ms: 0 };
   const lamps = { on: false };
@@ -51,6 +51,7 @@ export function createParkLife(scene, ground) {
   let pretend = null;
   // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
   const low = params.get('quality') === 'low', caps = liveCaps(low);
+  const panhandle = createPanhandle(scene, ground, { low });
 
 
   const support = (g, x, z) => g.stage ? g.stageY
@@ -69,7 +70,7 @@ export function createParkLife(scene, ground) {
     if (pretend) state = { ...state, player: pretend.onFoot ? pretend : null, car: pretend.onFoot ? null : { x: pretend.x, z: pretend.z, speed: pretend.speed ?? 3 }, onFoot: !!pretend.onFoot, ride: { sports: !!pretend.sports } };
     const eye = camera.position;
     lamps.on = !!state.weather && !/^(clear|morning)$/.test(state.weather);
-    panhandle.update(eye, lamps.on, dt);
+    panhandle.update(eye, lamps.on, state.knocks);
     let nearest = Infinity;
     for (const g of groups) { g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * 0.8); nearest = Math.min(nearest, g.d); }
     if (nearest > WAKE_M) { if (awake) root.visible = false; return; }
@@ -135,7 +136,7 @@ export function createParkLife(scene, ground) {
       const isNear = nearSet.has(e);
       joints.set(e.m, { j, e, near: isNear });
       if (isNear) e.wy += near.draw(e, j);
-      else figures.person([wx, wy, wz], wh, j, m.d, m.look);
+      if (!isNear || near.coming(m)) figures.person([wx, wy, wz], wh, j, m.d, m.look);
       const flat = e.pose.ground;
       shadows.add(wx, e.gy, wz, wh, flat ? 0.7 * m.d.H / 1.72 : 0.55 * m.d.H / 1.72, flat ? 1.5 * m.d.H / 1.72 : 0.5 * m.d.H / 1.72);
       people++;

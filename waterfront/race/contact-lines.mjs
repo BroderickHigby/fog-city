@@ -6,5 +6,5 @@ export const CONTACT_LINES = Object.freeze({
   stolen: ['Hey! That\'s a lease! Give me back the asset!', 'You can\'t take my car! I\'m a founder!', 'Okay, fine, I was getting out anyway. Slowly. With dignity.'],
   swapped: ['Fine. I\'ll take yours. It smells like airport.', 'Your taxi? Sure. Disruption goes both ways!', 'Nobody steals from me. I borrow back.'],
   out: 'Dax is out of his car · finish to win the $1,000',
-  running: 'Dax is running for your taxi',
+  running: 'Dax is running for your car',
 });

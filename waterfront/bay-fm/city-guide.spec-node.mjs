@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createCityGuide, estimateSeconds, nearestUnplayed, LINE_GAP_SECONDS} from './city-guide.mjs';
+import {createCityGuide, estimateSeconds, nearestUnplayed, LINE_GAP_SECONDS, GENERAL_GAP_SECONDS} from './city-guide.mjs';
 
 const places=[{id:'near',x:0,z:0,radius:100,text:'a'},{id:'far',x:60,z:0,radius:100,text:'b'},{id:'away',x:900,z:0,radius:80,text:'c'}];
 const general=[{id:'ident',when:'any',text:'d'},{id:'fog',when:'fog',text:'e'},{id:'night',when:'night',text:'f'}];
@@ -12,11 +12,11 @@ test('the nearest unplayed place wins, and a place plays once per session',()=>{
   const first=g.next({x:10,z:0,driving:true,weather:'clear',now:0});
   assert.deepEqual([first.kind,first.line.id],['place','near']);
   g.began('place',first.line,0,8);
-  assert.equal(g.next({x:10,z:0,driving:true,now:8+LINE_GAP_SECONDS-.1}),null,'45 seconds of quiet after a line');
+  assert.equal(g.next({x:10,z:0,driving:true,now:8+LINE_GAP_SECONDS-.1}),null,'a long quiet after a line');
   const second=g.next({x:10,z:0,driving:true,now:8+LINE_GAP_SECONDS});
   assert.equal(second.line.id,'far','the played place is skipped; the next nearest plays');
-  g.began('place',second.line,53,8);
-  assert.equal(g.next({x:10,z:0,driving:true,weather:'clear',now:150}),null,'both places are spent and no general line is due yet');
+  g.began('place',second.line,8+LINE_GAP_SECONDS,8);
+  assert.equal(g.next({x:10,z:0,driving:true,weather:'clear',now:16+2*LINE_GAP_SECONDS+1}),null,'both places are spent and no general line is due yet');
   assert.deepEqual(g.status().played,['near','far']);
 });
 test('nothing starts over another line or while the player is on foot',()=>{
@@ -34,12 +34,12 @@ test('general lines fill long gaps away from any sight and follow the weather',(
   const ident=g.next({x:5000,z:5000,driving:true,weather:'fog',now:41});
   assert.deepEqual([ident.kind,ident.line.id],['general','ident']);
   g.began('general',ident.line,41,5);
-  assert.equal(g.next({x:5000,z:5000,driving:true,weather:'fog',now:41+5+149}),null,'150 seconds between general lines');
-  const fog=g.next({x:5000,z:5000,driving:true,weather:'fog',now:200});
+  assert.equal(g.next({x:5000,z:5000,driving:true,weather:'fog',now:41+5+GENERAL_GAP_SECONDS-1}),null,'a long quiet between general lines');
+  const fog=g.next({x:5000,z:5000,driving:true,weather:'fog',now:300});
   assert.equal(fog.line.id,'fog');
-  g.began('general',fog.line,200,5);
-  assert.equal(g.next({x:5000,z:5000,driving:true,weather:'clear',now:400}).line.id,'ident','the night line waits for night');
-  assert.equal(g.next({x:900,z:0,driving:true,weather:'clear',now:400}).line.id,'away','a place beats a general line');
+  g.began('general',fog.line,300,5);
+  assert.equal(g.next({x:5000,z:5000,driving:true,weather:'clear',now:600}).line.id,'ident','the night line waits for night');
+  assert.equal(g.next({x:900,z:0,driving:true,weather:'clear',now:600}).line.id,'away','a place beats a general line');
 });
 test('a cut-off line frees the air but keeps the gap',()=>{
   const g=guide();

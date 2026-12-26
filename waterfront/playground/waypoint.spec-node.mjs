@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createNavigator, progressOn, metres } from './waypoint.mjs';
+import { createNavigator, progressOn, distanceText } from './waypoint.mjs';
 import { toLocal } from '../../src/geo/project.ts';
 
 const roads = JSON.parse(readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url), 'utf8'));
@@ -89,7 +89,7 @@ test('progress along the route follows the car and reports how far off it is', (
   assert.ok(progressOn(r, mid[0] + 300, mid[1] + 300).d > 60);
 });
 
-test('distances read in metres, then kilometres', () => {
-  assert.equal(metres(344), '340 m');
-  assert.equal(metres(2360), '2.4 km');
+test('distances read in feet, then miles', () => {
+  assert.equal(distanceText(44), '150 ft');
+  assert.equal(distanceText(2360), '1.5 mi');
 });

@@ -24,11 +24,11 @@ test('the purse goes by position: 2nd to 4th are paid on a falling scale, 5th an
   for (const s of paid) assert.deepEqual(s.stake, { id, cents: -1000 }, 'the lost stake is still settled');
 });
 
-test('a forfeit settles the stake but earns no purse, even from the front', () => {
+test('leaving a race costs nothing and earns no purse, even from the front', () => {
   const s = settleFinish({ event: { how: 'forfeit', winner: 'race:dax', deltaCents: -1000 }, order: field(1), moneyId: id });
   assert.equal(s.won, false);
   assert.equal(s.purse, null);
-  assert.deepEqual(s.stake, { id, cents: -1000 });
+  assert.equal(s.stake, null);
 });
 
 test('a rematch moves no money: no stake, no purse; it is won by finishing ahead of the rival', () => {
@@ -58,4 +58,12 @@ test('a guided finish credits just one transaction per race, never a stake or pl
       assert.equal(none.stake, null);
     }
   }
+});
+
+test('an opening race started again without pay credits nothing, and still has its place', () => {
+  const s = settleFinish({ event: { winner: 'dax', how: 'line', deltaCents: 100_000 }, order: field(2), moneyId: id, openingRun: true, openingPays: false });
+  assert.equal(s.position, 2);
+  assert.equal(s.rewardCents, 0);
+  assert.equal(s.reward, null);
+  assert.equal(s.stake, null);
 });

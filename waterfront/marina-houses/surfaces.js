@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { Builder } from '../marina-landmarks/geometry.js';
+import { spendLists } from '../spent-lists.mjs';
 
 // Textured residential surfaces (roof tile, slate, garage doors).
 // Maps: ./textures/<set>_{albedo|albedo-tint,normal,orm}.webp. ORM = R occlusion, G roughness, B metalness.
@@ -74,6 +75,7 @@ export class UvBuilder extends Builder {
   geometry() {
     const g = super.geometry();
     g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2));
+    spendLists(this, 'uv');
     return g;
   }
 }

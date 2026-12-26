@@ -95,8 +95,8 @@ test('the way out: "Let him go" ends a hunt as an escape, "Pull over" a run as a
 });
 
 test('the HUD line says the role, the gap and the time left', () => {
-  assert.match(chaseText({ ...won, phase: 'on', t: 10, gapM: 42 }), /^Catch Dax · 42 m ahead · 1:35$/);
-  assert.match(chaseText({ ...lost, phase: 'on', t: 0, gapM: 80 }), /^Lose Dax · 80 m back · 1:45$/);
+  assert.match(chaseText({ ...won, phase: 'on', t: 10, gapM: 42 }), /^Catch Dax · 150 ft ahead · 1:35$/);
+  assert.match(chaseText({ ...lost, phase: 'on', t: 0, gapM: 80 }), /^Lose Dax · 250 ft back · 1:45$/);
 });
 
 test('voice: at least 6 s between lines, cooldowns, no line twice in a race, a result may cut in', () => {
@@ -129,4 +129,15 @@ test('voice: the same seed gives the same order; every line has an id and text',
   const ids = allLines().map((l) => l.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(allLines().every((l) => l.text.length > 8 && !/[—–]/.test(l.text)));
+});
+
+test('Dax speaks of what happened: no lamp post after a hit on a car, no taxi when the player drives his own car', async () => {
+  const { lineFits, request, createVoice } = await import('./voice.mjs');
+  assert.ok(lineFits('Bold line. The lamp post disagreed.'));
+  assert.ok(!lineFits('Bold line. The lamp post disagreed.', { hit: 'car' }));
+  assert.ok(!lineFits('Curb rash on a taxi. It\'s a look.', { cab: false }));
+  for (let seed = 1; seed < 40; seed++) {
+    const { line } = request(createVoice(seed), 'youCrash', 0, 0, { cab: false, hit: 'car' });
+    assert.match(line.text, /on purpose/);
+  }
 });

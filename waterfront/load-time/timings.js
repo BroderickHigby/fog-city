@@ -9,17 +9,23 @@
 //   shaderMs     of that, time inside the WebGL calls that compile and link shader programs
 //   programs     shader programs linked
 //   transferMB   bytes downloaded (0 for a file the browser had cached), requests, lastResponseMs
+//   shownMs      page opened -> the loading picture goes, the player sees the game (body.city-shown)
 //   settledMs    the city round the start is complete (air-perf/ready.js), when that comes within 90 s
-// One `load_timing` event goes to analytics at playable (waterfront/analytics.mjs: anonymous, and off on
-// this machine and in automated browsers), and `window.__fcLoad.info()` has the same numbers for the
+// One `load_timing` event goes to analytics at playable and one `load_shown` when the game shows
+// (waterfront/analytics.mjs: anonymous, and off on this machine and in automated browsers), and `window.__fcLoad.info()` has the same numbers for the
 // repo's checks (scripts/qa/waterfront/safari-load.mjs). Off with ?loadTimings=0.
 import { track } from '../analytics.mjs';
+import { signalMark } from './signals.mjs';
 import { cityLoadMs } from '../menu-starts/online.js';
 
 export const BEAT_MS = 20;
 const marks = [];
 /** A named moment of the start (main.js: after the world, the city, the last part), ms since the page opened. */
-export function markLoad(name) { if (marks.length < 40 && typeof performance !== 'undefined') marks.push([name, Math.round(performance.now())]); }
+export function markLoad(name) {
+  if (typeof performance === 'undefined') return;
+  if (marks.length < 40) marks.push([name, Math.round(performance.now())]);
+  signalMark(name); // (the loading bar: ./bar.js)
+}
 /** The last start-up moment reached ('start', 'got-world', 'built', ...), or null before the first. */
 export const lastLoadMark = () => marks.at(-1)?.[0] ?? null;
 /** A timer this late was held up by work on the main thread (a late timer in a hidden tab is not counted). */
@@ -148,7 +154,7 @@ function install() {
     setTimeout(tick, BEAT_MS);
   };
   setTimeout(tick, BEAT_MS);
-  let playable = null, settled = null;
+  let playable = null, shown = null, settled = null;
   const paint = () => Math.round(performance.getEntriesByName?.('first-contentful-paint')[0]?.startTime ?? 0) || null;
   const snapshot = (untilMs) => ({
     startedMs, firstPaintMs: paint(), ...stalls.info(), ...shaderInfo(),
@@ -156,7 +162,7 @@ function install() {
     hidden: hiddenSeen, quality: globalThis.__airPerf?.info?.().level ?? null,
   });
   // (detail: the marks, the long stalls and the long shader calls, for the repo's checks; not sent anywhere)
-  window.__fcLoad = { info: () => ({ playable, settled, now: snapshot(Infinity), detail: { marks: marks.slice(), stalls: stalls.long(), shaderCalls: shaders.flatMap((s) => s.long()), gpu: uploads?.info() ?? null, gpuAtPlayable } }) };
+  window.__fcLoad = { info: () => ({ playable, shown, settled, now: snapshot(Infinity), detail: { marks: marks.slice(), stalls: stalls.long(), shaderCalls: shaders.flatMap((s) => s.long()), gpu: uploads?.info() ?? null, gpuAtPlayable } }) };
   let gpuAtPlayable = null;
   const finish = () => { done = true; for (const s of shaders) s.restore(); };
   const watchSettled = () => {
@@ -182,8 +188,18 @@ function install() {
     track('load_timing', { ...playable, ...Object.fromEntries(marks.map(([name, at]) => ['at_' + name, at])) });
     watchSettled();
   };
-  if (document.body?.classList.contains('city-ready')) return onPlayable();
-  const watch = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { watch.disconnect(); onPlayable(); } });
+  const onShown = () => {
+    const ms = Math.round(performance.now()), curtain = window.__fcCurtain?.info() ?? null;
+    shown = { shownMs: ms, cityLoadMs: Math.round(cityLoadMs(ms)), sincePlayableMs: ms - playable.playableMs, waits: curtain?.log ?? [] };
+    track('load_shown', { ...shown, waits: shown.waits.map(([why, at]) => why + ':' + at).join(' '), hidden: hiddenSeen });
+  };
+  const watch = new MutationObserver(() => look());
+  function look() {
+    const at = document.body.classList;
+    if (!playable && at.contains('city-ready')) onPlayable();
+    if (playable && !shown && at.contains('city-shown')) { watch.disconnect(); onShown(); }
+  }
+  if (document.body) look();
   const begin = () => watch.observe(document.body, { attributes: true, attributeFilter: ['class'] });
   if (document.body) begin(); else document.addEventListener('DOMContentLoaded', begin, { once: true });
 }

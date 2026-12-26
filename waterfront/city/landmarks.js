@@ -4,6 +4,7 @@
 // would drop the park and western landmarks (the de Young, the Academy) from the scene.
 import { parseLandmarks } from '../../src/render/landmarks.ts';
 import { toLocal } from '../../src/geo/project.ts';
+import { ADOBE_MISSION_RECORD } from './dolores-basilica.mjs';
 
 /**
  * Rough drive line (local metres), sampled from waterfront/route.mjs: Ferry plaza, the
@@ -15,6 +16,15 @@ export const ROUTE_HINT = Object.freeze([
 ]);
 /** Tall enough to read on the skyline from the whole route. */
 export const SKYLINE_LANDMARKS = new Set(['golden-gate-bridge', 'bay-bridge-west', 'sutro-tower', '415-mission', '600-montgomery']);
+/**
+ * Light versions of the landmarks with the largest files: some 100 kB and at most 1,200 triangles, in the same place. Past 700
+ * to 900 m they replace the full models (../city-hall/, ../coit-park/, ../ggp-concourse/, ../pier39-garage/), and at a start they
+ * stand there until those are in (first-landmarks.js). (Oracle Park's is a stand-in for the whole ballpark, so it is not here.)
+ */
+export const LIGHT_LANDMARKS = Object.freeze({
+  'city-hall': 'models/city-hall_far.glb', 'coit-tower': 'models/coit-telegraph-hill_far.glb',
+  'de-young': 'models/de-young_far.glb', 'pier39-garage': 'models/pier39-garage_far.glb',
+});
 /** The old route corridor width (kept for callers; splitLandmarks no longer filters by it). */
 export const ROUTE_LANDMARK_M = 2600;
 /** Landmarks this close to the spawn load before the city reports ready. */
@@ -43,6 +53,8 @@ export function splitLandmarks(doc, spawn) {
     if (conservatory) entry = { ...entry, model:'models/conservatory-valley.glb',
       replacesBuildingIds:[...entry.replacesBuildingIds, '201006.0169595', '201006.0008407', '201006.0019437',
         '201006.0157915', '201006.0165372', '201006.0166878', '201006.0168654'] };
+    // The adobe mission beside the basilica is drawn with it (dolores-basilica.mjs).
+    if (entry.id === 'mission-dolores') entry = { ...entry, replacesBuildingIds: [...entry.replacesBuildingIds, ADOBE_MISSION_RECORD] };
     return { entry, x, z, d: Math.hypot(x - spawn.x, z - spawn.z) };
   }).sort((a, b) => a.d - b.d || a.entry.id.localeCompare(b.entry.id));
   return {

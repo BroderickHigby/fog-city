@@ -52,6 +52,8 @@ export interface FarLayerOptions {
   load: (url: string) => Promise<GLTF>;
   /** Cells loaded at once. */
   maxConcurrent?: number;
+  /** Asked before each turn: only cells within this many metres load for now (Infinity: all of them). */
+  within?: () => number;
   /** CPU-renderer fallback only; omitted keeps the full native-GPU skyline. */
   budget?: FarBudget;
   /** Adjusts a cell's vertex colours once when it loads; `terrain` tells lattice vertices from hulls. */
@@ -466,6 +468,7 @@ export class FarLayer {
   private readonly failedIds = new Set<string>();
   private focusX = 0;
   private focusZ = 0;
+  private next: { x: number; z: number; radius: number } | null = null;
   private loaded = 0;
   private failed = 0;
   private triangles = 0;
@@ -533,23 +536,38 @@ export class FarLayer {
 
   private wanted(retain = false): FarCell[] {
     const budget = this.opts.budget;
-    return selectFarCells(this.cells, this.focusX, this.focusZ,
+    const near = selectFarCells(this.cells, this.focusX, this.focusZ,
       budget ? retain ? budget.retainRadius : budget.radius : Infinity, budget?.maxCells);
+    if (!budget || !this.next) return near;
+    const own = new Set(near.map(cell => cell.id));
+    return [...near, ...selectFarCells(this.cells, this.next.x, this.next.z, this.next.radius, budget.maxCells).filter(cell => !own.has(cell.id))];
   }
 
-  private readonly arrived: Array<() => void> = [];
+  /**
+   * A place that the viewer may go to at once (chosen on the map): where only a region of the skyline is held, the cells
+   * round it are loaded too, after the viewer's own, and stay until it is called off (null).
+   */
+  expect(place: { x: number; z: number; radius: number } | null): void {
+    this.next = place && Number.isFinite(place.x) && Number.isFinite(place.z) ? { ...place } : null;
+  }
+
+  /** Arrived cells being built, a step at a time. */
+  private readonly arrived: Array<Generator<void, void, void>> = [];
   private readonly buildArrived = (): void => {
     // (air-perf 4) While the game waits for the city (the menu before the city is complete: the waterfront's
     // air-perf/ready.js sets the flag), several cells are built in a frame, so the wait is short.
-    // In play one cell a frame, except where frames are slow (stretch over 1: the waterfront's ready.js
-    // measures it): there a cell a frame is a small share of the frame, and more are built within that share.
-    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void } }).__fcAirPhase;
-    const settling = airPhase?.settling === true;
-    const budget = settling ? 30 * (airPhase?.scale ?? 1) : 3 * ((airPhase?.stretch ?? 1) - 1);
+    // In play a few milliseconds of a cell's steps a frame, more where frames are slow (stretch over 1: the
+    // waterfront's ready.js measures it): there the same share of the frame builds more.
+    // And only as far as the frame has time left for them (`room`).
+    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void; room?: (kind: string, ms: number) => number } }).__fcAirPhase;
+    const settling = airPhase?.settling === true, share = (this.next ? 6 : 3) * (airPhase?.stretch ?? 1);
+    const budget = settling ? 30 * (airPhase?.scale ?? 1) : airPhase?.room?.("far cells", share) ?? share;
+    if (!(budget > 0)) { requestAnimationFrame(this.buildArrived); return; }
     const t0 = performance.now();
     do {
-      const next = this.arrived.shift();
-      if (next) next();
+      let done: boolean | undefined = true;
+      try { done = this.arrived[0]?.next().done; }
+      finally { if (done !== false) this.arrived.shift(); }
     } while (this.arrived.length > 0 && performance.now() - t0 < budget);
     if (!settling) airPhase?.spend?.(performance.now() - t0);
     if (this.arrived.length) requestAnimationFrame(this.buildArrived);
@@ -558,22 +576,24 @@ export class FarLayer {
   private pump(): void {
     if (!this.started || this.disposed) return;
     if (!this.opts.budget && this.loaded + this.failed >= this.cells.length) return;
-    const queue = this.wanted().filter(cell => !this.roots.has(cell.id) && !this.loading.has(cell.id) && !this.failedIds.has(cell.id));
+    const within = this.opts.within?.() ?? Infinity, wanted = this.wanted();
+    const queue = (within < Infinity ? selectFarCells(wanted, this.focusX, this.focusZ, within) : wanted)
+      .filter(cell => !this.roots.has(cell.id) && !this.loading.has(cell.id) && !this.failedIds.has(cell.id));
+    // (three times as many behind the menu, the loading picture or the open map, as the tile streamer does)
+    const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
+    const most = (this.opts.maxConcurrent ?? 4) * (settling || this.next ? 3 : 1);
     for (const cell of queue) {
-      if (this.loading.size >= (this.opts.maxConcurrent ?? 4)) break;
+      if (this.loading.size >= most) break;
       this.loading.add(cell.id);
       this.opts.load(this.opts.base + cell.glb).then(
         (gltf) => {
           // (air-perf 3) A cell's arrival is built one per animation frame: four cells arriving together
           // were one frame of up to 0.5 s at CPU x3 in the first seconds of a drive. Where nothing
           // schedules frames (node, tests), at once as before.
-          const build = (): void => {
-            this.loading.delete(cell.id);
-            this.add(cell, gltf);
-            this.pump();
-          };
-          if (typeof requestAnimationFrame !== "function") { build(); return; }
-          this.arrived.push(build);
+          // A cell is itself 20 to 150 ms (filter, tint, stitches), so it is built a mesh at a time too.
+          const steps = this.addSteps(cell, gltf);
+          if (typeof requestAnimationFrame !== "function") { while (!steps.next().done) { /* at once */ } return; }
+          this.arrived.push(steps);
           if (this.arrived.length === 1) requestAnimationFrame(this.buildArrived);
         },
         (err: unknown) => {
@@ -604,47 +624,57 @@ export class FarLayer {
     this.pump();
   }
 
-  private add(cell: FarCell, gltf: GLTF): void {
+  private *addSteps(cell: FarCell, gltf: GLTF): Generator<void, void, void> {
     const root = gltf.scene;
-    if (this.disposed || this.opts.budget && !this.wanted(true).some(wanted => wanted.id === cell.id)) {
+    const unwanted = (): boolean => this.disposed || !!this.opts.budget && !this.wanted(true).some(wanted => wanted.id === cell.id);
+    if (unwanted()) {
       disposeObject(root);
+      this.loading.delete(cell.id);
+      this.pump();
       return;
     }
     root.name = `far:${cell.id}`;
-    const beforeTriangles = this.triangles, beforeSeams = this.seamEdges;
+    const count = { triangles: 0, seams: 0 };
     root.updateMatrixWorld(true);
+    const meshes: THREE.Mesh[] = [];
     root.traverse((o) => {
       o.matrixAutoUpdate = false;
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
+      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
+    });
+    for (const mesh of meshes) {
       const filtered=this.opts.filterGeometry?.(mesh.geometry,mesh.matrixWorld);
       if(filtered){const previous=mesh.geometry;mesh.geometry=filtered;previous.dispose();}
       const old = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of old) m.dispose();
       mesh.material = this.material;
+      yield;
       this.opts.tint?.(mesh.geometry, mesh.matrixWorld, onFarLattice);
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       const index = mesh.geometry.getIndex();
-      this.triangles += (index ? index.count : mesh.geometry.getAttribute("position").count) / 3;
+      count.triangles += (index ? index.count : mesh.geometry.getAttribute("position").count) / 3;
       mesh.onBeforeRender = () => {
         this.drawnThisFrame++;
       };
       // The hook only counts draws: view culling (pass-cull.ts) may leave the cell out of a render.
       mesh.userData.passCullSafe = true;
-    });
-    this.addSeams(root);
-    this.roots.set(cell.id, { root, triangles: this.triangles - beforeTriangles, seams: this.seamEdges - beforeSeams });
-    this.group.add(root);
-    this.loaded++;
+      yield;
+    }
+    yield* this.addSeams(root, meshes, count);
+    this.loading.delete(cell.id);
+    if (unwanted()) disposeObject(root);
+    else {
+      this.roots.set(cell.id, { root, ...count });
+      this.triangles += count.triangles;
+      this.seamEdges += count.seams;
+      this.group.add(root);
+      this.loaded++;
+    }
+    this.pump();
   }
 
   /** The cell's stitches at the city's outer edge (outerSeams) and its apron (farApron), under its root. */
-  private addSeams(root: THREE.Object3D): void {
-    const meshes: THREE.Mesh[] = [];
-    root.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
-    });
+  private *addSeams(root: THREE.Object3D, meshes: THREE.Mesh[], count: { triangles: number; seams: number }): Generator<void, void, void> {
     const part = (name: string, data: { positions: number[]; colors: number[] }, colorSize: number): void => {
       if (data.positions.length === 0) return;
       const geo = new THREE.BufferGeometry();
@@ -657,10 +687,11 @@ export class FarLayer {
       m.receiveShadow = false;
       m.matrixAutoUpdate = false;
       root.add(m);
-      this.triangles += data.positions.length / 9;
+      count.triangles += data.positions.length / 9;
     };
     for (const mesh of meshes) {
       const terrain = farTerrain(mesh.geometry, mesh.matrixWorld);
+      yield;
       if (terrain.points.size === 0) continue;
       const ground = this.opts.ground;
       if (ground) {
@@ -668,9 +699,10 @@ export class FarLayer {
         if (seams.length > 0) {
           hideTriangles(mesh.geometry, seams.flatMap((q) => q.tris));
           part("far-stitch", stitchStrip(seams, ground, terrain.colorSize), terrain.colorSize);
-          this.seamEdges += seams.length;
+          count.seams += seams.length;
         }
       }
+      yield;
       part("far-apron", farApron(terrain, this.ends.northZ, this.ends.southZ), terrain.colorSize);
     }
   }

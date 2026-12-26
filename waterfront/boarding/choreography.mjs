@@ -24,7 +24,7 @@
 //   hips' feet centre. `lift` (m) arcs the step that arrives at the key.
 // - hands L/R: {w, at, curl}: w the weight of the reach (0 = the base pose's arm), at a grip of
 //   script.mjs GRIPS (on the door, moving with it) or 'seatEdge'; curl closes the fingers.
-import { BOARD, ALIGHT, VAULT, VAULT_OUT } from './script.mjs';
+import { BOARD, ALIGHT } from './script.mjs';
 
 const H = Math.PI / 2;
 
@@ -177,70 +177,7 @@ export function fill(keys) {
   for (let i = 1; i < out.length; i++) if (!(out[i].t > out[i - 1].t)) throw Error('keys out of order at ' + out[i].t);
   return Object.freeze(out);
 }
-// The open taxi has a 94 cm belt. Lift each shoe outside the door before it
-// crosses the belt, then let the seat absorb the landing as the torso unwinds.
-const vaultHip = (x, y, z) => ({ ref: 'body', x, y, z });
-// The last stride ends with the outer shoe behind the left. Hold that placement
-// through the dip, then pivot the outer heel around its toe to finish the push.
-const vaultPlant = stance(1.30, 1.01, BOARD.heading, .24, -.10);
-const VAULT_KEYS = [
-  BOARD_KEYS[0],
-  { t: .26, phase: 'plant-hand', hips: g(1.30, 1.02, .07), feet: vaultPlant,
-    lean: .22, twist: .12, nod: .14, look: .19, hands: { R: hand(.76, 'belt', .16) } },
-  { t: .48, phase: 'load', hips: g(1.28, 1.01, .23, .045), lean: .46, side: .13,
-    twist: .19, nod: .22, hands: { R: hand(1, 'belt', .34) } },
-  { t: .64, phase: 'push-off', hips: g(1.22, .96, .105), yaw: -1.12, toes: BOARD.heading,
-    lean: .64, side: .20, twist: .24, nod: .14,
-    feet: { L: bf(1.31, .56, .79), R: { ...vaultPlant.R, toeDown: .48 } },
-    hands: { L: hand(.32, 'counterbalance') } },
-  { t: .82, hips: vaultHip(1.13, 1.28, .90), yaw: -.78, toes: -.65, seat: .19, lean: .60,
-    feet: { L: bf(1.25, 1.18, .54), R: { ...bf(1.38, .51, .90), toeDown: .34 } },
-    hands: { R: hand(.86, 'belt', .25), L: hand(.65, 'counterbalance') } },
-  { t: .98, phase: 'clear-door', hips: vaultHip(.98, 1.43, .84), yaw: -.45, toes: -.23,
-    seat: .37, lean: .52, side: .24, twist: .16, nod: .08,
-    feet: { L: bf(.91, 1.22, .41), R: bf(1.19, 1.12, .70) },
-    hands: { R: hand(.48, 'belt', .12), L: hand(.86, 'counterbalance') } },
-  { t: 1.12, hips: vaultHip(.80, 1.47, .80), yaw: -.22, toes: -.11,
-    lean: .37, side: .18, seat: .49, twist: .10, look: .05,
-    feet: { L: bf(.68, 1.02, .35), R: bf(1.03, 1.18, .60) },
-    hands: { R: IDLE, L: hand(.82, 'counterbalance') } },
-  { t: 1.28, hips: vaultHip(.64, 1.36, .79), yaw: -.06, toes: 0, seat: .61,
-    lean: .26, side: .10, twist: .04,
-    feet: { L: bf(.46, .76, .32), R: bf(.74, 1.14, .48) },
-    hands: { L: hand(.53, 'counterbalance') } },
-  { t: 1.47, phase: 'land', hips: seat(.08, .43, .03), yaw: 0, toes: null,
-    seat: .72, lean: .24, side: .06, twist: 0,
-    feet: { L: sf(.015, .035), R: bf(.60, .68, .40) }, hands: { L: IDLE } },
-  { t: 1.70, phase: 'seat-contact', hips: seat(.025, .015, .02), seat: .85,
-    lean: .39, nod: .24, feet: { R: sf(.025, .035) } },
-  { t: 1.80, phase: 'absorb', hips: seat(.018, -.045, .008), seat: .89,
-    lean: .46, nod: .27, side: .035 },
-  { t: 2.04, phase: 'settle-seat', hips: seat(.004, .012, -.006), seat: .95,
-    lean: .16, nod: .10, side: 0, look: 0, feet: { L: sf(), R: sf() } },
-  { t: VAULT.duration, hips: seat(), seat: 1, exact: 1, lean: 0, nod: 0 },
-];
-// The outside foot lands first. The knees absorb the drop while that sole stays
-// planted, then the other foot steps out into the promenade walker's stance.
-const VAULT_OUT_KEYS = [
-  { ...ALIGHT_KEYS[0], phase: 'seated' },
-  { t:.24, phase:'brace', exact:0, hips:seat(.04,.015), lean:.32, side:.14, twist:.22, look:.5,
-    hands:{ R:hand(.85,'belt',.25), L:hand(.65,'seatEdge',.15) } },
-  { t:.48, phase:'push-off', hips:vaultHip(.57,.92,.77), yaw:.24, seat:.7, lean:.46, side:.16,
-    feet:{ L:bf(.37,.43,.34), R:bf(.57,.56,.45) }, hands:{ R:hand(1,'belt',.25), L:IDLE } },
-  { t:.68, hips:vaultHip(.72,1.36,.79), yaw:.68, seat:.44, twist:.37, lean:.55, hands:{ L:hand(.8,'counterbalance') },
-    feet:{ L:bf(.57,.89,.48), R:bf(.79,1.13,.62) } },
-  { t:.84, phase:'clear-door', hips:vaultHip(1.01,1.48,.79), yaw:1.08, seat:.32, side:.26, lean:.47,
-    feet:{ L:bf(.81,1.17,.63), R:bf(1.18,1.2,.77) }, hands:{ R:hand(.76,'belt',.12), L:hand(1,'counterbalance') } },
-  { t:1.00, hips:vaultHip(1.30,1.40,.84), yaw:1.38, lean:.16, seat:.18, twist:.12,
-    feet:{ L:bf(1.15,1.16,.80), R:bf(1.53,.88,1.00) }, hands:{ R:IDLE } },
-  { t:1.20, phase:'land', hips:g(1.63,.98,.03), yaw:ALIGHT.heading, seat:0, lean:.20, side:0, twist:0, look:.12,
-    feet:{ L:bf(1.38,.45,.82), R:gf(1.77,1.12) } },
-  { t:1.35, phase:'absorb', hips:g(1.71,1.01,.20), nod:.19, lean:.33, hands:{ L:IDLE }, feet:{ L:gf(1.56,.91) } },
-  { t:1.60, hips:g(1.82,C.z,.055), nod:.06, lean:.13, feet:{ L:gf(C.x,.94,.06) } },
-  { t:VAULT_OUT.duration, phase:'walk-away', hips:g(C.x,C.z), yaw:ALIGHT.heading, lean:0, nod:0, look:0,
-    feet:{ L:STAND, R:STAND } },
-];
-export const KEYS = Object.freeze({ board: fill(BOARD_KEYS), vault: fill(VAULT_KEYS), 'vault-out':fill(VAULT_OUT_KEYS), alight: fill(ALIGHT_KEYS) });
+export const KEYS = Object.freeze({ board: fill(BOARD_KEYS), alight: fill(ALIGHT_KEYS) });
 
 /** The segment of `keys` holding time t: {i, s} with keys[i].t <= t <= keys[i+1].t, s in [0, 1]. */
 export function segment(keys, t) {

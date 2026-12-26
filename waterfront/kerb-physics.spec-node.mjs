@@ -83,7 +83,8 @@ test('climbing a 23 cm step at 5, 15 and 30 m/s: a jolt and a bounce, a loss tha
   for (const c of r) {
     assert.ok(c.done !== null, 'all four tyres climb');
     assert.ok(c.jolt > 0.5, 'the springs take a jolt: ' + c.jolt);
-    assert.ok(c.over > 0.1, 'the body bounces over its new rest: ' + c.over);
+    // (firm springs, 2026-12-24: 8 cm is a hop, and the owner asked for less bounce)
+    assert.ok(c.over > 0.08, 'the body bounces over its new rest: ' + c.over);
   }
   assert.ok(r[0].loss > 15 && r[0].loss < 32, '5 m/s loses ' + r[0].loss.toFixed(1) + ' %');
   assert.ok(r[1].loss > 3 && r[1].loss < 10, '15 m/s loses ' + r[1].loss.toFixed(1) + ' %');
@@ -154,9 +155,9 @@ test('high-centred on a raised strip, the floor slides on it with friction and t
 });
 
 test('never stuck: held still on a kerb with the throttle open for 2 s, a small push frees it', () => {
-  // A 30 cm strip 1.4 m deep: the floor lands on it between the axles at a crawl.
+  // A 32 cm strip 1.4 m deep: the floor lands on it between the axles at a crawl.
   const hold = (v) => (car) => ({ throttle: Math.max(0, Math.min(1, 0.25 + (v - car.speed) * 2)) });
-  const log = drive(island(0.3, 1.4), { v0: 0.5, gap: 0.3, input: hold(0.5), seconds: 10 });
+  const log = drive(island(0.32, 1.4), { v0: 0.5, gap: 0.3, input: hold(0.5), seconds: 10 });
   const nudges = log.at(-1).s.kerbNudges ?? 0;
   assert.ok(nudges >= 1, 'pushed free');
   assert.ok(log.at(-1).car.z < -10 - 1.4 - 1, 'over the strip: z ' + log.at(-1).car.z.toFixed(1));

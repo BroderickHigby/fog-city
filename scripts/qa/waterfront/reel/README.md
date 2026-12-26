@@ -7,6 +7,10 @@ Cuts the Instagram reels from postcard films (`../postcard-film.mjs`) and the la
     python3 build-reel.py wide.json     <clips dir>          <out.mp4> wide     <trailer-x-v4.mp4> overlays-wide     <scratch dir>
     python3 build-reel.py vertical.json <clips-vertical dir> <out.mp4> vertical <trailer-x-v4.mp4> overlays-vertical <scratch dir>
 
+Use a fresh output folder for each postcard film and a new file name for each recorded shot.
+Both recorders refuse existing frame directories, including earlier takes. The film uses the
+current game's review camera with the scenery clock enabled. Still postcards keep their fixed time.
+
 Segments are cached by index in `<scratch>/seg-<mode>/`: use a new scratch dir when a plan or the overlays change,
 or set `"force": true` in the plan to render every segment again.
 

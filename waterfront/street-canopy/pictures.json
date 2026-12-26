@@ -1,0 +1,58 @@
+{
+ "broadleaf-round": {
+  "box": {
+   "half": 2.8863,
+   "low": -0.09,
+   "high": 6.6669
+  },
+  "crownDiameter": 5.5
+ },
+ "broadleaf-spreading": {
+  "box": {
+   "half": 3.3594,
+   "low": -0.09,
+   "high": 6.6669
+  },
+  "crownDiameter": 5.5
+ },
+ "broadleaf-upright": {
+  "box": {
+   "half": 2.2315,
+   "low": -0.09,
+   "high": 6.6669
+  },
+  "crownDiameter": 4.2
+ },
+ "broadleaf-young": {
+  "box": {
+   "half": 1.6112,
+   "low": -0.09,
+   "high": 6.6669
+  },
+  "crownDiameter": 3
+ },
+ "magnolia": {
+  "box": {
+   "half": 2.322,
+   "low": -0.09,
+   "high": 6.6669
+  },
+  "crownDiameter": 4.2
+ },
+ "conifer-cypress": {
+  "box": {
+   "half": 3.2482,
+   "low": -0.09,
+   "high": 10.6059
+  },
+  "crownDiameter": 6
+ },
+ "conifer-pine": {
+  "box": {
+   "half": 3.2126,
+   "low": -0.09,
+   "high": 10.6059
+  },
+  "crownDiameter": 5.5
+ }
+}

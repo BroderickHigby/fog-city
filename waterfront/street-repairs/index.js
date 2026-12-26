@@ -6,7 +6,7 @@ import { meshGroundHeight } from '../../src/sim/world.ts';
 import { roadGround } from '../crossings/streets.mjs';
 import { wearPaint } from '../city-surfaces/road-paint.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { northboundBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs, seeded } from './paint.mjs';
+import { northboundBikeLane, plazaBikeLane, donCheePocket, pier35Crosswalk, flushRails, pier5Hedge, jeffersonPaving, hedgeRuns, pier35StopLine, roadWear, redKerbs, seeded } from './paint.mjs';
 import { PIER5_HEDGE } from './sites.mjs';
 import { greenLaneMaterial, settsMaterial, decalMaterial, hedgeTexture, LANE_GREEN, NOISE, worldVarying } from './wear.mjs';
 
@@ -78,6 +78,8 @@ function railMesh(geometry) {
   mesh.name = 'Flush Belt Railroad rails in concrete strips, Jefferson pale concrete bands'; mesh.receiveShadow = true;
   return mesh;
 }
+/** The drawn road's height over the terrain at the bike lane (m); its posts stand on it. */
+const ROAD_TOP_M = 0.155;
 /** White flexible delineators: 1.0 m post, two reflective bands, a white base plate (Pier 5 frame). */
 function postMesh(posts, ground) {
   const geo = new T.CylinderGeometry(0.05, 0.055, 1.0, 8, 4).translate(0, 0.5 + 0.03, 0);
@@ -93,7 +95,7 @@ function postMesh(posts, ground) {
   const merged = mergeTwo(geo, base);
   const mesh = new T.InstancedMesh(merged, new T.MeshStandardMaterial({ name: 'fc:delineator', vertexColors: true, roughness: 0.5 }), posts.length);
   const m = new T.Matrix4();
-  posts.forEach(({ x, z }, i) => mesh.setMatrixAt(i, m.makeTranslation(x, ground(x, z) + 0.265, z)));
+  posts.forEach(({ x, z }, i) => mesh.setMatrixAt(i, m.makeTranslation(x, ground(x, z) + ROAD_TOP_M, z)));
   mesh.name = 'Embarcadero bike lane delineators'; mesh.castShadow = true;
   mesh.computeBoundingSphere();
   return mesh;
@@ -118,10 +120,10 @@ export function addStreetRepairs(scene, { world, roads, routeCurbs, camera }) {
   scene.add(group);
   const road = (x, z) => roadGround(world, x, z);
   const crosswalk = pier35Crosswalk(roads);
-  const bike = northboundBikeLane(routeCurbs?.segments ?? [], { skip: crosswalk.band });
+  const bike = northboundBikeLane(routeCurbs?.segments ?? [], { skip: crosswalk.band }), plaza = plazaBikeLane(roads);
   const pocket = donCheePocket(roads);
   const stop = pier35StopLine(roads);
-  const stripes = [...bike.stripes, ...pocket.stripes, ...crosswalk.stripes, ...stop], polys = [...bike.polys, ...pocket.polys];
+  const stripes = [...bike.stripes, ...plaza.stripes, ...pocket.stripes, ...crosswalk.stripes, ...stop], polys = [...bike.polys, ...plaza.polys, ...pocket.polys];
   const green = stripes.filter((q) => q.color === 'green'), white = stripes.filter((q) => q.color !== 'green');
   group.add(greenMesh(paintGeometry(green, [], road)));
   // White paint and red kerbs share one worn-paint mesh; red kerbs sit on the kerb top (routeCurbs.contact).
@@ -134,7 +136,8 @@ export function addStreetRepairs(scene, { world, roads, routeCurbs, camera }) {
   const rails = flushRails(roads), jefferson = jeffersonPaving(roads);
   const inlays = [...rails, ...jefferson.stripes];
   if (inlays.length) group.add(railMesh(paintGeometry(inlays, [], road)));
-  if (bike.posts.length) group.add(postMesh(bike.posts, road));
+  const posts = [...bike.posts, ...plaza.posts];
+  if (posts.length) group.add(postMesh(posts, road));
   if (jefferson.quads.length) group.add(settsMesh(jefferson.quads, road, 0.271));
   const wear = roadWear(roads);
   if (wear.length) group.add(decalMesh(wear, road, 0.2705));
@@ -142,7 +145,7 @@ export function addStreetRepairs(scene, { world, roads, routeCurbs, camera }) {
   if (runs.length) group.add(hedgeMesh(runs, (x, z) => meshGroundHeight(world, x, z)));
   return {
     group,
-    info: () => ({ bikeStripes: bike.stripes.length, bikeBlocks: bike.blocks, stencils: bike.polys.length, posts: bike.posts.length,
+    info: () => ({ bikeStripes: bike.stripes.length, bikeBlocks: bike.blocks, stencils: bike.polys.length, posts: posts.length,
       pocketStripes: pocket.stripes.length, crosswalkBars: crosswalk.stripes.length, stopLine: stop.length, rails: rails.length,
       hedge: hedge.length, hedgeRuns: runs.length, setts: jefferson.quads.length, wear: wear.length, redKerbs: red.length }),
   };

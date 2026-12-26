@@ -6,8 +6,10 @@
 // On a page whose quality was chosen by the GPU class (no ?quality= flag and no saved menu choice,
 // load-time/quality.js), the watch measures the frame interval once the city is playable. When the
 // median frame takes longer than 22 ms (under some 45 fps) for three windows of 3 s in a row (after the
-// first 10 s and once no held file is loading), it steps down:
-//   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5);
+// first 10 s, and up to 30 s while files are still loading), it steps down:
+//   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5). A phone or tablet goes from
+//      2 to 1.4 first (half the pixels), then to 1, and a step that did not make its frames shorter is taken back: the
+//      processor was the limit, or Low Power Mode, which holds every page to 30 frames a second;
 //   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay);
 // and the next visit starts one quality level lower (localStorage fogcity.quality.auto).
 // Step up (2026-12-03): a Medium page whose frames are healthy (median at most 18 ms and 95 of 100 frames
@@ -19,17 +21,33 @@
 // ?quality=cinema are never touched. window.__airPerf.info() for tests.
 import { pageQuality, AUTO_KEY, LEVELS } from '../load-time/quality.js';
 import { installShaderGate } from './shader-gate.js';
+import { installUniformThrift } from './uniform-thrift.js';
 import { installTextureGate } from './texture-gate.js';
+import { installLookAroundDraws } from './look-around.js';
+import { phase } from './ready.js';
+import { Vector2 } from 'three';
+import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, handheldDataPx, handheldTexturePx } from '../device-profile.mjs';
+import { saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
 import { installHiddenMatrixSkip } from './hidden-matrix.js';
+import { installSameWriteSkip } from './same-writes.mjs';
+import { sizeHandheld } from './handheld-frame.js';
 import { deliveryStats } from './deliveries.js';
+import { installFastSkinnedSphere } from '../../src/render/skinned-points.ts';
+import { BEAT_MS, createGeometryRelease } from './geometry-release.js';
 import { lookSettings } from '../look/settings.js';
 
 
 const WINDOW_MS = 3000;
 const SETTLE_MS = 10000;
 const SLOW_MEDIAN_MS = 22;
+/** How long a file on its way may put the first judgement off. A drive always has some on the way: without this
+ *  limit a computer at 13 frames a second was never helped (Mac at a quarter of its speed, 2026-12-24). */
+const LOADING_MS = 30000;
+
+/** Whether the watch may judge the frame rate now, `since` ms after the city is ready (pure, for the spec). */
+export const mayJudge = (since, loading) => since >= SETTLE_MS && (!loading || since >= LOADING_MS);
 
 /** The step the watch takes after `slowWindows` slow windows in a row (pure, for the spec). */
 export function nextStep({ step, slowWindows, pixelRatio }) {
@@ -37,6 +55,11 @@ export function nextStep({ step, slowWindows, pixelRatio }) {
   if (step === 0 && pixelRatio > 1) return 'pixel-ratio';
   return 'look';
 }
+
+/** The pixel ratio a phone or tablet goes to from this one when frames are slow (pure, for the spec). */
+export const slowerRatio = (ratio) => (ratio > HANDHELD_RATIO_SLOW * 1.15 ? HANDHELD_RATIO_SLOW : 1);
+/** Whether a smaller picture made the frames shorter: the median frame before and after, in ms (pure, for the spec). */
+export const ratioHelped = (before, after) => after < before * 0.9;
 
 const FAST_MEDIAN_MS = 18;
 const FAST_P95_MS = 25;
@@ -82,22 +105,63 @@ export function airWetPavement(level = pageQuality.level) {
   return { steps: [{ scale: 0.3, far: 500 }, { scale: 0.25, far: 280 }], samples: 2 };
 }
 
+/** A setting from the address as a number, or undefined (the default) when it is not there. */
+const numberFrom = (params, name) => { const v = params.has(name) ? Number(params.get(name)) : NaN; return v >= 0 ? v : undefined; };
+
+/** Large pictures in strips (strip-upload.mjs), in every browser. ?texStrips=0 sends them in one piece.
+ *  Do not turn them off for Safari's engine alone to save its copies: each strip there copies the picture back from the
+ *  graphics process, and those buffers are what makes the engine clear its memory often. Without them the page of a race
+ *  rose to 9 to 21 GB in 8 of 10 runs, with them it stayed under 8 GB in all 8 (Mac, 2026-12-24). */
+export function stripsAllowed(params) {
+  return params.get('texStrips') !== '0';
+}
+
 export function installAirPerf({ renderer, look }) {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(location.search);
   const watch = pageQuality.source === 'auto' && !pageQuality.cinema && !params.has('trailer') && params.get('airWatch') !== '0';
   const state = { level: pageQuality.level, source: pageQuality.source, watching: watch, step: 0, steps: [], slowWindows: 0, fastWindows: 0, raised: false, wasRaised: false, lastMedian: 0 };
-  const shaderGate = installShaderGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
-  const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
-    farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
-    halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0' }); // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
+  // (the innermost of the draw hooks: it sees only what the gates let through)
+  const thrift = installUniformThrift({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('thrift') !== '0', sort: params.get('programSort') !== '0' });
+  // (what stands around the car is prepared before the camera turns to it: its counters sit inside and outside the two gates)
+  const looksAround = !pageQuality.cinema && !pageQuality.handheld && !params.has('trailer') && params.get('lookAround') !== '0';
+  const around = installLookAroundDraws({ renderer, enabled: looksAround });
+  const shaderGate = installShaderGate({ renderer, lookAround: looksAround, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('shaderGate') !== '0' });
+  const textureGate = installTextureGate({ renderer, enabled: !pageQuality.cinema && !params.has('trailer') && params.get('texGate') !== '0', evict: params.get('texEvict') !== '0', far: params.get('texFar') !== '0', strips: stripsAllowed(params), // (on since 2026-12-04: 16 frozen views on a real GPU matched; ?texFar=0 turns it off)
+    farM: Number(params.get('texFar')) >= 50 ? Number(params.get('texFar')) : pageQuality.handheld ? HANDHELD_FAR_M : undefined, // (?texFar=1: on at the default distance; 50 or more: that many metres)
+    halve: (pageQuality.level === 'low' || (pageQuality.level === 'medium' && params.get('texHalf') === '1')) && params.get('texHalf') !== '0', // (air-perf 3: half-size large maps; 2026-12-03: Low only, Medium on ?texHalf=1)
+    capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0, // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
+    keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
+  around.install();
+  phase.leftOut = around.leftOut;
+  if (pageQuality.handheld) saveCrowdMemory({ side: HANDHELD_CROWD_PX, releaseBytes: true });
+  // (a phone or tablet at Low: the page lets a shape's numbers go once the graphics chip holds them: geometry-release.js)
+  const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext()) : null;
+  if (shapes) setInterval(() => shapes.beat(), BEAT_MS);
+  // After a lost graphics context: whether the page has to load again, because its shapes were on the chip only.
+  state.shapesLost = () => shapes?.lost() ?? false;
   const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
+  installFastSkinnedSphere();
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
+  installSameWriteSkip({ enabled: params.get('sameWrites') !== '0' }); // (texts and hidden states that did not change)
   // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
-  state.busy = () => (textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
-  // What is still arriving near the viewer (a start waits for this: ready.js), as busy() is for everything.
-  state.busyNear = () => ((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflightNear ?? 0) > 0 ? 'files' : null);
-  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, shaderGate: { ...shaderGate }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats } }) };
+  const orPrograms = (why) => (shaderGate.leftOver?.(why !== null) ? 'programs' : why);
+  state.busy = () => orPrograms(textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
+  // What is still arriving near the viewer (a start waits for this: ready.js), as busy() is for everything. Of the files, only
+  // those of the near street count (load-time/near-first.mjs): the detailed cars and the wall pictures may take minutes. Of the
+  // programs and pictures, only what somebody would miss in this view: far and small things may follow.
+  const viewLacks = () => phase.view?.camera !== undefined && phase.leftOut.lacks(phase.view.camera);
+  state.busyNear = () => orPrograms((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busyNear?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().firstLeft ?? 0) > 0 ? 'files' : viewLacks() ? 'view' : null);
+  state.programsDrawn = () => shaderGate.programsDrawn?.() ?? 0;
+  state.makesPrograms = () => shaderGate.makes?.() ?? false;
+  state.madeLeft = (all) => shaderGate.madeLeft?.(all) ?? 0;
+  state.madeStops = () => { shaderGate.madeStops?.(); };
+  state.programsLeft = () => (shaderGate.menuLeft ?? 0) + (shaderGate.soon?.left ?? 0);
+  // What the start shows stands there in its full model, where the line brings these quickly (load-time/near-first.mjs waitsFull).
+  state.busyFull = () => ((window.__loadGate?.fullLeft?.() ?? 0) > 0 ? 'full models' : (phase.leftOut?.handing ?? 0) > 0 ? 'hand-over' : null);
+  // And along the way of the first half minute (first-stretch.mjs): its files, and each thing there drawn once out of view.
+  state.busyAhead = () => ((window.__loadGate?.aheadLeft?.() ?? 0) > 0 ? 'files' : around.waitsAhead?.() ? 'things' : shaderGate.waitsSoon?.() ? 'programs' : null);
+  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), ahead: { ...around.ahead }, pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, share: globalThis.__fcAirPhase?.purse?.() ?? null, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
   // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
   // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
   const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });
@@ -140,10 +204,20 @@ export function installAirPerf({ renderer, look }) {
     state.steps.push('unraise');
     try { localStorage.removeItem(AUTO_KEY); } catch {}
   }
+  function setHandheldRatio(ratio) {
+    const size = renderer.getSize(new Vector2());
+    state.mostRatio = ratio; // (main.js keeps it on rotation)
+    sizeHandheld(renderer, size.x, size.y, ratio);
+  }
   function take(kind) {
     state.step++;
     state.steps.push(kind);
-    if (kind === 'pixel-ratio') {
+    if (kind === 'pixel-ratio' && pageQuality.handheld) {
+      const from = renderer.getPixelRatio(), to = slowerRatio(from);
+      state.trial = { from, before: state.lastMedian, windows: 0 };
+      if (to > 1) state.step--; // (the next step is the pixel ratio again)
+      setHandheldRatio(to);
+    } else if (kind === 'pixel-ratio') {
       renderer.setPixelRatio(1);
       renderer.setSize(innerWidth, innerHeight, false); // CSS keeps sizing the canvas on rotation.
     } else {
@@ -158,19 +232,27 @@ export function installAirPerf({ renderer, look }) {
   function tick(t) {
     if (state.step < 2) requestAnimationFrame(tick);
     if (!readyAt) {
-      if (document.body.classList.contains('city-ready')) readyAt = t;
+      if (document.body.classList.contains('city-shown')) readyAt = t; // (behind the loading picture the page builds: its frames say nothing)
       prev = t;
       return;
     }
-    // (judged only once the start's held files are in: their decode and upload are not the steady frame rate)
+    // (the start's held files come first: their decode and upload are not the steady frame rate)
     const loading = (window.__loadGate?.pending?.() ?? 0) > 0;
-    if (t - readyAt < SETTLE_MS || document.hidden || loading) { prev = t; start = t; intervals.length = 0; return; }
+    if (document.hidden || globalThis.__fcAirPhase?.resting?.() || !mayJudge(t - readyAt, loading)) { prev = t; start = t; intervals.length = 0; return; }
     intervals.push(t - prev); prev = t;
     if (t - start < WINDOW_MS) return;
     state.lastMedian = +median(intervals).toFixed(1);
     state.slowWindows = state.lastMedian > SLOW_MEDIAN_MS ? state.slowWindows + 1 : 0;
     state.fastWindows = fastWindow(intervals) ? state.fastWindows + 1 : 0;
     intervals.length = 0; start = t;
+    if (state.trial) {
+      state.slowWindows = 0;
+      if (++state.trial.windows < 2) return; // (the first window after a change holds the change itself)
+      const { from, before } = state.trial;
+      state.trial = null;
+      if (!ratioHelped(before, state.lastMedian)) { setHandheldRatio(from); state.step = 2; state.steps.push('pixel-ratio-back'); }
+      return;
+    }
     if (state.raised) { if (state.slowWindows >= 3) unraise(); return; }
     if (shouldRaise(state)) { raise(); return; }
     const kind = nextStep({ step: state.step, slowWindows: state.slowWindows, pixelRatio: renderer.getPixelRatio() });

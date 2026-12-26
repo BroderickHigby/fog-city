@@ -42,6 +42,8 @@ node --test waterfront/landscape/fort-mason/fort-mason.spec-node.mjs
 
 `<source-dir>` holds `great-meadow.jpg`, `great-meadow-cir.jpg`, their response manifests (`great-meadow.json`, `great-meadow-cir.json`: `sha256` and `mapResponse`) and `nps-trails.json`. The generator needs Pillow and refuses inputs that do not match the hashes. `--measure` prints the photographed width of each NPS path.
 
+- **Trims made after the build (2026-12-25).** Both pictures lose a few strips by the northwest corner, where the hill falls to the lower lawn: scraps of tree shade in `upper.webp` (x under -3285, z over -1175) and the outer 3 m of `great-meadow.webp` there (x under -3292, z from -1160 to -1092). They showed as a gray and brown band between two lawns. Only the alpha changed; do it again after a rebuild.
+
 ## Limits
 
 - The meadow's slopes are summer-dry in this NAIP mosaic. They render golden, with the green irrigated lawn in the centre.

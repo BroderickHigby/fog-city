@@ -24,7 +24,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 test('weather decides tail lamps; an unknown preset falls back to dusk', () => {
   assert.equal(weatherLamps('clear').tail, 0);
-  assert.equal(weatherLamps('dusk').tail, 1);
+  assert.equal(weatherLamps('dusk').tail, 1.35);
   assert.equal(weatherLamps('fog').tail, 1);
   assert.deepEqual(weatherLamps('nope'), weatherLamps('dusk'));
   assert.ok(weatherLamps('fog').spread > weatherLamps('dusk').spread, 'fog spreads the glow');
@@ -53,7 +53,7 @@ test('filament lights faster than it fades and settles on the target', () => {
 
 test('cab: brake, hold at a standstill, reverse and the roof light', () => {
   const moving = cabTargets({ speed: 8, brake: false, weather: 'dusk' });
-  assert.deepEqual([moving.tail, moving.brake, moving.reverse, moving.sign], [1, 0, 0, 1]);
+  assert.deepEqual([moving.tail, moving.brake, moving.reverse, moving.sign], [1.35, 0, 0, 1]);
   assert.equal(cabTargets({ speed: 8, brake: true, weather: 'dusk' }).brake, 1);
   assert.equal(cabTargets({ speed: HOLD_SPEED / 2, brake: false }).brake, 1, 'held on the foot brake');
   const back = cabTargets({ speed: -REVERSE_SPEED * 2, brake: false });

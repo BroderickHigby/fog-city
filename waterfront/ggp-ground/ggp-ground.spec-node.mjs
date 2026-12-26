@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { decodePng } from '../../scripts/qa/waterfront/postcards/png.mjs';
 import { MASK, MASK_W, MASK_H, decodeDistance, KEEP_BELOW } from './mask-codec.mjs';
-import { parkRoads, parkPaths, kerbDistance, insidePolygon, EDGE, treeClear } from './site.mjs';
+import { parkRoads, parkPaths, kerbDistance, nearestOnLine, insidePolygon, EDGE, treeClear } from './site.mjs';
 import { plantPark, infillTrees } from './tree-plan.mjs';
-import { crossSection, shoulderLift, vergeRows, shoulderRows, kerbRamp, ROAD_LIFT, LAWN_LIFT, MAX_STEP, KERB, VERGE, SHOULDER } from './walk-profile.mjs';
+import { crossSection, shoulderLift, vergeRows, shoulderRows, kerbRamp, otherRoadBelow, ROAD_LIFT, LAWN_LIFT, MAX_STEP, KERB, VERGE, SHOULDER } from './walk-profile.mjs';
 import { CURB_HEIGHT, CURB_BASE_LIFT } from '../curbs.mjs';
 import { GRASS_RIPPLE } from '../landscape/driving-surface.mjs';
 
@@ -49,6 +49,23 @@ test('the road shoulder (the kerb ramp where no strip stands): road edge to lawn
   for (const [x, y] of rows) assert.ok(y - (10 + 0.05 * x) <= ROAD_LIFT && y - (10 + 0.05 * x) >= LAWN_LIFT - 0.01);
   const vr = vergeRows({ x: 0, z: 0, nx: 0, nz: 1 }, 2.35, 10.39, () => 10);
   assert.equal(vr.length, VERGE.offsets.length);
+});
+
+test('a road shoulder goes under every other drive that covers it: the quick search finds what a search of all drives finds', () => {
+  const all = (self, x, z) => walks.drives.some((d, i) => i !== self && nearestOnLine(x, z, d.points).d < d.half + 0.25);
+  let covered = 0, looked = 0;
+  walks.drives.forEach((d, self) => {
+    for (let i = 1; i < d.points.length; i++) {
+      const [ax, az] = d.points[i - 1], [bx, bz] = d.points[i], l = Math.hypot(bx - ax, bz - az);
+      if (!(l > 0)) continue;
+      for (const side of [1, -1]) for (const s of [0, 0.5, 1]) {
+        const o = side * (d.half + 0.75), x = ax + (bx - ax) * s - ((bz - az) / l) * o, z = az + (bz - az) * s + ((bx - ax) / l) * o, under = all(self, x, z);
+        assert.equal(otherRoadBelow(walks.drives, self, x, z), under, `drive ${d.id} at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+        looked++; if (under) covered++;
+      }
+    }
+  });
+  assert.ok(looked > 4000 && covered > 300, `looked at ${looked}, covered ${covered}`);
 });
 
 test('the kerb ramp where a walk stops at a crosswalk or a junction: walk top to road, no step over 3 cm, under 1 in 8', () => {

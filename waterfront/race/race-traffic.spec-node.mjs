@@ -3,7 +3,7 @@
 // one-lane pinch are kept clear, and traffic gives way to the racing cars.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { leavesForRace, yieldToRacers, courseKeepOut, COURSE_KEEP_OUT, RACE_TRAFFIC } from './race-traffic.mjs';
+import { leavesForRace, yieldToRacers, courseKeepOut, raceKeepOut, gridKeepOut, clearKeepOut, COURSE_KEEP_OUT, RACE_TRAFFIC } from './race-traffic.mjs';
 
 const north = { start: 36, finish: 5954, north: true };
 const cars = Array.from({ length: 200 }, (_, i) => ({ id: 'traffic-' + i }));
@@ -20,6 +20,17 @@ test('the grid, the first 150 m and the north pinch are clear; far from the cour
   assert.ok(cars.every((v) => !leavesForRace(v, { s: north.finish + 200, dist: 2 }, north)));
   // (on another course there is no pinch)
   assert.ok(cars.some((v) => !leavesForRace(v, { s: 2100, dist: 3 }, { ...north, north: false })));
+});
+
+test('a course\'s keep-clear blocks are clear (the wharf course\'s Hyde St block); before and after them about half stay', () => {
+  const wharf = { start: 50, finish: 2784, north: false, keep: [[1030, 1200]] };
+  for (const s of [1030, 1127, 1200]) assert.ok(cars.every((v) => leavesForRace(v, { s, dist: 3 }, wharf)), 'clear at ' + s);
+  for (const s of [1000, 1230]) {
+    const left = cars.filter((v) => leavesForRace(v, { s, dist: 3 }, wharf)).length;
+    assert.ok(left > 70 && left < 130, `at ${s} m: left ${left}`);
+  }
+  // (a side street more than 30 m from the course keeps its cars, block or not)
+  assert.ok(cars.every((v) => !leavesForRace(v, { s: 1127, dist: RACE_TRAFFIC.near + 1 }, wharf)));
 });
 
 test('traffic gives way to the racers: the wrapped update passes them as cars to yield to', () => {
@@ -94,4 +105,14 @@ test('a course that starts or ends near its route\'s ends keeps to the route; a 
   assert.ok(zones.every((k) => k.r === K.min + K.margin));
   const bare = courseKeepOut({ start: 20, finish: 480, route: { at: (s) => ({ x: 0, z: -s }) } });
   assert.ok(-bare.at(-1).z <= 480 + K.after && bare.every((k) => k.r === K.min + K.margin));
+});
+
+test('a big field has its whole course without parked cars, as the opening race; eight cars only their grid and the stretches the course names', () => {
+  const course = { ...straight(2600, 11), clear: [[576, 624]] }, slots = Array.from({ length: 24 }, (_, i) => ({ s: 100 + 7 * Math.floor(i / 4) }));
+  assert.deepEqual(raceKeepOut(course, slots, true), courseKeepOut(course));
+  assert.deepEqual(raceKeepOut({ ...course, opening: true }, slots), courseKeepOut(course));
+  const few = raceKeepOut(course, slots.slice(0, 8));
+  assert.deepEqual(few, [...gridKeepOut(course, slots.slice(0, 8)), ...clearKeepOut(course)]);
+  // (a car in the parked row, 4.4 m off the middle, 400 m on)
+  assert.ok(covered(raceKeepOut(course, slots, true), 4.4, -500) && !covered(few, 4.4, -500) && covered(few, 4.4, -700));
 });

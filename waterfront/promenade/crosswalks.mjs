@@ -118,7 +118,8 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
     if(people.at(-1)?.site===site)sites.push(site);
   }
 
-  function step(car,vehicles,tick){
+  /** One tick. `closed`: a race has the street, so nobody steps off the curb (a person already on it walks on). */
+  function step(car,vehicles,tick,closed=false){
     crossing.length=0;
     for(const w of people){
       const from=w.path[w.direction],to=w.path[1-w.direction];
@@ -130,7 +131,7 @@ export function createCrosswalks({world,route,curbs,markings,intersections,roads
         case 'wait':{
           w.waitTicks++;w.timer-=DT;
           w.heading=Math.atan2(to.lip.x-w.x,w.z-to.lip.z)+.24*Math.sin(tick*DT*1.5+w.id);
-          if(w.timer>0||(tick+w.id)%9!==0)break;
+          if(closed||w.timer>0||(tick+w.id)%9!==0)break;
           const distance=Math.hypot(to.lip.x-w.x,to.lip.z-w.z);
           if(!hasWalkTime(intersections.controls,w.site,tick,distance/w.pace+2))break;
           if(willReachWalker(w,to.lip,car,w.pace)||vehicles.some(v=>v.active&&willReachWalker(w,to.lip,v,w.pace)))break;
@@ -184,8 +185,9 @@ export function pedestrianSpeedLimit(car,people,requested,halfLength=2.36){
     const dx=w.x-car.x,dz=w.z-car.z,along=dx*fx+dz*fz;
     if(along< -halfLength||along>Math.max(64,car.speed*3.4+11))continue;
     const lateral=dx*(-fz)+dz*fx;
-    const pace=Math.max(w.v??0,w.pace??w.pref??1.3);
-    const vx=Math.sin(w.heading)*pace,vz=-Math.cos(w.heading)*pace;
+    // (a body of nearbyObjects is only a place, with no way it walks: it stands. Without this it stopped a car from any side.)
+    const heading=w.heading??0,pace=w.heading===undefined?0:Math.max(w.v??0,w.pace??w.pref??1.3);
+    const vx=Math.sin(heading)*pace,vz=-Math.cos(heading)*pace;
     const sideSpeed=vx*(-fz)+vz*fx;
     const ahead=lateral+sideSpeed*Math.min(3,Math.max(.7,along/Math.max(2,car.speed)));
     if(Math.min(lateral,ahead)>1.65||Math.max(lateral,ahead)<-1.65)continue;

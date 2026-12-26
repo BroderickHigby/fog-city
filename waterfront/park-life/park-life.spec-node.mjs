@@ -397,3 +397,19 @@ test('Alamo Square: picnics and groups sit on the turf, not on the paved paths',
     assert.notEqual(classAt(survey, classes, x, z), 2, `${g.activity} member ${i} on a path at t=${t.toFixed(1)}`);
   }), 30, 1.1);
 });
+
+test('the drive from the Ferry Building to Fort Point has groups at its stops, on open ground, and none on phones', async () => {
+  const { roadHalfWidth, sidewalkWidth } = await import('../../src/render/roads.ts');
+  const { edges } = JSON.parse(readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url), 'utf8'));
+  const route = groups.filter((g) => PLAN[g.id].route);
+  for (const venue of ['plaza', 'marina-east', 'east-beach', 'roadside', 'airfield', 'fort']) assert.ok(route.filter((g) => g.venue === venue).length >= 2, venue);
+  for (const g of route) for (const e of edges) {
+    if (e.tunnel) continue;
+    const clear = polylineDistanceTo(g.x, g.z, e.points) - roadHalfWidth(e) - (sidewalkWidth(e) || 0);
+    assert.ok(clear > 0, `${g.venue} ${g.activity} stands on ${e.name}`);
+    if (g.fixed) assert.ok(clear > g.radius + 2, `${g.venue} ${g.activity} reaches ${e.name}`);
+  }
+  const phone = placeGroups(PLAN, { low: true });
+  assert.equal(phone.length, PLAN.filter((p) => !p.route).length);
+  assert.deepEqual(phone, groups.filter((g) => !PLAN[g.id].route), 'the other groups stay as they are');
+});

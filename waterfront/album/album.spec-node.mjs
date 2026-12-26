@@ -104,10 +104,10 @@ test('progress counts found postcards and full pages', () => {
 test('hints say when, how and where', () => {
   assert.match(hint(view('coit-night')), /night/);
   assert.match(hint(view('downtown-air-800')), /air/);
-  assert.match(hint(view('ferry-front'), [view('ferry-front').eye[0] + 2000, 0, view('ferry-front').eye[2]]), /2\.0 km west/);
+  assert.match(hint(view('ferry-front'), [view('ferry-front').eye[0] + 2000, 0, view('ferry-front').eye[2]]), /1\.2 mi west/);
   assert.equal(compass([0, 0, 0], [0, 0, -10]), 'north');
   assert.equal(compass([0, 0, 0], [10, 0, 10]), 'south-east');
-  assert.equal(distanceWords(432), '430 m');
+  assert.equal(distanceWords(432), '0.3 mi');
 });
 
 function fakeStorage() {

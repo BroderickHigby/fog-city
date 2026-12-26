@@ -38,12 +38,26 @@ export function shoulderRows(p, ground, below) {
     return [x, o > 0 && below(x, z) ? g + LAWN_LIFT - 0.06 : g + shoulderLift(o), z];
   });
 }
+/** The box round a drive's asphalt: [x0, z0, x1, z1] (worked out once a drive). */
+const boxes = new WeakMap();
+function asphaltBox(d) {
+  let box = boxes.get(d);
+  if (!box) {
+    const r = d.half + 0.25;
+    box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, z] of d.points) { box[0] = Math.min(box[0], x - r); box[1] = Math.min(box[1], z - r); box[2] = Math.max(box[2], x + r); box[3] = Math.max(box[3], z + r); }
+    boxes.set(d, box);
+  }
+  return box;
+}
 /** True where (x, z) lies on the asphalt of a drive other than `self` (index into drives). */
 export function otherRoadBelow(drives, self, x, z) {
   for (let i = 0; i < drives.length; i++) {
     if (i === self) continue;
-    const d = drives[i], n = nearestOnLine(x, z, d.points);
-    if (n.d < d.half + 0.25) return true;
+    // (a line is searched only where its asphalt can be: every point of the park's edges asks this of all 127 drives)
+    const d = drives[i], box = asphaltBox(d);
+    if (x < box[0] || z < box[1] || x > box[2] || z > box[3]) continue;
+    if (nearestOnLine(x, z, d.points).d < d.half + 0.25) return true;
   }
   return false;
 }

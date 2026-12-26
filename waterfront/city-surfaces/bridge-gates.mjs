@@ -15,6 +15,16 @@ function clearOfStreet(points, streets) {
     });
   }));
 }
+const SURFACE=new Set(['arterial','collector','residential','alley']);
+// Does the box of one of the line's segments touch the square of `reach` metres around (x0, z0)?
+// (asked for every street of the city at each of the 15 gates, before the first picture)
+function passesNear(points,x0,z0,reach){
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    if(Math.min(b[0],a[0])<x0+reach && Math.max(b[0],a[0])>x0-reach && Math.min(b[1],a[1])<z0+reach && Math.max(b[1],a[1])>z0-reach)return true;
+  }
+  return false;
+}
 export function bridgeGates(roads,height) {
   const gates=[];
   function add(bridge,id,reverse,start) {
@@ -23,11 +33,7 @@ export function bridgeGates(roads,height) {
     const line=reverse?e.points.slice().reverse():e.points;
     const path=makePath(line.map(p=>p[0]),line.map(p=>p[1]));
     const [x0,z0]=line[0];
-    const nearby=roads.edges.filter(street=>['arterial','collector','residential','alley'].includes(street.kind) &&
-      street.points.slice(1).some(([x,z],i)=>{
-        const [ax,az]=street.points[i];
-        return Math.min(x,ax)<x0+120 && Math.max(x,ax)>x0-120 && Math.min(z,az)<z0+120 && Math.max(z,az)>z0-120;
-      }));
+    const nearby=roads.edges.filter(street=>SURFACE.has(street.kind) && passesNear(street.points,x0,z0,120));
     for(let s=start;s<Math.min(path.len-3,start+80);s+=2){
       const p=pathPoint(path,s), before=pathPoint(path,s-1),after=pathPoint(path,s+1);
       const dx=after.x-before.x,dz=after.z-before.z,len=Math.hypot(dx,dz);

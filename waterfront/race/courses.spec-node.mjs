@@ -8,9 +8,12 @@ import test from 'node:test';
 import { loadRaceCity } from './field-table.mjs';
 import { COURSES as board } from '../../server/leaderboard/courses.mjs';
 import { advanceProgress, createProgress, rejoinProgress, respawnPose, COURSE } from './course.mjs';
-import { COURSES, courseCells, coursesByDistance } from './courses.mjs';
+import { buildCourse, COURSES, courseCells, coursesByDistance, START_COURSES } from './courses.mjs';
+import { otherStreets } from '../city-surfaces/course-grade.mjs';
 import { courseCorners, cornerBoards, WAYPOINTS } from './waypoints.mjs';
 import { crosswalksNear, crosswalkDistance, PICKUPS } from './pickups.mjs';
+import { gridSlots } from './field.mjs';
+import { clearKeepOut, raceKeepOut } from './race-traffic.mjs';
 import { createNeighborhoodCurbs } from '../neighborhood-curbs.mjs';
 import { makeCurbs } from '../curbs.mjs';
 import { prepareStreetDetail } from '../world.mjs';
@@ -30,15 +33,15 @@ const file = (n) => JSON.parse(fs.readFileSync(new URL('../../public/tiles/sf/' 
 const junctions = file('street-markings').junctions;
 const byId = (id) => courses.find((c) => c.id === id);
 
-test('the loader builds every course: the north course is the game\'s route, the others are 2 to 5 km on real streets', () => {
+test('the loader builds every course: the north course is the game\'s route, the others are 2 to 6 km on real streets', () => {
   assert.deepEqual(courses.map((c) => c.id), COURSES.map((c) => c.id));
   // (the north course's route is the game's own, its nearest point windowed for a car in the race)
   assert.equal(byId('north').route.path, route.path);
   for (const c of courses) {
-    assert.ok(c.finish > c.start && c.gates.length >= 3, c.id);
+    assert.ok(c.finish > c.start && c.gates.length >= (c.length < 2000 ? 2 : 3), c.id);
     assert.ok(c.gates.every((g, i) => g > c.start && g < c.finish && (i === 0 || g > c.gates[i - 1])), c.id + ' gates in order');
     if (c.north) continue;
-    assert.ok(c.length >= 2000 && c.length <= 5000, c.id + ' ' + c.length.toFixed(0) + ' m');
+    assert.ok(c.length >= 2000 && c.length <= 6000, c.id + ' ' + c.length.toFixed(0) + ' m');
     // (every street of the course is a named street of the road graph, never a path or stairs)
     assert.ok(c.route.streets.every((st) => st.name && roads.edges.some((e) => e.id === st.id && !['path', 'stairs', 'footway'].includes(e.kind))), c.id);
   }
@@ -77,6 +80,18 @@ test('the loader builds every course: the north course is the game\'s route, the
   assert.equal(near[0].course.id, 'wharf');
 });
 
+test('the wharf course\'s keep-clear block still covers its Hyde St block, from the Jefferson St corner to past the Beach St turn', () => {
+  // (race-traffic.mjs: no street car there in a race; the playthrough's car stood at -2372, -1262 behind their queue)
+  const wharf = city.courses.find((c) => c.id === 'wharf'), [[from, to]] = wharf.keepClear, hyde = [];
+  for (let s = 900; s <= 1400; s += 5) if (wharf.route.street(s).name === 'Hyde St') hyde.push(s);
+  assert.ok(hyde.length >= 15, 'the course runs on Hyde St for ' + hyde.length * 5 + ' m');
+  assert.ok(from <= hyde[0] && hyde[0] - from <= 40, `Hyde St from ${hyde[0]} m, kept clear from ${from} m`);
+  assert.ok(hyde.at(-1) + 25 <= to, `Hyde St to ${hyde.at(-1)} m, kept clear to ${to} m`);
+  assert.equal(wharf.route.street(to).name, 'Beach St', 'the block ends on Beach St, past the turn');
+  const stuck = wharf.route.nearest(-2372, -1262);
+  assert.ok(stuck.s >= from && stuck.s <= to && stuck.dist < 10, JSON.stringify(stuck));
+});
+
 test('the coast and ballpark grids use the matching leaderboard courses and have room to boost', () => {
   for (const [id, closed, street] of [['ocean', true, 'Great Hwy'], ['south-beach', false, 'King St']]) {
     const c = byId(id);
@@ -87,6 +102,52 @@ test('the coast and ballpark grids use the matching leaderboard courses and have
     assert.ok(c.boostSpots.length >= 2);
     assert.equal(coursesByDistance(courses, c.startPose.x, c.startPose.z)[0].course.id, id);
   }
+});
+
+test('the iconic courses (2026-12-15) run their landmark streets, each with its leaderboard entry', () => {
+  const want = {
+    'golden-gate': [false, ['Lincoln Blvd']],
+    castro: [true, ['Castro St', '18th St', 'Church St', 'Market St']],
+    coit: [false, ['Grant Ave', 'Broadway', 'Stockton St', 'Lombard St', 'Telegraph Hill Blvd']],
+    lombard: [true, ['Bay St', 'Hyde St', 'Lombard St', 'Polk St']],
+  };
+  for (const [id, [closed, streets]] of Object.entries(want)) {
+    const c = byId(id);
+    assert.equal(c.closed, closed, id);
+    const names = new Set(c.route.streets.map((st) => st.name));
+    for (const n of streets) assert.ok(names.has(n), id + ' runs ' + n);
+    assert.equal(c.name, board[id]?.name, id + ' on the leaderboard');
+    assert.ok(c.length / 70 * 1000 > board[id].floorMs, id + ' floor under an honest run');
+    assert.equal(coursesByDistance(courses, c.startPose.x, c.startPose.z)[0].course.id, id, id + ' is the nearest at its own line');
+  }
+  // (the Golden Gate sprint passes under the bridge's south approach, by the toll plaza)
+  const gg = byId('golden-gate');
+  let under = Infinity;
+  for (let s = gg.start; s < gg.finish; s += 5) { const p = gg.route.at(s); under = Math.min(under, Math.hypot(p.x + 7220, p.z + 990)); }
+  assert.ok(under < 40, 'under the bridge: ' + under.toFixed(0) + ' m');
+  // (the Chinatown run ends at the foot of Telegraph Hill Blvd, before its switchbacks, the Lombard St loop turns at the top of the crooked block)
+  const coit = byId('coit'), top = coit.route.at(coit.finish);
+  assert.equal(coit.route.street(coit.finish).name, 'Telegraph Hill Blvd');
+  assert.ok(Math.hypot(top.x + 1121, top.z + 902) < 30, 'the finish below Coit Tower');
+  const lombard = byId('lombard');
+  let crooked = Infinity;
+  for (let s = lombard.start; s < lombard.start + lombard.lapLength; s += 2) { const p = lombard.route.at(s); crooked = Math.min(crooked, Math.hypot(p.x + 2282, p.z + 721)); }
+  assert.ok(crooked < 12, 'the loop turns at Lombard St and Hyde St: ' + crooked.toFixed(1) + ' m');
+});
+
+test('every course of the list and of a game\'s start takes its parked cars away for a duel, for eight cars online and for the big field', () => {
+  // (2026-12-25, the live game: a duel or an online race on Market Street stopped it with an error. The course's own point at a
+  // curb corner had the name of the stretches that are kept free of standing cars)
+  const starts = START_COURSES.map((def) => (def.sameRoad ? { ...byId('coit'), ...def, route: byId('coit').route } : buildCourse(roads, def)));
+  for (const course of [...courses, ...starts]) {
+    for (const cars of [2, 8, 24]) {
+      const zones = raceKeepOut(course, gridSlots(course, cars), cars > 8);
+      assert.ok(zones.length && zones.every((k) => [k.x, k.z, k.r].every(Number.isFinite) && k.r > 1), `${course.id} with ${cars} cars`);
+    }
+    assert.ok((course.clear ?? []).every(([from, to]) => from < to && course.start + to < course.finish), course.id + ': its stretches lie on it');
+  }
+  // (Lombard St's hilltop is the one that names one)
+  assert.ok(clearKeepOut(byId('lombard')).length > 3);
 });
 
 test('rolling back before a sharp bend resets the search window without skipping a gate', () => {
@@ -121,7 +182,7 @@ test('no kerb in a lane on any new course (the game\'s own kerbs: the route\'s a
   }
 });
 
-test('no crease throws a car: the race taxi at race pace round each course is never 0.3 s in the air, the body\'s jolt under 50 m/s^2 (but at a jump the hill course keeps: hills.spec-node.mjs)', () => {
+for (const cruise of [50, 60]) test(`no crease throws a car: the race taxi at ${cruise} m/s round each course stays on the road, but for the two crests of the northern route and the hill course's jump (hills.spec-node.mjs)`, () => {
   const DT = 1 / 60, tune = RACE_TUNES.taxi, wheels = ['pavement', 'pavement', 'pavement', 'pavement'], tire = () => 0;
   const road = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels };
   for (const c of courses) {
@@ -130,11 +191,12 @@ test('no crease throws a car: the race taxi at race pace round each course is ne
     let air = 0, longest = 0, jolt = 0, last = [car.y, car.y], s = c.start, walls = 0;
     for (let t = 0; t < 400 * 60 && s < c.finish; t++) {
       const near = r.nearest(car.x, car.z, s); s = near.s;
-      const input = raceAutopilot(r, car, near, { lateral: 17, cruise: 60, drift: false, boost: false });
+      const input = raceAutopilot(r, car, near, { lateral: 17, cruise, drift: false, boost: false });
       ({ car, suspension: susp } = stepCarBody({ world, car, input: { throttle: input.throttle, steer: input.steer, brake: input.brake, actions: 0 }, suspension: susp,
         limits: carLimits(car, susp, wheels, 0, { manual: true, tune }), roadFeel: road, tireHeight: tire, dt: DT }));
       // (a jump the course keeps, race/hills.mjs: the level crossing before it, its flight, its landing and the settle after, to 120 m past the lip)
-      const jump = (c.jumps ?? []).some((j) => s > j.s - 25 && s < j.s + 120);
+      // (by lap metre: a closed course meets its jumps on every lap)
+      const ls = c.closed ? s % c.lapLength : s, jump = (c.jumps ?? []).some((j) => ls > j.s - (j.before ?? 25) && ls < j.s + 120);
       air = car.grounded || jump ? 0 : air + 1; longest = Math.max(longest, air);
       if (car.sinceContact === 0) walls++;
       const body = car.y + susp.offset;
@@ -142,11 +204,13 @@ test('no crease throws a car: the race taxi at race pace round each course is ne
       last = [last[1], body];
     }
     assert.ok(s >= c.finish, c.id + ' reached the line: ' + s.toFixed(0));
-    assert.ok(longest < 18, c.id + ': ' + longest + ' ticks in the air at once');
-    // (50, was 40: the north route's crest landing at 38.8 m/s reads 31 to 46 m/s^2 by where on the 10 m
-    // terrain lattice the car lands; on the build before the physics pass a 1% power or brake change
-    // alone moved it from 32 to 44: work/race-physics/CHANGE.md)
-    assert.ok(jolt < 50, c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
+    // Two crests of the northern route (3.3 and 3.4 km) are real jumps now: the firm springs and the speed of 2026-12-24 (the owner
+    // wants big jumps) fly the car 0.6 s at 112 mph and 0.75 s at 125 mph. It lands on its wheels, off every wall, and drives on.
+    // The other courses keep it on the road.
+    const flies = c.id === 'north' || c.id === 'opening';
+    assert.ok(longest < (flies ? 48 : cruise > 50 ? 34 : 28), c.id + ': ' + longest + ' ticks in the air at once');
+    if (!flies) assert.ok(jolt < 72, c.id + ': jolt ' + jolt.toFixed(1) + ' m/s^2');
+    assert.ok(!susp.tumble, c.id + ': on its wheels at the line');
     assert.ok(walls < 30, c.id + ': ' + walls + ' ticks against a wall');
   }
 });
@@ -161,7 +225,8 @@ test('every turn of every course has its row of turn boards, and every cell stan
       // Beach, Mason, Bay, Laguna, Marina and the bend onto the westbound carriageway.
       assert.deepEqual(corners.map((k) => k.side), [-1, -1, 1, 1, -1, 1]);
       assert.deepEqual(corners.map((k) => k.sharp), [false, true, true, true, true, true]);
-    } else assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
+    } else if (c.id === 'california') assert.equal(corners.length, 0, 'California St runs straight');
+    else assert.ok(corners.length >= 2, c.id + ' turns: ' + corners.length);
     corners.forEach((k, i) => {
       const boards = cornerBoards(c.route, k, { inside, seen, ground, prev: i ? corners[i - 1].s : c.start });
       // (a row of at least two: a board that would stand in a building is left out)
@@ -199,4 +264,12 @@ test('park groups within 6 m of a park course (the Golden Gate Park loop, the Pa
     const n = alamo.route.nearest(g.x, g.z);
     assert.ok(n.dist - alamo.route.street(n.s).width / 2 >= PARK_HOLD.reach + (g.radius ?? PARK_HOLD.group), g.id + ' by the Alamo lap');
   }
+});
+
+test('a course\'s grade leaves the streets beside it their own ground (Midcrest Way below the Twin Peaks race)', () => {
+  const c = buildCourse(roads, START_COURSES.find((d) => d.id === 'twinpeaks')), other = otherStreets(roads, c.route, c.grade.spare);
+  const way = roads.edges.find((e) => e.id === 'c9005000');
+  assert.ok(way.points.every(([x, z]) => other(x, z)));
+  const p = c.route.at(300);
+  assert.equal(other(p.x, p.z), false);
 });

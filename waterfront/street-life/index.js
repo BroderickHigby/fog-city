@@ -7,12 +7,13 @@
 //   life.update(camera); life.nearby(point); life.keepOut(zones); life.info(); life.dispose();
 //   life.clearway(zone); life.standingCars(box);   // a booked fare's kerb: no car is planned into it out of sight; the cars that stand (fare-kerb.mjs)
 //   life.plannedOver(box);                         // the kerb under a box is planned
+//   life.ready(group);                             // a tile is streamed in (a tile with no buildings has a free kerb)
 //   life.kerbCarsNear(point, r); life.take(key);   // a kerb car the player drives off (kerb-cars.mjs)
 //   life.step(contacts, world, dt, people); // each sim tick, after the cab: struck kerb cars move (kerb-cars.mjs)
 //
 // Drawing: two BatchedMeshes hold every piece (kit.mjs) as one multi-draw each: the near set (bays,
-// cornices, doors, stairs, garages, awnings, tile roofs and near cars; it casts shadows) and the
-// far set (simple bays, cornices and cars, no shadows). Each refresh (the camera moved 10 m, or a
+// cornices, doors, stairs, garages, awnings and tile roofs; it casts shadows) and the far set (simple
+// bays and cornices, no shadows). Parked cars are a third: their families' distance bodies. Each refresh (the camera moved 10 m, or a
 // tile was planned) picks the pieces within their distance, the far form beyond the near radius.
 // The batched meshes cull per piece against the view and the sun's light box.
 // Parked cars are bodies the player can shove (nearby, step: kerb-cars.mjs); a struck car is drawn where it
@@ -25,11 +26,20 @@ import { cleanRing } from '../city-air/roof-detail.mjs';
 import { EXCLUDED_IDS } from './excluded-ids.mjs';
 import { NORTH_BEACH_BOX, AIR_TREE_CLASSES } from '../city-air/trees.mjs';
 import { foliagePlacements } from '../../src/render/street-trees.ts';
+import { createTreeSeats } from '../street-fixes/tree-seats.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
+import { SHOP_DAY_LEVEL, SHOP_INTERIOR_GLSL } from '../../src/render/shop-interior.ts';
 import { createRealCars, REAL_CAR_RANGE_M, REAL_CAR_MAX, realCarZone } from './real-cars.js';
-import { createKerbCars, kerbCar, playerInBay, withoutTaken, KERB_REACH_M } from './kerb-cars.mjs';
+import { clearOfOthers, createKerbCars, kerbCar, playerInBay, withoutTaken, KERB_REACH_M, REAL_CAR_MODELS } from './kerb-cars.mjs';
+import { bodyLength, bodySize, createDistanceCars, distanceBodies, distanceCarsOn, releaseDistanceBodies } from '../car-finish/distance-cars.js';
+import { carPixels } from '../fleet-tiers.mjs';
+import { pageQuality } from '../load-time/quality.js';
+import { parkingShade } from '../parked-detail.mjs';
+import { skyShadeOn } from '../car-finish/sky-shade.mjs';
 import { inClearway, clearwayBox, CLEARWAY_VIEW_M } from '../fare-kerb.mjs';
-import { overlapsVehicleHeight } from '../street-vehicles.mjs';
+import { whenDrawn } from '../air-perf/hand-over.js';
+import { phase } from '../air-perf/ready.js';
+import { overlapsVehicleHeight, rockLift } from '../street-vehicles.mjs';
 import { keepOutLookup } from './keep-out.mjs';
 import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard real-car zone
 
@@ -37,9 +47,15 @@ import '../marina-boulevard/car-zone.mjs';   // registers the Marina Boulevard r
 // (carNear 80 -> 170, first-race polish 2026-12-03: past 80 m a kerb car was the 20-triangle far form, a plain dark
 // box in the open lots along The Embarcadero; the 150-triangle car with wheels, glass and lamps now holds to 170 m)
 export const RANGES = Object.freeze({ facadeNear: 150, smallNear: 110, facadeFar: 420, carNear: 170, carFar: 380, realNear: REAL_CAR_RANGE_M });
+const KEEP_M = 15;
 const SMALL = new Set(['door', 'stairs', 'garage', 'awning', 'shopfront']);
 const TREE_RADIUS = 900, TREE_STEP = 150;
-const REFRESH_M = 10;
+// The camera moves so far (m), or turns so far (the cosine), before the pieces are chosen again. Behind the loading poster
+// they are chosen from the very place where the game opens: else some come a moment after the poster went.
+const REFRESH_M = 10, REFRESH = { m: REFRESH_M, cos: .985 }, REFRESH_SETTLING = { m: .5, cos: .9999 };
+// (the shade a car throws on the road fades out with the traffic's: traffic-view.js)
+const SHADE_M = 65, SHADE_MAX = 80;
+const HALF_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 function geometryOf(g) {
   const geo = new THREE.BufferGeometry();
@@ -48,17 +64,74 @@ function geometryOf(g) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
   geo.setAttribute('fcPaint', new THREE.Float32BufferAttribute(g.paint, 1));
   geo.setAttribute('fcGlow', new THREE.Float32BufferAttribute(g.glow, 1));
+  geo.setAttribute('fcPane', new THREE.Float32BufferAttribute(g.pane, 4));
   geo.setIndex(g.idx);
   return geo;
 }
 
-/** Paint where fcPaint is 1 (body, door, cloth); lit glass at night for some rooms. */
+// Glass with a room behind it (bay windows and shopfronts; kit.mjs `pane`). Until 2026-12-23 every one of
+// these panes was a flat near-black panel. The view shifts what is behind the glass, a shade or curtains
+// hang in about half the flats, and the sky veil is the one the footprint buildings' windows have.
+const PANE_PARS = /* glsl */ `
+varying float vSlGlow;
+varying vec4 vSlPane;
+flat varying float vSlSeed;
+uniform float fcNight;
+vec3 slReflect = vec3( 0.0 );
+vec3 slLamp = vec3( 1.0, 0.72, 0.42 );
+float slGlass = 0.0;
+float fcHash( vec2 p ) {
+  p = fract( p * vec2( 123.34, 456.21 ) );
+  p += dot( p, p + 45.32 );
+  return fract( p.x * p.y );
+}
+${SHOP_INTERIOR_GLSL}`;
+const PANE_FRAGMENT = /* glsl */ `
+  if ( vSlPane.z > 0.01 ) {
+    vec2 slP = vSlPane.xy, slSize = vec2( vSlPane.z, abs( vSlPane.w ) );
+    vec3 slDx = dFdx( - vViewPosition ), slDy = dFdy( - vViewPosition );
+    vec2 slUx = dFdx( slP ), slUy = dFdy( slP );
+    float slDet = slUx.x * slUy.y - slUx.y * slUy.x;
+    vec3 slAlong = abs( slDet ) > 1e-9 ? normalize( ( slDx * slUy.y - slDy * slUx.y ) / slDet ) : vec3( 1.0, 0.0, 0.0 );
+    vec3 slUp = mat3( viewMatrix ) * vec3( 0.0, 1.0, 0.0 ), slEye = normalize( vViewPosition );
+    vec3 slOut = normalize( cross( slDx, slDy ) );
+    float slFacing = abs( dot( slEye, slOut ) );
+    vec2 slShift = clamp( vec2( dot( slEye, slAlong ), dot( slEye, slUp ) ) / max( slFacing, 0.28 ), vec2( -1.5 ), vec2( 1.5 ) );
+    float slPx = max( length( slUx ), length( slUy ) );
+    vec3 slRoom;
+    if ( vSlPane.w < 0.0 ) {
+      slRoom = fcShopRoom( slP, slSize, slShift, vSlSeed, slPx, 0.7 );
+      slLamp = slRoom * vec3( 2.3, 2.0, 1.6 );
+      slRoom *= ${SHOP_DAY_LEVEL.toFixed(2)};
+    } else {
+      vec2 slQ = ( slP - slShift * 0.7 ) / slSize;
+      float slWarm = fract( vSlSeed * 7.1 );
+      slRoom = mix( vec3( 0.040, 0.044, 0.048 ), vec3( 0.105, 0.088, 0.066 ), slWarm ) * mix( 0.45, 1.25, smoothstep( 0.0, 1.0, slQ.y ) );
+      slRoom *= 1.0 - 0.45 * step( 0.55, fract( slQ.x * 1.3 + vSlSeed * 5.0 ) ) * step( slQ.y, 0.55 );
+      vec2 slN = ( slP - slShift * 0.09 ) / slSize;
+      float slKind = fract( vSlSeed * 23.0 );
+      vec3 slCloth = mix( vec3( 0.34, 0.32, 0.28 ), vec3( 0.42, 0.42, 0.40 ), slWarm );
+      if ( slKind < 0.34 ) slRoom = mix( slRoom, slCloth * 0.62, smoothstep( 0.0, 0.02, slN.y - ( 0.28 + slKind * 1.7 ) ) );
+      else if ( slKind < 0.68 ) slRoom = mix( slRoom, slCloth * ( 0.55 + 0.14 * cos( slN.x * 60.0 ) * ( 1.0 - smoothstep( 0.01, 0.04, slPx ) ) ), smoothstep( 0.0, 0.03, abs( slN.x - 0.5 ) - ( 0.12 + 0.2 * slN.y * slWarm + 0.1 * slKind ) ) );
+      slLamp *= 0.55 + 6.0 * slRoom;
+    }
+    vec3 slR = reflect( - slEye, slOut );
+    float slSkyward = dot( slR, slUp );
+    float slOblique = 1.0 - slFacing;
+    float slVeil = ( 0.075 + 0.30 * slOblique * slOblique * slOblique ) * ( 1.0 - fcNight );
+    slReflect = mix( vec3( 0.34, 0.36, 0.38 ), vec3( 0.42, 0.58, 0.80 ), smoothstep( -0.05, 0.4, slSkyward ) ) * slVeil;
+    diffuseColor.rgb = slRoom * ( 1.0 - min( 0.8, slVeil * 2.2 ) );
+    slGlass = 1.0;
+  }
+`;
+
+/** Paint where fcPaint is 1 (body, door, cloth); rooms behind the glass, lit at night for some. */
 export function streetLifeMaterial() {
   const m = new THREE.MeshStandardMaterial({ name: 'fc:street-life', vertexColors: true, roughness: 0.78, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.fcNight = fcUniforms.fcNight;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float fcPaint;\nattribute float fcGlow;\nvarying float vSlGlow;')
+      .replace('#include <common>', '#include <common>\nattribute float fcPaint;\nattribute float fcGlow;\nattribute vec4 fcPane;\nvarying float vSlGlow;\nvarying vec4 vSlPane;\nflat varying float vSlSeed;')
       .replace('#include <color_vertex>', `vColor = vec4( 1.0 );
 #ifdef USE_COLOR
   vColor.rgb *= color;
@@ -72,12 +145,20 @@ export function streetLifeMaterial() {
 #else
   vec3 slOrigin = vec3( 0.0 );
 #endif
-  vSlGlow = fcGlow * step( 0.45, fract( sin( dot( floor( position.xy * 0.33 ) + slOrigin.xz * 0.173 + slOrigin.y, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) );`);
+  // (one seed a window: its lower left corner, so the four corners of a pane agree)
+  vec2 slCell = floor( ( position.xy - fcPane.xy ) * 1.7 + 0.5 );
+  vSlSeed = fract( sin( dot( slCell + floor( slOrigin.xz * 4.0 ) * 0.173, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+  vSlPane = fcPane;
+  float slShop = step( fcPane.w, -0.01 );
+  // (one lamp a floor: the three sides of a bay are one room)
+  vSlGlow = fcGlow * max( slShop, step( 0.58, fract( sin( dot( vec2( floor( ( position.y - fcPane.y ) * 0.33 + 0.1 ) * 1.31 ) + floor( slOrigin.xz * 4.0 ) * 0.173, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) ) );`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSlGlow;\nuniform float fcNight;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vSlGlow * fcNight * vec3( 1.0, 0.72, 0.42 ) * 0.85;');
+      .replace('#include <common>', '#include <common>\n' + PANE_PARS)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + PANE_FRAGMENT)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.12, slGlass );')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += slReflect + vSlGlow * fcNight * slLamp * 0.85;');
   };
-  m.customProgramCacheKey = () => 'fc:street-life:v1';
+  m.customProgramCacheKey = () => 'fc:street-life:v3';
   return m;
 }
 
@@ -85,9 +166,9 @@ export function createStreetLife(parent, options = {}) {
   const kit = buildKit();
   const names = Object.keys(kit);
   const material = streetLifeMaterial();
-  const vertices = names.reduce((s, n) => s + kit[n].vertexCount, 0), indices = names.reduce((s, n) => s + kit[n].idx.length, 0);
-  const make = (count, name, shadows) => {
-    const mesh = new THREE.BatchedMesh(count, vertices, indices, material);
+  const make = (count, name, shadows, names) => {
+    const sum = (f) => names.reduce((s, n) => s + f(kit[n]), 0);
+    const mesh = new THREE.BatchedMesh(count, sum((g) => g.vertexCount), sum((g) => g.idx.length), material);
     mesh.name = name;
     mesh.sortObjects = false;
     mesh.perObjectFrustumCulled = true;
@@ -98,8 +179,30 @@ export function createStreetLife(parent, options = {}) {
     return { mesh, ids, used: 0, capacity: count };
   };
   const tris = new Map(names.map((n) => [n, kit[n].triangles]));
-  const near = make(14000, 'street-life:near', true), far = make(16000, 'street-life:far', false);
+  const isCar = (n) => /^car(far)?-/.test(n), pieces = names.filter((n) => !isCar(n));
+  const near = make(14000, 'street-life:near', true, pieces), far = make(16000, 'street-life:far', false, pieces);
   parent.add(near.mesh, far.mesh);
+  // Past the real models a kerb car wears its family's distance body (car-finish/distance-cars.js). The kit's plain
+  // boxes only stand in until that file is here (and stay when it can not be had).
+  const carsPark = (options.parkedLevel ?? 1) > 0; // (no parked cars today: parked-share.mjs)
+  let plain = make(carsPark ? 3000 : 1, 'street-life:plain-cars', true, names.filter(isCar)), bodies = null, lengths = null;
+  parent.add(plain.mesh);
+  let disposed = false, shade = null, shaded = 0;
+  (options.distanceBodies ?? (distanceCarsOn && carsPark ? distanceBodies() : Promise.resolve(null))).then((shapes) => {
+    if (!shapes || disposed) return;
+    const families = Object.values(REAL_CAR_MODELS);
+    if (families.some((id) => !shapes.has(id + ':2'))) return;
+    // (a phone's picture is small: the two smaller bodies do there, and take less memory than the boxes did)
+    bodies = createDistanceCars(parent, shapes, { families, capacity: 3000, sizes: pageQuality.level === 'low' ? [2, 3] : [1, 2, 3], end: RANGES.carFar, name: 'street-life:cars' });
+    bodies.mesh.visible = near.mesh.visible;
+    if (skyShadeOn) shade = parkingShade(parent, SHADE_MAX);
+    lengths = new Map(families.map((id) => [id, bodyLength(shapes.get(id + ':2'))]));
+    const boxes = plain.mesh;
+    plain = null;
+    whenDrawn([bodies.mesh], () => { boxes.removeFromParent(); boxes.dispose(); }); // (they stand there until the bodies can be drawn)
+    if (pageQuality.handheld) releaseDistanceBodies();
+    dirty = true;
+  });
   // The nearest kerb cars draw from the fleet's real models (real-cars.js); the kit car beyond.
   const real = createRealCars(parent, { onReady: () => { dirty = true; } });
   const kerb = createKerbCars();
@@ -110,6 +213,9 @@ export function createStreetLife(parent, options = {}) {
   const degree = new Map();
   for (const e of roads.edges ?? []) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
   const ground = options.ground ?? (() => 0);
+  /** What its trees stand on: the sidewalk where one is drawn. */
+  // (standing: from the sidewalks that are drawn now; seated: also from the ones still to come, which costs more)
+  const standing = options.standing ?? ground, seats = createTreeSeats(options.seated ?? standing, standing);
   const groundReady = options.groundReady ?? (() => true);
   let occupied = options.occupied ?? null;
   // Kerb cars keep out of buildings and off the water: the tile colliders (Map tileId -> { buildings }) give
@@ -121,8 +227,10 @@ export function createStreetLife(parent, options = {}) {
   const data = { ready: false, district: null, shops: new Map(), hydrants: null, noPark: null, trees: null, rules: new Map() };
   const json = options.streetJson ?? null;
   const load = (f) => (json ? Promise.resolve(json(f)).catch(() => null) : Promise.resolve(null));
-  const loading = Promise.all(['districts.json', 'storefronts.json', 'hydrants.json', 'street-signs.json', 'street-trees.json', 'parking.json'].map(load))
+  // (again with refreshData: the citywide street tables after the start-area ones, load-time/start-area.mjs)
+  const readData = () => Promise.all(['districts.json', 'storefronts.json', 'hydrants.json', 'street-signs.json', 'street-trees.json', 'parking.json'].map(load))
     .then(([districts, storefronts, hydrants, signs, trees, parking]) => {
+      data.shops.clear(); data.rules.clear();
       data.district = districtLookup(districts);
       for (const s of storefronts?.storefronts ?? []) {
         if (!s.buildingId || EXCLUDED_IDS.has(s.buildingId)) continue;
@@ -140,8 +248,11 @@ export function createStreetLife(parent, options = {}) {
       data.ready = true;
     })
     .catch((err) => console.warn('[street-life] data', err));
+  const loading = readData();
 
   const tiles = new Map(); // tileId -> { group, ids:Set, records:Map, wall:Map, planned, pieces, cars, trees, garages }
+  const bare = new Map(); // group -> tileId: tiles streamed in with no buildings (no plan, no kerb cars)
+  const isBare = (id) => { for (const b of bare.values()) if (b === id) return true; return false; };
   const byGroup = new Map();
   const hidden = new Set();
   // (keepOut: [{ x, z, r }]: no parked car drawn or met inside them; a trailer shot's drive line, waterfront/trailer)
@@ -172,7 +283,7 @@ export function createStreetLife(parent, options = {}) {
     const start = performance.now();
     const garages = [];
     t.pieces = [];
-    const ctx = { index, ground, district: data.district, shops: data.shops };
+    const ctx = { index, ground, district: data.district, shops: data.shops, groundFloors: options.groundFloors === true };
     const buildings = [];
     for (const id of t.ids) {
       const b = t.records.get(id);
@@ -200,11 +311,11 @@ export function createStreetLife(parent, options = {}) {
     const nb = NORTH_BEACH_BOX;
     const { cars, trees } = planKerb(box, {
       roads, rules: data.rules, degree, ground, hydrants: data.hydrants, noPark: data.noPark,
-      garages: pointGrid(garages), trees: data.trees, occupied, district: data.district, buildings, water,
+      garages: pointGrid(garages), trees: data.trees, occupied, looks: options.looks, district: data.district, buildings, water, level: options.parkedLevel,
       clearTreeSite: options.clearTreeSite,
       skipTrees: (x, z) => x > nb.x0 && x < nb.x1 && z > nb.z0 && z < nb.z1,
     });
-    t.cars = withoutTaken(cars, taken);
+    t.cars = clearOfOthers(withoutTaken(cars, taken), (c) => carsNear(c.x, c.z, 12));
     if (clearBox !== null) {
       // (only a car out of sight: one within CLEARWAY_VIEW_M of the camera is planned where it stands)
       const all = t.cars.length;
@@ -252,14 +363,37 @@ export function createStreetLife(parent, options = {}) {
     if (gid === undefined) return;
     const i = set.used++;
     if (i >= set.mesh.instanceCount) set.mesh.addInstance(gid); else set.mesh.setGeometryIdAt(i, gid);
-    if (p.half) p.slot = { set, i, gen: drawGen }; // moved in place when struck
+    if (p.half && !bodies) p.slot = { set, i, gen: drawGen }; // moved in place when struck
     carEuler(p);
-    m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
+    m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) + rockLift(p.rock) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));
     set.mesh.setMatrixAt(i, m4);
     set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));
     set.mesh.setVisibleAt(i, true);
   }
+  let nearTris = 0, farTris = 0;
+  const count = (set, piece) => { if (set === near) nearTris += tris.get(piece) ?? 0; else farTris += tris.get(piece) ?? 0; };
   // (the kit's frame has the nose at +z, so a struck car's rock, in the taxi's frame, turns the other way)
+  /** Where a kerb car's distance body stands: the kit's nose is at +z, the family's at -z. */
+  function placeBody(c) {
+    const id = REAL_CAR_MODELS[c.type], k = Math.min(1.1, Math.max(0.9, (2 * c.half) / lengths.get(id)));
+    carEuler(c);
+    q.setFromEuler(e).multiply(HALF_TURN);
+    return m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q, s.set(k, 1, k));
+  }
+  /** A kerb car past the real models, `d` metres off. */
+  function putCar(c, d) {
+    if (bodies) {
+      c.body = bodySize(carPixels(d), c.body);
+      const at = placeBody(c);
+      if (shade && d < SHADE_M && shaded < SHADE_MAX) shade.place(shaded++, at, 2 * c.r, 2 * c.half);
+      const i = bodies.put(REAL_CAR_MODELS[c.type], c.body, at, col.setRGB(c.color[0], c.color[1], c.color[2]));
+      c.slot = { body: true, i, gen: drawGen };
+      if (d < RANGES.carNear) { put(near, c.patch, c); count(near, c.patch); }
+      return;
+    }
+    const piece = d < RANGES.carNear ? c.piece : c.far;
+    put(plain, piece, c); count(near, piece);
+  }
   function carEuler(p) { e.set((p.pitch ?? 0) - (p.rock?.pitch ?? 0), p.angle, (p.roll ?? 0) - (p.rock?.roll ?? 0), 'YXZ'); }
   /** Redraw a struck kerb car where it now is, in the slots the last refresh gave it. */
   function moveDrawn(c) {
@@ -269,9 +403,10 @@ export function createStreetLife(parent, options = {}) {
       if (c.use) kerbCar(c); // The lot can lift the tyres onto a kerb after the physics step.
       return;
     }
-    if (c.slot?.gen === drawGen) {
+    if (c.slot?.gen === drawGen && c.slot.body) { if (c.slot.i >= 0) bodies.move(c.slot.i, placeBody(c)); }
+    else if (c.slot?.gen === drawGen) {
       carEuler(c);
-      m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
+      m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));
       c.slot.set.mesh.setMatrixAt(c.slot.i, m4);
     }
     real.place(c);
@@ -283,11 +418,14 @@ export function createStreetLife(parent, options = {}) {
   const sphere = new THREE.Sphere(), frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), dir = new THREE.Vector3(), lastDir = new THREE.Vector3();
   let view = null;
   function refresh(cx, cy, cz) {
-    const beforeNear = near.used, beforeFar = far.used;
+    const beforeNear = near.used, beforeFar = far.used, beforePlain = plain?.used ?? 0;
     near.used = 0; far.used = 0; drawGen++;
-    let cars = 0, nearTris = 0, farTris = 0;
+    if (plain) plain.used = 0;
+    bodies?.begin();
+    shaded = 0;
+    let cars = 0;
+    nearTris = 0; farTris = 0;
     const close = [];
-    const count = (set, piece) => { if (set === near) nearTris += tris.get(piece) ?? 0; else farTris += tris.get(piece) ?? 0; };
     const reach = Math.max(RANGES.facadeFar, RANGES.carFar) + 360;
     const zone = realCarZone(cx, cz), realNear = zone?.range ?? RANGES.realNear;
     for (const t of tiles.values()) {
@@ -296,24 +434,31 @@ export function createStreetLife(parent, options = {}) {
       if (Math.hypot(tcx - cx, tcz - cz) > reach) continue;
       for (const p of t.pieces) {
         const d = Math.hypot(p.x - cx, p.y - cy, p.z - cz);
-        if (d < (SMALL.has(p.piece) ? RANGES.smallNear : RANGES.facadeNear)) { put(near, p.piece, p); count(near, p.piece); }
+        // (a piece on show keeps its form 15 m longer, so one at the limit does not come and go as the car turns)
+        p.shown = d < (SMALL.has(p.piece) ? RANGES.smallNear : RANGES.facadeNear) + (p.shown ? KEEP_M : 0);
+        if (p.shown) { put(near, p.piece, p); count(near, p.piece); }
         else if (p.far && d < RANGES.facadeFar) { put(far, p.far, p); count(far, p.far); }
       }
       for (const c of t.cars) {
         if (kept(c)) continue;
         const d = Math.hypot(c.x - cx, c.y - cy, c.z - cz);
-        if (d < realNear) { close.push([d, c]); cars++; }
-        else if (d < RANGES.carNear) { put(near, c.piece, c); count(near, c.piece); cars++; } else if (d < RANGES.carFar) { put(far, c.far, c); count(far, c.far); cars++; }
+        if (d < realNear) { c.realD = d; close.push([d, c]); cars++; }
+        else if (d < RANGES.carFar + (bodies ? REFRESH_M : 0)) { // (what is drawn is chosen again every REFRESH_M: until then the shader's own range holds)
+          putCar(c, d); cars++; }
       }
     }
     // Real models for the nearest REAL_CAR_MAX; a car whose model is still loading keeps the kit car.
     // Only cars in the view get a real model (a car behind the camera keeps the cheap kit car).
     close.sort((a, b) => a[0] - b[0]);
-    const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX);
-    for (const [, c] of close) {
-      if (drawn.has(c)) { put(near, c.patch, c); count(near, c.patch); } else { put(near, c.piece, c); count(near, c.piece); }
+    const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX, (c) => c.realD);
+    for (const [d, c] of close) {
+      if (drawn.has(c)) { put(near, c.patch, c); count(near, c.patch); c.body = 1; if (bodies) c.slot = null; } else putCar(c, d);
     }
     finish(near, beforeNear); finish(far, beforeFar);
+    if (plain) finish(plain, beforePlain);
+    bodies?.finish();
+    shade?.finish(shaded);
+    nearTris += bodies?.info().triangles ?? 0;
     shown.near = near.used; shown.far = far.used; shown.cars = cars; shown.nearTris = nearTris; shown.farTris = farTris;
     const r = real.info(); shown.realCars = r.shown; shown.realTris = r.triangles; shown.realModels = r.models;
   }
@@ -326,9 +471,10 @@ export function createStreetLife(parent, options = {}) {
       if (Math.hypot(t.box[0] + 250 - cx, t.box[1] + 250 - cz) > TREE_RADIUS + 360) continue;
       for (const tr of t.trees) if (Math.hypot(tr[1] - cx, tr[2] - cz) < TREE_RADIUS) list.push(tr);
     }
-    const placements = foliagePlacements(list, AIR_TREE_CLASSES, ground);
+    const placements = foliagePlacements(list, AIR_TREE_CLASSES, seats.height);
     foliage.setPlacements('street-life', placements);
     shown.trees = placements.length;
+    seats.planted(list, cx, cz);
     treeX = cx; treeZ = cz; treesDirty = false;
   }
 
@@ -352,7 +498,16 @@ export function createStreetLife(parent, options = {}) {
       }
       if (t.planned) { dropCars(t); t.planned = false; }
     },
+    /** A tile is streamed in and built (the streamer's onReady). A tile with no buildings (a park: Lincoln Park,
+     *  the golf course) has no street-life plan and never gets kerb cars, so its kerb counts as planned and free:
+     *  before, plannedOver() was false there for ever and no fare stop could be booked near the cab (playthrough
+     *  bots, starts, Lincoln Park · El Camino Del Mar: "E booked no fare in 30 s"). */
+    ready(group) {
+      const id = /^tile:(.+)$/.exec(group?.name ?? '')?.[1];
+      if (id && !byGroup.has(group)) bare.set(group, id);
+    },
     unload(group) {
+      bare.delete(group);
       const t = byGroup.get(group);
       if (!t) return;
       dropCars(t);
@@ -377,7 +532,7 @@ export function createStreetLife(parent, options = {}) {
     setOccupied(fn) { occupied = fn; },
     /** Review switch (?perf pages): hide or show the pieces and the infill trees, to measure their cost. */
     setShown(parts = {}) {
-      if ('pieces' in parts) { near.mesh.visible = !!parts.pieces; far.mesh.visible = !!parts.pieces; real.group.visible = !!parts.pieces; }
+      if ('pieces' in parts) { near.mesh.visible = !!parts.pieces; far.mesh.visible = !!parts.pieces; (bodies ?? plain).mesh.visible = !!parts.pieces; real.group.visible = !!parts.pieces; }
       if ('trees' in parts) { treesOff = !parts.trees; if (treesOff) foliage?.removePlacements?.('street-life'); else treesDirty = true; }
     },
     /** Once per frame: plan one waiting tile, then refresh what is drawn when the camera moved. */
@@ -394,7 +549,8 @@ export function createStreetLife(parent, options = {}) {
         if (best) plan(best, p);
       }
       camera.getWorldDirection?.(dir);
-      if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > REFRESH_M || dir.dot(lastDir) < 0.985) {
+      const step = phase.settling ? REFRESH_SETTLING : REFRESH;
+      if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > step.m || dir.dot(lastDir) < step.cos) {
         lastDir.copy(dir);
         if (camera.projectionMatrix && camera.matrixWorldInverse) {
           camera.updateMatrixWorld?.();
@@ -403,6 +559,7 @@ export function createStreetLife(parent, options = {}) {
         refresh(p.x, p.y, p.z);
         lastX = p.x; lastY = p.y; lastZ = p.z; dirty = false;
       }
+      if (!treesOff && seats.step(p.x, p.z)) treesDirty = true;
       if (!treesOff && (treesDirty || Math.hypot(p.x - treeX, p.z - treeZ) > TREE_STEP)) replant(p.x, p.z);
     },
     /** No parked car inside these circles ([{ x, z, r }], [] for none): a trailer shot's drive line. */
@@ -442,7 +599,7 @@ export function createStreetLife(parent, options = {}) {
       if (!box) return false;
       const pad = 3;
       for (let i = Math.floor((box[0] - pad) / 500); i <= Math.floor((box[2] + pad) / 500); i++) for (let j = Math.floor((box[1] - pad) / 500); j <= Math.floor((box[3] + pad) / 500); j++)
-        if (!tiles.get(`t${i}_${j}`)?.planned) return false;
+        if (!tiles.get(`t${i}_${j}`)?.planned && !isBare(`t${i}_${j}`)) return false;
       return true;
     },
     standingCars(box) {
@@ -532,9 +689,13 @@ export function createStreetLife(parent, options = {}) {
       return { tiles: tiles.size, planned, pieces, cars, trees, shown: { ...shown }, planMs: Math.round(planMs), dataReady: data.ready, hidden: hidden.size, taken: taken.size, clearwayLeftOut, clearwayKeptInView };
     },
     loaded: loading,
+    refreshData: readData,
     dispose() {
       foliage?.removePlacements?.('street-life');
-      for (const set of [near, far]) { set.mesh.removeFromParent(); set.mesh.dispose(); }
+      disposed = true;
+      for (const set of [near, far, plain]) { set?.mesh.removeFromParent(); set?.mesh.dispose(); }
+      bodies?.dispose();
+      shade?.dispose();
       real.dispose();
       material.dispose();
       for (const c of lotCars.values()) kerb.drop(c);

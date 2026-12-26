@@ -13,7 +13,7 @@
 // bridges (src/sim/roads.ts drivable rule, plus the renderer's no-sidewalk
 // kinds). A strip is dropped where it would touch another street's pavement
 // (elevated motorways included), a junction patch, a crosswalk mouth, a solid
-// building, open water, or a strip of a lower-ranked street.
+// building within WALL_ROOM_M of the curb line, open water, or a strip of a lower-ranked street.
 //
 // Integration (main.js). Pass the same corrected roads and markings that
 // loadWorld serves, and give tyres the combined contact:
@@ -38,8 +38,9 @@
 // return the mesh: a falsy return leaves that chunk without contact.
 import {makePath} from '../src/sim/roads.ts';
 import {groundWater,blocksBand,pointInPolygon,cellKey} from '../src/sim/world.ts';
-import {CURB_STEP,CURB_WIDTH,MARINA_WALK_WIDTH,CURB_BASE_LIFT,curbGround,curbSample,curbSegment,curbGeometry,stoneTopIn,binHeight,curbCellKey,insertCurbCell} from './curbs.mjs';
+import {CURB_STEP,CURB_WIDTH,MARINA_WALK_WIDTH,CURB_BASE_LIFT,curbGround,curbSample,curbSegment,curbGeometry,withEndRamps,stoneTopIn,binHeight,curbCellKey,insertCurbCell} from './curbs.mjs';
 import {harborCurbCut} from './harbor-grade/cuts.mjs';
+import {trailCurbCut} from './marina-trail/crossings.mjs';
 
 export const CHUNK_M=64;
 /** Streaming defaults (metres, counts). Every cap is deterministic except maxUpdateMs. */
@@ -63,6 +64,8 @@ export const CURB_REACH_M=STEP+MARINA_WALK_WIDTH+.65;
 const BEHIND=-.25, AHEAD_WEIGHT=64;
 const PAVEMENT_MARGIN=.3, OWN_MARGIN=.25, BAND_MARGIN=.05, MOUTH_MARGIN=.75, CROSSWALK_M=1+3.2;
 const BODY_M=2.2;
+/** A strip needs this much free sidewalk at its curb. The rest may run under a wall that stands closer. */
+export const WALL_ROOM_M=.6;
 const NO_SIDEWALK=new Set(['alley','freeway','ramp']);
 const chunkKey=(cx,cz)=>cx+','+cz;
 
@@ -178,8 +181,9 @@ function quadFlat(q,X,Z,o,n){
  * The street index, built once from roads.json and street-markings.json:
  * per edge its eligibility and trims, every centreline piece of every edge in
  * a cell index (pavement and band checks), and the junction patches.
+ * `old`: an index of the same roads with other markings, whose pieces stand for these too.
  */
-function indexStreets(roads,routeIds,markings){
+function indexStreets(roads,routeIds,markings,old=null){
   const raw=roads.edges,elevated=gradeSeparated(raw);
   // Per node: street count, and the two widest half-widths with the widest street's id.
   const degree=new Map(),widest=new Map();
@@ -228,15 +232,15 @@ function indexStreets(roads,routeIds,markings){
   };
   const reasons={route:0,pedestrian:0,gradeSeparated:0,noSidewalkKind:0,bridge:0,narrow:0,degenerate:0};
   let nPieces=0;
-  for(const e of raw)for(let i=1;i<e.points.length;i++)if(e.points[i][0]!==e.points[i-1][0]||e.points[i][1]!==e.points[i-1][1])nPieces++;
-  const P={ax:new Float64Array(nPieces),az:new Float64Array(nPieces),bx:new Float64Array(nPieces),bz:new Float64Array(nPieces),
+  if(!old)for(const e of raw)for(let i=1;i<e.points.length;i++)if(e.points[i][0]!==e.points[i-1][0]||e.points[i][1]!==e.points[i-1][1])nPieces++;
+  const P=old?.pieces??{ax:new Float64Array(nPieces),az:new Float64Array(nPieces),bx:new Float64Array(nPieces),bz:new Float64Array(nPieces),
     s0:new Float64Array(nPieces),s1:new Float64Array(nPieces),e:new Int32Array(nPieces),cells:null};
   const edges=[],eligible=[];let p=0;
   raw.forEach((e,index)=>{
     const hw=(e.widthM??8)/2,flip=flipped(e),pts=e.points,n=pts.length,at=i=>flip?pts[n-1-i]:pts[i];
     // Arc length exactly as makePath sums it, so the lazy path has the same length.
-    let len=0;
-    for(let i=1;i<n;i++){
+    let len=old?old.edges[index].len:0;
+    if(!old)for(let i=1;i<n;i++){
       const a=at(i-1),b=at(i),dx=b[0]-a[0],dz=b[1]-a[1],d=Math.sqrt(dx*dx+dz*dz);
       if(dx!==0||dz!==0){P.ax[p]=a[0];P.az[p]=a[1];P.bx[p]=b[0];P.bz[p]=b[1];P.s0[p]=len;P.s1[p]=len+d;P.e[p]=index;p++;}
       len+=d;
@@ -262,7 +266,7 @@ function indexStreets(roads,routeIds,markings){
     }
     edges.push(rec);
   });
-  P.cells=cellIndex(nPieces,(i,visit)=>{
+  P.cells??=cellIndex(nPieces,(i,visit)=>{
     const r=edges[P.e[i]].hw+WIDTH+.5;
     boxCells(Math.min(P.ax[i],P.bx[i])-r,Math.min(P.az[i],P.bz[i])-r,Math.max(P.ax[i],P.bx[i])+r,Math.max(P.az[i],P.bz[i])+r,visit);
   });
@@ -290,12 +294,19 @@ export function createNeighborhoodCurbs(roads,world,options={}){
   const opts={...NEIGHBORHOOD_DEFAULTS,...options};
   const t0=performance.now();
   const routeIds=new Set((opts.route?.streets??[]).map(s=>s.id));
-  const index=indexStreets(roads,routeIds,opts.markings);
+  let index=indexStreets(roads,routeIds,opts.markings);
   const indexMs=performance.now()-t0;
   const height=curbGround(world);
   const live=new Map(),cells=new Map();
   let liveSegments=0,saturated=false,disposed=false,mark=0;
-  const P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
+  let P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
+  // The citywide junction paint after the start-area records (load-time/start-area.mjs): chunks planned
+  // so far lie in the start area, where the records were already complete, so they stay as they are.
+  function refreshMarkings(markings=opts.markings){
+    index=indexStreets(roads,routeIds,markings,index);
+    P=index.pieces;R=index.rings;pieceSeen=new Uint32Array(P.e.length);ringSeen=new Uint32Array(R.len.length);
+    paths.clear();plannedChunks.clear();
+  }
   // Edge paths are built on first use and kept for the PATH_CACHE most recent edges.
   const paths=new Map();
   function pathOf(e){
@@ -317,6 +328,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     const [x0,z0,x1,z1]=box;
     // Harbor lot driveways (harbor-grade/cuts.mjs): the strip stops so cars enter at street level.
     if(harborCurbCut((quad[0]+quad[4])/2,(quad[1]+quad[5])/2)||harborCurbCut(quad[0],quad[1])||harborCurbCut(quad[2],quad[3])||harborCurbCut(quad[4],quad[5])||harborCurbCut(quad[6],quad[7])){tally.driveway++;return false;}
+    // The shore path crosses streets at road level.
+    if(trailCurbCut((quad[0]+quad[4])/2,(quad[1]+quad[5])/2)||trailCurbCut(quad[0],quad[1])||trailCurbCut(quad[2],quad[3])){tally.driveway++;return false;}
     for(let i=0;i<8;i+=2)if(groundWater(world,quad[i],quad[i+1])){tally.water++;return false;}
     if(groundWater(world,(quad[0]+quad[4])/2,(quad[1]+quad[5])/2)){tally.water++;return false;}
     mark++;
@@ -344,12 +357,16 @@ export function createNeighborhoodCurbs(roads,world,options={}){
         if(quadFlat(quad,R.x,R.z,R.off[i],R.len[i])){tally.junction++;return false;}
       }
     }
+    // The survey's street widths leave many walls less than a full strip from the curb. Dropping those
+    // strips left asphalt up to the wall, so only the part next to the curb has to be clear.
+    const [ax,az,bx,bz,cx1,cz1,dx1,dz1]=quad,ka=Math.min(1,WALL_ROOM_M/(Math.hypot(dx1-ax,dz1-az)||1)),kb=Math.min(1,WALL_ROOM_M/(Math.hypot(cx1-bx,cz1-bz)||1));
+    const front=[ax,az,bx,bz,bx+(cx1-bx)*kb,bz+(cz1-bz)*kb,ax+(dx1-ax)*ka,az+(dz1-az)*ka];
     for(let cx=Math.floor(x0/BUILDING_CELL);cx<=Math.floor(x1/BUILDING_CELL);cx++)for(let cz=Math.floor(z0/BUILDING_CELL);cz<=Math.floor(z1/BUILDING_CELL);cz++){
       const k=cellKey(cx,cz),list=world.cells.get(k),bb=world.cellBoxes.get(k);
       if(!list)continue;
       for(let i=0;i<list.length;i++){
         if(bb[i*4]>x1||bb[i*4+2]<x0||bb[i*4+1]>z1||bb[i*4+3]<z0)continue;
-        if(blocksBand(list[i],base,base+BODY_M)&&quadPolygon(quad,list[i].footprint)){tally.building++;return false;}
+        if(blocksBand(list[i],base,base+BODY_M)&&quadPolygon(front,list[i].footprint)){tally.building++;return false;}
       }
     }
     return true;
@@ -397,6 +414,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
       edges:[...new Set(segments.map(s=>s.edge))],geometry(){return curbGeometry(this.segments);}};
   }
 
+  /** Chunks made ahead of their turn (plannedAround); one of these goes live without being made again. */
+  const plannedChunks=new Map();
   function activate(rec){
     for(const seg of rec.chunk.segments){
       const {a,b}=seg,r=seg.width+.3,box=[Math.min(a.x,b.x)-r,Math.min(a.z,b.z)-r,Math.max(a.x,b.x)+r,Math.max(a.z,b.z)+r];
@@ -406,7 +425,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     rec.active=true;liveSegments+=rec.chunk.segments.length;
   }
   function load(cx,cz){
-    const chunk=generate(cx,cz),rec={chunk,handle:null,active:false,cells:new Set()};
+    const planned=chunkKey(cx,cz),chunk=plannedChunks.get(planned)??generate(cx,cz),rec={chunk,handle:null,active:false,cells:new Set()};
+    plannedChunks.delete(planned);
     counters.generated++;counters.candidates+=chunk.tally.candidates;counters.peakChunkMs=Math.max(counters.peakChunkMs,chunk.ms);
     live.set(chunk.key,rec);
     if(chunk.segments.length){
@@ -531,11 +551,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
       }
     return true;
   }
-  // Dispatch can inspect a distant drop-off without changing the visible chunks.
-  const plannedChunks = new Map();
-  function plannedContact(x,z) {
-    if (ready(x,z)) return contact(x,z);
-    let height=0;
+  // Dispatch can inspect a distant drop-off, and a tree or a sign its sidewalk, without changing the visible chunks.
+  function plannedAround(x,z,read) {
     for(let cx=Math.floor((x-CURB_REACH_M)/CHUNK_M);cx<=Math.floor((x+CURB_REACH_M)/CHUNK_M);cx++){
       for(let cz=Math.floor((z-CURB_REACH_M)/CHUNK_M);cz<=Math.floor((z+CURB_REACH_M)/CHUNK_M);cz++){
         const id=chunkKey(cx,cz);
@@ -545,13 +562,24 @@ export function createNeighborhoodCurbs(roads,world,options={}){
           if(plannedChunks.size>=24)plannedChunks.delete(plannedChunks.keys().next().value);
           plannedChunks.set(id,chunk);
         }
-        height=Math.max(height,binHeight(chunk.segments,x,z));
+        read(chunk);
       }
     }
+  }
+  function plannedContact(x,z) {
+    if (ready(x,z)) return contact(x,z);
+    let height=0;
+    plannedAround(x,z,chunk=>{height=Math.max(height,binHeight(chunk.segments,x,z));});
     return height;
   }
+  /** The top of the drawn sidewalk (its end ramps too) at a place whose chunk need not be live, or null: where a street tree or a sign stands. */
+  function plannedStoneTop(x,z) {
+    let top=null;
+    plannedAround(x,z,chunk=>{const y=stoneTopIn(chunk.drawn??=withEndRamps(chunk.segments),x,z);if(y!==null&&(top===null||y>top))top=y;});
+    return top;
+  }
   return {
-    update,prime,reset,dispose,contact,ready,plannedContact,
+    update,prime,reset,dispose,contact,ready,plannedContact,plannedStoneTop,refreshMarkings,
     stoneTop:(x,z)=>stoneTopIn(cells.get(curbCellKey(x,z)),x,z),
     /** Route curbs and side-street curbs as one contact: (x, z) => the higher strip. */
     contactWith:routeContact=>(x,z)=>Math.max(routeContact(x,z),contact(x,z)),

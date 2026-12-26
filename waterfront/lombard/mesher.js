@@ -2,6 +2,7 @@
 // id (materials.js draws it: brick pavers, concrete, leaves, stucco ...), pattern coordinates in metres and a
 // light value (glass: 1 = a lit room at night). One Mesher per material; the block becomes a few merged meshes.
 import * as T from 'three';
+import { spendLists } from '../spent-lists.mjs';
 
 const _a = new T.Vector3(), _b = new T.Vector3(), _n = new T.Vector3(), _t = new T.Vector3(), _bt = new T.Vector3();
 
@@ -120,6 +121,7 @@ export class Mesher {
     g.setAttribute('light', new T.BufferAttribute(new Float32Array(this.l), 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
+    spendLists(this, 'p', 'c', 'q', 's', 'l');
     return g;
   }
 }

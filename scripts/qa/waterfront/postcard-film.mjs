@@ -9,15 +9,16 @@
 //        [--fov-scale 1.6 (a portrait --size 1080x1920 wants a wider vertical field)]
 //        [--only id,id] [--frames 48] [--fps 30] [--size 1920x1080] [--quality cinema] [--plan <file>]
 //
-// Writes <out>/<id>/0000.jpg ... and <out>/film.json. Each view's frames encode with
+// Use a fresh output folder for each take. Writes <out>/<id>/0000.jpg ... and <out>/film.json. Each view's frames encode with
 //   ffmpeg -framerate 30 -i <out>/<id>/%04d.jpg -c:v libx264 -crf 14 -pix_fmt yuv420p <id>.mp4
 // The plan file (default postcard-film.json beside this script) lists the views to film, in order, with an
 // optional move per view: { "id": "...", "move": "push|pull|orbit-left|orbit-right|rise|slide-left|slide-right", "amount": 0.05 }.
-import { readFile, writeFile, mkdir, rm } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { viewUrl } from './postcards/capture.mjs';
+import { settle, viewUrl } from './postcards/capture.mjs';
+import { frameDirectory, frameSize } from './reel/frames.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -46,50 +47,71 @@ export function poseAt(pose, move = 'push', amount = null, s = 0) {
   }
 }
 
-async function settle(page, { timeout = 120000, stable = 3, every = 300 } = {}) {
-  const t0 = Date.now(); let last = null, same = 0;
-  while (Date.now() - t0 < timeout) {
-    await page.waitForTimeout(every);
-    const i = await page.evaluate(() => { const i = window.__waterfront?.info(); let busy = null; try { busy = window.__airPerf?.info().busy ?? null; } catch {}
-      return i && { mode: i.mode, settled: i.cityLoad?.settled && !busy, key: i.triangles + ':' + i.draws }; });
-    if (!i || i.mode !== 'intro') { same = 0; continue; }
-    const key = i.settled ? i.key : null;
-    same = key && key === last ? same + 1 : 0; last = key;
-    if (same >= stable) return { ms: Date.now() - t0, timedOut: false };
+export function checkPlan(plan, views, only = null) {
+  if (!Array.isArray(plan) || !plan.length) throw Error('Expected a non-empty shot list');
+  const ids = new Set();
+  for (const shot of plan) {
+    if (!views.has(shot?.id)) throw Error('Unknown postcard view ' + shot?.id);
+    if (ids.has(shot.id)) throw Error('Duplicate postcard view ' + shot.id);
+    if (shot.move != null && !['push', 'pull', 'rise', 'orbit-left', 'orbit-right', 'slide-left', 'slide-right'].includes(shot.move)) throw Error('Unknown move ' + shot.move);
+    if (shot.amount != null && !Number.isFinite(shot.amount)) throw Error('Invalid move amount for ' + shot.id);
+    ids.add(shot.id);
   }
-  return { ms: Date.now() - t0, timedOut: true };
+  if (only === null) return plan;
+  if (!Array.isArray(only) || !only.length || new Set(only).size !== only.length || only.some(id => !ids.has(id))) {
+    throw Error('Expected one or more unique --only IDs from the plan');
+  }
+  return plan.filter(p => only.includes(p.id));
+}
+
+async function waitForCity(page, pending) {
+  const result = await settle(page, pending, { timeout: 120000 });
+  if (result.timedOut) throw Error('The city did not settle before filming');
+  return result.settleMs;
+}
+
+export async function settleAfterCull(page, pending) {
+  await page.evaluate(async () => { await window.__postcard.cull(); await window.__postcard.wait(2); });
+  return waitForCity(page, pending);
 }
 
 async function filmView(context, url, view, plan, opts, log) {
   const page = await context.newPage();
-  const errors = [];
+  const errors = [], pending = new Set();
+  page.on('request', request => pending.add(request));
+  page.on('requestfinished', request => pending.delete(request));
+  page.on('requestfailed', request => { pending.delete(request); errors.push('request failed ' + request.url()); });
+  page.on('response', response => { if (response.status() >= 400) errors.push(response.status() + ' ' + response.url()); });
   page.on('pageerror', (e) => errors.push(e.message));
   const t0 = Date.now();
   try {
-    const v = { ...view, weather: plan.weather ?? view.weather, params: { ...(view.params ?? {}), quality: opts.quality, texGate: '0', ...(plan.params ?? {}) } };
+    const v = { ...view, weather: plan.weather ?? view.weather, params: { ...(view.params ?? {}), quality: opts.quality, texGate: '0', ...(plan.params ?? {}), postcard: '1', postcardFilm: '1', perf: '1' } };
     const base = opts.fovScale !== 1 ? [...view.pose.slice(0, 6), Math.min(100, view.pose[6] * opts.fovScale)] : view.pose;
     const moves = Array.from({ length: opts.frames }, (_, f) => poseAt(base, plan.move, plan.amount ?? null, opts.frames > 1 ? f / (opts.frames - 1) : 0.5));
     await page.goto(viewUrl(url, { ...v, pose: moves[0] }, true), { timeout: 120000 });
     await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 120000 });
     await page.addStyleTag({ content: 'body > :not(#world) { visibility:hidden!important }' });
-    let st = await settle(page);
-    await page.evaluate(() => window.__postcard.cull());
-    const st2 = await settle(page);
+    let settleMs = await waitForCity(page, pending);
+    settleMs += await settleAfterCull(page, pending);
     const wet = await page.evaluate(() => window.__waterfront.info().pavement?.wet ?? 0);
     if (wet > 0) await page.evaluate(() => window.__postcard.wait(200));
     // a few frames of the move before the first kept one, so motion blur and the wet-road mirror have a past
-    for (const p of [moves[0], moves[0], moves[0]]) await page.evaluate(async (p) => { window.__postcard.move(p); window.__waterfront.tick(1 / 30); await window.__postcard.wait(2); }, p);
+    const step = pose => page.evaluate(async ([pose, dt]) => {
+      if (!window.__postcard.move(pose) || !window.__waterfront.tick(dt)) throw Error('The postcard camera or film clock is unavailable');
+      await window.__postcard.wait(2);
+    }, [pose, 1 / opts.fps]);
+    for (let i = 0; i < 3; i++) await step(moves[0]);
     const dir = path.join(opts.out, view.id);
-    await rm(dir, { recursive: true, force: true }); // (no frames left over from a longer earlier take)
-    await mkdir(dir, { recursive: true });
+    await frameDirectory(dir);
     for (const [f, p] of moves.entries()) {
-      await page.evaluate(async ([p, dt]) => { window.__postcard.move(p); window.__waterfront.tick(dt); await window.__postcard.wait(2); }, [p, 1 / opts.fps]);
+      await step(p);
       // (every 12 frames, let anything the move brought into view stream in before going on)
-      if (f && f % 12 === 0) await page.evaluate(() => window.__postcard.cull());
+      if (f && f % 12 === 0) settleMs += await settleAfterCull(page, pending);
       const jpg = await page.screenshot({ type: 'jpeg', quality: 95 });
       await writeFile(path.join(dir, String(f).padStart(4, '0') + '.jpg'), jpg);
     }
-    const rec = { ok: true, settleMs: st.ms + st2.ms, unsettled: st.timedOut || st2.timedOut || undefined, ms: Date.now() - t0, errors };
+    if (errors.length) throw Error(errors[0]);
+    const rec = { ok: true, settleMs, ms: Date.now() - t0, errors };
     log(view.id, rec); return rec;
   } catch (e) {
     const rec = { ok: false, error: String(e.message ?? e).slice(0, 400), errors, ms: Date.now() - t0 };
@@ -99,9 +121,11 @@ async function filmView(context, url, view, plan, opts, log) {
 
 export async function film({ url, out, only = null, frames = 48, fps = 30, size = '1920x1080', quality = 'cinema', planFile = path.join(HERE, 'postcard-film.json'), jobs = 1, fovScale = 1, root = process.cwd(), log = console.log }) {
   const views = new Map(JSON.parse(await readFile(path.join(HERE, 'postcards.json'), 'utf8')).map((v) => [v.id, v]));
-  let plan = JSON.parse(await readFile(planFile, 'utf8'));
-  if (only) plan = plan.filter((p) => only.includes(p.id));
-  const [width, height] = size.split('x').map(Number);
+  const plan = checkPlan(JSON.parse(await readFile(planFile, 'utf8')), views, only);
+  const [width, height] = frameSize(size, fps);
+  if (![frames, jobs].every(n => Number.isSafeInteger(n) && n > 0) || !Number.isFinite(fovScale) || fovScale <= 0) {
+    throw Error('Expected positive integer frames and jobs and a positive FOV scale');
+  }
   await mkdir(out, { recursive: true });
   const { chromium } = createRequire(path.join(root, 'package.json'))('@playwright/test');
   const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--ignore-gpu-blocklist', '--use-angle=metal'] : [])] });
@@ -109,20 +133,25 @@ export async function film({ url, out, only = null, frames = 48, fps = 30, size 
   await context.addInitScript(() => { try { localStorage.clear(); sessionStorage.clear(); } catch {} });
   await context.addInitScript({ path: path.join(HERE, 'postcards', 'page-hold.js') });
   const t0 = Date.now(), results = {};
-  const line = (id, r) => log(`${String(Math.round((Date.now() - t0) / 1000)).padStart(5)} s  ${id.padEnd(28)} ${r.ok ? `${frames} frames in ${(r.ms / 1000).toFixed(0)} s${r.unsettled ? ' (not settled)' : ''}${r.errors.length ? ' ' + r.errors.length + ' errors' : ''}` : 'FAILED ' + r.error}`);
+  const line = (id, r) => log(`${String(Math.round((Date.now() - t0) / 1000)).padStart(5)} s  ${id.padEnd(28)} ${r.ok ? `${frames} frames in ${(r.ms / 1000).toFixed(0)} s${r.errors.length ? ' ' + r.errors.length + ' errors' : ''}` : 'FAILED ' + r.error}`);
   try {
-    const queue = plan.filter((p) => { if (!views.has(p.id)) { log('no postcard view named ' + p.id); return false; } return true; });
+    const queue = [...plan];
     const worker = async () => { while (queue.length) { const p = queue.shift(); results[p.id] = await filmView(context, url, views.get(p.id), p, { out, frames, fps, quality, fovScale }, line); } };
-    await Promise.all(Array.from({ length: Math.max(1, jobs) }, worker));
+    await Promise.all(Array.from({ length: Math.min(plan.length, jobs) }, worker));
   } finally { await browser.close(); }
   const manifest = { url, size, frames, fps, quality, browser: undefined, filmedAt: new Date().toISOString(), seconds: +((Date.now() - t0) / 1000).toFixed(1), plan, results };
-  await writeFile(path.join(out, 'film.json'), JSON.stringify(manifest, null, 1));
+  await writeFile(path.join(out, 'film.json'), JSON.stringify(manifest, null, 1), { flag: 'wx' });
   return manifest;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const args = process.argv.slice(2);
-  const opt = (name, def = null) => { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : def; };
+  const opt = (name, def = null) => {
+    const i = args.indexOf('--' + name);
+    if (i < 0) return def;
+    if (!args[i + 1] || args[i + 1].startsWith('--')) throw Error('Missing --' + name + ' value');
+    return args[i + 1];
+  };
   const url = opt('url'); const out = opt('out');
   if (!url || !out) { console.error('usage: postcard-film.mjs --url <game url> --out <dir> [--only a,b] [--frames 48] [--size 1920x1080] [--quality cinema] [--jobs 1]'); process.exit(2); }
   const m = await film({ url, out: path.resolve(out), only: opt('only')?.split(',') ?? null, frames: +opt('frames', 48), fps: +opt('fps', 30), size: opt('size', '1920x1080'),

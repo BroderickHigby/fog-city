@@ -10,6 +10,7 @@ import { SURFACES, surfaceMaterials } from './surfaces.js';
 import { finish } from './finishes.js';
 import { BOULEVARD } from './boulevard-options.mjs';
 import { createMarinaBoulevard } from '../marina-boulevard/index.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 // Hero houses: one complete textured GLB per lot (hero/<address>-marina.glb), built from the Marina kit parts.
 // GLB frame: node "Street facade", origin at the frontage bottom-left on the wall plane at ground as seen from
@@ -24,7 +25,7 @@ const HERO_HOUSES = {
 };
 const HERO_NEAR = 150;
 
-export function createMarinaHouses(scene, world, {quality='high',onLot=null}={}) {
+export function* marinaHousesSteps(scene, world, {quality='high',onLot=null}={}) {
   const lookup=buildingRecordMap(world.tiles, ['201006.0035372', ...LOTS.flatMap(([id]) => [id, id+'-tower'])]);
   const shared=lookup.get('201006.0035372');
   if(shared)for(const record of splitMarinaPair(shared))lookup.set(record.id,record);
@@ -68,6 +69,7 @@ export function createMarinaHouses(scene, world, {quality='high',onLot=null}={})
   const groups=new Map(),replacedIds=[],profiles={},lots=[];
   const nearTiles=new Map(world.tiles.map(tile=>[tile.tileId,tile.buildings??[]]));
   for (const [id,number,angle,style] of LOTS) {
+    yield;
     const b=lookup.get(id);
     if (!b) continue;
     const lot=planHouse(b,angle,number,style);
@@ -104,23 +106,23 @@ export function createMarinaHouses(scene, world, {quality='high',onLot=null}={})
   for(const [block,g] of groups) {
     const shell=new T.Group(),detail=new T.Group();
     shell.name='Marina house shells '+block;detail.name='Marina street walls '+block;
-    triangles+=g.shell.build(shell,shell.name,{shadows:quality!=='low'});
+    triangles+=yield* g.shell.buildSteps(shell,shell.name,{shadows:quality!=='low'});
     // Kit.build casts shadows from matte, metal and glass only; the textured roofs and doors are shell too.
     for(const mesh of shell.children)if(mesh.name.split(':').pop() in SURFACES)mesh.castShadow=quality!=='low';
-    triangles+=g.detail.build(detail,detail.name,{shadows:false});
+    triangles+=yield* g.detail.buildSteps(detail,detail.name,{shadows:false});
     draws+=shell.children.length+detail.children.length;homes+=g.count;
     shell.visible=false;detail.visible=false;root.add(shell,detail);
     let fine=null;
     if(g.fine){
       fine=new T.Group();fine.name='Marina fine detail '+block;
-      const count=g.fine.build(fine,fine.name,{shadows:false});
+      const count=yield* g.fine.buildSteps(fine,fine.name,{shadows:false});
       triangles+=count;fineTriangles+=count;draws+=fine.children.length;
       fine.visible=false;root.add(fine);
     }
     let footing=null;
     if(g.footing){
       footing=new T.Group();footing.name='Marina hero footing '+block;
-      triangles+=g.footing.build(footing,footing.name,{shadows:false});draws+=footing.children.length;
+      triangles+=yield* g.footing.buildSteps(footing,footing.name,{shadows:false});draws+=footing.children.length;
       footing.visible=false;root.add(footing);
     }
     batches.push({x:g.x/g.count,z:g.z/g.count,shell,detail,fine,hero:g.hero||null,footing});
@@ -172,6 +174,7 @@ export function createMarinaHouses(scene, world, {quality='high',onLot=null}={})
     const fail=error=>console.warn('Marina hero house '+lot.address+' did not load; the procedural house stays.',error);
     loader.load(urls[slot==='far'?1:0],gltf=>{if(!disposed)placeHero(batch,gltf,slot);},undefined,fail);
   }
+  yield;
   // Marina Boulevard itself (pass 3): front gardens, the median, lane paint and the kites over the Green live
   // in ../marina-boulevard and ride on this module's update, weather and dispose calls (no hook of their own).
   const boulevard=BOULEVARD.fine&&typeof document!=='undefined'?createMarinaBoulevard(scene,world,{lots,quality}):null;
@@ -222,3 +225,5 @@ export function createMarinaHouses(scene, world, {quality='high',onLot=null}={})
   }
   return {replacedIds,update,dispose,setWeather:setHouseWeather,info:()=>({homes,profiles,triangles,fineTriangles,draws,visibleDetails,visibleFine,blocks:batches.length,heroes,boulevard:boulevard?.info()??null})};
 }
+/** createMarinaHouses, all its steps at once. */
+export function createMarinaHouses(...args) { return runSteps(marinaHousesSteps(...args)); }

@@ -32,7 +32,7 @@ def section(name,l1,l2,sub,bottom=True):
     if S.get('pill','FOG CITY UPDATE'): pill(im,150,S.get('pill','FOG CITY UPDATE'),font('Inter-Black.otf',38))
     big=font('Inter-Black.otf',92 if max(len(l1),len(l2))<=14 else 78)
     def draw(d,sc):
-        c=sc or FILL; 
+        c=sc or FILL;
         ctext(d,262,l1,big,c,0 if sc else 5)
         if l2: ctext(d,262+int(big.size*1.08),l2,big,(255,196,120,255) if not sc else c,0 if sc else 5)
         if sub: ctext(d,FY0-78,sub,font('Inter-ExtraBold.otf',38),(220,205,245,255) if not sc else c, 0 if sc else 3)

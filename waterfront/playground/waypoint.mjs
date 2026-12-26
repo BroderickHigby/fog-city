@@ -158,5 +158,5 @@ export function progressOn(route, x, z, from = 0, window = Infinity) {
   return best;
 }
 
-/** "350 m" or "2.4 km". */
-export function metres(m) { return m < 950 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(1) + ' km'; }
+/** A distance to a place: "350 ft" or "1.5 mi" (units.mjs). */
+export { distanceText } from '../units.mjs';

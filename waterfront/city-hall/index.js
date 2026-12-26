@@ -14,6 +14,7 @@
 //  - Civic Center Plaza life (plaza.js): the pollarded plane groves and people walking.
 // One call from main.js each frame: cityHall(scene, eye). It looks for the landmark at most every
 // 0.5 s until it has loaded, then only measures a distance.
+import { findLandmark } from '../city/find-landmark.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
@@ -137,7 +138,7 @@ export function cityHall(scene, eye) {
   if (!s.root) {
     if (now < s.nextLook) return;
     s.nextLook = now + 500;
-    const root = scene.getObjectByName(LANDMARK_NAME);
+    const root = findLandmark(scene, LANDMARK_NAME);
     if (!root) return;
     s.root = root;
     const model = root.children.find((c) => c.userData?.flood) ?? root;

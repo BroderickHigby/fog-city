@@ -140,11 +140,12 @@ export function addApproach(root,ground,low) {
     bank.map=tile(new URL('../art/land-scrub.webp',import.meta.url),T.SRGBColorSpace);
   }
   const paving=surface(root,'Cliff House · stone approach',ground,tiled,stone);
-  paving.strip(1838,1903,coast,curb,low?1:.5);
+  // (half a metre meets every edge of the 2.5 m street lattice, city-surfaces/road-bench.mjs)
+  paving.strip(1838,1903,coast,curb,.5);
   paving.finish();
   const turf=surface(root,'Cliff House · bank',ground,bank,scrub);
-  turf.strip(1834,1857,z=>coast(z)-10,z=>Math.min(17,coast(z)),1);
-  turf.strip(1903,1930,z=>curb(z)-18,curb,1);
+  turf.strip(1834,1857,z=>coast(z)-10,z=>Math.min(17,coast(z)),.5);
+  turf.strip(1903,1930,z=>curb(z)-18,curb,.5);
   turf.finish();
   grasses(root,ground,low);
 }

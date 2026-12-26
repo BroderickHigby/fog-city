@@ -20,7 +20,7 @@
 // filled by street-audio.js) holds them: kerb-sounds.mjs picks the clip, level and pitch; the
 // synthesised recipe stays under the recording. The floor sliding on a kerb plays the recorded
 // underbody loop. Until the clips arrive (or if a fetch fails) the synthesised sounds play alone.
-import { kerbPlan, underbodyLoop } from './kerb-sounds.mjs';
+import { jumpThud, kerbPlan, underbodyLoop } from './kerb-sounds.mjs';
 import { crashPlan } from './crash-sounds.mjs';
 
 const KIND_GAIN = { wall: 0.9, post: 0.8, vehicle: 0.9, streetcar: 0.95, cone: 1, curb: 0.9, landing: 0.8 };
@@ -230,7 +230,12 @@ export function createImpactVoices(ctx, bus, { maxVoices = 10, makeup = 2.2, sam
       },
     };
     // Kerbs and landings, or a crash into a car, wall, streetcar or post (crash-sounds.mjs).
-    const plan = samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;
+    // Reserve the metal slam for actual hard touchdowns. A kerb never selects it.
+    const direct = event.kind === 'cone' || event.kind === 'splash' ||
+      (event.kind === 'landing' && event.level >= .6);
+    const plan = direct && samples?.has(event.kind)
+      ? { layers: [{ clip: event.kind, gain: event.gain ?? event.level, rate: 1.06 - .12 * event.level, delay: 0 }, ...jumpThud(event)], synth: .12 }
+      : samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;
     const ready = plan && plan.layers.every((l) => samples.get(l.clip));
     if (plan) strikes++;
     if (ready) {

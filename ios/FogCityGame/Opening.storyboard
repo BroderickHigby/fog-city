@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="13122.16" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
+    <dependencies>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="13104.12"/>
+        <capability name="Safe area layout guides" minToolsVersion="9.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <!--The loading picture over the whole screen: as high as the screen, and the same cut at the sides as #cover in waterfront/phone-race/style.css has (67 % of the picture lies on 67 % of the screen). The hidden view is only the measure for that.-->
+        <scene sceneID="EHf-IW-A2E">
+            <objects>
+                <viewController id="01J-lp-oVM" sceneMemberID="viewController">
+                    <view key="view" clipsSubviews="YES" contentMode="scaleToFill" id="Ze5-6b-2t3">
+                        <rect key="frame" x="0.0" y="0.0" width="874" height="402"/>
+                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                        <subviews>
+                            <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFill" image="LaunchPicture" translatesAutoresizingMaskIntoConstraints="NO" id="Lp1-cT-001">
+                                <rect key="frame" x="-13" y="0.0" width="893.33333333333337" height="402"/>
+                                <constraints>
+                                    <constraint firstAttribute="width" secondItem="Lp1-cT-001" secondAttribute="height" multiplier="20:9" id="Lp1-cn-003"/>
+                                </constraints>
+                            </imageView>
+                            <view hidden="YES" userInteractionEnabled="NO" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="Lp1-mE-002">
+                                <rect key="frame" x="-13" y="0.0" width="598.66666666666663" height="1"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="1" id="Lp1-cn-004"/>
+                                </constraints>
+                            </view>
+                        </subviews>
+                        <viewLayoutGuide key="safeArea" id="6Tk-OE-BBY"/>
+                        <color key="backgroundColor" red="0.090196078431372548" green="0.13725490196078433" blue="0.14901960784313725" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <constraints>
+                            <constraint firstItem="Lp1-cT-001" firstAttribute="top" secondItem="Ze5-6b-2t3" secondAttribute="top" id="Lp1-cn-001"/>
+                            <constraint firstAttribute="bottom" secondItem="Lp1-cT-001" secondAttribute="bottom" id="Lp1-cn-002"/>
+                            <constraint firstItem="Lp1-mE-002" firstAttribute="top" secondItem="Ze5-6b-2t3" secondAttribute="top" id="Lp1-cn-005"/>
+                            <constraint firstItem="Lp1-mE-002" firstAttribute="left" secondItem="Lp1-cT-001" secondAttribute="left" id="Lp1-cn-006"/>
+                            <constraint firstItem="Lp1-mE-002" firstAttribute="width" secondItem="Lp1-cT-001" secondAttribute="width" multiplier="0.67" id="Lp1-cn-007"/>
+                            <constraint firstItem="Lp1-mE-002" firstAttribute="right" secondItem="Ze5-6b-2t3" secondAttribute="right" multiplier="0.67" id="Lp1-cn-008"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="53" y="375"/>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="LaunchPicture" width="1920" height="864"/>
+    </resources>
+</document>

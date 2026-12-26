@@ -15,7 +15,9 @@ import { installRinconPaving } from './rincon-paving.js';
 import { installPlazaPaving } from '../embarcadero/plaza-paving.js';
 import { installPierHalfPaving } from './pier-half-paving.js';
 import { installAsphaltWear } from './asphalt-wear.mjs';
+import { installLotAge, installWallAge } from './street-age.mjs';
 import { createRoadLight } from '../night-lights/road-light.js';
+import { installWallLight } from './wall-light.mjs';
 
 /** The road shader's paint mix factors (materials.ts ROAD_UV_FRAGMENT): dashes, kerb strip. Tests lock this text. */
 export const ROAD_PAINT = Object.freeze(['line * dash * ( 1.0 - far )', 'kerb * 0.85']);
@@ -48,10 +50,11 @@ export function withoutRoadPaint(material) {
 }
 
 /** The shared tile materials, road paint removed, scene fog left as the atmosphere owner set it. */
-export function createCityMaterials({ heightFog = false } = {}) {
+export function createCityMaterials({ heightFog = false, streetWear = true, agedRoads = true, wallLight = false } = {}) {
   const before = FOG_CHUNKS.map((k) => THREE.ShaderChunk[k]);
   const proto = THREE.Material.prototype.onBeforeCompile;
   const shared = createSharedMaterials();
+  if (wallLight) for (const wall of [shared.building, shared.buildingFlat]) installWallLight(wall);
   installPierHalfPaving(shared.ground);
   installFortPointCover(shared.ground);
   installRinconPaving(shared.ground);
@@ -66,8 +69,12 @@ export function createCityMaterials({ heightFog = false } = {}) {
   const probes = [withoutRoadPaint(shared.roadUv), withoutRoadPaint(shared.freewayUv)];
   const roadLight = createRoadLight();
   for (const road of [shared.road, shared.roadUv, shared.freewayUv]) {
-    installAsphaltWear(road);
+    installAsphaltWear(road, { streets: streetWear, aged: agedRoads });
     roadLight.bind(road, { elevated: road === shared.freewayUv });
+  }
+  if (streetWear) {
+    for (const wall of [shared.building, shared.buildingFlat]) installWallAge(wall);
+    installLotAge(shared.ground);
   }
   return {
     roadLight,
@@ -92,6 +99,7 @@ export const WEATHER_LOOKS = Object.freeze({
   fog: Object.freeze({ wet: 0.42, night: 0.6 }),
   clear: Object.freeze({ wet: 0.06, night: 0.04 }),
   morning: Object.freeze({ wet: 0.06, night: 0.08 }),
+  golden: Object.freeze({ wet: 0.06, night: 0.22 }),
   'blue-hour': Object.freeze({ wet: 0.06, night: 0.99 }),
   night: Object.freeze({ wet: 0.06, night: 1 }),
 });

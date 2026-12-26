@@ -32,7 +32,7 @@ test('the real waterfront connects Ferry Building through the Presidio to Crissy
     const pos=route.nearest(car.x,car.z),signal=drivingRule(rules,state,intersections.controls,pos.s,car.speed,t+1),passenger=fareTarget(fare);
     const stop=signal&&(!passenger||signal.s<passenger.s)?signal:null,waiting=!!stop&&Math.abs(stop.s-pos.s)<4&&Math.abs(car.speed)<1;
     if(waiting&&stop.kind==='signal')signalsWaited.add(stop.node);
-    const input=tourInput(route,car,pos,stop??passenger,followingSpeed(car,traffic.vehicles)),fixtures=propsNear(world,car.x,car.z,9).map(p=>({x:p.x,z:p.z,r:p.r,person:false}));
+    const input=tourInput(route,car,pos,stop??passenger,followingSpeed(car,traffic.vehicles,17,{route,pos,lane:route.lane(pos.s)})),fixtures=propsNear(world,car.x,car.z,9).map(p=>({x:p.x,z:p.z,r:p.r,person:false}));
     const contacts=[],advanced=advanceCab(world,car,input,[...fixtures,...parked.nearby(car),...traffic.nearby(car)],contacts,.88*susp.traction),result=stepCurb(advanced,susp,curb.contact,DT,car);
     parked.update(contacts);traffic.update(contacts,result.car,t+1);
     car=result.car;susp=result.suspension;fare=updateFare(fare,car,DT,waiting);
@@ -93,7 +93,8 @@ test('tyres unload at speed, lose grip in the air, and settle after landing',()=
   const slow=cross(5),fast=cross(25);
   assert.equal(slow.airborneTicks,0);assert(slow.pitch>.06);
   assert(fast.airborneTicks>2&&fast.airborneTicks<20);
-  assert(fast.peak>CURB_HEIGHT+.02);assert.equal(fast.s.groundedWheels,4);
+  assert(fast.peak>CURB_HEIGHT-.02&&fast.peak<CURB_HEIGHT+.05);// (firm, 2026-12-24: over the curb without a leap)
+  assert.equal(fast.s.groundedWheels,4);
   assert.equal(fast.s.atRest,true);assert.equal(fast.s.offset,0);
 });
 test('only the velocity component pointing across a straight kerb gets a climbing impulse',()=>{

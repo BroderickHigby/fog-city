@@ -2,10 +2,12 @@
 // Keep the authored geometry, door cut coordinates, UVs, material names and clock rig.
 // Only the first look uses small colour maps. The main model retains all its PBR data.
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { MeshoptEncoder } from 'meshoptimizer';
+import { exactFilters } from '../../waterfront/load-time/exact-filters.mjs';
 
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.encoder': MeshoptEncoder});
@@ -47,4 +49,7 @@ for (const tex of doc.getRoot().listTextures()) {
 }
 doc.createExtension(EXTMeshoptCompression).setRequired(true)
   .setEncoderOptions({method:EXTMeshoptCompression.EncoderMethod.QUANTIZE});
-await io.write(fileURLToPath(new URL('../../waterfront/south-waterfront/ferry-preview.glb',import.meta.url)),doc);
+// The rounded positions and UVs sit on power-of-two grids, so meshopt's exponential filter stores the same
+// floats in fewer bytes (0.66 -> 0.57 MB gzip, every decoded byte the same: load-time/exact-filters.mjs).
+const glb = await exactFilters(Buffer.from(await io.writeBinary(doc)));
+writeFileSync(fileURLToPath(new URL('../../waterfront/south-waterfront/ferry-preview.glb',import.meta.url)),glb);

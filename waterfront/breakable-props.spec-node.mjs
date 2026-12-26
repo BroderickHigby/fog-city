@@ -84,9 +84,9 @@ test('trees, signs and lamps break as before; a lamp falls through the route lam
   const lamps = view(), street = view(), props = createBreakableProps(lamps); props.attach(street);
   props.begin();
   const tree = { id: 't', kind: 'tree', x: 0, z: 0, r: .3, mass: 400 }, sign = { id: 's', kind: 'sign', x: 5, z: 0, r: .1, mass: 30, breakSpeed: .5 }, lamp = { id: 'l', kind: 'lamp', x: 9, z: 0, r: .2, mass: 200, breakSpeed: 9 };
-  // (no breaking speed of its own: 13 m/s; one under 1.5 m/s is raised to it)
-  assert.equal(props.obstacle(tree, car(12.9)).body, undefined);
-  assert.equal(props.obstacle(tree, car(13)).body.breakSpeed, 13);
+  // (no breaking speed of its own: 8.5 m/s; one under 1.5 m/s is raised to it)
+  assert.equal(props.obstacle(tree, car(8.4)).body, undefined);
+  assert.equal(props.obstacle(tree, car(8.5)).body.breakSpeed, 8.5);
   assert.equal(props.obstacle(sign, car(1.4)).body, undefined);
   assert.equal(props.obstacle(sign, car(1.5)).body.breakSpeed, 1.5);
   assert.ok(props.obstacle(lamp, car(9)).body);

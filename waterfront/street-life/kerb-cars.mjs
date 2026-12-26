@@ -17,6 +17,7 @@
 // (clockwise from north, north is -z), so heading = pi - angle.
 // Two names for one car, on purpose: 'kerb:<plan id>' is the car the player uses (take, the stray it becomes,
 // the walker's body); 'kerb-N' (createKerbCars) is the body the cab's collisions name, for as long as its tile is loaded.
+import { bodyOverlap } from '../traffic.mjs';
 import { CAR, makeCar, stepCar, bodyAfter, spinKick } from '../../src/sim/car.ts';
 import { FOOT } from '../../src/sim/foot.ts';
 import { boxContact } from '../../src/sim/vehicle-contacts.ts';
@@ -92,6 +93,15 @@ export function playerInBay(c, { vehicle, dimensions, taxi, walker, parked, stra
   return !!(parked?.some(standing) || strays?.some(({ record }) => standing(record)));
 }
 
+/**
+ * The planned cars that stand clear of the ones other tiles have planned: each tile picks the looks of a street's row for
+ * itself, so at a tile's edge the row of one and the row of the next can put two cars in one place. `near(c)`: those there.
+ */
+export function clearOfOthers(cars, near) {
+  const size = (c) => ({ lengthM: c.half * 2, totalWidthM: c.r * 2 }), pose = (c) => ({ x: c.x, z: c.z, heading: Math.PI - c.angle });
+  return cars.filter((c) => !near(c).some((o) => bodyOverlap(pose(c), size(c), pose(o), size(o)) > 0.05));
+}
+
 /** The taken set as the plan's filter: the cars still at the kerb. */
 export function withoutTaken(cars, taken) {
   return taken.size ? cars.filter((c) => !taken.has(c.id)) : cars;
@@ -127,7 +137,7 @@ export function createKerbCars() {
       const k2 = ((2 * c.half) ** 2 + (2 * c.r) ** 2) / 12;
       const moved = { ...before, speed: sin * after.vx - cos * after.vz, lateral: cos * after.vx + sin * after.vz,
         yawRate: before.yawRate + spinKick(b.mass, k2, k.x - c.x, k.z - c.z, jx, jz) };
-      c.rock = kickRock(c.rock, before, moved);
+      c.rock = kickRock(c.rock, before, moved, dims(c));
       c.sim = moved;
       awake.add(c);
       out.push(c);
@@ -160,7 +170,7 @@ export function createKerbCars() {
       c.rock = stepRock(c.rock, dt);
       if (c.use) kerbCar(c); // a walker may still hold this body
       moved.push(c);
-      if (Math.abs(s.speed) + Math.abs(s.lateral) + Math.abs(s.yawRate) < AWAKE && !c.rock) awake.delete(c);
+      if (Math.abs(s.speed) + Math.abs(s.lateral) + Math.abs(s.yawRate) < AWAKE && (!c.rock || c.rock.air?.still)) awake.delete(c);
     }
     // (a car this one ran into takes the blow next tick, as a struck car does)
     hit(struck);

@@ -65,6 +65,7 @@ const PATTERN = /* glsl */ `
 varying vec2 vPatUv;
 varying float vPat;
 varying vec3 vPatWorld;
+float lbPix; // metres of the pattern in a pixel, set before lbSurface
 // rgb tint (multiplies the vertex colour), a = height in metres.
 vec4 lbSurface(int pat, vec2 q, vec3 w){
   vec3 t = vec3(1.0); float h = 0.0;
@@ -116,7 +117,9 @@ vec4 lbSurface(int pat, vec2 q, vec3 w){
     t = col / vec3(0.13, 0.22, 0.08);
     h = 0.015 * leaf;
   } else if (pat == 4) {     // clipped box hedge: small leaves, lighter new growth on top
-    vec3 c = lbCell(q * 55.0); float leaf = 1.0 - smoothstep(0.05, 0.42, length(c.xy));
+    vec3 c = lbCell(q * 38.0); float leaf = 1.0 - smoothstep(0.05, 0.42, length(c.xy));
+    // the single leaves fade to their mean before a pixel covers one
+    float sharp = 1.0 - smoothstep(0.12, 0.42, lbPix * 38.0); leaf = mix(0.32, leaf, sharp); c.z = mix(0.5, c.z, sharp);
     float clump = lbFbm(q * 5.0), big = lbNoise(q * 1.3);
     t = mix(vec3(0.45, 0.58, 0.36), vec3(1.25, 1.30, 0.95), leaf * (0.35 + 0.65 * c.z)) * (0.72 + 0.5 * clump) * (0.85 + 0.3 * big);
     h = 0.014 * leaf + 0.03 * clump;
@@ -199,6 +202,7 @@ function patterned(material, key, { wet = false } = {}) {
         float patPix = max(length(fwidth(vPatUv)), 1e-5);
         float patNear = 1.0 - smoothstep(0.012, 0.05, patPix);
         float patMid = 1.0 - smoothstep(0.04, 0.22, patPix);
+        lbPix = patPix;
         vec4 patS = lbSurface(patId, vPatUv, vPatWorld);
         float patH = patS.a * patNear;
         // far away a pattern becomes its mean tint (about 1), so the colour does not change with distance
@@ -253,7 +257,7 @@ function hydrangea(material, heads) {
         float hr = length(hc.xyz);
         float floret = 1.0 - smoothstep(0.26, 0.5, hr);
         float petal = 0.6 + 0.4 * cos(atan(hc.y, hc.x + hc.z) * 4.0 + hc.w * 6.0);
-        float hyNear = 1.0 - smoothstep(0.05, 0.22, hyPix * HY_FREQ / 4.3);
+        float hyNear = 1.0 - smoothstep(0.03, 0.11, hyPix * HY_FREQ / 4.3);
         vec3 hyCol = hyFlower * mix(vec3(0.50, 0.48, 0.54), vec3(1.12, 1.10, 1.08), floret * petal * (0.65 + 0.35 * hc.w));
         hyCol = mix(hyCol, mix(hyFlower, vec3(0.95, 0.95, 0.80), 0.6), (1.0 - smoothstep(0.0, 0.11, hr)) * 0.7);
         // heads go green and cream toward the underside, where the florets are young
@@ -268,7 +272,7 @@ function hydrangea(material, heads) {
         // the shrub: leaves the size of a hand, darker toward the inside and the ground; and, painted, the
         // flower heads that are not modelled (all of them from far away)
         vec3 dp = normalize(vObj);
-        vec4 lc = lbCell3(dp * 4.6 + vSeed * 9.0);
+        vec4 lc = lbCell3(dp * 6.6 + vSeed * 9.0);
         // a leaf is longer than it is wide, each turned its own way
         vec3 la = normalize(vec3(lc.w - 0.5, fract(lc.w * 7.3) - 0.3, fract(lc.w * 3.1) - 0.5));
         float lAlong = dot(lc.xyz, la); float lr = length(lc.xyz - la * lAlong * 0.55);
@@ -277,6 +281,8 @@ function hydrangea(material, heads) {
         vec3 leafCol = mix(vec3(0.035, 0.10, 0.03), vec3(0.15, 0.31, 0.065), leaf * (0.4 + 0.6 * lc.w));
         leafCol = mix(leafCol, vec3(0.24, 0.42, 0.12), vein * leaf * 0.45);
         leafCol *= 0.5 + 0.65 * smoothstep(-0.5, 0.9, dp.y);
+        // near the car the modelled leaves lie over this: it is the shade between them
+        leafCol *= mix(0.5, 1.0, smoothstep(0.012, 0.05, hyPix));
         vec4 fc2 = lbCell3(dp * 2.35 + vSeed * 31.0 + 4.0);
         float fr = length(fc2.xyz);
         float flowerMask = (1.0 - smoothstep(0.27, 0.36, fr)) * step(0.16, fc2.w) * smoothstep(-0.30, 0.2, dp.y);
@@ -333,7 +339,9 @@ export function createMaterials() {
   const metal = new T.MeshStandardMaterial({ name: 'lombard:metal', vertexColors: true, roughness: 0.42, metalness: 0.6, envMapIntensity: 0.8 });
   const dome = (paint) => { const m = new T.MeshStandardMaterial({ name: 'lombard:hydrangea', roughness: 0.9, metalness: 0, envMapIntensity: 0.25 }); m.defines = { HY_PAINT: paint ? 1 : 0 }; return hydrangea(m, false); };
   const headOf = (name, freq) => { const m = new T.MeshStandardMaterial({ name, roughness: 0.85, metalness: 0, envMapIntensity: 0.3 }); m.defines = { HY_FREQ: freq }; return hydrangea(m, true); };
+  // leaf: the single leaves of the hydrangeas near the car
+  const leaf = new T.MeshStandardMaterial({ name: 'lombard:leaf', roughness: 0.72, metalness: 0, envMapIntensity: 0.3, side: T.DoubleSide });
   // head: a hydrangea mophead; blossom: a mass of small bracts or leaves (the bougainvillea, the garden shrubs)
   const head = headOf('lombard:hydrangea-head', '4.3'), blossom = headOf('lombard:blossom', '15.0');
-  return { paving, stone, planting, wall, roof, metal, glass: glassMaterial(), domePlain: dome(false), head, blossom };
+  return { paving, stone, planting, wall, roof, metal, glass: glassMaterial(), domePlain: dome(false), head, leaf, blossom };
 }

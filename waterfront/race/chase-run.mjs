@@ -5,7 +5,7 @@
 import { COURSE, createProgress, advanceProgress } from './course.mjs';
 import { createDax, stepDax, receiveHit, daxCircles } from './rival-driver.mjs';
 import { raceAutopilot } from './autopilot.mjs';
-import { RACE_TUNES } from './tune.mjs';
+import { PLAYER_DRIVE, PLAYER_TUNES } from './tune.mjs';
 import { createRaceCar, stepRaceCar } from './race-car.mjs';
 import { carLimits, stepCarBody } from './car-step.mjs';
 import { BOOST, pipsReady, firing } from './boost.mjs';
@@ -30,7 +30,7 @@ export function runChase({ world, course, won, cruise = 60, seed = 1, ground = (
   const p0 = route.at(pS, targetOffset(pS));
   let car = makeCar(p0.x, p0.z, p0.heading, ground(p0.x, p0.z));
   let susp = restingSuspension(wheelSupports(car, tireHeight)), rc = createRaceCar(0), you = createProgress(pS);
-  const tune = { ...RACE_TUNES.taxi, boostCeiling: RACE_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
+  const tune = { ...PLAYER_TUNES.taxi, boostCeiling: PLAYER_TUNES.taxi.boostCeiling ?? BOOST.ceiling.taxi };
   const events = [], trace = [];
   let tick = 0;
   for (; tick < seconds * HZ && chase.phase !== 'over'; tick++) {
@@ -46,7 +46,7 @@ export function runChase({ world, course, won, cruise = 60, seed = 1, ground = (
     dax = r.dax;
     for (const e of r.events) if (['reset', 'missed-turn', 'reverse'].includes(e.type)) events.push({ type: e.type, t: +t.toFixed(2), s: Math.round(dn.s) });
     const auto = !on || done ? { throttle: 0, steer: 0, brake: 1, drift: false, boost: false }
-      : raceAutopilot(route, car, near, { lateral: 17, cruise, drift: true, boost: true, pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
+      : raceAutopilot(route, car, near, { ...PLAYER_DRIVE, cruise, drift: true, boost: true, pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;
     const contacts = [];

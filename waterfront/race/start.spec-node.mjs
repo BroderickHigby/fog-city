@@ -18,7 +18,7 @@ const finish = finishMetre(route);
 test('the button shows whenever the player sits in a car and no race runs, and says what it will do', () => {
   const b = startButton({ inCar: true, driving: true, phase: 'idle', where: 'here' });
   assert.deepEqual([b.shown, b.enabled], [true, true]);
-  assert.equal(b.label, 'Start race · T · $1,000');
+  assert.equal(b.label, 'Start race · T');
   assert.equal(startButton({ inCar: true, driving: true, phase: 'idle', where: 'ferry' }).label, 'Start race at the Ferry Building · T');
   // (also while an honked offer is open; not on foot, not in a race, not in the fly-around)
   assert.equal(startButton({ inCar: true, driving: true, phase: 'offered' }).shown, true);

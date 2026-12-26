@@ -16,10 +16,12 @@ export const TIMING = Object.freeze({
   fareLine: 30 * HZ, // the fare-on-board line repeats no sooner
   fade: Math.round(0.4 * HZ), // out, then in
   countIn: 60, // the countdown line plays, then the first chime
+  firstDigit: 15, // (a start behind the loading picture: no line, the first chime a quarter second after the picture is gone)
   honkGap: Math.round(cues.intervalMs * HZ / 1000),
   honks: Object.freeze([0.3, 0.3, cues.goDelayMs / 1000]), // legacy event timings in seconds
   banner: 3 * HZ,
   result: 10 * HZ, // (owner, 2026-12-03: the result asks nothing and goes by itself; was 20 s)
+  left: 8 * HZ, // a race that the player left: the others drive on this long, with nothing of the race on the screen
   leadHold: 2 * HZ, // a lead must last this long to count as a change
   lineGap: 8 * HZ, // at least this long between two race lines
   limit: 12 * 60 * HZ, // a race that runs this long ends as a loss
@@ -38,7 +40,6 @@ export const LINES = Object.freeze({
     'Nice cab. Does it come in fast? One thousand says no.',
     'A honk! Finally, some inbound interest. Want to race?',
   ],
-  daxOffers: ['Ferry Building to the Marina. Loser pays a grand. Honk if you\'re funded.'],
   menuOffer: ['This is Dax. Pink Spider, Ferry Building, extremely bored. Want to race?'],
   fare: ['Drop your customer first. I don\'t race with witnesses.', 'Finish your fare. I can wait. I\'m between ventures.'],
   decline: ['Thought so.', 'Smart. Protect your downside.', 'No? Fine. I\'ll go disrupt someone else.'],
@@ -74,9 +75,16 @@ export const LINES = Object.freeze({
     'I let you win. It\'s a retention strategy.',
     'One thousand. I\'m wiring it. Allow three to five business years.',
   ],
-  forfeit: ['Leaving early? I\'ll take that as a thousand.'],
   cancel: ['Race off. Nobody saw that.'],
 });
+/**
+ * Dax's line at the end of a race run without the $1,000 stake (a ladder prize, a rematch): the card says
+ * "You pay $500", so he must not say a thousand. Another of his recorded lines, or null: he says nothing.
+ */
+export function lineAtTheEnd(text, stake) {
+  if (stake || !/thousand|grand/i.test(text)) return text;
+  return LINES.heWins.includes(text) ? LINES.heLeads[1] : LINES.youWin.includes(text) ? LINES.youWin[2] : null;
+}
 const pick = (list, n) => list[((n % list.length) + list.length) % list.length];
 
 /** The phases from the offer to the result card in which F, E, fares and ride-along are locked. */
@@ -85,9 +93,9 @@ export const LOCKED = Object.freeze(['grid', 'countdown', 'racing', 'banner']);
 export function createRaceState() {
   return {
     phase: 'idle', t: 0, tick: 0,
-    firstInputAt: null, narrated: false, noticeUntil: -1, daxOffered: false,
+    firstInputAt: null, narrated: false, noticeUntil: -1,
     cooldownUntil: 0, fareLineAt: -Infinity, offerCount: 0, declines: 0,
-    raceId: 0, openingRun: false, races: 0, wins: 0, losses: 0,
+    raceId: 0, openingRun: false, staged: false, races: 0, wins: 0, losses: 0,
     startTick: 0, leader: null, pendingLeader: null, pendingSince: 0, leadChanges: 0,
     lineAt: -Infinity, used: [],
     winner: null, raceTicks: 0, gapM: 0, deltaCents: 0, how: null,
@@ -96,12 +104,15 @@ export function createRaceState() {
 export const locked = (s) => LOCKED.includes(s.phase);
 export const brakesHeld = (s) => s.phase === 'grid' || s.phase === 'countdown';
 export const racing = (s) => s.phase === 'racing';
+/** The player left the race that ran: over for them at once, no banner, no card, no rematch by a honk (issue 491). The others drive on. */
+export const wasLeft = (s) => s.phase === 'result' && s.how === 'forfeit';
 /** Where R (Recover, the reset prompt, the flip reset) puts the car: the race respawn while racing; on the grid and
  * in the countdown the player's own grid slot (the street pose can face against the course: owner, 2026-12-03,
  * "i started facing the wrong way in a race"); otherwise the nearest street. */
 export const resetKind = (s) => (racing(s) ? 'respawn' : brakesHeld(s) ? 'grid' : 'street');
-/** True while the offer notice may show ("Honk to race Dax (H)"). */
-export const noticeOpen = (s) => s.phase === 'idle' && s.tick < s.noticeUntil && s.tick >= s.cooldownUntil;
+
+/** Dax waits for a honk (H): his call is open and nothing blocks a race (a fare, on foot: `blocked`). He says it; no line on the screen (few words, 2026-12-25). */
+export const noticeOpen = (s, blocked = null) => !blocked && s.phase === 'idle' && s.tick < s.noticeUntil && s.tick >= s.cooldownUntil;
 
 function line(events, who, list, n) { events.push({ type: 'caption', who, text: pick(list, n) }); }
 function to(s, phase) { return { ...s, phase, t: 0 }; }
@@ -134,6 +145,7 @@ export function stepRace(state, input = {}) {
   if (s.firstInputAt === null && driving && !blocked) s.firstInputAt = s.tick;
   switch (s.phase) {
     case 'idle': {
+      // (Dax does not make the offer by himself: his card stood over the road 45 s into a free drive, unasked.)
       if (!s.narrated && s.firstInputAt !== null && s.tick - s.firstInputAt >= TIMING.narrateAfter && !blocked) {
         s = { ...s, narrated: true, noticeUntil: s.tick + TIMING.notice };
         line(events, 'Bay FM', LINES.narrator, 0);
@@ -147,11 +159,6 @@ export function stepRace(state, input = {}) {
           line(events, 'Dax', LINES.challenge, s.offerCount - 1);
           events.push({ type: 'offer', by: 'honk' });
         }
-      } else if (s.narrated && !s.daxOffered && s.races === 0 && s.tick >= s.noticeUntil && !blocked) {
-        // Nobody honked in 45 s: Dax makes the offer himself, one time.
-        s = { ...to(s, 'offered'), daxOffered: true, offerCount: s.offerCount + 1 };
-        line(events, 'Dax', LINES.daxOffers, 0);
-        events.push({ type: 'offer', by: 'dax' });
       }
       break;
     }
@@ -170,7 +177,8 @@ export function stepRace(state, input = {}) {
       // (the countdown waits for Dax to pull up beside the player: input.gridReady, true by default)
       if (s.t >= 2 * TIMING.fade && input.gridReady !== false) {
         s = to(s, 'countdown');
-        s = raceLine(s, events, LINES.countdown, s.raceId - 1, true);
+        if (s.staged) s.t = TIMING.countIn - TIMING.firstDigit;
+        else s = raceLine(s, events, LINES.countdown, s.raceId - 1, true);
       }
       break;
     }
@@ -205,8 +213,8 @@ export function stepRace(state, input = {}) {
       break;
     }
     case 'result': {
-      if (horn && !blocked) { s = accept(s, events, true); break; }
-      if (s.t >= TIMING.result) { s = { ...to(s, 'idle'), cooldownUntil: s.tick + 60 }; events.push({ type: 'end' }); }
+      if (horn && !blocked && !wasLeft(s)) { s = accept(s, events, true); break; }
+      if (s.t >= (wasLeft(s) ? TIMING.left : TIMING.result)) { s = { ...to(s, 'idle'), cooldownUntil: s.tick + 60 }; events.push({ type: 'end' }); }
       break;
     }
     default: break;
@@ -215,19 +223,20 @@ export function stepRace(state, input = {}) {
 }
 
 function accept(s, events, rematch = false) {
-  const next = { ...to(s, 'grid'), raceId: s.raceId + 1, openingRun: false, used: [], lineAt: -Infinity, winner: null, how: null, deltaCents: 0, leadChanges: 0, gapM: 0 };
+  const next = { ...to(s, 'grid'), raceId: s.raceId + 1, openingRun: false, staged: false, used: [], lineAt: -Infinity, winner: null, how: null, deltaCents: 0, leadChanges: 0, gapM: 0 };
   events.push({ type: 'accept', rematch, raceId: next.raceId });
   return next;
 }
 function finish(s, events, winner, how) {
   // Only the guided start pays for completing the route, regardless of place.
   const deltaCents = s.openingRun ? (how === 'line' ? OPENING_REWARD_CENTS : 0)
+    : how === 'forfeit' ? 0 // (leaving is free: owner, 2026-12-24, "I shouldn't be stuck having to do this other mission")
     : winner === 'player' ? STAKE_CENTS : -STAKE_CENTS;
   const next = { ...to(s, 'banner'), winner, how, deltaCents, raceTicks: s.tick - s.startTick, races: s.races + 1,
     wins: s.wins + (winner === 'player' ? 1 : 0), losses: s.losses + (winner === 'dax' ? 1 : 0) };
   events.push({ type: 'finish', winner, how, deltaCents, raceId: s.raceId, seconds: next.raceTicks / HZ });
   if (s.openingRun) return next; // no wager or Dax payout line
-  const list = how === 'forfeit' ? LINES.forfeit : winner === 'player' ? LINES.youWin : LINES.heWins;
+  const list = how === 'forfeit' ? LINES.cancel : winner === 'player' ? LINES.youWin : LINES.heWins;
   return raceLine(next, events, list, s.raceId - 1, true);
 }
 
@@ -248,9 +257,11 @@ export function requestRace(state, blocked = null) {
 /**
  * The "Start race" button (owner, 2026-11-29, item 11): one press, no offer card, no second honk.
  * From idle or an open offer straight to the grid; blocked (a fare, on foot) nothing happens but the
- * fare line. The grid then waits for Dax's arrival (stepRace input gridReady) before the countdown.
+ * fare line. The grid then waits until everything on it is ready (stepRace input gridReady) before the countdown.
+ * `staged`: the player already stands on this grid: no transport, no fade and no line to read, the first digit comes at
+ * once. `seen` false: the loading picture is still in front of it (menu-starts/curtain.mjs), and the count begins when it is gone.
  */
-export function startNow(state, blocked = null, staged = false, openingRun = false) {
+export function startNow(state, blocked = null, staged = false, openingRun = false, seen = true) {
   const events = [];
   if (state.phase !== 'idle' && state.phase !== 'offered') return { state, events };
   if (blocked) {
@@ -260,12 +271,11 @@ export function startNow(state, blocked = null, staged = false, openingRun = fal
   const s = accept({ ...state, offerCount: state.offerCount + 1 }, events);
   s.openingRun = openingRun;
   events.at(-1).by = 'button';
-  // A player already looking at the grid needs no transport, fade or second prompt.
-  if (staged) {
-    events.push({ type: 'grid' }, { type: 'honk', n: 1, seconds: TIMING.honks[0] });
-    return { state: { ...to(s, 'countdown'), t: TIMING.countIn }, events };
-  }
-  return { state: s, events };
+  if (!staged) return { state: s, events };
+  events.push({ type: 'grid' });
+  if (!seen) return { state: { ...s, staged: true, t: 2 * TIMING.fade }, events };
+  events.push({ type: 'honk', n: 1, seconds: TIMING.honks[0] });
+  return { state: { ...to(s, 'countdown'), t: TIMING.countIn }, events };
 }
 
 /** A pause during the three-honk countdown (waterfront/race/pause.mjs): the countdown starts again. */
@@ -276,12 +286,13 @@ export function restartCountdown(state) {
 
 /**
  * The race stops from outside (the Restart button, the menu's "Back to the shift"). Before Go
- * nothing is paid; after Go it is a forfeit and the loss is booked. On the result card it closes the card.
+ * nothing happens; after Go it is a race left, which counts as not won, costs nothing and shows no result. On the result card it closes the card.
  */
 export function stopRace(state) {
   const events = [];
   if (state.phase === 'racing') {
-    const s = finish(state, events, 'dax', 'forfeit');
+    const s = to(finish(state, events, 'dax', 'forfeit'), 'result'); // (wasLeft)
+    events.push({ type: 'result' });
     return { state: s, events };
   }
   if (state.phase === 'offered' || state.phase === 'grid' || state.phase === 'countdown') {
@@ -296,3 +307,6 @@ export function stopRace(state) {
   }
   return { state, events };
 }
+
+/** The menu's words for it: after Go, a race for money costs what last place does; the opening race and a rematch cost nothing. */
+export const leaveLabel = () => 'Leave race';

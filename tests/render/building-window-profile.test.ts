@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { windowProfileRect } from "../../src/render/building-window-profile.ts";
 import { createSharedMaterials, fcUniforms } from "../../src/render/materials.ts";
-import { facadeGrid } from "../../src/render/tile-geometry.ts";
+import { facadeGrid, storeyRow } from "../../src/render/tile-geometry.ts";
 
 describe("architectural openings shared by geometry and the building material", () => {
   it("keeps all five families' openings finite, inside their source cells and above their sills", () => {
@@ -19,8 +19,20 @@ describe("architectural openings shared by geometry and the building material", 
         expect(win[3] - win[2]).toBeGreaterThanOrEqual(0.12);
         // Floor/column spacing and the original source rectangle are never changed.
         expect(grid.win).toEqual(original);
-        expect(grid.floorH).toBe(storey);
+        expect(grid.floorH).toBe(storeyRow(storey, glazing));
       }
+    }
+  });
+
+  it("splits surveyed storeys that are too tall for one window into two or three rows", () => {
+    expect(storeyRow(3.3, 0.2)).toBe(3.3);
+    expect(storeyRow(6, 0.2)).toBe(3);
+    expect(storeyRow(7.8, 0.2)).toBeCloseTo(2.6);
+    expect(storeyRow(6, 0.5)).toBe(6);
+    expect(storeyRow(8, 0.5)).toBe(4);
+    for (const storey of [4, 5.1, 6.5]) {
+      const { floorH, win } = facadeGrid(storey, 0.2);
+      expect((win[3] - win[2]) * floorH).toBeLessThanOrEqual(1.9 + 1e-6);
     }
   });
 

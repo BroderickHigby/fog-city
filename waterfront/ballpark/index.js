@@ -14,14 +14,15 @@
 import * as T from 'three';
 import { createMaterials, applyNight, masonryTextures, chairTexture } from './materials.js';
 import { buildField, fieldOutline, fieldTexture } from './field.js';
-import { buildBowl } from './bowl.mjs';
-import { buildShell } from './shell.mjs';
-import { buildSite } from './site.mjs';
+import { bowlSteps } from './bowl.mjs';
+import { shellSteps } from './shell.mjs';
+import { siteSteps } from './site.mjs';
 import { signTexture } from './sign.js';
 import { ballparkGraphics } from './graphics.js';
 import { pointInRing } from './geometry.mjs';
 import { HOME, SOURCE_RECORDS, FOOTPRINT, toField } from './plan.mjs';
 import { fcUniforms } from '../../src/render/materials.ts';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const BUDGET = Object.freeze({
   /** Small parts (railings, lamps, benches, seat backs) draw within this camera distance (m). */
@@ -32,16 +33,20 @@ export const BUDGET = Object.freeze({
 
 /** Field level: just above the drawn terrain inside the field and the open outfield areas (centre
  * field, fan lot), so no ground shows through their floors. */
-export function fieldLevel(ground) {
+export function fieldLevel(ground) { return runSteps(fieldLevelSteps(ground)); }
+
+function* fieldLevelSteps(ground) {
   const ring = fieldOutline();
   let top = -Infinity;
   const xs = FOOTPRINT.map((p) => p[0]), zs = FOOTPRINT.map((p) => p[1]);
-  for (let x = Math.min(...xs); x <= Math.max(...xs); x += 2)
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += 2) {
     for (let z = Math.min(...zs); z <= Math.max(...zs); z += 2) {
       const [u, v] = toField(x, z);
       const open = pointInRing(FOOTPRINT, x, z) && u > 40 && v > -75;
       if (open || pointInRing(ring, x, z)) top = Math.max(top, ground(x, z));
     }
+    yield;
+  }
   return Number.isFinite(top) ? top + 0.06 : 3.75;
 }
 
@@ -49,11 +54,14 @@ export function fieldLevel(ground) {
  * Build every part's geometry (no GPU objects). Returns { meshes: [{name, material, geometry,
  * detail}], y0, info }. Shared by createBallpark and the node tests.
  */
-export function buildBallpark({ ground = () => 3.6, quality = 'high' } = {}) {
-  const y0 = fieldLevel(ground);
-  const bowl = buildBowl(y0);
-  const shell = buildShell({ y0, ground, bowl });
-  const site = buildSite({ y0, ground, quality });
+export function* ballparkBuildSteps({ ground = () => 3.6, quality = 'high' } = {}) {
+  const y0 = yield* fieldLevelSteps(ground);
+  yield;
+  const bowl = yield* bowlSteps(y0);
+  yield;
+  const shell = yield* shellSteps({ y0, ground, bowl });
+  yield;
+  const site = yield* siteSteps({ y0, ground, quality });
   const parts = [];
   const add = (name, material, builder, detail = false) => { if (builder && builder.triangles) parts.push({ name, material, builder, detail }); };
   add('field', 'field', buildField(y0));
@@ -74,19 +82,31 @@ export function buildBallpark({ ground = () => 3.6, quality = 'high' } = {}) {
   };
   return { parts, y0, info, bowl, shell, site };
 }
+/** buildBallpark, all its steps at once. */
+export function buildBallpark(...args) { return runSteps(ballparkBuildSteps(...args)); }
 
 /**
  * Add the ballpark to `scene`. Options: ground ((x, z) => drawn ground height, e.g.
  * meshGroundHeight(world, x, z)), quality ('low': 1024 field texture, no small parts' shadows),
  * shadows (default true), signText (the marquee lettering, default 'ORACLE PARK').
  */
-export function createBallpark(scene, { ground, quality = 'high', shadows = true, signText } = {}) {
+export function* ballparkSteps(scene, { ground, quality = 'high', shadows = true, signText } = {}) {
   if (!scene || typeof scene.add !== 'function') throw new TypeError('createBallpark: scene must be a THREE.Object3D');
   if (typeof ground !== 'function') throw new TypeError('createBallpark: ground(x, z) is required');
   const started = performance.now();
-  const built = buildBallpark({ ground, quality });
+  const built = yield* ballparkBuildSteps({ ground, quality });
   const low = quality === 'low';
-  const textures = [fieldTexture(low ? 1024 : 2048, low ? 4 : 8), signTexture(signText), ballparkGraphics(), ...masonryTextures(), chairTexture(low)];
+  yield;
+  const textures = [fieldTexture(low ? 1024 : 2048, low ? 4 : 8)];
+  yield;
+  textures.push(signTexture(signText));
+  yield;
+  textures.push(ballparkGraphics());
+  yield;
+  textures.push(...masonryTextures());
+  yield;
+  textures.push(chairTexture(low));
+  yield;
   const materials = createMaterials({ fieldTexture: textures[0], signTexture: textures[1], graphicsTexture: textures[2], brickColor: textures[3], brickNormal: textures[4], chairMap: textures[5] });
   const portalAtlas = new T.TextureLoader().load(new URL('./textures/cove-portals.webp', import.meta.url).href);
   portalAtlas.colorSpace = T.SRGBColorSpace;
@@ -108,6 +128,7 @@ export function createBallpark(scene, { ground, quality = 'high', shadows = true
     mesh.castShadow = shadows && part.material !== 'field' && !(low && part.detail);
     (part.detail ? detail : root).add(mesh);
     meshes.push(mesh);
+    yield;
   }
   const marqueeTexture = new T.TextureLoader().load(new URL('../../assets/blender/data/colmap/second-street-marquee.webp', import.meta.url).href);
   marqueeTexture.colorSpace = T.SRGBColorSpace;
@@ -153,3 +174,5 @@ export function createBallpark(scene, { ground, quality = 'high', shadows = true
     },
   };
 }
+/** createBallpark, all its steps at once. */
+export function createBallpark(...args) { return runSteps(ballparkSteps(...args)); }

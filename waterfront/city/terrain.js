@@ -9,6 +9,7 @@
 // corridor height, open water), the tile stays as built.
 import * as THREE from 'three';
 import { heightOnField } from '../../src/sim/world.ts';
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const CONFORM_FULL_M = 0.9;
 export const CONFORM_ZERO_M = 2.0;
@@ -29,6 +30,8 @@ export function conformWeight(d) {
 export function conformField(field, routeHeight, authoredHeight) {
   if (!field || (typeof routeHeight !== 'function' && typeof authoredHeight !== 'function')) return null;
   const { x0, z0, nx, nz, cellSizeM } = field;
+  // (the level streets asked for the same grades already: road-level/index.mjs keepSmallWhere)
+  const known = field.authored && field.authored.by === authoredHeight ? field.authored.heights : null;
   const heights = new Float32Array(nx * nz);
   let moved = false;
   for (let iz = 0; iz < nz; iz++) {
@@ -36,7 +39,7 @@ export function conformField(field, routeHeight, authoredHeight) {
       const k = iz * nx + ix;
       const x = x0 + ix * cellSizeM, z = z0 + iz * cellSizeM;
       const original = field.heights[k] ?? 0;
-      const t = authoredHeight?.(x, z, original) ?? original;
+      const t = (known ? known[k] : authoredHeight?.(x, z, original)) ?? original;
       let r = NaN;
       try { if (routeHeight) r = Number(routeHeight(x, z)); } catch { /* Keep the authored grade. */ }
       const d = t - original + (Number.isFinite(r) ? (r - t) * conformWeight(r - t) : 0);
@@ -54,7 +57,9 @@ const _v = new THREE.Vector3();
  * Move every vertex of a geometry by deltaAt(world x, z). A quantised position attribute is
  * replaced by a float copy first. Returns the vertices moved.
  */
-export function conformGeometry(geometry, matrixWorld, deltaAt) {
+export const conformGeometry = (geometry, matrixWorld, deltaAt) => runSteps(conformSteps(geometry, matrixWorld, deltaAt));
+/** The same in steps (air-perf/steps.mjs). */
+export function* conformSteps(geometry, matrixWorld, deltaAt) {
   const pos = geometry.getAttribute('position');
   if (!pos) return 0;
   const identity = matrixWorld.equals(IDENTITY);
@@ -62,6 +67,7 @@ export function conformGeometry(geometry, matrixWorld, deltaAt) {
   let out = null;
   let moved = 0;
   for (let i = 0; i < pos.count; i++) {
+    if (i % 1000 === 999) yield;
     _v.fromBufferAttribute(pos, i);
     if (!identity) _v.applyMatrix4(matrixWorld);
     const d = deltaAt(_v.x, _v.z, _v.y);
@@ -100,12 +106,20 @@ export class TerrainCache {
     this.map = new Map();
     this.specs = new Map(manifest.tiles.map((t) => [t.id, t]));
     this.deltas = new Map();
+    this.near = { tx: NaN, tz: NaN, id: '', ground: undefined }; // the tile asked for last: the next vertex is nearly always in it
     this.pending = new Map();
     this.stats = { fetched: 0, failed: 0, evicted: 0, conformedTiles: 0, maxDeltaM: 0 };
     this.height = (x, z) => this.terrainAt(x, z) + this.deltaAt(x, z);
   }
 
   idAt(x, z) { return `t${Math.floor(x / this.size)}_${Math.floor(z / this.size)}`; }
+
+  /** The tile under (x, z). */
+  tileAt(x, z) {
+    const tx = Math.floor(x / this.size), tz = Math.floor(z / this.size), near = this.near;
+    if (tx !== near.tx || tz !== near.tz) { near.tx = tx; near.tz = tz; near.id = this.idAt(x, z); near.ground = this.map.get(near.id)?.ground; }
+    return near;
+  }
 
   has(id) { return this.specs.has(id); }
 
@@ -122,6 +136,7 @@ export class TerrainCache {
       if (!c || typeof c !== 'object') return null;
       const collider = this.transform({ tileId: c.tileId ?? id, ground: c.ground ?? null, buildings: Array.isArray(c.buildings) ? c.buildings : [] });
       this.map.set(id, collider);
+      this.near.tx = NaN;
       this.stats.fetched++;
       this.trim(Infinity, 0, 0);
       return collider;
@@ -148,7 +163,7 @@ export class TerrainCache {
   }
 
   terrainAt(x, z) {
-    const g = this.map.get(this.idAt(x, z))?.ground;
+    const g = this.tileAt(x, z).ground;
     return g && inField(g, x, z) ? heightOnField(g, x, z) : 0;
   }
 
@@ -164,12 +179,11 @@ export class TerrainCache {
   }
 
   deltaAt(x, z) {
-    const id = this.idAt(x, z);
+    const { id, ground: field } = this.tileAt(x, z);
     let d = this.deltas.get(id);
     if (d === undefined) {
       // Neighbour tiles also supply building records. Their full ground lattice
       // only needs conforming when a drawn surface actually samples this tile.
-      const field = this.map.get(id)?.ground;
       if (!field) return 0;
       d = conformField(field, this.routeHeight, this.authoredHeight);
       this.deltas.set(id, d);
@@ -198,6 +212,7 @@ export class TerrainCache {
   drop(id) {
     this.map.delete(id);
     this.deltas.delete(id);
+    this.near.tx = NaN;
     this.stats.evicted++;
   }
 }

@@ -1,23 +1,27 @@
 // The race course is as flat as the real street (drive notes 2026-11-29, item 5): no lattice crease
 // over 2 degrees in 0.5 m, no step over 2 cm, along the racing line and 1.5 m either side on the
 // streets that are flat in reality, and a car at race speed stays on the road there. The same checks
-// on the ungraded lattice (ungradeCourse) fail: that is the surface the owner drove.
+// on the surveyed lattice (no level streets, ungradeCourse) fail: that is the surface the owner drove.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { stats as levelStats, useStations } from '../road-level/index.mjs';
+import { STATIONS } from '../road-level/stations.mjs';
 import { prepareWorld } from '../world.mjs';
 import { surfaceHeight, meshGroundHeight } from '../../src/sim/world.ts';
 import { makeCar } from '../../src/sim/car.ts';
 import { DT } from '../../src/sim/contract.ts';
 import { roadGround } from '../crossings/streets.mjs';
-import { gradeCourse, ungradeCourse } from './course-grade.mjs';
+import { ungradeCourse } from './course-grade.mjs';
 import { carLimits, stepCarBody } from '../race/car-step.mjs';
 import { RACE_TUNES } from '../race/tune.mjs';
 import { raceAutopilot } from '../race/autopilot.mjs';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
-const { world, route } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+const load = () => prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+const { world: level, route } = load(), laidAtStart = levelStats.laid;
+let world = level;
 /** Route metres of the course on streets that are flat in reality (the hills are Mason St and Bay St). */
 // (route metres after the Embarcadero's median joins, 2026-11-29: 22.5 m shorter from metre 2,045)
 const FLAT = [[24, 2200, 'The Embarcadero'], [2200, 2627, 'Beach St'], [4697, 5954, 'Marina Blvd']];
@@ -92,8 +96,10 @@ test('graded: at 45 m/s the race taxi stays on the road from the Ferry Building 
 });
 
 test('the ungraded lattice (the surface the owner drove) fails both checks', () => {
-  const undo = ungradeCourse(world.courseGrade);
+  useStations('');
   try {
+    world = load().world;
+    const undo = ungradeCourse(world.courseGrade);
     assert.ok(undo > 500);
     const line = scan(0);
     assert.ok(line.creases > 100 && line.worstDeg > 4, JSON.stringify(line));
@@ -101,6 +107,12 @@ test('the ungraded lattice (the surface the owner drove) fails both checks', () 
     // (the median joins of 2026-11-29 took the five jogs out of this line: 52 m/s^2 ungraded, was 91)
     assert.ok(flown.landings > 15 && flown.jolt > 40, JSON.stringify(flown));
   } finally {
-    gradeCourse(world, route);
+    world = level; useStations(STATIONS);
   }
+});
+
+test('the start lays the level ground of the tiles that need it, not of the whole city', () => {
+  const tiles = level.tiles.filter(t => t.ground?.cellSizeM === 2.5).length;
+  assert.ok(tiles > 150, `${tiles} level tiles`);
+  assert.ok(laidAtStart < tiles / 3, `${laidAtStart} of ${tiles} laid before the game starts`);
 });

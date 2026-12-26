@@ -88,12 +88,19 @@ test('the kerb lines: a car keeps to the roadway, and the two ends and the Montc
   assert.equal(segmentCrossesWall(world.walls, ...W(mid, site.northEdge(mid) - 1), ...W((site.MONTCLAIR.gap[0] + site.MONTCLAIR.gap[1]) / 2, site.MONTCLAIR.v + 2)), false);
 });
 
-test('street paint: no zebra crossings at the Montclair node; the Hyde and Leavenworth crossings stay', () => {
-  const markings = { junctions: [{ id: 'n25568000', legs: [['c9264000', 0, 1, 0, 0, 5.5, 7.85, 'c', 4.85, 7.85, 0, 0, 0]] }, { id: 'n25565000', legs: [['c8449000', 1, 0, 0, 0, 3.9, 13, 'c', 8.6, 11.6, 0, 0, 0]] }] };
-  const out = site.correctLombardMarkings(markings);
-  assert.equal(out.junctions[0].legs[0][7], '');
-  assert.equal(out.junctions[0].legs[0][9], 0);
-  assert.equal(out.junctions[1], markings.junctions[1]);
+test('street paint: no crossing and no asphalt patch lies on the bricks; Hyde and Leavenworth keep theirs', () => {
+  const source = JSON.parse(read('street-markings.json')), out = site.correctLombardMarkings(source);
+  const ids = ['n25565000', 'n25530000', 'n25568000'];
+  source.junctions.forEach((j, i) => { if (!ids.includes(j.id)) assert.equal(out.junctions[i], j); });
+  for (const id of ids) {
+    const was = source.junctions.find((j) => j.id === id), j = out.junctions.find((o) => o.id === id);
+    j.legs.forEach((l, i) => { if ([site.EDGE_WEST, site.EDGE_EAST].includes(l[0])) assert.deepEqual([l[7], l[8], l[9]], ['', 0, 0]); else if (id !== 'n25568000') assert.equal(l, was.legs[i]); });
+    for (let i = 0; i < j.ring.length; i += 2) {
+      const [u, v] = site.toUV(j.x + j.ring[i], j.z + j.ring[i + 1]);
+      assert.ok(u < site.HYDE_KERB_U + 0.02 || u > site.LEAVENWORTH_KERB_U - 0.02 || v > site.MONTCLAIR.v - 0.02, `${id} asphalt at ${u.toFixed(1)}, ${v.toFixed(1)}`);
+    }
+  }
+  assert.ok(out.junctions.find((j) => j.id === 'n25565000').ring.length > 30, 'the Hyde crossing keeps its asphalt');
 });
 
 test('the planting: at least 300 hydrangeas, none on the roadway, the stairs or the Montclair mouth', () => {

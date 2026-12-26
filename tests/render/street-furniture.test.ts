@@ -101,7 +101,8 @@ describe("legible traffic signal furniture", () => {
     const cell = new FurnitureCell([signal("north"), repeat], [], () => 0, controls);
     try {
       expect(mesh(cell, "overhead street name").count).toBe(1);
-      expect(mesh(cell, "suspended signal mast").count).toBe(1);
+      expect(mesh(cell, "signal mast arms").count).toBe(1);
+      expect(mesh(cell, "arm sign straps").count).toBe(1);
       const lenses = mesh(cell, "signal lenses");
       for (let tick = 0; tick < 96 * TICK_HZ; tick += 37) {
         cell.update(tick);
@@ -109,6 +110,30 @@ describe("legible traffic signal furniture", () => {
           expect(shownAspect(lenses, idx)).toBe(signalAspect(controls, repeat.node, "north", tick));
         }
       }
+    } finally { cell.dispose(); }
+  });
+
+  it("hangs the heads of an arm over the road, on the side it reaches to, clear of a truck", () => {
+    const at = (more: Partial<SignalRecord>): number[][] => {
+      const cell = new FurnitureCell([signal("north", { heading: 0, x: 0, z: 0, ...more })], [], () => 0), heads = mesh(cell, "signal heads"), out: number[][] = [];
+      const m = new THREE.Matrix4();
+      for (let i = 0; i < heads.count; i++) { heads.getMatrixAt(i, m); out.push(new THREE.Vector3().setFromMatrixPosition(m).toArray()); }
+      cell.dispose();
+      return out;
+    };
+    const long = at({ arm: 9, armHeads: 2, bare: true });
+    expect(long).toHaveLength(2);
+    for (const [x, y] of long) { expect(x!).toBeGreaterThan(5.5); expect(y! - .69).toBeGreaterThan(5.1); }
+    const right = at({ arm: 5, bare: true, armRight: true });
+    expect(right).toHaveLength(1);
+    expect(right[0]![0]).toBeCloseTo(-4.8);
+    expect(at({ arm: 9 })).toHaveLength(2); // the arm's and the pole's own
+  });
+
+  it("rests a crossing in green when no road of the graph meets it", () => {
+    const cell = new FurnitureCell([signal("plaza", { rest: true })], [], () => 0, controls);
+    try {
+      for (const tick of [0, 1234, 5678]) { cell.update(tick); expect(shownAspect(mesh(cell, "signal lenses"))).toBe("green"); }
     } finally { cell.dispose(); }
   });
 

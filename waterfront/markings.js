@@ -2,10 +2,14 @@ import * as T from 'three';
 import { makeRoute } from './route.mjs';
 import { ODOUL_EDGES, onOdoulDeck } from './crossings/streets.mjs';
 import { wearPaint } from './city-surfaces/road-paint.js';
+import { paintRuns } from './paint-runs.mjs';
 
 const white = new T.Color('#eceada'), gold = new T.Color('#e9b649');
-function paintStreet(buffer, road, street, length, ground) {
+/** `mouths`: how far from its two ends the street's stripes keep clear of the junction boxes.
+ * `run`: only the stripes that start on this part of the street (paint-runs.mjs). */
+function paintStreet(buffer, road, street, length, ground, mouths = [0, 0], run = null) {
   function stripe(start, end, offset, halfWidth, color) {
+    if (run && (start < run.from || start >= run.to)) return;
     if (ODOUL_EDGES.includes(street.id)) {
       const onDeck = at => { const p = road.at(street.s + at,offset); return onOdoulDeck(p.x,p.z); };
       const fromDeck = onDeck(start), toDeck = onDeck(end);
@@ -31,14 +35,34 @@ function paintStreet(buffer, road, street, length, ground) {
     buffer.indices.push(first,first+1,first+2,first,first+2,first+3);
   }
   const lanes=Math.max(street.oneway?1:2,street.lanes??2);
-  for (let s=12;s<length-12;s+=10) {
+  const from=Math.max(12,Math.min(mouths[0],length*.45)), to=length-Math.max(11,Math.min(mouths[1],length*.45));
+  // The Embarcadero's narrow one-way carriageways: a yellow line by the median, a bike lane by the curb.
+  if (street.oneway && lanes===1 && street.width>7) for (let s=from;s<to-1;s+=10) {
+    const end=Math.min(s+10,to);
+    stripe(s,end,.55-street.width/2,.065,gold);
+    stripe(s,end,street.width/2-1.9,.075,white);
+  }
+  for (let s=from;s<to-1;s+=10) {
     if (!street.oneway) {
-      for (const side of [-1,1]) stripe(s,Math.min(s+10,length-11),side*.14,.065,gold);
+      for (const side of [-1,1]) stripe(s,Math.min(s+10,to),side*.14,.065,gold);
     }
     for (let lane=1;lane<lanes;lane++) {
       if (!street.oneway && (lanes%2 || lane===lanes/2)) continue;
-      stripe(s,Math.min(s+3.3,length-11),street.width*(lane/lanes-.5),.081,white);
+      stripe(s,Math.min(s+3.3,to),street.width*(lane/lanes-.5),.081,white);
     }
+  }
+}
+const mouthsOf=(junctions,edge,a,b)=>junctions ? [junctions.mouth(edge,a.x,a.z),junctions.mouth(edge,b.x,b.z)] : undefined;
+// Limit lines, turn arrows and lane guides (junction-paint.mjs), in the same batch as the stripes.
+function paintJunctions(buffer, quads, ground) {
+  for (const {corners,uv,half} of quads) {
+    const first=buffer.xyz.length/3;
+    corners.forEach(([x,z],k)=>{
+      buffer.xyz.push(x,ground(x,z)+.276,z);
+      buffer.rgb.push(white.r,white.g,white.b);
+      buffer.uv.push(...uv[k]);buffer.half.push(...half);
+    });
+    buffer.indices.push(first,first+1,first+2,first,first+2,first+3);
   }
 }
 function geometry(buffer) {
@@ -55,28 +79,39 @@ function paintMaterial() {
   return wearPaint(new T.MeshStandardMaterial({name:'fc:lane-paint',vertexColors:true,side:T.DoubleSide,transparent:true,opacity:.92,
     roughness:.7,metalness:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2}),{centred:true,wear:.2,spread:.22});
 }
+// A cut road's junction paint goes with the run at that end of it.
+function nearRun({corners:[[x,z]]},points,run) {
+  const [a,b]=[points[0],points.at(-1)].map(p=>Math.hypot(p[0]-x,p[1]-z));
+  return a<b ? run.from===-Infinity : run.to===Infinity;
+}
 const batch = () => ({xyz:[],rgb:[],uv:[],half:[],indices:[]});
-export function addRoadMarkings(scene, route, roads, ground) {
+export function addRoadMarkings(scene, route, roads, ground, junctions = null) {
   const buffer=batch(), byId=new Map(roads.edges.map(e=>[e.id,e]));
+  const routed=route.streets.filter(street=>byId.has(street.id));
   route.streets.forEach((street,i)=>{
-    const edge=byId.get(street.id);
-    if (edge) paintStreet(buffer,route,{...street,oneway:edge.oneway,lanes:edge.lanes},
-      (route.streets[i+1]?.s??route.length)-street.s,ground);
+    const edge=byId.get(street.id), end=route.streets[i+1]?.s??route.length;
+    if (edge) paintStreet(buffer,route,{...street,oneway:edge.oneway,lanes:edge.lanes},end-street.s,ground,
+      mouthsOf(junctions,edge,route.at(street.s,0),route.at(end,0)));
   });
+  const stripeIndices=buffer.indices.length;
+  if (junctions) for (const street of routed) paintJunctions(buffer,junctions(byId.get(street.id)),ground);
   const g=geometry(buffer);
+  // Only the stripes before this index may be clipped at a junction (embarcadero/markings.js).
+  g.userData.stripeIndices=stripeIndices;
   scene.add(new T.Mesh(g,paintMaterial()));
   return g;
 }
 // Normal driving can leave the itinerary. Stream markings for adjacent mapped boulevards.
-export function createNeighborhoodMarkings(scene,route,roads,ground) {
+export function createNeighborhoodMarkings(scene,route,roads,ground,junctions = null) {
   const routed=new Set(route.streets.map(street=>street.id));
   const size=250, cells=new Map(), active=new Map(), material=paintMaterial();
   for (const edge of roads.edges) {
-    if (routed.has(edge.id) || !['arterial','collector'].includes(edge.kind) || !edge.points.length) continue;
-    const [x,z]=edge.points[Math.floor(edge.points.length/2)];
-    const key=Math.floor(x/size)+','+Math.floor(z/size);
-    if (!cells.has(key)) cells.set(key,[]);
-    cells.get(key).push(edge);
+    if (routed.has(edge.id) || !(['arterial','collector'].includes(edge.kind) || edge.name==='The Embarcadero') || !edge.points.length) continue;
+    for (const run of paintRuns(edge.points)) {
+      const key=Math.floor(run.x/size)+','+Math.floor(run.z/size);
+      if (!cells.has(key)) cells.set(key,[]);
+      cells.get(key).push({edge,run});
+    }
   }
   let previous;
   return function update(car) {
@@ -85,14 +120,15 @@ export function createNeighborhoodMarkings(scene,route,roads,ground) {
     previous=key;
     const keep=new Set();
     for(let iz=z-1;iz<=z+1;iz++) for(let ix=x-1;ix<=x+1;ix++){
-      const id=ix+','+iz, edges=cells.get(id);
-      if(!edges)continue;
+      const id=ix+','+iz, runs=cells.get(id);
+      if(!runs)continue;
       keep.add(id);
       if(active.has(id)) continue;
       const buffer=batch();
-      for(const edge of edges){
+      for(const {edge,run} of runs){
         const local=makeRoute({edges:[{...edge,width:edge.widthM}],districts:[]});
-        paintStreet(buffer,local,local.street(0),local.length,ground);
+        paintStreet(buffer,local,local.street(0),local.length,ground,mouthsOf(junctions,edge,local.at(0,0),local.at(local.length,0)),run);
+        if (junctions) paintJunctions(buffer,run.from===-Infinity&&run.to===Infinity ? junctions(edge) : junctions(edge).filter(q=>nearRun(q,edge.points,run)),ground);
       }
       const mesh=new T.Mesh(geometry(buffer),material);
       mesh.name='Neighborhood lane markings';scene.add(mesh);active.set(id,mesh);

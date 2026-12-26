@@ -1,6 +1,7 @@
 // Keep the first real gesture while the street is being built. Only carry gas
 // across the handoff if the key is still physically down, or the player tapped.
 import { bindRaceClick } from '../touch-driving.mjs';
+import { openingHintNow } from '../race/opening-prize.mjs';
 
 export function earlyRace({ $, play, pause, online }) {
   const intro = $('intro');
@@ -10,7 +11,7 @@ export function earlyRace({ $, play, pause, online }) {
   button.type = 'button';
   button.setAttribute('aria-keyshortcuts', 'Enter Space W ArrowUp');
   const guide = intro.querySelector('.touch-guide');
-  if (guide) guide.textContent = 'Tap to race with auto gas. Steer with the left stick. Pull the right stick down to brake.';
+  if (guide) guide.textContent = 'Gas is automatic. Steer with the left stick.';
   const hint = document.createElement('p');
   hint.className = 'mc-hint';
   hint.setAttribute('role', 'status');
@@ -29,7 +30,7 @@ export function earlyRace({ $, play, pause, online }) {
       && intro.classList.contains('grid-start') && !$('game-recovery').open;
   }
   function show() {
-    hint.textContent = pending ? 'Countdown starts when the street is ready' : '4.8 km · 8 cars · Earn $1,000';
+    hint.textContent = pending ? 'Get ready' : openingHintNow();
     button.textContent = pending ? 'Cancel start' : online ? 'Play Online' : 'Start race';
     online?.choose(!pending);
     button.classList.toggle('waiting', Boolean(pending));
@@ -75,7 +76,8 @@ export function earlyRace({ $, play, pause, online }) {
     finish(start) {
       controller.abort();
       box.remove();
-      if (pending && (!active() || !start(pending.tapped, held))) cancel();
+      const started = Boolean(pending) && active() && start(pending.tapped, held);
+      if (pending && !started) cancel();
       online?.done();
       pending = null;
       held.clear();

@@ -189,6 +189,8 @@ export function createPublicArt(scene, { world, ground, quality = 'high', shadow
       for (const c of solids) if (Math.hypot(p.x - c.x, p.z - c.z) <= reach + c.r) out.push({ x: c.x, z: c.z, r: c.r, person: false, art: c.art });
       return out;
     },
+    /** The works on a race course, away for the race (loop-gallery.js setAside), or null: all back. */
+    setAside(on) { loop?.setAside(on); },
     /** Every solid circle, for walkers: { x, z, r, kind: 'fixture' }. */
     obstacles() { return solids.map((c) => ({ x: c.x, z: c.z, r: c.r, kind: 'fixture', art: c.art })); },
     /** Placed sculptures in world metres: { id, x, y, z, heading } (heading: compass radians). */

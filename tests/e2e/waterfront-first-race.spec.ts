@@ -8,7 +8,7 @@ import { expect, test, type Page } from "@playwright/test";
 //
 // What it guards (owner, 2026-12-03: "make the race start in the daytime on a clear path and make
 // sure that people can actually race it"):
-//  - the game opens in daylight with no weather in the URL;
+//  - the game opens in golden hour, the sun still up, with no weather in the URL;
 //  - the Race button starts the race from the menu;
 //  - the turn boards and gates float: nothing but those two meshes is drawn for them (no posts);
 //  - the game starts where the menu shows it: the taxi is on the grid before Race is pressed and does not jump;
@@ -16,7 +16,9 @@ import { expect, test, type Page } from "@playwright/test";
 //  - the course is clear: no parked car, kerb car or street traffic stands in the road ahead at any look, the
 //    taxi is never stopped on it and never needs the R reset;
 //  - a clumsy keyboard driver finishes in under three and a half minutes;
-//  - the finish pays exactly $1,000 and books the Marina pickup for Golden Gate Park.
+//  - the finish pays exactly $1,000 and no passenger comes unasked (the game loops' own lines,
+//    waterfront/loops: a career rank, a gig, flow tips, streets driven, a relic, a rider's request, a happening,
+//    are counted apart).
 
 type RaceInfo = {
   phase: string; raceSeconds: number; hiddenTraffic: number;
@@ -35,6 +37,7 @@ type Info = {
   earnings: { cents: number; rides: number; recent: Record<string, number> };
 };
 type Near = { id: string; x: number; z: number; d: number };
+const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel|cold|pitch|discovery|humbled|mixer):/;
 type Hooks = {
   info(): Info; advance(n: number): number; film(o: object | null): boolean; raceTest(o: object): { x: number; z: number; heading: number };
   vehiclesNear(x: number, z: number, r?: number): { parked: Near[]; traffic: Near[]; kerb: Near[] };
@@ -90,7 +93,7 @@ test("the early grid respects a muted link and restores keyboard start after Opt
   const songs: string[] = [];
   page.on("request", request => {
     // Vite imports the URL as a script. Only a fetch or media request downloads the recording.
-    if (["media", "fetch"].includes(request.resourceType()) && request.url().includes("all-i-want-is-tonight")) {
+    if (["media", "fetch"].includes(request.resourceType()) && /\/assets\/(radio\/(suno\/)?)?[^/]+\.mp3/.test(request.url())) {
       songs.push(request.url());
     }
   });
@@ -118,17 +121,22 @@ test("a new player races the first race from the menu to the finish with the key
   page.on("pageerror", (e) => errors.push(e.message));
 
   // No weather, no view: what a first visit gets (perf adds the test hooks, opening=1 keeps the opening with them).
-  await page.goto("/waterfront/?opening=1&perf=1&mute=1&quality=low&analytics=off", { waitUntil: "domcontentloaded" });
+  await page.goto("/waterfront/?opening=1&perf=1&mute=1&quality=low&raceCars=24&analytics=off", { waitUntil: "domcontentloaded" });
   const race = page.locator("#sticky-intro-race");
   await expect(race).toBeEnabled({ timeout: 300_000 });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 300_000 });
-  expect((await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather))).toBe("clear");
+  expect((await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather))).toBe("golden");
 
   // The menu shows the taxi on the race's own street, by day: the place the game loaded on.
   const menu = await page.evaluate(() => {
     const w = (window as unknown as { __waterfront: Hooks }).__waterfront, i = w.info();
-    return { x: i.car.x, z: i.car.z, heading: i.car.heading, earnings: i.earnings, booking: i.booking, kerb: w.vehiclesNear(i.car.x, i.car.z, 12).kerb.length };
+    return { x: i.car.x, z: i.car.z, heading: i.car.heading, earnings: i.earnings, booking: i.booking, kerb: w.vehiclesNear(i.car.x, i.car.z, 12).kerb.length,
+      parked: w.vehiclesNear(i.car.x, i.car.z, 20_000).parked.map((v) => v.id),
+      curb: (window as unknown as { __fcStreetLife?: { standingCars(box: number[]): unknown[] } }).__fcStreetLife!.standingCars([-20_000, -20_000, 20_000, 20_000]).length };
   });
+  // Owner, 2026-12-25: no parked cars, anywhere in the city (waterfront/parked-share.mjs).
+  expect(menu.parked, "parked cars in the city").toEqual([]);
+  expect(menu.curb, "cars at the curbs of the streets that are loaded").toBe(0);
   expect(menu.earnings).toMatchObject({ cents: 0, rides: 0, recent: {} });
   expect(menu.booking).toBeNull();
   expect(menu.kerb, "kerb cars within 12 m of the taxi on the menu").toBe(0);
@@ -266,36 +274,30 @@ test("a new player races the first race from the menu to the finish with the key
   expect(looks).toBeGreaterThan(700);
   expect([...inRoad], "cars standing in the course's road").toEqual([]);
   // Still daylight at the finish.
-  expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather)).toBe("clear");
+  expect(await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.info().weather)).toBe("golden");
   expect(stuckLooks, `stopped on the course; slowest ${slowest.toFixed(1)} m/s`).toBeLessThanOrEqual(2);
   expect(seen.t).toBeLessThan(210);
   // The finish UI runs on the browser frame clock. Let it hand control back to
   // the taxi without advancing past the passenger or requesting a ride.
   await page.waitForFunction(() => {
     const i = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
-    return i.race.phase === "idle" && i.booking && i.earnings.cents > 0;
+    return i.race.phase === "idle" && Object.keys(i.earnings.recent).some((k) => /^race:[^:]+:1:finish$/.test(k));
   }, null, { timeout: 60_000 });
-  const { result, earnings, booking, phase, car } = await page.evaluate(() => {
+  const { result, earnings, booking, car } = await page.evaluate(() => {
     const i = (window as unknown as { __waterfront: Hooks }).__waterfront.info();
-    return { result: i.race.field.result, earnings: i.earnings, booking: i.booking, phase: i.phase, car: i.car };
+    return { result: i.race.field.result, earnings: i.earnings, booking: i.booking, car: i.car };
   });
   expect(result).toMatchObject({ reward: 100_000, purse: 0 });
   expect(result!.position).toBeGreaterThanOrEqual(1);
-  expect(result!.order).toHaveLength(8);
-  expect(earnings).toMatchObject({ cents: 100_000, rides: 0 });
-  expect(Object.keys(earnings.recent)).toEqual([expect.stringMatching(/^race:[^:]+:1:finish$/)]);
-  expect(Object.values(earnings.recent)).toEqual([100_000]);
-  expect(phase).toBe("pickup");
-  expect(booking).toMatchObject({
-    pickup: "Marina Blvd", pickupPoint: { label: "Marina Boulevard" },
-    drop: "Martin Luther King Jr Dr", dropPoint: { label: "Golden Gate Park · Martin Luther King Jr Drive" },
-  });
-  const { pickupPoint, dropPoint } = booking!;
-  const dx = pickupPoint.x - car.x, dz = pickupPoint.z - car.z;
-  const ahead = dx * Math.sin(car.heading) - dz * Math.cos(car.heading);
-  expect(ahead).toBeGreaterThan(90);
-  expect(Math.hypot(dx, dz)).toBeLessThan(145);
-  expect(Math.hypot(dropPoint.x + 7640, dropPoint.z - 3220)).toBeLessThan(60);
+  expect(result!.order).toHaveLength(24);
+  const raceLines = Object.entries(earnings.recent).filter(([k]) => !LOOP_LINE.test(k));
+  const loopCents = Object.entries(earnings.recent).reduce((sum, [k, v]) => sum + (LOOP_LINE.test(k) ? v : 0), 0);
+  expect({ cents: earnings.cents - loopCents, rides: earnings.rides }).toEqual({ cents: 100_000, rides: 0 });
+  expect(raceLines.map(([k]) => k)).toEqual([expect.stringMatching(/^race:[^:]+:1:finish$/)]);
+  expect(raceLines.map(([, v]) => v)).toEqual([100_000]);
+  // No passenger comes by itself after a race (owner, 2026-12-24): the player drives on, free, and asks for a fare
+  // when they want one. Nothing is booked at the finish, nor in the next ten seconds of driving.
+  expect(booking).toBeNull();
   // Down must keep braking when the racing controls hand off to the moving taxi.
   await page.keyboard.down("ArrowDown");
   const slowed = await page.evaluate(() => {
@@ -306,8 +308,15 @@ test("a new player races the first race from the menu to the finish with the key
   });
   await page.keyboard.up("ArrowDown");
   expect(slowed.controls.throttle).toBeLessThan(0);
-  expect(slowed.controls.kickdown).toBe(false);
+  expect(slowed.controls.kickdown).toBeFalsy(); // (the kickdown is gone: an empty bottle does nothing)
   expect(slowed.braking).toBe(true);
   expect(slowed.speed).toBeLessThan(car.speed);
+  const later = await page.evaluate(() => {
+    const w = (window as unknown as { __waterfront: Hooks }).__waterfront;
+    w.advance(600);
+    const { booking, race } = w.info();
+    return { booking, race: race.phase };
+  });
+  expect(later).toEqual({ booking: null, race: "idle" });
   expect(errors).toEqual([]);
 });

@@ -42,3 +42,9 @@ test('the staged grid follows the shared cue sheet from the first input to Go', 
     [156, 'go', 'Go', 784],
   ]);
 });
+
+test('a race move has its own short, quiet sound', () => {
+  const s = startChime('move', 48000);
+  assert.ok(s.length <= 48000 * .3 + 1 && s.some((v) => Math.abs(v) > .03) && s.every((v) => Math.abs(v) < .2));
+  assert.equal(s[0], 0); assert.equal(s.at(-1), 0);
+});

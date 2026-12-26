@@ -56,3 +56,19 @@ test('freeway decks retain the ambient wash without sampling lights from streets
   assert.equal(deck.uniforms.streetLevel.value, .8);
   assert.notEqual(shared.freewayUv.customProgramCacheKey(), shared.roadUv.customProgramCacheKey());
 });
+
+test('the road and the paint on it take the same light from the headlamps', async t => {
+  const { wearPaint } = await import('../city-surfaces/road-paint.js');
+  const { MeshStandardMaterial } = await import('three');
+  const { headPools } = await import('./head-pools.mjs');
+  const city = createCityMaterials();
+  t.after(city.dispose);
+  for (const [material, world] of [[city.shared.roadUv, 'vFcWorld'], [wearPaint(new MeshStandardMaterial()), 'vPaintWorld']]) {
+    const shader = { ...ShaderLib.standard, uniforms: {} };
+    material.onBeforeCompile(shader);
+    assert.equal(shader.fragmentShader.split(`* headPool(${world})`).length, 2);
+    assert.doesNotMatch(shader.fragmentShader, /[^\s].*#define/, 'a preprocessor line starts on its own line');
+    assert.equal(shader.uniforms.headAt.value, headPools.at);
+    assert.equal(shader.uniforms.headCount, headPools.count);
+  }
+});

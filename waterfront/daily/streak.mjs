@@ -7,12 +7,16 @@ import { addDays, isDay } from './daily.mjs';
 
 export const DAILY_KEY = 'fog-city-daily.v1';
 export const UNLOCKS_KEY = 'fog-city-unlocks.v1';
-/** The streak rewards (owner decision 3: sizes to confirm): a money bonus now and an unlock record for S5. */
+/**
+ * The streak rewards (owner decision 3: sizes to confirm): a money bonus now and an unlock record for S5.
+ * Each unlock id is a progress catalog id (waterfront/progress/catalog.mjs): the progress store drops a
+ * record with an id that the catalog does not have.
+ */
 export const REWARDS = Object.freeze([
-  Object.freeze({ days: 3, cents: 10_000, unlock: Object.freeze({ kind: 'paint', id: 'streak-fog-grey' }), name: 'Fog grey paint' }),
-  Object.freeze({ days: 7, cents: 25_000, unlock: Object.freeze({ kind: 'horn', id: 'streak-foghorn' }), name: 'Foghorn horn' }),
-  Object.freeze({ days: 14, cents: 50_000, unlock: Object.freeze({ kind: 'paint', id: 'streak-bridge-orange' }), name: 'International orange paint' }),
-  Object.freeze({ days: 30, cents: 100_000, unlock: Object.freeze({ kind: 'horn', id: 'streak-cable-car-bell' }), name: 'Cable car bell horn' }),
+  Object.freeze({ days: 3, cents: 10_000, unlock: Object.freeze({ kind: 'paint', id: 'fog-grey' }), name: 'Fog grey paint' }),
+  Object.freeze({ days: 7, cents: 25_000, unlock: Object.freeze({ kind: 'horn', id: 'foghorn' }), name: 'Foghorn horn' }),
+  Object.freeze({ days: 14, cents: 50_000, unlock: Object.freeze({ kind: 'paint', id: 'international-orange' }), name: 'International orange paint' }),
+  Object.freeze({ days: 30, cents: 100_000, unlock: Object.freeze({ kind: 'horn', id: 'cable-bell' }), name: 'Cable car bell horn' }),
 ]);
 const HISTORY_DAYS = 60;
 

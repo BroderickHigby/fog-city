@@ -15,6 +15,7 @@
 // the glass (floor, step wells, lining, seats, rails, riders) is cabin/ (see cabin/README.md).
 import * as T from 'three';
 import {SPEC,LAYOUT} from './layout.mjs';
+import {spendLists} from '../spent-lists.mjs';
 
 // The layout is drawn for a 14 m body and stretched along the car to the real body length.
 const C=SPEC.car,HW=C.width/2,LB=C.length-.30,HL=LB/2,K=LB/14,END=1.65*K,STRAIGHT=HL-END;
@@ -75,7 +76,7 @@ export class Mesh{
     g.setAttribute('position',new T.Float32BufferAttribute(this.p,3));
     g.setAttribute('normal',new T.Float32BufferAttribute(this.n,3));
     g.setAttribute('color',new T.Float32BufferAttribute(this.c,3));
-    g.computeBoundingSphere();return g;
+    g.computeBoundingSphere();spendLists(this,'p','n','c');return g;
   }
   get triangles(){return this.p.length/9;}
 }

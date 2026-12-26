@@ -10,6 +10,7 @@ import { vehicleFamily } from '../family-models.js';
 import { streetVehicles, sportsVehicles } from '../street-vehicles.mjs';
 import { patchLens, relens, lensBulbs } from './lens.js';
 import { createGlow, GLOW_COLORS } from './glow.js';
+import { headPools, setStreetPools } from '../night-lights/head-pools.mjs';
 import { FLEET_EMISSIVE, fleetTargets, filament, lampWeather, stopTail } from './conditions.mjs';
 import { classifyFamily, refineMaterial, isRefined } from './fleet-materials.js';
 
@@ -83,6 +84,7 @@ export async function createFleetLighting(scene, group, cars = 32, { wait = true
   group.add(glow.points);
   const heads = new Map(); // shared source headlamp -> the moving fleet's lit clone
   const adopted = [];
+  const beams = [];
   const m = new T.Matrix4(),
     nm = new T.Matrix3(),
     p = new T.Vector3(),
@@ -129,6 +131,12 @@ export async function createFleetLighting(scene, group, cars = 32, { wait = true
           }
         },
       };
+      const front = car.anchors.filter((a) => a.role === 'head');
+      if (front.length) {
+        // the point between the headlamps, for the light they put on the road
+        const centre = front.reduce((v, a) => v.add(a.centre), new T.Vector3()).divideScalar(front.length);
+        car.beam = { centre, p: new T.Vector3(), d: new T.Vector3() };
+      }
       adopted.push(car);
       return car;
     },
@@ -140,11 +148,17 @@ export async function createFleetLighting(scene, group, cars = 32, { wait = true
       glow.clear();
       // (only the group's own world matrix is read here: air-perf 3, the subtree is brought up to date by the render)
       group.updateWorldMatrix(true, false);
+      beams.length = 0;
       for (const car of adopted) {
         if (!car.root.visible) continue;
         car.root.updateMatrix();
         m.multiplyMatrices(group.matrixWorld, car.root.matrix);
         nm.getNormalMatrix(m);
+        if (car.beam && headPools.level) {
+          car.beam.p.copy(car.beam.centre).applyMatrix4(m);
+          car.beam.d.set(0, 0, -1).transformDirection(m);
+          beams.push(car.beam);
+        }
         const stop = 0.2 * car.level.tail * (1 - car.level.brake) + car.level.brake;
         for (const a of car.anchors) {
           const lvl = a.role === 'tail' ? stop : 0.55 * headLevel;
@@ -155,6 +169,7 @@ export async function createFleetLighting(scene, group, cars = 32, { wait = true
         }
       }
       glow.commit();
+      setStreetPools(beams);
     },
     info() {
       return { cars: adopted.length, glows: glow.count, headLevel, sharedHeadlamps: heads.size };

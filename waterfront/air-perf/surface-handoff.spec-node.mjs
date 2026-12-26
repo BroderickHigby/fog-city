@@ -4,6 +4,7 @@ import { Group, Mesh, MeshStandardMaterial, Scene, Texture, TextureLoader } from
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadSurfaceTextures } from '../../src/render/surface-textures.ts';
 import { useDeckMaps } from '../deck-surfaces/index.js';
+import { roadPaintTextures } from '../city-surfaces/road-paint.js';
 import { upgradeCabMaps } from '../load-time/cab-detail.js';
 import { vehicleFamilyFar } from '../family-models.js';
 import { createFieldViews } from '../race/field-game.js';
@@ -69,7 +70,9 @@ test('streamed road, ground and Ferry deck keep their base appearance until each
   await frame();
   assert.equal(stats.held, 9);
   assert.deepEqual(calls, [], 'crosswalks must not sample an empty albedo');
-  assert.equal(deck.map, null);
+  const plain = deck.map; // one white pixel holds the scan's place, so the shader program stays the same when it comes
+  assert.deepEqual([plain.image.width, plain.image.height, ...plain.image.data], [1, 1, 255, 255, 255, 255]);
+  const version = deck.version;
   assert.deepEqual(deck.color, tint);
   for (let i = 0; i < 20; i++) {
     for (const material of [...Object.values(materials), deck]) {
@@ -77,11 +80,12 @@ test('streamed road, ground and Ferry deck keep their base appearance until each
       assert.ok(maps.every(m => !m) || maps.every(m => m?.version > 0), 'no partial or version-zero set');
       draw(material);
     }
-    if (!deck.map) assert.deepEqual(deck.color, tint);
-    if (deck.map && city.state === 'ready') break;
+    if (deck.map === plain) assert.deepEqual(deck.color, tint);
+    if (deck.map !== plain && city.state === 'ready') break;
     await frame();
   }
-  assert.ok(deck.map?.version > 0 && deck.aoMap === deck.roughnessMap);
+  assert.ok(deck.map !== plain && deck.map?.version > 0 && deck.aoMap === deck.roughnessMap);
+  assert.equal(deck.version, version, 'the loaded maps need no second program');
   for (const material of Object.values(materials)) assert.ok(scan(material).every(m => m?.version > 0));
   assert.equal(calls.length, 1);
   assert.ok(calls[0] > 0);
@@ -93,6 +97,19 @@ test('streamed road, ground and Ferry deck keep their base appearance until each
   assert.equal((await abandoned.ready).disposed, true);
   assert.equal(calls.length, 1);
   for (const material of Object.values(materials)) assert.ok(scan(material).every(m => !m));
+});
+
+test('road paint stays plain until its four pictures can all be drawn', async t => {
+  const { frame } = openCity(t);
+  await frame();
+  const paint = roadPaintTextures(), pictures = () => ['film', 'normal', 'orm', 'busLane'].map(key => paint[key].value);
+  await frame();
+  assert.ok(pictures().every(map => map?.version === 0), 'loaded, and held by the gate');
+  for (let i = 0; i < 10; i++) {
+    assert.ok(!paint.ready.value || pictures().every(map => map.version > 0), 'a held picture reads as black');
+    await frame();
+  }
+  assert.equal(paint.ready.value, 1);
 });
 
 test('a picture closed while queued fails the handoff instead of enabling a blank map', async t => {
