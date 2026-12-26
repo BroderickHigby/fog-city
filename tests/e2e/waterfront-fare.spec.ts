@@ -33,6 +33,15 @@ const dollars = (cents: number) => "$" + (cents / 100).toFixed(2);
 // The fare's money is the rest.
 const LOOP_LINE = /^(rank|gig|flow|streets|relic|request|happening|regular|lost|grip|viewer|angel|cold|pitch|discovery|humbled|mixer):/;
 
+// Check the rendered game's active encounter lists, not just the rule that decides visibility.
+async function encounters(page: Page) {
+  return page.evaluate(() => {
+    type Loops = { module(id: string): { info(): { ready: boolean; sky: unknown[]; live: unknown[] } } | null };
+    const info = (window as unknown as { __fogLoops?: Loops }).__fogLoops?.module("silly")?.info();
+    return info?.ready ? { sky: info.sky.length, ground: info.live.length } : null;
+  });
+}
+
 test("a fare booked from the menu, picked up and dropped off pays its quote into the wallet once", async ({ page }) => {
   test.setTimeout(600_000);
   await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&events=off", { waitUntil: "domcontentloaded" });
@@ -43,6 +52,9 @@ test("a fare booked from the menu, picked up and dropped off pays its quote into
   const start = await info(page);
   expect(start.earnings).toMatchObject({ cents: 0, rides: 0, recent: {} });
   expect(start.booking).toBeNull();
+
+  // Require a populated sky before booking, so a missing or disabled module cannot pass.
+  await expect.poll(async () => (await encounters(page))?.sky ?? 0, { timeout: 120_000 }).toBeGreaterThan(0);
 
   // ---- Booking: the menu's "Start taxi fare".
   await page.evaluate(() => (document.getElementById("fare") as HTMLButtonElement).click());
@@ -79,6 +91,8 @@ test("a fare booked from the menu, picked up and dropped off pays its quote into
   expect(aboard.earnings, "nothing is paid at the pickup").toMatchObject({ cents: 0, rides: 0 });
   await expect(page.locator("#trip-label")).toHaveText("Fare remaining", { timeout: 60_000 });
 
+  await expect.poll(() => encounters(page), { timeout: 60_000 }).toEqual({ sky: 0, ground: 0 });
+
   // ---- Drop-off: the cab stands at the destination; the rider gets out and the meter pays.
   expect(await placeAt(page, dropPoint)).toBe(true);
   // (the receipt is read on the tick it is written: the next booking clears it)
@@ -112,6 +126,7 @@ test("a fare booked from the menu, picked up and dropped off pays its quote into
   const end = await info(page);
   // (the paid booking is over, or the next one has already taken its place)
   if (end.tripId === tripId) expect(end.phase).toBe("complete");
+  await expect.poll(async () => (await encounters(page))?.sky ?? 0, { timeout: 60_000 }).toBeGreaterThan(0);
   // The meter on screen shows the wallet.
   await expect.poll(() => page.evaluate(() => {
     const cents = (window as unknown as { __waterfront: Hooks }).__waterfront.info().earnings.cents;
