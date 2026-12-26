@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { ShaderLib } from 'three';
+import { fcUniforms } from '../../src/render/materials.ts';
+import { disposeObject } from '../../src/render/tile-streamer.ts';
+import { LIVE_SKY } from './wall-light.mjs';
 import { GRID, ONE_MARKET_RECORDS, TOWERS, buildOneMarket, towerMesh } from './one-market.mjs';
 
 const side = (ring, i) => Math.hypot(ring[(i + 1) % 4][0] - ring[i][0], ring[(i + 1) % 4][1] - ring[i][1]);
@@ -42,4 +47,22 @@ test('it is one draw with no texture, and names the survey records it replaces',
   assert.equal(mesh.children.length, 0);
   assert.equal(mesh.material.map, null);
   assert.deepEqual(ONE_MARKET_RECORDS.map((r) => r.id), ['201006.0001309', '201006.0000212-tower']);
+});
+
+test('the tower material shares weather, fog and live sky with the city', () => {
+  const mesh = buildOneMarket();
+  const shader = { ...ShaderLib.standard, uniforms: {} };
+  mesh.material.onBeforeCompile(shader);
+  for (const [key, u] of Object.entries({ ...fcUniforms, ...LIVE_SKY.uniforms })) assert.equal(shader.uniforms[key], u, key);
+  assert.match(shader.fragmentShader, /#include <fog_fragment>/);
+  disposeObject(mesh);
+});
+
+test('the city frees both resources in its One Market draw', () => {
+  const mesh = buildOneMarket(), freed = [];
+  for (const key of ['geometry', 'material']) mesh[key].addEventListener('dispose', () => freed.push(key));
+  disposeObject(mesh);
+  assert.deepEqual(freed, ['geometry', 'material']);
+  const city = readFileSync(new URL('../city.js', import.meta.url), 'utf8');
+  assert.ok(city.includes('disposeObject(oneMarket)'), 'the city owns the mesh until teardown');
 });

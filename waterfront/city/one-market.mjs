@@ -7,7 +7,7 @@
 // the corner of the base building (a third of a metre proud of it, so the two walls do not fight).
 // One mesh, one draw, 40 triangles, no texture: the bays are arithmetic on metres along the wall.
 import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three';
-import { fcUniforms } from '../../src/render/materials.ts';
+import { injectUniforms } from '../../src/render/materials.ts';
 import { LIVE_SKY } from './wall-light.mjs';
 
 /** The survey's buildings that these towers replace. */
@@ -120,7 +120,8 @@ export function buildOneMarket() {
   geometry.setAttribute('omWall', new Float32BufferAttribute(wall, 4));
   const material = new MeshStandardMaterial({ name: 'one-market', color: new Color(0.6, 0.585, 0.55), roughness: 0.85 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, LIVE_SKY.uniforms, { fcNight: fcUniforms.fcNight });
+    injectUniforms(shader);
+    Object.assign(shader.uniforms, LIVE_SKY.uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 omWall;\nvarying vec4 vOmWall;\nvarying vec3 vOmAt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOmWall = omWall;\nvOmAt = position;');

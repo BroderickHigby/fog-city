@@ -84,3 +84,16 @@ test('a far wall keeps its direction through the steps of a 24-bit depth', () =>
   const spread = (reach) => { const all = Array.from({ length: 200 }, (_, i) => { const x = -0.1 + i * px; return angle(point(x + reach * px), point(x - (reach === 0.5 ? 0.5 : reach) * px)); }); return Math.max(...all) - Math.min(...all); };
   assert.ok(spread(3) < spread(0.5) / 3, `${spread(3)} against ${spread(0.5)}`);
 });
+
+test('a five-pixel face uses its own slope when both wide taps see a wall behind it', () => {
+  // At the centre of a narrow upright face, the two wide taps are on the same background.
+  const z = [450, 340, 340, 340, 340, 340, 450], a = z[3] - z[6], b = z[0] - z[3];
+  assert.ok(Math.abs(a - b) >= 0.25 * Math.abs(a + b) + 0.004 * z[3]);
+  assert.equal(z[4] - z[3], 0);
+  assert.ok(Math.min(Math.abs(a), Math.abs(b)) > 100);
+  const shader = readFileSync(new URL('./post.js', import.meta.url), 'utf8');
+  const slope = shader.slice(shader.indexOf('vec3 slope('), shader.indexOf('vec3 facingAt('));
+  assert.match(slope, /return a \+ b;[\s\S]*return fine;/);
+  assert.ok(shader.includes('3.0 * uTexel.x, 0.0), across)'));
+  assert.ok(shader.includes('0.0, 3.0 * uTexel.y), up)'));
+});

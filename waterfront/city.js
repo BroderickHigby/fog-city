@@ -533,7 +533,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   addPeacePlaza(neighborhoodLandmarks,groundHeight,districtMaterial);
   addBazaars(neighborhoodLandmarks,groundHeight,landmarkSources,districtMaterial);
   setShadows(neighborhoodLandmarks);root.add(neighborhoodLandmarks);
-  root.add(buildOneMarket());
+  const oneMarket = buildOneMarket();
+  root.add(oneMarket);
   const mira=addMira(root);
   const restaurants = addRinconRestaurants(root);
   const audiffred = addAudiffred(root);
@@ -946,6 +947,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       restaurants.dispose(); audiffred.dispose(); hillstone.dispose();
       batteryRestaurant.userData.dispose();
       disposeObject(neighborhoodLandmarks);
+      disposeObject(oneMarket);
       streamer.dispose();
       air.dispose();
       life.dispose();

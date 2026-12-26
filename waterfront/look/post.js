@@ -132,15 +132,19 @@ ${FAR_SHADOW_GLSL}
 ${OPEN_AIR_GLSL}
 // The way a surface faces, from depth. Neighbouring pixels do near by; far off, the steps of a 24-bit depth are
 // as large as the slope between two pixels, and the shade of a far wall broke up into bricks. There it takes
-// pixels three apart: both sides where they lie on one plane, else the nearer one.
-vec3 slope(vec3 P, vec2 to) {
+// pixels three apart where they lie on one plane. On a thin face both may land on a wall behind it.
+// Keep the one-pixel slope there unless it too crosses a deeper edge than the nearer wide sample.
+vec3 slope(vec3 P, vec2 to, vec3 fine) {
   vec3 a = viewPosAt(vUv + to) - P, b = P - viewPosAt(vUv - to);
   if (abs(a.z - b.z) < 0.25 * abs(a.z + b.z) + 0.004 * -P.z) return a + b;
+  if (abs(fine.z) <= min(abs(a.z), abs(b.z))) return fine;
   return abs(a.z) < abs(b.z) ? a : b;
 }
 vec3 facingAt(vec3 P, vec3 across, vec3 up) {
   if (P.z > -90.0) return uViewToWorld * normalize(cross(across, up));
-  return uViewToWorld * normalize(cross(slope(P, vec2(3.0 * uTexel.x, 0.0)), slope(P, vec2(0.0, 3.0 * uTexel.y))));
+  vec3 dx = slope(P, vec2(3.0 * uTexel.x, 0.0), across);
+  vec3 dy = slope(P, vec2(0.0, 3.0 * uTexel.y), up);
+  return uViewToWorld * normalize(cross(dx, dy));
 }
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
