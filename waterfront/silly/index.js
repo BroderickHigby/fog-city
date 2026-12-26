@@ -154,6 +154,7 @@ export function attachSilly(ctx) {
     if (!spots.build(EDGES_A_FRAME)) return;
     if (!stage) { if (!loading && !f.state.intro) open(); return; }
     const { g, state } = f, dt = Math.min(0.25, f.ticks / 60), out = hideEncounters(state, document.body.classList.contains('mission-live'));
+    if (out && stage.mesh.visible) puffs.clear();
     stage.mesh.visible = !out;
     if (out) {
       squatch.it?.show(false);

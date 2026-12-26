@@ -23,6 +23,12 @@ export function createPuffs(scene, most = 90) {
       Object.assign(list[i], { t: 0, s: life, x, y, z, vx, vy, vz, r, grow, fall, alpha });
       color.set(tone); mesh.geometry.attributes.tint.setXYZ(i, color.r, color.g, color.b); mesh.geometry.attributes.tint.needsUpdate = true;
     },
+    clear() {
+      if (!mesh) return;
+      for (const b of list) b.t = 1;
+      mesh.visible = false;
+      live = next = 0;
+    },
     frame(dt, height = 900) {
       if (!mesh) return;
       const p = mesh.geometry.attributes.position, q = mesh.geometry.attributes.puff;
