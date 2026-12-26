@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CHALLENGES, forward, resolveChallenge } from './challenges.mjs';
+import { ALL_CHALLENGES, forward, resolveChallenge } from './challenges.mjs';
 import { createRun } from './runs.mjs';
 import { MPH } from './kinds/shared.mjs';
 
-const traps = CHALLENGES.filter((c) => c.kind === 'trap');
-assert.ok(traps.length);
+const traps = ALL_CHALLENGES.filter((c) => c.kind === 'trap');
+assert.ok(traps.length >= 12);
 for (const data of traps) {
   const ch = resolveChallenge(data);
   const { fx, fz } = forward(ch.heading);
