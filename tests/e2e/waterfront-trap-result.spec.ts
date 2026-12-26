@@ -47,4 +47,3 @@ for (const [mph, medal, shown] of [[109.99, "silver", 109], [110, "gold", 110]] 
     expect(errors).toEqual([]);
   });
 }
-
