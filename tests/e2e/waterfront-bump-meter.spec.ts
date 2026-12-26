@@ -9,7 +9,8 @@ const standIn = `
   const $ = (id) => document.getElementById(id);
   $('intro').style.display = 'none';
   $('hud').hidden = false;
-  document.body.classList.add('playing', 'city-ready');
+  // Match showGame() in main.js so the page stops updating the loading percentage.
+  document.body.classList.add('playing', 'city-ready', 'city-shown');
   const game = { mode: 'driver', walking: null, fare: null };
   let tick = 0;
   // (the street's sound: what the passenger says is written down, and a short sound is made of tones on an audio context that nobody hears)
@@ -39,6 +40,7 @@ async function open(page: Page) {
   await page.goto("/waterfront/");
   await page.waitForFunction(() => Boolean((window as any).__ride), null, { timeout: 60_000 });
   await fullDriveScreen(page);
+  await expect(page.locator("#load-bar")).toHaveCount(0);
   return errors;
 }
 /** What the meter says, the face it shows and its size; null while it is not there. */
