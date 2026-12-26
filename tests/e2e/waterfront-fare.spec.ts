@@ -53,6 +53,11 @@ test("a fare booked from the menu, picked up and dropped off pays its quote into
   expect(start.earnings).toMatchObject({ cents: 0, rides: 0, recent: {} });
   expect(start.booking).toBeNull();
 
+  // Driver mode precedes the deferred encounter module. It indexes 300 road edges per
+  // rendered frame, then loads the shapes and compiles the shader on the software renderer.
+  await expect.poll(() => encounters(page), {
+    message: "the street encounter stage finished loading", timeout: 420_000,
+  }).not.toBeNull();
   // Require a populated sky before booking, so a missing or disabled module cannot pass.
   await expect.poll(async () => (await encounters(page))?.sky ?? 0, { timeout: 120_000 }).toBeGreaterThan(0);
 
