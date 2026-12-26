@@ -46,7 +46,7 @@ import { cardAllowed, createGone, fareLeads, jumpTarget, offersAt } from './trav
 import { nameOf, withName } from '../key-names.mjs';
 import { createHop, HOP_CSS } from './hop.js';
 import { cardPadAction } from './pad.mjs';
-import { holdToStop } from '../loops/hold-stop.js';
+import { holdToStop, stopKey } from '../loops/hold-stop.js';
 import { cardPad } from '../pad-buttons.mjs';
 import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
@@ -498,6 +498,9 @@ export function attachPlayground(ctx) {
   // ------------------------------------------------------------ keys
   // (Escape closes the map before the game's own Escape, which opens the drive menu, sees it)
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && cityMap.isOpen) { closeMap(); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  // (with a gun raised X fires: then the button in the run's box ends it)
+  const gunOut = () => document.body.classList.contains('gun-out');
+  stopKey(() => { quit(); return true; }, () => (phase === 'count' || phase === 'run') && !cityMap.isOpen && !gunOut());
   addEventListener('keydown', (e) => {
     if (e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '')) return;
     const key = e.key.toLowerCase();
@@ -507,9 +510,7 @@ export function attachPlayground(ctx) {
     if (key === 'y') { if (phase === 'result' || offered()) begin(current.id); return; }
     if (key === 'x') {
       if (cityMap.isOpen) closeMap();
-      // (with a gun in the hand X fires, and the offer goes by itself)
-      else if (phase === 'result' || (offered() && !document.body.classList.contains('gun-out'))) finishResult();
-      else quit();
+      else if (phase === 'result' || (offered() && !gunOut())) finishResult(); // (the offer goes by itself too)
       return;
     }
     if (key === 'k' && phase === 'run' && current && KINDS[current.kind].snaps) snapAsked = 'key';

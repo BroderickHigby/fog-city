@@ -25,6 +25,7 @@
 // courseGradeAt, so larger ones do too), and kerbs, paint and props read the same ground, so what the
 // car drives on and what is drawn stay one surface.
 import { meshGroundReader, groundWater } from '../../src/sim/world.ts';
+import { levelSource } from '../road-level/index.mjs';
 
 export const GRADE = Object.freeze({
   /** Route metres graded (the race course, 24 to 5,977, with a margin). */
@@ -106,10 +107,11 @@ export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to,
   }
   // (a cross street the course keeps level, race/hills.mjs: [s, half, ramp], level at its height at s for
   // `half` metres either side, joined to the street's grade by straight ramps `ramp` metres long: a street
-  // falling away past it throws a car, as the flat crossings of the real hills do)
-  for (const [sc, half, ramp] of tables) {
+  // falling away past it throws a car, as the flat crossings of the real hills do. `lift`: the level part that much higher,
+  // metres, for a street too gentle to throw a car by itself)
+  for (const [sc, half, ramp, lift = 0] of tables) {
     const at = (s) => c[Math.max(0, Math.min(n - 1, Math.round(s - s0)))];
-    const h0 = at(sc), a = sc - half - ramp, b = sc + half + ramp, ha = at(a), hb = at(b);
+    const h0 = at(sc) + lift, a = sc - half - ramp, b = sc + half + ramp, ha = at(a), hb = at(b);
     for (let i = 0; i < n; i++) {
       const s = s0 + i;
       if (s <= a || s >= b) continue;
@@ -205,22 +207,34 @@ export function gradeCourse(world, route, options = {}) {
   for (const tile of world.tiles) {
     const g = tile.ground;
     if (!g) continue;
-    const c = g.cellSizeM, gx1 = g.x0 + (g.nx - 1) * c, gz1 = g.z0 + (g.nz - 1) * c;
+    // Level streets are smooth from curb to curb already, and the shaped jumps are baked into them (road-level/). Where the course
+    // leaves them, their tile is graded at the same samples as the next tile, and what lies between follows (`between` below).
+    const level = levelSource(g), c = level ? level.from.cellSizeM : g.cellSizeM, per = c / g.cellSizeM;
+    if (level && !Number.isInteger(per)) continue;
+    const nx = level ? level.from.nx : g.nx, nz = level ? level.from.nz : g.nz;
+    const gx1 = g.x0 + (nx - 1) * c, gz1 = g.z0 + (nz - 1) * c;
     if (bx1 < g.x0 || bx0 > gx1 || bz1 < g.z0 || bz0 > gz1) continue;
-    const ix0 = Math.max(0, Math.floor((bx0 - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((bx1 - g.x0) / c));
-    const iz0 = Math.max(0, Math.floor((bz0 - g.z0) / c)), iz1 = Math.min(g.nz - 1, Math.ceil((bz1 - g.z0) / c));
-    const mask = corridor && gradeMask(g, corridor);
+    const ix0 = Math.max(0, Math.floor((bx0 - g.x0) / c)), ix1 = Math.min(nx - 1, Math.ceil((bx1 - g.x0) / c));
+    const iz0 = Math.max(0, Math.floor((bz0 - g.z0) / c)), iz1 = Math.min(nz - 1, Math.ceil((bz1 - g.z0) / c));
+    const mask = corridor && gradeMask({ x0: g.x0, z0: g.z0, cellSizeM: c, nx, nz }, corridor), moves = level && new Map();
+    // (the heights of a level tile are laid when they are first asked for: only for the tiles under the course)
+    if (level && mask && !mask.includes(1)) continue;
+    const share = level && g.heights && level.share;
+    if (level && !share) continue;
     for (let iz = iz0; iz <= iz1; iz++) {
       const z = g.z0 + iz * c, kept = options.append ? graded.get(z) : null;
       for (let ix = ix0; ix <= ix1; ix++) {
-        if (mask && !mask[iz * g.nx + ix]) continue;
+        if (mask && !mask[iz * nx + ix]) continue;
+        if (level && share[iz * per * g.nx + ix * per] > 250) continue;
         const x = g.x0 + ix * c;
         // (appending another course: a sample an earlier course graded keeps that grade, so a street two
         // courses share keeps the first course's profile, the north course's Bay St crest among them)
         const value = kept?.has(x) ? null : decide(x, z);
-        if (value !== null) writes.push([g, iz * g.nx + ix, value]);
+        if (value === null) continue;
+        if (level) moves.set(iz * nx + ix, value - ground(x, z)); else writes.push([g, iz * g.nx + ix, value]);
       }
     }
+    if (moves?.size) between(g, share, per, nx, moves, writes);
   }
   /** The height the grade gives the sample at (x, z), or null where it leaves the ground alone. */
   function decide(x, z) {
@@ -246,7 +260,9 @@ export function gradeCourse(world, route, options = {}) {
   }
   const undo = [];
   if (!options.append) graded.clear();
-  for (const [g, k, value] of writes) {
+  // (a tile with level streets has the last word on the edge it shares with the next one: the drawn ground has its lattice)
+  for (const own of [false, true]) for (const [g, k, value] of writes) {
+    if (!!levelSource(g) !== own) continue;
     const x = g.x0 + (k % g.nx) * g.cellSizeM, z = g.z0 + Math.floor(k / g.nx) * g.cellSizeM;
     if (!graded.has(z)) graded.set(z, new Map());
     graded.get(z).set(x, value);
@@ -260,6 +276,26 @@ export function gradeCourse(world, route, options = {}) {
     g.heights[k] = value;
   }
   return { changed: undo.length, maxRaise, maxDrop, undo };
+}
+
+/** The finer samples of a tile with level streets, moved as the triangles between the graded ones (`moves`, by sample of the tile as surveyed). */
+function between(g, share, per, nx, moves, writes) {
+  const at = (i, k) => moves.get(k * nx + i) ?? 0, cells = new Set();
+  for (const j of moves.keys()) for (const a of [-1, 0]) for (const b of [-1, 0]) {
+    const i = j % nx + a, k = Math.floor(j / nx) + b;
+    if (i >= 0 && k >= 0 && i < nx - 1 && k < nx - 1) cells.add(k * nx + i);
+  }
+  const done = new Set();
+  for (const cell of cells) {
+    const i = cell % nx, k = Math.floor(cell / nx), h = [at(i, k), at(i + 1, k), at(i, k + 1), at(i + 1, k + 1)];
+    for (let q = 0; q <= per; q++) for (let p = 0; p <= per; p++) {
+      const j = (k * per + q) * g.nx + i * per + p, x = p / per, z = q / per;
+      if (done.has(j)) continue;
+      done.add(j);
+      const move = (x + z <= 1 ? h[0] + (h[1] - h[0]) * x + (h[2] - h[0]) * z : h[3] + (h[2] - h[3]) * (1 - x) + (h[1] - h[3]) * (1 - z)) * (1 - share[j] / 255);
+      if (move) writes.push([g, j, g.heights[j] + move]);
+    }
+  }
 }
 
 // The graded lattice samples of the last gradeCourse, by z, then x: the drawn ground takes the same

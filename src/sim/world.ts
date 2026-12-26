@@ -40,6 +40,8 @@ export interface Heightfield {
   water?: number[];
   /** Resolve surveyed shoreline detail lost between lattice samples. Null keeps the native field. */
   surveyedWater?: (x: number, z: number) => boolean | null;
+  /** surveyedWater never says true: the height of the ground need not ask it. */
+  neverSea?: boolean;
 }
 
 export interface TileCollider {
@@ -51,6 +53,11 @@ export interface TileCollider {
 export interface World {
   /** Optional authored walkable ground replacing an excavated heightfield beneath a visible site. */
   walkableGround?: (x: number, z: number) => number | undefined;
+  /**
+   * Optional second level where one road passes over another (a viaduct, a tunnel): the height a body
+   * with its feet at `feet` stands on at (x, z), given the ground's own height there.
+   */
+  level?: (x: number, z: number, feet: number, ground: number) => number;
   /** Shared deterministic approach phases for authored signalized intersections. */
   signals?: TrafficSignalControls;
   /** Immutable legal-parking rules; absence never grants parking permission. */
@@ -298,16 +305,18 @@ export function blocksBand(b: Readonly<BuildingCollider>, bottom: number, top: n
 
 /** Bilinear height of one heightfield at (x, z), clamped into its lattice (the caller picked the tile). */
 function bilinearOnField(g: Readonly<Heightfield>, x: number, z: number): number {
-  const fx = (x - g.x0) / g.cellSizeM;
-  const fz = (z - g.z0) / g.cellSizeM;
-  const ix = Math.min(Math.floor(fx), g.nx - 2);
-  const iz = Math.min(Math.floor(fz), g.nz - 2);
+  const { heights, nx, nz, cellSizeM } = g;
+  const fx = (x - g.x0) / cellSizeM;
+  const fz = (z - g.z0) / cellSizeM;
+  const ix = Math.min(Math.floor(fx), nx - 2);
+  const iz = Math.min(Math.floor(fz), nz - 2);
   const tx = fx - ix;
   const tz = fz - iz;
-  const h00 = g.heights[iz * g.nx + ix] ?? 0;
-  const h10 = g.heights[iz * g.nx + ix + 1] ?? 0;
-  const h01 = g.heights[(iz + 1) * g.nx + ix] ?? 0;
-  const h11 = g.heights[(iz + 1) * g.nx + ix + 1] ?? 0;
+  const at = iz * nx + ix;
+  const h00 = heights[at] ?? 0;
+  const h10 = heights[at + 1] ?? 0;
+  const h01 = heights[at + nx] ?? 0;
+  const h11 = heights[at + nx + 1] ?? 0;
   return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
 }
 
@@ -323,16 +332,19 @@ function bilinearOnField(g: Readonly<Heightfield>, x: number, z: number): number
  * tiles give bit-identical heights there.
  */
 export function heightOnField(g: Readonly<Heightfield>, x: number, z: number): number {
-  const fx = (x - g.x0) / g.cellSizeM;
-  const fz = (z - g.z0) / g.cellSizeM;
-  const ix = Math.min(Math.floor(fx), g.nx - 2);
-  const iz = Math.min(Math.floor(fz), g.nz - 2);
+  // (each value read once: fields come in several shapes, and the game asks some thousand times a frame)
+  const { heights, nx, nz, cellSizeM } = g;
+  const fx = (x - g.x0) / cellSizeM;
+  const fz = (z - g.z0) / cellSizeM;
+  const ix = Math.min(Math.floor(fx), nx - 2);
+  const iz = Math.min(Math.floor(fz), nz - 2);
   const tx = fx - ix;
   const tz = fz - iz;
-  const h00 = g.heights[iz * g.nx + ix] ?? 0;
-  const h10 = g.heights[iz * g.nx + ix + 1] ?? 0;
-  const h01 = g.heights[(iz + 1) * g.nx + ix] ?? 0;
-  const h11 = g.heights[(iz + 1) * g.nx + ix + 1] ?? 0;
+  const at = iz * nx + ix;
+  const h00 = heights[at] ?? 0;
+  const h10 = heights[at + 1] ?? 0;
+  const h01 = heights[at + nx] ?? 0;
+  const h11 = heights[at + nx + 1] ?? 0;
   // The far border (only ever the lattice's last row or column): as the next tile's near edge.
   if (tx === 1) return tz === 1 ? h11 : h10 + (h11 - h10) * tz;
   if (tz === 1) return h01 + (h11 - h01) * tx;
@@ -380,7 +392,7 @@ function fieldAt(world: World, x: number, z: number): Heightfield | null {
  */
 export function groundHeight(world: World, x: number, z: number): number {
   const g = fieldAt(world, x, z);
-  return g && g.surveyedWater?.(x, z) !== true ? bilinearOnField(g, x, z) : 0;
+  return g && (g.neverSea || g.surveyedWater?.(x, z) !== true) ? bilinearOnField(g, x, z) : 0;
 }
 
 /**
@@ -391,7 +403,7 @@ export function groundHeight(world: World, x: number, z: number): number {
  */
 export function meshGroundHeight(world: World, x: number, z: number): number {
   const g = fieldAt(world, x, z);
-  return g && g.surveyedWater?.(x, z) !== true ? heightOnField(g, x, z) : 0;
+  return g && (g.neverSea || g.surveyedWater?.(x, z) !== true) ? heightOnField(g, x, z) : 0;
 }
 
 /**
@@ -468,6 +480,7 @@ export function meshGroundRange(world: World, minX: number, minZ: number, maxX: 
  */
 export function surfaceHeight(world: World, x: number, z: number, feet: number): number {
   let h = world.walkableGround?.(x,z) ?? meshGroundHeight(world, x, z);
+  if (world.level) h = world.level(x, z, feet, h);
   const lim = feet + ROOF_STEP_M;
   if (lim <= h) return h;
   const key = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
@@ -611,6 +624,8 @@ export function circleBlocked(world: World, x: number, z: number, r: number): bo
         if (b.topY <= b.baseY) continue;
         // A deck or bridge high enough over the ground here: agents pass under it.
         if (b.underY !== undefined && b.underY - meshGroundHeight(world, x, z) >= UNDER_CLEARANCE_M) continue;
+        // The walls of a tunnel (World.level) under the street here.
+        if (world.level && b.topY <= meshGroundHeight(world, x, z)) continue;
         if (circleTouchesPolygon(x, z, r2, b.footprint)) return true;
       }
     }
@@ -715,6 +730,7 @@ export function segmentBlocked(world: World, ax: number, az: number, bx: number,
         const b = list[i]!;
         if (b.topY <= b.baseY || (band && !blocksBand(b, band.bottom, band.top))) continue;
         if (!band && b.underY !== undefined && b.underY - Math.max(meshGroundHeight(world, ax, az), meshGroundHeight(world, bx, bz)) >= UNDER_CLEARANCE_M) continue;
+        if (!band && world.level && b.topY <= Math.min(meshGroundHeight(world, ax, az), meshGroundHeight(world, bx, bz))) continue;
         if (pointInPolygon(ax, az, b.footprint) || pointInPolygon(bx, bz, b.footprint)) return true;
         const poly = b.footprint;
         for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {

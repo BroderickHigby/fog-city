@@ -21,6 +21,7 @@ import { sunriseFromParams, applySunrise, lowFogFromParams, installLowFog } from
 import { installAir } from './air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
+import { installLampLoop } from './lamp-loop.mjs';
 import { nearGate } from './gate-fog.js';
 import { createFarShadow, farCastUniform } from './far-shadow.js';
 import { roofMask, veilColors } from './open-air.js';
@@ -72,6 +73,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
   T.Texture.DEFAULT_ANISOTROPY = Math.max(1, Math.min(maxAniso, s.anisotropy));
   installSoftShadow(s.shadowTaps);
+  if (query?.get('lampLoop') !== '0') installLampLoop(); // (?lampLoop=0: three's own text, to compare)
   patchChunks(s.mipBias, s.shadow.edge, manualShadows);
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
@@ -90,6 +92,13 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   const size = new T.Vector2(), sunAirColor = new T.Color(), mistDrift = new T.Vector2(), shadeDrift = new T.Vector2(), gateDrift = new T.Vector2(), gateLit = new T.Color(), gateShade = new T.Color();
   let noise = null;
   const stats = { level: s.level, post: false, reach: 0, texel: 0, ms: 0, height: 0 };
+
+  // The sky's own uniforms. A search by name reads thousands of objects, so the found mesh is kept while it is in the scene.
+  let skyMesh = null;
+  function skyUniforms() {
+    if (!skyMesh?.parent) skyMesh = scene?.getObjectByName('atmosphere-sky') ?? null;
+    return skyMesh?.material.uniforms;
+  }
 
   function findLights() {
     if (!scene) return;
@@ -150,7 +159,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
     const a = airLook(s, sky?.weather);
     air?.set(s.debug === 'notown' ? { ...a, town: 0 } : s.debug === 'town' ? { ...a, debug: 1 } : a);
     // The walls' glass mirrors this sky (city/wall-light.mjs); its uniforms are shared, so once is enough.
-    if (!wallSky) wallSky = bindWallSky(scene?.getObjectByName('atmosphere-sky')?.material.uniforms);
+    if (!wallSky) wallSky = bindWallSky(skyUniforms());
     if (sun) sun.intensity = w.sun;
     if (hemi) hemi.intensity = w.hemi;
     const fog = scene?.fog;
@@ -236,10 +245,10 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   // What the finish adds to the air in this weather (settings.js weather rows; post.js finish).
   function airOf(w, camera, made) {
     const gate = w.gate && nearGate(camera.position) ? w.gate : null;
-    if ((w.mist || w.clouds || gate) && !noise) noise = scene.getObjectByName('atmosphere-sky')?.material.uniforms.tCloud?.value ?? null;
+    if ((w.mist || w.clouds || gate) && !noise) noise = skyUniforms()?.tCloud?.value ?? null;
     if (w.mist) { const t = performance.now() / 1000 * w.mist.drift / 620; mistDrift.set(-t % 1, (t * 0.2) % 1); }
     const roofs = openSkyOn && w.openSky ? roofMask() : null;
-    const tint = veilOn && w.veil ? veilColors(scene.getObjectByName('atmosphere-sky')?.material.uniforms, renderer.toneMappingExposure) : null;
+    const tint = veilOn && w.veil ? veilColors(skyUniforms(), renderer.toneMappingExposure) : null;
     const now = performance.now() / 1000;
     if (w.clouds) shadeDrift.set(-now * w.clouds.drift / 3400 % 1, -now * w.clouds.drift * 0.3 / 3400 % 1);
     if (gate) gateDrift.set(-now * gate.drift / 2400 % 1, now * gate.drift * 0.15 / 2400 % 1);
@@ -300,6 +309,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
 
   const api = {
     attach, render, setLevel,
+    /** The programs of the last steps are asked for now, before the city's (post.js warm). */
+    warm() { if (s.post && !s.cinema?.on) { renderer.getDrawingBufferSize(size); post.warm(size.x, size.y); } },
     get settings() { return s; },
     info: () => ({ ...stats, day, trailerLight: s.trailerLight ?? null, lowFog, cinema: cinema && s.cinema?.on ? { ...cinema.info(), lights: lights?.info() ?? null } : null, air: air?.info() ?? null, ao: s.post && s.ao.on, msaa: s.post ? s.msaa : 0, shadowMap: sun?.shadow?.mapSize.x ?? 0 }),
     /** Objects for pictures and tests: the scene, the sun and hemisphere lights, the renderer. */

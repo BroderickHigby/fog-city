@@ -31,3 +31,11 @@ test('the streaks look the same at 30 and 60 frames a second, and leave the car 
   assert.ok(Math.abs(a - b) / a < .2, `${a} ${b}`);
   for (const s of run(134).shapes) assert.ok(Math.hypot(s.x0 - W / 2, s.y0 - H / 2) >= SPEED_LINES.inner * .85 * Math.hypot(W, H) / 2);
 });
+test('without a boost no streak crosses the sky; a boost has them all round', () => {
+  const sky = (list) => list.filter((q) => q.y1 < H / 2).length;
+  const { shapes } = run(134);
+  assert.equal(sky(shapes), 0);
+  assert.ok(shapes.length > 20, `${shapes.length} beside the street`);
+  const s = createSpeedLines(3); for (let i = 0; i < 60; i++) stepSpeedLines(s, 1 / 60, 1, 1, 60);
+  assert.ok(sky(speedLineShapes(s, W, H).shapes) > 20);
+});

@@ -18,7 +18,7 @@
 // A paid look pays its line ('viewer:<id>-<serial>') and emits the 'viewer' event { id, place, title, flagged, missed,
 // cents, xp } (and score, named, falseFlags, first): career/ gives the XP from it.
 import { money } from '../loops/ui.js';
-import { holdToStop } from '../loops/hold-stop.js';
+import { holdToStop, stopKey } from '../loops/hold-stop.js';
 import { LANDMARKS, VIEWERS, marksOf, viewerById } from './places.mjs';
 import {
   DRAW_M, LEAVE_M, REACH_M, TICKS_PER_S, endLine, flagLeft, flagLook, leaveLook, lookResult, prepareSight, secondsLeft, seedOf,
@@ -123,9 +123,10 @@ export function attachViewers(ctx) {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.target?.isContentEditable) return;
     const key = String(e.key).toLowerCase();
-    if (key === 'y' || key === 'z' ? press() : key === 'x' && letGo()) e.preventDefault();
+    if ((key === 'y' || key === 'z') && press()) e.preventDefault();
   }
   globalThis.addEventListener?.('keydown', onKey);
+  stopKey(letGo, () => Boolean(look));
   /** What the card's button does, while the player sees it. */
   const press = () => ctx.hud?.onScreen?.(card.node) !== false && act();
   function letGo() {

@@ -13,6 +13,7 @@
 // A cell floats and turns slowly. A collected cell shoots up, spins and shrinks away in 0.3 s (fx.js
 // adds the flash, the sparks and the vapour), and comes back with a short pop when it respawns.
 import * as T from 'three';
+import { soonDrawn } from '../air-perf/first-stretch.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { PICKUPS } from './pickups.mjs';
@@ -198,7 +199,7 @@ function glowGeometry() {
 function glowMaterial(uniforms) {
   const mat = new T.MeshBasicMaterial({ map: glowTexture(), transparent: true, blending: T.CustomBlending, blendEquation: T.AddEquation,
     blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneMinusSrcAlphaFactor,
-    depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide });
+    depthWrite: false, toneMapped: false, fog: false, side: T.DoubleSide, forceSinglePass: true }); // (light only: one pass and one program do)
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.uniforms.uCore = { value: GLOW.core.alpha };
@@ -270,6 +271,7 @@ export function createPickupsView(scene, cells, ground) {
   glowCells.forEach((c, i) => { placeGlow(i, true); glow.setColorAt(i, col.setRGB(...(GLOW_COLOUR[c.type] ?? GLOW_COLOUR.boost))); });
   glow.count = glowCells.length;
   group.add(glow);
+  soonDrawn(group);
   if (registry) cullStaticInstances(glow, registry);
   let culled = false;
   const gone = new Map(); // cell id -> seconds since it was collected

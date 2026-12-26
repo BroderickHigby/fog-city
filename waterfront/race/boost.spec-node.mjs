@@ -23,34 +23,52 @@ test('the meter: eight bottles of 25, every one usable, gains by source', () => 
   assert.equal(b.units, BOOST.max);
   assert.deepEqual(b.gained, { cell: 25, drift: 10, gold: 165 });
   // (owner, 2026-12-24: "if I have 8 bottles, shouldn't I be able to use all 8")
-  assert.equal(run(b, (i) => i % 61 === 0, 61 * 12).b.bursts, 8);
+  assert.equal(run(b, (i) => i % 121 === 0, 121 * 12).b.bursts, 8);
 });
 
-test('one fresh press fires one burst: 25 units over 1.0 s, with the strongest punch in the first 0.3 s', () => {
-  const { b, thrust } = run(createBoost(100), (i) => i === 0, 90);
+// (owner, 2026-12-25: "boost needs to last longer". It was 1.0 s.)
+test('one fresh press fires one burst: a bottle lasts 2.0 s, with the strongest punch in the first 0.3 s', () => {
+  const { b, thrust } = run(createBoost(100), (i) => i === 0, 180);
   assert.equal(b.bursts, 1);
   assert.ok(Math.abs(b.units - 75) < 1e-9, String(b.units));
   assert.equal(thrust[0], BOOST.punch);
   assert.equal(thrust[17], BOOST.punch);
   assert.equal(thrust[18], BOOST.thrust);
   assert.ok(BOOST.punch > BOOST.thrust);
-  assert.equal(thrust[59], BOOST.thrust);
-  assert.equal(thrust[60], 0, 'the burst lasts 1.0 s');
-  assert.equal(thrust.filter((t) => t > 0).length, 60);
+  assert.equal(thrust[119], BOOST.thrust);
+  assert.equal(thrust[120], 0, 'the burst lasts 2.0 s');
+  assert.equal(thrust.filter((t) => t > 0).length, 120);
 });
 
 test('a held key does not chain bursts; a press during a burst queues one more', () => {
-  const held = run(createBoost(100), () => true, 240);
+  const held = run(createBoost(100), () => true, 480);
   assert.equal(held.b.bursts, 1, 'holding Shift as the gas spends one pip');
   assert.ok(Math.abs(held.b.units - 75) < 1e-9);
-  const queued = run(createBoost(100), (i) => i === 0 || i === 30, 150);
+  const queued = run(createBoost(100), (i) => i === 0 || i === 60, 300);
   assert.equal(queued.b.bursts, 2);
-  assert.ok(queued.thrust.slice(0, 120).every((t) => t > 0), 'the queued burst follows on with no gap');
-  assert.equal(queued.thrust[60], BOOST.thrust, 'a queued burst has no second punch');
+  assert.ok(queued.thrust.slice(0, 240).every((t) => t > 0), 'the queued burst follows on with no gap');
+  assert.equal(queued.thrust[120], BOOST.thrust, 'a queued burst has no second punch');
   assert.ok(Math.abs(queued.b.units - 50) < 1e-9);
   // Only one press queues.
-  const many = run(createBoost(100), (i) => i % 2 === 0 && i < 50, 200);
+  const many = run(createBoost(100), (i) => i % 2 === 0 && i < 100, 400);
   assert.equal(many.b.bursts, 2);
+});
+
+test('the brake stops a burst at once, and the rest of the bottle stays in the meter', () => {
+  let b = createBoost(100);
+  for (let i = 0; i < 60; i++) b = stepBoost(b, i === 0 || i === 20, dt).boost;
+  const r = stepBoost(b, false, dt, { stop: true });
+  assert.equal(r.thrust, 0);
+  assert.equal(firing(r.boost), false);
+  assert.deepEqual(r.events, [{ type: 'done' }]);
+  assert.ok(Math.abs(r.boost.units - 87.5) < 1e-6, 'half a bottle was used: ' + r.boost.units);
+  assert.equal(stepBoost(r.boost, false, dt).thrust, 0, 'the queued one is off too');
+  assert.equal(stepBoost(r.boost, true, dt).thrust, BOOST.punch, 'a new press starts a new one');
+  const early = stepBoost(createBoost(100), true, dt, { stop: true });
+  assert.equal(early.thrust, 0, 'no burst starts on the brake');
+  assert.equal(stepBoost(early.boost, true, dt).thrust, BOOST.punch, 'pressed on the brake, it fires as the brake comes up');
+  const through = stepBoost(stepBoost(createBoost(100), true, dt).boost, true, dt, { stop: true });
+  assert.equal(stepBoost(through.boost, true, dt).thrust, 0, 'a button held since before the brake does not fire again');
 });
 
 test('an empty meter fires nothing; less than a pip fires nothing', () => {

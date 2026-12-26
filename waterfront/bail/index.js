@@ -42,7 +42,7 @@ export function createBail({ walking, height, audio }) {
       before: () => body.restore(),
       draw(root, dt, alpha, contact) {
         for (const k of ['x', 'y', 'z', 'heading', 'speed']) eye[k] = between(was[k], now[k], alpha);
-        if (root) body.pose(root, last.map((q, i) => q.map((v, a) => between(before[i][a], v, alpha))), run.look(), run.feet());
+        if (root) body.pose(root, last.map((q, i) => q.map((v, a) => between(before[i][a], v, alpha))), run.look(), run.feet(), run.curl());
         const floor = space.height(eye.x, eye.z, eye.y + 0.5);
         if (eye.y - floor < 1.5) contact.add(eye.x, floor, eye.z, eye.heading, 0.6, 0.8);
       },
