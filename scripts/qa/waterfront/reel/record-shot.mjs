@@ -50,9 +50,11 @@ try {
       const k = await page.evaluate(() => { const w = window.__waterfront?.info(); return w?.cityLoad?.settled ? w.triangles + ':' + w.draws : null; });
       same = k && k === last ? same + 1 : 0; last = k;
     }
+    if (same < 4) throw Error('Jump staging timed out before the city settled with stable geometry');
     await page.waitForTimeout(3000);
   }
   const info = await page.evaluate(() => window.__trailer.info());
+  checkErrors(info);
   const seconds = +opt('seconds', kind === 'trailer' ? info.duration : info.length);
   log(`${kind} ${info.id ?? info.preset} staged; ${seconds} s at ${fps} fps`);
   await page.evaluate((kind) => { window.__waterfront.film({ clock: true }); return kind === 'trailer' ? window.__trailer.roll() : window.__trailer.run(); }, kind);
@@ -65,6 +67,13 @@ try {
     if (f % 150 === 0) log(`frame ${f}/${n}`);
   }
   const end = await page.evaluate(() => window.__trailer.info());
+  checkErrors(end);
   execFileSync('ffmpeg', ['-loglevel', 'error', '-n', '-framerate', String(fps), '-i', path.join(frames, '%05d.jpg'), '-c:v', 'libx264', '-crf', '15', '-preset', 'slow', '-pix_fmt', 'yuv420p', out]);
   log(`wrote ${out} (${n} frames); shot errors ${JSON.stringify(end.errors ?? [])}; page errors ${errors.length}`);
 } finally { await browser.close(); }
+
+function checkErrors(info) {
+  if (errors.length || info.errors?.length) {
+    throw Error(`Capture failed; page errors: ${JSON.stringify(errors)}; shot errors: ${JSON.stringify(info.errors ?? [])}`);
+  }
+}
