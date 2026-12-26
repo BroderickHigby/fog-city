@@ -17,7 +17,7 @@
 // on a machine somebody is using: it opens a Safari window.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { restTiming } from './rest-timing.mjs';
+import { restTiming, visibleCity } from './rest-timing.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -220,9 +220,15 @@ async function play(report, read, drive, online) {
   // The start shows the Ferry Building area first: the visit passes only when the rest of the city
   // has been taken into the running game (a failed upgrade retries, and would otherwise pass unseen).
   report.restTiming = {};
-  const whole = await until(report, read, (s) => s && !s.restPending, REST_MS, 'The rest of the city after the start area', restTiming(report.restTiming));
-  report.restSeconds = whole.elapsedMs / 1000;
-  if (whole.photo && !whole.photo.gone) log(report.player, 'Poster at settlement ' + JSON.stringify(whole.photo));
+  // One existing deadline for both conditions. Preserve the first settlement time separately.
+  const whole = await until(report, read, (s) => {
+    if (s?.restPending === false && report.restSeconds == null) {
+      report.restSeconds = s.elapsedMs / 1000;
+      if (s.photo && !s.photo.gone) log(report.player, 'Poster at settlement ' + JSON.stringify(s.photo));
+    }
+    return visibleCity(s, Boolean(menu.photo || photo));
+  }, REST_MS, 'The rest of the city after the start area', restTiming(report.restTiming));
+  report.visibleCitySeconds = whole.elapsedMs / 1000;
   if (report.files?.waiting()) await until(report, read, () => !report.files.waiting(), GRACE_MS + 15000, 'A later try for a refused file');
   if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
   report.ok = true;

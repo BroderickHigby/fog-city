@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { restTiming } from './rest-timing.mjs';
+import { restTiming, visibleCity } from './rest-timing.mjs';
 
 test('unchanged responses count and page marks use their own clock', async () => {
   const metrics = {};
@@ -34,4 +34,21 @@ test('older sites without marks have no timing estimate', async () => {
   const state = { restPending: false, elapsedMs: 55 };
   assert.equal(await restTiming(metrics, () => 4)(() => state), state);
   assert.deepEqual(metrics, { maxReadMs: 0 });
+});
+
+test('the city and the end of the poster fade are independent requirements', () => {
+  const sample = photo => visibleCity({ restPending: false, photo }, true);
+  for (const phase of ['build', 'smooth']) {
+    assert.equal(sample({ loading: true, shown: false, curtain: { phase } }), false);
+  }
+  assert.equal(sample({ fading: true, shown: true, loading: false }), false);
+  assert.equal(sample({ gone: true, shown: true }), true);
+  assert.equal(visibleCity({ restPending: true, photo: { gone: true } }, true), false);
+});
+
+test('a stuck or unaccounted poster never counts as ready', () => {
+  for (const photo of [null, { loading: true, shown: true }, { loading: true, curtain: { phase: 'open' } }, { gone: false }]) {
+    assert.throws(() => visibleCity({ restPending: false, photo }, true), /loading photo/);
+  }
+  assert.equal(visibleCity({ restPending: false, photo: null }, false), true);
 });

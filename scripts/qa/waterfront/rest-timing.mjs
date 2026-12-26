@@ -30,3 +30,18 @@ export function restTiming(metrics, clock = () => performance.now()) {
     return state;
   };
 }
+
+// The full-city request can start at 40 s while the near view is still behind the curtain.
+// Wait only during a known build or fade. A poster left over an open game is still a failure.
+export function visibleCity(state, hadPoster) {
+  if (!state || state.restPending !== false) return false;
+  const photo = state.photo;
+  if (!photo) {
+    if (hadPoster) throw Error('Lost the loading photo status before settlement');
+    return true;
+  }
+  if (photo.gone) return true;
+  if (photo.loading && !photo.shown && ['build', 'smooth'].includes(photo.curtain?.phase)) return false;
+  if (photo.fading && photo.shown && !photo.loading) return false;
+  throw Error('The loading photo is still there over the game ' + JSON.stringify(photo));
+}
