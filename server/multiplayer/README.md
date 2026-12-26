@@ -82,13 +82,20 @@ banned one cannot rename itself (it can still delete its data).
 Deleting an account deletes the reports about it and takes its id off the reports it sent (they stay,
 with their counts). A record that falls off the review list (500 accounts) is deleted.
 
+The owner can delete an account too (`delete` on the review route below): for a player who asks by
+email and cannot use **Delete my online data** in the game. It deletes the same data as the player's
+own delete: the account with its results, its public id, its link to Google, the reports about it, and
+its id on the reports it sent. It takes the account id or the public id. A delete also ends a ban: the
+server then keeps nothing to know the device by, so the device gets a new account.
+
 A name that three different drivers report as offensive goes back to a friendly name at once
 (`REPORTS.toReset` in `directory.mjs`). Only drivers whose accounts were at least a day old when they
 reported count (`REPORTS.reporterAgeMs`), so new accounts made to gang up on a name do nothing. After
 three such resets the account keeps its friendly name (name locked; `unlock` undoes it). Either way the reports stay on the owner's list until he closes them. Apple asks for a
 timely response to reports (App Review Guideline 1.2), so look at the list often.
 
-The review routes (`GET /mp/admin/reports`, `POST /mp/admin/moderate` in `app.mjs`) are on only when the
+The review routes (`GET /mp/admin/reports`, and `POST /mp/admin/moderate` with `{ id, action }` in `app.mjs`;
+the actions are `ban`, `unban`, `reset-name`, `unlock`, `dismiss` and `delete`) are on only when the
 Worker has the secret `ADMIN_TOKEN`. The owner sets it himself, once, signed in to Cloudflare
 (`npx wrangler login`):
 

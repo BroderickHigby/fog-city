@@ -92,6 +92,29 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
     const account = await kv.get('acct:' + guest.id);
     return account && account.kind === 'guest' && account.secretHash === await sha256(guest.secret) ? account : null;
   }
+  /**
+   * Delete an account and what the server keeps about it: the account with its results, its link to Google,
+   * its public id, the reports about it, and its id on the reports it sent (they stay, with their counts,
+   * but no longer name it).
+   */
+  async function erase(account) {
+    await kv.delete('acct:' + account.id);
+    if (account.sub) await kv.delete('google:' + account.sub);
+    if (account.pid) await kv.delete('pid:' + account.pid);
+    await kv.delete('flag:' + account.id);
+    const listed = await kv.get('flags') ?? [];
+    if (listed.includes(account.id)) await kv.put('flags', listed.filter((id) => id !== account.id));
+    for (const id of listed) {
+      const record = await kv.get('flag:' + id);
+      const sentHere = record ? Object.values(record.names).filter((entry) => entry.by.includes(account.id) || entry.nameBy?.includes(account.id)) : [];
+      for (const entry of sentHere) {
+        entry.by = entry.by.filter((by) => by !== account.id);
+        if (entry.nameBy) entry.nameBy = entry.nameBy.filter((by) => by !== account.id);
+      }
+      if (sentHere.length) await kv.put('flag:' + id, record);
+    }
+    sent.delete(account.id); // (its reports this hour, kept in memory for the limit)
+  }
 
   /** Open rooms the rooms have told us about: code -> { count, at }. Kept in memory: a room says it again every half minute. */
   const open = new Map();
@@ -168,22 +191,7 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
     async remove(token) {
       const account = await accountOf(token);
       if (!account) return false;
-      await kv.delete('acct:' + account.id);
-      if (account.sub) await kv.delete('google:' + account.sub);
-      if (account.pid) await kv.delete('pid:' + account.pid);
-      await kv.delete('flag:' + account.id);
-      const listed = await kv.get('flags') ?? [];
-      if (listed.includes(account.id)) await kv.put('flags', listed.filter((id) => id !== account.id));
-      for (const id of listed) {
-        const record = await kv.get('flag:' + id);
-        const sentHere = record ? Object.values(record.names).filter((entry) => entry.by.includes(account.id) || entry.nameBy?.includes(account.id)) : [];
-        for (const entry of sentHere) {
-          entry.by = entry.by.filter((by) => by !== account.id);
-          if (entry.nameBy) entry.nameBy = entry.nameBy.filter((by) => by !== account.id);
-        }
-        if (sentHere.length) await kv.put('flag:' + id, record);
-      }
-      sent.delete(account.id); // (its reports this hour, kept in memory for the limit)
+      await erase(account);
       return true;
     },
 
@@ -252,11 +260,14 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
     },
     /**
      * The owner acts on an account (its id or public id): 'ban', 'unban', 'reset-name', 'unlock' (the driver can
-     * rename again and the reset count starts over) or 'dismiss' (the report is closed).
+     * rename again and the reset count starts over), 'dismiss' (the report is closed) or 'delete' (the account and
+     * its data are deleted, as "Delete my data" does: for a player who asks by email and cannot use the button).
+     * A delete also ends a ban: the server then knows nothing about the device, so it gets a new account.
      */
     async moderate(idOrPid, action) {
       const account = await findAccount(idOrPid);
       if (!account) return { error: 'unknown', message: 'No such account.' };
+      if (action === 'delete') { await erase(account); return { id: account.id, pid: account.pid ?? null, deleted: true }; }
       let next = account;
       if (action === 'ban') next = { ...account, banned: true };
       else if (action === 'unban') { next = { ...account }; delete next.banned; }
@@ -265,7 +276,7 @@ export function createDirectory({ kv, now = Date.now, googleClientId = '', googl
       else if (action === 'dismiss') {
         await kv.delete('flag:' + account.id);
         await kv.put('flags', (await kv.get('flags') ?? []).filter((id) => id !== account.id));
-      } else return { error: 'action', message: 'Use ban, unban, reset-name, unlock or dismiss.' };
+      } else return { error: 'action', message: 'Use ban, unban, reset-name, unlock, dismiss or delete.' };
       if (next !== account) await kv.put('acct:' + account.id, next);
       return { id: account.id, pid: account.pid ?? null, name: next.name, banned: Boolean(next.banned), nameLocked: Boolean(next.nameLocked) };
     },
