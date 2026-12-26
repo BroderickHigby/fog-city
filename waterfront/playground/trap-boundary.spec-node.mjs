@@ -23,6 +23,9 @@ for (const data of traps) {
       const { medal, score, detail } = out.result;
       assert.equal(score, Math.round(mph * 10));
       assert.equal(medal, mph >= 110 ? 'gold' : mph >= 92 ? 'silver' : mph >= 70 ? 'bronze' : null);
+      // Each sample lies less than one mph either side of an integer threshold.
+      const whole = i < 0 ? target - 1 : target;
+      assert.equal(detail, whole + ' mph through the gate', ch.id + ' at ' + mph);
       if ((parseFloat(detail) >= target) !== (mph >= target)) mismatches.push(mph);
     }
     assert.deepEqual(mismatches, []);
