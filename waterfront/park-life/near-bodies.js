@@ -43,7 +43,8 @@ export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false }
     const rec = { state: 'loading' };
     templates.set(url, rec);
     loader.loadAsync(CITY_ASSET_ROOT + url).then(async (gltf) => {
-      try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT }); } catch { /* keep the authored primitives */ }
+      try { await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT, side: T.FrontSide }); // (as the people of the street)
+      } catch { /* keep the authored primitives */ }
       const box = new T.Box3().setFromObject(gltf.scene);
       rec.gltf = gltf; rec.height = box.max.y - box.min.y;
       // park-fun: a body whose limb bones cannot be found would stand in its bind pose (a T-pose): keep the instanced figure

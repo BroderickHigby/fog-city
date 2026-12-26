@@ -48,3 +48,12 @@ test('what a mirror drew before the drive does not wait, a changed material does
   r.t = MIRROR_WAIT_MS;
   assert.equal(r.gate.lets(a, m, 't'), true);
 });
+
+test('the version bumps for two transparent sides do not restart the mirror wait every frame', () => {
+  const r = rig(), o = thing('glass'), m = { ...stuff(), transparent: true, forceSinglePass: false };
+  r.linked.add('glass');
+  const draw = side => { m.side = side; m.version++; return r.gate.lets(o, m, 'water'); };
+  assert.deepEqual([draw(1), draw(0)], [false, false]);
+  r.gate.frame();
+  assert.deepEqual([draw(1), draw(0)], [true, true]);
+});

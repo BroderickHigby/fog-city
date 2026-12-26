@@ -105,6 +105,7 @@ export async function choose(s, input, id, wait = 1) {
 export async function dropFare(s, input) {
   // (a standing cab books a waving rider by its door after 0.85 s, and the booking closes the menu: wait for it)
   await s.pass(1.5);
+  await mark(s);                                  // (`focusOn` tells by it that the page did not go away)
   const v = await look(s);
   if (!['pickup', 'drop'].includes(v.fare)) return null;
   const a = await choose(s, input, 'fare');

@@ -8,11 +8,12 @@ import { createTraffic } from '../traffic.mjs';
 import { prepareStreetDetail, prepareWorld } from '../world.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { ICONS } from './icons.mjs';
-import { createSpeaker, LINES, missionLines, SPEAKERS } from './lines.mjs';
+import { airTime, createSpeaker, LINES, missionLines, REST, SPEAKERS, speaks } from './lines.mjs';
 import { attachRowSpots, bestOffer, createRecord, nearestSpot, nextAfter } from './offers.mjs';
 import { createRun, RUN } from './run.mjs';
 import { createStarts, STARTS } from './starts.mjs';
 import { LIMITS, MISSIONS, ringRoom } from './table.mjs';
+import { robotNight } from '../story/robot-night.mjs';
 
 const DT = 1 / 60, tick = () => new Promise((done) => setTimeout(done, 0));
 
@@ -27,18 +28,73 @@ test('every spoken line is short and has somebody who says it, and the radio can
     assert.doesNotMatch(l.text, /[0-9]|\b(km|kilomet|meters?|metres?|kill|shoot|die)\b/i, 'numbers are words, and nobody is hurt');
   }
 });
-test('one speaks at a time: the first and the last words cut in, the others are left out; without a recording nobody speaks', () => {
-  const heard = [], speaker = createSpeaker((voice, text) => { heard.push(voice + ': ' + text); return true; }, () => 'b');
+test('one speaks at a time: the first and the last words cut in on anyone, news on small talk, and small talk on nobody', () => {
+  let other = false; const heard = [], speaker = createSpeaker((voice, text) => { heard.push(voice + ': ' + text); return true; }, () => 'b', undefined, () => other);
   assert.equal(speaker.say('getaway', 'call'), true); assert.match(heard[0], /^bayfm-b: /);
-  assert.equal(speaker.say('getaway', 'beside'), false, 'the host is still speaking');
+  assert.equal(speaker.say('getaway', 'beside'), false, 'the host is still speaking'); assert.equal(speaker.say('getaway', 'out'), false);
   assert.equal(speaker.say('getaway', 'in'), true); assert.match(heard[1], /^passenger: Drive! Drive! Drive!$/);
-  speaker.step(9);
-  assert.equal(speaker.say('getaway', 'beside'), true); speaker.step(9);
-  assert.equal(speaker.say('getaway', 'beside'), true); assert.notEqual(heard[2], heard[3], 'they take turns');
+  speaker.step(20);
+  assert.equal(speaker.say('getaway', 'beside'), true); assert.equal(speaker.say('getaway', 'out'), true, 'a car that is out comes before one that is beside you');
+  assert.equal(speaker.say('getaway', 'stood'), false, 'news waits for nobody, and cuts nobody off either'); assert.equal(speaker.say('getaway', 'won'), true);
+  speaker.step(20); other = true;
+  assert.equal(speaker.say('getaway', 'beside'), false, 'somebody else has the word: the story, or a voice in the street'); assert.equal(speaker.say('getaway', 'out'), true);
+  speaker.step(20); other = false;
+  assert.equal(speaker.say('getaway', 'beside'), true); assert.notEqual(heard.at(-1), heard[2], 'they take turns');
+  speaker.step(REST.beside - 1); assert.equal(speaker.say('getaway', 'beside'), false, 'not of the same thing again so soon'); speaker.step(1); assert.equal(speaker.say('getaway', 'beside'), true);
   assert.equal(speaker.say('getaway', 'no-such-moment'), false); assert.equal(speaker.say('nothing', 'call'), false);
-  assert.equal(heard.length, 4);
+  assert.equal(heard.length, 8);
   let asked = 0; const mute = createSpeaker(() => { asked++; return false; });
   assert.equal(mute.say('bomb', 'slow'), false); assert.equal(mute.say('bomb', 'slow'), false); assert.equal(asked, 2, 'what was not heard does not keep others from speaking');
+});
+
+test('small talk comes a moment after what it is about, and what matters comes at once', () => {
+  const heard = [], speaker = createSpeaker((voice, text, after) => heard.push([text, after]));
+  speaker.say('robotaxi', 'hit'); speaker.step(0.1);
+  assert.equal(speaker.say('robotaxi', 'won'), true); speaker.step(20); speaker.say('bomb', 'gate'); speaker.step(0.1); assert.equal(speaker.say('bomb', 'seventy'), true);
+  assert.deepEqual(heard.map(([, after]) => after > 0.1), [true, false, true, false], 'a line that is cut off a tenth of a second later was never heard');
+  assert.ok(heard.every(([, after]) => after >= 0 && after < 0.4), 'and nobody is slow to answer');
+});
+
+test('nobody hears the same words twice within a minute of a play, and what matters is always heard', () => {
+  const ONCE = new Set(['call', 'in', 'won', 'lost', 'near', 'sixty', 'seventy', 'out']); // (four cars are out in a play: four lines)
+  assert.ok(LINES.getaway.out.length - 1 >= 4);
+  for (const [id, moments] of Object.entries(LINES)) for (const [moment, [, ...texts]] of Object.entries(moments)) assert.ok(ONCE.has(moment) || texts.length * REST[moment] >= 60, id + ' ' + moment);
+  /** So many lines at most: one in five seconds, and the robotaxi's answers one in four. */
+  const MOST = { getaway: 32, robotaxi: 40, bomb: 24 };
+  /** A play as fast as they come: `often` { moment: from, to } in seconds, `at` { moment: second }. */
+  const play = (id, seconds, often, at, seed) => {
+    let r = seed; const rand = () => (r = (r * 16807) % 2147483647) / 2147483647, said = []; let t = 0, onAir = 0;
+    const speaker = createSpeaker((voice, text) => { said.push({ t, text }); onAir = t + airTime(text); return true; }, () => 'a', undefined, () => t < onAir), next = Object.fromEntries(Object.entries(often).map(([m, [a, b]]) => [m, a + rand() * (b - a)])), news = [];
+    for (; t < seconds; t += 0.1) {
+      speaker.step(0.1);
+      for (const [m, s] of Object.entries(at)) if (Math.abs(t - s) < 0.05) news.push([m, speaker.say(id, m)]);
+      for (const [m, [a, b]] of Object.entries(often)) if (t >= next[m]) { speaker.say(id, m); next[m] = t + a + rand() * (b - a); }
+    }
+    return { said, news };
+  };
+  for (let seed = 1; seed <= 60; seed++) {
+    const plays = {
+      getaway: play('getaway', 160, { beside: [1.5, 6], grab: [15, 60], stood: [15, 60] }, { in: 0, out: 40, won: 159 }, seed),
+      robotaxi: play('robotaxi', 160, { hit: [1, 8], boxed: [20, 80], warn: [20, 90] }, { near: 3, won: 159 }, seed),
+      bomb: play('bomb', 120, { gate: [4, 9], slow: [3, 20] }, { in: 0, sixty: 40, seventy: 80, won: 119 }, seed),
+    };
+    for (const [id, { said, news }] of Object.entries(plays)) {
+      for (const [i, a] of said.entries()) for (const b of said.slice(i + 1)) assert.ok(a.text !== b.text || b.t - a.t >= 59.9, `${id}: "${a.text}" at ${a.t.toFixed(0)} and ${b.t.toFixed(0)} s`);
+      for (const [moment, heard] of news) assert.ok(heard || moment === 'near' || moment === 'out', id + ' ' + moment);
+      assert.ok(said.length > 8, id + ' is not silent: ' + said.length); assert.ok(said.length <= MOST[id], id + ' is no babble: ' + said.length);
+    }
+  }
+});
+
+test('the next line of each moment is fetched when a mission begins, and the one after it when that was said', () => {
+  const asked = [], speaker = createSpeaker(() => true, () => 'a', (voice, texts) => asked.push(...texts.map((text) => voice + ': ' + text)));
+  speaker.ready('bomb');
+  assert.deepEqual(asked, Object.values(LINES.bomb).map(([who, first]) => (SPEAKERS[who] ?? 'bayfm-a') + ': ' + first));
+  assert.equal(speaker.say('bomb', 'gate'), true); assert.equal(asked.at(-1), 'passenger: ' + LINES.bomb.gate[2]);
+  const n = asked.length; speaker.ready('no-such-mission'); assert.equal(asked.length, n);
+});
+test('who speaks in a mission: the story has no light word in that one', () => {
+  assert.ok(speaks('getaway') && speaks('robotaxi') && speaks('bomb')); assert.ok(!speaks('no-such-mission') && !speaks(null));
 });
 
 // ---------------------------------------------------------------- the table
@@ -64,7 +120,7 @@ test('every mission starts on a street with room, and no car is parked on its ri
   const { route, world, roads } = prepareWorld(read('world.colliders.bin'), json('roads.json'), json('boundary.json'));
   const { furniture, markings } = prepareStreetDetail({ furniture: json('street-furniture.json'), markings: json('street-markings.json'), signs: json('street-signs.json') });
   const traffic = createTraffic(world, route, roads, makeIntersections(roads, json('signals.json'), markings, furniture), { ambientCars: 0 });
-  for (const p of attachRowSpots(MISSIONS)) {
+  for (const p of attachRowSpots([...MISSIONS, robotNight(() => true)])) {
     const name = p.id + ' ' + p.place;
     assert.ok(!circleBlocked(world, p.x, p.z, 1.6), name + ': clear of walls');
     assert.ok(traffic.wayAt(p.x, p.z, p.heading, 14), name + ': along a street, the way its traffic goes');

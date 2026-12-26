@@ -9,11 +9,11 @@ const DT = 1 / 60;
 test('four bottles, four bursts; the fifth press gives nothing but the empty sign', () => {
   let nos = createStreetNos(), push = 0, hard = 0, empty = 0;
   const run = (seconds, pressed) => { for (let i = 0; i < seconds * 60; i++) { const r = stepStreetNos(nos, pressed, 0, DT); nos = r.nos; push += r.phase > 0 ? DT : 0; hard += r.phase > 1 ? DT : 0; empty += r.events.filter((e) => e.type === 'empty').length; } };
-  for (let n = 0; n < 4; n++) { run(1.2, true); run(.1, false); }
-  assert.ok(Math.abs(push - 4) < .1 && Math.abs(hard - 1.2) < .1, `${push.toFixed(2)} s, ${hard.toFixed(2)} s hard`);
+  for (let n = 0; n < 4; n++) { run(2.2, true); run(.1, false); }
+  assert.ok(Math.abs(push - 8) < .1 && Math.abs(hard - 1.2) < .1, `${push.toFixed(2)} s, ${hard.toFixed(2)} s hard`);
   assert.equal(empty, 0, 'a held button fires once');
   run(2, true);
-  assert.ok(Math.abs(push - 4) < .1, 'nothing left');
+  assert.ok(Math.abs(push - 8) < .1, 'nothing left');
   assert.equal(empty, 1);
 });
 

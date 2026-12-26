@@ -219,6 +219,9 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   });
   const held = {};
   let quiet = null, quietCard = null;
+  // (a live list: a search of the page in every frame took 3 ms of each second)
+  const cards = document.getElementsByClassName('sticky-card');
+  const choiceCard = () => { for (const card of cards) if (CHOICE_CARDS.includes(card.dataset.kind)) return card; return null; };
   function padLoop() {
     requestAnimationFrame(padLoop);
     const pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
@@ -226,7 +229,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const e = padEdges(pad, held);
     const active = document.activeElement;
     // (the race result card with the name row: the d-pad moves, A chooses)
-    const card = active?.closest?.('.sticky-card'), choice = document.querySelector(CHOICE_CARDS.map((kind) => `.sticky-card[data-kind="${kind}"]`).join());
+    const card = active?.closest?.('.sticky-card'), choice = choiceCard();
     if ((choice ?? card ?? null) !== quietCard) { quietCard = choice ?? card ?? null; quiet = null; }
     const { since, takes } = quietCard ? cardQuiet(quiet, performance.now(), e.a || e.b) : { since: null, takes: true };
     quiet = since;

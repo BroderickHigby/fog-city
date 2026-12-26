@@ -21,7 +21,7 @@ await page.keyboard.press('f', { delay: 1500 }); await page.waitForTimeout(6000)
 
 import { execFileSync } from 'node:child_process';
 const dump = () => page.evaluate(() => { const { scene, camera, T } = window.__dbg; const r = new T.Raycaster(); r.layers.enableAll(); const out = [];
-  const o0 = camera.getWorldPosition(new T.Vector3()); 
+  const o0 = camera.getWorldPosition(new T.Vector3());
   for (const d of [3, 8, 20]) { const f = camera.getWorldDirection(new T.Vector3()); f.y = 0; f.normalize(); r.set(o0.clone().addScaledVector(f, d).add(new T.Vector3(0, 5, 0)), new T.Vector3(0, -1, 0)); const L = [];
     scene.traverse((o) => { if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh || !o.geometry?.attributes?.position) return; const h = []; const m = o.material; try { o.raycast(r, h); } catch {} if (!h.length) return; let v = true, chain = []; for (let p = o; p; p = p.parent) { v &&= p.visible; chain.push((p.name || p.type) + (p.visible ? '' : '(HIDDEN)')); } const mm = Array.isArray(m) ? m[0] : m;
       L.push({ y: +h[0].point.y.toFixed(2), v, layers: o.layers.mask, chain: chain.slice(0, 5).join('<'), mat: mm.name || mm.type, matVis: mm.visible, op: mm.opacity, cw: mm.colorWrite, range: [o.geometry.drawRange.start, o.geometry.drawRange.count], map: mm.map ? [mm.map.image?.width, mm.map.version] : null }); });

@@ -110,6 +110,22 @@ function patchOutline(j: MarkingJunction): Array<[number, number]> {
   return pts;
 }
 
+/** Where the patch has rings of vertices between the node (0) and its outline (1). */
+const RINGS = [0.5, 1];
+/** A ground that leaves the wide triangles by more than this gets rings every STEP_M, metres. */
+const WARP_M = 0.03;
+function patchRings(j: MarkingJunction, pts: ReadonlyArray<readonly [number, number]>, ground: GroundFn): readonly number[] {
+  const c = ground(j.x, j.z);
+  for (const [x, z] of pts) {
+    const h = (f: number): number => ground(j.x + (x - j.x) * f, j.z + (z - j.z) * f), mid = h(0.5);
+    if (Math.abs(h(0.25) - (c + mid) / 2) > WARP_M || Math.abs(h(0.75) - (mid + h(1)) / 2) > WARP_M) {
+      const n = Math.max(4, Math.ceil(Math.max(...pts.map(([a, b]) => Math.hypot(a - j.x, b - j.z))) / STEP_M));
+      return Array.from({ length: n }, (_, i) => (i + 1) / n);
+    }
+  }
+  return RINGS;
+}
+
 /** The least height of paint above the patch's own triangles, metres. */
 export const PAINT_OVER_PATCH_M = 0.018;
 
@@ -122,28 +138,44 @@ export function patchHeight(j: MarkingJunction, ground: GroundFn): (x: number, z
   const lift = j.surfaceLifts?.asphalt ?? PATCH_LIFT_M;
   const at = (x: number, z: number): P => [x, ground(x, z) + lift, z];
   const pts = patchOutline(j), c = at(j.x, j.z);
-  const mid = pts.map(([x, z]) => at((x + j.x) / 2, (z + j.z) / 2)), out = pts.map(([x, z]) => at(x, z));
+  const rings = patchRings(j, pts, ground).map((f) => pts.map(([x, z]) => at(j.x + (x - j.x) * f, j.z + (z - j.z) * f)));
   const tris: Array<readonly [P, P, P]> = [];
   for (let i = 0; i < pts.length; i++) {
     const i1 = (i + 1) % pts.length;
-    tris.push([c, mid[i]!, mid[i1]!], [mid[i]!, out[i]!, out[i1]!], [mid[i]!, out[i1]!, mid[i1]!]);
+    tris.push([c, rings[0]![i]!, rings[0]![i1]!]);
+    for (let k = 1; k < rings.length; k++) {
+      const mid = rings[k - 1]!, out = rings[k]!;
+      tris.push([mid[i]!, out[i]!, out[i1]!], [mid[i]!, out[i1]!, mid[i1]!]);
+    }
   }
+  // One row per triangle: its box (a little wider than the test below), then what the test needs. A point is asked for
+  // often while the player drives, and most triangles of the patch are nowhere near it.
+  const T = 14, flat = new Float64Array(tris.length * T);
+  let n = 0;
+  for (const [p, q, r] of tris) {
+    const det = (q[2] - r[2]) * (p[0] - r[0]) + (r[0] - q[0]) * (p[2] - r[2]);
+    if (Math.abs(det) < 1e-9) continue;
+    const x0 = Math.min(p[0], q[0], r[0]), x1 = Math.max(p[0], q[0], r[0]), z0 = Math.min(p[2], q[2], r[2]), z1 = Math.max(p[2], q[2], r[2]);
+    const slack = 1e-5 * (x1 - x0 + z1 - z0) + 1e-6;
+    flat.set([x0 - slack, x1 + slack, z0 - slack, z1 + slack, q[2] - r[2], r[0] - q[0], r[2] - p[2], p[0] - r[0], r[0], r[2], det, p[1], q[1], r[1]], n * T);
+    n++;
+  }
+  const end = n * T;
   return (x, z) => {
     let best = -Infinity;
-    for (const [p, q, r] of tris) {
-      const det = (q[2] - r[2]) * (p[0] - r[0]) + (r[0] - q[0]) * (p[2] - r[2]);
-      if (Math.abs(det) < 1e-9) continue;
-      const u = ((q[2] - r[2]) * (x - r[0]) + (r[0] - q[0]) * (z - r[2])) / det;
-      const v = ((r[2] - p[2]) * (x - r[0]) + (p[0] - r[0]) * (z - r[2])) / det;
+    for (let i = 0; i < end; i += T) {
+      if (x < flat[i]! || x > flat[i + 1]! || z < flat[i + 2]! || z > flat[i + 3]!) continue;
+      const dx = x - flat[i + 8]!, dz = z - flat[i + 9]!, det = flat[i + 10]!;
+      const u = (flat[i + 4]! * dx + flat[i + 5]! * dz) / det, v = (flat[i + 6]! * dx + flat[i + 7]! * dz) / det;
       if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
-      best = Math.max(best, u * p[1] + v * q[1] + (1 - u - v) * r[1]);
+      best = Math.max(best, u * flat[i + 11]! + v * flat[i + 12]! + (1 - u - v) * flat[i + 13]!);
     }
     return best;
   };
 }
 
 /**
- * The patch: a fan from the node to the ring, with an inner ring at half radius and the outer
+ * The patch: a fan from the node to the ring, with an inner ring at half radius (more where the ground is warped) and the outer
  * edges split every STEP_M so the surface follows the terrain like the ribbons do.
  */
 export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn): void {
@@ -152,13 +184,15 @@ export function addPatch(mb: MeshBuilder, j: MarkingJunction, ground: GroundFn):
   if (!pts.length) return;
   const lift = j.surfaceLifts?.asphalt ?? PATCH_LIFT_M;
   const c = vertex(mb, ground, j.x, j.z, lift, col);
-  const mid = pts.map(([x, z]) => vertex(mb, ground, (x + j.x) / 2, (z + j.z) / 2, lift, col));
-  const out = pts.map(([x, z]) => vertex(mb, ground, x, z, lift, col));
+  const rings = patchRings(j, pts, ground).map((f) => pts.map(([x, z]) => vertex(mb, ground, j.x + (x - j.x) * f, j.z + (z - j.z) * f, lift, col)));
   for (let i = 0; i < pts.length; i++) {
     const i1 = (i + 1) % pts.length;
-    mb.triFacing(c, mid[i]!, mid[i1]!, 0, 1, 0);
-    mb.triFacing(mid[i]!, out[i]!, out[i1]!, 0, 1, 0);
-    mb.triFacing(mid[i]!, out[i1]!, mid[i1]!, 0, 1, 0);
+    mb.triFacing(c, rings[0]![i]!, rings[0]![i1]!, 0, 1, 0);
+    for (let k = 1; k < rings.length; k++) {
+      const mid = rings[k - 1]!, out = rings[k]!;
+      mb.triFacing(mid[i]!, out[i]!, out[i1]!, 0, 1, 0);
+      mb.triFacing(mid[i]!, out[i1]!, mid[i1]!, 0, 1, 0);
+    }
   }
 }
 

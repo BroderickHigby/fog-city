@@ -32,8 +32,10 @@ const FLOOD_CELL_M = 1, FLOOD_CLEAR_M = CAR.halfWidth;
 /** Does the car fit at (x, z) with this heading? (the game's own test for a place to put a car, car.ts clearCarSpot, plus the water) */
 export function carFits(world, x, z, heading) {
   if (groundWater(world, x, z) && !(world.walls && inCorridor(world.walls, x, z))) return false;
+  const free = y => !boxBlocked(world, { x, z, heading, hl: CAR.halfLength, hw: CAR.halfWidth }, y + ROOF_STEP_M, [], y + CAR.bodyHeight);
   const y = meshGroundHeight(world, x, z);
-  return !boxBlocked(world, { x, z, heading, hl: CAR.halfLength, hw: CAR.halfWidth }, y + ROOF_STEP_M, [], y + CAR.bodyHeight);
+  // (a highway on a viaduct or in a tunnel has a height of its own there: World.level)
+  return free(y) || Boolean(world.level) && free(world.level(x, z, 1e4, y));
 }
 
 /**

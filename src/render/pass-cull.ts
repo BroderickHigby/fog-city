@@ -103,7 +103,7 @@ export const INSTANCE_GLOW_PX = 0.25;
 /** A sphere's diameter on screen in pixels (Infinity with the eye inside it, or with the registry off). */
 export function screenPx(views: PassViews, x: number, y: number, z: number, r: number): number {
   if (views.all) return Infinity;
-  const e = views.eye, d = Math.hypot(x - e.x, y - e.y, z - e.z);
+  const e = views.eye, dx = x - e.x, dy = y - e.y, dz = z - e.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
   return d <= r ? Infinity : (2 * r / d) * views.pxk;
 }
 
@@ -122,7 +122,7 @@ export function shadowPx(views: PassViews, x: number, y: number, z: number, r: n
   // Nearest point of the segment from (x, y, z) along -sun, length len, to the eye.
   const e = views.eye, ex = e.x - x, ey = e.y - y, ez = e.z - z;
   const t = Math.min(len, Math.max(0, -(ex * sun.x + ey * sun.y + ez * sun.z)));
-  const d = Math.hypot(ex + sun.x * t, ey + sun.y * t, ez + sun.z * t) - rs;
+  const px = ex + sun.x * t, py = ey + sun.y * t, pz = ez + sun.z * t, d = Math.sqrt(px * px + py * py + pz * pz) - rs;
   return d <= 0 ? Infinity : (2 * rs / d) * views.pxk;
 }
 const _sa = new THREE.Vector3();

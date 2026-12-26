@@ -1,5 +1,5 @@
 // The passenger's four short answers to a bump, as notes (loop-sounds/score.mjs says how a score is written). They
-// speak for the passenger until there are recorded voices: down for a tip that shrinks, up for one that grows.
+// stand for the passenger's words (lines.mjs) while somebody else speaks: down for a tip that shrinks, up for one that grows.
 // Each starts a moment after the crash itself (index.js AFTER), or the crash would cover it. Pure: numbers only.
 import { hz, partEnd } from '../loop-sounds/score.mjs';
 
