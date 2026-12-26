@@ -55,6 +55,9 @@ try {
   }
   const info = await page.evaluate(() => window.__trailer.info());
   checkErrors(info);
+  if (info.preload?.unsettled > 0 || info.preload?.back === false) {
+    throw Error(`Trailer preload did not settle: ${JSON.stringify(info.preload)}`);
+  }
   const seconds = +opt('seconds', kind === 'trailer' ? info.duration : info.length);
   log(`${kind} ${info.id ?? info.preset} staged; ${seconds} s at ${fps} fps`);
   await page.evaluate((kind) => { window.__waterfront.film({ clock: true }); return kind === 'trailer' ? window.__trailer.roll() : window.__trailer.run(); }, kind);

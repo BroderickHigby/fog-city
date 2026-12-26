@@ -18,13 +18,15 @@ function capture(t, scenario) {
     global.requestAnimationFrame = fn => fn();
     page.goto = url => {
       mode = new URL(url).searchParams.get('case');
+      const preload = mode === 'clean-jump' || mode === 'no-preload' ? undefined
+        : { unsettled: mode === 'preload-points' ? 1 : 0, back: mode !== 'preload-return' };
       global.window = {
         __waterfront: {
           info: () => ({ mode: 'drive', triangles: 20, draws: 2, cityLoad: { settled: mode !== 'unsettled' } }),
           film() {}, tick() { frames++; },
         },
         __trailer: {
-          info: () => ({ phase: 'ready', duration: 1, length: 1, errors: frames && mode === 'shot-error' ? ['camera slipped'] : [] }),
+          info: () => ({ phase: 'ready', duration: 1, length: 1, preload, errors: frames && mode === 'shot-error' ? ['camera slipped'] : [] }),
           run() {},
         },
       };
@@ -66,7 +68,17 @@ for (const [scenario, reason] of [['page-error', 'render failed'], ['shot-error'
   });
 }
 
-for (const scenario of ['clean-trailer', 'clean-jump']) {
+for (const scenario of ['preload-points', 'preload-return']) {
+  test(scenario + ' timeout overrides a ready phase before recording', t => {
+    const { result, encoded, framesStarted } = capture(t, scenario);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /preload did not settle/i);
+    assert.equal(framesStarted, false);
+    assert.equal(encoded, false);
+  });
+}
+
+for (const scenario of ['clean-trailer', 'clean-jump', 'no-preload']) {
   test(scenario + ' encodes the completed shot', t => {
     const { result, encoded, framesStarted } = capture(t, scenario);
     assert.equal(result.status, 0, result.stderr);
