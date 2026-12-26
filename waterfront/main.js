@@ -2164,7 +2164,7 @@ async function start() {
   /** cover false: the place shows at once (an online race's grid: its room gives the signal, it cannot wait for one page).
    * `rescue`: the game moves on its own driver's cab, which stood still behind something: "Drive me there" goes on, and a menu that is open stays open.
    */
-  function recoverCab(safePose, { rescue = false, cover = true } = {}) {
+  function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {
     const p = safePose ?? recoveryPose(car, roads, world, (x, z) => highwayLevel(x, z, car.y, ground(x, z)), nearbyObjects);
     if (!p) { menu(false); return false; }
     if (Math.hypot(p.x - car.x, p.z - car.z) > FAR_MOVE_M) { if (cover) closeCurtain(); worldReady.reset(); }
@@ -2187,8 +2187,13 @@ async function start() {
     engine = undefined;
     ruleState = {};
     waitingFor = null;
-    keys.clear();
-    touch.clear();
+    if (keepDriving) {
+      // Starting or retrying a time trial keeps a held pedal or stick until its own release.
+      for (const key of keys) if (!controls.has(key)) keys.delete(key);
+    } else {
+      keys.clear();
+      touch.clear();
+    }
     keySteer = 0;
     keyPedal = 0;
     cameraInput.clear();
@@ -3002,9 +3007,12 @@ async function start() {
     const handlingDoor = rider?.state === 'boarding' || rider?.state === 'exiting' || doorBusy() ||
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
+    // Playground counts after the driving frame. Keep sampling every input, but
+    // park the car and leave boost and drift alone until the trial clock starts.
+    const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
     const input = empty ? emptyInput(empty.t, empty.pull) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
       : wrecks.wrecked() ? {throttle:0,steer:0,brake:.35,actions:0}
-      : race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
+      : trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;
@@ -3025,7 +3033,7 @@ async function start() {
     wetness += (WEATHER_CHOICES[weather].roadFilm - wetness) * wetResponse;
     roadFeel = surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
-    const drifting = touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5;
+    const drifting = !trialHeld && (touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5);
     const byHand = race.streetNos(mode === 'driver' && !handlingDoor && !walking.player && !riding?.tram && !tuneNow() ? input : null, car, { held: drifting, vehicle: riding?.record?.model?.id ?? ownCar, dt: DT });
     if (byHand.tune && drifting) input.brake = 0; // (the drift button holds the drift: it does not brake there)
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
@@ -3038,7 +3046,7 @@ async function start() {
     const contacts = [];
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
-    const parkedHere = Boolean(walking.player) && !empty;
+    const parkedHere = trialHeld || (Boolean(walking.player) && !empty);
     const obstacles = parkedHere || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);
     chase.cars = carsAmong([...obstacles, ...race.bodies(car), ...traffic.overhead(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
@@ -4029,7 +4037,7 @@ async function start() {
       letGo, callOffPickup, city: hopCity, picture: startPicture, closeMenu: () => menu(false),
       drive: startAutopilot,
       cancelDrive: () => { if (autopilot) chooseMode('driver'); },
-      place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+      place: (p, { keepDriving } = {}) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }, { keepDriving }); },
       // (waterfront/wild: an animal throws the car, and its steps shake the view)
       kick: k => { wildKick = k; }, push: p => { if (wildPushes.length < 8) wildPushes.push(p); }, near: p => nearbyObjects(p), jolt: a => { chase.jolt = Math.max(chase.jolt ?? 0, a); },
       travel(x, z) {
