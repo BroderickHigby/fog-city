@@ -11,15 +11,13 @@ Bay FM opens with All I Want Is Tonight by Broderick Higby. The radio edit of Lo
 
 ## Songs of the App Store apps
 
-The Mac, iPhone and iPad apps from the App Store play 15 songs with Creative Commons licenses in place of the website's list: the two guest recordings above and the 13 below. The build option `--app-store` makes the swap ([edition.mjs](../../app-store/edition.mjs), [playlist-app-store.js](../../bay-fm/playlist-app-store.js)), and the apps show [their own credits page](./credits-app-store.html). All were matched in loudness and encoded again as MP3.
+The Mac, iPhone and iPad apps from the App Store play four songs with Creative Commons licenses in place of the website's list: Foolish Game above and the three below. They have no retro synth or 8-bit songs (owner, 2026-12-24). The build option `--app-store` makes the swap ([edition.mjs](../../app-store/edition.mjs), [playlist-app-store.js](../../bay-fm/playlist-app-store.js)), and the apps show [their own credits page](./credits-app-store.html). All were matched in loudness and encoded again as MP3.
 
 | Recording | Artist | License |
 | --- | --- | --- |
 | [This Beat](https://ccmixter.org/files/AlexBeroza/41314) | Alex (AlexBeroza) featuring [Donnie Ozone (vocals)](https://ccmixter.org/files/donnieozone/41083) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | [Funkorama](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100474) | Kevin MacLeod | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Origami](https://www.scottbuckley.com.au/library/origami/) | Scott Buckley | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [80’s Synth Wave](https://opengameart.org/content/80s-synth-wave) | Alex McCulloch | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| [Night Life, Day Dreams, We Used to Dance, Machines With Feelings, Fires Uptown, Lost in the Jungle, Mutant Club, 50 Over the Speed Limit, Dear Mr Super Computer](https://opengameart.org/content/retro-wave-collection) | Holizna | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
 
 ## Broadcast voice
 
