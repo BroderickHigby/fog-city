@@ -8,7 +8,7 @@ import { fullDriveScreen, misplaced, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder 
 type Challenge = { id: string; kind: string; name: string; start: { x: number; z: number } };
 type W = {
   __fogPlayground: {
-    list(): Challenge[]; phase(): string; holdsTrialStart(): boolean; stop(): void; openMap(): void; closeMap(): void; state(): { last: { failed?: string } | null };
+    list(): Challenge[]; phase(): string; holdsTrialStart(): boolean; stop(): void; openMap(): void; closeMap(): void; state(): { t: number; last: { failed?: string } | null };
     setWaypoint(at: { id: string } | { x: number; z: number }): unknown; clearWaypoint(): void; start(id: string): unknown;
     waypoint(): { id: string | null; x: number; z: number; name: string } | null; goal(): { label: string; metres: number; side: number } | null; hopping(): boolean; currentId(): string | null;
     padCard(press: { a?: boolean; b?: boolean; x?: boolean }): boolean;
@@ -69,6 +69,8 @@ test("the trial hold follows GO, Retry and Stop and leaves other challenges alon
   })).toBe(true);
   await phase(page, "run");
   expect(await held()).toBe(false);
+  // GO changes the phase. The first timed sample records the initial bump count.
+  await page.waitForFunction(() => (window as unknown as W).__fogPlayground.state().t > 0);
   await page.evaluate(() => { (window as unknown as W).__stand.car.personBumps++; });
   await phase(page, "result");
   expect(await page.evaluate(() => {
@@ -82,6 +84,15 @@ test("the trial hold follows GO, Retry and Stop and leaves other challenges alon
     pg.start(pg.list().find(c => c.kind === "trap")!.id);
     return [stopped, pg.phase(), pg.holdsTrialStart(), __stand.game.racing];
   })).toEqual([false, "count", false, false]);
+  expect(await page.evaluate(() => {
+    const { __fogPlayground: pg, __stand } = window as unknown as W;
+    pg.stop();
+    pg.start(__stand.first);
+    const held = pg.holdsTrialStart();
+    __stand.game.racing = true;
+    return [held, pg.holdsTrialStart()];
+  })).toEqual([true, false]);
+  await phase(page, "free");
   expect(errors).toEqual([]);
 });
 
