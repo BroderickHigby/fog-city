@@ -26,8 +26,11 @@ export function lawnBlades(renderer) {
 export const LAWN_BLADES_GLSL = /* glsl */ `
 uniform sampler2D lawnBladesMap;
 float lawnBlades(vec2 xz) {
-  float close = texture2D(lawnBladesMap, xz * 0.78).r, mid = texture2D(lawnBladesMap, mat2(0.8, 0.6, -0.6, 0.8) * xz * 0.43 + 0.31).r;
+  // The texture gate (air-perf/texture-gate.js) holds the picture back for some seconds: it then reads as zero, also
+  // its alpha, and every lawn was black. So the alpha counts.
+  vec2 close = texture2D(lawnBladesMap, xz * 0.78).ra;
+  float mid = texture2D(lawnBladesMap, mat2(0.8, 0.6, -0.6, 0.8) * xz * 0.43 + 0.31).r;
   float wide = texture2D(lawnBladesMap, mat2(0.6, -0.8, 0.8, 0.6) * xz * 0.13 + 0.67).r;
-  return (close - 0.5) * 0.8 + (mid - 0.5) * 0.55 + (wide - 0.5) * 0.45;
+  return ((close.x - 0.5) * 0.8 + (mid - 0.5) * 0.55 + (wide - 0.5) * 0.45) * close.y;
 }
 `;

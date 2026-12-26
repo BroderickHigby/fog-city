@@ -24,6 +24,7 @@ import { installShaderGate } from './shader-gate.js';
 import { installUniformThrift } from './uniform-thrift.js';
 import { installTextureGate } from './texture-gate.js';
 import { installLookAroundDraws } from './look-around.js';
+import { phase } from './ready.js';
 import { Vector2 } from 'three';
 import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, handheldDataPx, handheldTexturePx } from '../device-profile.mjs';
 import { saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
@@ -132,6 +133,7 @@ export function installAirPerf({ renderer, look }) {
     capPx: pageQuality.handheld ? handheldTexturePx(params) : 0, dataPx: pageQuality.handheld ? handheldDataPx(params) : 0, // (a phone or tablet at Low: no picture is decoded larger: device-profile.mjs)
     keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
   around.install();
+  phase.leftOut = around.leftOut;
   if (pageQuality.handheld) saveCrowdMemory({ side: HANDHELD_CROWD_PX, releaseBytes: true });
   // (a phone or tablet at Low: the page lets a shape's numbers go once the graphics chip holds them: geometry-release.js)
   const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext()) : null;
@@ -145,9 +147,21 @@ export function installAirPerf({ renderer, look }) {
   // What is still arriving for the picture on screen (air-perf/ready.js): a short reason, or null.
   const orPrograms = (why) => (shaderGate.leftOver?.(why !== null) ? 'programs' : why);
   state.busy = () => orPrograms(textureGate.waiting > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflight ?? 0) > 0 ? 'files' : null);
-  // What is still arriving near the viewer (a start waits for this: ready.js), as busy() is for everything.
-  state.busyNear = () => orPrograms((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busy?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().inflightNear ?? 0) > 0 ? 'files' : null);
-  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
+  // What is still arriving near the viewer (a start waits for this: ready.js), as busy() is for everything. Of the files, only
+  // those of the near street count (load-time/near-first.mjs): the detailed cars and the wall pictures may take minutes. Of the
+  // programs and pictures, only what somebody would miss in this view: far and small things may follow.
+  const viewLacks = () => phase.view?.camera !== undefined && phase.leftOut.lacks(phase.view.camera);
+  state.busyNear = () => orPrograms((textureGate.wantedNear ?? textureGate.waiting) > 0 ? 'textures' : (shaderGate.busyNear?.() ?? 0) > 0 ? 'shaders' : (window.__loadGate?.stats?.().firstLeft ?? 0) > 0 ? 'files' : viewLacks() ? 'view' : null);
+  state.programsDrawn = () => shaderGate.programsDrawn?.() ?? 0;
+  state.makesPrograms = () => shaderGate.makes?.() ?? false;
+  state.madeLeft = (all) => shaderGate.madeLeft?.(all) ?? 0;
+  state.madeStops = () => { shaderGate.madeStops?.(); };
+  state.programsLeft = () => (shaderGate.menuLeft ?? 0) + (shaderGate.soon?.left ?? 0);
+  // What the start shows stands there in its full model, where the line brings these quickly (load-time/near-first.mjs waitsFull).
+  state.busyFull = () => ((window.__loadGate?.fullLeft?.() ?? 0) > 0 ? 'full models' : (phase.leftOut?.handing ?? 0) > 0 ? 'hand-over' : null);
+  // And along the way of the first half minute (first-stretch.mjs): its files, and each thing there drawn once out of view.
+  state.busyAhead = () => ((window.__loadGate?.aheadLeft?.() ?? 0) > 0 ? 'files' : around.waitsAhead?.() ? 'things' : shaderGate.waitsSoon?.() ? 'programs' : null);
+  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), ahead: { ...around.ahead }, pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, share: globalThis.__fcAirPhase?.purse?.() ?? null, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
   // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
   // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
   const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });
@@ -218,7 +232,7 @@ export function installAirPerf({ renderer, look }) {
   function tick(t) {
     if (state.step < 2) requestAnimationFrame(tick);
     if (!readyAt) {
-      if (document.body.classList.contains('city-ready')) readyAt = t;
+      if (document.body.classList.contains('city-shown')) readyAt = t; // (behind the loading picture the page builds: its frames say nothing)
       prev = t;
       return;
     }

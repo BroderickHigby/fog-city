@@ -13,14 +13,14 @@ test('the clean screen is on for the opening race, the run and the loop fare onl
 });
 
 test('the clean screen keeps the controls and takes the extras away', () => {
-  for (const gone of ['#album-photo-btn', '#pg-open', '#notice', '[data-key="horn"]', '#race-caption']) assert.ok(LOOP_HUD_CSS.includes(gone), gone);
+  for (const gone of ['#album-photo-btn', '#notice', '[data-key="horn"]', '#race-caption']) assert.ok(LOOP_HUD_CSS.includes(gone), gone);
   assert.ok(!/body\.loop-hud #touch\s*[,{]/.test(LOOP_HUD_CSS), 'touch controls stay while driving');
   assert.ok(/sticky-run-card #touch/.test(LOOP_HUD_CSS), 'no stick or pedals under the results card');
   assert.ok(/min-height: 44px/.test(LOOP_HUD_CSS), 'thumb-size buttons on the results card');
 });
 
 test('the note of a loop that ended early has nothing over it, and the Race button stays', () => {
-  for (const id of ['#bayfm-line', '#notice', '#pg-open', '#hail']) assert.ok(LOOP_HUD_CSS.includes(`body.loop-again ${id}`), id);
+  for (const id of ['#bayfm-line', '#notice', '#hail']) assert.ok(LOOP_HUD_CSS.includes(`body.loop-again ${id}`), id);
   assert.ok(!/body\.loop-again #race-start[ ,{]/.test(LOOP_HUD_CSS));
 });
 

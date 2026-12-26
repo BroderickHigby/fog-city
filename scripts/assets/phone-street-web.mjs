@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MeshoptEncoder } from 'meshoptimizer';
+import { readCourse } from './phone-course.mjs';
 import { openStreet } from './phone-street-file.mjs';
 import { pictureOf } from './phone-street-pictures.mjs';
 
@@ -181,7 +182,7 @@ export function isReady(dir, web) {
 }
 
 /** Where the race starts. */
-export const startOfRace = () => JSON.parse(fs.readFileSync(new URL('../../waterfront/phone-race/data/route.json', import.meta.url))).start;
+export const startOfRace = () => readCourse().race.start;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, out] = process.argv.slice(2);

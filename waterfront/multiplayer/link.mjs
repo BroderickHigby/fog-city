@@ -6,6 +6,11 @@ import { MP, decode, encode } from './protocol.mjs';
 /** Close codes after which coming back is pointless: full, old game version, account closed (banned), sent too much, sent nonsense. */
 const FINAL = new Set([4003, 4004, 4005, 4007, 4008]);
 const RETRY_MS = [500, 1000, 2000, 4000, 8000];
+/**
+ * So many messages may go out while nothing comes back. On a line that is dead for some seconds they pile up and reach the room at
+ * once, and the room throws out who sends more than MP.burst at once, for good. (It answers a ping every 4 s: 60 places of a car.)
+ */
+const MOST_UNANSWERED = MP.burst - 10;
 
 /**
  * url: wss://host/mp/room/CODE. hello(): the hello message's fields ({ session, name, car, tab }).
@@ -17,7 +22,7 @@ export function createLink({ url, hello, on, WebSocketImpl = globalThis.WebSocke
   // The room's clock: its `now` when a ping came back, less half the round trip; the quickest of the last few round trips is kept.
   let clock = null; // { offset, rtt }
   const samples = [];
-  let lastError = null;
+  let lastError = null, unanswered = 0;
 
   function setStatus(next, detail = null) { status = next; on.status?.(next, detail); }
   function open() {
@@ -29,6 +34,7 @@ export function createLink({ url, hello, on, WebSocketImpl = globalThis.WebSocke
     socket.onopen = () => { if (ws === socket) socket.send(encode({ t: 'hello', v: MP.version, ...hello() })); };
     socket.onmessage = (event) => {
       if (ws !== socket) return;
+      unanswered = 0;
       const m = decode(typeof event.data === 'string' ? event.data : '', MP.receiveBytes);
       if (!m) return;
       if (m.t === 'pong') {
@@ -74,10 +80,10 @@ export function createLink({ url, hello, on, WebSocketImpl = globalThis.WebSocke
     get rtt() { return clock && Number.isFinite(clock.rtt) ? clock.rtt : null; },
     /** The room's clock now (ms), or this browser's until the room has been heard from. */
     serverNow: () => now() + (clock?.offset ?? 0),
-    /** True when sent. */
+    /** True when sent. (The car's place waits while the line is dead: the next one says where it is then.) */
     send(message) {
-      if (!ws || status !== 'open') return false;
-      try { ws.send(encode(message)); return true; } catch { return false; }
+      if (!ws || status !== 'open' || (message.t === 'p' && unanswered >= MOST_UNANSWERED)) return false;
+      try { ws.send(encode(message)); unanswered++; return true; } catch { return false; }
     },
     close() {
       closed = true;

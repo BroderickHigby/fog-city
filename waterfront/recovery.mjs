@@ -6,14 +6,16 @@ import { groundWater, circleBlockedBand } from '../src/sim/world.ts';
 // Find a ground-level lane with space for the body and a short departure.
 // The nearest point on each lane bounds its distance so the search stays local
 // when possible, even when a stranded car is a long way from a driveable street.
+// On a two-way street it is the lane that goes the car's own way: whoever resets drives on, and does not have to turn round first.
 export function recoveryPose(car, roads, world, height, nearby) {
   const lanes = [];
   for (const edge of roads.edges) {
     if (!isDispatchStreet(edge)) continue;
     for (let i = 1; i < edge.points.length; i++) {
-      const [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i];
+      let [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i];
       const length = Math.hypot(bx - ax, bz - az);
       if (length < 8) continue;
+      if (!edge.oneway && Number.isFinite(car.heading) && (bx - ax) * Math.sin(car.heading) < (bz - az) * Math.cos(car.heading)) [ax, az, bx, bz] = [bx, bz, ax, az];
       const dx = (bx - ax) / length, dz = (bz - az) / length;
       const x = ax - 1.6 * dz, z = az + 1.6 * dx;
       const s = Math.max(3, Math.min(length - 3, (car.x - x) * dx + (car.z - z) * dz));

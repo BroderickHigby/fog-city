@@ -14,7 +14,7 @@ export const SURVEY = Object.freeze([
 /** Palms of the packed street that the survey does not have (Pier 39's gate): taken out with the others, drawn again. */
 export const PLANTED = Object.freeze([[-962, -1173, 13], [-966, -1165, 13], [-990, -1188, 13]]);
 /** The photos show a row in the median from the Ferry Building to Bay Street that the survey lacks. */
-export const ROW = Object.freeze({ from: 415, to: 1745, every: 13.6, off: 2.9 });
+export const ROW = Object.freeze({ from: 415, to: 1998, every: 13.6, off: 2.9 });
 
 const noise = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
 

@@ -55,7 +55,7 @@ test('one seed of a usual run fits in the limit of each machine of the workflow'
   // on average and 14 at most (189 runs on GitHub's runners, Dec 13 and 14), and the setup takes 2 to 8.
   // When this fails, give the workflow more machines: with fewer, a machine reaches its limit and loses its report.
   const limit = jobLimit(), n = machines();
-  assert.equal(n, 18, 'the matrix of the Play job');
+  assert.equal(n, 20, 'the matrix of the Play job');
   const runs = Math.ceil(defaultScenarios(await loadScenarios()).length / n);
   assert.ok(runs * 10 <= limit - 10, `${runs} runs for each of ${n} machines, at 10 minutes for each run, do not fit in ${limit} minutes`);
   // (and the workflow asks for one seed: two seeds of every scenario were 16 runs for each machine)

@@ -37,8 +37,7 @@ test('a ladder race pays its prize by place alone, with no stake and no purse', 
 test('the bot\'s ladder prizes are the game\'s, where the game has the ladder', async (t) => {
   const file = fileURLToPath(new URL('../../../../../waterfront/race/ladder.mjs', import.meta.url));
   if (!existsSync(file)) { t.skip('this checkout has no waterfront/race/ladder.mjs (the ladder comes with PR 323)'); return; }
-  const { prizeFor, FORFEIT_CENTS, LEVELS } = await import(file);
-  assert.equal(LADDER.forfeit, -FORFEIT_CENTS);
+  const { prizeFor, LEVELS } = await import(file);
   for (let level = 1; level <= (LEVELS ?? 10); level++) {
     for (let position = 1; position <= 8; position++) assert.equal(ladderPrize(position, level), prizeFor(position, level), `level ${level}, place ${position}`);
   }

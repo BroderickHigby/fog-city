@@ -9,7 +9,7 @@
 // With no board (or no ?board=1) everything but the shared board works, and no request is made.
 import * as THREE from 'three';
 import { dailyShift, sfDay, addDays, dayEnds, untilText, DAY_RULES, DATA_VERSION } from './daily.mjs';
-import { startRun, pickUp, tickRun, styleRun, dropOff, raceDone, dailyTotal, runParts, payWallet } from './run.mjs';
+import { startRun, pickUp, tickRun, styleRun, dropOff, raceDone, dailyTotal, runParts, payWallet, leaveRun } from './run.mjs';
 import { DAILY_KEY, UNLOCKS_KEY, parseDaily, streakOn, nextAttempt, recordFinish, setRank, historyRow, appendUnlock, mergeServerHistory } from './streak.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from '../sticky/combo.mjs';
 import { MOODS } from '../sticky/fare-run.mjs';
@@ -154,6 +154,21 @@ export function attachDaily(ctx) {
       startPoll();
     }
   }
+  /** The player is done with the shift (E, the Menu, or out of its race): it ends where the car is. No card and nothing lost:
+   *  the fares driven are paid, the day's best stays, and the shift can be started again. */
+  function leave() {
+    if (!run) return false;
+    const left = leaveRun(run), rule = DAY_RULES[run.rule];
+    payWallet(left, meter, paid).then(() => { record = { ...record, paid: [...paid].slice(-50) }; save(); }).catch(() => {});
+    record = { ...record, paid: [...paid].slice(-50) }; save();
+    run = null; moveNote = null; raceStartedId = null;
+    beacon.visible = false;
+    view.hud(null);
+    document.body.classList.remove('daily-on');
+    if (weatherBefore && rule?.weather) setWeather(weatherBefore);
+    refreshMenu();
+    return true;
+  }
   function leaveRace() { const ph = race.info().phase; if (ph === 'result' || ph === 'banner') race.stop(get().car); }
   function closeEnd() { view.closeSheet(); endView = null; stopPoll(); document.body.classList.remove('daily-end'); refreshMenu(); }
 
@@ -255,7 +270,7 @@ export function attachDaily(ctx) {
           const p = r.pay;
           const tips = [p.speedTip && 'speed tip ' + moneyCents(p.speedTip), p.styleTip && 'style tip ' + moneyCents(p.styleTip), p.calm && 'smooth ride ' + moneyCents(p.calm)].filter(Boolean).join(' · ');
           view.toast('+' + moneyCents(p.total) + (p.multiplier > 1 ? '  ×' + p.multiplier : ''), p.late ? 'Late · no tip · combo lost' : tips || 'Fare paid', run.phase === 'race' ? 'Fare 3 paid · now the race' : 'Fare ' + run.step + ' paid', 3.5);
-          if (run.phase === 'race') setTimeout(startRace, 1500);
+          if (run.phase === 'race') setTimeout(() => { if (run?.phase === 'race' && raceStartedId === null) startRace(); }, 1500);
         }
       }
       const tg2 = target();
@@ -266,7 +281,7 @@ export function attachDaily(ctx) {
     if (run.phase === 'race') {
       if (raceStartedId === null && t - raceAsked > 2500) { raceAsked = t; startRace(); }
       if (raceStartedId !== null && info.phase === 'result' && info.field?.result && info.raceId === raceStartedId) { finish(info).catch((e) => console.warn('Daily finish', e)); return; }
-      if (raceStartedId !== null && info.phase === 'idle' && info.raceId === raceStartedId) { finish({ field: { result: null }, how: 'forfeit' }).catch(() => {}); return; }
+      if (raceStartedId !== null && info.phase === 'idle' && info.raceId === raceStartedId) { leave(); return; }
     }
     // the HUD
     const tg = target(), car = g.walking ?? g.car;
@@ -286,7 +301,7 @@ export function attachDaily(ctx) {
     info: () => ({ day, rule: shift?.rule ?? null, shift, error: shiftError ? String(shiftError) : null, online, boardOn, board: Boolean(client),
       run: run && { phase: run.phase, step: run.step, attempt: run.attempt, chain: run.chain, fares: run.fares.length, current: run.current && { ...run.current } },
       sheet: view.sheet, result: lastResult, beacon: { visible: beacon.visible, x: +beacon.position.x.toFixed(1), y: +beacon.position.y.toFixed(1), z: +beacon.position.z.toFixed(1), inScene: Boolean(beacon.parent) }, streak: streakOn(record, today()), record: structuredClone(record), polling: Boolean(pollTimer) }),
-    begin, openBoard, closeEnd,
+    begin, openBoard, closeEnd, leave, on: () => Boolean(run),
   };
   // (?perf test hooks: finish the fares at once, or set the whole result, for the board timing test)
   if (params.has('perf')) api.test = {

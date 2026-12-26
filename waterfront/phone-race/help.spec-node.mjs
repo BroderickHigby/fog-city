@@ -50,7 +50,8 @@ test('a thumb that only steers comes through every corner at speed; without the 
   const helped = drive(steer, true), alone = drive(steer, false);
   assert.ok(helped.done && helped.back === 0);
   assert.ok(helped.slowest > 6, `the slowest moment: ${(helped.slowest * 2.237).toFixed(0)} mph`);
-  assert.ok(alone.slowest < helped.slowest * .6, `the reason for the help: ${(alone.slowest * 2.237).toFixed(0)} mph without it`);
+  // (.6 until the taxi got its sharp steering, 2026-12-24: it now gets off a wall faster without help too)
+  assert.ok(alone.slowest < helped.slowest * .75, `the reason for the help: ${(alone.slowest * 2.237).toFixed(0)} mph without it`);
 });
 
 test('nobody stays at a wall: with no thumb on the screen at all the car still finds the way to the line', () => {

@@ -23,16 +23,21 @@ function gather(names, space) {
   const by = new Map();
   for (const name of names) {
     const node = nodes.get(name), at = node.getWorldTranslation(), zero = space.getWorldTranslation();
+    // (The four wheels are one wheel with four scales, one-wheel.mjs. Here each is its own again, on the grid of the packed file.)
+    const scale = node.getScale(), plain = scale.every(v => v === 1), mirrored = scale[0] * scale[1] * scale[2] < 0;
+    const place = plain ? e => e : e => e.map((v, k) => Math.round(v * scale[k] * 2 ** 13) / 2 ** 13);
+    const turn = plain ? e => e : e => { const n = e.map((v, k) => v / scale[k]), length = Math.hypot(...n); return n.map(v => v / length); };
     for (const prim of node.getMesh().listPrimitives()) {
       const own = prim.getMaterial().getName(), key = SAME[own] ?? own;
       const part = by.get(key) ?? by.set(key, { position: [], normal: [], uv: [], index: [] }).get(key), base = part.position.length / 3;
       const [p, n, t] = ['POSITION', 'NORMAL', 'TEXCOORD_0'].map(s => prim.getAttribute(s)), e = [];
       for (let i = 0; i < p.getCount(); i++) {
-        p.getElement(i, e); for (let k = 0; k < 3; k++) part.position.push(e[k] + at[k] - zero[k]);
-        n.getElement(i, e); part.normal.push(e[0], e[1], e[2]);
+        p.getElement(i, e); part.position.push(...place(e).map((v, k) => v + at[k] - zero[k]));
+        n.getElement(i, e); part.normal.push(...turn(e));
         if (t && TEXTURED.has(key)) { t.getElement(i, e); part.uv.push(e[0], e[1]); } else part.uv.push(0, 0);
       }
-      for (const i of prim.getIndices().getArray()) part.index.push(base + i);
+      const order = prim.getIndices().getArray();
+      for (let i = 0; i < order.length; i += 3) part.index.push(base + order[i], base + order[i + (mirrored ? 2 : 1)], base + order[i + (mirrored ? 1 : 2)]);
     }
   }
   return by;
@@ -71,7 +76,7 @@ for (const [i, { node, by }] of parts.entries()) {
     if (TEXTURED.has(key)) prim.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setBuffer(buffer).setArray(list(2, (p, j) => p.uv[j], n => new Float32Array(n))));
     mesh.addPrimitive(prim);
   }
-  node.setMesh(mesh);
+  node.setMesh(mesh).setScale([1, 1, 1]);
 }
 for (const name of still) nodes.get(name).dispose();
 

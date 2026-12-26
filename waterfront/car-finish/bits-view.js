@@ -2,6 +2,7 @@
 // instanced draw with a fixed pool, hidden (no draw) while nothing flies. Simple arcs with one or two bounces, no
 // physics bodies, nothing the sim sees. Objects only: a touch on a person never gets here (impacts.mjs).
 import * as T from 'three';
+import { soonDrawn } from '../air-perf/first-stretch.mjs';
 import { warm } from '../load-time/warm.js';
 
 export const BITS = Object.freeze({ count: 90, perHit: 26, from: 3, life: Object.freeze([1.1, 2.4]) });
@@ -18,6 +19,7 @@ export function createBits(scene) {
   mesh.setColorAt(0, new T.Color(1, 1, 1));
   scene?.add(mesh);
   void warm(mesh);
+  soonDrawn(mesh);
   const list = [], m = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), p = new T.Vector3(), s = new T.Vector3(), c = new T.Color();
   let rng = 71;
   const rand = () => { rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0; return rng / 4294967296; };

@@ -129,6 +129,24 @@ ${BAY_FOAM}
 }
 `;
 
+/**
+ * The flat disc of the bay, radius 1 (scaled to about 14 km), centered under the camera. All shading is per pixel from
+ * world position. A plain fan had 14 km long slivers that met under the camera, and their depth there was so inexact that
+ * the bay covered a sidewalk 4 m above it (Folsom Street). Rings keep the triangles near the camera small.
+ */
+export function waterDisc(rings = [.0012, .012, .11, 1], around = 128) {
+  const position = [0, 0, 0], index = [];
+  for (const r of rings) for (let i = 0; i < around; i++) { const a = i / around * Math.PI * 2; position.push(r * Math.cos(a), 0, -r * Math.sin(a)); }
+  for (let k = 0; k < rings.length; k++) for (let i = 0; i < around; i++) {
+    const n = (i + 1) % around, a = 1 + k * around + i, b = 1 + k * around + n;
+    if (!k) index.push(0, a, b); else index.push(a - around, a, b, a - around, b, b - around);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new T.Float32BufferAttribute(position.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  return geometry.setIndex(index);
+}
+
 export function createWater(shared, slopeTexture) {
   const uniforms = {
     ...shared,
@@ -157,9 +175,7 @@ export function createWater(shared, slopeTexture) {
     polygonOffsetFactor: 0,
     polygonOffsetUnits: 4,
   });
-  // A flat fan: all shading is per pixel from world position, so the triangle count does not matter.
-  const geometry = new T.CircleGeometry(1, 128, 0, Math.PI * 2);
-  geometry.rotateX(-Math.PI / 2);
+  const geometry = waterDisc();
   const mesh = new T.Mesh(geometry, material);
   mesh.name = 'atmosphere-water';
   mesh.frustumCulled = false;

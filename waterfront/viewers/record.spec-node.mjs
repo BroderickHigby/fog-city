@@ -57,9 +57,6 @@ test('an unpaid look pays nothing but its landmarks are learned; the best score 
   rec.begin('coit');
   rec.judged(result({ id: 'viewer:coit-4', learned: ['alcatraz', 'lombard'] }));
   assert.deepEqual(rec.viewer('coit').learned, ['lombard']);
-  assert.equal(rec.taught(), false);
-  rec.teach();
-  assert.equal(rec.taught(), true);
 });
 
 test('a broken record is made safe: bad lines dropped, numbers zero, the serial never goes back', () => {
@@ -69,7 +66,7 @@ test('a broken record is made safe: bad lines dropped, numbers zero, the serial 
     assert.equal(rec.begin('coit').serial, 1, text);
   }
   const r = cleanRecord({
-    v: 1, serial: -3, looks: 'many', paid: 2.5, cents: 1e300, caught: 4, taught: 'yes',
+    v: 1, serial: -3, looks: 'many', paid: 2.5, cents: 1e300, caught: 4,
     viewers: { coit: { looks: 2, paid: 9, best: -1 }, nowhere: { looks: 5 } },
     learned: { coit: ['pyramid', 'pyramid', 'alcatraz', 7], twin: 'sutro' },
     booked: ['viewer:coit-7', 'request:9', 12],
@@ -88,7 +85,6 @@ test('a broken record is made safe: bad lines dropped, numbers zero, the serial 
   assert.equal(r.paid, 0);
   assert.equal(r.cents, 0);
   assert.equal(r.caught, 4);
-  assert.equal(r.taught, false);
   assert.deepEqual(r.viewers.coit, { looks: 2, paid: 2, best: 0 });
   assert.equal(r.viewers.nowhere, undefined);
   assert.deepEqual(r.learned.coit, ['pyramid']);

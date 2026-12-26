@@ -2,10 +2,10 @@ import {ferryTransform} from './south-waterfront/plan.mjs';
 import {ferryLamps,crossingStones,graniteBollards} from './embarcadero/ferry-lamps.js';
 import {createFallingLamps} from './falling-lamps.js';
 import * as T from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { marinaLanternGeometry, roadLampGeometry } from '../src/render/lamp-fixtures.ts';
 import { marinaLamps, surveyedMarinaBlock } from './marina-landmarks/residential-lamps.mjs';
-import { meshGroundHeight, circleBlockedBand } from '../src/sim/world.ts';
+import { meshGroundHeight, circleBlockedBand, nearbyBuildings, pointInPolygon } from '../src/sim/world.ts';
 import { createBreakableProps } from './breakable-props.mjs';
 import { propsNear, PROP_SPECS } from '../src/sim/props.ts';
 import { knockedMatrix } from './knockables/pose.js';
@@ -13,8 +13,11 @@ import { tiltOf } from './knockables/body.mjs';
 import { weightOf } from './knockables/weights.mjs';
 import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
+import { usedAt } from './load-time/used-at.mjs';
+import { MARINA_WALK_WIDTH, curbGeometry, gutterGeometry, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
+import { createHydrantSpot } from './street-fixes/hydrant-spots.mjs';
+import { createSidewalkBacks, openGround } from './street-fixes/sidewalk-back.mjs';
 import { createNeighborhoodCurbs } from './neighborhood-curbs.mjs';
 
 import { sidewalkFinish } from './city-surfaces/neighborhoods.mjs';
@@ -23,7 +26,7 @@ import { passCullFor } from '../src/render/pass-cull.ts';
 import { createLampModels } from './street-lamp-models.js';
 import { installSidewalkAge } from './city/street-age.mjs';
 import { createCurbPaint } from './curb-paint.mjs';
-import { dressParkWalks } from './ggp-ground/kerbs.js';
+import { dressParkWalks, inGoldenGatePark, inPanhandle } from './ggp-ground/kerbs.js';
 
 export function createCurbView(scene, route, routeCurbs, world, roads, markings, forecourtStrips = [], { aged = false } = {}) {
   const ferry = new Set(forecourtStrips);
@@ -38,15 +41,25 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
   stone.side = T.DoubleSide;
   const curbZone = aged ? createCurbPaint(roads, markings) : null;
   if (aged) installSidewalkAge(stone);
+  const backs = createSidewalkBacks(world, openGround(roads, (x, z) => inGoldenGatePark(x, z) || inPanhandle(x, z)));
   function add(geometry, segments) {
-    const { positions, indices } = geometry;
+    const back = backs.add(segments);
+    let index = 0;
+    const { indices } = geometry;
+    // Curbs along a street have a concrete gutter; medians, the ferry plaza and the ramps at the ends have none.
+    const gutter = gutterGeometry(aged ? segments.filter((s) => !s.drop && !ferry.has(s) && !isHowardMedianPaving(s)) : [], segments.length * 12);
+    const vertices = segments.length * 12 + gutter.count;
+    const positions = new Float32Array(vertices * 3);
+    positions.set(geometry.positions); positions.set(gutter.positions, segments.length * 36);
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(positions, 3));
     // Each sidewalk has its own along-street and across-street metre axes.
-    const slab = new Float32Array(segments.length * 24), part = new Float32Array(segments.length * 12);
-    const zones = curbZone && new Float32Array(segments.length * 24);
+    const slab = new Float32Array(vertices * 2), part = new Float32Array(vertices);
+    slab.set(gutter.slab, segments.length * 24);
+    const zones = curbZone && new Float32Array(vertices * 2).fill(99, segments.length * 24);
     let vertex = 0;
     for (const segment of segments) {
+      const behind = back.backs[index++];
       const finish=isHowardMedianPaving(segment) ? -4 :
         segment.width===MARINA_WALK_WIDTH ? -3 : sidewalkFinish(names.get(segment.edge),segment.a.x,segment.a.z);
       for (const point of [segment.a, segment.b]) {
@@ -58,17 +71,20 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
           part[vertex] = face === 2 || face === 3 ? finish : 3;
         }
         if (ferry.has(segment)) finishFerryCurb(positions, slab, part, vertex - 6);
-        else { footCurb(positions, slab, vertex - 6); bankCurb(positions, slab, part, vertex - 6); }
+        else { footCurb(positions, slab, vertex - 6); bankCurb(positions, slab, part, vertex - 6, point === segment.a ? behind.a : behind.b); }
       }
     }
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));
     if (zones) g.setAttribute('curbZone', new T.BufferAttribute(zones, 2));
     g.setAttribute('part', new T.BufferAttribute(part, 1));
-    g.setIndex(new T.BufferAttribute(indices, 1));
+    const all = vertices > 65535 ? new Uint32Array(indices.length + gutter.indices.length) : new Uint16Array(indices.length + gutter.indices.length);
+    all.set(indices); all.set(gutter.indices, indices.length);
+    g.setIndex(new T.BufferAttribute(all, 1));
     g.computeVertexNormals();
     const mesh = new T.Mesh(g, stone);
     mesh.receiveShadow = true;
     scene.add(mesh);
+    mesh.userData.sidewalkBack = back.handle;
     dressParkWalks(mesh, segments); // Golden Gate Park: walks, kerbs and verges over the strips (ggp-ground/kerbs.js)
     return mesh;
   }
@@ -83,11 +99,16 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     onRemove(chunk, mesh) {
       if (mesh) {
         scene.remove(mesh);
+        backs.remove(mesh.userData.sidewalkBack);
         mesh.geometry.dispose();
       }
     },
   });
-  return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, setWet:stone.userData.setWet, updateWet:stone.userData.step };
+  return { ...routeCurbs, contact: stream.contactWith(routeCurbs.contact), stream, backTop: backs.height,
+    /** The drawn paving for a tree's square of soil: not on the Ferry forecourt or in a park, which have their own ground. */
+    pavingAt(x, z) { const at = inGoldenGatePark(x, z) || inPanhandle(x, z) ? null : backs.paving(x, z); return at && !ferry.has(at.seg) ? at : null; },
+    get strips() { return backs.count; },
+    setWet:stone.userData.setWet, updateWet:stone.userData.step };
 }
 function radial() {
   const canvas = document.createElement('canvas');
@@ -121,7 +142,7 @@ function fixtureEmission(style) {
     polygonOffset:true,polygonOffsetFactor:-1,opacity:0});
 }
 
-export function createRoadside(scene, route, world, curbs, roads, knocks = null) {
+export function createRoadside(scene, route, world, curbs, roads, streetJson, knocks = null, standing = (x, z) => meshGroundHeight(world, x, z), crossing = undefined) {
   const fixtures = [], lamps = { mast: [], lantern: [], ferry: [], embarcadero: [] };
   const bySegment = new Map();
   const obstruction = (x, z, r) => {
@@ -240,7 +261,8 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
   });
   // Asset pass: the textured cone model replaces the three primitive cones once it has loaded.
   // The primitives stay as the fallback when the file is missing.
-  const propLoader = new GLTFLoader();
+  const propLoader = createGltfLoader(); // (the web copies of these models are packed)
+  usedAt(['models/traffic-cone.glb'], cones.map((c) => [c.x, c.z]));
   propLoader.loadAsync(CITY_ASSET_ROOT + 'models/traffic-cone.glb').then(({ scene: model }) => {
     model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     cones.forEach((c, i) => {
@@ -251,7 +273,7 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
       c.root.add(m);
     });
   }).catch((error) => { console.warn('[roadside] traffic cone model failed to load', error); });
-  // Asset pass: fire hydrants at the points in public/tiles/sf/hydrants.json (4,223 points).
+  // Asset pass: fire hydrants at the points in public/tiles/sf/hydrants.json (4,223 points; at first those of the start area).
   // Two tiers, one InstancedMesh per part (material) each, so at most 6 draw calls (+3 in the shadow pass):
   // - the 11,578-triangle hero mesh (street/hydrant.lod0.glb) for the HYDRANT_HERO.n nearest within HYDRANT_HERO.m,
   // - the 1,176-triangle mesh (hydrant.glb) for the next HYDRANT_FAR.n nearest within HYDRANT_FAR.m,
@@ -261,20 +283,31 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
   const hydrants = new T.Group();
   hydrants.name = 'street-hydrants';
   scene.add(hydrants);
-  const hydrantLayer = { update() {}, info: () => ({ loaded: false }), keepOut() { return 0; } };
-  Promise.all([
-    fetch(CITY_ASSET_ROOT + 'tiles/sf/hydrants.json').then((r) => r.json()),
-    propLoader.loadAsync(CITY_ASSET_ROOT + 'models/street/hydrant.lod0.glb'),
-    propLoader.loadAsync(CITY_ASSET_ROOT + 'models/hydrant.glb'),
-  ]).then(([data, hero, low]) => {
+  const hydrantLayer = { update() {}, info: () => ({ loaded: false }), keepOut() { return 0; }, refresh() {} };
+  // The light mesh comes first and also stands in close by; the hero mesh follows.
+  const HYDRANT_FILES = { hero: 'models/street/hydrant.lod0.glb', far: 'models/hydrant.glb' };
+  const allHydrants = async () => (await streetJson('hydrants.json')).hydrants;
+  allHydrants().then(async (list) => {
+    const at = list.map((h) => [h.x, h.z]);
+    usedAt([HYDRANT_FILES.far], at, { reach: HYDRANT_FAR.m });
+    usedAt([HYDRANT_FILES.hero], at, { reach: HYDRANT_HERO.m, light: true });
+    const light = propLoader.loadAsync(CITY_ASSET_ROOT + HYDRANT_FILES.far), hero = propLoader.loadAsync(CITY_ASSET_ROOT + HYDRANT_FILES.hero);
+    hero.catch(() => {}); // (told below)
+    const low = await light;
     const grid = new Map();
-    for (const h of data.hydrants) {
-      let hash = 0;
-      for (const ch of h.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-      const key = Math.floor(h.x / HYDRANT_CELL) + ',' + Math.floor(h.z / HYDRANT_CELL);
-      if (!grid.has(key)) grid.set(key, []);
-      grid.get(key).push({ x: h.x, y: h.y, z: h.z, yaw: (hash % 360) * Math.PI / 180 });
-    }
+    const wall = (x, z) => nearbyBuildings(world, x, z, .3).some((b) => pointInPolygon(x, z, b.footprint));
+    const spot = roads ? createHydrantSpot(roads, wall, crossing) : (h) => h;
+    const place = (list) => {
+      grid.clear();
+      for (const h of list) {
+        let hash = 0;
+        for (const ch of h.id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+        const key = Math.floor(h.x / HYDRANT_CELL) + ',' + Math.floor(h.z / HYDRANT_CELL);
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push({ x: h.x, y: h.y, z: h.z, yaw: (hash % 360) * Math.PI / 180, placed: false });
+      }
+    };
+    place(list);
     const tier = (gltf, label, cap, shadow) => {
       const parts = [];
       gltf.scene.updateMatrixWorld(true);
@@ -292,11 +325,12 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
       });
       return parts;
     };
-    const heroParts = tier(hero, 'hero', HYDRANT_HERO.n, true), farParts = tier(low, 'far', HYDRANT_FAR.n, false);
+    let heroParts = tier(low, 'hero', HYDRANT_HERO.n, true);
+    const farParts = tier(low, 'far', HYDRANT_FAR.n, false);
     const m4 = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), pos = new T.Vector3(), one = new T.Vector3(1, 1, 1);
     const fill = (parts, list) => {
       for (const inst of parts) {
-        list.forEach((p, i) => inst.setMatrixAt(i, m4.compose(pos.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw), one).multiply(inst.userData.local)));
+        list.forEach((p, i) => inst.setMatrixAt(i, m4.compose(pos.set(p.x, p.top ??= standing(p.x, p.z), p.z), q.setFromAxisAngle(up, p.yaw), one).multiply(inst.userData.local)));
         inst.count = list.length;
         inst.visible = list.length > 0;
         inst.instanceMatrix.needsUpdate = true;
@@ -315,8 +349,10 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
       for (let i = -reach; i <= reach; i++) {
         for (let j = -reach; j <= reach; j++) {
           for (const p of grid.get((cx + i) + ',' + (cz + j)) ?? []) {
-            const d = Math.hypot(p.x - camera.x, p.z - camera.z);
-            if (d < HYDRANT_FAR.m && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
+            let d = Math.hypot(p.x - camera.x, p.z - camera.z);
+            // (off the road when it first comes into view: all 4,223 at once would hold the start for 0.3 s)
+            if (d < HYDRANT_FAR.m && !p.placed) { const s = spot(p); p.placed = true; p.none = !s; if (s) { p.x = s.x; p.z = s.z; d = Math.hypot(p.x - camera.x, p.z - camera.z); } }
+            if (d < HYDRANT_FAR.m && !p.none && !(keptOut.length && keptOut.some((k) => Math.hypot(p.x - k.x, p.z - k.z) < k.r))) near.push([d, p]);
           }
         }
       }
@@ -328,6 +364,14 @@ export function createRoadside(scene, route, world, curbs, roads, knocks = null)
       shown = { hero: heroList.length, far: farList.length, inRange: near.length };
     };
     hydrantLayer.info = () => ({ loaded: true, ...shown });
+    // (the hydrants of the whole city are in: load-time/start-area.mjs)
+    hydrantLayer.refresh = () => allHydrants().then((list) => { place(list); lastX = Infinity; });
+    hero.then((full) => {
+      const standIn = heroParts;
+      heroParts = tier(full, 'hero', HYDRANT_HERO.n, true);
+      for (const inst of standIn) { inst.removeFromParent(); inst.dispose(); }
+      lastX = Infinity; // (placed at the next update)
+    }).catch((error) => { console.warn('[roadside] the light hydrant stays close by', error); });
   }).catch((error) => { console.warn('[roadside] hydrant layer failed to load', error); });
   let cityLamps = null;
   const lampFalls = {

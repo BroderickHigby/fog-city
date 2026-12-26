@@ -17,7 +17,7 @@ export async function keysOn(s, style = 'wasd') { return s.eval((st) => window._
 export async function press(s, key) { return s.eval((k) => window.__pt.keys.press(k), key); }
 
 export const golden = {
-  id: 'keys-golden-path',
+  id: 'keys-golden-path', task: '#411',
   title: 'First visit by keyboard only: opening race, $1,000, Marina pickup, Fort Point, E for the next fare',
   query: { opening: '1' },
   page: PAGE,
@@ -107,13 +107,13 @@ const STARTS = { marina: 'Marina Green', mission: 'Valencia Street', 'north-beac
 
 function sharedShift(start, name) {
   const scenario = {
-    id: 'keys-fares-' + start,
+    id: 'keys-fares-' + start, task: '#491',
     title: `Fare shift by keyboard from ${name}`,
     query: { view: start },
     page: PAGE,
     minutes: 40,
     async run(s, { seed = 1 } = {}) {
-      const open = await s.step('Open the game and press Enter on "Take the wheel"', async () => {
+      const open = await s.step('Open the game and press Enter on "Free drive"', async () => {
         const v = await s.boot(scenario.query);
         await keysOn(s, seed === 3 ? 'arrows' : 'wasd');
         if (v.mode === 'intro') {

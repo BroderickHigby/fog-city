@@ -17,7 +17,7 @@ const MARKS_OF = new Map(VIEWERS.map((v) => [v.id, new Set(v.marks)]));
 const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
 
 const empty = () => ({
-  v: 1, serial: 0, looks: 0, paid: 0, unpaid: 0, cents: 0, caught: 0, missed: 0, falseFlags: 0, taught: false,
+  v: 1, serial: 0, looks: 0, paid: 0, unpaid: 0, cents: 0, caught: 0, missed: 0, falseFlags: 0,
   viewers: Object.fromEntries(VIEWERS.map((v) => [v.id, { looks: 0, paid: 0, best: 0 }])),
   learned: Object.fromEntries(VIEWERS.map((v) => [v.id, []])),
   owed: [], booked: [],
@@ -34,7 +34,6 @@ export function cleanRecord(raw) {
   const r = empty();
   if (!raw || typeof raw !== 'object' || raw.v !== 1) return r;
   for (const k of ['serial', 'looks', 'paid', 'unpaid', 'cents', 'caught', 'missed', 'falseFlags']) r[k] = count(raw[k]);
-  r.taught = raw.taught === true;
   for (const v of VIEWERS) {
     const s = raw.viewers?.[v.id];
     if (s) { const looks = count(s.looks); r.viewers[v.id] = { looks, paid: Math.min(count(s.paid), looks), best: count(s.best) }; }
@@ -118,8 +117,6 @@ export function createRecord(storage = null) {
       return { looks: r.looks, paid: r.paid, unpaid: r.unpaid, cents: r.cents, caught: r.caught, missed: r.missed, falseFlags: r.falseFlags, learned, places };
     },
     /** Was the player shown how to flag a name? */
-    taught: () => r.taught,
-    teach() { if (!r.taught) { r.taught = true; changed(); } },
     dirty: () => dirty,
     /** Write the record if it changed (never every frame: index.js calls it after a change and on pagehide). */
     flush() {

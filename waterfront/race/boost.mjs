@@ -1,22 +1,24 @@
 // Race Dax, milestone M3: the boost meter (race plan 2.4 "Boost", 2.1 "Launch", target 24).
 // Pure: no three.js, no DOM, no clock. One step per sim tick (60 Hz).
 //
-// The meter has four pips of 25 units. One fresh press of the boost button fires one burst: 25
-// units over 1.0 s. A press during a burst queues one more. A held button does not chain bursts,
-// so a player who holds Shift as the gas spends one pip, not the meter. With an empty meter the
-// button does nothing more (Shift is still full gas in the race key map).
+// The meter holds eight pips (bottles) of 25 units: every bottle taken counts (owner, 2026-12-24: "if I have 8 bottles,
+// shouldn't I be able to use all 8"; it held four). The HUD shows a rack of four and the number of the rest. One fresh press of the boost button fires one burst: 25
+// units over 2.0 s (owner, 2026-12-25: "boost needs to last longer"; it was 1.0 s). A press during a burst queues one
+// more. The brake stops a burst at once and leaves the rest of the bottle in the meter. A held button does not chain
+// bursts, so a player who holds Shift spends one pip, not the meter. With an empty meter the
+// button does nothing (owner, 2026-12-24): Shift is no gas pedal, and the HUD's bottles flash red.
 // The first 0.3 s hits hardest. Race-car raises the drive limit with road speed so a burst can
 // still overtake at 102 mph. Thrust fades in the last 2 m/s and lateral grip drops 8% while firing.
-// Gains: boost cell +25, gold cell fills the meter, drift +10 per s, slipstream +5 per s (within
+// Gains: boost cell +25, gold cell +100, drift +10 per s, slipstream +5 per s (within
 // 25 m behind another car and 2 m sideways), a near miss +5, a good launch +25.
 
 export const BOOST = Object.freeze({
-  pip: 25, pips: 4, max: 100,
-  burstSeconds: 1, thrust: 14, punch: 32, punchSeconds: .3, lateralScale: .92,
+  pip: 25, pips: 8, max: 200, rack: 4,
+  burstSeconds: 2, rivalSeconds: 1.4, thrust: 16, punch: 38, punchSeconds: .3, lateralScale: .92,
   fullDriveSpeed: 36, // m/s. Ease into the extra drive off the line.
   gains: Object.freeze({ cell: 25, gold: 100, driftPerS: 10, slipPerS: 5, nearMiss: 5, launch: 25 }),
-  // m/s, all within CAR.speedCap. The taxi reaches 134 mph, the Spider 139.
-  ceiling: Object.freeze({ taxi: 60, longshore: 61, riptide: 62 }),
+  // m/s, all within CAR.quickCap. The taxi reaches 170 mph, the Spider 174.
+  ceiling: Object.freeze({ taxi: 76, longshore: 77, riptide: 78 }),
 });
 
 export function createBoost(units = 0) {
@@ -40,11 +42,17 @@ function start(b, fresh) {
 }
 
 /**
- * One tick. `pressed`: the boost button is down this tick (Shift, gamepad LB or R3, touch Boost).
+ * One tick. `pressed`: the boost button is down this tick (Shift, gamepad A or LB, touch Boost).
+ * `stop`: the brake is down: no burst starts, and one that burns ends with the rest of its bottle unspent. A button
+ * pressed on the brake and still down when the brake comes up fires then (the way out of a corner).
  * Returns { boost, thrust (m/s^2), lateralScale, events }.
  */
-export function stepBoost(b, pressed, dt) {
+export function stepBoost(b, pressed, dt, { stop = false, seconds = BOOST.burstSeconds } = {}) {
   const events = [];
+  if (stop) {
+    if (firing(b)) events.push({ type: 'done' });
+    return { boost: { ...b, held: b.held && Boolean(pressed), t: -1, reserve: 0, queued: false, fresh: false }, thrust: 0, lateralScale: 1, events };
+  }
   let s = { ...b, held: Boolean(pressed) };
   const rising = Boolean(pressed) && !b.held;
   if (rising) {
@@ -57,10 +65,10 @@ export function stepBoost(b, pressed, dt) {
   if (firing(s)) {
     thrust = s.fresh && s.t < BOOST.punchSeconds - 1e-9 ? BOOST.punch : BOOST.thrust;
     lateralScale = BOOST.lateralScale;
-    const drain = Math.min(s.reserve, BOOST.pip / BOOST.burstSeconds * dt);
+    const drain = Math.min(s.reserve, BOOST.pip / seconds * dt);
     s.units = Math.max(0, s.units - drain); s.reserve -= drain; s.spent += drain;
     s.t += dt;
-    if (s.t >= BOOST.burstSeconds - 1e-9) {
+    if (s.t >= seconds - 1e-9) {
       // (a burst always spends its whole pip)
       s.units = Math.max(0, s.units - s.reserve); s.spent += s.reserve; s.reserve = 0;
       if (s.queued && s.units >= BOOST.pip - 1e-9) { s = { ...start(s, false), queued: false }; events.push({ type: 'fire', fresh: false }); }

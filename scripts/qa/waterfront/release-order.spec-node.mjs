@@ -65,7 +65,11 @@ test('nothing goes live before its own checks have passed', () => {
     assert.ok(at > 0 && at < publish, check);
     assert.doesNotMatch(job.slice(job.lastIndexOf('\n      - ', at), at), /continue-on-error|\n {8}if:/, check);
   }
-  assert.equal(job.slice(0, publish).split('continue-on-error').length, 2, 'only the test page of the small race may fail');
+  const steps = job.slice(0, publish).split(/\n {6}- /).filter((step) => /\n {8}continue-on-error:/.test(step));
+  assert.deepEqual(steps.map((step) => /^name: (.+)/.exec(step)[1]), [
+    'Open the small race with a phone (a test page, so a fault there does not stop the release)',
+    'Sign the list of files for the Mac app', // (without the list the Mac app keeps its game, and the job's last step is red)
+  ], 'only these two may fail');
 });
 
 test('only main can publish', () => {

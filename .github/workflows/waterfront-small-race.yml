@@ -15,6 +15,9 @@ on:
       site:
         description: Address to visit, such as https://fogcity.fun/ (empty, the site that this branch builds)
         default: ''
+      starts:
+        description: Instead of three whole visits, this many starts of the race one after another, for a fault that comes seldom
+        default: ''
 
 concurrency:
   # (one group per trigger: a visit of the live site by hand stays when a branch gets a new commit)
@@ -50,7 +53,15 @@ jobs:
           node scripts/serve-waterfront.mjs "$RUNNER_TEMP/site" 4177 > "$RUNNER_TEMP/server.log" 2>&1 &
           curl --fail --silent --retry 5 --retry-connrefused http://127.0.0.1:4177/race/release.json
       # (in a window on a virtual screen: without one this engine froze on Linux, see waterfront-live-smoke.yml)
+      - name: Start the race many times
+        if: ${{ inputs.starts }}
+        env:
+          SITE: ${{ inputs.site || 'http://127.0.0.1:4177/' }}
+          STARTS: ${{ inputs.starts }}
+          SMOKE_HEADED: '1'
+        run: xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/phone-visit.mjs "$SITE" "$RUNNER_TEMP/phone" webkit --starts "$STARTS"
       - name: Visit it three times
+        if: ${{ !inputs.starts }}
         env:
           SITE: ${{ inputs.site || 'http://127.0.0.1:4177/' }}
           SMOKE_HEADED: '1'

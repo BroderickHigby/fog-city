@@ -112,8 +112,15 @@ test('a Ferry start preserves clock movement, daylight, open doors and the hall 
   terminal.updateMarket(at(0, -8));
   const nave = hall.getObjectByName('Market arcade');
   assert.ok(nave?.visible);
+  // The full model is made ready while its twin, with the hall in it, still stands there.
+  terminal.dress(full);
+  assertTowerDaylight(fullMaterials);
+  assert.equal(terminal.stage,'preview');
+  assert.ok(hall.parent && hall.parent !== full && root.children.length === 1);
+  const stone = fullMaterials.get('tower_sandstone').mesh.material;
   terminal.detail(full);
   assert.equal(terminal.stage,'detail');
+  assert.equal(fullMaterials.get('tower_sandstone').mesh.material, stone, 'its stone is dressed once');
   assertTowerDaylight(fullMaterials);
   assert.equal(root.children.length,0);
   assert.ok(hall && full.getObjectByName('Ferry market hall') === hall);

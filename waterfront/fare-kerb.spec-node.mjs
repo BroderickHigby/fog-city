@@ -14,12 +14,12 @@ import { CAR } from '../src/sim/car.ts';
 import { fareClearway, inClearway, clearwayBox, createFareClearways, CLEARWAY_RELEASE_M } from './fare-kerb.mjs';
 
 const flat = buildWorld([]);
-/** A straight two-way street north from the origin, its kerbs planned full of parked cars as the city plans them. */
+/** A straight two-way street north from the origin, its kerbs planned full of parked cars, the hardest case. */
 function street(widthM, kind = 'residential', lanes = 2, length = 700) {
   const points = [[0, 0], [0, -length]];
   const roads = { nodes: [], edges: [{ id: 'e1', a: 'n1', b: 'n2', name: 'Test St', kind, widthM, lanes, oneway: false, points }] };
   const route = makeRoute({ edges: [{ id: 'e1', name: 'Test St', width: widthM, lanes, oneway: false, points }], districts: [] });
-  const { cars } = planKerb([-250, -800, 250, 100], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: () => 0 });
+  const { cars } = planKerb([-250, -800, 250, 100], { roads, rules: new Map(), degree: new Map([['n1', 1], ['n2', 1]]), ground: () => 0, packed: true });
   return { route, cars };
 }
 /**

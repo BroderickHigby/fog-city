@@ -40,8 +40,9 @@ export function collisionDv(before, car, contacts) {
     let x = 0,
       z = 0;
     for (const c of contacts) {
-      x += (c.j * c.nx + c.jt * c.tx) / CAR.mass;
-      z += (c.j * c.nz + c.jt * c.tz) / CAR.mass;
+      const felt = (c.felt ?? 1) / CAR.mass; // (a car the player goes on through: he feels a share of the blow)
+      x += (c.j * c.nx + c.jt * c.tx) * felt;
+      z += (c.j * c.nz + c.jt * c.tz) * felt;
     }
     return [x, z];
   }

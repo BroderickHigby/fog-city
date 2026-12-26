@@ -28,7 +28,7 @@ export function freshRecord(seed = 1) {
     v: 1, key: s.toString(36), rng: s, serial: 0,
     fares: 0, lastLeft: 0, dry: 0, left: 0, deck: { seen: [], last: null },
     carried: null, returned: {}, kept: {}, returns: 0, keeps: 0, paid: 0,
-    owed: [], booked: [], lastTrip: null, recent: [], log: [], taught: false,
+    owed: [], booked: [], lastTrip: null, recent: [], log: [],
   };
 }
 
@@ -76,7 +76,6 @@ export function readRecord(raw, seed = 1) {
     rec.lastTrip = typeof d.lastTrip === 'string' ? d.lastTrip.slice(0, 80) : null;
     rec.recent = Array.isArray(d.recent) ? d.recent.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z)).map((p) => ({ x: p.x, z: p.z })).slice(-KEEP_RECENT) : [];
     rec.log = Array.isArray(d.log) ? d.log.filter((l) => l && itemOf(l.item) && Number.isSafeInteger(l.n)).map((l) => ({ n: l.n, item: l.item, returned: l.returned === true, cents: count(l.cents), how: text(l.how, 8) })).slice(0, KEEP_LOG) : [];
-    rec.taught = d.taught === true;
     return rec;
   } catch { return freshRecord(seed); }
 }
@@ -206,9 +205,6 @@ export function createLostFound({ storage = null, seed = 1 } = {}) {
     },
     /** The last ends, newest first: [{ n, item, returned, cents, how }]. */
     log: () => rec.log.map((l) => ({ ...l })),
-    /** The first item's help has been shown. */
-    taught: () => rec.taught,
-    teach() { if (!rec.taught) { rec.taught = true; changed(); } },
     /** For tests: the counters and the last fare's verdict. */
     info: () => ({ key: rec.key, serial: rec.serial, fares: rec.fares, lastLeft: rec.lastLeft, dry: rec.dry, left: rec.left, deck: rec.deck.seen.length, last, owed: rec.owed.length, booked: rec.booked.length }),
     dirty: () => dirty,

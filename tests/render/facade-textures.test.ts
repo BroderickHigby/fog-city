@@ -93,4 +93,48 @@ describe("facade kit", () => {
     expect(options.every((o) => o?.resizeWidth === undefined)).toBe(true);
     kit.dispose();
   });
+
+  it("a computer starts with the small layers, and takes the full ones a layer at a time", async () => {
+    fakeDecoder(0);
+    const materials = createSharedMaterials(), asked: string[] = [], sent: string[] = [];
+    let next = () => {};
+    const kit = loadFacadeTextures(materials, async (path) => { asked.push(path.split("/").pop()!); return read(path); }, {
+      sendLayer: (texture) => { const image = texture.image as { data: Uint8Array | null; width: number }; sent.push(`${image.width} ${[...(texture as THREE.DataArrayTexture).layerUpdates]} ${image.data?.length}`); return new Promise<void>((done) => { next = done; }); },
+    });
+    expect((await kit.ready).loaded).toBe(true);
+    expect(asked).toContain(manifest.low!.albedo);
+    // Both materials were compiled with the small strips: their uniforms take the full ones without a new program.
+    const [wall, flat] = [materials.building, materials.buildingFlat].map((material) => {
+      const shader = { uniforms: {} as Record<string, THREE.IUniform>, defines: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+      material.onBeforeCompile(shader as never, null as never);
+      return () => ["fcKitAlbedo", "fcKitDetail"].map((name) => ((shader.uniforms[name]!.value as THREE.Texture).image as { width: number }).width);
+    }) as [() => number[], () => number[]];
+    const programs = materials.building.version, small = kitTextures(materials.building).walls;
+    expect([wall(), flat()]).toEqual([[256, 256], [256, 256]]);
+    const turn = async () => { next(); await new Promise((done) => setTimeout(done, 0)); };
+    await vi.waitFor(() => expect(sent.length).toBe(1));
+    for (let i = 0; i < FACADE_KIT_LAYER_COUNT - 1; i++) { expect(wall(), "not before its last layer").toEqual([256, 256]); await turn(); }
+    await turn();
+    await vi.waitFor(() => expect([wall(), flat()]).toEqual([[1024, 256], [1024, 256]]));
+    await vi.waitFor(() => expect(sent.length).toBe(FACADE_KIT_LAYER_COUNT + 1));
+    for (let i = 0; i < FACADE_KIT_LAYER_COUNT; i++) await turn();
+    await vi.waitFor(() => expect([wall(), flat()]).toEqual([[1024, 1024], [1024, 1024]]));
+    expect(sent.slice(0, 3)).toEqual(["1024 0 25165824", "1024 0,1 25165824", "1024 0,1,2 25165824"]); // (three empties the list with each upload)
+    expect(materials.building.version).toBe(programs);
+    expect(small.length).toBe(2);
+    expect(kitTextures(materials.building).walls.every(({ depth }) => depth === FACADE_KIT_LAYER_COUNT)).toBe(true);
+    kit.dispose();
+  });
+
+  it("the walls keep the small layers when the full ones do not come", async () => {
+    fakeDecoder(0);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const materials = createSharedMaterials();
+    const kit = loadFacadeTextures(materials, async (path) => { if (path.endsWith(manifest.albedo)) throw new Error("offline"); return read(path); }, { sendLayer: async () => {} });
+    expect((await kit.ready).loaded).toBe(true);
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    expect(kitTextures(materials.building).walls.map(({ width }) => width)).toEqual([256, 256]);
+    warn.mockRestore();
+    kit.dispose();
+  });
 });

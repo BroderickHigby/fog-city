@@ -11,7 +11,7 @@ import { carLimits, stepCarBody } from '../race/car-step.mjs';
 import { findGrip, holdPlace, topHeightAt, vehicleTop } from '../foot-moves/moves.mjs';
 import { streetXZ } from '../soma-streets/grade.mjs';
 import { fleetDrawLift } from '../vehicle-ground.mjs';
-import { createKerbCars, KERB_MASS } from './kerb-cars.mjs';
+import { clearOfOthers, createKerbCars, KERB_MASS } from './kerb-cars.mjs';
 
 const flat = buildWorld([{ tileId: 'flat', buildings: [], ground: null }]);
 const ROAD = { grip: 1, drag: 0, dragRight: 0, dragRear: 0, soft: 0, wheels: ['pavement', 'pavement', 'pavement', 'pavement'] };
@@ -147,4 +147,11 @@ test('the car the walker uses follows a shoved kerb car: its pose, its body and 
   kerb.drop(c);
   assert.deepEqual(kerb.hit([{ key, x: c.x, z: c.z + 1, nx: 0, nz: -1, speed: 9 }]), []);
   assert.deepEqual([c.x, c.z], at);
+});
+
+test('at the edge of two tiles no two curb cars stand in one place', () => {
+  // (Mission, 2026-12-24: the last car of one tile's row and the first of the next, 1.9 m into each other)
+  const stands = [kerbCar(0, 0, 0), kerbCar(0, -5.6, 0)], planned = [kerbCar(0.1, 1.2, 0, 'suv'), kerbCar(0, 5.6, 0), kerbCar(2.1, 0, Math.PI)];
+  assert.deepEqual(clearOfOthers(planned, () => stands), planned.slice(1), 'only the car inside another one goes');
+  assert.deepEqual(clearOfOthers(planned, () => []), planned);
 });

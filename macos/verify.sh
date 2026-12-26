@@ -21,8 +21,14 @@ if [[ "$mode" == release || -e "$site" ]]; then
   done
   revision=$(plutil -extract revision raw "$site/release.json")
   [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid bundled game revision." >&2; exit 1; }
+  # (the list that newer games are compared with, macos/Update)
+  [[ "$(plutil -extract revision raw "$app/Contents/Resources/game-files.json")" == "$revision" ]] || { echo "The list of the game's files is of another game." >&2; exit 1; }
 fi
 plutil -lint "$info"
+if [[ "$mode" == release ]]; then
+  [[ "$(plutil -extract FogCityUpdates raw "$info")" == https://fogcity.fun/ && "$(plutil -extract FogCityUpdateKeys raw "$info")" -ge 1 ]] ||
+    { echo "This app would not get a newer game: see FogCityUpdates and FogCityUpdateKeys in its Info.plist." >&2; exit 1; }
+fi
 [[ "$(plutil -extract CFBundleIdentifier raw "$info")" == fun.fogcity.player ]]
 [[ "$(plutil -extract LSMinimumSystemVersion raw "$info")" == 15.0 ]]
 version=$(plutil -extract CFBundleShortVersionString raw "$info")
@@ -64,6 +70,8 @@ native = mode == "release" or os.environ.get("FOG_CITY_COMPOSITOR_PROBE") == "1"
 front = not native and os.environ.get("FOG_CITY_FRONT") == "1"
 with (out/"smoke.stdout").open("w") as stdout, (out/"smoke.stderr").open("w") as stderr:
     flags = ["--system-frames"] if native else ["--front"] if front else []
+    # FOG_CITY_LOOK=1: one minute more, in a window in front (it does not take the keyboard): four pictures and the time of each frame.
+    if os.environ.get("FOG_CITY_LOOK") == "1": flags.append("--look")
     subprocess.run([exe, "--smoke-test", "--capture-drive", *flags], stdout=stdout, stderr=stderr, timeout=340, check=True)
 lines=(out/"smoke.stdout").read_text().splitlines()
 if not lines:
@@ -72,6 +80,8 @@ result=json.loads(lines[-1])
 image = result.pop("screenshotJPEG", None)
 if image:
     (out/"driving.jpg").write_bytes(base64.b64decode(image, validate=True))
+for shot in result.get("look", {}).get("pictures", []):
+    (out/("look-%02d.jpg" % shot["second"])).write_bytes(base64.b64decode(shot.pop("jpeg"), validate=True))
 (out/"smoke.json").write_text(json.dumps(result, indent=2)+"\n")
 if not (result.get("pass") and result["driving"]["soundOff"] and result["driving"]["metres"] >= 1 and result["driving"]["grounded"]):
     raise SystemExit("Game verification failed; see "+str(out/"smoke.json"))
@@ -94,6 +104,8 @@ if native:
     if frames["nativeCount"] < 1 or frames["backgroundCount"] != 0 or frames["visibility"] != "visible":
         raise SystemExit("Expected an actual visible WebKit presentation with no QA ticks")
 assert any(key.lower() == "w" and trusted for key, trusted in result["driving"]["keys"])
+assert result["gun"].get("id") == "arc" and result["gun"]["shots"] >= 1, "The ray gun of the website did not come out and fire: %s" % result["gun"]
+if result.get("look"): print("One minute of play: "+json.dumps(result["look"]["frames"]))
 print("Fog City %s: the full game started, drove %.2f m on the ground, and closed muted." % (version, result["driving"]["metres"]))
 PY
 shasum -a 256 "$archive"

@@ -39,7 +39,12 @@ test('View, T and Enter start the highlighted row; the list opens on row 1 (play
   assert.match(hint, /if \(listOpen && !menuOpen && onPadMove/);
 });
 
-test('B on the result card goes back to the shift before the door (playthrough race-pad: B did nothing)', () => {
-  assert.match(src('../main.js'), /if \(walkPad && !walkPadHeld && !race\?\.padBack\(car\)\) useKey\(\);/);
-  assert.match(src('./index.js'), /padBack\(car = null\) \{ if \(!padBackCloses\(state\.phase, state\.openingRun\)\) return false; this\.stop\(car\); return true; \}/);
+test('A and B on the result card and in the list of races: main.js asks them before it reads the pad for the car', () => {
+  // (A the rematch or the marked race, B back to the shift or no race: playthrough race-pad, where B once did nothing)
+  const main = src('../main.js'), race = src('./index.js'), call = "race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }";
+  assert.ok(main.includes(call), 'the press is latched: it neither boosts nor drifts');
+  assert.ok(main.indexOf('padInMenu = menuPad(pad);') > 0 && main.indexOf('padInMenu = menuPad(pad);') < main.search(/scripted\?\.input \?\? \w*\(?manualInput\(pad\)/));
+  const card = race.slice(race.indexOf('padCard({ a = false'), race.indexOf('resultUp:'));
+  assert.match(card, /if \(menu\.isOpen\(\)\) \{ if \(b\) menu\.close\(\); else if \(a\) menu\.pickSelected\(\); return true; \}/);
+  assert.match(card, /if \(press\.close\) this\.stop\(car\); else if \(press\.start\) pendingHorn = true;/);
 });

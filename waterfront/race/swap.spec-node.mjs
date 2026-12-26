@@ -76,5 +76,5 @@ test('in the taxi he races on to the line and can win in it; the money settles t
   // (and the plain lines are as before)
   assert.equal(resultLine({ won: true }), 'You won. Dax pays $1,000.');
   assert.equal(resultLine({ won: false }), 'Dax won. You lose $1,000.');
-  assert.equal(resultLine({ won: false, how: 'forfeit' }), 'You left the race. You lose $1,000.');
+  assert.equal(resultLine({ won: false, how: 'forfeit' }), 'You left the race.');
 });

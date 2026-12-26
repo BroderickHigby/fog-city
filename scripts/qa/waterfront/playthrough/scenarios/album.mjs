@@ -107,7 +107,7 @@ export const scenarios = [
         if (!v2) throw new StepFailed('Esc did not close the album');
         return { book, focus: a(v2).focus, introStill: v2.mode === 'intro' };
       });
-      const drive = await s.step('Press "Take the wheel"', async () => {
+      const drive = await s.step('Press "Free drive"', async () => {
         await s.click('#drive');
         const v = await s.until('the drive', (v) => v.mode === 'driver', { sim: 10, wall: 60 });
         await s.goal({ kind: 'brake' });

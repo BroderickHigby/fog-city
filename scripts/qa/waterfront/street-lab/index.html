@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Street lab</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #9fc3e6; overflow: hidden; font: 14px system-ui, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  /* (the cash stands where the game has it, so that the money flies to the right place) */
+  #earnings { position: fixed; left: 16px; top: 12px; font: 700 18px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 3px #000a; }
+</style>
+<canvas id="c"></canvas><div id="earnings">$0.00</div>
+<script>globalThis.process = { argv: [] }; // (race/feel.mjs asks whether it runs as a command)</script>
+<script type="module" src="./page.js"></script>
+</html>

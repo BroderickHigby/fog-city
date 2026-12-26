@@ -1,23 +1,25 @@
 // The still driver of the light Foschia Spider (phone.mjs) for the small phone race: the game's own driver,
 // seated and with his hands on the wheel, baked into the car's frame. No skeleton. The head is a node of its
 // own ("driver_head", pivot at the neck). The feet and lower legs are left out: the cabin hides them.
-// Usage: node phone-driver.mjs http://127.0.0.1:5173 out.glb [triangles]   (needs `pnpm dev` and python3 with Pillow)
+// The full game shows one too, until the driver who moves is in (../foschia-driver.glb, seated as in vehicle.js SPORTS_RIDES:
+// `... foschia-driver.glb 3500 1.45 384`).
+// Usage: node phone-driver.mjs http://127.0.0.1:5173 out.glb [triangles] [headTop] [picture side, pixels]   (needs `pnpm dev` and python3 with Pillow)
 import { execFileSync } from 'node:child_process';
 import { chromium } from '@playwright/test';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization } from '@gltf-transform/extensions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 
-const [, , origin, to, most = '5900'] = process.argv;
+const [, , origin, to, most = '5900', headTop, side = '512'] = process.argv;
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
 const page = await browser.newPage();
 await page.route('**/driver-bake.html', (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }));
 await page.goto(origin + '/driver-bake.html');
-const baked = await page.evaluate(async () => {
+const baked = await page.evaluate(async (headTop) => {
   const { createGltfLoader } = await import('/src/render/gltf-loader.ts');
   const { createOccupants } = await import('/waterfront/occupants/index.js');
   const car = (await createGltfLoader().loadAsync('/waterfront/assets/cab/foschia-spider.glb')).scene;
-  const occupants = createOccupants({ assetRoot: '/', cabin: car.getObjectByName('cab').userData.cabin });
+  const occupants = createOccupants({ assetRoot: '/', cabin: car.getObjectByName('cab').userData.cabin, headTop });
   if (!(await occupants.ready)) throw Error('no driver');
   occupants.group.updateMatrixWorld(true);
   let mesh = null;
@@ -41,7 +43,7 @@ const baked = await page.evaluate(async () => {
   return { position, normal, uv, bone, index: [...mesh.geometry.index.array], cut: mesh.material.alphaTest, width, height, picture: btoa(picture),
     neck: bones.find((b) => /Neck$/.test(b.name)).getWorldPosition(vector()).toArray(),
     kind: bones.map((b) => (/Calf|Foot|Toe/.test(b.name) ? 'hidden' : inHead(b) ? 'head' : 'body')) };
-});
+}, headTop ? Number(headTop) : undefined);
 await browser.close();
 
 await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]);
@@ -68,7 +70,7 @@ doc.createExtension(KHRMeshQuantization).setRequired(true);
 doc.createExtension(EXTTextureWebP).setRequired(true);
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
 const picture = execFileSync('python3', ['-c', `import sys,io;from PIL import Image;o=io.BytesIO()
-Image.frombytes("RGBA",(${baked.width},${baked.height}),sys.stdin.buffer.read()).resize((512,512),Image.LANCZOS).save(o,"WEBP",quality=88);sys.stdout.buffer.write(o.getvalue())`],
+Image.frombytes("RGBA",(${baked.width},${baked.height}),sys.stdin.buffer.read()).resize((${Number(side)},${Number(side)}),Image.LANCZOS).save(o,"WEBP",quality=88);sys.stdout.buffer.write(o.getvalue())`],
 { input: Buffer.from(baked.picture, 'base64'), maxBuffer: 1 << 26 });
 const material = doc.createMaterial('driver').setRoughnessFactor(.85).setMetallicFactor(0).setDoubleSided(true).setAlphaMode('MASK').setAlphaCutoff(baked.cut)
   .setBaseColorTexture(doc.createTexture('driver').setMimeType('image/webp').setImage(new Uint8Array(picture)));

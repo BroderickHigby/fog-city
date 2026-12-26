@@ -16,7 +16,8 @@ const SCANS = {
   concrete: { sizeM: 1.8, mean: [0.21601, 0.17802, 0.13617], strength: 0.65 },
 } as const;
 type SurfaceMaterials = Pick<SharedMaterials, "ground" | "road" | "roadUv" | "freewayUv">;
-type BytesProvider = (path: string) => Promise<Uint8Array>;
+/** A Blob is a small copy of the picture: it is worn as it is, and changed for the whole one later (waterfront/load-time/small-pictures.mjs). */
+type BytesProvider = (path: string) => Promise<Uint8Array | Blob>;
 /** normal and orm are missing when the caller asked for the colour alone. */
 type Scan = { albedo: THREE.Texture; normal?: THREE.Texture; orm?: THREE.Texture };
 
@@ -154,9 +155,9 @@ function release(texture: THREE.Texture): void {
  * own: ask for the size by name. A phone decodes a picture over 512 px a side at a smaller size, unless a size is asked
  * for (waterfront/air-perf/texture-gate.js): the check below then refused every scan, and the streets stayed plain.
  */
-async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: number, px: number, own: boolean): Promise<THREE.Texture> {
-  if (bytes.byteLength === 0 || bytes.byteLength > 4_000_000) throw new Error("Surface scan size is invalid");
-  const blob = new Blob([bytes as BlobPart], { type: "image/webp" });
+async function imageTexture(bytes: Uint8Array | Blob, colour: boolean, anisotropy: number, px: number, own: boolean): Promise<THREE.Texture> {
+  const small = bytes instanceof Blob, blob = small ? bytes : new Blob([bytes as BlobPart], { type: "image/webp" });
+  if (blob.size === 0 || blob.size > 4_000_000) throw new Error("Surface scan size is invalid");
   let texture: THREE.Texture;
   if (typeof createImageBitmap === "function") {
     const bitmap = await createImageBitmap(blob, { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none",
@@ -169,7 +170,7 @@ async function imageTexture(bytes: Uint8Array, colour: boolean, anisotropy: numb
     finally { URL.revokeObjectURL(url); }
   }
   const image = texture.image as { width: number; height: number };
-  if (image.width !== px || image.height !== px) {
+  if (image.height !== image.width || (image.width !== px && !small)) {
     release(texture);
     throw new Error(`Surface scan must be ${px} by ${px} pixels`);
   }

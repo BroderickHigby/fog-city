@@ -19,8 +19,8 @@ import { PLAYER_CARS, chooseCar, playerCar } from '../player-car.mjs';
 
 const TABS = Object.freeze([['paint', 'Paint'], ['horn', 'Horn'], ['upgrade', 'Upgrades'], ['rivals', 'Rivals']]);
 // (the measured change of each upgrade: the feel harness, waterfront/race/feel.mjs, race tune, sim time)
-const UPGRADE_STAT = { 'nitro-tank': 'Nitro bottles: 4 → 5', 'drift-refill': 'Nitro from a drift: 10 → 12.5 a second', brakes: 'Stop from 60 mph: 75 ft → 72 ft' };
-const UPGRADE_ICON = { 'nitro-tank': '◉◉◉◉◉', 'drift-refill': '↻ +25%', brakes: '■ −5%' };
+const UPGRADE_STAT = { 'nitro-tank': 'Nitro bottles: 8 → 9', 'drift-refill': 'Nitro from a drift: 10 → 12.5 a second', brakes: 'Stop from 60 mph: 75 ft → 72 ft' };
+const UPGRADE_ICON = { 'nitro-tank': '◉ +1', 'drift-refill': '↻ +25%', brakes: '■ −5%' };
 
 const CSS = `
 #pg-garage { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-rows: auto 1fr; color: #eef3f6; font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;

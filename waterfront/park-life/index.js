@@ -70,7 +70,7 @@ export function createParkLife(scene, ground) {
     if (pretend) state = { ...state, player: pretend.onFoot ? pretend : null, car: pretend.onFoot ? null : { x: pretend.x, z: pretend.z, speed: pretend.speed ?? 3 }, onFoot: !!pretend.onFoot, ride: { sports: !!pretend.sports } };
     const eye = camera.position;
     lamps.on = !!state.weather && !/^(clear|morning)$/.test(state.weather);
-    panhandle.update(eye, lamps.on, dt);
+    panhandle.update(eye, lamps.on, state.knocks);
     let nearest = Infinity;
     for (const g of groups) { g.d = Math.hypot(g.x - eye.x, g.z - eye.z, Math.max(0, eye.y - 60) * 0.8); nearest = Math.min(nearest, g.d); }
     if (nearest > WAKE_M) { if (awake) root.visible = false; return; }
@@ -136,7 +136,7 @@ export function createParkLife(scene, ground) {
       const isNear = nearSet.has(e);
       joints.set(e.m, { j, e, near: isNear });
       if (isNear) e.wy += near.draw(e, j);
-      else figures.person([wx, wy, wz], wh, j, m.d, m.look);
+      if (!isNear || near.coming(m)) figures.person([wx, wy, wz], wh, j, m.d, m.look);
       const flat = e.pose.ground;
       shadows.add(wx, e.gy, wz, wh, flat ? 0.7 * m.d.H / 1.72 : 0.55 * m.d.H / 1.72, flat ? 1.5 * m.d.H / 1.72 : 0.5 * m.d.H / 1.72);
       people++;

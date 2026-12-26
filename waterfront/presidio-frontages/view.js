@@ -16,7 +16,7 @@ import { spendLists } from '../spent-lists.mjs';
 import { toUV, fromUV, rectRing, CRISSY_CAMPUS, STORE, LOT, AXIS } from './site.mjs';
 
 const RIBBON_LIFT = 0.15; // pipeline road ribbons sit this far above the drawn ground
-const LOT_LIFT = 0.162, STRIPE_LIFT = 0.176, TRAIL_LIFT = 0.2, CRISSY_LIFT = 0.07;
+const LOT_LIFT = 0.162, STRIPE_LIFT = 0.176, CRISSY_LIFT = 0.07;
 const BAY = 4.4; // warehouse bay, m: the facade texture holds three bays
 const FACADE_W = 3 * BAY, FACADE_H = 6.4, GABLE_H = 9.0;
 const DETAIL_RADIUS_M = 1100, BUILDING_RADIUS_M = 3000;
@@ -689,13 +689,10 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
   }
   for (const o of presidio.obstacles) if (o.id === 'bollard') { const g = ground(o.x, o.z); B.box('bollard', o.x, o.z, g, g + 1.0, o.r * 0.75, o.r * 0.75, U[0], U[1]); }
   // --- Trails -------------------------------------------------------------
-  const driveSpans = presidio.cuts.filter((c) => c.drive).map((c) => [c.drive.u - c.drive.half - 0.3, c.drive.u + c.drive.half + 0.3]);
-  const band = (key, sides, lift, uvW, skip) => {
+  const band = (key, sides, lift, uvW) => {
     const { inner, outer } = sides;
     for (let i = 1; i < inner.length; i++) {
       const a = inner[i - 1], b = inner[i], c = outer[i], d = outer[i - 1];
-      const mu = toUV((a[0] + c[0]) / 2, (a[1] + c[1]) / 2)[0];
-      if (skip && skip(mu)) continue;
       const Y = (p) => [p[0], ground(p[0], p[1]) + lift, p[1]];
       const s0 = (i - 1) * 2 / 6, s1 = i * 2 / 6;
       const A = Y(a), Bp = Y(b), Cp = Y(c), D = Y(d);
@@ -705,9 +702,8 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
       else B.quad(key, A, D, Cp, Bp, [0, s0], [uvW, s0], [uvW, s1], [0, s1]);
     }
   };
-  band('trail', site.trailSides, TRAIL_LIFT, 0.55, (u) => driveSpans.some(([a, b]) => u > a && u < b));
-  band('trail', site.gateLinkSides, TRAIL_LIFT, 0.55, null);
-  band('trail', site.crissySides, CRISSY_LIFT, 0.4, null);
+  // The Bay Trail behind Mason Street is the shore path that marina-trail/ paves the whole way.
+  band('trail', site.crissySides, CRISSY_LIFT, 0.4);
   const built = B.meshes(materials, group);
   // --- Curb cut slabs and flares, drawn as the route curbs are drawn --------------------
   if (presidio.curbFill.length) {

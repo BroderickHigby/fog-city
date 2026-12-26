@@ -17,11 +17,11 @@ export const START_HINT = Object.freeze({
   show: 7, // s
 });
 
-/** The pop-up's words on `device` ('keys' | 'touch' | 'pad'). */
+/** The pop-up's few words on `device` ('keys' | 'touch' | 'pad'). */
 export function startHintText(device = 'keys') {
   if (device === 'touch') return 'Tap Start race (top right) to race Dax';
-  if (device === 'pad') return `Press ${START.padName} to start a race · or honk at Dax`;
-  return `Press ${START.key} to start a race · or honk at Dax`;
+  if (device === 'pad') return `${START.padName} starts a race`;
+  return `${START.key} starts a race`;
 }
 
 /** What this browser remembers: { shown (page loads that showed it), used (a race was started) }. */

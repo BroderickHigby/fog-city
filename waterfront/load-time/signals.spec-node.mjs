@@ -35,15 +35,12 @@ test('marks reach a listener and stay for a bar that starts later', () => {
 test('the body of a file the bar asked for is counted as it arrives; the game reads its own copy whole', async () => {
   countStreams((url) => (url.endsWith('/cab.glb') ? 'assets/cab.glb' : null));
   const response = inParts([1000, 2000, 3000]);
-  assert.equal(loadSignals.streamedAt(), 0, 'nothing has arrived yet');
   countBody('https://example.test/game/assets/cab.glb', response);
   const game = new Uint8Array(await response.arrayBuffer());
   assert.equal(game.byteLength, 6000);
   await settle();
   assert.equal(loadSignals.streamed('assets/cab.glb'), 6000);
   assert.equal(loadSignals.streamed('assets/other.glb'), 0);
-  const grew = loadSignals.streamedAt();
-  assert.ok(grew > 0 && grew <= performance.now(), 'the gate sees that a large body was still arriving');
 
   // A file the bar did not ask for, a failed response and a response without a body are left alone.
   const plain = inParts([500]);
@@ -63,25 +60,6 @@ test('the body of a file the bar asked for is counted as it arrives; the game re
   assert.equal((await after.arrayBuffer()).byteLength, 700);
   await settle();
   assert.equal(loadSignals.streamed('assets/cab.glb'), 0);
-});
-
-test('the gate watches its own large files arrive, whether the bar counts them or not', async () => {
-  // No bar (?loadBar=0, or before it starts), or a file below the bar's size: the body still tells the
-  // gate that the line is busy, and the game reads it whole.
-  countStreams(null);
-  const from = performance.now();
-  const crowd = inParts([800, 900]);
-  countBody('https://example.test/game/city-assets/models/humanoid-crowd.glb', crowd, true);
-  assert.equal((await crowd.arrayBuffer()).byteLength, 1700);
-  await settle();
-  assert.ok(loadSignals.streamedAt() >= from, 'a watched body moves the gate\'s clock');
-  assert.equal(loadSignals.streamed('city-assets/models/humanoid-crowd.glb'), 0, 'the bar counts only what it asked for');
-  // With the bar on, a watched file it does not count is not counted either.
-  countStreams((url) => (url.endsWith('/cab.glb') ? 'assets/cab.glb' : null));
-  countBody('https://example.test/game/city-assets/models/humanoid-crowd.glb', inParts([300]), true);
-  await settle();
-  assert.equal(loadSignals.streamed('city-assets/models/humanoid-crowd.glb'), 0);
-  countStreams(null);
 });
 
 test('a body that was read already is only not counted', async () => {

@@ -198,17 +198,17 @@ test('the clock: 25 cents buys a minute; the look ends when the view is all name
   assert.equal(all.r.named, 7);
   assert.equal(all.l.line, LINES.all);
   assert.ok(all.r.paid && all.r.cents >= 300);
-  // walking off: unpaid, whatever was named
+  // walking off: unpaid, whatever was named, and nothing said about it
   const off = look('coit');
   rest(off, off.sight[0].b, DWELL_TICKS + 1);
-  const wasWrong = off.claim.wrong;
+  const wasWrong = off.claim.wrong, before = off.line;
   assert.deepEqual(leaveLook(off).map((s) => s.type), [wasWrong ? 'missed' : 'kept', 'end']);
   assert.deepEqual(leaveLook(off), [], 'the second leave says nothing');
   const r = lookResult(off);
   assert.equal(r.reason, 'left');
   assert.equal(r.paid, false);
   assert.equal(r.cents, 0);
-  assert.equal(endLine(r), 'The viewer kept your quarter.');
+  assert.equal(off.line, before, 'no last word');
   // two names only: no pay, unless the wrong one was caught (the first look ever: its second name is the wrong one)
   const two = (flag) => {
     const l2 = look('coit', { firstEver: true });

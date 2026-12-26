@@ -1,0 +1,88 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>The first song from memory</title>
+<button id="go" style="width:100vw;height:100vh">go</button>
+<script type="module">
+// The page of memory-song.mjs: after the press the first song plays from memory while the page is as busy as the game's
+// start. Every sample on its way to the speakers is recorded and compared with the song. The answer: window.__heard.
+import { mp3File, songFromMemory } from '../../../waterfront/bay-fm/memory-song.mjs';
+const q = new URLSearchParams(location.search), seconds = Number(q.get('seconds') ?? 30), idleAt = Number(q.get('idle') ?? 6);
+const url = `../../../waterfront${q.get('song') ?? '/assets/radio/suno/all-i-want-is-tonight.mp3'}`;
+
+// The recorder works on the sound thread, where a busy page does not matter.
+const recorder = `registerProcessor('recorder', class extends AudioWorkletProcessor {
+  constructor() { super(); this.n = 0; }
+  process([input]) {
+    if (!this.n) [this.block, this.from] = [new Float32Array(4096), currentFrame];
+    if (input[0]) this.block.set(input[0], this.n);
+    this.n = (this.n + 128) % 4096;
+    if (!this.n) this.port.postMessage([this.from, this.block]);
+    return true;
+  }
+});`;
+
+document.getElementById('go').addEventListener('click', async () => {
+  const context = new AudioContext(q.has('rate') ? { sampleRate: Number(q.get('rate')) } : {}), rate = context.sampleRate, bus = context.createGain(), quiet = context.createGain();
+  quiet.gain.value = 1e-4; // (the speakers get next to nothing: somebody may work at this computer)
+  bus.connect(quiet).connect(context.destination);
+  const player = new Audio(); // (it plays the next song, long after the press)
+  player.preload = 'none';
+  player.load();
+  const tape = [], said = [], leads = [];
+  let idle = false;
+  const song = songFromMemory({ context, to: bus, url, idle: () => idle });
+  for (const name of ['playing', 'waiting', 'ended', 'error'])
+    song.addEventListener(name, () => said.push([+context.currentTime.toFixed(2), name, +song.currentTime.toFixed(2)]));
+  /** [the output's clock, how far ahead of it the song says it is], in samples. */
+  function lead() {
+    for (;;) {
+      const at = context.currentTime, place = song.currentTime;
+      if (at === context.currentTime) return [Math.round(at * rate), Math.round((place - at) * rate)];
+    }
+  }
+  song.play();
+  context.resume();
+  context.audioWorklet.addModule(URL.createObjectURL(new Blob([recorder], { type: 'text/javascript' }))).then(() => {
+    const node = new AudioWorkletNode(context, 'recorder', { numberOfOutputs: 0 });
+    node.port.onmessage = event => tape.push(event.data);
+    bus.connect(node);
+  });
+
+  const pressed = performance.now(), since = () => (performance.now() - pressed) / 1000;
+  while (since() < seconds) {
+    if (since() > idleAt) idle = true;
+    if (said.at(-1)?.[1] === 'playing') leads.push(lead());
+    const end = performance.now() + Math.random() * (idle ? 200 : 700);
+    while (performance.now() < end) { /* (the game builds the city) */ }
+    await new Promise(resolve => setTimeout(resolve, 1));
+  }
+  leads.push(lead());
+  song.close();
+
+  const file = await (await fetch(url)).arrayBuffer(), { start } = mp3File(new Uint8Array(file, 0, 65536), file.byteLength);
+  const whole = (await context.decodeAudioData(file.slice(start))).getChannelData(0);
+  const power = (samples, other) => samples.reduce((sum, v, i) => sum + (v - (other?.[i] ?? 0)) ** 2, 0) / samples.length;
+  let first = null, run = 0, longest = 0;
+  const wrong = [], silent = [];
+  for (const [from, block] of tape) {
+    // (what the song says before and after this moment; not the same when it stopped and went on in between)
+    const before = leads.findLast(([at]) => at <= from), after = leads.find(([at]) => at >= from + block.length);
+    if (!before || !after || Math.abs(before[1] - after[1]) > 1) continue;
+    const ought = whole.subarray(from + after[1], from + after[1] + block.length), level = power(ought);
+    if (ought.length < block.length || level < 1e-6) continue;
+    if (power(block) < 1e-8) {
+      if (first === null) continue;
+      silent.push(+(from / rate).toFixed(2));
+      longest = Math.max(longest, run += block.length / rate);
+      continue;
+    }
+    first ??= from / rate;
+    run = 0;
+    if (power(block, ought) > level / 10) wrong.push(+(from / rate).toFixed(2));
+  }
+  player.src = url;
+  const next = await player.play().then(() => 'plays', error => error.name);
+  player.pause();
+  window.__heard = { rate, first, longest, silent, wrong, said, next, seconds: tape.length * 4096 / rate };
+});
+</script>

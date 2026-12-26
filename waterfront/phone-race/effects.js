@@ -2,7 +2,7 @@
 // a fixed number of pieces, made before the race. Where a puff or a mark goes is the full game's own (tyre-smoke.mjs,
 // skid-marks.mjs); only the drawing is lighter.
 import * as T from 'three';
-import { createSmoke, emitTyres, look, stepSmoke, stopTyres } from '../race/tyre-smoke.mjs';
+import { createSmoke, emitTyres, look, push, stepSmoke, stopTyres } from '../race/tyre-smoke.mjs';
 import { shapesTexture } from '../race/tyre-smoke-view.js';
 import { createSkids, layMarks, SKID } from '../drift-visuals/skid-marks.mjs';
 import { markTexture } from '../drift-visuals/skid-marks-view.js';
@@ -140,6 +140,11 @@ export function createEffects(scene, body, ground) {
       if (list.length) puffs.place.needsUpdate = puffs.how.needsUpdate = true;
       power += ((boosting ? 1 : 0) - power) * (1 - Math.exp(-dt * 14));
       flame.visible = power > .03; flame.material.uniforms.power.value = power; flame.material.uniforms.now.value = clock;
+    },
+    /** What a hit raises (crash.mjs): [{ x, y, z, vx, vz, r }], y over the road, r: a number of its own from 0 to 1. */
+    dust(list) {
+      for (const { x, y, z, vx, vz, r } of list) push(smoke, { kind: 'smoke', owner: 'crash', x, z, floor: road(x, z), y, vx, vz, vy: .5 + r, rot: r * 6.28, spin: r - .5, up: .1 + .3 * r, lift: .3 + .5 * r, age: 0, life: .9 + 1.1 * r, s0: .35 + .3 * r, s1: 1.5 + 1.3 * r, tau: .28,
+        a0: .42, hole: .6 + .4 * r, shape: Math.floor(r * 3.99), flip: r > .5, aspect: .9 + .5 * r, dirx: 0, dirz: 0 });
     },
     /** A new race: a clean road. */
     clear() { smoke.list.length = 0; stopTyres(smoke, 'player'); skids.last.clear(); marks.mesh.count = 0; next = 0; power = 0; },

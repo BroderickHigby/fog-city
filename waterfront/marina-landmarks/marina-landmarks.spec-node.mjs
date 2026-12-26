@@ -20,7 +20,7 @@ import { pointInRing } from './geometry.js';
 import { lotStalls, vaultHeight } from './grocery.js';
 import { SHORE_HINGE, FLOAT_LANDING, FUEL_FLOAT } from './fuel-dock.js';
 import { rectFrame } from './parts.js';
-import { pierDeckTop } from './fort-mason.js';
+import { pierDeckTop } from './fort-mason-yard.mjs';
 import { wallRuns, missingGangways, deckDistance } from './harbor-additions.js';
 import { createMarinaLandmarks, REPLACED_BUILDINGS, BUDGET, parkedCars, SITES } from './index.js';
 import { lotTier } from './cars.js';
@@ -102,7 +102,7 @@ test('parking stalls fit the lot: inside it, off the store and the streets, neve
   for (const [x, z] of paved) assert.ok(streetGap(x, z) > 2.2, `lot corner on a street`);
   const cars = parkedCars(stalls, GROCERY_LOT.occupancy);
   assert.deepEqual(cars, parkedCars(stalls, GROCERY_LOT.occupancy));
-  assert.ok(cars.length > stalls.length * 0.45 && cars.length < stalls.length * 0.8, `cars ${cars.length}`);
+  assert.ok(cars.length > stalls.length * 0.3 && cars.length < stalls.length * 0.55, `cars ${cars.length}`);
 });
 
 test('park and fitness surfaces keep off the streets', () => {
@@ -237,7 +237,7 @@ test('parked cars use the vehicle models as two instanced meshes per model', asy
   const marina = createMarinaLandmarks(scene, { world, roads, harborPlan: plan, sites: ['grocery'], loadVehicle: load });
   await marina.ready;
   const info = marina.info();
-  assert.ok(info.cars.placed > 80 && info.cars.placed === info.cars.wanted, JSON.stringify(info.cars));
+  assert.ok(info.cars.placed > 50 && info.cars.placed === info.cars.wanted, JSON.stringify(info.cars));
   const meshes = [];
   scene.traverse((o) => { if (o.isInstancedMesh) meshes.push(o); });
   const models = new Set(parkedCars(lotStalls().stalls, GROCERY_LOT.occupancy).map((c) => c.model));

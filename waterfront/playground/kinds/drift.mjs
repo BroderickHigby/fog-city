@@ -25,6 +25,7 @@ export const drift = Object.freeze({
   /** `at`: the middle of the ring; `radius` m. */
   resolve(c) { const center = local(c.at); return { ...c, center, start: { ...center } }; },
   goal: () => `${RULES.seconds} s in the ring`,
+  task: () => 'Slide inside the ring!',
   createRun(ch) {
     return makeRun({ points: 0, inside: 0 }, (s, st, events, hud) => {
       const car = s.car;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { SONGS, framesOf, joinSongs } from './songs.mjs';
+import { SONGS, firstSong, framesOf, joinSongs } from './songs.mjs';
 
 const files = SONGS.map(([name]) => new Uint8Array(fs.readFileSync(new URL(`../assets/radio/${name}.mp3`, import.meta.url)))), songs = files.map(framesOf), { bytes, starts } = joinSongs(files), word = (at) => new DataView(bytes.buffer).getUint32(at);
 
@@ -23,3 +23,9 @@ test('each song begins where the one before it ends', () => {
   assert.ok(starts.every((from, i) => !i || from - starts[i - 1] > 180));
 });
 test('a file without sound that it knows is an error, not noise', () => { assert.throws(() => joinSongs([files[0], new Uint8Array(4000)]), /at byte 0/); });
+test('the radio begins with a song by chance, never with that of the last time', () => {
+  const all = [0, .3, .6, .99], picks = (last) => new Set(all.map((chance) => firstSong(4, last, () => chance)));
+  assert.deepEqual([...picks(null)], [0, 1, 2, 3]);
+  for (const last of [0, 1, 2, 3]) assert.deepEqual([...picks(last)], [0, 1, 2, 3].filter((i) => i !== last));
+  assert.equal(firstSong(1, 0), 0); // (there is only one)
+});

@@ -58,8 +58,9 @@ export function gateOf(state, g, out = {}) {
   const s = state ?? {};
   const busy = Boolean(s.hold) || Boolean(s.menu) || Boolean(s.intro);
   const riding = g?.mode === 'tour' && Boolean(g?.car) && !g?.walking;
-  // (a fare shift or the daily shift has a clock of its own: this one waits, but a stop by the owner still counts)
-  out.clock = !busy && !s.shift && (Boolean(s.driving) || Boolean(s.onFoot) || riding);
+  // (a fare shift or the daily shift has a clock of its own: this one waits, but a stop by the owner still counts. It waits
+  // in the quiet minute after a fare too: what was left behind is told after it)
+  out.clock = !busy && !s.shift && !s.rest && (Boolean(s.driving) || Boolean(s.onFoot) || riding);
   out.judge = !busy && (Boolean(s.driving) || riding);
   out.foot = !busy && Boolean(s.onFoot);
   return out;

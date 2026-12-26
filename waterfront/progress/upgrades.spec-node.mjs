@@ -1,6 +1,6 @@
 // LC_ALL=C node --test waterfront/progress/upgrades.spec-node.mjs
 // The taxi upgrades: with none bought the race tune and the feel harness are untouched; with all
-// three the people caps hold, the stop from 100 km/h is about 5 % shorter, the meter holds five pips
+// three the people caps hold, the stop from 100 km/h is about 5 % shorter, the meter holds nine bottles
 // and a drift fills it a quarter faster; a board run races the stock car.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -39,15 +39,15 @@ test('better brakes: the stop from 100 km/h is about 5 % shorter; the stock tune
   assert.equal(up.drive, stock.drive, 'the drive limit (and boost thrust) stays');
 });
 
-test('the larger tank holds five pips; the drift refill pays a quarter more', () => {
+test('the larger tank holds nine bottles; the drift refill pays a quarter more', () => {
   let rc = createRaceCar(0);
   const car = { speed: 20, lateral: 0, heading: 0, sinceContact: 9 };
   rc = stepRaceCar(rc, up, { drift: false, boost: false, steer: 0, throttle: 1, brake: 0 }, car, 1 / 60).raceCar;
-  rc = { ...rc, boost: gainBoost(rc.boost, 200, 'cell') };
+  rc = { ...rc, boost: gainBoost(rc.boost, 400, 'cell') };
   assert.equal(rc.boost.units, BOOST.max + BOOST.pip);
-  assert.equal(pipsReady(rc.boost), 5);
+  assert.equal(pipsReady(rc.boost), 9);
   const plain = { ...createRaceCar(0) };
-  assert.equal(gainBoost(plain.boost, 200, 'cell').units, BOOST.max);
+  assert.equal(gainBoost(plain.boost, 400, 'cell').units, BOOST.max);
   // (one second of a held drift, driven through the race car: the upgraded meter gets 1.25 x the units)
   const filled = (tune) => {
     let c = createRaceCar(0);

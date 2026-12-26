@@ -56,7 +56,7 @@ export interface StreamerOptions {
   night: NightMaterials;
   radius?: number;
   hysteresis?: number;
-  /** glb downloads in flight at once. */
+  /** glb downloads in flight at once (three times as many while the game waits for the city, or a place is expected: startLoads). */
   maxConcurrent?: number;
   /** A failed glb is fetched once more after this many ms; 0 = no retry. Default GLB_RETRY_MS. */
   glbRetryMs?: number;
@@ -137,6 +137,16 @@ export interface StreamerStats {
   builtReady: number;
 }
 
+/** A place expected next (TileStreamer.expect), or one that is looked at (TileStreamer.look): its tiles within `radius` metres are kept ready. */
+export interface NextPlace {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+const samePlace = (a: NextPlace | null, b: NextPlace | null): boolean => a === b || (!!a && !!b && a.x === b.x && a.z === b.z && a.radius === b.radius);
+const validPlace = (p: NextPlace | null): NextPlace | null => (p && Number.isFinite(p.x) && Number.isFinite(p.z) && p.radius > 0 ? { ...p } : null);
+
 const RESELECT_M = 20;
 /** Backoff before a failed glb's one retry. */
 export const GLB_RETRY_MS = 1500;
@@ -158,6 +168,10 @@ export class TileStreamer {
   private loader: (url: string) => Promise<GLTF>;
   private nightVisible = false;
   private readonly characters:BuildingDetailLayer;
+  private next: NextPlace | null = null;
+  private view: NextPlace | null = null;
+  /** Tiles that nothing but `view` asks for: they wait until all the others stand. */
+  private viewOnly: ReadonlySet<string> = new Set();
   radius: number;
   hysteresis: number;
 
@@ -221,9 +235,14 @@ export class TileStreamer {
     return true;
   }
 
-  /** True when every tile within `radius` of (x, z) is built (or failed); tiles further out may still be arriving. */
+  /**
+   * True when every tile within `radius` of (x, z) is built (or failed); tiles further out may still be arriving.
+   * (Each arrival asks for a new choice of tiles at the next update. That says nothing about the tiles near (x, z), and
+   * when it counted as "not settled" here, a wait for the near ones began again with each far one: 1.3 s of a jump.)
+   */
   settledWithin(x: number, z: number, radius: number): boolean {
-    if (this.dirty || !Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
+    // (`dirty`, a tile that has just come or gone, asks for a new selection. It says nothing about these: each is looked at.)
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(this.lastX)) return false;
     const r = Math.min(radius, this.radius);
     for (const bounds of this.bounds) {
       if (distanceToBounds(bounds, x, z) > r) continue;
@@ -233,6 +252,11 @@ export class TileStreamer {
       if (state !== "ready" && state !== "failed") return false;
     }
     return true;
+  }
+
+  /** The details of the nearest buildings stand. They follow the tiles, and are built anew when a landmark takes a building's place. */
+  detailsSettled(): boolean {
+    return this.characters.settled();
   }
 
   /** Street/terrain coverage for the first view, without waiting for distant scenery. */
@@ -275,17 +299,58 @@ export class TileStreamer {
     for (const r of this.records.values()) if (r.props) for (const o of r.props.nightOnly) o.visible = on;
   }
 
-  /** Call once per frame with the camera's ground position and a time budget for building work. */
-  update(x: number, z: number, budgetMs = 4): void {
+  /** Is a loaded tile, or the detail of the nearest houses, still being built? */
+  building(): boolean {
+    for (const rec of this.records.values()) if (rec.state === "building") return true;
+    return !this.characters.settled();
+  }
+
+  /** Call once per frame with the camera's ground position and a time budget for building work (null: none in this frame). */
+  update(x: number, z: number, budgetMs: number | null = 4): void {
     if (this.dirty || !(Math.abs(x - this.lastX) < RESELECT_M && Math.abs(z - this.lastZ) < RESELECT_M)) {
       this.reselect(x, z);
     }
     this.startLoads();
+    if (budgetMs === null) return;
     this.pump(budgetMs);
-    this.characters.update(x,z,Math.min(1,budgetMs));
+    // (1 ms of a drive's 3 or 4 a frame, and a third of a wider budget: while the game waits behind its poster, or on a slow computer)
+    this.characters.update(x,z,Math.max(Math.min(1,budgetMs),budgetMs/3));
   }
 
   buildingDetailInfo():BuildingDetailStats{return this.characters.stats();}
+
+  /**
+   * A place that the camera may go to at once (the player has chosen it on the map): its tiles are loaded and built too,
+   * after the ones round the camera, and stay until the place is called off (null) or another one is named.
+   */
+  expect(place: NextPlace | null): void {
+    if (samePlace(this.next, place)) return;
+    this.next = validPlace(place);
+    this.dirty = true;
+  }
+
+  /**
+   * What somebody on a hill looks at, farther ahead than `radius` reaches: its tiles stand too. Each of them is asked for
+   * once all those round the camera and of an expected place are built, so the streets that the player drives on wait for
+   * none of them. They stay until another place is named, or null.
+   */
+  look(place: NextPlace | null): void {
+    if (samePlace(this.view, place)) return;
+    this.view = validPlace(place);
+    this.dirty = true;
+  }
+
+  /** True when every tile of the place that is looked at is built (or failed), or nothing is looked at. */
+  lookSettled(): boolean {
+    const view = this.view;
+    if (!view) return true;
+    if (this.dirty) this.reselect(this.lastX, this.lastZ);
+    return this.bounds.every((b) => {
+      if (distanceToBounds(b, view.x, view.z) > view.radius) return true;
+      const state = this.records.get(b.id)?.state;
+      return state === "ready" || state === "failed";
+    });
+  }
 
   private reselect(x: number, z: number): void {
     this.lastX = x;
@@ -293,20 +358,42 @@ export class TileStreamer {
     this.dirty = false;
     const present = new Set<string>([...this.records.keys(), ...this.queue]);
     const sel = selectTiles(this.bounds, x, z, present, { radius: this.radius, hysteresis: this.hysteresis });
+    // (the place expected next, then the one that is looked at: their tiles stay, and come after all of the camera's own)
+    const own = new Set(sel.load), later = new Map<string, number>(), viewOnly = new Set<string>();
+    for (const [turn, place] of [this.next, this.view].entries()) {
+      if (!place) continue;
+      for (const b of this.bounds) {
+        const d = distanceToBounds(b, place.x, place.z);
+        if (d > place.radius || own.has(b.id) || later.has(b.id)) continue;
+        later.set(b.id, (turn + 1) * this.radius + d);
+        if (place === this.view && distanceToBounds(b, x, z) > this.radius) viewOnly.add(b.id);
+        if (!present.has(b.id)) sel.load.push(b.id);
+      }
+    }
+    this.viewOnly = viewOnly;
+    if (later.size > 0) sel.unload = sel.unload.filter((id) => !later.has(id));
     for (const id of sel.unload) this.unload(id);
     // Re-sort the queue nearest first with the new wants.
     const want = new Set(sel.load);
     const kept = this.queue.filter((id) => !sel.unload.includes(id));
     this.queue = [...sel.load, ...kept.filter((id) => !want.has(id))];
     if (this.queue.length > 1) {
-      const d = new Map(this.bounds.map((b) => [b.id, Math.hypot(Math.max(b.minX - x, 0, x - b.maxX), Math.max(b.minZ - z, 0, z - b.maxZ))]));
+      const d = new Map(this.bounds.map((b) => {
+        const m = distanceToBounds(b, x, z), then = later.get(b.id);
+        return [b.id, then !== undefined && m > this.radius ? then : m];
+      }));
       this.queue.sort((a, b) => (d.get(a) ?? 0) - (d.get(b) ?? 0) || (a < b ? -1 : 1));
     }
   }
 
   private startLoads(): void {
-    const max = this.opts.maxConcurrent ?? 3;
+    // While the city is built behind the menu or the loading picture (the waterfront's air-perf/ready.js), or behind the open
+    // map (expect), three times as many at once: the tiles are small, so each turn would mostly wait for the line's answer.
+    const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
+    const max = (this.opts.maxConcurrent ?? 3) * (settling || this.next ? 3 : 1);
     while (this.queue.length > 0 && this.inFlight < max) {
+      // (sorted: when a tile of the view is first, only such tiles are left in the queue)
+      if (this.viewOnly.has(this.queue[0]!) && this.othersArrive()) break;
       const id = this.queue.shift()!;
       if (this.records.has(id)) continue;
       const spec = this.specs.get(id);
@@ -341,6 +428,12 @@ export class TileStreamer {
         this.startBuild(rec, { buildings: true, ground: true, roads: true });
       }
     }
+  }
+
+  /** True while a tile that not only the view asks for is loading or being built. */
+  private othersArrive(): boolean {
+    for (const r of this.records.values()) if ((r.state === "loading" || r.state === "building") && !this.viewOnly.has(r.id)) return true;
+    return false;
   }
 
   private loadGlb(rec: TileRecord, glb: string): void {

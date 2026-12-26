@@ -1,12 +1,14 @@
 // S1, the fare run: the one-minute loop (sticky plan). A shift is 5 fares or 5 minutes. Each fare
-// has a clock of 60 to 90 s from the pick-up; the tip pays for speed (time left) and for style
+// has a clock of 35 to 90 s from the pick-up; the tip pays for speed (time left) and for style
 // (the moves of the combo, combo.mjs), and the combo's multiplier scales the fare and the tip: one
 // number, money, that style makes bigger (the plan's default for open decision 1). Each passenger
 // has a mood and one line. Pure: no DOM, no clock, no Math.random (moods come from the trip's id).
 import { multiplier, chainAfter } from './combo.mjs';
+import { rideSeconds, rowPay } from '../short-rides.mjs';
+import { isPleased, isWild } from '../bumps/rules.mjs';
 
 export const SHIFT = Object.freeze({ fares: 5, seconds: 300, nextWithin: 150, giveUp: 60 });
-export const CLOCK = Object.freeze({ min: 60, max: 90, base: 20, metresPerSecond: 12 });
+export const CLOCK = Object.freeze({ min: 35, max: 90 });
 export const TIP = Object.freeze({ speed: .5, perMove: 150, moveCap: 1200, calm: 400 });
 
 /**
@@ -35,14 +37,13 @@ function hash(text) {
 }
 export const moodFor = (tripId, sequence = 0) => MOODS[(hash(String(tripId)) + sequence) % MOODS.length];
 
-/** The fare clock (s) for a drop `metres` away by the street route: 60 to 90 s, a share for the mood. */
+/** The fare clock (s) for a drop `metres` away by the street route: 35 to 90 s, a share for the mood. */
 export function fareClock(metres, mood = MOODS[3]) {
-  const plain = CLOCK.base + Math.max(0, metres) / CLOCK.metresPerSecond;
-  return Math.round(Math.min(CLOCK.max, Math.max(CLOCK.min, plain * mood.clock)));
+  return Math.round(Math.min(CLOCK.max, Math.max(CLOCK.min, rideSeconds(metres) * mood.clock)));
 }
 
 export function createShift() {
-  return { on: false, t: 0, fares: [], cents: 0, chain: 0, best: 0, current: null, booked: null, done: false, lastPay: null };
+  return { on: false, t: 0, fares: [], cents: 0, chain: 0, row: 0, best: 0, current: null, booked: null, done: false, lastPay: null };
 }
 /** A shift starts (the first fare, Take fares, Again). */
 export const startShift = (best = 0) => ({ ...createShift(), on: true, best });
@@ -68,7 +69,7 @@ export function tickShift(shift, dt, { tour = false } = {}) {
   // In Ride along the wait counts from the time the player takes the wheel)
   const held = shift.booked && tour ? { ...shift.booked, at: t } : shift.booked;
   const booked = held && t - Math.max(SHIFT.seconds, held.at) > SHIFT.giveUp ? null : held ?? null;
-  const s = { ...shift, t, current, booked, chain: gaveUp ? 0 : shift.chain, gaveUp: (shift.gaveUp ?? 0) + (gaveUp ? 1 : 0) };
+  const s = { ...shift, t, current, booked, chain: gaveUp ? 0 : shift.chain, row: gaveUp ? 0 : shift.row, gaveUp: (shift.gaveUp ?? 0) + (gaveUp ? 1 : 0) };
   return { ...s, done: shiftOver(s) };
 }
 /**
@@ -129,34 +130,42 @@ export function styleEvents(shift, events) {
 
 /**
  * The pay for one fare (cents): { fare, speedTip, styleTip, calm, multiplier, extra (what the
- * combo and the tips add to the meter's own fare), total, late, mood }.
+ * combo and the tips add to the meter's own fare), total, late, mood, tip (cents), row, rowPay }.
+ * row: the rides in a row behind this one, each paid and on time (short-rides.mjs rowPay: up to twice the pay).
+ * A ride with the bump meter (waterfront/bumps: current.bumps, and current.tip in cents) has { bumps } too: its tip
+ * is paid as the meter shows it, late or not, nothing multiplies it, it stands in for the smooth ride's bonus, and
+ * the passenger's last line goes by it.
  */
-export function payFor(current, fareCents, chain) {
+export function payFor(current, fareCents, chain, row = 0) {
   const mood = MOODS.find((m) => m.id === current.mood) ?? MOODS[3];
   const late = current.left <= 0;
   const share = late ? 0 : Math.min(1, current.left / current.clock);
   const speedTip = Math.round(fareCents * TIP.speed * share * mood.speed);
   const styleTip = Math.round(Math.min(TIP.moveCap, current.moves * TIP.perMove) * mood.style);
-  const calm = !late && current.crashes === 0 && current.jumps === 0 ? Math.round(TIP.calm * mood.calm) : 0;
-  const m = late ? 1 : multiplier(chain);
-  const total = Math.round((fareCents + speedTip + styleTip + calm) * m);
-  return { fare: fareCents, speedTip, styleTip, calm, multiplier: m, extra: total - fareCents, total, late, mood: mood.id,
-    line: late || current.crashes > 0 ? mood.poor : mood.good };
+  const metered = Number.isFinite(current.bumps);
+  const calm = !metered && !late && current.crashes === 0 && current.jumps === 0 ? Math.round(TIP.calm * mood.calm) : 0;
+  // (what a passenger adds of their own accord, in cents, never multiplied)
+  const tip = late && !metered ? 0 : Math.max(0, Math.round(current.tip ?? 0));
+  const m = late ? 1 : multiplier(chain), inRow = late ? 1 : rowPay(row);
+  const total = Math.round((fareCents + speedTip + styleTip + calm) * m * inRow) + tip;
+  const poor = metered ? !isPleased(isWild(mood.id), current.bumps) : late || current.crashes > 0;
+  return { fare: fareCents, speedTip, styleTip, calm, tip, multiplier: m, extra: total - fareCents, total, late, mood: mood.id, row: late ? 0 : row, rowPay: inRow,
+    ...(metered ? { bumps: current.bumps } : {}), line: poor ? mood.poor : mood.good };
 }
 
 /** The fare is paid (the meter settled `fareCents`): the tips and the combo, the shift total. */
 export function settleFare(shift, tripId, fareCents) {
   if (!shift.on || shift.done || !shift.current || shift.current.tripId !== tripId) return { shift, pay: null };
-  const pay = payFor(shift.current, fareCents, shift.chain);
+  const pay = payFor(shift.current, fareCents, shift.chain, shift.row);
   // (a late fare ends the chain; a clean stop at the drop has already counted)
-  const chain = pay.late ? 0 : shift.chain;
-  const s = { ...shift, chain, current: null, cents: shift.cents + pay.total, fares: [...shift.fares, { tripId, ...pay }], lastPay: pay };
+  const chain = pay.late ? 0 : shift.chain, row = pay.late ? 0 : shift.row + 1;
+  const s = { ...shift, chain, row, current: null, cents: shift.cents + pay.total, fares: [...shift.fares, { tripId, ...pay }], lastPay: pay };
   return { shift: { ...s, done: shiftOver(s) }, pay };
 }
 /** The fare ended with no pay (cancelled, expired, the passenger bailed): the chain ends. */
 export function dropFare(shift, tripId) {
   if (!shift.current || shift.current.tripId !== tripId) return shift;
-  const s = { ...shift, current: null, chain: 0 };
+  const s = { ...shift, current: null, chain: 0, row: 0 };
   return { ...s, done: shift.on && shiftOver(s) };
 }
 

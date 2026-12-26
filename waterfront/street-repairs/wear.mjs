@@ -24,7 +24,7 @@ export const LANE_GREEN = '#4f9a5a';
 
 /** Green bike paint. uv.x = metres across from the stripe centre (+ toward the kerb), uv.y along; paintHalf.x = half width. */
 export function greenLaneMaterial() {
-  const m = new T.MeshStandardMaterial({ name: 'fc:bike-lane-green-worn', vertexColors: true, side: T.DoubleSide, transparent: true,
+  const m = new T.MeshStandardMaterial({ name: 'fc:bike-lane-green-worn', vertexColors: true, side: T.DoubleSide, forceSinglePass: true, transparent: true,
     roughness: 0.78, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   m.onBeforeCompile = (shader) => {
     worldVarying(shader, 'attribute vec2 paintHalf;\nvarying vec2 vSrHalf;');

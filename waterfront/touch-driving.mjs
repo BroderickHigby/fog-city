@@ -22,7 +22,9 @@ export function thumbWalk(across, up) {
 // while it is held, and it brakes like Space (brake 1, no gas).
 // `drift` (M3, while the race tune drives): Drift is the drift button instead (`drift` true while it
 // is held; no brake, the gas stays on) and Boost presses the boost meter (`boost` true while held).
-export function touchDrivingInput(previous, target, pedals, speed, dt, race = false, drift = false, pedal = 0) {
+// Outside a race Boost presses that car's own meter (race/street-nos.mjs): full gas while a burst runs (`firing`), and
+// with an empty meter it does nothing.
+export function touchDrivingInput(previous, target, pedals, speed, dt, race = false, drift = false, pedal = 0, firing = false) {
   const road = clamp(Math.abs(speed) / 16, 0, 1);
   const steerTarget = target * (1 - .58 * road * (1 - Math.abs(target)));
   const reversingWheel = previous.steer * steerTarget < 0 || Math.abs(steerTarget) < Math.abs(previous.steer);
@@ -35,18 +37,18 @@ export function touchDrivingInput(previous, target, pedals, speed, dt, race = fa
   const cruise = 8 + 23.3 * gas - corner * Math.max(0, 23.3 * gas - 6);
   const pull = Math.max(-pedal, Number(pedals.has('s')));
   const brakingToReverse = pull > 0 && speed > .05;
-  const boost = pedals.has('shift') && !pedals.has('brake') && !pull && !handbrake;
+  const free = !pedals.has('brake') && !pull && !handbrake, boost = pedals.has('shift') && free, burst = free && (race ? boost : firing);
   let demand = 0;
-  if (boost) demand = 1;
+  if (burst) demand = 1;
   else if (pull) demand = brakingToReverse ? 0 : -pull * clamp((4.5 + speed) * .37, 0, .65);
   else if (race && !pedals.has('brake') && !handbrake) demand = 1;
   else if (gas) demand = gas * clamp((cruise - speed) * .30, 0, 1);
-  const cornerBrake = !boost && !race && speed > 0 ? corner * clamp((speed - cruise - .5) * .08, 0, .45) : 0;
+  const cornerBrake = !burst && !race && speed > 0 ? corner * clamp((speed - cruise - .5) * .08, 0, .45) : 0;
   const brake = pedals.has('brake') || handbrake ? 1 : Math.max(cornerBrake, brakingToReverse ? pull : 0);
   const start = previous.throttle * demand > 0 ? previous.throttle : 0;
-  const throttle = brake || !demand ? 0 : approach(start, demand, (boost || race ? 5.5 : 4.5) * dt);
+  const throttle = brake || !demand ? 0 : approach(start, demand, (burst || race ? 5.5 : 4.5) * dt);
   if (drift) return { steer, throttle, brake, kickdown: false, handbrake: false, drift: pedals.has('drift'), boost };
-  return { steer, throttle, brake, kickdown: boost && !race, handbrake };
+  return { steer, throttle, brake, kickdown: false, handbrake, boost };
 }
 
 // Some browsers deliver a MouseEvent for a tap. Remember its pointer source, but
@@ -139,8 +141,8 @@ export function bindTouchDriving(steering, drive, buttons, engage) {
       const { steer, throttle } = thumbWalk(horizontal.value, horizontal.up), run = pedals.has('shift');
       return { steer, throttle: run && throttle >= 0 ? 1 : throttle, brake: Number(run), actions: 0 };
     },
-    sample(speed, dt, race = false, drift = false) {
-      input = touchDrivingInput(input, horizontal.value, pedals, speed, dt, race, drift, vertical.value);
+    sample(speed, dt, race = false, drift = false, firing = false) {
+      input = touchDrivingInput(input, horizontal.value, pedals, speed, dt, race, drift, vertical.value, firing);
       return input;
     },
     /** True while a touch button with this data-key is held (the Horn and Drift buttons). */

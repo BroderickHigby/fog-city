@@ -53,7 +53,10 @@ test("a rocket blows up a rival, the physics throws it, the race puts it out and
   await toGrid(page, "/waterfront/?view=ferry&weather=clear&quality=low&perf=1&raceCars=24", "Ferry Building to the Marina");
   await runUntil(page, "racing", 60);
   const rockets = () => page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.rockets.info()!);
-  await expect.poll(async () => (await rockets()).engine, { message: "the physics engine is loaded by the green light", timeout: 60_000 }).toBe(true);
+  // (Real seconds, not race seconds: runUntil ran the grid's clock ahead, and the engine still has to come in
+  // between the slow software-drawn frames, behind the rest of the city. It takes 21 s on a 4-core machine and
+  // 40 s with the processor 2.5 times slower; GitHub's slowest machines passed 60 s four times on 2026-12-25.)
+  await expect.poll(async () => (await rockets()).engine, { message: "the physics engine is loaded by the green light", timeout: 180_000 }).toBe(true);
   // (past the start, where the pack has spread out; then a rocket every 1.5 s at the cars ahead until one explodes)
   await page.evaluate(() => (window as unknown as { __waterfront: Hooks }).__waterfront.advance(60 * 20));
   for (let i = 0; i < 12 && (await rockets()).exploded < 1; i++) {

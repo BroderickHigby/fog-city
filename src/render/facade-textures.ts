@@ -4,6 +4,7 @@
 // A missing or invalid file leaves the buildings exactly as they were.
 // The low tier (a phone) reads small wall strips, 256 px a layer (scripts/assets/facade-kit-low.py), and room sheets of
 // 256 px: 5 MB on the graphics chip in place of 78 MB. At 8 m a pixel of a phone's picture covers about one of a wall.
+// A computer may wear the small strips first and the full ones when they come (`sendLayer`), so a start waits for 0.1 MB.
 import * as THREE from "three";
 import type { SharedMaterials } from "./materials.ts";
 import { isGpuMaterialsEnabled } from "./node-materials.ts";
@@ -26,8 +27,12 @@ export interface FacadeKitManifest {
   layers: Array<{ name: string; sizeM: number; meanLinear: [number, number, number] }>;
   rooms: { day: string; night: string; grid: number; nightMeanLinear: [number, number, number] };
 }
-type BytesProvider = (path: string) => Promise<Uint8Array>;
-type Kit = { albedo: THREE.DataArrayTexture; detail: THREE.DataArrayTexture; day: THREE.Texture; night: THREE.Texture; manifest: FacadeKitManifest };
+/** A Blob is a small copy of a picture: it is worn as it is, and changed for the whole one later (waterfront/load-time/small-pictures.mjs). */
+type BytesProvider = (path: string) => Promise<Uint8Array | Blob>;
+/** albedo and detail are the uniforms themselves: every wall wears a finer strip as soon as it is in there. */
+type Kit = { albedo: { value: THREE.DataArrayTexture }; detail: { value: THREE.DataArrayTexture }; day: THREE.Texture; night: THREE.Texture; manifest: FacadeKitManifest };
+/** Puts one layer of a wall strip on the graphics chip, and ends when the next one may come. */
+type SendLayer = (texture: THREE.Texture) => Promise<unknown>;
 
 export interface FacadeTextures {
   /** Resolves even if the kit is unavailable. Never rejects a scene's startup. */
@@ -73,9 +78,10 @@ export function validateFacadeKit(m: unknown): FacadeKitManifest {
   return k;
 }
 
-function checkBytes(bytes: Uint8Array): Blob {
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) throw new Error("Facade texture size is invalid");
-  return new Blob([bytes as BlobPart], { type: "image/webp" });
+function checkBytes(bytes: Uint8Array | Blob): Blob {
+  const blob = bytes instanceof Blob ? bytes : new Blob([bytes as BlobPart], { type: "image/webp" });
+  if (blob.size === 0 || blob.size > MAX_BYTES) throw new Error("Facade texture size is invalid");
+  return blob;
 }
 
 /**
@@ -83,39 +89,83 @@ function checkBytes(bytes: Uint8Array): Blob {
  * own: ask for the strip's own width by name. A phone decodes a picture over 512 px a side at a smaller size, unless a
  * size is asked for (waterfront/air-perf/texture-gate.js): the strip then has layers of 85 px, and the kit is left out.
  */
-async function arrayTexture(bytes: Uint8Array, px: number, layers: number, colour: boolean, anisotropy: number, own = false): Promise<THREE.DataArrayTexture> {
+async function openStrip(bytes: Uint8Array | Blob, px: number, own = false) {
   const bitmap = await createImageBitmap(checkBytes(bytes), { premultiplyAlpha: "none", colorSpaceConversion: "none", ...(own ? { resizeWidth: px } : {}) });
+  if (bitmap.width !== px || bitmap.height !== px * FACADE_KIT_LAYER_COUNT) {
+    bitmap.close();
+    throw new Error("Facade kit strip has the wrong size");
+  }
+  return {
+    /** The pixels of `count` layers from the layer `first`. */
+    pixels(first: number, count: number): Uint8Array {
+      const context = new OffscreenCanvas(px, px * count).getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("No 2D context to decode the facade kit");
+      context.drawImage(bitmap, 0, -px * first);
+      return new Uint8Array(context.getImageData(0, 0, px, px * count).data.buffer);
+    },
+    close: () => bitmap.close(),
+  };
+}
+
+function wallArray(data: Uint8Array, px: number, colour: boolean, anisotropy: number): THREE.DataArrayTexture {
+  const texture = new THREE.DataArrayTexture(data as Uint8Array<ArrayBuffer>, px, px, FACADE_KIT_LAYER_COUNT);
+  texture.format = THREE.RGBAFormat;
+  texture.type = THREE.UnsignedByteType;
+  texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = anisotropy;
+  return texture;
+}
+
+/**
+ * The pixels are kept only until the GPU has them (some 25 MB a strip; nothing reads them again).
+ * dataReady false: a later update of the texture (a new anisotropy) keeps the pixels the GPU has.
+ */
+function dropPixels(texture: THREE.DataArrayTexture): void {
+  texture.source.dataReady = false;
+  (texture.image as { data: Uint8Array | null }).data = null;
+}
+
+async function arrayTexture(bytes: Uint8Array | Blob, px: number, colour: boolean, anisotropy: number, own = false): Promise<THREE.DataArrayTexture> {
+  const strip = await openStrip(bytes, px, own);
   try {
-    if (bitmap.width !== px || bitmap.height !== px * layers) throw new Error("Facade kit strip has the wrong size");
-    const canvas = new OffscreenCanvas(px, px * layers);
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) throw new Error("No 2D context to decode the facade kit");
-    context.drawImage(bitmap, 0, 0);
-    const data = new Uint8Array(context.getImageData(0, 0, px, px * layers).data.buffer);
-    const texture = new THREE.DataArrayTexture(data, px, px, layers);
-    texture.format = THREE.RGBAFormat;
-    texture.type = THREE.UnsignedByteType;
-    texture.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.minFilter = THREE.LinearMipmapLinearFilter;
-    texture.magFilter = THREE.LinearFilter;
-    texture.generateMipmaps = true;
-    texture.anisotropy = anisotropy;
-    texture.needsUpdate = true;
-    // The pixels are kept only until the GPU has them (some 25 MB a strip; nothing reads them again).
-    // dataReady false: a later update of the texture (a new anisotropy) keeps the pixels the GPU has.
+    const texture = wallArray(strip.pixels(0, FACADE_KIT_LAYER_COUNT), px, colour, anisotropy);
     texture.onUpdate = () => {
       texture.onUpdate = null as unknown as () => void;
-      texture.source.dataReady = false;
-      (texture.image as { data: Uint8Array | null }).data = null;
+      dropPixels(texture);
     };
+    texture.needsUpdate = true;
     return texture;
   } finally {
-    bitmap.close();
+    strip.close();
   }
 }
 
-async function atlasTexture(bytes: Uint8Array, anisotropy: number, px = 0): Promise<THREE.Texture> {
+/** The same, a layer at a time: a full strip in one piece is a long frame in the middle of a drive. */
+async function arrayInLayers(bytes: Uint8Array | Blob, px: number, colour: boolean, anisotropy: number, send: SendLayer): Promise<THREE.DataArrayTexture> {
+  const strip = await openStrip(bytes, px), layerBytes = px * px * 4;
+  const data = new Uint8Array(layerBytes * FACADE_KIT_LAYER_COUNT), texture = wallArray(data, px, colour, anisotropy);
+  try {
+    for (let layer = 0; layer < FACADE_KIT_LAYER_COUNT; layer++) {
+      data.set(strip.pixels(layer, 1), layer * layerBytes);
+      texture.addLayerUpdate(layer);
+      texture.needsUpdate = true;
+      await send(texture);
+    }
+    dropPixels(texture);
+    return texture;
+  } catch (error) {
+    texture.dispose();
+    throw error;
+  } finally {
+    strip.close();
+  }
+}
+
+async function atlasTexture(bytes: Uint8Array | Blob, anisotropy: number, px = 0): Promise<THREE.Texture> {
   const bitmap = await createImageBitmap(checkBytes(bytes), { imageOrientation: "flipY", premultiplyAlpha: "none", colorSpaceConversion: "none",
     ...(px > 0 ? { resizeWidth: px, resizeQuality: "high" } : {}) });
   const texture = new THREE.Texture(bitmap);
@@ -138,7 +188,7 @@ function install(material: THREE.MeshStandardMaterial, kit: Kit): () => void {
   const compile: THREE.Material["onBeforeCompile"] = function (this: THREE.MeshStandardMaterial, shader, renderer) {
     before.call(this, shader, renderer);
     Object.assign(shader.uniforms, {
-      fcKitAlbedo: { value: kit.albedo }, fcKitDetail: { value: kit.detail }, fcKitLayer: { value: layers },
+      fcKitAlbedo: kit.albedo, fcKitDetail: kit.detail, fcKitLayer: { value: layers },
       fcRoomDay: { value: kit.day }, fcRoomNight: { value: kit.night }, fcRoomGrid: { value: kit.manifest.rooms.grid },
       fcRoomNightMean: { value: new THREE.Vector3(...kit.manifest.rooms.nightMeanLinear) },
     });
@@ -161,11 +211,14 @@ function release(texture: THREE.Texture): void {
   (texture.image as { close?: () => void } | undefined)?.close?.();
 }
 
-/** Start the optional kit through Assets.bytes; owns its textures, never the materials' code. Tier "none" leaves the painted walls and loads nothing. */
+/**
+ * Start the optional kit through Assets.bytes; owns its textures, never the materials' code. Tier "none" leaves the painted
+ * walls and loads nothing. sendLayer: `ready` comes with the small strips, and the full ones follow, a layer at a time.
+ */
 export function loadFacadeTextures(
   materials: Pick<SharedMaterials, "building" | "buildingFlat">,
   bytesProvider: BytesProvider,
-  options: { anisotropy?: number; tier?: "high" | "low" | "none" } = {},
+  options: { anisotropy?: number; tier?: "high" | "low" | "none"; sendLayer?: SendLayer | null } = {},
 ): FacadeTextures {
   let state: FacadeTextures["state"] = "loading";
   let loaded = false;
@@ -179,16 +232,31 @@ export function loadFacadeTextures(
   const anisotropy = Math.max(1, Math.min(8, Math.floor(options.anisotropy ?? 4)));
   // A function, so TypeScript does not narrow `state` across the awaits below.
   const disposed = (): boolean => state === "disposed";
+  const file = (name: string) => bytesProvider(FACADE_TEXTURE_ROOT + name);
+  /** The full strips, one after the other: only one is open at a time. */
+  const grow = async (kit: Kit, send: SendLayer): Promise<void> => {
+    const { layerPx, albedo, detail } = kit.manifest;
+    for (const [uniform, name, colour] of [[kit.albedo, albedo, true], [kit.detail, detail, false]] as const) {
+      const full = await arrayInLayers(await file(name), layerPx, colour, anisotropy, async (texture) => {
+        await send(texture);
+        if (disposed()) throw new Error("the kit is gone");
+      });
+      const small = uniform.value;
+      uniform.value = full;
+      owned.splice(owned.indexOf(small), 1, full);
+      release(small);
+    }
+  };
   const ready = (async () => {
     try {
-      const text = new TextDecoder().decode(await bytesProvider(FACADE_TEXTURE_ROOT + FACADE_KIT_MANIFEST));
+      const text = await checkBytes(await file(FACADE_KIT_MANIFEST)).text();
       const manifest = validateFacadeKit(JSON.parse(text));
-      const file = (name: string) => bytesProvider(FACADE_TEXTURE_ROOT + name);
       const low = options.tier === "low" && manifest.low !== undefined;
-      const strips = low ? manifest.low! : manifest;
+      const send = !low && manifest.low ? options.sendLayer : null;
+      const strips = low || send ? manifest.low! : manifest;
       const results = await Promise.allSettled([
-        file(strips.albedo).then(b => arrayTexture(b, strips.layerPx, FACADE_KIT_LAYER_COUNT, true, anisotropy, low)),
-        file(strips.detail).then(b => arrayTexture(b, strips.layerPx, FACADE_KIT_LAYER_COUNT, false, anisotropy, low)),
+        file(strips.albedo).then(b => arrayTexture(b, strips.layerPx, true, anisotropy, low)),
+        file(strips.detail).then(b => arrayTexture(b, strips.layerPx, false, anisotropy, low)),
         file(manifest.rooms.day).then(b => atlasTexture(b, anisotropy, low ? LOW_ROOMS_PX : 0)),
         file(manifest.rooms.night).then(b => atlasTexture(b, anisotropy, low ? LOW_ROOMS_PX : 0)),
       ]);
@@ -199,11 +267,12 @@ export function loadFacadeTextures(
         if (!disposed()) state = "ready";
         return { loaded: false, error: failure ? String(failure.reason) : null, disposed: disposed() };
       }
-      const kit: Kit = { albedo: textures[0] as THREE.DataArrayTexture, detail: textures[1] as THREE.DataArrayTexture, day: textures[2]!, night: textures[3]!, manifest };
+      const kit: Kit = { albedo: { value: textures[0] as THREE.DataArrayTexture }, detail: { value: textures[1] as THREE.DataArrayTexture }, day: textures[2]!, night: textures[3]!, manifest };
       owned.push(...textures);
       for (const material of [materials.building, materials.buildingFlat]) restore.push(install(material, kit));
       loaded = true;
       state = "ready";
+      if (send) void grow(kit, send).catch(error => { if (!disposed()) console.warn("[city] the walls keep their small pictures", error); });
       return { loaded: true, error: null, disposed: false };
     } catch (error) {
       if (!disposed()) state = "ready";

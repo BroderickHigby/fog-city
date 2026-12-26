@@ -39,8 +39,7 @@ export function frame(origin, axis) {
 
 /**
  * Pier sheds. Corners are the DataSF footprint (nw, ne, se, sw). `apron` widens the pier deck
- * beyond the shed walls [west, east, north] as measured on the photo. `southMax` stops Pier 1's
- * deck short of Building A's lean-to. Heights are metres above
+ * beyond the shed walls [west, east, north] as measured on the photo. Heights are metres above
  * the pier deck: wall top (eave), gable ridge and the roof monitor that runs along the ridge.
  * Bays are the report's counts per elevation. Pier 1's north roof carries the disused radar mast
  * the report mentions.
@@ -52,7 +51,7 @@ export const PIER_SHEDS = Object.freeze([
     apron: [3, 9, 6.5], eave: 9.2, ridge: 11.6, monitor: 13.4, monitorWidth: 3.2,
     monitorRuns: [[0.06, 0.32], [0.38, 0.64], [0.7, 0.95]],
     bays: { side: 23, south: 3, north: 3 }, southStories: 2, sideDoors: 'alternate', westDoors: false,
-    radar: true, southMax: 7, replaces: ['201006.0001021'],
+    radar: true, replaces: ['201006.0001021'],
   },
   {
     id: 'pier-2', building: 319, built: 1911, name: 'Herbst Pavilion and Cowell Theater',
@@ -158,8 +157,8 @@ export const GROCERY_LOT = Object.freeze({
   lights: [[-6, 24], [22, 24], [44, 24], [70, 24], [92, 26], [86, -20], [106, -12], [-10, -20]],
   /** Cart corrals. */
   corrals: [[30, 10.5], [74, 10.5], [95, -8]],
-  /** Seeded share of stalls with a parked car (the photo's daytime count). */
-  occupancy: 0.62,
+  /** Seeded share of stalls with a parked car (the photo's daytime count is 0.62; about half, see parked-share.mjs). */
+  occupancy: 0.35,
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -222,6 +221,9 @@ export const FITNESS_COURT = Object.freeze({
   corners: [[-3639, -1181.65], [-3646.65, -1172.45], [-3657.05, -1180.55], [-3649.3, -1189.85]],
   /** The court's feature wall stands on this edge (the photo's south-west side). */
   wallEdge: 3,
+  /** Metres the drawn court moves off its survey place, away from the street: the game's Marina Boulevard is
+   *  wider than the real one, so the bike path beside it runs over the court's street side. */
+  offPath: 3.2,
 });
 
 // ---------------------------------------------------------------------------------------------

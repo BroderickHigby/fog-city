@@ -21,10 +21,11 @@ export const createRun = () => ({ phase: 'off' });
 /** The green light of the opening race: the loop clock starts (`at`: seconds on the page's clock). */
 export const startRun = (at) => ({ phase: 'race', startedAt: at, race: null, fare: null, endedAt: null });
 
-/** The opening race's line: `race` { place, of, seconds }. A run that is not racing stays as it is. */
-export function raceDone(run, race, at) {
+/** The opening race's line: `race` { place, of, seconds, cents? }; `next`: what follows, the 'mission' (second-game.mjs) or the
+ * old 'fare'. A run that is not racing stays as it is. */
+export function raceDone(run, race, at, next = 'fare') {
   if (run.phase !== 'race') return run;
-  return { ...run, phase: 'fare', race: { place: race.place, of: race.of, seconds: race.seconds, at } };
+  return { ...run, phase: next, race: { place: race.place, of: race.of, seconds: race.seconds, at, ...(race.cents === undefined ? {} : { cents: race.cents }) } };
 }
 
 /** After a loop that ended early: how long the Start race press runs the loop again (s), and the line that says so. */
@@ -64,20 +65,20 @@ export function resultOf(race, fare, seconds) {
 }
 
 /** This device's record: { best (s) | null, bestStars, runs }. */
-export function readRecord(storage) {
+export function readRecord(storage, key = RUN.key) {
   try {
-    const v = JSON.parse(storage?.getItem?.(RUN.key) ?? 'null');
+    const v = JSON.parse(storage?.getItem?.(key) ?? 'null');
     if (v && typeof v === 'object') return { best: Number.isFinite(v.best) ? v.best : null, bestStars: v.bestStars | 0, runs: v.runs | 0 };
   } catch { /* a bad record starts again */ }
   return { best: null, bestStars: 0, runs: 0 };
 }
 
-/** Keeps a finished run. Returns { record, improved (a faster loop than any before), first }. */
-export function saveRun(storage, result) {
-  const before = readRecord(storage);
-  const improved = before.best === null || result.seconds < before.best;
+/** Keeps a finished run (a time counts as a best only when the run was `won`). Returns { record, improved (a faster loop than any before), first }. */
+export function saveRun(storage, result, key = RUN.key) {
+  const before = readRecord(storage, key);
+  const improved = result.won !== false && (before.best === null || result.seconds < before.best);
   const record = { best: improved ? result.seconds : before.best, bestStars: Math.max(before.bestStars, result.starCount), runs: before.runs + 1 };
-  try { storage?.setItem?.(RUN.key, JSON.stringify(record)); } catch { /* storage is optional */ }
+  try { storage?.setItem?.(key, JSON.stringify(record)); } catch { /* storage is optional */ }
   return { record, improved, first: before.runs === 0 };
 }
 
@@ -94,7 +95,8 @@ export function resultRows(run, record, rank = null) {
   const ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
   return [
     ['Race', ordinal(run.race.place) + ' of ' + run.race.of],
-    ['Fare', money(run.fare.cents) + (run.fare.late ? ' · late' : '')],
+    // (caught: the card's headline says so)
+    ...(run.mission ? (run.mission.won ? [['Getaway', '+' + money(run.mission.cents)]] : []) : [['Fare', money(run.fare.cents) + (run.fare.late ? ' · late' : '')]]),
     ['Best', (record.best === null ? '—' : clock(record.best)) + (rank ? ' · #' + rank.rank + ' online' : '')],
   ];
 }

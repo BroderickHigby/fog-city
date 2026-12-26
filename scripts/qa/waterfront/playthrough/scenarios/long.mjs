@@ -15,6 +15,7 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { answerCard, driveFare } from './fares.mjs';
 
@@ -247,7 +248,7 @@ async function raceDax(s, label) {
     });
     if (offered.race.phase === 'offered') {
       await s.pass(1.5);
-      await s.tap(0, 10); // (the horn says yes)
+      await s.tap(HAND.horn, 10); // (the horn says yes)
     }
     await s.goal({ kind: 'race', launch: true });
     const go = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 120, wall: 400 });

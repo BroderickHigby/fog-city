@@ -188,7 +188,7 @@ async function main() {
       results.push({ run, gpu: got.gpu, parallel: got.parallel, quality: playable.quality,
         paint: playable.firstPaintMs, play: playable.cityLoadMs, playable: playable.playableMs, blocked: playable.blockedMs, shader: playable.shaderMs, programs: playable.programs,
         settled: settled?.settledMs ?? null, megabytes: (settled ?? playable).transferMB, stalls: after.count, stallMs: after.total, longestStall: after.longest,
-        early: got.gate?.early ?? null, marks: detail.marks, stallList: detail.stalls });
+        marks: detail.marks, stallList: detail.stalls });
       const r = results.at(-1);
       console.log(`run ${run}: paint ${r.paint} ms, play ${r.play} ms (blocked ${r.blocked}, shader ${r.shader}, ${r.programs} programs), settled ${r.settled ?? 'not in ' + settle + ' s'}` +
         `, after the frame ${r.stalls} stalls ${r.stallMs} ms (longest ${r.longestStall})`);

@@ -3,6 +3,7 @@
 // Each scenario presses what a player presses: the start menu's Garage button, Menu then "Garage and shop",
 // the tiles and the Buy, Use and Rematch buttons, Esc and the pad's B to close. Test hooks only look, and give
 // a start position (a saved game) where the subject starts there.
+import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { PAINTS, HORNS, forSale, priceText } from '../../../../../waterfront/progress/catalog.mjs';
 import { signedDollars } from '../../../../../waterfront/taximeter.mjs';
@@ -323,19 +324,19 @@ async function parkAndDrive(s, id) {
     if (!parked.length) throw new StepFailed('"Park it by your car" closed the garage, but no won car is parked near the taxi');
     return { parked, vehicle: v.vehicle };
   });
-  await s.step('Get out (B), walk to the won car, get in (B), and drive it', async () => {
+  await s.step('Get out (Y), walk to the won car, get in (Y), and drive it', async () => {
     const won = P(await s.view()).parkedWon[0];
     if (!won) throw new StepFailed('No won car to walk to');
     await s.goal({ kind: 'idle' });
     let tapped = -100;
     await s.until('the player on foot', (v) => v.onFoot, { sim: 15,
-      fail: (v) => { if (!v.onFoot && v.t - tapped > 3) { tapped = v.t; s.tap(1, 6).catch(() => {}); } return null; } });
+      fail: (v) => { if (!v.onFoot && v.t - tapped > 3) { tapped = v.t; s.tap(HAND.door, 6).catch(() => {}); } return null; } });
     await s.goal({ kind: 'walk', to: { x: won.x, z: won.z }, within: 2.6 });
     await s.until('the player beside the car', (v) => v.onFoot && Math.hypot(v.onFoot.x - won.x, v.onFoot.z - won.z) < 3.2, { sim: 40 });
     await s.goal({ kind: 'idle' });
     let asked = -100;
     const v = await s.until('the player in the won car', (v) => !v.onFoot && v.vehicle === won.model, { sim: 30,
-      fail: (v) => { if (v.onFoot && v.t - asked > 4) { asked = v.t; s.tap(1, 6).catch(() => {}); } return null; } });
+      fail: (v) => { if (v.onFoot && v.t - asked > 4) { asked = v.t; s.tap(HAND.door, 6).catch(() => {}); } return null; } });
     const from = v.car;
     await s.goal({ kind: 'route' });
     const w = await s.until('the car to move 30 m', (w) => Math.hypot(w.car.x - from.x, w.car.z - from.z) > 30, { sim: 60 }).catch(() => null);

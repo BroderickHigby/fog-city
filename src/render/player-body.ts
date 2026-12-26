@@ -478,7 +478,7 @@ export class PlayerBodies {
     const [buffer, motions] = await Promise.all([bytes(file), file === PLAYER_BODY_FILE ? mixamoMotions(bytes) : Promise.resolve([] as THREE.AnimationClip[])]);
     const gltf = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
     try {
-      if (options.compactCrowd) await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT });
+      if (options.compactCrowd) await compactCrowdAvatar(gltf.scene, { alphaTest: HAIR_ALPHA_CUT, side: THREE.FrontSide }); // (front faces only, as waterfront/promenade/portraits.mjs asks: from the first picture on)
     } catch (error) {
       disposeBodyPrototype(gltf.scene);
       throw error;
@@ -665,6 +665,7 @@ export class PlayerBodies {
       : body.current === "jog" ? Math.max(0.7, Math.min(2, velocity / MIXAMO_JOG_MPS))
       : body.current === "run" ? Math.max(0.7, Math.min(2, velocity / (body.actions.jog ? MIXAMO_RUN_MPS : this.runSpeed)))
       : body.current === "sprint" ? Math.max(0.7, Math.min(1.5, velocity / this.sprintSpeed)) : 1;
+    if (action && speed < 0 && !dodge && !pose && action.timeScale > 0) action.timeScale *= -1; // (a body that steps backwards: the cycle runs in reverse)
     body.mixer.update(pose?.freeze ? 0 : Math.max(0, dt));
     if (pose) applyPose(body, pose);
     else if (this.driverGait && !dodge && body.current === "sprint") applySprint(body, sprintShare(velocity) * action!.getEffectiveWeight());

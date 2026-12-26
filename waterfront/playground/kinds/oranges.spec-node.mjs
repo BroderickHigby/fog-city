@@ -281,7 +281,7 @@ function chaser(c, k, carNow, vMax = 14) {
   const uWant = best < 0 ? 0 : Math.max(-3.2, Math.min(3.2, k.u[best]));
   const vWant = best < 0 ? (f.s < c.crateAt ? vMax : 4) : Math.min(vMax, Math.hypot(k.vs[best], k.vu[best]) + 0.6 * (k.s[best] - f.s) + 1);
   const he = wrap(carNow.heading - Math.atan2(p.fx, -p.fz)), look = Math.max(6, carNow.speed * 0.9);
-  const steer = Math.max(-1, Math.min(1, (Math.atan2(uWant - f.u, look) - he) * 2.2)), dv = vWant - carNow.speed;
+  const steer = Math.max(-1, Math.min(1, (Math.atan2(uWant - f.u, look) - he) * 1.6)), dv = vWant - carNow.speed;
   return { throttle: dv > 0.3 ? Math.min(1, dv * 0.5) : 0, brake: dv < -0.3 ? Math.min(1, -dv * 0.4) : 0, steer };
 }
 

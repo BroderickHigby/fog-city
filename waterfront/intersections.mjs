@@ -1,4 +1,4 @@
-import {buildRoadGraph} from '../src/sim/roads.ts';
+import {buildSignalGraph} from '../src/sim/roads.ts';
 import {buildTrafficSignals,signalAspect} from '../src/sim/traffic-signals.ts';
 import {decodeJunction} from '../src/render/street-markings.ts';
 
@@ -28,7 +28,8 @@ export function phaseByStreet(control,edges){
 // Use the same road approaches, phase groups and painted stop lines as the
 // full city. The location data is surveyed; the timings are simulated.
 export function makeIntersections(roads,signals,markings,furniture) {
-  const controls=new Map(buildTrafficSignals(buildRoadGraph(roads),signals));
+  const lit=new Set(signals.signals.map(signal=>signal.node));
+  const controls=new Map(buildTrafficSignals(buildSignalGraph(roads,lit),signals));
   for(const [node,control] of controls) controls.set(node,{...control,greenSeconds:GREEN_S});
   const edges=new Map(roads.edges.map(e=>[e.id,e]));
   for(const node of PHASE_BY_STREET){

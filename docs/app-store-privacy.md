@@ -2,7 +2,8 @@
 
 These are the answers for **App Privacy** in App Store Connect (the privacy label on the App Store page).
 They are for the Mac app and for the iPhone and iPad app, App Store edition: the game is inside the app and
-online play (multiplayer and the shared leaderboard) is on.
+online play (multiplayer and the shared leaderboard) is on. (The Mac app from fogcity.fun/mac also gets newer
+games from the website, [macos/README.md](../macos/README.md#the-newest-game). The App Store edition has no such code.)
 
 The answers must agree with three other things:
 

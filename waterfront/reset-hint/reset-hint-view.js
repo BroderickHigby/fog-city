@@ -8,6 +8,7 @@
 // main.js calls update() once a sim tick.
 import { hintDevice } from '../race/nos-hint-view.js';
 import { createResetHint, readResetHint, resetHintText, stepResetHint, writeResetHint, RESET_HINT } from './reset-hint.mjs';
+import { padUp } from '../pad-buttons.mjs';
 
 export function createResetHintView({ parent = globalThis.document?.body, storage = null, env = globalThis, onReset = null } = {}) {
   let hint = createResetHint(readResetHint(storage));
@@ -70,7 +71,8 @@ export function createResetHintView({ parent = globalThis.document?.body, storag
   return {
     /**
      * Once a sim tick. s: { car, tumble, resetIn, throttle, driving, held, race, racing, menuOpen, dt }
-     * (reset-hint.mjs stepResetHint; racing: a race runs, so the reset rejoins it; menuOpen: no pad reset).
+     * (reset-hint.mjs stepResetHint; racing: a race runs, so the reset rejoins it; menuOpen: no pad reset; kinds: the gun in
+     * hand has the d-pad's up, until the prompt here asks for it).
      */
     update(s = {}) {
       const dt = s.dt ?? 0;
@@ -87,8 +89,10 @@ export function createResetHintView({ parent = globalThis.document?.body, storag
       if (r.save) writeResetHint(storage, r.save);
       shown = r.show;
       draw(r.reason, r.countdown, Boolean(s.racing), r.tip);
-      if (edge && s.driving && !s.menuOpen && onReset) { padResets++; onReset(); }
+      if (edge && s.driving && !s.menuOpen && padUp({ kinds: s.kinds, asked: shown }) === 'reset' && onReset) { padResets++; onReset(); }
     },
+    /** The prompt is on the screen. */
+    get shown() { return shown; },
     hide() { hint = createResetHint(hint.saved); shown = false; draw(null, null, false, false); },
     info: () => ({ shown, reason: hint.reason, device, text: shown ? text : null, tip: shown && hint.tip, saved: { ...hint.saved },
       padResets, taps, rect: el && !el.hidden ? (({ left, top, right, bottom }) => ({ left, top, right, bottom }))(el.getBoundingClientRect()) : null }),

@@ -25,7 +25,8 @@ Standing water and a reflection of the real city on the wet waterfront road, on 
   horizon skip the pass. Dry roads also skip the shader additions.
 - **Governor.** Every 2 s it checks the frame interval (p75 over 20 ms, below 50 fps) and the
   pass's GPU time against a 6 ms ceiling. Over budget, it steps to a smaller image and a nearer
-  cull distance, then turns everything off. Missing WebGL2 or `quality: 'off'` installs nothing.
+  cull distance, then rests. The first 10 s are not judged, and steady 60 fps climbs one step back
+  at a time, at most until three climbs have failed (`governor.mjs`). Missing WebGL2 or `quality: 'off'` installs nothing.
   A tight GPU budget is a trap on Apple GPUs: at 60 Hz they clock down and the pass reads
   2 to 3 times slower, with no frame missed.
 

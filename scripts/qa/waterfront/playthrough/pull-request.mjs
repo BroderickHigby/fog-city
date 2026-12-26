@@ -16,7 +16,7 @@ export const PULL_REQUEST_RUNS = 24;
 /** One of each kind of play: a change to the driver, the runner or the game shows here first. */
 export const EACH_KIND = ['golden-path', 'fares-marina', 'ride-ferry', 'shift-last-fare', 'race-north', 'race-pad', 'race-dax', 'presidio-run',
   'touch-presidio-run-phone-landscape', 'touch-fares-north-beach', 'keys-fares-mission', 'menu-pause-keys', 'foot-fare-aboard',
-  'water-marina-fast-rider', 'recover-ferry', 'starts-1-of-6'];
+  'water-marina-fast-rider', 'recover-ferry', 'starts-1-of-6', 'whole-game'];
 
 /**
  * The ids for a pull request that changes the files `changed` (paths in the repository). `files`: scenarioFiles().

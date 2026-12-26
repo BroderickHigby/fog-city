@@ -5,7 +5,7 @@
 // white cap. Matched to two open-license photos of The Embarcadero, whose cameras were solved from
 // the tall tower's corners: 4 by 6 bays and 4 by 5 bays of one width, and the lower tower stands on
 // the corner of the base building (a third of a metre proud of it, so the two walls do not fight).
-// One mesh, one draw, 32 triangles, no texture: the bays are arithmetic on metres along the wall.
+// One mesh, one draw, 40 triangles, no texture: the bays are arithmetic on metres along the wall.
 import { BufferGeometry, Color, Float32BufferAttribute, Mesh, MeshStandardMaterial } from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { LIVE_SKY } from './wall-light.mjs';

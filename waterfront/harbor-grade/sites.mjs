@@ -31,6 +31,7 @@ export { PHOTO };
  *   inland of its land edge (the lot plateau behind the bank the game's lattice slopes down).
  * `levelLot`: or take K from that lot's plateau, so the walkway stands one curb above the lot.
  * `ends`: 'return' closes that end with a wall face back to the land edge.
+ * `endRail`: how far from the wall the railing across that end reaches; without it, the whole width.
  */
 export const SITES = Object.freeze([
   Object.freeze({
@@ -53,6 +54,8 @@ export const SITES = Object.freeze([
     maxWidth: 17,
     levelProbe: 10,
     ends: Object.freeze({ start: 'return', end: 'return' }),
+    // The shore path runs on west from here: the railing across the end stops short of it.
+    endRail: Object.freeze({ end: 3.9 }),
   }),
   Object.freeze({
     id: 'east',

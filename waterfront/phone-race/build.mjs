@@ -1,4 +1,7 @@
-// Builds the small phone game into a folder of its own: node waterfront/phone-race/build.mjs EMPTY_DIR [--web]
+// Builds the small phone game into a folder of its own: node waterfront/phone-race/build.mjs EMPTY_DIR [--web] [--tour]
+//
+// With --tour it has both pieces of the street, each in a page of its own (tour.mjs): index.html and gate.html. FC_COURSE=gate
+// builds the second piece alone, for a look at it (scripts/assets/phone-course.mjs).
 //
 // The folder holds everything the game needs (about 50 MB, most of it songs) and nothing of the full city: small car files
 // (scripts/assets/phone-cars.mjs), and a program without what this race never runs. The iPhone and iPad app carries it, and a
@@ -6,6 +9,7 @@
 // parts (scripts/assets/phone-street-web.mjs), and a page that asks for the files of the start itself (ahead.mjs).
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,11 +17,17 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
 import { readyCars } from '../../scripts/assets/phone-cars.mjs';
+import { COURSE_ID, COURSES, NOW } from '../../scripts/assets/phone-course.mjs';
+import { CRASH_CLIPS } from '../contact-effects/crash-sounds.mjs';
+import { KERB_CLIPS } from '../contact-effects/kerb-sounds.mjs';
 import { askAhead } from './ahead.mjs';
 import { joinSongs, SONGS } from './songs.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url)), top = path.resolve(root, '../..'), web = process.argv.includes('--web');
 const outDir = path.resolve(process.argv.slice(2).find((it) => !it.startsWith('--')) ?? path.join(top, 'dist/phone'));
+/** The pages of the tour, by piece. Each piece is built by a process of its own (FC_TOUR), and then they share one folder. */
+const PAGES = Object.freeze({ piers: './', gate: './gate.html' });
+const isFirst = COURSE_ID === 'piers', streetFolder = isFirst ? 'street' : `street-${COURSE_ID}`;
 
 /** The files of public/ that the small game reads (as city-assets/, where the full game's build puts them too). */
 export const PUBLIC_FILES = Object.freeze([
@@ -27,12 +37,12 @@ export const PUBLIC_FILES = Object.freeze([
   ...['day', 'night'].map((name) => `textures/facades/room-test-${name}.webp`),
   'textures/facades/facade-kit.json',
   ...['riptide-spider', 'longshore-roadster'].flatMap((car) => [`models/waterfront-fleet/${car}.lod0.glb`, `models/waterfront-fleet/${car}.glb`, `models/waterfront-fleet/${car}.lod2.glb`]),
-  'audio/engine/manifest.json',
+  'audio/engine/manifest.json', ...[...CRASH_CLIPS, ...KERB_CLIPS].map((id) => `audio/${id}.mp3`),
 ]);
 
 /** What the start asks for, in the order in which main.js needs it (names without the build's hash). [before the title view, behind it] */
 const START = [[
-  'data/world.colliders.bin', 'data/boundary.json', 'data/street.json', 'data/route.json', 'far-land.bin', 'reflection.webp',
+  'data/world.colliders.bin', 'data/boundary.json', 'data/street.json', 'data/route.json', ...(isFirst ? [] : ['data/world.fine.bin']), 'far-land.bin', 'reflection.webp',
   'window-atlas-day-1k.webp', 'facade-kit.json', 'facade-kit-albedo-low.webp', 'facade-kit-detail-low.webp', 'street-list.json', 'street-pictures.bin', 'street-shapes.bin',
   'people.bin', 'parked-cars.bin', 'foschia-spider.glb', 'foschia-driver.glb', 'riptide-spider.glb', 'riptide-spider.lod2.glb', 'longshore-roadster.glb', 'longshore-roadster.lod2.glb',
 ], ['street-more-list.json', 'street-more-pictures.bin', 'street-more-shapes.bin', 'riptide-spider.lod0.glb', 'longshore-roadster.lod0.glb']];
@@ -50,6 +60,16 @@ const lighter = {
   async resolveId(id, from) { if (/\/car\/[\w-]+\.glb\?url$/.test(id) && from) { const file = path.resolve(path.dirname(from), id.split('?')[0]), copy = carAt(file); if (copy !== file) return `${copy}?url`; } return null; },
   load(id) { const at = path.relative(top, id.split('?')[0]).split(path.sep).join('/'), found = NEVER_RUN.find(([file]) => file === at); return found ? found[1] : null; },
 };
+/** Another course (FC_COURSE) keeps its files in a folder of its own beside this one's: gate/looks/parked.json stands in for looks/parked.json, and what it does not have is this one's. */
+const own = path.join(top, NOW.folder), isOwn = own !== path.join(root, '/'), inOwn = (file) => { const at = path.relative(root, file), mine = path.join(own, at); return isOwn && !at.startsWith('..') && existsSync(mine) ? mine : null; };
+const ofTheCourse = {
+  name: 'small-race-course', enforce: 'pre',
+  resolveId(id, from) {
+    if (!isOwn || !from || !/^\.{1,2}\//.test(id)) return null;
+    const [file, how = ''] = id.split(/(?=\?)/), mine = inOwn(path.resolve(path.dirname(from.split('?')[0]), file));
+    return mine && mine !== from.split('?')[0] ? mine + how : null;
+  },
+};
 /** `import { radio, songs } from 'virtual:radio'`: the address of the file with all songs, and [{ from: seconds, loud }, ...]. */
 const oneRadio = {
   name: 'small-race-one-radio', resolveId: (id) => (id === 'virtual:radio' ? `\0${id}` : null),
@@ -61,23 +81,42 @@ const oneRadio = {
   },
 };
 
+/** `import { pages, covers } from 'virtual:tour'`: the page of each piece and its loading pictures [wide, tall]; none when this piece is built alone. */
+const theTour = {
+  name: 'small-race-tour', resolveId: (id) => (id === 'virtual:tour' ? `\0${id}` : null),
+  async load(id) {
+    if (id !== '\0virtual:tour') return null;
+    if (!process.env.FC_TOUR) return 'export const pages = null, covers = {};';
+    const covers = await Promise.all(Object.keys(PAGES).map(async (piece) => `${piece}: [${(await Promise.all(['title.webp', 'title-tall.webp'].map(async (name) => `import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: 'asset', name, source: await fs.readFile(path.join(top, COURSES[piece].folder, name)) })}`))).join(', ')}]`));
+    return `export const pages = ${JSON.stringify(PAGES)}, covers = { ${covers.join(', ')} };`;
+  },
+};
+/** The page of another piece: its own loading pictures, and where its street is. */
+const itsPage = {
+  name: 'small-race-page', transformIndexHtml: { order: 'pre', handler: (html) => (isFirst ? html : html
+    .replaceAll(/"\.\/(title(-tall)?\.webp)"/g, (all, name) => { const mine = inOwn(path.join(root, name)); return mine ? `"./${path.relative(root, mine).split(path.sep).join('/')}"` : all; })
+    .replace('<link rel="icon"', web ? '$&' : `<meta name="street" content="./${streetFolder}/" />\n    $&`)) },
+};
+
+const copy = async (from, to) => { await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(from, to); };
+
 await fs.mkdir(outDir, { recursive: true });
 if ((await fs.readdir(outDir)).length) throw Error('The output folder must be empty: ' + outDir);
+if (process.argv.includes('--tour')) { await bothPieces(); process.exit(); }
 await build({
-  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: [lighter, oneRadio],
+  configFile: false, root, publicDir: false, base: './', logLevel: 'warn', plugins: [ofTheCourse, itsPage, lighter, oneRadio, theTour],
   build: {
     outDir, emptyOutDir: false, reportCompressedSize: false, target: 'es2022', chunkSizeWarningLimit: 4000,
     ...(process.env.FC_PROFILE_BUILD ? { minify: false } : {}),
   },
 });
-const copy = async (from, to) => { await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(from, to); };
 for (const file of PUBLIC_FILES) await copy(carAt(path.join(top, 'public', file)), path.join(outDir, 'city-assets', file));
 const engines = JSON.parse(await fs.readFile(path.join(top, 'public/audio/engine/manifest.json'), 'utf8'));
 for (const file of await fs.readdir(path.join(top, 'public/audio/engine/v8'))) await copy(path.join(top, 'public/audio/engine/v8', file), path.join(outDir, 'city-assets/audio/engine/v8', file));
 if (!engines.sets?.v8) throw Error('The engine sounds have no v8 set');
-const street = process.env.FC_PHONE_STREET ?? path.join(root, 'street');
+const street = process.env.FC_PHONE_STREET || path.join(own, 'street');
 if (web) await forVisitors();
-else for (const file of ['street-list.json', 'street-shapes.bin', 'street-pictures.bin']) await copy(path.join(street, file), path.join(outDir, 'street', file));
+else for (const file of ['street-list.json', 'street-shapes.bin', 'street-pictures.bin']) await copy(path.join(street, file), path.join(outDir, streetFolder, file));
 
 /** The street in two parts, under a name that changes with it (a page of an older release never mixes with it), and the page that asks for all of it. */
 async function forVisitors() {
@@ -107,7 +146,28 @@ let revision = 'unknown';
 try { revision = execFileSync('git', ['-C', top, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
 await fs.writeFile(path.join(outDir, 'release.json'), JSON.stringify({ revision }) + '\n');
 
-let files = 0, bytes = 0;
-async function count(folder) { for (const entry of await fs.readdir(folder, { withFileTypes: true })) { const at = path.join(folder, entry.name); if (entry.isDirectory()) await count(at); else { files++; bytes += (await fs.stat(at)).size; } } }
-await count(outDir);
-console.log(`The small phone game: ${files} files, ${(bytes / 1e6).toFixed(1)} MB in ${outDir}`);
+await tellSize();
+
+async function tellSize() {
+  let bytes = 0; const files = (await fs.readdir(outDir, { recursive: true, withFileTypes: true })).filter((it) => it.isFile());
+  for (const it of files) bytes += (await fs.stat(path.join(it.parentPath, it.name))).size;
+  console.log(`The small phone game: ${files.length} files, ${(bytes / 1e6).toFixed(1)} MB in ${outDir}`);
+}
+/** Both pieces in one folder. Cars, people, songs and the program's other parts are the same files, under the same names. */
+async function bothPieces() {
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), 'small-race-'));
+  try {
+    for (const [piece, page] of Object.entries(PAGES)) {
+      const made = path.join(work, piece), own = { FC_COURSE: piece, FC_TOUR: '1', FC_PHONE_STREET: (piece === 'piers' ? process.env.FC_PHONE_STREET : process.env[`FC_PHONE_STREET_${piece.toUpperCase()}`]) ?? '' };
+      execFileSync(process.execPath, [fileURLToPath(import.meta.url), made, ...(web ? ['--web'] : [])], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...own } });
+      await fs.rename(path.join(made, 'index.html'), path.join(made, page === './' ? 'index.html' : page));
+      for (const it of await fs.readdir(made, { recursive: true, withFileTypes: true })) {
+        if (!it.isFile()) continue;
+        const from = path.join(it.parentPath, it.name), to = path.join(outDir, path.relative(made, from));
+        if (!existsSync(to)) await copy(from, to);
+        else if (!(await fs.readFile(from)).equals(await fs.readFile(to))) throw Error(`Two pieces have another file under the same name: ${path.relative(made, from)}`);
+      }
+    }
+  } finally { await fs.rm(work, { recursive: true, force: true }); }
+  await tellSize();
+}

@@ -3,8 +3,9 @@
 // 5 s after it ends. Two lines on a desktop: the title with the pay or the clock, then what to do now ("Get there",
 // "62% · 13 mph", "Stop 2 of 3"). One line on a phone. A click (or a tap, or Tab and Enter) sets the waypoint to it,
 // whose own line then says how far; the focus never stays on the card, so the keys stay with the car.
-// The card tells the news of its happening itself, for a few seconds (news()): the story of a new one, a stop made, a
-// slow zone broken. A note says it only while the card is not on the screen (index.js; owner, 2026-12-24: less text).
+// The card tells the news of its happening itself, for a few seconds (news()): a stop made, a slow zone broken. A note
+// says it only while the card is not on the screen (index.js; owner, 2026-12-24: less text). The second line shows only
+// while the car stands (loops/hud.js .lp-more).
 //
 // Cheap by design: the frame builds two strings and writes to the page only what changed; nothing measures the page.
 import { addStyle, el, money } from '../loops/ui.js';
@@ -35,7 +36,7 @@ const CSS = `
 #hap-card.done .hc-title::before{content:"\\2713\\00a0";color:#96f3d1}
 #hap-card.missed{opacity:.8}
 #hap-card.over{cursor:default}
-/* (the news: the story takes two or three lines for its few seconds) */
+/* (the news: a long line goes on below for its few seconds) */
 #hap-card.news .hc-sub{white-space:normal;line-height:1.35}
 #hap-card.news .hc-kind{display:none}
 #hap-card.bad{--t:#ff8a6b}
@@ -63,7 +64,7 @@ export function createCard({ go = () => false } = {}) {
   const pill = el('span', { class: 'lp-go', text: 'Go' });
   const node = el('button', { id: 'hap-card', class: 'lp-tap', type: 'button', hidden: true, title: 'Set the waypoint', attrs: { 'aria-label': 'Happening: set the waypoint' } },
     el('span', { class: 'hc-top' }, title, el('span', { class: 'hc-meta' }, meta, clock), pill),
-    el('span', { class: 'hc-sub' }, kind, ask));
+    el('span', { class: 'hc-sub lp-more' }, kind, ask));
   node.addEventListener('click', () => {
     // (the keys stay with the car: a click must not leave the focus on the HUD)
     node.blur();
@@ -115,7 +116,7 @@ export function createCard({ go = () => false } = {}) {
     put('meta', meta, facts + (facts && time ? ' \u00b7 ' : ''));
     put('clock', clock, h.state === 'done' ? '+' + money(h.cents) : h.state === 'missed' ? 'Missed' : time ? clockText(h.left) : '');
     if (pill.hidden === go) pill.hidden = !go;
-    const cls = h.state + (late ? ' late' : '') + (live ? '' : ' over') + (said ? ' news' : '') + (said?.bad ? ' bad' : '') + (inPass ? ' pass' : '');
+    const cls = h.state + (late ? ' late' : '') + (live ? '' : ' over') + (said ? ' news' : '') + (said?.bad ? ' bad' : '') + (inPass ? ' pass' : '') + (live && (mine || aboard) ? ' mine' : '');
     if (cls !== texts.cls) {
       texts.cls = cls;
       node.classList.toggle('done', h.state === 'done');
@@ -124,7 +125,8 @@ export function createCard({ go = () => false } = {}) {
       node.classList.toggle('late', late);
       node.classList.toggle('news', Boolean(said));
       node.classList.toggle('bad', Boolean(said?.bad));
-      node.classList.toggle('pass', inPass); // (its place in loops/front.mjs)
+      node.classList.toggle('pass', inPass); // (these two: its place in loops/front.mjs)
+      node.classList.toggle('mine', live && (mine || aboard));
       node.tabIndex = live ? 0 : -1;
     }
   }

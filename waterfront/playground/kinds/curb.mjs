@@ -122,7 +122,8 @@ export function curbScore(ch, m, { wheels, touched = false, time }) {
 }
 
 /** The run's line about the hill: "31% downhill · curb on the right". */
-export const hillLine = (ch) => `${Math.abs(Math.round(ch.grade))}% ${ch.downhill ? 'downhill' : 'uphill'} · curb on the ${ch.side}`;
+const slope = (ch) => `${Math.abs(Math.round(ch.grade))}% ${ch.downhill ? 'downhill' : 'uphill'}`;
+export const hillLine = (ch) => `${slope(ch)} · curb on the ${ch.side}`;
 
 export const curb = Object.freeze({
   id: 'curb', label: 'Curb your wheels', colour: '#4fd36b', glyph: 'W',
@@ -147,7 +148,8 @@ export const curb = Object.freeze({
     const downhill = c.grade < 0;
     return { ...c, kerb, sign, toCurb, along: { x: fx, z: fz }, box, start, downhill, want: wheelsWanted(downhill, c.side) };
   },
-  goal: (c) => `${hillLine(c)} · gold ${RULES.medals[2]}`,
+  goal: (c, where) => `${where === 'card' ? slope(c) : hillLine(c)} · gold ${RULES.medals[2]}`,
+  task: () => 'Park inside the box!',
   createRun(ch) {
     const R = RULES;
     const init = { phase: 'approach', still: 0, held: 0, heldSign: 0, waited: 0, inspectT: 0, parkedAt: null, since: null, hits: null, touched: false, result: null, m: null };

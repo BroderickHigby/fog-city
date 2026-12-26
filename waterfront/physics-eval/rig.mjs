@@ -4,7 +4,7 @@ import { CAR, makeCar } from '../../src/sim/car.ts';
 import { DT } from '../../src/sim/contract.ts';
 import { buildWorld } from '../../src/sim/world.ts';
 import { carLimits, stepCarBody } from '../race/car-step.mjs';
-import { RACE_TUNES } from '../race/tune.mjs';
+import { PLAYER_TUNES } from '../race/tune.mjs';
 import { DAX_DRIVE } from '../race/rival-driver.mjs';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 import { collisionJolt } from '../contact-effects/jolt.mjs';
@@ -18,7 +18,7 @@ export const flatWorld = buildWorld([{ tileId: 'flat', buildings: [], ground: nu
 /** The cars of the game: the taxi in free driving, the player's race car, and a race rival. */
 export const SETUPS = Object.freeze({
   street: { tune: null, player: true },
-  race: { tune: RACE_TUNES.taxi, player: true },
+  race: { tune: PLAYER_TUNES.taxi, player: true },
   rival: { tune: DAX_DRIVE.tune, player: false },
 });
 
@@ -30,19 +30,22 @@ export function velocity(c) {
 export const speedOf = (c) => Math.hypot(c.speed, c.lateral);
 export const startAt = (speed, extra = {}) => ({ ...makeCar(0, 0, 0), speed, ...extra });
 
-export function createRig({ setup = 'street', world = flatWorld, tireHeight = () => 0, car = startAt(0), knocks = null, wetness = 0, tune: extra = null } = {}) {
+export function createRig({ setup = 'street', world = flatWorld, tireHeight = () => 0, car = startAt(0), knocks = null, wetness = 0, tune: extra = null, nos = 0 } = {}) {
   const { tune, player } = SETUPS[setup];
   let c = car, suspension = restingSuspension(wheelSupports(c, tireHeight));
   return {
     get car() { return c; },
     get suspension() { return suspension; },
     set suspension(s) { suspension = s; },
-    step({ throttle = 0, steer = 0, brake = 0, handbrake = false, kickdown = false } = {}, { obstacles = [], contacts = [] } = {}) {
+    /** Put on the road again (main.js recoverCab). */
+    reset(at) { c = at; suspension = restingSuspension(wheelSupports(c, tireHeight)); },
+    step({ throttle = 0, steer = 0, brake = 0, handbrake = false, kickdown = false } = {}, { obstacles = [], contacts = [], wrecked = false, after = null } = {}) {
       const before = c;
-      const limits = carLimits(c, suspension, ROAD.wheels, wetness, { manual: player, handbrake, kickdown, tune: tune && extra ? { ...tune, ...extra } : tune });
-      const next = stepCarBody({ world, car: c, input: { throttle, steer, brake, actions: 0 }, obstacles, contacts, suspension, limits, roadFeel: ROAD, tireHeight, dt: DT, player });
+      const limits = carLimits(c, suspension, ROAD.wheels, wetness, { manual: player, nos: Number(nos), handbrake, kickdown, tune: tune && extra ? { ...tune, ...extra } : tune });
+      const next = stepCarBody({ world, car: c, input: { throttle, steer, brake, actions: 0 }, obstacles, contacts, suspension, limits, roadFeel: ROAD, tireHeight, dt: DT, player, wrecked });
       suspension = next.suspension;
       c = knocks ? knocks.step(next.car, DT) : next.car;
+      after?.({ before, advanced: next.advanced, contacts, suspension }); // (main.js: wrecks.step)
       suspension = collisionJolt(suspension, before, next.advanced, contacts, DT);
       return c;
     },

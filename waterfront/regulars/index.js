@@ -21,7 +21,7 @@
 // first quiet frame after the goodbye; a reload in between pays it then, once).
 import { money } from '../loops/ui.js';
 import { CAST, RIDES, regularOf } from './cast.mjs';
-import { TUNE, chooseRegular, openCast, progressOf, createRide, boardRide, stepRide, answerRide, finishRide, cardOf, chunks, pieceTicks } from './rules.mjs';
+import { TUNE, chooseRegular, openCast, progressOf, createRide, boardRide, arriveRide, stepRide, answerRide, finishRide, cardOf, chunks, pieceTicks } from './rules.mjs';
 import { STORAGE_KEY, createRecord } from './record.mjs';
 import { createCard } from './card.js';
 import { createPage } from './page.js';
@@ -53,7 +53,7 @@ export function attachRegulars(ctx) {
     try { rides = ctx.meter?.read?.().rides ?? 1; } catch { rides = 1; }
     const driven = g.mode === 'driver' && !g.autopilot && fare.manual !== false;
     const states = record.states();
-    const pick = chooseRegular({ tripId: fare.tripId, driven, firstFare: rides === 0, gap: record.gap(), met: record.met(), last: record.last(), open: openCast(states), forced });
+    const pick = chooseRegular({ tripId: fare.tripId, driven, firstFare: rides === 0, gap: record.gap(), met: record.met(), last: record.last(), open: openCast(states), forced, metres: fare.drop && fare.pickup ? Math.abs(fare.drop.s - fare.pickup.s) : undefined });
     forced = null;
     lastDecision = { tripId: fare.tripId, id: pick.id, why: pick.why };
     if (!pick.id) return;
@@ -167,6 +167,7 @@ export function attachRegulars(ctx) {
       if (fare?.tripId === ride.tripId) {
         ride.lost = 0;
         if (fare.phase === 'drop') boardRide(ride.x);
+        else if (fare.phase === 'complete') arriveRide(ride.x);
         if (fare.phase === 'drop' || ride.x.phase !== 'wait') {
           const live = g.mode === 'driver' && !g.autopilot && !g.walking && !g.riding && !s.hold && !covered;
           stepRide(ride.x, { p: progressOf(fare, g.car), live, max: card.narrow() ? TUNE.narrow : TUNE.wide }, f.ticks);

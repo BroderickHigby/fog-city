@@ -139,7 +139,11 @@ test('a voice line on air (Bay FM, the race caption, a recorded line): a cue wai
   g.events.emit('gig', { id: 'g', title: 'g', size: 'S', cents: 300 });
   g.step(60);
   assert.equal(g.played().gig, 0);
-  g.page.els['race-caption'].hidden = true;
+  // (a line that is heard has no words on the screen, but it is on air all the same)
+  Object.assign(g.page.els['race-caption'], { hidden: true, dataset: { air: '1' } });
+  g.step(20);
+  assert.equal(g.played().gig, 0, 'heard, not shown');
+  g.page.els['race-caption'].dataset.air = '';
   g.step(12);
   assert.equal(g.played().gig, 1);
 

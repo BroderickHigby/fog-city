@@ -2,27 +2,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import * as T from 'three';
+import { streetReflection } from '../load-time/street-mirror.mjs';
 import { EVERY, createLiveReflection, sameSky, skySignature } from './live-reflection.js';
 import { createSkyUniforms } from '../art/sky.js';
 
-/** A renderer that only counts: the pictures drawn, and the target it is left with. */
-function rig() {
-  let target = 'screen', drawn = 0;
+/** Run the compressed street loader and PMREM with a renderer that records the two sky passes. */
+async function rig(t, skyMirror = true) {
+  let closed = false, released = false;
+  const samples = [];
+  t.mock.method(globalThis, 'fetch', async () => new Response('mock panorama'));
+  const bitmap = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = async () => ({ width: 512, height: 256, close() { closed = true; } });
+  t.after(() => { if (bitmap) globalThis.createImageBitmap = bitmap; else delete globalThis.createImageBitmap; });
+  let target = 'screen';
   const renderer = { xr: { enabled: false }, shadowMap: { autoUpdate: true }, autoClear: true, toneMapping: 0, capabilities: { reversedDepthBuffer: false },
-    getRenderTarget: () => target, setRenderTarget: (t) => { target = t; }, render: () => { drawn++; }, clear() {}, getClearColor: (c) => c, getClearAlpha: () => 1, setClearColor() {},
+    getRenderTarget: () => target, setRenderTarget: (t) => { target = t; }, render: (object) => {
+      if (object.material?.uniforms?.steps) target.addEventListener('dispose', () => { released = true; });
+      const source = object.children?.[0]?.material?.uniforms?.tStreet;
+      if (source) samples.push(source.value);
+    }, clear() {}, getClearColor: (c) => c, getClearAlpha: () => 1, setClearColor() {},
     getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, compile() {} };
-  const street = new T.DataTexture(new Uint16Array(512 * 256 * 4), 512, 256, T.RGBAFormat, T.HalfFloatType);
-  street.mapping = T.EquirectangularReflectionMapping;
-  const filter = new T.PMREMGenerator(renderer), env = Object.assign(filter.fromEquirectangular(street), { street, filter });
-  drawn = 0;
-  return { live: createLiveReflection(renderer, env), renderer, sky: createSkyUniforms(null), at: () => target, drawn: () => drawn, env };
+  const env = await streetReflection(renderer, 'reflection.webp', skyMirror);
+  assert.equal(closed, true);
+  assert.equal(released, !skyMirror);
+  t.after(() => env.dispose());
+  const live = skyMirror ? createLiveReflection(renderer, env) : null;
+  if (live) t.after(() => live.dispose());
+  return { live, renderer, sky: createSkyUniforms(null), at: () => target, env, samples };
 }
 
-test('the mirrored sky is drawn once, and again only when the sky changes', () => {
-  const { live, sky, at, renderer } = rig();
+test('the static mirror releases its WebP target immediately', async (t) => {
+  const { env } = await rig(t, false);
+  assert.equal(env.street, undefined);
+  assert.equal(env.filter, undefined);
+});
+
+test('the mirrored sky is drawn once, and again only when the sky changes', async (t) => {
+  const { live, sky, at, renderer, env, samples } = await rig(t);
   assert.equal(live.update(null, 0.1), false);
   assert.equal(live.update(sky, 0.1), true);
+  assert.equal(env.street.texture.isTexture, true);
+  assert.deepEqual(samples, [env.street.texture, env.street.texture]);
   assert.equal(at(), 'screen');
   assert.equal(renderer.shadowMap.autoUpdate, true);
   for (let i = 0; i < 200; i++) assert.equal(live.update(sky, 0.1), false);
@@ -31,8 +51,8 @@ test('the mirrored sky is drawn once, and again only when the sky changes', () =
   assert.equal(live.info().count, 2);
 });
 
-test('a fading weather draws a few pictures, not one a frame, and ends on the last sky', () => {
-  const { live, sky } = rig();
+test('a fading weather draws a few pictures, not one a frame, and ends on the last sky', async (t) => {
+  const { live, sky } = await rig(t);
   live.update(sky, 0.1);
   const dt = 1 / 60, frames = Math.round(4 / dt);
   for (let i = 1; i <= frames; i++) { sky.uZenith.value.setScalar(i / frames); live.update(sky, dt); }

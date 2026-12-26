@@ -1,42 +1,50 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {assetKey} from '../load-time/policy.mjs';
+import {usedAt} from '../load-time/used-at.mjs';
 
 // Shrub and planting kit: card-built shrubs that replace the icosahedron `ball()` shrubs.
 // Each kind ships three GLBs in ./shrubs/: <kind>.glb (near), <kind>_lod1.glb (mid) and
 // <kind>_lod2.glb (crossed-card impostor; a plain box for the hedge). One mesh and one
-// material per file, pivot at ground centre, real size in metres, front -Z.
+// material per file, pivot at ground centre, real size in metres, front -Z. The leaf cards of all kinds
+// wear one material, `shrub_leaf`, which stands with its two pictures in shrub-leaf.glb
+// (scripts/assets/shrub-leaf.mjs takes them out of the other files).
 // Usage: const kit=createShrubKit(); kit.add('shrub-evergreen',x,y,z,turn,scale); root.add(kit.root);
 //        call kit.update(cameraX,cameraZ) each frame (it re-sorts only after 5 m of travel).
 export const SHRUB_KINDS=['shrub-evergreen','shrub-flowering','shrub-flax','shrub-agave','hedge-boxwood-1m','groundcover-ivy'];
 const url=(name)=>new URL(`./shrubs/${name}.glb`,import.meta.url).href;
+const LODS=['','_lod1','_lod2'];
 
 export function createShrubKit({near=28,mid=90,far=260}={}) {
   const root=new T.Group(), kinds=new Map(), pose=new T.Object3D();
   root.name='shrub kit';
   for(const kind of SHRUB_KINDS)kinds.set(kind,{placements:[],lods:[null,null,null]});
-  let lastX=Infinity,lastZ=Infinity,loading=false,disposed=false,leaf=null;
+  let lastX=Infinity,lastZ=Infinity,loading=false,disposed=false;
 
   function load(){
     if(loading)return;loading=true;
-    const loader=new GLTFLoader();
-    for(const [kind,k] of kinds){
-      if(!k.placements.length)continue;
-      ['', '_lod1', '_lod2'].forEach((suffix,lod)=>loader.load(url(kind+suffix),(gltf)=>{
+    const loader=new GLTFLoader(), planted=[...kinds].filter(([,k])=>k.placements.length);
+    if(!planted.length)return;
+    // Where each file is drawn: the loading poster waits for the ones that the view needs (../load-time/used-at.mjs).
+    for(const [kind,k] of planted){
+      const at=[...new Map(k.placements.map(({x,z})=>[`${Math.round(x/4)},${Math.round(z/4)}`,[x,z]])).values()]; // (one of 4 m)
+      [near,mid,far].forEach((reach,lod)=>usedAt([assetKey(url(kind+LODS[lod]))],at,{reach}));
+      usedAt([assetKey(url('shrub-leaf'))],at,{reach:kind.startsWith('hedge')?far:mid}); // (from far the other kinds have a picture of their own)
+    }
+    const first=(gltf)=>{let mesh=null;gltf.scene.traverse((o)=>{if(o.isMesh&&!mesh)mesh=o;});return mesh;};
+    const leaf=loader.loadAsync(url('shrub-leaf')).then((gltf)=>first(gltf).material);
+    leaf.catch(()=>{}); // (each file that needs it says so below)
+    for(const [kind,k] of planted){
+      LODS.forEach((suffix,lod)=>loader.loadAsync(url(kind+suffix)).then(async(gltf)=>{
+        const src=first(gltf), m=src.material.name==='shrub_leaf'?await leaf:src.material;
         if(disposed)return;
-        let src=null;gltf.scene.traverse((o)=>{if(o.isMesh&&!src)src=o;});
-        let m=src.material;
-        // Every leaf file embeds the same 2048 atlas: keep one `shrub_leaf` material (one GPU copy) for all kinds.
-        if(m.name==='shrub_leaf'){
-          if(leaf){m.map?.dispose();m.normalMap?.dispose();m.dispose();m=leaf;}
-          else leaf=m;
-        }
         // leaf cards: alpha cut-out, both faces, coverage-friendly edges
         m.side=T.DoubleSide;m.alphaTest=Math.max(m.alphaTest||0,.45);m.forceSinglePass=true;
         const mesh=new T.InstancedMesh(src.geometry,m,k.placements.length);
         mesh.name=`${kind} lod${lod}`;mesh.count=0;mesh.castShadow=lod<2;mesh.receiveShadow=true;
         mesh.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:m.map,alphaTest:m.alphaTest});
         mesh.frustumCulled=false;k.lods[lod]=mesh;root.add(mesh);lastX=Infinity;
-      },undefined,(e)=>console.warn('[shrub-kit]',kind+suffix,e)));
+      }).catch((e)=>console.warn('[shrub-kit]',kind+suffix,e)));
     }
   }
 

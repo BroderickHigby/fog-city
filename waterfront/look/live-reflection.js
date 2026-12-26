@@ -1,7 +1,7 @@
 // What cars, glass and metal mirror (scene.environment): the street of the reflection picture under the sky that
 // is up there now.
 //
-// The picture (vehicle.js, REFLECTION_HDR_URL) is a street on a gray day, and it stood in every weather. Here its
+// The picture (vehicle.js, REFLECTION_URL) is a street on a gray day, and it stood in every weather. Here its
 // trees, houses and ground stay, and its gray sky is cut out for the live one (art/sky.js, the same values the
 // haze and the fog color come from). The new sky is brought to the mean brightness of the gray one, so the fill
 // light that was balanced against it stays as it was; only its color and its bright side change.
@@ -68,7 +68,7 @@ export function skySignature(sky) {
 export const sameSky = (a, b, by = 1e-4) => !!a && !!b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= by * Math.max(1, Math.abs(v)));
 
 /**
- * env: the render target from addReflection, with the picture it was made from (`street`) and the filter that made
+ * env: the render target from addReflection, with the decoded street render target (`street`) and the filter that made
  * it (`filter`: three fills a given target only with the filter that has made one of that size).
  */
 export function createLiveReflection(renderer, env) {
@@ -85,7 +85,7 @@ export function createLiveReflection(renderer, env) {
     const share = target(true), join = target(false);
     join.texture.mapping = T.EquirectangularReflectionMapping;
     return { share, join, mesh, scene, geometry, camera: new T.OrthographicCamera(-1, 1, 1, -1, 0, 1),
-      sky: pass(SHARE_FRAG, { ...sky, tStreet: { value: street } }), both: pass(JOIN_FRAG, { tStreet: { value: street }, tShare: { value: share.texture } }) };
+      sky: pass(SHARE_FRAG, { ...sky, tStreet: { value: street.texture } }), both: pass(JOIN_FRAG, { tStreet: { value: street.texture }, tShare: { value: share.texture } }) };
   }
   function make(sky) {
     parts ??= build(sky);

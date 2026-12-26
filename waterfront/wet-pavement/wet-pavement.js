@@ -26,11 +26,12 @@
 //    without road below the horizon fade the pass out and then skip it.
 //  - A governor watches each 2 s: the frame interval, and the pass's GPU time (when the browser has
 //    a timer) against a high ceiling. Over budget, it steps to a smaller image and a nearer cull distance (the pass is
-//    bound by geometry more than by pixels), then turns everything off: the road returns to its
-//    unpatched look. Missing capability or quality 'off' installs nothing at all.
+//    bound by geometry more than by pixels), then rests: the road returns to its unpatched look until
+//    enough smooth seconds pass (governor.mjs). The first 10 s after loading are not judged. Missing capability or quality 'off' installs nothing at all.
 import * as T from 'three';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { POOL_WETNESS, WATER_SKIP_BELOW } from '../../src/render/road-water.ts';
+import { createGovernor } from './governor.mjs';
 import { asphaltCoverage, standingWater } from './puddles.mjs';
 import { installRoadPatch } from './shader.js';
 import { aimMirror, fitGrade, gradeNormal, heightAbove, passGate, viewSeesPlane } from './mirror.js';
@@ -170,14 +171,14 @@ export function createWetPavement(options = {}) {
   const gl = renderer.getContext();
   const timer = opt.timing !== false ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
   const queries = [];
-  const gpuWindow = [], frameWindow = [];
   const steps = Array.isArray(opt.steps) && opt.steps.length ? opt.steps : DEFAULTS.steps;
+  const governor = createGovernor({ steps: steps.length, frameBudgetMs: opt.frameBudgetMs, budgetMs: opt.budgetMs, recover: opt.recover });
   const stats = {
     state: 'on', reason: null, frames: 0, passes: 0, skipped: 0, draws: 0, triangles: 0, cpuMs: 0, gpuMs: null,
     gpuP90: null, frameP75: null, step: 0, gate: 0, weight: 0, wet: 0, plane: null, offRoad: null, excluded: excluded.length,
     ribbonSamples: 0,
   };
-  let enabled = opt.enabled !== false, weight = 0, last = null, windowStart = null, disposed = false, busy = false;
+  let enabled = opt.enabled !== false, weight = 0, last = null, disposed = false, busy = false, failed = false;
   // Shadow-casting lights, refreshed now and then: a light whose shadow map the screen pass has not
   // made yet would bind three's empty shadow texture in the mirror pass (a sampler mismatch).
   let shadowLights = [], lightsAt = -Infinity;
@@ -224,27 +225,16 @@ export function createWetPavement(options = {}) {
       const disjoint = gl.getParameter(timer.GPU_DISJOINT_EXT);
       const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
       gl.deleteQuery(q); queries.shift();
-      if (!disjoint) { stats.gpuMs = ms; gpuWindow.push(ms); }
+      if (!disjoint) { stats.gpuMs = ms; governor.gpu(ms); }
     }
   }
 
-  const percentile = (list, p) => { const s = list.splice(0).sort((a, b) => a - b); return s[Math.floor(s.length * p)]; };
-  /** Every 2 s with enough passes: over the GPU or the frame budget steps down, past the last step turns off. */
+  /** The governor's verdict: a smaller or larger image, or a rest (the road takes its unpatched path). */
   function govern(now) {
-    if (windowStart === null) { windowStart = now; return; }
-    if (now - windowStart < 2000) return;
-    windowStart = now;
-    const gpu = gpuWindow.length >= 20 ? percentile(gpuWindow, 0.9) : null;
-    const interval = frameWindow.length >= 20 ? percentile(frameWindow, 0.75) : null;
-    gpuWindow.length = 0; frameWindow.length = 0;
-    if (gpu !== null) stats.gpuP90 = +gpu.toFixed(3);
-    if (interval !== null) stats.frameP75 = +interval.toFixed(2);
-    const over = (gpu !== null && gpu > opt.budgetMs) ? `${gpu.toFixed(2)} ms GPU p90`
-      : (interval !== null && interval > opt.frameBudgetMs) ? `${interval.toFixed(1)} ms frame p75` : null;
-    if (!over) return;
-    if (stats.step + 1 < steps.length) { stats.step++; return; }
-    stats.state = 'off'; stats.reason = `over budget (${over})`;
-    enabled = false;
+    governor.tick(now);
+    const { step, reason, frameP75, gpuP90 } = governor.info();
+    stats.step = step; stats.frameP75 = frameP75; stats.gpuP90 = gpuP90;
+    stats.state = governor.resting ? 'off' : 'on'; stats.reason = reason;
   }
 
   function fitPlane(view, dt) {
@@ -306,12 +296,14 @@ export function createWetPavement(options = {}) {
     return true;
   }
 
+  // (resting over a dry road says nothing about the wet one)
+  const resting = () => governor.resting && uniforms.fcWpWet.value > WATER_SKIP_BELOW;
   const state0 = () => uniforms.fcWpState.value.y > 0;
   function frame(view) {
     const now = clock();
     const dt = last === null ? 1 / 60 : Math.min(0.25, Math.max(0, (now - last) / 1000));
-    // Frame intervals while the pass runs (a pause or a hidden tab is not a slow frame).
-    if (last !== null && state0() && now - last < 250) frameWindow.push(now - last);
+    // Frame intervals while the pass runs or rests (a pause or a hidden tab is not a slow frame).
+    if (last !== null && enabled && (state0() || resting()) && now - last < 250) governor.frame(now - last);
     last = now;
     stats.frames++;
     if (timer) readTimers();
@@ -322,7 +314,7 @@ export function createWetPavement(options = {}) {
     stats.wet = +wet.toFixed(3);
     uniforms.fcWpWet.value = wet;
     const state = uniforms.fcWpState.value;
-    state.x = enabled && wet > WATER_SKIP_BELOW ? 1 : 0;
+    state.x = enabled && !governor.resting && wet > WATER_SKIP_BELOW ? 1 : 0;
     state.w = renderer.toneMappingExposure;
     let gate = 0, w = 0;
     if (mirrorOn && state.x > 0) {
@@ -353,7 +345,7 @@ export function createWetPavement(options = {}) {
     if (busy || disposed || view !== camera || renderTarget !== null) return;
     busy = true;
     try { frame(view); } catch (err) {
-      stats.state = 'off'; stats.reason = `pass failed: ${err instanceof Error ? err.message : String(err)}`;
+      failed = true; stats.state = 'off'; stats.reason = `pass failed: ${err instanceof Error ? err.message : String(err)}`;
       enabled = false; uniforms.fcWpState.value.set(0, 0, 0, 1);
       console.warn('[wet-pavement]', stats.reason);
     } finally { busy = false; }
@@ -371,14 +363,14 @@ export function createWetPavement(options = {}) {
     },
     /** Counters for overlays and tests. */
     info() {
-      const failed = patches.map((p) => p.failed()).filter(Boolean);
+      const broken = patches.map((p) => p.failed()).filter(Boolean);
       const compiled = patches.reduce((n, p) => n + p.compiled(), 0);
       const mips = 1 + Math.floor(Math.log2(Math.max(target.width, target.height)));
       return {
         ...stats,
-        state: failed.length ? 'off' : stats.state,
-        reason: failed[0] ?? stats.reason,
-        enabled, mirror: mirrorOn, compiledRoadPrograms: compiled,
+        state: broken.length ? 'off' : stats.state,
+        reason: broken[0] ?? stats.reason,
+        enabled: enabled && !governor.resting, mirror: mirrorOn, compiledRoadPrograms: compiled,
         // What the road shader reads now: water masks on, and the local image's weight.
         shading: { masks: uniforms.fcWpState.value.x, image: +uniforms.fcWpState.value.y.toFixed(3) }, materials: roadMaterials.map((m) => m.name),
         target: { width: target.width, height: target.height, samples: target.samples, mips,
@@ -389,7 +381,7 @@ export function createWetPavement(options = {}) {
     },
     /** Off: the road takes its unpatched path at once and the pass stops; on resumes it. */
     setEnabled(on) {
-      enabled = Boolean(on) && stats.state !== 'off';
+      enabled = Boolean(on) && !failed;
       if (!enabled) { weight = 0; uniforms.fcWpState.value.x = 0; uniforms.fcWpState.value.y = 0; }
     },
     /** Remove the hook, the shader patch and the target. */

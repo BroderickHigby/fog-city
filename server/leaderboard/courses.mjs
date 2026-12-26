@@ -17,6 +17,9 @@ export const COURSES = Object.freeze({
   // (2.06 km through Chinatown and uphill: 25 s is over 80 m/s, which no honest run reaches; also the daily floor's quickest race)
   coit: Object.freeze({ name: 'Chinatown to Telegraph Hill', floorMs: 25_000 }),
   lombard: Object.freeze({ name: 'Lombard Street', floorMs: 40_000 }),
+  // (2026-12-25: 3.06 km, 43.7 s at 70 m/s, and 5.95 km, 85 s)
+  california: Object.freeze({ name: 'California Street', floorMs: 40_000 }),
+  market: Object.freeze({ name: 'Market Street', floorMs: 75_000 }),
   // (2.22 km, 31.7 s at 70 m/s. The game's course of this id is not on GitHub yet: the length is the owner's figure)
   opening: Object.freeze({ name: 'Opening race', floorMs: 30_000 }),
   // The Presidio run (waterfront/sticky/presidio-run.mjs): the opening race (5.2 km) and the fare from Marina Blvd

@@ -13,7 +13,7 @@ test('a sign says what the big signs of the Embarcadero say: no "ST", and nothin
 });
 
 test('the nearest names get a place, each once, the lanes of the fort last, and one place stays free', () => {
-  assert.deepEqual(placesFor([{ name: 'BAY ST', away: 30 }, { name: 'FORT MASON 9', away: 5 }, { name: 'BEACH ST', away: 7 }, { name: 'BAY ST', away: 9 }, { name: 'FAR ST', away: 80 }, { name: null, away: 1 }]), ['BEACH', 'BAY', 'FORT MASON 9']);
+  assert.deepEqual(placesFor([{ name: 'BAY ST', away: 30 }, { name: 'FORT MASON 9', away: 5 }, { name: 'BEACH ST', away: 7 }, { name: 'BAY ST', away: 9 }, { name: 'FAR ST', away: 80 }, { name: null, away: 1 }, { name: 'UNNAMED 64', away: 2 }]), ['BEACH', 'BAY', 'FORT MASON 9']);
   assert.equal(placesFor(Array.from({ length: 90 }, (_, i) => ({ name: `S${i} ST`, away: 5 }))).length, COLUMNS * ROWS - 1);
 });
 
