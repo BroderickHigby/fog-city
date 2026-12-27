@@ -290,6 +290,7 @@ import { createCablecars, PLAYER_SPOT } from './cable-car/index.js';
 import { createCableAudio } from './cable-car/audio.js';
 import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';
 import { createStreetcarRiders, stoneTop } from './streetcar/riders/index.mjs';
+import { createFilmScenery } from './trailer/film-scenery.mjs';
 import { createTrafficView } from './traffic-view.js';
 import { carScreen } from './fleet-tiers.mjs';
 import { loadGridFleet } from './family-models.js';
@@ -3452,7 +3453,13 @@ async function start() {
     const sceneFocus = mode === 'flight' ? flight.pose : walking.player ?? car;
     const sceneryViewer = mode === 'intro' && surveyViewer ? surveyViewer : worldHold.focus(sceneFocus); // (trailer/hold-world.js)
     carScreen(camera, renderer.domElement.height);
-    trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);
+    const filmScenery = mode === 'intro' && surveyViewer && filmClock?.scenery;
+    if (filmScenery) {
+      camera.getWorldDirection(cameraDirection);
+      filmScenery.advance(dt, surveyViewer, { x: surveyViewer.x, z: surveyViewer.z, fx: cameraDirection.x, fz: cameraDirection.z });
+      guests = (crossings?.people ?? []).concat(transitPeople, trailLife.fliers);
+      trafficView.update(surveyViewer, dt);
+    } else trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);
     showParked(sceneryViewer, parkedDirty);
     parkedDirty = false;
     // The host and cab reactions fade out when the player leaves the car.
@@ -3537,7 +3544,7 @@ async function start() {
     wharfWest.update();
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
-    city.update(sceneryViewer, dt, camera, simTick, walking.player);
+    city.update(sceneryViewer, dt, camera, filmScenery ? filmScenery.tick : simTick, walking.player, filmScenery ? filmScenery.seconds : null);
     baths.update(seconds,camera);
     airTaxis(seconds,camera);
     updateBusinesses(sceneryViewer);
@@ -3875,6 +3882,9 @@ async function start() {
       // tick(seconds) hands the next frame its time; film({ side: [dx, dz], dist, y, lookY }) films the walker from there; with takeover: true it films the pulled-out driver (heights over his ground).
       film(options = null) {
         filmClock = options?.clock ? { pending: 0 } : null;
+        if (filmClock && options.scenery === true && surveyViewer && mode === 'intro') {
+          filmClock.scenery = createFilmScenery(traffic, crossings, promenade);
+        }
         filmCam = options?.side ? { dx: options.side[0], dz: options.side[1], dist: options.dist ?? 6, y: options.y ?? 1.4, lookY: options.lookY ?? 1, car: Boolean(options.car), takeover: Boolean(options.takeover), side: options.side, robot: options.robot ?? null, past: options.past ?? [0, 0] } : null;
         if (filmCam) { camera.fov = options.fov ?? 50; camera.updateProjectionMatrix(); }
         return true;
