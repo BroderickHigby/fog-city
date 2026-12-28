@@ -41,8 +41,16 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     pedalToDrive: kept.pedalToDrive !== false,
     units: kept.units === 'km' ? 'km' : 'mi',
   };
-  let lifetime = { meters: Number(kept.lifetime?.meters) || 0, seconds: Number(kept.lifetime?.seconds) || 0, kj: Number(kept.lifetime?.kj) || 0 };
-  const persist = () => save({ ...settings, lifetime });
+  const readLifetime = (k) => ({ meters: Number(k.lifetime?.meters) || 0, seconds: Number(k.lifetime?.seconds) || 0, kj: Number(k.lifetime?.kj) || 0 });
+  let lifetime = readLifetime(kept);
+  // (only this tab's riding since its last save is added to what is stored: another tab's rides are not overwritten)
+  let unsaved = { meters: 0, seconds: 0, kj: 0 };
+  const persist = () => {
+    const stored = readLifetime(load());
+    lifetime = { meters: stored.meters + unsaved.meters, seconds: stored.seconds + unsaved.seconds, kj: stored.kj + unsaved.kj };
+    unsaved = { meters: 0, seconds: 0, kj: 0 };
+    save({ ...settings, lifetime });
+  };
 
   // ------------------------------------------------------------ the readings
   const reading = { power: 0, cadence: 0, heartRate: 0, powerAt: -Infinity, cadenceAt: -Infinity, hrAt: -Infinity };
@@ -68,7 +76,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   const powerSource = () => { const src = source(); return src === 'trainer' && !link.info().features.power ? null : src; };
 
   // ------------------------------------------------------------ the ride
-  let bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, grade = 0, watts = 0, cadence = 0;
+  let street = 0, bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, grade = 0, watts = 0, cadence = 0;
   let view = null, viewLoading = null, crank = 0, roll = 0, lean = 0, steerShown = 0;
   const rider = () => ({ ...RIDER, massKg: settings.massKg });
 
@@ -114,7 +122,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     watts = w ?? 0;
     cadence = sensor && now() - reading.cadenceAt < STALE_MS ? reading.cadence : !src && bike && watts > 0 ? 88 : 0;
     // the grade under the wheels, as much of it as the hills setting lets the legs feel
-    const street = Math.tan(car.pitch ?? 0);
+    street = Math.tan(car.pitch ?? 0);
     grade = Math.max(GRADE.min, Math.min(GRADE.max, street * settings.hills));
     if (w === null || (!bike && (!settings.pedalToDrive || !src))) return manual;
     const gear = bike ? 1 : CAR_GEARS[settings.gear];
@@ -126,7 +134,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     else if (carSpeed < bikeSpeed * gear - 4) bikeSpeed += (carSpeed / gear - bikeSpeed) * Math.min(1, dt * 0.8);
     if (allowed) {
       log = logRide(log, { watts: w, speed: bikeSpeed, grade, dt });
-      lifetime = { meters: lifetime.meters + bikeSpeed * dt, seconds: lifetime.seconds + dt, kj: lifetime.kj + (w * dt) / 1000 };
+      const add = { meters: bikeSpeed * dt, seconds: dt, kj: (w * dt) / 1000 };
+      lifetime = { meters: lifetime.meters + add.meters, seconds: lifetime.seconds + add.seconds, kj: lifetime.kj + add.kj };
+      unsaved = { meters: unsaved.meters + add.meters, seconds: unsaved.seconds + add.seconds, kj: unsaved.kj + add.kj };
       if ((sinceSave += dt) > 10) { sinceSave = 0; persist(); }
     }
     if (sensor === 'trainer') link.setGrade(grade);
@@ -183,7 +193,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         change: (key, value) => {
           settings[key] = value;
           if (key === 'paint') view?.setPaint(value);
-          if (key === 'hills') link.setGrade(grade, { force: true });
+          // (the new share of the hills goes to the trainer at once, e.g. Off sends flat now)
+          if (key === 'hills') { grade = Math.max(GRADE.min, Math.min(GRADE.max, street * value)); if (source() === 'trainer') link.setGrade(grade, { force: true }); }
           if (key === 'massKg') link.setWeight(value + RIDER.bikeKg);
           persist();
           menuView?.refresh();

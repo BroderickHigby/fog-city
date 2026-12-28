@@ -130,8 +130,10 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
     setState('connected');
   }
 
+  let asks = 0;
   async function connect() {
     if (!bluetooth) { setState('error', bluetoothMissing()); return info(); }
+    const ask = ++asks;
     let next;
     try {
       next = await bluetooth.requestDevice({
@@ -143,6 +145,8 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
       setState(state === 'connected' ? 'connected' : 'idle', e?.name === 'NotFoundError' ? '' : String(e?.message ?? e));
       return info();
     }
+    // (Disconnect pressed while the chooser was open: the choice is dropped)
+    if (ask !== asks) { try { next.gatt?.disconnect?.(); } catch {} return info(); }
     // (another trainer chosen: let the old one go first, so its readings and its reconnects stop)
     const old = device;
     device = next;
@@ -188,6 +192,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
   }
   function disconnect() {
     wantsReconnect = false;
+    asks++;
     session++; hrSession++;
     try { device?.gatt?.disconnect(); } catch {}
     try { hrDevice?.gatt?.disconnect(); } catch {}
