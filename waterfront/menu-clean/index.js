@@ -79,7 +79,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 // (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
 const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
 const STATIC = new Set(['load-status', 'load-bar']);
-const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry'];
+const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry', 'trainer-start']; // (trainer-start: the smart trainer's connect row, trainer/index.js)
 
 /** The items now in the start menu, keyed as model.mjs names them. */
 function collect(panel) {
