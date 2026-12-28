@@ -2867,7 +2867,6 @@ async function start() {
     const pad = currentPad();
     if (inHands !== (inHands = holding())) nameDoor(); // (the controller, or the keys again: key-names.mjs)
     padInMenu = menuPad(pad); // (first: the press that closes a card drives nothing)
-    trainer.padButtons(pad, !padInMenu && canBike());
     const manual = scripted?.input ?? afterFinish(manualInput(pad));
     // Y (pad-buttons.mjs): out of the car, at a stop and while it moves, and in again. In a race it is the rocket.
     const doorPad = Boolean(pad?.buttons[PAD.y]?.pressed), jumpPad = Boolean(pad?.buttons[PAD.a]?.pressed);

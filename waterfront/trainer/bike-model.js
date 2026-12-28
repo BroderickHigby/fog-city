@@ -132,7 +132,7 @@ function materials(paintHex) {
 function profile(kind, n) {
   const pts = [];
   if (kind === 'round' || kind === 'oval') {
-    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; pts.push([Math.cos(a), Math.sin(a)]); }
+    for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; pts.push([Math.cos(a), -Math.sin(a)]); } // (clockwise, as the airfoil runs: faces outward)
     return pts;
   }
   const cut = kind === 'teardrop' ? 1 : 0.82;
@@ -587,9 +587,11 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
     mat.screen.map = screenTex;
   }
   let lastScreen = '';
-  function setScreen({ watts = 0, speedMph = 0, cadence = 0, miles = 0, color = '#36b37e' }) {
+  /** speed m/s, meters ridden; units 'mi' or 'km' as the ride card shows them. */
+  function setScreen({ watts = 0, speed = 0, meters = 0, units = 'mi', cadence = 0, color = '#36b37e' }) {
     if (!screenCanvas) return;
-    const key = [Math.round(watts), Math.round(speedMph * 10), Math.round(cadence), Math.round(miles * 100), color].join();
+    const km = units === 'km', shown = speed * (km ? 3.6 : 2.23694), far = meters / (km ? 1000 : 1609.344);
+    const key = [Math.round(watts), Math.round(shown * 10), Math.round(cadence), Math.round(far * 100), color, units].join();
     if (key === lastScreen) return;
     lastScreen = key;
     const g = screenCanvas.getContext('2d');
@@ -598,10 +600,10 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
     g.fillStyle = '#e9eef2'; g.textAlign = 'center';
     g.font = '700 54px Arial'; g.fillText(String(Math.round(watts)), 64, 70);
     g.font = '600 15px Arial'; g.fillStyle = '#8fa1ad'; g.fillText('WATTS', 64, 90);
-    g.font = '700 30px Arial'; g.fillStyle = '#e9eef2'; g.fillText(speedMph.toFixed(1), 64, 128);
-    g.font = '600 13px Arial'; g.fillStyle = '#8fa1ad'; g.fillText('MPH', 64, 144);
+    g.font = '700 30px Arial'; g.fillStyle = '#e9eef2'; g.fillText(shown.toFixed(1), 64, 128);
+    g.font = '600 13px Arial'; g.fillStyle = '#8fa1ad'; g.fillText(km ? 'KM/H' : 'MPH', 64, 144);
     g.font = '700 22px Arial'; g.fillStyle = '#e9eef2'; g.fillText(Math.round(cadence) + ' rpm', 64, 172);
-    g.font = '600 15px Arial'; g.fillText(miles.toFixed(2) + ' mi', 64, 194);
+    g.font = '600 15px Arial'; g.fillText(far.toFixed(2) + (km ? ' km' : ' mi'), 64, 194);
     screenTex.needsUpdate = true;
   }
 

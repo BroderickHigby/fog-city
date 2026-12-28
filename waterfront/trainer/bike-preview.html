@@ -28,7 +28,7 @@ floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 const bike = createBikeModel({ paint: q.get('paint') ?? undefined });
 scene.add(bike.group);
 bike.pose({ roll: 0.3, crank: Number(q.get('crank') ?? 0.6), steer: Number(q.get('steer') ?? 0) });
-bike.setScreen({ watts: 286, speedMph: 24.6, cadence: 92, miles: 3.41 });
+bike.setScreen({ watts: 286, speed: 11, cadence: 92, meters: 5488 });
 const camera = new T.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 50);
 const views = { side: [[3.4, 0.75, -0.05], [0, 0.6, -0.08]], left: [[-3.4, 0.75, -0.05], [0, 0.6, -0.08]], three: [[2.2, 1.25, -2.2], [0, 0.6, -0.1]], rear: [[1.2, 1.0, 2.8], [0, 0.6, 0]], front: [[0.6, 1.0, -3.2], [0, 0.6, 0]],
   top: [[0.01, 3.6, -0.05], [0, 0, -0.05]], close: [[0.9, 0.9, -0.55], [0, 0.8, -0.45]], crank: [[0.8, 0.45, 0.25], [0.05, 0.3, 0.15]], chase: [[0, 2.0, 4.2], [0, 0.9, -1]] };

@@ -66,9 +66,14 @@ export const miles = (m) => m / MI;
 /** Adds one second-or-less of riding to the log. */
 export function logRide(log, { watts = 0, speed = 0, grade = 0, dt }) {
   const meters = speed * dt;
-  const window = log.window.concat([{ dt, watts }]);
+  // (frames are pooled into steps of up to a second, so five minutes is about 300 entries, not 18,000)
+  const window = log.window.slice();
+  const last = window.at(-1);
+  if (last && last.dt + dt <= 1 + 1e-9) window[window.length - 1] = { dt: last.dt + dt, watts: (last.watts * last.dt + watts * dt) / (last.dt + dt) };
+  else window.push({ dt, watts });
   let span = window.reduce((s, w) => s + w.dt, 0);
-  while (span > 300 && window.length > 1) span -= window.shift().dt; // (five minutes is the longest best kept)
+  // (five minutes is the longest best kept: drop the oldest step only while the rest still covers it)
+  while (window.length > 1 && span - window[0].dt >= 300 - 1e-6) span -= window.shift().dt;
   const best = { ...log.best };
   for (const [key, seconds] of [['s5', 5], ['s60', 60], ['s300', 300]]) {
     if (span + 1e-6 < seconds) continue;

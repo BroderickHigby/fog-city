@@ -13,15 +13,14 @@ export function createTrainerMenu(options, api) {
     <button id="trainer-connect" type="button">Connect trainer (Bluetooth)</button>
     <button id="trainer-hr" type="button">Add heart rate strap</button>
     <button id="trainer-sim" type="button">Try without a trainer</button>
-    <label class="opt-field" id="trainer-sim-row" hidden><span>Simulated watts <output id="trainer-sim-out">220</output></span>
-      <input id="trainer-sim-watts" type="range" min="0" max="900" step="10" value="220" aria-label="Simulated watts"></label>
+    <label class="opt-field" id="trainer-sim-row" hidden><span>Simulated watts</span><select id="trainer-sim-watts" aria-label="Simulated watts"></select></label>
     <button id="trainer-bike" type="button" aria-pressed="false" aria-keyshortcuts="K">Ride the bike<span class="key-name">&nbsp;· K</span></button>
     <button id="trainer-pedal" type="button" aria-pressed="true">Pedal to drive the car: on</button>
     <label class="opt-field"><span>Car speed for the bike</span><select id="trainer-gear" aria-label="Car speed for the bike"></select></label>
     <label class="opt-field"><span>Hills on the trainer</span><select id="trainer-hills" aria-label="Hills on the trainer">
       <option value="0">Off (flat)</option><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 % (real grade)</option></select></label>
-    <label class="opt-field"><span>Rider weight (kg)</span><input id="trainer-mass" type="number" min="35" max="160" step="1" inputmode="numeric"></label>
-    <label class="opt-field"><span>FTP (watts)</span><input id="trainer-ftp" type="number" min="80" max="600" step="5" inputmode="numeric"></label>
+    <label class="opt-field"><span>Rider weight (kg)</span><select id="trainer-mass" aria-label="Rider weight (kg)"></select></label>
+    <label class="opt-field"><span>FTP (watts)</span><select id="trainer-ftp" aria-label="FTP (watts)"></select></label>
     <label class="opt-field"><span>Bike paint</span><select id="trainer-paint" aria-label="Bike paint"></select></label>
     <label class="opt-field"><span>Units</span><select id="trainer-units" aria-label="Units"><option value="mi">Miles</option><option value="km">Kilometres</option></select></label>
     <p class="opt-note" id="trainer-totals"></p>
@@ -32,6 +31,12 @@ export function createTrainerMenu(options, api) {
   const $ = (id) => section.querySelector('#' + id);
   const gear = $('trainer-gear');
   for (const [key, x] of Object.entries(api.gears)) gear.add(new Option(`${key[0].toUpperCase() + key.slice(1)} (${x}× the bike)`, key));
+  // (lists, not typed fields: the controller's d-pad reaches them and left and right change them, menu-nav.mjs)
+  const range = (el, from, to, step, label) => { for (let v = from; v <= to; v += step) el.add(new Option(label(v), String(v))); };
+  range($('trainer-sim-watts'), 0, 900, 10, (v) => v + ' W');
+  range($('trainer-mass'), 35, 160, 1, (v) => v + ' kg');
+  range($('trainer-ftp'), 80, 600, 5, (v) => v + ' W');
+  const pick = (el, v) => { el.value = String(v); if (el.value !== String(v)) { el.add(new Option(String(v), String(v))); el.value = String(v); } };
   const paint = $('trainer-paint');
   for (const [key, p] of Object.entries(api.paints)) paint.add(new Option(p.name, key));
 
@@ -42,15 +47,13 @@ export function createTrainerMenu(options, api) {
   $('trainer-bike').addEventListener('click', () => api.toggleBike());
   $('trainer-pedal').addEventListener('click', () => api.change('pedalToDrive', !api.settings.pedalToDrive));
   $('trainer-reset').addEventListener('click', () => { api.resetRide(); refresh(); });
-  $('trainer-sim-watts').addEventListener('input', (e) => { api.setSimWatts(Number(e.target.value)); $('trainer-sim-out').textContent = e.target.value; });
+  $('trainer-sim-watts').addEventListener('change', (e) => api.setSimWatts(Number(e.target.value)));
   gear.addEventListener('change', () => api.change('gear', gear.value));
   $('trainer-hills').addEventListener('change', (e) => api.change('hills', Number(e.target.value)));
   $('trainer-mass').addEventListener('change', (e) => { const v = Number(e.target.value); if (v >= 35 && v <= 160) api.change('massKg', v); });
   $('trainer-ftp').addEventListener('change', (e) => { const v = Number(e.target.value); if (v >= 80 && v <= 600) api.change('ftp', v); });
   paint.addEventListener('change', () => api.change('paint', paint.value));
   $('trainer-units').addEventListener('change', (e) => api.change('units', e.target.value));
-  // (the keys typed into a number field are not the car's)
-  for (const input of section.querySelectorAll('input')) input.addEventListener('keydown', (e) => e.stopPropagation());
 
   function refresh() {
     const s = api.settings, connected = api.connected(), simulated = api.simulated();
@@ -65,8 +68,9 @@ export function createTrainerMenu(options, api) {
     $('trainer-pedal').textContent = 'Pedal to drive the car: ' + (s.pedalToDrive ? 'on' : 'off');
     gear.value = s.gear;
     $('trainer-hills').value = String(s.hills);
-    $('trainer-mass').value = String(s.massKg);
-    $('trainer-ftp').value = String(s.ftp);
+    pick($('trainer-mass'), Math.round(s.massKg));
+    pick($('trainer-ftp'), Math.round(s.ftp));
+    if (simulated) pick($('trainer-sim-watts'), Math.round(api.simWatts() / 10) * 10);
     paint.value = s.paint;
     $('trainer-units').value = s.units;
     const { ride, lifetime } = api.totals(), km = s.units === 'km';

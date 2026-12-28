@@ -19,24 +19,41 @@ export function bluetoothMissing(nav = globalThis.navigator, secure = globalThis
 const POWER_FRESH_MS = 2500;
 const GRADE_EVERY_MS = 1200;
 
-export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample = () => {}, onStatus = () => {}, log = () => {} }) {
+export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample = () => {}, onStatus = () => {}, log = () => {}, replyMs = 1500, wait = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   let device = null, server = null, control = null, controlled = false, hrDevice = null, wahoo = false, riderKg = 83;
   let state = 'idle', name = '', error = '', features = { power: false, cadence: false, resistance: false, heartRate: false };
   let crankCp = null, crankCsc = null, ftmsPowerAt = -Infinity, lastGradeAt = -Infinity, lastGrade = null, wantsReconnect = false;
-  let commands = Promise.resolve();
+  // Each connection gets a number: readings, replies and queued writes from an older connection are dropped.
+  let session = 0, hrSession = 0, pendingReply = null, trainerCadence = false;
+  let commands = Promise.resolve(true);
   const setState = (next, why = '') => { state = next; error = why; onStatus(info()); };
   const info = () => ({ state, name, error, features: { ...features }, control: wahoo ? 'wahoo' : control ? 'ftms' : null, heartRateName: hrDevice?.name ?? '' });
 
-  function send(bytes) {
-    if (!control) return Promise.resolve(false);
-    // (one write at a time: a trainer refuses a write while the last one is in flight)
-    commands = commands.then(() => (control.writeValueWithResponse ?? control.writeValue).call(control, bytes).then(() => true, (e) => { log('trainer write failed', e); return false; }));
+  /** Write one command, after the last one is done. Resolves true when written (and, with `reply`, when the trainer
+   *  answered yes or not at all), false when the write failed, the trainer said no, or the connection changed. */
+  function send(bytes, { reply = null } = {}) {
+    const ch = control, mine = session;
+    if (!ch) return Promise.resolve(false);
+    const run = async () => {
+      if (mine !== session || control !== ch) return false;
+      let answered = null;
+      const answer = reply === null ? null : new Promise((resolve) => { pendingReply = { op: reply, resolve }; });
+      try { await (ch.writeValueWithResponse ?? ch.writeValue).call(ch, bytes); }
+      catch (e) { log('trainer write failed', e); pendingReply = null; return false; }
+      // (FTMS: the procedure is open until the control point answers; another command before then is refused)
+      if (answer) answered = await Promise.race([answer, wait(replyMs).then(() => null)]);
+      pendingReply = null;
+      if (answered === false) { log('trainer refused command', bytes[0]); return false; }
+      return true;
+    };
+    // (one at a time, and a failure never jams the queue)
+    commands = commands.then(run, run).catch((e) => { log('trainer command', e); return false; });
     return commands;
   }
-  async function listen(service, uuid, handle) {
+  async function listen(service, uuid, handle, mine = () => true) {
     let ch;
     try { ch = await service.getCharacteristic(uuid); } catch { return null; }
-    ch.addEventListener('characteristicvaluechanged', (e) => handle(e.target.value));
+    ch.addEventListener('characteristicvaluechanged', (e) => { if (mine()) handle(e.target.value); });
     await ch.startNotifications();
     return ch;
   }
@@ -44,6 +61,9 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
 
   async function attach() {
     setState('connecting');
+    const mine = ++session, current = () => mine === session;
+    control = null; controlled = false; wahoo = false; crankCp = crankCsc = null; ftmsPowerAt = -Infinity; trainerCadence = false;
+    features = { power: false, cadence: false, resistance: false, heartRate: !!hrDevice };
     server = await device.gatt.connect();
     const ftms = await tryService(SERVICES.fitnessMachine);
     const cp = await tryService(SERVICES.cyclingPower);
@@ -52,23 +72,27 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
       await listen(ftms, CHARACTERISTICS.indoorBikeData, (value) => {
         const s = parseIndoorBikeData(value);
         if (s.power !== undefined) { ftmsPowerAt = now(); features.power = true; }
-        if (s.cadence !== undefined) features.cadence = true;
+        if (s.cadence !== undefined) features.cadence = trainerCadence = true;
         if (s.heartRate !== undefined) features.heartRate = true;
         onSample({ ...s, source: 'ftms', at: now() });
-      });
+      }, current);
+      let ch = null;
       try {
-        control = await ftms.getCharacteristic(CHARACTERISTICS.controlPoint);
-        control.addEventListener('characteristicvaluechanged', (e) => {
+        ch = await ftms.getCharacteristic(CHARACTERISTICS.controlPoint);
+        ch.addEventListener('characteristicvaluechanged', (e) => {
+          if (!current()) return;
           const r = parseControlResponse(e.target.value);
-          if (r && r.op === 0x00) controlled = r.ok;
-          if (r && !r.ok) log('trainer refused command', r);
+          if (r && pendingReply && r.op === pendingReply.op) pendingReply.resolve(r.ok);
         });
-        await control.startNotifications();
-        await send(requestControl());
-        await send(startOrResume());
-        controlled = true; // (some trainers never answer; a refused grade write is harmless)
-        features.resistance = true;
-      } catch (e) { control = null; log('no trainer control', e); }
+        await ch.startNotifications();
+      } catch (e) { ch = null; log('no trainer control', e); }
+      if (ch) {
+        control = ch;
+        // (a trainer that never answers is taken at its word; one that says no gets no hills)
+        const asked = await send(requestControl(), { reply: 0x00 }) || await send(requestControl(), { reply: 0x00 });
+        if (asked && await send(startOrResume(), { reply: 0x07 })) { controlled = true; features.resistance = true; }
+        else { control = null; log('the trainer would not hand over control'); }
+      }
     }
     if (cp) {
       await listen(cp, CHARACTERISTICS.powerMeasurement, (value) => {
@@ -76,29 +100,30 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
         if (s.crank) crankCp = s.crank;
         const fresh = now() - ftmsPowerAt < POWER_FRESH_MS;
         features.power = true;
-        if (s.cadence !== undefined) features.cadence = true;
+        if (s.cadence !== undefined) features.cadence = trainerCadence = true;
         // (FTMS power wins when both come: the same watts, twice)
         onSample({ ...(fresh ? {} : { power: s.power }), ...(s.cadence !== undefined ? { cadence: s.cadence } : {}), source: 'power', at: now() });
-      });
+      }, current);
     }
     // a Wahoo trainer without the FTMS control point: Wahoo's own control on the Cycling Power service
     if (!control && cp) {
-      try {
-        control = await cp.getCharacteristic(WAHOO_CONTROL);
-        try { await control.startNotifications(); } catch {}
-        wahoo = true;
-        await send(wahooUnlock());
-        await send(wahooSimMode({ weightKg: riderKg }));
-        controlled = true;
-        features.resistance = true;
-      } catch (e) { control = null; wahoo = false; log('no Wahoo control', e); }
+      let ch = null;
+      try { ch = await cp.getCharacteristic(WAHOO_CONTROL); } catch (e) { log('no Wahoo control', e); }
+      if (ch) {
+        try { await ch.startNotifications(); } catch {}
+        control = ch; wahoo = true;
+        const unlocked = await send(wahooUnlock()) || await send(wahooUnlock());
+        if (unlocked && await send(wahooSimMode({ weightKg: riderKg }))) { controlled = true; features.resistance = true; }
+        else { control = null; wahoo = false; log('the Wahoo trainer would not unlock'); }
+      }
     }
-    if (csc && !features.cadence) {
+    if (csc) {
       await listen(csc, CHARACTERISTICS.cscMeasurement, (value) => {
         const s = parseCscMeasurement(value, crankCsc);
         if (s.crank) crankCsc = s.crank;
-        if (s.cadence !== undefined) { features.cadence = true; onSample({ cadence: s.cadence, source: 'csc', at: now() }); }
-      });
+        // (a trainer's own cadence wins; the pod fills in when the trainer has none)
+        if (s.cadence !== undefined && !trainerCadence) { features.cadence = true; onSample({ cadence: s.cadence, source: 'csc', at: now() }); }
+      }, current);
     }
     if (!ftms && !cp && !csc) throw new Error('That device sends no power or cadence.');
     lastGrade = null;
@@ -107,8 +132,9 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
 
   async function connect() {
     if (!bluetooth) { setState('error', bluetoothMissing()); return info(); }
+    let next;
     try {
-      device = await bluetooth.requestDevice({
+      next = await bluetooth.requestDevice({
         filters: [{ services: [SERVICES.fitnessMachine] }, { services: [SERVICES.cyclingPower] }, { services: [SERVICES.speedCadence] }],
         optionalServices: [SERVICES.fitnessMachine, SERVICES.cyclingPower, SERVICES.speedCadence, SERVICES.heartRate],
       });
@@ -117,10 +143,16 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
       setState(state === 'connected' ? 'connected' : 'idle', e?.name === 'NotFoundError' ? '' : String(e?.message ?? e));
       return info();
     }
-    name = device.name || 'Trainer';
+    // (another trainer chosen: let the old one go first, so its readings and its reconnects stop)
+    const old = device;
+    device = next;
+    session++;
+    if (old && old !== next) { try { old.gatt?.disconnect(); } catch {} }
+    name = next.name || 'Trainer';
     wantsReconnect = true;
-    device.addEventListener('gattserverdisconnected', () => {
-      control = null; controlled = false; wahoo = false;
+    next.addEventListener('gattserverdisconnected', () => {
+      if (next !== device) return;
+      session++; control = null; controlled = false; wahoo = false;
       if (!wantsReconnect) return;
       setState('reconnecting');
       reconnect(1);
@@ -130,25 +162,33 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
   }
   async function reconnect(attempt) {
     if (!wantsReconnect || !device) return;
+    const which = device;
     try { await attach(); } catch {
+      if (which !== device) return;
       if (attempt >= 6) { setState('error', 'Lost the trainer. Wake it with a pedal stroke and connect again.'); return; }
       setTimeout(() => reconnect(attempt + 1), 1000 * attempt);
     }
   }
   async function connectHeartRate() {
     if (!bluetooth) return info();
+    let next;
+    try { next = await bluetooth.requestDevice({ filters: [{ services: [SERVICES.heartRate] }] }); }
+    catch (e) { log('heart rate', e); return info(); }
+    const old = hrDevice, mine = ++hrSession;
+    if (old && old !== next) { try { old.gatt?.disconnect(); } catch {} }
+    hrDevice = next;
     try {
-      hrDevice = await bluetooth.requestDevice({ filters: [{ services: [SERVICES.heartRate] }] });
-      const hrServer = await hrDevice.gatt.connect();
+      const hrServer = await next.gatt.connect();
       const svc = await hrServer.getPrimaryService(SERVICES.heartRate);
-      await listen(svc, CHARACTERISTICS.heartRate, (value) => onSample({ ...parseHeartRate(value), source: 'hr', at: now() }));
+      await listen(svc, CHARACTERISTICS.heartRate, (value) => onSample({ ...parseHeartRate(value), source: 'hr', at: now() }), () => mine === hrSession);
       features.heartRate = true;
       onStatus(info());
-    } catch (e) { log('heart rate', e); hrDevice = null; }
+    } catch (e) { log('heart rate', e); if (mine === hrSession) { hrDevice = null; onStatus(info()); } }
     return info();
   }
   function disconnect() {
     wantsReconnect = false;
+    session++; hrSession++;
     try { device?.gatt?.disconnect(); } catch {}
     try { hrDevice?.gatt?.disconnect(); } catch {}
     device = server = control = hrDevice = null;
@@ -162,12 +202,13 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
     const t = now(), g = Math.round(grade * 200) / 200; // (half a percent steps)
     if (!force && (t - lastGradeAt < GRADE_EVERY_MS || g === lastGrade)) return false;
     lastGradeAt = t; lastGrade = g;
-    send(wahoo ? wahooGrade(g) : simulation({ grade: g }));
+    // (a grade that did not arrive is forgotten, so the next frame sends it again)
+    send(wahoo ? wahooGrade(g) : simulation({ grade: g }), wahoo ? {} : { reply: 0x11 }).then((ok) => { if (!ok && lastGrade === g) lastGrade = null; });
     return true;
   }
   /** Rider and bike weight (kg) for a Wahoo trainer's simulation (FTMS trainers take only the grade). */
   function setWeight(kg) { riderKg = kg; if (wahoo && control) send(wahooSimMode({ weightKg: kg })); }
   /** ERG: the trainer holds this power whatever the cadence. */
-  function setTargetPower(watts) { if (control) send(wahoo ? wahooErg(watts) : targetPower(watts)); lastGrade = null; }
+  function setTargetPower(watts) { if (control) send(wahoo ? wahooErg(watts) : targetPower(watts), wahoo ? {} : { reply: 0x05 }); lastGrade = null; }
   return { connect, connectHeartRate, disconnect, setGrade, setTargetPower, setWeight, info };
 }

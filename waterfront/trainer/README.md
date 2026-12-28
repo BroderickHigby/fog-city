@@ -8,8 +8,8 @@ Web pages can only use Bluetooth in **Chrome or Edge** (Mac, Windows, ChromeOS, 
 
 1. Wake the trainer with a pedal stroke. **Close Zwift, the Wahoo app and any other app that may be connected to it.** Most trainers take only one controlling connection.
 2. On a Mac, the first time only: System Settings → Privacy & Security → Bluetooth → turn on **Google Chrome**.
-3. Open the game in Chrome, press **Esc** (or Menu) → **Trainer** → **Connect trainer (Bluetooth)**, pick your trainer in Chrome's list and click **Pair**.
-4. Heart rate: **Add heart rate strap** pairs any standard Bluetooth strap (Wahoo TICKR, Garmin HRM-Pro in Bluetooth mode, Polar H10). A watch only shows up if it broadcasts heart rate.
+3. Open the game in Chrome. On the start screen click **Connect smart trainer** (while driving: **Menu** → **Trainer** → **Connect trainer (Bluetooth)**), pick your trainer in Chrome's list and click **Pair**.
+4. Heart rate, once driving: **Menu** → **Trainer** → **Add heart rate strap** pairs any standard Bluetooth strap (Wahoo TICKR, Garmin HRM-Pro in Bluetooth mode, Polar H10). A watch only shows up if it broadcasts heart rate.
 5. Start pedalling. On the start screen, pedalling for a second and a half starts the free drive.
 
 Works with trainers that offer the Bluetooth **Fitness Machine** service (FTMS: Wahoo KICKR, KICKR CORE and KICKR SNAP on current firmware, Zwift Hub, Tacx Neo and Flux, Elite, Saris), or **Cycling Power** (older Wahoo firmware, power meters). Older Wahoo firmware has no FTMS control, so the game uses Wahoo's own control (on the Cycling Power service) for the hills. A plain cadence sensor (Cycling Speed and Cadence) adds cadence.
@@ -19,7 +19,7 @@ Works with trainers that offer the Bluetooth **Fitness Machine** service (FTMS: 
 | | |
 | --- | --- |
 | **Pedal to drive** | Your watts become a road bike's speed on the street's real grade (75 kg rider, 7.6 kg bike, CdA 0.30, Crr 0.004), and the car drives at that speed × the gear: **Real** 1×, **Quick** 2× (the default: 250 W on the flat is about 47 mph), **Rocket** 3×. Stop pedalling and the car coasts down with the bike. The controller's brake (left trigger, S, ↓) always wins; its right trigger still adds gas. |
-| **Ride the bike** | **K**, the controller's **View** button, or Menu → Trainer → Ride the bike. The cab is put away and you ride an aero road bike at the bike's own speed. With no trainer, the gas is 300 W and boost (Shift / A) is 700 W. Getting out, or taking another car, puts the bike away. |
+| **Ride the bike** | **K**, or Menu → Trainer → Ride the bike (on the controller: Start, then the d-pad and A; View stays the race button). The cab is put away and you ride an aero road bike at the bike's own speed. With no trainer, the gas is 300 W and boost (Shift / A) is 700 W. Getting out, or taking another car, puts the bike away. |
 | **Hills** | The grade under the wheels goes to the trainer as resistance (FTMS indoor bike simulation, or Wahoo's sim grade), at most every 1.2 s. **Hills on the trainer** sets how much of it you feel: off, 25, 50 (default), 75 or 100 %. San Francisco has 30 % blocks; the trainer is asked for at most 20 %. |
 | **Ride card** | Watts in your power zone's colour (set your **FTP**), cadence, heart rate, bike speed, miles, time, calories, average watts, grade, and the car's speed. **Units** switches to kilometres. The bike's computer on the bars shows the same numbers. |
 | **Totals** | This ride's and every ride's distance and time are kept in this browser (Menu → Trainer). **New ride** zeroes the ride counters. |

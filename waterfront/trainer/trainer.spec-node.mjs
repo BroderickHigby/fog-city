@@ -89,6 +89,11 @@ test('the ride log counts miles, food energy and best powers', () => {
   assert.equal(log.best.s60, 300);  // the first 30 s at 400 and the next at 200
   assert.equal(log.best.s5, 400);
   assert.ok(log.best.s300 > 219 && log.best.s300 < 221);
+  // at the game's 60 steps a second the five-minute best still lands, and the window stays small
+  let frames = emptyLog();
+  for (let i = 0; i < 310 * 60; i++) frames = logRide(frames, { watts: 200, speed: 10, grade: 0, dt: 1 / 60 });
+  assert.ok(Math.abs(frames.best.s300 - 200) < 0.01);
+  assert.ok(frames.window.length < 310);
   assert.ok(Math.abs(averageWatts(log) - 220) < 1e-6);
   assert.ok(kcal(log) > 60 && kcal(log) < 70);
   assert.ok(log.window.length <= 601);
@@ -104,24 +109,39 @@ test('a browser without Bluetooth is told to use Chrome', () => {
   assert.match(bluetoothMissing({ bluetooth: {} }, false), /secure/);
 });
 
-/** A fake trainer: FTMS + Cycling Power, as a Zwift Hub offers them. */
-function fakeBluetooth(layout = { 0x1826: [0x2ad2, 0x2ad9], 0x1818: [0x2a63] }, name = 'Zwift Hub') {
-  const handlers = new Map(), written = [];
+/** A fake trainer: FTMS + Cycling Power, as a Zwift Hub offers them. Its control point answers each command
+ *  (`answer(op)` gives the result code: 1 yes, 5 refused); `fail(bytes)` makes a write itself fail. */
+function fakeBluetooth(layout = { 0x1826: [0x2ad2, 0x2ad9], 0x1818: [0x2a63] }, name = 'Zwift Hub', { answer = () => 1, fail = () => false } = {}) {
+  const handlers = new Map(), written = [], devices = [];
+  const emit = (uuid, data) => handlers.get(uuid)?.({ target: { value: data } });
   const characteristic = (uuid) => ({
     uuid,
     addEventListener: (_, fn) => handlers.set(uuid, fn),
     startNotifications: async () => {},
-    writeValueWithResponse: async (b) => { written.push([...b]); },
+    writeValueWithResponse: async (b) => {
+      if (fail([...b])) throw new Error('write failed');
+      written.push([...b]);
+      if (uuid === 0x2ad9) setTimeout(() => emit(0x2ad9, bytes(0x80, b[0], answer(b[0]))), 0);
+    },
   });
   const service = (uuids) => ({ getCharacteristic: async (u) => { if (!uuids.includes(u)) throw new Error('none'); return characteristic(u); } });
   const services = Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, service(v)]));
-  const device = { name, addEventListener() {}, gatt: { connect: async () => ({ getPrimaryService: async (u) => { if (!services[u]) throw new Error('none'); return services[u]; } }), disconnect() {} } };
+  const makeDevice = (n) => {
+    const listeners = [];
+    const d = { name: n, addEventListener: (_, fn) => listeners.push(fn), disconnected: 0,
+      gatt: { connect: async () => ({ getPrimaryService: async (u) => { if (!services[u]) throw new Error('none'); return services[u]; } }), disconnect() { d.disconnected++; } },
+      drop: () => listeners.forEach((fn) => fn()) };
+    devices.push(d);
+    return d;
+  };
+  let next = name;
   return {
-    bt: { requestDevice: async () => device },
-    emit: (uuid, data) => handlers.get(uuid)?.({ target: { value: data } }),
-    written,
+    bt: { requestDevice: async () => makeDevice(next) },
+    choose: (n) => { next = n; },
+    emit, written, devices,
   };
 }
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 test('the link reads a Hub-like trainer and asks it for hills, no more than every 1.2 s', async () => {
   const fake = fakeBluetooth();
   let t = 0;
@@ -143,8 +163,9 @@ test('the link reads a Hub-like trainer and asks it for hills, no more than ever
   assert.equal(link.setGrade(0.08), false);
   t += 1000;
   assert.equal(link.setGrade(0.08), true);
-  await new Promise((r) => setTimeout(r, 0));
+  await tick(5);
   assert.deepEqual(fake.written[0], [0x00]); // request control first
+  assert.deepEqual(fake.written[1], [0x07]); // then start, once control was granted
   assert.ok(fake.written.some((w) => w[0] === 0x11 && w[3] === 0x90 && w[4] === 0x01)); // 4 %
 });
 
@@ -183,4 +204,59 @@ test('Wahoo grade ends: flat is 0x8000', async () => {
   assert.deepEqual([...wahooGrade(0)], [0x46, 0x00, 0x80]);
   assert.deepEqual([...wahooGrade(-1)], [0x46, 0x00, 0x00]);
   assert.deepEqual([...wahooGrade(2)], [0x46, 0xff, 0xff]);
+});
+
+test('a trainer that refuses control gets no hills, and says so', async () => {
+  const fake = fakeBluetooth(undefined, 'Hub', { answer: (op) => (op === 0x00 ? 5 : 1) });
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => 0 });
+  const info = await link.connect();
+  assert.equal(info.state, 'connected');
+  assert.equal(info.features.resistance, false);
+  assert.equal(info.control, null);
+  assert.equal(link.setGrade(0.05), false);
+});
+
+test('a Wahoo that will not unlock gets no hills', async () => {
+  const fake = fakeBluetooth({ 0x1818: [0x2a63, 'a026e005-0a7d-4ab3-97fa-f1500f9feb8b'] }, 'KICKR', { fail: (b) => b[0] === 0x20 });
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => 0 });
+  const info = await link.connect();
+  assert.equal(info.features.resistance, false);
+  assert.equal(info.control, null);
+});
+
+test('a grade that failed to arrive is sent again; a dropped trainer does not jam the queue', async () => {
+  let failing = true, t = 0;
+  const fake = fakeBluetooth({ 0x1818: [0x2a63, 'a026e005-0a7d-4ab3-97fa-f1500f9feb8b'] }, 'KICKR', { fail: (b) => failing && b[0] === 0x46 });
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => t });
+  await link.connect();
+  assert.equal(link.setGrade(0.05), true);
+  await tick(5);
+  failing = false;
+  t += 2000;
+  assert.equal(link.setGrade(0.05), true); // (the same grade again: the first never got there)
+  await tick(5);
+  assert.ok(fake.written.some((w) => w[0] === 0x46));
+  // grades queued, then the trainer drops and comes back
+  t += 2000; link.setGrade(0.08);
+  fake.devices[0].drop();
+  await tick(20);
+  assert.equal(link.info().state, 'connected');
+  assert.equal(link.info().control, 'wahoo');
+  t += 2000;
+  assert.equal(link.setGrade(0.02), true);
+  await tick(5);
+  assert.deepEqual(fake.written.at(-1), [0x46, 0x8f, 0x82]);
+});
+
+test('choosing another trainer lets the first go, and its readings stop', async () => {
+  const fake = fakeBluetooth();
+  const samples = [];
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => 0, onSample: (s) => samples.push(s) });
+  await link.connect();
+  fake.choose('Second');
+  const info = await link.connect();
+  assert.equal(info.name, 'Second');
+  assert.equal(fake.devices[0].disconnected, 1);
+  fake.devices[0].drop(); // (the old one's goodbye must not start a reconnect)
+  assert.equal(link.info().state, 'connected');
 });

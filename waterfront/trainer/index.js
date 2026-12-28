@@ -4,7 +4,7 @@
 //   Pedal to drive: the watts from the trainer drive the car. The game reckons the speed a road bike would hold for
 //   those watts on the street's grade (ride.mjs) and the car goes that fast times the gear (Menu → Trainer: Real 1×,
 //   Quick 2×, Rocket 3×). The controller still steers, brakes and does everything else.
-//   On the bike (K, or the controller's View button): the cab is put away and the player rides a road bike
+//   On the bike (K, or Menu → Trainer → Ride the bike): the cab is put away and the player rides a road bike
 //   (bike-model.js, bike-rider.js) at the bike's own speed. Without a trainer, the gas is 300 W and a boost 700 W.
 //   The street's grade goes back to the trainer as resistance (FTMS simulation), as much of it as "Hills" says.
 //
@@ -53,14 +53,19 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (s.heartRate) { reading.heartRate = s.heartRate; reading.hrAt = t; }
   };
   let status = { state: 'idle', name: '', error: '', features: {} };
+  const clearReadings = () => { reading.power = reading.cadence = 0; reading.powerAt = reading.cadenceAt = -Infinity; };
   const link = createTrainerLink({
-    bluetooth: globalThis.navigator?.bluetooth, now, onSample,
-    onStatus: (s) => { status = s; hud.status(statusLine()); },
+    bluetooth: globalThis.navigator?.bluetooth, now,
+    // (while the simulated trainer runs, it alone drives: a real one's readings are not mixed in)
+    onSample: (s) => { if (!sim) onSample(s); },
+    onStatus: (s) => { status = s; hud.status(statusLine()); menuView?.refresh(); showStart(); },
     log: (...a) => console.warn(...a),
   });
   link.setWeight(settings.massKg + RIDER.bikeKg);
   let sim = null;
   const source = () => (sim ? 'sim' : status.state === 'connected' || status.state === 'reconnecting' ? 'trainer' : null);
+  // (a cadence-only sensor gives no watts: the keys and the trigger still pedal then)
+  const powerSource = () => { const src = source(); return src === 'trainer' && !link.info().features.power ? null : src; };
 
   // ------------------------------------------------------------ the ride
   let bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, grade = 0, watts = 0, cadence = 0;
@@ -71,7 +76,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (view || viewLoading || !scene) return viewLoading;
     viewLoading = import('./bike-view.js').then(({ createBikeView }) => createBikeView(scene, { paint: settings.paint }))
       .then((v) => { view = v; if (envMap) v.setReflection(envMap); v.setVisible(bike); return v; })
-      .catch((e) => { console.warn('Bike unavailable', e); viewLoading = null; });
+      .catch((e) => {
+        // (no bike to draw: back in the cab, not an invisible player; K tries again)
+        console.warn('Bike unavailable', e); viewLoading = null;
+        setBike(false); hud.status('The bike could not load. Press K to try again.');
+      });
     return viewLoading;
   }
   let envMap = null;
@@ -89,8 +98,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   /** The watts driving the ride now: the trainer's, else on the bike the gas (keys, trigger). */
   function pedalWatts(manual) {
-    const src = source();
-    if (src) return now() - reading.powerAt < STALE_MS ? reading.power : 0;
+    if (powerSource()) return now() - reading.powerAt < STALE_MS ? reading.power : 0;
     if (!bike) return null;
     const gas = Math.max(0, manual.throttle ?? 0);
     return gas * (manual.boost ? BOOST_WATTS : KEY_WATTS);
@@ -102,9 +110,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    */
   function drive(manual, car, dt, { allowed = true } = {}) {
     const w = pedalWatts(manual);
-    const src = source();
+    const src = powerSource(), sensor = source();
     watts = w ?? 0;
-    cadence = src ? (now() - reading.cadenceAt < STALE_MS ? reading.cadence : 0) : bike && watts > 0 ? 88 : 0;
+    cadence = sensor && now() - reading.cadenceAt < STALE_MS ? reading.cadence : !src && bike && watts > 0 ? 88 : 0;
     // the grade under the wheels, as much of it as the hills setting lets the legs feel
     const street = Math.tan(car.pitch ?? 0);
     grade = Math.max(GRADE.min, Math.min(GRADE.max, street * settings.hills));
@@ -121,7 +129,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       lifetime = { meters: lifetime.meters + bikeSpeed * dt, seconds: lifetime.seconds + dt, kj: lifetime.kj + (w * dt) / 1000 };
       if ((sinceSave += dt) > 10) { sinceSave = 0; persist(); }
     }
-    if (src && link) link.setGrade(grade);
+    if (sensor === 'trainer') link.setGrade(grade);
     // the controller's brake and reverse still win; the gas adds to the legs
     if (braking) return manual;
     const c = chase(carSpeed, bikeSpeed * gear, dt, chaseHeld);
@@ -135,7 +143,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   function frame(dt, car, chassis, { visible = true, hud: hudOn = true } = {}) {
     sim?.tick(dt);
     // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
-    pedalFor = source() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
+    pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
     hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: bikeSpeed, grade, log, ftp: settings.ftp,
       units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: bike ? 1 : CAR_GEARS[settings.gear] });
     if (!bike || !view || !car) return;
@@ -146,7 +154,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     lean += (wantLean - lean) * Math.min(1, dt * 6);
     steerShown += (Math.max(-0.5, Math.min(0.5, (car.steer ?? 0) * 0.55)) - steerShown) * Math.min(1, dt * 10);
     view.update({ chassis, car, roll, crank, lean, steer: steerShown, visible,
-      screen: { watts, speedMph: bikeSpeed * 2.23694, cadence, miles: miles(log.meters), color: ZONE_COLORS[zone(watts, settings.ftp) - 1] } });
+      screen: { watts, speed: bikeSpeed, meters: log.meters, units: settings.units, cadence, color: ZONE_COLORS[zone(watts, settings.ftp) - 1] } });
   }
 
   // ------------------------------------------------------------ the HUD and the menu
@@ -166,7 +174,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         settings, paints: PAINTS, gears: CAR_GEARS,
         status: statusLine, connected: () => source() === 'trainer', simulated: () => Boolean(sim), onBike: () => bike,
         simWatts: () => sim?.get().watts ?? 0,
-        connect: async () => { stopSim(); hud.status('Choose your trainer in the Bluetooth list…'); await link.connect(); menuView?.refresh(); },
+        connect: () => connectTrainer(),
         heartRate: async () => { await link.connectHeartRate(); menuView?.refresh(); },
         disconnect: () => { link.disconnect(); stopSim(); menuView?.refresh(); },
         simulate: () => { startSim(); menuView?.refresh(); },
@@ -185,12 +193,46 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       });
     }).catch((e) => console.warn('Trainer menu unavailable', e));
   }
-  function startSim() { sim ??= createSimTrainer({ onSample, now }); hud.status(statusLine()); }
-  function stopSim() { sim = null; hud.status(statusLine()); }
+  async function connectTrainer() { stopSim(); hud.status('Choose your trainer in the Bluetooth list…'); await link.connect(); menuView?.refresh(); showStart(); }
+
+  // The start screen gets its own "Connect trainer": the Trainer menu opens only once driving, and pedalling on this
+  // screen starts the drive (main.js).
+  const startPanel = globalThis.document?.getElementById?.('start-panel');
+  let startRow = null;
+  if (startPanel) {
+    startRow = document.createElement('div');
+    startRow.className = 'trainer-start';
+    startRow.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 4px;font-size:13px;color:#cfd8d4';
+    startRow.innerHTML = '<button type="button" class="quiet" id="trainer-start-connect">Connect smart trainer</button><span id="trainer-start-status" aria-live="polite"></span>';
+    // (the look of the start card's Garage and album buttons)
+    startRow.querySelector('button').style.cssText = 'height:40px;padding:0 16px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;font-weight:600;cursor:pointer';
+    // (above the keys row; menu-clean leaves a .trainer-start where it stands)
+    const keysRow = startPanel.querySelector('.quick-keys');
+    if (keysRow) keysRow.before(startRow); else startPanel.append(startRow);
+    startRow.querySelector('button').addEventListener('click', () => connectTrainer());
+  }
+  function showStart() {
+    if (!startRow) return;
+    const on = source() === 'trainer';
+    startRow.querySelector('button').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
+    startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine();
+  }
+
+  function startSim() {
+    if (sim) return;
+    // (the simulated trainer stands in for a real one: a connected trainer is let go, and its last readings with it)
+    if (status.state !== 'idle') link.disconnect();
+    clearReadings();
+    sim = createSimTrainer({ onSample, now });
+    hud.status(statusLine());
+  }
+  function stopSim() { if (sim) clearReadings(); sim = null; hud.status(statusLine()); }
+  // (the totals since the last ten-second save are kept when the tab is hidden or closed)
+  globalThis.addEventListener?.('pagehide', persist);
+  globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') persist(); });
   if (params.get('trainer') === 'sim') startSim();
   if (params.get('bike') === '1') queueMicrotask(() => setBike(true));
 
-  let viewWas = false;
   return {
     drive,
     frame,
@@ -200,12 +242,6 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     watts: () => watts,
     setBike,
     toggleBike: () => setBike(!bike),
-    /** The controller's View button toggles the bike (an edge, not a hold). */
-    padButtons(pad, allowed) {
-      const v = Boolean(pad?.buttons?.[8]?.pressed);
-      if (v && !viewWas && allowed) setBike(!bike);
-      viewWas = v;
-    },
     setReflection(env) { envMap = env; view?.setReflection(env); },
     setWeather(weather) { view?.setWeather?.(weather); },
     info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, cadence, bikeSpeed, grade, settings: { ...settings },
