@@ -128,16 +128,19 @@ function fakeBluetooth(layout = { 0x1826: [0x2ad2, 0x2ad9], 0x1818: [0x2a63] }, 
   const services = Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, service(v)]));
   const makeDevice = (n) => {
     const listeners = [];
-    const d = { name: n, addEventListener: (_, fn) => listeners.push(fn), disconnected: 0,
-      gatt: { connect: async () => ({ getPrimaryService: async (u) => { if (!services[u]) throw new Error('none'); return services[u]; } }), disconnect() { d.disconnected++; } },
+    let release = () => {};
+    const d = { name: n, held: holdNext ? new Promise((r) => { release = r; }) : null, release: () => release(), addEventListener: (_, fn) => listeners.push(fn), disconnected: 0,
+      gatt: { connect: async () => { await d.held; return { getPrimaryService: async (u) => { if (!services[u]) throw new Error('none'); return services[u]; } }; }, disconnect() { d.disconnected++; } },
       drop: () => listeners.forEach((fn) => fn()) };
     devices.push(d);
     return d;
   };
-  let next = name;
+  let next = name, holdNext = false;
   return {
     bt: { requestDevice: async () => makeDevice(next) },
     choose: (n) => { next = n; },
+    // (the next device chosen waits on `release()` before its connection opens)
+    hold: (on = true) => { holdNext = on; },
     emit, written, devices,
   };
 }
@@ -259,4 +262,24 @@ test('choosing another trainer lets the first go, and its readings stop', async 
   assert.equal(fake.devices[0].disconnected, 1);
   fake.devices[0].drop(); // (the old one's goodbye must not start a reconnect)
   assert.equal(link.info().state, 'connected');
+});
+
+test('a trainer replaced while it was still connecting stops there, and leaves the new one alone', async () => {
+  const fake = fakeBluetooth();
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => 0 });
+  fake.hold();
+  const first = link.connect();
+  await tick();
+  fake.hold(false);
+  fake.choose('Second');
+  await link.connect();
+  const before = fake.written.length;
+  fake.devices[0].release();
+  await first;
+  await tick(5);
+  assert.equal(fake.written.length, before, 'the old attach wrote nothing more');
+  assert.deepEqual(fake.written.map((b) => b[0]), [0x00, 0x07]);
+  assert.equal(link.info().name, 'Second');
+  assert.equal(link.info().state, 'connected');
+  assert.equal(link.info().control, 'ftms');
 });
