@@ -1,0 +1,186 @@
+// node --test waterfront/trainer/trainer.spec-node.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseIndoorBikeData, parsePowerMeasurement, parseCscMeasurement, parseHeartRate, simulation, targetPower,
+  parseControlResponse, revsPerMinute } from './ftms.mjs';
+import { steadySpeed, stepSpeed, chase, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
+import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
+import { createSimTrainer } from './sim-trainer.mjs';
+
+const bytes = (...b) => new DataView(Uint8Array.from(b).buffer);
+
+test('FTMS indoor bike data: speed, cadence and power as a Zwift Hub sends them', () => {
+  // flags 0x0044: speed present (bit 0 clear), cadence (bit 2), power (bit 6)
+  const s = parseIndoorBikeData(bytes(0x44, 0x00, 0xc4, 0x09, 0xb4, 0x00, 0xfa, 0x00));
+  assert.equal(s.speedKmh, 25);
+  assert.equal(s.cadence, 90);
+  assert.equal(s.power, 250);
+});
+test('FTMS indoor bike data skips the fields it is not asked for, and reads distance and heart rate', () => {
+  // flags: avg speed (1), cadence (2), distance (4), power (6), heart rate (9) => 0x0256
+  const s = parseIndoorBikeData(bytes(0x56, 0x02, 0x10, 0x27, 0x10, 0x27, 0xa0, 0x00, 0x39, 0x30, 0x00, 0x2c, 0x01, 0x8c));
+  assert.equal(s.speedKmh, 100);
+  assert.equal(s.cadence, 80);
+  assert.equal(s.distanceM, 12345);
+  assert.equal(s.power, 300);
+  assert.equal(s.heartRate, 140);
+});
+test('a short message is not read past its end', () => {
+  assert.deepEqual(parseIndoorBikeData(bytes(0x40, 0x00)), {});
+  assert.deepEqual(parseIndoorBikeData(bytes(0x01)), {});
+});
+test('cycling power: watts, and cadence from crank revolutions across the counter wrap', () => {
+  const a = parsePowerMeasurement(bytes(0x20, 0x00, 0xc8, 0x00, 0xff, 0xff, 0x00, 0xfc));
+  assert.equal(a.power, 200);
+  assert.equal(a.cadence, undefined);
+  // one more revolution 2/3 s later (683 ticks of 1/1024 s): 90 rpm
+  const time = (0xfc00 + 683) & 0xffff;
+  const b = parsePowerMeasurement(bytes(0x20, 0x00, 0xd2, 0x00, 0x00, 0x00, time & 0xff, time >> 8), a.crank);
+  assert.equal(b.power, 210);
+  assert.ok(Math.abs(b.cadence - 90) < 0.2, String(b.cadence));
+  assert.equal(revsPerMinute({ count: 5, time: 100 }, { count: 5, time: 100 }, 16, 1 / 1024), null);
+});
+test('speed and cadence sensor cadence; heart rate in 8 and 16 bits', () => {
+  const a = parseCscMeasurement(bytes(0x02, 10, 0, 0, 0));
+  const b = parseCscMeasurement(bytes(0x02, 11, 0, 0x00, 0x03), a.crank); // 1 rev in 768/1024 s = 80 rpm
+  assert.equal(b.cadence, 80);
+  assert.deepEqual(parseHeartRate(bytes(0x00, 150)), { heartRate: 150 });
+  assert.deepEqual(parseHeartRate(bytes(0x01, 0x2c, 0x01)), { heartRate: 300 });
+});
+test('control point: grade 5 % and ERG 220 W are written as the FTMS specification says', () => {
+  assert.deepEqual([...simulation({ grade: 0.05 })], [0x11, 0, 0, 0xf4, 0x01, 40, 51]);
+  assert.deepEqual([...simulation({ grade: -0.03 })].slice(3, 5), [0xd4, 0xfe]);
+  assert.deepEqual([...simulation({ grade: 0.9 })].slice(3, 5), [0xa0, 0x0f]); // (capped at 40 %)
+  assert.deepEqual([...targetPower(220)], [0x05, 220, 0]);
+  assert.deepEqual(parseControlResponse(bytes(0x80, 0x11, 0x01)), { op: 0x11, ok: true, result: 1 });
+  assert.equal(parseControlResponse(bytes(0x11, 0, 0)), null);
+});
+
+test('the bike goes as fast for its watts as a real road bike does', () => {
+  const kmh = (w, g = 0) => steadySpeed(w, g) * 3.6;
+  assert.ok(kmh(200) > 32 && kmh(200) < 37, String(kmh(200)));     // ~34 km/h at 200 W on the flat
+  assert.ok(kmh(400) > 42 && kmh(400) < 47, String(kmh(400)));
+  assert.ok(kmh(250, 0.08) > 10 && kmh(250, 0.08) < 15, String(kmh(250, 0.08))); // a steep SF block
+  assert.equal(steadySpeed(0, 0), 0);
+  // stepping the bike settles at the steady speed
+  let v = 0;
+  for (let i = 0; i < 60 * 120; i++) v = stepSpeed(v, 250, 0, 1 / 60);
+  assert.ok(Math.abs(v - steadySpeed(250)) < 0.05);
+  // coasting slows it, and it never rolls back on a trainer
+  for (let i = 0; i < 60 * 600; i++) v = stepSpeed(v, 0, 0.05, 1 / 60);
+  assert.equal(v, 0);
+});
+test('the car chases the speed it is given: gas below it, a soft brake above it', () => {
+  let held = 0, r = chase(0, 20, 1 / 60, held);
+  assert.ok(r.throttle > 0.9 && r.brake === 0);
+  r = chase(30, 10, 1 / 60, 0);
+  assert.equal(r.throttle, 0);
+  assert.ok(r.brake > 0);
+  r = chase(10.5, 10, 1 / 60, 0.1);
+  assert.equal(r.brake, 0); // (a little over: it coasts)
+  r = chase(0.2, 0, 1 / 60, 0);
+  assert.equal(r.throttle, 0);
+});
+test('the ride log counts miles, food energy and best powers', () => {
+  let log = emptyLog();
+  for (let i = 0; i < 600; i++) log = logRide(log, { watts: i < 60 ? 400 : 200, speed: 10, grade: 0, dt: 0.5 });
+  assert.ok(Math.abs(miles(log.meters) - 3000 / 1609.344) < 1e-9);
+  assert.equal(log.seconds, 300);
+  assert.equal(log.best.s60, 300);  // the first 30 s at 400 and the next at 200
+  assert.equal(log.best.s5, 400);
+  assert.ok(log.best.s300 > 219 && log.best.s300 < 221);
+  assert.ok(Math.abs(averageWatts(log) - 220) < 1e-6);
+  assert.ok(kcal(log) > 60 && kcal(log) < 70);
+  assert.ok(log.window.length <= 601);
+  assert.equal(zone(150, 250), 2);
+  assert.equal(zone(260, 250), 4);
+  assert.equal(zone(900, 250), 7);
+});
+
+test('a browser without Bluetooth is told to use Chrome', () => {
+  const safari = { userAgent: 'Mozilla/5.0 (Macintosh) AppleWebKit Version/18 Safari/605' };
+  assert.match(bluetoothMissing(safari, true), /Safari .* Chrome/);
+  assert.equal(bluetoothMissing({ bluetooth: {} }, true), null);
+  assert.match(bluetoothMissing({ bluetooth: {} }, false), /secure/);
+});
+
+/** A fake trainer: FTMS + Cycling Power, as a Zwift Hub offers them. */
+function fakeBluetooth(layout = { 0x1826: [0x2ad2, 0x2ad9], 0x1818: [0x2a63] }, name = 'Zwift Hub') {
+  const handlers = new Map(), written = [];
+  const characteristic = (uuid) => ({
+    uuid,
+    addEventListener: (_, fn) => handlers.set(uuid, fn),
+    startNotifications: async () => {},
+    writeValueWithResponse: async (b) => { written.push([...b]); },
+  });
+  const service = (uuids) => ({ getCharacteristic: async (u) => { if (!uuids.includes(u)) throw new Error('none'); return characteristic(u); } });
+  const services = Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, service(v)]));
+  const device = { name, addEventListener() {}, gatt: { connect: async () => ({ getPrimaryService: async (u) => { if (!services[u]) throw new Error('none'); return services[u]; } }), disconnect() {} } };
+  return {
+    bt: { requestDevice: async () => device },
+    emit: (uuid, data) => handlers.get(uuid)?.({ target: { value: data } }),
+    written,
+  };
+}
+test('the link reads a Hub-like trainer and asks it for hills, no more than every 1.2 s', async () => {
+  const fake = fakeBluetooth();
+  let t = 0;
+  const samples = [];
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => t, onSample: (s) => samples.push(s) });
+  const info = await link.connect();
+  assert.equal(info.state, 'connected');
+  assert.equal(info.name, 'Zwift Hub');
+  assert.equal(info.features.resistance, true);
+  fake.emit(0x2ad2, bytes(0x44, 0x00, 0xc4, 0x09, 0xb4, 0x00, 0xfa, 0x00));
+  fake.emit(0x2a63, bytes(0x00, 0x00, 0xf0, 0x00)); // (the same watts again over Cycling Power: not counted twice)
+  assert.equal(samples[0].power, 250);
+  assert.equal(samples[1].power, undefined);
+  t = 5000;
+  fake.emit(0x2a63, bytes(0x00, 0x00, 0xf0, 0x00)); // (FTMS went quiet: Cycling Power counts)
+  assert.equal(samples[2].power, 240);
+  assert.equal(link.setGrade(0.04), true);
+  t += 500;
+  assert.equal(link.setGrade(0.08), false);
+  t += 1000;
+  assert.equal(link.setGrade(0.08), true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(fake.written[0], [0x00]); // request control first
+  assert.ok(fake.written.some((w) => w[0] === 0x11 && w[3] === 0x90 && w[4] === 0x01)); // 4 %
+});
+
+test('the simulated trainer pedals the watts it is set to', () => {
+  const samples = [];
+  const sim = createSimTrainer({ onSample: (s) => samples.push(s), now: () => 0 });
+  sim.set({ watts: 300, cadence: 95 });
+  sim.tick(1);
+  assert.ok(Math.abs(samples.at(-1).power - 300) < 25);
+  assert.ok(Math.abs(samples.at(-1).cadence - 95) < 5);
+  sim.set({ watts: 0 });
+  sim.tick(1);
+  assert.equal(samples.at(-1).cadence, 0);
+});
+
+test('a Wahoo KICKR without the FTMS control point gets hills through Wahoo\'s own control', async () => {
+  const fake = fakeBluetooth({ 0x1818: [0x2a63, 'a026e005-0a7d-4ab3-97fa-f1500f9feb8b'] }, 'KICKR CORE 1234');
+  let t = 0;
+  const samples = [];
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => t, onSample: (s) => samples.push(s) });
+  link.setWeight(80);
+  const info = await link.connect();
+  assert.equal(info.state, 'connected');
+  assert.equal(info.control, 'wahoo');
+  assert.equal(info.features.resistance, true);
+  fake.emit(0x2a63, bytes(0x00, 0x00, 0x2c, 0x01));
+  assert.equal(samples[0].power, 300);
+  assert.equal(link.setGrade(0.05), true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(fake.written[0], [0x20, 0xee, 0xfc]); // unlock
+  assert.deepEqual(fake.written[1], [0x43, 0x40, 0x1f, 40, 0, 0xfe, 0x01]); // 80 kg, crr 0.004, cw 0.51
+  assert.deepEqual(fake.written[2], [0x46, 0x66, 0x86]); // 5 %: (0.05 + 1) * 32768 = 34406
+});
+test('Wahoo grade ends: flat is 0x8000', async () => {
+  const { wahooGrade } = await import('./ftms.mjs');
+  assert.deepEqual([...wahooGrade(0)], [0x46, 0x00, 0x80]);
+  assert.deepEqual([...wahooGrade(-1)], [0x46, 0x00, 0x00]);
+  assert.deepEqual([...wahooGrade(2)], [0x46, 0xff, 0xff]);
+});

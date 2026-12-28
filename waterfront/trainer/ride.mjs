@@ -1,0 +1,99 @@
+// The ride itself, from the pedals: how fast a road bike goes for the watts the trainer reads (on the grade
+// under the wheels), what that is in the car, and what has been ridden. Pure: the game calls `step` each tick.
+
+export const RIDER = Object.freeze({
+  massKg: 75,          // rider (Menu → Trainer sets it)
+  bikeKg: 7.6,         // an aero race bike with deep wheels
+  cda: 0.30,           // on the hoods, m²
+  crr: 0.0040,         // good tyres on smooth asphalt
+  rho: 1.204,          // air at 20 °C, sea level, kg/m³
+  drivetrain: 0.975,   // chain and bearings
+  maxForceN: 420,      // what a hard standing start pushes, so speed grows from rest
+});
+const G = 9.81;
+
+/** Grades the trainer is asked for and the ride is reckoned on: San Francisco has 30 % streets; trainers top out near 20 %. */
+export const GRADE = Object.freeze({ min: -0.12, max: 0.2 });
+/** How much of the street's grade is felt (0..1), as Zwift's "trainer difficulty". */
+export const DEFAULT_HILLS = 0.5;
+
+/** How fast the car goes for the bike: car speed = bike speed × this (Menu → Trainer). */
+export const CAR_GEARS = Object.freeze({ real: 1, quick: 2, rocket: 3 });
+export const DEFAULT_GEAR = 'quick';
+
+/** The steady speed (m/s) a power holds on a grade: the cubic of the cycling power equation, solved by bisection. */
+export function steadySpeed(watts, grade = 0, rider = RIDER) {
+  const m = rider.massKg + rider.bikeKg, p = Math.max(0, watts) * rider.drivetrain;
+  const resist = (v) => 0.5 * rider.rho * rider.cda * v * v * v + (rider.crr * Math.cos(Math.atan(grade)) + Math.sin(Math.atan(grade))) * m * G * v;
+  if (p <= 0 && grade >= 0) return 0;
+  let lo = 0, hi = 40;
+  for (let k = 0; k < 60; k++) { const mid = (lo + hi) / 2; if (resist(mid) < p) lo = mid; else hi = mid; }
+  return lo;
+}
+
+/** One tick of the bike: speed (m/s) after `dt` s at `watts` on `grade` (fraction, + uphill). */
+export function stepSpeed(v, watts, grade, dt, rider = RIDER) {
+  const m = rider.massKg + rider.bikeKg, mEff = m + 1.2; // (+ the wheels' spin)
+  const theta = Math.atan(Math.max(GRADE.min, Math.min(GRADE.max, grade)));
+  const push = watts > 0 ? Math.min(rider.maxForceN, (watts * rider.drivetrain) / Math.max(v, 0.4)) : 0;
+  const drag = 0.5 * rider.rho * rider.cda * v * Math.abs(v);
+  const roll = v > 0.05 ? rider.crr * m * G * Math.cos(theta) : 0;
+  const climb = m * G * Math.sin(theta);
+  let next = v + ((push - drag - roll - climb) / mEff) * dt;
+  if (next < 0) next = watts > 0 || theta < 0 ? Math.max(next, 0) : 0; // a bike on a trainer does not roll backwards
+  return Math.min(next, 30);
+}
+
+/**
+ * Throttle and brake that bring the car to `target` m/s from `speed` m/s. A gentle chase, so the car speeds up as the
+ * legs do and eases off (coasting first, then braking) when they stop.
+ */
+export function chase(speed, target, dt, held = 0) {
+  const gap = target - speed;
+  if (target < 0.3 && speed < 0.6) return { throttle: 0, brake: 0.6, held: 0 };
+  // (a little integral, so the car holds the speed against its own drag and hills)
+  const nextHeld = Math.max(0, Math.min(0.6, held + gap * dt * 0.08));
+  if (gap >= 0) return { throttle: Math.max(0, Math.min(1, gap * 0.22 + nextHeld)), brake: 0, held: nextHeld };
+  const over = -gap;
+  return { throttle: Math.max(0, nextHeld - over * 0.1), brake: over > 1.5 ? Math.min(0.55, (over - 1.5) * 0.07) : 0, held: nextHeld * (1 - Math.min(1, dt * 0.6)) };
+}
+
+/** Riding totals. `log` is plain data (it goes to local storage between visits). */
+export const emptyLog = () => ({ seconds: 0, movingSeconds: 0, meters: 0, kj: 0, maxWatts: 0, climbM: 0, best: { s5: 0, s60: 0, s300: 0 }, window: [] });
+const MI = 1609.344;
+export const miles = (m) => m / MI;
+
+/** Adds one second-or-less of riding to the log. */
+export function logRide(log, { watts = 0, speed = 0, grade = 0, dt }) {
+  const meters = speed * dt;
+  const window = log.window.concat([{ dt, watts }]);
+  let span = window.reduce((s, w) => s + w.dt, 0);
+  while (span > 300 && window.length > 1) span -= window.shift().dt; // (five minutes is the longest best kept)
+  const best = { ...log.best };
+  for (const [key, seconds] of [['s5', 5], ['s60', 60], ['s300', 300]]) {
+    if (span + 1e-6 < seconds) continue;
+    let sum = 0, t = 0;
+    for (let i = window.length - 1; i >= 0 && t < seconds; i--) { const take = Math.min(window[i].dt, seconds - t); sum += window[i].watts * take; t += take; }
+    best[key] = Math.max(best[key], sum / seconds);
+  }
+  return {
+    seconds: log.seconds + dt,
+    movingSeconds: log.movingSeconds + (speed > 0.5 ? dt : 0),
+    meters: log.meters + meters,
+    kj: log.kj + (Math.max(0, watts) * dt) / 1000,
+    maxWatts: Math.max(log.maxWatts, watts),
+    climbM: log.climbM + Math.max(0, meters * Math.sin(Math.atan(grade))),
+    best,
+    window,
+  };
+}
+/** Food energy burned: the body is about a quarter efficient, so kJ of work ≈ kcal eaten. */
+export const kcal = (log) => log.kj / (4.184 * 0.24);
+export const averageWatts = (log) => (log.seconds ? (log.kj * 1000) / log.seconds : 0);
+
+/** Power zones of an FTP (Coggan): 1 recovery … 7 neuromuscular. */
+export function zone(watts, ftp) {
+  const r = watts / Math.max(1, ftp);
+  return r < 0.55 ? 1 : r < 0.75 ? 2 : r < 0.9 ? 3 : r < 1.05 ? 4 : r < 1.2 ? 5 : r < 1.5 ? 6 : 7;
+}
+export const ZONE_COLORS = ['#9aa3a8', '#3d8fd6', '#36b37e', '#f2c230', '#f28c28', '#e5484d', '#b44fd6'];

@@ -1,0 +1,49 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Bike preview</title>
+<style>html,body{margin:0;background:#9fb3c0;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script type="module">
+// A studio view of the player's bike and rider (dev only): ?view=side|front|three|rear|top|close&paint=stealth&rider=1
+import * as T from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createBikeModel } from './bike-model.js';
+import { loadBikeRider } from './bike-rider.js';
+const q = new URLSearchParams(location.search);
+const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new T.Scene();
+scene.background = new T.Color(0xb7c4cc);
+const pmrem = new T.PMREMGenerator(renderer);
+const env = pmrem.fromScene(new RoomEnvironment(), 0.04);
+scene.environment = env.texture;
+const sun = new T.DirectionalLight(0xfff2e0, 2.4); sun.position.set(2, 4, 1.5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = sun.shadow.camera.bottom = -2; sun.shadow.camera.right = sun.shadow.camera.top = 2;
+scene.add(sun, new T.HemisphereLight(0xcfe3ff, 0x5a5048, 0.6));
+const floor = new T.Mesh(new T.PlaneGeometry(20, 20), new T.MeshStandardMaterial({ color: 0x55585c, roughness: 0.9 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const bike = createBikeModel({ paint: q.get('paint') ?? undefined });
+scene.add(bike.group);
+bike.pose({ roll: 0.3, crank: Number(q.get('crank') ?? 0.6), steer: Number(q.get('steer') ?? 0) });
+bike.setScreen({ watts: 286, speedMph: 24.6, cadence: 92, miles: 3.41 });
+const camera = new T.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 50);
+const views = { side: [[3.4, 0.75, -0.05], [0, 0.6, -0.08]], left: [[-3.4, 0.75, -0.05], [0, 0.6, -0.08]], three: [[2.2, 1.25, -2.2], [0, 0.6, -0.1]], rear: [[1.2, 1.0, 2.8], [0, 0.6, 0]], front: [[0.6, 1.0, -3.2], [0, 0.6, 0]],
+  top: [[0.01, 3.6, -0.05], [0, 0, -0.05]], close: [[0.9, 0.9, -0.55], [0, 0.8, -0.45]], crank: [[0.8, 0.45, 0.25], [0.05, 0.3, 0.15]], chase: [[0, 2.0, 4.2], [0, 0.9, -1]] };
+const [p, t] = views[q.get('view') ?? 'side'];
+camera.position.set(...p); camera.lookAt(...t);
+window.__ready = false;
+(async () => {
+  if (q.get('rider') === '1') {
+    const rider = await loadBikeRider();
+    bike.group.add(rider.group);
+    rider.pose(Number(q.get('crank') ?? 0.6), { lean: 0 });
+  }
+  renderer.render(scene, camera);
+  let meshes = 0; scene.traverse((o) => { if (o.isMesh) meshes++; });
+  window.__info = { meshes, calls: renderer.info.render.calls };
+  window.__ready = true;
+})().catch((e) => { console.error(e); window.__err = String(e.stack || e); window.__ready = true; });
+</script></body></html>

@@ -310,6 +310,7 @@ import { walletLabel } from './wallet-label.mjs';
 import { createCashCounter } from './cash-counter.mjs';
 import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
+import { createTrainer, BIKE_RIG } from './trainer/index.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -1247,6 +1248,14 @@ async function start() {
   clearKerbCars([]);
   if (cab.ride) Object.assign(chase.rig, cab.ride.chase);
   const taxiRig = { ...chase.rig };
+  // A smart trainer's watts drive the car, or the player rides a road bike (waterfront/trainer: Menu → Trainer, K, the pad's View).
+  const trainer = createTrainer({ scene, menu: $('options'), onBikeChange: (on) => {
+    Object.assign(chase.rig, on ? BIKE_RIG : riding ? riding.view.ride.chase : taxiRig);
+    if (on) cameraMode = 'chase';
+    chase(car, 0, true);
+  } });
+  trainer.setReflection(env);
+  const canBike = () => mode === 'driver' && !walking.player && !riding && !staged && !doorWalk;
   const rideViews = new Map();
   // Ride views that still have programs to link and textures to upload. One warms up at a time,
   // hidden, two materials a frame (vehicle.js `warm`), so the frame after the E key is cheap.
@@ -2724,6 +2733,7 @@ async function start() {
     if (gunplay && /^[1-3z]$/.test(k) && !pageUp()) setTimeout(() => { if (!event.defaultPrevented) gunplay.key(k); }, 0);
     if (k === 'f') { event.preventDefault(); useKey(); }
     if (k === 'j') { event.preventDefault(); requestJump(); }
+    if (k === 'k') { event.preventDefault(); if (canBike() || trainer.onBike()) trainer.toggleBike(); }
     if (k === 'x' && (gunplay?.armed || gunplay?.low)) { event.preventDefault(); keys.add('x'); }
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
@@ -2739,6 +2749,8 @@ async function start() {
       eyeLevel = !eyeLevel;
       cameraInput.clear();
       if (!eyeLevel) footChase(walking.player, 0, true);
+    } else if (k === 'c' && trainer.onBike()) {
+      // (the bike has the chase view only)
     } else if (k === 'c') {
       cameraMode = cameraMode === 'chase' ? 'bonnet' : cameraMode === 'bonnet' && !riding && !ownRide ? 'cabin' : 'chase';
       cameraInput.clear();
@@ -2853,6 +2865,7 @@ async function start() {
     const pad = currentPad();
     if (inHands !== (inHands = holding())) nameDoor(); // (the controller, or the keys again: key-names.mjs)
     padInMenu = menuPad(pad); // (first: the press that closes a card drives nothing)
+    trainer.padButtons(pad, !padInMenu && canBike());
     const manual = scripted?.input ?? afterFinish(manualInput(pad));
     // Y (pad-buttons.mjs): out of the car, at a stop and while it moves, and in again. In a race it is the rocket.
     const doorPad = Boolean(pad?.buttons[PAD.y]?.pressed), jumpPad = Boolean(pad?.buttons[PAD.a]?.pressed);
@@ -3016,7 +3029,8 @@ async function start() {
       : trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
-          : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;
+          : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
+            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true });
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;
     // (a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too)
@@ -3436,6 +3450,10 @@ async function start() {
     if (staged) staged.view.update(staged.car, staged.springs, dt, false, 0);
     const crash=waterCrash.info();
     (riding ? riding.view : cab).setVisible(crash.visible);
+    // On the bike the cab is put away and the bike rides where it would be (its chassis still carries the ground's pose).
+    if (trainer.onBike() && (walking.player || riding)) trainer.setBike(false);
+    if (trainer.onBike()) cab.setVisible(false);
+    trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible, hud: mode !== 'intro' && mode !== 'flight' });
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
     drawWaterCrash(crash);
     gunplay?.begin();
@@ -3503,7 +3521,7 @@ async function start() {
     }
     // The car's own sound and its NOS: silent on foot, on a streetcar, in the air, and while the drive is paused (it keeps
     // its last speed then). No wind and no squeal (owner, 2026-12-03).
-    const silent = mode === 'flight' || walking.player || riding?.tram || racePaused;
+    const silent = mode === 'flight' || walking.player || riding?.tram || racePaused || trainer.onBike();
     carSound?.frame(silent ? null : engine, tireSound, car.grounded, wheelSpray);
     nosSound?.frame(silent ? null : race.nos());
     camera.getWorldDirection(cameraDirection);
@@ -3974,6 +3992,7 @@ async function start() {
         radio: radio?.status(),
         voice: voiceBudget?.info() ?? null,
         engineSound: carSound?.info() ?? null,
+        trainer: trainer.info(),
         nosSound: nosSound?.info() ?? null,
         storyVoices: storyVoices?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
