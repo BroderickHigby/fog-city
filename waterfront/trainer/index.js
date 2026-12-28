@@ -66,7 +66,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     bluetooth: globalThis.navigator?.bluetooth, now,
     // (while the simulated trainer runs, it alone drives: a real one's readings are not mixed in)
     onSample: (s) => { if (!sim) onSample(s); },
-    onStatus: (s) => { status = s; hud.status(statusLine()); menuView?.refresh(); showStart(); },
+    // (a new or returning connection starts from nothing: the last trainer's cadence must not ride along with this one)
+    onStatus: (s) => { if (s.state === 'connecting' && !sim) clearReadings(); status = s; hud.status(statusLine()); menuView?.refresh(); showStart(); },
     log: (...a) => console.warn(...a),
   });
   link.setWeight(settings.massKg + RIDER.bikeKg);

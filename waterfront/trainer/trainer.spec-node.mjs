@@ -283,3 +283,16 @@ test('a trainer replaced while it was still connecting stops there, and leaves t
   assert.equal(link.info().state, 'connected');
   assert.equal(link.info().control, 'ftms');
 });
+
+test('choosing another trainer says "connecting" before its first reading (the game clears the old readings then)', async () => {
+  const fake = fakeBluetooth();
+  const seen = [];
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => 0, onStatus: (s) => seen.push(s.state), onSample: () => seen.push('sample') });
+  await link.connect();
+  fake.choose('Second');
+  seen.length = 0;
+  await link.connect();
+  fake.emit(0x2ad2, bytes(0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0xdc, 0x00));
+  assert.equal(seen[0], 'connecting');
+  assert.ok(seen.indexOf('sample') > seen.indexOf('connecting'));
+});
