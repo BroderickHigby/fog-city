@@ -91,6 +91,26 @@ FOG_CITY_SITE_DIR="$game_site" macos/store-shots.sh "$shots" race    # one scene
 
 The script builds the app for this Mac and puts the built game from `FOG_CITY_SITE_DIR` inside it. On APFS that copy of the game is a clone, so it takes no extra disk space. The window (1440 x 900 points, 2880 x 1800 pixels on a Retina display) opens in front of the other windows for a few minutes; the keyboard stays with the app in use. The script checks each picture against the sizes App Store Connect accepts for a Mac app. `store-shots.json` notes the weather, speed, place and frame counts of each picture.
 
+## Show the full game at Cinematic quality
+
+Use the [Mac demo checklist](AGENTS.md). Build the local archive above with `FOG_CITY_SITE_DIR` set. In a fresh evidence directory, run the demo check on that archive.
+
+```sh
+macos/verify.sh demo "$qa_output/Fog-City-macOS-QA.zip" "$demo_evidence"
+```
+
+Keep the Mac unlocked with the display on during verification. Demo and release probes stop before loading the city if the main display is asleep. They also reject a hidden WebKit view during the drive. A failed display check leaves a reason in `smoke.json`. Use a fresh evidence directory to retry when the Mac is visible again. Ordinary launches and background local checks keep their existing behavior.
+
+Demo mode requires a bundled city, native WebKit frames and the Cinematic renderer. It drives at least 100 metres along the Embarcadero so an impressive starting frame cannot hide an empty street. The capture probe selects the taxi without changing the player’s saved car. All bundled drive checks require a grounded taxi, drawn city tiles, a Ferry Building model, visible pedestrians, nearby cars, zero HTTP resources and a decodable driving capture. The Ferry Building can still be using its preview model. The nearby vehicle count includes parked cars.
+
+Check `smoke.json` and inspect `driving.jpg` before opening that exact app. The test is muted. Start the race with W to check input and audio in the normal window.
+
+```sh
+open -n "$demo_evidence/Fog City.app" --args --cinematic
+```
+
+The flag selects the Cinematic look for this launch and leaves the saved quality alone. The demo check is for local play. Keep using release verification for distribution.
+
 ## Produce a trusted public archive
 
 `macos/Info.plist` must hold the public half of the update key first ([the newest game](#the-newest-game)): without it `package.sh release` stops. Set `DEVELOPER_ID_APPLICATION` to an installed Developer ID Application identity with its private key, `NOTARY_KEYCHAIN_PROFILE` to an authorized, configured notarytool keychain profile and `FOG_CITY_SITE_DIR` to the built full game. Run the following commands.

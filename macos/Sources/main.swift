@@ -98,6 +98,12 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var reloadWhenSeen = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The native frame check cannot run with a sleeping display. Stop before
+        // starting WebKit and loading the city. Normal launches and local QA are unaffected.
+        if smoke && compositorProbe && !GameSmoke.hasDisplay {
+            GameSmoke.emit(["pass": false, "stage": "display", "error": GameSmoke.displayError])
+            return
+        }
         if !qa { previousLaunch = UserDefaults.standard.string(forKey: "fogCityLaunchEvents") ?? "" }
         let settings = WKWebViewConfiguration()
         settings.websiteDataStore = qa ? .nonPersistent() : .default()
@@ -216,7 +222,7 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             reloadGame()
         }
         if smoke {
-            smokeRunner = GameSmoke(web: web, window: window, pressUnusedKey: front) { [weak self] in
+            smokeRunner = GameSmoke(web: web, window: window, nativeFrames: compositorProbe, pressUnusedKey: front) { [weak self] in
                 let facts: [String: Any] = ["pageErrors": self?.pageErrors ?? [], "appVersion": self?.appVersion ?? "",
                                             "unusedKeys": (self?.window as? GameWindow)?.unusedKeys ?? 0]
                 #if DIRECT_DOWNLOAD
@@ -486,7 +492,16 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
         record("Opening " + (bundled ? "bundled game" : "online game"))
         showOpeningCover()
-        let address = gameAddress(bundled: bundled, qa: smoke)
+        let baseAddress = gameAddress(bundled: bundled, qa: smoke)
+        var options: [URLQueryItem] = []
+        // The drive receipt checks the taxi even when a different car is the game's default.
+        if smoke && CommandLine.arguments.contains("--capture-drive") {
+            options.append(URLQueryItem(name: "cab", value: "taxi"))
+        }
+        if CommandLine.arguments.contains("--cinematic") {
+            options.append(URLQueryItem(name: "quality", value: "cinema"))
+        }
+        let address = options.isEmpty ? baseAddress : baseAddress.appending(queryItems: options)
         #if DIRECT_DOWNLOAD
         if let updates {
             web.setAllMediaPlaybackSuspended(true, completionHandler: nil) // (the game before, while it still runs behind the picture)
@@ -648,7 +663,11 @@ final class Player: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === web else { webView.window?.close(); return }
-        smokeRunner?.note("WebKit content process terminated")
+        if let smokeRunner {
+            smokeRunner.note("WebKit content process terminated")
+            smokeRunner.webContentProcessDidTerminate()
+            return
+        }
         if !qa, !gameIsSeen {
             // WebKit allows a page that nobody sees much less memory (4 GB) than a page on screen, and
             // stops it above that. The city needs more, so a game left behind other windows can stop.

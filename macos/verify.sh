@@ -1,8 +1,8 @@
 #!/bin/bash
 # Inspect the ZIP and exercise its actual executable, in an empty evidence directory.
 set -euo pipefail
-if [[ $# != 3 || ("$1" != local && "$1" != release) ]]; then
-  echo "Usage: macos/verify.sh local|release ARCHIVE.zip EMPTY_EVIDENCE_DIRECTORY" >&2
+if [[ $# != 3 || ("$1" != local && "$1" != demo && "$1" != release) ]]; then
+  echo "Usage: macos/verify.sh local|demo|release ARCHIVE.zip EMPTY_EVIDENCE_DIRECTORY" >&2
   exit 2
 fi
 mode=$1
@@ -15,7 +15,8 @@ app="$out/Fog City.app"
 info="$app/Contents/Info.plist"
 exe="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$info")"
 site="$app/Contents/Resources/Game"
-if [[ "$mode" == release || -e "$site" ]]; then
+revision=
+if [[ "$mode" != local || -e "$site" ]]; then
   for required in index.html release.json city-assets/tiles/sf/roads.json; do
     [[ -f "$site/$required" && -s "$site/$required" ]] || { echo "Incomplete static game: missing $required" >&2; exit 1; }
   done
@@ -60,52 +61,5 @@ if [[ "$mode" == release ]]; then
   xcrun stapler validate "$app" > "$out/stapler.txt"
   spctl --assess --type execute --verbose=4 "$app" 2> "$out/gatekeeper.txt"
 fi
-/usr/bin/python3 -I - "$exe" "$out" "$mode" "$version ($build)" <<'PY'
-import base64, json, os, subprocess, sys
-from pathlib import Path
-exe, out, mode, version = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4]
-native = mode == "release" or os.environ.get("FOG_CITY_COMPOSITOR_PROBE") == "1"
-# FOG_CITY_FRONT=1: the QA window takes the keyboard for the run (about one minute), as a player's
-# window does. Only then can the check prove that a key the game does not use plays no alert sound.
-front = not native and os.environ.get("FOG_CITY_FRONT") == "1"
-with (out/"smoke.stdout").open("w") as stdout, (out/"smoke.stderr").open("w") as stderr:
-    flags = ["--system-frames"] if native else ["--front"] if front else []
-    # FOG_CITY_LOOK=1: one minute more, in a window in front (it does not take the keyboard): four pictures and the time of each frame.
-    if os.environ.get("FOG_CITY_LOOK") == "1": flags.append("--look")
-    subprocess.run([exe, "--smoke-test", "--capture-drive", *flags], stdout=stdout, stderr=stderr, timeout=340, check=True)
-lines=(out/"smoke.stdout").read_text().splitlines()
-if not lines:
-    raise SystemExit("The app did not produce a smoke receipt")
-result=json.loads(lines[-1])
-image = result.pop("screenshotJPEG", None)
-if image:
-    (out/"driving.jpg").write_bytes(base64.b64decode(image, validate=True))
-for shot in result.get("look", {}).get("pictures", []):
-    (out/("look-%02d.jpg" % shot["second"])).write_bytes(base64.b64decode(shot.pop("jpeg"), validate=True))
-(out/"smoke.json").write_text(json.dumps(result, indent=2)+"\n")
-if not (result.get("pass") and result["driving"]["soundOff"] and result["driving"]["metres"] >= 1 and result["driving"]["grounded"]):
-    raise SystemExit("Game verification failed; see "+str(out/"smoke.json"))
-address = result["menu"]["url"]
-if not all(switch in address for switch in ("mp=0", "board=0", "analytics=off")):
-    raise SystemExit("Expected the check to start with the online services off: "+address)
-if mode == "release" or (Path(exe).parents[1]/"Resources"/"Game").is_dir():
-    if result["source"] != "bundled" or result["driving"]["httpResources"] != 0:
-        raise SystemExit("Expected the embedded city with no HTTP resources")
-if result.get("appVersion") != version:
-    raise SystemExit("The app reports version %s; its Info.plist says %s" % (result.get("appVersion"), version))
-if result["driving"].get("shell") != "mac" or result["driving"].get("macLink") not in ("none", "absent"):
-    raise SystemExit("The game page did not get the app's additions; see "+str(out/"smoke.json"))
-if front and result.get("unusedKeys", 0) < 1:
-    raise SystemExit("The unused Q key did not come back to the game window, so the alert sound check proved nothing")
-for line in result.get("pageErrors", []):
-    print("Warning, the game page reported: "+line)
-if native:
-    frames = result["driving"]["presentation"]
-    if frames["nativeCount"] < 1 or frames["backgroundCount"] != 0 or frames["visibility"] != "visible":
-        raise SystemExit("Expected an actual visible WebKit presentation with no QA ticks")
-assert any(key.lower() == "w" and trusted for key, trusted in result["driving"]["keys"])
-assert result["gun"].get("id") == "arc" and result["gun"]["shots"] >= 1, "The ray gun of the website did not come out and fire: %s" % result["gun"]
-if result.get("look"): print("One minute of play: "+json.dumps(result["look"]["frames"]))
-print("Fog City %s: the full game started, drove %.2f m on the ground, and closed muted." % (version, result["driving"]["metres"]))
-PY
+/usr/bin/python3 -I "$(dirname "$0")/verify_drive.py" "$exe" "$out" "$mode" "$revision" "$version ($build)"
 shasum -a 256 "$archive"
