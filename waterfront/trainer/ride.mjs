@@ -45,6 +45,23 @@ export function stepSpeed(v, watts, grade, dt, rider = RIDER) {
 }
 
 /**
+ * The bike's speed after the car it drives has had its say: a car held back (braking, a wall, the kerb) holds the
+ * bike back too. `blocked` is the seconds the car has stood still while the legs asked it to go (pass back the
+ * returned one each tick); a standing start gets a second before that counts, since the car only begins to roll once
+ * the chase has asked it to. Blocked, the legs still ask the car for a creep (so steering or backing away frees it
+ * at once), but `ridden`, the speed shown and logged, is the car's: a rider pinned against a wall rides no miles.
+ */
+export const BLOCKED_CREEP = 1.2; // m/s of car speed asked for while blocked
+export function holdBack(bikeSpeed, carSpeed, { gear = 1, braking = false, dt, blocked = 0 }) {
+  carSpeed = Math.max(0, carSpeed);
+  if (braking) { const v = Math.min(bikeSpeed, carSpeed / gear); return { bikeSpeed: v, ridden: v, blocked: 0 }; }
+  const nextBlocked = carSpeed < 0.5 && (bikeSpeed * gear > 1.5 || blocked > 1) ? blocked + dt : 0;
+  if (nextBlocked > 1) return { bikeSpeed: Math.min(bikeSpeed, BLOCKED_CREEP / gear), ridden: carSpeed / gear, blocked: nextBlocked };
+  if (carSpeed < bikeSpeed * gear - 4) bikeSpeed += (carSpeed / gear - bikeSpeed) * Math.min(1, dt * 0.8);
+  return { bikeSpeed, ridden: bikeSpeed, blocked: nextBlocked };
+}
+
+/**
  * Throttle and brake that bring the car to `target` m/s from `speed` m/s. A gentle chase, so the car speeds up as the
  * legs do and eases off (coasting first, then braking) when they stop.
  */

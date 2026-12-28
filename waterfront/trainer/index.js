@@ -14,7 +14,7 @@
 // ?trainer=sim connects the simulated trainer at the start (tests and trying it out).
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
-import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, stepSpeed, chase, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
+import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, stepSpeed, chase, holdBack, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
 
@@ -79,7 +79,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   const powerSource = () => { const src = source(); return src === 'trainer' && !link.info().features.power ? null : src; };
 
   // ------------------------------------------------------------ the ride
-  let street = 0, bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, grade = 0, watts = 0, cadence = 0;
+  let street = 0, bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, blocked = 0, ridden = 0, grade = 0, watts = 0, cadence = 0;
   let view = null, viewLoading = null, crank = 0, roll = 0, lean = 0, steerShown = 0;
   const rider = () => ({ ...RIDER, massKg: settings.massKg });
 
@@ -133,11 +133,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     bikeSpeed = stepSpeed(bikeSpeed, w, grade, dt, rider());
     const carSpeed = Math.max(0, car.speed ?? 0);
     const braking = (manual.throttle ?? 0) < -0.05;
-    if (braking) bikeSpeed = Math.min(bikeSpeed, carSpeed / gear);
-    else if (carSpeed < bikeSpeed * gear - 4) bikeSpeed += (carSpeed / gear - bikeSpeed) * Math.min(1, dt * 0.8);
+    ({ bikeSpeed, blocked, ridden } = holdBack(bikeSpeed, carSpeed, { gear, braking, dt, blocked }));
     if (allowed) {
-      log = logRide(log, { watts: w, speed: bikeSpeed, grade, dt });
-      const add = { meters: bikeSpeed * dt, seconds: dt, kj: (w * dt) / 1000 };
+      log = logRide(log, { watts: w, speed: ridden, grade, dt });
+      const add = { meters: ridden * dt, seconds: dt, kj: (w * dt) / 1000 };
       lifetime = { meters: lifetime.meters + add.meters, seconds: lifetime.seconds + add.seconds, kj: lifetime.kj + add.kj };
       unsaved = { meters: unsaved.meters + add.meters, seconds: unsaved.seconds + add.seconds, kj: unsaved.kj + add.kj };
       if ((sinceSave += dt) > 10) { sinceSave = 0; persist(); }
@@ -157,7 +156,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     sim?.tick(dt);
     // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
     pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
-    hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: bikeSpeed, grade, log, ftp: settings.ftp,
+    hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, log, ftp: settings.ftp,
       units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: bike ? 1 : CAR_GEARS[settings.gear] });
     if (!bike || !view || !car) return;
     const speed = Math.hypot(car.speed ?? 0, car.lateral ?? 0) * Math.sign(car.speed ?? 0);
@@ -167,7 +166,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     lean += (wantLean - lean) * Math.min(1, dt * 6);
     steerShown += (Math.max(-0.5, Math.min(0.5, (car.steer ?? 0) * 0.55)) - steerShown) * Math.min(1, dt * 10);
     view.update({ chassis, car, roll, crank, lean, steer: steerShown, visible,
-      screen: { watts, speed: bikeSpeed, meters: log.meters, units: settings.units, cadence, color: ZONE_COLORS[zone(watts, settings.ftp) - 1] } });
+      screen: { watts, speed: ridden, meters: log.meters, units: settings.units, cadence, color: ZONE_COLORS[zone(watts, settings.ftp) - 1] } });
   }
 
   // ------------------------------------------------------------ the HUD and the menu
@@ -259,7 +258,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     toggleBike: () => setBike(!bike),
     setReflection(env) { envMap = env; view?.setReflection(env); },
     setWeather(weather) { view?.setWeather?.(weather); },
-    info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, cadence, bikeSpeed, grade, settings: { ...settings },
+    info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
       ride: { meters: log.meters, seconds: log.seconds, kcal: kcal(log), averageWatts: averageWatts(log), best: log.best }, lifetime: { ...lifetime }, viewReady: Boolean(view) }),
     /** Tests: the simulated trainer's watts and cadence. */
     simulate(next = {}) { startSim(); sim.set(next); },

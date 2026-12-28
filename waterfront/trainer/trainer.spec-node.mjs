@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseIndoorBikeData, parsePowerMeasurement, parseCscMeasurement, parseHeartRate, simulation, targetPower,
   parseControlResponse, revsPerMinute } from './ftms.mjs';
-import { steadySpeed, stepSpeed, chase, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
+import { steadySpeed, stepSpeed, chase, holdBack, emptyLog, logRide, kcal, miles, zone, averageWatts } from './ride.mjs';
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
 
@@ -80,6 +80,36 @@ test('the car chases the speed it is given: gas below it, a soft brake above it'
   assert.equal(r.brake, 0); // (a little over: it coasts)
   r = chase(0.2, 0, 1 / 60, 0);
   assert.equal(r.throttle, 0);
+});
+test('a bike pinned against a wall stops, and rides no miles there; a standing start is not held back', () => {
+  // (2026-12-28: ridden into a building at 220 W, the ride card kept 9 mph and the miles kept counting)
+  const dt = 1 / 60;
+  for (const gear of [1, 2]) {
+    let v = 4, blocked = 0, ridden = 0, log = emptyLog();
+    for (let i = 0; i < 5 * 60; i++) {
+      v = stepSpeed(v, 220, 0, dt);
+      ({ bikeSpeed: v, blocked, ridden } = holdBack(v, 0, { gear, dt, blocked }));
+      log = logRide(log, { watts: 220, speed: ridden, grade: 0, dt });
+    }
+    assert.equal(ridden, 0, `gear ${gear}: the ride card still shows ${ridden.toFixed(2)} m/s against the wall`);
+    assert.ok(v * gear <= 1.2 + 1e-9, `gear ${gear}: the car is asked for ${(v * gear).toFixed(2)} m/s against the wall`);
+    // steering away frees it: the car rolls, and the bike picks up again from the creep
+    const free = holdBack(stepSpeed(v, 220, 0, dt), 1.0, { gear, dt, blocked });
+    assert.equal(free.blocked, 0);
+    assert.ok(free.ridden > 0.5 / gear);
+    assert.ok(log.meters < 6, `gear ${gear}: ${log.meters.toFixed(1)} m counted against the wall`);
+  }
+  // from rest the car rolls a moment after the legs push: the bike is not held back meanwhile
+  let v = 0, car = 0, blocked = 0;
+  for (let i = 0; i < 4 * 60; i++) {
+    v = stepSpeed(v, 250, 0, dt);
+    if (i > 20) car += Math.max(0, Math.min(3 * dt, v * 2 - car)); // (the car answers after a third of a second)
+    ({ bikeSpeed: v, blocked } = holdBack(v, car, { gear: 2, dt, blocked }));
+    assert.ok(blocked <= 1, `the standing start counted as blocked`);
+  }
+  assert.ok(v > 3, `the start was held back: ${v.toFixed(2)} m/s`);
+  // braking still holds the bike to the car at once
+  assert.equal(holdBack(8, 6, { gear: 2, braking: true, dt }).bikeSpeed, 3);
 });
 test('the ride log counts miles, food energy and best powers', () => {
   let log = emptyLog();
