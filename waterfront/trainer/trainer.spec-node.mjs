@@ -112,24 +112,25 @@ test('a browser without Bluetooth is told to use Chrome', () => {
 /** A fake trainer: FTMS + Cycling Power, as a Zwift Hub offers them. Its control point answers each command
  *  (`answer(op)` gives the result code: 1 yes, 5 refused); `fail(bytes)` makes a write itself fail. */
 function fakeBluetooth(layout = { 0x1826: [0x2ad2, 0x2ad9], 0x1818: [0x2a63] }, name = 'Zwift Hub', { answer = () => 1, fail = () => false } = {}) {
-  const handlers = new Map(), written = [], devices = [];
-  const emit = (uuid, data) => handlers.get(uuid)?.({ target: { value: data } });
-  const characteristic = (uuid) => ({
-    uuid,
-    addEventListener: (_, fn) => handlers.set(uuid, fn),
-    startNotifications: async () => {},
-    writeValueWithResponse: async (b) => {
-      if (fail([...b])) throw new Error('write failed');
-      written.push([...b]);
-      if (uuid === 0x2ad9) setTimeout(() => emit(0x2ad9, bytes(0x80, b[0], answer(b[0]))), 0);
-    },
-  });
-  const service = (uuids) => ({ getCharacteristic: async (u) => { if (!uuids.includes(u)) throw new Error('none'); return characteristic(u); } });
-  const services = Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, service(v)]));
+  const written = [], devices = [];
+  // (each device has its own characteristics and listeners: an old trainer can still send after it was replaced)
   const makeDevice = (n) => {
-    const listeners = [];
+    const handlers = new Map(), listeners = [];
+    const emit = (uuid, data) => handlers.get(uuid)?.({ target: { value: data } });
+    const characteristic = (uuid) => ({
+      uuid,
+      addEventListener: (_, fn) => handlers.set(uuid, fn),
+      startNotifications: async () => {},
+      writeValueWithResponse: async (b) => {
+        if (fail([...b])) throw new Error('write failed');
+        written.push([...b]);
+        if (uuid === 0x2ad9) setTimeout(() => emit(0x2ad9, bytes(0x80, b[0], answer(b[0]))), 0);
+      },
+    });
+    const service = (uuids) => ({ getCharacteristic: async (u) => { if (!uuids.includes(u)) throw new Error('none'); return characteristic(u); } });
+    const services = Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, service(v)]));
     let release = () => {}, refuse = () => {};
-    const d = { name: n, held: holdNext ? new Promise((r, no) => { release = r; refuse = no; }) : null, release: () => release(), refuse: () => refuse(new Error('GATT went away')), addEventListener: (_, fn) => listeners.push(fn), disconnected: 0,
+    const d = { name: n, held: holdNext ? new Promise((r, no) => { release = r; refuse = no; }) : null, release: () => release(), refuse: () => refuse(new Error('GATT went away')), addEventListener: (_, fn) => listeners.push(fn), disconnected: 0, emit,
       gatt: { connect: async () => { await d.held; return { getPrimaryService: async (u) => { if (!services[u]) throw new Error('none'); return services[u]; } }; }, disconnect() { d.disconnected++; } },
       drop: () => listeners.forEach((fn) => fn()) };
     devices.push(d);
@@ -141,7 +142,9 @@ function fakeBluetooth(layout = { 0x1826: [0x2ad2, 0x2ad9], 0x1818: [0x2a63] }, 
     choose: (n) => { next = n; },
     // (the next device chosen waits on `release()` before its connection opens)
     hold: (on = true) => { holdNext = on; },
-    emit, written, devices,
+    // (a reading from the newest device; `devices[i].emit` sends from an older one)
+    emit: (uuid, data) => devices.at(-1)?.emit(uuid, data),
+    written, devices,
   };
 }
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -262,6 +265,11 @@ test('choosing another trainer lets the first go, and its readings stop', async 
   assert.equal(fake.devices[0].disconnected, 1);
   fake.devices[0].drop(); // (the old one's goodbye must not start a reconnect)
   assert.equal(link.info().state, 'connected');
+  const before = samples.length;
+  fake.devices[0].emit(0x2ad2, bytes(0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0xdc, 0x00));
+  assert.equal(samples.length, before, 'the old trainer\'s reading is dropped');
+  fake.devices[1].emit(0x2ad2, bytes(0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0xdc, 0x00));
+  assert.equal(samples.length, before + 1);
 });
 
 test('a trainer replaced while it was still connecting stops there, and leaves the new one alone', async () => {
@@ -314,4 +322,37 @@ test('a replaced trainer whose connection then fails says nothing over the new o
   assert.deepEqual(states, []);
   assert.equal(link.info().state, 'connected');
   assert.equal(link.info().name, 'Second');
+});
+
+test('the 5-second best is exact across a change of watts', () => {
+  let log = emptyLog();
+  log = logRide(log, { watts: 0, speed: 0, dt: 0.5 });
+  for (let i = 0; i < 10; i++) log = logRide(log, { watts: 400, speed: 10, dt: 0.5 });
+  assert.equal(log.best.s5, 400);
+});
+
+test('a trainer that stops sending cadence lets the cadence pod fill in', async () => {
+  let t = 0;
+  const fake = fakeBluetooth({ 0x1818: [0x2a63], 0x1816: [0x2a5b] }, 'CP+CSC');
+  const samples = [];
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => t, onSample: (s) => samples.push(s) });
+  await link.connect();
+  // power with crank data (flags 0x20): 200 W, revs 10 at 1024
+  fake.emit(0x2a63, bytes(0x20, 0x00, 0xc8, 0x00, 10, 0, 0x00, 0x04));
+  fake.emit(0x2a63, bytes(0x20, 0x00, 0xc8, 0x00, 11, 0, 0x00, 0x08));
+  const csc = (revs, time) => bytes(0x02, revs, 0, time & 0xff, time >> 8);
+  fake.emit(0x2a5b, csc(5, 1024));
+  fake.emit(0x2a5b, csc(6, 2048));
+  assert.ok(!samples.some((s) => s.source === 'csc'), 'the trainer\'s own cadence wins while fresh');
+  t = 10_000;
+  fake.emit(0x2a5b, csc(7, 3072));
+  assert.ok(samples.some((s) => s.source === 'csc' && s.cadence > 0), 'the pod fills in once the trainer\'s cadence is stale');
+});
+
+test('a strap without a heart-rate measurement is not shown as connected', async () => {
+  const fake = fakeBluetooth({ 0x180d: [] }, 'Odd strap');
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => 0 });
+  const info = await link.connectHeartRate();
+  assert.equal(info.heartRateName, '');
+  assert.equal(info.features.heartRate, false);
 });

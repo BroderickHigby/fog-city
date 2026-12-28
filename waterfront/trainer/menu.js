@@ -59,7 +59,7 @@ export function createTrainerMenu(options, api) {
     const s = api.settings, connected = api.connected(), simulated = api.simulated();
     $('trainer-status').textContent = api.status();
     $('trainer-connect').textContent = connected ? 'Connect another trainer' : 'Connect trainer (Bluetooth)';
-    $('trainer-off').hidden = !connected && !simulated;
+    $('trainer-off').hidden = !connected && !simulated && !api.strap?.();
     $('trainer-sim-row').hidden = !simulated;
     $('trainer-sim').hidden = simulated;
     $('trainer-bike').setAttribute('aria-pressed', String(api.onBike()));

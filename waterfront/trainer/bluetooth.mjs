@@ -24,7 +24,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
   let state = 'idle', name = '', error = '', features = { power: false, cadence: false, resistance: false, heartRate: false };
   let crankCp = null, crankCsc = null, ftmsPowerAt = -Infinity, lastGradeAt = -Infinity, lastGrade = null, wantsReconnect = false;
   // Each connection gets a number: readings, replies and queued writes from an older connection are dropped.
-  let session = 0, hrSession = 0, pendingReply = null, trainerCadence = false;
+  let session = 0, hrSession = 0, pendingReply = null, trainerCadenceAt = -Infinity;
   let commands = Promise.resolve(true);
   const setState = (next, why = '') => { state = next; error = why; onStatus(info()); };
   const info = () => ({ state, name, error, features: { ...features }, control: wahoo ? 'wahoo' : control ? 'ftms' : null, heartRateName: hrDevice?.name ?? '' });
@@ -71,7 +71,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
       if (!current()) throw SUPERSEDED;
       return v;
     };
-    control = null; controlled = false; wahoo = false; crankCp = crankCsc = null; ftmsPowerAt = -Infinity; trainerCadence = false;
+    control = null; controlled = false; wahoo = false; crankCp = crankCsc = null; ftmsPowerAt = -Infinity; trainerCadenceAt = -Infinity;
     features = { power: false, cadence: false, resistance: false, heartRate: !!hrDevice };
     const link = await step(dev.gatt.connect());
     server = link;
@@ -82,7 +82,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
       await step(listen(ftms, CHARACTERISTICS.indoorBikeData, (value) => {
         const s = parseIndoorBikeData(value);
         if (s.power !== undefined) { ftmsPowerAt = now(); features.power = true; }
-        if (s.cadence !== undefined) features.cadence = trainerCadence = true;
+        if (s.cadence !== undefined) { features.cadence = true; trainerCadenceAt = now(); }
         if (s.heartRate !== undefined) features.heartRate = true;
         onSample({ ...s, source: 'ftms', at: now() });
       }, current));
@@ -110,7 +110,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
         if (s.crank) crankCp = s.crank;
         const fresh = now() - ftmsPowerAt < POWER_FRESH_MS;
         features.power = true;
-        if (s.cadence !== undefined) features.cadence = trainerCadence = true;
+        if (s.cadence !== undefined) { features.cadence = true; trainerCadenceAt = now(); }
         // (FTMS power wins when both come: the same watts, twice)
         onSample({ ...(fresh ? {} : { power: s.power }), ...(s.cadence !== undefined ? { cadence: s.cadence } : {}), source: 'power', at: now() });
       }, current));
@@ -132,8 +132,8 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
       await step(listen(csc, CHARACTERISTICS.cscMeasurement, (value) => {
         const s = parseCscMeasurement(value, crankCsc);
         if (s.crank) crankCsc = s.crank;
-        // (a trainer's own cadence wins; the pod fills in when the trainer has none)
-        if (s.cadence !== undefined && !trainerCadence) { features.cadence = true; onSample({ cadence: s.cadence, source: 'csc', at: now() }); }
+        // (a trainer's own cadence wins while it keeps coming; the pod fills in when the trainer has none or stops sending it)
+        if (s.cadence !== undefined && now() - trainerCadenceAt >= POWER_FRESH_MS) { features.cadence = true; onSample({ cadence: s.cadence, source: 'csc', at: now() }); }
       }, current));
     }
     if (!current()) throw SUPERSEDED;
@@ -196,7 +196,8 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
     try {
       const hrServer = await next.gatt.connect();
       const svc = await hrServer.getPrimaryService(SERVICES.heartRate);
-      await listen(svc, CHARACTERISTICS.heartRate, (value) => onSample({ ...parseHeartRate(value), source: 'hr', at: now() }), () => mine === hrSession);
+      const hrCh = await listen(svc, CHARACTERISTICS.heartRate, (value) => onSample({ ...parseHeartRate(value), source: 'hr', at: now() }), () => mine === hrSession);
+      if (!hrCh) throw new Error('This strap sends no heart-rate measurements.');
       features.heartRate = true;
       onStatus(info());
     } catch (e) { log('heart rate', e); if (mine === hrSession) { hrDevice = null; onStatus(info()); } }

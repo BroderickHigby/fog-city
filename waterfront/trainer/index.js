@@ -27,7 +27,7 @@ function load() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') ?? {}; } catch { return {}; }
 }
 function save(state) {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch {}
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); return true; } catch { return false; }
 }
 
 export function createTrainer({ scene, onBikeChange = () => {}, params = new URLSearchParams(location.search), menu = null, now = () => performance.now() } = {}) {
@@ -47,9 +47,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   let unsaved = { meters: 0, seconds: 0, kj: 0 };
   const persist = () => {
     const stored = readLifetime(load());
-    lifetime = { meters: stored.meters + unsaved.meters, seconds: stored.seconds + unsaved.seconds, kj: stored.kj + unsaved.kj };
-    unsaved = { meters: 0, seconds: 0, kj: 0 };
-    save({ ...settings, lifetime });
+    const total = { meters: stored.meters + unsaved.meters, seconds: stored.seconds + unsaved.seconds, kj: stored.kj + unsaved.kj };
+    // (a failed write keeps this tab's riding pending, for the next checkpoint)
+    if (save({ ...settings, lifetime: total })) unsaved = { meters: 0, seconds: 0, kj: 0 };
+    lifetime = total;
   };
 
   // ------------------------------------------------------------ the readings
@@ -183,7 +184,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     import('./menu.js').then(({ createTrainerMenu }) => {
       menuView = createTrainerMenu(menu, {
         settings, paints: PAINTS, gears: CAR_GEARS,
-        status: statusLine, connected: () => source() === 'trainer', simulated: () => Boolean(sim), onBike: () => bike,
+        status: statusLine, connected: () => source() === 'trainer', simulated: () => Boolean(sim), strap: () => Boolean(status.heartRateName), onBike: () => bike,
         simWatts: () => sim?.get().watts ?? 0,
         connect: () => connectTrainer(),
         heartRate: async () => { await link.connectHeartRate(); menuView?.refresh(); },
