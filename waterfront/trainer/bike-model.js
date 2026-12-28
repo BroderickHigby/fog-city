@@ -19,7 +19,7 @@ export const GEO = Object.freeze({
   frontAxle: V(0, 0.3365, -0.587),
   headTop: V(0, 0.800, -0.392),
   headBottom: V(0, 0.664, -0.434),
-  seatTop: V(0, 0.744, 0.142),
+  seatTop: V(0, 0.712, 0.133),
   saddle: V(0, 0.972, 0.215),
   crank: 0.1725,
   barY: 0.816, barZ: -0.517,
@@ -161,11 +161,29 @@ function sweep(path, { size = () => [0.01, 0.01], kind = 'aero', hint = V(0, 0, 
   const pos = [], uv = [], idx = [];
   const tangent = new T.Vector3(), chord = new T.Vector3(), across = new T.Vector3();
   let lengthSoFar = 0;
+  const prev = new T.Vector3(), transported = new T.Vector3(), fromHint = new T.Vector3();
   for (let j = 0; j < m; j++) {
     const a = points[Math.max(0, j - 1)], b = points[Math.min(m - 1, j + 1)];
     tangent.subVectors(b, a).normalize();
-    const h = Math.abs(hint.dot(tangent)) > 0.92 ? fallback : hint;
-    chord.copy(h).addScaledVector(tangent, -h.dot(tangent)).normalize();
+    // where the tube runs along the hint, carry the last ring's chord on (parallel transport) rather than jump to the
+    // fallback: a jump turns the profile a quarter round between two rings and pinches the tube shut there. Near that
+    // band the chord blends between the carried one and the hint's, so leaving it is as smooth as entering it.
+    const along = Math.abs(hint.dot(tangent));
+    if (!j) chord.copy(along <= 0.92 ? hint : fallback);
+    else {
+      const w = Math.min(1, Math.max(0, (0.92 - along) / 0.12));
+      transported.copy(prev).addScaledVector(tangent, -prev.dot(tangent)).normalize();
+      fromHint.copy(hint).addScaledVector(tangent, -hint.dot(tangent));
+      if (w > 0 && fromHint.lengthSq() > 1e-8) {
+        fromHint.normalize();
+        // (round and oval sections look the same turned half round: take the nearer way)
+        if ((kind === 'round' || kind === 'oval') && fromHint.dot(transported) < 0) fromHint.negate();
+        chord.copy(transported).lerp(fromHint, w);
+        if (chord.lengthSq() < 1e-8) chord.copy(fromHint);
+      } else chord.copy(transported);
+    }
+    chord.addScaledVector(tangent, -chord.dot(tangent)).normalize();
+    prev.copy(chord);
     across.crossVectors(chord, tangent).normalize();
     if (j) lengthSoFar += points[j].distanceTo(points[j - 1]);
     const [w, d] = size(j / (m - 1));
@@ -221,7 +239,7 @@ function gear(teeth, { hole = 0, thick = 0.0022, toothDepth = 0.0042, bolts = 0 
     h.absarc(Math.cos(a) * (hole + 0.006), Math.sin(a) * (hole + 0.006), 0.003, 0, Math.PI * 2, true);
     s.holes.push(h);
   }
-  const g = new T.ExtrudeGeometry(s, { depth: thick, bevelEnabled: true, bevelThickness: 0.0004, bevelSize: 0.0004, bevelSegments: 1, curveSegments: 4 });
+  const g = new T.ExtrudeGeometry(s, { depth: thick, bevelEnabled: true, bevelThickness: 0.0004, bevelSize: 0.0004, bevelSegments: 1, curveSegments: 16 });
   g.translate(0, 0, -thick / 2);
   g.rotateY(Math.PI / 2); // (shape in XY → YZ, thickness along X)
   return { geometry: g, r };
@@ -249,6 +267,29 @@ function rotor(r) {
   g.computeVertexNormals();
   g.rotateY(Math.PI / 2);
   return g;
+}
+/** A flat plate in the YZ plane, `thick` across X, from a 2D outline whose points are [z, y] (same frame as gear()). */
+function plate(outline, thick, { bevel = 0.0005 } = {}) {
+  const s = new T.Shape();
+  outline.forEach(([z, y], i) => (i ? s.lineTo(-z, y) : s.moveTo(-z, y)));
+  const g = new T.ExtrudeGeometry(s, { depth: thick, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 8 });
+  g.translate(0, 0, -thick / 2);
+  g.rotateY(Math.PI / 2);
+  return g;
+}
+/** The outline of a capsule round two centres ([z, y]) of radius r: a derailleur cage plate. */
+function capsule(c1, c2, r, n = 12) {
+  const phi = Math.atan2(c2[1] - c1[1], c2[0] - c1[0]), pts = [];
+  for (let i = 0; i <= n; i++) { const a = phi - Math.PI / 2 + (i / n) * Math.PI; pts.push([c2[0] + Math.cos(a) * r, c2[1] + Math.sin(a) * r]); }
+  for (let i = 0; i <= n; i++) { const a = phi + Math.PI / 2 + (i / n) * Math.PI; pts.push([c1[0] + Math.cos(a) * r, c1[1] + Math.sin(a) * r]); }
+  return pts;
+}
+/** An arc band (an annular sector) about [z, y] = [0, 0], from bearing a0 to a1 (radians, 0 = forward/-Z, π/2 = up). */
+function arcBand(r0, r1, a0, a1, n = 16) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) { const a = lerp(a0, a1, i / n); pts.push([-Math.cos(a) * r1, Math.sin(a) * r1]); }
+  for (let i = n; i >= 0; i--) { const a = lerp(a0, a1, i / n); pts.push([-Math.cos(a) * r0, Math.sin(a) * r0]); }
+  return pts;
 }
 const mesh = (g, m, parent, { cast = true } = {}) => { const o = new T.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; parent?.add(o); return o; };
 
@@ -390,11 +431,11 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
   // down tube: its top end buried in the head tube, widest where it meets the bottom bracket
   mesh(sweep([V(0, 0.705, -0.418), V(0, 0.55, -0.30), V(0, 0.38, -0.12), V(0, 0.285, -0.015)],
     { size: (t) => [lerp(0.019, 0.031, t * t), lerp(0.036, 0.030, t)], hint: fwd, steps: 30 }), mat.paint, frame);
-  // top tube: a gentle slope into the seat tube, taller at the head
-  mesh(sweep([V(0, 0.79, -0.40), V(0, 0.776, -0.15), V(0, 0.748, 0.136)],
-    { size: taper(0.018, 0.024, 0.014, 0.017), kind: 'oval', hint: UP, fallback: UP, steps: 24 }), mat.paint, frame);
+  // top tube: sloping down to a low seat cluster, taller at the head
+  mesh(sweep([V(0, 0.792, -0.405), V(0, 0.783, -0.30), V(0, 0.763, -0.12), V(0, 0.716, 0.127)],
+    { size: (t) => { const e = Math.exp(-t * 7); return [lerp(0.0145, 0.019, e), lerp(0.017, 0.034, e)]; }, kind: 'oval', hint: UP, fallback: UP, steps: 30 }), mat.paint, frame);
   // seat tube: aero, hugging the rear tyre's front
-  mesh(sweep([V(0, 0.27, 0.012), V(0, 0.45, 0.075), V(0, 0.62, 0.110), seatTop.clone()],
+  mesh(sweep([V(0, 0.27, 0.012), V(0, 0.45, 0.075), V(0, 0.60, 0.107), seatTop.clone()],
     { size: (t) => [lerp(0.024, 0.016, t), lerp(0.030, 0.025, t)], hint: fwd, steps: 28 }), mat.paint, frame);
   // bottom bracket shell
   const shell = new T.CylinderGeometry(0.024, 0.024, 0.086, 32); shell.rotateZ(Math.PI / 2); shell.translate(bb.x, bb.y, bb.z);
@@ -403,7 +444,7 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
   // --- rear triangle: dropped seat stays, asymmetric chainstays (the drive side is the right)
   for (const s of [-1, 1]) {
     mesh(sweep([V(s * 0.013, 0.612, 0.104), V(s * 0.045, 0.52, 0.22), V(s * 0.062, 0.40, 0.355), V(s * 0.066, 0.343, 0.402)],
-      { size: taper(0.008, 0.016, 0.0065, 0.0095), hint: V(0, 0.4, -1).normalize(), steps: 26 }), mat.paint, frame);
+      { size: taper(0.008, 0.016, 0.0065, 0.0095), hint: V(0, -1, -1).normalize(), steps: 26 }), mat.paint, frame);
     mesh(sweep([V(s * 0.03, 0.262, 0.03), V(s * 0.058, 0.288, 0.2), V(s * 0.064, 0.33, 0.395)],
       { size: s > 0 ? taper(0.012, 0.022, 0.0075, 0.012) : taper(0.010, 0.019, 0.007, 0.011), kind: 'oval', hint: UP, fallback: UP, steps: 22 }), mat.paint, frame);
     // dropouts and thru-axle ends
@@ -412,11 +453,11 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
   const rearAxleRod = new T.CylinderGeometry(0.0075, 0.0075, 0.152, 16); rearAxleRod.rotateZ(Math.PI / 2); rearAxleRod.translate(0, rearAxle.y, rearAxle.z);
   mesh(rearAxleRod, mat.darkAlloy, frame);
   // the brake caliper on the left chainstay, flat mount
-  mesh(new T.BoxGeometry(0.02, 0.026, 0.05).translate(-0.068, 0.395, 0.352), mat.darkAlloy, frame);
+  mesh(sweep([V(-0.061, 0.392, 0.328), V(-0.062, 0.396, 0.352), V(-0.061, 0.392, 0.376)], { size: (t) => [0.0085, lerp(0.011, 0.014, Math.sin(t * Math.PI))], kind: 'oval', hint: UP, fallback: UP, steps: 10 }), mat.darkAlloy, frame);
 
   // --- seatpost (aero, D section) and saddle (short-nose race saddle with carbon rails)
   mesh(sweep([seatTop.clone().add(V(0, -0.02, -0.006)), saddle.clone().add(V(0, -0.045, -0.013))],
-    { size: () => [0.0125, 0.021], hint: fwd, steps: 2 }), mat.paint, frame);
+    { size: () => [0.0125, 0.024], hint: fwd, steps: 2 }), mat.paint, frame);
   const saddleTop = new T.Group(); saddleTop.position.copy(saddle); frame.add(saddleTop);
   const width = (t) => (t < 0.45 ? lerp(0.016, 0.03, t / 0.45) : lerp(0.03, 0.07, Math.min(1, (t - 0.45) / 0.4)));
   mesh(sweep([V(0, -0.006, -0.155), V(0, 0.0, -0.06), V(0, 0.0, 0.03), V(0, -0.004, 0.09)],
@@ -468,7 +509,8 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
   const frontAxleRod = new T.CylinderGeometry(0.0075, 0.0075, 0.118, 16); frontAxleRod.rotateZ(Math.PI / 2);
   frontAxleRod.translate(...local(frontAxle).toArray());
   mesh(frontAxleRod, mat.darkAlloy, steer);
-  mesh(new T.BoxGeometry(0.02, 0.05, 0.026).translate(...local(V(-0.062, 0.40, -0.53)).toArray()), mat.darkAlloy, steer); // caliper
+  mesh(sweep([local(V(-0.047, 0.428, -0.512)), local(V(-0.048, 0.402, -0.528)), local(V(-0.047, 0.376, -0.545))], // caliper, astride the rotor
+    { size: (t) => [0.0085, lerp(0.011, 0.014, Math.sin(t * Math.PI))], kind: 'oval', hint: V(0, 0.5, 1).normalize(), steps: 10 }), mat.darkAlloy, steer);
   // steerer cover and spacers above the head tube
   const spacer = new T.CylinderGeometry(0.019, 0.02, 0.03, 28); spacer.scale(1, 1, 1.6); spacer.translate(0, 0.02, 0.006);
   mesh(spacer, mat.paint, steer);
@@ -485,11 +527,11 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
     const by = GEO.barY, bz = GEO.barZ;
     const drop = [V(s * 0.18, by, bz - 0.01), V(s * 0.198, by - 0.001, bz - 0.04), V(s * 0.203, by - 0.006, bz - 0.075), V(s * 0.207, by - 0.035, bz - 0.104),
       V(s * 0.21, by - 0.078, bz - 0.104), V(s * 0.213, by - 0.11, bz - 0.078), V(s * 0.215, by - 0.122, bz - 0.035), V(s * 0.215, by - 0.124, bz + 0.012)].map(local);
-    mesh(sweep(drop, { size: () => [0.0125, 0.0125], kind: 'round', steps: 48, sides: 20 }), mat.tape, steer);
+    mesh(sweep(drop, { size: () => [0.0125, 0.0125], kind: 'round', hint: V(1, 0, 0), steps: 48, sides: 20 }), mat.tape, steer);
     // the shift/brake lever: a hood on the bend, its horn up front, the blade down the front of the drop
     mesh(sweep([V(s * 0.201, by + 0.006, bz - 0.045), V(s * 0.203, by + 0.017, bz - 0.09), V(s * 0.204, by + 0.03, bz - 0.122), V(s * 0.205, by + 0.024, bz - 0.134)].map(local),
       { size: (t) => [lerp(0.0145, 0.011, t), lerp(0.017, 0.013, t)], kind: 'oval', hint: UP, fallback: UP, steps: 16 }), mat.rubber, steer);
-    mesh(sweep([V(s * 0.205, by + 0.012, bz - 0.128), V(s * 0.208, by - 0.03, bz - 0.13), V(s * 0.21, by - 0.075, bz - 0.12), V(s * 0.212, by - 0.1, bz - 0.104)].map(local),
+    mesh(sweep([V(s * 0.205, by + 0.012, bz - 0.126), V(s * 0.208, by - 0.03, bz - 0.123), V(s * 0.21, by - 0.072, bz - 0.114), V(s * 0.212, by - 0.098, bz - 0.096)].map(local),
       { size: (t) => [lerp(0.0055, 0.0045, t), lerp(0.011, 0.008, t)], kind: 'oval', hint: V(0, 0, -1), steps: 16 }), mat.carbon, steer);
     // bar end plug
     const plug = new T.CylinderGeometry(0.0125, 0.0125, 0.006, 16); plug.rotateX(Math.PI / 2);
@@ -524,7 +566,7 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
   mesh(smallRing.geometry, mat.darkAlloy, crankset).position.x = 0.065;
   // the spider: four carbon arms behind the rings
   for (let k = 0; k < 4; k++) {
-    const arm = sweep([V(0.068, 0, 0), V(0.068, 0.066, 0)], { size: () => [0.004, 0.009], kind: 'oval', hint: V(0, 0, 1), steps: 2 });
+    const arm = sweep([V(0.068, 0, 0), V(0.068, 0.066, 0)], { size: (t) => [0.0045, lerp(0.016, 0.009, t)], kind: 'oval', hint: V(0, 0, 1), steps: 4 });
     arm.rotateX((k * Math.PI) / 2 + 0.4);
     mesh(arm, mat.carbon, crankset);
   }
@@ -541,18 +583,41 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
     // clipless road pedal: carbon body on a steel axle, a cleat on top
     const axle = new T.CylinderGeometry(0.0045, 0.0045, 0.05, 12); axle.rotateZ(Math.PI / 2); axle.translate(s * 0.025, 0, 0);
     mesh(axle, mat.steel, pedal);
-    mesh(new T.BoxGeometry(0.068, 0.014, 0.07).translate(s * 0.052, 0, 0), mat.carbon, pedal);
-    mesh(new T.BoxGeometry(0.05, 0.006, 0.06).translate(s * 0.052, 0.01, 0), mat.rubber, pedal);
+    // the body: a rounded wedge, wide behind the axle and narrowing to a nose up front, seen from above
+    const body = new T.Shape();
+    body.moveTo(-0.033, 0.03); body.quadraticCurveTo(-0.036, -0.012, -0.012, -0.044); body.quadraticCurveTo(0, -0.05, 0.012, -0.044);
+    body.quadraticCurveTo(0.036, -0.012, 0.033, 0.03); body.quadraticCurveTo(0, 0.04, -0.033, 0.03);
+    const bodyGeo = new T.ExtrudeGeometry(body, { depth: 0.009, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 3, curveSegments: 10 });
+    bodyGeo.rotateX(Math.PI / 2); bodyGeo.translate(s * 0.054, 0.0045, 0);
+    mesh(bodyGeo, mat.carbon, pedal);
+    // the cleat clipped in on top: the same wedge, smaller
+    const cleat = bodyGeo.clone(); cleat.translate(-s * 0.054, -0.0045, 0); cleat.scale(0.78, 0.55, 0.8); cleat.translate(s * 0.054, 0.0105, -0.003);
+    mesh(cleat, mat.rubber, pedal);
     pedals.push(pedal);
   }
   // rear derailleur: hanger, knuckle, cage with two pulleys
   const mech = new T.Group(); mech.position.set(0.076, rearAxle.y - 0.02, rearAxle.z + 0.01); group.add(mech);
-  mesh(new T.BoxGeometry(0.014, 0.06, 0.03).translate(0, -0.02, 0.012), mat.darkAlloy, mech);
-  mesh(new T.BoxGeometry(0.008, 0.095, 0.022).translate(-0.006, -0.085, 0.004), mat.carbon, mech);
-  const pulleyUp = V(-0.012, -0.055, 0.0), pulleyDown = V(-0.012, -0.125, 0.012);
+  // the knuckle on the hanger, then the parallelogram angling down and back to the cage's pivot
+  mesh(sweep([V(-0.006, 0.022, -0.012), V(0.0, 0.012, 0.0), V(0.004, -0.004, 0.012)], { size: (t) => [lerp(0.007, 0.009, t), lerp(0.011, 0.014, t)], kind: 'oval', hint: V(0, 0, -1), steps: 10 }), mat.darkAlloy, mech);
+  mesh(sweep([V(0.004, -0.004, 0.012), V(0.006, -0.02, 0.016), V(0.002, -0.04, 0.006)], { size: (t) => [lerp(0.009, 0.007, t), lerp(0.016, 0.012, t)], kind: 'oval', hint: V(0, 0, -1), steps: 10 }), mat.carbon, mech);
+  const pulleyUp = V(-0.007, -0.055, 0.0), pulleyDown = V(-0.007, -0.125, 0.012);
   for (const p of [pulleyUp, pulleyDown]) mesh(gear(12, { thick: 0.004, toothDepth: 0.003 }).geometry, mat.darkAlloy, mech).position.copy(p);
+  // the cage: two capsule plates either side of the pulleys, an alloy bolt through each
+  const cageLine = capsule([pulleyUp.z, pulleyUp.y], [pulleyDown.z, pulleyDown.y], 0.0135);
+  for (const dx of [-0.0058, 0.0058]) mesh(plate(cageLine, 0.0016).translate(pulleyUp.x + dx, 0, 0), dx > 0 ? mat.carbon : mat.darkAlloy, mech);
+  for (const p of [pulleyUp, pulleyDown]) { const b = new T.CylinderGeometry(0.0035, 0.0035, 0.015, 12); b.rotateZ(Math.PI / 2); b.translate(p.x, p.y, p.z); mesh(b, mat.alloy, mech); }
   // front derailleur on the seat tube
-  mesh(new T.BoxGeometry(0.02, 0.022, 0.06).translate(0.045, bb.y + 0.12, bb.z + 0.05).rotateX(0), mat.darkAlloy, frame);
+  // (a cage of two arc plates just above the big ring's teeth, behind its top; a body clamped to the seat tube's braze-on)
+  {
+    const R = bigRing.r, band = arcBand(R + 0.006, R + 0.02, 1.72, 2.42);
+    const fd = new T.Group(); fd.position.copy(bb); frame.add(fd);
+    mesh(plate(band, 0.0018).translate(0.081, 0, 0), mat.darkAlloy, fd);
+    mesh(plate(arcBand(R + 0.008, R + 0.016, 1.78, 2.3), 0.0016).translate(0.059, 0, 0), mat.darkAlloy, fd);
+    const top = (a, r) => V(0, Math.sin(a) * r, -Math.cos(a) * r);
+    // the bridge across the top of the cage and the body back to the seat tube
+    mesh(sweep([top(1.95, R + 0.02).setX(0.058), top(1.95, R + 0.021).setX(0.082)], { size: () => [0.004, 0.006], kind: 'oval', hint: V(0, 0, 1), steps: 2 }), mat.darkAlloy, fd);
+    mesh(sweep([top(2.0, R + 0.027).setX(0.07), top(2.02, R + 0.034).setX(0.05), V(0.024, 0.135, 0.046)], { size: (t) => [lerp(0.007, 0.009, t), lerp(0.009, 0.012, t)], kind: 'oval', hint: V(0, 0, -1), steps: 10 }), mat.darkAlloy, fd);
+  }
   // the chain: the big ring's top to the 15 t cog, the cog's bottom round the derailleur and back to the ring
   const ringR = bigRing.r + 0.002, cogR = (15 * 0.0127) / (2 * Math.PI) + 0.002, cx = 0.069;
   const ringC = bb.clone(), cogC = rearAxle.clone();
