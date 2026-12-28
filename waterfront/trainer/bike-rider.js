@@ -1,12 +1,17 @@
 // The rider on the player's bike: one of the game's crowd bodies in a cycling jacket and tights (the runners' Rocketbox
 // figure), seated on the saddle with hands on the hoods, its pedal stroke baked once into a clip from the boarding
 // rig's solver (as the Marina trail's cyclists are, marina-trail/bikes.js) to this bike's own saddle, bars and cranks.
-// Plus an aero road helmet and wrap glasses. loadBikeRider() → { group, pose(crank) }.
+// Plus an aero road helmet. loadBikeRider() → { group, pose(crank) }.
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { snapshotPose, createRiderRig, solveFrame, eachVertex } from '../boarding/pose.mjs';
-import kit from '../promenade/runners/models/jacket-tights.glb?url';
+import jacket from '../promenade/runners/models/jacket-tights.glb?url';
+import tee from '../promenade/runners/models/tee-tights.glb?url';
+import singlet from '../promenade/runners/models/singlet-blue.glb?url';
+/** The rider's kit: a runner's figure in tights (the closest the crowd has to a cycling kit). */
+export const KITS = Object.freeze({ jacket, tee, singlet });
+const kitUrl = () => KITS[new URLSearchParams(globalThis.location?.search ?? '').get('kit')] ?? KITS.tee;
 import { GEO } from './bike-model.js';
 
 const V = (x, y, z) => new T.Vector3(x, y, z);
@@ -36,7 +41,7 @@ function helmetGeometry() {
 let prototype;
 function loadPrototype() {
   return (prototype ??= (async () => {
-    const { scene: root, animations } = await createGltfLoader().loadAsync(kit);
+    const { scene: root, animations } = await createGltfLoader().loadAsync(kitUrl());
     const idle = animations.find((a) => a.name === 'idle');
     if (idle) { const m = new T.AnimationMixer(root); m.clipAction(idle).play(); m.update(0); }
     const stand = snapshotPose(root);
@@ -48,7 +53,6 @@ function loadPrototype() {
       hands[side] = { at: 'handlebar', w: 1, p: V(sign * 0.2, GEO.barY + 0.03, GEO.barZ - 0.115), x: V(0, -0.15, -1), y: V(sign * 0.25, -1, 0.1), curl: 0.75 };
       feet[side] = { ankle: V(), yaw: 0 };
     }
-    let head = null;
     const pedal = new T.Vector3();
     for (let i = 0; i <= STEPS; i++) {
       const c = (i / STEPS) * Math.PI * 2;
@@ -63,14 +67,6 @@ function loadPrototype() {
         lean: SEAT.lean, twist: 0, side: 0.02 * Math.sin(c), nod: SEAT.nod, look: 0, splay: 0.6,
         hands, feet,
       });
-      if (!i) {
-        const box = new T.Box3();
-        eachVertex(root, (v, b) => { if (b === 'Bip01_Head') box.expandByPoint(v); });
-        head = box.getCenter(new T.Vector3());
-        head.y = box.max.y - 0.088;
-        head.z -= 0.005;
-        root.getObjectByName('Bip01_Head').worldToLocal(head);
-      }
       times.push(i / STEPS);
       bodyPositions.push(...root.position.toArray());
       for (const b of rig.list) if (b) rotations.get(b.name).push(...b.quaternion.toArray());
@@ -81,7 +77,7 @@ function loadPrototype() {
       tracks.push(new T.QuaternionKeyframeTrack(name + '.quaternion', times, values));
     }
     root.traverse((o) => { if (o.isMesh) { o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } });
-    return { root, head, clip: new T.AnimationClip('Pedal', 1, tracks) };
+    return { root, clip: new T.AnimationClip('Pedal', 1, tracks) };
   })().catch((e) => { prototype = undefined; throw e; }));
 }
 
@@ -101,24 +97,28 @@ export async function loadBikeRider() {
   const shell = new T.Mesh(helmetGeometry(), shellMat); shell.castShadow = true; lid.add(shell);
   const vents = mergeGeometries([-0.05, -0.017, 0.017, 0.05].map((x) => new T.BoxGeometry(0.012, 0.008, 0.075).translate(x, 0.058 - Math.abs(x) * 0.25, -0.012)));
   lid.add(new T.Mesh(vents, ventMat));
-  const glasses = new T.Mesh(new T.CylinderGeometry(0.094, 0.094, 0.022, 32, 1, true, -0.95, 1.9), new T.MeshPhysicalMaterial({ color: 0x6b4a2e, roughness: 0.08, metalness: 0.85, iridescence: 1, iridescenceIOR: 1.6, side: T.DoubleSide }));
-  glasses.rotation.y = Math.PI;
-  glasses.position.set(0, -0.092, -0.004);
-  lid.add(glasses);
   group.add(lid);
-  const bone = body.getObjectByName('Bip01_Head'), at = new T.Vector3();
+  // the helmet goes on the skull: from the head bone (at the top of the neck) up along the neck's line
+  const bone = body.getObjectByName('Bip01_Head'), neck = body.getObjectByName('Bip01_Neck');
+  const at = new T.Vector3(), up = new T.Vector3(), fwd = new T.Vector3(), Y = new T.Vector3(0, 1, 0);
   return {
     group,
     /** crank angle (rad) as the bike model's pose takes it. */
     pose(crank) {
       mixer.setTime((((crank / (Math.PI * 2)) % 1) + 1) % 1);
       group.updateMatrixWorld(true);
-      bone.localToWorld(at.copy(proto.head));
-      group.worldToLocal(at);
-      lid.position.copy(at);
+      group.worldToLocal(bone.getWorldPosition(at));
+      group.worldToLocal(neck.getWorldPosition(up));
+      up.subVectors(at, up).normalize();
+      fwd.set(0, 0, -1).addScaledVector(up, up.z).normalize();
+      // (the neck leans far forward with the back; the head is raised to look up the road, so the skull's top is
+      // above the neck's end rather than along its line)
+      lid.position.copy(at).addScaledVector(up, HELMET.along).addScaledVector(Y, HELMET.up).addScaledVector(fwd, HELMET.ahead);
       lid.rotation.set(HELMET_PITCH, 0, 0);
     },
   };
 }
 /** The helmet's tilt (rad): the rider looks up the road with the back bent forward. */
-const HELMET_PITCH = -0.12;
+const HELMET_PITCH = 0.18;
+/** The helmet's place from the head bone: along the neck's line and forward of it (m). */
+const HELMET = Object.freeze({ along: 0.05, up: 0.085, ahead: 0 });

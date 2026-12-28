@@ -101,7 +101,6 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    * `allowed`: false while something else holds the car (a menu, a card): the ride is not logged then.
    */
   function drive(manual, car, dt, { allowed = true } = {}) {
-    sim?.tick(dt);
     const w = pedalWatts(manual);
     const src = source();
     watts = w ?? 0;
@@ -132,7 +131,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   }
 
   // ------------------------------------------------------------ drawing
+  let pedalFor = 0;
   function frame(dt, car, chassis, { visible = true, hud: hudOn = true } = {}) {
+    sim?.tick(dt);
+    // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
+    pedalFor = source() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
     hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: bikeSpeed, grade, log, ftp: settings.ftp,
       units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: bike ? 1 : CAR_GEARS[settings.gear] });
     if (!bike || !view || !car) return;
@@ -192,6 +195,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     drive,
     frame,
     onBike: () => bike,
+    /** The rider has been pedalling for a second and a half. */
+    pedalling: () => pedalFor > 1.5,
+    watts: () => watts,
     setBike,
     toggleBike: () => setBike(!bike),
     /** The controller's View button toggles the bike (an edge, not a hold). */

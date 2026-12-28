@@ -34,6 +34,7 @@ Open the [standalone waterfront](http://localhost:8080/). Its public assets are 
 | X / the × / gamepad X held down | End the mission, challenge or delivery that is on: no fee and no card, and for a minute nothing offers itself |
 | M / L / a click on the small map | Open the city map: drag to move it, scroll or pinch to zoom, click anywhere or on an icon to set your goal, double-click to jump there |
 | Escape | Open or close the drive menu |
+| K / gamepad View | Ride the road bike, or back to the car. A smart trainer's watts drive either one: **Menu → Trainer** ([trainer/README.md](./trainer/README.md)) |
 
 A quick steering-key press makes a small correction. Holding the key winds on lock, and releasing recenters the wheel. Touch steering starts at the thumb’s landing point and centers when released. Drag a little to change lanes or farther for a tight turn. The touch brake uses the service brakes. On a gamepad, steer with the left stick. The right trigger accelerates. The left trigger brakes, then reverses. The right bumper applies the handbrake. Controllers with dual rumble give a short pulse on curb strikes and landings. **Ride along** drives the same simulated cab using throttle, brake and steering. A driving input takes the wheel. Start a taxi fare from the menu and stop at the curb for the rider to board, then let them out at the destination. Restart and recovery are available in the menu.
 
