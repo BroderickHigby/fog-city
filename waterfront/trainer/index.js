@@ -88,7 +88,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       .catch((e) => {
         // (no bike to draw: back in the cab, not an invisible player; K tries again)
         console.warn('Bike unavailable', e); viewLoading = null;
-        setBike(false); hud.status('The bike could not load. Press K to try again.');
+        setBike(false); hud.notice('The bike could not load. Press K to try again.');
       });
     return viewLoading;
   }

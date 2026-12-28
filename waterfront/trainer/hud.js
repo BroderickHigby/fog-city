@@ -54,11 +54,21 @@ export function createTrainerHud({ parent = document.body } = {}) {
   const k = Object.fromEntries([...el.querySelectorAll('[data-k]')].map((n) => [n.dataset.k, n]));
   const last = {};
   const set = (key, text) => { if (last[key] !== text) { last[key] = text; k[key].textContent = text; } };
-  let bike = false, statusText = '', statusUntil = 0;
+  let bike = false, statusText = '', statusUntil = 0, notice = null, noticeTimer = 0;
   return {
     el,
     setBike(on) { bike = on; },
     status(text) { statusText = text ?? ''; statusUntil = performance.now() + 8000; },
+    /** A message that shows whether or not the ride card is up (the card hides when nothing is pedalling). */
+    notice(text) {
+      notice ??= Object.assign(document.createElement('div'), { id: 'trainer-notice', role: 'status' });
+      notice.style.cssText = 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:40;padding:9px 14px;border-radius:6px;background:#14201fe6;color:#f8f1df;font:600 14px/1.3 system-ui,sans-serif;pointer-events:none';
+      if (!notice.isConnected) parent.appendChild(notice);
+      notice.textContent = text;
+      notice.hidden = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => { notice.hidden = true; }, 8000);
+    },
     update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear }) {
       el.hidden = !active;
       if (!active) return;

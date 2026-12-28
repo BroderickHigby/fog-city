@@ -65,7 +65,12 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
     setState('connecting');
     const mine = ++session, current = () => mine === session, dev = device;
     // every wait goes through here: an attach that lost its connection meanwhile stops at its next step
-    const step = async (p) => { const v = await p; if (!current()) throw SUPERSEDED; return v; };
+    const step = async (p) => {
+      let v;
+      try { v = await p; } catch (e) { throw current() ? e : SUPERSEDED; }
+      if (!current()) throw SUPERSEDED;
+      return v;
+    };
     control = null; controlled = false; wahoo = false; crankCp = crankCsc = null; ftmsPowerAt = -Infinity; trainerCadence = false;
     features = { power: false, cadence: false, resistance: false, heartRate: !!hrDevice };
     const link = await step(dev.gatt.connect());
@@ -131,6 +136,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
         if (s.cadence !== undefined && !trainerCadence) { features.cadence = true; onSample({ cadence: s.cadence, source: 'csc', at: now() }); }
       }, current));
     }
+    if (!current()) throw SUPERSEDED;
     if (!ftms && !cp && !csc) throw new Error('That device sends no power or cadence.');
     lastGrade = null;
     setState('connected');

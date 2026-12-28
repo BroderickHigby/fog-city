@@ -128,8 +128,8 @@ function fakeBluetooth(layout = { 0x1826: [0x2ad2, 0x2ad9], 0x1818: [0x2a63] }, 
   const services = Object.fromEntries(Object.entries(layout).map(([k, v]) => [k, service(v)]));
   const makeDevice = (n) => {
     const listeners = [];
-    let release = () => {};
-    const d = { name: n, held: holdNext ? new Promise((r) => { release = r; }) : null, release: () => release(), addEventListener: (_, fn) => listeners.push(fn), disconnected: 0,
+    let release = () => {}, refuse = () => {};
+    const d = { name: n, held: holdNext ? new Promise((r, no) => { release = r; refuse = no; }) : null, release: () => release(), refuse: () => refuse(new Error('GATT went away')), addEventListener: (_, fn) => listeners.push(fn), disconnected: 0,
       gatt: { connect: async () => { await d.held; return { getPrimaryService: async (u) => { if (!services[u]) throw new Error('none'); return services[u]; } }; }, disconnect() { d.disconnected++; } },
       drop: () => listeners.forEach((fn) => fn()) };
     devices.push(d);
@@ -295,4 +295,23 @@ test('choosing another trainer says "connecting" before its first reading (the g
   fake.emit(0x2ad2, bytes(0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0xdc, 0x00));
   assert.equal(seen[0], 'connecting');
   assert.ok(seen.indexOf('sample') > seen.indexOf('connecting'));
+});
+
+test('a replaced trainer whose connection then fails says nothing over the new one', async () => {
+  const fake = fakeBluetooth();
+  const states = [];
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => 0, onStatus: (s) => states.push(s.state) });
+  fake.hold();
+  const first = link.connect();
+  await tick();
+  fake.hold(false);
+  fake.choose('Second');
+  await link.connect();
+  states.length = 0;
+  fake.devices[0].refuse();
+  await first;
+  await tick(5);
+  assert.deepEqual(states, []);
+  assert.equal(link.info().state, 'connected');
+  assert.equal(link.info().name, 'Second');
 });
