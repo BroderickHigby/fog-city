@@ -206,8 +206,8 @@ export function createTaxiLighting({ model, body, sign, occupants }) {
 
   function apply() {
     if (rearSpill) rearSpill.intensity = level.tail * (.12 + 1.32 * level.brake);
-    if (led.guide) led.guide.emissiveIntensity = stopTail(crossover ? Math.max(.27, level.tail) : level.tail, level.brake, 1.02, 1.84);
-    if (led.stop) led.stop.emissiveIntensity = 2.85 * level.brake;
+    if (led.guide) led.guide.emissiveIntensity = stopTail(crossover ? Math.max(.27, level.tail) : level.tail, level.brake, 1.3, 2.6);
+    if (led.stop) led.stop.emissiveIntensity = 4.6 * level.brake;
     if (led.centre) led.centre.emissiveIntensity = 2.65 * level.brake;
     if (lens.tail) {
       lens.tail.material.emissiveIntensity = stopTail(level.tail, level.brake, CAB_EMISSIVE.tail, CAB_EMISSIVE.brake);
@@ -226,7 +226,7 @@ export function createTaxiLighting({ model, body, sign, occupants }) {
       if (g.lamp === 'head') strength = lampWeather.head * .53;
       if (g.lamp === 'reverse') strength = level.reverse;
       if (g.lamp === 'tail') strength = stopTail(level.tail, level.brake, .2, 1);
-      if (g.lamp === 'guide') strength = stopTail(level.tail, level.brake, .10, .19);
+      if (g.lamp === 'guide') strength = stopTail(level.tail, level.brake, .15, .32);
       if (g.lamp === 'stop' || g.lamp === 'centre') strength *= .65;
       glow.setLevel(g.slot, strength);
     }

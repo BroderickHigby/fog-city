@@ -1,6 +1,7 @@
 import { DataTexture, LinearFilter, RedFormat, Vector2 } from 'three';
-import { LAMP_CELL } from './plan.mjs';
+import { LAMP_CELL, lampLit } from './plan.mjs';
 import { addHeadLight } from './head-light.js';
+import { createLampLight } from './lamp-light.js';
 
 // A metre per texel, locked to the city grid. A 16 m step leaves enough
 // padding to fade to the distant lamps before any edge of the texture.
@@ -17,7 +18,8 @@ function illuminate(pixels, x, z, nx, nz) {
       if (r2 >= 1) continue;
       const falloff = (1 - r2) / (1 + 2 * r2);
       const index = j * size + i;
-      pixels[index] = Math.min(255, pixels[index] + Math.round(213 * falloff * falloff));
+      // (where pools meet, as at a crossing with a lamp on each corner, the road grows brighter but never flat white)
+      pixels[index] += Math.round((255 - pixels[index]) * .835 * falloff * falloff);
     }
   }
 }
@@ -29,13 +31,17 @@ export function createRoadLight() {
   map.needsUpdate = true;
   const origin = new Vector2();
   const strength = { value: 0 };
-  let cells, valid = false;
+  const around = createLampLight(); // walls, trees and cars near a lamp, and the lamps' shine on the road
+  let cells, standing = null, valid = false;
   return {
-    setLamps(byCell) { cells = byCell; valid = false; },
+    /** standing(lamp): does it have a post (city-lamps/)? */
+    setLamps(byCell, posts = null) { cells = byCell; standing = posts; valid = false; around.redraw(); },
     /** A lamp went out or came back: draw the map again. */
-    relight() { valid = false; },
-    update({ x, z }, level) {
+    relight() { valid = false; around.redraw(); },
+    /** camera: optional, for the light round the road (a point alone moves only the road's pools). */
+    update({ x, z }, level, camera = null) {
       strength.value = cells ? level : 0;
+      if (camera) around.update(cells, camera, level, standing);
       if (!cells || level <= 0) return;
       const left = Math.floor(x / step) * step - size / 2;
       const top = Math.floor(z / step) * step - size / 2;
@@ -48,9 +54,8 @@ export function createRoadLight() {
       for (let i = first(left); i <= last(left); i++) {
         for (let j = first(top); j <= last(top); j++) {
           for (const lamp of cells.get(i + ',' + j) ?? []) {
-            if (lamp.out) continue;
             const u = lamp.x - 3.4 * lamp.nx - left, v = lamp.z - 3.4 * lamp.nz - top;
-            if (u > -reach && u < size + reach && v > -reach && v < size + reach)
+            if (u > -reach && u < size + reach && v > -reach && v < size + reach && lampLit(lamp, standing))
               illuminate(data, u, v, lamp.nx, lamp.nz);
           }
         }
@@ -78,12 +83,12 @@ export function createRoadLight() {
           if (streetLevel > 0.) {
             float closeUp = 1. - smoothstep(62., 106., distance(vFcWorld, cameraPosition));
             float pool = ${pool};
-            reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1.95, 1.30, .79)
-              * streetLevel * closeUp * (.20 + pool);
+            reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(.95, .72, .51)
+              * streetLevel * closeUp * (.38 + pool);
           }`);
       };
       material.customProgramCacheKey = () => key.call(material) + (elevated ? '|road-light-deck' : '|road-light');
     },
-    dispose() { map.dispose(); cells = null; },
+    dispose() { map.dispose(); around.dispose(); cells = null; },
   };
 }

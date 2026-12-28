@@ -41,7 +41,7 @@ export function createLampPosts({ roads, world, fixtures = [] }) {
   const lamps = lampPlan(roads), roadIndex = sharedRoadIndex(roads);
   const cells = grid(lamps), beside = grid(fixtures);
   function clear(l) {
-    for (const f of around(beside, l.x, l.z, FIXTURE_CLEAR_M)) if (Math.hypot(f.x - l.x, f.z - l.z) < FIXTURE_CLEAR_M) return false;
+    for (const f of around(beside, l.x, l.z, FIXTURE_CLEAR_M)) if (Math.hypot(f.x - l.x, f.z - l.z) < FIXTURE_CLEAR_M) { l.beside = true; return false; }
     if (insideAnotherRoad(roadIndex, l.edge, l.x, l.z, 0)) return false;
     if (propsNear(world, l.x, l.z, 2).some((p) => Math.hypot(p.x - l.x, p.z - l.z) < p.r + PROP_M)) return false;
     const y = meshGroundHeight(world, l.x, l.z);
@@ -60,6 +60,6 @@ export function createLampPosts({ roads, world, fixtures = [] }) {
       return out;
     },
     /** The world's buildings changed (the whole city came in after the start area): ask again. */
-    recheck() { for (const l of lamps) l.post = undefined; },
+    recheck() { for (const l of lamps) l.post = l.beside = undefined; },
   };
 }

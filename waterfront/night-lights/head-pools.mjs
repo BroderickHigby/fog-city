@@ -72,13 +72,13 @@ float headPool(vec3 p) {
     vec3 d = p - headAt[i].xyz;
     vec2 w = headWay[i].xy;
     float along = dot(d.xz, w);
-    if (along < .3 || along > 60.) continue;
+    if (along < .3 || along > 100.) continue;
     float across = dot(d.xz, vec2(-w.y, w.x));
     // two lamps, whose cones widen and meet a few metres ahead
     float wide = .5 + along * .23;
     float a = (across - .62) / wide, b = (across + .62) / wide;
     float cone = exp(-a * a) + exp(-b * b);
-    float reach = smoothstep(.3, 4., along) * (1. - smoothstep(24., 60., along)) / (1. + along * along / 260.);
+    float reach = smoothstep(.3, 4., along) * (1. - smoothstep(45., 100., along)) / (1. + along * along / 600.);
     // (a street above or below the car's own stays dark)
     float same = 1. - smoothstep(1.6, 3.4, abs(d.y - along * headWay[i].z));
     sum += cone * reach * same * headAt[i].w;
