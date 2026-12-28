@@ -159,18 +159,18 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
       session++; control = null; controlled = false; wahoo = false;
       if (!wantsReconnect) return;
       setState('reconnecting');
-      reconnect(1);
+      reconnect(next, 1);
     });
     try { await attach(); } catch (e) { setState('error', String(e?.message ?? e)); }
     return info();
   }
-  async function reconnect(attempt) {
-    if (!wantsReconnect || !device) return;
-    const which = device;
+  /** Retries belong to the trainer that dropped: one chosen since then is never attached by them. */
+  async function reconnect(which, attempt) {
+    if (!wantsReconnect || !which || which !== device) return;
     try { await attach(); } catch {
       if (which !== device) return;
       if (attempt >= 6) { setState('error', 'Lost the trainer. Wake it with a pedal stroke and connect again.'); return; }
-      setTimeout(() => reconnect(attempt + 1), 1000 * attempt);
+      setTimeout(() => reconnect(which, attempt + 1), 1000 * attempt);
     }
   }
   async function connectHeartRate() {
