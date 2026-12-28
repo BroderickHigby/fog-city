@@ -161,14 +161,28 @@ function sweep(path, { size = () => [0.01, 0.01], kind = 'aero', hint = V(0, 0, 
   const pos = [], uv = [], idx = [];
   const tangent = new T.Vector3(), chord = new T.Vector3(), across = new T.Vector3();
   let lengthSoFar = 0;
-  const prev = new T.Vector3();
+  const prev = new T.Vector3(), transported = new T.Vector3(), fromHint = new T.Vector3();
   for (let j = 0; j < m; j++) {
     const a = points[Math.max(0, j - 1)], b = points[Math.min(m - 1, j + 1)];
     tangent.subVectors(b, a).normalize();
     // where the tube runs along the hint, carry the last ring's chord on (parallel transport) rather than jump to the
-    // fallback: a jump turns the profile a quarter round between two rings and pinches the tube shut there
-    const h = Math.abs(hint.dot(tangent)) <= 0.92 ? hint : j ? prev : fallback;
-    chord.copy(h).addScaledVector(tangent, -h.dot(tangent)).normalize();
+    // fallback: a jump turns the profile a quarter round between two rings and pinches the tube shut there. Near that
+    // band the chord blends between the carried one and the hint's, so leaving it is as smooth as entering it.
+    const along = Math.abs(hint.dot(tangent));
+    if (!j) chord.copy(along <= 0.92 ? hint : fallback);
+    else {
+      const w = Math.min(1, Math.max(0, (0.92 - along) / 0.12));
+      transported.copy(prev).addScaledVector(tangent, -prev.dot(tangent)).normalize();
+      fromHint.copy(hint).addScaledVector(tangent, -hint.dot(tangent));
+      if (w > 0 && fromHint.lengthSq() > 1e-8) {
+        fromHint.normalize();
+        // (round and oval sections look the same turned half round: take the nearer way)
+        if ((kind === 'round' || kind === 'oval') && fromHint.dot(transported) < 0) fromHint.negate();
+        chord.copy(transported).lerp(fromHint, w);
+        if (chord.lengthSq() < 1e-8) chord.copy(fromHint);
+      } else chord.copy(transported);
+    }
+    chord.addScaledVector(tangent, -chord.dot(tangent)).normalize();
     prev.copy(chord);
     across.crossVectors(chord, tangent).normalize();
     if (j) lengthSoFar += points[j].distanceTo(points[j - 1]);
@@ -439,7 +453,7 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
   const rearAxleRod = new T.CylinderGeometry(0.0075, 0.0075, 0.152, 16); rearAxleRod.rotateZ(Math.PI / 2); rearAxleRod.translate(0, rearAxle.y, rearAxle.z);
   mesh(rearAxleRod, mat.darkAlloy, frame);
   // the brake caliper on the left chainstay, flat mount
-  mesh(sweep([V(-0.07, 0.392, 0.328), V(-0.071, 0.396, 0.352), V(-0.07, 0.392, 0.376)], { size: (t) => [0.0085, lerp(0.011, 0.014, Math.sin(t * Math.PI))], kind: 'oval', hint: UP, fallback: UP, steps: 10 }), mat.darkAlloy, frame);
+  mesh(sweep([V(-0.061, 0.392, 0.328), V(-0.062, 0.396, 0.352), V(-0.061, 0.392, 0.376)], { size: (t) => [0.0085, lerp(0.011, 0.014, Math.sin(t * Math.PI))], kind: 'oval', hint: UP, fallback: UP, steps: 10 }), mat.darkAlloy, frame);
 
   // --- seatpost (aero, D section) and saddle (short-nose race saddle with carbon rails)
   mesh(sweep([seatTop.clone().add(V(0, -0.02, -0.006)), saddle.clone().add(V(0, -0.045, -0.013))],
@@ -495,7 +509,7 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
   const frontAxleRod = new T.CylinderGeometry(0.0075, 0.0075, 0.118, 16); frontAxleRod.rotateZ(Math.PI / 2);
   frontAxleRod.translate(...local(frontAxle).toArray());
   mesh(frontAxleRod, mat.darkAlloy, steer);
-  mesh(sweep([local(V(-0.064, 0.428, -0.512)), local(V(-0.065, 0.402, -0.528)), local(V(-0.064, 0.376, -0.545))], // caliper
+  mesh(sweep([local(V(-0.047, 0.428, -0.512)), local(V(-0.048, 0.402, -0.528)), local(V(-0.047, 0.376, -0.545))], // caliper, astride the rotor
     { size: (t) => [0.0085, lerp(0.011, 0.014, Math.sin(t * Math.PI))], kind: 'oval', hint: V(0, 0.5, 1).normalize(), steps: 10 }), mat.darkAlloy, steer);
   // steerer cover and spacers above the head tube
   const spacer = new T.CylinderGeometry(0.019, 0.02, 0.03, 28); spacer.scale(1, 1, 1.6); spacer.translate(0, 0.02, 0.006);
@@ -513,7 +527,7 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
     const by = GEO.barY, bz = GEO.barZ;
     const drop = [V(s * 0.18, by, bz - 0.01), V(s * 0.198, by - 0.001, bz - 0.04), V(s * 0.203, by - 0.006, bz - 0.075), V(s * 0.207, by - 0.035, bz - 0.104),
       V(s * 0.21, by - 0.078, bz - 0.104), V(s * 0.213, by - 0.11, bz - 0.078), V(s * 0.215, by - 0.122, bz - 0.035), V(s * 0.215, by - 0.124, bz + 0.012)].map(local);
-    mesh(sweep(drop, { size: () => [0.0125, 0.0125], kind: 'round', steps: 48, sides: 20 }), mat.tape, steer);
+    mesh(sweep(drop, { size: () => [0.0125, 0.0125], kind: 'round', hint: V(1, 0, 0), steps: 48, sides: 20 }), mat.tape, steer);
     // the shift/brake lever: a hood on the bend, its horn up front, the blade down the front of the drop
     mesh(sweep([V(s * 0.201, by + 0.006, bz - 0.045), V(s * 0.203, by + 0.017, bz - 0.09), V(s * 0.204, by + 0.03, bz - 0.122), V(s * 0.205, by + 0.024, bz - 0.134)].map(local),
       { size: (t) => [lerp(0.0145, 0.011, t), lerp(0.017, 0.013, t)], kind: 'oval', hint: UP, fallback: UP, steps: 16 }), mat.rubber, steer);
@@ -602,7 +616,7 @@ export function createBikeModel({ paint = DEFAULT_PAINT } = {}) {
     const top = (a, r) => V(0, Math.sin(a) * r, -Math.cos(a) * r);
     // the bridge across the top of the cage and the body back to the seat tube
     mesh(sweep([top(1.95, R + 0.02).setX(0.058), top(1.95, R + 0.021).setX(0.082)], { size: () => [0.004, 0.006], kind: 'oval', hint: V(0, 0, 1), steps: 2 }), mat.darkAlloy, fd);
-    mesh(sweep([top(2.0, R + 0.02).setX(0.07), top(2.02, R + 0.03).setX(0.05), V(0.024, 0.135, 0.046)], { size: (t) => [lerp(0.007, 0.009, t), lerp(0.009, 0.012, t)], kind: 'oval', hint: V(0, 0, -1), steps: 10 }), mat.darkAlloy, fd);
+    mesh(sweep([top(2.0, R + 0.027).setX(0.07), top(2.02, R + 0.034).setX(0.05), V(0.024, 0.135, 0.046)], { size: (t) => [lerp(0.007, 0.009, t), lerp(0.009, 0.012, t)], kind: 'oval', hint: V(0, 0, -1), steps: 10 }), mat.darkAlloy, fd);
   }
   // the chain: the big ring's top to the 15 t cog, the cog's bottom round the derailleur and back to the ring
   const ringR = bigRing.r + 0.002, cogR = (15 * 0.0127) / (2 * Math.PI) + 0.002, cx = 0.069;
