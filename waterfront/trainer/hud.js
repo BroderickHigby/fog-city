@@ -70,7 +70,8 @@ export function createTrainerHud({ parent = document.body } = {}) {
       noticeTimer = setTimeout(() => { notice.hidden = true; }, 8000);
     },
     update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear }) {
-      el.hidden = !active;
+      // (written only when it changes: rewriting the attribute every frame makes the page restyle every frame)
+      if (el.hidden !== !active) el.hidden = !active;
       if (!active) return;
       const z = zone(watts, ftp), color = ZONE_COLORS[z - 1];
       set('watts', String(Math.round(watts)));
