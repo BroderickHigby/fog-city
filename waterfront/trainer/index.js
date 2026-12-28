@@ -235,7 +235,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   function startSim() {
     if (sim) return;
     // (the simulated trainer stands in for a real one: a connected trainer is let go, and its last readings with it)
-    if (status.state !== 'idle') link.disconnect();
+    if (status.state !== 'idle') link.disconnectTrainer();
     clearReadings();
     sim = createSimTrainer({ onSample, now });
     hud.status(statusLine());

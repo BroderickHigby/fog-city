@@ -27,7 +27,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
   let session = 0, hrSession = 0, pendingReply = null, trainerCadenceAt = -Infinity;
   let commands = Promise.resolve(true);
   const setState = (next, why = '') => { state = next; error = why; onStatus(info()); };
-  const info = () => ({ state, name, error, features: { ...features }, control: wahoo ? 'wahoo' : control ? 'ftms' : null, heartRateName: hrDevice?.name ?? '' });
+  const info = () => ({ state, name, error, features: { ...features }, control: wahoo ? 'wahoo' : control ? 'ftms' : null, heartRateName: hrDevice ? hrDevice.name || 'Heart rate strap' : '' });
 
   /** Write one command, after the last one is done. Resolves true when written (and, with `reply`, when the trainer
    *  answered yes or not at all), false when the write failed, the trainer said no, or the connection changed. */
@@ -187,9 +187,12 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
   }
   async function connectHeartRate() {
     if (!bluetooth) return info();
+    const asked = hrSession;
     let next;
     try { next = await bluetooth.requestDevice({ filters: [{ services: [SERVICES.heartRate] }] }); }
     catch (e) { log('heart rate', e); return info(); }
+    // (Disconnect pressed while the chooser was open: the choice is dropped)
+    if (asked !== hrSession) { try { next.gatt?.disconnect?.(); } catch {} return info(); }
     const old = hrDevice, mine = ++hrSession;
     if (old && old !== next) { try { old.gatt?.disconnect(); } catch {} }
     hrDevice = next;
@@ -200,19 +203,29 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
       if (!hrCh) throw new Error('This strap sends no heart-rate measurements.');
       features.heartRate = true;
       onStatus(info());
-    } catch (e) { log('heart rate', e); if (mine === hrSession) { hrDevice = null; onStatus(info()); } }
+    } catch (e) {
+      log('heart rate', e);
+      // (a strap that half-connected is let go, unless it is the trainer itself)
+      if (mine === hrSession) { if (next !== device) { try { next.gatt?.disconnect(); } catch {} } hrDevice = null; onStatus(info()); }
+    }
     return info();
   }
-  function disconnect() {
+  /** Lets the trainer go; a heart rate strap stays (the simulator keeps using it). */
+  function disconnectTrainer() {
     wantsReconnect = false;
     asks++;
-    session++; hrSession++;
-    try { device?.gatt?.disconnect(); } catch {}
-    try { hrDevice?.gatt?.disconnect(); } catch {}
-    device = server = control = hrDevice = null;
+    session++;
+    try { if (device !== hrDevice) device?.gatt?.disconnect(); } catch {}
+    device = server = control = null;
     controlled = false; wahoo = false;
-    features = { power: false, cadence: false, resistance: false, heartRate: false };
+    features = { power: false, cadence: false, resistance: false, heartRate: !!hrDevice };
     setState('idle');
+  }
+  function disconnect() {
+    hrSession++;
+    try { hrDevice?.gatt?.disconnect(); } catch {}
+    hrDevice = null;
+    disconnectTrainer();
   }
   /** The street's grade (fraction) as trainer resistance: sent when it changed, at most every 1.2 s. */
   function setGrade(grade, { force = false } = {}) {
@@ -228,5 +241,5 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
   function setWeight(kg) { riderKg = kg; if (wahoo && control) send(wahooSimMode({ weightKg: kg })); }
   /** ERG: the trainer holds this power whatever the cadence. */
   function setTargetPower(watts) { if (control) send(wahoo ? wahooErg(watts) : targetPower(watts), wahoo ? {} : { reply: 0x05 }); lastGrade = null; }
-  return { connect, connectHeartRate, disconnect, setGrade, setTargetPower, setWeight, info };
+  return { connect, connectHeartRate, disconnect, disconnectTrainer, setGrade, setTargetPower, setWeight, info };
 }

@@ -356,3 +356,35 @@ test('a strap without a heart-rate measurement is not shown as connected', async
   assert.equal(info.heartRateName, '');
   assert.equal(info.features.heartRate, false);
 });
+
+test('a strap stays when only the trainer is let go (the simulator keeps its heart rate); an unnamed strap still shows', async () => {
+  const fake = fakeBluetooth({ 0x1826: [0x2ad2, 0x2ad9], 0x180d: [0x2a37] }, 'Hub');
+  const samples = [];
+  const link = createTrainerLink({ bluetooth: fake.bt, now: () => 0, onSample: (s) => samples.push(s) });
+  await link.connect();
+  fake.choose('');
+  await link.connectHeartRate();
+  assert.equal(link.info().heartRateName, 'Heart rate strap');
+  link.disconnectTrainer();
+  assert.equal(link.info().state, 'idle');
+  assert.equal(link.info().heartRateName, 'Heart rate strap');
+  assert.equal(fake.devices[1].disconnected, 0);
+  fake.devices[1].emit(0x2a37, bytes(0x00, 140));
+  assert.equal(samples.at(-1).heartRate, 140);
+  link.disconnect();
+  assert.equal(link.info().heartRateName, '');
+  assert.equal(fake.devices[1].disconnected, 1);
+});
+
+test('a strap chosen after Disconnect was pressed is dropped', async () => {
+  const fake = fakeBluetooth({ 0x180d: [0x2a37] }, 'Strap');
+  let pick;
+  const bt = { requestDevice: () => new Promise((r) => { pick = () => r(fake.bt.requestDevice()); }) };
+  const link = createTrainerLink({ bluetooth: bt, now: () => 0 });
+  const asking = link.connectHeartRate();
+  link.disconnect();
+  pick();
+  await asking;
+  assert.equal(link.info().heartRateName, '');
+  assert.equal(fake.devices[0].disconnected, 1);
+});
