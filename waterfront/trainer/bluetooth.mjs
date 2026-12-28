@@ -64,6 +64,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
   async function attach() {
     setState('connecting');
     const mine = ++session, current = () => mine === session, dev = device;
+    let ftmsControl = false;
     // every wait goes through here: an attach that lost its connection meanwhile stops at its next step
     const step = async (p) => {
       let v;
@@ -97,6 +98,7 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
         await step(ch.startNotifications());
       } catch (e) { if (e === SUPERSEDED) throw e; ch = null; log('no trainer control', e); }
       if (ch) {
+        ftmsControl = true;
         control = ch;
         // (a trainer that never answers is taken at its word; one that says no gets no hills)
         const asked = await step(send(requestControl(), { reply: 0x00 })) || await step(send(requestControl(), { reply: 0x00 }));
@@ -115,8 +117,9 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
         onSample({ ...(fresh ? {} : { power: s.power }), ...(s.cadence !== undefined ? { cadence: s.cadence } : {}), source: 'power', at: now() });
       }, current));
     }
-    // a Wahoo trainer without the FTMS control point: Wahoo's own control on the Cycling Power service
-    if (!control && cp) {
+    // a Wahoo trainer without the FTMS control point: Wahoo's own control on the Cycling Power service (one whose FTMS
+    // control said no is not asked again another way)
+    if (!control && !ftmsControl && cp) {
       let ch = null;
       try { ch = await step(cp.getCharacteristic(WAHOO_CONTROL)); } catch (e) { if (e === SUPERSEDED) throw e; log('no Wahoo control', e); }
       if (ch) {
