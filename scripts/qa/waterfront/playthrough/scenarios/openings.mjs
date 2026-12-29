@@ -4,7 +4,7 @@
 // the street, the field is there, and the car drives away. `opening-from-<start>`: the whole race to the line, the $1,000, and the
 // drive that goes on after it.
 import { StepFailed } from '../session.mjs';
-import { SKILLS } from '../bot-core.mjs';
+import { HAND, SKILLS } from '../bot-core.mjs';
 import { askRider } from './fares.mjs';
 import { BOARD_KEY } from '../../../../../waterfront/sticky/board.mjs';
 import { densify, loadRoads, streetGraph, wayOn } from './street-plan.mjs';
@@ -100,11 +100,17 @@ const firstLook = {
   },
 };
 
+/**
+ * What the player does in the first three seconds after the line: from every second start he calls a rider, from Market Street he starts
+ * another race. From the others he drives on, and the getaway that follows the first race begins.
+ */
+export const hurry = (id, starts = STARTS) => (id === 'market' ? 'race' : starts.indexOf(id) % 2 === 1 ? 'rider' : null);
+
 const whole = (id) => ({
   id: 'opening-from-' + id, task: '#483',
   title: 'The first race of a visit from ' + game.OPENING_STARTS[id].place + ': to the line, the $1,000, and the drive after it',
   query: {}, minutes: 30,
-  page: [new URL('../rivals.page.js', import.meta.url)],
+  page: [new URL('../rivals.page.js', import.meta.url), new URL('races.page.js', import.meta.url)],
   async run(s) {
     const label = game.OPENING_STARTS[id].place;
     if (!(await toGreen(s, id, label)).ok) return;
@@ -119,16 +125,35 @@ const whole = (id) => ({
         stood: await s.eval(() => window.__pt.rivals.take()) };
     });
     if (!race.ok) return;
-    // (at every second start the player goes on at once. At the others the getaway that follows the first race begins)
-    if (STARTS.indexOf(id) % 2 === 1) await s.step('X calls a rider in the first three seconds after the line, and the time of the race still goes to the leaderboard', async () => {
-      const times = () => s.eval((key) => Object.values(JSON.parse(localStorage.getItem(key) ?? '{}')).flat().length, BOARD_KEY), t0 = s.last.t, had = await times();
-      if (!(await askRider(s))) throw new StepFailed('Another offer stands on the screen right after the line, and it has X');
-      const v = await s.until('a rider', (v) => v.fare.phase === 'pickup', { sim: 3 });
+    const times = () => s.eval((key) => Object.values(JSON.parse(localStorage.getItem(key) ?? '{}')).flat().length, BOARD_KEY);
+    /** The time of the race has come to the leaderboard: it had `had` times before the line. */
+    const onBoard = async (had, t0, detail) => {
       await s.until('three seconds and a half after the line', (v) => v.t - t0 > 3.5 + 1, { sim: 8 });
       for (let n = 0; n < 12 && await times() <= had; n++) await s.pass(.5);
       const now = await times();
-      if (had !== 0 || now !== 1) throw new StepFailed(`The board had ${had} times before and has ${now} now`, { fare: s.last.fare.phase });
-      return { calledAfter: +(v.t - t0).toFixed(1), times: now };
+      if (had !== 0 || now !== 1) throw new StepFailed(`The board had ${had} times before and has ${now} now`, detail());
+      return now;
+    };
+    if (hurry(id) === 'race') await s.step('Another race starts in the first three seconds after the line, and the time of the first one still goes to the leaderboard', async () => {
+      const t0 = s.last.t, had = await times();
+      await s.key('t');
+      await s.until('the list of races', (v) => v.extra.raceUi?.list, { sim: 3, wall: 30 });
+      await s.quiet('moved', 15); // (far from the course's start the game takes the car to the grid)
+      await s.key('1');
+      const v = await s.until('the next race', (v) => RACING.includes(v.race.phase), { sim: 4, wall: 60 }), startedAfter = +(v.t - t0).toFixed(1);
+      if (startedAfter > 3) throw new StepFailed(`The next race started ${startedAfter} s after the line: too late for this test`);
+      const now = await onBoard(had, t0, () => ({ race: s.last.race.phase, course: s.last.race.course }));
+      // (out of it again, as the screen says: X held down)
+      await s.goal({ kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.fare]: 1 } });
+      await s.until('the next race to end', (v) => v.race.phase === 'idle', { sim: 8, wall: 60 });
+      await s.goal({ kind: 'idle' });
+      return { startedAfter, course: v.race.course, times: now };
+    }, { task: '#411' });
+    if (hurry(id) === 'rider') await s.step('X calls a rider in the first three seconds after the line, and the time of the race still goes to the leaderboard', async () => {
+      const t0 = s.last.t, had = await times();
+      if (!(await askRider(s))) throw new StepFailed('Another offer stands on the screen right after the line, and it has X');
+      const v = await s.until('a rider', (v) => v.fare.phase === 'pickup', { sim: 3 });
+      return { calledAfter: +(v.t - t0).toFixed(1), times: await onBoard(had, t0, () => ({ fare: s.last.fare.phase })) };
     }, { task: '#411' });
     await s.step('Get $1,000 for the first race', async () => {
       const v = await s.until('the purse on the meter', (v) => v.earnings.cents !== 0, { sim: 15 });

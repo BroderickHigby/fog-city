@@ -198,8 +198,10 @@ async function backToTheCar(s, hands) {
     w.placeWalker(c.x - fx * 30 + fz * 1.9, c.z - fz * 30 - fx * 1.9, c.heading, true); w.guns.aim(c.heading, 0); w.guns.hurt(-5000);
     return globalThis.__fogMissions.list().flatMap((m) => m.spots.map((p) => ({ id: m.id, metres: Math.round(Math.hypot(p.x - c.x, p.z - c.z)) }))).sort((a, b) => a.metres - b.metres)[0];
   });
+  // (read in the page itself: the robot's own look can be 0.4 s old, and a man who runs is past a car in less. At its rear end he is there)
+  const by = () => s.eval(() => { const { onFoot: p, car: c } = window.__waterfront.info(); return p ? { metres: Math.hypot(p.x - c.x, p.z - c.z), along: (p.x - c.x) * Math.sin(c.heading) - (p.z - c.z) * Math.cos(c.heading) } : { metres: 0, along: 0 }; });
   await s.pass(.3); await hands.ahead(s, true);
-  const near = await until(s, (s) => s.view(), (v) => !foot(v) || Math.hypot(v.onFoot.x - v.car.x, v.onFoot.z - v.car.z) < 2.6, 12);
+  const near = await until(s, by, (b) => b.metres < 2.6 || b.along > -3, 12);
   await hands.ahead(s, false); await s.pass(1.2);
   const v = await tell(s), n = await night(s);
   if (v.live) throw new StepFailed(`Back at the car in the ring of the chapter before, "${v.live}" begins, and the night is over`, { ring, night: n });
