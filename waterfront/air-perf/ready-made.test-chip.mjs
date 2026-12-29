@@ -75,6 +75,8 @@ export function timedChip({ linkers = 8, linkMs = 110, sendMs = 0.5, drawMs = 34
   };
   return {
     gl: new Proxy(stage.gl, { get: (o, name) => own[name] ?? o[name] }), log: stage.log, draws, now: () => t,
+    /** The game sends it something else: pictures. */
+    send(ms) { does(ms); },
     /** The page does something else for so long: in the same task, or a new one begins then. */
     pass(ms) { t += ms; }, newTask(ms = 0) { t += ms; task = t; },
     get onItsWay() { return Math.max(0, free - t); }, get waited() { return waited; },

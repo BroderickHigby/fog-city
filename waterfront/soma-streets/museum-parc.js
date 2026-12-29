@@ -290,7 +290,7 @@ function* model(volumes, detail, materials) {
   const retail=thirdRetail(masonry,shops,detail,room).translate(-center[0],-30,-center[1]);
   const signs=new T.Mesh(retail,materials.signs);signs.name='Third Street gym and restaurant signs';
   yield;
-  for(const [b,mat,name] of [[masonry,materials.stone,'precast piers and bowed balconies'],[windows,materials.glass,'recessed and curved apartment windows'],[shops,materials.shops,'arcade display glass'],[room,materials.room,'sheltered shop interiors'],[room,materials.room,'illuminated shop interiors']]) {
+  for(const [b,mat,name] of [[masonry,materials.stone,'precast piers and bowed balconies'],[windows,materials.glass,'recessed and curved apartment windows'],[shops,materials.shops,'arcade display glass'],[room,materials.room,'sheltered shop interiors']]) {
     if(!b.triangles)continue;
     const geometry=b.geometry();
     yield;
@@ -320,7 +320,7 @@ export function* museumParcSteps(parent,world,initialFocus,load=loadShell) {
   const source=world.tiles.find(tile=>tile.museumSource)?.museumSource;
   if(!source)return [];
   const volumes=museumVolumes(source),center=streetXZ(36,-50);
-  const materials={stone:stoneMaterial(),glass:windowMaterial(),signs:museumShopSigns(),room:museumRoomMaterial(),room:museumRoomMaterial(),
+  const materials={stone:stoneMaterial(),glass:windowMaterial(),signs:museumShopSigns(),room:museumRoomMaterial(),
     shops:new T.MeshStandardMaterial({color:0x9aafb4,roughness:.22,metalness:.16,transparent:true,opacity:.205,depthWrite:false,side:T.DoubleSide,forceSinglePass:true})};
   yield;
   const lod=new T.LOD();lod.name='Museum Parc · 300 Third';lod.position.set(center[0],30,center[1]);

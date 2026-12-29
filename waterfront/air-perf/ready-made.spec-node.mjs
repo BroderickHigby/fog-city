@@ -4,7 +4,7 @@ import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, Norma
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
 import { endUnfollowed, openReadyMade, threeAgain } from './open-ready-made.mjs';
-import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH } from './ready-made.mjs';
+import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH, HELD_MS } from './ready-made.mjs';
 import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
 
 test('the browser gets them in the order of the list, so many at once', () => {
@@ -106,6 +106,35 @@ test('the game has a question: nothing more goes out until it had its turn, and 
   }
   assert.ok(turns.length > 3 && turns.every(([, ms]) => ms === 0), 'answered at once');
   assert.ok(chip.busy > 0.9, `at work ${Math.round(100 * chip.busy)} % of the time`);
+});
+
+test('the game sends pictures there too: a question waits for a fence behind them, and the page does not stand still', () => {
+  const run = (told) => {
+    const chip = timedChip(), held = [];
+    let sent = 0;
+    const made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now, ...(told && { sends: () => sent }) });
+    for (let i = 0; made.left && i < 5000; i++) {
+      if (i % 40 === 20) { sent++; chip.send(140); }
+      const from = chip.now();
+      made.step({ ahead: 70, idle: () => {} });
+      held.push(chip.now() - from);
+      chip.newTask(8);
+    }
+    return { longest: Math.max(...held), end: chip.now(), left: made.left };
+  };
+  const blind = run(false), told = run(true);
+  assert.ok(blind.longest > 60, `the page stood still for ${blind.longest} ms when nobody told of the pictures`);
+  assert.ok(told.longest < 5, `it stands still for ${told.longest} ms`);
+  assert.deepEqual([blind.left, told.left], [0, 0]);
+  assert.ok(told.end < 1.1 * blind.end, `${told.end} ms against ${blind.end}`);
+});
+
+test('pictures all the time: the question has its turn all the same', () => {
+  const chip = timedChip(), turns = [];
+  let sent = 0;
+  const made = createReadyMade({ ...many(3), gl: chip.gl, now: chip.now, sends: () => sent });
+  for (let i = 0; i < 200; i++) { sent++; chip.send(6); made.step({ idle: () => { turns.push(chip.now()); }, asks: () => true }); chip.newTask(8); }
+  assert.ok(turns.length >= 2 && turns.every((t, i) => t - (turns[i - 1] ?? 0) < HELD_MS + 200), turns.join());
 });
 
 test('what the photo waits for goes first', () => {

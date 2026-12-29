@@ -281,7 +281,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (!c || preview || state.phase !== 'idle') return;
     const seed = seedOf(session + ':' + (state.raceId + 1));
     const field = createField(c, { seed, order: orderFor(c, seed, entries.length), ground, tireHeight: body?.tireHeight, world, entries });
-    preview = { leader: field[0].d, others: field.slice(1) };
+    preview = { leader: field[0].d, others: field.slice(1), field, seed };
     ensureView();
     fieldViews.prepare(preview.others, true);
   }
@@ -501,7 +501,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           entries = entriesNow();
           order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed, entries.length);
           const gridCourse = trailerGridStart === null ? course : { ...course, start: trailerGridStart };
-          const field = createField(gridCourse, { seed, order, ground, tireHeight: body?.tireHeight, world, entries: rematch ? FIELD.filter((f) => f.id === rematch.rival) : entries });
+          // (the cars that stand behind the start menu already are this race's own: the same course, seed and order)
+          const field = preview?.seed === seed && gridCourse === opening && !rematch && preview.field.length === entries.length ? preview.field : createField(gridCourse, { seed, order, ground, tireHeight: body?.tireHeight, world, entries: rematch ? FIELD.filter((f) => f.id === rematch.rival) : entries });
           dax = solo ? null : field[0].d;
           others = solo ? field : field.slice(1);
           loose.clear();

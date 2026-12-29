@@ -243,7 +243,7 @@ import { takeEarlyCity } from './load-time/early-city.mjs';
 import { createRest, inPieces } from './load-time/early-game.mjs';
 import { nearFirst, openWorld } from './load-time/start-world.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
-import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
+import { MENU_SHARE, phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
@@ -264,7 +264,7 @@ import { curbViewSteps, createRoadside } from './roadside.js';
 import { createTreeWells } from './street-fixes/tree-wells.mjs';
 import { createInstruments } from './instruments.js';
 import { southWalks } from './promenade/places.mjs';
-import { createPromenade, loadPromenadeAssets } from './promenade/index.js';
+import { createPromenade, loadPromenadeAssets, promenadeCrowdSteps } from './promenade/index.js';
 import { createCrowdRobots, createGunplay } from './robot-uprising/index.js';
 import { createStreetSpots } from './robot-uprising/street-spots.mjs';
 import { ferryStallContacts } from './promenade/ferry-stalls.js';
@@ -279,7 +279,7 @@ import { holdToStop } from './loops/hold-stop.js';
 import { autopilotArrived, takesWheel } from './autopilot.mjs';
 import { addRoadMarkings, createNeighborhoodMarkings } from './markings.js';
 import { createJunctionPaint } from './junction-paint.mjs';
-import { createTraffic, curbMergeBlocked, followingSpeed } from './traffic.mjs';
+import { curbMergeBlocked, followingSpeed, trafficSteps } from './traffic.mjs';
 import { createTourPassing } from './tour-traffic.mjs';
 import { createParked } from './parked.mjs';
 import { parkedLevel, thinParked } from './parked-share.mjs';
@@ -428,6 +428,8 @@ async function start() {
   const readyMade = airPhase.readyMade = madeAhead(pageQuality)
     ? openReadyMade({ renderer, early, list: photoHides() ? window.__fcProgramList?.() : null, msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
   await readyMade?.here;
+  // (nobody has pressed yet: the menu answers between two frames, so each of them builds half as much: air-perf/ready.js)
+  if (!isAsked()) { airPhase.share = MENU_SHARE; whenAsked(() => { airPhase.share = 1; }); }
   // Between two parts of the start: the programs have their turn, and behind the start menu, before anybody has pressed, the browser a pause (load-time/early-game.mjs).
   const rest = createRest(), pause = () => { readyMade?.turn(); return rest(); }, pieces = (steps) => inPieces(steps, pause);
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
@@ -645,7 +647,7 @@ async function start() {
   // (a strong computer keeps twice the cars on the streets round the player; each one drawn costs the graphics chip)
   // (owner, 2026-12-24: "there's too many cars in general", most of all on Marina Boulevard. Eight near the player, where there were
   // twelve: they are ahead of a player who drives, so a street still has somebody on it to meet)
-  const traffic = createTraffic(world, route, roads, intersections, { ambientCars: 8 });
+  const traffic = await pieces(trafficSteps(world, route, roads, intersections, { ambientCars: 8 }));
   await pause();
   const parked = createParked(world, roads, route, parking, parkedLevel()); // (no parked cars today: parked-share.mjs)
   await pause();
@@ -663,7 +665,7 @@ async function start() {
     const bx = car.x - Math.sin(car.heading) * 8, bz = car.z + Math.cos(car.heading) * 8;
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
-  const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params) }); // (air-perf/start-queue.js)
+  const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params), pieces }); // (air-perf/start-queue.js; `await startQueue.here()`: the parts round the start, a piece at a time)
   // (load-time T2: the far districts' code is not in the start's script; a district built at the start loads it now)
   const lateCode = startQueue.code({
     'marina-restaurants': [LATE_SITES.chestnut, () => import('./marina-restaurants/index.js')],
@@ -889,7 +891,7 @@ async function start() {
   await pause();
   const parkedLoad = underWay(createParkedView(scene, parked, vehicleSurface));
   await pause();
-  const promenadeLoad = createPromenade(scene, {
+  const crowdParts = {
     assets: walkingModels,
     route,
     world,
@@ -912,7 +914,10 @@ async function start() {
     robots: crowdRobots,
     areas: south ? southWalks(route) : undefined,
     low,
-  }).catch((error) => {
+  };
+  // (the crowd reads the world: it is made before the parts below change that. What fails in it fails again, and is told, in createPromenade)
+  const people = await pieces(promenadeCrowdSteps(crowdParts)).catch(() => undefined);
+  const promenadeLoad = createPromenade(scene, { ...crowdParts, state: people }).catch((error) => {
     console.warn('Promenade unavailable', error);
     return null;
   });
@@ -944,6 +949,7 @@ async function start() {
   startQueue.later('herb-caen-art', LATE_SITES.herbCaen, () => publicArtSteps(scene, { world, quality, shadows: !low }), r => { herbCaenArt = r; }, r => r.setWeather(WEATHER_CHOICES[weather].lamps));
   startQueue.later('west-bluff', LATE_SITES.bluff, (m) => m.westBluffSteps(scene, ground), r => { westBluff = r; });
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
+  await startQueue.here();
   await pause();
   const replacedIds = new Set([...highwayReplacements, ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? []), ...(arguello?.replacedIds ?? []), ...(chestnutSteps?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
@@ -1014,6 +1020,7 @@ async function start() {
   startQueue.later('highway', LATE_SITES.highway, (m) => m.highwaySteps(scene, world, { asphalt: city.freewayAsphalt, shadows: !low, low }), r => { highway = r; }, r => r.setWeather(weather)); // US 101 and Highway 1 in the Presidio
   let ballpark = null;
   startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.ballparkSteps(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
+  await startQueue.here();
   await pause();
   const ferries = createFerries(scene);
   const sculptureGround = (x,z) => southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z) ?? ground(x,z);
@@ -1024,7 +1031,7 @@ async function start() {
   const publicArt = createPublicArt(scene,{world,quality,shadows:!low,include:[],loopGround:sculptureGround});
   await pause();
   let harbor = null, marinaLandmarks = null;
-  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.createHarbor(scene, {
+  startQueue.later('harbor', LATE_SITES.harbor, (m) => m.harborSteps(scene, {
     world,
     surveyedFuelDock:true,
     ground: harborGrade.drawnGround,
@@ -1041,6 +1048,7 @@ async function start() {
       sky.harborReflection?.setReflectors([harbor.group,marinaLandmarks.sites['fort-mason']?.main,marinaLandmarks.sites.harbor?.main,harborGrade.group]);
     }, m => m.setWeather(WEATHER_CHOICES[weather].lamps, weather));
   }, r => r.setWeather(weather));
+  await startQueue.here();
   await pause();
   const wetPavement = createWetPavement({
     renderer,
@@ -3579,6 +3587,15 @@ async function start() {
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
   let filmClock = null, filmCam = null;
+  /** While the city settles: is it time for a picture? */
+  function pictureDue() {
+    // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
+    // smooth frames, the first draw of each new program. Behind the photo of a first visit the graphics process makes those by itself:
+    // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
+    const { waits } = curtain, brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(waits) || (brings === null && (airPhase.programs || waits === 'view'));
+    const everyFrame = forIt || !settleDraws || !introMenu.ready || warmViews.length > 0 || (hopHeld && worldReady.waitingFor !== 'city');
+    return !(airPhase.settling || mapCovers) || everyFrame || performance.now() - lastSettleDraw >= (brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS);
+  }
   function nextFrame(ms) {
     if (needsReload) return;
     if (graphicsPaused) {
@@ -3595,6 +3612,8 @@ async function start() {
   function frame(ms) {
     const raw = Math.max(0, (ms - previous) / 1000);
     previous = ms;
+    // (behind the start menu a frame draws a picture or builds the city, never both: the menu answers between two frames)
+    airPhase.draws = !isAsked() && pictureDue();
     let dt = Math.min(raw, 0.16);
     if (gunplay && !multiplayer?.racing()) dt *= gunplay.pace(dt); // (a moment of slow motion as a robot blows up)
     if (filmClock) { dt = filmClock.pending; filmClock.pending = 0; }
@@ -3722,7 +3741,7 @@ async function start() {
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
-    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk });
+    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk, unseen: airPhase.settling });
     missionLife(scene, camera);
     presidioGate(scene, camera);
     alamoSquare?.update();
@@ -3921,16 +3940,12 @@ async function start() {
     warming?.warm.before(2, warmLights);
     // (air-perf 4) While the game waits for the city with the view held still (the menu, a race start's dark
     // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
-    const settleNow = performance.now();
-    // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
-    // smooth frames, the first draw of each new program. Behind the photo of a first visit the graphics process makes those by itself:
-    // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
-    const { waits } = curtain, brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(waits) || (brings === null && (airPhase.programs || waits === 'view'));
-    const everyFrame = forIt || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
-    if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= (brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS)) {
-      lastSettleDraw = settleNow;
+    // (before anybody has pressed, a frame that has built something leaves the picture to the next one)
+    if (isAsked() ? pictureDue() : airPhase.draws) {
+      lastSettleDraw = performance.now();
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
+      airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       airPhase.leftOut?.picture();
     }
     if (!introMenu.ready) {
@@ -4360,6 +4375,10 @@ async function start() {
   }
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   markLoad('built');
+  // What parts of the first picture work out once and keep (the heights under the parks' trees, the fans of the race): behind the start menu each of
+  // them has a turn of its own before it. All together held the menu for a quarter of a second.
+  if (!isAsked()) for (const first of [() => groundCover.update(camera.position, camera.position.y), () => goldenGatePark.update(camera.position),
+    () => presidioForest.update(camera.position), () => furniture?.update(camera.position), () => race.drawFans(0, rendered.car, furniture?.items())]) { first(); await pause(); }
   await startIsThrough(); // (the parts' own loops begin, each before the game's first frame as they were made)
   openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
   startDone = true;

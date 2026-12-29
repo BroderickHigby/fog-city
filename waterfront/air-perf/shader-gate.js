@@ -49,7 +49,7 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 }
 
 import { Group, Sphere, Vector3, Vector4 } from 'three';
-import { phase } from './ready.js';
+import { phase, settleShare } from './ready.js';
 import { COST_MS, MENU_COST_MS, PHOTO_COST_MS, PHOTO_PRICE, SETTLE_COST_MS, STORED_PRICE, STORED_READS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
 import { createPhotoPrograms } from './behind-photo.mjs';
 import { createLinkQueue, MOST, MOST_AHEAD, MOST_IN_PLAY } from './link-queue.mjs';
@@ -603,7 +603,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   let photoPictures = 0, photoDrawn = 0; // (the pictures so far, and the programs that they drew)
   /** First uses have had their time in this frame (in play: also when the frame has none left for them, ready.js createPurse). */
   const noTimeFor = (settling) => {
-    const left = (settling ? SETTLE_FIRST_USE_MS * (phase.scale ?? 1) : FIRST_USE_MS * (phase.stretch ?? 1)) - firstUseMs;
+    const left = (settling ? SETTLE_FIRST_USE_MS * settleShare() : FIRST_USE_MS * (phase.stretch ?? 1)) - firstUseMs;
     return left <= 0 || (!settling && !(phase.room('programs', left) > 0));
   };
   /** main.js: would a picture bring something that the last one left out? (null: nothing is left out behind a photo now) */

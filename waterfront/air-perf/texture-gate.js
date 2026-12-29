@@ -70,7 +70,7 @@
 // Any failure (no createImageBitmap, an SVG, a fetch error) releases the texture as it was. Off with
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
-import { phase } from './ready.js';
+import { phase, settleShare } from './ready.js';
 import { isMissed } from './look-around.js';
 import { createStripUploader, uploadCostMs } from './strip-upload.mjs';
 
@@ -525,7 +525,10 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   // A frame's uploads are counted by the GPU process's work as well as by the time on this thread (strip-upload.mjs).
   let sentMs = 0;
   // (not while the game waits for the city: its screen is dark or still, and the wait must be short)
-  const charge = (texture, pixels) => { if (strip && !phase.settling) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace); };
+  const charge = (texture, pixels) => { noteSent(); if (strip && !phase.settling) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace); };
+  // (so many pieces of pictures have gone to the graphics process: who asks that one something waits for them, ready-made.mjs)
+  const noteSent = () => { phase.sends = (phase.sends ?? 0) + 1; };
+  const init = (texture) => { noteSent(); renderer.initTexture(texture); };
   const elapsed = (t0) => Math.max(performance.now() - t0, sentMs);
   /** Strips of the running picture until the time is up (one at least). */
   function workJob(t0, budget) {
@@ -559,14 +562,14 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         wanted.delete(texture);
         if (!usable(texture)) return;
         if (texture.source === source && keys.has(uploadKey(texture))) strip.give(texture, release);
-        else { release(texture); try { renderer.initTexture(texture); } catch { /* uploaded by its next draw */ } }
+        else { release(texture); try { init(texture); } catch { /* uploaded by its next draw */ } }
         stats.uploaded++;
       }, () => { if (usable(texture)) ready.push({ texture, pixels, at: performance.now() }); });
       return false;
     }
     if (texture.image) charge(texture, texture.image.width * texture.image.height);
     release(texture);
-    if (renderer) { try { renderer.initTexture(texture); } catch { /* drawn (and uploaded) as before */ } stats.uploaded++; }
+    if (renderer) { try { init(texture); } catch { /* drawn (and uploaded) as before */ } stats.uploaded++; }
     return true;
   }
   const owes = (rec, source) => { for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); } return rec.owed.size > 0; };
@@ -611,7 +614,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       if (sent?.has(uploadKey(t))) { strip.give(t, mark); continue; }
       if (shared(t)) { strip.give(t, mark); stats.sharedUploads++; continue; }
       mark();
-      if (renderer) try { renderer.initTexture(t); } catch { /* uploaded by its next draw */ }
+      if (renderer) try { init(t); } catch { /* uploaded by its next draw */ }
     }
     rec.moving = false; moving--;
     if (small) stats.shrunk++; else stats.grown++;
@@ -844,7 +847,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     } else {
       // asked-for maps: uploaded here, not in the middle of a draw
       // (in play: as far as the frame has time left for pictures, ready.js createPurse; none: they wait for one of the next frames)
-      const own = playBudgetMs(phase.settling, wanted.size, interval, phase.scale ?? 1, phase.stretch ?? 1);
+      const own = playBudgetMs(phase.settling, wanted.size, interval, settleShare(), phase.stretch ?? 1);
       const wide = stripBudgetMs(own, interval);
       const strips = phase.settling || !(job || ready.length) ? wide : phase.room('pictures', wide);
       const none = !(strips > 0), budget = Math.min(own, strips), stripBudget = strips;
@@ -872,7 +875,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         wanted.delete(texture);
         const k = decodeQueue.indexOf(texture); if (k >= 0) decodeQueue.splice(k, 1);
         release(texture);
-        if (renderer) try { renderer.initTexture(texture); } catch { /* drawn as before */ }
+        if (renderer) try { init(texture); } catch { /* drawn as before */ }
         stats.forced++;
         break;
       }

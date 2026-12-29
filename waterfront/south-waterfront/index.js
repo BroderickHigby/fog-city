@@ -21,7 +21,7 @@ import * as T from 'three';
 import { createGltfLoader } from '../../src/render/gltf-loader.ts';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { usedAt } from '../load-time/used-at.mjs';
-import { frame, planSouthWaterfront, CLEAR_ROAD_M } from './plan.mjs';
+import { frame, planSouthWaterfrontSteps, CLEAR_ROAD_M } from './plan.mjs';
 import { housesIn } from '../../src/sim/pack.ts';
 import {
   Builder, addDeck, addStrip, addRail, lampGeometries, addBench, pileGeometry, bollardGeometry, rockGeometry, addFacade, addSkin,
@@ -138,7 +138,7 @@ export function* southWaterfrontSteps(scene, { world = null, ground = null, road
   wanted.add(PIER_ONE.building);
   const records = new Map();
   for (const tile of world?.tiles ?? []) for (const b of housesIn(tile, wanted)) records.set(b.id, b);
-  const plan = planSouthWaterfront({ ground: groundAt, water: waterAt, roads, building: (id) => records.get(id) ?? null, waterY, include });
+  const plan = yield* planSouthWaterfrontSteps({ ground: groundAt, water: waterAt, roads, building: (id) => records.get(id) ?? null, waterY, include });
   yield;
   const low = quality === 'low', castShadows = shadows && !low;
 

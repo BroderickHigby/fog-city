@@ -66,7 +66,10 @@ export function behind(g, view) {
 
 /** The one per-frame hook. */
 export function parkLife(scene, ground, dt, camera, state = {}) {
-  if (!instance || instance.scene !== scene) instance = createParkLife(scene, ground);
+  if (!instance || instance.scene !== scene) {
+    instance = createParkLife(scene, ground);
+    if (state.unseen) return instance; // (behind the loading photo: their bodies in the next frame, the two together take a tenth of a second)
+  }
   instance.update(dt, camera, state);
   return instance;
 }

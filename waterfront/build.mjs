@@ -177,8 +177,8 @@ await build({
       dogSwapped = true;
       return 'export default ' + JSON.stringify('./assets/' + walkingDog) + ';';
     },
-    buildEnd() {
-      if (!dogSwapped) this.error('promenade/view.js no longer imports ' + dogImport + ': update the packed walking dog step');
+    buildEnd(error) {
+      if (!error && !dogSwapped) this.error('promenade/view.js no longer imports ' + dogImport + ': update the packed walking dog step');
     },
   }, {
     name: 'second-try-for-imports',

@@ -97,6 +97,25 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
   assert.equal(deferStartAllowed(new URLSearchParams('deferStart=0')), false);
 });
 
+test('start queue: the parts round the start in pieces, in their order, for whoever waits for them; what fails does not stop the others', async (t) => {
+  const { createStartQueue } = await import('./start-queue.js'), { inPieces } = await import('../load-time/early-game.mjs');
+  const log = [], warned = t.mock.method(console, 'warn', () => {});
+  const q = createStartQueue({ at: { x: 0, z: 0 }, pieces: (steps) => inPieces(steps, async () => { log.push('rest'); }) });
+  await q.code({ first: [[100, 0], () => Promise.resolve({ steps: function* () { log.push('first:1'); yield; log.push('first:2'); return 'one'; } })] });
+  let one = null, two = null, inner = null;
+  q.later('first', [100, 0], (m) => m.steps(), (r) => { one = r; q.later('inner', [200, 0], () => 'three', (r) => { inner = r; }); }, () => log.push('late'));
+  q.later('bad', [100, 0], () => { throw Error('no such part'); });
+  q.later('second', [100, 0], () => { log.push('second'); return 'two'; }, (r) => { two = r; });
+  q.later('far', [-4000, 0], () => { log.push('far'); });
+  assert.deepEqual([log, one, two], [[], null, null], 'nothing is built before somebody waits for it');
+  await q.here();
+  assert.deepEqual(log, ['first:1', 'rest', 'first:2', 'second']);
+  assert.deepEqual([one, two, inner, q.info().atStart, q.info().failed, warned.mock.callCount()], ['one', 'two', 'three', 4, 1, 1]);
+  await q.here();
+  q.started();
+  assert.equal(q.pending(), 1, 'the far one waits for its turn as before');
+});
+
 test('start queue (load-time T2): a part near the start loads its code at once, a queued part after the first frame', async () => {
   const { createStartQueue } = await import('./start-queue.js');
   const loaded = [], built = [];

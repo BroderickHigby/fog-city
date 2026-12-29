@@ -12,6 +12,7 @@
 //   const queue = createStartQueue({ at: car, enabled });
 //   queue.later(name, [x, z], build, assign, afterLate);  // assign(result) at once or later;
 //                                                         // afterLate(result) only when built late
+//   await queue.here();       // the start's own parts so far, where they are built in pieces (`pieces`): before anything uses them
 //   queue.started();          // end of the start: what is queued from now on is never built at once
 //   queue.pump(camera.position, wide);   // once per frame, after the frame is drawn (wide: menu, fly mode)
 //   queue.pump(car, true, HERE_M);       // behind the loading picture: only the parts that it waits for
@@ -21,7 +22,8 @@
 // loads its code at once (await the promise before `later`); a queued part loads it after the
 // first frame (all queued parts' code is fetched at the first pump), then builds in a later task.
 // A part whose build returns steps (steps.mjs) runs STEP_MS of them after each frame, so it never stops the
-// picture; at the start, and for a caller that does not queue, all its steps run at once.
+// picture; at the start, and for a caller that does not queue, all its steps run at once. With `pieces` (a runner of steps that
+// rests between them: load-time/early-game.mjs, behind the start menu) the start's own parts wait for here(), one after the other.
 // A queued part whose code is late does not hold up the others; one whose code fails to load is dropped.
 //   await queue.code({ name: [[x, z], () => import('./part/index.js')] });
 //   queue.later(name, [x, z], (part) => part.create(...), assign, afterLate);
@@ -33,8 +35,8 @@
 import { Frustum, Matrix4 } from 'three';
 import { pageQuality } from '../load-time/quality.js';
 import { AIR_LITE } from './lite.js';
-import { phase } from './ready.js';
-import { isSteps, runSteps } from './steps.mjs';
+import { phase, settleShare } from './ready.js';
+import { isSteps, runSteps, stepsOf } from './steps.mjs';
 
 export const NEAR_M = 1500;
 /** Where the queued parts stand (metres, the game's frame), for "near the start" and "nearest first". */
@@ -79,7 +81,7 @@ export function jobBudget(small, drawMs = 0) {
 /** A step longer than this is named in info().slow: it needs another yield. */
 export const SLOW_STEP_MS = 8;
 
-export function createStartQueue({ at, enabled = true, now = () => performance.now() } = {}) {
+export function createStartQueue({ at, enabled = true, now = () => performance.now(), pieces = null } = {}) {
   const queue = [];
   const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [], steps: 0, slow: [], jobs: [] };
   let starting = true, gap = 0, busy = false, fetched = 0; // (fetched: the code of the parts this near is asked for, metres)
@@ -90,6 +92,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   const codes = new Map();
   /** The game's own work in steps, first come first served, before the queued parts. */
   const jobs = [];
+  /** The start's own parts that wait for here(). */
+  const first = [];
   function fetchCode(entry) {
     entry.promise ??= Promise.resolve().then(entry.load).then((mod) => { entry.mod = mod; return mod; }, (error) => { entry.failed = error ?? true; throw error; });
     return entry.promise;
@@ -109,7 +113,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   let running = null, menu = true;
   function work() {
     const { job, steps } = running, t0 = now();
-    const small = phase.settling ? SETTLE_STEP_MS * (phase.scale ?? 1) : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
+    const small = phase.settling ? SETTLE_STEP_MS * settleShare() : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
     const own = phase.whole ? Infinity : job.resolve ? jobBudget(small, phase.drawMs) : small;
     // (in play: as far as the frame has time left, ready.js createPurse; none: the next frame's pump asks again)
     const budget = phase.settling || phase.whole ? own : phase.room(job.resolve ? 'the city' : 'a far place', own);
@@ -187,11 +191,19 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       }
       return Promise.all(now);
     },
+    /** The start's own parts that `later` has taken so far, in their order. (One of them may bring another.) */
+    async here() {
+      while (first.length) {
+        const job = first.shift(), code = codes.get(job.name), t0 = now();
+        try { finish(job, await pieces(stepsOf(code ? job.build(code.mod) : job.build())), now() - t0, false); }
+        catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); }
+      }
+    },
     later(name, site, build, assign, afterLate) {
       const job = { name, site, build, assign, afterLate };
       const code = codes.get(name);
       // (a part whose code is not here yet waits in the queue, also when it stands near the start)
-      if ((!enabled || (starting && near(site))) && (!code || code.mod)) { stats.atStart++; run(job, !starting); return; }
+      if ((!enabled || (starting && near(site))) && (!code || code.mod)) { stats.atStart++; if (pieces && starting) first.push(job); else run(job, !starting); return; }
       stats.deferred++;
       queue.push(job);
     },

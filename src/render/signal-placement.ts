@@ -56,6 +56,11 @@ function insideBuilding(x: number, z: number, ring: readonly Point[]): boolean {
 
 /** Return only additions, with explicit reasons for approaches that cannot be placed safely. */
 export function supplementalSignals(existing: readonly SignalRecord[], opts: SignalPlacementOptions): SignalSupplement {
+  const steps = supplementalSignalsSteps(existing, opts);
+  for (;;) { const step = steps.next(); if (step.done) return step.value; }
+}
+/** The same in steps, for a caller that rests between them (it goes by the colliders that are there at the first one). */
+export function* supplementalSignalsSteps(existing: readonly SignalRecord[], opts: SignalPlacementOptions): Generator<void, SignalSupplement, void> {
   const result: SignalSupplement = { signals: [], unplaced: [] };
   if (!opts.roads || !opts.controls?.size) return result;
   const graph = opts.roads, nodes = new Map(graph.nodes.map(n => [n.id, n])), edges = new Map(graph.edges.map(e => [e.id, e]));
@@ -64,6 +69,7 @@ export function supplementalSignals(existing: readonly SignalRecord[], opts: Sig
     [...control.approaches.entries()].sort(([a], [b]) => compare(a, b)).filter(([edge]) => !ids.has(`sig:${control.node}:${edge}`) && !opts.takenOut?.has(`sig:${control.node}:${edge}`))
       .map(([edge, group]) => ({ node: control.node, edge, group })));
   if (!missing.length) return result;
+  const tiles = [...(opts.colliders?.values() ?? [])];
   // Only index neighbourhoods with absent heads; most city furniture is already authored.
   const wanted = new Set<number>(), cells: Array<[number, number]> = [];
   for (const item of missing) {
@@ -74,6 +80,7 @@ export function supplementalSignals(existing: readonly SignalRecord[], opts: Sig
         const k = key(x, z); if (!wanted.has(k)) { wanted.add(k); cells.push([x, z]); }
       }
   }
+  yield;
   const buckets = new Map<number, Obstacle[]>();
   const add = (obstacle: Obstacle, [x0, z0, x1, z1]: Bounds): void => {
     const ax = Math.floor(x0 / CELL), az = Math.floor(z0 / CELL), bx = Math.floor(x1 / CELL), bz = Math.floor(z1 / CELL);
@@ -96,12 +103,12 @@ export function supplementalSignals(existing: readonly SignalRecord[], opts: Sig
         Math.max(a[0], b[0]) + radius, Math.max(a[1], b[1]) + radius]);
     }
   }
-  for (const tile of opts.colliders?.values() ?? []) for (const building of tile.buildings) {
+  for (const tile of tiles) { yield; for (const building of tile.buildings) {
     if (building.footprint.length < 3 || building.footprint.length > 20_000 || !building.footprint.every(validPoint)) continue;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (const [x, z] of building.footprint) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
     add({ kind: "building", building }, [x0 - POLE_RADIUS, z0 - POLE_RADIUS, x1 + POLE_RADIUS, z1 + POLE_RADIUS]);
-  }
+  } }
   const addPole = (p: SignalRecord): void => {
     if (validPoint([p.x, p.z])) add({ kind: "pole", x: p.x, z: p.z }, [p.x - 1, p.z - 1, p.x + 1, p.z + 1]);
   };
@@ -119,6 +126,7 @@ export function supplementalSignals(existing: readonly SignalRecord[], opts: Sig
     return true;
   };
   for (const item of missing) {
+    yield;
     const e = edges.get(item.edge), n = nodes.get(item.node);
     if (!e || !n) { result.unplaced.push({ ...item, reason: "missing-road" }); continue; }
     if (!edgeValid(e) || !validPoint([n.x, n.z]) || pedestrian(e) || e.kind === "freeway" || e.kind === "ramp"

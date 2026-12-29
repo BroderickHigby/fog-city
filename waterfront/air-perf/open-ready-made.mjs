@@ -7,6 +7,7 @@ import { readPrograms } from '../load-time/program-list.mjs';
 import { isAsked } from '../menu-starts/asked.mjs';
 import { photoHides } from '../menu-starts/loading-photo.mjs';
 import { askFirst, forgetAnswers } from './known-answers.mjs';
+import { phase } from './ready.js';
 import { createReadyMade, EVERY_MS } from './ready-made.mjs';
 
 /** The start waits so long for the list at most (ms): it was asked for together with the game's code. */
@@ -65,7 +66,7 @@ export function openReadyMade({ renderer, list, msaa, early = null, options = ne
   // (the graphics stopped, and may come back: three.js makes its programs again then, and these are of the canvas's old life)
   renderer.domElement?.addEventListener('webglcontextlost', () => made.clear(), { once: true });
   function tick() { if (shown || !begun || !maker) return; go(false); setTimeout(tick, EVERY_MS); }
-  const its = { onDrawn: (p) => made.onDrawn(p), putBack: threeAgain(renderer) };
+  const its = { onDrawn: (p) => made.onDrawn(p), putBack: threeAgain(renderer), sends: () => phase.sends ?? 0 };
   if (early) {
     forgetAnswers(gl);
     globalThis.__fcReadyMade = maker = early.maker;

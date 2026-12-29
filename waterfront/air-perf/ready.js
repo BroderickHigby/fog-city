@@ -24,6 +24,10 @@ export const MAX_HOLD_MS = 25000;
 /** The one switch the budgets read (texture-gate.js, shader-gate.js, start-queue.js, src/render/far-layer.ts).
  *  `place` counts how often the player was put in another part of the city behind the loading picture (main.js). */
 export const phase = (globalThis.__fcAirPhase ??= { settling: false, scale: 1, place: 0 });
+/** How much of a settle budget a frame may spend. phase.share (main.js): half of it while the game loads behind the start menu, which answers its
+ *  visitor between two frames; the whole of it from the press on. (phase.draws: this frame draws a picture there, so it builds nothing.) */
+export const settleShare = (of = phase) => (of.scale ?? 1) * (of.share ?? 1);
+export const MENU_SHARE = 0.5;
 // (?buildSteps=0, for measurements: a district or a street tile is built in one go, as before 2026-12-24)
 if (new URLSearchParams(globalThis.location?.search ?? '').get('buildSteps') === '0') phase.whole = true;
 // (?settleScale=x scales every settle budget, for runs that weigh a smooth menu against a short wait)

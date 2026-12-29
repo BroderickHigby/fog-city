@@ -128,12 +128,15 @@ export function* atmosphereSteps(scene, renderer, options = {}) {
   const reversedDepth = caps.reversedDepthBuffer === true;
 
   const cloudTex = cloudNoiseTexture(anisotropy);
+  yield;
   const slopeTex = waterSlopeTexture(anisotropy);
+  yield;
   const stripTex = stripTexture();
   const U = createSkyUniforms(cloudTex, stripTex);
 
   const sky = createSkyMesh(createSkyMaterial(U, { reversedDepth }));
   const water = createWater(U, slopeTex);
+  yield;
   const land = withLand ? yield* landformsSteps(U, options.surveyedIsland) : null;
   const group = new T.Group();
   group.name = 'atmosphere';

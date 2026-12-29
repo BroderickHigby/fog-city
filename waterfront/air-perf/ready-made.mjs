@@ -39,6 +39,8 @@ export const OTHERS = 4;
 export const ENOUGH = 24;
 /** So long after the photo (ms) the programs stay that nobody has asked for. */
 export const KEEP_MADE_MS = 90000;
+/** A question waits so long (ms) for the pictures that the game sends meanwhile, and then holds the page for the rest. */
+export const HELD_MS = 500;
 /** Questions "is it linked?" in one go. */
 const ASKS = 24;
 /** Linked programs that are asked what they read, in one go: 20 ms on a Mac. */
@@ -72,7 +74,7 @@ const FRESH = { program: null, sent: false, linked: false, tried: false, drawn: 
  * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes,
  * and notes that no program is in use.
  */
-export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, stats = {}, now = () => performance.now() }) {
+export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, sends = () => 0, stats = {}, now = () => performance.now() }) {
   const rows = programs.map((p, i) => ({ cost: 1, ...p, awaited: i < photo, shaders: [], ...FRESH }));
   const known = new Map(); // vertex text -> pixel text -> the row
   for (const row of rows) (known.get(row.vertex) ?? known.set(row.vertex, new Map()).get(row.vertex)).set(row.pixel, row);
@@ -233,11 +235,23 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
   let price = DRAW_MS, learned = [DRAW_MS * 4, 4], spent = 0, counted = 0; // (what a draw with a cost of 1 needs: learned from the last ones, [ms, costs])
   const costs = (list) => list.reduce((sum, { cost }) => sum + cost, 0);
   function setFence(drawn, cost, texts = 0) {
-    way.push({ sign: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: now(), drawn, cost, texts }); gl.flush();
+    way.push({ sign: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: now(), drawn, cost, texts, sends: sends() }); gl.flush();
+  }
+  // The game sends pictures there too, and a question waits for these like for everything else: 0.15 s of the page after a few large ones. So when
+  // some have gone out since the last fence that is back, a fence of its own goes behind them, and the question waits for that one, not the page.
+  let told = 0, behind = null, since = 0; // (told: so many had gone out before the last fence that is back)
+  function nothingElse() {
+    const t = now(), all = sends();
+    if (behind && (gl.isContextLost() || gl.getSyncParameter(behind.sign, gl.SYNC_STATUS) === gl.SIGNALED)) { gl.deleteSync(behind.sign); told = Math.max(told, behind.sends); behind = null; }
+    if (told === all || (since && t - since > HELD_MS)) { since = 0; return true; }
+    since ||= t;
+    if (!behind) { behind = { sign: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), sends: all }; gl.flush(); }
+    return false;
   }
   /** So many of the oldest ones are done, since some time between `from` and `to`. */
   function done(many, from, to) {
-    const its = way.splice(0, many), drawn = its.reduce((n, w) => n + w.drawn, 0), cost = costs(its), { at } = its[0];
+    const its = way.splice(0, many); told = Math.max(told, its.at(-1).sends);
+    const drawn = its.reduce((n, w) => n + w.drawn, 0), cost = costs(its), { at } = its[0];
     const least = Math.max(0, from - Math.max(begun[1], at)), most = Math.max(0, to - Math.max(begun[0], at)), known = most - least < 2 * EVERY_MS;
     for (const { sign } of its) gl.deleteSync(sign);
     begun = [from, to];
@@ -340,7 +354,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       const more = () => { while (waiting.length && sent.length < most) { const row = waiting.shift(); if (gone(row)) continue; send(row); texts++; } };
       const still = (row) => !gone(row) && !(row.user && used(row.user));
       lookAtFences(guess);
-      const quiet = guess ? onItsWay(true) === 0 : way.length === 0;
+      const quiet = guess ? onItsWay(true) === 0 : way.length === 0 && (!(linked.length || asks()) || nothingElse());
       if (ahead > 0 && quiet && !guess) { idle?.(); askedAt = now(); }
       linked = linked.filter(still); ready = ready.filter(still);
       const waits = !guess && idle !== null && now() - askedAt > ASK_EVERY_MS && asks(), room = waits ? 0 : ahead - onItsWay(guess), reads = quiet && linked.length > 0;
@@ -364,7 +378,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     /** The chip's versions are there from an earlier visit: the draws so far cost nothing. */
     get stored() { return counted >= STORED_READS && spent / counted < STORED_PRICE; },
     /** The game goes on with what the first page began: its own onDrawn() and putBack() from now on. */
-    goOn(how) { ({ onDrawn, putBack } = how); stats.before = [stats.sent, stats.linked, stats.drawn]; },
+    goOn(how) { ({ onDrawn, putBack, sends = sends } = how); stats.before = [stats.sent, stats.linked, stats.drawn]; },
     /** Programs of the list that are not made yet, and those that the photo waits for. */
     get left() { return waiting.length + sent.length + linked.length + ready.length; },
     get awaited() { return [waiting, sent, linked, ready].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
