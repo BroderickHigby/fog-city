@@ -1893,3 +1893,8 @@ body:has(#pg-arrow.way:not([hidden])) #district-name { top: max(244px, 32vh); }
   100% { opacity: 0; clip-path: inset(-20% -5% -20% 0); }
 }
 @media (prefers-reduced-motion: reduce) { #district-name { animation: none; } }
+/* A short window keeps the start front's trainer row to its first button (Connect smart trainer); heart rate and Zwift
+   stay in Options there, so Start race keeps its place under the title (first-race e2e at 480x300). trainer/index.js */
+@media (max-height: 460px) {
+  #intro:not(.grid-options) .trainer-start :is(#trainer-start-hr, #trainer-start-zwift) { display: none; }
+}
