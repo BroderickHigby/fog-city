@@ -38,6 +38,9 @@ import { thumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 import { fareTip, riderNear, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
+import { buttonCap } from '../control-hints/button-cap.js';
+const BARE_KEY = /^(?:[A-Z0-9]|LB|RB|LT|RT|View|Start|Space|Esc|D-pad [↑↓←→])$/;
+import { holding } from '../key-names.mjs';
 import { SHOW_S } from '../finish/look.mjs';
 
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
@@ -694,9 +697,11 @@ export function attachSticky(ctx) {
     next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch(), rider: riderNear(g.hail) });
     if (!next.hidden) {
       // (a phone has the words of its pedals on the screen too: there a small arrow says "Next")
-      const lead = onTouch() ? '▸ ' : 'Next: ', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '');
-      if (next.textContent !== text) {
-        next.replaceChildren(lead, el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
+      // (a bare button, "Y" or "D-pad ↓", is drawn as the button itself: control-hints/button-cap.js; words stay words)
+      const lead = onTouch() ? '▸ ' : 'Next: ', bare = BARE_KEY.test(thing.key ?? ''), device = bare ? holding() : '', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '') + device;
+      if (next.dataset.said !== text) {
+        next.dataset.said = text;
+        next.replaceChildren(lead, el('b', { textContent: thing.label }), ...(thing.key ? (bare ? [' ', buttonCap(document, thing.key, device)] : [' · ' + thing.key]) : []));
         next.setAttribute('aria-label', 'Next: ' + thing.label);
         next.style.setProperty('--next', thing.color ?? '#f7c774');
       }
