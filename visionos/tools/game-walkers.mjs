@@ -4,12 +4,13 @@
 // layers place): what the people record keeps of them for the drive (export-people.mjs), and the
 // game's own layers built in Node for the tests that hold the core's to them.
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { localRoutes } from '../../waterfront/promenade/neighborhood-walks.mjs';
+import { MAIN_STREETS } from '../../waterfront/promenade/main-streets.mjs';
 import { createFerryShoppers } from '../../waterfront/promenade/ferry-shoppers.mjs';
 import { ferryTransform } from '../../waterfront/south-waterfront/plan.mjs';
 import { center } from '../../waterfront/south-waterfront/ferry-hall-plan.mjs';
-import { planPatios } from '../../waterfront/patio-placements.mjs';
-import { terraceTables, hillstoneShop } from '../../waterfront/businesses/hillstone/site.mjs';
+import { PATIO_PLAN } from '../../waterfront/patio-plan.mjs';
 import { STATION_LENGTH_M, BIKE_SHARE_RULES } from '../../waterfront/bike-share-placements.mjs';
 import { circleBlocked } from '../../src/sim/world.ts';
 import { CHUNK_M, NEIGHBORHOOD_DEFAULTS } from '../../waterfront/neighborhood-curbs.mjs';
@@ -24,22 +25,22 @@ export const WALKER_MAIN_LINES = [
   'const neighborhoodWalkers = promenade && createNeighborhoodWalkers(curbs.stream, world, {',
   'apronHeight: forecourt.height,',
   'fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])],',
+  "main: low || params.get('busy') === '0' ? null : new Set(roads.edges.filter(e => MAIN_STREETS.has(e.name)).map(e => e.id)),",
   'const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];',
-  'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());',
+  'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);',
   'neighborhoodWalkers?.reset();',
-  '...(neighborhoodWalkers?.nearby(point) ?? []),',
+  '...(neighborhoodWalkers?.nearby(point) ?? []).filter(notRobot),',
   "const bikeShare = params.get('bikeshare') === '0' ? null : createBikeShareLayer(scene, {",
   'routeSegments: routeCurbs.segments, stream: curbs.stream, assetRoot: CITY_ASSET_ROOT, shadows: !low,',
-  "const patio = params.get('patio') === '0' ? null : createPatioLayer(scene, { knocks, roads, streetJson, sidewalk: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r),",
+  "const patio = params.get('patio') === '0' ? null : createPatioLayer(scene, { knocks, sidewalk: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r),",
   'bikeShare?.update(camera.position);',
   'patio?.update(camera.position);',
 ];
 /** The patio layer's lines that make its plan (patio-layer.js), as gamePatioPlan makes it. */
 export const PATIO_PLAN_LINES = [
-  "fetch(base.href + 'patio.json').then((r) => (r.ok ? r.json() : null)),",
-  "streetJson('storefronts.json'),",
-  "streetJson('muni.json').catch(() => ({ stops: [] })),",
-  'plan = planPatios({ storefronts: (shops?.storefronts ?? []).filter(shop=>shop.id!==hillstoneShop), roads, kit, stops: muni?.stops ?? [] }).concat(terraceTables);',
+  "import PLAN from './patio-plan.json';",
+  "fetch(base.href + 'patio.json').then((r) => (r.ok ? r.json() : null)).then((doc) => {",
+  'kit = doc;', 'plan = PLAN;',
 ];
 /** The bike-share layer's lines that read its stations and lengths (bike-share-layer.js), as gameBikeShare reads them. */
 export const BIKE_SHARE_LINES = [
@@ -53,6 +54,12 @@ export const BIKE_SHARE_LINES = [
  * once it is 0.7 of the slice's `buffer` off the line (drive-core.mjs step), and the stream keeps a
  * chunk up within its unload radius of the cab (neighborhood-curbs.mjs NEIGHBORHOOD_DEFAULTS.unloadM).
  */
+/**
+ * main.js's `main` for the walkers: the main streets' edges (main-streets.mjs, by their names in roads.json), where up to
+ * four more walk a chunk (neighborhood-walks.mjs localRoutes); the headset's quality is not low, nor are its sidewalks quiet.
+ */
+export const mainStreetEdges = (roads) => new Set(roads.edges.filter((e) => MAIN_STREETS.has(e.name)).map((e) => e.id));
+
 export const walkerReach = (buffer) => Math.ceil(buffer * 0.7 + NEIGHBORHOOD_DEFAULTS.unloadM + 10);
 
 /**
@@ -66,13 +73,13 @@ export const STREET_REACH_M = 400;
 export const PATIO_PROBE_REACH_M = 20;
 export const FIXTURE_REACH_M = Object.freeze({ dock: 7 * Math.SQRT2 + BIKE_SHARE_RULES.snapM + 19 / 2 + 1.1 + 2, patio: 7 * Math.SQRT2 + 4 + 1.2 + 1 });
 
-/** The patio layer's plan (patio-layer.js: the game's planPatios on storefronts.json, with the Hillstone terrace's tables). */
+/**
+ * The patio layer's plan: patio-layer.js draws the game's patio-plan.json (patio-plan.mjs made it ahead: the game's
+ * planPatios on storefronts.json, with the Hillstone terrace's tables). `loaded` is kept for the callers' shape.
+ */
 export async function gamePatioPlan(loaded) {
   followed('waterfront/patio-layer.js', PATIO_PLAN_LINES);
-  const kit = JSON.parse(readFileSync(new URL('models/patio/patio.json', publicDir), 'utf8'));
-  const shops = await loaded.streetJson('storefronts.json');
-  const muni = await loaded.streetJson('muni.json').catch(() => ({ stops: [] }));
-  return planPatios({ storefronts: (shops?.storefronts ?? []).filter((shop) => shop.id !== hillstoneShop), roads: loaded.roads, kit, stops: muni?.stops ?? [] }).concat(terraceTables);
+  return JSON.parse(readFileSync(PATIO_PLAN, 'utf8'));
 }
 
 /** The bike-share layer's stations and dock rows' lengths (bike-share-layer.js, from stations.json and bike-share.json). */
@@ -171,6 +178,7 @@ export async function walkersRecord({ loaded, buffer, points, game, mine, sliceW
   const passes = (walk, x, z, r) => walk.path.xs.some((px, i) => (px - x) ** 2 + (walk.path.zs[i] - z) ** 2 < r * r);
   const besideApart = (walk) => stationsApart.some((st) => passes(walk, st.x, st.z, FIXTURE_REACH_M.dock)) || patiosApart.some((p) => passes(walk, p.x, p.z, FIXTURE_REACH_M.patio));
 
+  const main = mainStreetEdges(loaded.roads), mainSeen = new Set();
   const chunks = [], walkers = [];
   let examined = 0, walks = 0, unlike = 0, emptyApart = 0, beside = 0;
   for (let cx = Math.floor((Math.min(...xs) - reach) / CHUNK_M); cx <= Math.floor((Math.max(...xs) + reach) / CHUNK_M); cx++)
@@ -184,7 +192,8 @@ export async function walkersRecord({ loaded, buffer, points, game, mine, sliceW
       }
       if (!theirs.segments.length) continue;
       examined++;
-      const a = localRoutes(theirs, loaded.world), b = localRoutes(ours, sliceWorld);
+      for (const s of theirs.segments) if (main.has(s.edge)) mainSeen.add(s.edge);
+      const a = localRoutes(theirs, loaded.world, main), b = localRoutes(ours, sliceWorld, main);
       if (a.length !== b.length || a.some((w, i) => walkText(w) !== walkText(b[i]))) { unlike++; continue; }
       if (!a.length) continue;
       if (a.some(besideApart)) { beside++; continue; }
@@ -201,6 +210,8 @@ export async function walkersRecord({ loaded, buffer, points, game, mine, sliceW
       source: 'waterfront/promenade/neighborhood-walks.mjs',
       reach,
       chunks,
+      // (the main streets' edges among the chunks' kerbs: main.js's `main`, as far as these chunks go)
+      main: [...mainSeen].sort((p, q) => (p < q ? -1 : p > q ? 1 : 0)),
       patios,
       bike: { stations, lengths: bike.lengths, reach: Math.ceil(stationReach) },
       checked: { chunks: examined, kept: chunks.length, walks, unlike, emptyApart, besideApart: beside, market: market.length,
@@ -211,6 +222,24 @@ export async function walkersRecord({ loaded, buffer, points, game, mine, sliceW
   };
 }
 
+let jsonHooked = false;
+/**
+ * The page imports JSON as its bundler does, with no attribute (patio-layer.js `import PLAN from './patio-plan.json';`),
+ * which Node refuses: here such a file loads as a module whose default is its value. Once a process.
+ */
+export function jsonAsBundled() {
+  if (jsonHooked) return;
+  jsonHooked = true;
+  registerHooks({
+    load(url, context, next) {
+      if (url.startsWith('file:') && url.endsWith('.json') && !context.importAttributes?.type) {
+        return { format: 'module', source: 'export default ' + readFileSync(new URL(url), 'utf8') + ';', shortCircuit: true };
+      }
+      return next(url, context);
+    },
+  });
+}
+
 /**
  * The page's own café patio and bike-share layers (patio-layer.js, bike-share-layer.js), built in
  * Node with no page: their files read from public/, their models never loaded (nothing they place
@@ -219,6 +248,7 @@ export async function walkersRecord({ loaded, buffer, points, game, mine, sliceW
  * none). Returns { bikeShare, patio } once both have their plans.
  */
 export async function gameFixtureLayers(loaded, { stream, routeSegments, sidewalk, blocked, knocks = null }) {
+  jsonAsBundled();
   // (the page's own files, read from public/; the process keeps this fetch and location, and
   // drops the layers' word that a model did not load, as they ask for their models later)
   globalThis.location ??= { href: publicDir.href };

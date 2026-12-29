@@ -507,13 +507,19 @@ public struct SceneManifest: Decodable {
             public var file: String
             public var source: String
             public var triangles: Int
+            /// GHOST_VIEW.near: no ghost nearer the eye than this (none in a scene from before it).
+            public var near: Double?
             public var hide: Double
             public var tagFrom: Double
             public var tagTo: Double
             public var tag: Tag
             public var line: Line
-            /// The game's `group.visible = loaded && d < GHOST_VIEW.hide`, on the ground.
-            public func shows(distance d: Double) -> Bool { d < hide }
+            /// The game's `group.visible = loaded && d > GHOST_VIEW.near && d < GHOST_VIEW.hide`, on the ground:
+            /// never a ghost inside the player's own car, on the grid or level with it.
+            public func shows(distance d: Double) -> Bool {
+                let nearest: Double = near ?? 0
+                return d > nearest && d < hide
+            }
             /// The game's `tag.visible = loaded && d > GHOST_VIEW.tagFrom && d < GHOST_VIEW.tagTo`.
             public func tagShows(distance d: Double) -> Bool { d > tagFrom && d < tagTo }
         }

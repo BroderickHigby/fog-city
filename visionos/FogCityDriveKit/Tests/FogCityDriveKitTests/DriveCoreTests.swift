@@ -35,7 +35,8 @@ final class DriveCoreTests: XCTestCase {
     static func input(_ call: [Double]) -> DriveInput {
         let a = call[1], b = call[2], c = call[3], d = call[4], e = call[5]
         switch Int(call[0]) {
-        case 0: return .pad(stickX: a, rt: b, lt: c, rb: d, rs: e > 0.5)
+        // (the fifth number is the buttons' bits: the right stick's click 1, A 2, B 4)
+        case 0: return .pad(stickX: a, rt: b, lt: c, rb: d, rs: Int(e) & 1 != 0, a: Int(e) & 2 != 0, b: Int(e) & 4 != 0)
         case 1: return .digital(DigitalKeys(rawValue: Int(a)))
         case 2: return .assist(cruise: a, gas: b, brake: c, lane: d)
         default: return .raw(throttle: a, steer: b, handbrake: c, kickdown: d > 0.5)

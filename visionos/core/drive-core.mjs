@@ -16,7 +16,7 @@
 // three.js, no DOM, no clock, no Math.random.
 import { DT, SIM_VERSION } from '../../src/sim/contract.ts';
 import { CAR, sampleGround, bodyAfter } from '../../src/sim/car.ts';
-import { meshGroundHeight, cellKey } from '../../src/sim/world.ts';
+import { meshGroundHeight, cellKey, circleBlocked } from '../../src/sim/world.ts';
 import { TILE_SIZE_M } from '../../src/geo/project.ts';
 import { propsNear, PROP_SPECS } from '../../src/sim/props.ts';
 import { makeRoute } from '../../waterfront/route.mjs';
@@ -26,7 +26,7 @@ import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { makeCurbs, CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { trimJunctionCurbs } from '../../waterfront/embarcadero/curbs.mjs';
 import { createDrivingSurface } from '../../waterfront/landscape/driving-surface.mjs';
-import { carLimits, stepCarBody, hitClosing } from '../../waterfront/race/car-step.mjs';
+import { carLimits, stepCarBody, hitClosing, standStill as restingCar } from '../../waterfront/race/car-step.mjs';
 import { restingSuspension, wheelSupports } from '../../waterfront/suspension.mjs';
 import { collisionJolt } from '../../waterfront/contact-effects/jolt.mjs';
 import { createImpactTracker } from '../../waterfront/contact-effects/impacts.mjs';
@@ -34,22 +34,25 @@ import { kerbPlan, underbodyLoop, KERB_CLIPS } from '../../waterfront/contact-ef
 import { crashPlan, CRASH_CLIPS } from '../../waterfront/contact-effects/crash-sounds.mjs';
 import { createBreakableProps } from '../../waterfront/breakable-props.mjs';
 import { createKnocks, knockMass } from '../../waterfront/knockables/knocks.mjs';
+import { tiltOf } from '../../waterfront/knockables/body.mjs';
 import { FURNITURE_KINDS } from '../../waterfront/street-furniture-plan.mjs';
 import { createParked } from '../../waterfront/parked.mjs';
 import { medianContact } from '../../waterfront/street-fixes/great-highway-median.mjs';
 import { thinParked } from '../../waterfront/parked-share.mjs';
-import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.mjs';
+import { sportsVehicles, streetVariant, rockLift } from '../../waterfront/street-vehicles.mjs';
 import { parkedTint } from '../../waterfront/sports-cars.mjs';
 import { landingParkedCars } from '../../waterfront/south-waterfront/landing-parking.mjs';
 import { STREET_COLORS } from '../../waterfront/fleet-colors.mjs';
 import { fleetTier, FLEET_TIER_EDGES_M, FLEET_TIER_HYSTERESIS_M } from '../../waterfront/fleet-tiers.mjs';
 import { cabTargets, FLEET_EMISSIVE, fleetTargets, filament, stopTail, weatherLamps } from '../../waterfront/taxi-lighting/conditions.mjs';
-import { courseKeepOut } from '../../waterfront/race/race-traffic.mjs';
+import { raceKeepOut } from '../../waterfront/race/race-traffic.mjs';
+import { CHASE } from '../../waterfront/race/field.mjs';
 import { createKerbCars, kerbHeading, REAL_CAR_MODELS } from '../../waterfront/street-life/kerb-cars.mjs';
 import { kerbFree, LANE_SIDE_M, createFareClearways, boxDistance, UNPLANNED_STOP_M } from '../../waterfront/fare-kerb.mjs';
 import { createKerbTiles } from './kerb-tiles.mjs';
 import { keepOutLookup } from '../../waterfront/street-life/keep-out.mjs';
 import { drivingPose, createBodyFilter } from '../../waterfront/driving-pose.mjs';
+import { sunkIn } from '../../waterfront/above-road.mjs';
 import { stepPowertrain, powertrainFor } from '../../waterfront/car-sound.mjs';
 import { driveMix, CHORD } from '../../waterfront/drive-sound.mjs';
 import { vehiclePose, fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
@@ -64,10 +67,13 @@ import { drivingRule } from '../../waterfront/intersections.mjs';
 import { curbMergeBlocked, followingSpeed } from '../../waterfront/traffic.mjs';
 import { createTourPassing } from '../../waterfront/tour-traffic.mjs';
 import { stepCrowd, noticeHorn } from '../../waterfront/promenade/crowd.mjs';
+import { cheerHop } from '../../waterfront/promenade/thrills.mjs';
+import { createStandIns } from '../../waterfront/promenade/tumble.mjs';
 import { createFootsteps } from '../../waterfront/promenade/footsteps.mjs';
 import { pedestrianSpeedLimit } from '../../waterfront/promenade/crosswalks.mjs';
-import { clearTourLane, createTourStallMonitor, recoveryPose } from '../../waterfront/recovery.mjs';
-import { createWaterCrash, dryCabPose, respawnNearWater, waterEntry, waterLevel } from '../../waterfront/water-crash.mjs';
+import { clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic, recoveryPose } from '../../waterfront/recovery.mjs';
+import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from '../../waterfront/water-crash.mjs';
+import { beachCarBarrier, beachRescuePose } from '../../waterfront/aquatic-park/beach-access.mjs';
 import { pierFloor as scottPierFloor } from '../../waterfront/harbor-grade/scott-pier.mjs';
 import { wharfHeight } from '../../waterfront/fishermans-wharf/sites.mjs';
 import { secondsToGreen } from '../../src/sim/traffic-signals.ts';
@@ -77,6 +83,7 @@ import { crashReset, resetIn } from '../../waterfront/race/crash-view.js';
 import { createResetHint, readResetHint, writeResetHint, stepResetHint, resetHintText } from '../../waterfront/reset-hint/reset-hint.mjs';
 import { makeCar } from '../../src/sim/car.ts';
 import { restoreWorld, checkSlice } from './slice-world.mjs';
+import { highwayLevel, onLevel } from '../../waterfront/highway/index.mjs';
 import { makeSideCurbs, chunkCode } from './side-curbs.mjs';
 import { makeForecourt, northPierHeight, makeSouthDeck, pier39Platform } from './decks.mjs';
 import { restoreTraffic } from './slice-traffic.mjs';
@@ -88,7 +95,7 @@ import { createSliceArt, ART_LEVELS, ART_REACH_M, LOOP_REACH } from './public-ar
 import { createSouthContacts, stallContacts, STALLS } from './south-contacts.mjs';
 import { createStreetKit, kitItems, KIT } from './street-kit.mjs';
 import { createHarbor } from './harbor.mjs';
-import { createNearBodies, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
+import { createNearBodies, nearReach, NEAR_VIEW, NEAR_ROW, NEAR_PLAY } from './near-bodies.mjs';
 import { createSliceBoarding } from './boarding.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
 import { leapDrawOffset } from '../../src/render/human-motion.ts';
@@ -99,6 +106,7 @@ import { createStreetcarRiders, stoneTop as railStoneTop, ID_BASE as RIDER_ID_BA
 import { createAboard } from '../../waterfront/streetcar/cabin/aboard.mjs';
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
 import { createRaceSession, courseMenu, RACE_PHASES, HUD_WORDS } from './race-session.mjs';
+import { createRaceRecords } from '../../waterfront/race/records.mjs';
 import { buildCourse, windowedRoute, COURSES } from '../../waterfront/race/courses.mjs';
 import { LINES, STAKE_CENTS } from '../../waterfront/race/state.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
@@ -118,8 +126,10 @@ import { createTrailLife } from './trail-life.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 59;
+export const CORE_VERSION = 60;
 
+/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
+export const GUIDE_TOP = 26.8;
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
  * standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -267,36 +277,24 @@ export const FURNISHINGS = Object.freeze({
   stoneR: 0.325,
   /** The roadside's grid of fixtures: a car meets those of its cell and the eight round it (roadside.js nearby). */
   cellM: 24,
-  /** The furniture layer's kinds a car knocks over (street-furniture-layer.js KNOCKED_HERE); its hydrant stays put, and in nobody's way. */
-  knocked: Object.freeze(['litter-bin', 'bench', 'news-rack', 'bike-rack']),
-  /** A knocked thing lies this far over its half width (street-furniture-layer.js write: `+ 0.05`). */
-  lyingLift: 0.05,
+  /** The furniture layer's kinds a car knocks over (street-furniture-layer.js KNOCKED_HERE): its hydrants come off their bolts too. */
+  knocked: Object.freeze(['litter-bin', 'bench', 'news-rack', 'bike-rack', 'hydrant']),
 });
 
 /**
- * The work zone by the kerb just past the start: three loose traffic cones, each a body with real
- * mass that the car sends skidding (waterfront/roadside.js createRoadside `cones`, in its scene
- * code: where they stand, what a strike does to one and how it is drawn tipped). Mirrored here
+ * The work zone by the kerb just past the start: three loose traffic cones, knockables like the
+ * rest of the street's light things (waterfront/roadside.js createRoadside `cones`, added to the
+ * game's knockables/knocks.mjs: a rigid box of the weights table's cone, 3.6 kg, that slides, tips
+ * and tumbles). Where they stand and how they are drawn are the roadside's lines, mirrored here
  * number for number; visionos/tests/drift-guard.spec-node.mjs fails when those lines change.
  */
 export const CONES = Object.freeze({
   /** The route metres they stand at, each `inset` m in from the carriageway's edge. */
   at: Object.freeze([61, 65, 69]),
   inset: 0.65,
-  /** A cone's circle and its mass (kg). */
+  /** A standing cone's circle, as the cars meet it within `reachM` (roadside.js nearby; the player's car leaves it to the knocks). */
   r: 0.2,
-  mass: 3.6,
-  /** A car meets the cones within this of it (roadside.js nearby). */
   reachM: 12,
-  /** A sliding cone slows by this much a second (m/s²). */
-  drag: 3.6,
-  /** A struck cone tips: its spin (rad/s) is `spinPerSpeed` of its speed, `spinMost` at most, and fades by `spinFade` a second; it lies at `tiltMost`. */
-  spinPerSpeed: 1.1,
-  spinMost: 9,
-  spinFade: 3,
-  tiltMost: 1.24,
-  /** It turns to the way it slides above this speed (m/s). */
-  turnAbove: 0.5,
   /** Its root stands this far over the ground mesh, and its model this far over the root, each turned 2.4 rad on from the last. */
   lift: 0.22,
   modelLift: 0.0075,
@@ -727,11 +725,9 @@ export function createDriveCore(source, options = {}) {
     ...(parkWay ? [Object.freeze({ id: 'park', route: parkWay, from: 0, to: def.parkRide.to })] : []),
     ...courses.map((c) => Object.freeze({ id: c.record.course, route: c.course.route, from: 0, to: c.course.route.length }))]);
   const courseWays = ways.filter((w) => w.id !== 'course' && w.id !== 'park');
-  // (race/index.js's course list, createCourseMenu: the opening course, then the others; a race from
-  // the list is the stake race on it, the opening's too)
-  const menuCourses = slice.race ? Object.freeze([
-    { id: slice.race.course, name: slice.race.name, short: OPENING_COURSE.short, laps: 1, length: slice.race.finish - slice.race.start, startPose: route.at(slice.race.start) },
-    ...courses.map((c) => c.course)]) : Object.freeze([]);
+  // (race/index.js's course list, createCourseMenu over `listed`, the courses without the opening race: that one starts from
+  // the start menu's Race button, sticky's startOpening. A race from the list is run as race/index.js pickCourse runs it.)
+  const menuCourses = slice.race ? Object.freeze(courses.map((c) => c.course)) : Object.freeze([]);
   /** The other courses' way nearest (x, z), as the free drive keeps the cab on it: { ...nearest, end, way }, or null. */
   const otherNear = (x, z) => {
     let best = null;
@@ -826,17 +822,25 @@ export function createDriveCore(source, options = {}) {
   };
   const breakables = createBreakableProps(fallView);
   breakables.attach(fallView);
-  // The work zone's cones (CONES; roadside.js createRoadside), where the slice's route has their street.
+  // The work zone's cones (CONES; roadside.js createRoadside), where the slice's route has their street:
+  // the game's knockables, `{ key, kind: 'cone', x, y, z, yaw }`, their `y` the root's height (standCones).
   const coneHome = (s) => route.at(s, route.street(s).width / 2 - CONES.inset);
   const cones = harness || CONES.at.some((s) => s < slice.drive.from || s > slice.drive.to) ? [] : CONES.at.map((s, i) => {
     const p = coneHome(s);
-    return { x: p.x, z: p.z, r: CONES.r, person: false, body: { key: 'cone-' + i, x: p.x, z: p.z, vx: 0, vz: 0, mass: CONES.mass }, tilt: 0, spin: 0, turn: 0, home: p, stirred: false };
+    return { key: 'cone-' + i, kind: 'cone', x: p.x, y: 0, z: p.z, yaw: 0, drawn: null, settled: true };
   });
   // The furnishings (furnish): the roadside's fixtures in its grid of cells, and the light things
   // as one source of the game's knockables, with those knocked so far and still to be drawn moving.
   let fixtures = new Map(), light = [];
-  const knocks = createKnocks();
-  const flung = new Map();
+  // (main.js: `createKnocks({ floor: streetFloor, blocked: circleBlocked, people: peopleBy })`: a loose thing comes to rest on
+  // the street's floor, the kerb's lift and a pier's deck under it, bounces off the buildings and stops short of anyone on
+  // foot, main.js peopleBy: the crosswalks', the promenade's and the side streets' walkers within 20 m)
+  const knockPeople = (point) => {
+    const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;
+    return [...(crossings?.people ?? NO_ONE).filter(near), ...(crowd?.people ?? NO_ONE).filter(near), ...(streetWalkers ? streetWalkers.nearby(point) : NO_ONE).filter((p) => p.person)];
+  };
+  const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });
+  const flung = new Map(), knockYaw = new Map();
   knocks.add({
     // (street-furniture-layer.js: the layer's source of knockables, item for item)
     near(point, reach) {
@@ -852,6 +856,8 @@ export function createDriveCore(source, options = {}) {
   // benches, bins, racks, cabinets, planters and bus shelter, the second source of the knockables
   // as main.js adds them (the furniture layer's, then the kit's); a test's whole city brings none.
   const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
+  // (roadside.js, created after the kit in main.js: its cones, the third source of the knockables)
+  if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
   // The kerb-parked cars: the game's createParked on the slice's streets, less the few the slice
   // names as not the game's, then (main.js) the car parks the slice names (`lots`: Pier 3's landing,
   // the game's landingParkedCars on the slice's decks), the show cars the exporter found and every
@@ -882,7 +888,8 @@ export function createDriveCore(source, options = {}) {
     const absent = new Set(record.absent ?? []);
     for (let i = made.cars.length - 1; i >= 0; i--) if (absent.has(made.cars[i].id)) made.cars.splice(i, 1);
     if (made.cars.length !== record.count) throw Error(`the slice parks ${record.count} cars; its streets gave ${made.cars.length}`);
-    // (main.js: `parked.cars.push(...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight));`)
+    // (main.js: `if (parkedLevel() > 0) parked.cars.push(...thinParked([..., ...landingParkedCars(southWaterfront.deckHeight), ...]))`:
+    // of the lots only Pier 3's landing is in the slice's reach)
     if (record.lots?.landing) {
       const landing = southDeck ? thinParked(landingParkedCars(southDeck), level) : [];
       if (landing.length !== record.lots.landing) throw Error(`the slice parks ${record.lots.landing} cars on Pier 3's landing; its decks gave ${landing.length}`);
@@ -978,7 +985,10 @@ export function createDriveCore(source, options = {}) {
   // is put on a clear stretch of its lane (recovery.mjs). `waitingFor`: what it stands for now.
   const guide = traffic && streets.intersections ? {
     controls: streets.intersections.controls, rules: streets.intersections.forRoute(route), state: {},
-    passing: createTourPassing(), stall: createTourStallMonitor(), waitingFor: null, signalWait: null,
+    // (main.js: `createTourPassing(parkedLevel() > 0 ? (point, r) => city.streetLife.kerbCarsNear(point, r) : null)`: with kerb cars
+    // the guided cab keeps off a row of them as it waits to pass; the slice's level is the game's when it was made, none today)
+    passing: createTourPassing((slice.parked?.level ?? 0) > 0 ? (point, r) => kerbNear(point.x, point.z, r) : null),
+    stall: createTourStallMonitor(), standoff: createStandoffMonitor(), waitingFor: null, signalWait: null,
   } : null;
   function guideReset() {
     if (!guide) return;
@@ -1359,7 +1369,9 @@ export function createDriveCore(source, options = {}) {
       const d = Math.hypot(w.x - cx, w.z - cz);
       if (d <= far) list.push({ w, d, index });
     }
-    list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
+    // (view.js render's sort: anyone tumbling off a bonnet first, promenade/tumble.mjs `fall.points`, then the nearest;
+    // the view's `reachOf` brings a robot forward, and the headset has no robots: robot-uprising/ comes with the guns)
+    list.sort((a, b) => (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
     // (view.js render: `if(pas?.visible)consider(pas);`, and the list's sort puts them first: a
     // fare's rider while they wait, come to the cab and walk off; one of the residents keeps their
     // own look, one the dispatch sent has the look of their id)
@@ -1367,6 +1379,8 @@ export function createDriveCore(source, options = {}) {
     if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) list.unshift({ w: pas, d: Math.hypot(pas.x - cx, pas.z - cz), index: lookOf(pas.id), rider: true });
     return list;
   }
+  /** A cheering person's small hops (view.js consider: `+(w.thrill?cheerHop(w,state.tick):0)`, promenade/thrills.mjs), m. */
+  const cheered = (w) => (w.thrill ? cheerHop(w, crowd.tick) : 0);
   /** Where the view stands a person: their own height, else the surface under them (view.js `w.y??surface(w.x,w.z,w.base)`). */
   function standY(w, index, rider) {
     let y = w.y;
@@ -1384,8 +1398,10 @@ export function createDriveCore(source, options = {}) {
    * (a dodge's hop on top) with their look's phase.
    */
   function stepNear() {
-    const list = peopleInSight(NEAR_VIEW.keepM + NEAR_VIEW.fareM).map(({ w, d, index, rider }) => ({
-      w, d, y: standY(w, index, rider) + (w.dodge?.hop ?? 0), phase: lookPhase(index),
+    // (view.js: `const busy=!low&&state.people.some(w=>w.busy)`: a busy sidewalk's near tier is fewer and closer)
+    const busy = crowd.people.some((w) => w.busy);
+    const list = peopleInSight(nearReach(busy)).map(({ w, d, index, rider }) => ({
+      w, d, y: standY(w, index, rider) + (w.dodge?.hop ?? 0) + cheered(w), phase: lookPhase(index),
     }));
     let others = null;
     const keep = (id) => {
@@ -1393,7 +1409,7 @@ export function createDriveCore(source, options = {}) {
       others ??= new Set(guests().map((w) => w.id));
       return others.has(id);
     };
-    nearBodies.step(list, DT, crowd.tick, car, crowd.passenger ?? null, Boolean(crowd.lively), keep);
+    nearBodies.step(list, DT, crowd.tick, car, crowd.passenger ?? null, Boolean(crowd.lively), keep, busy);
   }
   /** The phase of a look (peopleInfo().looks[index][3]) without making the list. */
   function lookPhase(index) {
@@ -1524,7 +1540,7 @@ export function createDriveCore(source, options = {}) {
       const moving = speed > PEOPLE_MOVING;
       out.push(index, tier, moving ? PEOPLE_CLIPS.walk : w.chat ? PEOPLE_CLIPS.talk : PEOPLE_CLIPS.idle,
         moving ? (w.jog && speed >= PEOPLE_JOG.from ? speed * PEOPLE_JOG.share : speed) : 0,
-        w.x + leap.x, y + (w.dodge?.hop ?? 0), w.z + leap.z, w.heading);
+        w.x + leap.x, y + (w.dodge?.hop ?? 0) + cheered(w), w.z + leap.z, w.heading);
     }
     return out.map((n) => finite(n));
   }
@@ -1543,6 +1559,32 @@ export function createDriveCore(source, options = {}) {
   const whole = new Set();
   // (a test's whole game: street-life/index.js itself looks its cars up, hands them over and steps them)
   const life = context?.streetLife ?? null;
+  // The kerbs kept clear (main.js clearKerbCars): a race's zones (race/index.js raceKeepOut) and, always, the
+  // slice's `kerbClear`, the game's rings that a mission starts from (missions/table.mjs ringRoom) and where the
+  // shore path crosses a street (marina-trail/crossings.mjs crossingCircles(2.4)). The opening race's kerb cars
+  // are nodes of their own in the scenery (`openingAway`: hidden, the kerbView event); a car another race keeps
+  // away is told to the app one by one (`raceAway`, kerbOut), with those a held fare clearway leaves out.
+  const kerbClear = Object.freeze((slice.kerbClear ?? []).map((z) => Object.freeze({ x: z.x, z: z.z, r: z.r })));
+  let openingAway = false, raceAway = null, toldOut = new Set();
+  /** main.js clearKerbCars(zones): `city.streetLife?.keepOut?.(all); parked.keepOut(all);`, `all` the zones and the rings and crossings. */
+  function clearKerbs(zones, opening = false) {
+    const all = [...zones, ...kerbClear];
+    fleet?.keepOut(all);
+    kept = keepOutLookup(all);
+    life?.keepOut(all);
+    openingAway = opening && zones.length > 0;
+    raceAway = zones.length && !opening ? keepOutLookup(zones) : null;
+    tellKerbOut();
+  }
+  /** The app told which kerb cars are away now (kerbOut, by place in kerbInfo().cars): a held clearway's, another race's. */
+  function tellKerbOut() {
+    if (!kerbHomes.length || life) return;
+    const now = new Set(kerbTiles?.outPlaces() ?? []);
+    if (raceAway) kerbHomes.forEach((home, i) => { if (raceAway(home)) now.add(i); });
+    const hide = [...now].filter((i) => !toldOut.has(i)).sort((a, b) => a - b), show = [...toldOut].filter((i) => !now.has(i)).sort((a, b) => a - b);
+    toldOut = now;
+    if (hide.length || show.length) events.push({ type: 'kerbOut', hide, show });
+  }
   // (index.js indexCar, unindexCar)
   function indexKerb(c) {
     c.cell = Math.floor(c.x / KERB.cellM) + ',' + Math.floor(c.z / KERB.cellM);
@@ -1565,10 +1607,9 @@ export function createDriveCore(source, options = {}) {
     for (const c of kerbCars) indexKerb(c);
     // (no clearway is held on a new drive, and no street is planned until the cab is placed: those
     // left out of the last drive's are back, kerbOut)
-    const wasOut = kerbTiles?.outPlaces() ?? [];
     fareKerb = createFareClearways();
     kerbTiles = kerbHomes.length && !life ? createKerbTiles(kerbHomes, slice.tiles) : null;
-    if (wasOut.length) events.push({ type: 'kerbOut', hide: [], show: wasOut });
+    tellKerbOut();
   }
   /**
    * The streets round the cab planned as the game's streamer brings them in (kerb-tiles.mjs): a car
@@ -1582,7 +1623,7 @@ export function createDriveCore(source, options = {}) {
     if (!changes) return;
     for (const i of changes.out) unindexKerb(kerbCars[i]);
     for (const i of changes.back) indexKerb(kerbCars[i]);
-    events.push({ type: 'kerbOut', hide: changes.out, show: changes.back });
+    tellKerbOut();
   }
   /**
    * main.js settledKerb: a kerb is settled for a fare's stop where its street stands planned (street-life
@@ -1651,7 +1692,7 @@ export function createDriveCore(source, options = {}) {
    * the kit's car has its nose at +z, so its heading is pi - angle and its pitch turns the other way.
    */
   function kerbPose(c) {
-    return { x: c.x, y: c.y + fleetDrawLift(c.x, c.z), z: c.z, heading: kerbHeading(c.angle),
+    return { x: c.x, y: c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), z: c.z, heading: kerbHeading(c.angle),
       pitch: (c.rock?.pitch ?? 0) - (c.pitch ?? 0), roll: (c.roll ?? 0) - (c.rock?.roll ?? 0) };
   }
   /**
@@ -1678,7 +1719,7 @@ export function createDriveCore(source, options = {}) {
   }
   /** Which kerb cars stand: all of them, or (`course` false) all but those the opening race keeps off its street. */
   function kerbView() {
-    if (kerbHomes.length) events.push({ type: 'kerbView', course: kept.size === 0 });
+    if (kerbHomes.length) events.push({ type: 'kerbView', course: !openingAway });
   }
   /**
    * Which kerb cars are drawn whole (KERB_WHOLE; index.js refresh and real-cars.js show), told to
@@ -1745,7 +1786,7 @@ export function createDriveCore(source, options = {}) {
       const obstacle = breakables.obstacle(prop, car);
       if (obstacle) out.push(obstacle);
     }
-    for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
+    for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });
     // (harborGrade.wrapRoadside: the railing's circles within 9 m after the roadside's own)
     if (harbor) out.push(...harbor.nearby(car));
     return out;
@@ -1764,61 +1805,45 @@ export function createDriveCore(source, options = {}) {
       const obstacle = breakables.obstacle(prop, STANDING);
       if (obstacle) out.push(obstacle);
     }
-    for (const c of cones) if (Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push(c);
+    for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });
     if (harbor) out.push(...harbor.nearby(point));
     return out;
   }
 
   /**
-   * A cone as the game draws it (roadside.js update: its root on the ground mesh, lifted, on a
-   * kerb where it lies on one; turned about the vertical, then tipped about the level x axis; its
-   * model a little over the root and turned its own way): where the model's foot is, its compass
-   * `heading` (the model turned by `-heading` about the vertical) and its `tilt` about +x after that.
+   * A cone as the game draws it (roadside.js drawCone): standing, its root at its place, the model
+   * a little over the root and turned its own way; struck, the root at the knocks' pose (knockables/
+   * pose.js knockedMatrix: from the body's centre of mass down to its base, turned by q). Where the
+   * model's foot is; standing, its compass `heading` (the model turned by `-heading` about the
+   * vertical); struck, `q`, its whole turn (x, y, z, w) with its own; and `tilt`, how far it leans
+   * from upright (body.mjs tiltOf, as roadside.js tells its cones).
    */
   function conePose(c, i) {
-    const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);
-    return { x: c.x, y: y + CONES.modelLift * Math.cos(c.tilt), z: c.z + CONES.modelLift * Math.sin(c.tilt), heading: -(c.turn + i * CONES.modelTurn) || 0, tilt: c.tilt };
+    const pose = knocks.pose(c.key);
+    if (!pose) return { x: c.x, y: c.y + CONES.modelLift, z: c.z, heading: -(i * CONES.modelTurn) || 0, tilt: 0 };
+    // (the model's foot `modelLift` over the root's base, so from the centre `cy - modelLift` down; turned on by its own `i * modelTurn`)
+    const { at, turn } = knockDrawn({ ...pose, cy: pose.cy - CONES.modelLift }, -i * CONES.modelTurn);
+    return { x: at[0], y: at[1], z: at[2], heading: 0, q: turn, tilt: tiltOf(pose) };
   }
-  /** After the car's tick (roadside.js update): a struck cone takes its share of the blow, slides, slows and tips over; each one moving is told to the app, tick by tick until it lies still. */
-  function stepCones(contacts) {
+  /** After the car's tick (roadside.js update): each cone the knocks moved is told to the app, tick by tick until it lies still, and again if it is struck where it lies. */
+  function stepCones() {
     cones.forEach((c, i) => {
-      const hit = contacts.find((h) => h.key === c.body.key);
-      if (hit) {
-        Object.assign(c.body, bodyAfter(c.body, hit));
-        c.spin = Math.min(CONES.spinMost, Math.hypot(c.body.vx, c.body.vz) * CONES.spinPerSpeed);
-        c.stirred = true;
-      }
-      const speed = Math.hypot(c.body.vx, c.body.vz), drag = speed > 0 ? Math.max(0, 1 - (CONES.drag * DT) / speed) : 0;
-      if (speed > 0.01) {
-        c.x += c.body.vx * DT;
-        c.z += c.body.vz * DT;
-        c.body.x = c.x;
-        c.body.z = c.z;
-        c.body.vx *= drag;
-        c.body.vz *= drag;
-      }
-      c.tilt = Math.min(CONES.tiltMost, c.tilt + c.spin * DT);
-      c.spin *= Math.exp(-DT * CONES.spinFade);
-      if (speed > CONES.turnAbove) c.turn = Math.atan2(c.body.vx, c.body.vz);
-      if (!c.stirred) return;
-      // (still once it neither slides nor tips a thousandth of a radian more a tick)
-      const rest = speed <= 0.01 && c.spin * DT < 1e-3;
-      events.push({ type: 'cone', index: i, id: c.body.key, ...conePose(c, i), rest });
-      if (rest) c.stirred = false;
+      const pose = knocks.pose(c.key);
+      if (pose === c.drawn && (!pose || c.settled)) return;
+      c.drawn = pose; c.settled = !pose || Boolean(pose.rest);
+      events.push({ type: 'cone', index: i, id: c.key, ...conePose(c, i), rest: c.settled });
     });
   }
-  /** A new drive (roadside.js reset): every cone stands at its place again. */
+  /** A new drive (roadside.js reset; the knocks are reset with the drive): every cone stands at its place again, its root on the road. */
   function standCones() {
     for (const c of cones) {
-      c.body.x = c.x = c.home.x;
-      c.body.z = c.z = c.home.z;
-      c.body.vx = c.body.vz = c.tilt = c.spin = c.turn = 0;
-      c.stirred = false;
+      c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);
+      c.drawn = null; c.settled = true;
     }
   }
   /** Where every cone is, told to the app (a new drive, or the race at its grid). */
   function coneView() {
-    cones.forEach((c, i) => events.push({ type: 'cone', index: i, id: c.body.key, ...conePose(c, i), rest: true }));
+    cones.forEach((c, i) => events.push({ type: 'cone', index: i, id: c.key, ...conePose(c, i), rest: true }));
   }
 
   /**
@@ -1856,10 +1881,8 @@ export function createDriveCore(source, options = {}) {
     for (const lamp of lamps) fix({ id: lamp.id, kind: 'lamp', x: lamp.x, z: lamp.z, ...PROP_SPECS.lamp, r: FURNISHINGS.lampR });
     for (const stone of stones) fix({ kind: 'bollard', id: stone.id, x: stone.x, z: stone.z, r: FURNISHINGS.stoneR });
     // (street-furniture-layer.js: what its source gives the knockables for an item)
-    light = placed(f.knockables).filter((k) => FURNISHINGS.knocked.includes(k.kind)).map((k) => {
-      const [w, , d] = FURNITURE_KINDS[k.kind].size;
-      return { key: k.id, kind: k.kind, x: k.x, z: k.z, y: finite(k.y), yaw: finite(k.yaw), r: Math.max(w, d) / 2, mass: knockMass(k.kind) };
-    });
+    // (street-furniture-layer.js near: `{ key, kind, x, z, y, yaw }`, the weight and size the knockables' own table's)
+    light = placed(f.knockables).filter((k) => FURNISHINGS.knocked.includes(k.kind)).map((k) => ({ key: k.id, kind: k.kind, x: k.x, z: k.z, y: finite(k.y), yaw: finite(k.yaw) }));
     // (fans-view.js frame: `occupied = furniture && furnitureBlocksFans(furniture)`, the street's
     // furniture items the game draws round the fans; here the light things the scenery pack draws)
     stand?.occupy(light);
@@ -1875,30 +1898,45 @@ export function createDriveCore(source, options = {}) {
   }
 
   /**
+   * A loose thing as knockables/pose.js knockedMatrix draws it: from its base, `at` = the body's centre (x, y, z) + q (0, -cy, 0),
+   * turned by q; and `turn`, q times the turn about +y its drawing stands at already (q yaw^-1, yaw the source's).
+   */
+  function knockDrawn(pose, yaw) {
+    const [x, y, z, w] = pose.q, cy = pose.cy;
+    // (q (0, -cy, 0): v + w t + u x t, t = 2 u x v)
+    const tx = 2 * z * cy, tz = -2 * x * cy;
+    const at = [pose.x + w * tx + y * tz, pose.y - cy + (z * tx - x * tz), pose.z + w * tz - y * tx];
+    const s = Math.sin(yaw / 2), c = Math.cos(yaw / 2);
+    return { at, turn: [x * c + z * s, y * c - w * s, z * c - x * s, w * c + y * s] };
+  }
+  /**
    * After the car's tick: the light things its body reached are thrown (the game's knocks.step),
    * and each one in the air or sliding is told to the app as the game draws it (knockables/pose.js
-   * knockedMatrix: where its base is, and the tumble about the level axis (nx, nz); the thing's
-   * own turn stays in its drawn model), tick by tick until it lies still.
+   * knockedMatrix: where its base is and how the body has turned it; the thing's own turn stays in
+   * its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
    */
-  function knockLight() {
-    if (!light.length && !kit?.knockable.size) return;
-    car = knocks.step(car, DT);
+  function knockLight(contacts) {
+    if (!light.length && !kit?.knockable.size && !cones.length) return;
+    // (for the tests: the car as its body step left it, which the knocks take)
+    options.knockTap?.(car);
+    // (main.js `car = knocks.step(car, DT, contacts)`: a heavy blow joins the car's own contacts, for the springs' jolt and the crash's sound)
+    car = knocks.step(car, DT, contacts);
     // (a thing is thrown from where it stood, within the car's length of the car)
     for (const item of [...light, ...(kit ? kit.items : [])]) {
       const key = item.key ?? item.knock;
       if (!key || Math.abs(item.x - car.x) > CAR.halfLength + 3 || Math.abs(item.z - car.z) > CAR.halfLength + 3) continue;
-      if (knocks.knocked(key) && !flung.has(key)) flung.set(key, null);
+      // (the turn its drawing stands at: the source's `yaw`, for the kit's things `-it.heading`)
+      if (knocks.knocked(key) && !flung.has(key)) { flung.set(key, null); knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0); }
     }
     for (const [key, was] of flung) {
       const pose = knocks.pose(key);
       if (!pose) continue;
       if (was === true && pose.rest) continue;
-      // (the kit lies at its own half width, street-furniture-kit/index.js `knockedMatrix(knocked, -it.heading, 0.32, knockPose)`;
-      // the furniture layer's at its kind's, street-furniture-layer.js write)
-      const [w, , d] = FURNITURE_KINDS[pose.kind]?.size ?? [0.6, 0, 0.6];
-      const half = kit?.knockable.has(key) ? KIT.knockHalf : Math.min(d, w) / 2 + FURNISHINGS.lyingLift;
-      events.push({ type: 'knock', id: key, kind: pose.kind, x: pose.x, y: pose.base + pose.y + half * Math.abs(Math.sin(pose.tilt)), z: pose.z,
-        nx: pose.ax, nz: pose.az, tilt: pose.tilt, rest: Boolean(pose.rest) });
+      // (knockables/pose.js knockedMatrix: the body turns about its centre of mass, `cy` over its base; its model stands on
+      // its base, so it is drawn from the base `at` = centre + q (0, -cy, 0), turned by q. The drawn thing already stands at
+      // its own turn about +y, `yaw` as its source gave it, which the body's q began from: the app turns it by q yaw^-1.)
+      const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0);
+      events.push({ type: 'knock', id: key, kind: pose.kind, x: at[0], y: at[1], z: at[2], q: turn, rest: Boolean(pose.rest) });
       flung.set(key, Boolean(pose.rest));
     }
   }
@@ -1949,8 +1987,9 @@ export function createDriveCore(source, options = {}) {
   let grind = null, panelKnocks = 0, heardScrape = null;
   const bodyFilter = createBodyFilter();
   // The marks the tyres lay (core/tyre-marks.mjs: the game's tire-trails.js, `createTireTrails(scene,
-  // ground, curbs)` in main.js, the curbs whose contact steps the car)
-  const trails = harness || options.tyreMarks === false ? null : createSliceTrails(ground, kerbContact);
+  // (x, z) => highwayLevel(x, z, car?.y ?? 0, ground(x, z)), curbs)` in main.js: on the ground, or on the
+  // highway's deck the car is on; the curbs whose contact steps the car)
+  const trails = harness || options.tyreMarks === false ? null : createSliceTrails((x, z) => highwayLevel(x, z, car?.y ?? 0, ground(x, z)), kerbContact);
   // A controller's pulses (main.js: `gamepadDriving`, set while the pad steers or a trigger or RB is
   // pressed and dropped while keys or touch drive, and `nextPulse`, the tick before which no other plays)
   let padDriving = false, nextPulse = 0;
@@ -1989,6 +2028,11 @@ export function createDriveCore(source, options = {}) {
   });
   // (and, for the tests, what its last frame was handed: main.js's `get()`, the camera and the page clock)
   let playgroundEye = null, playgroundSeen = null, playgroundWall = 0;
+  /** The eye's place and look in the game's frame: the headset's, where the app gave it (playgroundLook), else the bonnet camera's. */
+  const eyeView = () => {
+    const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+    return playgroundEye ?? { x: car.x + fx * 0.53, z: car.z + fz * 0.53, fx, fz };
+  };
   // The game's garage and shop (core/progress-session.mjs, progress/index.js startProgress: made once
   // the taximeter and the race are there): its store and the wallet it spends from in the drive's store.
   // (progress/index.js `progressCore(ctx.meter)`: the shop spends from the game's one taximeter, the one
@@ -2014,13 +2058,22 @@ export function createDriveCore(source, options = {}) {
     events.push({ type: 'curbView', reset, show: (reset ? sides.liveChunks() : changed.added).map(chunkCode), hide: reset ? [] : changed.removed.map(chunkCode) });
   }
 
-  function place(pose, speed = 0) {
+  function place(pose, speed = 0, start = false) {
     // (main.js: makeCar on the road's ground, journey.mjs spawnCab and roadGround)
     car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };
-    // (main.js reset and recoverCab: the side streets' kerbs are streamed round the car anew, before its springs settle on them)
-    if (sides) curbView(sides.reset(car), true);
-    previousCar = car;
+    // (main.js as the page starts: `curbs.stream.prime(car);`, the side streets' kerbs round the car before its springs settle
+    // on them; recoverCab streams them anew once the car is at rest: `curbs.stream.reset(car);` after its restingCar)
+    if (start && sides) curbView(sides.reset(car), true);
     suspension = restingSuspension(wheelSupports(car, tyre));
+    // (main.js as the page starts and recoverCab, which puts the cab on a race's grid and back on the road: `({ car, suspension } =
+    // restingCar({ world, car: put, suspension: restingSuspension(wheelSupports(put,tireHeight)), tireHeight, dt: DT }))`, the car
+    // at rest as its street leans, its springs still: it neither drops nor rolls into place. Not the headless race's, which has no world)
+    if (!harness) {
+      ({ car, suspension } = restingCar({ world, car, suspension, tireHeight: tyre, dt: DT }));
+      car = { ...car, speed };
+    }
+    if (!start && sides) curbView(sides.reset(car), true);
+    previousCar = car;
     previousSuspension = suspension;
     bodyFilter.reset();
     // (main.js recoverCab and its restart: `trails.reset()`, the tyres' marks gone)
@@ -2077,9 +2130,9 @@ export function createDriveCore(source, options = {}) {
     flung.clear();
     // (main.js reset: `waterCrash.reset()`)
     waterCrash?.reset();
-    // (the parked cars stand at their kerbs again, the race's street as any other: main.js parked.reset)
+    // (the parked cars stand at their kerbs again: main.js parked.reset. A new drive is the page's: its kerbs
+    // kept clear as main.js clears them as it loads, `clearKerbCars([])`, with no race's street)
     fleet?.reset();
-    fleet?.keepOut([]);
     stirred.clear();
     // (the traffic starts on its own streets again: main.js traffic.reset)
     traffic?.reset();
@@ -2115,28 +2168,27 @@ export function createDriveCore(source, options = {}) {
       walkersOf = people;
       walkersMade = people?.walkers && sides ? people.walkers({ stream: sides, world, routeSegments: curbs.segments, apronHeight: forecourt?.height,
         // (main.js patio: `sidewalk: (x, z) => curbTop(x, z) ?? curbs.stream.stoneTop(x, z)`)
-        sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving() }) : null;
+        sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving(), changes: () => knocks.changes() }) : null;
     }
     streetWalkers = crowd ? walkersMade : null;
     streetWalkers?.reset();
     residents = NO_ONE;
     // (the F line's riders start over: main.js restart, transit.reset; and those inside the cars, cabin reset)
     transit?.reset();
-    transitPeople = crowd && transit ? transit.people() : NO_ONE;
+    transitPeople = crowd && transit ? keepRiders(transit.people()) : NO_ONE;
     inside?.reset();
     insideBodies = [];
     stood = [];
     // (the shoes heard are chosen again: street-audio.js's footsteps, made with the page)
     footsteps = createFootsteps();
     // (and the neighbourhood's kerb cars; index.js keepOut)
-    kept = keepOutLookup([]);
-    life?.keepOut([]);
+    clearKerbs([]);
     standKerb();
     progress = createProgress(def.start);
     help = createHelp();
     engine = null;
     hum = driveMix(0, 0);
-    place(startPose());
+    place(startPose(), 0, true);
     // (the bay's boats go on: posed where they are now, for the cab where it stands)
     poseBoats();
     hitSpeed = 0;
@@ -2216,7 +2268,8 @@ export function createDriveCore(source, options = {}) {
    * (the sticky Race button: the slice's `race` block, $1,000 at the line); with one, the game's
    * course list's pick (race/index.js pickCourse): 'opening', or one of the slice's other courses
    * (slice.courses), each $1,000 on Dax and the purse by place, the car taken to its grid.
-   * `options`: { course, rivals (0..7 of the game's field, in its order; all by default), seed,
+   * `options`: { course, rivals (0..23 of the game's field, the seven and then the pack, in its order; by default the
+   * game's fewest for a slow machine, race-session.mjs), seed,
    * paceBase, kept (what the device remembers between races), ghost (whose ghost to race:
    * race-session.mjs) }. reset() goes back to a free drive (a stake race left after Go costs the stake).
    */
@@ -2230,10 +2283,13 @@ export function createDriveCore(source, options = {}) {
     race = createRaceSession({
       // (the other course's record, with the start's cues the opening race's block has: race/start-cues.json)
       def: other ? { ...other.record, cues: slice.race.cues } : slice.race, course: other?.course ?? null,
+      // (the courses of the list: the ladder's next course after a podium place, race/index.js `nextUp(listed, course, position)`)
+      courses: courses.map((c) => c.course),
       route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
       // (main.js nearbyObjects: the roadside, the public art, then the parked cars, the traffic, the neighbourhood's kerb cars)
-      street: harness ? null : around,
+      // (main.js createRace body: `obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)]`)
+      street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),
       traffic,
       // (race/index.js reads the garage's hook, globalThis.__fogCityProgress: the upgraded tune, the stories at the line)
       progress: garage,
@@ -2246,12 +2302,9 @@ export function createDriveCore(source, options = {}) {
     // (race/index.js: the opening race keeps kerb-parked cars off its street, main.js kerbCars: both kinds)
     // (race/index.js at the grid: the streetcars that would enter the course wait short of it, rail-hold.mjs)
     railHeld = rails || cable ? railHoldFor(race.course) : null;
-    if (race.course.opening) {
-      const zones = courseKeepOut(race.course);
-      fleet?.keepOut(zones);
-      kept = keepOutLookup(zones);
-      life?.keepOut(zones);
-    }
+    // (race/index.js at the grid: `body?.kerbCars?.(raceKeepOut(course, gridSlots(gridCourse, field.length + 1), field.length >= CHASE.cars))`,
+    // the opening race's whole street, and another course's for a big field, else the grid's and the course's `clear` stretches)
+    clearKerbs(raceKeepOut(race.course, race.slots, race.entries.length >= CHASE.cars), Boolean(race.course.opening));
     place(race.grid);
     // (main.js onGrid(pose, course): a course of the list puts the cab on that course's streets, its
     // map line and road rules, `if (navigation !== course) changeLeg(course)`)
@@ -2345,15 +2398,13 @@ export function createDriveCore(source, options = {}) {
     for (const e of ended.takeEvents()) events.push(e);
     ended.stop();
     for (const e of ended.takeEvents()) events.push(e);
-    // (as reset leaves a race: its effects, the streetcars it held and the kerbs it kept clear; the
-    // fans keep cheering by the line through the hand-off, race/index.js drawFans)
+    // (as reset leaves a race: its effects and the streetcars it held; the fans keep cheering by the
+    // line through the hand-off, race/index.js drawFans)
     leftRace = ended;
     race = null;
     raceFx = null;
     railHeld = null;
-    fleet?.keepOut([]);
-    kept = keepOutLookup([]);
-    life?.keepOut([]);
+    // (the race's kerbs stay clear after it, race/index.js: "they stay away after it, so none pops back in beside the finish")
     shift = createFareSession(fareHost(), { kept: store, tick, storage: hintStore });
     parkBooked = shift.book(trip, true);
     legBest = navigation.nearest(car.x, car.z).s;
@@ -2365,7 +2416,6 @@ export function createDriveCore(source, options = {}) {
     events.push({ type: 'park', booked: parkBooked, title: PARK_NOTE.title, line: finish ? finish.title + ' · ' + finish.clock : '',
       instruction: parkBooked ? PARK_NOTE.booked : PARK_NOTE.unbooked, seconds: PARK_NOTE.seconds, name: PARK_NOTE.course });
     parkedView(true);
-    kerbView();
     kerbWholeView(true);
     return parkBooked;
   }
@@ -2466,8 +2516,7 @@ export function createDriveCore(source, options = {}) {
    */
   function stepPlayground(guided) {
     if (!playground) return;
-    const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
-    const view = playgroundEye ?? { x: car.x + fx * 0.53, z: car.z + fz * 0.53, fx, fz };
+    const view = eyeView();
     playgroundSeen = { look: { mode: guided ? 'tour' : 'driver', car, fare: shift?.fare ?? null, menuOpen: false, cameraMode: 'bonnet', autopilot: null,
       raceBusy: Boolean(race?.keyMap()) }, view, ms: runMs(tick, DT) };
     playground.frame(playgroundSeen.look, view, playgroundSeen.ms);
@@ -2498,9 +2547,20 @@ export function createDriveCore(source, options = {}) {
     if (phase === 'burst') return true;
     if (phase !== 'driving') return false;
     const entry = waterEntry(car, DT, levelAt);
-    if (!entry) return false;
-    const spawn = respawnNearWater(entry, clearSpawn) ?? recoveryPose(car, roads, world, ground, around);
+    if (!entry) {
+      // (main.js step, the player driving: `const rescue=beachRescuePose(car,roads,ground,world,nearbyObjects);
+      // if(rescue)keepDrivingKeys(keys,controls,()=>recoverCab(rescue));`, a cab down on Aquatic Park's sand is put back
+      // on the street above; the keys the player holds still drive, as the app's are read again each tick)
+      const rescue = harness ? null : beachRescuePose(car, roads, ground, world, around);
+      if (rescue) putAshore(rescue, false);
+      return false;
+    }
+    // (main.js: with a fare on the cab comes back on a street lane and the rider aboard pays the crash fee, water-crash.mjs
+    // crashSpawn and taximeter.mjs chargeWaterCrash; `riding`, the player's own sports car, the headset has not)
+    const onFare = Boolean(shift?.target());
+    const spawn = crashSpawn(entry, clearSpawn, () => recoveryPose(car, roads, world, ground, around), onFare);
     if (!waterCrash.begin(entry, spawn)) return false;
+    if (onFare) shift.chargeWater();
     // (the view holds still while the cab is gone: the game draws nothing of it to move)
     previousCar = car;
     previousSuspension = suspension;
@@ -2511,14 +2571,14 @@ export function createDriveCore(source, options = {}) {
     return true;
   }
 
-  /** main.js recoverCab with the water crash's dry place: the cab stands there, the guide and the controls start over. */
-  function putAshore(pose) {
+  /** main.js recoverCab with the water crash's dry place (or the beach's rescue, `water` false): the cab stands there, the guide and the controls start over. */
+  function putAshore(pose, water = true) {
     place(pose, 0);
     keySteer = 0;
     keyPedal = 0;
     help = createHelp();
     speedHistory = [];
-    events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: navigation.nearest(car.x, car.z).s, water: true });
+    events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: navigation.nearest(car.x, car.z).s, ...(water ? { water: true } : { beach: true }) });
   }
 
   /**
@@ -2627,7 +2687,10 @@ export function createDriveCore(source, options = {}) {
     const contacts = [];
     // (main.js nearbyObjects: the street furniture kit's before the roadside's, less its knockables, which
     // knocks.filter leaves to the knocks below: main.js `knocks.filter(race.filter([...nearbyObjects(car), ...]))`)
-    let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];
+    // (main.js: `knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...]))`: Aquatic Park's
+    // seating banks and the posts above its sand are a car's obstacles; a knockable is no obstacle, the knocks strike it)
+    const beach = harness ? [] : beachCarBarrier(car);
+    let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);
     // (main.js nearbyObjects: after the roadside the south waterfront and the market's tables, then the public art, before the parked cars)
     if (south) obstacles.push(...south.nearby(car));
     if (!harness) obstacles.push(...stallContacts(tents, car));
@@ -2639,12 +2702,17 @@ export function createDriveCore(source, options = {}) {
     // (then the cable cars: their fixed circles, the cars rail-bound)
     if (cable) obstacles.push(...cable.nearby(car));
     if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
+    // (main.js nearbyObjects: `const level = onLevel(point, ground);` ... `level ? things.filter(level) : things`: on the
+    // highway's deck or in its tunnel, only what stands on the car's own level, not the street's things above or below;
+    // the beach's barrier is added after nearbyObjects)
+    const level = harness ? null : onLevel(car, ground);
+    if (level) obstacles = obstacles.filter((o) => beach.includes(o) || level(o));
     // (main.js step: `race.filter` over what is near the car: after a put-back the race lets it through other cars for its grace)
     if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];
     const result = stepCarBody({ world, car, input, obstacles, contacts, suspension, limits, roadFeel, tireHeight: tyre, dt: DT, player: !harness });
     car = result.car;
     // (main.js step: the light things in the car's way, right after its body moved)
-    if (!harness) knockLight();
+    if (!harness) knockLight(contacts);
     suspension = harness ? result.suspension : collisionJolt(result.suspension, before, result.advanced, contacts, DT);
     // (main.js step, after the jolt, before a flipped car is put back: the reset prompt; the player
     // drives unless the assisted driver or the race's test driver has the wheel, as main.js's
@@ -2669,7 +2737,7 @@ export function createDriveCore(source, options = {}) {
       }
     }
     breakables.update(contacts);
-    stepCones(contacts);
+    stepCones();
     // (main.js step: `southWaterfront.impact(DT,contacts)` after the roadside's update, its props' and cones')
     south?.impact(contacts);
     shoveParked(contacts);
@@ -2679,10 +2747,13 @@ export function createDriveCore(source, options = {}) {
     // step. It gives way to the people crossing, `movingPeople`. In a race it gives way to the
     // field's cars as to the player's: race-traffic.mjs yieldToRacers hands them to traffic.update
     // as its `others`.)
-    traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);
-    // (main.js step: `crossings?.step(car, traffic.vehicles, simTick);`, the people at the crosswalks
-    // after the traffic, looking out for the cab and the traffic's cars)
-    if (crossings) crossings.step(car, traffic.vehicles, tick + 1);
+    // (main.js hands the camera's place and look, `streetViewer`: no car leaves the street before its eyes)
+    traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());
+    // (main.js step: `crossings?.step(car, traffic.vehicles, simTick, streetClosed);`, the people at the crosswalks
+    // after the traffic, looking out for the cab and the traffic's cars; `const streetClosed = Boolean(race.active() ||
+    // multiplayer?.racing());`: while a race has the street nobody steps off the curb)
+    const streetClosed = Boolean(race?.active());
+    if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);
     // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)
     stepRails(contacts);
     // (main.js step: then the cable cars, `cablecars.update({ dt: DT, vehicles: cableVehicles, people: guests, aspect, driven })`)
@@ -2706,6 +2777,12 @@ export function createDriveCore(source, options = {}) {
     cableGuests = guests();
     if (crowd) {
       people.before?.(before);
+      // (main.js: `promenade.state.closed = streetClosed; promenade.state.fans = streetClosed && Boolean(race?.lined?.());`,
+      // race/index.js lined: the opening race's fans along the kerb; promenade/race-quiet.mjs keeps the busy sidewalks' extra
+      // people away while a race starts. The crowd's `others`, the people of other modules it may knock over, the headset has
+      // not: the run club, the trail's cyclists, the park's folk and the race's fans keep their own paths, the README's gap list.)
+      crowd.closed = streetClosed;
+      crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
     // (main.js step, after the crowd's: a stop for traffic is given its time, a blow is charged, and the ride moves on)
@@ -2874,9 +2951,10 @@ export function createDriveCore(source, options = {}) {
   }
 
   /**
-   * A controller in the standard gamepad layout (main.js manualInput): stickX is axes[0], rt and lt
-   * buttons[7] and [6], rb buttons[5] (the hand brake), rs buttons[11] (kickdown). In a race the
-   * race key map (race/input.mjs): rb holds a drift, lb (buttons[4]) or rs fires a burst.
+   * A controller in the standard gamepad layout (main.js manualInput, waterfront/pad-buttons.mjs): stickX
+   * is axes[0], rt and lt buttons[7] and [6] (gas, brake), rb buttons[5] and B buttons[1] the drift (B
+   * also brakes off the gas), A buttons[0] the boost; rs buttons[11] is the horn, which the app reads
+   * itself. In a race the race key map (race/input.mjs) reads the same pad, lb (buttons[4]) a boost too.
    */
   function stepPad(pad = {}) {
     if (waterTick()) return frame();
@@ -2918,13 +2996,14 @@ export function createDriveCore(source, options = {}) {
     const way = navigation;
     const near = way.nearest(car.x, car.z);
     const width = way.street(near.s).width;
-    const pace = finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1);
+    // (the player's pace, never past what the game's guided cab drives at: main.js `pedestrianSpeedLimit(car, movingPeople, 26.8)`)
+    const pace = Math.min(GUIDE_TOP, finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1));
     const slow = clamp(finite(brake), 0, 1);
     const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
     let stop = finishStop, offset = within(way.lane(near.s)), speed = pace;
     // (main.js step: `movingPeople`, the people crossing as the crowd's last tick left them, and the cable cars near)
     const movingNow = moving();
-    // (main.js step: `let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8)`, and again
+    // (main.js step: `let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 26.8)`, and again
     // from the lane the cab is making for when that is not where it is. The pace is the player's,
     // where the game's own guide asks for all the road allows.)
     const pedestrianLimit = (lane) => {
@@ -2951,11 +3030,13 @@ export function createDriveCore(source, options = {}) {
     const drive = tourInput(way, car, near, stop, speed, offset);
     if (guide) {
       const tryingToDrive = slow === 0 && !atDoor && !standStill && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;
-      if (guide.stall.step(car, tryingToDrive, DT)) {
+      // (main.js: "a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too")
+      const standingOff = guide.standoff.step(car, !atDoor && !standStill ? guide.waitingFor : null, guide.waitingFor === 'traffic' && facedByTraffic(car, traffic.vehicles), DT);
+      if (guide.stall.step(car, tryingToDrive, DT) || standingOff) {
         // (main.js step: `[...(crossings?.crossing ?? []), ...(promenade?.state.people ?? [])]`, those
         // crossing at a crosswalk and everyone on the pavements count as in the way of where the cab is stood)
         const everyone = [...(crossings?.crossing ?? NO_ONE), ...(crowd?.people ?? NO_ONE)].map((person) => ({ x: person.x, z: person.z, r: 0.35 }));
-        const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);
+        const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...beachCarBarrier(point), ...everyone]);
         if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };
       }
     }
@@ -2974,10 +3055,43 @@ export function createDriveCore(source, options = {}) {
   /** A race with the game's race test driver at the wheel (race/autopilot.mjs, drift and NOS): the unattended drive. */
   const stepRaceDriver = (options) => (waterTick() ? frame() : (padDriving = false, advance({ throttle: 0 }, () => (race ? race.testDriver(car, options) : assistInput({ gas: 1 })))));
 
+  // (main.js vehicleSurface, which the drawn cab stands on: drivingPose sets a car at rest to the ground's grade and lays
+  // each wheel on the road where it bends or twists under the car; vehiclePose stands it level on a deck. The bakery's
+  // draw lift (Pier 45) is off this drive: the exporter checks that no road of the slice reaches it.)
+  const drawSurface = harness ? null : Object.freeze({
+    deckAt: wheelDeck,
+    apron: (x, z) => (forecourt && forecourt.height(x, z) == null ? forecourt.tireHeight(x, z) : null),
+    ground: (x, z) => ground(x, z),
+    plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y),
+  });
+  /**
+   * The chassis and body matrices placeVehicle leaves on a car's drawing (three's Object3D updateMatrix, column-major),
+   * from its pose: the chassis at (x, y, z) turned 'YXZ' by (pitch, -heading, -roll), the body over it at the springs'
+   * offset, turned 'XYZ' by their (pitch, 0, roll). As { matrix: { elements } }, the way above-road.mjs reads them.
+   */
+  function placedMatrices(c, p, s) {
+    const chassis = new Array(16).fill(0), body = new Array(16).fill(0);
+    {
+      const a = Math.cos(p.pitch), b = Math.sin(p.pitch), cy = Math.cos(-c.heading), d = Math.sin(-c.heading), e = Math.cos(-p.roll), f = Math.sin(-p.roll);
+      const ce = cy * e, cf = cy * f, de = d * e, df = d * f;
+      chassis[0] = ce + df * b; chassis[4] = de * b - cf; chassis[8] = a * d;
+      chassis[1] = a * f; chassis[5] = a * e; chassis[9] = -b;
+      chassis[2] = cf * b - de; chassis[6] = df + ce * b; chassis[10] = a * cy;
+      chassis[12] = c.x; chassis[13] = p.y; chassis[14] = c.z; chassis[15] = 1;
+    }
+    {
+      const a = Math.cos(s.pitch ?? 0), b = Math.sin(s.pitch ?? 0), e = Math.cos(s.roll ?? 0), f = Math.sin(s.roll ?? 0);
+      body[0] = e; body[4] = -f; body[8] = 0;
+      body[1] = a * f; body[5] = a * e; body[9] = -b;
+      body[2] = b * f; body[6] = b * e; body[10] = a;
+      body[13] = s.offset ?? 0; body[15] = 1;
+    }
+    return [{ matrix: { elements: chassis } }, { matrix: { elements: body } }];
+  }
   /** The car and springs between the last two ticks, alpha 0..1, through the game's body filter (render frame `dt`). */
   function renderPose(alpha = 1, dt = DT) {
     const a = clamp(finite(alpha, 1), 0, 1);
-    const p = drivingPose(previousCar, car, previousSuspension, suspension, a, null);
+    const p = drivingPose(previousCar, car, previousSuspension, suspension, a, drawSurface);
     const body = bodyFilter.apply(p.car, p.suspension, clamp(finite(dt, DT), 0, 0.1));
     return { car: p.car, suspension: body };
   }
@@ -2986,8 +3100,10 @@ export function createDriveCore(source, options = {}) {
   function renderPacked(alpha = 1, dt = DT) {
     const { car: c, suspension: springs } = renderPose(alpha, dt);
     const lift = 0.205 - 0.172 * crossingBlend(c.x, c.z);
-    const p = vehiclePose(c, springs, null, lift);
+    const p = vehiclePose(c, springs, drawSurface, lift);
     const s = p.springs ?? springs;
+    // (vehicle-ground.mjs placeVehicle's last word, raise: never deeper in the road than a tyre gives, above-road.mjs sunkIn)
+    if (drawSurface && s && !s.turn && drawSurface.deckAt(c.x, c.z) == null) p.y += sunkIn(...placedMatrices(c, p, s), s, drawSurface.ground, p.y - c.y);
     return [c.x, p.y, c.z, c.heading, p.pitch, p.roll, s.offset ?? 0, s.pitch ?? 0, s.roll ?? 0,
       c.steer ?? 0, c.speed ?? 0, c.grounded === false ? 0 : 1,
       s.wheels?.[0] ?? 0, s.wheels?.[1] ?? 0, s.wheels?.[2] ?? 0, s.wheels?.[3] ?? 0, s.tumble ? 1 : 0].map((v) => finite(v));
@@ -3105,6 +3221,9 @@ export function createDriveCore(source, options = {}) {
   // draws guests. The viewer the game gives them (where a rider may appear or vanish unseen) is its
   // camera; here it is the cab, as index.mjs takes it without one: a headset looks every way.
   const transit = rails ? createStreetcarRiders({ alignment: rails, get state() { return rail; } }, { ground, stripTop: railStoneTop(curbs.segments) }) : null;
+  // (main.js `const keepRiders = createStandIns();`, promenade/tumble.mjs: each rider kept as one person the cab can
+  // knock over, who goes on falling while the riders' list moves on, `transitPeople = keepRiders(transit.people())`)
+  const keepRiders = createStandIns();
   let transitPeople = NO_ONE;
   // Those inside the cars and in their doorways (main.js `streetcars.passengers(transitPeople,
   // camera)`: cabin/index.js passengers, its aboard.mjs `update(people, cars, poses, dt)`). The game
@@ -3115,7 +3234,7 @@ export function createDriveCore(source, options = {}) {
   function stepTransit() {
     if (!transit || !crowd) { transitPeople = NO_ONE; insideBodies = []; return; }
     transit.step(car);
-    transitPeople = transit.people();
+    transitPeople = keepRiders(transit.people());
     insideBodies = inside.update(transitPeople, rail.cars, rail.cars.map((c) => railCarPose(rails, c)), DT);
   }
 
@@ -3345,7 +3464,7 @@ export function createDriveCore(source, options = {}) {
         field: slice.race.field, cells: slice.race.cells.length, cues: slice.race.cues } : null,
       // (the game's course list as the slice can race it: the opening course and the other courses,
       // each with its start; courseList orders them for where the cab is, in the game's words)
-      courses: slice.race ? menuCourses.map((c) => ({ id: c.id, name: c.name, short: c.short ?? '', laps: c.laps ?? 1, length: c.length, start: { x: c.startPose.x, z: c.startPose.z, heading: c.startPose.heading } })) : [],
+      courses: slice.race ? menuCourses.map((c) => ({ id: c.id, name: c.name, short: c.short ?? '', laps: c.laps ?? 1, length: c.length, level: c.level ?? 0, start: { x: c.startPose.x, z: c.startPose.z, heading: c.startPose.heading } })) : [],
       // (how many kerb-parked cars the street has: parkedInfo lists them)
       parked: fleet?.cars.length ?? 0,
       // (and how many neighbourhood kerb cars furnish() gave it: kerbInfo lists them)
@@ -3439,7 +3558,8 @@ export function createDriveCore(source, options = {}) {
      * The game's course list for the cab where it stands (race/field-game.js createCourseMenu, open at
      * the car: nearest start first): [{ id, name, km, laps, dist, line, where }], its title COURSE_MENU.title.
      */
-    courseList: () => courseMenu(menuCourses, car.x, car.z),
+    // (with the device's race records, records.mjs: each course's best time and place, and the ladder's levels won)
+    courseList: () => courseMenu(menuCourses, car.x, car.z, createRaceRecords(hintStore)),
     keep(kept = {}) {
       adoptKept(kept);
       resetHint = { ...resetHint, saved: readResetHint(hintStore) };
@@ -3474,6 +3594,8 @@ export function createDriveCore(source, options = {}) {
     waiting: () => (guide ? { kind: guide.waitingFor, greenIn: guide.signalWait, passing: guide.passing.info() } : null),
     trafficInfo, trafficPacked, streetcarInfo, streetcarsPacked, streetcarRidersPacked, cableCarInfo, cableCarsPacked, cableCarCrew, cableCarSounds,
     /** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
+    /** The game's knockables as the drive runs them (knockables/knocks.mjs: pose(key), knocked(key), info()), for the tests. */
+    get knocks() { return knocks; },
     get streetcars() { return rail; },
     /** The cable cars' service (core/cable-cars.mjs: state, nearby, yieldPoints, events), for tests; null without the line. */
     get cableCars() { return cable; },
@@ -3514,7 +3636,7 @@ export function createDriveCore(source, options = {}) {
     standingKerb: (box) => standingKerbCars(box),
     settledKerb: (box, at) => settledKerb(box, at),
     /** The kerb cars left out of their streets now, by place in kerbInfo().cars, and the stops' clearways held (fare-kerb.mjs), for tests. */
-    get kerbOut() { return kerbTiles?.outPlaces() ?? []; },
+    get kerbOut() { return [...toldOut].sort((a, b) => a - b); },
     get fareKerb() { return { ...fareKerb.info(), zone: fareKerb.zone() }; },
     /** The moving traffic (the game's createTraffic record) and its intersections, for tests; null without it. */
     traffic, intersections: streets?.intersections ?? null,

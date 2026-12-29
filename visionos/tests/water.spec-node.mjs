@@ -63,7 +63,7 @@ test('wherever the drive can take the cab, its water\'s edge is main.js\'s: the 
   // (over the water near this course: the south waterfront's decks and the wharves', Pier 39's among them)
   assert.ok(counts.southDeck > 20000 && counts.wharf > 4000, JSON.stringify(counts));
   // (the parts of main.js's deckAt the core leaves out have no deck over the water near this course)
-  for (const k of ['bluff', 'china']) assert.equal(counts[k], 0, `${k}: no deck within the drive's reach`);
+  for (const k of ['bluff', 'china', 'fourth']) assert.equal(counts[k], 0, `${k}: no deck within the drive's reach`);
 });
 
 /** A cab put down 6 m right of the line at route metre `s`, turned to the bay, at 10 m/s. */

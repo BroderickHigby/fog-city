@@ -301,15 +301,15 @@ Only rendering, head tracking, comfort and native input live in Swift.
   ghost", kept with the runs. The leaderboard's ghosts ("Next driver ahead of me", "Course
   leader") are not here: the game's opening race asks no board either (`sticky/board.mjs`
   `OPENING_RECORD` is not shared), so on this course every choice but off races your best.
-- **The fans along the kerbs.** The game's opening race has its crowd: 1,891 fans planned along
+- **The fans along the kerbs.** The game's opening race has its crowd: 1,924 fans planned along
   the course's kerbs by the game's own `race/fans-city.mjs`, waving, cheering, clapping, playing
-  air guitar, doing the robot, raising the roof and holding up 78 cardboard signs in 16 slogans.
+  air guitar, doing the robot, raising the roof and holding up 81 cardboard signs in 16 slogans.
   `tools/export-fans.mjs` writes the cast with each fan's look (`fans-view.js` `member`, the
-  game's `lookFor` and `parkPrint`) to `embarcadero.fans.json`; the core (`core/fans.mjs`) picks
+  game's `lookLike`: the outfit's own colours, or its print's) to `embarcadero.fans.json`; the core (`core/fans.mjs`) picks
   whom the view draws (the 60 nearest within 132 m, none where the street's drawn furniture
   stands), poses each with the game's `fanPose` and `solvePose` on the view's own clock (which
-  runs only while they cheer: from the count to the result, and after a paid finish within
-  172 m of the line, as `race/index.js` `drawFans` has it) and holds each slogan's card where
+  runs only while they cheer: from the count to the result, and after the opening run's finish
+  at its line within 172 m of it, as `race/index.js` `drawFans` has it) and holds each slogan's card where
   `holdCard` holds it. The game's `Figures.person`, which turns a pose into the pieces it draws
   (torso, hips, head, hair, limbs, joints and shoes), runs in the kit (`FanFigure`, a line-for-line
   copy held to the game's own `person` by a fixture and a drift guard), so the headset's

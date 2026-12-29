@@ -16,7 +16,9 @@ import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { circleBlocked, meshGroundHeight } from '../../src/sim/world.ts';
 import { buildCourse, courseCells } from '../../waterfront/race/courses.mjs';
 import { layoutPickups, crosswalksNear, PICKUPS } from '../../waterfront/race/pickups.mjs';
-import { gridSlots, FIELD, OPENING_SLOT } from '../../waterfront/race/field.mjs';
+import { gridSlots, fieldOf, purseFor, FIELD, OPENING_SLOT } from '../../waterfront/race/field.mjs';
+import { OPENING_PRIZE_KEY } from '../../waterfront/race/opening-prize.mjs';
+import { distanceText } from '../../waterfront/units.mjs';
 import { runFieldRace } from '../../waterfront/race/field-race.mjs';
 import { GO_TICK, TIMING, OPENING_REWARD_CENTS } from '../../waterfront/race/state.mjs';
 import { RACE_TUNES } from '../../waterfront/race/tune.mjs';
@@ -71,7 +73,8 @@ test('the slice\'s race is the game\'s whole opening course: its line, gates, gr
 /** The cars of a tick, as plain numbers. */
 const carOf = (c) => [c.x, c.y, c.z, c.heading, c.speed, c.lateral ?? 0, c.yawRate ?? 0];
 
-for (const [rivals, seed] of [[7, 1], [3, 20261215]]) {
+// (eight cars or fewer race on the small grid; a bigger field on the big one, with the pack's own rules: field.mjs)
+for (const [rivals, seed] of [[7, 1], [3, 20261215], [9, 3]]) {
   test(`the core's race tick is the game's: beside runFieldRace, ${rivals + 1} cars are in the same place tick for tick (seed ${seed})`, async () => {
     const context = await city;
     const core = createDriveCore(slice, { context, harness: true });
@@ -79,7 +82,7 @@ for (const [rivals, seed] of [[7, 1], [3, 20261215]]) {
     const course = buildCourse(context.roads, OPENING_COURSE);
     assert.deepEqual([course.finish, [...course.gates], [...(course.boostSpots ?? [])]], [R.finish, R.gates, R.boostSpots]);
     const want = [];
-    const row = runFieldRace({ world: context.world, course, cells: R.cells, ground: core.ground, seed, entries: FIELD.slice(0, rivals),
+    const row = runFieldRace({ world: context.world, course, cells: R.cells, ground: core.ground, seed, entries: fieldOf(rivals + 1),
       onTick: ({ car, rivals: list, you }) => want.push({ car: carOf(car), rivals: list.map((it) => carOf(it.d.car)), best: you.best }) });
     assert.equal(row.playerRespawns, 0, 'the test driver was not put back in the reference race (pick another seed if the game changes this)');
     const playerAt = row.order.find((o) => o.key === 'player').at;
@@ -266,7 +269,7 @@ test('the race the app shows: the grid, the count, the cars on the road, cells t
   assert.deepEqual(core.rivalsPacked(1), []);
 });
 
-test('the race tune drives the car from the grid, and the same race twice is the same race', () => {
+test('the race tune drives the car from the grid, and the same race twice is the same race', async () => {
   const go = GO_TICK - TIMING.countIn;
   /** Full gas for 6 s, then the brake pedal to a stop: the speed reached and the metres the stop took. */
   const stop = (core, from) => {
@@ -286,11 +289,16 @@ test('the race tune drives the car from the grid, and the same race twice is the
   const a = run(), b = run();
   assert.deepEqual(a.braked, b.braked);
   assert.deepEqual(a.poses, b.poses);
-  // (the race tune's brakes match its grip, race/tune.mjs: a far shorter stop than the street taxi's from the same pedal)
+  // (the race tune is the player's, race/tune.mjs PLAYER_TUNES: its own pull, well short of the street's quick road
+  // (QUICK_ROAD, a free drive since the owner's wish of 2026-12-24), and its SHARP brakes, between `brake` and `stop` m/s^2)
+  const { PLAYER_TUNES } = await import('../../waterfront/race/tune.mjs');
   const free = stop(createDriveCore(json), 0);
   const perSpeed = (r) => r.metres / (r.v * r.v);
-  assert.ok(a.braked.v > 20 && free.v > 20, `${a.braked.v} and ${free.v} m/s`);
-  assert.ok(perSpeed(a.braked) < perSpeed(free) * 0.8, `race: ${a.braked.metres.toFixed(1)} m from ${a.braked.v.toFixed(1)} m/s; street: ${free.metres.toFixed(1)} m from ${free.v.toFixed(1)} m/s`);
+  const words = `race: ${a.braked.metres.toFixed(1)} m from ${a.braked.v.toFixed(1)} m/s; street: ${free.metres.toFixed(1)} m from ${free.v.toFixed(1)} m/s`;
+  assert.ok(a.braked.v > 20 && free.v > 20, words);
+  assert.ok(a.braked.v < free.v * 0.8, 'the race tune\'s own pull: ' + words);
+  const T = PLAYER_TUNES.taxi;
+  assert.ok(perSpeed(a.braked) > 0.9 / (2 * T.stop) && perSpeed(a.braked) < 1.1 / (2 * T.brake), 'the race tune\'s brakes: ' + words);
   assert.ok(a.braked.v <= RACE_TUNES.taxi.maxSpeed);
 });
 
@@ -389,7 +397,7 @@ test('the app shows the game\'s own words: count labels, the place line, standin
   assert.ok(go.tick > count.at(-1).tick && go.tick - count.at(-1).tick <= cues.goDelayMs * 0.06 + 1);
   // Mid race: the place line, the gaps, the clock and the rows.
   assert.equal(mid.text.place, ordinal(mid.place) + ' of 4');
-  assert.match(mid.text.clock, /^\d:\d\d\.\d · \d\.\d km$/);
+  assert.match(mid.text.clock, /^\d:\d\d\.\d · (\d+ ft|\d+\.\d mi)$/, 'the way to the line in feet or miles, units.mjs distanceText');
   assert.ok(mid.text.clock.startsWith(raceClock(mid.clock)), `${mid.text.clock} from ${mid.clock}`);
   assert.equal(mid.text.rows.length, 4);
   assert.equal(mid.text.rows.filter((r) => r.player).length, 1);
@@ -403,11 +411,11 @@ test('the app shows the game\'s own words: count labels, the place line, standin
     assert.ok(entry && entry.paint === r.colour, r.name);
   }
   assert.match(mid.text.gap, me === 0 ? /^Leading · ▼ .+ \d+\.\d\u00a0s$/ : /^▲ .+ \d+\.\d\u00a0s( · ▼ .+ \d+\.\d\u00a0s)?$/);
-  // Every meter note is one of the game's.
+  // The opening race has little to read (race/index.js pay): the bottles flash for a cell, a burst, a drift..., and only
+  // the last stretch is said in words.
   const notes = new Set(events.filter((e) => e.note).map((e) => e.note));
-  const fixed = new Set([HUD_WORDS.cell, HUD_WORDS.gold, HUD_WORDS.near, HUD_WORDS.slip, HUD_WORDS.launch, HUD_WORDS.wheelspin, HUD_WORDS.boost]);
-  for (const n of notes) assert.ok(fixed.has(n) || /^Drift [123] · \+\d\.\d m\/s$/.test(n), n);
-  assert.ok(notes.has(HUD_WORDS.cell) && notes.has(HUD_WORDS.boost), [...notes].join(', '));
+  assert.deepEqual([...notes], [HUD_WORDS.stretch], [...notes].join(', '));
+  assert.ok(events.some((e) => e.type === 'cell' && e.flash === 1) && events.some((e) => e.type === 'boost' && e.flash === 1), 'the bottles flash');
   for (const e of events.filter((e) => e.type === 'cell')) assert.ok(Number.isInteger(e.cell) && e.cell >= 0 && e.cell < R.cells.length && e.units === R.cell.types[e.kind].units);
   for (const e of events.filter((e) => e.type === 'caption')) assert.ok(Math.abs(e.seconds - (2.6 + e.text.length * 0.045)) < 1e-9 && typeof e.who === 'string');
   // The line: the banner, the title and the time, worded as the game's result.
@@ -551,7 +559,7 @@ test('the first race shows the game\'s NOS hint, and firing a burst ends it for 
   assert.deepEqual(hints.map((e) => e.kind).slice(0, 2), ['grab', null]);
   const grab = hints[0];
   assert.ok(grab.at >= first - NOS_HINT.ahead && grab.at < first - NOS_HINT.ahead + 2, `shown ${(first - grab.at).toFixed(1)} m before the row`);
-  assert.deepEqual(grab.shown, { keys: 'Grab the NOS · Shift to use it', touch: 'Grab the NOS · tap Boost', pad: 'Grab the NOS · LB to use it' });
+  assert.deepEqual(grab.shown, { keys: 'Grab the NOS · Shift to use it', touch: 'Grab the NOS · tap Boost', pad: 'Grab the NOS · A to use it' }, 'A fires the NOS on a pad today (pad-buttons.mjs)');
   assert.deepEqual(grab.shown, { keys: hintText('grab', 'keys'), touch: hintText('grab', 'touch'), pad: hintText('grab', 'pad') });
   const stores = a.log.filter((e) => e.type === 'store');
   assert.deepEqual(stores.map((e) => [e.key, e.text, e.tick]), [[NOS_HINT.key, JSON.stringify({ approached: true, used: false }), grab.tick]]);
@@ -565,7 +573,7 @@ test('the first race shows the game\'s NOS hint, and firing a burst ends it for 
   const ready = hints[2];
   assert.equal(ready.kind, 'ready');
   within(ready.tick, cell.tick + NOS_HINT.afterPickup * 60, 'NOS ready shows');
-  assert.deepEqual(ready.shown, { keys: 'NOS ready · Shift to use it', touch: 'NOS ready · tap Boost', pad: 'NOS ready · LB to use it' });
+  assert.deepEqual(ready.shown, { keys: 'NOS ready · Shift to use it', touch: 'NOS ready · tap Boost', pad: 'NOS ready · A to use it' });
   assert.equal(hints[3].kind, null);
   within(hints[3].tick, ready.tick + NOS_HINT.afterShow * 60, 'NOS ready goes');
   assert.equal(hints.length, 4, 'once in a race');
@@ -670,8 +678,10 @@ test('the next gate is bright and the passed ones go; the turn line and the way 
   const { WAYPOINTS, courseCorners, turnWarning, backToCourse } = await import('../../waterfront/race/waypoints.mjs');
   const { HUD_WORDS } = await import('../core/race-session.mjs');
   const course = buildCourse(roads, OPENING_COURSE);
-  // (the course's turns, as the game finds them)
-  const corners = courseCorners(course.route, course.start, course.finish);
+  // (the course's turns, as the game finds them, and the ones its warning calls: real turns and bends sharp enough to
+  // brake for, not each jog of a street's line: waypoints-view.js `told`, turn-ahead.mjs isRealTurn)
+  const { isRealTurn } = await import('../../waterfront/turn-ahead.mjs');
+  const corners = courseCorners(course.route, course.start, course.finish).filter((c) => c.sharp || isRealTurn(course.route, c));
   const core = createDriveCore(json);
   // A free drive: no arrows.
   assert.deepEqual([core.frame().nextArrow, core.frame().arrowsOn], [-1, 0]);
@@ -711,24 +721,19 @@ test('the next gate is bright and the passed ones go; the turn line and the way 
   assert.equal(f.racePhase, RACE_PHASES.banner, 'the race was finished');
   assert.deepEqual([f.nextArrow, f.arrowsOn], [-1, 0], 'the arrows go at the line');
   assert.deepEqual([core.raceText().turn, core.raceText().back], [null, null]);
-  // Every turn of the course is called, in order.
+  // Every turn the game calls is called, in order, and only those (the slice marks them `told`).
   assert.deepEqual(called.map((c) => c.corner), corners);
-  assert.equal(called.length, R.arrows.corners.length);
-  // The bend at Pier 39: a left, called from at least 150 m out and counted down in tens.
-  const bend = called[0].lines;
-  assert.ok(bend.length >= 10, bend.join(' | '));
-  assert.match(bend[0], /^Left · 1[5-9]0 m$/);
-  assert.equal(bend.at(-1), 'Left · 10 m');
-  for (const l of bend) assert.match(l, /^Left · \d+0 m$/);
-  assert.equal(called[0].braked, 0, 'a bend is not a sharp turn: no brake call');
-  // The five sharp turns after it: the test driver comes fast, so each gets the game's brake call
-  // on the way in, and its side again at the turn.
-  for (const c of called.slice(1)) {
-    const word = c.corner.side > 0 ? 'Right' : 'Left';
-    assert.ok(c.corner.sharp && c.braked > 0, `the ${word.toLowerCase()} at metre ${Math.round(c.corner.s)} is called with the brake`);
-    assert.equal(c.lines.at(-1), word + ' · 10 m');
-    for (const l of c.lines) assert.match(l, new RegExp(`^(${word}|Brake) · \\d+0 m$`));
-    assert.ok(c.lines.some((l) => l.startsWith('Brake · ')));
+  assert.equal(called.length, R.arrows.corners.filter((c) => c.told).length);
+  assert.ok(R.arrows.corners.every((c) => typeof c.told === 'boolean'));
+  // Each counted down in feet (units.mjs distanceText), its side to the last; a sharp turn the test driver comes at fast
+  // gets the game's brake call on the way in, a bend does not.
+  for (const c of called) {
+    const word = c.corner.side > 0 ? 'Right' : 'Left', said = c.corner.sharp && Math.abs(c.corner.angle) > 2 ? 'Hard ' + word.toLowerCase() : word;
+    assert.ok(c.lines.length >= 5, c.lines.join(' | '));
+    assert.equal(c.lines.at(-1), said + ' · 10 ft');
+    for (const l of c.lines) assert.match(l, new RegExp(`^(${said}|Brake) · (\\d+ ft|\\d\\.\\d mi)$`));
+    if (c.corner.sharp) assert.ok(c.braked > 0 && c.lines.some((l) => l.startsWith('Brake · ')), `the ${word.toLowerCase()} at metre ${Math.round(c.corner.s)} is called with the brake`);
+    else assert.equal(c.braked, 0, 'a bend is not a sharp turn: no brake call');
   }
   process.stdout.write(`arrows: gates ${nexts.join(' ')}; the turn lines ${called.map((c) => c.lines[0] + ' to ' + c.lines.at(-1)).join('; ')}\n`);
 
@@ -742,7 +747,7 @@ test('the next gate is bright and the passed ones go; the turn line and the way 
   const back = core.raceText().back;
   const want = backToCourse(course.route, { x: off.x, z: off.z, heading: on.heading }, f.best);
   assert.ok(want && want.dist > WAYPOINTS.offDist, `the car stands ${want?.dist} m off the course`);
-  assert.equal(back.text, 'Back to the course · ' + Math.round(want.dist) + ' m');
+  assert.equal(back.text, 'Back to the course · ' + distanceText(want.dist), 'worded as waypoints-view.js: units.mjs distanceText');
   assert.equal(back.text, HUD_WORDS.back(want.dist));
   assert.ok(Math.abs(back.bearing - want.bearing) < 1e-9);
   assert.ok(back.bearing < -0.3 && back.bearing > -Math.PI / 2, `the course is ahead and to the left (${back.bearing.toFixed(2)} rad)`);
@@ -752,7 +757,7 @@ test('the next gate is bright and the passed ones go; the turn line and the way 
   assert.equal(core.raceText().back, null);
 });
 
-test('the line pays into the taxi\'s wallet as the game books it: $1,000 a race reached, each its own booking, which a shift then takes up', () => {
+test('the line pays into the taxi\'s wallet as the game books it: the opening race\'s $1,000 once, then the purse by place, each its own booking, which a shift then takes up', () => {
   const WALLET = 'fog-city-waterfront.wallet.v2';
   const race = (kept, rivals) => {
     const core = createDriveCore(json);
@@ -776,14 +781,19 @@ test('the line pays into the taxi\'s wallet as the game books it: $1,000 a race 
   assert.deepEqual(a.stores.map((e) => [e.key, e.tick]), [[RACES_KEY, a.finish.tick], [WALLET, a.finish.tick]], 'kept as the line is crossed');
   assert.equal(a.kept[RACES_KEY], '1');
   assert.deepEqual(JSON.parse(a.kept[WALLET]), { cents: OPENING_REWARD_CENTS, rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS } });
-  // the next race on the device is a booking of its own (the game's page session: here the device's count)
+  // (opening-prize.mjs: the $1,000 is paid once per player, kept on the device)
+  assert.deepEqual(JSON.parse(a.kept[OPENING_PRIZE_KEY]), { paid: true });
+  // the next opening run on the device pays the purse by place (settle.mjs), a booking of its own (the game's page session:
+  // here the device's count)
   const b = race(a.kept, 3);
   assert.equal(b.kept[RACES_KEY], '2');
-  assert.deepEqual(JSON.parse(b.kept[WALLET]), { cents: 2 * OPENING_REWARD_CENTS, rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS, 'race:vision-2:1:finish': OPENING_REWARD_CENTS } });
+  assert.equal(b.finish.rewardCents, 0, 'no second $1,000');
+  const purse = purseFor(b.finish.place);
+  assert.deepEqual(JSON.parse(b.kept[WALLET]), { cents: OPENING_REWARD_CENTS + purse, rides: 0, recent: { 'race:vision-1:1:finish': OPENING_REWARD_CENTS, ...(purse ? { 'race:vision-2:1:purse': purse } : {}) } });
   // and a taxi shift takes up the wallet the races filled, as the game's taximeter reads its one balance
   const shift = createDriveCore(json, { traffic: true });
   shift.startShift({ kept: b.kept });
-  assert.deepEqual(shift.shiftInfo().wallet, { cents: 2 * OPENING_REWARD_CENTS, rides: 0 });
+  assert.deepEqual(shift.shiftInfo().wallet, { cents: OPENING_REWARD_CENTS + purse, rides: 0 });
   // (a wallet that cannot be read is left as it is, as taximeter.mjs restore() leaves it: the game
   // stops keeping its balance rather than write over a record it cannot read)
   const c = race({ [WALLET]: '{broken', [RACES_KEY]: 'x' }, 0);

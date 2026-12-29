@@ -32,7 +32,11 @@ export const STALLS = Object.freeze({
   r: 0.39,
 });
 
-/** ferry-stalls.js ferryStallContacts over `tents` ({ x, z, heading }). */
+/**
+ * ferry-stalls.js ferryStallContacts over `tents` ({ x, z, heading }), as it answers with no knockables (`knocks` null): the
+ * game's stalls come apart when the car strikes them (stallSource among its knocks, view.js `ferryStalls(tents,surface,knocks)`);
+ * the headset draws its market whole, so its tables stay solid (the README's gap list).
+ */
 export function stallContacts(tents, point) {
   const hits = [];
   for (const t of tents ?? []) {

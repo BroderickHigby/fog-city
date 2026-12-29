@@ -29,6 +29,7 @@ import { leapDrawOffset } from '../../src/render/human-motion.ts';
 import { createGlances, glanceYaw } from '../../waterfront/promenade/glances.mjs';
 import { walkingGait } from '../../waterfront/promenade/gait.mjs';
 import { eagerHail } from '../../waterfront/lively-fares/pace.mjs';
+import { cheerHop } from '../../waterfront/promenade/thrills.mjs';
 import { RIDER_FILES } from '../../waterfront/occupants/roster.mjs';
 import { createRunnerBodies, RUNNERS } from '../../waterfront/promenade/runners/index.js';
 import { DT } from '../../src/sim/contract.ts';
@@ -36,9 +37,15 @@ import { DT } from '../../src/sim/contract.ts';
 /**
  * view.js: `export const NEAR_CAP=14;`, `export const NEAR_M=64,NEAR_KEEP_M=70;`, the frame's
  * `w===pas&&d<nearKeep+10` and `const step=wasNear?dt:dt+lookOf(w).phase*.3;` (a body shown for
- * the first time starts its clips that far into them).
+ * the first time starts its clips that far into them). A busy sidewalk's (the headset's crowd is busy:
+ * `const BUSY_CAP=8,BUSY_M=32,BUSY_KEEP_M=36;`) fewer and closer; at the wheel from PASS_FROM m/s fewer
+ * still, the reach eased to PASS_REACH (`const PASS_FROM=7,PASS_CAP=5,PASS_REACH=.72;`); one tumbling
+ * kept out to `nearKeep+40` (`fallM`).
  */
-export const NEAR_VIEW = Object.freeze({ cap: 14, nearM: 64, keepM: 70, fareM: 10, phaseStep: 0.3 });
+export const NEAR_VIEW = Object.freeze({ cap: 14, nearM: 64, keepM: 70, fareM: 10, phaseStep: 0.3,
+  busy: Object.freeze({ cap: 8, nearM: 32, keepM: 36 }), passFrom: 7, passCap: 5, passReach: 0.72, fallM: 40 });
+/** How far from the eye the view may give someone a body: the tumbling's reach, or the fare's rider's. */
+export const nearReach = (busy) => { const keepM = busy ? NEAR_VIEW.busy.keepM : NEAR_VIEW.keepM; return keepM + Math.max(NEAR_VIEW.fallM, NEAR_VIEW.fareM); };
 /** view.js `horn(){if(time-hornAt>4.5)hornAt=time;}`: a horn heard again so soon is not noticed again. */
 export const NEAR_HORN_S = 4.5;
 /**
@@ -60,7 +67,8 @@ export const NEAR_PLAY = Object.freeze(['clip', 'time', 'weight']);
  * activity clips, or null for its plain motion.
  */
 export function activityFor(w, tick, speed, look) {
-  if (w.dodge || w.jog || speed >= 2.4) return null;
+  if (w.dodge || w.fall || w.jog || speed >= 2.4) return null;
+  if (w.thrill && speed < .2) return { activity: 'wait' };
   if (w.hailSince !== undefined && !w.onFare && !w.dodge && speed < .2 && w.hailActive) return { activity: 'hail', t: (tick - w.hailSince) * DT };
   if (w.attention && tick >= w.attention.start && tick < w.attention.end) return { activity: 'lookAround' };
   if ((w.state === 'waiting' || w.state === 'hailing') && w.hailTick !== undefined) {
@@ -177,7 +185,7 @@ export function createNearBodies(record, game = null, people = []) {
   const glances = createGlances();
   const seen = new Set(), nearNow = new Set(), looks = new Map(), offset = { x: 0, z: 0 };
   const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
-  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [];
+  let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], reach = 1;
   /** view.js lookOf, the part the near bodies use: the phase, and the gait walkingGait keeps on it. */
   const lookOf = (w, phase) => {
     let l = looks.get(w.id);
@@ -190,19 +198,26 @@ export function createNearBodies(record, game = null, people = []) {
     /**
      * The view's frame for its near tier. `dt` the frame's seconds, `tick` the crowd's, `car` the
      * cab (x, y, z, speed), `pas` the fare's rider (or null), `lively` the crowd's `state.lively`,
-     * `keep(id)` whether a person's look is kept (a resident, or one of the view's other people now).
+     * `keep(id)` whether a person's look is kept (a resident, or one of the view's other people now),
+     * `busy` view.js's `busy` (`state.people.some(w=>w.busy)`, the quality not low).
      */
-    step(list, dt, tick, car, pas, lively = false, keep = null) {
+    step(list, dt, tick, car, pas, lively = false, keep = null, busy = false) {
       glances.begin();
       time += dt;
+      // (view.js: `const passing=busy&&!player&&Math.abs(car.speed??0)>PASS_FROM;` then the reach eased a frame's seconds at a time,
+      // `const zoom=portraitScale(camera)*reach,bodyCap=passing?PASS_CAP:nearCap;`: portraitScale is 1 here, a headset's eye no zoom lens)
+      const tier = busy ? NEAR_VIEW.busy : NEAR_VIEW, nearCap = tier.cap, nearM = tier.nearM, nearKeep = tier.keepM;
+      const passing = busy && Math.abs(car.speed ?? 0) > NEAR_VIEW.passFrom;
+      reach += Math.max(-dt, Math.min(dt, (passing ? NEAR_VIEW.passReach : 1) - reach));
+      const zoom = reach, bodyCap = passing ? NEAR_VIEW.passCap : nearCap;
       if (keep && time - lastSweep > 8) {
         // (view.js: `if(time-lastLookSweep>8){` the residents persist, fares and streetcar riders arrive
         // and leave: a look, with the gait walkingGait keeps on it, goes with one who has gone)
         for (const id of looks.keys()) if (!keep(id)) looks.delete(id);
         lastSweep = time;
       }
-      humans.begin(dt, NEAR_VIEW.cap);
-      runners.begin(dt, NEAR_VIEW.cap);
+      humans.begin(dt, nearCap);
+      runners.begin(dt, nearCap);
       nearNow.clear();
       rows = [];
       for (const item of list) {
@@ -214,12 +229,13 @@ export function createNearBodies(record, game = null, people = []) {
         // sequence starts a run even at walking speed and holds it while braking.
         const pose = w.dodge?.phase === 'dive' && !w.dodge.leap ? null : w.dodge;
         const wasNear = seen.has(w.id);
-        if (nearNow.size < NEAR_VIEW.cap && (d < NEAR_VIEW.nearM || wasNear && d < NEAR_VIEW.keepM || w === pas && d < NEAR_VIEW.keepM + NEAR_VIEW.fareM)) {
+        if ((nearNow.size < bodyCap || wasNear && nearNow.size < nearCap) && (w.fall?.points && d < nearKeep + NEAR_VIEW.fallM || d < nearM * zoom || wasNear && d < nearKeep * zoom || w === pas && d < nearKeep + NEAR_VIEW.fareM)) {
           const look = lookOf(w, item.phase);
           const step = wasNear ? dt : dt + look.phase * NEAR_VIEW.phaseStep;
           let activity = activityFor(w, tick, speed, look);
           if (lively && w === pas) activity = eagerHail(activity); // (lively fares: the fare's rider waves hard)
-          floor = y - (w.dodge?.hop ?? 0);
+          // (the ground under the feet: less a dodge's hop and a cheer's, drive-core.mjs stepNear)
+          floor = y - (w.dodge?.hop ?? 0) - (w.thrill ? cheerHop(w, tick) : 0);
           if (w.jog) {
             // (view.js: `w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose)`: a runner
             // body at its drawn speed, no activity; no glance, portrait or dye for a jogger)

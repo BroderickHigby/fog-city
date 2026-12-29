@@ -1823,8 +1823,8 @@ final class DriveSession {
 
     /// The bins, benches and racks the cab sent sliding: each one leaves the scenery's mesh the
     /// first time the game moves it, and is then placed as the game draws it (waterfront/
-    /// knockables/pose.js): its base where the knock says, tumbled about the level axis it names.
-    /// The thing's own turn is in its model already. The last word of a frame on a thing counts.
+    /// knockables/pose.js): its base where the knock says, turned by the body's turn past the one
+    /// its model already stands at. The last word of a frame on a thing counts.
     private func knock(_ events: [DriveEvent]) {
         guard !events.isEmpty else { return }
         var own: [Int: [String]] = [:]
@@ -1838,9 +1838,7 @@ final class DriveSession {
         for (id, event) in last {
             guard let e = loose[id], let x = event.x, let y = event.y, let z = event.z else { continue }
             e.position = SIMD3(Float(x), Float(y), Float(z))
-            let axis = SIMD3<Float>(Float(event.nx ?? 0), 0, Float(event.nz ?? 0))
-            let tilt = Float(event.tilt ?? 0)
-            e.orientation = simd_length(axis) > 1e-6 ? simd_quatf(angle: tilt, axis: simd_normalize(axis)) : simd_quatf(angle: 0, axis: SIMD3(0, 1, 0))
+            if let q = event.q { e.orientation = simd_normalize(simd_quatf(ix: Float(q[0]), iy: Float(q[1]), iz: Float(q[2]), r: Float(q[3]))) }
         }
     }
 

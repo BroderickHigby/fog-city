@@ -81,11 +81,11 @@ final class FurnishingsTests: XCTestCase {
         XCTAssertEqual(furnished.furnish(scenery: "not a record"), 0)
     }
 
-    /// Flat out from the grid with a bin 12 m ahead and a lamp post 60 m ahead: the bin is thrown,
-    /// tumbles and comes to rest on its side (waterfront/knockables/knocks.mjs, pose.js), and the
-    /// lamp post goes over with a crash (breakable-props.mjs: a lamp breaks at 6 m/s). The ticks
-    /// are Node's, through the same bridge calls.
-    func testABinIsSentSlidingAndALampPostGoesOver() throws {
+    /// Full throttle from the grid: the bin 12 m ahead is struck, tumbles and slides as the game's
+    /// knockables have it (waterfront/knockables: a rigid box, knocks.mjs and body.mjs), then the lamp
+    /// post at 60 m goes over. The numbers are Node's through the same bridge calls; the strike is
+    /// held exactly, the tumble after it loosely, where the engines' last bits may part.
+    func testABinIsSentTumblingAndALampPostGoesOver() throws {
         let core = try makeCore()
         let street = Street(core)
         XCTAssertEqual(core.furnish(scenery: street.record(lamps: [60], stones: [200], bins: [12])), 3)
@@ -99,32 +99,41 @@ final class FurnishingsTests: XCTestCase {
             }
         }
         print("furnishings: the bin moved from tick \(knocks.first?.tick ?? -1) to \(knocks.last?.tick ?? -1) (\(knocks.count) knocks), the lamp went over at \(toppled.first?.tick ?? -1)")
-        XCTAssertEqual(knocks.count, 93, "one a tick while it moves")
-        XCTAssertEqual(knocks.first?.tick, 102)
-        XCTAssertEqual(knocks.last?.tick, 194)
-        XCTAssertEqual(knocks.map(\.tick), Array(102...194))
+        let firstTick = try XCTUnwrap(knocks.first?.tick), lastTick = try XCTUnwrap(knocks.last?.tick)
+        XCTAssertEqual(firstTick, 64, "struck")
+        XCTAssertEqual(knocks.map(\.tick), Array(firstTick...lastTick), "one a tick while it moves")
+        XCTAssertTrue((200...245).contains(knocks.count), "\(knocks.count) ticks in the air and sliding (Node: 222)")
         XCTAssertTrue(knocks.allSatisfy { $0.event.id == "litter-bin@12" && $0.event.kind == "litter-bin" })
-        XCTAssertEqual(knocks.filter { $0.event.rest == true }.map(\.tick), [194], "the last says it lies still")
+        XCTAssertEqual(knocks.filter { $0.event.rest == true }.map(\.tick), [lastTick], "the last says it lies still")
         let first = try XCTUnwrap(knocks.first?.event), last = try XCTUnwrap(knocks.last?.event)
-        XCTAssertEqual(first.tilt, 0)
+        let upright = try XCTUnwrap(first.q)
+        XCTAssertEqual(upright[3], 1, accuracy: 1e-12, "standing as it stood")
+        for i in 0..<3 { XCTAssertEqual(upright[i], 0, accuracy: 1e-12) }
         XCTAssertEqual(first.y ?? 0, street.y, accuracy: 1e-9, "from where it stood")
-        XCTAssertEqual(last.tilt ?? 0, 1.5 * Double.pi, accuracy: 1e-9, "on its side")
-        XCTAssertEqual((last.y ?? 0) - street.y, 0.36, accuracy: 1e-9, "resting on its side, half its width up and a little")
-        XCTAssertEqual((knocks.map { ($0.event.y ?? 0) - street.y }.max() ?? 0), 0.4725, accuracy: 1e-3, "it left the ground")
-        let dx = (last.x ?? 0) - (street.x + street.fx * 12), dz = (last.z ?? 0) - (street.z + street.fz * 12)
-        XCTAssertEqual((dx * dx + dz * dz).squareRoot(), 6.6828, accuracy: 1e-3, "and slid")
+        let sx = (first.x ?? 0) - (street.x + street.fx * 12), sz = (first.z ?? 0) - (street.z + street.fz * 12)
+        XCTAssertLessThan((sx * sx + sz * sz).squareRoot(), 0.15, "out of the car's face, no further")
         for (_, event) in knocks {
-            let nx = event.nx ?? 0, nz = event.nz ?? 0
-            XCTAssertEqual((nx * nx + nz * nz).squareRoot(), 1, accuracy: 1e-9, "the level axis it tumbles about")
+            let q = try XCTUnwrap(event.q)
+            let norm: Double = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).squareRoot()
+            XCTAssertEqual(norm, 1, accuracy: 1e-9, "a turn")
         }
-        XCTAssertEqual(toppled.map(\.tick), [262])
+        let lying = try XCTUnwrap(last.q)
+        let up: Double = 1 - 2 * (lying[0] * lying[0] + lying[2] * lying[2])
+        XCTAssertEqual(up, 0, accuracy: 0.01, "on its side")
+        let lift: Double = knocks.map { ($0.event.y ?? 0) - street.y }.max() ?? 0
+        XCTAssertGreaterThan(lift, 0.5, "it left the ground")
+        let dx = (last.x ?? 0) - (street.x + street.fx * 12), dz = (last.z ?? 0) - (street.z + street.fz * 12)
+        XCTAssertEqual((dx * dx + dz * dz).squareRoot(), 36.86, accuracy: 2, "and slid")
+        XCTAssertEqual(toppled.count, 1)
+        let fell = try XCTUnwrap(toppled.first?.tick)
+        XCTAssertTrue((160...166).contains(fell), "the lamp went over on tick \(fell) (Node: 163)")
         XCTAssertEqual(toppled.first?.event.id, "lamp@60")
         XCTAssertEqual(toppled.first?.event.kind, "lamp")
-        XCTAssertEqual(crashes.first?.tick, 262, "heard as the game hears it: a panel crash")
+        XCTAssertEqual(crashes.first?.tick, fell, "heard as the game hears it: a panel crash")
         XCTAssertEqual(crashes.first?.event.layers?.map(\.clip), ["crash-heavy", "crash-crunch-1", "crash-glass"])
-        XCTAssertEqual(crashes.first?.event.speed ?? 0, 23.826, accuracy: 1e-2)
+        XCTAssertEqual(crashes.first?.event.speed ?? 0, 41.608, accuracy: 0.5)
 
-        // a new drive: the bin stands where it stood and the lamp post is up again
+        // a new drive: the bin stands where it stood and the lamp post is up again, and it all goes the same way
         core.reset()
         var again = 0, down = 0
         for _ in 0..<300 {
@@ -134,7 +143,7 @@ final class FurnishingsTests: XCTestCase {
                 if event.type == "topple" { down += 1 }
             }
         }
-        XCTAssertEqual(again, 93)
+        XCTAssertEqual(again, knocks.count)
         XCTAssertEqual(down, 1)
     }
 
@@ -153,8 +162,8 @@ final class FurnishingsTests: XCTestCase {
             }
         }
         XCTAssertEqual(toppled, 0)
-        XCTAssertEqual(hits.map(\.tick), [324])
-        XCTAssertEqual(hits.first?.speed ?? 0, 2.929, accuracy: 1e-2)
+        XCTAssertEqual(hits.map(\.tick), [178])
+        XCTAssertEqual(hits.first?.speed ?? 0, 5.209, accuracy: 1e-2)
         XCTAssertEqual(core.frame.speed, 0, accuracy: 1e-6, "held against the post")
         XCTAssertEqual(street.along(core.frame), 7.64, accuracy: 0.01, "its nose at the post")
     }
@@ -186,17 +195,16 @@ final class FurnishingsTests: XCTestCase {
 
     /// A "knock" event as the bridge writes it, and the sound fields beside the others.
     func testAKnockEventReadsWhereTheThingIsNow() throws {
-        let text = "[{\"type\":\"knock\",\"id\":\"bench@1.0,2.0\",\"kind\":\"bench\",\"x\":1.5,\"y\":3.25,\"z\":-2,\"nx\":0.6,\"nz\":-0.8,\"tilt\":0.75,\"rest\":false},"
-            + "{\"type\":\"knock\",\"id\":\"bench@1.0,2.0\",\"kind\":\"bench\",\"x\":2,\"y\":3,\"z\":-2.5,\"nx\":0.6,\"nz\":-0.8,\"tilt\":\"over\",\"rest\":true},"
+        let text = "[{\"type\":\"knock\",\"id\":\"bench@1.0,2.0\",\"kind\":\"bench\",\"x\":1.5,\"y\":3.25,\"z\":-2,\"q\":[0.6,0,-0.8,0],\"rest\":false},"
+            + "{\"type\":\"knock\",\"id\":\"bench@1.0,2.0\",\"kind\":\"bench\",\"x\":2,\"y\":3,\"z\":-2.5,\"q\":[0.6,0,-0.8],\"rest\":true},"
             + "{\"type\":\"sound\",\"kind\":\"curb\",\"sub\":\"climb\",\"gain\":0.5,\"pan\":-0.25,\"behind\":true,\"layers\":[{\"clip\":\"kerb-climb-1\",\"gain\":0.4,\"rate\":1.1,\"delay\":0}]}]"
         let events = try JSONDecoder().decode([DriveEvent].self, from: Data(text.utf8))
         XCTAssertEqual(events.count, 3)
         XCTAssertEqual(events[0].id, "bench@1.0,2.0")
         XCTAssertEqual(events[0].y, 3.25)
-        XCTAssertEqual(events[0].tilt, 0.75)
+        XCTAssertEqual(events[0].q, [0.6, 0, -0.8, 0], "the body's turn past the thing's own")
         XCTAssertEqual(events[0].rest, false)
-        XCTAssertEqual(events[0].nz, -0.8)
-        XCTAssertNil(events[1].tilt, "a field of another type reads as absent")
+        XCTAssertNil(events[1].q, "a turn that is not four numbers reads as absent")
         XCTAssertEqual(events[1].rest, true)
         XCTAssertEqual(events[2].sub, "climb")
         XCTAssertEqual(events[2].gain, 0.5)

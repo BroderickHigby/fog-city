@@ -49,8 +49,8 @@ export const FIGURE_MODEL = 'adult';
  */
 export const VIEW_LINES = Object.freeze([
   "const meta = fetch(url('models/humanoid-vat.json')).then(r=>r.json()).then(shapeSilhouettes);",
-  'addRunnerOutfits(meta);\n  registerPrints(meta);\n  const standby=createStandbyLooks(meta,opening?.ids);',
-  "const vat=createHumanoidVat(meta,'adult',lod,i?bin1:bin0);",
+  'addRunnerOutfits(meta);\n  registerPrints(meta);\n  const standby=createStandbyLooks(meta,first);',
+  "const vat=createHumanoidVat(meta,'adult',lod,bin);",
   "const geo=crowdGlb.scene.getObjectByName('adult_lod'+lod).geometry;",
   'function hash(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h>>>13),0xc2b2ae35);return (h^(h>>>16))>>>0;}\nconst unit=(n,salt)=>hash(n^salt)/4294967296;',
   'const variants=meta.variants.map((v,i)=>({...v,i})).filter(v=>!v.child);\n  const hairs=Object.keys(meta.palette.hair),walkingLook=createWalkingLooks(variants);\n  const runner=variants.find(v=>v.id===\'runner\');',

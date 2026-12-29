@@ -7,6 +7,7 @@ import { propIndex } from '../../src/sim/props.ts';
 import { surveyPier41WaterTile } from '../../waterfront/pier41/water.mjs';
 import { replaceHydeClubsTile, clubSourceIds } from '../../waterfront/hyde-pier/clubs-site.mjs';
 import { pierWater } from '../../waterfront/harbor-grade/scott-pier.mjs';
+import { highwayLevel } from '../../waterfront/highway/index.mjs';
 
 export const SLICE_FORMAT = 'fog-city-vision-slice';
 export const SLICE_FORMAT_VERSION = 1;
@@ -111,5 +112,10 @@ export function restoreWorld(slice) {
   };
   world.props = slice.props;
   propIndex(world);
+  // (waterfront/world.mjs loadWorld: `world.level = highwayLevel; // US 101 and Highway 1 pass over and under the
+  // streets`: surfaceHeight puts a body on the Presidio's viaducts and in its tunnels from the game's own baked lines,
+  // and the walls under a deck block nothing on the street below; the walls themselves, addHighwayWalls, came with
+  // the tiles' buildings)
+  world.level = highwayLevel;
   return world;
 }

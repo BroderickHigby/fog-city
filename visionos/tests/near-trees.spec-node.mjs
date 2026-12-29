@@ -229,10 +229,13 @@ test('what the near trees add to a frame stays a headset-sized load', () => {
 test('the groves keep the game\'s own rule and models: each level as groves.js reads and bends it, the fill its light crown darker', async () => {
   const game = await import('../../waterfront/golden-gate-park/groves.js');
   const rule = groveRule();
-  assert.deepEqual([rule.heroM, rule.nearM, rule.fillM, rule.midM], [game.HERO_M, game.NEAR_M, game.FILL_M, game.MID_M], 'groves.js: 34 m full, 150 m light, the fill within 90 m');
+  assert.deepEqual([rule.heroM, rule.nearM, rule.fillM, rule.cardM, rule.lowCardM, rule.midM], [game.HERO_M, game.NEAR_M, game.FILL_M, game.CARD_M, game.LOW_CARD_M, game.MID_M], 'groves.js: 34 m full, 150 m light, the fill within 90 m');
+  // (the thin conifers' fill out to NEAR_M; the pictures past CARD_M the capture is served off, so the app draws those trees in 3D)
+  assert.deepEqual(rule.fillNear, ['cypress', 'pine']);
+  assert.ok(rule.cardM > rule.nearM, 'no tree the app draws near is ever a picture in the game');
   if (groves) {
-    const { heroM, nearM, fillM, moveM, seconds, centre, foot, fill: { drop, turn, scale } } = rule;
-    assert.deepEqual(groves.rule, { heroM, nearM, fillM, moveM, seconds, centre, foot, fill: { drop, turn, scale } }, 'stale: run node visionos/tools/capture-scenery.mjs');
+    const { heroM, nearM, fillM, fillNear, moveM, seconds, centre, foot, fill: { drop, turn, scale } } = rule;
+    assert.deepEqual(groves.rule, { heroM, nearM, fillM, fillNear, moveM, seconds, centre, foot, fill: { drop, turn, scale } }, 'stale: run node visionos/tools/capture-scenery.mjs');
   }
   // the game's own meshes, on the pack's trees (each variant the pack has a tree of): bark and leaves, and the fill
   const g = await gameGroves(groves?.trees ?? []);
@@ -275,7 +278,7 @@ test('the near groves are the game\'s own, tree for tree, along the park ride: l
   const fresh = await exportGrovesReference();
   assert.equal(readFileSync(GROVES_REFERENCE_FILE, 'utf8'), JSON.stringify(fresh) + '\n', 'stale: run node visionos/tools/export-reference.mjs');
   // our picks against the game's, from the same eye on the same clock (pickGroveTrees: what the app's GrovePicker does)
-  const trees = fresh.trees.map(([x, centre, z, fill], id) => ({ id, x, centre, z, fill: !!fill }));
+  const trees = fresh.trees.map(([x, centre, z, fill], id) => ({ id, x, centre, z, fill: !!fill, species: fresh.species[id] }));
   let last = null, lastAt = -Infinity, buckets = 0, byClock = 0, most = 0, mostHero = 0;
   for (const step of fresh.steps) {
     const [x, y, z, t, hero, near, fill] = step;

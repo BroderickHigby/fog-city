@@ -23,6 +23,7 @@ import { northFloor } from '../../waterfront/embarcadero/pier-nine-north-site.mj
 import { pierFloor } from '../../waterfront/harbor-grade/scott-pier.mjs';
 import { wharfHeight } from '../../waterfront/fishermans-wharf/sites.mjs';
 import { waterLevel } from '../../waterfront/water-crash.mjs';
+import { fourthDeckHeight } from '../../waterfront/crossings/fourth-street.mjs';
 import { withoutPage } from '../tools/game-crowd.mjs';
 
 /** The game's south waterfront's deck height on the whole city (main.js createSouthWaterfront, as it calls it). Made once a city: it keeps no state. */
@@ -119,13 +120,14 @@ export async function gameTyre(loaded, { stream }) {
   // (main.js deckAt and levelAt: the decks over the water, and where the cab's nose meets it)
   function deckAt(x,z) {
     return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
-      ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z);
+      ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z);
   }
   const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);
   const decks = {
     pierFloor: northPierHeight, scott: (x, z) => pierFloor(x, z), bluff: (x, z) => westBluff.deckAt(x, z) ?? null,
     southDeck: (x, z) => southWaterfront.deckHeight(x, z), china: (x, z) => chinaBasin.deckHeight(x, z),
     pier39: (x, z) => pier39.platformHeight(x, z), wharf: (x, z) => wharfHeight(x, z), harbor: (x, z) => harborGrade.model.deckAt(x, z) ?? null,
+    fourth: (x, z) => fourthDeckHeight(x, z) ?? null,
   };
   return { tireHeight, contact: (x, z) => curbs.contact(x, z), parts, deckAt, levelAt, decks };
 }

@@ -12,6 +12,9 @@ import { makeIntersections } from '../../waterfront/intersections.mjs';
  * { traffic (createTraffic's: vehicles, reset, nearby, update), intersections (controls, forRoute) }.
  * Null for a slice without the record.
  */
+/** What main.js makes its traffic with: `createTraffic(world, route, roads, intersections, { ambientCars: 8 })`, eight cars kept round the player. */
+export const TRAFFIC_OPTIONS = Object.freeze({ ambientCars: 8 });
+
 export function restoreTraffic(slice, world, route) {
   const record = slice.traffic;
   if (!record) return null;
@@ -24,7 +27,7 @@ export function restoreTraffic(slice, world, route) {
     { junctions: [...(slice.markings?.junctions ?? []), ...record.junctions] },
     { stopSigns: record.stopSigns.map((id) => ({ id })) },
   );
-  const traffic = createTraffic(world, route, streets, intersections);
+  const traffic = createTraffic(world, route, streets, intersections, TRAFFIC_OPTIONS);
   if (traffic.vehicles.length !== record.cars) throw Error(`the slice's streets give ${traffic.vehicles.length} traffic cars, its record says ${record.cars}`);
   return { traffic, intersections };
 }

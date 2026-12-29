@@ -21,7 +21,7 @@ import { DT } from '../../src/sim/contract.ts';
 import { fareTarget, updateFare, startFare, clearFareStop } from '../../waterfront/journey.mjs';
 import { createCityDispatch } from '../../waterfront/city-dispatch.mjs';
 import { kerbFree } from '../../waterfront/fare-kerb.mjs';
-import { createTaximeter, priceFare, scoreRide, controlSeconds, creditTrafficStop, dollars, signedDollars } from '../../waterfront/taximeter.mjs';
+import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars } from '../../waterfront/taximeter.mjs';
 import { createPassengerDoor } from '../../waterfront/passenger-door.mjs';
 import { localHail, streetHail, clearHail } from '../../waterfront/promenade/crowd.mjs';
 import { goalDirection, mapArrow } from '../../waterfront/goal-arrow.mjs';
@@ -463,6 +463,8 @@ export function createFareSession(host, options = {}) {
   return {
     pullOver, dispatchTick, doors, standStill, handlingDoor, after, lookForHail, request, cancel, frame, text, marks, takeEvents, direction,
     target, rider, lettingRiderOut, holdCab, canLoad, canRequestRider,
+    /** main.js after a water crash with a fare on: `if(onFare && !riding) fare=chargeWaterCrash(fare);`, the fee when the rider is aboard. */
+    chargeWater: () => { fare = chargeWaterCrash(fare); },
     /** A trip made elsewhere booked as the game books it (main.js bookTrip: startParkRide's park ride). */
     book: (trip, manual = true) => bookTrip(trip, manual),
     get fare() { return fare; },

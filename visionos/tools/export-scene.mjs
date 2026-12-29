@@ -22,6 +22,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { lombardRibbonDrop } from '../../waterfront/lombard/site.mjs';
 import { fileURLToPath } from 'node:url';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
 import { WEATHER_CHOICES } from '../../waterfront/art/presets.js';
@@ -34,7 +35,7 @@ import { restoreWorld } from '../core/slice-world.mjs';
 import { meshGroundHeight, heightOnField } from '../../src/sim/world.ts';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { buildMarkingMeshes, decodeJunction } from '../../src/render/street-markings.ts';
-import { curbGeometry, MARINA_WALK_WIDTH } from '../../waterfront/curbs.mjs';
+import { curbGeometry, withEndRamps, MARINA_WALK_WIDTH } from '../../waterfront/curbs.mjs';
 import { CONCRETE_SRGB } from '../../waterfront/harbor-grade/concrete.js';
 import { finishFerryCurb } from '../../waterfront/street-fixes/forecourt.mjs';
 import { sidewalkFinish } from '../../waterfront/city-surfaces/neighborhoods.mjs';
@@ -1160,7 +1161,8 @@ async function exportCity(slice) {
   for (const t of data) for (const layer of ['ground', 'roads', 'freeways']) {
     const pos = t[layer]?.pos; if (!pos) continue;
     for (let i = 0; i < pos.length; i += 3) {
-      const d = deltaAt(pos[i], pos[i + 2]);
+      // (city.js prepareTile: the lattice delta, and on the ground's roads Lombard's crooked block lowered between its kerbs)
+      const d = deltaAt(pos[i], pos[i + 2]) + (layer === 'roads' ? lombardRibbonDrop(pos[i], pos[i + 2]) : 0);
       if (Math.abs(d) < 1e-9) continue;
       pos[i + 1] += d; conformed.vertices += 1; conformed.most = Math.max(conformed.most, Math.abs(d));
     }
@@ -1584,7 +1586,8 @@ async function exportCity(slice) {
   }
 
   // The route's kerbs and sidewalk slabs, as the web game draws them (waterfront/roadside.js:
-  // curbGeometry over the route's curb segments), from the very segments the core's tyres touch.
+  // curbGeometry over the route's curb segments), from the very segments the core's tyres touch, with a
+  // ramp into the ground at each open end but the forecourt's (roadside.js `drawn`: withEndRamps, drawing only).
   const inSlice = new Set(slice.tiles.map((t) => `${t.ix},${t.iz}`));
   const segments = core.curbs.segments ?? [];
   const streetNames = new Map(slice.roads.edges.filter((e) => e.name === 'Market St' || e.name === 'Van Ness Ave').map((e) => [e.id, e.name]));
@@ -1593,7 +1596,8 @@ async function exportCity(slice) {
   if (segments.length) {
     const mats = Object.fromEntries(Object.entries(look.materials).map(([id, m]) => [id, material(`sidewalk-${id}`, () => m)]));
     for (const seg of segments) { const k = look.finishOf(seg); sidewalks.finishes[k] = (sidewalks.finishes[k] ?? 0) + 1; }
-    const parts = curbParts(segments, mats, look, new Set(core.forecourt?.strips ?? []));
+    const ferry = new Set(core.forecourt?.strips ?? []);
+    const parts = curbParts(withEndRamps(segments, (seg) => ferry.has(seg)), mats, look, ferry);
     // (the kerbs run on along the whole route; the drive draws those over the slice's own ground)
     nodes.push(...byChunk('curbs', parts, (x, z) => inSlice.has(`${Math.floor(x / 500)},${Math.floor(z / 500)}`)));
   }
@@ -2225,7 +2229,7 @@ async function exportGhost() {
   const file = writeFCMesh({ images: [], materials: [look], nodes: [{ name: 'ghost', parts: [one] }], meta: { kind: 'ghost', source } });
   return {
     file,
-    view: { file: 'ghost-car.fcm', source, triangles: one.indices.length / 3, hide: GHOST_VIEW.hide, tagFrom: GHOST_VIEW.tagFrom, tagTo: GHOST_VIEW.tagTo,
+    view: { file: 'ghost-car.fcm', source, triangles: one.indices.length / 3, near: GHOST_VIEW.near, hide: GHOST_VIEW.hide, tagFrom: GHOST_VIEW.tagFrom, tagTo: GHOST_VIEW.tagTo,
       tag: GHOST_LOOK.tag, line: GHOST_LOOK.line },
   };
 }
@@ -3931,7 +3935,9 @@ async function exportSideCurbs(slice) {
     const chunk = stream.inspectChunk(cx, cz);
     if (!chunk.segments.length) continue;
     strips += chunk.segments.length;
-    const plain = chunk.segments.filter((seg) => !dressedBy(seg));
+    // (roadside.js onAdd: `return chunk.segments.length ? drawn(chunk.segments) : null;`, its drawn list the chunk's
+    // strips and a ramp at each open end, withEndRamps; a ramp is dressed with the strip it closes)
+    const plain = withEndRamps(chunk.segments).filter((seg) => !dressedBy(seg));
     for (const seg of plain) { const k = look.finishOf(seg); finishes[k] = (finishes[k] ?? 0) + 1; }
     const parts = plain.length ? curbParts(plain, mats, look) : [];
     // (the tops' normal pictures read along the tangent their uvs give)

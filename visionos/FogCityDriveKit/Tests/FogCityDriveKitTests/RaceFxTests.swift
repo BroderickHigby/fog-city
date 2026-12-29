@@ -61,7 +61,7 @@ final class RaceFxTests: XCTestCase {
     /// shoulder (NOS) as the seventh number, the keys, the race's test driver.
     static func input(_ call: [Double]) -> DriveInput {
         switch Int(call[0]) {
-        case 0: return .pad(stickX: call[1], rt: call[2], lt: call[3], rb: call[4], rs: call[5] > 0.5, lb: call.count > 6 && call[6] > 0.5)
+        case 0: return .pad(stickX: call[1], rt: call[2], lt: call[3], rb: call[4], rs: Int(call[5]) & 1 != 0, lb: call.count > 6 && call[6] > 0.5, a: Int(call[5]) & 2 != 0, b: Int(call[5]) & 4 != 0)
         case 4: return .driver(boost: call[1] != 0)
         default: return DriveCoreTests.input(call)
         }

@@ -355,7 +355,7 @@ export function restorePeople(source, { slice, world, route, curbs, whole = fals
 export function restoreCrosswalks(entry, intersections) {
   if (!entry || !intersections) return null;
   const made = createCrosswalks({
-    world: null, route: null, curbs: null, markings: { junctions: [] }, roadside: null, low: Boolean(entry.low),
+    world: null, route: null, curbs: null, markings: { junctions: [] }, roadside: null,
     intersections: { forRoute: () => [], controls: intersections.controls },
   });
   if (made.people.length || made.sites.length) throw Error('createCrosswalks made people of no rules: follow it in visionos/core/people.mjs');

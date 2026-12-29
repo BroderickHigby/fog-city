@@ -42,8 +42,6 @@ export const KIT = Object.freeze({
   nearM: 28,
   /** index.js's source: a thing is listed when within the asked reach and this on each axis. */
   listPad: 2.5,
-  /** index.js place: `knockedMatrix(knocked, -it.heading, 0.32, knockPose)`, the half width a knocked thing lies at. */
-  knockHalf: 0.32,
   /** The slice record's row. */
   fields: Object.freeze(['key', 'kind', 'x', 'z', 'y', 'heading']),
 });

@@ -152,13 +152,22 @@ final class RaceTests: XCTestCase {
         touch.handbrake = true
         touch.gas = true
         XCTAssertEqual(controls.input(mode: .gazePinch, pad: nil, touch: touch, assist: assist, racing: true), .digital([.gas, .handbrake, .kickdown]))
-        // a controller: the left bumper is the game's NOS button
+        // a controller: the left bumper is the race's boost button, A the boost everywhere (pad-buttons.mjs padBoost)
         var pad = PadState()
         pad.rightTrigger = 1
         pad.leftShoulder = 1
         XCTAssertEqual(controls.input(mode: .controller, pad: pad, touch: TouchState(), assist: assist, racing: true), .pad(stickX: 0, rt: 1, lt: 0, rb: 0, rs: false, lb: true))
         XCTAssertTrue(pad.wantsBoost)
         XCTAssertTrue(pad.isActive)
+        var buttons = PadState()
+        buttons.a = true
+        buttons.b = true
+        XCTAssertTrue(buttons.wantsBoost && buttons.isActive)
+        XCTAssertEqual(controls.input(mode: .controller, pad: buttons, touch: TouchState(), assist: assist, racing: false), .pad(stickX: 0, rt: 0, lt: 0, rb: 0, rs: false, lb: false, a: true, b: true))
+        XCTAssertEqual(DriveInput.pad(stickX: 0, rt: 0, lt: 0, rb: 0, rs: true, lb: false, a: true, b: true).call, [0, 0, 0, 0, 0, 7, 0], "the buttons' bits")
+        var click = PadState()
+        click.rightStickClick = true
+        XCTAssertFalse(click.wantsBoost, "the right stick's click is the horn, not a boost")
     }
 
     func testARivalIsPlacedAsTheCabIs() {

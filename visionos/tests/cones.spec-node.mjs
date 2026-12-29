@@ -1,13 +1,15 @@
 // The work zone by the kerb just past the start: three loose traffic cones (waterfront/roadside.js
-// createRoadside `cones`). The game stands, strikes and draws them in its scene code, so the core
-// mirrors those lines (drift-guard.spec-node.mjs holds them to the game's); this file holds the
-// result: where they stand on the game's whole city, what a strike does by the game's own
-// collision code (src/sim/car.ts bodyAfter), and what the app is told.
+// createRoadside `cones`), knockables like the street's other light things: the game hands them to
+// its knockables/knocks.mjs, which the core runs as it is. The roadside's own lines (where they
+// stand, how they are drawn) are mirrored in the core and held by drift-guard.spec-node.mjs; this
+// file holds the result: where they stand on the game's whole city, what a strike does by the
+// game's knocks, how each is drawn (knockables/pose.js), and what the app is told.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { createDriveCore, CONES, CONTACT_SYNTH } from '../core/drive-core.mjs';
+import { tiltOf } from '../../waterfront/knockables/body.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { BUNDLE_FILE } from '../tools/build-core.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
@@ -19,7 +21,7 @@ const slice = JSON.parse(sliceText);
 const DT = 1 / 60;
 const cones = (events) => events.filter((e) => e.type === 'cone');
 
-/** Drives the cab at a cone along the kerb by hand; returns every tick's cone events, sounds and the cab's speed. */
+/** Drives the cab at a cone along the kerb by hand; returns every tick's cone events, sounds, the cones' bodies (the knocks' poses) and the cab's speed. */
 function strike(core, home, ticks = 60 * 14) {
   const out = [];
   const want = core.route.nearest(home.x, home.z).d;
@@ -28,7 +30,8 @@ function strike(core, home, ticks = 60 * 14) {
     const steer = Math.max(-1, Math.min(1, (want - near.d) * 0.4 - (f.heading - core.route.at(near.s).heading) * 2));
     core.step({ throttle: f.speed < 9 ? 0.7 : 0, brake: 0, steer });
     const events = core.takeEvents();
-    out.push({ tick, speed: core.frame().speed, cones: cones(events), sounds: events.filter((e) => e.type === 'sound') });
+    const bodies = [0, 1, 2].map((i) => { const b = core.knocks.pose('cone-' + i); return b && { ...b, q: [...b.q] }; });
+    out.push({ tick, speed: core.frame().speed, cones: cones(events), sounds: events.filter((e) => e.type === 'sound'), bodies });
   }
   return out;
 }
@@ -59,49 +62,49 @@ test('three cones stand by the kerb just past the start, where roadside.js stand
   assert.deepEqual(cones(bare.takeEvents()), []);
 });
 
-test('a struck cone takes its share of the blow by the game\'s own collision, slides, slows by 3.6 m/s each second, tips over and lies still, and a new drive stands it up again', () => {
+test('a struck cone is one of the game\'s knockables: it flies off the cab, which hardly slows and hears nothing, tumbles and lies still where the game\'s bodies leave it, drawn as roadside.js draws it, and a new drive stands it up again', async () => {
+  const T = await import('three');
+  const { knockedMatrix } = await import('../../waterfront/knockables/pose.js');
   const core = createDriveCore(sliceText);
   const home = cones(core.takeEvents());
   const run = strike(core, home[0]);
   const first = run.findIndex((r) => r.cones.some((e) => e.index === 0));
   assert.ok(first > 0, 'the cab reached the first cone');
-  // -- the strike: the cone (3.6 kg) leaves faster than the cab came, which hardly slows (src/sim/car.ts bodyAfter)
+  // -- the strike: the cone (the weights table's 3.6 kg) flies, and the cab hardly feels it (knocks.mjs: "a cone or a crate flies and the car hardly feels it")
   const before = run[first - 1].speed, after = run[first].speed;
-  const told = run.flatMap((r) => r.cones.filter((e) => e.index === 0).map((e) => ({ ...e, tick: r.tick })));
-  const leaving = Math.hypot(told[1].x - told[0].x, told[1].z - told[0].z) / DT;
   assert.ok(before > 6 && before - after < 0.15, `the cab at ${before.toFixed(2)} m/s lost ${(before - after).toFixed(3)} m/s`);
-  // (a light body leaves at nearly (1 + e) times the closing speed along the blow, e = CAR.bodyRestitution)
-  assert.ok(leaving > before * 0.5 && leaving < before * (1 + CAR.bodyRestitution) + 0.5, `the cone left at ${leaving.toFixed(2)} m/s`);
-  // -- it is heard as the game's cone (the synthesised knock, no recording), once for the strike
-  const heard = run[first].sounds.filter((e) => e.kind === CONTACT_SYNTH.kind);
-  assert.equal(heard.length, 1);
-  assert.match(heard[0].layers[0].clip, /^sign-knock-[0-4]$/);
+  const told = run.flatMap((r) => r.cones.filter((e) => e.index === 0).map((e) => ({ ...e, tick: r.tick, body: r.bodies[0] })));
+  // (struck low at the bumper it leaves spinning and hops off the sloped nose: body.mjs; knocks.mjs hop)
+  const leaving = Math.hypot(told[0].body.vx, told[0].body.vz);
+  assert.ok(leaving > 2 && leaving < before * 2.2 && told[0].body.vy > 0, `the cone left at ${leaving.toFixed(2)} m/s`);
+  // -- a light blow stays out of the car's contacts (knocks.mjs step: only a heavy one joins them), so it makes no sound
+  assert.deepEqual(run[first].sounds.filter((e) => e.kind === CONTACT_SYNTH.kind), []);
   // -- told every tick from the strike until it lies still, the last one `rest`
   assert.deepEqual(told.map((e) => e.tick), Array.from({ length: told.length }, (_, i) => first + i), 'one event a tick');
-  assert.ok(told.at(-1).rest && told.slice(0, -1).every((e) => !e.rest));
-  // -- it tips over at once and lies at 1.24 rad, never back up
-  for (let i = 1; i < told.length; i++) assert.ok(told[i].tilt >= told[i - 1].tilt && told[i].tilt <= CONES.tiltMost + 1e-12);
-  assert.ok(told[0].tilt > 0 && told.at(-1).tilt === CONES.tiltMost);
-  // -- free of the car it slows by 3.6 m/s each second in a straight line: each tick 3.6 dt² less far
-  const steps = told.slice(1).map((e, i) => Math.hypot(e.x - told[i].x, e.z - told[i].z));
-  let free = 0;
-  for (let i = steps.length - 40; i < steps.length - 2; i++) {
-    if (steps[i] < 1e-3) continue;
-    assert.ok(Math.abs((steps[i] - steps[i + 1]) - CONES.drag * DT * DT) < 1e-9, `tick ${told[i].tick}: ${steps[i] - steps[i + 1]}`);
-    free++;
+  assert.ok(told.at(-1).rest && told.slice(0, -1).every((e) => !e.rest) && told.at(-1).body.rest);
+  // -- each drawn as roadside.js draws a loose cone: its root at knockedMatrix(pose), its model 7.5 mm over it, turned i * 2.4
+  for (const r of run) for (const e of r.cones) {
+    const body = r.bodies[e.index];
+    const m = knockedMatrix(body).multiply(new T.Matrix4().makeTranslation(0, CONES.modelLift, 0)).multiply(new T.Matrix4().makeRotationY(e.index * CONES.modelTurn));
+    const at = new T.Vector3(), q = new T.Quaternion(), scale = new T.Vector3();
+    m.decompose(at, q, scale);
+    assert.ok(Math.hypot(e.x - at.x, e.y - at.y, e.z - at.z) < 1e-9, `tick ${r.tick}: cone ${e.index} drawn at its body's base`);
+    const dot = Math.abs(e.q[0] * q.x + e.q[1] * q.y + e.q[2] * q.z + e.q[3] * q.w);
+    assert.ok(Math.abs(dot - 1) < 1e-9, `tick ${r.tick}: cone ${e.index} turned as its body (${dot})`);
+    assert.equal(e.tilt, tiltOf(body));
   }
-  assert.ok(free > 20, `${free} ticks of sliding free`);
-  const slid = Math.hypot(told.at(-1).x - home[0].x, told.at(-1).z - home[0].z);
-  assert.ok(slid > 3 && slid < 120, `it lies ${slid.toFixed(1)} m on`);
-  // -- on the ground where it lies (a cone knocked onto the kerb lies on the kerb)
-  const last = told.at(-1);
-  assert.ok(Math.abs(last.y - (meshGroundHeight(core.world, last.x, last.z - CONES.modelLift * Math.sin(last.tilt)) + CONES.lift + core.curbs.contact(last.x, last.z - CONES.modelLift * Math.sin(last.tilt)) + CONES.modelLift * Math.cos(last.tilt))) < 1e-9);
-  // -- lying there it is still in a car's way, and still light
+  // -- it goes over and lies on its side some metres on
+  const last = told.at(-1), slid = Math.hypot(last.x - home[0].x, last.z - home[0].z);
+  assert.ok(last.tilt > 1.2 && last.tilt < Math.PI / 2 + 0.2, `it lies tilted ${last.tilt.toFixed(2)} rad`);
+  assert.ok(slid > 3 && slid < 60, `it lies ${slid.toFixed(1)} m on`);
+  // -- the other two are struck on the way
   const others = run.flatMap((r) => r.cones.filter((e) => e.index !== 0));
-  // -- a new drive: all three at their places again, upright
+  assert.deepEqual([...new Set(others.map((e) => e.index))].sort(), [1, 2]);
+  // -- a new drive: all three at their places again, upright, and none loose
   core.reset();
   assert.deepEqual(cones(core.takeEvents()), home);
-  console.log(`cones: the cab at ${before.toFixed(1)} m/s sent the first ${slid.toFixed(1)} m in ${told.length} ticks, losing ${(before - after).toFixed(3)} m/s; ${new Set(others.map((e) => e.index)).size} more struck on the way`);
+  assert.equal(core.knocks.pose('cone-0'), null);
+  console.log(`cones: the cab at ${before.toFixed(1)} m/s sent the first off at ${leaving.toFixed(1)} m/s, ${slid.toFixed(1)} m in ${told.length} ticks, losing ${(before - after).toFixed(3)} m/s`);
 });
 
 test('the bundle the app runs tells the cones as the module does', () => {

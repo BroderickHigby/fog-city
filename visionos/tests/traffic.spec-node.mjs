@@ -13,6 +13,7 @@ import { PACE_SOURCE, slowness } from './jitless-pace.mjs';
 import vm from 'node:vm';
 import * as THREE from 'three';
 import { createDriveCore, FRAME_FIELDS, POSE_FIELDS, TRAFFIC_VIEW, TRAFFIC_HEAD, TRAFFIC_LAMPS, DRIVE_WEATHER, WAITS } from '../core/drive-core.mjs';
+import { TRAFFIC_OPTIONS } from '../core/slice-traffic.mjs';
 import { createBridge, MODES } from '../core/bridge.mjs';
 import { restoreWorld } from '../core/slice-world.mjs';
 import { SLICE_FILE } from '../tools/export-slice.mjs';
@@ -187,7 +188,7 @@ test('the representative drive with traffic is the same drive on the slice and o
 test('standing by the road the traffic passes as it does in the whole city, by the Ferry Building, at Pier 39 and on Marina Boulevard', async () => {
   const context = await wholeCity();
   for (const metre of [300, 2150, 4400]) {
-    const game = createDriveCore(sliceText, { traffic: true, context: { ...context, traffic: createTraffic(context.world, context.route, context.roads, context.intersections) } });
+    const game = createDriveCore(sliceText, { traffic: true, context: { ...context, traffic: createTraffic(context.world, context.route, context.roads, context.intersections, TRAFFIC_OPTIONS) } });
     const vision = createDriveCore(sliceText, { traffic: true });
     const stand = game.route.at(metre, game.route.lane(metre));
     for (const core of [game, vision]) core.placeCar({ x: stand.x, z: stand.z, heading: stand.heading, y: core.ground(stand.x, stand.z) });

@@ -14,6 +14,7 @@ final class GroveTreesTests: XCTestCase {
     private struct Reference {
         var rule: NearTreesRecord.Groves.Rule
         var trees: [[Double]]
+        var species: [String]
         var steps: [[Any]]
     }
 
@@ -22,14 +23,19 @@ final class GroveTreesTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let rule = try JSONDecoder().decode(NearTreesRecord.Groves.Rule.self, from: JSONSerialization.data(withJSONObject: json["rule"] as Any))
         let trees = try XCTUnwrap(json["trees"] as? [[Double]])
+        let species = try XCTUnwrap(json["species"] as? [String])
         let steps = try XCTUnwrap(json["steps"] as? [[Any]])
-        return Reference(rule: rule, trees: trees, steps: steps)
+        return Reference(rule: rule, trees: trees, species: species, steps: steps)
     }
 
     func testThePickerReplaysTheGamesOwnGroves() throws {
         let ref = try reference()
-        XCTAssertEqual(ref.rule, NearTreesRecord.Groves.Rule(), "groves.js: 34 m full, 150 m light, the fill within 90 m, bucketed each 8 m or second")
-        var picker = GrovePicker(rule: ref.rule, trees: ref.trees.map { (x: $0[0], centre: $0[1], z: $0[2], fill: $0[3] != 0) })
+        XCTAssertEqual(ref.rule, NearTreesRecord.Groves.Rule(), "groves.js: 34 m full, 150 m light, the fill within 90 m (the thin conifers' within 150 m), bucketed each 8 m or second")
+        XCTAssertEqual(ref.species.count, ref.trees.count)
+        var trees: [(x: Double, centre: Double, z: Double, fill: Bool, species: String)] = []
+        for (i, t) in ref.trees.enumerated() { trees.append((x: t[0], centre: t[1], z: t[2], fill: t[3] != 0, species: ref.species[i])) }
+        XCTAssertTrue(ref.species.contains("cypress") || ref.species.contains("pine"), "conifers along the ride")
+        var picker = GrovePicker(rule: ref.rule, speciesTrees: trees)
         var buckets = 0, most = 0, mostHero = 0
         for (k, step) in ref.steps.enumerated() {
             let x = try XCTUnwrap(step[0] as? Double), y = try XCTUnwrap(step[1] as? Double)

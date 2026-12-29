@@ -24,7 +24,8 @@
 //   node visionos/tools/capture-scenery.mjs --check    the committed scenery.json matches the inputs
 //   options: --stations=<n> (first n stations only, for a quick look), --port=<vite port>,
 //            --detail (print the triangles of every captured object),
-//            --keep-raw=<folder> (also keep what the page sent, station by station) and
+//            --keep-raw=<folder> (also keep what the page sent, station by station; with --resume-at=<i>, go on
+//            from station i of a capture cut short, reading the stations before it back from the folder) and
 //            --from-raw=<folder> (bake that again without the browser: for work on the bake alone;
 //            refused when the game's files, the slice's route or the page's side of this tool
 //            have changed since it was kept)
@@ -45,7 +46,7 @@ import { computeTangents, encodePNG, writeFCMesh } from './fcmesh.mjs';
 import { GROVE_LEVELS, NEAR_TREE_LEVELS, groveFillPlace, groveHeight, groveRule, groveTreePrototype, groveVariant, matrixOf, nearTreeRule, nearestColour, paletteOf, pickGroveTrees, pickNearTrees, placeOf, treePrototype } from './near-trees.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
 import { KNOCKABLE_KINDS as KIT_KNOCKED } from '../../waterfront/knockables/knocks.mjs';
-import { createDriveCore } from '../core/drive-core.mjs';
+import { createDriveCore, FURNISHINGS } from '../core/drive-core.mjs';
 import { heldChallenges, TRIAL_REACH_SHARE } from '../core/playground.mjs';
 import { buildKit } from '../../waterfront/street-life/kit.mjs';
 import { gameTrail } from './game-trail-life.mjs';
@@ -178,7 +179,8 @@ const GROVE_TREE = /^Golden Gate Park tree (\S+) level 2$/;
  * (visionos/core/drive-core.mjs FURNISHINGS): each is a captured thing known by the name the game
  * gives its batch, and its pieces are the instances of those batches standing on one spot.
  * The lamp posts (waterfront/roadside.js: the masts' and lanterns' frames and lenses;
- * embarcadero/ferry-lamps.js: the Ferry Building's twin pendants and their glass; south-waterfront/
+ * embarcadero/ferry-lamps.js: the Ferry Building's twin pendants and their glass, and the same pendants without the
+ * banner along The Embarcadero (roadside.js `ferryLamps(lamps.embarcadero, ..., { banner: false, name: 'Embarcadero' })`); south-waterfront/
  * index.js: the poles and lanterns of the decks by the Ferry Building, which the core meets as that
  * module's own) and the light
  * furniture (street-furniture-layer.js: bins, benches, news and bike racks, in their far models)
@@ -187,11 +189,17 @@ const GROVE_TREE = /^Golden Gate Park tree (\S+) level 2$/;
 const LAMP_BATCHES = {
   'waterfront-mast-frames': 'mast', 'waterfront-mast-lenses': 'mast',
   'waterfront-lantern-frames': 'lantern', 'waterfront-lantern-lenses': 'lantern',
-  'Ferry Building twin pendants': 'ferry', 'Embarcadero glass': 'ferry',
+  'Ferry Building twin pendants': 'ferry', 'Ferry Building lamp glass': 'ferry',
+  'Embarcadero twin pendants': 'embarcadero', 'Embarcadero lamp glass': 'embarcadero',
   'south-waterfront/south-waterfront-lamp-poles': 'south', 'south-waterfront/south-waterfront-lamp-lanterns': 'south',
 };
 const STONE_BATCH = 'Ferry Building granite bollards';
-const LIGHT_BATCH = /^street-furniture\/street-furniture-(litter-bin|bench|news-rack|bike-rack)-lod1(-\d+)?$/;
+/** The layer's knockable kinds with one model at every distance (public/models/street/furniture.json gives them no lod1). */
+const ONE_MODEL = Object.freeze(['hydrant']);
+const LIGHT_BATCH = new RegExp(`^street-furniture/street-furniture-(${FURNISHINGS.knocked.filter((k) => !ONE_MODEL.includes(k)).join('|')})-lod1(-\\d+)?$`
+  + `|^street-furniture/street-furniture-(${ONE_MODEL.join('|')})(-\\d+)?$`);
+/** The knockable kind a batch draws, or undefined. */
+const lightKind = (path) => { const m = LIGHT_BATCH.exec(path); return m ? m[1] ?? m[3] : undefined; };
 /**
  * The game's street furniture kit (waterfront/street-furniture-kit/index.js): a batch for each mesh of
  * each model at each level, `street-furniture-kit/<model>:<mesh>:lod<n>` (the capture takes the far level, lod1), the model its kind's (with
@@ -399,6 +407,9 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
 
   const sx = station.x, sz = station.z;
   const v = new Vector3(), m4 = new Matrix4(), w = new Matrix4();
+  // (an instance's tint through the mesh's own getColorAt: a batch the game culls per pass (src/render/pass-cull.ts
+  // cullInstances) keeps its instances' tints in a copy of its own, its instanceColor holding only those in view)
+  const tint = { r: 1, g: 1, b: 1, fromArray(a, k = 0) { this.r = a[k]; this.g = a[k + 1]; this.b = a[k + 2]; return this; }, setRGB(r, g, b) { this.r = r; this.g = g; this.b = b; return this; } };
   const r1 = (x) => Math.round(x * 10) / 10;
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
@@ -439,7 +450,7 @@ function pageCapture({ station, reach, treeReach = reach, marks = null }) {
         const coarse = `${pathKey}|${o.name.replace(/ \d$/, '').replace(TREE_LEVEL, '$1:$3')}|${look}|${Math.round(e[12] * 2)},${Math.round(e[13] * 2)},${Math.round(e[14] * 2)}`;
         if (cap.coarse.has(coarse)) out.twins[o.name] = (out.twins[o.name] ?? 0) + 1;
         cap.coarse.add(coarse);
-        instances.push({ m: Array.from(w.elements), c: colours ? [colours.getX(i), colours.getY(i), colours.getZ(i)] : null });
+        instances.push({ m: Array.from(w.elements), c: colours ? (o.getColorAt(i, tint), [tint.r, tint.g, tint.b]) : null });
       }
     } else {
       v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld);
@@ -833,7 +844,7 @@ export function twinned(g, start = 0, count = g.index.length) {
   return out;
 }
 
-export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, trailSurface = null, looks = null, kit = null } = {}) {
+export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor = corridor, nearChunk = null, nearBand = null, ways = [], props = [], onCourse = null, kerbAway = null, trailSurface = null, looks = null, kit = null } = {}) {
   const geometries = new Map(), materials = new Map(), textures = new Map();
   const objects = [];
   for (const c of captures) {
@@ -1042,7 +1053,7 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   const furnished = new Map();
   for (const o of objects) {
     if (!o.instanced) continue;
-    const light = LIGHT_BATCH.exec(o.path)?.[1];
+    const light = lightKind(o.path);
     const what = LAMP_BATCHES[o.path] ? { list: 'lamps', name: 'lamp', style: LAMP_BATCHES[o.path], lift: true }
       : o.path === STONE_BATCH ? { list: 'stones', name: 'stone', lift: false }
         : light ? { list: 'knockables', name: light, kind: light, lift: true } : null;
@@ -1105,8 +1116,9 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
   const kerbCars = [];
   let facadePieces = 0;
   if (life.sizes) {
-    const kit = buildKit(), names = Object.keys(kit);
-    // (street-life/index.js createStreetLife adds the kit's pieces to its batches in the kit's order; the page sent each one's size as the batch holds it)
+    // (street-life/index.js createStreetLife: `isCar = (n) => /^car(far)?-/.test(n), pieces = names.filter((n) => !isCar(n))`, the near
+    // batch holds the kit's pieces but its cars' bodies, in the kit's order; the page sent each one's size as the batch holds it)
+    const kit = buildKit(), names = Object.keys(kit).filter((n) => !/^car(far)?-/.test(n));
     if (JSON.stringify(names.map((n) => [kit[n].vertexCount, kit[n].idx.length])) !== JSON.stringify(life.sizes)) throw new Error('the game\'s street-life batch does not hold the pieces of street-life/kit.mjs in the kit\'s order');
     if (life.look.world.some((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) > 1e-9)) throw new Error('the game\'s street-life batch is not drawn in the world\'s own frame');
     materials.set(KIT_MATERIAL, { name: life.look.name, type: 'MeshStandardMaterial', color: [1, 1, 1], opacity: 1, roughness: life.look.roughness, metalness: life.look.metalness, emissive: [0, 0, 0],
@@ -1129,6 +1141,8 @@ export function bake(captures, { chunk = CHUNK_M, corridor = null, treeCorridor 
     };
     for (const planned of [...life.cars.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
       if (corridor && !corridor(planned.x, planned.z)) continue;
+      // (one the game keeps off its kerb on every drive is never drawn: main.js clearKerbCars, the slice's `kerbClear`)
+      if (kerbAway?.(planned)) continue;
       if (!kit[planned.piece]) throw new Error(`a kerb car of a piece the kit does not have: ${planned.piece}`);
       // (the record's numbers, to the micrometre, are the ones it is drawn by)
       const car = { id: planned.id, type: planned.type, piece: planned.piece, ...Object.fromEntries(['x', 'y', 'z', 'angle', 'pitch', 'roll', 'half', 'r', 'sx', 'sy', 'sz'].map((k) => [k, round6(planned[k])])),
@@ -1810,7 +1824,7 @@ function bakeGroves(records, { groves, variants, variantRecord, looks, materialC
     byMaterial.set(key, out);
     return out;
   };
-  const pickable = records.map((row) => ({ id: row[0], x: row[2], z: row[4], centre: 0, fill: !!variantRecord[row[1]]?.fill }));
+  const pickable = records.map((row) => ({ id: row[0], x: row[2], z: row[4], centre: 0, fill: !!variantRecord[row[1]]?.fill, species: groveVariant(row[1])?.species }));
   const byId = new Map(records.map((row) => [row[0], row]));
   const most = { trees: 0, hero: 0, fill: 0, vertices: 0, triangles: 0, at: null };
   const capacity = { vertices: 0, triangles: new Array(materialCount).fill(0) };
@@ -1839,7 +1853,7 @@ function bakeGroves(records, { groves, variants, variantRecord, looks, materialC
     }
   }
   const { heroM, nearM, fillM, moveM, seconds, centre, foot, fill } = groves;
-  return { rule: { heroM, nearM, fillM, moveM, seconds, centre, foot, fill: { drop: fill.drop, turn: fill.turn, scale: fill.scale } }, heights, most, capacity, trees: records };
+  return { rule: { heroM, nearM, fillM, fillNear: groves.fillNear, moveM, seconds, centre, foot, fill: { drop: fill.drop, turn: fill.turn, scale: fill.scale } }, heights, most, capacity, trees: records };
 }
 
 /**
@@ -1954,6 +1968,9 @@ const FAR_MODELS = [
   ['/models/street/furniture.json', '"lodM": 32', '"lodM": 0.001'],
   // (Golden Gate Park's trees: the lightest model, which the game draws from 150 m off; the app draws the nearer levels, near-trees.mjs)
   ['/waterfront/golden-gate-park/groves.js', 'export const HERO_M = 34, NEAR_M = 150,', 'export const HERO_M = 0, NEAR_M = 0,'],
+  // (and no tree as a picture (landscape/tree-cards.js, "impostors"): the street trees past 110 m, the park's past 230 m, the
+  // Panhandle's and Alamo Square's far ones are the lightest models again, which the capture takes and the app draws in 3D)
+  ['/waterfront/landscape/tree-cards.js', 'export const usesCard = (eyeY, treeY, height, flat) => eyeY - (treeY + height * 0.5) < STEEP * flat;', 'export const usesCard = () => false;'],
 ];
 
 /** Serves the page FAR_MODELS. Returns a check for after the game has loaded: the lines not served changed. */
@@ -2045,7 +2062,8 @@ export function readRaw(dir, id = 'embarcadero', { limit = Infinity } = {}) {
 }
 
 /** What the page sends: a capture per station, and what the game said of each of the slice's props. */
-export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 5199, log = console.log, keep = null } = {}) {
+export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 5199, log = console.log, keep = null, resumeAt = 0 } = {}) {
+  if (resumeAt && !keep) throw new Error('--resume-at goes on from the stations kept with --keep-raw');
   const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
   const { list, core } = stations(slice, limit);
   const vite = await startVite(port);
@@ -2111,9 +2129,11 @@ export async function captureRaw(id = 'embarcadero', { limit = Infinity, port = 
     const captures = [];
     let props = [];
     for (const [i, st] of list.entries()) {
+      // (a capture cut short goes on from where it stopped: the stations it kept are read back as the page sent them)
+      if (i < resumeAt) { captures.push(JSON.parse(readFileSync(new URL(`station-${i}.json`, keep), 'utf8'))); continue; }
       await page.evaluate(({ x, z, heading }) => window.__waterfront.placeCar(x, z, heading, 0), st);
       await settle();
-      if (i === 0) {
+      if (i === resumeAt) {
         // each of the slice's props, as the game builds it alone (once: the answer does not depend on where the taxi is)
         if (!await page.evaluate(pageDetailLayer)) throw new Error('the game\'s street detail layer did not step');
         props = await page.evaluate(pageProps, { props: slice.props.map(({ id, x, z }) => ({ id, x, z })) });
@@ -2164,6 +2184,9 @@ export function trailSections(rows, { trail, width }) {
 export async function captureScenery(id = 'embarcadero', options = {}) {
   if (options.keep) mkdirSync(options.keep, { recursive: true });
   const { slice, core, captures, props, trailSurface, seconds } = options.from ? readRaw(options.from, id, options) : await captureRaw(id, options);
+  // (the kerb cars the game keeps off their kerbs on every drive, main.js clearKerbCars([]) as the page loads: the
+  // drive's own answer on a new drive, from the slice's `kerbClear`)
+  const free = createDriveCore(slice), kerbAway = (point) => free.keptOut(point);
   // (which kerb cars the opening race keeps off its street: the game's own answer, from a race at its grid)
   let onCourse = null;
   if (slice.race) {
@@ -2176,7 +2199,7 @@ export async function captureScenery(id = 'embarcadero', options = {}) {
   const sections = trailSections(trailSurface.rows, await gameTrail());
   // (the game's shader looks: on the pictures of the materials with a colour fit, as tints on the rest)
   const looks = readLooks(id), pictured = await lookPictures(captures, lookFits(looks), { log: options.log ?? console.log });
-  return { sections, slice, pictures: pictured.pictures, baked: bake(pictured.captures, { looks: lookTints(looks), corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, trailSurface, kit: slice.kit }), hiddenBuildings, seconds };
+  return { sections, slice, pictures: pictured.pictures, baked: bake(pictured.captures, { looks: lookTints(looks), corridor: corridorOf(core, slice), treeCorridor: corridorOf(core, slice, FAR_TREES_M), nearChunk: corridorOf(core, slice, REACH_M + CHUNK_M), nearBand: corridorOf(core, slice, NEAR_TREE_BAND_M), ways: wayPoints(core, slice), props, onCourse, kerbAway, trailSurface, kit: slice.kit }), hiddenBuildings, seconds };
 }
 
 /**
@@ -2370,7 +2393,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   } else {
     const limit = arg('stations') ? Number(arg('stations')) : Infinity;
     const folder = (name) => (arg(name) ? pathToFileURL(resolve(arg(name)) + '/') : null);
-    const r = await writeScenery(id, { limit, port: Number(arg('port') ?? 5199), keep: folder('keep-raw'), from: folder('from-raw') });
+    const r = await writeScenery(id, { limit, port: Number(arg('port') ?? 5199), keep: folder('keep-raw'), from: folder('from-raw'), resumeAt: Number(arg('resume-at') ?? 0) });
     console.log(`wrote ${fileURLToPath(SCENERY_DIR(id))}scenery.fcm ${(r.bytes / 1e6).toFixed(1)} MB in ${r.seconds.toFixed(0)} s: ${r.manifest.triangles} triangles, ${r.manifest.chunks} chunks, ${r.manifest.materials} materials, ${r.manifest.images} images`);
     console.log(JSON.stringify(r.manifest.kinds, null, 1));
     const { drawn, liftable, ...props } = r.props;

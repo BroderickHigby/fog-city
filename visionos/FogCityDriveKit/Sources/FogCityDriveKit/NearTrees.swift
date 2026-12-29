@@ -118,14 +118,16 @@ public struct NearTreesRecord: Decodable {
             public var heroM: Double
             public var nearM: Double
             public var fillM: Double
+            /// The species whose fill reaches out to `nearM` (groves.js bucket(): the thin conifers'), the rest's `fillM`.
+            public var fillNear: [String]?
             public var moveM: Double
             public var seconds: Double
             public var centre: Double
             public var foot: Double
             public var fill: Fill
-            public init(heroM: Double = 34, nearM: Double = 150, fillM: Double = 90, moveM: Double = 8, seconds: Double = 1,
+            public init(heroM: Double = 34, nearM: Double = 150, fillM: Double = 90, fillNear: [String]? = ["cypress", "pine"], moveM: Double = 8, seconds: Double = 1,
                         centre: Double = 0.4, foot: Double = 0.15, fill: Fill = Fill()) {
-                self.heroM = heroM; self.nearM = nearM; self.fillM = fillM; self.moveM = moveM; self.seconds = seconds
+                self.heroM = heroM; self.nearM = nearM; self.fillM = fillM; self.fillNear = fillNear; self.moveM = moveM; self.seconds = seconds
                 self.centre = centre; self.foot = foot; self.fill = fill
             }
         }

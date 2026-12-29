@@ -17,9 +17,10 @@ public struct DigitalKeys: OptionSet, Hashable {
 /// map reads them (waterfront/race/input.mjs): the hand brake is the drift button, kickdown and the
 /// left shoulder fire a NOS burst.
 public enum DriveInput: Equatable {
-    /// A controller in the standard gamepad layout: left stick x, right and left triggers, right shoulder
-    /// (hand brake; the drift button in a race), right stick click (kickdown; NOS in a race), left shoulder (NOS in a race).
-    case pad(stickX: Double, rt: Double, lt: Double, rb: Double, rs: Bool, lb: Bool = false)
+    /// A controller in the standard gamepad layout, as the web game maps it (waterfront/pad-buttons.mjs): left stick x,
+    /// right and left triggers (gas, brake), right shoulder and B (the drift; B also brakes off the gas), A (the boost),
+    /// left shoulder (the boost in a race), right stick click (the horn, which the app reads itself: HornKey).
+    case pad(stickX: Double, rt: Double, lt: Double, rb: Double, rs: Bool, lb: Bool = false, a: Bool = false, b: Bool = false)
     /// Digital pedals and steering (keyboard; gaze-and-pinch buttons).
     case digital(DigitalKeys)
     /// Assisted driving: the game's Ride Along driver steers and holds the lane; the player sets the pace.
@@ -36,7 +37,7 @@ public enum DriveInput: Equatable {
     /// The bridge's tick(mode, a, b, c, d, e, f).
     var call: [Double] {
         switch self {
-        case let .pad(x, rt, lt, rb, rs, lb): return [0, x, rt, lt, rb, rs ? 1 : 0, lb ? 1 : 0]
+        case let .pad(x, rt, lt, rb, rs, lb, a, b): return [0, x, rt, lt, rb, Double((rs ? 1 : 0) | (a ? 2 : 0) | (b ? 4 : 0)), lb ? 1 : 0]
         case let .digital(keys): return [1, Double(keys.rawValue), 0, 0, 0, 0, 0]
         case let .assist(cruise, gas, brake, lane, boost): return [2, cruise, gas, brake, lane, boost ? 1 : 0, 0]
         case let .raw(throttle, steer, handbrake, kickdown, brake): return [3, throttle, steer, handbrake, kickdown ? 1 : 0, brake, 0]

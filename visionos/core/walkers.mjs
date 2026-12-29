@@ -29,14 +29,16 @@ import { circleBlocked } from '../../src/sim/world.ts';
 
 /**
  * The walkers a side-street chunk lays out (neighborhood-walks.mjs localRoutes: two ids a chunk,
- * `10_000_000 + 2 * ((cx + 512) * 1024 + cz + 512) + n`); the market's and the resident blocks'
+ * `10_000_000 + 2 * ((cx + 512) * 1024 + cz + 512) + n`, and on a main street up to MAIN_WALKERS more,
+ * `20_000_000 + MAIN_WALKERS * ((cx + 512) * 1024 + cz + 512) + n`); the market's and the resident blocks'
  * people have ids below them.
  */
-export const LOCAL_WALKER_IDS = Object.freeze({ from: 10_000_000, perChunk: 2, span: 1024, shift: 512 });
+export const LOCAL_WALKER_IDS = Object.freeze({ from: 10_000_000, perChunk: 2, span: 1024, shift: 512, mainFrom: 20_000_000, mainPerChunk: 4 });
 /** The chunk key ("cx,cz", the stream's) of a side-street walker's id, or null for anyone else. */
 export function walkerChunk(id) {
   if (!(id >= LOCAL_WALKER_IDS.from)) return null;
-  const k = Math.floor((id - LOCAL_WALKER_IDS.from) / LOCAL_WALKER_IDS.perChunk);
+  const onMain = id >= LOCAL_WALKER_IDS.mainFrom;
+  const k = onMain ? Math.floor((id - LOCAL_WALKER_IDS.mainFrom) / LOCAL_WALKER_IDS.mainPerChunk) : Math.floor((id - LOCAL_WALKER_IDS.from) / LOCAL_WALKER_IDS.perChunk);
   return `${Math.floor(k / LOCAL_WALKER_IDS.span) - LOCAL_WALKER_IDS.shift},${(k % LOCAL_WALKER_IDS.span) - LOCAL_WALKER_IDS.shift}`;
 }
 
@@ -96,13 +98,14 @@ export function createBikeDocks({ stations = [], lengths = STATION_LENGTH_M } = 
 
 /**
  * The café patios as patio-layer.js places them (its write's probe checks and footprints, without
- * the models): `plan` (the game's planPatios on storefronts.json with the Hillstone terrace's
- * tables, as the layer makes it), `sidewalk(x, z)` (the stone top or null: the route's kerbs, then
- * the stream's), `blocked(x, z, r)` (a building there), `moving()` (main.js `knocks.moving()`: a
- * knocked thing still in motion, which has the layer write again each frame).
+ * the models): `plan` (the game's patio-plan.json: patio-placements.mjs on storefronts.json with the
+ * Hillstone terrace's tables, made ahead by patio-plan.mjs), `sidewalk(x, z)` (the stone top or null: the
+ * route's kerbs, then the stream's), `blocked(x, z, r)` (a building there), `moving()` (main.js
+ * `knocks.moving()`: a knocked thing still in motion, which has the layer write again each frame),
+ * `changes()` (the knockables' count of strikes and resets, knocks.changes: a change dirties the layer).
  */
-export function createPatios(plan = [], { sidewalk, blocked, moving } = {}) {
-  let dirty = true, frame = 0, walled = 0;
+export function createPatios(plan = [], { sidewalk, blocked, moving, changes } = {}) {
+  let dirty = true, frame = 0, walled = 0, seen = 0;
   const placed = new Map(); // key -> y once its probes pass, false while they fail
   const last = { x: Infinity, z: Infinity };
   // A neighbour's facade can stand proud of the shop's own wall: a set there would sit inside it.
@@ -143,6 +146,9 @@ export function createPatios(plan = [], { sidewalk, blocked, moving } = {}) {
     /** Once a drawn frame, with the camera (here the cab). */
     update(position) {
       if (!plan.length) return;
+      // (patio-layer.js: `if (knocks && seen !== knocks.changes()) { seen = knocks.changes(); dirty = true; ... }`, the rest
+      // of that block draws a knocked group's pieces)
+      if (changes && seen !== changes()) { seen = changes(); dirty = true; }
       // Failed probes are checked again on each write: curb chunks stream in as the camera moves.
       if (frame++ % 60 === 0) dirty = true;
       if (dirty || moving?.() || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 16) write(position);
@@ -171,17 +177,19 @@ export function createPatios(plan = [], { sidewalk, blocked, moving } = {}) {
  * patios' plan, the docks' stations), `stream` (the side streets' kerbs), `world` (the slice's),
  * `routeSegments` (the route's kerbs, `curbs.segments`), `apronHeight` (the Ferry Building
  * forecourt's, forecourt.height), `sidewalk(x, z)` (main.js: `curbTop(x, z) ?? curbs.stream.stoneTop(x, z)`),
- * `moving()` (the knockables', as main.js hands the patio layer its `knocks`).
+ * `moving()` and `changes()` (the knockables', as main.js hands the patio layer its `knocks`).
  * Returns { step(car, dt): those in sight now (main.js `residents`), nearby(point): main.js's
  * neighborhoodWalkers.nearby, frame(position): the patios' and docks' frame, reset(),
  * fixtures(): what they step round now, docks, patios, walkers: the game's module }.
  */
-export function createStreetWalkers(record, { stream, world, routeSegments, apronHeight, sidewalk, moving }) {
+export function createStreetWalkers(record, { stream, world, routeSegments, apronHeight, sidewalk, moving, changes }) {
   const docks = createBikeDocks(record.bike ?? {}, { routeSegments, stream });
-  const patios = createPatios(record.patios ?? [], { sidewalk, blocked: (x, z, r) => circleBlocked(world, x, z, r), moving });
+  const patios = createPatios(record.patios ?? [], { sidewalk, blocked: (x, z, r) => circleBlocked(world, x, z, r), moving, changes });
   // (main.js: `fixtures: () => [...(bikeShare?.footprints() ?? []), ...(patio?.footprints() ?? [])]`)
   const fixtures = () => [...docks.footprints(), ...patios.footprints()];
-  const walkers = createNeighborhoodWalkers(stream, world, { apronHeight, fixtures });
+  // (main.js: `main: low || params.get('busy') === '0' ? null : new Set(roads.edges.filter(e => MAIN_STREETS.has(e.name)).map(e => e.id))`,
+  // the record's as far as its chunks go; none in a record from before it)
+  const walkers = createNeighborhoodWalkers(stream, world, { apronHeight, fixtures, main: record.main ? new Set(record.main) : null });
   const kept = new Set(record.chunks ?? []);
   const held = (id) => {
     const chunk = walkerChunk(id);

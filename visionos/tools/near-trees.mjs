@@ -17,6 +17,7 @@ import { readTreeGlb, TREE_MODELS } from '../../waterfront/street-canopy/tree-cr
 import { bendLeafNormals } from '../../src/render/leaf-look.ts';
 import { FOLIAGE_NEAR_M, FOLIAGE_HERO_M, FOLIAGE_FAR_M, FOLIAGE_LEVEL_HOLD_M, FOLIAGE_NEAR_LIMIT, FOLIAGE_HERO_LIMIT } from '../../src/render/foliage.ts';
 import { eucalyptus } from '../../waterfront/panhandle/eucalyptus.mjs';
+import { airy } from '../../waterfront/golden-gate-park/groves.js';
 import { Box3, BufferAttribute, BufferGeometry } from 'three';
 
 const root = new URL('../../', import.meta.url);
@@ -155,8 +156,8 @@ export function matrixOf({ x, y, z, yaw, scale: [sx, sy, sz] }) {
 
 // ---- Golden Gate Park's trees (waterfront/golden-gate-park/groves.js), as its groves draw them near:
 // the full model within GROVE HERO_M (34 m) of the eye, the light model within NEAR_M (150 m) with a
-// turned, darker fill copy of its crown within FILL_M (90 m), the lightest beyond (what the capture
-// draws). A tree's distance is to a point 0.4 of its height above its ground, in three dimensions; the
+// turned, darker fill copy of its crown within FILL_M (90 m), the thin conifers' (cypress, pine) within
+// NEAR_M, the lightest beyond (what the capture draws; the game's pictures past CARD_M are served off). A tree's distance is to a point 0.4 of its height above its ground, in three dimensions; the
 // groves bucket again when the eye has gone 8 m or a second has passed. No limits: every tree in reach.
 const GROVES_SOURCE = new URL('waterfront/golden-gate-park/groves.js', root);
 /** The groves' species with model files (the blue gums are made by panhandle/eucalyptus.mjs). */
@@ -178,19 +179,24 @@ const groveLine = (src, re, what) => {
  */
 export function groveRule() {
   const src = readFileSync(GROVES_SOURCE, 'utf8');
-  const [heroM, nearM, fillM, midM] = groveLine(src, /\nexport const HERO_M = ([\d.]+), NEAR_M = ([\d.]+), FILL_M = ([\d.]+), MID_M = ([\d.]+),/, 'its HERO_M, NEAR_M, FILL_M, MID_M line');
+  const [heroM, nearM, fillM, cardM, lowCardM, midM] = groveLine(src, /\nexport const HERO_M = ([\d.]+), NEAR_M = ([\d.]+), FILL_M = ([\d.]+), CARD_M = ([\d.]+), LOW_CARD_M = ([\d.]+), MID_M = ([\d.]+),/, 'its HERO_M, NEAR_M, FILL_M, CARD_M, LOW_CARD_M, MID_M line');
+  // (bucket(): `m.fill && d < (t.species === 'cypress' || t.species === 'pine' ? NEAR_M : FILL_M)`, the thin conifers' fill out to NEAR_M)
+  const fillNear = /if \(m\.fill && d < \(t\.species === '(\w+)' \|\| t\.species === '(\w+)' \? NEAR_M : FILL_M\)\) \{/.exec(src)?.slice(1);
+  if (!fillNear) throw new Error('waterfront/golden-gate-park/groves.js no longer has the fill\'s reach by species');
   const [centre] = groveLine(src, /d = Math\.hypot\(t\.x - eye\.x, y \+ t\.height \* ([\d.]+) - eye\.y, t\.z - eye\.z\)/, 'the distance to 0.4 of a tree\'s height');
-  const [foot] = groveLine(src, /mtx\.compose\(pos\.set\(t\.x, y - ([\d.]+), t\.z\), q, scl\.set\(w, k, w\)\)/, 'a tree\'s foot below its ground');
+  // (the tree's own turn, `(t.seed % 628) / 100`, is set in the same line: placeOf takes it from the drawn matrix)
+  const [foot] = groveLine(src, /mtx\.compose\(pos\.set\(t\.x, y - ([\d.]+), t\.z\), q\.setFromAxisAngle\(yAxis, \(t\.seed % 628\) \/ 100\), scl\.set\(w, k, w\)\)/, 'a tree\'s foot below its ground');
   const [turn] = groveLine(src, /q\.setFromAxisAngle\(yAxis, \(t\.seed % 628\) \/ 100 \+ ([\d.]+)\);/, 'the fill\'s turn');
   const [fillFoot, drop, sw, sh, sw2] = groveLine(src, /pos\.set\(t\.x, y - ([\d.]+) - t\.height \* ([\d.]+), t\.z\), q, scl\.set\(w \* ([\d.]+), k \* ([\d.]+), w \* ([\d.]+)\)\)/, 'the fill\'s place');
   if (fillFoot !== foot || sw2 !== sw) throw new Error('groves.js: the fill no longer stands as it did');
   const [, roughness, colour] = groveLine(src, /alphaTest: ([\d.]+), side: T\.DoubleSide, roughness: ([\d.]+), color: m\.color\.clone\(\)\.multiplyScalar\(([\d.]+)\) \}\), \{ through/, 'the fill\'s look');
   const [moveM, ms] = groveLine(src, /Math\.hypot\(eye\.x - lastEye\.x, eye\.y - lastEye\.y, eye\.z - lastEye\.z\) > ([\d.]+) \|\| now - lastAt > (\d+)/, 'when it buckets again');
   const [glbNear, glbFar, glbNearOcc, glbFarOcc] = groveLine(src, /bendLeafNormals\(l\.leaves, \{ amount: i < 2 \? ([\d.]+) : ([\d.]+), occlusion: i < 2 \? ([\d.]+) : ([\d.]+) \}\)/, 'the models\' leaves bent');
-  const [eucAmount, eucOcclusion] = groveLine(src, /leaves: bendLeafNormals\(geo\(e\.leaves\), \{ amount: ([\d.]+), occlusion: ([\d.]+) \}\)/, 'the blue gums\' leaves bent');
+  // (the blue gums' crowns are bent, then made airy: groves.js airy, clumps of their own tone, lighter above, turned to the sky)
+  const [eucAmount, eucOcclusion] = groveLine(src, /leaves: airy\(bendLeafNormals\(geo\(e\.leaves\), \{ amount: ([\d.]+), occlusion: ([\d.]+) \}\)\)/, 'the blue gums\' leaves bent and made airy');
   const [eucHeight] = groveLine(src, /const e = eucalyptus\(v, lv, (\d+)\);/, 'the blue gums\' make');
   return {
-    heroM, nearM, fillM, midM, moveM, seconds: ms / 1000, centre, foot,
+    heroM, nearM, fillM, fillNear, cardM, lowCardM, midM, moveM, seconds: ms / 1000, centre, foot,
     fill: { drop, turn, scale: [sw, sh, sw], colour, roughness },
     bend: { models: [[glbNear, glbNearOcc], [glbNear, glbNearOcc], [glbFar, glbFarOcc]], eucalyptus: [eucAmount, eucOcclusion], eucalyptusHeight: eucHeight },
   };
@@ -226,7 +232,7 @@ function groveModels(variant) {
     if (v.index > 2) return null;
     levels = ['hero', 'near', 'far'].map((lv) => {
       const e = eucalyptus(v.index, lv, rule.bend.eucalyptusHeight);
-      return { bark: groveGeometry(e.bark), leaves: bendLeafNormals(groveGeometry(e.leaves), { amount: rule.bend.eucalyptus[0], occlusion: rule.bend.eucalyptus[1] }), model: `eucalyptus(${v.index}, ${lv})` };
+      return { bark: groveGeometry(e.bark), leaves: airy(bendLeafNormals(groveGeometry(e.leaves), { amount: rule.bend.eucalyptus[0], occlusion: rule.bend.eucalyptus[1] })), model: `eucalyptus(${v.index}, ${lv})` };
     });
   } else {
     if (v.index !== 0) return null;
@@ -271,16 +277,16 @@ export function groveHeight(variant) {
 
 /**
  * Which grove trees the groves draw near from the eye at (x, y, z): groves.js bucket(), tree for tree.
- * `trees`: `{ id, x, z, centre, fill }` (`centre`: the height the distance is taken to, foot + rule.foot
- * + rule.centre * height; `fill`: the variant has a fill). Returns id -> { level: 0 close up | 1 near,
- * fill } for each tree drawn near (one past NEAR_M is the capture's).
+ * `trees`: `{ id, x, z, centre, fill, species }` (`centre`: the height the distance is taken to, foot + rule.foot
+ * + rule.centre * height; `fill`: the variant has a fill; a species of `rule.fillNear` has it out to NEAR_M).
+ * Returns id -> { level: 0 close up | 1 near, fill } for each tree drawn near (one past NEAR_M is the capture's).
  */
 export function pickGroveTrees(trees, x, y, z, rule = groveRule()) {
   const picks = new Map();
   for (const t of trees) {
     const d = Math.hypot(t.x - x, t.centre - y, t.z - z);
     if (!(d < rule.nearM)) continue;
-    picks.set(t.id, { level: d < rule.heroM ? 0 : 1, fill: !!t.fill && d < rule.fillM });
+    picks.set(t.id, { level: d < rule.heroM ? 0 : 1, fill: !!t.fill && d < ((rule.fillNear ?? []).includes(t.species) ? rule.nearM : rule.fillM) });
   }
   return picks;
 }

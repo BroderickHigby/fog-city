@@ -385,16 +385,16 @@ test('the street\'s lamp posts and light furniture are named where they stand, a
     batch('waterfront-mast-lenses', [at(10, 0.38, 20), at(39.96, 0.4, 20)]),
     batch('waterfront-lantern-frames', [at(200, 0.32, 20)], 'steel'),
     batch('Ferry Building twin pendants', [at(60, 0.38, 20)], 'steel'),
-    batch('Embarcadero glass', [at(60, 0.38, 20)]),
+    batch('Ferry Building lamp glass', [at(60, 0.38, 20)]),
     batch('Ferry Building granite bollards', [at(70, 0, 20), at(72.65, 0, 20)]),
-    // a bin; a news rack of two parts; a bench turned a quarter; a bike rack beyond the road's reach
+    // a bin; a hydrant (one model at every distance); a news rack of two parts; a bench turned a quarter; a bike rack beyond the road's reach
     batch('street-furniture/street-furniture-litter-bin-lod1', [at(20, 0.16, 22)]),
+    batch('street-furniture/street-furniture-hydrant-0', [at(21, 0.16, 22)]),
     batch('street-furniture/street-furniture-news-rack-lod1-0', [at(25, 0.16, 22, 0.5)], 'steel'),
     batch('street-furniture/street-furniture-news-rack-lod1-1', [at(25, 0.16, 22, 0.5)]),
     batch('street-furniture/street-furniture-bench-lod1', [at(170, 0.16, 22, Math.PI / 2)]),
     batch('street-furniture/street-furniture-bike-rack-lod1', [at(900, 0.16, 22)]),
-    // things that are not furnishings: the layer's hydrant, the kit's bench, a steel fence of the lamps' stuff
-    batch('street-furniture/street-furniture-hydrant-0', [at(21, 0.16, 22)]),
+    // things that are not furnishings: the kit's bench, a steel fence of the lamps' stuff
     batch('street-furniture-kit/bench_city:body:lod1', [at(22, 0.16, 22)]),
     batch('harbor-grade/railing', [at(30, 0, 25)], 'steel'),
   ];
@@ -408,18 +408,19 @@ test('the street\'s lamp posts and light furniture are named where they stand, a
   assert.deepEqual(f.stones, [{ id: 'stone@70.0,20.0', x: 70, y: 0, z: 20 }, { id: 'stone@72.7,20.0', x: 72.65, y: 0, z: 20 }]);
   assert.deepEqual(f.knockables, [
     { id: 'bench@170.0,22.0', x: 170, y: 0.16, z: 22, kind: 'bench', yaw: 1.570796 },
+    { id: 'hydrant@21.0,22.0', x: 21, y: 0.16, z: 22, kind: 'hydrant', yaw: 0 },
     { id: 'litter-bin@20.0,22.0', x: 20, y: 0.16, z: 22, kind: 'litter-bin', yaw: 0 },
     { id: 'news-rack@25.0,22.0', x: 25, y: 0.16, z: 22, kind: 'news-rack', yaw: 0.5 },
   ], 'the light things within reach of the road, each with the turn the game gave it');
-  assert.equal(f.triangles, 11, 'four lamps of seven pieces, a bin, a rack of two parts, a bench');
-  assert.equal(baked.stats.triangles, 16, 'and the two bollards, the hydrant, the kit\'s bench and the fence');
+  assert.equal(f.triangles, 12, 'four lamps of seven pieces, a bin, a hydrant, a rack of two parts, a bench');
+  assert.equal(baked.stats.triangles, 16, 'and the two bollards, the kit\'s bench and the fence');
   // each is held under its chunk like a prop: its place, and its own triangles alone
   const held = new Map(baked.nodes.flatMap((n) => (n.extras?.props ?? []).map((h) => [h.id, { ...h, node: n }])));
   assert.deepEqual([...held.keys()].sort(), [...f.lamps, ...f.knockables].map((e) => e.id).sort(), 'the bollards stand fast: they are not held');
   assert.deepEqual(baked.nodes.map((n) => [n.name, n.parent]), [['scenery:0_0', undefined], ['scenery:0_0:props', 0], ['scenery:1_0', undefined], ['scenery:1_0:props', 2]]);
   const triangles = (n) => n.parts.reduce((k, q) => k + q.indices.length / 3, 0);
-  assert.deepEqual(baked.nodes.map(triangles), [5, 9, 0, 2], 'a props node holds the liftable things\' triangles and no others');
-  for (const [id, pieces] of [['lamp@10.0,20.0', 2], ['lamp@40.0,20.0', 2], ['lamp@60.0,20.0', 2], ['lamp@200.0,20.0', 1], ['news-rack@25.0,22.0', 2], ['litter-bin@20.0,22.0', 1], ['bench@170.0,22.0', 1]]) {
+  assert.deepEqual(baked.nodes.map(triangles), [4, 10, 0, 2], 'a props node holds the liftable things\' triangles and no others');
+  for (const [id, pieces] of [['lamp@10.0,20.0', 2], ['lamp@40.0,20.0', 2], ['lamp@60.0,20.0', 2], ['lamp@200.0,20.0', 1], ['news-rack@25.0,22.0', 2], ['litter-bin@20.0,22.0', 1], ['hydrant@21.0,22.0', 1], ['bench@170.0,22.0', 1]]) {
     const h = held.get(id), place = [...f.lamps, ...f.knockables].find((e) => e.id === id);
     assert.deepEqual(h.foot, [place.x, place.y, place.z], `${id}: its place`);
     let n = 0;
@@ -443,7 +444,7 @@ test('the street\'s lamp posts and light furniture are named where they stand, a
   const kit = { items: [['kit:test-seat:bench-city', 'bench-city', 22, 22, 0.16, 0], [null, 'bus-shelter', 30, 30, 0.16, 0]] };
   const withKit = bake([cap], { chunk: 150, corridor: (x) => x < 500, kit });
   assert.deepEqual(withKit.stats.furnishings.kit, [{ id: 'kit:test-seat:bench-city', x: 22, y: 0.16, z: 22, kind: 'bench-city', yaw: 0 }]);
-  assert.equal(withKit.stats.furnishings.triangles, 12, 'and its triangle lifts with the rest');
+  assert.equal(withKit.stats.furnishings.triangles, 13, 'and its triangle lifts with the rest');
   const kitHeld = withKit.nodes.flatMap((n) => n.extras?.props ?? []).find((q) => q.id === 'kit:test-seat:bench-city');
   assert.deepEqual(kitHeld?.foot, [22, 0.16, 22]);
   assert.throws(() => bake([cap], { chunk: 150, corridor: (x) => x < 500, kit: { items: [] } }), /none of the things the slice's kit has/);

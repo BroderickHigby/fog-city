@@ -15,7 +15,7 @@
 //
 // What the drive leaves out of the view: its camera's frustum (the headset looks all round, so the
 // nearest are drawn whichever way the rider looks; nearness is from the cab, not the camera), the
-// skinned bodies it swaps in for the nearest few within 25 m (all are figures here), their contact
+// skinned bodies it swaps in for the nearest few within 32 m (all are figures here), their contact
 // shadows, and main.js footSupportHeight under their feet (a fan stands on the stone top the plan
 // found under them, which on this course is where the game's floor puts them too).
 import { fanPose, furnitureBlocksFans, SIGNS } from '../../waterfront/race/fans.mjs';
@@ -37,13 +37,12 @@ export const FAN_COLUMNS = Object.freeze(['x', 'y', 'z', 's', 'heading', 'side',
  * fans-view.js createFans: how many fans are drawn and how far (`const budget = light ? 32 : 60,
  * reach = light ? 83 : 132;`, light on a low setting or a coarse pointer), the height of the sphere
  * it tests round each one (`sphere.center.set(f.x, f.y + 1.25, f.z)`), and the skinned bodies'
- * distance (`visible.filter(f => f.distance < 25)`, not carried).
+ * distance (`visible.filter(f => f.distance < (light ? 25 : 32))`, not carried).
  */
 export const FAN_VIEW = Object.freeze({
-  full: Object.freeze({ budget: 60, reach: 132 }),
-  light: Object.freeze({ budget: 32, reach: 83 }),
+  full: Object.freeze({ budget: 60, reach: 132, skinned: 32 }),
+  light: Object.freeze({ budget: 32, reach: 83, skinned: 25 }),
   centre: 1.25,
-  skinned: 25,
 });
 
 /**

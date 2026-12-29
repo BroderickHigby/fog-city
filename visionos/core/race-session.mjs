@@ -16,23 +16,30 @@
 //
 // Pure: no three.js, no DOM, no clock, no Math.random.
 import { DT } from '../../src/sim/contract.ts';
-import { createRaceState, stepRace, stopRace, startNow, restartCountdown, locked, brakesHeld, racing, STAKE_CENTS, GO_TICK, TIMING, HZ } from '../../waterfront/race/state.mjs';
-import { createField, stepRivals, gridSlots, orderFor, standings, carView, FIELD, PURSE } from '../../waterfront/race/field.mjs';
+import { createRaceState, stepRace, stopRace, startNow, restartCountdown, locked, brakesHeld, racing, lineAtTheEnd, STAKE_CENTS, GO_TICK, TIMING, HZ } from '../../waterfront/race/state.mjs';
+import { wrongWay } from '../../waterfront/race/course.mjs';
+import { createField, stepRivals, gridSlots, orderFor, standings, carView, fieldOf, rivalDrive, spreadOn, leaderGone, purseFor, FIELD, FIELD_SIZE, PURSE } from '../../waterfront/race/field.mjs';
 import { receiveHit, daxCircles, daxBody, daxGain, readyCells, daxPoseAt } from '../../waterfront/race/rival-driver.mjs';
-import { activeTune } from '../../waterfront/race/tune.mjs';
+import { activeTune, PLAYER_DRIVE } from '../../waterfront/race/tune.mjs';
 import { createRaceCar, stepRaceCar, settleRaceCar } from '../../waterfront/race/race-car.mjs';
 import { BOOST, createBoost, gainBoost, pipsReady, firing, inSlipstream, nearMisses, createLaunch, stepLaunch, LAUNCH } from '../../waterfront/race/boost.mjs';
-import { bandPace } from '../../waterfront/race/rival-rail.mjs';
+import { createMoves, stepMoves, settleMoves, moveText, photoFinish } from '../../waterfront/race/moves.mjs';
+import { prizeFor, prizeLine, prizeResult, dollars, raceLevel } from '../../waterfront/race/ladder.mjs';
+import { createRaceRecords, bestRows, bestLine, nextUp, ladderWins } from '../../waterfront/race/records.mjs';
+import { createOpeningPrize } from '../../waterfront/race/opening-prize.mjs';
+import { createDaxIntro } from '../../waterfront/race/dax-intro.mjs';
+import { orderWindow, resultCardRows } from '../../waterfront/race/result-rows.mjs';
+import { distanceText, miles } from '../../waterfront/units.mjs';
 import { createPickups, stepPickups } from '../../waterfront/race/pickups.mjs';
 import { windowedRoute, coursesByDistance } from '../../waterfront/race/courses.mjs';
-import { COURSE, createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, raceClock } from '../../waterfront/race/course.mjs';
+import { COURSE, createProgress, advanceProgress, crossed, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, raceClock, upright } from '../../waterfront/race/course.mjs';
 import { ordinal } from '../../waterfront/multiplayer/protocol.mjs';
 import { raceAutopilot } from '../../waterfront/race/autopilot.mjs';
 import { raceKeys, createRaceKeysState } from '../../waterfront/race/input.mjs';
 import { createPause, checkPause, tickPause, countInDigit } from '../../waterfront/race/pause.mjs';
 import { NOS_HINT, createHint, stepHint, hintText, readHint, writeHint, firstCellMetre } from '../../waterfront/race/nos-hint.mjs';
 import { WAYPOINTS, turnWarning, backToCourse } from '../../waterfront/race/waypoints.mjs';
-import { leavesForRace, trafficAhead } from '../../waterfront/race/race-traffic.mjs';
+import { clearCourse, trafficAhead } from '../../waterfront/race/race-traffic.mjs';
 import { settleFinish } from '../../waterfront/race/settle.mjs';
 import { resultLine } from '../../waterfront/race/swap.mjs';
 import { createTaximeter, signedDollars } from '../../waterfront/taximeter.mjs';
@@ -52,27 +59,33 @@ const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
  * first finish, so each race's pay is a booking of its own in the taxi's wallet.
  */
 export const RACES_KEY = 'fog-city-vision.races';
+/** The fewest rivals a course with a drawn grid slot takes (field.mjs gridOrder and playerSlots: the slot is one of four after `from`). */
+export const DRAWN_LEAST = 4;
 export const RACE_PHASES = Object.freeze({ none: 0, countdown: 1, racing: 2, banner: 3, result: 4, over: 5 });
 
 /**
  * The game's course list (race/field-game.js createCourseMenu, a three.js file this cannot import;
  * the drift guard test reads its lines there): its title, and within `here` m of the nearest start
- * "Race here", else the way to it.
+ * "Race here", else the way to it; each course's length in miles, its ladder level and first prize, and the player's best.
  */
 export const COURSE_MENU = Object.freeze({
   here: 300, title: 'Race · choose a course',
-  where: (i, dist) => (i === 0 && dist < 300 ? 'Race here' : i === 0 ? 'Go to the start · ' + (dist / 1000).toFixed(1) + ' km away' : (dist / 1000).toFixed(1) + ' km away'),
-  line: (c) => (c.length / 1000).toFixed(1) + ' km · ' + c.laps + ' lap' + (c.laps > 1 ? 's' : '') + ' · ' + c.short,
+  where: (i, dist) => (i === 0 && dist < 300 ? 'Race here' : i === 0 ? 'Go to the start · ' + distanceText(dist) + ' away' : distanceText(dist) + ' away'),
+  line: (c) => miles(c.length) + ' mi' + (c.laps > 1 ? ' · ' + c.laps + ' laps' : ''),
+  level: (level) => (level ? 'Level ' + level + ' · 1st pays ' + dollars(prizeFor(1, level)) : ''),
+  wins: ({ won, of }) => (won ? 'Levels won: ' + won + ' of ' + of : ''),
 });
 /**
  * The course list for a player at (x, z), nearest start first as the game lists them (createCourseMenu
- * open: courses.mjs coursesByDistance): [{ id, name, km, laps, dist, line, where }], its items() and
- * the words of each row. `courses`: the courses as race/index.js builds them (buildCourse).
+ * open: race/courses.mjs coursesByDistance), with the words of each row. `courses`: the courses as race/index.js builds them
+ * (buildCourse), without the opening race; `records`: the device's race records (records.mjs).
  */
-export function courseMenu(courses, x, z) {
+export function courseMenu(courses, x, z, records = null) {
+  const wins = records ? COURSE_MENU.wins(ladderWins(courses, records)) : '';
   return coursesByDistance(courses, x, z).map((it, i) => ({
-    id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps ?? 1, dist: Math.round(it.dist),
-    line: COURSE_MENU.line({ length: it.course.length, laps: it.course.laps ?? 1, short: it.course.short ?? '' }), where: COURSE_MENU.where(i, it.dist),
+    id: it.course.id, name: it.course.name, km: +(it.course.length / 1000).toFixed(2), laps: it.course.laps ?? 1, dist: Math.round(it.dist), level: it.course.level ?? 0,
+    line: COURSE_MENU.line({ length: it.course.length, laps: it.course.laps ?? 1 }), where: COURSE_MENU.where(i, it.dist),
+    prize: COURSE_MENU.level(it.course.level ?? 0), best: bestLine(records?.get(it.course.id) ?? null, raceClock, ordinal), wins,
   }));
 }
 
@@ -80,10 +93,10 @@ export function courseMenu(courses, x, z) {
  * The field's cut-off (race/index.js FIELD_RULES, a three.js file this cannot import; the drift guard
  * test reads the line there): a stake race ends `dnf` s after the first car crosses its line.
  */
-export const FIELD_RULES = Object.freeze({ dnf: 45 });
+export const FIELD_RULES = Object.freeze({ dnf: 105 });
 
-/** The game's race test driver, as the headless race drives it (race/field-race.mjs). */
-export const TEST_DRIVER = Object.freeze({ lateral: 17, cruise: 60 });
+/** The game's race test driver, as the headless race drives it (race/field-race.mjs: `{ ...PLAYER_DRIVE, cruise }`, cruise 60 m/s). */
+export const TEST_DRIVER = Object.freeze({ ...PLAYER_DRIVE, cruise: 60 });
 /**
  * The game's cautious new player (waterfront/sticky/novice-race.mjs NOVICE: its top speed, the share
  * of grip it corners at and the braking it plans; no drift). Mirrored because that file is a command
@@ -96,21 +109,22 @@ export const NOVICE = Object.freeze({ cruise: 36, grip: .6, brake: 6 });
  * opening run and how long a caption stays (seconds: base and per character).
  */
 export const HUD_WORDS = Object.freeze({
-  you: 'You', youColour: '#ffd23a', earned: 'You earned $1,000', unfinished: 'Race unfinished', leading: 'Leading', caption: [2.6, .045],
-  // (a race for the stake: the status line before the field is placed, the banner's purse, and the
-  // result card's title and line, race/index.js hud and its race-card)
-  onDax: ' · $1,000 on Dax', atFinish: ' · $1,000 at the finish', purse: (cents) => ' Purse +$' + (cents / 100).toFixed(0) + '.',
+  you: 'You', youColour: '#ffd23a', earned: 'You earned $1,000', unfinished: 'Race unfinished', finished: 'Race finished', leading: 'Leading', caption: [2.6, .045],
+  // (the status line before the field is placed: an opening run while it pays $1,000 at the finish, then its purse; a
+  // ladder course its level and first prize; a race for Dax's stake; race/index.js hud)
+  atFinish: ' · $1,000 at the finish', firstPays: (cents) => ' · 1st pays ' + dollars(cents), level: (level, cents) => ' · Level ' + level + ' · 1st pays ' + dollars(cents), onDax: ' · $1,000 on Dax',
+  purse: (cents) => ' Purse +$' + (cents / 100).toFixed(0) + '.', photo: (by) => ' Photo finish: ' + Math.abs(by).toFixed(2) + ' s.',
+  // (the result card's line: a ladder course's level and prize, else Dax's stake)
+  ladder: (level, cents) => 'Level ' + level + '. ' + prizeResult(cents),
   youBeat: 'You beat Dax: he pays $1,000.', daxBeat: 'Dax beat you: you owe him $1,000.',
-  // (race/index.js notice: a stake race left after Go, found on load, for `leftFor` s)
-  left: 'You left a race. You lose $1,000.', leftFor: 8,
-  // (the notes beside the NOS meter, race/index.js pay())
-  cell: 'NOS +25', gold: 'Gold NOS · meter full', near: 'Near miss +5', slip: 'Slipstream +5/s', slipEvery: 4,
-  launch: 'Launch +25', wheelspin: 'Wheelspin · too early', boost: 'Boost',
-  // (race/index.js notice(), while the 3, 2, 1 count-in runs after a pause)
-  ready: 'Get ready',
+  // (the notes beside the NOS meter, race/index.js pay(); the opening race flashes its bottles instead, but for the last stretch)
+  cell: 'NOS +25', gold: 'Gold NOS · 4 bottles', near: 'Near miss +5', slip: 'Slipstream +5/s', slipEvery: 4,
+  launch: 'Launch +25', wheelspin: 'Wheelspin · too early', boost: 'Boost', stretch: 'Last quarter mile',
+  // (race/index.js notice(), while the 3, 2, 1 count-in runs after a pause; and a car going the wrong way)
+  ready: 'Get ready', wrongWay: 'Wrong way',
   // (race/waypoints-view.js update: the turn line when it is time to brake, the line for a car off
   // the course, and how far the turn line's arrow leans, rad)
-  brake: (distance) => 'Brake · ' + distance, back: (dist) => 'Back to the course · ' + Math.round(dist) + ' m', lean: 1.6,
+  brake: (distance) => 'Brake · ' + distance, back: (dist) => 'Back to the course · ' + distanceText(dist), lean: 1.6,
   drift: (level, kick) => 'Drift ' + level + ' · +' + kick.toFixed(1) + ' m/s',
 });
 
@@ -132,8 +146,8 @@ export function courseOf(def, route, built = null) {
 
 /**
  * A race from the grid. `env`: { def (slice.race, or one of slice.courses with the start's cues),
- * course (with one of the other courses: that course as drive-core.mjs builds it), forfeit (the
- * game's forfeit record on the drive's store, race/forfeit.mjs), route, world, ground(x, z), tireHeight(x, z),
+ * course (with one of the other courses: that course as drive-core.mjs builds it), courses (the courses of the list, for
+ * the ladder's next course after a podium place: records.mjs nextUp), route, world, ground(x, z), tireHeight(x, z),
  * feel(car, springs) (the road under each wheel, or null: pavement), street(point) (the street's
  * solid things round a rival, or null), traffic (the street's moving traffic, traffic.mjs's record,
  * or null), harness (as the game's headless race: no count and no launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
@@ -147,24 +161,30 @@ export function createRaceSession(env, options = {}) {
   // (race/index.js `progress = () => globalThis.__fogCityProgress ?? null`: the garage's hook, core/progress-session.mjs)
   const progress = () => env.progress ?? null;
   const course = courseOf(def, env.route, env.course ?? null), route = course.route, finish = course.finish, gates = course.gates;
-  // (race/index.js: the forfeit record, which books the stake as lost when a race left after Go is
-  // found on the next load; none in a test's race without one)
-  const forfeit = env.forfeit ?? { begin() {}, stage() {}, beat() {}, end() {}, pending: () => null };
   const cells = def.cells ?? [];
-  // (race/index.js: `const marina = opening?.route.at(opening.finish);`, where the fans keep cheering
-  // after a paid finish, and the paid finish itself, fieldResult's `reward: settled.rewardCents`)
-  const marina = course.opening ? route.at(finish) : null;
-  let paid = 0, finishSeen = null;
-  const count = Math.max(0, Math.min(FIELD.length, Math.round(Number.isFinite(options.rivals) ? options.rivals : FIELD.length)));
-  const entries = FIELD.slice(0, count);
+  // (race/index.js: `const openingLine = opening?.route.at(opening.finish);`, where the fans keep cheering
+  // after the opening run's finish at its line, fieldResult's `openingFinish: Boolean(state.openingRun) && e.how === 'line'`,
+  // and the paid finish itself, fieldResult's `reward: settled.rewardCents`)
+  const openingLine = course.opening ? route.at(finish) : null;
+  let paid = 0, openingFinish = false, finishSeen = null;
+  // (race/index.js entriesNow: `fieldOf(askedCars ?? fieldSizeFor(FRAMES, handheld))`, the seven with a story and then the
+  // pack; `options.rivals`: how many, 0 to 23, by default the game's fewest for a slow machine, FIELD_SIZE.slowest cars)
+  // (a course with a drawn grid slot needs DRAWN_LEAST rivals: field.mjs gridOrder draws the player's slot from four after
+  // playerSlots(n).from, which a smaller grid has not; the game never races fewer than FIELD_SIZE.slowest cars there)
+  const asked = Math.round(Number.isFinite(options.rivals) ? options.rivals : FIELD_SIZE.slowest - 1);
+  const count = Math.max(course.opening ? 0 : DRAWN_LEAST, Math.min(FIELD_SIZE.full - 1, asked));
+  const entries = count ? fieldOf(count + 1) : [];
   const seed = (Number.isFinite(options.seed) ? options.seed : 1) >>> 0;
   const paceBase = Number.isFinite(options.paceBase) ? options.paceBase : 1;
   // (race/index.js targetOffset: the rivals' line, the start lane's left slot on a one-way street)
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? COURSE.slot : 2.4);
-  const order = orderFor(course, seed, entries.length), slots = gridSlots(course);
+  // (race/index.js: `gridSlots(gridCourse, field.length + 1)`, the small grid for eight cars or fewer, one big grid for more)
+  const order = orderFor(course, seed, entries.length), slots = gridSlots(course, entries.length + 1);
   const grid = slots[order.player];
 
-  let rivals = createField(course, { seed, order, ground, tireHeight, entries });
+  // (race/index.js: `createField(gridCourse, { seed, order, ground, tireHeight, world, entries })`, the cars standing still on
+  // the grid from the first frame; the headless race, race/field-race.mjs, gives no world)
+  let rivals = createField(course, { seed, order, ground, tireHeight, entries, ...(harness ? {} : { world }) });
   let you = createProgress(grid.s);
   let rc = createRaceCar(0), tuneOn = false;
   // (race/index.js: the player's car's last hit, for the sparks, and its lateral speed the tick before)
@@ -174,6 +194,8 @@ export function createRaceSession(env, options = {}) {
   let keyState = createRaceKeysState();
   const crossedAt = new Map(), hitQuiet = new Map();
   let graceUntil = -1, respawns = 0, slip = false, slipNoticeAt = -Infinity, chimes = 0, nearMemory = new Map(), nearCount = 0, lastBodies = [];
+  // The race moves (race/index.js, moves.mjs): what the player's car did since the last step, the push this tick, the last stretch's word.
+  let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
   let events = [];
   let stats = { bursts: 0, drifts: 0, cells: 0, hits: 0, rivalHits: 0 };
   // The pause and its count-in (race/pause.mjs), once per drawn frame through pauseFrame().
@@ -188,6 +210,23 @@ export function createRaceSession(env, options = {}) {
   // The taxi's wallet (taximeter.mjs, under the game's own key, as the taxi shift keeps it): what the
   // line pays goes into it as race/index.js books it, `meter.adjust(award.id, award.cents)`.
   const meter = createTaximeter(storage);
+  // (race/index.js: the player's best time and place per course, records.mjs; the opening race's $1,000 once per player,
+  // opening-prize.mjs; who Dax is, under his name the first times and at Go of the first opening race, dax-intro.mjs)
+  const records = createRaceRecords(storage), openingPrize = createOpeningPrize(storage), daxIntro = createDaxIntro(storage);
+  // (race/index.js openingPays: false for an opening race started again without its finish reward, restartOpening)
+  const openingPays = options.openingPays ?? true;
+  // (race/index.js levelNow: the ladder level this race is run for, or 0; the headset runs no shift race for Dax's stake)
+  const levelNow = () => raceLevel(course, false);
+  /** race/index.js say: a caption, for as long as the game shows it; Dax's with the line under his name the first times. */
+  function say(who, text) {
+    const role = who === 'Dax' ? daxIntro.role(who + '|' + text + '|' + state.tick, state.phase) : '';
+    events.push({ type: 'caption', who, text, seconds: HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1], role });
+  }
+  /** The status line before the field is placed (race/index.js hud's race-gap while `me < 0`). */
+  function statusLine() {
+    return course.name + (state.openingRun ? (!openingPays ? '' : openingPrize.paid() ? HUD_WORDS.firstPays(purseFor(1)) : HUD_WORDS.atFinish)
+      : levelNow() ? HUD_WORDS.level(levelNow(), prizeFor(1, levelNow())) : HUD_WORDS.onDax);
+  }
   let session = null;
   const moneyId = (raceId) => {
     if (!session) {
@@ -231,6 +270,10 @@ export function createRaceSession(env, options = {}) {
   // The waypoints (slice.race.arrows, placed by the game's race/waypoints-view.js createWaypoints):
   // the arrow gates over the course, the chevron boards at its turns, and the turn warning's memory.
   const arrows = def.arrows ?? { corners: [], boards: [], gates: [], board: WAYPOINTS.board, gate: WAYPOINTS.gate, near: WAYPOINTS.near };
+  // (the warning "Right · 400 ft" is for real turns and for bends sharp enough to brake for, not for each jog: turn-ahead.mjs,
+  // `told` in the slice; and the next lap's turns too, for the warning at the end of a lap: waypoints-view.js lapCorners)
+  const told = arrows.corners.filter((c) => c.told ?? true);
+  const lapCorners = course.closed && (course.laps ?? 1) > 1 ? [...told, ...told.map((c) => ({ ...c, s: c.s + course.lapLength }))] : told;
   let warning = null;
   /** The waypoints show from the count to the line (race/index.js frame: waypoints.update's `racing`). */
   const arrowsShown = () => state.phase === 'racing' || state.phase === 'countdown';
@@ -240,39 +283,47 @@ export function createRaceSession(env, options = {}) {
   // (race/index.js signalStart: the count's label and its chime's pitch, from race/start-cues.json in the slice)
   const cues = def.cues ?? { countdown: [], go: {} };
   const countEvent = (n) => ({ type: 'count', n, of: 3, label: cues.countdown[n - 1]?.label ?? String(4 - n), hz: cues.countdown[n - 1]?.pitchHz ?? 0 });
-  // The street's traffic in a race (race/index.js clearCourse and restoreCourse): the cars on the
-  // course round the player leave the street (race-traffic.mjs leavesForRace: all of them in the
-  // opening race, a closed street) and stand where they were again when the race ends.
+  // The street's traffic in a race (race/index.js clearStreet and restoreCourse, with the game's own race-traffic.mjs
+  // clearCourse): before the race every car on the course round the player leaves at once (all of them on the opening
+  // run, a closed street that no later car joins: traffic.mjs close); in the race only cars the player can not see
+  // leave; when the race ends the street opens and they come back where they were, unless one would appear in sight.
   const hidden = new Map();
-  function clearCourse(car) {
-    for (const v of traffic?.vehicles ?? []) {
-      if (v.taken || hidden.has(v)) continue;
-      const c = v.state;
-      if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;
-      const near = route.nearest(c.x, c.z);
-      if (!leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening) })) continue;
-      hidden.set(v, c);
-      v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
-      v.active = false;
-    }
-  }
+  const clearStreet = (car, all = false) => { clearCourse(traffic, hidden, car, course, { route, finish, all }); };
   function restoreCourse() {
-    for (const [v, c] of hidden) if (!v.taken) v.state = c;
+    traffic?.open?.();
+    if (traffic?.putBack) traffic.putBack(hidden);
+    else for (const [v, c] of hidden) if (!v.taken) v.state = c;
     hidden.clear();
   }
   // (what a rival meets: the street round it, and the street's cars further ahead, so that it goes
   // round them at race speed: race/index.js fieldStep's split)
-  const rivalStreet = street && traffic ? (point) => [...street(point), ...trafficAhead(traffic.vehicles, point)] : street;
+  // (race/index.js fieldStep's split: what stands round a rival, the people among it, and the street's cars further ahead)
+  const split = (point) => {
+    const out = [], people = [];
+    for (const c of street?.(point) ?? []) { if (c.dax) continue; if (c.person) people.push(c); out.push(c); }
+    if (traffic) out.push(...trafficAhead(traffic.vehicles, point));
+    return { out, people };
+  };
+  // (race/index.js farStreet: the street round a rival away from the player, one answer for each 4 m of street, up to
+  // `old` ticks old, field.mjs OLD; let go after the race)
+  const farStreet = new Map();
+  const roundFar = (point, old) => {
+    const k = Math.round(point.x / 4) + ',' + Math.round(point.z / 4);
+    let kept = farStreet.get(k);
+    if (!kept || state.tick - kept.tick >= old || state.tick < kept.tick) {
+      if (farStreet.size > 200) farStreet.clear();
+      farStreet.set(k, kept = { tick: state.tick, ...split({ x: Math.round(point.x / 4) * 4, z: Math.round(point.z / 4) * 4 }) });
+    }
+    return kept;
+  };
   // (race/index.js pickCourse: the opening run from the sticky Race button, `pickCourse('opening',
   // staged, true)`; a course from the course list, the opening's too, `pickCourse(id)`: $1,000 on
   // Dax and a purse by place. `options.openingRun`: false for a pick from the list.)
   let state = startNow(createRaceState(), null, true, options.openingRun ?? Boolean(course.opening)).state;
-  // (race/index.js handle 'accept': `if (!rematch && !state.openingRun) forfeit.begin({ lock: 'fog-city-race:' + session + ':' + e.raceId, money: moneyId(e.raceId), stakeCents: STAKE_CENTS })`)
-  if (!state.openingRun) { const money = moneyId(state.raceId); forfeit.begin({ lock: 'fog-city-race:' + session + ':' + state.raceId, money, stakeCents: STAKE_CENTS }); }
-  // (and the field out 45 s after the first car in, FIELD_RULES.dnf: a stake race only)
+  // (and the field out FIELD_RULES.dnf s after the first car in: not on an opening run)
   let dnfAfter = null, outcome = null, lastCar = grid;
-  // (race/index.js handle 'start': the course is cleared round the car as the race begins)
-  clearCourse(grid);
+  // (race/index.js handle 'grid': the course is cleared round the grid as the player goes to it)
+  clearStreet(grid, true);
   chimes = 1;
   if (harness) {
     // (the headless race has no count: the reducer runs on to Go before the first tick)
@@ -286,55 +337,95 @@ export function createRaceSession(env, options = {}) {
     ...rivals.map((it) => ({ key: it.key, best: it.d.progress.best, at: crossedAt.get(it.key) ?? null }))];
   const placeOf = () => standings(cars()).indexOf('player') + 1;
   const gain = (units, source) => { rc = { ...rc, boost: gainBoost(rc.boost, units, source) }; };
+  // (seconds since Go: race/index.js `(state.tick - state.startTick) / HZ`; the headless race counts `tick * dt`, which
+  // differs in the last bits, race/field-race.mjs)
+  const goneSince = () => (harness ? (state.tick - state.startTick) * DT : (state.tick - state.startTick) / HZ);
+  /**
+   * The note beside the NOS meter (race/index.js pay): `{ note, flash }` for an event. The opening race has little to
+   * read (owner 2026-12-24): its bottles flash instead and only the last stretch is said in words.
+   */
+  const pay = (kind, text) => (course.opening && kind !== 'stretch' ? { note: null, flash: 1 } : { note: text, flash: 0 });
+  /** One tick of the race moves (race/index.js moveTick): the boost they pay, the slingshot's push, and their words. */
+  function moveTick(car, wake) {
+    const m = stepMoves(moves, { tick: state.tick, sinceGo: goneSince(), wake, speed: car.speed, grounded: car.grounded !== false, upright: upright(car),
+      crash: !touchedRival && car.sinceContact === 0 ? car.impactSpeed ?? 0 : 0, order: standings(cars()), spun: spunNow, boost: { fired: boostFired, firing: firing(rc.boost) } }, DT);
+    moves = m.moves; moveKick = m.kick;
+    for (const e of m.events) {
+      if (e.units) gain(e.units, 'moves');
+      const f = rivals.find((it) => it.key === e.key)?.entry;
+      events.push({ type: 'move', kind: e.type, key: e.key ?? null, units: e.units ?? 0, chime: e.type !== 'pass' || Boolean(e.units), ...pay('move', moveText(e, f?.name.split(' ')[0])) });
+    }
+    if (!lastStretch && finish - you.best < 400) { lastStretch = true; events.push({ type: 'stretch', ...pay('stretch', HUD_WORDS.stretch) }); }
+    spunNow = []; touchedRival = false; boostFired = null;
+  }
 
   function handle(list) {
     for (const e of list) {
       if (e.type === 'honk') { chimes = e.n; events.push(countEvent(e.n)); }
       else if (e.type === 'go') {
-        // (race/index.js handle 'go': `forfeit.stage('leg1')`, from now on leaving costs the stake)
-        forfeit.stage('leg1');
         events.push({ type: 'go', label: cues.go?.label ?? 'Go', hz: cues.go?.pitchHz ?? 0 });
+        // (race/index.js handle 'go': a new player hears who Dax is and what is at stake, once, dax-intro.mjs; the race's own
+        // lines wait their gap after it, state.mjs raceLine)
+        if (state.openingRun) {
+          const t = daxIntro.intro(openingPays && !openingPrize.paid());
+          if (t) { say('Dax', t); state = { ...state, lineAt: state.tick }; }
+        }
       }
       else if (e.type === 'lead') events.push({ type: 'lead', leader: e.leader });
-      else if (e.type === 'caption') events.push({ type: 'caption', who: e.who, text: e.text, seconds: HUD_WORDS.caption[0] + e.text.length * HUD_WORDS.caption[1] });
+      else if (e.type === 'caption') {
+        // (race/index.js 'caption': at the banner Dax's line about the money only where money was at stake)
+        const text = state.phase === 'banner' && e.who === 'Dax' ? lineAtTheEnd(e.text, outcome?.stake ?? true) : e.text;
+        if (text) say(e.who, text);
+      }
       else if (e.type === 'finish') {
         const keys = standings(cars()), first = keys[0];
-        const place = keys.indexOf('player') + 1;
-        // (race/index.js 'finish': what the line pays, settle.mjs, booked in the wallet: the opening
-        // run $1,000 at the line, no stake and no purse; any other course the stake on Dax and the
-        // purse by place; never a rematch here)
-        const lock = forfeit.pending()?.lock;
-        const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, rematch: null, moneyId: moneyId(e.raceId) });
+        const place = keys.indexOf('player') + 1, level = levelNow();
+        // (race/index.js 'finish': what the line pays, settle.mjs, booked in the wallet: the opening run its $1,000 for a
+        // finish once per player (opening-prize.mjs), later the purse by place; a ladder course its prize by place; any
+        // other course the stake on Dax and the purse by place; leaving a race moves no money)
+        const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, openingPays, openingPaid: Boolean(state.openingRun) && openingPrize.paid(true), rematch: null, moneyId: moneyId(e.raceId), level });
         if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
-        forfeit.end(lock);
         // (race/index.js: `progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: finalOrder, position, how: e.how, course: course.id, rematch: rematch?.rival ?? null })`)
         try { progress()?.raceFinished?.({ id: session + ':' + e.raceId, order: keys, position: place, how: e.how, course: course.id, rematch: null }); } catch { /* the race goes on */ }
         const award = settled.reward ?? settled.purse;
         if (award) meter.adjust(award.id, award.cents);
+        if (settled.reward) openingPrize.pay();
         paid = settled.rewardCents;
-        finishSeen = { place, of: rivals.length + 1, seconds: e.seconds, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds) };
-        // (race/index.js banner: the opening run's line, else the place, the result line and the purse)
-        const banner = state.openingRun ? (e.deltaCents > 0 ? HUD_WORDS.earned : HUD_WORDS.unfinished)
-          : ordinal(place) + ' of ' + keys.length + '. ' + resultLine({ won: settled.won, how: e.how }) + (settled.purseCents ? HUD_WORDS.purse(settled.purseCents) : '');
-        // (race/index.js fieldResult: the field's cars and standings rows at the line, for the card)
-        const atLine = standingRows(lastCar);
+        openingFinish = Boolean(state.openingRun) && e.how === 'line';
+        const ladder = settled.prizeCents !== undefined;
+        // (race/index.js fieldResult: the field's cars and standings rows at the line, the player's record on the course and
+        // the next course up the ladder after a podium place)
+        const atLine = standingRows(lastCar), seconds = crossedAt.get('player') ?? null;
+        const best = records.finished(course.id, { seconds, place });
+        const next = !state.openingRun && level ? nextUp(env.courses ?? [], course, place) : null;
         outcome = { won: settled.won, how: e.how, place, stakeCents: settled.stake?.cents ?? 0, purseCents: settled.purseCents, rewardCents: settled.rewardCents, order: keys, seconds: e.seconds,
+          level: ladder ? level : 0, prize: ladder ? settled.prizeCents : null, stake: Math.abs(settled.stake?.cents ?? 0) === STAKE_CENTS, best, next: next ? { id: next.id, level: next.level, name: next.name } : null,
           cars: new Map(atLine.map((r) => [r.key, { name: r.name, at: r.at }])), rows: new Map(atLine.map((r) => [r.key, r])) };
+        finishSeen = { place, of: rivals.length + 1, seconds: e.seconds, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds) };
+        // (race/index.js: a car still short of the line has its time at the line at the player's speed; the nearest finisher
+        // within PHOTO s is a photo finish)
+        const lineAt = crossedAt.get('player'), v = Math.max(8, Math.hypot(lastCar?.speed ?? 20, lastCar?.lateral ?? 0));
+        const photo = e.how === 'forfeit' || lineAt === undefined ? null : photoFinish(cars().map((c) => [c.key, { at: c.at ?? lineAt + Math.max(0, finish - c.best) / v }]));
+        // (race/index.js banner: the opening run's line, else the place, the result line or the prize, the purse and a photo finish)
+        const purse = settled.purseCents;
+        const banner = state.openingRun ? (settled.rewardCents ? HUD_WORDS.earned : e.how !== 'line' ? HUD_WORDS.unfinished : !openingPays ? HUD_WORDS.finished
+          : ordinal(place) + ' of ' + keys.length + '.' + (purse ? HUD_WORDS.purse(purse) : ''))
+          : ordinal(place) + ' of ' + keys.length + '. ' + (ladder ? prizeResult(settled.prizeCents) : resultLine({ won: settled.won, how: e.how }))
+            + (purse ? HUD_WORDS.purse(purse) : '') + (photo ? HUD_WORDS.photo(photo.by) : '');
         events.push({ type: 'finish', place, of: rivals.length + 1, seconds: e.seconds, cents: e.deltaCents, how: e.how,
           first: first === 'player' ? HUD_WORDS.you : rivals.find((it) => it.key === first)?.entry.name ?? null,
-          // (race/index.js banner and the result's title and time; a stake race's money: the stake won
-          // or lost and the purse, as its race card shows them)
-          banner, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds),
-          ...(state.openingRun ? {} : { won: settled.won, stakeCents: settled.stake?.cents ?? 0, purseCents: settled.purseCents }) });
+          // (race/index.js banner and the result's title and time; the money as its card shows it: the stake won or lost and
+          // the purse, or a ladder course's prize; what the opening run paid at its line)
+          banner, title: ordinal(place) + ' of ' + (rivals.length + 1), clock: raceClock(e.seconds), rewardCents: settled.rewardCents, photo: photo ? photo.by : null,
+          ...(state.openingRun ? {} : { won: settled.won, stakeCents: settled.stake?.cents ?? 0, purseCents: purse, prizeCents: ladder ? settled.prizeCents : null, level: ladder ? level : 0 }) });
       } else if (e.type === 'restart') {
         // (race/index.js handle: the count's label goes and the launch starts over)
         launch = createLaunch(); launched = null; chimes = 0;
         events.push({ type: 'count-restart' });
       } else if (e.type === 'result' || e.type === 'end' || e.type === 'cancelled') {
-        // (race/index.js handle 'end' and 'cancelled': no forfeit record; the street's cars are back where they were)
-        if (e.type !== 'result') forfeit.end();
+        // (race/index.js handle 'end': the street's cars are back where they were)
         if (e.type === 'cancelled') continue;
-        if (e.type === 'end') restoreCourse();
+        if (e.type === 'end') { restoreCourse(); farStreet.clear(); }
         // (race/index.js 'end': `if (!course.north) onEnd?.();`, main.js back on the north route's streets)
         if (e.type === 'end' && !course.opening) env.onEnd?.();
         events.push({ type: 'race-' + e.type });
@@ -361,13 +452,26 @@ export function createRaceSession(env, options = {}) {
   function stepField(car, near) {
     if (!rivals.length) return;
     const phase = state.phase;
+    // (race/index.js fieldStep: each rival's pace and chase from its lead over the player, the field spread over the course,
+    // field.mjs rivalDrive; `honest` only for a trainer rider's race, which the headset has not)
+    const spread = spreadOn(you.best - course.start, leaderGone(course, rivals));
+    const sinceGo = Math.max(1, goneSince());
+    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / sinceGo, base: paceBase, spread, honest: false });
+    // (the street round each rival, once a tick)
+    const cache = new Map();
+    const around = (point, old = 0) => { if (old) return roundFar(point, old); const k = point.x.toFixed(2) + ',' + point.z.toFixed(2); if (!cache.has(k)) cache.set(k, split(point)); return cache.get(k); };
     const r = stepRivals(rivals, {
       route, world, dt: DT, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates, targetOffset,
       done: (it) => crossedAt.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.boostSpots, tireHeight, ground, ...(feel ? { feel } : {}),
       player: phase === 'racing' && near && !crossedAt.has('player') ? carView('player', car, near) : null,
-      people: [], ...(rivalStreet ? { obstacles: rivalStreet } : {}),
-      pace: (it) => bandPace(paceBase * (course.pace ?? 1), (it.d.progress.best - you.best) / Math.max(8, Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0)), finish - it.d.progress.best),
+      // (race/index.js: the player's car stopped past the line, met by the field rolling in after it)
+      finished: phase === 'banner' || phase === 'result' ? carView('player', car, route.nearest(car.x, car.z, you.s)) : null,
+      // (the headless race, which has no street: nothing round them but the field)
+      ...(street ? { people: (point, old) => around(point, old).people, obstacles: (point, old) => around(point, old).out } : { people: [] }),
+      pace: (it) => drive(it).pace,
+      // (behind the player they chase, so a big field stays in the mirror)
+      chase: (it) => (crossedAt.has('player') ? 0 : drive(it).chase),
       leadS: (it) => (it.d.progress.best - you.best) / 20,
       cells: (it) => (phase === 'racing' ? readyCells(cells, pickups, state.tick, it.d.progress.s) : []),
     });
@@ -398,15 +502,16 @@ export function createRaceSession(env, options = {}) {
       const pk = stepPickups(pickups, [{ who: 'player', x: car.x, z: car.z }, ...rivals.map((it) => ({ who: it.key, x: it.d.car.x, z: it.d.car.z }))], state.tick);
       pickups = pk.pickups;
       for (const c of pk.taken) {
-        if (c.who === 'player') { gain(c.units, c.type === 'gold' ? 'gold' : 'cell'); stats.cells++; events.push({ type: 'cell', cell: c.id, kind: c.type, units: c.units, note: c.type === 'gold' ? HUD_WORDS.gold : HUD_WORDS.cell }); }
+        if (c.who === 'player') { gain(c.units, c.type === 'gold' ? 'gold' : 'cell'); stats.cells++; events.push({ type: 'cell', cell: c.id, kind: c.type, units: c.units, ...pay('cell', c.type === 'gold' ? HUD_WORDS.gold : HUD_WORDS.cell) }); }
         else { const i = rivals.findIndex((it) => it.key === c.who); rivals[i] = { ...rivals[i], d: daxGain(rivals[i].d, c.units, c.type) }; }
       }
       // The slipstream: 0 to 25 m behind any car of the field and within 2 m sideways.
+      let wake = null;
       for (const it of rivals) {
         const n = route.nearest(it.d.car.x, it.d.car.z, it.d.progress.s);
         if (inSlipstream({ s: near.s, d: near.d }, { s: n.s, d: n.d })) {
-          gain(BOOST.gains.slipPerS * DT, 'slip'); slip = true;
-          if (!harness && state.tick - slipNoticeAt > HUD_WORDS.slipEvery * HZ) { slipNoticeAt = state.tick; events.push({ type: 'slipstream', note: HUD_WORDS.slip }); }
+          gain(BOOST.gains.slipPerS * DT, 'slip'); slip = true; wake = it.key;
+          if (!harness && state.tick - slipNoticeAt > HUD_WORDS.slipEvery * HZ) { slipNoticeAt = state.tick; events.push({ type: 'slipstream', ...pay('slip', HUD_WORDS.slip) }); }
           break;
         }
       }
@@ -425,7 +530,7 @@ export function createRaceSession(env, options = {}) {
         }
         const nm = nearMisses(car, bodies, nearMemory, state.tick);
         nearMemory = nm.memory;
-        for (const key of nm.keys) { nearCount++; gain(BOOST.gains.nearMiss, 'nearMiss'); events.push({ type: 'near-miss', key, note: HUD_WORDS.near }); }
+        for (const key of nm.keys) { nearCount++; gain(BOOST.gains.nearMiss, 'nearMiss'); events.push({ type: 'near-miss', key, ...pay('near', HUD_WORDS.near) }); }
       }
       // The line: each car's time as it crosses. The race ends when the player crosses (the stake goes
       // to whichever of the player and Dax crossed first), or, a stake race, 45 s after the first car in.
@@ -440,8 +545,9 @@ export function createRaceSession(env, options = {}) {
       // (race/index.js: `const out = !state.openingRun && dnfAfter !== null && t >= dnfAfter;`)
       const out = !state.openingRun && dnfAfter !== null && t >= dnfAfter;
       input.finished = youIn || out ? (daxIn && (!youIn || crossedAt.get('race:dax') < crossedAt.get('player')) ? 'dax' : youIn ? 'player' : (you.best >= daxNow ? 'player' : 'dax')) : null;
+      moveTick(car, wake);
       // (race/index.js step: twice a second the course is cleared round the car again)
-      if (state.tick % 30 === 0) clearCourse(car);
+      if (state.tick % 30 === 0) clearStreet(car);
     } else stepField(car, null);
     const r = stepRace(state, input);
     state = r.state;
@@ -452,8 +558,8 @@ export function createRaceSession(env, options = {}) {
       const l = stepLaunch(launch, { rel, throttle, touch: Boolean(auto) }, DT);
       launch = l.launch;
       for (const e of l.events) {
-        if (e.type === 'bonus') { gain(BOOST.gains.launch, 'launch'); launched = 'bonus'; events.push({ type: 'launch', kind: 'bonus', units: BOOST.gains.launch, note: HUD_WORDS.launch }); }
-        if (e.type === 'spin') { launched = 'wheelspin'; events.push({ type: 'launch', kind: 'wheelspin', note: HUD_WORDS.wheelspin }); }
+        if (e.type === 'bonus') { gain(BOOST.gains.launch, 'launch'); launched = 'bonus'; events.push({ type: 'launch', kind: 'bonus', units: BOOST.gains.launch, ...pay('launch', HUD_WORDS.launch) }); }
+        if (e.type === 'spin') { launched = 'wheelspin'; events.push({ type: 'launch', kind: 'wheelspin', ...pay('launch', HUD_WORDS.wheelspin) }); }
       }
     }
     // The NOS hint (race/nos-hint-view.js update, which the game steps each drawn frame: here each
@@ -488,10 +594,12 @@ export function createRaceSession(env, options = {}) {
       { drift: Boolean(controls.drift), boost: Boolean(controls.boost), steer: controls.steer ?? 0, throttle: controls.throttle ?? 0, brake: controls.brake ?? 0 }, car, DT, spin);
     rc = r.raceCar;
     for (const e of r.events) {
-      if (e.from === 'boost' && e.type === 'fire') { stats.bursts++; if (e.fresh) events.push({ type: 'boost', note: HUD_WORDS.boost }); }
+      if (e.from === 'boost' && e.type === 'fire') { boostFired = e.fresh ? 'fresh' : 'queued'; stats.bursts++; if (e.fresh) events.push({ type: 'boost', ...pay('boost', HUD_WORDS.boost) }); }
       if (e.from === 'boost' && e.type === 'empty') events.push({ type: 'boost-empty' });
-      if (e.from === 'drift' && e.type === 'kick') { stats.drifts++; events.push({ type: 'drift', level: e.level, kick: e.kick, note: HUD_WORDS.drift(e.level, e.kick) }); }
+      if (e.from === 'drift' && e.type === 'kick') { stats.drifts++; events.push({ type: 'drift', level: e.level, kick: e.kick, ...pay('drift', HUD_WORDS.drift(e.level, e.kick)) }); }
     }
+    // (the slingshot's push, moves.mjs: along the car, as a drift's exit push is)
+    if (moveKick > 0 && state.phase === 'racing') r.tune.kick = (r.tune.kick ?? 0) + moveKick;
     return r.tune;
   }
 
@@ -521,6 +629,9 @@ export function createRaceSession(env, options = {}) {
       const i = rivals.findIndex((it) => it.key === k.key);
       if (i < 0) continue;
       const got = receiveHit(rivals[i].d, k);
+      // (race/index.js: a car the hit spun round or tipped over is a spinout, moves.mjs)
+      touchedRival = true;
+      if (got.spun || (got.dax.flips ?? 0) > (rivals[i].d.flips ?? 0)) spunNow.push(k.key);
       rivals[i] = { ...rivals[i], d: got.dax };
       // (a hit counts closing at 2 m/s or more, once in half a second: cars rubbing are one touch)
       if (k.speed >= 2 && state.tick >= (hitQuiet.get(k.key) ?? 0)) {
@@ -537,6 +648,7 @@ export function createRaceSession(env, options = {}) {
     graceUntil = state.tick + RESPAWN.graceTicks;
     respawns++;
     rc = settleRaceCar(rc);
+    moves = settleMoves(moves); moveKick = 0;
     return { pose, speed: respawnSpeed(speedOneSecondBefore) };
   }
 
@@ -627,18 +739,22 @@ export function createRaceSession(env, options = {}) {
    */
   function card() {
     if (state.openingRun || !outcome) return null;
-    const won = state.winner === 'player', cents = meter.read().cents;
-    const rows = [['Time', raceClock(state.raceTicks / HZ)], ['Gap', Math.round(state.gapM) + ' m'],
-      ['Drift', rc.drift.total.toFixed(1) + ' s' + (rc.drift.best ? ' · best level ' + rc.drift.best : '')],
-      ['Boost', (pickups.taken.player ?? 0) + ' cells · ' + rc.boost.bursts + ' bursts'],
-      ['Race', (won ? '+' : '−') + '$1,000'], ['Purse', outcome.purseCents ? '+$' + (outcome.purseCents / 100).toFixed(0) : '$0'], ['Balance', signedDollars(cents)],
-      // (all of the field, in the order they finished; a car not in when the race ended: its gap to the winner)
-      ...outcome.order.map((k, i) => {
+    const won = state.winner === 'player', cents = meter.read().cents, ladder = outcome.prize !== null;
+    // (race/index.js race-card: at most ten rows, result-rows.mjs: the money, the balance, the time and the best time, the
+    // winner and the cars round the player, then the garage's lines, progress/index.js cardRows)
+    const rows = resultCardRows({
+      money: ladder ? [['Prize', (outcome.prize >= 0 ? '+' : '−') + dollars(outcome.prize)]]
+        : [['Race', (won ? '+' : '−') + '$1,000'], ...(outcome.purseCents ? [['Purse', '+$' + (outcome.purseCents / 100).toFixed(0)]] : [])],
+      balance: signedDollars(cents), time: raceClock(state.raceTicks / HZ), best: bestRows(outcome.best, raceClock),
+      order: orderWindow(outcome.order.map((key) => ({ key, player: key === 'player' })), { top: 1, around: 1, all: 3 }).map(({ key: k, place }) => {
         const c = outcome.cars.get(k), g = outcome.rows.get(k)?.gapS;
-        return [(i + 1) + '. ' + c.name, c.at !== null ? raceClock(c.at) : g !== null && g !== undefined ? '+' + g.toFixed(1) + ' s' : 'not in'];
+        return [place + '. ' + c.name, c.at !== null ? raceClock(c.at) : g !== null && g !== undefined ? '+' + g.toFixed(1) + ' s' : 'not in'];
       }),
-      ...(progress()?.cardRows?.() ?? [])];
-    return { title: ordinal(outcome.place) + ' OF ' + outcome.order.length, text: course.name + '. ' + (won ? HUD_WORDS.youBeat : HUD_WORDS.daxBeat), rows, won };
+      news: progress()?.cardRows?.() ?? [],
+    });
+    return { title: ordinal(outcome.place) + ' OF ' + outcome.order.length, text: course.name + '. ' + (ladder ? HUD_WORDS.ladder(outcome.level, outcome.prize) : won ? HUD_WORDS.youBeat : HUD_WORDS.daxBeat), rows, won,
+      // (race/index.js race-next: "Next: Level 6 · Golden Gate", the next course up the ladder after a podium place)
+      next: outcome.next ? 'Next: Level ' + outcome.next.level + ' · ' + outcome.next.name : null };
   }
 
   /**
@@ -650,16 +766,20 @@ export function createRaceSession(env, options = {}) {
     // The next turn and the way back to the course (race/waypoints-view.js update, which the game runs
     // each drawn frame: here each time the dashboard is drawn; the warning remembers its last answer).
     const pace = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
-    warning = arrowsShown() ? turnWarning(arrows.corners, you.best, (car.speed ?? 0) < 0 ? -pace : pace, WAYPOINTS, warning) : null;
+    warning = arrowsShown() ? turnWarning(lapCorners, you.best, (car.speed ?? 0) < 0 ? -pace : pace, WAYPOINTS, warning) : null;
     const off = arrowsShown() ? backToCourse(route, car, you.best) : null;
     const rows = standingRows(car);
     const me = rows.findIndex((r) => r.player), ahead = me > 0 ? rows[me - 1] : null, behind = me < rows.length - 1 ? rows[me + 1] : null;
     const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + '\u00a0s';
+    // (race/index.js standingRows: no rows for a race with no field; the place is then a dash and the status line stands for the gaps)
+    const alone = !rivals.length;
     return {
-      place: ordinal(me + 1) + ' of ' + rows.length,
-      gap: rows.length < 2 ? '' : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : HUD_WORDS.leading, behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '),
-      clock: raceClock(seconds()) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km',
-      rows: rows.map((r) => ({ name: r.name, colour: r.colour, player: r.player, done: r.done, gap: r.gapS === null ? '' : '+' + r.gapS.toFixed(1) })),
+      place: alone ? '—' : ordinal(me + 1) + ' of ' + rows.length,
+      gap: alone ? statusLine() : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : HUD_WORDS.leading, behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '),
+      clock: raceClock(seconds()) + ' · ' + distanceText(Math.max(0, finish - you.best)),
+      // (race/index.js notice: going the wrong way on the course)
+      wrongWay: state.phase === 'racing' && wrongWay(you) ? HUD_WORDS.wrongWay : null,
+      rows: alone ? [] : rows.map((r) => ({ name: r.name, colour: r.colour, player: r.player, done: r.done, gap: r.gapS === null ? '' : '+' + r.gapS.toFixed(1) })),
       // (race/nos-hint.mjs hintText: the hint showing now, worded for a keyboard, a touch button and a controller)
       hint: hintShown ? { keys: hintText(hintShown, 'keys'), touch: hintText(hintShown, 'touch'), pad: hintText(hintShown, 'pad') } : null,
       // (race/index.js notice: the line under the 3, 2, 1 count-in)
@@ -681,7 +801,7 @@ export function createRaceSession(env, options = {}) {
   }
 
   return {
-    course, cells, grid, entries,
+    course, cells, grid, entries, slots,
     before, tune, filter, obstacles, impacts, respawn, keys, testDriver, assist, frame, text, takeEvents, pauseFrame,
     /**
      * What race/index.js's frame hands its effects (fx.update) after this tick, for the player's
@@ -707,12 +827,12 @@ export function createRaceSession(env, options = {}) {
     launching: () => Boolean(course.opening) && (state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
     /**
      * Do the opening race's fans cheer, with the viewer here (race/index.js drawFans `cheering`: in
-     * the race's phases on the opening course, or after a paid finish within FAN_CHEER.finishM of
-     * the line; the game's `preview`, the field shown before the player commits, has no part in the
+     * the race's phases on the opening course, or after the opening run's finish at its line within
+     * FAN_CHEER.finishM of it (the $1,000 or, once that is paid, the purse); the game's `preview`, the field shown before the player commits, has no part in the
      * drive, whose race starts at its grid)?
      */
     cheering(viewer) {
-      const atFinish = paid && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < FAN_CHEER.finishM;
+      const atFinish = openingFinish && openingLine && Math.hypot(viewer.x - openingLine.x, viewer.z - openingLine.z) < FAN_CHEER.finishM;
       return Boolean(atFinish || (course.opening && FAN_CHEER.phases.includes(state.phase)));
     },
     /** The cars the street's traffic gives way to besides the player's (race/index.js yieldToRacers: the field, from the grid to the result). */
@@ -754,9 +874,11 @@ export function createRaceSession(env, options = {}) {
     rivalPose: (i, alpha = 1) => ({ car: daxPoseAt(rivals[i].d, alpha), springs: rivals[i].d.susp }),
     info: () => ({
       course: course.id, name: course.name, start: course.start, finish, gates: [...gates], seed, paceBase,
-      // (race/index.js: the opening run pays $1,000 at its line; any other course is $1,000 on Dax and the purse by place)
-      openingRun: Boolean(state.openingRun), stakeCents: state.openingRun ? 0 : STAKE_CENTS, purse: state.openingRun ? [] : [...PURSE],
-      status: course.name + (state.openingRun ? HUD_WORDS.atFinish : HUD_WORDS.onDax), laps: course.laps ?? 1,
+      // (settle.mjs: the opening run pays $1,000 at its line once per player and then the purse by place; a ladder course its
+      // prize by place, `level`; any other course $1,000 on Dax and the purse by place)
+      openingRun: Boolean(state.openingRun), stakeCents: state.openingRun || levelNow() ? 0 : STAKE_CENTS,
+      purse: levelNow() || (state.openingRun && (!openingPays || !openingPrize.paid())) ? [] : [...PURSE],
+      status: statusLine(), laps: course.laps ?? 1, level: levelNow(),
       playerSlot: order.player, grid: { x: grid.x, z: grid.z, heading: grid.heading, s: grid.s },
       rivals: rivals.map((it) => ({ key: it.key, id: it.entry.id, name: it.entry.name, style: it.entry.style, model: it.entry.model, paint: it.entry.paint, slot: it.slot })),
       cells: cells.map((c) => ({ id: c.id, kind: c.type, x: c.x, y: ground(c.x, c.z), z: c.z, heading: c.heading, s: c.s })),

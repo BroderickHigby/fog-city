@@ -13,11 +13,14 @@ final class HornTests: XCTestCase {
         XCTAssertNil(key.update(true))
         XCTAssertEqual(key.update(false), .release)
         XCTAssertNil(key.update(false))
-        // (main.js: `foot('h') || pad?.buttons[0]?.pressed || touch.has('horn')`)
+        // (main.js: `foot('h') || padHonk || touch.has('horn')`, pad-buttons.mjs padHorn: a click of the right stick; A is the boost)
         var pad = PadState()
-        pad.a = true
+        pad.rightStickClick = true
         var touch = TouchState()
         touch.horn = true
+        var boost = PadState()
+        boost.a = true
+        XCTAssertFalse(HornKey.isDown(pad: boost, touch: TouchState(), key: false), "A boosts, it does not honk")
         XCTAssertTrue(HornKey.isDown(pad: pad, touch: TouchState(), key: false))
         XCTAssertTrue(HornKey.isDown(pad: nil, touch: touch, key: false))
         XCTAssertTrue(HornKey.isDown(pad: nil, touch: TouchState(), key: true))

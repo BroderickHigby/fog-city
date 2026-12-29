@@ -15,14 +15,14 @@ import { SCENERY_DIR, corridorOf } from '../tools/capture-scenery.mjs';
 import { PROP_SPECS } from '../../src/sim/props.ts';
 import { CAR } from '../../src/sim/car.ts';
 import { DT } from '../../src/sim/contract.ts';
-import { meshGroundHeight } from '../../src/sim/world.ts';
+import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
 import { marinaLamps, surveyedMarinaBlock } from '../../waterfront/marina-landmarks/residential-lamps.mjs';
 import { crossingStones } from '../../waterfront/embarcadero/ferry-lamps.js';
 import { ferryTransform } from '../../waterfront/south-waterfront/plan.mjs';
 import { createFallingLamps } from '../../waterfront/falling-lamps.js';
-import { createKnocks, knockMass, KNOCK } from '../../waterfront/knockables/knocks.mjs';
+import { createKnocks } from '../../waterfront/knockables/knocks.mjs';
 import { knockedMatrix } from '../../waterfront/knockables/pose.js';
-import { FURNITURE_KINDS } from '../../waterfront/street-furniture-plan.mjs';
+import { CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(sliceText);
@@ -30,8 +30,8 @@ const manifest = JSON.parse(readFileSync(new URL('scenery.json', SCENERY_DIR('em
 const listed = manifest.furnishings;
 
 /** A core at the grid, and places ahead of the car: `d` m on, `side` m to its right. */
-function atTheGrid() {
-  const core = createDriveCore(sliceText);
+function atTheGrid(options = {}) {
+  const core = createDriveCore(sliceText, options);
   const grid = { x: core.car.x, z: core.car.z, heading: core.car.heading };
   const fx = Math.sin(grid.heading), fz = -Math.cos(grid.heading);
   const ahead = (d, side = 0) => ({ x: grid.x + fx * d - fz * side, z: grid.z + fz * d + fx * side });
@@ -135,9 +135,10 @@ test('a lamp post stops a slow car and goes over under a fast one, by the game\'
   assert.deepEqual(core.furnish({ lamps: [lamp] }), { lamps: 1, stones: 0, knockables: 0, kerbCars: 0 });
   // under the lamp's break speed (src/sim/props.ts) it is a post in the road
   assert.equal(PROP_SPECS.lamp.breakSpeed, 6);
+  // (today's player car pulls past it on a tenth of the pedal: this one rolls in on none)
   roll(4.5);
   let events = [];
-  drive(core, 360, 0.1, (f, e) => { events.push(...e); assert.ok(f.speed < PROP_SPECS.lamp.breakSpeed, `this car never reaches the break speed (${f.speed})`); });
+  drive(core, 360, 0, (f, e) => { events.push(...e); assert.ok(f.speed < PROP_SPECS.lamp.breakSpeed, `this car never reaches the break speed (${f.speed})`); });
   assert.ok(!events.some((e) => e.type === 'topple'), 'still standing');
   assert.ok(events.some((e) => e.type === 'hit'), 'the car struck it');
   assert.ok(along() < 10 - CAR.halfLength + 0.5, `the car is held short of the lamp (${along().toFixed(2)} m on)`);
@@ -159,7 +160,7 @@ test('a lamp post stops a slow car and goes over under a fast one, by the game\'
   core.reset();
   roll(4.5);
   events = [];
-  drive(core, 360, 0.1, (f, e) => events.push(...e));
+  drive(core, 360, 0, (f, e) => events.push(...e));
   assert.ok(events.some((e) => e.type === 'hit') && along() < 10 - CAR.halfLength + 0.5, 'standing again after reset');
 });
 
@@ -175,22 +176,25 @@ test('a granite bollard stands fast at any speed', () => {
 });
 
 test('a light thing in the car\'s way is thrown, tumbles and comes to rest as the game\'s knockables have it', () => {
+  // (the car each tick as its body step left it, which the knocks take)
+  let tapped = null;
   const run = (furnished) => {
-    const { core, ahead } = atTheGrid();
+    const { core, ahead } = atTheGrid(furnished ? { knockTap: (car) => { tapped = car; } } : {});
     const y = core.ground(ahead(12).x, ahead(12).z) + 0.16;
     const bin = { id: 'litter-bin@test', kind: 'litter-bin', ...ahead(12, 0.4), y, yaw: 0.7 };
-    // (the layer's hydrant is not a knockable, and in nobody's way)
-    if (furnished) assert.deepEqual(core.furnish({ knockables: [bin, { id: 'hydrant@test', kind: 'hydrant', ...ahead(13), y }] }), { lamps: 0, stones: 0, knockables: 1, kerbCars: 0 });
-    return { core, bin };
+    // (a hydrant comes off its bolts too (knockables/knocks.mjs, 2026-12-25): this one well off the car's line)
+    const hydrant = { id: 'hydrant@test', kind: 'hydrant', ...ahead(13, 9), y, yaw: 0 };
+    if (furnished) assert.deepEqual(core.furnish({ knockables: [bin, hydrant] }), { lamps: 0, stones: 0, knockables: 2, kerbCars: 0 });
+    return { core, bin, hydrant };
   };
-  const { core, bin } = run(true), plain = run(false).core;
-  // The game's own knockables, stepped beside the core's with the car each tick left the body step with.
-  const [w, , d] = FURNITURE_KINDS['litter-bin'].size;
-  const item = { key: bin.id, kind: bin.kind, x: bin.x, z: bin.z, y: bin.y, yaw: bin.yaw, r: Math.max(w, d) / 2, mass: knockMass(bin.kind) };
-  const game = createKnocks();
-  game.add({ near: () => [item] });
-  const half = Math.min(d, w) / 2 + 0.05;
-  let struck = -1, rested = -1, checked = 0;
+  const { core, bin, hydrant } = run(true), plain = run(false).core;
+  // The game's own knockables as main.js makes them (`createKnocks({ floor: streetFloor, blocked, people })`: the street's
+  // floor, its walls, and nobody on foot near this grid), with the layer's items (street-furniture-layer.js near), stepped
+  // beside the core's with the car each tick left the body step with.
+  const items = [bin, hydrant].map((k) => ({ key: k.id, kind: k.kind, x: k.x, z: k.z, y: k.y, yaw: k.yaw }));
+  const game = createKnocks({ floor: (x, z) => core.ground(x, z) + CURB_BASE_LIFT + core.tireHeight(x, z), blocked: (x, z, r) => circleBlocked(core.world, x, z, r), people: () => [] });
+  game.add({ near: (point, reach) => items.filter((it) => !(Math.abs(it.x - point.x) > reach + 1 || Math.abs(it.z - point.z) > reach + 1)) });
+  let struck = -1, rested = -1, checked = 0, first = null;
   for (let t = 0; t < 600 && rested < 0; t++) {
     const frame = core.step({ throttle: 1, steer: 0 });
     const events = core.takeEvents().filter((e) => e.type === 'knock');
@@ -198,30 +202,28 @@ test('a light thing in the car\'s way is thrown, tumbles and comes to rest as th
     plain.takeEvents();
     if (struck < 0) {
       // until the car reaches it the thing changes nothing: the two drives are one
-      const after = game.step(plain.car, DT);
+      assert.deepEqual(tapped, plain.car);
+      const after = game.step(tapped, DT);
       if (!game.knocked(bin.id)) {
         assert.equal(events.length, 0);
         assert.deepEqual([frame.x, frame.z, frame.speed], [bare.x, bare.z, bare.speed], `tick ${t}`);
         continue;
       }
       struck = t;
-      // the strike costs the car the game's share of its speed, (1 + e) m / (M + m)
-      const share = (1 + KNOCK.restitution) * item.mass / (CAR.mass + item.mass);
-      assert.ok(share < KNOCK.most);
-      assert.equal(core.car.speed, after.speed);
-      assert.equal(core.car.speed, bare.speed * (1 - share));
-      assert.deepEqual([core.car.x, core.car.z], [after.x, after.z]);
-    } else game.step(core.car, DT);
+      // the strike costs the car what the game's blow takes, off its speed and its sideways slip
+      assert.ok(after.speed < bare.speed && after.speed > bare.speed * 0.9, `${bare.speed} m/s to ${after.speed}`);
+      assert.deepEqual([core.car.speed, core.car.lateral, core.car.x, core.car.z], [after.speed, after.lateral, after.x, after.z]);
+      first = events[0];
+    } else game.step(tapped, DT);
     // each tick it moves, the app is told where the game's own knockables have it
     const pose = game.pose(bin.id);
     assert.equal(events.length, 1, `tick ${t}: one line for the one thing moving`);
     const e = events[0];
-    assert.deepEqual([e.id, e.kind, e.x, e.z, e.nx, e.nz, e.tilt, e.rest], [bin.id, 'litter-bin', pose.x, pose.z, pose.ax, pose.az, pose.tilt, pose.rest]);
-    // ... drawn as the game draws it (knockables/pose.js, as street-furniture-layer.js calls it):
-    // the app's model of the thing already has the thing's own turn, so the app sets the place and the tumble
-    const want = knockedMatrix(pose, bin.yaw, half, new T.Matrix4());
-    const got = new T.Matrix4().makeTranslation(e.x, e.y, e.z)
-      .multiply(new T.Matrix4().makeRotationAxis(new T.Vector3(e.nx, 0, e.nz).normalize(), e.tilt))
+    assert.deepEqual([e.id, e.kind, e.rest], [bin.id, 'litter-bin', pose.rest]);
+    // ... drawn as the game draws it (knockables/pose.js knockedMatrix, as street-furniture-layer.js calls it): the app's
+    // model of the thing already stands at the thing's own turn, so the app sets its base and the body's turn past that
+    const want = knockedMatrix(pose, new T.Matrix4());
+    const got = new T.Matrix4().compose(new T.Vector3(e.x, e.y, e.z), new T.Quaternion().fromArray(e.q), new T.Vector3(1, 1, 1))
       .multiply(new T.Matrix4().makeRotationY(bin.yaw));
     for (let i = 0; i < 16; i++) assert.ok(Math.abs(got.elements[i] - want.elements[i]) < 1e-12, `tick ${t}: element ${i} of its drawn pose`);
     checked++;
@@ -230,18 +232,21 @@ test('a light thing in the car\'s way is thrown, tumbles and comes to rest as th
   assert.ok(struck > 60 && struck < 140, `struck on tick ${struck}`);
   assert.ok(rested - struck > 30 && rested - struck < 240, `it flew and slid for ${rested - struck} ticks`);
   assert.equal(checked, rested - struck + 1);
+  assert.ok(!game.knocked(hydrant.id), 'the hydrant off the line stays on its bolts');
   const lying = game.pose(bin.id);
   assert.ok(Math.hypot(lying.x - bin.x, lying.z - bin.z) > 2, 'it lies some metres from where it stood');
-  assert.ok(Math.abs(Math.abs(Math.sin(lying.tilt)) - 1) < 1e-9, 'on its side');
+  const [qx, , qz] = lying.q;
+  assert.ok(Math.abs(1 - 2 * (qx * qx + qz * qz)) < 1e-3, 'on its side');
   // once it lies still the app hears no more of it
   let more = 0;
   drive(core, 120, 1, (f, e) => { more += e.filter((x) => x.type === 'knock').length; });
   assert.equal(more, 0);
-  // a new drive stands it up again, to be knocked again from its place
+  // a new drive stands it up again, to be knocked again from its place, the same way
   core.reset();
   let again = null;
   drive(core, 200, 1, (f, e) => { again ??= e.find((x) => x.type === 'knock') ?? null; });
-  assert.deepEqual([again?.id, again?.x, again?.z, again?.tilt, again?.rest], [bin.id, bin.x, bin.z, 0, false]);
+  assert.deepEqual(again, first);
+  assert.ok(Math.hypot(first.x - bin.x, first.z - bin.z) < 0.05 && Math.abs(first.q[3] - 1) < 1e-12 && !first.rest, 'struck where it stood, upright');
 });
 
 test('the street the pack records does not move the car until it is struck, and a drive along it knocks things about', () => {
@@ -320,6 +325,7 @@ test('the bundle\'s bridge takes the street from the pack\'s record as text, as 
   assert.deepEqual(told, JSON.parse(JSON.stringify(want)), 'the same events as the core module gives');
   const kinds = told.filter((e) => e.type === 'knock' || e.type === 'topple').map((e) => `${e.type} ${e.id}`);
   assert.equal(kinds[0], 'knock bench@test');
-  assert.equal(kinds.at(-1), 'topple lamp@test');
-  for (const e of told.filter((x) => x.type === 'knock')) assert.ok([e.x, e.y, e.z, e.nx, e.nz, e.tilt].every(Number.isFinite) && typeof e.rest === 'boolean');
+  // (the bench, dropped from 3 m, still slides when the lamp goes over)
+  assert.ok(kinds.includes('topple lamp@test'));
+  for (const e of told.filter((x) => x.type === 'knock')) assert.ok([e.x, e.y, e.z].every(Number.isFinite) && e.q.length === 4 && e.q.every(Number.isFinite) && typeof e.rest === 'boolean');
 });

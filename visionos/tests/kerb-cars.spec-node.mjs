@@ -84,8 +84,9 @@ test('the bake places a kit piece as the game\'s batch does: three.js compose wi
   }
 });
 
-// A street of two kerb cars and one bay window, as the capture's page sends them (pageStreetLife).
-const names = Object.keys(kit);
+// A street of two kerb cars and one bay window, as the capture's page sends them (pageStreetLife): the near batch's
+// pieces are the kit's less its cars' bodies (street-life/index.js `pieces = names.filter((n) => !isCar(n))`).
+const names = Object.keys(kit).filter((n) => !/^car(far)?-/.test(n));
 const lifeCapture = () => ({
   geometries: {}, materials: {}, textures: {}, objects: [],
   streetLife: {
@@ -111,7 +112,7 @@ function texel(png, u, v) {
 const srgb8 = (c) => { const v = Math.min(1, Math.max(0, c)), s = v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055; return Math.min(252, Math.round(s * 255 / 4) * 4); };
 
 test('a kerb car is baked from the game\'s kit where the game draws it, in its paint, as a thing of its own to lift out', () => {
-  assert.ok(names.includes('bay-a2') && names.includes('car-sedan') && names.includes('car-van'), 'the kit\'s pieces');
+  assert.ok(names.includes('bay-a2') && kit['car-sedan'] && kit['car-van'], 'the kit\'s pieces');
   const baked = bake([lifeCapture()], { chunk: 150, onCourse: (p) => p.x > 300 });
   // each chunk's cars are a node under it; those the race keeps off its street are apart, so the app hides them at once
   assert.deepEqual(baked.nodes.map((n) => [n.name, n.parent]), [['scenery:0_0', undefined], ['scenery:0_0:kerb', 0], ['scenery:2_0', undefined], ['scenery:2_0:kerb-course', 2]]);

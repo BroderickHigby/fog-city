@@ -92,18 +92,16 @@ export const CROWD_INDEX_LINES = [
  */
 /**
  * The people at the crosswalks as main.js makes them, once the city has loaded: `crossings`, made
- * with the page's kerbs and roadside and its quality's `low` (the headset's is not). By then the
+ * with the page's kerbs and roadside (whatever the page's quality). By then the
  * city has given the street's breakables their view (city.js), so a lamp, tree, sign or signal
  * the cab could topple is no obstacle to a walker's path (breakable-props.mjs obstacle gives it a
  * body, which crosswalks.mjs clearWalk passes).
  */
 export const CROSSWALK_MAIN_LINES = [
-  'const low = params.get(\'quality\') === \'low\';',
   "const markings = await streetJson('street-markings.json');",
-  'const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });',
+  'const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street });',
 ];
 export const CITY_BREAKABLES_LINE = 'options.breakables?.attach({topple:(p,dx,dz)=>detail.topple(p,dx,dz), reset:()=>detail.resetFallen()});';
-export const CROSSWALKS_LOW = false;
 
 /**
  * The game's people at the crosswalks on its loaded city (world.mjs loadWorld's result) beside the
@@ -117,7 +115,7 @@ export async function gameCrosswalks(loaded, game) {
   const { world, route, intersections } = loaded;
   const markings = await loaded.streetJson('street-markings.json');
   game.street.breakables.attach({ topple: () => false, reset() {} });
-  return createCrosswalks({ world, route, curbs: game.curbs, markings, intersections, roadside: game.street, low: CROSSWALKS_LOW });
+  return createCrosswalks({ world, route, curbs: game.curbs, markings, intersections, roadside: game.street });
 }
 
 export const PIER39_PLATFORM_LINE = 'if(x< -1474||x> -1435||z< -1431||z> -1422)return null;';

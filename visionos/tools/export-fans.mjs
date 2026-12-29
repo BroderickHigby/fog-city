@@ -21,8 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { openingFans } from '../../waterfront/race/fans-city.mjs';
 import { SIGNS } from '../../waterfront/race/fans.mjs';
 import { characterFor, CROWD_FILES } from '../../src/render/crowd-humans.ts';
-import { lookFor } from '../../waterfront/park-life/figures.js';
-import { parkPrint } from '../../waterfront/park-life/near-bodies.js';
+import { lookLike } from '../../waterfront/park-life/near-bodies.js';
 import { bodyDims, rand } from '../../waterfront/park-life/rig.mjs';
 import { OPENING_COURSE } from '../../waterfront/sticky/opening-course.mjs';
 import { FANS_FORMAT, FANS_FORMAT_VERSION, FAN_ACTIONS, FAN_COLUMNS, FAN_FLAGS, FAN_LOOK, FAN_VIEW, FAN_CARD } from '../core/fans.mjs';
@@ -60,7 +59,7 @@ export function member(f) {
   // the city walkers. near-bodies picks its GLB from (seed >>> 3) % length.
   const seed = f.seed + 8 * (characterFor(f.slot) - (f.seed >>> 3) % CROWD_FILES.length);
   const m = { kind: 'adult', role, seed, d };
-  m.look = lookFor(m, parkPrint(m));
+  m.look = lookLike(m);
   return m;
 }
 

@@ -232,9 +232,9 @@ public struct FanPiece: Equatable {
     public var p: SIMD3<Double>
 
     /// The piece as RealityKit can place it: a turn, a scale along each of the shape's axes and a
-    /// place (all in the game's frame). Figures.limb's basis is left-handed (it mirrors the limb);
-    /// a limb's eight-sided tube is the same shape mirrored through its Z, so Z is turned round
-    /// there and the shape is drawn unmirrored, as RealityKit needs.
+    /// place (all in the game's frame). Figures.limb's basis is right-handed (Z = X x u); a basis
+    /// handed the other way (as limb's was) has its Z turned round, and its shape, the same seen
+    /// mirrored through Z, is drawn unmirrored, as RealityKit needs.
     public var placement: (rotation: simd_quatd, scale: SIMD3<Double>, translation: SIMD3<Double>) {
         let sx = simd_length(x), sy = simd_length(y), sz = simd_length(z)
         var zz = z
@@ -256,7 +256,7 @@ public struct FanPiece: Equatable {
 }
 
 /// waterfront/park-life/figures.js Figures.person and the pieces it draws through (limb, framed,
-/// ball), line for line (FANS_FIGURE_LINES in visionos/tests/drift-guard.spec-node.mjs holds them):
+/// hand, ball), line for line (FANS_FIGURE_LINES in visionos/tests/drift-guard.spec-node.mjs holds them):
 /// a solved person as the shapes the game instances, in the game's order. The drive core poses
 /// the fans; this draws them, as the game draws its fans past its few skinned bodies.
 public enum FanFigure {
@@ -288,7 +288,8 @@ public enum FanFigure {
             var xl = hypot3(xx, xy, xz)
             if xl == 0 { xl = 1 }
             xx /= xl; xy /= xl; xz /= xl
-            let zx = uy * xz - uz * xy, zy = uz * xx - ux * xz, zz = ux * xy - uy * xx
+            // (Z = X x u, so X, u, Z is right-handed, figures.js limb)
+            let zx = xy * uz - xz * uy, zy = xz * ux - xx * uz, zz = xx * uy - xy * ux
             put(.limb, SIMD3(xx * r, xy * r, xz * r), SIMD3(yx, yy, yz), SIMD3(zx * r, zy * r, zz * r), A, colour)
         }
         func framed(_ part: FanPart, _ cx: SIMD3<Double>, _ cy: SIMD3<Double>, _ cz: SIMD3<Double>, _ sc: SIMD3<Double>, _ P: SIMD3<Double>, _ colour: Int) {
@@ -296,6 +297,23 @@ public enum FanFigure {
         }
         func ball(_ P: SIMD3<Double>, _ r: Double, _ colour: Int, _ stretch: Double = 1) {
             put(.ball, SIMD3(r, 0, 0), SIMD3(0, r * stretch, 0), SIMD3(0, 0, r), P, colour)
+        }
+        // figures.js hand: a flattened ball past the wrist, long along the forearm
+        func hand(_ E: SIMD3<Double>, _ Wr: SIMD3<Double>, _ k: Double, _ colour: Int) {
+            var yx = Wr.x - E.x, yy = Wr.y - E.y, yz = Wr.z - E.z
+            var l = hypot3(yx, yy, yz)
+            if l == 0 { l = 1 }
+            yx /= l; yy /= l; yz /= l
+            let flat = abs(yy) > 0.9
+            let rx: Double = flat ? 1 : 0, ry: Double = flat ? 0 : 1
+            var xx = -yz * ry, xy = yz * rx, xz = yx * ry - yy * rx
+            var n = hypot3(xx, xy, xz)
+            if n == 0 { n = 1 }
+            xx /= n; xy /= n; xz /= n
+            let zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx
+            let a = 0.026 * k, b = 0.078 * k, c = 0.042 * k
+            let at = SIMD3(Wr.x + yx * 0.06 * k, Wr.y + yy * 0.06 * k, Wr.z + yz * 0.06 * k)
+            put(.ball, SIMD3(xx * a, xy * a, xz * a), SIMD3(yx * b, yy * b, yz * b), SIMD3(zx * c, zy * c, zz * c), at, colour)
         }
 
         // (d.child is false: every fan is a grown-up, member's `kind: 'adult'`)
@@ -308,7 +326,7 @@ public enum FanFigure {
         if look.skirt { framed(.hips, col(Rp, 0), col(Rp, 1), col(Rp, 2), SIMD3(g * 0.95, k * 0.9, g * 0.95), P, look.pants) }
         // neck and head
         let neck = W(j.neck), head = W(j.head)
-        limb(neck, head, 0.052 * g, look.skin)
+        limb(SIMD3(neck.x, neck.y - 0.03 * k, neck.z), head, 0.056 * g, look.skin)
         let hs = SIMD3(d.headR * 0.9, d.headR * 1.04, d.headR * 0.98)
         let hx = col(Rh, 0), hy = col(Rh, 1), hz = col(Rh, 2)
         framed(.head, hx, hy, hz, hs, head, look.skin)
@@ -324,9 +342,9 @@ public enum FanFigure {
             let S = W(sh), E = W(el), Wr = W(wr)
             limb(S, E, 0.05 * g, look.sleeve)
             limb(E, Wr, 0.04 * g, sl)
-            ball(S, 0.058 * g, look.sleeve)
+            ball(S, 0.05 * g, look.sleeve)
             ball(E, 0.04 * g, sl)
-            ball(Wr + (Wr - E) * 0.22, 0.045 * k, look.skin, 1.25)
+            hand(E, Wr, k, look.skin)
         }
         // legs
         let leg2 = look.shorts || look.skirt ? look.skin : look.pants

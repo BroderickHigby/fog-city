@@ -368,10 +368,13 @@ public struct DriveEvent: Decodable, Equatable {
     /// the cab meeting the water: x, y, z where, and its heading).
     public var water: Bool?
     /// A "knock" event (a bin, bench or rack the cab sent sliding; one a tick while it moves, the
-    /// last with `rest`): its middle's height in the game's metres (x and z are beside it), how far
-    /// it has tipped, radians, about the level axis (nx, nz), and whether it has come to rest.
+    /// last with `rest`): where its base is drawn in the game's metres (x, y, z: waterfront/knockables/
+    /// pose.js knockedMatrix, the base about the body's centre of mass), its turn `q` (x, y, z, w) past
+    /// the turn its drawing already stands at, and whether it has come to rest. A "cone" event's `tilt`
+    /// is how far it has tipped, radians, about the level axis (nx, nz).
     public var y: Double?
     public var tilt: Double?
+    public var q: [Double]?
     public var rest: Bool?
     /// A "parked" event (a kerb-parked car the cab shoved; one a tick while it moves, the last with
     /// `rest`): the car's place in DriveCore.parked().cars, and with x, y, z and heading how its
@@ -483,7 +486,7 @@ public struct DriveEvent: Decodable, Equatable {
     enum CodingKeys: String, CodingKey {
         case type, speed, x, z, heading, s, id, kind, nx, nz, wall, n, of, label, hz, who, text, seconds, place, cents, how, first, banner, title, clock, cell, units, level, kick, key, spun, leader, note
         case sub, gain, pan, behind, layers
-        case y, tilt, rest
+        case y, tilt, q, rest
         case index, pitch, roll, reset, show, hide
         case course
         case phase, trip, manual, hailed, pickup, drop, quoteCents, allowance, metres, left, depleted
@@ -516,6 +519,7 @@ public struct DriveEvent: Decodable, Equatable {
         sub = string(.sub); gain = number(.gain); pan = number(.pan); behind = flag(.behind)
         layers = try? c.decodeIfPresent([SoundLayer].self, forKey: .layers)
         y = number(.y); tilt = number(.tilt); rest = flag(.rest)
+        q = (try? c.decodeIfPresent([Double].self, forKey: .q)).flatMap { $0.count == 4 && $0.allSatisfy(\.isFinite) ? $0 : nil }
         index = whole(.index); pitch = number(.pitch); roll = number(.roll); reset = flag(.reset)
         show = try? c.decodeIfPresent([Int].self, forKey: .show)
         hide = try? c.decodeIfPresent([Int].self, forKey: .hide)

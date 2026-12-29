@@ -4,7 +4,7 @@ import JavaScriptCore
 @testable import FogCityDriveKit
 
 /// The opening race's fans in the kit: the cast's record (export-fans.mjs, from the game's own
-/// fans-city.mjs, fans-view.js member and figures.js lookFor) decodes with every fan's look; the
+/// fans-city.mjs, fans-view.js member and near-bodies.js lookLike) decodes with every fan's look; the
 /// game's own selection and poses under Apple's JavaScript engine draw the fans Node draws
 /// (visionos/tools/export-reference.mjs, reference-fans.json); and FanFigure puts the pieces the
 /// game's own Figures.person puts for them, which the app can place.
@@ -61,7 +61,7 @@ final class FanTests: XCTestCase {
     /// fan, the view's card recipe and the slogans; the core's packed row is laid out as the kit reads it.
     func testTheRecordHoldsTheGamesCastAndItsLooks() throws {
         let ref = try reference(), record = try record()
-        XCTAssertEqual(record.count, 1891, "the game's opening cast (fans-city.mjs openingFans)")
+        XCTAssertEqual(record.count, 1924, "the game's opening cast (fans-city.mjs openingFans)")
         XCTAssertEqual(record.count, ref.count)
         XCTAssertEqual(record.colours, ref.info.palette, "the looks' colours, as the core restores them")
         XCTAssertEqual(record.signs, ref.info.signs)
@@ -77,7 +77,9 @@ final class FanTests: XCTestCase {
         XCTAssertEqual(looks.count, record.count, "every fan has a look")
         XCTAssertNil(record.look(of: record.count))
         XCTAssertTrue(looks.allSatisfy { (0...3).contains($0.style) })
-        XCTAssertTrue(looks.contains { $0.print } && looks.contains { $0.skirt } && looks.contains { $0.shorts }, "prints, skirts and shorts among them")
+        // (near-bodies.js lookLike: a fan's look is its outfit's, outfit-looks.mjs, which wears no shorts, or its print's)
+        XCTAssertTrue(looks.contains { $0.print } && looks.contains { $0.skirt } && looks.contains { $0.shortSleeve }, "prints, skirts and short sleeves among them")
+        XCTAssertFalse(looks.contains { $0.shorts }, "no outfit wears shorts")
         let holders = record.fans.filter { $0[record.columns.firstIndex(of: "sign")!] >= 0 }
         XCTAssertGreaterThan(holders.count, 40, "the sign holders")
         XCTAssertEqual(FanPart.allCases.map(\.name), ref.info.parts, "the shapes in the core's order")
@@ -124,7 +126,7 @@ final class FanTests: XCTestCase {
             posed += (sample.extra ?? []).map { (row: $0.row, pieces: $0.pieces) }
         }
         XCTAssertGreaterThanOrEqual(posed.count, 12)
-        XCTAssertEqual(Set(ref.switches), ["print", "shortSleeve", "shorts", "skirt", "style0", "style1", "style2", "style3"], "fans in every look the cast has")
+        XCTAssertEqual(Set(ref.switches), ["print", "shortSleeve", "skirt", "style0", "style1", "style2", "style3"], "fans in every look the cast has")
         var worst = 0.0, pieces = 0
         for (row, theirs) in posed {
             let fan = try XCTUnwrap(FanInSight.fans(packed: row).first)

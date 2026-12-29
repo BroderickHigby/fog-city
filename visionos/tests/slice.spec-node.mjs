@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
-import { meshGroundHeight, surfaceHeight, circleBlocked, circleBlockedBand } from '../../src/sim/world.ts';
+import { meshGroundHeight, surfaceHeight, circleBlocked, circleBlockedBand, cellKey } from '../../src/sim/world.ts';
 import { propsNear } from '../../src/sim/props.ts';
 import { wallsNear } from '../../src/sim/boundary.ts';
 import { createDriveCore, FRAME_FIELDS } from '../core/drive-core.mjs';
@@ -105,6 +105,36 @@ test('ground, roofs, buildings, walls and props in the slice answer as the whole
     }
   }
   assert.ok(checked > 18000);
+});
+
+test('the slice stands a body on the Presidio\'s viaducts and in its tunnels as the whole city does (world.mjs world.level)', async () => {
+  const { world } = await full;
+  const local = restoreWorld(slice);
+  assert.equal(typeof world.level, 'function', 'the game\'s world has its highway levels');
+  assert.equal(local.level, world.level, 'the slice asks the game\'s own highwayLevel');
+  // (every road point of the slice in the highway's box, highway/index.mjs highwayLevel's early return, on a tile
+  // the slice keeps; feet on the ground, on a deck and between)
+  const inBox = (x, z) => x <= -4700 && x >= -7400 && z >= -1500 && z <= 1050;
+  let checked = 0, decks = 0;
+  for (const edge of slice.roads.edges) for (const [x, z] of edge.points) {
+    if (!inBox(x, z) || local.tileGround && !local.tileGround.has(cellKey(Math.floor(x / 500), Math.floor(z / 500)))) continue;
+    const y = meshGroundHeight(world, x, z);
+    assert.equal(meshGroundHeight(local, x, z), y, `ground at ${x}, ${z}`);
+    for (const feet of [y - 6, y, y + 3, y + 6, y + 9, y + 12]) {
+      const h = surfaceHeight(world, x, z, feet);
+      assert.equal(surfaceHeight(local, x, z, feet), h, `${edge.name}: the surface at ${x}, ${z} with feet at ${feet}`);
+      if (h > y + 2) decks++;
+    }
+    checked++;
+  }
+  assert.ok(checked > 1000, `road points checked: ${checked}`);
+  assert.ok(decks > 100, `points on a deck above the ground: ${decks}`);
+  // (the walls that keep a car on a deck, highway/index.mjs addHighwayWalls: every one on a tile the slice keeps, as solid
+  // as the game has it; the slice's other buildings are those near the drive's ways and in the traffic's streets)
+  const kept = new Set(slice.tiles.map((t) => t.tileId)), ids = (list) => list.filter((b) => String(b.id).startsWith('highway-')).map((b) => JSON.stringify(b)).sort();
+  const theirs = ids(world.tiles.filter((t) => kept.has(t.tileId)).flatMap((t) => t.buildings)), ours = ids(slice.tiles.flatMap((t) => t.buildings));
+  assert.ok(theirs.length > 844, `the highway's walls on the slice's tiles: ${theirs.length}`);
+  assert.deepEqual(ours, theirs, 'every highway wall on the slice\'s tiles, as the game has it');
 });
 
 test('a representative drive on the slice matches the game\'s whole city tick for tick', async () => {

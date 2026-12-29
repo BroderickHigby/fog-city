@@ -4,7 +4,7 @@ import simd
 /// Which of Golden Gate Park's trees the groves draw near from the eye (waterfront/golden-gate-park/
 /// groves.js bucket(); visionos/tools/near-trees.mjs pickGroveTrees), tree for tree: the full model
 /// within `heroM`, the light one within `nearM`, each with its fill within `fillM` when its variant has
-/// one, the distance taken in three dimensions to a point `centre` of the tree's height above its
+/// one (within `nearM` for a species of `fillNear`, the thin conifers), the distance taken in three dimensions to a point `centre` of the tree's height above its
 /// ground. Every tree in reach, no limit. It buckets again, as update() does, once the eye has gone
 /// more than `moveM` since it last did or more than `seconds` have passed.
 public struct GrovePicker {
@@ -19,7 +19,8 @@ public struct GrovePicker {
     private let xs: [Double]
     private let ys: [Double]
     private let zs: [Double]
-    private let fills: [Bool]
+    /// How far off each tree is drawn with its fill (below 0: it has none).
+    private let fillReach: [Double]
     /// The trees by 50 m square, for the few within reach of the eye.
     private let cell = 50.0
     private var squares: [SIMD2<Int>: [Int]] = [:]
@@ -32,11 +33,21 @@ public struct GrovePicker {
 
     /// `trees`: each one's foot (x, z), the height its distance is taken to, and whether its variant has a fill.
     public init(rule: NearTreesRecord.Groves.Rule, trees: [(x: Double, centre: Double, z: Double, fill: Bool)]) {
+        self.init(rule: rule, speciesTrees: trees.map { t in (x: t.x, centre: t.centre, z: t.z, fill: t.fill, species: "") })
+    }
+
+    /// As init(rule:trees:), each tree with its species as its variant names it (`park:<species>.<n>`).
+    public init(rule: NearTreesRecord.Groves.Rule, speciesTrees trees: [(x: Double, centre: Double, z: Double, fill: Bool, species: String)]) {
         self.rule = rule
         xs = trees.map { $0.x }
         ys = trees.map { $0.centre }
         zs = trees.map { $0.z }
-        fills = trees.map { $0.fill }
+        let near: Set<String> = Set(rule.fillNear ?? [])
+        var reach: [Double] = []
+        for t in trees {
+            if !t.fill { reach.append(-1) } else if near.contains(t.species) { reach.append(rule.nearM) } else { reach.append(rule.fillM) }
+        }
+        fillReach = reach
         for (i, t) in trees.enumerated() {
             squares[SIMD2(Int((t.x / cell).rounded(.down)), Int((t.z / cell).rounded(.down))), default: []].append(i)
         }
@@ -44,9 +55,18 @@ public struct GrovePicker {
 
     /// The record's grove trees, a variant with a fill level giving its trees a fill.
     public init(groves: NearTreesRecord.Groves, variants: [String: NearTreesRecord.Variant]) {
-        self.init(rule: groves.rule, trees: groves.trees.map { t in
-            (x: t.foot.x, centre: groves.centre(t), z: t.foot.z, fill: variants[t.variant]?.fill != nil)
-        })
+        var trees: [(x: Double, centre: Double, z: Double, fill: Bool, species: String)] = []
+        for t in groves.trees {
+            trees.append((x: t.foot.x, centre: groves.centre(t), z: t.foot.z, fill: variants[t.variant]?.fill != nil, species: GrovePicker.species(of: t.variant)))
+        }
+        self.init(rule: groves.rule, speciesTrees: trees)
+    }
+
+    /// A grove variant's species, `park:<species>.<n>` (near-trees.mjs groveVariant), or "".
+    public static func species(of variant: String) -> String {
+        guard variant.hasPrefix("park:"), let dot = variant.lastIndex(of: ".") else { return "" }
+        let start = variant.index(variant.startIndex, offsetBy: 5)
+        return start < dot ? String(variant[start..<dot]) : ""
     }
 
     /// From the eye at `eye` (the game's frame) at `seconds` on the drive's clock: buckets again if it
@@ -67,7 +87,7 @@ public struct GrovePicker {
                     let dx = xs[t] - eye.x, dy = ys[t] - eye.y, dz = zs[t] - eye.z
                     let d = (dx * dx + dy * dy + dz * dz).squareRoot()
                     guard d < rule.nearM else { continue }
-                    next[t] = Pick(hero: d < rule.heroM, fill: fills[t] && d < rule.fillM)
+                    next[t] = Pick(hero: d < rule.heroM, fill: d < fillReach[t])
                 }
             }
         }

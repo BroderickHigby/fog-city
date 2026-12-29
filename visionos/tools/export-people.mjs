@@ -24,11 +24,12 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadWorld } from '../../waterfront/world.mjs';
 import { createTraffic } from '../../waterfront/traffic.mjs';
+import { TRAFFIC_OPTIONS } from '../core/slice-traffic.mjs';
 import { crowdDigest, SIM_RADIUS, DT } from '../../waterfront/promenade/crowd.mjs';
 import { AREAS, makeFrame, framePoint } from '../../waterfront/promenade/places.mjs';
 import { PEOPLE_FORMAT, PEOPLE_FORMAT_VERSION, ATTACHED, TRACK_ATTACHED, FRAME_MARGIN_M, encodeGraph, decodeGraph, bandOf, restoreCrosswalks, crosswalkPlain } from '../core/people.mjs';
 import { SLICE_FILE } from './export-slice.mjs';
-import { gameCrowd, gameCrosswalks, CROSSWALKS_LOW } from './game-crowd.mjs';
+import { gameCrowd, gameCrosswalks } from './game-crowd.mjs';
 import { figureRecord, FIGURE_SOURCES } from './game-figures.mjs';
 import { walkersRecord } from './game-walkers.mjs';
 import { createDriveCore, alongWays } from '../core/drive-core.mjs';
@@ -98,8 +99,8 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
   const slice = JSON.parse(readFileSync(SLICE_FILE(id), 'utf8'));
   loaded ??= await loadWorld(async (url) => new Response(read(url.split('/').at(-1))));
   const { world, roads, route } = loaded;
-  // (main.js: `const traffic = createTraffic(world, route, roads, intersections)`; the crowd holds its cars)
-  const traffic = createTraffic(world, route, roads, loaded.intersections);
+  // (main.js: `const traffic = createTraffic(world, route, roads, intersections, { ambientCars: 8 })`; the crowd holds its cars)
+  const traffic = createTraffic(world, route, roads, loaded.intersections, TRAFFIC_OPTIONS);
   const game = await gameCrowd(loaded, { traffic: traffic.vehicles });
   const state = game.state;
   // The people at the crosswalks, made once the city has loaded (main.js `crossings`): where each
@@ -108,7 +109,6 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
   const crossings = await gameCrosswalks(loaded, game);
   const crosswalks = {
     source: 'waterfront/promenade/crosswalks.mjs',
-    low: CROSSWALKS_LOW,
     sites: crossings.sites.map((site) => ({ node: site.node, edge: site.edge, s: site.s })),
     people: crossings.people.map((w) => ({ id: w.id, site: crossings.sites.indexOf(w.site), pace: w.pace, path: w.path })),
   };

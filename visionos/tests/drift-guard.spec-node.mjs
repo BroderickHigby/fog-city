@@ -2,7 +2,7 @@
 // manualInput and tireHeight). When main.js changes one, this fails: update visionos/core/drive-core.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { MANUAL } from '../core/drive-core.mjs';
 
 const main = readFileSync(new URL('../../waterfront/main.js', import.meta.url), 'utf8');
@@ -46,12 +46,13 @@ test('the tyre contact on the street is still main.js tireHeight', () => {
 
 test('Ride Along\'s driver still hands the car its own gas and service brake, and assisted driving passes them on', () => {
   // (main.js steps the car with tourInput's own { throttle, brake, steer } in tour mode, not by hand)
-  assert.ok(main.includes(": mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;"), 'tour mode steps the car with the driver\'s own input');
+  assert.ok(main.includes(": mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)\n"), 'tour mode steps the car with the driver\'s own input');
   const journey = readFileSync(new URL('../../waterfront/journey.mjs', import.meta.url), 'utf8');
   assert.ok(journey.includes('brake: speedLimit === 0 ? 1 : clamp((velocity - speedLimit) * 0.32, 0, 1),'), 'the driver holds the brake at its stop');
   const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
   assert.ok(core.includes('if (pace > 0) return { tour: true, throttle: drive.throttle, steer: drive.steer, brake: drive.brake };'), 'the driver\'s input as it is');
-  assert.ok(core.includes('manual: !tour && !atDoor, handbrake: handbrake > MANUAL.handbrakeOn'), 'and not the tyres of a car driven by hand, nor of one held at its door');
+  assert.ok(main.includes("carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,"));
+  assert.ok(core.includes('manual: !tour && !atDoor, tour: tour && !atDoor, handbrake: drifting, nos: byHand.nos, tune,'), 'and not the tyres of a car driven by hand, nor of one held at its door');
 });
 
 // ---------- the opening race ----------
@@ -66,29 +67,39 @@ test('the race drivers the glue names are still the game\'s', async () => {
   assert.ok(novice.includes(`export const NOVICE = Object.freeze({ cruise: ${NOVICE.cruise}, grip: .6, brake: ${NOVICE.brake}, react: .8 });`), 'sticky/novice-race.mjs NOVICE');
   assert.equal(NOVICE.grip, .6);
   const field = read('waterfront/race/field-race.mjs');
-  assert.ok(field.includes(`raceAutopilot(route, car, pos, { lateral: ${TEST_DRIVER.lateral}, cruise: ${TEST_DRIVER.cruise}, drift: true, boost,`), 'race/field-race.mjs test driver');
+  // (race/field-race.mjs: the player's own car's driver, tune.mjs PLAYER_DRIVE, at 60 m/s unless a trainer sets the pace)
+  assert.ok(field.includes("raceAutopilot(route, car, pos, { ...PLAYER_DRIVE, cruise: typeof cruise === 'function' ? cruise({ t, car, pos }) : cruise, drift: true, boost,"), 'race/field-race.mjs test driver');
+  assert.ok(field.includes(`street = null, cruise = ${TEST_DRIVER.cruise}, honest = false }) {`), 'its cruise');
+  const { PLAYER_DRIVE } = await import('../../waterfront/race/tune.mjs');
+  assert.deepEqual(TEST_DRIVER, { ...PLAYER_DRIVE, cruise: TEST_DRIVER.cruise });
   assert.ok(field.includes('{ throttle: 0, steer: 0, brake: .6, drift: false, boost: false }'), 'after the line the test driver brakes at .6');
 });
 
 test('the race around the car step is still main.js', () => {
-  assert.ok(main.includes(': race.brakesHeld() || multiplayer?.held() ? {throttle:0,steer:manual.steer,brake:1,actions:0}'), 'the count holds the brakes');
-  assert.ok(main.includes('tune: race.drive(tuneNow(), input, car, DT) });'), 'the race tune goes into the car step');
+  assert.ok(main.includes(': trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}'), 'the count holds the brakes');
+  assert.ok(main.includes('tune: race.drive(tuneNow(), input, car, DT) ?? byHand.tune, legsTop: trainer.legsTop() });'), 'the race tune goes into the car step, else the street NOS');
+  const core = readFileSync(new URL('../core/drive-core.mjs', import.meta.url), 'utf8');
+  assert.ok(core.includes('const tune = (race ? race.tune(input, car) : null) ?? byHand.tune;'), 'the core the same');
 });
 
 test('the race HUD\'s words are still waterfront/race/index.js', async () => {
   const { HUD_WORDS } = await import('../core/race-session.mjs');
   const index = read('waterfront/race/index.js');
   assert.ok(index.includes(`{ key: 'player', name: '${HUD_WORDS.you}', colour: '${HUD_WORDS.youColour}',`), 'the player\'s row');
-  assert.ok(index.includes(`(settled.rewardCents ? '${HUD_WORDS.earned}' : '${HUD_WORDS.unfinished}')`), 'the banner at the line');
+  assert.ok(index.includes(`text: state.openingRun ? (settled.rewardCents ? '${HUD_WORDS.earned}' : e.how !== 'line' ? '${HUD_WORDS.unfinished}' : !openingPays ? '${HUD_WORDS.finished}'`), 'the banner at the line');
   assert.ok(index.includes(`: '${HUD_WORDS.leading}', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));`), 'the gap line');
   assert.ok(index.includes(`[ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me])`), 'the car ahead');
   assert.ok(index.includes("const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + '\\u00a0s';"), 'gaps in seconds');
   assert.ok(index.includes("setText('race-place', me >= 0 ? ordinal(me + 1) + ' of ' + rows.length : '—');"), 'the place');
-  assert.ok(index.includes("setText('race-clock', raceClock(seconds) + ' · ' + (Math.max(0, finish - you.best) / 1000).toFixed(1) + ' km');"), 'the clock');
+  assert.ok(index.includes("setText('race-clock', raceClock(seconds) + ' · ' + distanceText(Math.max(0, finish - you.best)));"), 'the clock');
   assert.ok(index.includes("const gapS = i === 0 ? null : c.at !== null && lead.at !== null ? c.at - lead.at : Math.max(0, (lead.best - c.best) / v);"), 'a row\'s gap');
   assert.ok(index.includes(`const ticks = Math.round((${HUD_WORDS.caption[0]} + text.length * 0.045) * HZ);`), 'how long a caption stays');
   assert.equal(HUD_WORDS.caption[1], .045);
   assert.ok(index.includes(`t.type === 'gold' ? '${HUD_WORDS.gold}' : '${HUD_WORDS.cell}'`), 'a cell taken');
+  // (the opening race has little to read: its bottles flash, and only the last stretch is said)
+  assert.ok(index.includes("function pay(kind, text, level) { if (course.opening && kind !== 'stretch') boostHud.flash(); else boostHud.pay(kind === 'stretch' ? 'move' : kind, text, level); }"), 'the opening race flashes');
+  assert.ok(index.includes(`if (!lastStretch && finish - you.best < 400) { lastStretch = true; pay('stretch', '${HUD_WORDS.stretch}'); }`), 'the last stretch');
+  assert.ok(index.includes(`if (state.phase === 'racing' && wrongWay(you)) return '${HUD_WORDS.wrongWay}';`), 'the wrong way');
   assert.ok(index.includes(`if (state.tick - slipNoticeAt > ${HUD_WORDS.slipEvery} * HZ) { slipNoticeAt = state.tick; pay('slip', '${HUD_WORDS.slip}'); }`), 'the slipstream');
   assert.ok(index.includes(`pay('near', '${HUD_WORDS.near}');`), 'a near miss');
   assert.ok(index.includes(`pay('launch', '${HUD_WORDS.launch}');`) && index.includes(`pay('launch', '${HUD_WORDS.wheelspin}');`), 'the launch');
@@ -115,7 +126,7 @@ test('the race\'s pause and its NOS hint are still wired as waterfront/race/inde
   assert.ok(index.includes(`if (countInDigit(pause)) return '${HUD_WORDS.ready}';`), 'the line under the count-in');
   // The NOS hint: what the game's view feeds the rule, and that it stores each change.
   assert.ok(index.includes("nosHint.update(dt, { racing: state.phase === 'racing' && tuneOn, at: you.best, cells, taken: pickups.taken.player ?? 0, bursts: b.bursts });"), 'what the hint reads');
-  assert.ok(index.includes('const b = car3.boost;'), 'bursts are the boost meter\'s own count');
+  assert.ok(index.includes('const b = shownBoost(meterNow()), driven = tuneOn || streetOn;'), 'bursts are the boost meter\'s own count');
   const view = read('waterfront/race/nos-hint-view.js');
   assert.ok(view.includes('let hint = createHint(readHint(storage));'), 'the record is read at the start');
   assert.ok(view.includes('if (cells !== firstFor) { firstFor = cells; first = firstCellMetre(cells); }'), 'the first row');
@@ -182,7 +193,7 @@ test('the race as drawn is still the web game\'s: rival cars and their tiers, th
   assert.ok(game.includes('const roots = {}, paints = [], cabin = FIELD_CABINS[id] ?? null;') && game.includes('if (c.view.cabin && takeover) {'));
   const seat = read('waterfront/driver-takeover/index.js');
   assert.ok(seat.includes("const file = typeof v.body === 'string' && v.body ? v.body : civilianFile(v.seed);") && seat.includes('fig.staged = view; view.body.add(fig.occ.group);'));
-  assert.ok(vehicle.includes('const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin });') && vehicle.includes('body.add(occupants.group);'), 'a cab view seats its own driver');
+  assert.ok(vehicle.includes('const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop, still: await still });') && vehicle.includes('body.add(occupants.group);'), 'a cab view seats its own driver');
   assert.ok(kit.includes('public func seated(distance d: Double, was: Bool) -> Bool { was ? !(d > standDown) : d < seat }'));
   assert.ok(app.includes('car.seated = view.seated(distance: d, was: car.seated)'));
   const cells = read('waterfront/race/pickups-view.js');
@@ -235,7 +246,7 @@ test('the floating arrows are still placed, drawn and worded as waterfront/race/
   const panels = read('visionos/FogCityVision/Sources/Panels.swift');
   // Only the boards and the gates are drawn: they float, with nothing under them.
   assert.ok(view.includes('for (const mesh of [boardMesh, gateMesh]) {'), 'two things drawn, no posts');
-  assert.ok(view.includes('const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, toneMapped: false, fog: false, depthWrite: false });'), 'unlit, both sides, blended');
+  assert.ok(view.includes('const unlit = (map, opacity = 1) => new T.MeshBasicMaterial({ map, transparent: true, opacity, side: T.DoubleSide, forceSinglePass: true, toneMapped: false, fog: false, depthWrite: false });'), 'unlit, both sides, blended');
   // Where a quad stands and the way it faces: three's plane (its face along +z) turned pi - heading about +y; a left turn's board is mirrored.
   assert.ok(view.includes('q.setFromAxisAngle(up, -b.heading + Math.PI);') && view.includes('q.setFromAxisAngle(up, -g.heading + Math.PI);'), 'the turn of a board and of a gate');
   assert.ok(view.includes('p.set(b.x, b.ground + b.y, b.z); sc.set(b.side > 0 ? 1 : -1, 1, 1);'), 'a board\'s place and its mirror');
@@ -261,10 +272,11 @@ test('the floating arrows are still placed, drawn and worded as waterfront/race/
   assert.equal(HUD_WORDS.brake('60 m'), 'Brake · 60 m');
   assert.ok(view.includes(`const angle = Math.max(-${HUD_WORDS.lean}, Math.min(${HUD_WORDS.lean}, w.angle)) * 180 / Math.PI;`), 'the arrow\'s lean');
   assert.ok(view.includes('const b = car ? backToCourse(route, car, best) : null;'), 'the way back');
-  assert.ok(view.includes('<span>Back to the course · ${Math.round(b.dist)} m</span>'), 'its wording');
-  assert.equal(HUD_WORDS.back(29.6), 'Back to the course · 30 m');
+  assert.ok(view.includes('<span>Back to the course · ${distanceText(b.dist)}</span>'), 'its wording, in feet or miles (units.mjs)');
+  assert.ok(view.includes("import { distanceText } from '../units.mjs';") || view.includes("distanceText } from '../units.mjs';"));
+  assert.equal(HUD_WORDS.back(29.6), 'Back to the course · 100 ft');
   // (the game's arrow points up and turns clockwise by the angle: so does the app's)
-  assert.ok(view.includes('<path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/>') && view.includes('transform:rotate(${angle.toFixed(0)}deg)') && view.includes('transform:rotate(${(b.bearing * 180 / Math.PI).toFixed(0)}deg)'));
+  assert.ok(view.includes('<path d="M12 2 L20 12 L15 12 L15 22 L9 22 L9 12 L4 12 Z" fill="currentColor"/>') && view.includes('transform:rotate(${angle.toFixed(0)}deg)">${ARROW}</span>') && view.includes('transform:rotate(${(b.bearing * 180 / Math.PI).toFixed(0)}deg)">${ARROW}</span>'));
   assert.ok(panels.includes('Image(systemName: "arrow.up").rotationEffect(.radians(turn.angle))') && panels.includes('Image(systemName: "arrow.up").rotationEffect(.radians(back.bearing))'));
 });
 
@@ -280,7 +292,17 @@ test('between two ticks the game still mixes the cab and the rivals as the displ
   assert.ok(pose.includes('car.heading = before.heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;'), 'the heading the short way round');
   assert.ok(pose.includes('const turnMix = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * alpha;')
     && pose.includes('offset: mix(previousSprings.offset, springs.offset),') && pose.includes('pitch: turnMix(previousSprings.pitch, springs.pitch),')
-    && pose.includes('roll: turnMix(previousSprings.roll, springs.roll),') && pose.includes('wheels: springs.wheels.map((height, i) => mix(previousSprings.wheels[i], height)),'), 'the springs');
+    && pose.includes('roll: turnMix(previousSprings.roll, springs.roll),') && pose.includes('wheels: springs.wheels.map((height, i) => mix(previousSprings.wheels[i], height) + (under?.[i] ?? 0)),'), 'the springs');
+  // (on the game's vehicle surface: a car at rest set to the ground's grade, each wheel laid on the road where it bends under
+  // the car, a deck's car level on it, and never drawn deeper in the road than a tyre gives: the core's drawSurface)
+  const placing = read('waterfront/vehicle-ground.mjs'), core = read('visionos/core/drive-core.mjs'), vehicle = read('waterfront/vehicle.js');
+  assert.ok(pose.includes('const under = surface && !springs.tumble && after.grounded !== false ? roadLeft(car, surface) : null;'));
+  assert.ok(main.includes('rendered = drivingPose(previousCar, car, previousSprings, suspension, accumulator / DT, vehicleSurface);'));
+  assert.ok(main.includes("    ground: (x, z) => ground(x, z),\n    plane: c => sampleGround(world, c.x, c.z, c.heading, c.y),\n  };"));
+  assert.ok(vehicle.includes('const pose = placeVehicle(chassis, body, c, susp, landingPlane ? null : vehicleSurface, .205 - crossingDrop);'));
+  assert.ok(placing.includes('if (!surface?.ground || !p.springs || surface.deckAt(c.x, c.z) != null) return;') && placing.includes('chassis.position.y += sunkIn(chassis, body, p.springs, surface.ground, p.y - c.y);'));
+  assert.ok(core.includes('const p = drivingPose(previousCar, car, previousSuspension, suspension, a, drawSurface);') && core.includes('const p = vehiclePose(c, springs, drawSurface, lift);'));
+  assert.ok(core.includes('if (drawSurface && s && !s.turn && drawSurface.deckAt(c.x, c.z) == null) p.y += sunkIn(...placedMatrices(c, p, s), s, drawSurface.ground, p.y - c.y);'));
   assert.ok(driver.includes('return { ...b, x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, heading: a.heading + wrap(b.heading - a.heading) * t,')
     && driver.includes('speed: a.speed + (b.speed - a.speed) * t };'), 'a rival: where it is, the way it points, its speed');
   assert.ok(index.includes('pose: daxPoseAt(it.d, alpha), susp: it.d.susp,'), 'and its springs are the later tick\'s');
@@ -311,8 +333,9 @@ test('a pose mixed from two ticks\' poses is the game\'s own drawing at 90 Hz', 
   const game = createDriveCore(json), ticks = createDriveCore(json);
   for (const core of [game, ticks]) core.startRace({ rivals: 3, seed: 7 });
   let acc = 0, before = ticks.renderPacked(1, DT), after = before, rivalsBefore = ticks.rivalsPacked(1), rivalsAfter = rivalsBefore;
-  const sprung = [];
-  let worst = 0, worstRival = 0, fastest = 0;
+  const sprung = [], laid = [];
+  let worst = 0, worstRival = 0, rivalSpeed = 0, fastest = 0, flips = 0, worstLaid = 0;
+  const GROUNDED = POSE_FIELDS.indexOf('grounded'), TUMBLE = POSE_FIELDS.indexOf('tumble');
   for (let frame = 0; frame < 25 * HZ; frame++) {
     acc += 1 / HZ;
     const steps = Math.floor(acc / DT);
@@ -325,18 +348,33 @@ test('a pose mixed from two ticks\' poses is the game\'s own drawing at 90 Hz', 
     }
     const alpha = acc / DT;
     const drawn = game.renderPacked(alpha, 1 / HZ), mixed = between(before, after, alpha);
+    // (the game lays the drawn car on its vehicle surface at the frame's own place: roadLeft bends each wheel to the road
+    // under it, sunkIn keeps the body out of it, and neither while the later tick has left the ground. A mix of the two
+    // ticks' laid poses comes within millimetres of that, except on the frames whose two ticks disagree on the ground,
+    // where the game's drawing jumps for one tick and the mix eases across it)
+    const flip = before[GROUNDED] !== after[GROUNDED] || before[TUMBLE] !== after[TUMBLE];
+    if (flip) flips++;
     POSE_FIELDS.forEach((f, i) => {
       const apart = Math.abs(drawn[i] - mixed[i]);
-      if (f.startsWith('spring')) sprung.push(apart); else worst = Math.max(worst, apart);
+      if (f.startsWith('spring')) { if (!flip) sprung.push(apart); }
+      else if (f === 'y' || f.startsWith('wheel')) { if (!flip) { laid.push(apart); worstLaid = Math.max(worstLaid, apart); } }
+      else worst = Math.max(worst, apart);
     });
     const theirs = game.rivalsPacked(alpha), mine = between(rivalsBefore, rivalsAfter, alpha, true);
     assert.equal(theirs.length, 3 * W);
-    theirs.forEach((v, i) => { worstRival = Math.max(worstRival, Math.abs(v - mine[i])); });
+    // (a rival's speed: its race car step's launch, the first ticks after Go, sets the speed it starts the tick from after the
+    // last tick's pose was taken, and the game mixes from that; it turns only the wheels)
+    theirs.forEach((v, i) => { if (POSE_FIELDS[i % W] === 'speed') rivalSpeed = Math.max(rivalSpeed, Math.abs(v - mine[i])); else worstRival = Math.max(worstRival, Math.abs(v - mine[i])); });
     fastest = Math.max(fastest, drawn[POSE_FIELDS.indexOf('speed')]);
   }
   assert.ok(fastest > 20, `the race was run: ${fastest.toFixed(1)} m/s`);
-  assert.ok(worst < 1e-9, `the cab, its wheels and its steering to the last digits: ${worst}`);
+  assert.ok(worst < 1e-9, `the cab's place, heading, speed and steering to the last digits: ${worst}`);
+  laid.sort((a, b) => a - b);
+  assert.ok(worstLaid < .012, `its height and wheels as laid on the road within 12 mm: ${worstLaid}`);
+  assert.ok(laid[Math.floor(laid.length * .99)] < .006, `and 6 mm on 99 frames of 100: ${laid[Math.floor(laid.length * .99)]}`);
+  assert.ok(flips <= 6, `few frames between a grounded tick and one off the ground: ${flips}`);
   assert.ok(worstRival < 1e-9, `every rival to the last digits: ${worstRival}`);
+  assert.ok(rivalSpeed < 1, `and its wheels' speed within 1 m/s: ${rivalSpeed}`);
   // (the sprung body's filter runs once a tick instead of once a frame: millimetres)
   sprung.sort((a, b) => a - b);
   assert.ok(sprung[Math.floor(sprung.length * .99)] < .003, `the sprung body within 3 mm on 99 frames of 100: ${sprung[Math.floor(sprung.length * .99)]}`);
@@ -353,13 +391,15 @@ test('the drawn ground and road are still laid on the driven ground as city.js a
   assert.ok(city.includes('const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;'), 'the ground, the roads and the freeways are conformed');
   assert.ok(city.includes('const delta = terrain.deltaAt(x, z);'), 'each vertex by the lattice delta under it');
   assert.ok(city.includes('const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;'), 'the Third St crossing drop (off this drive)');
-  assert.ok(city.includes('return delta + drop + (pavement ? deckLift(x, z, terrain.height) : 0);'), 'and the bridge deck lift (off this drive): nothing else');
+  assert.ok(city.includes('return delta + drop + (groundRoad ? lombardRibbonDrop(x, z) : 0) + (pavement ? deckLift(x, z, terrain.height) : 0);'), 'Lombard\'s crooked block, and the bridge deck lift (off this drive): nothing else');
+  assert.ok(read('visionos/tools/export-scene.mjs').includes("const d = deltaAt(pos[i], pos[i + 2]) + (layer === 'roads' ? lombardRibbonDrop(pos[i], pos[i + 2]) : 0);"), 'the exporter lowers Lombard\'s ribbons too');
   const terrain = read('waterfront/city/terrain.js');
   assert.ok(terrain.includes('this.height = (x, z) => this.terrainAt(x, z) + this.deltaAt(x, z);'), 'the drawn ground is the tile lattice plus its delta');
   assert.ok(terrain.includes('return d && inField(d, x, z) ? heightOnField(d, x, z) : 0;'), 'the delta read with the ground\'s own triangle split');
   const streamer = read('src/render/tile-streamer.ts');
   assert.ok(streamer.includes('if (mats.length && mats.every(m => { const layer = tileLayer(m.name, mesh.name); return layer === "road" || layer === "freeway"; })) {'), 'road and freeway ribbons are draped');
-  assert.ok(streamer.includes('const draped = drapePavement(geo, mesh.matrixWorld, this.pavementFields(rec, geo, mesh.matrixWorld));'), 'by pavement-drape.ts on the tile\'s lattices');
+  assert.ok(streamer.includes('const draped = yield* drapeSteps(geo, mesh.matrixWorld, this.pavementFields(rec, geo, mesh.matrixWorld));'), 'by pavement-drape.ts on the tile\'s lattices');
+  assert.ok(read('src/render/pavement-drape.ts').includes('const steps = drapeSteps(geometry, matrixWorld, fields);'), 'drapePavement is drapeSteps run through');
   const drape = read('src/render/pavement-drape.ts');
   assert.ok(drape.includes(`const HEIGHT_EPS = ${String(DRAPE_SAME_M).replace(/^0/, '')};`), 'a piece the drape moves less than this is the flat triangle');
   assert.ok(DRAPE_KEEP.nearM >= 100 && DRAPE_KEEP.clearM > 0 && DRAPE_KEEP.clearM < 0.15, 'far ribbons are cut before they reach the ground (the baked road floats 0.15 m)');
@@ -368,9 +408,9 @@ test('the drawn ground and road are still laid on the driven ground as city.js a
   const ground = ['else if (layer === "ground") {', 'dropWaterTriangles(geo, mesh.matrixWorld);'].map((line) => streamer.indexOf(line));
   assert.ok(ground[0] > 0 && ground[1] > ground[0], `tile-streamer.ts: the ground layer's water triangles (${ground})`);
   assert.ok(streamer.includes('export function dropWaterTriangles(geo: THREE.BufferGeometry, matrixWorld: THREE.Matrix4, waterY = 0.02): number {'));
-  assert.ok(city.includes('onReady: prepareTile,'), 'city.js conforms in onReady, after the streamer built the tile');
+  assert.ok(city.includes('readySteps: prepareTile,') && streamer.indexOf('yield* this.opts.readySteps(rec.group);') > streamer.indexOf('dropWaterTriangles(geo, mesh.matrixWorld);'), 'city.js conforms in its ready steps, after the streamer built the tile');
   const tool = read('visionos/tools/export-scene.mjs');
-  const mine = ['const dropped = dropWaterTriangles(geo, NO_MOVE);', 'const d = deltaAt(pos[i], pos[i + 2]);'].map((line) => tool.indexOf(line));
+  const mine = ['const dropped = dropWaterTriangles(geo, NO_MOVE);', "const d = deltaAt(pos[i], pos[i + 2]) + (layer === 'roads' ? lombardRibbonDrop(pos[i], pos[i + 2]) : 0);"].map((line) => tool.indexOf(line));
   assert.ok(mine[0] > 0 && mine[1] > mine[0], `export-scene.mjs: the water dropped before the conform (${mine})`);
 
   // the two local terms left out are nowhere near the drive
@@ -399,8 +439,10 @@ test('what the cab strikes is still heard as street-audio.js and voices.js play 
   assert.ok(street.includes('for (const event of events) voices.hit(event, ctx.currentTime, { inCar });'), 'every event to the voices');
   assert.ok(street.includes('voices.scrape(scrape, ctx.currentTime, { inCar });'), 'and the scrape');
   assert.ok(street.includes("inCar = cameraMode === 'bonnet';"), 'inside the cab is the bonnet view');
-  assert.ok(street.includes('for (const id of [...KERB_CLIPS, ...CRASH_CLIPS])'), 'the clips the game loads');
-  assert.ok(street.includes("fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3'"), 'from audio/<clip>.mp3');
+  // (the game's clips come from its one sound bank, sound-bank.mjs, the separate files only for an old offline cache: the
+  // same recordings, which the capture takes from public/audio/<clip>.mp3)
+  assert.ok(street.includes('const { clips: sounds, ready } = soundBank(ctx);') && street.includes("for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4', ...KERB_CLIPS, ...CRASH_CLIPS]) {"), 'the clips the game loads');
+  assert.ok(street.includes("fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')"), 'from audio/<clip>.mp3');
   assert.equal(CONTACT_CLIPS.length, 12);
   // (voices.js: a voice's level, its pan, the plan it plays and each clip's gain over that level)
   const voices = read('waterfront/contact-effects/voices.js');
@@ -409,7 +451,9 @@ test('what the cab strikes is still heard as street-audio.js and voices.js play 
   assert.ok(voices.includes(`level.gain.value = clamp01(event.gain ?? event.level) * (KIND_GAIN[event.kind] ?? ${CONTACT_VOICE.otherGain});`), 'the voice\'s level');
   assert.ok(voices.includes(`panner.pan.value = (event.pan ?? 0) * (inCar ? ${CONTACT_VOICE.inCarPan} : 1);`), 'the pan inside the cab');
   assert.ok(voices.includes('if (!RECIPES[event.kind] || !(event.gain ?? event.level)) return null;'), 'a silent event starts nothing');
-  assert.ok(voices.includes('const plan = samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;'), 'the kerb plan, else the crash plan');
+  // (NOT CARRIED YET, visionos/README.md gap list: a cone, a splash or a hard landing plays its own recording from the sound
+  // bank with kerb-sounds.mjs jumpThud under it; the core plays the kerb or crash plan for those too)
+  assert.ok(voices.includes(': samples ? kerbPlan(event, strikes) ?? crashPlan(event, strikes) : null;') && voices.includes("const direct = event.kind === 'cone' || event.kind === 'splash' ||"), 'the kerb plan, else the crash plan');
   assert.ok(voices.includes('if (plan) strikes++;'), 'a strike counted for each plan');
   assert.ok(voices.includes(`tools.sample(when + l.delay, samples.get(l.clip), l.gain / Math.max(${CONTACT_VOICE.minLevel}, level.gain.value / (KIND_GAIN[event.kind] ?? ${CONTACT_VOICE.otherGain})), l.rate);`), 'a clip\'s gain over the voice\'s level');
   assert.ok(voices.includes("const loop = underbodyLoop(state), buffer = loop && samples?.get('underbody-scrape');"), 'the floor\'s recorded loop');
@@ -474,13 +518,13 @@ test('a knocked prop is still built alone, kept and tipped over as src/render/st
   assert.ok(layer.includes('const owner = signal ? new FurnitureCell([{...signal, x:0, z:0}], [], () => 0) : stop ? new FurnitureCell([], [{...stop, x:0, z:0}], () => 0) :'));
   assert.ok(layer.includes('new SignCell(corner ? [{...corner,x:0,z:0}] : [], curb ? [{...curb,x:0,z:0}] : [], () => 0, undefined, this.atlas);'));
   assert.ok(layer.includes('const palm = buildPalms([local], this.treeClasses, () => 0, { x: 0, z: 0 });'));
-  assert.ok(layer.includes('root.position.set(prop.x, this.opts.ground(prop.x, prop.z), prop.z);'), 'set down at its foot, on the ground');
+  assert.ok(layer.includes('root.position.set(prop.x, this.standing(prop.x, prop.z), prop.z);'), 'set down at its foot, on the sidewalk the layer stands its props on (the capture reads where it is)');
   // (where the capture reads the answer: the knocked prop's root, and a foliage tree's record place)
   assert.ok(layer.includes('private readonly knocked = new Map<string, { cell: Cell; root: THREE.Group; axis: THREE.Vector3; age: number; dispose: () => void }>();'));
   assert.ok(layer.includes('private readonly knockedTrees = new Map<string, THREE.Group>();'));
   assert.ok(layer.includes("this.knockedTrees.set(tree[1] + ',' + tree[2], root);"));
   // (the standing street is drawn without a knocked prop, and put back whole by resetFallen)
-  assert.ok(layer.includes('built.furniture = new FurnitureCell(cell.signals.filter(r => !this.knocked.has(r.id)), cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.opts.ground, this.opts.signals, this.pool);'));
+  assert.ok(layer.includes('built.furniture = new FurnitureCell(cell.signals.filter(r => !this.knocked.has(r.id)), cell.stopSigns.filter(r => !this.knocked.has(r.id)), this.standing, this.opts.signals, this.pool);'));
   assert.ok(layer.includes('resetFallen(): void {'));
   const tool = read('visionos/tools/capture-scenery.mjs');
   for (const line of [
@@ -536,23 +580,28 @@ test('the street\'s furnishings are still stood, struck, thrown and drawn as the
   // -- the light furniture: which kinds, and the item the layer hands the game's knockables
   const layer = read('waterfront/street-furniture-layer.js');
   assert.ok(layer.includes(`const KNOCKED_HERE = new Set([${FURNISHINGS.knocked.map((k) => `'${k}'`).join(', ')}]);`), 'street-furniture-layer.js KNOCKED_HERE');
-  assert.ok(layer.includes("out.push({ key: 'layer:' + item.key, kind: item.kind, x: item.x, z: item.z, y: item.y, yaw: item.yaw, r: Math.max(w, d) / 2, mass: knockMass(item.kind) });"));
+  assert.ok(layer.includes("out.push({ key: 'layer:' + item.key, kind: item.kind, x: item.x, z: item.z, y: item.y, yaw: item.yaw });"));
   assert.ok(layer.includes('if (!KNOCKED_HERE.has(item.kind) || Math.abs(item.x - point.x) > reach + 1 || Math.abs(item.z - point.z) > reach + 1 || !kept(item)) continue;'));
-  assert.ok(core.includes('return { key: k.id, kind: k.kind, x: k.x, z: k.z, y: finite(k.y), yaw: finite(k.yaw), r: Math.max(w, d) / 2, mass: knockMass(k.kind) };'));
-  // (drawn knocked: the game's pose, lying half its width and a little above the ground)
-  assert.ok(layer.includes(`if (knocked) knockedMatrix(knocked, item.yaw, Math.min(FURNITURE_KINDS[item.kind].size[2], FURNITURE_KINDS[item.kind].size[0]) / 2 + ${FURNISHINGS.lyingLift}, matrix);`));
+  assert.ok(core.includes('light = placed(f.knockables).filter((k) => FURNISHINGS.knocked.includes(k.kind)).map((k) => ({ key: k.id, kind: k.kind, x: k.x, z: k.z, y: finite(k.y), yaw: finite(k.yaw) }));'));
+  // (the weight and size are the knockables' own table's, knockables/weights.mjs, which the core runs as it is)
+  // (drawn knocked: the game's rigid body, its base `at` = centre + q (0, -cy, 0), turned by q)
+  assert.ok(layer.includes('if (knocked) knockedMatrix(knocked, matrix);'));
   const pose = read('waterfront/knockables/pose.js');
-  assert.ok(pose.includes('tumble.setFromAxisAngle(axis.set(pose.ax, 0, pose.az).normalize(), pose.tilt);'));
-  assert.ok(pose.includes('at.set(pose.x, pose.base + pose.y + half * Math.abs(Math.sin(pose.tilt)), pose.z);'));
-  assert.ok(pose.includes('return out.compose(at, tumble.multiply(turn), one);'), 'the thing\'s own turn first, then the tumble');
-  assert.ok(core.includes("events.push({ type: 'knock', id: key, kind: pose.kind, x: pose.x, y: pose.base + pose.y + half * Math.abs(Math.sin(pose.tilt)), z: pose.z,"));
-  assert.ok(core.includes('nx: pose.ax, nz: pose.az, tilt: pose.tilt, rest: Boolean(pose.rest) });'));
-  // -- the tick: the car's body first, then the things it reached are thrown (the player's car only)
+  for (const line of ['turn.fromArray(pose.q);', 'at.set(0, -pose.cy, 0).applyQuaternion(turn);', 'at.x += pose.x; at.y += pose.y; at.z += pose.z;', 'return out.compose(at, turn, one);']) assert.ok(pose.includes(line), `pose.js ${line}`);
+  assert.ok(core.includes('const at = [pose.x + w * tx + y * tz, pose.y - cy + (z * tx - x * tz), pose.z + w * tz - y * tx];'));
+  assert.ok(core.includes("events.push({ type: 'knock', id: key, kind: pose.kind, x: at[0], y: at[1], z: at[2], q: turn, rest: Boolean(pose.rest) });"));
+  // -- the tick: the car's body first, then the things it reached are thrown (the player's car only), on the street's floor,
+  // off its walls and short of anyone on foot; a heavy blow joins the car's contacts
   const main = read('waterfront/main.js');
-  assert.ok(main.includes('const knocks = createKnocks();'));
-  assert.ok(main.includes('if (!walking.player && !aboard) car = knocks.step(car, DT);'));
-  assert.ok(main.indexOf('if (!walking.player && !aboard) car = knocks.step(car, DT);') > main.indexOf('if (!walking.player && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,'));
-  assert.ok(core.includes('car = knocks.step(car, DT);') && core.includes('if (!harness) knockLight();'));
+  assert.ok(main.includes('const streetFloor = (x, z) => ground(x, z) + CURB_BASE_LIFT + tireHeight(x, z);'));
+  assert.ok(main.includes('const knocks = createKnocks({ floor: streetFloor, blocked: (x, z, r) => circleBlocked(world, x, z, r),\n    people: (point) => peopleBy(point) });'));
+  assert.ok(main.includes('const near = (p) => Math.abs(p.x - point.x) < 20 && Math.abs(p.z - point.z) < 20;'));
+  assert.ok(main.includes("return [...(crossings?.people ?? []).filter((p) => near(p) && notRobot(p)), ...(promenade?.state.people ?? []).filter((p) => near(p) && notRobot(p)), ...(neighborhoodWalkers?.nearby(point) ?? []).filter((p) => p.person && notRobot(p)), ...(walking.player && near(walking.player) ? [walking.player] : [])];"));
+  assert.ok(core.includes('const knocks = harness ? createKnocks() : createKnocks({ floor: (x, z) => ground(x, z) + CURB_BASE_LIFT + tyre(x, z), blocked: (x, z, r) => circleBlocked(world, x, z, r), people: knockPeople });'));
+  assert.ok(core.includes('return [...(crossings?.people ?? NO_ONE).filter(near), ...(crowd?.people ?? NO_ONE).filter(near), ...(streetWalkers ? streetWalkers.nearby(point) : NO_ONE).filter((p) => p.person)];'));
+  const stepAt = main.indexOf('car = knocks.step(car, DT, contacts);');
+  assert.ok(stepAt > main.indexOf('if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,') && stepAt < main.indexOf('suspension = collisionJolt(suspension, before, advanced, contacts, DT);'));
+  assert.ok(core.includes('car = knocks.step(car, DT, contacts);') && core.includes('if (!harness) knockLight(contacts);'));
   // -- a broken lamp post's fall (waterfront/falling-lamps.js) and the kit's LampFall
   const falling = read('waterfront/falling-lamps.js');
   assert.ok(falling.includes('const restAngle = Math.PI * .49;'));
@@ -568,24 +617,33 @@ test('the street\'s furnishings are still stood, struck, thrown and drawn as the
   const setUp = ['if let street { core.furnish(scenery: street) }', 'let took = (try? core.populate(people: walkers, inRace: racePeople)) ?? 0', 'let loop = DriveLoop(core: core, slice: slice, eye: eye, plan: plan, kept: kept, ghost: ghost)'].map((line) => session.indexOf(line));
   assert.ok(setUp[0] > 0 && setUp[1] > setUp[0] && setUp[2] > setUp[1] && setUp[2] - setUp[0] < 900, `DriveSession's set-up of the core: ${setUp.join(' ')}`);
   assert.ok(session.includes('e.position = SIMD3(Float(x), Float(y), Float(z))'));
-  assert.ok(session.includes('simd_quatf(angle: tilt, axis: simd_normalize(axis))'));
+  assert.ok(session.includes('if let q = event.q { e.orientation = simd_normalize(simd_quatf(ix: Float(q[0]), iy: Float(q[1]), iz: Float(q[2]), r: Float(q[3]))) }'));
   assert.ok(read('visionos/core/bridge.mjs').includes("furnish: (text) => { const n = core.furnish(String(text ?? '')); return n.lamps + n.stones + n.knockables; },"));
   assert.ok(read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveCore.swift').includes('let count = number("furnish", [text])'));
   // -- the capture: the batches it names the furnishings by, and the game's near-model distances it serves changed
   const tool = read('visionos/tools/capture-scenery.mjs');
   assert.ok(roadside.includes("pole.name='waterfront-'+style+'-frames';") && roadside.includes("head.name='waterfront-'+style+'-lenses';"));
-  assert.ok(roadside.includes('const fixtures = [], lamps = { mast: [], lantern: [], ferry: [] };'), 'the three styles of lamp');
-  assert.ok(ferry.includes("pole.name='Ferry Building twin pendants';bulbs.name='Embarcadero glass';"));
+  assert.ok(roadside.includes('const fixtures = [], lamps = { mast: [], lantern: [], ferry: [], embarcadero: [] };'), 'the four styles of lamp');
+  // (the Ferry Building's pendants, and the same without the banner along The Embarcadero, named for each)
+  assert.ok(ferry.includes("export function ferryLamps(points,batch,lightWash,{ banner = true, name = 'Ferry Building', passCull = null } = {}) {"));
+  assert.ok(ferry.includes("pole.name=name+' twin pendants';bulbs.name=name+' lamp glass';"));
+  assert.ok(roadside.includes("if(lamps.embarcadero.length)fallViews.embarcadero=ferryLamps(lamps.embarcadero,batch,lightWash,{ banner:false, name:'Embarcadero', passCull:scene.isScene?passCullFor(scene):null });"));
   assert.ok(ferry.includes("stones.name='Ferry Building granite bollards';"));
   assert.ok(ferry.includes('o.position.set(p.x,p.y+.288,p.z);o.rotation.y=i*1.96;'), 'a stone is a ball with its middle 0.288 m over the ground');
   assert.ok(layer.includes("group.name = 'street-furniture';"));
-  assert.ok(layer.includes("mesh.name = 'street-furniture-' + kind + (store === far ? '-lod1' : '') + (parts.length > 1 ? '-' + i : '');"));
+  assert.ok(layer.includes("mesh.name = 'street-furniture-' + kind + (store === far ? '-lod1' : '') + (list.length > 1 ? '-' + i : '');"));
+  // (a hydrant has one model at every distance: the capture takes its only batch, ONE_MODEL)
+  const furnitureModels = JSON.parse(read('public/models/street/furniture.json'));
+  assert.ok(furnitureModels.models.hydrant && !furnitureModels.lod1.hydrant, 'furniture.json: the hydrant has no far model');
   for (const line of [
     "'waterfront-mast-frames': 'mast', 'waterfront-mast-lenses': 'mast',",
     "'waterfront-lantern-frames': 'lantern', 'waterfront-lantern-lenses': 'lantern',",
-    "'Ferry Building twin pendants': 'ferry', 'Embarcadero glass': 'ferry',",
+    "'Ferry Building twin pendants': 'ferry', 'Ferry Building lamp glass': 'ferry',",
+    "'Embarcadero twin pendants': 'embarcadero', 'Embarcadero lamp glass': 'embarcadero',",
     "const STONE_BATCH = 'Ferry Building granite bollards';",
-    'const LIGHT_BATCH = /^street-furniture\\/street-furniture-(litter-bin|bench|news-rack|bike-rack)-lod1(-\\d+)?$/;',
+    "const ONE_MODEL = Object.freeze(['hydrant']);",
+    "const LIGHT_BATCH = new RegExp(`^street-furniture/street-furniture-(${FURNISHINGS.knocked.filter((k) => !ONE_MODEL.includes(k)).join('|')})-lod1(-\\\\d+)?$`",
+    "+ `|^street-furniture/street-furniture-(${ONE_MODEL.join('|')})(-\\\\d+)?$`);",
   ]) assert.ok(tool.includes(line), line);
   // (the lamps' close-up batch copies the far batch's nearest lamps and hides nothing of the far batch's places)
   const lampModels = read('waterfront/street-lamp-models.js');
@@ -594,7 +652,7 @@ test('the street\'s furnishings are still stood, struck, thrown and drawn as the
   // (FAR_MODELS: each line the capture serves changed is in the game's file once, as the tool itself checks when it runs)
   const table = tool.slice(tool.indexOf('const FAR_MODELS = ['), tool.indexOf('];', tool.indexOf('const FAR_MODELS = [')));
   const rows = [...table.matchAll(/^\s*\['([^']+)', (['"])(.+?)\2, (['"])(.+?)\4\],$/gm)].map((m) => ({ path: m[1], from: m[3], to: m[5] }));
-  assert.equal(rows.length, 7, 'the six near-model distances and the park trees\' hero level');
+  assert.equal(rows.length, 8, 'the six near-model distances, the park trees\' hero level and the tree pictures');
   for (const row of rows) {
     const file = read(row.path.startsWith('/models/') ? 'public' + row.path : row.path.slice(1));
     assert.equal(file.split(row.from).length - 1, 1, `${row.path} has \`${row.from}\` once`);
@@ -607,9 +665,12 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   const core = read('visionos/core/drive-core.mjs');
   // -- which cars are drawn and at which tier, and the pose and paint of each (waterfront/parked-view.js render)
   const view = read('waterfront/parked-view.js');
-  assert.ok(view.includes(`if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < ${PARKED_VIEW.stepM} && !parked.cars.some((v) => v.awake))`), 'looked at again every 8 m, or while a car moves');
+  assert.ok(view.includes(`const STEP_M = ${PARKED_VIEW.stepM};`) && view.includes('if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < STEP_M && !parked.cars.some((v) => v.awake))'), 'looked at again every 8 m, or while a car moves');
   assert.ok(view.includes('if (v.taken) { tierOf.delete(v); continue; }'), 'a car kept off the street is not drawn');
-  assert.ok(view.includes(`if (d2 > (v.drawRange ?? ${PARKED_VIEW.drawM}) ** 2) {`), 'the draw distance');
+  // (the draw distance without the distance bodies, which the headset does not carry: car-finish/distance-cars.js draws
+  // a family's far body out to PARKED_END_M where the page has it, else the cars end at PLAIN_END_M)
+  assert.ok(view.includes(`export const PARKED_END_M = 380, PLAIN_END_M = ${PARKED_VIEW.drawM};`) && view.includes('const range = bodies?.has(v.model.id) ? PARKED_END_M + 2 * STEP_M : v.drawRange ?? PLAIN_END_M;')
+    && view.includes('if (d2 > range ** 2) {'), 'the draw distance');
   assert.ok(view.includes('const tier = fleetTier(Math.sqrt(d2), tierOf.get(v));'), 'the tier from the distance and the tier before');
   assert.ok(view.includes(`if (d2 < ${PARKED_VIEW.shadeM} ** 2) shade.place(shaded++, pose.matrix, v.model.bodyWidthM, v.model.lengthM);`), 'the contact shade');
   assert.ok(view.includes('placeVehicle(pose, null, c, null, vehicleSurface, undefined, v.rock);'));
@@ -626,8 +687,8 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   assert.ok(core.includes('const parkedSurface = Object.freeze({ deckAt: wheelDeck, plane: (c) => sampleGround(world, c.x, c.z, c.heading, c.y) });'));
   assert.ok(core.includes('const wheelDeck = (x, z) => southDeck?.(x, z) ?? platform?.(x, z) ?? null;'));
   // (Pier 3's landing lot: the game's own landingParkedCars on the south waterfront's decks, after the kerb cars)
-  assert.ok(main.includes('...landingParkedCars(southWaterfront.deckHeight));'));
-  assert.ok(core.includes('const landing = southDeck ? landingParkedCars(southDeck) : [];'));
+  assert.ok(main.includes('if (parkedLevel() > 0) parked.cars.push(...thinParked([...bakeryCourt.parkedCars, ...presidio.parkedCars(), ...presidio.terminusParkedCars(), ...landingParkedCars(southWaterfront.deckHeight),'));
+  assert.ok(core.includes('const landing = southDeck ? thinParked(landingParkedCars(southDeck), level) : [];'));
   assert.ok(core.indexOf('made.cars.push(...landing);') > core.indexOf('const made = createParked(world, roads, route, record);') && core.indexOf('made.cars.push(...landing);') < core.indexOf('for (const show of record.show ?? []) {'));
   assert.ok(main.includes('showParked(sceneryViewer, parkedDirty);'));
   // -- the fleet: the street variants after the show cars (the lots and the show cars' picking: export-slice.mjs gameParked reads those lines itself)
@@ -640,17 +701,26 @@ test('the kerb-parked cars are still filled, drawn, met and shoved as main.js an
   const nearby = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('...(multiplayer?.obstacles(point) ?? [])];'));
   assert.ok(nearby.indexOf('...street.nearby(point)') > 0 && nearby.indexOf('...parked.nearby(point)') > nearby.indexOf('...street.nearby(point)'));
   assert.ok(main.includes('body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],'), 'the rivals meet them too');
-  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];'));
-  assert.ok(core.includes('street: harness ? null : around,') && core.includes('const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
+  assert.ok(core.indexOf('if (fleet) obstacles.push(...fleet.nearby(car));') > core.indexOf('let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
+  assert.ok(core.includes('street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),') && core.includes('const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- shoved: after the roadside's props, before the race hears of the tick's contacts
   const order = ['street.update(DT, contacts);', 'parked.update(contacts, peopleNear);', 'race.impacts(contacts);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
   const mine = ['breakables.update(contacts);', 'shoveParked(contacts);', 'race?.impacts(contacts);'].map((line) => core.indexOf(line));
   assert.ok(mine[0] > 0 && mine[0] < mine[1] && mine[1] < mine[2]);
   // -- the opening race's street, and a new drive
-  assert.ok(main.includes('kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },'));
-  assert.ok(read('waterfront/race/index.js').includes('if (course.opening) body?.kerbCars?.(courseKeepOut(course));'));
-  assert.ok(core.includes('if (race.course.opening) {\n      const zones = courseKeepOut(race.course);\n      fleet?.keepOut(zones);'));
+  // (main.js clearKerbCars: a race's zones and, always, the missions' rings and the trail's crossings, which the slice carries)
+  assert.ok(main.includes('kerbCars: clearKerbCars },') && main.includes('clearKerbCars([]);'));
+  assert.ok(main.includes("const missionRings = params.get('missions') === 'off' || params.get('loops') === 'off' ? [] : ringRoom([...MISSIONS, robotNight()]);"));
+  assert.ok(main.includes('const all = [...zones, ...missionRings, ...crossingCircles(2.4)];\n    city.streetLife?.keepOut?.(all); parked.keepOut(all); parkedDirty = true;'));
+  assert.ok(read('visionos/tools/export-slice.mjs').includes('export const kerbClearZones = () => [...ringRoom([...MISSIONS, robotNight()]), ...crossingCircles(2.4)].map(({ x, z, r }) => ({ x, z, r }));'));
+  assert.ok(core.includes('const all = [...zones, ...kerbClear];\n    fleet?.keepOut(all);\n    kept = keepOutLookup(all);\n    life?.keepOut(all);'));
+  assert.ok(read('waterfront/race/index.js').includes('body?.kerbCars?.(raceKeepOut(course, gridSlots(gridCourse, field.length + 1), field.length >= CHASE.cars));'));
+  assert.ok(core.includes('clearKerbs(raceKeepOut(race.course, race.slots, race.entries.length >= CHASE.cars), Boolean(race.course.opening));'));
+  assert.ok(read('visionos/core/race-session.mjs').includes('const order = orderFor(course, seed, entries.length), slots = gridSlots(course, entries.length + 1);'));
+  // (the race's kerbs stay clear after it: race/index.js says so, and no line of main.js's reset clears them)
+  assert.ok(read('waterfront/race/index.js').includes('// away after it, so none pops back in beside the finish)'));
+  assert.ok(!main.slice(main.indexOf('    knocks.reset();\n    street.reset();'), main.indexOf('    showParked(car, true);\n  };')).includes('clearKerbCars'));
   assert.ok(main.includes('    parked.reset();\n'));
   assert.ok(core.includes('fleet?.reset();'));
   // -- the app: a car's colour goes on the paint parts over their own, the chassis is placed as the
@@ -687,11 +757,14 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   // the fleet's lift over its place, turned YXZ (index.js put, carEuler), its paint where the kit says
   assert.ok(index.includes('  const kit = buildKit();\n  const names = Object.keys(kit);\n'));
   assert.ok(index.includes('const ids = new Map(names.map((n) => [n, mesh.addGeometry(geometryOf(kit[n]))]));'));
+  // (the near batch holds the kit's pieces less its cars' bodies, which the bake names its pieces by)
+  assert.ok(index.includes('const isCar = (n) => /^car(far)?-/.test(n), pieces = names.filter((n) => !isCar(n));') && index.includes("const near = make(14000, 'street-life:near', true, pieces),"));
+  assert.ok(tool.includes('const kit = buildKit(), names = Object.keys(kit).filter((n) => !/^car(far)?-/.test(n));'));
   assert.ok(index.includes("mesh.name = name;") && index.includes("'street-life:near'") && tool.includes("const near = scene.getObjectByName('street-life:near');"));
-  assert.ok(tool.includes('const kit = buildKit(), names = Object.keys(kit);'));
   assert.ok(index.includes("function carEuler(p) { e.set((p.pitch ?? 0) - (p.rock?.pitch ?? 0), p.angle, (p.roll ?? 0) - (p.rock?.roll ?? 0), 'YXZ'); }"));
-  assert.ok(index.includes('m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));'));
-  assert.ok(index.includes('m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));'), 'a shoved car is drawn the same way where it now is');
+  // (a car thrown over is lifted by how it lies: street-vehicles.mjs rockLift; the capture bakes cars standing, rock null)
+  assert.ok(index.includes('m4.compose(v.set(p.x, p.y + (p.half ? fleetDrawLift(p.x, p.z) + rockLift(p.rock) : 0), p.z), q.setFromEuler(e), s.set(p.sx, p.sy, p.sz));'));
+  assert.ok(index.includes('m4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q.setFromEuler(e), s.set(c.sx, c.sy, c.sz));'), 'a shoved car is drawn the same way where it now is');
   assert.ok(index.includes('set.mesh.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));'));
   assert.ok(index.includes('  vColor.rgb *= mix( vec3( 1.0 ), getBatchingColor( getIndirectIndex( gl_DrawID ) ).rgb, fcPaint );'));
   assert.ok(index.includes("geo.setAttribute('fcPaint', new THREE.Float32BufferAttribute(g.paint, 1));"));
@@ -700,7 +773,7 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   assert.ok(tool.includes('cr *= 1 + (inst.c[0] - 1) * k; cg *= 1 + (inst.c[1] - 1) * k; cb *= 1 + (inst.c[2] - 1) * k;'));
   // (the same drawing in the chassis's terms, for the app: the kit's nose is at +z)
   assert.ok(read('waterfront/street-life/kerb-cars.mjs').includes('export const kerbHeading = (angle) => turn(Math.PI - angle);'));
-  assert.ok(core.includes('return { x: c.x, y: c.y + fleetDrawLift(c.x, c.z), z: c.z, heading: kerbHeading(c.angle),\n      pitch: (c.rock?.pitch ?? 0) - (c.pitch ?? 0), roll: (c.roll ?? 0) - (c.rock?.roll ?? 0) };'));
+  assert.ok(core.includes('return { x: c.x, y: c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), z: c.z, heading: kerbHeading(c.angle),\n      pitch: (c.rock?.pitch ?? 0) - (c.pitch ?? 0), roll: (c.roll ?? 0) - (c.rock?.roll ?? 0) };'));
   // -- looked up: cells of 20 m, a box test, never a car kept out
   assert.ok(index.includes(`c.cell = Math.floor(c.x / ${KERB.cellM}) + ',' + Math.floor(c.z / ${KERB.cellM});`) && core.includes("c.cell = Math.floor(c.x / KERB.cellM) + ',' + Math.floor(c.z / KERB.cellM);"));
   assert.ok(index.includes(`const i0 = Math.floor((x - reach) / ${KERB.cellM}), i1 = Math.floor((x + reach) / ${KERB.cellM}), j0 = Math.floor((z - reach) / ${KERB.cellM}), j1 = Math.floor((z + reach) / ${KERB.cellM});`));
@@ -726,10 +799,12 @@ test('the neighbourhood\'s kerb cars are still captured, looked up, met, shoved,
   assert.ok(order[0] > 0 && order[0] < order[1] && order[1] < order[2], 'main.js step order');
   const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);'].map((line) => core.indexOf(line));
   assert.ok(stepped[0] > 0 && stepped[0] < stepped[1] && stepped[1] < stepped[2]);
-  // -- kept out: the opening race's zones go to the street life as to the parked fleet
-  assert.ok(main.includes('kerbCars: (zones) => { city.streetLife?.keepOut?.(zones); parked.keepOut(zones); parkedDirty = true; } },'));
+  // -- kept out: a race's zones and the rings and crossings go to the street life as to the parked fleet
+  assert.ok(main.includes('city.streetLife?.keepOut?.(all); parked.keepOut(all); parkedDirty = true;'));
   assert.ok(index.includes('    keepOut(zones = []) {\n      kept = keepOutLookup(zones);'));
-  assert.ok(core.includes('      fleet?.keepOut(zones);\n      kept = keepOutLookup(zones);\n      life?.keepOut(zones);'));
+  assert.ok(core.includes('    fleet?.keepOut(all);\n    kept = keepOutLookup(all);\n    life?.keepOut(all);'));
+  // (the scenery leaves out a car kept off its kerb on every drive, as a core on a new drive says)
+  assert.ok(tool.includes('const free = createDriveCore(slice), kerbAway = (point) => free.keptOut(point);') && tool.includes('if (kerbAway?.(planned)) continue;'));
   // (the pack holds the cars the race keeps out apart, as a core at the race's start says: the app hides those nodes)
   assert.ok(tool.includes('racing.startRace({ rivals: 0 });') && tool.includes('onCourse = (point) => racing.keptOut(point);'));
   // -- the assisted drive's stop past the line: the game's test of a fare's stop, and its place beside a parked row
@@ -757,12 +832,14 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   const core = read('visionos/core/drive-core.mjs'), mine = read('visionos/core/slice-traffic.mjs'), traffic = read('waterfront/traffic.mjs'), tool = read('visionos/tools/export-slice.mjs');
   // -- made: on the game's world, its north route, its streets and its intersections
   assert.ok(main.includes('const route=south ? makeBallparkRoute(roads) : northRoute;'));
-  assert.ok(main.includes('const traffic = createTraffic(world, route, roads, intersections),'));
-  assert.ok(read('waterfront/world.mjs').includes('intersections: makeIntersections(result.roads, signals, markings, furniture),'));
-  assert.ok(mine.includes('const traffic = createTraffic(world, route, streets, intersections);'));
+  const { TRAFFIC_OPTIONS } = await import('../core/slice-traffic.mjs');
+  assert.ok(main.includes(`const traffic = createTraffic(world, route, roads, intersections, { ambientCars: ${TRAFFIC_OPTIONS.ambientCars} }),`));
+  assert.ok(read('waterfront/world.mjs').includes('intersections: makeIntersections(roads, signals, markings, furniture) };'));
+  assert.ok(mine.includes('const traffic = createTraffic(world, route, streets, intersections, TRAFFIC_OPTIONS);'));
+  assert.ok(tool.includes('const game = createTraffic(world, route, roads, loaded.intersections, TRAFFIC_OPTIONS);'));
   const lines = read('waterfront/intersections.mjs');
   // (what makeIntersections reads of its four arguments: the slice's record gives exactly these)
-  assert.ok(lines.includes('const controls=new Map(buildTrafficSignals(buildRoadGraph(roads),signals));'));
+  assert.ok(lines.includes('const lit=new Set(signals.signals.map(signal=>signal.node));\n  const controls=new Map(buildTrafficSignals(buildSignalGraph(roads,lit),signals));'));
   assert.ok(lines.includes('const junctions=new Map(markings.junctions.map(raw=>[raw.id,raw]));'));
   assert.ok(lines.includes('const stops=new Set(furniture.stopSigns.map(sign=>sign.id));'));
   assert.ok(read('src/sim/traffic-signals.ts').includes('const controlled = new Map(file.signals.filter(signal => signal.kind === "signal").map(signal => [signal.node, signal]));'));
@@ -779,12 +856,12 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   const flat = (text) => text.replace(/\s+/g, ' ').trim();
   assert.ok(flat(core).includes(flat('const peopleNear = (p) => { const near = streetWalkers ? streetWalkers.nearby(p) : []; traffic?.nearby(p); return near; };')));
   // (main.js nearbyObjects asks the side streets' walkers before the traffic; the traffic's answer is not a person)
-  assert.ok(main.includes('...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []), ') && main.indexOf('...(neighborhoodWalkers?.nearby(point) ?? [])') < main.indexOf('...traffic.nearby(point)'));
+  assert.ok(main.includes('...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []).filter(notRobot), ') && main.indexOf('...(neighborhoodWalkers?.nearby(point) ?? [])') < main.indexOf('...traffic.nearby(point)'));
   assert.ok(core.includes('fleet.update(contacts, peopleNear);') && core.includes('life.step(contacts, world, DT, peopleNear);'));
   // -- stepped: after the parked cars, the kerb cars and the race's contacts, with the tick the game has already counted
-  const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);'].map((line) => main.indexOf(line));
+  const order = ['simTick++;', 'parked.update(contacts, peopleNear);', 'city.streetLife.step?.(contacts, world, DT, peopleNear);', 'race.impacts(contacts);', 'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);'].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order.every((at, i) => i === 0 || at > order[i - 1]), 'main.js step order');
-  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
+  const stepped = ['shoveParked(contacts);', 'shoveKerb(contacts);', 'race?.impacts(contacts);', 'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());', 'tick++;\n    speedHistory.push(car.speed);'].map((line) => core.indexOf(line));
   assert.ok(stepped[0] > 0 && stepped.every((at, i) => i === 0 || at > stepped[i - 1]));
   // -- a new drive: the cars start on their own streets again
   const restart = main.slice(main.indexOf("$('restart').onclick = () => {"), main.indexOf("$('restart').onclick = () => {") + 700);
@@ -802,23 +879,34 @@ test('the moving traffic is still made, met, stepped and started again as main.j
   assert.ok(T.graph >= T.sure + 500);
   // -- the exporter's check of the cut graph follows traffic.mjs streetExits and deadExits
   assert.ok(traffic.includes("const DRIVABLE = ['residential', 'collector', 'arterial'];") && tool.includes("const TRAFFIC_KINDS = ['residential', 'collector', 'arterial'];"));
-  assert.ok(traffic.includes('if (!edge.name || !DRIVABLE.includes(edge.kind) || edge.points.length < 2) continue;\n    add(edge, false);\n    if (!edge.oneway) add(edge, true);'));
+  // (a long street is also listed by the 200 m cells it passes, `far`, which only a search for a place reads)
+  assert.ok(traffic.includes('if (!edge.name || !DRIVABLE.includes(edge.kind) || edge.points.length < 2) continue;\n    const [x, z] = edge.points[0], long = edge.points.some((p) => Math.abs(p[0] - x) > FAR_M || Math.abs(p[1] - z) > FAR_M);\n    add(edge, false, long);\n    if (!edge.oneway) add(edge, true, long);'));
   assert.ok(tool.includes('if (!trafficStreet(edge)) continue;\n    add(edge, false);\n    if (!edge.oneway) add(edge, true);'));
-  assert.ok(traffic.includes('if (!blocked.has(exit.edge.id) && (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;'));
+  assert.ok(traffic.includes('const leadsOn = (exits, exit, dead) => (exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on));')
+    && traffic.includes('if (!blocked.has(exit.edge.id) && leadsOn(exits, exit, dead)) continue;'));
   assert.ok(tool.includes('if ((exits.get(exit.to) ?? []).some((on) => on.edge !== exit.edge && !dead.has(on))) continue;'));
   // -- the Marina pier's water survey on the one far tile the traffic's ground reaches
   assert.ok(read('waterfront/landscape/north-grades.mjs').includes("if (field && tile.tileId==='t-9_-3'){\n      // Harbor grading owns the adjacent street and promenade contact elevations.\n      return {...tile,ground:{...field,surveyedWater:(x,z)=>pierWater(x,z)??field.surveyedWater?.(x,z)??null}};"));
   const worldCode = read('visionos/core/slice-world.mjs');
   assert.ok(worldCode.includes("const SCOTT_PIER_TILE = 't-9_-3';") && worldCode.includes('surveyedWater: (x, z) => pierWater(x, z) ?? field.surveyedWater?.(x, z) ?? null'));
+  // -- the highway over and under the streets: the game's world asks highwayLevel, with its walls among the tiles'
+  // buildings; the slice keeps every wall on its tiles (export-slice.mjs) and its world asks the same
+  const worldMjs = read('waterfront/world.mjs');
+  const built = worldMjs.indexOf('const built = yield* buildWorldSteps(addHighwayWalls(addGateColliders(tiles, gates)));');
+  assert.ok(built > 0 && worldMjs.indexOf('world.level = highwayLevel; // US 101 and Highway 1 pass over and under the streets') > built, 'world.mjs (the highway)');
+  const simWorld = read('src/sim/world.ts'), walkable = simWorld.indexOf('let h = world.walkableGround?.(x,z) ?? meshGroundHeight(world, x, z);');
+  assert.ok(walkable > 0 && simWorld.indexOf('if (world.level) h = world.level(x, z, feet, h);') > walkable, 'src/sim/world.ts surfaceHeight');
+  assert.ok(worldCode.includes("import { highwayLevel } from '../../waterfront/highway/index.mjs';") && worldCode.includes('  world.level = highwayLevel;\n  return world;'), 'slice-world.mjs restoreWorld asks the game\'s highwayLevel');
+  assert.ok(tool.includes('const highwayWallIds = new Set(highwayWalls().map((b) => b.id));') && tool.includes('if (highwayWallIds.has(b.id)) return true;'), 'export-slice.mjs keeps the highway walls');
 });
 
 test('the assisted drive among traffic still keeps the road rules as main.js keeps them for its guided cab', async () => {
   const core = read('visionos/core/drive-core.mjs');
   // -- made once: the passing, the stall monitor, the route's rules
-  assert.ok(main.includes('const passing = createTourPassing();') && main.includes('const tourStall = createTourStallMonitor();'));
+  assert.ok(main.includes('const passing = createTourPassing(parkedLevel() > 0 ? (point, r) => city.streetLife.kerbCarsNear(point, r) : null);') && main.includes('const tourStall = createTourStallMonitor(), standoff = createStandoffMonitor();'));
   assert.ok(main.includes('let rules = intersections.forRoute(navigation);'));
   assert.ok(core.includes('controls: streets.intersections.controls, rules: streets.intersections.forRoute(route), state: {},'));
-  assert.ok(core.includes('passing: createTourPassing(), stall: createTourStallMonitor(), waitingFor: null, signalWait: null,'));
+  assert.ok(core.includes('passing: createTourPassing((slice.parked?.level ?? 0) > 0 ? (point, r) => kerbNear(point.x, point.z, r) : null),\n    stall: createTourStallMonitor(), standoff: createStandoffMonitor(), waitingFor: null, signalWait: null,'));
   // -- each tick, in this order: the rule, what the cab stands for, its lane, its pace, the driver, the stall
   const lines = [
     'simTick++;',
@@ -829,17 +917,18 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
     "signalWait=waitingFor==='signal' ? secondsToGreen(intersections.controls,stopping.node,stopping.edge,simTick) : null;",
     'const stop = stopping ?? passenger;',
     "const lane = mode === 'tour'\n      ? passing.update(navigation, pos, car, traffic.vehicles, parked.cars, movingPeople, stop, DT)\n      : navigation.lane(pos.s);",
-    'let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8);',
+    'let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 26.8);',
     "if (movingPeople.length && mode === 'tour' && Math.abs(lane - pos.d) > .25)\n      pedestrianLimit = pedestrianSpeedLimit({...navigation.at(pos.s, lane), speed: car.speed}, movingPeople, pedestrianLimit);",
     "const mergingAtCurb = mode === 'tour' && curbMergeBlocked(navigation, pos, car, lane, stop, traffic.vehicles);",
     "const cruise = mode === 'tour' ? (standStill || mergingAtCurb ? 0 : followingSpeed(car, traffic.vehicles, pedestrianLimit, { route: navigation, pos, lane })) : 17;",
     "if (mode === 'tour' && !standStill && cruise < 0.8 && Math.abs(car.speed) < 1 && !waitingFor)\n      waitingFor = pedestrianLimit < .8 ? 'crosswalk' : 'traffic';",
-    ": mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;",
+    ": mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)",
     "const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill\n      && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;",
-    'if (tourStall.step(car, tryingToDrive, DT)) {',
+    "const standingOff = standoff.step(car, mode === 'tour' && !walking.player && !handlingDoor && !standStill ? waitingFor : null, waitingFor === 'traffic' && facedByTraffic(car, traffic.vehicles), DT);",
+    'if (tourStall.step(car, tryingToDrive, DT) || standingOff) {',
     'const people = [...(crossings?.crossing ?? []), ...(promenade?.state.people ?? [])]\n        .map(person => ({x:person.x, z:person.z, r:.35}));',
     'const open = clearTourLane(navigation, pos.s, stop, world, ground,\n        point => [...nearbyObjects(point), ...beachCarBarrier(point), ...people]);',
-    'if (open && recoverCab(open)) return;',
+    'if (open && recoverCab(open, { rescue: true })) return;',
     'const limits = carLimits(car, suspension, roadFeel.wheels, wetness, {',
   ].map((line) => main.indexOf(line));
   assert.ok(lines[0] > 0 && lines.every((at, i) => i === 0 || at > lines[i - 1]), `main.js step, tour mode: ${lines.join(' ')}`);
@@ -860,19 +949,22 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
     "if (pace >= 0.8 && !standStill && speed < 0.8 && Math.abs(car.speed) < 1 && !guide.waitingFor) guide.waitingFor = limit < 0.8 ? 'crosswalk' : 'traffic';",
     'const drive = tourInput(way, car, near, stop, speed, offset);',
     'const tryingToDrive = slow === 0 && !atDoor && !standStill && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > 0.3 && drive.brake < 0.05;',
-    'if (guide.stall.step(car, tryingToDrive, DT)) {',
+    "const standingOff = guide.standoff.step(car, !atDoor && !standStill ? guide.waitingFor : null, guide.waitingFor === 'traffic' && facedByTraffic(car, traffic.vehicles), DT);",
+    'if (guide.stall.step(car, tryingToDrive, DT) || standingOff) {',
     'const everyone = [...(crossings?.crossing ?? NO_ONE), ...(crowd?.people ?? NO_ONE)].map((person) => ({ x: person.x, z: person.z, r: 0.35 }));',
-    'const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);',
+    'const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...beachCarBarrier(point), ...everyone]);',
     "if (open) return { tour: true, throttle: 0, steer: 0, brake: 1, putAt: open };",
   ].map((line) => core.indexOf(line, readFrom));
   assert.ok(readFrom > 0 && own[0] > 0 && own.every((at, i) => i === 0 || at > own[i - 1]), `drive-core.mjs assistInput: ${own.join(' ')}`);
   // (the streets the cab follows: main.js `navigation`, the course until a ride's streets take its place)
   assert.ok(core.includes('const way = navigation;') && core.includes('let navigation = route;'));
   // (the rule's tick is the one the traffic is stepped with)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());'));
   // -- the stalled cab stood on the clear stretch: a new car there, its rules started over, and that tick moves nothing
-  const put = main.slice(main.indexOf('function recoverCab(safePose) {'), main.indexOf('function recoverCab(safePose) {') + 900);
-  for (const line of ['tourStall.reset();\n    passing.reset();\n    car = makeCar(p.x,p.z,p.heading,p.y);', 'suspension = restingSuspension(wheelSupports(car,tireHeight));', 'ruleState = {};\n    waitingFor = null;'])
+  const put = main.slice(main.indexOf('function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {'), main.indexOf('function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {') + 1600);
+  assert.ok(read('waterfront/race/index.js').includes('export { carLimits, standStill, stepCarBody, wholeCar } from \'./car-step.mjs\';') && main.includes('standStill as restingCar'));
+  assert.ok(core.includes('({ car, suspension } = restingCar({ world, car, suspension, tireHeight: tyre, dt: DT }));\n      car = { ...car, speed };'));
+  for (const line of ['tourStall.reset();\n    passing.reset();', 'const put = makeCar(p.x,p.z,p.heading,p.y);\n    ({ car, suspension } = restingCar({ world, car: put, suspension: restingSuspension(wheelSupports(put,tireHeight)), tireHeight, dt: DT }));', 'ruleState = {};\n    waitingFor = null;'])
     assert.ok(put.includes(line), line);
   assert.ok(core.includes('if (raw.putAt) {') && core.includes('place(raw.putAt);'));
   assert.ok(core.includes('car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };'));
@@ -885,7 +977,7 @@ test('the assisted drive among traffic still keeps the road rules as main.js kee
   // -- what stands near a point, for that clear stretch and for the race's cars
   assert.ok(core.includes('const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []), ...(traffic ? traffic.nearby(point) : []), ...railsNear(point), ...(cable ? cable.nearby(point) : []), ...kerbNearby(point)];'));
   // -- the wait at a red light as the game's dashboard words it
-  assert.ok(read('waterfront/instruments.js').includes("const light='Green in '+signalWait+' s';"));
+  assert.ok(read('waterfront/instruments.js').includes("export const greenNote = (note, seconds) => [note, 'Green in ' + seconds + ' s'].filter(Boolean).join(' · ');"));
 });
 
 test('the traffic is still shown, tinted and turned as traffic-view.js does, and kept off the race\'s course as race/index.js keeps it', async () => {
@@ -896,8 +988,8 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   // -- which cars are drawn, at which tier, and where: the view's own lines, in its order
   const shown = [
     'const distance = Math.hypot(player.x - c.x, player.z - c.z);',
-    'root.visible = distance < 310 && !v.taken;',
-    'const tier = fleetTier(distance, car.tier);',
+    'root.visible = distance < (car.body ? DRAWN_M : 310) && !v.taken;',
+    'const tier = fleetTier(distance, car.tier), body = tier === 2 && Boolean(bodies?.has(v.model.id));',
     'placeVehicle(root, null, c, null, vehicleSurface, undefined, v.rock);',
     "w.rotation.order = 'YXZ';",
     'w.rotation.x -= (c.speed * dt) / v.model.wheelRadiusM;',
@@ -927,36 +1019,43 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   assert.ok(core.includes('paint: v.paint ?? STREET_COLORS[i % STREET_COLORS.length], wheelRadius: v.model.wheelRadiusM'));
   assert.ok(tool.includes("if (m.name !== 'paint') continue;") && tool.includes('const finish = fleetPaint(new MeshPhysicalMaterial({'), 'the traffic\'s paint finish');
   assert.ok(tool.includes("wheels: model.nodes.filter((n) => /^wheel_[FR][LR]$/.test(n.name)).map((n) => ({ node: n.name, radius: round(n.matrix[13], 4), steer: /^wheel_F/.test(n.name) })),"));
-  // -- the race: the cars on its course round the player leave, twice a second, and come back at its end
-  const clear = index.slice(index.indexOf('function clearCourse(car) {'), index.indexOf('function say(who, text) {'));
+  // -- the race: the cars on its course round the player leave (all at once on the way to the grid, then twice a second the ones
+  // out of sight), and come back at its end (race-traffic.mjs clearCourse, the game's own, run by both)
+  const clear = rules.slice(rules.indexOf('export function clearCourse('), rules.indexOf('export function yieldToRacers('));
   for (const line of [
     'if (v.taken || hidden.has(v)) continue;',
-    'if (Math.hypot(c.x - car.x, c.z - car.z) > 320) continue;',
-    'const near = route.nearest(c.x, c.z);',
-    'leavesForRace(v, near, { start: course.start, finish, north: course.north, clear: Boolean(course.opening) })) continue;',
-    'hidden.set(v, c);\n      v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };\n      v.active = false;',
-    'function restoreCourse() {\n    for (const [v, c] of hidden) if (!v.taken) v.state = c;\n    hidden.clear();\n  }',
-  ]) { assert.ok(clear.includes(line), `race/index.js: ${line}`); assert.ok(session.includes(line), `race-session.mjs: ${line}`); }
+    'if (Math.hypot(c.x - car.x, c.z - car.z) > (all ? 320 : ACTIVE_RANGE) || (!all && traffic.seenAt?.(c))) continue;',
+    'if (!leavesForRace(v, route.nearest(c.x, c.z), rule)) continue;',
+    'hidden.set(v, c);\n    v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };\n    v.active = false;',
+    'if (clear) traffic?.close?.((x, z) => leavesForRace({}, route.nearest(x, z), rule));',
+  ]) assert.ok(clear.includes(line), `race-traffic.mjs clearCourse: ${line}`);
+  assert.ok(index.includes("import { clearCourse, yieldToRacers, trafficAhead, courseKeepOut, raceKeepOut, onCourse } from './race-traffic.mjs';") && session.includes("import { clearCourse, trafficAhead } from '../../waterfront/race/race-traffic.mjs';"));
+  assert.ok(index.includes('const clearStreet = (car, all = false) => { if (!trailerTraffic) clearCourse(traffic, hidden, car, course, { route, finish, all }); };'));
+  assert.ok(session.includes('const clearStreet = (car, all = false) => { clearCourse(traffic, hidden, car, course, { route, finish, all }); };'));
+  const restore = 'function restoreCourse() {\n    traffic?.open?.();\n    if (traffic?.putBack) traffic.putBack(hidden);\n    else for (const [v, c] of hidden) if (!v.taken) v.state = c;\n    hidden.clear();\n  }';
+  assert.ok(index.includes(restore) && session.includes(restore), 'restoreCourse');
   // (a trailer take's switch, never on in a game)
-  assert.ok(index.includes('trailerTraffic = false,') && clear.includes('if (!trailerTraffic && !leavesForRace('));
-  assert.ok(index.includes('if (car) clearCourse(car);') && session.includes('clearCourse(grid);'));
-  for (const line of ['if (state.tick % 30 === 0) clearCourse(car);'])
+  assert.ok(index.includes('trailerTraffic = false,'));
+  assert.ok(index.includes('clearStreet(gridPose, true); // (the view goes to the grid with the player)') && session.includes('clearStreet(grid, true);'));
+  for (const line of ['if (state.tick % 30 === 0) clearStreet(car);'])
     { assert.ok(index.includes(line), line); assert.ok(session.includes(line), line); }
   const ended = index.slice(index.indexOf("case 'end':"), index.indexOf("case 'end':") + 400);
   assert.ok(ended.includes('restoreCourse();'), 'race/index.js handle end');
-  assert.ok(session.includes("if (e.type === 'end') restoreCourse();"));
+  assert.ok(session.includes("if (e.type === 'end') { restoreCourse(); farStreet.clear(); }"));
   assert.ok(core.includes('race?.restoreCourse();'), 'a new drive has the street\'s cars back');
   // -- the rivals see the street's cars ahead, and the traffic gives way to them from the grid to the result
   assert.ok(index.includes('out.push(...trafficAhead(traffic?.vehicles, point));'));
-  assert.ok(session.includes('(point) => [...street(point), ...trafficAhead(traffic.vehicles, point)]'));
+  assert.ok(session.includes('if (traffic) out.push(...trafficAhead(traffic.vehicles, point));'));
   assert.ok(index.includes("const ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];"));
   assert.ok(session.includes("const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];"));
-  assert.ok(index.includes('yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));'));
+  // (and after a race, while the field it had drives on, `afterField`: the headset ends a race's field with it, the README's gap list)
+  assert.ok(index.includes('yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) || afterField ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));'));
   assert.ok(rules.includes('const wrapped = (contacts, player, tick, people, _others, ...rest) => update(contacts, player, tick, people, racers(), ...rest);'));
   assert.ok(session.includes('racers: () => (RACE_ACTIVE.includes(state.phase) ? rivals.map((it) => it.d.car) : []),'));
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);'));
+  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());'));
   // -- among the street's vehicles the race counts a near miss of one, and lets its car through them for a put-back's grace
-  assert.ok(main.includes('knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi]));'), 'the race filters what the car\'s step meets');
+  // (people never stop the car: they are not in its step, `nearbyObjects(car).filter(o => !o.person)`; the core gives none)
+  assert.ok(main.includes('wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);'), 'the race filters what the car\'s step meets');
   const filter = [
     'filter(obstacles) {',
     'lastBodies = obstacles;',
@@ -975,90 +1074,79 @@ test('the traffic is still shown, tinted and turned as traffic-view.js does, and
   assert.ok(index.includes('const nm = nearMisses(car, nearBodies(), nearMemory, state.tick);'));
 });
 
-test('the work zone\'s cones still stand, are met, struck, drawn and stood up again as roadside.js does', async () => {
+test('the work zone\'s cones still stand, are met, knocked, drawn and stood up again as roadside.js does', async () => {
   const { CONES } = await import('../core/drive-core.mjs');
   const roadside = read('waterfront/roadside.js'), core = read('visionos/core/drive-core.mjs'), tool = read('visionos/tools/export-scene.mjs');
-  // -- where they stand and what they are: the game's lines, in its order
+  const weights = read('waterfront/knockables/weights.mjs');
+  const inOrder = (text, lines, what) => {
+    let from = 0;
+    for (const line of lines) { const at = text.indexOf(line, from); assert.ok(at >= 0, `${what}: ${line}`); from = at + 1; }
+  };
+  // -- where they stand and what they are: the game's lines, in its order (knockables: { key, kind, x, y, z, yaw })
   const made = [
     'const cones = [61, 65, 69].map((s, i) => {',
     'const p = route.at(s, route.street(s).width / 2 - 0.65),',
-    'r: 0.2,',
-    'person: false,',
-    "body: { key: 'cone-' + i, x: p.x, z: p.z, vx: 0, vz: 0, mass: 3.6 },",
-    'home: p,',
+    "key: 'cone-' + i,",
+    "kind: 'cone',",
+    'x: p.x,',
+    'y: 0,',
+    'z: p.z,',
+    'yaw: 0,',
     "propLoader.loadAsync(CITY_ASSET_ROOT + 'models/traffic-cone.glb').then(({ scene: model }) => {",
     'm.position.y = 0.0075; // the primitive foot started 7.5 mm above the root',
     'm.rotation.y = i * 2.4;',
     'c.root.clear();',
   ].map((line) => roadside.indexOf(line));
   assert.ok(made.every((at, i) => at > 0 && (i === 0 || at > made[i - 1])), `roadside.js makes its cones another way (${made})`);
-  assert.deepEqual([[...CONES.at], CONES.inset, CONES.r, CONES.mass, CONES.modelLift, CONES.modelTurn], [[61, 65, 69], 0.65, 0.2, 3.6, 0.0075, 2.4]);
+  assert.deepEqual([[...CONES.at], CONES.inset, CONES.r, CONES.modelLift, CONES.modelTurn], [[61, 65, 69], 0.65, 0.2, 0.0075, 2.4]);
+  // (a cone's weight and size are the knockables' table's, which the core runs as it is)
+  assert.ok(weights.includes('cone: row(3.6, [0.36, 0.72, 0.36], 0.25),'));
   assert.ok(core.includes('const coneHome = (s) => route.at(s, route.street(s).width / 2 - CONES.inset);'));
-  assert.ok(core.includes("return { x: p.x, z: p.z, r: CONES.r, person: false, body: { key: 'cone-' + i, x: p.x, z: p.z, vx: 0, vz: 0, mass: CONES.mass }, tilt: 0, spin: 0, turn: 0, home: p, stirred: false };"));
+  assert.ok(core.includes("return { key: 'cone-' + i, kind: 'cone', x: p.x, y: 0, z: p.z, yaw: 0, drawn: null, settled: true };"));
   assert.ok(tool.includes("const CONE_MODEL = 'public/models/traffic-cone.glb';"), 'the app draws the game\'s cone model');
-  // -- a car meets them within 12 m, after the roadside's props (nearby), the player's and a rival's alike
-  const near = roadside.indexOf('for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < 12) out.push(c);');
-  assert.ok(near > roadside.indexOf('for (const prop of propsNear(world, car.x, car.z, 9)) {') && roadside.indexOf('return out;', near) - near < 100);
+  // -- the knockables' third source, after the furniture layer's and the kit's (main.js creates the roadside after them)
+  const source = 'knocks?.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });';
+  assert.ok(roadside.includes(source));
+  assert.ok(core.includes(source.replace('knocks?.add', 'if (cones.length) knocks.add')));
+  inOrder(main, ['const furniture = params.get(\'furniture\') === \'0\' ? null : createStreetFurnitureLayer(scene, { knocks,', 'const streetFurniture = createStreetFurniture(scene,{knocks,',
+    'const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads, streetJson, knocks, standing, (x, z) => junctionTop(x, z) !== null));'], 'main.js (knockable sources)');
+  inOrder(core, ['const knocks = harness ? createKnocks() :', 'knocks.add({', 'const kit = harness ? null :', 'if (cones.length) knocks.add('], 'drive-core.mjs (knockable sources)');
+  // -- a car meets a standing one within 12 m, after the roadside's props (nearby), the player's and a rival's alike; the player's leaves it to the knocks
+  const near = roadside.indexOf('for (const c of cones) if (!knocks?.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < 12) out.push({ x: c.x, z: c.z, r: 0.2, person: false, knock: c.key });');
+  assert.ok(near > roadside.indexOf('for (const prop of propsNear(world, car.x, car.z, 9)) {') && roadside.indexOf('return out;', near) - near < 200);
   assert.equal(CONES.reachM, 12);
-  assert.ok(core.includes('for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);'));
-  assert.ok(core.includes('for (const c of cones) if (Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push(c);'));
-  // -- a strike, the slide and the tipping: update's lines, in its order
+  assert.ok(core.includes('for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });'));
+  assert.ok(core.includes('for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });'));
+  assert.ok(main.includes('wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person),') && core.includes('...obstaclesNear(car), ...beach].filter((c) => !c.knock);'));
+  // -- drawn at the knocks' pose once loose (roadside.js update and drawCone), standing at its place till then
   const update = [
     'function update(dt, contacts) {',
     'breakables.update(contacts);',
     'for (const c of cones) {',
-    'const hit = contacts.find((h) => h.key === c.body.key);',
-    'Object.assign(c.body, bodyAfter(c.body, hit));',
-    'c.spin = Math.min(9, Math.hypot(c.body.vx, c.body.vz) * 1.1);',
-    'const speed = Math.hypot(c.body.vx, c.body.vz),',
-    'drag = speed > 0 ? Math.max(0, 1 - (3.6 * dt) / speed) : 0;',
-    'if (speed > 0.01) {',
-    'c.x += c.body.vx * dt;',
-    'c.z += c.body.vz * dt;',
-    'c.body.x = c.x;',
-    'c.body.z = c.z;',
-    'c.body.vx *= drag;',
-    'c.body.vz *= drag;',
-    'c.tilt = Math.min(1.24, c.tilt + c.spin * dt);',
-    'c.spin *= Math.exp(-dt * 3);',
-    'c.root.position.set(c.x, meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z), c.z);',
-    'if (speed > 0.5) c.root.rotation.y = Math.atan2(c.body.vx, c.body.vz);',
-    'c.root.rotation.x = c.tilt;',
+    'const pose = knocks?.pose(c.key) ?? null;',
+    'if (pose === c.drawn && (!pose || c.settled)) continue;',
+    'drawCone(c, pose);',
+    'function drawCone(c, pose) {',
+    'c.drawn = pose; c.settled = !pose || pose.rest;',
+    'if (pose) knockedMatrix(pose, c.root.matrix);',
+    'else c.root.matrix.makeTranslation(c.x, c.y, c.z);',
   ].map((line) => roadside.indexOf(line));
-  assert.ok(update.every((at, i) => at > 0 && (i === 0 || at > update[i - 1])) && update.at(-1) - update[0] < 1400, `roadside.js update moves its cones another way (${update})`);
-  assert.deepEqual([CONES.spinMost, CONES.spinPerSpeed, CONES.drag, CONES.tiltMost, CONES.spinFade, CONES.lift, CONES.turnAbove], [9, 1.1, 3.6, 1.24, 3, 0.22, 0.5]);
-  const mine = [
-    'function stepCones(contacts) {',
-    'const hit = contacts.find((h) => h.key === c.body.key);',
-    'Object.assign(c.body, bodyAfter(c.body, hit));',
-    'c.spin = Math.min(CONES.spinMost, Math.hypot(c.body.vx, c.body.vz) * CONES.spinPerSpeed);',
-    'const speed = Math.hypot(c.body.vx, c.body.vz), drag = speed > 0 ? Math.max(0, 1 - (CONES.drag * DT) / speed) : 0;',
-    'if (speed > 0.01) {',
-    'c.x += c.body.vx * DT;',
-    'c.z += c.body.vz * DT;',
-    'c.body.x = c.x;',
-    'c.body.z = c.z;',
-    'c.body.vx *= drag;',
-    'c.body.vz *= drag;',
-    'c.tilt = Math.min(CONES.tiltMost, c.tilt + c.spin * DT);',
-    'c.spin *= Math.exp(-DT * CONES.spinFade);',
-    'if (speed > CONES.turnAbove) c.turn = Math.atan2(c.body.vx, c.body.vz);',
-  ].map((line) => core.indexOf(line));
-  assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's cones (${mine})`);
-  // (three.js turns an object by its Euler XYZ as Rx Ry Rz: the turn about the vertical first, then the tilt about the level x axis)
-  assert.ok(core.includes('const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);'));
-  assert.ok(core.includes('return { x: c.x, y: y + CONES.modelLift * Math.cos(c.tilt), z: c.z + CONES.modelLift * Math.sin(c.tilt), heading: -(c.turn + i * CONES.modelTurn) || 0, tilt: c.tilt };'));
-  assert.ok(!/c\.root\.rotation\.order|root\.rotation\.order/.test(roadside.slice(update[0], update.at(-1))), 'the cone\'s root keeps three.js\'s own order of turns');
-  // -- the car's tick steps them right after the props it broke, and a new drive stands them up
-  assert.ok(main.includes('const street = harborGrade.wrapRoadside(createRoadside(scene, route, world, curbs, roads));'));
-  assert.ok(main.includes('street.update(DT, contacts);') && main.includes('street.reset();'));
-  assert.ok(core.indexOf('stepCones(contacts);') > core.indexOf('breakables.update(contacts);\n    stepCones') - 1 && core.includes('breakables.update(contacts);\n    stepCones(contacts);'));
+  assert.ok(update.every((at, i) => at > 0 && (i === 0 || at > update[i - 1])) && update.at(-1) - update[0] < 900, `roadside.js draws its cones another way (${update})`);
+  inOrder(core, ['function conePose(c, i) {', 'const pose = knocks.pose(c.key);',
+    'if (!pose) return { x: c.x, y: c.y + CONES.modelLift, z: c.z, heading: -(i * CONES.modelTurn) || 0, tilt: 0 };',
+    'const { at, turn } = knockDrawn({ ...pose, cy: pose.cy - CONES.modelLift }, -i * CONES.modelTurn);',
+    'return { x: at[0], y: at[1], z: at[2], heading: 0, q: turn, tilt: tiltOf(pose) };',
+    'function stepCones() {', 'const pose = knocks.pose(c.key);', 'if (pose === c.drawn && (!pose || c.settled)) return;', 'c.drawn = pose; c.settled = !pose || Boolean(pose.rest);'], 'drive-core.mjs (drawn)');
+  // (roadside.js cones(): a loose one's tilt from upright, body.mjs tiltOf)
+  assert.ok(roadside.includes('return { id: c.key, x: pose?.x ?? c.x, z: pose?.z ?? c.z, vx: pose?.vx ?? 0, vz: pose?.vz ?? 0, tilt: pose ? tiltOf(pose) : 0, mass: weightOf(\'cone\').kg };'));
+  // -- the car's tick knocks them right after its body moved (main.js `car = knocks.step(car, DT, contacts)`), draws them after the props it broke, and a new drive stands them up
+  assert.ok(main.includes('street.update(DT, contacts);') && main.includes('street.reset();') && main.includes('knocks.reset();'));
+  assert.ok(core.includes('breakables.update(contacts);\n    stepCones();') && core.includes('if (!light.length && !kit?.knockable.size && !cones.length) return;'));
   const reset = roadside.indexOf('function reset() {', update.at(-1));
-  for (const line of ['c.body.x = c.x = c.home.x;', 'c.body.z = c.z = c.home.z;', 'c.body.vx = c.body.vz = c.tilt = c.spin = 0;']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
-  assert.ok(core.includes('c.body.x = c.x = c.home.x;') && core.includes('c.body.z = c.z = c.home.z;') && core.includes('c.body.vx = c.body.vz = c.tilt = c.spin = c.turn = 0;'));
-  assert.ok(core.includes('standCones();\n    if (view) { parkedView(true); kerbView(); kerbWholeView(true); coneView(); }'));
+  for (const line of ['breakables.reset();', 'c.y = meshGroundHeight(world, c.x, c.z) + 0.22 + curbs.contact(c.x, c.z);', 'drawCone(c, null);']) assert.ok(roadside.indexOf(line, reset) > reset && roadside.indexOf(line, reset) - reset < 260, line);
+  assert.ok(core.includes('c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);') && core.includes('c.drawn = null; c.settled = true;'));
+  assert.ok(core.includes('knocks.reset();') && core.includes('standCones();\n    if (view) { parkedView(true); kerbView(); kerbWholeView(true); coneView(); }'));
 });
-
 test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lighting/fleet.js light them, for the weather the scene is exported in', async () => {
   const { TRAFFIC_LAMPS, DRIVE_WEATHER, TRAFFIC_VIEW } = await import('../core/drive-core.mjs');
   const { WEATHER_LAMPS, FLEET_EMISSIVE } = await import('../../waterfront/taxi-lighting/conditions.mjs');
@@ -1080,7 +1168,8 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
     'tail: partsOf(model.nodes, (name) => name.startsWith(TRAFFIC_LAMPS.material)),',
   ]) assert.ok(tool.includes(line), line);
   // -- each drawn car's lamps a frame, by its brake flag and its speed, after it is found in sight
-  const update = ['root.visible = distance < 310 && !v.taken;', 'if (!root.visible) return;', 'lamps.update(v.braking, c.speed, dt);'].map((line) => view.indexOf(line));
+  // (a car the game draws as a distance body goes on to DRAWN_M, 328 m; the headset draws no distance bodies, the README's gap list, so its cars end at 310 m)
+  const update = ['root.visible = distance < (car.body ? DRAWN_M : 310) && !v.taken;', 'if (!root.visible) return;', 'lamps.update(v.braking, c.speed, dt);'].map((line) => view.indexOf(line));
   assert.ok(update.every((at, i) => at > 0 && (i === 0 || at > update[i - 1])), `traffic-view.js update: ${update.join(' ')}`);
   // -- the levels and the lens (fleet.js adopt), in their order
   const adopt = [
@@ -1106,7 +1195,10 @@ test('the moving cars\' stop lamps are still lit as traffic-view.js and taxi-lig
   assert.ok(mine.every((at, i) => at > 0 && (i === 0 || at > mine[i - 1])), `the core's lamps (${mine})`);
   assert.equal(TRAFFIC_VIEW.drawM, 310);
   // (the lamps after the traffic moved, as the game's frame draws after its ticks; dark again on a new drive)
-  assert.ok(core.includes('traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);\n    // (main.js step: `crossings?.step(car, traffic.vehicles, simTick);`, the people at the crosswalks\n    // after the traffic, looking out for the cab and the traffic\'s cars)\n    if (crossings) crossings.step(car, traffic.vehicles, tick + 1);\n    // (main.js step: then the streetcars, `streetcars.update(contacts, car, railVehicles, driven)`)\n    stepRails(contacts);\n    // (main.js step: then the cable cars, `cablecars.update({ dt: DT, vehicles: cableVehicles, people: guests, aspect, driven })`)\n    stepCable();\n    // (traffic-view.js update: each drawn car\'s lamps, after the cars moved)\n    stepLamps();'));
+  const lampOrder = ['traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());',
+    'if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);', 'stepRails(contacts);', 'stepCable();',
+    "// (traffic-view.js update: each drawn car's lamps, after the cars moved)\n    stepLamps();"].map((line) => core.indexOf(line));
+  assert.ok(lampOrder.every((at, i) => at > 0 && (i === 0 || (at > lampOrder[i - 1] && at - lampOrder[i - 1] < 900))), `the lamps after the traffic (${lampOrder})`);
   assert.ok(core.includes('traffic?.reset();\n    standLamps();'));
   assert.ok(core.includes('lamps: { tail: TRAFFIC_LAMPS.tail, full: FLEET_EMISSIVE.brake },'));
   // -- the weather: the game sets its lamps for the weather it shows, and the scene is exported in DRIVE_WEATHER
@@ -1125,7 +1217,8 @@ test('the race\'s cabs still light their lamps as race/index.js, vehicle.js and 
   // -- the brake each view is handed: the field's in fieldPoses, Dax's by his own view (the trailer's pinned wreck aside)
   assert.ok(race.includes("braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,"));
   assert.ok(race.includes("view.update(pose, pinned?.susp ?? dax.susp ?? springs(pose), dt, !pinned && (state.phase !== 'racing' || (dax.lastBrake ?? 0) > .1), 0);"));
-  assert.ok(field.includes('if (on) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);'));
+  // (a car let loose after the race is placed by loose-cars.mjs, `placed`: the headset ends the field with the race, the README's gap list)
+  assert.ok(field.includes('if (on && !it.placed) c.view.update(p, it.susp ?? springs?.(p), dt, it.braking, 0);'));
   // (a tiered street car's view takes no brake: only the cabs light lamps)
   assert.ok(field.includes('    update(c, susp) {\n      placeVehicle(chassis, body, c, susp, vehicleSurface);\n    },'));
   assert.ok(read('waterfront/race/rival-driver.mjs').includes('lastBrake: input.brake ?? 0 };'));
@@ -1172,8 +1265,10 @@ test('the nearest kerb cars are still chosen, fitted, placed and painted whole a
   const life = read('waterfront/street-life/index.js'), real = read('waterfront/street-life/real-cars.js'), zone = read('waterfront/marina-boulevard/car-zone.mjs');
   const core = read('visionos/core/drive-core.mjs'), tool = read('visionos/tools/export-scene.mjs');
   // -- the numbers the game keeps inline (the exported ones are compared in kerb-whole.spec-node.mjs)
-  assert.ok(life.includes(`const REFRESH_M = ${KERB_WHOLE.stepM};`), 'how far the camera moves before the choice is made again');
-  assert.ok(life.includes(`if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > REFRESH_M || dir.dot(lastDir) < ${KERB_WHOLE.turn}) {`), 'or how far it turns');
+  assert.ok(life.includes(`const REFRESH_M = ${KERB_WHOLE.stepM}, REFRESH = { m: REFRESH_M, cos: ${String(KERB_WHOLE.turn).replace(/^0\./, '.')} },`), 'how far the camera moves or turns before the choice is made again');
+  // (while the page loads, `settling`, the game chooses again at every half metre: the headset's drive starts loaded)
+  assert.ok(life.includes('const step = phase.settling ? REFRESH_SETTLING : REFRESH;'));
+  assert.ok(life.includes('if (dirty || Math.hypot(p.x - lastX, p.y - lastY, p.z - lastZ) > step.m || dir.dot(lastDir) < step.cos) {'), 'or how far it turns');
   assert.ok(real.includes(`const k = Math.min(${KERB_WHOLE.fit[1]}, Math.max(${KERB_WHOLE.fit[0]}, (2 * c.half) / rec.length));`), 'the fit to the parking space');
   assert.ok(zone.includes(`export const MARINA_CAR_ZONE = Object.freeze({ box: Object.freeze([${KERB_WHOLE.zones[0].box.join(', ')}]), range: ${KERB_WHOLE.zones[0].range}, max: ${KERB_WHOLE.zones[0].max} });`));
   // -- the choice: index.js refresh's lines, in their order
@@ -1181,9 +1276,9 @@ test('the nearest kerb cars are still chosen, fitted, placed and painted whole a
     'const zone = realCarZone(cx, cz), realNear = zone?.range ?? RANGES.realNear;',
     'if (kept(c)) continue;',
     'const d = Math.hypot(c.x - cx, c.y - cy, c.z - cz);',
-    'if (d < realNear) { close.push([d, c]); cars++; }',
+    'if (d < realNear) { c.realD = d; close.push([d, c]); cars++; }',
     'close.sort((a, b) => a[0] - b[0]);',
-    'const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX);',
+    'const drawn = real.show(close.filter(([, c]) => !view || view.intersectsSphere(sphere.set(v.set(c.x, c.y + 0.8, c.z), c.half + 0.5))).map((o) => o[1]), zone?.max ?? REAL_CAR_MAX, (c) => c.realD);',
   ].map((line) => life.indexOf(line));
   assert.ok(refresh.every((at, i) => at > 0 && (i === 0 || at > refresh[i - 1])), `index.js refresh: ${refresh.join(' ')}`);
   // (a struck car that is whole is redrawn where it now is, and a new keep-out makes the choice again)
@@ -1193,9 +1288,11 @@ test('the nearest kerb cars are still chosen, fitted, placed and painted whole a
   const show = [
     'function compose(c, rec) {',
     "e.set((c.pitch ?? 0) - (c.rock?.pitch ?? 0), c.angle, (c.roll ?? 0) - (c.rock?.roll ?? 0), 'YXZ');",
-    'm4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z), c.z), q.setFromEuler(e), s.set(k, 1, k));',
-    'show(cars, limit = REAL_CAR_MAX) {',
-    'if (drawn.size >= Math.min(max, limit)) break;',
+    'm4.compose(v.set(c.x, c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock), c.z), q.setFromEuler(e), s.set(k, 1, k));',
+    // (the few closest within CLOSE_M take the family's near body, `closeUp`; the headset draws every whole kerb car in the middle tier, the README's gap list)
+    'show(cars, limit = REAL_CAR_MAX, distance = () => Infinity) {',
+    'const most = Math.min(max, limit);',
+    'if (shown >= most) break;',
     'const id = REAL_CAR_MODELS[c.type];',
     'if (!id) continue;',
     'if (mesh.userData.painted) mesh.setColorAt(i, col.setRGB(c.color[0], c.color[1], c.color[2]));',
@@ -1206,7 +1303,7 @@ test('the nearest kerb cars are still chosen, fitted, placed and painted whole a
     'const toCar = new THREE.Matrix4().makeRotationY(Math.PI).multiply(new THREE.Matrix4().copy(root.matrixWorld).invert());',
     'for (const g of Object.values(geo)) if (g) { g.translate(0, -box.min.y, 0); g.computeBoundingSphere(); }',
     'return { parts: out, length: box.max.z - box.min.z, width: box.max.x - box.min.x, triangles };',
-    'const merged = root.isObject3D ? mergeFleetModel(root) : mergeFleetModel(fullDetail ? root.near : root.mid, root.near);',
+    'const merged = root.isObject3D ? mergeFleetModel(root) : close ? mergeFleetModel(root.near) : mergeFleetModel(fullDetail ? root.near : root.mid, root.near);',
     "if (name === 'paint') { paintSrc ??= mat; bake(o, toCar, white, sets.paint); return; }",
     "name: 'street-life:real-glass', color: 0x0a0d10, roughness: 0.105, metalness: 0.0, transparent: true, opacity: 0.48,",
   ]) assert.ok(real.includes(line), line);
@@ -1268,7 +1365,8 @@ test('the people on the pavements are still made, stepped, given way to and told
   // -- the kerbs a walker asks about (crowd.mjs stripEnds), which people.mjs quickContact answers
   // from small cells: the game's own cells, how a strip is put in them and how far a strip reaches
   const kerbs = read('waterfront/embarcadero/curbs.mjs'), stone = read('waterfront/curbs.mjs');
-  assert.ok(crowd.includes('if(state.curbs.contact(tmp2.x,tmp2.z)<.1)return d;'));
+  // (crowd.mjs raised: whether a grid point of a strip's frame is raised kerb, asked once and kept)
+  assert.ok(crowd.includes('up=state.curbs.contact(tmp2.x,tmp2.z)>=.1;'));
   assert.ok(core.includes('const curbs = context?.curbs ?? trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });'));
   assert.ok(kerbs.includes('const reach=seg.width+.12;\n    insertCurbCell(grid, [Math.min(a.x, b.x) - reach, Math.min(a.z, b.z) - reach, Math.max(a.x, b.x) + reach, Math.max(a.z, b.z) + reach], seg);'), 'a strip\'s cells');
   assert.ok(kerbs.includes('contact: (x, z) => binHeight(grid.get(curbCellKey(x, z)), x, z),'), 'the kerbs\' contact');
@@ -1288,8 +1386,9 @@ test('the people on the pavements are still made, stepped, given way to and told
   // -- stepped once a tick, after the traffic, with no fare, the door shut and the F line's riders
   // the only others on foot (main.js `guests`: the rest walk elsewhere in the city)
   const order = [
-    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
-    'promenade?.step(car,riding && fare ? {...fare, phase:\'paused\'} : fare,door.fraction,cab.boardPoint,guests,walking.player);',
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);',
+    // (with the park life's on-demand visitors, which the headset does not place, and no player on foot)
+    'promenade?.step(car,riding && fare ? {...fare, phase:\'paused\'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);',
   ].map((line) => main.indexOf(line));
   assert.ok(order[0] > 0 && order[1] > order[0], `main.js step: ${order.join(' ')}`);
   assert.ok(index.includes('step(car,fare,doorFraction,boardPoint,otherPeople,player){\n      walker=player;\n      stepCrowd(state,car,fare,doorFraction,boardPoint,otherPeople,player);'));
@@ -1298,7 +1397,7 @@ test('the people on the pavements are still made, stepped, given way to and told
   assert.ok(read('waterfront/passenger-door.mjs').includes('let fraction = 0, previousTime = 0, previousMode = null;'));
   const from = core.indexOf('function advance(raw, driver, auto = false) {');
   const own = [
-    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);',
+    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());',
     'stepLamps();',
     'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
     'tick++;\n    speedHistory.push(car.speed);',
@@ -1311,11 +1410,11 @@ test('the people on the pavements are still made, stepped, given way to and told
   assert.ok(core.includes('const movingNow = moving();'));
   // -- a new drive: the state made anew, with the drive's own traffic for the crowd to watch
   assert.ok(core.includes('crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;'));
-  assert.ok(squash(main).includes('roadside: street, traffic: traffic.vehicles, curbTop,'));
+  assert.ok(squash(main).includes('roadside: street, traffic: traffic.vehicles,'));
   // -- the car is never stopped by a walker: only the player on foot meets them (main.js createOnFoot's lookup)
-  const near = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('let strays = [];'));
+  const near = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('/** False for a person who is a robot now'));
   assert.ok(near.length > 400 && !near.includes('state.people'), 'nearbyObjects has no promenade people');
-  assert.ok(main.includes('...(promenade?.state.people ?? []).filter(p => Math.hypot(p.x-point.x, p.z-point.z) < 4).map(p => ({x:p.x, z:p.z, r:.32, person:true})),'));
+  assert.ok(main.includes('walking.space.circles = (at) => [...bodiesNear(at), ...nearbyObjects(at, true).filter((o) => o.person), ...(promenade?.state.people ?? []).concat(guests).filter((p) => Math.abs(p.x - at.x) < 7'));
   assert.ok(squash(core).includes(squash('const peopleNear = (p) => { const near = streetWalkers ? streetWalkers.nearby(p) : []; traffic?.nearby(p); return near; };')));
   // -- the wait the cab's frame carries
   const { WAITS } = await import('../core/drive-core.mjs');
@@ -1334,23 +1433,27 @@ test('the people\'s figures are still picked, listed, paced, placed and coloured
   has(view, 'export const LOD0_M=70,FAR_M=175;');
   has(view, 'const LOD0_CAP=56,LOD1_CAP=170;');
   assert.deepEqual(JSON.parse(JSON.stringify(PEOPLE_VIEW)), { lod0M: 70, farM: 175, caps: [56, 170] });
-  has(view, 'for(const w of people)if(!w.onFare&&Math.abs(w.x-cx)<FAR_M&&Math.abs(w.z-cz)<FAR_M)consider(w);');
+  // (a robot, robot-uprising/, is drawn by its own robot body: the headset has none, the guns that make them are the website's)
+  has(view, 'for(const w of people)if(!w.onFare&&Math.abs(w.x-cx)<FAR_M&&Math.abs(w.z-cz)<FAR_M&&!robots?.has(w.id))consider(w);');
   has(view, 'const dx=w.x-cx,dz=w.z-cz,d=Math.hypot(dx,dz);if(d>FAR_M)return;');
-  has(view, 'list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||a.d-b.d||a.w.id-b.w.id);');
-  has(view, 'const look=lookOf(w),mesh=d<LOD0_M&&n0<LOD0_CAP?lod0:n1<LOD1_CAP?lod1:null;\n      if(!mesh)continue;\n      const i=mesh===lod0?n0++:n1++;');
+  has(view, 'const reachOf=(o)=>o.w.robot?o.d*.4:o.d;');
+  has(view, 'list.sort((a,b)=>(a.w===pas?-1:b.w===pas?1:0)||(b.w.fall?.points?1:0)-(a.w.fall?.points?1:0)||reachOf(a)-reachOf(b)||a.w.id-b.w.id);');
+  // (the detailed tier counts the close ones, `close`; with the detailed figure loaded, as the headset's always is, each close one is drawn in it)
+  has(view, 'const isClose=d<LOD0_M&&close<LOD0_CAP;\n      const look=lookOf(w),mesh=isClose&&lod0?lod0:n1<LOD1_CAP?lod1:null;\n      if(!mesh)continue;\n      const i=mesh===lod1?n1++:n0++;');
   has(core, 'if (w.onFare || !(Math.abs(w.x - cx) < far) || !(Math.abs(w.z - cz) < far)) return;');
   has(core, 'const d = Math.hypot(w.x - cx, w.z - cz);\n      if (d > far) return;');
-  has(core, 'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);');
+  has(core, 'list.sort((a, b) => (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);');
   has(core, 'const tier = d < PEOPLE_VIEW.lod0M && n0 < PEOPLE_VIEW.caps[0] ? 0 : n1 < PEOPLE_VIEW.caps[1] ? 1 : -1;\n      if (tier < 0) continue;\n      if (tier === 0) n0++; else n1++;');
   // -- where each is drawn: on the surface, a hop up and a leap aside as the view draws them
-  has(view, 'const y=(w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0);');
+  has(view, 'const y=(w.y??surface(w.x,w.z,w.base))+(w.dodge?.hop??0)+(w.thrill?cheerHop(w,state.tick):0);');
+  has(core, 'const cheered = (w) => (w.thrill ? cheerHop(w, crowd.tick) : 0);');
   has(view, 'leapDrawOffset(w.dodge,0,offset);\n      const x=w.x+offset.x,z=w.z+offset.z;');
   has(core, 'else { y = crowd.surface(w.x, w.z, w.base); if (!rider) stood[index] = { x: w.x, z: w.z, base: w.base, y }; }');
   // (a fare's rider: listed when the view shows them, and first)
   has(view, 'if(pas?.visible)consider(pas);');
   has(core, 'if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) list.unshift({ w: pas, d: Math.hypot(pas.x - cx, pas.z - cz), index: lookOf(pas.id), rider: true });');
   has(core, 'leapDrawOffset(w.dodge, 0, leap);');
-  has(core, 'w.x + leap.x, y + (w.dodge?.hop ?? 0), w.z + leap.z, w.heading);');
+  has(core, 'w.x + leap.x, y + (w.dodge?.hop ?? 0) + cheered(w), w.z + leap.z, w.heading);');
   has(core, "import { leapDrawOffset } from '../../src/render/human-motion.ts';", 'the game\'s own leap offset');
   // -- what each plays and at what pace
   has(view, 'const speed=w.dodge?Math.hypot(w.dodge.vx,w.dodge.vz):w.groundSpeed??w.v??0;');
@@ -1389,7 +1492,7 @@ test('the people\'s figures are still picked, listed, paced, placed and coloured
   has(figuresApp, 'written = file.blend(lod: blend.lod, shape: shape, from: f0, to: f1, share: t, into: vertices)');
   has(figuresApp, 'let frame = builder.file.frame(clip: person.clip, at: pose.nearest)');
   // -- placed and scaled as the view's instance matrix, on a shadow where the view draws one
-  has(view, 'o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);\n      if(mesh===lod0)shadows.add(x,y,z,w.heading,.6,.48);');
+  has(view, 'o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);\n      if(isClose){close++;if(!isNear)shadows.add(x,y+(w.sunk??0),z,w.heading,.6,.48);}');
   has(swift, 'let turn = simd_quatf(angle: Float(-heading), axis: SIMD3<Float>(0, 1, 0))');
   const app = read('visionos/FogCityVision/Sources/PeopleFigures.swift');
   has(app, 'drawn.entity.transform = Transform(matrix: person.matrix(height: look.height))');
@@ -1556,7 +1659,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'const standStill = lettingRiderOut() || promenade?.holdCab() || door.fraction > 0;',
     "const handlingDoor = rider?.state === 'boarding' || rider?.state === 'exiting' || doorBusy() ||\n      (rider?.state === 'boarded' && !fareTarget(fare));",
     'const input = walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}',
-    "promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);",
+    "promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,",
     "if (!riding && mode === 'tour') fare = creditTrafficStop(fare, waitingFor, car.speed);",
     'if (!riding) fare = updateFare(\n      scoreRide(fare, before, advanced),\n      car,\n      DT,\n      waitingFor !== null || Boolean(walking.player),\n      !promenade || promenade.passenger()?.state === \'boarded\',',
   ], 'main.js step, a fare');
@@ -1791,7 +1894,7 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
     'const distance = Math.hypot(car.x - x, car.z - z);',
     'const approach = MathUtils.smoothstep(distance, 7, 22);',
     'const far = MathUtils.smoothstep(distance, 12, 40), w = Math.max(1, Math.min(5, distance / 150));',
-    'const arrows = fareArrows(fare.streetRoute, stop, car);',
+    'const arrows = [];',
     '0.62 + 0.18 * approach + 0.12 * Math.sin(seconds * 4), 0.12 + 0.1 * approach, 0.8 * approach,',
     'y + FARE_MARK.beacon.lift + Math.sin(seconds * FARE_MARK.beacon.bobRate) * FARE_MARK.beacon.bob, seconds * FARE_MARK.beacon.turn,',
     "!crowd() && fare.phase === 'pickup' ? 1 : 0, rx, ry, rz, -heading - Math.PI / 2,",
@@ -1800,13 +1903,10 @@ test('the taxi shift still books, drives, settles and words a fare as main.js, i
   has(session, 'const ry = ground(rx, rz) + FARE_MARK.rider.lift;');
   has(main, 'markers = createMarkers(scene, ground, !promenade),');
   has(main, 'markers(fare, fareTarget(fare), seconds, car);');
-  // (the chevrons along the street: fare-arrows.mjs places them, its page code poses them)
-  const arrowsCode = read('waterfront/fare-arrows.mjs');
-  has(arrowsCode, 'const smooth = T.MathUtils.smoothstep;');
-  has(arrowsCode, 'pose.position.set(x, ground(x, z) + (upright ? 3.35 : 4.15), z);');
-  has(arrowsCode, "pose.rotation.set(upright ? -.08 : -.91, -heading, roll, 'YXZ');");
-  has(arrowsCode, 'pose.scale.setScalar(scale * (upright ? 1.18 : 1));');
-  has(session, 'out.push(arrow.x, ground(arrow.x, arrow.z) + pose.lift, arrow.z, arrow.heading, pose.pitch, arrow.roll, arrow.scale * pose.scale);');
+  // (no chevrons along the street since the one arrow at the goal, 39061b55: fare-arrows.mjs is gone and markers.js
+  // places none; the record keeps its chevron rows, none written)
+  assert.ok(!existsSync(new URL('../../waterfront/fare-arrows.mjs', import.meta.url)) && !read('waterfront/markers.js').includes('fareArrows'), 'markers.js places no chevrons');
+  has(session, '// (markers.js: no chevrons on the road since the one arrow, 39061b55)');
   // (the headset's loop: a shift's drive does not end while a ride is in hand, one set down is
   // unpaid, or its rider is at the cab; fares.spec-node.mjs holds the same rule to a whole shift)
   const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift');
@@ -1839,7 +1939,7 @@ test('the horn still sounds as street-audio.js plays the stock one, is read as m
   // -- the sound: the stock recording, looped, up to 0.34 in 15 ms; let go, to nothing at 35 ms and stopped at 45 ms
   assert.deepEqual({ ...HORN }, { clip: 'horn', gain: 0.34, attack: 0.015, release: 0.035, stop: 0.045, loop: true });
   inOrder(audio, [
-    "for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4']) {",
+    "for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4', ...KERB_CLIPS, ...CRASH_CLIPS]) {",
     "fetch(CITY_ASSET_ROOT + 'audio/' + id + '.mp3')",
     "if (!custom) return sounds.get('horn');",
     'function horn(held) {',
@@ -1852,9 +1952,10 @@ test('the horn still sounds as street-audio.js plays the stock one, is read as m
     `level.gain.linearRampToValueAtTime(${HORN.gain}, t + ${HORN.attack});`,
     'level.connect(bus);',
   ], 'street-audio.js horn');
-  // -- read each step: the H key, a controller's button 0, the touch Horn; a press turns the crowd
+  // -- read each step: the H key, a click of the controller's right stick (A is the boost), the touch Horn; a press turns the crowd
+  has(read('waterfront/pad-buttons.mjs'), 'export const padHorn = (pad, { quiet = false, onFoot = false } = {}) => !quiet && !onFoot && down(pad, PAD.r3);');
   inOrder(main, [
-    "const horn = foot('h') || (!padInMenu && !!pad?.buttons[0]?.pressed) || touch.has('horn');",
+    "const padHonk = padHorn(pad, { quiet: padInMenu, onFoot: Boolean(walking.player) }), horn = foot('h') || padHonk || touch.has('horn');",
     'else streetAudio?.horn(horn);',
     'if(horn&&!hornHeld)promenade?.horn(car);',
     'hornHeld=horn;',
@@ -1862,7 +1963,7 @@ test('the horn still sounds as street-audio.js plays the stock one, is read as m
   has(promenade, 'horn(car){noticeHorn(state,car);view.horn();},');
   has(core, 'noticeHorn(crowd, car);');
   // -- the app reads the same three and presses once a press
-  has(controls, 'public static func isDown(pad: PadState?, touch: TouchState, key: Bool) -> Bool { key || (pad?.a ?? false) || touch.horn }');
+  has(controls, 'public static func isDown(pad: PadState?, touch: TouchState, key: Bool) -> Bool { key || (pad?.rightStickClick ?? false) || touch.horn }');
   // (not while the garage is open, which reads A as its own: garage-view.js "A would honk"; nor until a
   // button held as it closes is let go)
   has(app, 'let hornDown = HornKey.isDown(pad: pad, touch: model.touch, key: input.hornKey())');
@@ -1888,19 +1989,22 @@ test('the footsteps are still heard as street-audio.js has footsteps.mjs pick, t
   };
   // -- the street audio runs footsteps.mjs each frame with the promenade's people, from the bonnet in the cab
   inOrder(audio, [
-    "for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4']) {",
+    "for (const id of ['door-close', 'horn','step-1','step-2','step-3','step-4', ...KERB_CLIPS, ...CRASH_CLIPS]) {",
     'function play(id, gain, rate, cutoff = 0, pan = 0) {',
     'source.playbackRate.value = rate;',
     'trim.gain.value = gain;',
     "filter.type = 'lowpass';",
     'filter.frequency.value = cutoff;',
-    "footsteps.update(car,viewer,people,guests,seconds,dt,cameraMode==='bonnet',play);",
+    // (`walker`: the player on foot, whose own steps play instead; the headset's player is always in the cab)
+    "inCar = cameraMode === 'bonnet';",
+    'footsteps.update(walker ?? car, viewer, people, guests, seconds, dt, !walker && inCar, play);',
   ], 'street-audio.js footsteps');
   // (main.js: the promenade's people, and of those the app has, the fare's rider while they show)
   inOrder(main, [
     'streetAudio?.environment(',
     'promenade?.state.people ?? [],',
-    'dt,streetViewer,promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests,',
+    'dt, streetViewer, promenade?.state.passenger?.visible ? guests.concat(promenade.state.passenger) : guests,',
+    'racePaused ? null : walking.player,',
   ], 'main.js frame, the street audio');
   // -- footsteps.mjs: the walker's pitch and the bonnet's lowpass (the clips are rendered at these),
   // and whose step it played named right after it plays (the core reads that to place the step)
@@ -1938,8 +2042,8 @@ test("the line still pays as race/index.js books it, into the taxi's one wallet"
   inOrder(race, [
     "const moneyId = (raceId) => 'race:' + session + ':' + raceId + ':leg1';",
     "case 'finish': {",
-    'const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, rematch, moneyId: moneyId(e.raceId) });',
-    'else Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).finally(() => forfeit.end(lock));',
+    'const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, openingPays, openingPaid: state.openingRun && openingPrize.paid(true), rematch, moneyId: moneyId(e.raceId), level: levelNow() });',
+    'if (settled.stake) Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).catch(() => {});',
     'const award = settled.reward ?? settled.purse;',
     'if (award) Promise.resolve(meter.adjust(award.id, award.cents)).catch(() => {});',
   ], 'race/index.js finish');
@@ -1950,7 +2054,7 @@ test("the line still pays as race/index.js books it, into the taxi's one wallet"
     'const meter = createTaximeter(storage);',
     "return 'race:' + session + ':' + raceId + ':leg1';",
     "else if (e.type === 'finish') {",
-    'const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, rematch: null, moneyId: moneyId(e.raceId) });',
+    'const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, openingPays, openingPaid: Boolean(state.openingRun) && openingPrize.paid(true), rematch: null, moneyId: moneyId(e.raceId), level });',
     'if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);',
     'const award = settled.reward ?? settled.purse;',
     'if (award) meter.adjust(award.id, award.cents);',
@@ -1974,12 +2078,12 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   // (the game: made on the world's own ground, met after the traffic, stepped after it with the
   // traffic as its vehicles, the island under the tyres, back at the terminals on a restart, held by a race)
   inOrder(main, [
-    'const streetcars = createStreetcars(scene, {', 'world,', 'roads,', 'muni,', 'assetRoot: CITY_ASSET_ROOT, renderer,',
-    'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z)',
+    'const streetcars = createStreetcars(scene, {', 'world,', 'roads,', 'muni: startTransit,', 'assetRoot: CITY_ASSET_ROOT, renderer,',
+    'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || highwayMedian(x, z) || surface.height(x, z)',
     '...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point),',
     "rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },",
     'streetcars.reset();',
-    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);',
     "const railVehicles = traffic.vehicles.concat(strays.map(st => st.record), taxiPark ? [{ id: 'taxi-parked', state: taxiPark.car }] : []);",
     'streetcars.update(contacts, aboard ? null : car, railVehicles, driven);',
   ], 'main.js');
@@ -2028,11 +2132,11 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   assert.ok(read('waterfront/streetcar/alignment.mjs').includes('if(s>=path.length)return [n-2,1];'), 'pathAt stops at the path\'s end');
   // (the core: the same order and calls)
   inOrder(core, [
-    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);',
     'traffic?.reset();', 'rail = rails ? railsAtStart(rails) : null;', 'railHeld = null;',
     'railHeld = rails || cable ? railHoldFor(race.course) : null;',
     'if (traffic) obstacles.push(...traffic.nearby(car));', 'obstacles.push(...railsNear(car, true));',
-    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);', 'stepRails(contacts);',
+    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());', 'stepRails(contacts);',
     'return { x: middle.x, z: middle.z, m: far + Math.hypot(1.25, RAIL_SPEC.car.width / 2) + 0.15 + 0.5, lookS: Math.max(...RAIL_SERVICE.lookahead) };',
     'rail = stepStreetcars(rails, rail, { contacts, bodies: railBodies, vehicles, driven: null, held: race ? railHeld : null });',
     'railBodies = {};',
@@ -2072,7 +2176,8 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
     "const clip=gltf.animations.find(a=>a.name==='idle');",
     'if(clip){const mixer=new T.AnimationMixer(root);mixer.clipAction(clip).play();mixer.update(0);mixer.stopAllAction();mixer.uncacheRoot(root);}',
     'const standMeasures=step(()=>standRocketbox(root));', 'const standingGeo=step(()=>bakeSkinned(skinned));',
-    'const {measures}=step(()=>seatRocketbox(root));', 'const seatedGeo=step(()=>bakeSkinned(skinned));',
+    // (seated a step a task, pose.mjs seatSteps; game-occupants.mjs seats them at once, seatRocketbox runs the same steps)
+    'const seating=seatSteps(root);', 'const {measures}=seat.value;', 'const seatedGeo=step(()=>bakeSkinned(skinned));',
     'const bodies=aboard.update(people,cars,poses,dt);', 'const k=kindOf(b.id);',
     'const inRange=b.car===null?near.some(Boolean):near[b.car];', 'if(!inRange){culled++;continue;}',
     'if(slot>=CAP)continue;', 'q.setFromAxisAngle(up,b.yaw);pos.set(b.x,b.y,b.z);local.compose(pos,q,one);',
@@ -2101,19 +2206,21 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   inOrder(main, [
     'const curbTop = stoneTop(routeCurbs.segments);',
     'const transit = createStreetcarRiders(streetcars,{ground,stripTop:curbTop});',
-    'let transitPeople = transit.people(), guests = trailLife.fliers;',
+    'const keepRiders = createStandIns();',
+    'let transitPeople = keepRiders(transit.people()), guests = trailLife.fliers;',
     'transit.reset();',
     'streetcars.update(contacts, aboard ? null : car, railVehicles, driven);',
-    'transit.step(car,streetViewer);', 'transitPeople=transit.people();',
-    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());',
-    "promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);",
-    'dt,streetViewer,promenade?.state.passenger?.visible?guests.concat(promenade.state.passenger):guests,',
+    'transit.step(car,streetViewer);', 'transitPeople=keepRiders(transit.people());',
+    // (the Palace's lagoon, the shops' visitors, those who walk off a taxi, a mission's people: none on the headset's streets)
+    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);',
+    "promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,",
+    'dt, streetViewer, promenade?.state.passenger?.visible ? guests.concat(promenade.state.passenger) : guests,',
   ], 'main.js (the riders)');
   const view = read('waterfront/promenade/view.js'), riders = read('waterfront/streetcar/riders/riders.mjs');
   inOrder(view, [
     "const canDress=w=>w.dog||w.leader>=0||w.mate>=0||state.tracks[w.track]?.kind==='plaza'||\n    w.role==='neighborhood resident'||w.role==='market shopper'||w.role==='market vendor'||w.role==='crosswalk';",
     'const seed=w.look??hash(w.id);',
-    'for(const w of otherPeople)if(w.visible!==false)consider(w);',
+    'for(const w of otherPeople)if(w.visible!==false&&!robots?.has(w.id))consider(w);',
   ], 'promenade/view.js (the riders)');
   inOrder(riders, ['export const ID_BASE=810000,ID_SPAN=90000;', 'id:ID_BASE+serial%ID_SPAN'], 'streetcar/riders/riders.mjs');
   inOrder(read('waterfront/streetcar/riders/index.mjs'), [
@@ -2123,14 +2230,15 @@ test('the streetcars still run, meet the cab and the traffic, hold for a race an
   ], 'streetcar/riders/index.mjs');
   inOrder(core, [
     'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
-    'transit?.reset();', 'transitPeople = crowd && transit ? transit.people() : NO_ONE;',
+    'transit?.reset();', 'transitPeople = crowd && transit ? keepRiders(transit.people()) : NO_ONE;',
     'stepTransit();', 'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
     'const transit = rails ? createStreetcarRiders({ alignment: rails, get state() { return rail; } }, { ground, stripTop: railStoneTop(curbs.segments) }) : null;',
-    'transit.step(car);', 'transitPeople = transit.people();',
+    'const keepRiders = createStandIns();',
+    'transit.step(car);', 'transitPeople = keepRiders(transit.people());',
   ], 'drive-core.mjs (the riders)');
   inOrder(core, [
     'for (const w of transitPeople) {', 'if (w.visible === false) continue;', 'if (d <= far) list.push({ w, d, index: lookOf(w.id) });',
-    'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);',
+    'list.sort((a, b) => (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);',
   ], 'drive-core.mjs (the riders drawn)');
   assert.deepEqual(missed, [], 'lines of the game or of the app that have moved');
 });
@@ -2151,23 +2259,27 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
   // -- the game: made once the city has loaded (its breakables given their view), with the page's
   // people; those crossing given way to by the cab and the traffic, then stepped after the
   // traffic; among the crowd's guests; counted in the cab's way when it stalls; reset on a restart
-  const { CROSSWALK_MAIN_LINES, CITY_BREAKABLES_LINE, CROSSWALKS_LOW } = await import('../tools/game-crowd.mjs');
+  const { CROSSWALK_MAIN_LINES, CITY_BREAKABLES_LINE } = await import('../tools/game-crowd.mjs');
   inOrder(main, CROSSWALK_MAIN_LINES, 'main.js (made)');
   inOrder(city, [CITY_BREAKABLES_LINE], 'city.js');
-  assert.equal(CROSSWALKS_LOW, false, "the headset's quality is not low");
   inOrder(main, [
-    'const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street, low });',
+    'const crossings = promenade && createCrosswalks({ world, route, curbs, markings, intersections, roadside: street });',
     'crossings?.reset();',
     'const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];',
-    'let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 23.8);',
+    'let pedestrianLimit = pedestrianSpeedLimit(car, movingPeople, 26.8);',
     'const people = [...(crossings?.crossing ?? []), ...(promenade?.state.people ?? [])]',
-    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
-    'crossings?.step(car, traffic.vehicles, simTick);',
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);',
+    'const streetClosed = Boolean(race.active() || multiplayer?.racing());',
+    'crossings?.step(car, traffic.vehicles, simTick, streetClosed);',
     'streetcars.update(contacts, aboard ? null : car, railVehicles, driven);',
     'transit.step(car,streetViewer);',
-    'guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people());',
-    "promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,guests,walking.player);",
+    "guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);",
+    'promenade.state.closed = streetClosed; promenade.state.fans = streetClosed && Boolean(race?.lined?.());',
+    "promenade?.step(car,riding && fare ? {...fare, phase:'paused'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,empty && Math.abs(car.speed) > 1 ? null : walking.player);",
   ], 'main.js (stepped)');
+  inOrder(read('waterfront/race/index.js'), ['lined: () => Boolean(spectators && camera && course.opening),'], 'race/index.js lined');
+  inOrder(read('waterfront/promenade/race-quiet.mjs'), ['export function raceQuiet(state,car){', 'if(!state.busy)return;', 'const amongFans=state.fans&&put&&Math.hypot(place.x-car.x,place.z-car.z)<FANS_M;'], 'promenade/race-quiet.mjs');
+  inOrder(read('waterfront/promenade/crowd.mjs'), ['const cost=d+(k===side?0:4)+Math.abs(a)*.8+(u<-.1?(state.closed?12:3):0);', 'const canCross=()=>!(state.closed&&c.len>=4)&&crossingClear(v,car,c)', 'raceQuiet(state,car);'], 'promenade/crowd.mjs (a race has the street)');
   // -- crosswalks.mjs: what restoreCrosswalks leans on. A route with no rules makes no one and reads
   // no junction; the lists it returns are the ones its step and reset walk; reset stands each
   // walker where startPerson does from their id, site, path and pace; the step reads only the signals
@@ -2175,17 +2287,18 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
     'const FIRST_ID=700000;', 'const SPEEDS=[1.23,1.44,1.33];',
     'function hasWalkTime(controls,site,tick,seconds){',
     'function startPerson(id,site,path,index){',
-    'export function createCrosswalks({world,route,curbs,markings,intersections,roadside,low=false}){',
+    'export function createCrosswalks({world,route,curbs,markings,intersections,roadside}){',
     'const raw=new Map(markings.junctions.map(j=>[j.id,j]));', 'const sites=[],people=[],crossing=[];',
     'for(const rule of intersections.forRoute(route)){',
-    'function step(car,vehicles,tick){', 'crossing.length=0;', 'for(const w of people){',
+    'function step(car,vehicles,tick,closed=false){', 'crossing.length=0;', 'for(const w of people){',
+    "if(w.fall){if(w.phase==='crossing')crossing.push(w);continue;}", 'if(closed||w.timer>0||(tick+w.id)%9!==0)break;',
     'if(!hasWalkTime(intersections.controls,w.site,tick,distance/w.pace+2))break;',
     'function reset(){', 'for(const w of people)Object.assign(w,startPerson(w.id,w.site,w.path,SPEEDS.indexOf(w.pace)));',
     'return {people,sites,crossing,step,reset};',
   ], 'promenade/crosswalks.mjs');
   inOrder(people, [
     'export function restoreCrosswalks(entry, intersections) {',
-    "world: null, route: null, curbs: null, markings: { junctions: [] }, roadside: null, low: Boolean(entry.low),",
+    "world: null, route: null, curbs: null, markings: { junctions: [] }, roadside: null,",
     'intersections: { forRoute: () => [], controls: intersections.controls },',
     'made.sites.push(...sites);', 'made.people.push({ id: w.id, site: sites[w.site], path: w.path, pace: w.pace });', 'made.reset();',
   ], 'people.mjs restoreCrosswalks');
@@ -2197,12 +2310,14 @@ test('the people at the crosswalks are still made, stepped, given way to and dra
     'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);',
     'const others = crowd.passenger?.visible ? guests().concat(crowd.passenger) : guests();',
     'for (const w of crossings.people) {', 'if (w.visible === false || index < 0) continue;', 'if (d <= far) list.push({ w, d, index });',
-    'list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);',
+    'list.sort((a, b) => (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);',
     'crosswalksMade = people?.crosswalks && streets?.intersections ? people.crosswalks(streets.intersections) : null;',
     'crossings = crowd ? crosswalksMade : null;', 'crossings?.reset();',
-    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);',
-    'if (crossings) crossings.step(car, traffic.vehicles, tick + 1);',
+    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());',
+    'const streetClosed = Boolean(race?.active());',
+    'if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);',
     'stepRails(contacts);', 'stepTransit();',
+    'crowd.closed = streetClosed;', 'crowd.fans = streetClosed && Boolean(stand && race?.openingRun());',
     'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
   ], 'drive-core.mjs (the people at the crosswalks)');
   inOrder(core, [
@@ -2239,7 +2354,7 @@ test('the walkers of the side streets and the market are still made, stepped, li
   const { WALKER_MAIN_LINES, PATIO_PLAN_LINES, BIKE_SHARE_LINES } = await import('../tools/game-walkers.mjs');
   for (const line of WALKER_MAIN_LINES) inOrder(main, [line], 'main.js');
   inOrder(main, ['crossings?.reset();', 'neighborhoodWalkers?.reset();'], 'main.js reset');
-  inOrder(main, ['transitPeople=transit.people();', 'restaurant.step(DT,doorwayUsers);', WALKER_MAIN_LINES[3], WALKER_MAIN_LINES[4]], 'main.js step');
+  inOrder(main, ['transitPeople=keepRiders(transit.people());', 'restaurant.step(DT,doorwayUsers);', WALKER_MAIN_LINES[4], WALKER_MAIN_LINES[5]], 'main.js step');
   inOrder(main, ['bikeShare?.update(camera.position);', 'patio?.update(camera.position);'], 'main.js frame');
   inOrder(read('waterfront/patio-layer.js'), PATIO_PLAN_LINES, 'patio-layer.js plan');
   inOrder(read('waterfront/bike-share-layer.js'), BIKE_SHARE_LINES, 'bike-share-layer.js stations');
@@ -2248,15 +2363,21 @@ test('the walkers of the side streets and the market are still made, stepped, li
   // the resident blocks' with ids below them
   inOrder(walks, [
     'const id = 10_000_000 + 2 * ((chunk.cx + 512) * 1024 + chunk.cz + 512) + walks.length;',
-    'export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures } = {}) {',
+    'export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures, main = null } = {}) {',
     'surroundings = fixtures().filter(f => Math.abs(f.x - focus.x) < 350 && Math.abs(f.z - focus.z) < 350);',
     'shoppers.step(focus, player, occupied, dt, visible);', 'return visible;',
     'function nearby(point) {', '.map((p) => ({ id: p.id, x: p.x, z: p.z, r: RADIUS, person: true }));',
     'return { step, reset, nearby };',
   ], 'neighborhood-walks.mjs');
+  // (on a main street up to four more a chunk, numbered from 20 000 000; the core reads both back)
+  inOrder(walks, ['const MAIN_WALKERS = 4;', 'export function localRoutes(chunk, world, main = null) {',
+    'const base = 20_000_000 + MAIN_WALKERS * ((chunk.cx + 512) * 1024 + chunk.cz + 512), busy = [];',
+    'if (clear) busy.push({ id: base + busy.length, segments, path });', 'return walks.concat(busy);',
+    'locals.set(chunk, localRoutes(chunk, world, main).map(route => start(route, elapsed)));'], 'neighborhood-walks.mjs (main streets)');
   const { LOCAL_WALKER_IDS, walkerChunk, BIKE_PLAN_M } = await import('../core/walkers.mjs');
-  assert.deepEqual({ ...LOCAL_WALKER_IDS }, { from: 10_000_000, perChunk: 2, span: 1024, shift: 512 });
+  assert.deepEqual({ ...LOCAL_WALKER_IDS }, { from: 10_000_000, perChunk: 2, span: 1024, shift: 512, mainFrom: 20_000_000, mainPerChunk: 4 });
   for (const [cx, cz, n] of [[0, 0, 0], [-60, -18, 1], [7, -31, 0], [-511, 511, 1]]) assert.equal(walkerChunk(10_000_000 + 2 * ((cx + 512) * 1024 + cz + 512) + n), `${cx},${cz}`);
+  for (const [cx, cz, n] of [[0, 0, 0], [-60, -18, 3], [7, -31, 2], [-511, 511, 1], [511, -512, 3]]) assert.equal(walkerChunk(20_000_000 + 4 * ((cx + 512) * 1024 + cz + 512) + n), `${cx},${cz}`);
   assert.ok(shoppers.includes('let nextId = 760500;') && shoppers.includes('nextId = 760520;') && walkerChunk(760500) === null);
   const { RESIDENT_BLOCKS } = await import('../../waterfront/promenade/neighborhood-walks.mjs');
   assert.ok(RESIDENT_BLOCKS.every((b) => b.walks.every(([id]) => id < LOCAL_WALKER_IDS.from)), 'the resident blocks\' walkers are never taken for a chunk\'s');
@@ -2281,7 +2402,7 @@ test('the walkers of the side streets and the market are still made, stepped, li
     "out.push({ x: st.x + ux * a, z: st.z + uz * a, reach: 1.1, kind: 'bike-share' });",
   ], 'bike-share-layer.js', [['PLAN_M', 'BIKE_PLAN_M']]);
   assert.ok(squash(bikeLayer).includes(squash("placed.set(st.id, { plan: st, root, lod0: undefined, lod1: undefined });")) && mirror.includes('placed.set(st.id, { plan: st });'));
-  assert.ok(bikeLayer.includes("import { planBikeStations, STATION_LENGTH_M"), 'the layer plans with the placements module the core imports');
+  assert.ok(/import \{ planBikeStations,[^}]*STATION_LENGTH_M \} from '\.\/bike-share-placements\.mjs';/.test(bikeLayer), 'the layer plans with the placements module the core imports');
   // -- the patio layer's placing (patio-layer.js inWall, level, write's check, update, footprints)
   mirrored(patioLayer, [
     'function inWall(p) {', 'if (!blocked) return false;', 'const tx = Math.cos(-p.yaw), tz = Math.sin(-p.yaw), r = 0.15;',
@@ -2304,12 +2425,16 @@ test('the walkers of the side streets and the market are still made, stepped, li
     'const a = -p.width / 2 + (p.width * i) / n;',
     "out.push({ x: p.x + tx * a, z: p.z + tz * a, reach: Math.max(0.6, p.depth / 2) + 0.2, kind: 'patio' });",
   ], 'patio-layer.js', [['knocks?.moving()', 'moving?.()']]);
-  assert.ok(patioLayer.includes("import { planPatios, PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';") && patioLayer.includes("import { CURB_HEIGHT } from './curbs.mjs';"));
+  // (a strike or a reset of the knockables dirties the layer; the rest of that block draws a struck group's pieces)
+  inOrder(patioLayer, ['if (knocks && seen !== knocks.changes()) {', 'seen = knocks.changes(); dirty = true;', '// Failed probes are checked again on each write'], 'patio-layer.js update');
+  inOrder(mirror, ['if (changes && seen !== changes()) { seen = changes(); dirty = true; }', '// Failed probes are checked again on each write'], 'core/walkers.mjs update');
+  assert.ok(patioLayer.includes("import { PATIO_LOD_M, PATIO_HIDE_M } from './patio-placements.mjs';") && patioLayer.includes("import { CURB_HEIGHT } from './curbs.mjs';"));
+  assert.ok(patioLayer.includes("import PLAN from './patio-plan.json';") && read('waterfront/patio-plan.mjs').includes('export const PATIO_PLAN = new URL(\'./patio-plan.json\', import.meta.url);'), 'the layer draws the plan made ahead, the file the record takes');
   assert.ok(squash(patioLayer).includes(squash('update(position) { if (disposed || !plan.length) return;')) && squash(mirror).includes(squash('update(position) { if (!plan.length) return;')));
   // (the layer writes after the camera moves past 4 m, once dirty or while a knocked thing moves; it
-  // is dirty from the start, as its plan arrives, and once a model loads as well: the core loads none)
-  assert.equal((patioLayer.match(/dirty = true/g) ?? []).length, 4, 'the patio layer is dirtied only as it starts (its let and its plan), by its frame count and a model load');
-  assert.ok(patioLayer.includes('let plan = [], kit = null, disposed = false, dirty = true, frame = 0, lampOn = false;') && mirror.includes('let dirty = true, frame = 0, walled = 0;'));
+  // is dirty from the start, as its plan arrives, at a knock's change, and once a model loads as well: the core loads none)
+  assert.equal((patioLayer.match(/dirty = true/g) ?? []).length, 5, 'the patio layer is dirtied only as it starts (its let and its plan), by a knock, its frame count and a model load');
+  assert.ok(patioLayer.includes('let plan = [], kit = null, disposed = false, dirty = true, frame = 0, lampOn = false, seen = 0;') && mirror.includes('let dirty = true, frame = 0, walled = 0, seen = 0;'));
   assert.ok(squash(patioLayer).includes(squash("models.set(kind, { near: meshesFor(near, false), far: meshesFor(far, true) }); dirty = true;")));
   // -- the core makes them once over its stream with main.js's sidewalk and the knockables, steps
   // them after the F line's riders, lists them among its guests, and updates the layers after the tick
@@ -2317,14 +2442,14 @@ test('the walkers of the side streets and the market are still made, stepped, li
     'const guests = () => (crossings ? crossings.people : NO_ONE).concat(transitPeople, trailLife ? trailLife.fliers : NO_ONE, residents);',
     'crossings?.reset();',
     'walkersMade = people?.walkers && sides ? people.walkers({ stream: sides, world, routeSegments: curbs.segments, apronHeight: forecourt?.height,',
-    'sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving() }) : null;',
+    'sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z), moving: () => knocks.moving(), changes: () => knocks.changes() }) : null;',
     'streetWalkers = crowd ? walkersMade : null;', 'streetWalkers?.reset();', 'residents = NO_ONE;',
     'stepTransit();', 'residents = streetWalkers ? streetWalkers.step(car, DT) : NO_ONE;',
     'if (crowd) hearFootsteps();', 'streetWalkers?.frame(car);',
   ], 'drive-core.mjs');
   inOrder(mirror, [
     'const fixtures = () => [...docks.footprints(), ...patios.footprints()];',
-    'const walkers = createNeighborhoodWalkers(stream, world, { apronHeight, fixtures });',
+    'const walkers = createNeighborhoodWalkers(stream, world, { apronHeight, fixtures, main: record.main ? new Set(record.main) : null });',
     'people = walkers.step(car, car, null, dt).filter((p) => held(p.id));',
     'nearby: (point) => walkers.nearby(point).filter((o) => held(o.id)),',
     'docks.update(position);', 'patios.update(position);',
@@ -2349,11 +2474,18 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   // the route and the junctions; its contact is the higher of the route's kerbs and the stream's;
   // a chunk is drawn only when it has strips
   inOrder(main, ['const pavement = createCurbView(', 'curbRoads(roads),', 'markings,', 'forecourt.strips,', 'const curb = presidio.contact(x, z) || pavement.contact(x, z);', 'curbs.stream.prime(car);'], 'main.js (made)');
-  inOrder(roadside, ['const stream = createNeighborhoodCurbs(roads, world, {', 'route,', 'markings,', 'onAdd(chunk) {', 'return chunk.segments.length ? add(chunk.geometry(),chunk.segments) : null;', 'contact: stream.contactWith(routeCurbs.contact), stream,'], 'roadside.js');
+  inOrder(roadside, ['const drawn=(segments)=>{const all=withEndRamps(segments,seg=>ferry.has(seg));return add(curbGeometry(all),all);};', 'drawn(routeCurbs.segments);',
+    'const stream = createNeighborhoodCurbs(roads, world, {', 'route,', 'markings,', 'onAdd(chunk) {', 'return chunk.segments.length ? drawn(chunk.segments) : null;', 'contact: stream.contactWith(routeCurbs.contact), stream,'], 'roadside.js');
+  // (the ramps at the open ends are drawn only: curbs.mjs withEndRamps, "tire contact keeps using `segments`")
+  inOrder(read('waterfront/curbs.mjs'), ['export function withEndRamps(segments,skip=()=>false){', 'return ramps.length?segments.concat(ramps):segments;'], 'curbs.mjs');
+  assert.ok(read('waterfront/curbs.mjs').includes('Drawing only: tire contact keeps using `segments`.'));
+  inOrder(scene, ['const parts = curbParts(withEndRamps(segments, (seg) => ferry.has(seg)), mats, look, ferry);', 'const plain = withEndRamps(chunk.segments).filter((seg) => !dressedBy(seg));'], 'export-scene.mjs (the kerbs drawn with their ramps)');
   // -- streamed round the car first in each step, before the race's tick; and anew where a car is
   // made (a restart, a recovery), before its springs settle
   inOrder(main, ['curbs.stream.update(mode===\'intro\' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));', 'pos = navigation.nearest(car.x, car.z);', 'race.tick({ car,'], 'main.js (step)');
-  inOrder(main, ['function recoverCab(safePose) {', 'car = makeCar(p.x,p.z,p.heading,p.y);', 'curbs.stream.reset(car);'], 'main.js (recoverCab)');
+  inOrder(main, ['function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {', 'const put = makeCar(p.x,p.z,p.heading,p.y);',
+    '({ car, suspension } = restingCar({ world, car: put, suspension: restingSuspension(wheelSupports(put,tireHeight)), tireHeight, dt: DT }));', 'curbs.stream.reset(car);'], 'main.js (recoverCab)');
+  inOrder(main, ['curbs.stream.prime(car);', '({ car, suspension } = restingCar({ world, car, suspension, tireHeight, dt: DT }));'], 'main.js (the page starts)');
   inOrder(main, ['function reset(s, targetRoute=route) {', 'car = spawnCab(world, navigation, s);', 'curbs.stream.reset(car);', 'suspension = restingSuspension(wheelSupports(car, tireHeight));'], 'main.js (reset)');
   // -- the core: the same stream over the slice's streets and the corners it carries, its contact
   // under the tyres, the cones and the road's feel, streamed in the same places
@@ -2361,9 +2493,10 @@ test('the side streets\' kerbs are still streamed round the cab, felt by its tyr
   inOrder(core, [
     'const pavement = sides ? sides.contactWith(curbs.contact) : curbs.contact;',
     'const curb = pavement(x, z);',
-    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
-    'const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);',
-    'car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };', 'if (sides) curbView(sides.reset(car), true);', 'suspension = restingSuspension(wheelSupports(car, tyre));',
+    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);',
+    'c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);',
+    'car = { ...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)), speed };', 'if (start && sides) curbView(sides.reset(car), true);', 'suspension = restingSuspension(wheelSupports(car, tyre));',
+    '({ car, suspension } = restingCar({ world, car, suspension, tireHeight: tyre, dt: DT }));', 'if (!start && sides) curbView(sides.reset(car), true);', 'place(startPose(), 0, true);',
     'function advance(raw, driver, auto = false) {', 'if (sides) curbView(sides.update(car));', 'if (race) race.before(',
     'const roadFeel = harness ? PAVEMENT : surface.sample(car, suspension, kerbContact);',
   ], 'drive-core.mjs');
@@ -2403,11 +2536,12 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
     'pier19ArchFloor(x,z,terrainGround) ?? pier19Floor(x,z,terrainGround) ??',
     'gableFloor(x,z,terrainGround) ?? pier17Floor(x,z,terrainGround) ??',
     'northApronFloor(x,z,terrainGround) ?? gateFloor(x,z,terrainGround) ??',
-    'pierFifteenFloor(x,z) ?? northFloor(x,z);',
+    'pierFifteenFloor(x,z) ?? northFloor(x,z) ?? fortMasonYard.edge(x,z) ?? peacePlazaTop(x,z);',
+    'const highwayMedian = medianContact();',
     'const tireHeight = (x, z) => {', 'const apron = forecourt.tireHeight(x, z);', 'if (apron != null) return apron;',
     'const deck=northPierHeight(x,z) ?? westBluff.deckAt(x,z);', 'if(deck!=null)return deck-ground(x,z)-CURB_BASE_LIFT;',
     'const shore = shoreContact(x, z, ground(x, z), CURB_BASE_LIFT);',
-    'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;',
+    'return shore === null ? curbs.contact(x, z) || streetcars.contact(x, z) || highwayMedian(x, z) || surface.height(x, z) : shore.ramp ? Math.max(shore.h, curbs.contact(x, z)) : shore.h;',
   ];
   inOrder(main, TYRE, 'main.js (tireHeight)');
   // -- the core: the same, less the parts that lie nowhere near this course (decks.spec-node.mjs counts them)
@@ -2419,7 +2553,7 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
     'const forecourt = harness ? null : makeForecourt(curbs, terrainGround);', 'const pierFloor = northPierHeight(terrainGround);',
     'const apron = forecourt?.tireHeight(x, z);', 'if (apron != null) return apron;',
     'const deck = pierFloor(x, z);', 'if (deck != null) return deck - ground(x, z) - CURB_BASE_LIFT;',
-    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);',
   ], 'drive-core.mjs');
   // -- index.js: the ramps, the surfaces and the deck height, which decks.mjs copies word for word
   const SOUTH = [
@@ -2434,22 +2568,12 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
     'const s = plan.strips.find((q) => q.id === w.id);',
     'for (let i = 1; i < s.outer.length; i++) surfaces.push({ poly: [s.outer[i - 1], s.outer[i], s.inner[i], s.inner[i - 1]], top: Math.max(s.top[i - 1], s.top[i]) });',
     '} else surfaces.push({ poly:w.polygon, top:w.top, heightAt:w.heightAt });',
-    'const sbins = new Map(), scell = 32;', 'for (const s of surfaces) {',
-    'let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;',
-    'for (const [x, z] of s.poly) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }',
-    'Object.assign(s, {minX: x0, maxX: x1, minZ: z0, maxZ: z1});',
-    'for (let cx = Math.floor(x0 / scell); cx <= Math.floor(x1 / scell); cx++) for (let cz = Math.floor(z0 / scell); cz <= Math.floor(z1 / scell); cz++) {',
-    'const k = key(cx, cz); if (!sbins.has(k)) sbins.set(k, []); sbins.get(k).push(s);',
-    'const inPoly = (x, z, poly) => {', 'let inside = false;',
-    'for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside; }',
-    'let best = null;', 'for (const s of sbins.get(key(Math.floor(x / scell), Math.floor(z / scell))) ?? []) {', 'let top;', 'if (s.heightAt) top=s.heightAt(x,z);',
-    'else if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inPoly(x,z,s.poly)) {', 'top=s.bed ? lawnHeight(s.bed,x,z) : s.top;',
-    'if (top != null) best=best===null ? top : Math.max(best,top);', 'return best;',
   ];
-  inOrder(index, SOUTH, 'south-waterfront/index.js');
-  inOrder(index, ['const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;', 'if (disposed || !Number.isFinite(x) || !Number.isFinite(z)) return null;'], 'south-waterfront/index.js (key, guard)');
-  inOrder(decks, SOUTH, 'decks.mjs (the south waterfront)');
-  inOrder(decks, ['const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;', 'if (!Number.isFinite(x) || !Number.isFinite(z)) return null;'], 'decks.mjs (key, guard)');
+  // (the deck under a point: the game's deck-bins.mjs deckTops over those surfaces, which the core imports)
+  inOrder(index, ["import {deckTops} from './deck-bins.mjs';", ...SOUTH, 'const deckTop = deckTops(surfaces, lawnHeight);',
+    'deckHeight(x, z) {', 'if (disposed || !Number.isFinite(x) || !Number.isFinite(z)) return null;', 'return deckTop(x, z);'], 'south-waterfront/index.js');
+  inOrder(decks, ["import { deckTops } from '../../waterfront/south-waterfront/deck-bins.mjs';", ...SOUTH, 'return surfaces;', 'const deckTop = deckTops(surfaces, lawnHeight);',
+    'if (!Number.isFinite(x) || !Number.isFinite(z)) return null;', 'return deckTop(x, z);'], 'decks.mjs (the south waterfront)');
   // -- Pier 39's platforms (site.js, three's lerp and clamp, geometry.js pointInRing)
   const PLATFORM = [
     'const platforms = [...grounds.stops.map(stop=>({...stop,lift:()=>stop.height})),{ring:ramp,lift:rampLift}];',
@@ -2459,7 +2583,7 @@ test('the aprons, pier floors, decks and platforms under the tyres are still mai
   const RAMP = ['const ramp = [[-1470.42,-1427.55],[-1461.47,-1426.04],[-1461.10,-1428.90],[-1470.10,-1430.06]];', 'const [landing,lowEnd] = ramp;',
     'const dx = lowEnd[0]-landing[0], dz = lowEnd[1]-landing[1];'];
   inOrder(pier39, [...RAMP, 'const rampLift = (x,z) => T.MathUtils.lerp(.864, .18,', 'T.MathUtils.clamp(((x-landing[0])*dx+(z-landing[1])*dz)/(dx*dx+dz*dz),0,1));', ...PLATFORM], 'pier39/site.js');
-  inOrder(pier39, ["import { Builder, pointInRing, rgb } from '../marina-landmarks/geometry.js';", "import grounds from './grounds.json' with {type:'json'};"], 'pier39/site.js (imports)');
+  inOrder(pier39, ["import { Builder, createMaterials, pointInRing, rgb } from '../marina-landmarks/geometry.js';", "import grounds from './grounds.json' with {type:'json'};"], 'pier39/site.js (imports)');
   inOrder(decks, [...RAMP, 'const rampLift = (x,z) => lerp(.864, .18,', 'clamp(((x-landing[0])*dx+(z-landing[1])*dz)/(dx*dx+dz*dz),0,1));', ...PLATFORM.slice(0, 1), ...PLATFORM.slice(2)], 'decks.mjs (Pier 39)');
   inOrder(three, ['function clamp( value, min, max ) {', 'return Math.max( min, Math.min( max, value ) );', 'function lerp( x, y, t ) {', 'return ( 1 - t ) * x + t * y;'], 'three.core.js');
   inOrder(decks, ['const lerp = (x, y, t) => (1 - t) * x + t * y;', 'const clamp = (value, min, max) => Math.max(min, Math.min(max, value));'], 'decks.mjs (lerp, clamp)');
@@ -2488,15 +2612,22 @@ test('the cab still goes into the bay, bursts, is put back ashore, flashes and s
   inOrder(main, [
     'const waterCrash=createWaterCrash(), drawWaterCrash=createWaterCrashView(scene);', 'function deckAt(x,z) {',
     'return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)',
-    '?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z);',
+    '?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z);',
     'const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);', 'const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);',
   ], 'main.js (the water)');
   inOrder(main, [
-    'function step() {', 'const safe=waterCrash.advance(DT);', 'if(safe)recoverCab(safe);', 'const crashPhase=waterCrash.info().phase;', "if(crashPhase==='burst')return;",
+    'function step() {', 'const safe=waterCrash.advance(DT);', 'if(safe)keepDrivingKeys(keys,controls,()=>recoverCab(safe));', 'const crashPhase=waterCrash.info().phase;', "if(crashPhase==='burst')return;",
     "if(crashPhase==='driving' && !walking.player) {", 'const entry=waterEntry(car,DT,levelAt);', 'if(entry) {',
-    'const spawn=respawnNearWater(entry,clearSpawn) ?? recoveryPose(car,roads,world,ground,nearbyObjects);', 'if(waterCrash.begin(entry,spawn)) {',
-    'streetAudio?.horn(false);', 'streetAudio?.waterBurst();', 'return;',
+    'const onFare=Boolean(fareTarget(fare));', 'const spawn=crashSpawn(entry,clearSpawn,()=>recoveryPose(car,roads,world,ground,nearbyObjects),onFare);', 'if(waterCrash.begin(entry,spawn)) {',
+    'if(onFare && !riding) fare=chargeWaterCrash(fare);', 'streetAudio?.horn(false);', 'streetAudio?.waterBurst();', 'return;',
+    "if(mode==='driver' && !walking.player) {", 'const rescue=beachRescuePose(car,roads,ground,world,nearbyObjects);', 'if(rescue)keepDrivingKeys(keys,controls,()=>recoverCab(rescue));',
   ], 'main.js (step)');
+  inOrder(read('waterfront/water-crash.mjs'), ['export function crashSpawn(hit,clearPose,street,onFare) {', 'return (onFare ? street() : null) ?? respawnNearWater(hit,clearPose) ?? (onFare ? null : street());'], 'water-crash.mjs');
+  inOrder(read('waterfront/taximeter.mjs'), ['export const WATER_CRASH_CENTS = 500;', 'export function chargeWaterCrash(fare) {'], 'taximeter.mjs');
+  inOrder(main, ["body: { obstacles: (p) => [...nearbyObjects(p), ...beachCarBarrier(p)],", 'point => [...nearbyObjects(point), ...beachCarBarrier(point), ...people]);',
+    'const obstacles = parkedHere || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car),'], "main.js (the beach's barrier)");
+  inOrder(main, ['function nearbyObjects(point, onFoot = false) {', 'const level = onLevel(point, ground);',
+    'return [...(level ? things.filter(level) : things), ...(race?.obstacles(point) ?? []), ...(multiplayer?.obstacles(point) ?? [])];'], 'main.js nearbyObjects (the highway\'s levels)');
   inOrder(main, ['const crash=waterCrash.info();', '(riding ? riding.view : cab).setVisible(crash.visible);', 'drawWaterCrash(crash);'], 'main.js (drawn)');
   // -- the core: the same, less the decks that lie nowhere near this course (water.spec-node.mjs counts them)
   inOrder(core, [
@@ -2505,8 +2636,18 @@ test('the cab still goes into the bay, bursts, is put back ashore, flashes and s
     'const clearSpawn = (x, z, heading) => dryCabPose(world, ground, levelAt, around, x, z, heading);',
     'const safe = waterCrash.advance(DT);', 'if (safe) putAshore(safe);', 'const phase = waterCrash.info().phase;', "if (phase === 'burst') return true;",
     "if (phase !== 'driving') return false;", 'const entry = waterEntry(car, DT, levelAt);',
-    'const spawn = respawnNearWater(entry, clearSpawn) ?? recoveryPose(car, roads, world, ground, around);', 'if (!waterCrash.begin(entry, spawn)) return false;',
+    'const rescue = harness ? null : beachRescuePose(car, roads, ground, world, around);', 'if (rescue) putAshore(rescue, false);',
+    'const onFare = Boolean(shift?.target());', 'const spawn = crashSpawn(entry, clearSpawn, () => recoveryPose(car, roads, world, ground, around), onFare);',
+    'if (!waterCrash.begin(entry, spawn)) return false;', 'if (onFare) shift.chargeWater();',
   ], 'drive-core.mjs');
+  inOrder(core, ["street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),",
+    'const beach = harness ? [] : beachCarBarrier(car);',
+    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
+    // (main.js nearbyObjects: on the highway's deck or in its tunnel, only what is on the car's own level; the beach's barrier
+    // comes after nearbyObjects there)
+    'const level = harness ? null : onLevel(car, ground);', 'if (level) obstacles = obstacles.filter((o) => beach.includes(o) || level(o));',
+    'const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...beachCarBarrier(point), ...everyone]);'], "drive-core.mjs (the beach's barrier)");
+  inOrder(read('visionos/core/fare-session.mjs'), ['chargeWater: () => { fare = chargeWaterCrash(fare); },'], 'fare-session.mjs');
   // -- the splash's sound: street-audio.js's waterBurst (the clip is voices.js's recipe as rendered: capture-contact-synth.mjs --check)
   inOrder(audio, ["waterBurst() { if(audible()) voices.hit({kind:'splash',level:.76,speed:12},ctx.currentTime,{inCar}); },"], 'street-audio.js');
   const gains = voices.slice(voices.indexOf('const KIND_GAIN'), voices.indexOf('};', voices.indexOf('const KIND_GAIN')));
@@ -2622,7 +2763,7 @@ test('the ghost of the best run is still raced, kept, placed, drawn and worded a
   const { tag, line } = GHOST_LOOK;
   // -- main.js: the ghosts made with the race, ticked after it with its car, drawn after it with the camera
   inOrder(main, ["import { attachGhosts } from './ghost/index.js';", 'ghosts = attachGhosts({ scene, race });',
-    'race.tick({ car, horn: horn && !hornHeld,', 'ghosts?.tick(car);',
+    'race.tick({ car, horn: horn && !hornHeld && !(padHonk && race.resultUp()),', 'ghosts?.tick(car);',
     'race.frame(dt, accumulator / DT,', 'ghosts?.frame(accumulator / DT, camera.position);'], 'main.js');
   inOrder(session, ['ghosts.tick(car);', 'return state.phase;', 'ghosts.frame(1, car);'], 'race-session.mjs');
   // -- index.js: the race over the shelf, its view and its line; the line's pill and colours
@@ -2652,7 +2793,7 @@ test('the ghost of the best run is still raced, kept, placed, drawn and worded a
     `canvas.width = ${tag.canvas[0]}; canvas.height = ${tag.canvas[1]};`, `tag.scale.set(${tag.width}, ${num(tag.height)}, 1);`,
     'const car = (tiers.mid ?? tiers.near ?? tiers.far).clone(true);',
     'car.traverse((o) => { if (o.isMesh) { o.material = material; o.castShadow = false;',
-    'group.visible = loaded && d < GHOST_VIEW.hide;',
+    'group.visible = loaded && d > GHOST_VIEW.near && d < GHOST_VIEW.hide;',
     'group.position.set(pose.x, pose.y + fleetDrawLift(pose.x, pose.z), pose.z);',
     "group.rotation.set(pose.pitch ?? 0, -pose.heading, 0, 'YXZ');",
     'tag.visible = loaded && d > GHOST_VIEW.tagFrom && d < GHOST_VIEW.tagTo;',
@@ -2669,7 +2810,7 @@ test('the ghost of the best run is still raced, kept, placed, drawn and worded a
   // -- the app draws them so
   inOrder(kit('SceneData.swift'), [
     'public func colour(tone: String?) -> String { tone == "ahead" ? ahead : tone == "behind" ? behind : colour }',
-    'public func shows(distance d: Double) -> Bool { d < hide }',
+    'public var near: Double?', 'let nearest: Double = near ?? 0', 'return d > nearest && d < hide',
     'public func tagShows(distance d: Double) -> Bool { d > tagFrom && d < tagTo }',
   ], 'SceneData.swift');
   inOrder(app, [
@@ -2692,7 +2833,7 @@ test('the ghost of the best run is still raced, kept, placed, drawn and worded a
 });
 
 // figures.js person, limb, framed, ball and put as FanFigure.pieces (Fans.swift) copied them (squashed, SHA-256, first 16 digits)
-const FANS_PERSON_HASH = '27463bed5caa140c';
+const FANS_PERSON_HASH = 'a7789aa1263f1ccd';
 
 test('the opening race\'s fans are still picked, posed, held up and drawn as fans-view.js, race/index.js and figures.js have them', async () => {
   const { FAN_VIEW, FAN_CHEER, FAN_CARD, FAN_PARTS } = await import('../core/fans.mjs');
@@ -2756,13 +2897,19 @@ test('the opening race\'s fans are still picked, posed, held up and drawn as fan
     'occupied = furniture && furnitureBlocksFans(furniture);',
     'for (const f of fans) {', 'if (Math.abs(f.x - eye.x) > reach || Math.abs(f.z - eye.z) > reach) continue;',
     `sphere.center.set(f.x, f.y + ${FAN_VIEW.centre}, f.z);`, 'const distance = sphere.center.distanceTo(eye);',
+    // (a fan the cab has tumbled stays drawn while within reach, outside the view too: the headset's fans stand,
+    // README gap list)
+    'if (f.person?.fall && distance < reach) { f.distance = f.dist = distance; visible.push(f); continue; }',
     'if (distance > reach || !frustum.intersectsSphere(sphere) || occupied?.(f.x, f.z)) continue;',
     'visible.sort((a, b) => a.distance - b.distance);', 'if (visible.length > budget) visible.length = budget;',
-    'f.m ??= member(f);', 'f.pose = fanPose(f, f.m.d, time, viewer);', 'f.wx = f.x; f.wz = f.z; f.wh = f.heading;',
-    'f.wy = floor(f.x, f.z, f.y) ?? f.y;',
-    `const skinned = near.choose(visible.filter(f => f.distance < ${FAN_VIEW.skinned}));`,
+    'f.m ??= member(f);',
+    'if (!w.fall) { w.x = f.x; w.z = f.z; w.heading = f.heading; }', 'f.wx = w.x; f.wz = w.z; f.wh = w.heading;',
+    'f.wy = floor(w.x, w.z, f.y) ?? f.y;',
+    'f.pose = f.body ? { ground: true } : fanPose(f, f.m.d, time, viewer);',
+    `const skinned = near.choose(visible.filter(f => f.distance < (light ? ${FAN_VIEW.light.skinned} : ${FAN_VIEW.full.skinned})));`,
     'for (const card of cards.values()) card.visible = false;',
-    'const joints = solvePose(m.d, f.pose);', 'else figures.person([x, f.wy, z], heading, joints, m.d, m.look);',
+    'const joints = f.joints = f.body ? jointsOf(f.body, m.d, { x, y: f.wy, z, heading }) : solvePose(m.d, f.pose);',
+    'if (!isNear || near.coming(m)) figures.person([x, y, z], heading, joints, m.d, m.look);',
     'if (!f.sign) continue;', 'holdCard(cards.get(f.sign), f, joints);',
   ], 'fans-view.js createFans');
   inOrder(core, [
@@ -2777,15 +2924,15 @@ test('the opening race\'s fans are still picked, posed, held up and drawn as fan
   // -- race/index.js: when the fans cheer, and the clock runs only then; the drive's race session asks the same
   inOrder(index, [
     `const ACTIVE = [${FAN_CHEER.phases.map((p) => `'${p}'`).join(', ')}];`,
-    'const marina = opening?.route.at(opening.finish);',
-    'reward: settled.rewardCents };',
-    `const atFinish = fieldResult?.reward && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < ${FAN_CHEER.finishM};`,
+    'const openingLine = opening?.route.at(opening.finish);',
+    'reward: settled.rewardCents, how: e.how,', "openingFinish: Boolean(state.openingRun) && e.how === 'line',",
+    `const atFinish = fieldResult?.openingFinish && openingLine && Math.hypot(viewer.x - openingLine.x, viewer.z - openingLine.z) < ${FAN_CHEER.finishM};`,
     'const cheering = Boolean(preview || atFinish || (course.opening && ACTIVE.includes(state.phase)));',
     'fans?.frame(dt, viewer, cheering, furniture);',
   ], 'race/index.js drawFans');
   inOrder(session, [
-    'const marina = course.opening ? route.at(finish) : null;', 'paid = settled.rewardCents;',
-    'const atFinish = paid && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < FAN_CHEER.finishM;',
+    'const openingLine = course.opening ? route.at(finish) : null;', 'paid = settled.rewardCents;', "openingFinish = Boolean(state.openingRun) && e.how === 'line';",
+    'const atFinish = openingFinish && openingLine && Math.hypot(viewer.x - openingLine.x, viewer.z - openingLine.z) < FAN_CHEER.finishM;',
     'return Boolean(atFinish || (course.opening && FAN_CHEER.phases.includes(state.phase)));',
   ], 'race-session.mjs');
   inOrder(driveCore, ['const cheering = () => Boolean(stand && (race ?? leftRace)?.cheering(car));', 'return cheering() ? stand.packed(car) : noFans;',
@@ -2801,19 +2948,22 @@ test('the opening race\'s fans are still picked, posed, held up and drawn as fan
   // person and the pieces it puts, as they stood when FanFigure.pieces copied them (FanTests holds the copy to
   // the game's own person through the fixture; when this fails, read the change into Fans.swift and run export-reference.mjs)
   const { createHash } = await import('node:crypto');
-  const pieces = ['  put(key, X, Y, Z, P, color) {', '  limb(A, B, r, color, key = \'limb\') {', '  framed(key, cx, cy, cz, s, P, color) {', '  person(root, heading, j, d, look) {']
+  const pieces = ['  put(key, X, Y, Z, P, color) {', '  limb(A, B, r, color, key = \'limb\') {', '  framed(key, cx, cy, cz, s, P, color) {', '  person(root, heading, j, d, look) {', '  hand(E, W, k, color) {']
     .map((start) => squash(body(figures, start, '\n  }\n') + '\n  }')).join('\n') + squash(body(figures, '  ball(P, r, color, stretch = 1) {', '\n'));
   assert.equal(createHash('sha256').update(pieces).digest('hex').slice(0, 16), FANS_PERSON_HASH,
-    'figures.js person, limb, framed, ball or put changed: bring FanFigure.pieces (Fans.swift) to it, then set FANS_PERSON_HASH');
+    'figures.js person, limb, framed, hand, ball or put changed: bring FanFigure.pieces (Fans.swift) to it, then set FANS_PERSON_HASH');
   inOrder(kit('Fans.swift'), [
     '/// The card\'s turn: three\'s Euler (0, yaw, roll) in the order YXZ (fans-view.js holdCard).',
     'simd_quatd(angle: cardYaw, axis: SIMD3(0, 1, 0)) * simd_quatd(angle: cardRoll, axis: SIMD3(0, 0, 1))',
     'public static let refH = 1.72',
+    'let zx = xy * uz - xz * uy, zy = xz * ux - xx * uz, zz = xx * uy - xy * ux',
+    'let zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx',
+    'put(.ball, SIMD3(xx * a, xy * a, xz * a), SIMD3(yx * b, yy * b, yz * b), SIMD3(zx * c, zy * c, zz * c), at, colour)',
     '// (d.child is false: every fan is a grown-up, member\'s `kind: \'adult\'`)', 'let k = d.H / refH, g = d.girth * k',
     'framed(.torso, col(Rc, 0), col(Rc, 1), col(Rc, 2), SIMD3(g, d.torso, g), P, look.torso)',
-    'limb(neck, head, 0.052 * g, look.skin)',
+    'limb(SIMD3(neck.x, neck.y - 0.03 * k, neck.z), head, 0.056 * g, look.skin)',
     'framed(.hair0, hx, hy, hz, SIMD3(r, r, r), head + 0.031 * k * hy + 0.023 * k * hz, look.hair)',
-    'ball(Wr + (Wr - E) * 0.22, 0.045 * k, look.skin, 1.25)',
+    'ball(S, 0.05 * g, look.sleeve)', 'hand(E, Wr, k, look.skin)',
     'let base = A - Y * d.ankleY * 0.95 + f * 0.06 * k',
     'framed(look.skates ? .skate : .shoe, X, Y, Z, SIMD3(k, k, k * (d.footLen / 0.258)), base, look.shoes)',
   ], 'Fans.swift');
@@ -2997,7 +3147,7 @@ test('the bay\'s boats and the float\'s catamaran are still posed as boats.js an
   inOrder(read('waterfront/main.js'), ['seconds += dt;', 'ferries.update(sceneryViewer, seconds);'], 'main.js');
   // -- the core: posed once a call, before the tick, on a clock no new drive sets back
   inOrder(core, ['const boats = harness ? null : createBoats();', 'let scenic = 0;',
-    'boats?.pose(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);', 'place(startPose());', 'poseBoats();',
+    'boats?.pose(scenic * DT, { x: car.x, y: car.y + BOATS_EYE_M, z: car.z }, car);', 'place(startPose(), 0, true);', 'poseBoats();',
     'function advance(raw, driver, auto = false) {', 'scenic++;', 'poseBoats();'], 'drive-core.mjs');
   assert.equal(DOCKED_LANE, LANES.length);
   assert.equal(BOAT_ROW.length, 11);
@@ -3142,7 +3292,7 @@ test('the public art is still met and shown as public-art/index.js and loop-gall
     "const art = harness ? null : context?.publicArt !== undefined ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;",
     'art?.update({ x: car.x, z: car.z });',
     'const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point), ...(south ? south.standing(point) : []), ...stallContacts(tents, point), ...(art ? art.nearby(point) : []), ...(fleet ? fleet.nearby(point) : []),',
-    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];',
+    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'if (art) obstacles.push(...art.nearby(car));',
     'if (fleet) obstacles.push(...fleet.nearby(car));',
   ], 'drive-core.mjs');
@@ -3196,12 +3346,15 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
   // -- ferry-stalls.js: the table fronts
   inOrder(stalls, [
     'const tableZ=-.85;',
-    'export function ferryStallContacts(tents,point) {',
-    'if(Math.abs(t.x-point.x)>10||Math.abs(t.z-point.z)>10)continue;',
+    'export function ferryStallContacts(tents,point,knocks=null) {',
+    'if(Math.abs(t.x-point.x)>10||Math.abs(t.z-point.z)>10)return;',
+    "const knock=stallKey(i,'table');", 'if(knocks?.knocked(knock))return;',
     'const c=Math.cos(t.heading),s=Math.sin(t.heading);',
     'for(const x of [-.88,-.44,0,.44,.88]){',
-    'hits.push({x:t.x+x*c-tableZ*s,z:t.z+x*s+tableZ*c,r:.39});',
+    'hits.push({x:t.x+x*c-tableZ*s,z:t.z+x*s+tableZ*c,r:.39,...(knocks?{knock}:{})});',
   ], 'ferry-stalls.js');
+  // (the game's stalls are knockables, taken apart by the car; the headset keeps the tables solid, as with no knocks, and says so)
+  assert.ok(read('visionos/core/south-contacts.mjs').includes("as it answers with no knockables (`knocks` null)"));
   assert.deepEqual(STALLS, { reach: 10, tableZ: -0.85, across: [-0.88, -0.44, 0, 0.44, 0.88], r: 0.39 });
   inOrder(mirror, [
     'const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;',
@@ -3214,19 +3367,19 @@ test('the south waterfront\'s circles and the market\'s tables are still met as 
   ], 'core/south-contacts.mjs');
   // -- main.js: asked for after the roadside, the south waterfront then the market's tables; struck after the roadside's update; stood again on a restart
   inOrder(main, [
-    '...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point), ...ferryStallContacts(promenade?.state.tents, point), ...rincon.nearby(point),',
+    '...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []), ...southWaterfront.nearby(point), ...ferryStallContacts(promenade?.state.tents, point, knocks), ...rincon.nearby(point),',
     '...publicArt.nearby(point), ...parked.nearby(point),',
   ], 'main.js (asked)');
   inOrder(main, ['street.update(DT, contacts);', 'southWaterfront.impact(DT,contacts);'], 'main.js (struck)');
   inOrder(main, ['street.reset();', 'southWaterfront.resetLamps();'], 'main.js (restart)');
   // -- the core
   inOrder(core, [
-    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];',
+    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
     'if (south) obstacles.push(...south.nearby(car));',
     'if (!harness) obstacles.push(...stallContacts(tents, car));',
     'if (art) obstacles.push(...art.nearby(car));',
     'breakables.update(contacts);',
-    'stepCones(contacts);',
+    'stepCones();',
     'south?.impact(contacts);',
   ], 'drive-core.mjs');
   inOrder(core, ['breakables.reset();', 'south?.reset();'], 'drive-core.mjs (reset)');
@@ -3287,23 +3440,37 @@ test('the nearest people are still chosen, played, lifted and turned as view.js,
   const short = (n) => String(n).replace(/^0\./, '.');
   // -- view.js: who gets a body, how it is played, and the head's glance
   inOrder(view, [`export const NEAR_CAP=${NEAR_VIEW.cap};`, `export const NEAR_M=${NEAR_VIEW.nearM},NEAR_KEEP_M=${NEAR_VIEW.keepM};`,
-    'const nearCap=low?7:NEAR_CAP,nearM=low?43:NEAR_M,nearKeep=low?49:NEAR_KEEP_M;', 'new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})',
+    `const BUSY_CAP=${NEAR_VIEW.busy.cap},BUSY_M=${NEAR_VIEW.busy.nearM},BUSY_KEEP_M=${NEAR_VIEW.busy.keepM};`,
+    `const PASS_FROM=${NEAR_VIEW.passFrom},PASS_CAP=${NEAR_VIEW.passCap},PASS_REACH=${short(NEAR_VIEW.passReach)};`,
+    'const busy=!low&&state.people.some(w=>w.busy),nearCap=low?7:busy?BUSY_CAP:NEAR_CAP,nearM=low?43:busy?BUSY_M:NEAR_M,nearKeep=low?49:busy?BUSY_KEEP_M:NEAR_KEEP_M;',
+    'new CrowdHumans(bytes,!low,RIDER_FILES,{activities:true,stream:true})',
     'humans.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));',
     // (the joggers' runner bodies: the core runs the game's own createRunnerBodies, made as the view makes it)
     'const runners=createRunnerBodies(bytes,!low,state.people);', 'runners.setSupportHeight((x,_y,z)=>absoluteFloor??surface(x,z,base));'], 'view.js (the near tier)');
   inOrder(read('waterfront/promenade/runners/index.js'), ['export function createRunnerBodies(bytes,shadows,people=[]){',
     'const humans=new CrowdHumans(load,shadows,URLS,{stream:true,characterIndex:id=>local.get(id)??characterFor(id,firstLocal)});', 'humans.drawSpeed=(w,speed)=>{'], 'runners/index.js (the runner bodies)');
   inOrder(mirror, ['const runners = createRunnerBodies(() => Promise.reject(new Error(\'the runner bodies have no files here\')), false, people);', 'runners.setSupportHeight(() => floor);',
-    'runners.begin(dt, NEAR_VIEW.cap);', 'if (w.jog) {', 'if (runners.add(w.id, x, y, z, w.heading, runners.drawSpeed(w, speed), step, pose)) {', 'runners.end();'], 'core/near-bodies.mjs (the runner bodies)');
-  inOrder(view, ['if(time-lastLookSweep>8){', 'for(const id of looks.keys())if(id>=state.people.length&&!transient.has(id))looks.delete(id);',
+    'runners.begin(dt, nearCap);', 'if (w.jog) {', 'if (runners.add(w.id, x, y, z, w.heading, runners.drawSpeed(w, speed), step, pose)) {', 'runners.end();'], 'core/near-bodies.mjs (the runner bodies)');
+  inOrder(view, ['let time=0,hornAt=-Infinity,reach=1;', 'const passing=busy&&!player&&Math.abs(car.speed??0)>PASS_FROM;',
+    'reach+=Math.max(-dt,Math.min(dt,(passing?PASS_REACH:1)-reach));', 'const zoom=portraitScale(camera)*reach,bodyCap=passing?PASS_CAP:nearCap;',
+    'if(time-lastLookSweep>8){', 'for(const id of looks.keys())if(id>=state.people.length&&!transient.has(id))looks.delete(id);',
     'humans.begin(dt,nearCap);runners.begin(dt,nearCap);', 'leapDrawOffset(w.dodge,0,offset);', 'const x=w.x+offset.x,z=w.z+offset.z;',
     'const speed=w.dodge?Math.hypot(w.dodge.vx,w.dodge.vz):w.groundSpeed??w.v??0;', "const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;",
-    'const wasNear=seen.has(w.id);', `if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+${NEAR_VIEW.fareM})){`,
-    'base=w.base??0;absoluteFloor=w.y;', `const step=wasNear?dt:dt+lookOf(w).phase*${short(NEAR_VIEW.phaseStep)};`,
+    'const wasNear=seen.has(w.id);', `if((nearNow.size<bodyCap||wasNear&&nearNow.size<nearCap)&&(w.fall?.points&&d<nearKeep+${NEAR_VIEW.fallM}||d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+${NEAR_VIEW.fareM})){`,
+    'base=w.base??0;absoluteFloor=w.y;', `let step=wasNear?dt:dt+lookOf(w).phase*${short(NEAR_VIEW.phaseStep)};if(w.robot)step=robots.pace(w.robot,step);`,
     'item.activity=activityFor(w,state.tick,speed,lookOf(w));', 'if(state.lively&&w===pas)item.activity=eagerHail(item.activity);',
-    'if(w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,speed,step,pose,item.activity)){',
-    'nearNow.add(w.id);', 'if(!w.jog&&w!==pas){', 'glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);',
+    'if(isNear=w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,w.robot?.away?-speed:speed,step,pose,item.activity)){',
+    'nearNow.add(w.id);', 'if(!w.jog&&w!==pas){', 'if(!w.robot)glances.apply(root,glanceYaw(w,-root.rotation.y,car,time-hornAt,y,player),dt,wasNear);',
     'humans.end();runners.end();'], 'view.js (render)');
+  // (the core: the same tiers, the eye no zoom lens; robots, which the headset has not, aside)
+  inOrder(mirror, ['const tier = busy ? NEAR_VIEW.busy : NEAR_VIEW, nearCap = tier.cap, nearM = tier.nearM, nearKeep = tier.keepM;',
+    'const passing = busy && Math.abs(car.speed ?? 0) > NEAR_VIEW.passFrom;', 'reach += Math.max(-dt, Math.min(dt, (passing ? NEAR_VIEW.passReach : 1) - reach));',
+    'const zoom = reach, bodyCap = passing ? NEAR_VIEW.passCap : nearCap;', 'humans.begin(dt, nearCap);',
+    'if ((nearNow.size < bodyCap || wasNear && nearNow.size < nearCap) && (w.fall?.points && d < nearKeep + NEAR_VIEW.fallM || d < nearM * zoom || wasNear && d < nearKeep * zoom || w === pas && d < nearKeep + NEAR_VIEW.fareM)) {'],
+    'core/near-bodies.mjs (the tiers)');
+  inOrder(read('visionos/core/drive-core.mjs'), ['const busy = crowd.people.some((w) => w.busy);', 'const list = peopleInSight(nearReach(busy)).map(({ w, d, index, rider }) => ({',
+    'nearBodies.step(list, DT, crowd.tick, car, crowd.passenger ?? null, Boolean(crowd.lively), keep, busy);'], 'drive-core.mjs (the near tier)');
+  assert.ok(read('waterfront/promenade/silhouettes.mjs').includes('return camera?.isPerspectiveCamera ? Math.max(1, camera.projectionMatrix.elements[5] * chaseTan) : 1;'), 'portraitScale: 1 at the chase view and wider');
   inOrder(view, [`horn(){if(time-hornAt>${NEAR_HORN_S})hornAt=time;}`], 'view.js (horn)');
   // (the mirror's activityFor is view.js's, letter for letter but for spaces and comments)
   const body = (text, head, end) => { const at = text.indexOf(head); return at < 0 ? '' : text.slice(at + head.length, text.indexOf(end, at)).replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ''); };
@@ -3323,9 +3490,10 @@ test('the nearest people are still chosen, played, lifted and turned as view.js,
   // -- HumanFeet: the shoes, the clearance and the most it lifts
   inOrder(feet, [`const CLEARANCE_M = ${FEET.clearance};`, `const MAX_CORRECTION_M = ${FEET.most};`, 'this.baseY = content.position.y;',
     'const bone = content.getObjectByName(`Bip01_${side}_Foot`);', 'const toe = content.getObjectByName(`Bip01_${side}_Toe0`);', 'if (!bone || !toe) continue;',
-    'const bones = new Set(mesh.skeleton.bones.flatMap((b, i) => b.name.startsWith(`Bip01_${side}_`) && /_Foot$|_Toe/.test(b.name) ? [i] : []));',
-    'if (weight < 0.5) continue;', 'this.content.position.y = this.baseY;', 'for (const shoe of this.shoes) low = Math.min(low, this.low(shoe, support));',
+    'this.content.position.y = this.baseY;', 'for (const shoe of this.shoes) low = Math.min(low, this.low(shoe, support));',
     'if (Number.isFinite(low) && low < CLEARANCE_M) {', 'this.content.position.y += Math.min(MAX_CORRECTION_M, CLEARANCE_M - low);'], 'human-feet.ts');
+  inOrder(feet, ['const list = mesh.skeleton.bones.flatMap((b, i) => b.name.startsWith(`Bip01_${side}_`) && /_Foot$|_Toe/.test(b.name) ? [i] : []);',
+    'const bones = new Set(list), candidates: number[] = [];', 'if (weight < 0.5) continue;'], 'human-feet.ts (the shoes)');
   // -- glances.mjs: the head turned about up as its parent sees it, before its own turn
   inOrder(glances, ["const head = root.getObjectByName('Bip01_Head');", 'if (Math.abs(rig.yaw) < .001) return;', 'head.parent.getWorldQuaternion(parent);',
     'up.set(0, 1, 0).applyQuaternion(parent.invert());', 'head.quaternion.premultiply(turn.setFromAxisAngle(up, rig.yaw));'], 'glances.mjs (apply)');
@@ -3367,16 +3535,21 @@ test('the fare\'s rider still gets in and out as main.js, vehicle.js, boarding/i
     }
   };
   // -- main.js: the step swings the fare's door before the crowd moves; the frame draws the cab, then the boarding
-  inOrder(main, ['const doorEvent = door.step(rider);', 'promenade?.step(car,riding && fare ? {...fare, phase:\'paused\'} : fare,door.fraction,cab.boardPoint,guests,walking.player);'], 'main.js (step)');
-  inOrder(main, ['} else cab.update(rendered.car, rendered.suspension, dt, braking, door.fraction);', 'const rider = promenade?.passenger();', 'cab.boarding.update(dt, {',
+  inOrder(main, ['const doorEvent = door.step(rider);', 'promenade?.step(car,riding && fare ? {...fare, phase:\'paused\'} : fare,door.fraction,cab.boardPoint,parkLifeCode ? guests.concat(parkLifeCode.eventVisitors()) : guests,'], 'main.js (step)');
+  // (doorNow: a mission's guest swings the door by its own clock; the headset has no mission riders, README gap list,
+  // so the door is the fare's, door.fraction)
+  inOrder(main, ["const guest = riding ? null : missions()?.rider?.() ?? null, doorNow = guest?.in > 0 && guest.in < 1 ? doorFor(guestDoor.mode, guest.in * guestDoor.seconds) : door.fraction;",
+    '} else cab.update(rendered.car, rendered.suspension, dt, braking, doorNow);', 'const rider = promenade?.passenger();', 'else cab.boarding.update(dt, {',
     "id:rider?.id, mode:rider?.state==='boarding'?rider.entryMode:rider?.state==='exiting'?rider.exitMode:null,",
     't:rider?.t ?? 0, groundY:rider?.y, handoff:promenade?.group.userData.passengerHandoff,'], 'main.js (frame)');
   // -- vehicle.js: the occupants hang in the sprung body; the door the hand follows; the body placed with the crossing's drop
-  inOrder(vehicle, ['body.add(occupants.group);', "const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');", 'const boarding = createBoarding({ occupants, door });',
+  inOrder(vehicle, ['body.add(occupants.group);', "const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');", 'const boarding = createBoarding({ occupants, door, move: doorMove });',
     'const crossingDrop=.172*crossingBlend(c.x,c.z);', 'const pose = placeVehicle(chassis, body, c, susp, landingPlane ? null : vehicleSurface, .205 - crossingDrop);',
     'if (door) door.rotation.y = door.userData.openAngle * doorFraction;'], 'vehicle.js');
   // -- the boarding: what it reads of the occupants and the door, and where it takes the walker's last pose
-  inOrder(boarding, ['if (door && Number.isFinite(door.rotation.y)) return door.rotation.y / DOOR.openAngle;', 'return doorFor(mode, t) ?? 0;'], 'boarding/index.js (the door)');
+  // (the model's own angle, which core/boarding.mjs's door carries in its userData; `move`, an open car's own door move,
+  // is null for the cab: readDoorMove answers only a convertible's cabin, `cabin?.bodyStyle !== 'convertible'`)
+  inOrder(boarding, ['if (door && Number.isFinite(door.rotation.y)) return door.rotation.y / (door.userData.openAngle || DOOR.openAngle);', 'return doorFor(mode, t) ?? 0;'], 'boarding/index.js (the door)');
   inOrder(boarding, ['update(dt, { id = null, mode = null, t = 0, groundY, handoff = null } = {}) {', 'if (!mode || id == null) { release(); return; }',
     'if (claimed && (claimedId !== id || claimedMode !== mode)) release();', 'const parent = occupants.group;', 'groundFrame(parent, groundY, G);',
     'const body = occupants.claimRider(id);', 'if (!body) return;', 'rig = createRiderRig(body.root, body.poses);', 'const last = handoff?.lastWalker(id);',
@@ -3428,8 +3601,8 @@ test('the tyres still lay their marks and a controller still pulses as main.js, 
   };
   // -- main.js: the view made on the ground and the kerbs; ticked right after the jolt and the put-back;
   // emptied by recoverCab and the restart; a pulse played while the pad drives, then none for six ticks
-  inOrder(main, ['const trails = createTireTrails(scene, ground, curbs);'], 'main.js (the view)');
-  inOrder(main, ['suspension = collisionJolt(suspension, before, advanced, contacts, DT);', 'if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; }',
+  inOrder(main, ['const trails = createTireTrails(scene, (x, z) => highwayLevel(x, z, car?.y ?? 0, ground(x, z)), curbs);'], 'main.js (the view)');
+  inOrder(main, ['suspension = collisionJolt(suspension, before, advanced, contacts, DT);', 'if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; }',
     'const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle, puddleAt: tirePuddleAt });',
     'trails.tick(tires, DT);', "mode === 'driver' &&", 'gamepadDriving &&', 'simTick >= nextPulse &&',
     'const pulse = impactFeedback(suspension, previousSuspension, car, before);', 'if (pulse) {', 'nextPulse = simTick + 6;',
@@ -3437,7 +3610,7 @@ test('the tyres still lay their marks and a controller still pulses as main.js, 
   inOrder(main, ['previousSprings = suspension;', 'trails.reset();', 'function reset(s, targetRoute=route) {', 'trails.reset();', 'gamepadDriving = false;', 'nextPulse = 0;'], 'main.js (recoverCab, restart)');
   inOrder(main, ['function manualInput(pad) {', 'const wheel = Math.abs(axis) > 0.1 ? (Math.sign(axis) * (Math.abs(axis) - 0.1)) / 0.9 : 0;',
     'if (!pad || keys.size || touch.active) gamepadDriving = false;',
-    'else if (wheel || (walking.player && Math.abs(pad.axes[1] ?? 0) > .14) || [5, 6, 7].some((i) => pad.buttons[i]?.value > 0.05)) {', 'gamepadDriving = true;'], 'main.js (manualInput)');
+    'else if (wheel || (walking.player && Math.abs(pad.axes[1] ?? 0) > .14) || [PAD.a, PAD.b, 5, 6, 7].some((i) => pad.buttons[i]?.value > 0.05)) {', 'gamepadDriving = true;'], 'main.js (manualInput)');
   // -- tire-trails.js: the ring, its six vertices a quad, the three writes watched, what it draws and the stripe's edge
   inOrder(trails, ['const SEGMENTS = 1280,', 'LIFETIME = 32;', 'export function createTireTrails(scene, ground, curbs) {',
     "geometry.setAttribute('position', position);", "geometry.setAttribute('color', tint);",
@@ -3457,11 +3630,11 @@ test('the tyres still lay their marks and a controller still pulses as main.js, 
   // -- the mirror and the core
   inOrder(mirror, ["watch(position, 'setXYZ');", "watch(tint, 'setXYZW');", "watch(tint, 'setW');", 'for (const corner of [v, v + 1, v + 2, v + 5]) {'], 'core/tyre-marks.mjs');
   inOrder(mirror, ['export const MARK_IMPRINT = Object.freeze({ width: 32, stops: Object.freeze([[0, 0], [0.18, 1], [0.81, 1], [1, 0]]) });'], 'core/tyre-marks.mjs (the edge)');
-  inOrder(core, ['const trails = harness || options.tyreMarks === false ? null : createSliceTrails(ground, kerbContact);', 'trails?.reset();', 'padDriving = false;', 'nextPulse = 0;'], 'drive-core.mjs (made, emptied)');
+  inOrder(core, ['const trails = harness || options.tyreMarks === false ? null : createSliceTrails((x, z) => highwayLevel(x, z, car?.y ?? 0, ground(x, z)), kerbContact);', 'trails?.reset();', 'padDriving = false;', 'nextPulse = 0;'], 'drive-core.mjs (made, emptied)');
   inOrder(core, ['if (!harness && !crashReset(suspension)) {', 'const tires = tireFeedback(car, suspension, input.brake, wetness, roadFeel.wheels, { ...limits, throttle: input.throttle });',
     'trails?.tick(tires, DT);', 'if (padDriving && tick + 1 >= nextPulse) {', 'const pulse = impactFeedback(suspension, previousSuspension, car, before);',
     "if (pulse) { nextPulse = tick + 1 + 6; events.push({ type: 'rumble', ...pulse }); }"], 'drive-core.mjs (the step)');
-  inOrder(core, ['if (Object.values(keys).some(Boolean)) padDriving = false;', 'if (wheel || [pad.rb, pad.lt, pad.rt].some((value) => finite(value) > 0.05)) padDriving = true;'], 'drive-core.mjs (who drives)');
+  inOrder(core, ['if (Object.values(keys).some(Boolean)) padDriving = false;', 'if (wheel || pad.a || pad.b || [pad.rb, pad.lt, pad.rt].some((value) => finite(value) > 0.05)) padDriving = true;'], 'drive-core.mjs (who drives)');
   // -- the app: read when the version moves; the quad's u as the game's uv
   const loop = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/DriveLoop.swift'), kit = read('visionos/FogCityDriveKit/Sources/FogCityDriveKit/TyreMarks.swift');
   const session = read('visionos/FogCityVision/Sources/DriveSession.swift');
@@ -3540,12 +3713,16 @@ test('the reset prompt is still asked, worded, kept and answered as main.js, res
   // -- main.js: asked once a tick after the jolt, before a put-back (a flipped car's, or the race's own)
   inOrder(main, ['const resetHint = createResetHintView({ parent: $(\'race-count\')?.parentElement ?? document.body, storage: store, onReset: () => recover() });',
     'suspension = collisionJolt(suspension, before, advanced, contacts, DT);',
-    "resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden, dt: DT });",
-    'if (crashReset(suspension) || race.autoRejoin?.()) { recover(); return; }'], 'main.js');
+    // (wrecks.busy: the rockets' wreck physics, handlingDoor: the driver's own door, kinds: the ray gun's shots, none of them
+    // carried, README gap list; the course list, race.listOpen, is the app's pause card, which pauses the drive)
+    "resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, dt: DT });",
+    'if (crashReset(suspension) || race.autoRejoin?.() || wrecks.due()) { recover(); wrecks.repair((riding ? riding.view : cab).body); return; }'], 'main.js');
   // -- the view: what it reads and keeps, and the controller's reset (d-pad up while the player drives)
   inOrder(view, ['let hint = createResetHint(readResetHint(storage));', 'const down = Boolean(pad?.buttons?.[RESET_HINT.padButton]?.pressed);',
     'const r = stepResetHint(hint, s);', 'hint = r.hint;', 'if (r.save) writeResetHint(storage, r.save);', 'draw(r.reason, r.countdown, Boolean(s.racing), r.tip);',
-    'if (edge && s.driving && !s.menuOpen && onReset) { padResets++; onReset(); }'], 'reset-hint-view.js');
+    "if (edge && s.driving && !s.menuOpen && padUp({ kinds: s.kinds, asked: shown }) === 'reset' && onReset) { padResets++; onReset(); }"], 'reset-hint-view.js');
+  // (d-pad up resets unless the ray gun is out and the prompt is not asking: the drive has no gun, so it always resets)
+  assert.ok(read('waterfront/pad-buttons.mjs').includes("export const padUp = ({ kinds = false, asked = false } = {}) => kinds && !asked ? 'shot' : 'reset';"), 'pad-buttons.mjs padUp');
   inOrder(view, ['const words = resetHintText(reason, { device, racing, countdown });', "tap.hidden = device !== 'touch';", "title.hidden = device === 'touch';", 'tip.hidden = !withTip;'], 'reset-hint-view.js (draw)');
   // -- the race: its help while it races, and the put-back it asks for
   inOrder(race, ["resetHelp: () => (state.phase === 'racing' ? help.offer : null),", "rejoinIn: () => (state.phase === 'racing' ? help.rejoinIn : null),",
@@ -4721,16 +4898,21 @@ test("Golden Gate Park's trees are still levelled by their distance from the eye
   // turned fill within FILL_M, the lightest within MID_M, lobes past that, the distance in three
   // dimensions to 0.4 of the tree's height; bucketed again each 8 m or second; one instanced mesh a
   // level of each species and variant, the bark and the leaves under one name
+  // (and a picture of the full model past CARD_M, which the capture is served off: no tree the app draws near is a picture)
   for (const line of [
-    'export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;',
-    'const y = ground(t.x, t.z), d = Math.hypot(t.x - eye.x, y + t.height * 0.4 - eye.y, t.z - eye.z);',
+    'export const HERO_M = 34, NEAR_M = 150, FILL_M = 90, CARD_M = 230, LOW_CARD_M = 120, MID_M = 560, FAR_M = 1250, EDGE_M = 2600;',
+    'const ground = (t) => (t.y === undefined || t.slot % 8 === sorts % 8 ? (t.y = groundFn(t.x, t.z)) : t.y);',
+    'const y = ground(t), d = Math.hypot(t.x - eye.x, y + t.height * 0.4 - eye.y, t.z - eye.z);',
     'const level = d < HERO_M ? 0 : d < NEAR_M ? 1 : d < MID_M ? 2 : d < FAR_M ? 3 : 4;',
-    'if (m.fill && d < FILL_M) {',
+    "if (m.fill && d < (t.species === 'cypress' || t.species === 'pine' ? NEAR_M : FILL_M)) {",
+    'const card = d > cardM && variant?.card?.ready() && usesCard(eye.y, y, t.height, Math.hypot(t.x - eye.x, t.z - eye.z));',
     'if (!lastEye || Math.hypot(eye.x - lastEye.x, eye.y - lastEye.y, eye.z - lastEye.z) > 8 || now - lastAt > 1000 || (models && !info.bucketedModels)) {',
-    'for (const m of [bark, leaves]) { m.count = 0; m.name = `Golden Gate Park tree ${sp}.${v} level ${level}`;',
+    'for (const m of [bark, leaves]) { m.count = 0; m.name = `${name} tree ${sp}.${v} level ${level}`;',
     "fill.count = 0; fill.name = bark.name + ' fill';",
-    "const root = new T.Group(); root.name = 'Golden Gate Park trees';",
+    "const root = new T.Group(); root.name = name + ' trees';",
+    "{ name: 'Golden Gate Park', center: [-7770, 2900], half: [2600, 650], low });",
   ]) assert.ok(groves.includes(line), `groves.js: ${line}`);
+  assert.ok(read('waterfront/landscape/tree-cards.js').includes('export const usesCard = (eyeY, treeY, height, flat) => eyeY - (treeY + height * 0.5) < STEEP * flat;'));
   // (the capture takes every grove tree at its lightest level, the page served HERO_M and NEAR_M 0, and
   // holds those within the band tree by tree for the app to draw at the groves' levels: a tree 150 m
   // from an eye on a road stands within the band; the lightest level is drawn out past the trees' reach
@@ -4738,6 +4920,7 @@ test("Golden Gate Park's trees are still levelled by their distance from the eye
   assert.ok(NEAR_TREE_BAND_M >= 150 + 30 && FAR_TREES_M + 100 / 2 < 560);
   for (const line of [
     "['/waterfront/golden-gate-park/groves.js', 'export const HERO_M = 34, NEAR_M = 150,', 'export const HERO_M = 0, NEAR_M = 0,'],",
+    "['/waterfront/landscape/tree-cards.js', 'export const usesCard = (eyeY, treeY, height, flat) => eyeY - (treeY + height * 0.5) < STEEP * flat;', 'export const usesCard = () => false;'],",
     "const PARK_TREE = /^Golden Gate Park tree \\S+ level ([0-2])( fill)?$/;",
     "if (parkTree && (parkTree[1] !== '2' || parkTree[2])) continue;",
     "const GROVE_TREE = /^Golden Gate Park tree (\\S+) level 2$/;",
@@ -4747,12 +4930,13 @@ test("Golden Gate Park's trees are still levelled by their distance from the eye
   for (const line of [
     'const d = Math.hypot(t.x - x, t.centre - y, t.z - z);',
     'if (!(d < rule.nearM)) continue;',
-    'picks.set(t.id, { level: d < rule.heroM ? 0 : 1, fill: !!t.fill && d < rule.fillM });',
+    'picks.set(t.id, { level: d < rule.heroM ? 0 : 1, fill: !!t.fill && d < ((rule.fillNear ?? []).includes(t.species) ? rule.nearM : rule.fillM) });',
   ]) assert.ok(near.includes(line), `near-trees.mjs: ${line}`);
   for (const line of [
     'if !dirty, let last, simd_distance(eye, last) <= rule.moveM, seconds - lastAt <= rule.seconds { return nil }',
     'guard d < rule.nearM else { continue }',
-    'next[t] = Pick(hero: d < rule.heroM, fill: fills[t] && d < rule.fillM)',
+    'if !t.fill { reach.append(-1) } else if near.contains(t.species) { reach.append(rule.nearM) } else { reach.append(rule.fillM) }',
+    'next[t] = Pick(hero: d < rule.heroM, fill: d < fillReach[t])',
   ]) assert.ok(kit.includes(line), `GroveTrees.swift: ${line}`);
   // park-life: its people, dogs and games are posed on every frame by their activities
   assert.ok(life.includes("const root = new T.Group(); root.name = 'park life'; scene.add(root);"), 'park-life/index.js: its group');
@@ -5573,7 +5757,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
     'const movingPeople = crossings ? crossings.crossing.concat(promenade.state.crossing) : [];',
     'if (walking.player && !walking.aboard) movingPeople.push(walking.player);',
     'for (const p of cablecars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);',
-    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear);',
+    'traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);',
     'streetcars.update(contacts, aboard ? null : car, railVehicles, driven);',
     'const cableVehicles = [];',
     'const addVehicle = (st, hl = 2.3, hw = 0.95) => {',
@@ -5655,7 +5839,7 @@ test('the cable cars still run, meet the cab, give way to and are given way by t
   ], 'core/cable-cars.mjs');
   inOrder(core, [
     'obstacles.push(...railsNear(car, true));', 'if (cable) obstacles.push(...cable.nearby(car));',
-    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);',
+    'traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());',
     'stepRails(contacts);', 'stepCable();',
     'cableGuests = guests();',
     'stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);',
@@ -5803,9 +5987,8 @@ test('the street furniture kit is still met and knocked about as street-furnitur
     'for (const p of placed) if (KNOCKABLE_KINDS.includes(p.kind)) p.knock = knockKey(p);',
     'near(point, reach) {',
     `if (!it.knock || Math.abs(it.x - point.x) > reach + ${KIT.listPad} || Math.abs(it.z - point.z) > reach + ${KIT.listPad}) continue;`,
-    'out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading,',
-    'r: Math.max(...(BLOCK[it.kind] ?? [[0, 0, 0.4]]).map(([lx, lz, r]) => Math.hypot(lx, lz) + r)), mass: knockMass(it.kind) });',
-    `const pose = knocked ? knockedMatrix(knocked, -it.heading, ${KIT.knockHalf}, knockPose) : it.matrix;`,
+    'out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y ?? surfaceY(it, true), yaw: -it.heading });',
+    'const pose = knocked ? knockedMatrix(knocked, knockPose) : it.matrix;',
     'nearby(point) {',
     `if (Math.hypot(it.x - point.x, it.z - point.z) > ${KIT.nearM}) continue;`,
     'if (it.knock && knocks?.knocked(it.knock)) continue;',
@@ -5820,25 +6003,26 @@ test('the street furniture kit is still met and knocked about as street-furnitur
     'for (const [lx, lz, r] of KIT_BLOCK[it.kind] ?? [[0, 0, 0.4]]) {',
     "out.push({ x: it.x + lx * c + lz * s, z: it.z - lx * s + lz * c, r, prop: it.kind, ...(it.knock && knocks ? { knock: it.knock } : {}) });",
     'if (!it.knock || Math.abs(it.x - point.x) > reach + KIT.listPad || Math.abs(it.z - point.z) > reach + KIT.listPad) continue;',
-    'r: Math.max(...(KIT_BLOCK[it.kind] ?? [[0, 0, 0.4]]).map(([lx, lz, r]) => Math.hypot(lx, lz) + r)), mass: knockMass(it.kind) });',
+    'out.push({ key: it.knock, kind: it.kind, x: it.x, z: it.z, y: it.y, yaw: -it.heading });',
     'knocks?.add(source);',
   ], 'core/street-kit.mjs');
   // -- main.js: the knockables' sources in order (the furniture layer's, then the kit's), the kit first of what is near, the cab's less its knockables, the knock step after the body
   inOrder(main, [
     "const furniture = params.get('furniture') === '0' ? null : createStreetFurnitureLayer(scene, { knocks,",
     'const streetFurniture = createStreetFurniture(scene,{knocks,',
-    'return [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves,',
-    '...street.nearby(point), ...presidio.nearby(point), ...southWaterfront.nearby(point),',
-    'const obstacles = walking.player || aboard ? [] : knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi]));',
-    'if (!walking.player && !aboard) car = knocks.step(car, DT);',
+    'const things = [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves,',
+    '...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []), ...southWaterfront.nearby(point),',
+    'const obstacles = parkedHere || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);',
+    'car = knocks.step(car, DT, contacts);',
   ], 'main.js');
   inOrder(core, [
-    'const knocks = createKnocks();',
+    'const knocks = harness ? createKnocks() : createKnocks({',
     'knocks.add({',
     'const kit = harness ? null : context?.kit !== undefined ? (context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null) : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;',
     'const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point),',
-    'const half = kit?.knockable.has(key) ? KIT.knockHalf : Math.min(d, w) / 2 + FURNISHINGS.lyingLift;',
-    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car).filter((c) => !c.knock) : []), ...obstaclesNear(car)];',
+    "if (knocks.knocked(key) && !flung.has(key)) { flung.set(key, null); knockYaw.set(key, item.knock ? -item.heading : item.yaw ?? 0); }",
+    'const { at, turn } = knockDrawn(pose, knockYaw.get(key) ?? 0);',
+    'let obstacles = harness ? [] : [...(kit ? kit.nearby(car) : []), ...obstaclesNear(car), ...beach].filter((c) => !c.knock);',
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });
@@ -5897,12 +6081,12 @@ test('the Marina harbour\'s walkways and railing still meet the car as harbor-gr
   inOrder(core, [
     'const harbor = harness ? null : context?.harbor !== undefined ? context.harbor : context?.roads ? null : createHarbor(slice.harbor, world, roads);',
     'const kerbContact = harbor ? (x, z) => harbor.contact(x, z) || deckContact(x, z) : deckContact;',
-    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || surface.height(x, z);',
+    'return kerbContact(x, z) || (rails ? islandContact(rails, x, z) : 0) || highwayMedian(x, z) || surface.height(x, z);',
     '?? wharfHeight(x, z) ?? (harbor ? harbor.model.deckAt(x, z) : null);',
-    'for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);',
+    'for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });',
     'if (harbor) out.push(...harbor.nearby(car));',
     'const around = (point) => [...(kit ? kit.nearby(point) : []), ...streetNear(point),',
-    'for (const c of cones) if (Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push(c);',
+    'for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push({ x: c.x, z: c.z, r: CONES.r, person: false, knock: c.key });',
     'if (harbor) out.push(...harbor.nearby(point));',
   ], 'drive-core.mjs');
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
@@ -5989,7 +6173,7 @@ test('a fare\'s kerb is still held clear as main.js, fare-kerb.mjs and street-li
     'holdStops(navigation, fare);',
     'simTick++;',
     'if (simTick % 30 === 0 && fareKerb.release(taxiPark?.car ?? car, fareTarget(fare) ? fare : race.active() ? parkTrip?.fare : null)) city.streetLife.clearway?.(fareKerb.zone());',
-    'if (open && recoverCab(open)) return;',
+    'if (open && recoverCab(open, { rescue: true })) return;',
   ], 'main.js');
   inOrder(main, ['const sceneFocus = mode === \'flight\' ? flight.pose : walking.player ?? car;', 'city.update(sceneryViewer, dt, camera, simTick, walking.player);'], 'main.js frame');
   // -- street-life/index.js: a tile's plan leaves out the cars in the clearway beyond CLEARWAY_VIEW_M of the eye; plannedOver; standingCars
@@ -6194,7 +6378,7 @@ test('the garage and shop are still the game\'s: progress/index.js\'s marker, ho
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });
 
-test('the other courses are still raced as race/index.js races a pick from its course list: the stake, the purse, the cut-off, the forfeit, the card', async () => {
+test('the other courses are still raced as race/index.js races a pick from its course list: the ladder, the prizes, the cut-off, the records, the card', async () => {
   const index = read('waterfront/race/index.js'), menu = read('waterfront/race/field-game.js'), sticky = read('waterfront/sticky/index.js');
   const race = read('visionos/core/race-session.mjs'), core = read('visionos/core/drive-core.mjs');
   const squash = (text) => text.replace(/\s+/g, ' ').trim();
@@ -6208,65 +6392,79 @@ test('the other courses are still raced as race/index.js races a pick from its c
     }
   };
   const { FIELD_RULES, COURSE_MENU, HUD_WORDS } = await import('../core/race-session.mjs');
-  // -- a pick from the list is the stake race, the opening's too; the sticky Race button's is the opening run
+  // -- the list (without the opening race), a pick from it, what the line pays (settle.mjs: the opening race's prize once,
+  // a ladder course's prize, else Dax's stake and the purse; leaving is free), the banner, the card and the cut-off
   inOrder(index, [
     `export const FIELD_RULES = Object.freeze({ dnf: ${FIELD_RULES.dnf} });`,
-    'const menu = createCourseMenu({ onPick: (id) => pickCourse(id) });',
-    'function pickCourse(id, staged = false, openingRun = false) {',
-    'const r = startNow(state, null, staged, openingRun);',
-    "if (!rematch && !state.openingRun) forfeit.begin({ lock: 'fog-city-race:' + session + ':' + e.raceId, money: moneyId(e.raceId), stakeCents: STAKE_CENTS });",
-    "forfeit.stage('leg1');",
-    'const lock = forfeit.pending()?.lock;',
-    'const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, rematch, moneyId: moneyId(e.raceId) });',
-    'if (!settled.stake) forfeit.end(lock);',
-    "text: state.openingRun ? (settled.rewardCents ? 'You earned $1,000' : 'Race unfinished')",
-    ": ordinal(position) + ' of ' + finalOrder.length + '. ' + (rematch ? (won ? 'You won the rematch.' : 'Rematch lost.')",
-    ": resultLine({ won, how: e.how, playerInDaxCar: Boolean(stolen), daxInTaxi: inTaxi })) + (purse ? ' Purse +$' + (purse / 100).toFixed(0) + '.' : ''),",
-    "case 'end':", 'forfeit.end();',
-    "case 'cancelled': forfeit.end(); break;",
+    'const listed = courses.filter(c => !c.openingAt);',
+    'const records = createRaceRecords(storage);', 'const openingPrize = createOpeningPrize(storage);', 'const daxIntro = createDaxIntro(storage);',
+    'const menu = createCourseMenu({ onPick: (id) => pickCourse(id), records });',
+    'const levelNow = () => raceLevel(course, daxStake);',
+    'function pickCourse(id, staged = false, openingRun = false, forDax = false) {',
+    'const r = startNow(state, null, staged, openingRun, seen());',
+    "case 'go':", 'if (state.openingRun && !rematch) {', 'const t = daxIntro.intro(openingPays && !openingPrize.paid());', "if (t) { say('Dax', t); state = { ...state, lineAt: state.tick }; }",
+    "case 'finish': {",
+    'const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, openingPays, openingPaid: state.openingRun && openingPrize.paid(true), rematch, moneyId: moneyId(e.raceId), level: levelNow() });',
+    'if (settled.stake) Promise.resolve(meter.adjust(settled.stake.id, settled.stake.cents)).catch(() => {});',
+    'const award = settled.reward ?? settled.purse;', 'if (settled.reward) openingPrize.pay();',
+    'fieldResult.best = records.finished(course.id, { seconds: fieldResult.seconds, place: position });',
+    'fieldResult.next = !state.openingRun && levelNow() ? nextUp(listed, course, position) : null;',
+    "const photo = e.how === 'forfeit' || lineAt === undefined ? null : photoFinish(fieldCars().map((c) => [c.key, { at: c.at ?? lineAt + Math.max(0, finish - c.best) / v }]));",
+    `text: state.openingRun ? (settled.rewardCents ? '${HUD_WORDS.earned}' : e.how !== 'line' ? '${HUD_WORDS.unfinished}' : !openingPays ? '${HUD_WORDS.finished}'`,
+    ": ordinal(position) + ' of ' + finalOrder.length + '.' + (purse ? ' Purse +$' + (purse / 100).toFixed(0) + '.' : ''))",
+    ": settled.prizeCents !== undefined ? prizeResult(settled.prizeCents)",
+    ": resultLine({ won, how: e.how, playerInDaxCar: Boolean(stolen), daxInTaxi: inTaxi })) + (purse ? ' Purse +$' + (purse / 100).toFixed(0) + '.' : '') + (photo ? ' Photo finish: ' + Math.abs(photo.by).toFixed(2) + ' s.' : ''),",
+    "case 'end':",
     'const gapS = i === 0 ? null : c.at !== null && lead.at !== null ? c.at - lead.at : Math.max(0, (lead.best - c.best) / v);',
     'if (crossedAt.size && dnfAfter === null) dnfAfter = t + FIELD_RULES.dnf;',
     'const out = !state.openingRun && dnfAfter !== null && t >= dnfAfter;',
     "input.finished = youIn || out ? (daxIn && (!youIn || crossedAt.get('race:dax') < crossedAt.get('player')) ? 'dax' : youIn ? 'player' : (you.best >= daxNow ? 'player' : 'dax')) : null;",
-    `course.name + (rematch ? ' · rematch' : state.openingRun ? '${HUD_WORDS.atFinish}' : '${HUD_WORDS.onDax}')`,
-    "const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun;",
+    `course.name + (rematch ? ' · rematch' : state.openingRun ? (!openingPays ? '' : openingPrize.paid() ? ' · 1st pays ' + dollars(purseFor(1)) : '${HUD_WORDS.atFinish}') : levelNow() ? ' · Level ' + levelNow() + ' · 1st pays ' + dollars(prizeFor(1, levelNow())) : '${HUD_WORDS.onDax}')`,
+    "const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun && !wasLeft(state);",
     "setText('race-card-title', fieldResult ? ordinal(fieldResult.position) + ' OF ' + fieldResult.order.length",
+    "const ladder = !rematch && fieldResult?.prize !== null && fieldResult?.prize !== undefined;",
+    ": ladder ? 'Level ' + fieldResult.level + '. ' + prizeResult(fieldResult.prize)",
     `: won ? '${HUD_WORDS.youBeat}' : '${HUD_WORDS.daxBeat}'));`,
-    "const want = [['Time', raceClock(state.raceTicks / HZ)], ['Gap', Math.round(state.gapM) + ' m'],",
-    "['Drift', car3.drift.total.toFixed(1) + ' s' + (car3.drift.best ? ' · best level ' + car3.drift.best : '')],",
-    "['Boost', (pickups.taken.player ?? 0) + ' cells · ' + car3.boost.bursts + ' bursts'],",
-    "rematch ? ['Race', 'Rematch · no stake'] : ['Race', (won ? '+' : '−') + '$1,000'], ...(rematch ? [] : story.resultRows()), ['Purse', fieldResult?.purse ? '+$' + (fieldResult.purse / 100).toFixed(0) : '$0'], ['Balance', signedDollars(cents)],",
-    "return [(i + 1) + '. ' + c.name, c.at !== null ? raceClock(c.at) : g !== null && g !== undefined ? '+' + g.toFixed(1) + ' s' : 'not in']; }) : []),",
-    '...(progress()?.cardRows?.() ?? [])];',
-    "return pickCourse('opening', staged, true);",
+    "money: rematch ? [['Race', 'Rematch · no stake']] : ladder ? [['Prize', (fieldResult.prize >= 0 ? '+' : '−') + dollars(fieldResult.prize)]]",
+    ": [['Race', (won ? '+' : '−') + '$1,000'], ...story.resultRows(), ...(fieldResult?.purse ? [['Purse', '+$' + (fieldResult.purse / 100).toFixed(0)]] : [])],",
+    'balance: signedDollars(cents), time: raceClock(state.raceTicks / HZ), best: bestRows(fieldResult?.best, raceClock),',
+    "order: fieldResult ? orderWindow(fieldResult.order.map((key) => ({ key, player: key === 'player' })), { top: 1, around: 1, all: 3 }).map(({ key: k, place }) => { const c = fieldResult.cars.get(k), g = fieldResult.rows.get(k)?.gapS;",
+    "return [place + '. ' + c.name, c.out ? 'out' : c.at !== null ? raceClock(c.at) : g !== null && g !== undefined ? '+' + g.toFixed(1) + ' s' : 'not in']; }) : [],",
+    'news: progress()?.cardRows?.() ?? [] });',
+    "if (next) setText('race-next', 'Next: Level ' + next.level + ' · ' + next.name);",
+    'return pickCourse(opening?.id, staged, true);',
   ], 'race/index.js');
-  // (story.resultRows is the Presidio chase's, after the north course alone; the forfeit found on load)
-  inOrder(index, ['forfeit.recover((id, cents) => meter.adjust(id, cents)).then((lost) => {', `lostUntil = state.tick + ${HUD_WORDS.leftFor} * HZ;`, "say('Dax', LINES.forfeit[0]);",
-    `if (state.tick < lostUntil) return '${HUD_WORDS.left}';`], 'race/index.js on load');
+  inOrder(read('waterfront/race/state.mjs'), ["const s = to(finish(state, events, 'dax', 'forfeit'), 'result'); // (wasLeft)"], 'race/state.mjs stopRace');
+  // (story.resultRows is the Presidio chase's, after the north course alone)
   inOrder(read('waterfront/race/story.js'), ['function resultRows() {', 'if (!lastResult) return [];'], 'race/story.js');
   // (only the sticky opening run reserves the park ride)
   inOrder(sticky, ['act.reserveParkRide(opening.course);'], 'sticky/index.js');
   // -- the course list's words
   inOrder(menu, [
     `export const MENU = Object.freeze({ here: ${COURSE_MENU.here} });`,
-    `${COURSE_MENU.title} <span`,
-    "const c = it.course, km = (c.length / 1000).toFixed(1);",
-    "const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + (it.dist / 1000).toFixed(1) + ' km away' : (it.dist / 1000).toFixed(1) + ' km away';",
-    "${km} km · ${c.laps} lap${c.laps > 1 ? 's' : ''} · ${c.short}",
+    'export function createCourseMenu({ onPick, records = null }) {',
+    "const wins = records ? ladderWins(items.map((it) => it.course), records) : null;",
+    "const ladder = wins?.won ? `<br><span style=\"color:#ffd23a;font-size:12px;font-weight:400\">Levels won: ${wins.won} of ${wins.of}</span>` : '';",
+    `${COURSE_MENU.title}\${keys}\${ladder}`,
+    "const c = it.course, len = miles(c.length) + ' mi';",
+    "const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + distanceText(it.dist) + ' away' : distanceText(it.dist) + ' away';",
+    "const level = c.level ? `<span style=\"color:#ffd23a;font-size:12px\">Level ${c.level} · 1st pays ${dollars(prizeFor(1, c.level))}</span><br>` : '';",
+    'const best = bestLine(records?.get(c.id) ?? null, raceClock, ordinal);',
+    "${len}${c.laps > 1 ? ' · ' + c.laps + ' laps' : ''}",
     'open(courses, x, z) { items = coursesByDistance(courses, x, z);',
   ], 'race/field-game.js createCourseMenu');
-  // -- the core's own: the mirrored cut-off and finish, the forfeit at each end, and leaving after Go
+  // -- the core's own: the mirrored cut-off and finish, and leaving after Go (free)
   inOrder(race, [
-    "if (!state.openingRun) { const money = moneyId(state.raceId); forfeit.begin({ lock: 'fog-city-race:' + session + ':' + state.raceId, money, stakeCents: STAKE_CENTS }); }",
-    "forfeit.stage('leg1');",
-    'const lock = forfeit.pending()?.lock;',
-    'forfeit.end(lock);',
+    'const settled = settleFinish({ event: e, order: keys, openingRun: state.openingRun, openingPays, openingPaid: Boolean(state.openingRun) && openingPrize.paid(true), rematch: null, moneyId: moneyId(e.raceId), level });',
+    'if (settled.reward) openingPrize.pay();',
+    'const best = records.finished(course.id, { seconds, place });',
     'if (crossedAt.size && dnfAfter === null) dnfAfter = t + FIELD_RULES.dnf;',
     'const out = !state.openingRun && dnfAfter !== null && t >= dnfAfter;',
     "input.finished = youIn || out ? (daxIn && (!youIn || crossedAt.get('race:dax') < crossedAt.get('player')) ? 'dax' : youIn ? 'player' : (you.best >= daxNow ? 'player' : 'dax')) : null;",
   ], 'core/race-session.mjs');
-  inOrder(core, ['if (race && !race.openingRun() && race.active()) {', 'race.stop();', 'events = left;', 'onEnd: () => { if (navigation !== route) legTo(route); },',
-    'if (other) legTo(other.course.route);', 'if (!picked) reserveParkRide();', 'recoverForfeits();'], 'core/drive-core.mjs');
+  if (/forfeit\.(begin|stage|end|recover)/.test(race) || /forfeit\.(begin|stage|end|recover)/.test(core)) missed.push('the core still keeps a forfeit record: leaving a race is free in the game');
+  inOrder(core, ['if (race && !race.openingRun() && race.active()) {', 'race.stop();', 'onEnd: () => { if (navigation !== route) legTo(route); },',
+    'if (other) legTo(other.course.route);', 'if (!picked) reserveParkRide();'], 'core/drive-core.mjs');
   inOrder(race, ["if (e.type === 'end' && !course.opening) env.onEnd?.();"], 'core/race-session.mjs end');
   // -- the course's streets from its grid to its end (main.js onGrid, onEnd), and each course its own gate
   inOrder(index, [

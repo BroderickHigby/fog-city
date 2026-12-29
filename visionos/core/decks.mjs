@@ -15,6 +15,7 @@ import { createForecourt } from '../../waterfront/street-fixes/forecourt.mjs';
 import { stoneTop } from '../../waterfront/streetcar/riders/index.mjs';
 import { frame } from '../../waterfront/south-waterfront/plan.mjs';
 import { lawnHeight } from '../../waterfront/south-waterfront/lawns.js';
+import { deckTops } from '../../waterfront/south-waterfront/deck-bins.mjs';
 import grounds from '../../waterfront/pier39/grounds.json' with { type: 'json' };
 import { pier19ArchFloor } from '../../waterfront/embarcadero/pier-nineteen-gate-site.mjs';
 import { pier19Floor } from '../../waterfront/embarcadero/pier-nineteen-south-site.mjs';
@@ -87,38 +88,15 @@ export function deckSurfaces(decks) {
   return surfaces;
 }
 
-/** index.js deckHeight over those surfaces: "Top of the walkable deck at (x, z) (promenade strips, the Ferry decks, Pier 14, pier decks), or null." */
+/**
+ * index.js deckHeight over those surfaces: "Top of the walkable deck at (x, z) (promenade strips, the Ferry decks, Pier 14,
+ * pier decks), or null." Its bins are the game's own: deck-bins.mjs deckTops, with the lawns' height for a bed.
+ */
 export function southDeckHeight(surfaces) {
-  const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
-  const sbins = new Map(), scell = 32;
-  for (const s of surfaces) {
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (const [x, z] of s.poly) { x0 = Math.min(x0, x); z0 = Math.min(z0, z); x1 = Math.max(x1, x); z1 = Math.max(z1, z); }
-    Object.assign(s, {minX: x0, maxX: x1, minZ: z0, maxZ: z1});
-    for (let cx = Math.floor(x0 / scell); cx <= Math.floor(x1 / scell); cx++) for (let cz = Math.floor(z0 / scell); cz <= Math.floor(z1 / scell); cz++) {
-      const k = key(cx, cz); if (!sbins.has(k)) sbins.set(k, []); sbins.get(k).push(s);
-    }
-  }
-  const inPoly = (x, z, poly) => {
-    let inside = false;
-    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside; }
-    return inside;
-  };
+  const deckTop = deckTops(surfaces, lawnHeight);
   return function deckHeight(x, z) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-    let best = null;
-    for (const s of sbins.get(key(Math.floor(x / scell), Math.floor(z / scell))) ?? []) {
-      let top;
-      if (s.heightAt) top=s.heightAt(x,z);
-      // A long pier can touch just a corner of this 32 m cell. Reject the
-      // rest before testing its edges for each posed shoe vertex. Analytic
-      // ramps and floats retain their own endpoint and rail tolerance.
-      else if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inPoly(x,z,s.poly)) {
-        top=s.bed ? lawnHeight(s.bed,x,z) : s.top;
-      }
-      if (top != null) best=best===null ? top : Math.max(best,top);
-    }
-    return best;
+    return deckTop(x, z);
   };
 }
 

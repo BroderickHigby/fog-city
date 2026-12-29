@@ -22,12 +22,13 @@ export function createBridge(sliceText, options = {}) {
     core,
     info: () => JSON.stringify(core.info()),
     /**
-     * One 60 Hz tick. pad: (stickX, rt, lt, rb, rs, lb); digital: (key bits); assist: (cruise m/s, gas,
+     * One 60 Hz tick. pad: (stickX, rt, lt, rb, buttons, lb), buttons the bits rs 1, A 2, B 4 (pad-buttons.mjs: A the boost,
+     * B the drift that brakes off the gas, a click of the right stick the horn); digital: (key bits); assist: (cruise m/s, gas,
      * brake, lane m, boost); raw: (throttle, steer, handbrake, kickdown, brake); driver: (boost: 0 to
      * keep the NOS). Returns the frame in FRAME_FIELDS order.
      */
     tick(mode, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0) {
-      if (mode === MODES.pad) return pack(core.stepPad({ stickX: a, rt: b, lt: c, rb: d, rs: e > 0.5, lb: f > 0.5 }));
+      if (mode === MODES.pad) { const bits = e | 0; return pack(core.stepPad({ stickX: a, rt: b, lt: c, rb: d, rs: Boolean(bits & 1), a: Boolean(bits & 2), b: Boolean(bits & 4), lb: f > 0.5 })); }
       if (mode === MODES.digital) {
         const k = a | 0;
         return pack(core.stepDigital({

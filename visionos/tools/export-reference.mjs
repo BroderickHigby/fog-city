@@ -45,6 +45,7 @@ import { Figures } from '../../waterfront/park-life/figures.js';
 import { createParkLife, PARK_SHAPES, PARK_PART, PARK_HAIR, PARK_PROPS, PARK_PROP } from '../core/park-life.mjs';
 import { gameParkLife, coreFigureParts, PARK_LIFE_FILE } from './game-park-life.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
+import { groveVariant } from './near-trees.mjs';
 
 export const REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-drive.json', import.meta.url);
 export const RACE_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-race.json', import.meta.url);
@@ -1519,6 +1520,8 @@ export async function exportGrovesReference() {
   return {
     rule, walk: W,
     trees: kept.map(([row]) => [r4(row[2]), r4(centre(row)), r4(row[4]), record.variants[row[1]]?.fill ? 1 : 0]),
+    // (each tree's species, as its variant names it: the thin conifers' fill reaches further)
+    species: kept.map(([row]) => groveVariant(row[1])?.species ?? ''),
     steps,
   };
 }

@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
+import { highwayWalls } from '../../waterfront/highway/index.mjs';
 import { buildItinerary, makeRoute } from '../../waterfront/route.mjs';
 import { extendItinerary } from '../../waterfront/presidio/mason.mjs';
 import { buildCourse, courseCells, courseBoostSpots, COURSE_RULES, COURSES } from '../../waterfront/race/courses.mjs';
@@ -18,6 +19,7 @@ import { gridSlots, OPENING_SLOT, FIELD, GRID } from '../../waterfront/race/fiel
 import { layoutPickups, crosswalksNear, PICKUPS } from '../../waterfront/race/pickups.mjs';
 import { createWaypoints } from '../../waterfront/race/waypoints-view.js';
 import { WAYPOINTS } from '../../waterfront/race/waypoints.mjs';
+import { isRealTurn } from '../../waterfront/turn-ahead.mjs';
 import { OPENING_REWARD_CENTS } from '../../waterfront/race/state.mjs';
 import { OPENING_COURSE, OPENING_SIGHTS } from '../../waterfront/sticky/opening-course.mjs';
 import { COURSE, RESPAWN, HELP } from '../../waterfront/race/course.mjs';
@@ -32,6 +34,9 @@ import { CURB_HEIGHT, CURB_BASE_LIFT } from '../../waterfront/curbs.mjs';
 import { RECORDED } from '../../waterfront/car-sound.mjs';
 import { createParked } from '../../waterfront/parked.mjs';
 import { parkedLevel, thinParked } from '../../waterfront/parked-share.mjs';
+import { MISSIONS, ringRoom } from '../../waterfront/missions/table.mjs';
+import { robotNight } from '../../waterfront/story/robot-night.mjs';
+import { crossingCircles } from '../../waterfront/marina-trail/crossings.mjs';
 import { placeShowCars } from '../../waterfront/sports-cars.mjs';
 import { sportsVehicles, streetVariant } from '../../waterfront/street-vehicles.mjs';
 import { spawnCab } from '../../waterfront/journey.mjs';
@@ -55,7 +60,7 @@ import { gameHarbor } from './game-harbor.mjs';
 import { createHarbor, HARBOR } from '../core/harbor.mjs';
 import { gamePublicArt } from './game-public-art.mjs';
 import { createSliceArt, LOOP_REACH } from '../core/public-art.mjs';
-import { restoreTraffic } from '../core/slice-traffic.mjs';
+import { restoreTraffic, TRAFFIC_OPTIONS } from '../core/slice-traffic.mjs';
 import { SLICE_FORMAT, SLICE_FORMAT_VERSION, WATER_SURVEYS, WATER_SURVEY_ORDER, restoreWorld } from '../core/slice-world.mjs';
 import { levelSource } from '../../waterfront/road-level/index.mjs';
 import { SLICES, COURSE_LINE } from '../core/slices.mjs';
@@ -557,7 +562,8 @@ function openingRace(def, { roads, route, world, junctions }) {
     boostSpots: [...courseBoostSpots(course.route, course.start, def.finish)],
     cells: kept,
     arrows: {
-      corners: turns.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp })),
+      // (`told`: the turn warning calls it, waypoints-view.js: a real turn or a bend sharp enough to brake for, turn-ahead.mjs)
+      corners: turns.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp, told: Boolean(c.sharp || isRealTurn(course.route, c)) })),
       // (a board: its centre `y` m over the ground there, facing `heading`; side -1 points left)
       boards: way.boards.filter((b) => b.corner < turns.length).map((b) => ({ corner: b.corner, s: b.s, x: b.x, z: b.z, ground: b.ground, y: b.y, heading: b.heading, side: b.side })),
       gates: way.gates.filter((g) => g.s < def.finish).map((g) => ({ s: g.s, x: g.x, z: g.z, ground: ground(g.x, g.z), heading: g.heading })),
@@ -598,7 +604,7 @@ function courseRace(id, { roads, route, world, junctions }) {
     gates: [...course.gates], boostSpots: [...course.boostSpots],
     cells,
     arrows: {
-      corners: way.corners.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp })),
+      corners: way.corners.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp, told: Boolean(c.sharp || isRealTurn(course.route, c)) })),
       boards: way.boards.map((b) => ({ corner: b.corner, s: b.s, x: b.x, z: b.z, ground: b.ground, y: b.y, heading: b.heading, side: b.side })),
       gates: way.gates.map((g) => ({ s: g.s, x: g.x, z: g.z, ground: ground(g.x, g.z), heading: g.heading })),
       board: WAYPOINTS.board, gate: WAYPOINTS.gate, near: WAYPOINTS.near,
@@ -622,6 +628,14 @@ function checkCourses(slice, others, route) {
       throw Error(`the ${course.id} course: the slice's course differs from the game's`);
   }
 }
+
+/**
+ * The kerbs main.js always keeps clear of kerb-parked cars of both kinds, clearKerbCars `[...zones, ...missionRings,
+ * ...crossingCircles(2.4)]`: the rings a mission starts from (missions/table.mjs ringRoom over MISSIONS and
+ * story/robot-night.mjs robotNight(), as the game makes `missionRings` with its missions on) and where the shore path
+ * crosses a street (marina-trail/crossings.mjs). The game's own circles { x, z, r }, in its order.
+ */
+export const kerbClearZones = () => [...ringRoom([...MISSIONS, robotNight()]), ...crossingCircles(2.4)].map(({ x, z, r }) => ({ x, z, r }));
 
 /**
  * The game's parked fleet as waterfront/main.js fills it at load: the kerb cars of parked.mjs
@@ -841,7 +855,7 @@ function exitsOf(edges) {
  */
 function sliceTraffic(def, { loaded, world, roads, route, points, wide, markings, furniture, signals, held }) {
   const T = def.traffic;
-  const game = createTraffic(world, route, roads, loaded.intersections);
+  const game = createTraffic(world, route, roads, loaded.intersections, TRAFFIC_OPTIONS);
   const own = new Set([...route.streets.map((s) => s.id), ...game.vehicles.flatMap((v) => v.path.streets.map((s) => s.id))]);
   const fromSpine = (x, z) => pointDistance(points, x, z);
   const edges = roads.edges.filter((e) => own.has(e.id) || e.points.some(([x, z]) => fromSpine(x, z) <= T.graph));
@@ -982,12 +996,13 @@ export async function exportSlice(id = 'embarcadero') {
   const reach = def.buffer;
   const distance = corridorDistance(points, reach + 40);
 
-  // Tiles: every tile with ground within reach keeps its whole lattice; buildings within reach.
+  // Tiles: every tile with ground within reach keeps its whole lattice; buildings within reach, and the highway's walls.
   // For the traffic (sliceTraffic), further out: the ground to its `ground` m, and there the
   // buildings that reach into a street, which a car driving the street can touch.
   const T = def.traffic ?? null;
   const wide = T ? corridorDistance(points, Math.max(T.ground, T.rules) + 60) : distance;
   const inStreet = T ? streetBand(roads.edges.filter((e) => trafficStreet(e) && e.points.some(([x, z]) => wide(x, z) <= T.ground + 40)), T.band) : () => false;
+  const highwayWallIds = new Set(highwayWalls().map((b) => b.id));
   const tiles = [];
   let streetBuildings = 0;
   for (const tile of world.tiles) {
@@ -996,6 +1011,9 @@ export async function exportSlice(id = 'embarcadero') {
     const g = tile.ground;
     const buildings = tile.buildings.filter((b) => {
       if (lineDistance(distance, [...b.footprint, b.footprint[0]]) <= reach) return true;
+      // (the Presidio's highway barriers, tunnel walls and columns, highway/index.mjs addHighwayWalls: every one on a kept
+      // tile, so a car that drives up a ramp stays on its deck as in the game, world.level standing it there)
+      if (highwayWallIds.has(b.id)) return true;
       if (!T || lineDistance(wide, [...b.footprint, b.footprint[0]]) > T.ground || !outlineIn(inStreet, b.footprint)) return false;
       streetBuildings++;
       return true;
@@ -1126,6 +1144,8 @@ export async function exportSlice(id = 'embarcadero') {
     props,
     roads: sliceRoads,
     parked,
+    // (the kerbs kept clear of parked cars on every drive: main.js clearKerbCars)
+    kerbClear: kerbClearZones(),
     ...(traffic ? { traffic } : {}),
     lawns: { ...lawns, grass },
     markings: { junctions },

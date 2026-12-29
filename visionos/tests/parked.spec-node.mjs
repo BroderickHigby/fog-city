@@ -28,6 +28,9 @@ import { gameSouthDeck } from './game-tyre.mjs';
 
 const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 const slice = JSON.parse(sliceText);
+// (parked-share.mjs PARKED_LEVEL: the game parks no cars today, owner 2026-12-25, so the slice parks none and the tests of
+// them wait until the level is raised and the slice exported again; the core still parks the game's cars at any level)
+const NONE_PARKED = slice.parked.count === 0 && !slice.parked.lots?.landing ? `the game parks no cars today (parked-share.mjs PARKED_LEVEL ${slice.parked.level})` : false;
 const tiles = new URL('../../public/tiles/sf/', import.meta.url);
 const city = loadWorld(async (url) => new Response(readFileSync(new URL(url.split('/').at(-1), tiles))));
 
@@ -58,6 +61,8 @@ test('the slice parks the game\'s own cars: the same places, models and paint', 
   const info = core.parkedInfo();
   assert.equal(info.cars.length, slice.parked.count + (slice.parked.lots?.landing ?? 0));
   assert.equal(core.info().parked, info.cars.length);
+  // (none, as the game parks none today)
+  if (NONE_PARKED) { assert.equal(game.cars.length, 0, 'the game parks none'); assert.equal(info.cars.length, 0); return; }
   assert.ok(info.cars.length >= 200, `${info.cars.length} cars`);
   const byId = new Map(game.cars.map((v) => [v.id, v]));
   const kerb = new Set(game.kerb.map((v) => v.id)), landing = new Set(game.landing.map((v) => v.id));
@@ -115,7 +120,7 @@ function sameHome(g, id, core) {
   return Boolean(v) && v.home.x === g.home.x && v.home.z === g.home.z;
 }
 
-test('Pier 3\'s landing lot by the Ferry Building start is the game\'s: its cars, its two show cars, level on the deck, in sight soon after the start', async () => {
+test('Pier 3\'s landing lot by the Ferry Building start is the game\'s: its cars, its two show cars, level on the deck, in sight soon after the start', { skip: NONE_PARKED }, async () => {
   const game = await gameParked(await city);
   const core = createDriveCore(sliceText);
   const lot = core.fleet.cars.slice(slice.parked.count);
@@ -156,7 +161,7 @@ test('Pier 3\'s landing lot by the Ferry Building start is the game\'s: its cars
   for (const [id, tier] of shown) assert.ok(id.startsWith('pier3-parked:') && tier === 2, `${id} far off`);
 });
 
-test('a shove on Pier 3\'s landing is the game\'s: the cab and the struck car on the deck, tick for tick against the whole city', async () => {
+test('a shove on Pier 3\'s landing is the game\'s: the cab and the struck car on the deck, tick for tick against the whole city', { skip: NONE_PARKED }, async () => {
   const { context } = await wholeCity();
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(sliceText);
@@ -184,7 +189,7 @@ test('a shove on Pier 3\'s landing is the game\'s: the cab and the struck car on
   assert.ok(poses.every((p) => p.y === c.y), 'drawn on the deck all the while');
 });
 
-test('a shove on the slice is the game\'s: the cab and the struck car move the same tick for tick on the whole city', async () => {
+test('a shove on the slice is the game\'s: the cab and the struck car move the same tick for tick on the whole city', { skip: NONE_PARKED }, async () => {
   const { context } = await wholeCity();
   const source = createDriveCore(slice, { context });
   const vision = createDriveCore(sliceText);
@@ -228,7 +233,7 @@ test('a shove on the slice is the game\'s: the cab and the struck car move the s
   assert.deepEqual(again.map((e) => e.reset), [true]);
 });
 
-test('the cars shown are the game view\'s: every car within its draw distance of the cab, at the tier its distance gives', () => {
+test('the cars shown are the game view\'s: every car within its draw distance of the cab, at the tier its distance gives', { skip: NONE_PARKED }, () => {
   const core = createDriveCore(sliceText);
   const cars = core.fleet.cars;
   const shown = new Map();
@@ -288,7 +293,7 @@ test('the cars shown are the game view\'s: every car within its draw distance of
   assert.ok(tiers[0] > 0 && tiers[1] > 0 && tiers[2] > 0, 'near, middle and far');
 });
 
-test('the opening race keeps the kerb cars off its street, by the game\'s own zones; a free drive has them back', async () => {
+test('the opening race keeps the kerb cars off its street, by the game\'s own zones; a free drive has them back', { skip: NONE_PARKED }, async () => {
   const { roads } = await city;
   // (race/index.js: `if (course.opening) body?.kerbCars?.(courseKeepOut(course))`, on the game's own course)
   const inside = keepOutLookup(courseKeepOut(buildCourse(roads, OPENING_COURSE)));
@@ -332,7 +337,7 @@ test('the opening race keeps the kerb cars off its street, by the game\'s own zo
   assert.ok(cars.every((v) => !v.taken), 'back at their kerbs for a free drive');
 });
 
-test('the bundle parks and shoves in a bare JavaScript context exactly as the core module', () => {
+test('the bundle parks and shoves in a bare JavaScript context exactly as the core module', { skip: NONE_PARKED }, () => {
   const context = vm.createContext(Object.create(null));
   vm.runInContext(readFileSync(BUNDLE_FILE, 'utf8'), context, { filename: 'DriveCore.js' });
   context.sliceText = sliceText;
