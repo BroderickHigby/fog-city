@@ -13,7 +13,7 @@ import walkingDogUrl from '../assets/walking-dog.glb?url'; // (waterfront/build.
 //  - Props: leashed dogs and pigeons (dog.glb, pigeon.glb, each merged to one instanced draw)
 //    and the farmers market canopies (one merged draw).
 import * as T from 'three';
-import {crowdPhase,walkingGait,stepStride} from './gait.mjs';
+import {crowdPhase,figureStep,followStep,walkingGait,stepStride} from './gait.mjs';
 import {createWardrobe,createWalkingLooks,streetPrint} from './wardrobe.mjs';
 import {registerPrints} from './disco.mjs';
 import {decodeCrowdPack} from '../load-time/crowd-pack.mjs';
@@ -338,12 +338,14 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if((nearNow.size<bodyCap||wasNear&&nearNow.size<nearCap)&&(w.fall?.points&&d<nearKeep+40||d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
         base=w.base??0;absoluteFloor=w.y;
         // A body drawn for the first time starts its cycle at its own phase, not in step with the rest.
-        let step=wasNear?dt:dt+lookOf(w).phase*.3;if(w.robot)step=robots.pace(w.robot,step);
+        // (somebody who walks goes on with the step of the distant figure)
+        const from=!wasNear&&speed>.2&&!w.robot&&!w.jog?figureStep(lookOf(w),walkDuration):null;
+        let step=wasNear||from!==null?dt:dt+lookOf(w).phase*.3;if(w.robot)step=robots.pace(w.robot,step);
         item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
         const falling=w.fall?.points??null;fallers.get(rigId)?.restore();
-        if(isNear=w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,w.robot?.away?-speed:speed,step,pose,item.activity)){
+        if(isNear=w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,w.robot?.away?-speed:speed,step,pose,item.activity,from)){
           nearNow.add(w.id);shadows.add(x,y+(w.sunk??0),z,w.heading,.62,.5);
           if(!low)casts((w.jog?runners:humans).rootOf(rigId),d<CAST_M*zoom);
           if(falling){
@@ -378,7 +380,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       if(isClose){close++;if(!isNear)shadows.add(x,y+(w.sunk??0),z,w.heading,.6,.48);}
       const moving=speed>.2;
       const clip=moving?walk:w.chat?talk:idle;
-      const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,dt,walkMps,walkDuration):-look.phase;
+      const bodyStep=moving&&!w.jog&&(isNear||wasNear)?humans.stepOf(w.id):null;
+      if(bodyStep!==null)followStep(look,bodyStep,walkDuration);
+      const startTime=moving?time-stepStride(look,w.jog&&speed>=1.85?speed*.6:speed,bodyStep!==null&&isNear?0:dt,walkMps,walkDuration):-look.phase;
       setVatInstance(mesh,i,{clip,startTime,rate:1,variant:look.variant,palette:look.palette,wet:0});
       if(w.robot)robots.far(mesh,i,w.robot,x,y,z,look.height);
     }

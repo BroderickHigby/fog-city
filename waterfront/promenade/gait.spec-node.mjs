@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { crowdPhase, walkingGait, stepStride } from './gait.mjs';
+import { readFileSync } from 'node:fs';
+import { crowdPhase, walkingGait, stepStride, figureStep, followStep } from './gait.mjs';
+import { VatData } from '../../assets/blender/runtime/humanoid-vat.ts';
 import { characterFor } from '../../src/render/crowd-humans.ts';
 
 test('each group uses the full cast, without consecutive twins at the boundaries', () => {
@@ -41,4 +43,16 @@ test('a distant walk advances by the distance travelled, including changes of sp
   for (let i = 0; i < 60; i++) stepStride(a, i < 30 ? .5 : 1.5, 1/60, 1, 1);
   assert.ok(Math.abs(a.stride - .3) < 1e-8);
   assert.ok(Math.abs(stepStride(b, 1.1, .25, 1, 1) - .55) < 1e-8);
+});
+
+test('the step of the distant figure is 0 when its left foot is furthest forward, and goes over to it and back', () => {
+  const read = (f) => readFileSync(new URL('../../public/models/' + f, import.meta.url));
+  const meta = JSON.parse(read('humanoid-vat.json')), lod = meta.models.adult.lods[0], figure = new VatData(lod, new Uint8Array(read('humanoid-vat-adult-lod0.bin')));
+  const walk = meta.clips.adult.find((c) => c.name === 'walk'), still = meta.clips.adult.find((c) => c.name === 'idle').startFrame, rest = [];
+  const shoe = [...Array(lod.vertexCount).keys()].filter((v) => { const p = figure.position(v, still); return p[1] < .08 && p[0] < 0; }); // (it faces -z: its left is -x)
+  const forward = (step) => { const look = { phase: 0 }; followStep(look, step, walk.durationS); return -shoe.reduce((s, v) => s + figure.decode(walk, look.stride, rest, v).position[2], 0) / shoe.length; };
+  const best = [...Array(100).keys()].map((k) => k / 100).reduce((a, b) => (forward(b) > forward(a) ? b : a));
+  assert.ok(Math.min(best, 1 - best) <= .03, `furthest forward at ${best}`);
+  for (const step of [0, .2, .5, .97]) { const look = { phase: 2.3 }; followStep(look, step, walk.durationS); assert.ok(Math.abs(figureStep(look, walk.durationS) - step) < 1e-9); }
+  assert.ok(Math.abs(figureStep({ phase: 2.3 }, 1) - .34) < 1e-9, 'before the first step: its own phase');
 });
