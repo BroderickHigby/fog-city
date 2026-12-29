@@ -200,7 +200,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       gl.activeTexture(unit); gl.bindVertexArray(layout); gl.bindBuffer(gl.ARRAY_BUFFER, array); gl.bindRenderbuffer(gl.RENDERBUFFER, box);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draws); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, reads);
       for (const [what, was] of on) if (was) gl.enable(what); else gl.disable(what);
-      gl.useProgram(program);
+      gl.useProgram(program && !gl.getProgramParameter(program, gl.DELETE_STATUS) ? program : null); // (three may have let it go since)
       putBack();
     }
   }

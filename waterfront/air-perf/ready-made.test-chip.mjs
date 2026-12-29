@@ -11,7 +11,10 @@ export function chip() {
   const said = {
     CURRENT_PROGRAM: () => state.program, VERTEX_ARRAY_BINDING: () => state.layout, ARRAY_BUFFER_BINDING: () => state.array, DRAW_FRAMEBUFFER_BINDING: () => state.draws, READ_FRAMEBUFFER_BINDING: () => state.reads,
     RENDERBUFFER_BINDING: () => state.box, ACTIVE_TEXTURE: () => state.unit, TEXTURE_BINDING_2D: () => state.textures[`${state.unit} TEXTURE_2D`] ?? null,
-  }; // (what the browser knows by itself: all else would be a question to the graphics process)
+    ...Object.fromEntries(['TEXTURE_IMAGE_UNITS', 'VERTEX_TEXTURE_IMAGE_UNITS', 'COMBINED_TEXTURE_IMAGE_UNITS', 'TEXTURE_SIZE', 'CUBE_MAP_TEXTURE_SIZE', 'VERTEX_ATTRIBS', 'VERTEX_UNIFORM_VECTORS', 'VARYING_VECTORS', 'FRAGMENT_UNIFORM_VECTORS', 'SAMPLES', 'UNIFORM_BUFFER_BINDINGS'].map((name) => ['MAX_' + name, () => 16])),
+  }; // (what the browser knows by itself)
+  // (what it asks the graphics process for, each time)
+  const told = { VERSION: 'WebGL 2.0', SAMPLES: 4, SCISSOR_BOX: [0, 0, 300, 150], VIEWPORT: [0, 0, 300, 150], MAX_TEXTURE_MAX_ANISOTROPY_EXT: 16, UNMASKED_RENDERER_WEBGL: 'a chip' }, extensions = new Map();
   // (a question to the graphics process waits for the draws before it: the page would stand still)
   const question = (what) => { if (busy) problems.push(`${what} asked while the last draws are made`); };
   const own = {
@@ -19,9 +22,9 @@ export function chip() {
     createProgram: () => ({ ...thing('program'), shaders: [], first: null }), createShader: (kind) => ({ ...thing('shader'), type: kind, text: null }),
     shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); },
     bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { log.push(['link', p.shaders[1].text]); },
-    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? 3 : 0; },
+    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (what === 'DELETE_STATUS') return p.gone === true; if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? 3 : 0; },
     getActiveUniform: (p, i) => [{ name: 'map', type: SAMPLER, size: 1 }, { name: 'color', type: 0x8b51, size: 1 }, { name: 'shade[0]', type: SHADOW, size: 2 }][i],
-    getUniformLocation: (p, name) => name, useProgram: (p) => { state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },
+    getUniformLocation: (p, name) => name, useProgram: (p) => { assert.ok(!p?.gone, 'this program is gone'); state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },
     activeTexture: (unit) => { state.unit = unit; }, createTexture: () => thing('texture'), bindTexture: (target, t) => { state.textures[`${state.unit} ${target}`] = t; }, texImage2D() {}, texImage3D() {}, texParameteri() {},
     createFramebuffer: () => ({ ...thing('frame'), at: {} }), bindFramebuffer(target, f) { if (target !== 'READ_FRAMEBUFFER') state.draws = f; if (target !== 'DRAW_FRAMEBUFFER') state.reads = f; },
     createRenderbuffer: () => thing('box'), bindRenderbuffer: (target, b) => { state.box = b; }, renderbufferStorageMultisample(target, samples, format) { state.box.is = [format, samples]; },
@@ -34,11 +37,16 @@ export function chip() {
       busy = true;
       log.push(['draw', state.program.shaders[1].text, { kind, at: state.draws.at, colors: state.draws.colors, blend: state.on.has('BLEND') ? [...state.blends, ...state.how] : null, mask: state.mask, cut: state.on.has('SCISSOR_TEST'), rows: state.layout.rows, reads: [state.program.map, state.program['shade[0]']] }]);
     },
-    getParameter: (what) => (said[what] ?? assert.fail(`${what} is a question to the graphics process`))(), createBuffer: () => thing('numbers'), bindBuffer: (target, b) => { state.array = b; }, bufferData() {},
+    getParameter(what) { if (said[what]) return said[what](); question(what); return told[what] ?? assert.fail(`nobody knows ${what}`); },
+    // (the first one who asks for a name has it switched on: from then on the browser knows it)
+    getExtension(name) { if (!extensions.has(name)) { question(name); extensions.set(name, { MAX_TEXTURE_MAX_ANISOTROPY_EXT: 'MAX_TEXTURE_MAX_ANISOTROPY_EXT', UNMASKED_RENDERER_WEBGL: 'UNMASKED_RENDERER_WEBGL', getSupportedProfiles: () => [] }); } return extensions.get(name); },
+    getShaderPrecisionFormat(shader, number) { question(number); return { precision: 23 }; },
+    createBuffer: () => thing('numbers'), bindBuffer: (target, b) => { state.array = b; }, bufferData() {},
     fenceSync: () => thing('fence'), getSyncParameter: (f) => (signs.has(f.id) ? 'SIGNALED' : 'UNSIGNALED'), deleteSync() {}, flush() {}, isContextLost: () => false,
-    deleteProgram: (p) => { log.push(['delete', p.shaders[1].text]); }, deleteShader() {}, getExtension: () => ({}),
+    deleteProgram: (p) => { p.gone = true; log.push(['delete', p.shaders[1].text]); }, deleteShader() {},
   };
-  const gl = new Proxy(own, { get: (o, name) => (name in o ? o[name] : (names[name] ??= name)) });
+  // (its functions belong to its kind, as in a browser: somebody may put one of its own in front, and take it away)
+  const gl = new Proxy(Object.create(own), { get: (o, name) => (name in o ? o[name] : (names[name] ??= name)) });
   return { gl, log, state, problems, link: (...texts) => { for (const t of texts) linked.add(t); }, done() { busy = false; for (let i = 1; i <= next; i++) signs.add(i); }, rest() { busy = false; } };
 }
 export const state = (more = {}) => ({ kind: 4, blend: null, mask: 15, cover: false, into: { at: { 0x8ce0: ['RGBA16F', 4], 0x8d00: ['DEPTH24', 4] }, colors: [true, false] }, shape: [['position', 0, 3, 5126, false, false, 0, 0, 0], ['gone', 0, 3, 5126, false, false, 0, 0, 0], ['normal', 0, 3, 5120, true, false, 4, 0, 1]], ...more });

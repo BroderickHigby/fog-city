@@ -3,6 +3,7 @@
 
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
 import { readPrograms } from '../load-time/program-list.mjs';
+import { askFirst, forgetAnswers } from './known-answers.mjs';
 import { createReadyMade, EVERY_MS } from './ready-made.mjs';
 
 /** The start waits so long for the list at most (ms): it was asked for together with the game's code. */
@@ -31,7 +32,7 @@ export function threeAgain({ state }) {
 export function openReadyMade({ renderer, list, msaa, early = null, options = new URLSearchParams(location.search) }) {
   const gl = renderer.getContext();
   // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
-  if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !gl.getExtension('KHR_parallel_shader_compile')) return null;
+  if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !askFirst(gl)) return null;
   let maker = null, begun = false, shown = false, open = true, go = (guess) => { maker.step({ guess }); };
   const made = {
     onDrawn: () => {}, stats: early?.stats ?? { at: null },
@@ -57,6 +58,7 @@ export function openReadyMade({ renderer, list, msaa, early = null, options = ne
   function tick() { if (shown || !begun || !maker) return; go(false); setTimeout(tick, EVERY_MS); }
   const its = { onDrawn: (p) => made.onDrawn(p), putBack: threeAgain(renderer) };
   if (early) {
+    forgetAnswers(gl);
     globalThis.__fcReadyMade = maker = early.maker;
     maker.goOn(its);
     made.here = Promise.resolve();

@@ -287,3 +287,13 @@ test('somebody comes by all the time from the first turn on until the game shows
   assert.equal(goes.length, so);
   made.clear();
 });
+
+test('a program that three has let go is not put back', () => {
+  const { gl, state: now, link, done } = chip(), maker = createReadyMade({ gl, programs: [program('a'), program('b')] }), old = gl.createProgram();
+  gl.useProgram(old);
+  maker.step(); link('a'); done(); maker.step();
+  assert.equal(now.program, old, 'it is as before');
+  gl.attachShader(old, { text: 'old' }); gl.attachShader(old, { text: 'old' }); gl.deleteProgram(old);
+  link('b'); done(); maker.step();
+  assert.deepEqual([maker.stats.drawn, now.program], [2, null]);
+});

@@ -9,6 +9,7 @@
 // Where a start makes its programs in another way (Safari, phones, low quality), or where the graphics chip wants easier settings
 // than the usual ones, nothing begins here.
 
+import { askFirst, keepAnswers } from '../air-perf/known-answers.mjs';
 import { AT_ONCE, BESIDE, createReadyMade, EVERY_MS } from '../air-perf/ready-made.mjs';
 import { findContext } from '../graphics-check/check.mjs';
 import { lookLevelFromParams, lookSettings } from '../look/settings.js';
@@ -17,7 +18,7 @@ import { pageQuality } from './quality.js';
 
 /** So many programs are with the browser at once, and so much work for the graphics process is on its way (ms): two first draws on a Mac. */
 export const LOOKING = { most: 24, ahead: 70 };
-/** From the press on, while the game's code comes and runs. Its first question to the graphics process waits for what is on its way. */
+/** From the press on, while the game's code comes and runs. */
 export const PRESSED = { most: AT_ONCE, ahead: BESIDE.ahead };
 /** The page is in the background: somebody looks again after (ms). */
 const AWAY_MS = 500;
@@ -28,9 +29,6 @@ export const madeAhead = (quality) => quality.level !== 'low' && !quality.cinema
 /** What three.js asks a canvas for with these settings of its renderer. A canvas gives its context only once, so it has to be the same here. */
 export const asThree = ({ depth = true, stencil = false, antialias = false, premultipliedAlpha = true, preserveDrawingBuffer = false, powerPreference = 'default', failIfMajorPerformanceCaveat = false }) =>
   ({ alpha: true, depth, stencil, antialias, premultipliedAlpha, preserveDrawingBuffer, powerPreference, failIfMajorPerformanceCaveat });
-
-/** What the texts of the list name, what three.js switches on for itself, and how one hears that a program is linked. */
-const EXTENSIONS = ['KHR_parallel_shader_compile', 'WEBGL_multi_draw', 'EXT_color_buffer_float', 'WEBGL_clip_cull_distance', 'OES_texture_float_linear', 'EXT_color_buffer_half_float', 'WEBGL_multisampled_render_to_texture', 'WEBGL_render_shared_exponent'];
 
 /** One for the page (below); the tests make their own. */
 export function createEarly() {
@@ -45,7 +43,8 @@ export function createEarly() {
       if (!graphics.ok || graphics.step > 0 || graphics.manualShadows) return false;
       const canvas = makeCanvas(), gl = canvas.getContext('webgl2', asThree(graphics.attributes));
       canvas.style.display = 'block'; // (as three.js does with its own)
-      if (!gl || !EXTENSIONS.map((name) => gl.getExtension(name))[0]) return false;
+      if (!gl || !askFirst(gl)) return false;
+      keepAnswers(gl);
       const plain = () => { gl.disable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ZERO); gl.blendEquation(gl.FUNC_ADD); gl.colorMask(true, true, true, true); };
       const stats = {}, maker = createReadyMade({ gl, msaa: lookSettings(lookLevelFromParams(params)).msaa, photo: programs.photo, programs: readPrograms(programs), stats, now, putBack: plain });
       Object.assign(stats, { at });

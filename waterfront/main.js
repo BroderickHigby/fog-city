@@ -16,7 +16,7 @@ import { createStreetFurniture } from './street-furniture-kit/index.js';
 import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import * as T from 'three';
-import { afterNearStreet, firstFrameFilesIn, nearCityBuilt, pictureStands, trackLoads } from './load-time/index.js';
+import { afterNearStreet, firstFrameFilesIn, nearCityBuilt, pictureStands, trackLoads, withoutShaderLogs } from './load-time/index.js';
 import { NEAR_ALONE_MS } from './load-time/near-first.mjs';
 import { signalLeft } from './load-time/signals.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
@@ -401,9 +401,10 @@ async function start() {
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
   const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low, ...(early && { canvas: early.canvas }) });
-  // (asked for now, while the graphics process has nothing to do: at the first batched mesh, where three asks, the answer
-  // waits behind every program and picture sent until then, 0.8 s on a slow computer)
-  renderer.extensions.has('WEBGL_multi_draw');
+  withoutShaderLogs(renderer);
+  // (asked for now, while the graphics process has nothing to do or the first page knows the answer: where three asks, at the first
+  // batched mesh and the first sharp ground, it waits behind every program and picture sent until then, 0.8 s on a slow computer)
+  renderer.extensions.has('WEBGL_multi_draw'); renderer.capabilities.getMaxAnisotropy();
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first programsTurn() on.
