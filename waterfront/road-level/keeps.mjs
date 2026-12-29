@@ -64,8 +64,17 @@ export const inWest = ({ id, points }) => !HELD.has(id) && points.every(([x, z])
 // streets it meets (Ord, Hattie, Grand View, Short, Copper Alley, Glendale) got new steps and folds where they join it.
 const MARKET_FROM_X = -2745, MARKET_TO_X = -4027;
 export const onUpperMarket = ({ name, points }) => name === 'Market St' && points.every(([x]) => x < MARKET_FROM_X && x > MARKET_TO_X);
+// Everything south of a line that follows the street grid from Mission Creek past the Civic Center to Lone Mountain and the park,
+// and the two islands. The ground along that line is nearly flat, so the streets that cross it meet the survey without a step.
+// The hills north of it wait: Nob, Russian and Telegraph Hill carry the race jumps, and downtown has the most to draw.
+// (East of Mission Creek it runs along the row of tiles at z 2000: the streets by the Bay Bridge lie on the finer ground of their own places.)
+export const SOUTH_FROM = x => x > -1000 ? 2030 : 1600 - .1635 * (Math.min(x, -2130) + 2130);
+const onIslands = (x, z) => x > 1200 && z < -1000;
+// Stanyan Street between Fulton and Grove Streets crosses the line: it is laid level with the block that it leads into.
+const JOINS = new Set(['c12081000']);
+export const inSouth = ({ id, points }) => JOINS.has(id) || points.every(([x, z]) => z > SOUTH_FROM(x)) || points.every(([x, z]) => onIslands(x, z));
 /** The streets that are laid level (bake.mjs). */
-export const inLevel = e => inWest(e) || onUpperMarket(e);
+export const inLevel = e => inWest(e) || onUpperMarket(e) || inSouth(e);
 
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();

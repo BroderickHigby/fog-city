@@ -106,19 +106,29 @@ const shoreline={
   east:[[489.78,770],[2310.61,-1370.91]],
   west:[[2313.42,-1367.34],[490.95,770.98]],
 };
+// The mainline through Yerba Buena Island: bridge.js draws its decks and the tunnel's two portals 60 m up, and
+// the flat ribbons lay over the hill on top of the tunnel, across Treasure Island Road, at up to 110%.
+// [CNN, its points, the first point from which it is in the tunnel]; the rest of 14244000 meets the ramps.
+export const islandTunnel=Object.freeze([
+  ['14240000',[[2310.61,-1370.91],[2318.77,-1380.73],[2409.77,-1490.28],[2418.93,-1501.16],[2451.36,-1539.68],[2494.49,-1590.9],[2505.49,-1603.96],[2529.46,-1632.43]],0],
+  ['14244000',[[2619.46,-1729.37],[2543.09,-1640.35],[2509.23,-1600.87],[2485.11,-1572.76]],1],
+  ['14245000',[[2485.11,-1572.76],[2455.64,-1537.52],[2422.73,-1498.18],[2347.74,-1408.5],[2313.42,-1367.34]],0],
+]);
+const segments=points=>{
+  let s=0;
+  return points.slice(1).map((q,i)=>{
+    const p=points[i],len=Math.hypot(q[0]-p[0],q[1]-p[1]),a=s;
+    s+=len;
+    return {p,dx:(q[0]-p[0])/len,dz:(q[1]-p[1])/len,a,b:s};
+  });
+};
 const ribbons=Object.entries(approachTraces).flatMap(([direction,edges])=>
-  [...edges.map(([,p])=>direction==='east'?p:p.toReversed()),shoreline[direction]].flatMap(points=>{
-    let s=0;
-    return points.slice(1).map((q,i)=>{
-      const p=points[i],len=Math.hypot(q[0]-p[0],q[1]-p[1]),a=s;
-      s+=len;
-      return {p,dx:(q[0]-p[0])/len,dz:(q[1]-p[1])/len,a,b:s};
-    });
-  })
-);
+  [...edges.map(([,p])=>direction==='east'?p:p.toReversed()),shoreline[direction]].flatMap(segments));
+const islandRibbons=islandTunnel.flatMap(([,points,from])=>segments(points).slice(from));
 
 export function trimBayApproachTile(id,root) {
-  if(!/^t(?:-3|-2|-1|0|1)_[1-5]$/.test(id))return 0;
+  const island=/^t[45]_-[34]$/.test(id);
+  if(!island&&!/^t(?:-3|-2|-1|0|1)_[1-5]$/.test(id))return 0;
   const mesh=root.getObjectByName('freeways');
   if(!mesh?.isMesh || mesh.userData.bayApproachTrimmed)return 0;
   mesh.updateWorldMatrix(true,false);
@@ -135,8 +145,8 @@ export function trimBayApproachTile(id,root) {
       left.fromBufferAttribute(pos,v).applyMatrix4(mesh.matrixWorld);
       right.fromBufferAttribute(pos,w).applyMatrix4(mesh.matrixWorld);
       const x=(left.x+right.x)*.5,z=(left.z+right.z)*.5;
-      if(x>700||Math.abs(Math.hypot(left.x-right.x,left.z-right.z)-13.8)>.04)break;
-      belongs=ribbons.some(r=>{
+      if(!island&&x>700||Math.abs(Math.hypot(left.x-right.x,left.z-right.z)-13.8)>.04)break;
+      belongs=(island?islandRibbons:ribbons).some(r=>{
         if(s<r.a-.035||s>r.b+.035)return false;
         return Math.hypot(x-r.p[0]-(s-r.a)*r.dx,z-r.p[1]-(s-r.a)*r.dz)<.042;
       });
