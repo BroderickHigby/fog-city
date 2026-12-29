@@ -33,6 +33,7 @@ import POLICY from './policy.json';
 import { HEAVY, assetKey as assetKeyOf, distanceTo, inReach, makeClassifier } from './policy.mjs';
 import { unshuffleBytes } from '../../src/io/assets.ts';
 import { applyQuality, installQualityMenu, pageQuality } from './quality.js';
+import './quick-three.mjs'; // (the sums over whole shapes, sooner)
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { isAsked } from '../menu-starts/asked.mjs';
