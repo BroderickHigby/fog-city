@@ -307,14 +307,20 @@ const farePickup = {
     const booked = await s.step('Book a rider and stop 25 m short of the pickup', async () => {
       let v = null;
       for (let n = 0; ; n++) {
-        const before = s.last.fare.tripId;
+        // (after a paid ride the next rider can be booked already, before the car has driven on)
+        const before = s.last.fare.phase === 'pickup' ? null : s.last.fare.tripId;
         let asked = -100;
-        v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
+        v = await s.until('a booking', (v) => ['pickup', 'drop'].includes(v.fare.phase) && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
           fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; askRider(s).catch(() => {}); } return null; } });
-        // (a rider who waits right where the car stands gets in at once: this test needs one further on)
-        if (v.fare.target.s - v.route.s >= 12 || n === 3) break;
-        await s.tap(HAND.fare, 10); // (Cancel pickup)
-        await s.until('the pickup to be called off (X)', (v) => v.fare.phase !== 'pickup', { sim: 8 });
+        // (a rider who waits right where the car stands gets in at once, before the next look: this test needs one further on)
+        if (n === 3 || (v.fare.phase === 'pickup' && v.fare.target.s - v.route.s >= 12)) break;
+        if (v.fare.phase === 'pickup') { // (Cancel pickup; the rider can be quicker than the press)
+          await s.tap(HAND.fare, 10);
+          await s.until('the pickup to be called off (X)', (v) => v.fare.phase !== 'pickup', { sim: 8 });
+        }
+        if (s.last.fare.phase === 'drop') { await finishFare(s, s.last.fare.tripId); await s.tap(HAND.close, 8); } // (a short ride first; B closes the card that it may bring)
+        const over = s.last.fare.tripId;
+        await s.until('the ride to be over', (v) => v.fare.tripId !== over || !['pickup', 'drop'].includes(v.fare.phase), { sim: 8 });
         await driveOff(s, 60, { sim: 40 });
       }
       trip = v.fare.tripId;

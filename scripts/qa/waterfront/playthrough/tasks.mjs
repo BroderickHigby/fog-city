@@ -10,6 +10,7 @@ export const TASKS = Object.freeze({
   '#444': { task: 'Traffic lights that hang over the road', thread: 'Improve how streets and buildings look' },
   '#453': { task: 'Big wrecks crumple for real, then the car blinks back', thread: 'Make jumps and crashes feel fun' },
   '#458': { task: 'The driver comes out of the car in jumps and big crashes', thread: 'Add skateboard hill bombing' },
+  '#459': { task: 'The Alcatraz heist: boat, gold, patrol boats, then the bridge', thread: 'Build the Alcatraz heist mission' },
   '#461': { task: 'Robots come in waves, with a kill count and a wave count', thread: 'Build Robot night with guns' },
   '#463': { task: 'The player falls down when too many robots reach them', thread: 'Build Robot night with guns' },
   '#464': { task: 'A clear warning before the robots attack', thread: 'Build Robot night with guns' },

@@ -58,11 +58,14 @@ export async function jumpThere(s, id) {
   return s.until('the picture over the jump to go', (v) => !pg(v).hopping, { sim: 60, wall: 90 });
 }
 
-/** The marker's line stands on the screen (in the game of today it can wait up to a voice line's length): now its keys are its own. */
+/** How long (s) the marker's line may wait for what goes before it. After a player's first big jump that is two new ranks, a feat and
+ *  the offer of a mission, 25 s together, and somebody may talk after that. */
+const LINE_WAITS = 45;
+/** The marker's line stands on the screen: now its keys are its own. */
 const lineUp = async (s) => {
-  try { return await s.until('the line at the marker', (v) => pg(v).phase === 'intro' && pg(v).offered, { sim: 25, wall: 90 }); } catch (error) {
+  try { return await s.until('the line at the marker', (v) => pg(v).phase === 'intro' && pg(v).offered, { sim: LINE_WAITS, wall: 150 }); } catch (error) {
     // (what it waits for: somebody who talks, another card)
-    if (error instanceof StepFailed && pg(s.last).phase === 'intro') throw new StepFailed('The marker\'s line waits for more than 25 s', { front: await s.eval(() => ({ ...globalThis.__fogLoops?.info?.().hud, caption: document.getElementById('race-caption')?.hidden === false ? document.getElementById('race-caption').innerText : null, race: document.getElementById('race-card')?.hidden === false })) });
+    if (error instanceof StepFailed && pg(s.last).phase === 'intro') throw new StepFailed(`The marker's line waits for more than ${LINE_WAITS} s`, { front: await s.eval(() => ({ ...globalThis.__fogLoops?.info?.().hud, caption: document.getElementById('race-caption')?.hidden === false ? document.getElementById('race-caption').innerText : null, race: document.getElementById('race-card')?.hidden === false })) });
     throw error;
   }
 };
@@ -71,9 +74,14 @@ const lineUp = async (s) => {
 const putAway = async (s) => {
   await s.until('the marker', (v) => pg(v).phase === 'intro', { sim: 4, wall: 20 }).catch(() => null);
   if (pg(s.last).phase !== 'intro') return;
-  await lineUp(s);
-  await s.key('x');
-  await s.until('the line to go (X)', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
+  for (let press = 1; ; press++) {
+    await lineUp(s);
+    await s.key('x');
+    try { await s.until('the line to go (X)', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 }); return; } catch (error) {
+      // (news can come before the line in the moment of the press: the key is not the line's then, and a player presses again)
+      if (!(error instanceof StepFailed) || press === 3 || pg(s.last).offered) throw error;
+    }
+  }
 };
 
 /** The thing's own start, read from the playground's list (for the line the bot drives). */

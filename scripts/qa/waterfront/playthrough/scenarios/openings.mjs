@@ -110,7 +110,7 @@ const whole = (id) => ({
   id: 'opening-from-' + id, task: '#483',
   title: 'The first race of a visit from ' + game.OPENING_STARTS[id].place + ': to the line, the $1,000, and the drive after it',
   query: {}, minutes: 30,
-  page: [new URL('../rivals.page.js', import.meta.url), new URL('races.page.js', import.meta.url)],
+  page: ['../rivals.page.js', 'races.page.js', '../pad.page.js'].map((name) => new URL(name, import.meta.url)),
   async run(s) {
     const label = game.OPENING_STARTS[id].place;
     if (!(await toGreen(s, id, label)).ok) return;
