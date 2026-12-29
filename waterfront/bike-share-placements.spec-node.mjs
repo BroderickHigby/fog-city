@@ -94,10 +94,19 @@ test('a row stands by the curb of a sidewalk that is laid again, without a wait 
   const bikes = createBikeShareLayer(new T.Scene(), { stream: { liveChunks: () => [chunk] } });
   await new Promise(setImmediate);
   // (far enough off that no model is asked for)
-  const row = () => { for (let i = 0; i < 15; i++) bikes.update({ x: 100, z: -200 }); return bikes.placed()[0].z; };
+  const row = () => { for (let i = 0; i < 15; i++) bikes.update({ x: 100, z: -200 }); return bikes.placed()[0]?.z; };
   const before = row();
   chunk = { key: '1,0', segments: street({ half: 7 }) };
   assert.equal(row(), before, 'the same squares of street are not planned at every look');
   bikes.refresh();
   assert.ok(Math.abs(row() - before - 1) < 1e-6);
+  // The new sidewalk has no room for it: it goes. One whose street is only no longer drawn stays while it is near.
+  const count = () => { row(); return bikes.placed().length; };
+  chunk = { key: '9,9', segments: [] };
+  bikes.refresh();
+  assert.equal(count(), 1);
+  chunk = { key: '1,0', segments: [] };
+  assert.equal(count(), 1, 'not laid again');
+  bikes.refresh();
+  assert.equal(count(), 0);
 });

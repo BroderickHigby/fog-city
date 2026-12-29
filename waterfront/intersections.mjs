@@ -63,11 +63,30 @@ export function makeIntersections(roads,signals,markings,furniture) {
   return {controls,forRoute};
 }
 
+/** How far ahead a guided driver looks for its next stop place, metres. */
+export const SIGHT_M=64;
+/**
+ * The stop places of a trip asked again on the way (main.js renewStops: the rest of the city has come in, with the painted
+ * lines and the stop signs of the far streets). What the driver has in sight stays where it was: the new place can lie
+ * behind a cab that waits at a red light, and drivingRule would not find it there. Beyond that, `rules` counts.
+ */
+export function renewRules(known,rules,metres) {
+  const far=metres+SIGHT_M;
+  let next=0;
+  return rules.flatMap(rule=>{
+    // (both lists follow the route: a crossing that it passes twice is met in the same order)
+    const at=known.findIndex((r,i)=>i>=next&&r.node===rule.node&&r.edge===rule.edge),old=known[at];
+    if(old)next=at+1;
+    if(Math.min(rule.s,old?.s??rule.s)>far)return [rule];
+    return old?[old]:[];
+  });
+}
+
 export function drivingRule(rules,state,controls,metres,speed,tick) {
   // A stop is complete only after pausing at the line. Once committed on
   // amber or released on green the car can clear the junction.
   const next=rules.find(r=>r.s>=metres-2);
-  if(!next||next.s-metres>64)return null;
+  if(!next||next.s-metres>SIGHT_M)return null;
   const id=next.node+'/'+next.edge;
   if(state.id!==id){state.id=id;state.cleared=false;state.hold=0;}
   if(state.cleared)return null;

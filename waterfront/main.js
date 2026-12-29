@@ -33,7 +33,7 @@ import { cityStarts, neighborhoodStart, createCityDispatch } from './city-dispat
 import { createFareClearways, kerbFree, boxDistance, UNPLANNED_STOP_M } from './fare-kerb.mjs';
 import { hailDwell, HAIL_DWELL } from './hail-dwell.mjs';
 import { makeBallparkRoute, makeRoute } from './route.mjs';
-import { drivingRule } from './intersections.mjs';
+import { drivingRule, renewRules } from './intersections.mjs';
 import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
@@ -64,7 +64,7 @@ import { createCab, addReflection, REFLECTION_URL, SPORTS_RIDES } from './vehicl
 import { setGltfRenderer } from '../src/render/gltf-loader.ts';
 import { impactFeedback } from './gamepad-feedback.mjs';
 import { trackRoute } from './route-progress.mjs';
-import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
+import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds, creditTrafficStop, creditNewStops, dollars, signedDollars, LATE_CENTS_PER_S } from './taximeter.mjs';
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, standStill as restingCar, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState, RACE_KEYS } from './race/index.js';
 import { attachProfile } from './profile/index.js';
@@ -2221,6 +2221,13 @@ async function start() {
     pos=next.nearest(car.x, car.z);
     instruments.setRoute(next);
   }
+  /** The rest of the city is in. A trip chosen before had no painted line at a far crossing (it stopped 9 m before the middle)
+   * and knew no far stop sign: beyond the cab's sight it gets them, and a guided fare gets the time of the new signs. */
+  function renewStops() {
+    const known = rules;
+    rules = renewRules(known, intersections.forRoute(navigation), pos.s);
+    fare = creditNewStops(fare, known, rules, pos.s);
+  }
   /** cover false: the place shows at once (an online race's grid: its room gives the signal, it cannot wait for one page).
    * `rescue`: the game moves on its own driver's cab, which stood still behind something: "Drive me there" goes on, and a menu that is open stays open.
    */
@@ -4268,8 +4275,7 @@ async function start() {
     furniture?.refresh();
     bikeShare?.refresh();
     street.hydrants.refresh();
-    // (a trip chosen before this has no painted line at a far crossing: it stops 9 m before the middle, and knows no far stop sign)
-    rules = intersections.forRoute(navigation);
+    renewStops();
   }
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   markLoad('built');

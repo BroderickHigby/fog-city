@@ -13,6 +13,9 @@ import { createNeighborhoodMarkings } from './markings.js';
 import { createCurbView } from './roadside.js';
 import { makeCurbs } from './curbs.mjs';
 import { prepareWorld } from './world.mjs';
+import { drivingRule, makeIntersections, renewRules, SIGHT_M } from './intersections.mjs';
+import { createCityDispatch } from './city-dispatch.mjs';
+import { signalAspect } from '../src/sim/traffic-signals.ts';
 import { adopt, cutColliderPack, inStartPack, splitTables } from './load-time/start-area.mjs';
 import { STREET_TABLES } from './load-time/street-tables.mjs';
 import { runSteps } from './air-perf/steps.mjs';
@@ -30,6 +33,10 @@ const main = roads.edges.filter((e) => e.kind === 'arterial' || e.kind === 'coll
 const FAR = { id: 'n24388000', x: -2195, z: 2491 };
 // Geary and O'Farrell Street, at the southern edge of the start area: their corners are there at the start, the houses south of them are not.
 const EDGE = { x: -1760, z: 990 };
+// Lincoln Way at the park's side: far streets with sidewalks where no house stands, now or later.
+const PARK = { x: -7488, z: 3264 };
+const read = (file) => fs.readFileSync(new URL('../public/tiles/sf/' + file, import.meta.url)), pack = new Uint8Array(read('world.colliders.bin'));
+const cityOf = (pack) => prepareWorld(pack, structuredClone(tables['roads.json']), JSON.parse(read('boundary.json')));
 
 test('every street has the paint of a start with the whole city', () => {
   const table = atStart(), paint = createJunctionPaint(roads, table), today = createJunctionPaint(roads, whole);
@@ -89,10 +96,8 @@ test('streets drawn too early are drawn again, the others stay as they are', () 
 });
 
 test('sidewalks drawn too early are laid again, with their red curbs, and none is missing meanwhile', () => {
-  const read = (file) => fs.readFileSync(new URL('../public/tiles/sf/' + file, import.meta.url)), pack = new Uint8Array(read('world.colliders.bin'));
-  const city = (pack) => prepareWorld(pack, structuredClone(tables['roads.json']), JSON.parse(read('boundary.json')));
   // (at the start the houses of the start area alone, as in the game)
-  const { route, world: all, roads } = city(pack), { world } = city(cutColliderPack(pack, inStartPack)[0]);
+  const { route, world: all, roads } = cityOf(pack), { world } = cityOf(cutColliderPack(pack, inStartPack)[0]);
   const routeCurbs = makeCurbs(route, roads, all);
   const drive = (world, table, at) => {
     const meshes = new Set(), view = createCurbView(sceneOf(meshes), route, routeCurbs, world, roads, table, [], { aged: true });
@@ -102,7 +107,7 @@ test('sidewalks drawn too early are laid again, with their red curbs, and none i
   // (the first mesh is the guided route's own sidewalk)
   const digest = (lists) => lists.reduce((sum, { array }) => sum.update(array), crypto.createHash('sha256')).digest('hex');
   const drawn = ({ meshes }) => [...meshes].slice(1).map(({ geometry: { attributes: a } }) => digest([a.position, a.curbZone, a.part])).sort();
-  const table = atStart(), places = [FAR, EDGE].map((at) => ({ early: drive(world, table, at), today: drive(all, whole, at) }));
+  const table = atStart(), places = [FAR, EDGE, PARK].map((at) => ({ early: drive(world, table, at), today: drive(all, whole, at) }));
   // Where every record and every house was there at the start, all stays as it is.
   const home = drive(world, table, { x: -1400, z: -600 }), stays = [...home.meshes];
   const before = places.map(({ early }) => drawn(early));
@@ -124,11 +129,44 @@ test('sidewalks drawn too early are laid again, with their red curbs, and none i
   assert.deepEqual([...home.meshes], stays);
 });
 
+test('a cab under way keeps the stop places in its sight, and gets the painted lines and stop signs beyond them', () => {
+  const { roads, world } = cityOf(pack), start = splitTables(tables).start;
+  const stopsOf = (t) => makeIntersections(roads, tables['signals.json'], t[TABLE], t['street-furniture.json']), early = stopsOf(start), late = stopsOf(tables), { controls } = early;
+  const dispatch = createCityDispatch(roads, world, { cars: [], open: () => true, nearby: () => [] }, { standing: () => [], settled: () => true });
+  const within = (rules, from, to) => rules.filter((r) => r.s >= from && r.s <= to), key = (r) => r.node + '/' + r.edge;
+  let lights = 0, lost = 0, signs = 0;
+  // South Van Ness Avenue, the Castro, 24th Street, the Sunset
+  for (const [x, z] of [[-2195, 2491], [-3629, 3970], [-2400, 4200], [-8500, 3300]]) {
+    const { route } = dispatch.routeTo({ x: -300, z: 300, heading: 0, speed: 0 }, { x, z }), known = early.forRoute(route), rules = late.forRoute(route);
+    for (let metres = 0; metres < route.length; metres += 25) {
+      const now = renewRules(known, rules, metres), far = metres + SIGHT_M;
+      assert.deepEqual(within(now, metres - 2, far), within(known, metres - 2, far), `in sight at ${metres} m`);
+      const seen = new Set(within(known, metres - 2, far).map(key));
+      assert.deepEqual(within(now, far + 30, Infinity).filter((r) => !seen.has(key(r))), within(rules, far + 30, Infinity).filter((r) => !seen.has(key(r))), `beyond at ${metres} m`);
+      assert.ok(now.every((r, i) => !i || r.s > now[i - 1].s), 'in the order of the route');
+    }
+    signs += renewRules(known, rules, 0).filter((r) => r.kind === 'stop').length - known.filter((r) => r.kind === 'stop').length;
+    // It waits at a red light half a metre before its stop place when the city comes in: it waits on.
+    for (const r of known) {
+      const painted = rules.find((q) => key(q) === key(r));
+      if (r.kind !== 'signal' || Math.abs(painted.s - r.s) < .01) continue;
+      lights++;
+      let tick = 0;
+      while (signalAspect(controls, r.node, r.edge, tick) !== 'red') tick++;
+      const metres = r.s - .5, state = {}, stops = (list) => drivingRule(list, state, controls, metres, 0, tick) === r;
+      assert.ok(stops(known));
+      assert.ok(stops(renewRules(known, rules, metres)), `${r.node}: it drives off at the red light`);
+      if (drivingRule(rules, { ...state }, controls, metres, 0, tick)?.node !== r.node) lost++;
+    }
+  }
+  assert.ok(lights > 30 && lost > 10, `${lights} lights with another stop place, ${lost} would be lost to a waiting cab`);
+});
+
 test('the game reads the records again when the whole city is in', () => {
   const code = fs.readFileSync(new URL('./main.js', import.meta.url), 'utf8');
   const after = code.slice(code.indexOf('function* afterFullWorld()'), code.indexOf('window.__fcStartArea'));
   // (in this order: the paint of curbs and roads reads the index, the paving is read from the sidewalks and the junctions, the furniture stands on it)
-  const calls = ['repainted = yield* junctionLegs(markings).refresh()', 'yield* curbs.stream.refreshSteps()', 'yield* updateNeighborhoodPaint.refresh(repainted)', 'yield* junctionTop.refresh()', 'paving.refresh()', 'furniture?.refresh()', 'bikeShare?.refresh()', 'rules = intersections.forRoute(navigation)'];
+  const calls = ['repainted = yield* junctionLegs(markings).refresh()', 'yield* curbs.stream.refreshSteps()', 'yield* updateNeighborhoodPaint.refresh(repainted)', 'yield* junctionTop.refresh()', 'paving.refresh()', 'furniture?.refresh()', 'bikeShare?.refresh()', 'renewStops()'];
   const at = calls.map((call) => after.indexOf(call));
   assert.ok(at.every((place, i) => place > (at[i - 1] ?? 0)), JSON.stringify(calls.map((call, i) => [call, at[i]])));
 });
