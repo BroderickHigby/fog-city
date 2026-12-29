@@ -21,6 +21,8 @@ import { solvePose, clamp, rand, hash32 } from './rig.mjs';
 import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
 import { backOff, playerSpot, reactTo, reactionPose, LOUD_S, LOUD_M } from './react.mjs';
+import { isHeld } from '../small-talk/hold.mjs';
+import { aroundPlayer } from '../promenade/walk-around.mjs';
 import { Figures } from './figures.js';
 import { Props } from './props.js';
 import { figureHeadphones } from './headphones.js';
@@ -203,7 +205,7 @@ export function createParkLife(scene, ground) {
           m.turning = heard ? 1 : Math.max(0, (m.turning ?? 0) - dt);
           const step = m.at && m.react > 0.05 && m.turning > 0 ? 1 - Math.exp(-7 * dt) : 1;
           if (at) m.at = step < 1 ? [m.at[0] + (at[0] - m.at[0]) * step, m.at[1] + (at[1] - m.at[1]) * step] : at;
-          const r = reactTo(g, m, st, m.at, at ? { onFoot, sports, speed, dt, distance: pd, stare: g.stare, loud: !!heard } : { onFoot: false, away: true, dt, stare: 0 });
+          const r = reactTo(g, m, st, m.at, at ? { onFoot, sports, speed, dt, distance: pd, stare: g.stare, loud: !!heard, talk: isHeld(state.talk, 5e6 + g.id * 64 + i) && (state.talk.speaking ? 2 : 1) } : { onFoot: false, away: true, dt, stare: 0 });
           if (r.weight > 0.01) ({ pose, heading } = reactionPose(m, st, r, g.t));
         }
         const wx0 = g.x + x * c - z * s, wz0 = g.z + x * s + z * c;
@@ -211,6 +213,12 @@ export function createParkLife(scene, ground) {
         if (m.kind === 'adult' && !st.creature && (intruder || m.back)) {
           const w = backOff(m, wx, wz, intruder ? state.car : null, dt, pose);
           wx = w.x; wz = w.z; pose = w.pose;
+        }
+        // Who runs, rides or walks along a path goes round a player who stands on it.
+        if (spec.path && (m.pass?.aside || onFoot && player && Math.abs(wx - player.x) < 3 && Math.abs(wz - player.z) < 3)) {
+          const w = Object.assign(m.pass ??= {}, { x: wx, z: wz, v: 2.6 }), h = g.heading + st.heading;
+          aroundPlayer(w, onFoot ? player : null, Math.sin(h), -Math.cos(h), support(g, wx, wz), dt);
+          wx = w.x; wz = w.z;
         }
         // The grown-ups step aside, leap or tumble (promenade/tumble.mjs). A car never touches a child or an animal: they step clear of it.
         const grown = m.kind === 'adult' && !m.stroller && !st.creature && !g.stage;
@@ -236,7 +244,8 @@ export function createParkLife(scene, ground) {
         else if (!down) m.dropped = null;
         m.moved = [wx - wx0, wz - wz0];
         const gy = support(g, wx, wz), wy = gy + (body ? 0 : st.lift ?? 0);
-        if (m.kind === 'adult' && !st.creature && !pose.ground && !pose.seated && !g.stage) standing.push({ id: 5e6 + g.id * 64 + i, x: wx, y: wy, z: wz, heading: wh, member: m });
+        if (m.kind === 'adult' && !st.creature && !pose.ground && !pose.seated && !g.stage) standing.push({ id: 5e6 + g.id * 64 + i, x: wx, y: wy, z: wz, heading: wh, member: m, still: !spec.path && Math.hypot(wx - (m.wasX ?? wx), wz - (m.wasZ ?? wz)) <= 0.25 * dt });
+        m.wasX = wx; m.wasZ = wz;
         if (g.visit) visitors.push({ id: 5e6 + g.id * 64 + i, x: wx, z: wz, v: 0 });
         if (m.replaced) return;
         drawList.push({ g, m, st, pose, wx, wy, y0: wy, wz, wh, gy, i, body, dist: Math.hypot(wx - eye.x, wz - eye.z, wy - eye.y) });

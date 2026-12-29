@@ -442,7 +442,7 @@ export function createGunplay(o) {
     if (!playing && wasPlaying) pointer.free();
     wasPlaying = playing;
     let x = 0, y = 0;
-    const hang = low && !away && !gun && !o.busy() && !o.eyeLevel() ? last.id : null;
+    const talking = low && !gun && Boolean(o.talking?.()), hang = low && !away && !gun && !talking && !o.busy() && !o.eyeLevel() ? last.id : null;
     if (!gun && shown !== hang) { shown = hang; guns.show(hang); }
     if (gun) shown = gun.id;
     if (hang) {
@@ -503,7 +503,7 @@ export function createGunplay(o) {
     footsteps(dt);
     packView.frame(packs.list, time);
     effects.frame(dt, camera.position);
-    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
+    hud.frame(dt, { tip: talking ? null : low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
     warm();
   }
   /** Every program this will need, made ready while nothing happens: one a frame, from a second after the drive begins. */

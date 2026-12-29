@@ -7,6 +7,7 @@ import { carBox } from '../../src/sim/car.ts';
 import { circleInBoxes } from '../../src/sim/collide.ts';
 import { createFerryShoppers } from './ferry-shoppers.mjs';
 import { stoneTopIn } from '../curbs.mjs';
+import { standHeld } from '../small-talk/hold.mjs';
 import { hash01, sidewalkRuns } from '../street-furniture-plan.mjs';
 
 export const RESIDENT_BLOCKS = [
@@ -234,7 +235,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       if (district.walks) district.walks = district.walks.map((w) => start(w.route));
     visible = [];
   }
-  function step(focus, car, player, dt) {
+  function step(focus, car, player, dt, talk = null) {
     visible = [];
     const bodies = [carBox(car)];
     const occupied = (x, z) =>
@@ -286,6 +287,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       person.visible = true;
       visible.push(person);
       if (person.fall) continue; // (stepping aside, or knocked over: tumble.mjs brings them back)
+      if (standHeld(talk, person, dt)) continue; // (they talk with the player on foot: small-talk/)
       const speed = person.v;
       person.v = 0;
       if (w.wait > 0) {
@@ -330,7 +332,7 @@ export function createNeighborhoodWalkers(stream, world, { apronHeight, fixtures
       w.distance = distance;
       if (turnaround || distance === 0 || distance === route.path.len) turnAround(w);
     }
-    shoppers.step(focus, player, occupied, dt, visible);
+    shoppers.step(focus, player, occupied, dt, visible, talk);
     return visible;
   }
   function nearby(point) {

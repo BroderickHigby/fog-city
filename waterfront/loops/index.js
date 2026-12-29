@@ -304,6 +304,8 @@ export function attachLoops(main) {
     /** One that stands where the player is (a challenge at its marker) is there, also while it waits for somebody who talks: the
      *  controller's X is its button's then too, and does nothing yet. */
     here: hud.here,
+    /** Such an offer is there, on the screen or waiting for its turn. */
+    waiting: hud.waiting,
     /** main.js's menu pad: new presses of A, B and X. True when a module took them. */
     padCard: (press) => mods.some(({ m, off }) => !off && m.padCard?.(press) === true),
     modules: () => mods.map((x) => x.id),
