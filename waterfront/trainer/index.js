@@ -308,6 +308,32 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     toggleBike: () => setBike(!bike),
     setReflection(env) { envMap = env; view?.setReflection(env); },
     setWeather(weather) { view?.setWeather?.(weather); },
+    /**
+     * Quitting or leaving the game: ends the ride being recorded now (instead of five minutes after the pedals stop)
+     * and sends every waiting ride to Strava. Resolves to what the player should be told: whether Strava is connected
+     * on this computer, the ride just finished (null when there was none, or under a minute), and how many rides are
+     * on Strava and still waiting. Rides stay in this browser until they are on Strava, also when the tab closes.
+     */
+    async saveRide() {
+      if (!strava) return { connected: false, ride: null, sent: 0, waiting: 0 };
+      persist();
+      const ride = strava.finish();
+      if (strava.view().connected) await strava.sendWaiting();
+      const v = strava.view();
+      return { connected: v.connected, athlete: v.athlete, ride: ride && { meters: ride.meters, seconds: Math.round((ride.last - ride.start) / 1000) },
+        sent: v.rides.filter((r) => r.status === 'sent').length, waiting: v.rides.filter((r) => r.status !== 'sent').length };
+    },
+    /** Quit: ends the ride now and starts its upload (it waits in this browser when Strava is not connected). */
+    endRide() {
+      if (!strava) return { kept: false, connected: false };
+      persist();
+      const ride = strava.finish();
+      const connected = strava.view().connected;
+      if (connected) strava.sendWaiting();
+      return { kept: Boolean(ride), connected };
+    },
+    /** Opens Strava's sign-in (call it from a click or a button press, or the pop-up is blocked). */
+    connectStrava: () => (strava ? connectStrava() : undefined),
     /** Strava's state and the ride being recorded (tests). */
     strava: () => (strava ? { ...strava.view(settings.units), current: strava.current() } : null),
     info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
