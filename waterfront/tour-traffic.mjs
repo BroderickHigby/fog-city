@@ -41,7 +41,7 @@ function clearLane(lane, traffic, speed) {
   });
 }
 
-export function createTourPassing() {
+export function createTourPassing(kerbCarsNear = null) {
   let target = null, offset = 0, side = 0, clock = 0, passes = 0;
   function reset() { target = null; offset = 0; side = 0; clock = 0; }
   function update(route, pos, car, vehicles, parked, people, stop, dt) {
@@ -89,6 +89,13 @@ export function createTourPassing() {
     // travels across the lane continuously at the physics timestep.
     const step = 1.65 * dt;
     offset += Math.max(-step, Math.min(step, side - offset));
+    // Braking as a left turn ends can swing the nose into the first parked car (Prado to Scott).
+    // For the first six metres aim 40 cm inside this lane, only with a row at the outside of the turn.
+    if (kerbCarsNear && offset === 0 && home >= 1.7 && !route.street(s).oneway &&
+        Math.sin(route.at(s).heading - route.at(Math.max(0, s - 6)).heading) < -.85) {
+      const row = route.at(s + 6, route.street(s).width / 2 - 1.2);
+      if (kerbCarsNear(row, 6).length) return home - .4;
+    }
     return home + offset;
   }
   return { update, reset, info: () => ({ vehicle: target?.id ?? null, offset, completed: passes }) };

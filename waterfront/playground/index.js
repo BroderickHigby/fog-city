@@ -283,7 +283,9 @@ export function attachPlayground(ctx) {
     current = c;
     run = createRun(c, { roads, world, ground, trucks });
     // (a kind that starts from its own line, `placed`: the car is put there, standing)
-    if (c.start.heading !== undefined && KINDS[c.kind].placed) act.place({ x: c.start.x, z: c.start.z, heading: c.start.heading });
+    if (c.start.heading !== undefined && KINDS[c.kind].placed) {
+      act.place({ x: c.start.x, z: c.start.z, heading: c.start.heading }, { keepDriving: c.kind === 'trial' });
+    }
     dropPart();
     try { part = createKindView(c, { scene, ground, camera, view, get }); } catch (error) { console.warn('playground view part', error); }
     phase = 'count'; countLeft = RULES.countdown; runT = 0; lastResult = null; gone = createGone();
@@ -762,6 +764,9 @@ export function attachPlayground(ctx) {
     route: (id, s) => { const c = byId.get(id); return c?.course ? c.course.route.at(s) : null; },
     /** The phase ('free', 'intro', 'count', 'run' or 'result') and the challenge now, building nothing (the loops read them every frame). */
     phase: () => phase,
+    // Trial controls take effect on the same frame as the clock, including on Retry.
+    // Other challenges can have a rolling start or their own false-start rule.
+    holdsTrialStart: () => phase === 'count' && current?.kind === 'trial' && !raceBusy(),
     currentId: () => current?.id ?? null,
     /** The city map is open (it covers the HUD: the loops' notes wait meanwhile). */
     mapOpen: () => cityMap.isOpen,

@@ -8,7 +8,7 @@ import { fullDriveScreen, misplaced, PHONE_CONTROLS, PHONE_SCREENS, phoneHolder 
 type Challenge = { id: string; kind: string; name: string; start: { x: number; z: number } };
 type W = {
   __fogPlayground: {
-    list(): Challenge[]; phase(): string; openMap(): void; closeMap(): void; state(): { last: { failed?: string } | null };
+    list(): Challenge[]; phase(): string; holdsTrialStart(): boolean; stop(): void; openMap(): void; closeMap(): void; state(): { t: number; last: { failed?: string } | null };
     setWaypoint(at: { id: string } | { x: number; z: number }): unknown; clearWaypoint(): void; start(id: string): unknown;
     waypoint(): { id: string | null; x: number; z: number; name: string } | null; goal(): { label: string; metres: number; side: number } | null; hopping(): boolean; currentId(): string | null;
     padCard(press: { a?: boolean; b?: boolean; x?: boolean }): boolean;
@@ -58,6 +58,43 @@ const drive = (page: Page, dx: number, speed = 0) => page.evaluate(async ({ dx, 
   for (let i = 0; i < 4; i++) await new Promise((done) => requestAnimationFrame(done));
   return pg.phase();
 }, { dx, speed });
+
+test("the trial hold follows GO, Retry and Stop and leaves other challenges alone", async ({ page }) => {
+  const errors = await openGame(page);
+  const held = () => page.evaluate(() => (window as unknown as W).__fogPlayground.holdsTrialStart());
+  expect(await page.evaluate(() => {
+    const { __fogPlayground: pg, __stand } = window as unknown as W;
+    pg.start(__stand.first);
+    return pg.holdsTrialStart();
+  })).toBe(true);
+  await phase(page, "run");
+  expect(await held()).toBe(false);
+  // GO changes the phase. The first timed sample records the initial bump count.
+  await page.waitForFunction(() => (window as unknown as W).__fogPlayground.state().t > 0);
+  await page.evaluate(() => { (window as unknown as W).__stand.car.personBumps++; });
+  await phase(page, "result");
+  expect(await page.evaluate(() => {
+    document.querySelector<HTMLButtonElement>(".pg-result .go")!.click();
+    return (window as unknown as W).__fogPlayground.holdsTrialStart();
+  })).toBe(true);
+  expect(await page.evaluate(() => {
+    const { __fogPlayground: pg, __stand } = window as unknown as W;
+    pg.stop();
+    const stopped = pg.holdsTrialStart();
+    pg.start(pg.list().find(c => c.kind === "trap")!.id);
+    return [stopped, pg.phase(), pg.holdsTrialStart(), __stand.game.racing];
+  })).toEqual([false, "count", false, false]);
+  expect(await page.evaluate(() => {
+    const { __fogPlayground: pg, __stand } = window as unknown as W;
+    pg.stop();
+    pg.start(__stand.first);
+    const held = pg.holdsTrialStart();
+    __stand.game.racing = true;
+    return [held, pg.holdsTrialStart()];
+  })).toEqual([true, false]);
+  await phase(page, "free");
+  expect(errors).toEqual([]);
+});
 
 for (const [shape, use] of Object.entries(SHAPES)) {
   test.describe(shape, () => {

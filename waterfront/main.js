@@ -295,6 +295,7 @@ import { createCableAudio } from './cable-car/audio.js';
 import * as turnaroundSite from './hyde-pier/turnaround-site.mjs';
 import { createStandIns } from './promenade/tumble.mjs';
 import { createStreetcarRiders, stoneTop } from './streetcar/riders/index.mjs';
+import { createFilmScenery } from './trailer/film-scenery.mjs';
 import { createTrafficView } from './traffic-view.js';
 import { carScreen } from './fleet-tiers.mjs';
 import { loadGridFleet } from './family-models.js';
@@ -314,6 +315,7 @@ import { walletLabel } from './wallet-label.mjs';
 import { createCashCounter } from './cash-counter.mjs';
 import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
+import { createTrainer, BIKE_RIG } from './trainer/index.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -1010,7 +1012,7 @@ async function start() {
   const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);
   const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);
   const updateBusinesses=createBusinessFronts(scene);
-  const passing = createTourPassing();
+  const passing = createTourPassing(parkedLevel() > 0 ? (point, r) => city.streetLife.kerbCarsNear(point, r) : null);
   let tourPlaced = false;
   const tourStall = createTourStallMonitor(), standoff = createStandoffMonitor();
   // (a fare's stops are booked clear of the kerb-parked cars that stand: no car is moved for a stop, fare-kerb.mjs)
@@ -1258,6 +1260,15 @@ async function start() {
   clearKerbCars([]);
   if (cab.ride) Object.assign(chase.rig, cab.ride.chase);
   const taxiRig = { ...chase.rig };
+  // A smart trainer's watts drive the car, or the player rides a road bike (waterfront/trainer: Menu → Trainer, K, the pad's View).
+  const trainer = createTrainer({ scene, menu: $('options'), onBikeChange: (on) => {
+    Object.assign(chase.rig, on ? BIKE_RIG : riding ? riding.view.ride.chase : taxiRig);
+    if (on) cameraMode = 'chase';
+    chase(car, 0, true);
+  } });
+  trainer.setReflection(env);
+  let bikeSound = null;
+  const canBike = () => mode === 'driver' && !walking.player && !riding && !staged && !doorWalk;
   const rideViews = new Map();
   // Ride views that still have programs to link and textures to upload. One warms up at a time,
   // hidden, two materials a frame (vehicle.js `warm`), so the frame after the E key is cheap.
@@ -1974,6 +1985,7 @@ async function start() {
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
       nosSound = createNosSound({ ctx: audioContext, bus, audible: () => !muted, onBang: (size) => radio.dip(.55 * size) });
       cableAudio = createCableAudio(audioContext, bus);
+      import('./trainer/bike-sound.js').then(({ createBikeSound }) => { bikeSound = createBikeSound(audioContext, bus); }).catch(() => {});
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
     }
@@ -2176,7 +2188,7 @@ async function start() {
   /** cover false: the place shows at once (an online race's grid: its room gives the signal, it cannot wait for one page).
    * `rescue`: the game moves on its own driver's cab, which stood still behind something: "Drive me there" goes on, and a menu that is open stays open.
    */
-  function recoverCab(safePose, { rescue = false, cover = true } = {}) {
+  function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {
     const p = safePose ?? recoveryPose(car, roads, world, (x, z) => highwayLevel(x, z, car.y, ground(x, z)), nearbyObjects);
     if (!p) { menu(false); return false; }
     if (Math.hypot(p.x - car.x, p.z - car.z) > FAR_MOVE_M) { if (cover) closeCurtain(); worldReady.reset(); }
@@ -2199,8 +2211,13 @@ async function start() {
     engine = undefined;
     ruleState = {};
     waitingFor = null;
-    keys.clear();
-    touch.clear();
+    if (keepDriving) {
+      // Starting or retrying a time trial keeps a held pedal or stick until its own release.
+      for (const key of keys) if (!controls.has(key)) keys.delete(key);
+    } else {
+      keys.clear();
+      touch.clear();
+    }
     keySteer = 0;
     keyPedal = 0;
     cameraInput.clear();
@@ -2730,6 +2747,7 @@ async function start() {
     if (gunplay && /^[1-3z]$/.test(k) && !pageUp()) setTimeout(() => { if (!event.defaultPrevented) gunplay.key(k); }, 0);
     if (k === 'f') { event.preventDefault(); useKey(); }
     if (k === 'j') { event.preventDefault(); requestJump(); }
+    if (k === 'k') { event.preventDefault(); if (canBike() || trainer.onBike()) trainer.toggleBike(); }
     if (k === 'x' && (gunplay?.armed || gunplay?.low)) { event.preventDefault(); keys.add('x'); }
     if (k === 'x' && rockets && race.racing() && !walking.player && rockets.armed()) { event.preventDefault(); rockets.trigger(); }
     if (k === 'g') { event.preventDefault(); requestGrab(); }
@@ -2745,6 +2763,8 @@ async function start() {
       eyeLevel = !eyeLevel;
       cameraInput.clear();
       if (!eyeLevel) footChase(walking.player, 0, true);
+    } else if (k === 'c' && trainer.onBike()) {
+      // (the bike has the chase view only)
     } else if (k === 'c') {
       cameraMode = cameraMode === 'chase' ? 'bonnet' : cameraMode === 'bonnet' && !riding && !ownRide ? 'cabin' : 'chase';
       cameraInput.clear();
@@ -3014,12 +3034,16 @@ async function start() {
     const handlingDoor = rider?.state === 'boarding' || rider?.state === 'exiting' || doorBusy() ||
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
+    // Playground counts after the driving frame. Keep sampling every input, but
+    // park the car and leave boost and drift alone until the trial clock starts.
+    const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
     const input = empty ? emptyInput(empty.t, empty.pull) : walking.player || handlingDoor ? {throttle:0,steer:0,brake:1,actions:0}
       : wrecks.wrecked() ? {throttle:0,steer:0,brake:.35,actions:0}
-      : race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
+      : trialHeld || race.brakesHeld() || multiplayer?.held() || hopHeld || curtain.closed || missions()?.holds?.() ? {throttle:0,steer:manual.steer,brake:1,actions:0}
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
-          : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane) : manual;
+          : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
+            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true });
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;
     // (a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too)
@@ -3037,7 +3061,7 @@ async function start() {
     wetness += (WEATHER_CHOICES[weather].roadFilm - wetness) * wetResponse;
     roadFeel = surface.sample(car, suspension, curbs.contact);
     // The per-car step (waterfront/race/car-step.mjs): tyre limits, then the sim's car step and the springs.
-    const drifting = touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5;
+    const drifting = !trialHeld && (touchDriving ? touch.has('drift') : foot(' ') || padDrift(pad, { quiet: padInMenu }) > .5);
     const byHand = race.streetNos(mode === 'driver' && !handlingDoor && !walking.player && !riding?.tram && !tuneNow() ? input : null, car, { held: drifting, vehicle: riding?.record?.model?.id ?? ownCar, dt: DT });
     if (byHand.tune && drifting) input.brake = 0; // (the drift button holds the drift: it does not brake there)
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
@@ -3050,7 +3074,7 @@ async function start() {
     const contacts = [];
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
-    const parkedHere = Boolean(walking.player) && !empty;
+    const parkedHere = trialHeld || (Boolean(walking.player) && !empty);
     const obstacles = parkedHere || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car).filter(o => !o.person), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);
     chase.cars = carsAmong([...obstacles, ...race.bodies(car), ...traffic.overhead(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
@@ -3439,6 +3463,12 @@ async function start() {
     if (staged) staged.view.update(staged.car, staged.springs, dt, false, 0);
     const crash=waterCrash.info();
     (riding ? riding.view : cab).setVisible(crash.visible);
+    // On the bike the cab is put away and the bike rides where it would be (its chassis still carries the ground's pose).
+    if (trainer.onBike() && (walking.player || riding)) trainer.setBike(false);
+    if (trainer.onBike()) cab.setVisible(false);
+    trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible, hud: mode !== 'intro' && mode !== 'flight' });
+    // (pedalling on the start screen starts the free drive, as the Free drive button does)
+    if (mode === 'intro' && trainer.pedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
     drawWaterCrash(crash);
     gunplay?.begin();
@@ -3456,7 +3486,13 @@ async function start() {
     const sceneFocus = mode === 'flight' ? flight.pose : walking.player ?? car;
     const sceneryViewer = mode === 'intro' && surveyViewer ? surveyViewer : worldHold.focus(sceneFocus); // (trailer/hold-world.js)
     carScreen(camera, renderer.domElement.height);
-    trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);
+    const filmScenery = mode === 'intro' && surveyViewer && filmClock?.scenery;
+    if (filmScenery) {
+      camera.getWorldDirection(cameraDirection);
+      filmScenery.advance(dt, surveyViewer, { x: surveyViewer.x, z: surveyViewer.z, fx: cameraDirection.x, fz: cameraDirection.z });
+      guests = (crossings?.people ?? []).concat(transitPeople, trailLife.fliers);
+      trafficView.update(surveyViewer, dt);
+    } else trafficView.update(worldHold.focus(sceneFocus), mode === 'intro' || mode === 'flight' ? 0 : dt);
     showParked(sceneryViewer, parkedDirty);
     parkedDirty = false;
     // The host and cab reactions fade out when the player leaves the car.
@@ -3500,8 +3536,9 @@ async function start() {
     }
     // The car's own sound and its NOS: silent on foot, on a streetcar, in the air, and while the drive is paused (it keeps
     // its last speed then). No wind and no squeal (owner, 2026-12-03).
-    const silent = mode === 'flight' || walking.player || riding?.tram || racePaused;
+    const silent = mode === 'flight' || walking.player || riding?.tram || racePaused || trainer.onBike();
     carSound?.frame(silent ? null : engine, tireSound, car.grounded, wheelSpray);
+    bikeSound?.frame({ on: trainer.onBike() && !muted && !racePaused && !walking.player, speed: Math.abs(car.speed), coasting: trainer.watts() < 5 });
     nosSound?.frame(silent ? null : race.nos());
     camera.getWorldDirection(cameraDirection);
     Object.assign(streetViewer,{x:camera.position.x,z:camera.position.z,fx:cameraDirection.x,fz:cameraDirection.z});
@@ -3542,7 +3579,7 @@ async function start() {
     wharfWest.update();
     streetFurniture.update(dt,camera.position);
     trailLife.update(dt,car,camera.position,promenade?.state.people ?? []);
-    city.update(sceneryViewer, dt, camera, simTick, walking.player);
+    city.update(sceneryViewer, dt, camera, filmScenery ? filmScenery.tick : simTick, walking.player, filmScenery ? filmScenery.seconds : null);
     baths.update(seconds,camera);
     airTaxis(seconds,camera);
     updateBusinesses(sceneryViewer);
@@ -3880,6 +3917,9 @@ async function start() {
       // tick(seconds) hands the next frame its time; film({ side: [dx, dz], dist, y, lookY }) films the walker from there; with takeover: true it films the pulled-out driver (heights over his ground).
       film(options = null) {
         filmClock = options?.clock ? { pending: 0 } : null;
+        if (filmClock && options.scenery === true && surveyViewer && mode === 'intro') {
+          filmClock.scenery = createFilmScenery(traffic, crossings, promenade);
+        }
         filmCam = options?.side ? { dx: options.side[0], dz: options.side[1], dist: options.dist ?? 6, y: options.y ?? 1.4, lookY: options.lookY ?? 1, car: Boolean(options.car), takeover: Boolean(options.takeover), side: options.side, robot: options.robot ?? null, past: options.past ?? [0, 0] } : null;
         if (filmCam) { camera.fov = options.fov ?? 50; camera.updateProjectionMatrix(); }
         return true;
@@ -3969,6 +4009,7 @@ async function start() {
         radio: radio?.status(),
         voice: voiceBudget?.info() ?? null,
         engineSound: carSound?.info() ?? null,
+        trainer: trainer.info(),
         nosSound: nosSound?.info() ?? null,
         storyVoices: storyVoices?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
@@ -4042,7 +4083,7 @@ async function start() {
       letGo, callOffPickup, city: hopCity, picture: startPicture, closeMenu: () => menu(false),
       drive: startAutopilot,
       cancelDrive: () => { if (autopilot) chooseMode('driver'); },
-      place: p => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }); },
+      place: (p, { keepDriving } = {}) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }, { keepDriving }); },
       // (waterfront/wild: an animal throws the car, and its steps shake the view)
       kick: k => { wildKick = k; }, push: p => { if (wildPushes.length < 8) wildPushes.push(p); }, near: p => nearbyObjects(p), jolt: a => { chase.jolt = Math.max(chase.jolt ?? 0, a); },
       travel(x, z) {

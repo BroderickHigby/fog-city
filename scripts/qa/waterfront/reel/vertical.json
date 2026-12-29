@@ -1,0 +1,114 @@
+{
+"segments": [
+{
+"src": "golden-gate-full-dusk",
+"label": "golden-gate",
+"sec": "a",
+"dur": 1.5
+},
+{
+"src": "ferry-front",
+"label": "ferry",
+"sec": "a",
+"dur": 1.4
+},
+{
+"src": "palace-fine-arts",
+"label": "palace",
+"sec": "a",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 15.4,
+"dur": 2.1,
+"label": "ferry",
+"sec": "b"
+},
+{
+"src": "sutro-hill",
+"label": "sutro",
+"sec": "b",
+"dur": 1.4
+},
+{
+"src": "city-hall",
+"label": "city-hall",
+"sec": "b",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 20.4,
+"dur": 1.55,
+"label": "cable-car",
+"sec": "b"
+},
+{
+"src": "lombard",
+"label": "lombard",
+"sec": "b",
+"dur": 1.4
+},
+{
+"src": "ggp-bandshell",
+"label": "bandshell",
+"sec": "c",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 37.5,
+"dur": 2.0,
+"label": null,
+"sec": "c"
+},
+{
+"src": "ferry-front-night",
+"label": "ferry",
+"sec": "c",
+"dur": 1.4
+},
+{
+"src": "coit-night",
+"label": "coit",
+"sec": "c",
+"dur": 1.4
+},
+{
+"src": "v4",
+"in": 44.0,
+"dur": 3.0,
+"label": "race",
+"sec": "d"
+},
+{
+"src": "golden-gate-fort-point-dusk",
+"label": "fort-point",
+"sec": "d",
+"dur": 1.5
+},
+{
+"src": "oracle-park-air",
+"label": "oracle",
+"sec": "d",
+"dur": 1.55
+},
+{
+"src": "golden-gate-air-800",
+"label": "golden-gate",
+"sec": "d",
+"dur": 1.6
+}
+],
+"montage_end": 26.0,
+"endcard": {
+"in": 49.47,
+"dur": 3.6,
+"sec": "e"
+},
+"audio": {
+"in": 23.47,
+"dur": 29.6
+}
+}
