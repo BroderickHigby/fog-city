@@ -157,13 +157,16 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     changed: (label) => { hud.status(label); persist(); menuView?.refresh(); },
     onErg: (w) => sim?.set({ watts: w }) });
   let felt = 0;
+  // (the ride HUD is hidden on the start screen: what a connect button has to say shows beside it too)
+  let startNote = '';
+  function say(text) { hud.status(text); startNote = text; showStart(); }
   // a Zwift controller (Ride, Click v2, Play): its buttons are a pad for the game, its shift buttons the gears
-  const zwift = createZwiftPad({ bluetooth: globalThis.navigator?.bluetooth, onShift: (n) => resistance.shift(n), onStatus: (t) => { hud.status(t); showStart(); } });
+  const zwift = createZwiftPad({ bluetooth: globalThis.navigator?.bluetooth, onShift: (n) => resistance.shift(n), onStatus: (t) => say(t) });
   async function connectZwift() {
     const missing = bluetoothMissing();
-    if (missing) { hud.status(missing); return; }
-    hud.status('Choose your Zwift controller in the Bluetooth list (press a button on it to wake it)…');
-    await zwift.connect();
+    if (missing) { say(missing); return; }
+    say('Choose your Zwift controller in the Bluetooth list (press a button on it to wake it)…');
+    if (!(await zwift.connect()) && startNote.startsWith('Choose')) say('No Zwift controller chosen. Press a button on it to wake it, then try again.');
     showStart();
   }
 
@@ -227,7 +230,15 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       });
     }).catch((e) => console.warn('Trainer menu unavailable', e));
   }
-  async function connectTrainer() { stopSim(); hud.status('Choose your trainer in the Bluetooth list…'); await link.connect(); menuView?.refresh(); showStart(); }
+  async function connectTrainer() {
+    const missing = bluetoothMissing();
+    if (missing) { say(missing); return; }
+    stopSim(); say('Choose your trainer in the Bluetooth list…');
+    await link.connect();
+    if (status.state === 'connected') startNote = '';
+    else if (startNote.startsWith('Choose')) say(status.error || 'No trainer chosen. Pedal to wake it, close Zwift or the Wahoo app, then try again.');
+    menuView?.refresh(); showStart();
+  }
 
   // The start screen gets its own "Connect trainer": the Trainer menu opens only once driving, and pedalling on this
   // screen starts the drive (main.js).
@@ -251,11 +262,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   }
   // a heart rate strap (Chrome lists the straps it hears); kept apart from the trainer, which need not be connected
   async function connectHeartRate() {
-    hud.status('Choose your heart rate strap in the Bluetooth list…');
+    say('Choose your heart rate strap in the Bluetooth list…');
     const missing = bluetoothMissing();
-    if (missing) { hud.status(missing); return; }
+    if (missing) { say(missing); return; }
     await link.connectHeartRate();
-    hud.status(status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'No heart rate strap yet. Wear it (damp the pads so it wakes) and try again.');
+    say(status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'No heart rate strap yet. Wear it (damp the pads so it wakes) and try again.');
     menuView?.refresh(); showStart();
   }
   function showStart() {
@@ -265,7 +276,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow.querySelector('#trainer-start-hr').textContent = status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'Connect heart rate';
     const z = zwift.info();
     startRow.querySelector('#trainer-start-zwift').textContent = z.connected ? 'Zwift: ' + z.names.join(' + ') : 'Connect Zwift controller';
-    startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine();
+    startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? startNote : statusLine();
   }
 
   function startSim() {
