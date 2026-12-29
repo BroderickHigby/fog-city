@@ -3,7 +3,7 @@
 // bonnet and lit windows along the doors. The environment picture alone (one blurred street) never moves, so
 // the paint read as plastic.
 //
-// No extra draw, texture or render pass: the paint's own environment lookup is finished in its shader. The
+// No extra draw, texture or render pass (but the player's car, which also shows the real street: street-capture.js): the paint's own environment lookup is finished in its shader. The
 // reflected ray meets an imagined street wall REACH metres away at a place fixed in the world, so the picture
 // slides as the car drives and turns. Only sharp layers show it (the clear coat; a rough base keeps the
 // environment picture). Not on Low (phones): the material is left as it was. ?shine=0 turns it off.
@@ -89,8 +89,10 @@ vec3 fcStreet(vec3 env, vec3 R, float rough) {
   float here = fcLiveAt.w * (1.0 - smoothstep(3.4, 6.0, distance(P, fcLiveCar)));
   if (here > 0.0) {
     vec4 real = fcLiveStreet(P, R, rough);
-    vec3 open_ = mix(mix(skyDay * 0.68, vec3(0.16, 0.2, 0.36), fcNight), mix(vec3(0.075, 0.078, 0.082) * fcShine.z, vec3(0.05, 0.048, 0.05), fcNight), road);
+    vec3 open_ = mix(mix(skyDay * 0.52, vec3(0.24, 0.28, 0.44), fcNight), mix(vec3(0.075, 0.078, 0.082) * fcShine.z, vec3(0.05, 0.048, 0.05), fcNight), road);
     vec3 there = mix(open_, real.rgb * mix(FC_LIVE_DAY, FC_LIVE_NIGHT, fcNight), real.a) + lamps * fcNight;
+    // (a dark street without a lit window: the imagined one goes on under it, so the car does not go black)
+    there = max(there, col * 0.8 * fcNight);
     col = mix(col, there * mix(0.45, 1.0, smoothstep(0.1, 0.62, facing)), here);
   }
 #endif
@@ -179,7 +181,7 @@ export function streetShine(material, scuffs = null, look = null, real = false) 
     shader.uniforms.fcHouses = { value: look ? 0 : 1 };
     if (real) Object.assign(shader.uniforms, live);
     const lookup = T.ShaderChunk.envmap_physical_pars_fragment.replace(LOOKUP, '$1return fcStreet( envMapColor.rgb, reflectVec, roughness ) * envMapIntensity;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', (real ? '#define FC_LIVE\n#define FC_LIVE_DAY 3.4\n#define FC_LIVE_NIGHT 14.0\n' + LIVE_PARS : '') + PARS + (scuffs ? SCUFF_PARS : '') + lookup);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', (real ? '#define FC_LIVE\n#define FC_LIVE_DAY 3.4\n#define FC_LIVE_NIGHT 17.0\n' + LIVE_PARS : '') + PARS + (scuffs ? SCUFF_PARS : '') + lookup);
     if (scuffs) {
       Object.assign(shader.uniforms, scuffs);
       shader.fragmentShader = shader.fragmentShader

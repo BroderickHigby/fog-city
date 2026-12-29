@@ -3766,8 +3766,10 @@ async function start() {
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
       // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)
-      const mirrorCar = rendered?.car ?? car;
-      carMirror.update(mode !== 'intro' && mode !== 'flight' && camera.position.distanceToSquared(mirrorCar) < 1600 ? mirrorCar : null, { seconds, light: weather, own: cab.body });
+      // (only a car with the paint that shows it: not a bike, a streetcar or a family car)
+      const mirrorCar = rendered?.car ?? car, mirrorBody = (riding ? riding.view : cab).body;
+      const mirrors = mirrorBody?.userData.scuffs && !trainer.onBike() && mode !== 'intro' && mode !== 'flight' && camera.position.distanceToSquared(mirrorCar) < 1600;
+      carMirror.update(mirrors ? mirrorCar : null, { seconds, light: weather, own: mirrorBody });
       airPhase.leftOut?.picture();
     }
     if (!introMenu.ready) {

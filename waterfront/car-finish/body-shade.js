@@ -2,13 +2,17 @@
 // under the tail and the mirrors, between the seats and low on the flanks. The sun's shadow map draws hard shadows
 // only, so without this a deep intake was as bright as the door beside it.
 //
-// Worked out once when a car is loaded, from its own triangles (some milliseconds): they fill a coarse grid, the
+// Worked out once for each model, from its own triangles (30 to 60 ms on a Mac, in slices of SLICE, so that no frame
+// waits for it; the car shows without the shade until then): they fill a coarse grid, the
 // grid is blurred to three sizes, and each vertex looks along its normal at three distances (a cone). It is one byte
 // for a vertex and no picture, no draw and no file to download, and it fits every car.
 import * as T from 'three';
+import { pageQuality } from '../load-time/quality.js';
+import { fcUniforms } from '../../src/render/materials.ts';
 
 const flag = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('bodyShade');
-export const bodyShadeOn = flag !== '0';
+/** Not on Low (phones). */
+export const bodyShadeOn = flag !== '0' && pageQuality.level !== 'low';
 
 /** Grid cell, m. */
 const CELL = 0.04;
@@ -39,8 +43,17 @@ function blurred(from, nx, ny, nz, r) {
   return a;
 }
 
-/** Gives every shaded mesh of `model` the attribute fcShade: 0 open sky, 1 no sky at all. The car stands on y = 0. Returns the number of vertices. */
-export function shadeCar(model) {
+/** Longest piece of work without a pause, ms. */
+const SLICE = 3;
+const pause = () => new Promise((go) => setTimeout(go, 0));
+/** What was worked out, by model file: one list for each shaded mesh, in the order of the model. */
+const known = new Map();
+
+/** Gives every shaded mesh of `model` the attribute fcShade: 0 open sky, 1 no sky at all. The car stands on y = 0. `key`: the model's file, for the next car of
+ *  the same one. Resolves with the number of vertices. */
+export async function shadeCar(model, key = null) {
+  let since = performance.now();
+  const rest = async () => { if (performance.now() - since > SLICE) { await pause(); since = performance.now(); } };
   model.updateWorldMatrix(true, true);
   const inverse = new T.Matrix4().copy(model.matrixWorld).invert(), walls = [], shaded = [];
   model.traverse((o) => {
@@ -50,9 +63,22 @@ export function shadeCar(model) {
     if (SHADED.has(name)) shaded.push(part);
   });
   if (!walls.length) return 0;
+  const give = (lists) => shaded.reduce((sum, { o }, i) => {
+    if (lists[i]?.length !== o.geometry.attributes.normal.count) return sum;
+    o.geometry.setAttribute('fcShade', new T.BufferAttribute(lists[i], 1, true));
+    return sum + lists[i].length;
+  }, 0);
+  if (key && known.has(key)) return give(await known.get(key));
+  const work = workOut(walls, shaded, rest);
+  if (key) { known.set(key, work); work.catch(() => known.delete(key)); }
+  return give(await work);
+}
+
+async function workOut(walls, shaded, rest) {
   const box = new T.Box3(), p = new T.Vector3(), q = new T.Vector3(), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
   for (const part of new Set([...walls, ...shaded])) {
     const at = part.o.geometry.attributes.position, spots = part.spots = new Float32Array(at.count * 3);
+    await rest();
     for (let i = 0; i < at.count; i++) { p.fromBufferAttribute(at, i).applyMatrix4(part.matrix); p.toArray(spots, i * 3); box.expandByPoint(p); }
   }
   const pad = 10, x0 = box.min.x / CELL - pad, y0 = box.min.y / CELL - pad, z0 = box.min.z / CELL - pad;
@@ -61,6 +87,7 @@ export function shadeCar(model) {
   for (const { o, spots } of walls) {
     const index = o.geometry.index, count = index ? index.count : spots.length / 3;
     for (let i = 0; i < count; i += 3) {
+      if (i % 768 === 0) await rest();
       const [i0, i1, i2] = index ? [index.getX(i), index.getX(i + 1), index.getX(i + 2)] : [i, i + 1, i + 2];
       a.fromArray(spots, i0 * 3); b.fromArray(spots, i1 * 3); c.fromArray(spots, i2 * 3);
       const steps = Math.max(1, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / CELL * 1.5));
@@ -71,7 +98,8 @@ export function shadeCar(model) {
       }
     }
   }
-  const levels = CONE.map(([, r]) => blurred(grid, nx, ny, nz, r));
+  const levels = [];
+  for (const [, r] of CONE) { await rest(); levels.push(blurred(grid, nx, ny, nz, r)); }
   const look = (g, x, y, z) => {
     const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
     if (i < 0 || j < 0 || k < 0 || i >= nx - 1 || j >= ny - 1 || k >= nz - 1) return 0;
@@ -79,12 +107,12 @@ export function shadeCar(model) {
     const row = (m) => g[m] * (1 - u) + g[m + 1] * u;
     return (row(n) * (1 - v) + row(n + up) * v) * (1 - w) + (row(n + on) * (1 - v) + row(n + on + up) * v) * w;
   };
-  let total = 0;
-  const turn = new T.Matrix3();
+  const lists = [], turn = new T.Matrix3();
   for (const { o, matrix, spots } of shaded) {
     const normal = o.geometry.attributes.normal, out = new Uint8Array(normal.count);
     turn.getNormalMatrix(matrix);
     for (let i = 0; i < normal.count; i++) {
+      if (i % 256 === 0) await rest();
       q.fromBufferAttribute(normal, i).applyMatrix3(turn).normalize();
       const x = spots[i * 3], y = spots[i * 3 + 1], z = spots[i * 3 + 2];
       let open = 1;
@@ -93,10 +121,9 @@ export function shadeCar(model) {
       open *= 1 - ROAD.most * low * (.5 - .5 * q.y) * 1.4;
       out[i] = Math.round(255 * (1 - Math.min(1, Math.max(0, open))));
     }
-    o.geometry.setAttribute('fcShade', new T.BufferAttribute(out, 1, true));
-    total += normal.count;
+    lists.push(out);
   }
-  return total;
+  return lists;
 }
 
 /** Makes one material read the shade. A mesh without the attribute reads 0, which is open sky. Idempotent; keeps a patch made before it. */
@@ -107,14 +134,16 @@ export function bodyShade(material) {
   const oldKey = Object.hasOwn(material, 'customProgramCacheKey') ? material.customProgramCacheKey() : '';
   material.onBeforeCompile = function (shader, renderer) {
     if (own) before.call(this, shader, renderer);
+    shader.uniforms.fcShadeNight = fcUniforms.fcNight;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float fcShade;\nvarying float vFcShade;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFcShade = fcShade;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vFcShade;')
+      .replace('#include <common>', '#include <common>\nvarying float vFcShade;\nuniform float fcShadeNight;')
       .replace('#include <aomap_fragment>', /* glsl */ `#include <aomap_fragment>
 {
-  float fcOpen = 1.0 - vFcShade;
+  // (at night the light comes from the lamps and shops all round, not from above: half the shade)
+  float fcOpen = 1.0 - vFcShade * (1.0 - 0.55 * fcShadeNight);
   // (the sky's light goes, and most of what the coat mirrors there; of the sun and the lamps only a part, for the shadow map has them)
   reflectedLight.indirectDiffuse *= fcOpen;
   reflectedLight.indirectSpecular *= mix(0.15, 1.0, fcOpen);

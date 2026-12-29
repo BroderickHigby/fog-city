@@ -3,7 +3,7 @@
 // Ferry Building, a row of painted houses or a lit shop never showed in the paint.
 //
 // Cheap on purpose:
-//  - one side of the cube at a time, and none while neither the car nor the light has changed (a parked car costs nothing);
+//  - one side of the cube at a time, and for a parked car only one round every 3 s;
 //  - only what stands within REACH: the haze and the skyline behind it come from the paint's own sky;
 //  - no shadow pass: the main picture's shadow map is read again;
 //  - the target has the main picture's colour space and tone mapping, so no material needs a second shader program.
@@ -92,10 +92,12 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
     if (!target) make();
     eye.position.set(x, y, z);
     eye.updateMatrixWorld(true);
-    const old = renderer.getRenderTarget(), background = scene.background, shadows = renderer.shadowMap.autoUpdate, places = scene.matrixWorldAutoUpdate;
+    const old = renderer.getRenderTarget(), side0 = renderer.getActiveCubeFace?.() ?? 0, mirrored = live.fcLive.value, background = scene.background, shadows = renderer.shadowMap.autoUpdate, places = scene.matrixWorldAutoUpdate;
     const alpha = renderer.getClearAlpha(), xr = renderer.xr.enabled, counts = { ...renderer.info.render };
     showed.length = 0;
     renderer.getClearColor(cleared);
+    // (other cars with this paint stand in the picture: none can read the picture while it is drawn)
+    live.fcLive.value = null;
     try {
       renderer.xr.enabled = false;
       renderer.shadowMap.autoUpdate = false;
@@ -111,7 +113,8 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
     } finally {
       scene.background = background;
       showed.forEach((visible, i) => { hidden[i].visible = visible; });
-      renderer.setRenderTarget(old);
+      renderer.setRenderTarget(old, side0);
+      live.fcLive.value = mirrored;
       renderer.setClearColor(cleared, alpha);
       renderer.shadowMap.autoUpdate = shadows;
       scene.matrixWorldAutoUpdate = places;

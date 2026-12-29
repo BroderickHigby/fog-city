@@ -7,7 +7,7 @@ import { live, liveMirror, streetShine } from './street-shine.js';
 const car = (over) => ({ x: 0, z: 0, seconds: 10, moving: false, light: 'clear', ...over });
 const all = (over) => SIDES.map(() => ({ x: 0, z: 0, at: 10, light: 'clear', ...over }));
 
-test('every side is drawn once, never the one that looks down, then a parked car costs nothing', () => {
+test('every side is drawn once, never the one that looks down, then a parked car rests for some seconds', () => {
   assert.equal(new Set(SIDES).size, SIDES.length);
   assert.ok(!SIDES.includes(3));
   const drawn = SIDES.map(() => null);
@@ -40,7 +40,7 @@ function fake(fail = false) {
     coordinateSystem: T.WebGLCoordinateSystem, xr: { enabled: true }, shadowMap: { autoUpdate: true }, info: { render: { calls: 500, triangles: 9, frame: 1 } },
     getRenderTarget: () => target, setRenderTarget: (t) => { target = t; }, getClearAlpha: () => alpha, getClearColor: (c) => c.copy(color),
     setClearColor: (c, a) => { color.set(c); alpha = a; }, clear() {}, seen, state: () => [target, alpha, color.getHex(), r.xr.enabled, r.shadowMap.autoUpdate, r.info.render.calls],
-    render(scene) { seen.push([scene.background, scene.matrixWorldAutoUpdate, r.shadowMap.autoUpdate, scene.children[0].visible]); r.info.render.calls = 100; if (fail) throw new Error('lost'); },
+    render(scene) { seen.push([scene.background, scene.matrixWorldAutoUpdate, r.shadowMap.autoUpdate, scene.children[0].visible, live.fcLive.value]); r.info.render.calls = 100; if (fail) throw new Error('lost'); },
   };
   return r;
 }
@@ -56,7 +56,7 @@ test('drawing the mirror leaves the renderer and the scene as they were, also af
     assert.deepEqual(r.state(), before);
     assert.equal(scene.background, background); assert.equal(scene.matrixWorldAutoUpdate, true); assert.equal(scene.children[0].visible, true);
     assert.equal(r.seen.length, fail ? 1 : SIDES.length); // (one try after a fault, then the imagined street again)
-    for (const s of r.seen) assert.deepEqual(s, [null, false, false, false]);
+    for (const s of r.seen) assert.deepEqual(s, [null, false, false, false, null]); // (the last: no car reads the picture that is being drawn)
     assert.equal(live.fcLiveAt.value.w > 0, !fail);
     mirror.dispose();
     assert.equal(live.fcLive.value, null);

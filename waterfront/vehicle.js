@@ -174,7 +174,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   // Sharp textures at the grazing angles the chase camera sees the sides and deck from.
   const anisotropy = renderer?.capabilities?.getMaxAnisotropy?.() ?? 1;
   const lifted = new Set();
-  if (bodyShadeOn) shadeCar(model);
+  if (bodyShadeOn) shadeCar(model, url).catch((error) => console.warn('Car shade unavailable', error));
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;

@@ -54,7 +54,7 @@ On every quality but Low, headlamps light the road at night, at dusk and in fog:
 
 Also not on Low: every car near the camera shades the road under and around it (`car-finish/sky-shade.mjs`, one soft quad per car; the quad of the taxi and of the parked cars was there before, the one of moving cars is new and takes one draw for all). `?skyShade=0` turns it off.
 
-Also not on Low: the paint, glass and wheels of the player's car mirror the real street around it (`car-finish/street-capture.js`). One side of a small cube picture is drawn every third frame (Medium: every fifth), and none for a parked car. `?carMirror=0` turns it off. On every quality the car's recesses have soft shade, worked out once when the car is loaded (`car-finish/body-shade.js`; `?bodyShade=0` turns it off).
+Also not on Low: the paint, glass and wheels of the player's car mirror the real street around it (`car-finish/street-capture.js`). One side of a small cube picture is drawn every third frame (Medium: every fifth), and for a parked car one round every 3 seconds. `?carMirror=0` turns it off. The car's recesses have soft shade, worked out once when the car is loaded (`car-finish/body-shade.js`; `?bodyShade=0` turns it off).
 
 ## Driving and art
 
