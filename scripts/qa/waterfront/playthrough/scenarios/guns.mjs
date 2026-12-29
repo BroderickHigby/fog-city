@@ -140,6 +140,15 @@ export function mark(near, before) {
   const same = near.find((r) => r.id === before);
   return same && same.metres < near[0].metres + 3 ? same : near[0] ?? null;
 }
+/**
+ * Who was harmed between two looks at `guns.robots()`: whoever lost health or went down since `before`. Whoever comes in later
+ * starts whole, with `full`. (Harm from before does not count: whoever stands in the line of an earlier shot turns out to be a
+ * robot too, and on a busy street the pictures of the gun, fired, hit one or two.)
+ */
+export function harmed(before, now, full) {
+  const was = new Map(before.map((r) => [r.id, r]));
+  return now.filter((r) => { const b = was.get(r.id); return r.hp < (b?.hp ?? full) || (r.phase === 'down' && b?.phase !== 'down'); }).map((r) => r.id);
+}
 /** Shoots at one robot after the other until `done(look)`: the look then, or null after `seconds`. In the car the gun finds whoever is in front; with `turn` the hand turns the sight to the others too. */
 export async function fight(s, hands, done, seconds, turn = false) {
   let last = null, at = null;
