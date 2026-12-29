@@ -127,6 +127,9 @@ export function* drapeSteps(geometry: THREE.BufferGeometry, matrixWorld: THREE.M
   const sources = new Uint32Array(count), offsets = new Uint32Array(count / 3 + 1);
   let laid = new Float64Array(2 * count * LAID), length = 0;
   const room = (more: number): void => { if (length + more > laid.length) { const old = laid; laid = new Float64Array(Math.max(2 * old.length, length + more)); laid.set(old); } };
+  // (`length` is set in these small functions only, never in the steps themselves: phone-race/late-values.spec-node.mjs)
+  const backTo = (first: number): void => { length = first; room(3 * LAID); };
+  const keep = (p: V, a: number, b: number): void => { laid[length] = p.x; laid[length + 1] = p.y; laid[length + 2] = p.z; laid[length + 3] = a; laid[length + 4] = b; length += LAID; };
   const at = (id: number): V => { world.fromBufferAttribute(position, id).applyMatrix4(matrixWorld); return { x: world.x, y: world.y, z: world.z }; };
   /** How far a corner stands above the ground, NaN where no field holds it. */
   const liftOf = (p: V): number => {
@@ -193,8 +196,8 @@ export function* drapeSteps(geometry: THREE.BufferGeometry, matrixWorld: THREE.M
     }
     if (repaired) changed = true;
     else {
-      length = first; room(3 * LAID);
-      for (const [p, a, b] of [[A, 1, 0], [B, 0, 1], [C, 0, 0]] as const) { laid[length] = p.x; laid[length + 1] = p.y; laid[length + 2] = p.z; laid[length + 3] = a; laid[length + 4] = b; length += LAID; }
+      backTo(first);
+      keep(A, 1, 0); keep(B, 0, 1); keep(C, 0, 0);
     }
     outputCount = length / LAID;
     if (outputCount > MAX_VERTICES) return null;
