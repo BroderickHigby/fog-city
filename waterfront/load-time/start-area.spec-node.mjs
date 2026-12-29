@@ -6,8 +6,8 @@ import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, STAR
 import { STREET_TABLES, encodeTables } from './street-tables.mjs';
 import { propIndex } from '../../src/sim/props.ts';
 import { encodeStreetPack } from './street-pack.mjs';
-import { decodeColliderPack } from '../../src/sim/pack.ts';
-import { loadWorld } from '../world.mjs';
+import { decodeColliderPack, housesCount, housesMade } from '../../src/sim/pack.ts';
+import { loadWorld, prepareWorld } from '../world.mjs';
 import { groundHeight, groundWater, circleBlocked } from '../../src/sim/world.ts';
 import { propsNear } from '../../src/sim/props.ts';
 import { createParked } from '../parked.mjs';
@@ -44,7 +44,8 @@ function digest(value) {
     if (Array.isArray(v)) { hash.update('A' + v.length); for (const x of v) walk(x); return; }
     const keys = Reflect.ownKeys(v).filter(k => k !== 'startArea').map(String).sort();
     hash.update('O' + keys.join(','));
-    for (const k of keys) walk(v[k]);
+    // (the water of a tile's ground is bytes in an opened pack and a list in a decoded one)
+    for (const k of keys) walk(k === 'water' && typeof v[k]?.[0] === 'number' ? Uint8Array.from(v[k]) : v[k]);
   };
   walk(value);
   return hash.digest('hex');
@@ -246,4 +247,31 @@ test('a start away from the Ferry Building gets the full world before it begins'
   assert.equal(staged.world.startArea, undefined);
   assert.equal(staged.world.tiles.length, decodeColliderPack(pack).tiles.length);
   assert.equal(await staged.full(), staged.world);
+});
+
+test('the city is the same with packed houses and with plain ones: every tile, street, square of houses and shore line, after all repairs of the map', { timeout: 600_000 }, () => {
+  const table = f => JSON.parse(readFileSync(new URL(f, dir), 'utf8')), city = tiles => prepareWorld(tiles, table('roads.json'), table('boundary.json'));
+  const plain = city(decodeColliderPack(pack).tiles), made = t => t.reduce((n, tile) => n + housesMade(tile), 0), all = plain.world.tiles.reduce((n, tile) => n + tile.buildings.length, 0);
+  const packed = city(new Uint8Array(pack)); assert.ok(made(packed.world.tiles) < all / 10, 'the second one is packed'); assert.equal(made(plain.world.tiles), all, 'and the first one is not');
+  assert.deepEqual(Object.keys(packed), Object.keys(plain));
+  for (const part of Object.keys(plain)) if (part !== 'world') assert.equal(digest(packed[part]), digest(plain[part]), part);
+  for (const part of Object.keys(plain.world)) if (part !== 'tiles') assert.equal(digest(packed.world[part]), digest(plain.world[part]), `world.${part}`);
+  plain.world.tiles.forEach((tile, i) => assert.equal(digest(packed.world.tiles[i]), digest(tile), tile.tileId));
+});
+
+test('the houses of the city stay packed: a load makes only those that a repair of the map changes', { timeout: 600_000 }, async () => {
+  const [start, rest] = cutColliderPack(pack, inStartPack);
+  const staged = await loadWorld(fakeFetch, Promise.resolve(buffer(encodeStreetPack(start))), Promise.resolve(tableBytes(tableParts.start)),
+    { rest: async () => buffer(encodeStreetPack(rest)), restTables: async () => tableBytes(tableParts.rest) });
+  const { tiles, cells } = staged.world, made = () => tiles.reduce((n, t) => n + housesMade(t), 0);
+  assert.ok(made() < 10_000, `${made()} of the start area`);
+  await staged.full();
+  assert.ok(tiles.reduce((n, t) => n + housesCount(t), 0) > 170_000);
+  const loaded = made();
+  assert.ok(loaded < 12_000, `${loaded} of the city`);
+  // A look at the Sunset makes the houses there, and no others.
+  const far = decodeColliderPack(pack).tiles.find(t => t.tileId === 't-20_10').buildings[0];
+  assert.ok(circleBlocked(staged.world, ...far.footprint[0], 1));
+  assert.ok(made() > loaded && made() < loaded + 60, `${made() - loaded} more`);
+  assert.equal(staged.world.cells, cells);
 });

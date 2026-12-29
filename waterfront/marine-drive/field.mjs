@@ -169,7 +169,7 @@ export function refineStreetField(field, grade, spacing = FINE_M) {
   const subdivisions = field.cellSizeM / spacing;
   if (!Number.isInteger(subdivisions) || subdivisions < 1) throw new RangeError('Pavement spacing must divide the original terrain cell.');
   const nx = (field.nx - 1) * subdivisions + 1, nz = (field.nz - 1) * subdivisions + 1;
-  const heights = new Array(nx * nz), water = field.water ? new Array(nx * nz) : null;
+  const heights = new Array(nx * nz), water = field.water ? new Uint8Array(nx * nz) : null;
   const changed = new Set();
   let moved = 0, maxCut = 0, maxFill = 0;
   const column = water && Array.from({ length: nx }, (_, i) => Math.min(field.nx - 1, Math.floor(i / subdivisions + 0.5)));

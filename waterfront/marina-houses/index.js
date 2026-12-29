@@ -67,7 +67,7 @@ export function* marinaHousesSteps(scene, world, {quality='high',onLot=null}={})
   addScanStucco(materials.matte);
   if(BOULEVARD.fine)for(const key of ['matte','trim'])if(materials[key])addSkyFill(materials[key]);
   const groups=new Map(),replacedIds=[],profiles={},lots=[];
-  const nearTiles=new Map(world.tiles.map(tile=>[tile.tileId,tile.buildings??[]]));
+  const nearTiles=new Map(world.tiles.map(tile=>[tile.tileId,tile]));
   for (const [id,number,angle,style] of LOTS) {
     yield;
     const b=lookup.get(id);
@@ -88,7 +88,7 @@ export function* marinaHousesSteps(scene, world, {quality='high',onLot=null}={})
     const tileX=Math.floor(lot.x/500),tileZ=Math.floor(lot.z/500);
     const neighbours=[];
     for(let ix=tileX-1;ix<=tileX+1;ix++)for(let iz=tileZ-1;iz<=tileZ+1;iz++){
-      for(const n of nearTiles.get('t'+ix+'_'+iz)??[]){
+      for(const n of nearTiles.get('t'+ix+'_'+iz)?.buildings??[]){
         if(Math.abs(n.footprint[0][0]-lot.x)<70 && Math.abs(n.footprint[0][1]-lot.z)<70)neighbours.push(n);
       }
     }

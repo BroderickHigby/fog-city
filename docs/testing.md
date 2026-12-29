@@ -131,12 +131,21 @@ The city runtime has its own suites:
 - `tests/sim/pack.test.ts`: the sim's reader for the citywide collider pack
   (`src/sim/pack.ts`) round-trips everything the pipeline's encoder writes and decodes exactly
   what the pipeline's reference reader (`pipeline/lib/world-colliders.ts`) gives, on synthetic
-  packs and on the whole committed city; it refuses a foreign, newer, truncated or lying file;
+  packs and on the whole committed city; the reader that keeps the houses packed until somebody
+  asks for them (`openColliderPack`) gives the same tiles, and makes only the houses that were
+  asked for; it refuses a foreign, newer, truncated or lying file;
   it matches the per-tile JSON (minus `meta`) and builds the same world. The tile index:
   `groundHeight` looks pipeline tiles up by `floor(x / 500)`, `floor(z / 500)` and returns
   exactly the old scan's heights at 170,000 points of a synthetic 2 x 2 pack including every
   border and corner, and at 20,000 seeded points over the whole city (half on tile borders and
   corners); hand-made worlds keep the scan.
+- `tests/sim/house-cells.test.ts`: the building index over packed houses (`src/sim/house-cells.ts`)
+  answers cell for cell, and in the same order, what the index of plain tiles answers.
+  `waterfront/load-time/start-area.spec-node.mjs` compares the whole prepared city, packed and
+  plain, and holds the number of houses that a load makes (under 12,000 of 181,000). What makes
+  houses later, in play, is not held by a test: a new pass over all tiles asks by id
+  (`housesIn`, `eachHouseIn`) or for boxes and counts, and never reads `tile.buildings` of the
+  whole city.
 - `tests/sim/boundary.test.ts`: `boundary.json` walls (`src/sim/boundary.ts`), two-sided. A
   car at full throttle (and at 50 m/s) into a wall stops at it from any angle and counts the
   hit; a walker stops; nobody gets out onto the water side; a wall never reaches a point well

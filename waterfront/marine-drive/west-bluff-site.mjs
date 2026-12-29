@@ -1,6 +1,9 @@
 // Torpedo Wharf, the Warming Hut and the Marine Drive seawall. All vertices are
 // traced in game metres on San Francisco's 2025 orthophoto (p2025_rgb8cm).
+import { housesIn } from '../../src/sim/pack.ts';
+
 export const HUT_ID = '201006.0015162';
+const hutSources = new Set([HUT_ID]);
 export const hutRing = [[-6772.6,-1432.27],[-6796.24,-1422.59],[-6792.28,-1412.94],[-6768.64,-1422.61]];
 
 // The first and last points are the open landward end of the pier neck.
@@ -56,7 +59,7 @@ export function shopLeaf(angle,t){
 }
 
 export function replaceHutTile(tile,sources){
-  const previous=tile.buildings.find(b=>b.id===HUT_ID);
+  const [previous]=housesIn(tile,hutSources);
   if(!previous)return tile;
   sources.push(previous);
   const half=hutWidth/2,box=(name,u0,u1,v0,v1,topY=previous.topY)=>({

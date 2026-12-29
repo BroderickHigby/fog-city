@@ -4,7 +4,8 @@
 // https://www.blueandgoldfleet.com/visitor-information/
 import * as T from 'three';
 import {Builder,rgb,ringArea,triangulate} from '../marina-landmarks/geometry.js';
-import {TERMINAL,SERVICE,terminalPoint,ticketPoint,outline,ticketRing,boothFloor,arcadeSoffit,terminalEave,roofDeck,serviceCap,towerCap} from './building-records.mjs';
+import {housesIn} from '../../src/sim/pack.ts';
+import {TERMINAL,SERVICE,PIER41_SOURCES,terminalPoint,ticketPoint,outline,ticketRing,boothFloor,arcadeSoffit,terminalEave,roofDeck,serviceCap,towerCap} from './building-records.mjs';
 
 const paint=Object.fromEntries(Object.entries({
   white:'#e2e0d5',cream:'#e9e6da',frame:'#c5c1b2',trim:'#2d4055',window:'#485357',
@@ -255,7 +256,7 @@ export function addPier41Buildings(scene,world){
   for(const tile of world.tiles){
     if(tile.pier41TerminalSource)main=tile.pier41TerminalSource;
     if(tile.pier41ServiceSource)small=tile.pier41ServiceSource;
-    for(const b of tile.buildings){
+    for(const b of housesIn(tile,PIER41_SOURCES)){
       if(b.id===TERMINAL)main=b;
       if(b.id===SERVICE)small=b;
     }
