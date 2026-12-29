@@ -240,7 +240,7 @@ import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
 import { madeAhead, takeEarly } from './load-time/early-programs.mjs';
 import { takeEarlyCity } from './load-time/early-city.mjs';
-import { createRest, inPieces, pressed } from './load-time/early-game.mjs';
+import { createRest, inPieces } from './load-time/early-game.mjs';
 import { nearFirst, openWorld } from './load-time/start-world.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
@@ -248,11 +248,11 @@ import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayOf } from './air-perf/first-
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
 import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
-import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
+import { coverGame, photoGone, photoHides } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, inView, warmPrograms, deferStartAllowed, HERE_M, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
-import { isAsked, startBegins, startIsThrough, whenAsked } from './menu-starts/asked.mjs';
-import { onlineStartMs } from './menu-starts/online.js';
+import { cityStands, isAsked, startBegins, startIsThrough, whenAsked, whenStands } from './menu-starts/asked.mjs';
+import { onlineStartMs, pressedMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
 import { sizeHandheld } from './air-perf/handheld-frame.js';
@@ -344,12 +344,12 @@ if (lastRun) track('unexpected_restart', lastRun);
 const runRecord = createRunRecord(runStore);
 // The renderer's tier is fixed for this page, even when the menu shows Auto.
 const runQuality = pageQuality.cinema ? 'cinema' : pageQuality.level;
-whenAsked(() => runRecord.begin({ mode: 'loading', weather: startingWeather, quality: runQuality })); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
+runRecord.begin({ mode: 'loading', weather: startingWeather, quality: runQuality }); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
 addEventListener('pagehide', () => runRecord.end());
 const recovery = $('game-recovery');
 let needsReload = false;
 function showRecovery(message) {
-  // (who only looks at the first page yet, where the game may have begun (load-time/early-game.mjs), hears of it at the press)
+  // (nobody has pressed yet, and the game loads behind the start menu (load-time/early-game.mjs): it is said at the press)
   whenAsked(() => {
     earlyGrid?.cancel();
     window.__fcShowFailure(message); // (index.html)
@@ -408,7 +408,7 @@ keepControlGuide(() => fillControlGuide($('intro-keys'), Boolean(activeTune(tune
 async function start() {
   const low = params.get('quality') === 'low';
   startBegins(); // (menu-starts/asked.mjs)
-  const budget = browserFrame(onlineStartMs > 0 || !isAsked(), pageQuality, navigator);
+  const budget = browserFrame(onlineStartMs > 0, pageQuality, navigator);
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
@@ -426,9 +426,9 @@ async function start() {
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first pause() on.
   const readyMade = airPhase.readyMade = madeAhead(pageQuality)
-    ? openReadyMade({ renderer, early, list: inLoadingPhoto() ? window.__fcProgramList?.() : null, msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
+    ? openReadyMade({ renderer, early, list: photoHides() ? window.__fcProgramList?.() : null, msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
   await readyMade?.here;
-  // Between two parts of the start: the programs have their turn, and on the first page, before anybody has pressed, the browser a pause (load-time/early-game.mjs).
+  // Between two parts of the start: the programs have their turn, and behind the start menu, before anybody has pressed, the browser a pause (load-time/early-game.mjs).
   const rest = createRest(), pause = () => { readyMade?.turn(); return rest(); }, pieces = (steps) => inPieces(steps, pause);
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
   // picture files smaller: device-profile.mjs)
@@ -2190,9 +2190,10 @@ async function start() {
   // page's start, and when a race or a jump puts the player in another part of the city. The class `playing` waits for it
   // too: until then the work behind it has the menu's wide budgets. (?photoLimit=<seconds>: for a test on a slow computer)
   const photoLimit = 1000 * params.get('photoLimit') || 0;
-  // (?madeBy=<seconds>: scripts/qa/waterfront/program-list.mjs, on a slow computer too, sees all that the first stretch draws)
-  const askedAt = () => Math.max(onlineStartMs, 1000 * params.get('madeBy') - MADE_BY_MS);
-  const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs, lastMs: Math.max(CURTAIN.lastMs, 1.5 * photoLimit) } });
+  // (nobody has pressed yet: there is no hurry for the programs either. ?madeBy=<seconds>: scripts/qa/waterfront/program-list.mjs, on a slow
+  // computer too, sees all that the first stretch draws)
+  const askedAt = () => (isAsked() ? Math.max(pressedMs, 1000 * params.get('madeBy') - MADE_BY_MS) : performance.now());
+  const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs, lastMs: Math.max(CURTAIN.lastMs, 1.5 * photoLimit) }, waited: isAsked });
   const FAR_MOVE_M = 200;
   let afterCurtain = null; // (a start that only begins when the game shows: Ride along, the flight)
   function showGame() {
@@ -2204,6 +2205,7 @@ async function start() {
     const begin = afterCurtain;
     afterCurtain = null;
     begin?.();
+    cityStands();
   }
   /** `covered`: another picture stands in front of the game already (a jump on the map: playground/hop.js).
    *  `here`: the player stays where the start put them, so what is known about the place and its way still counts. */
@@ -2230,6 +2232,7 @@ async function start() {
     $('load-status').textContent = 'Loading nearby streets…' + (choice ? ' Press again to start now.' : '');
   }
   function chooseMode(next, startNow = false) {
+    if (mode === 'intro') earlyGrid?.ask(); // (whatever begins from the start menu: the player wants the game now)
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
     if (mode === 'intro') { startHold.cancel(); showStartHold(null); }
     if (next === 'tour' && race.locked()) { race.refuse(); menu(false); return; }
@@ -2738,20 +2741,23 @@ async function start() {
     next.searchParams.set('weather',weather);
     location.assign(next);
   };
-  function startSelectedMode(mode) {
-    if (mode === 'flight') startFlight();
-    else chooseMode(mode);
+  /** A start from the menu. Before the city is complete the loading photo comes in front of the menu, and the start waits until it goes. */
+  function startFromMenu(start) {
+    if (mode !== 'intro' || !curtain.closed) { start(); return; }
+    earlyGrid?.ask();
+    afterCurtain = start;
   }
+  const startSelectedMode = (next) => startFromMenu(() => { if (next === 'flight') startFlight(); else chooseMode(next); });
   $('fly-start').onclick = () => introMenu.enter('flight', startSelectedMode);
   $('fly-drive').onclick = () => startFlight();
   // Directions to the sights (issue 716): the city map, open on its "Where to?" list; the controller's way in.
   $('where-to').onclick = () => { menu(false); globalThis.__fogPlayground?.whereTo?.(); };
   $('flight-return').onclick = leaveFlight;
   if (atBaths && !startRide) $('drive').textContent = cliffVisit ? 'Walk to Cliff House' : 'Walk inside';
-  $('drive').onclick = () => introMenu.enter('driver', () => {
+  $('drive').onclick = () => introMenu.enter('driver', () => startFromMenu(() => {
     const gridReady = introMenu.ready && earlyGrid && openingStart && !startRide && canDriveFromGrid(params, city, car);
     chooseMode('driver', gridReady);
-  });
+  }));
   $('tour').onclick = () => introMenu.enter('tour', startSelectedMode);
   $('ride').onclick = () => chooseMode(mode === 'tour' ? 'driver' : 'tour');
   weatherPicker.onchange = () => chooseWeather(weatherPicker.value);
@@ -3929,9 +3935,9 @@ async function start() {
     }
     if (!introMenu.ready) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
-      if (readyHold && inLoadingPhoto()) { curtain.close(); pictureStands(true); }
+      if (readyHold && photoHides()) { curtain.close(); pictureStands(true); race.previewAll(); }
       markLoad('playable');
-      introMenu.firstFrame((next) => { if (curtain.closed) afterCurtain = () => startSelectedMode(next); else startSelectedMode(next); });
+      introMenu.firstFrame(startSelectedMode);
       restBy = performance.now() + NEAR_ALONE_MS;
       // (the race takes its grid behind the picture, and counts when it is gone)
       earlyGrid?.finish((tapped, held) => {
@@ -3940,7 +3946,7 @@ async function start() {
         for (const key of held) keys.add(key);
         return true;
       });
-      if (walkIn && mode==='intro') { if (curtain.closed) afterCurtain = () => chooseMode('driver', true); else chooseMode('driver', true); }
+      if (walkIn && mode==='intro') startFromMenu(() => chooseMode('driver', true));
       if (!curtain.closed) showGame();
     }
     // A player can leave the menu before distant districts have had a frame.
@@ -4239,7 +4245,7 @@ async function start() {
   await pause();
   applyWeather(true);
   runRecord.note({ mode, weather });
-  addEventListener('pageshow', (event) => { if (event.persisted && isAsked()) runRecord.begin({ mode, weather, quality: runQuality }); });
+  addEventListener('pageshow', (event) => { if (event.persisted) runRecord.begin({ mode, weather, quality: runQuality }); });
   setInterval(() => runRecord.beat({ mode, weather, racing: race.racing() }), CRASH_REPORT.beatMs);
   if (flightStart) startFlight(flightStart);
   await pause();
@@ -4304,7 +4310,7 @@ async function start() {
   const storyVoicesWhenDriving = () => (mode === 'intro' ? setTimeout(storyVoicesWhenDriving, 1000) : loadStoryVoices());
   // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area
   // need its ground and buildings, and their start then does not share the frames of the world upgrade)
-  whenAsked(() => {
+  whenStands(() => {
     if (!world.startArea) { loopsWhenIdle(); return; }
     const until = performance.now() + 60000;
     const whenWhole = () => (!world.startArea || performance.now() > until) ? loopsWhenIdle() : setTimeout(whenWhole, 500);
@@ -4354,8 +4360,6 @@ async function start() {
   }
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   markLoad('built');
-  // (a first page that has begun the game comes to here: its first picture waits for the press)
-  await pressed();
   await startIsThrough(); // (the parts' own loops begin, each before the game's first frame as they were made)
   openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
   startDone = true;

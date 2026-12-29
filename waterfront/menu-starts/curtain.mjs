@@ -17,6 +17,9 @@
 // then, and the owner wants to see no unfinished city: on a slow line the picture stays as long as the line brings something.)
 // The count of a race begins when it goes.
 //
+// While the start menu stands in front (the city loads behind it: online.js) nobody waits, and the picture stays until the city is
+// complete, however long that takes. From the press on the limits count.
+//
 // The same rule serves the page's start and a race that puts the player in another part of the city (main.js).
 
 export const CURTAIN = Object.freeze({
@@ -41,15 +44,15 @@ export const saysLoading = ({ choice, ready, shown }) => choice !== null || !(re
  *  complete, and only the moment runs in which something else could come. */
 export const photoForStart = ({ ready, waits }) => !ready && waits !== null;
 
-/** One curtain for the page. `now`: the page's clock (ms). */
-export function createCurtain({ now = () => performance.now(), rule = CURTAIN } = {}) {
-  let phase = 'open', since = 0, spent = 0, good = 0, waits = null; // (spent: ms of waiting for smooth frames)
+/** One curtain for the page. `now`: the page's clock (ms). `waited`: does somebody wait for the game yet? (asked.mjs) */
+export function createCurtain({ now = () => performance.now(), rule = CURTAIN, waited = () => true } = {}) {
+  let phase = 'open', since = 0, from = 0, spent = 0, good = 0, waits = null; // (from: somebody waits since then. spent: ms of waiting for smooth frames)
   let came = null, cameAt = 0, last = 0; // (what had arrived, and when the last of it did; the last frame)
   const log = []; // [name, ms after it closed]: what it waited for, for runs and tests
   const note = (name) => { if (log.length < 60 && log.at(-1)?.[0] !== name) log.push([name, Math.round(now() - since)]); };
   return {
     /** The picture is in front of the game from now on. */
-    close() { phase = 'build'; since = cameAt = last = now(); came = null; spent = good = 0; waits = null; log.length = 0; },
+    close() { phase = 'build'; since = from = cameAt = last = now(); came = null; spent = good = 0; waits = null; log.length = 0; },
     /** No picture is in front (it never was, or the start failed). */
     drop() { phase = 'open'; },
     /**
@@ -60,11 +63,12 @@ export function createCurtain({ now = () => performance.now(), rule = CURTAIN } 
     step(missing, frameMs, lacks = null, arrived = null) {
       if (phase === 'open') return false;
       const t = now(), away = t - last > (rule.awayMs ?? Infinity) ? t - last : 0;
-      since += away; cameAt += away; last = t;
-      const ms = t - since;
+      since += away; from += away; cameAt += away; last = t;
+      const wanted = waited();
+      if (!wanted) from = t;
       if (arrived !== null && arrived !== came) { came = arrived; cameAt = t; }
-      const comes = arrived !== null && t - cameAt < (rule.stillMs ?? 0) && ms < (rule.lastMs ?? 0);
-      const late = ms >= rule.mostMs && !comes, lacking = late ? null : missing && missing !== QUIET ? missing : lacks;
+      const comes = arrived !== null && t - cameAt < (rule.stillMs ?? 0) && t - from < (rule.lastMs ?? 0);
+      const late = wanted && t - since >= rule.mostMs && !comes, lacking = late ? null : missing && missing !== QUIET ? missing : lacks;
       waits = lacking ?? (late ? null : missing);
       if (lacking) { phase = 'build'; good = 0; note(lacking); return false; }
       if (phase === 'build') { phase = 'smooth'; good = 0; note(waits ?? 'smooth'); return false; }

@@ -1,16 +1,18 @@
-// The first page begins with the graphics programs of the start while the visitor looks at it (load-time/early-programs.mjs), and from the
-// first sign of life on with the map of the city and the game itself (load-time/early-game.mjs).
-// Nobody may feel that, and the game has to go on with them. Pass or fail, on a built site (issue 421, tests 10, 11 and 20):
-//   a visitor who only looks   the page has begun with them, and loaded less than LOOK_KB for it; no error
-//   a visitor who presses      after LOOK_S seconds: the loading photo answers within ANSWER_MS, the start is the one in the photo, the
-//                              graphics stay, no error; the game took over most of the programs that were made ahead, and the browser
-//                              made (nearly) none of them twice: three.js itself has a few pairs with the same texts
-//   a visitor who stays        moves the pointer and tries some keys: the game is built up to its first picture. The page looks the same
-//                              picture for picture, before and after, keys and all; nothing is heard, no server is asked (the visitor has a
-//                              name on the leaderboard), no loop works on it; then the press, as above
+// The whole game loads behind the start menu (menu-starts/online.js, load-time/early-game.mjs), and the photo of the start stands there until the
+// city is complete. Nobody may feel that before the press, and the press gets the game that was made. Pass or fail, on a built site (issue 421,
+// tests 11, 16, 20, 23 and 24):
+//   a visitor who presses   after LOOK_S seconds: the loading photo comes to the front with its bar within ANSWER_MS, the start is the one in the
+//                           photo, the race begins by itself, once. The graphics stay, no error; the game took over most of the programs that
+//                           were made ahead, and the browser made (nearly) none of them twice: three.js itself has a few pairs with the same texts
+//   a visitor who stays     touches nothing until the game is built, then moves the pointer and tries some keys: the page looks the same picture
+//                           for picture until the city is complete, and its menu after that; nothing is heard, no server is asked (the visitor has
+//                           a name on the leaderboard). Then Start race begins the race in one step: no photo comes back
+//   a visitor who looks round   opens the Options, where nothing covers the menu, and takes Free drive before the city is complete: the photo stands in
+//                           front, and the drive begins when it goes
+//   a visitor who saves data    nothing of the game is loaded before the press, and the start works as it did
 //
 //   node scripts/qa/waterfront/first-page.mjs <built site> [folder for the two pictures, when they differ]
-//   VISITOR=stays      only that visitor (looks, presses, stays)
+//   VISITOR=stays      only that visitor (presses, stays, looks round, saves)
 //   START=divisadero   that start (without it: the one that a test browser gets)      ANSWER_MS=250   for a slow test computer
 //
 // It draws nothing: how long a start takes only a real graphics chip can tell. A test computer without one gets the low quality and does
@@ -19,7 +21,7 @@ import { writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
-const LOOK_S = 4, LOOK_KB = 300, PAIRS = 5, LOOPS_MS = 1, ANSWER_MS = Number(process.env.ANSWER_MS) || 100, LIMIT_S = 150;
+const LOOK_S = 4, PAIRS = 5, ANSWER_MS = Number(process.env.ANSWER_MS) || 100, LIMIT_S = 150;
 
 const [dist, out] = process.argv.slice(2);
 if (!dist) throw Error('node scripts/qa/waterfront/first-page.mjs <built site>');
@@ -45,20 +47,20 @@ function watch(start) {
   gl.getUniformLocation = function (program, name) { const place = getUniformLocation.call(this, program, name); if (place && name.startsWith('fcOn')) places.set(place, [switches.get(program), name]); return place; };
   gl.uniform1iv = function (place, numbers) { const [on, name] = places.get(place) ?? []; if (on) on[name] = numbers[0]; return uniform1iv.call(this, place, numbers); };
   addEventListener('webglcontextlost', () => { seen.lost++; }, true);
-  // What is heard: a sound context that runs, or a media element that plays. What the page's own loops cost: their time in a frame (ms).
-  const contexts = [], { AudioContext: Sound } = window, { play } = HTMLMediaElement.prototype, nextFrame = window.requestAnimationFrame;
+  // What is heard: a sound context that runs, or a media element that plays.
+  const contexts = [], { AudioContext: Sound } = window, { play } = HTMLMediaElement.prototype;
   window.AudioContext = class extends Sound { constructor(...how) { super(...how); contexts.push(this); } };
   HTMLMediaElement.prototype.play = function () { seen.played = (seen.played ?? 0) + 1; return play.call(this); };
   seen.heard = () => contexts.filter((context) => context.state === 'running').length + (seen.played ?? 0);
-  let spent = 0;
-  window.requestAnimationFrame = (draw) => nextFrame.call(window, (t) => { const from = performance.now(); try { draw(t); } finally { spent += performance.now() - from; } });
-  seen.loops = (frames = 60) => new Promise((resolve) => { const from = spent; let n = 0; nextFrame.call(window, function next() { if (++n < frames) nextFrame.call(window, next); else resolve((spent - from) / frames); }); });
   addEventListener('click', (event) => {
-    if (!event.target?.closest?.('#early-race')) return;
+    if (!event.target?.closest?.('#early-race, #drive')) return;
     seen.pressed = performance.now();
-    // (answered: the first picture of the page in which the loading photo stands)
-    const look = () => requestAnimationFrame(() => { if (document.documentElement.classList.contains('loading-photo')) seen.answered = performance.now(); else look(); });
+    // (answered: the first picture of the page in which the loading photo stands, or the game without the menu)
+    const photo = () => document.documentElement.classList.contains('loading-photo');
+    const look = () => requestAnimationFrame(() => { if (photo() || document.getElementById('intro').hidden) seen.answered = performance.now(); else look(); });
     look();
+    new MutationObserver(() => { if (photo()) seen.photo = true; }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    seen.photo = photo();
   }, true);
   localStorage.setItem('fogcity.board.v1', JSON.stringify({ id: 'p', token: 't', name: 'Visitor' })); // (?board=1: a server that nobody runs here)
   if (start) { localStorage.setItem('fog-city-starts.v1', JSON.stringify({ last: 'none', left: [start] })); Object.defineProperty(navigator, 'webdriver', { get: () => false }); }
@@ -86,78 +88,113 @@ async function differ(context, a, b) {
   return found;
 }
 
-/** Keys of the game, tried on the first page. (Not the four that press "Play Online": Enter, Space, W and the up arrow.) */
+/** Keys of the game, tried on the first page. (Not the four that press Start race: Enter, Space, W and the up arrow.) */
 const KEYS = ['KeyM', 'KeyC', 'KeyF', 'KeyT', 'KeyN', 'KeyH', 'KeyV', 'KeyR', 'KeyP', 'KeyB', 'KeyG', 'KeyE', 'KeyS', 'KeyA', 'Digit1', 'Digit2', 'ShiftLeft', 'Escape'];
-/** The visitor who stays: until the game waits behind the first page for the press. */
+/** What somebody sees of the menu: its parts with their words and places. */
+const menuOf = (page) => page.evaluate(() => [...document.querySelectorAll('#intro, #intro *')].filter((part) => part.checkVisibility({ visibilityProperty: true })).map((part) => {
+  const { x, y, width, height } = part.getBoundingClientRect();
+  return `${part.tagName}#${part.id} ${[x, y, width, height].map(Math.round).join(' ')} ${part.childElementCount ? '' : part.textContent.trim()}`;
+}));
+const marked = (page, name) => page.waitForFunction((mark) => performance.getEntriesByName('fc:' + mark).length > 0, name, { timeout: LIMIT_S * 1000, polling: 100 }).then(() => true, () => false);
+const shows = (page) => page.evaluate(() => document.body.classList.contains('city-shown'));
+
+/** The visitor who stays: until the city stands behind the menu. */
 async function stays(page, context, broken, said) {
   const asked = [], own = new URL(page.url()).origin, seen = async () => ({ picture: await page.screenshot(), focus: await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName) });
   page.on('request', (request) => { if (request.method() !== 'GET' || (new URL(request.url()).origin !== own && !/^(data|blob):/.test(request.url()))) asked.push(`${request.method()} ${request.url().slice(0, 80)}`); });
   page.on('websocket', (socket) => asked.push(`a socket to ${socket.url().slice(0, 80)}`));
-  const keys = async () => { for (const key of KEYS) await page.keyboard.press(key); await page.waitForTimeout(500); };
-  const cost = await page.evaluate(() => window.__firstPage.loops());
+  const keys = async () => { for (const key of KEYS) await page.keyboard.press(key); };
+  const before = await seen(), menu = await menuOf(page);
+  if (!await marked(page, 'built')) broken.push('the game does not load by itself');
   await page.mouse.move(20, 300); await page.mouse.move(24, 304);
   await keys();
-  const before = await seen(), from = Date.now();
-  if (!await page.waitForFunction(() => performance.getEntriesByName('fc:built').length, null, { timeout: LIMIT_S * 1000, polling: 250 }).then(() => true, () => false)) broken.push('the first page did not begin the game');
-  const took = (Date.now() - from) / 1000;
-  await keys();
-  const after = await seen(), { heard, loops, shown, heap } = await page.evaluate(async () => ({ heard: window.__firstPage.heard(), loops: await window.__firstPage.loops(),
-    shown: document.body.className, heap: performance.memory?.usedJSHeapSize }));
-  const { n, box } = await differ(context, before.picture, after.picture);
-  said.push(`the game stood behind it after ${took.toFixed(0)} s (${(heap / 1e6).toFixed(0)} MB), and its loops take ${loops.toFixed(1)} ms of a frame (${cost.toFixed(1)} before)`);
-  if (n) {
-    broken.push(`${n} pixels of the first page changed, in ${box.join(' ')}`);
-    if (out) { writeFileSync(`${out}/before.png`, before.picture); writeFileSync(`${out}/after.png`, after.picture); }
+  // (the last picture before the city shows)
+  let after = null;
+  for (let from = Date.now(); Date.now() - from < LIMIT_S * 1000;) {
+    const next = await seen();
+    if (await shows(page)) break;
+    after = next;
+    await page.waitForTimeout(200);
   }
-  if (after.focus !== before.focus) broken.push(`the focus went from ${before.focus} to ${after.focus}`);
+  if (!await shows(page)) broken.push('the city was never complete');
+  if (after) {
+    const { n, box } = await differ(context, before.picture, after.picture);
+    if (n) {
+      broken.push(`${n} pixels of the first page changed, in ${box.join(' ')}`);
+      if (out) { writeFileSync(`${out}/before.png`, before.picture); writeFileSync(`${out}/after.png`, after.picture); }
+    }
+  } else broken.push('the city showed before the page could be looked at a second time');
+  await keys();
+  await page.waitForTimeout(1000);
+  const now = await menuOf(page), { focus, heard, body, mode, shown, heap } = await page.evaluate(() => ({ focus: document.activeElement?.id || document.activeElement?.tagName, heard: window.__firstPage.heard(), body: document.body.className,
+    mode: window.__waterfront.info().mode, shown: performance.getEntriesByName('fc:playable')[0]?.startTime, heap: performance.memory?.usedJSHeapSize }));
+  said.push(`first picture behind the menu after ${(shown / 1000).toFixed(0)} s, ${(heap / 1e6).toFixed(0)} MB`);
+  const other = [...menu.filter((part) => !now.includes(part)).map((part) => '- ' + part), ...now.filter((part) => !menu.includes(part)).map((part) => '+ ' + part)];
+  if (other.length) broken.push(`the menu is another one with the city behind it: ${other.slice(0, 6).join('; ')}`);
+  if (focus !== before.focus) broken.push(`the focus went from ${before.focus} to ${focus}`);
   if (heard) broken.push(`${heard} sounds run before the press`);
   if (asked.length) broken.push(`the page asked ${asked.length} times: ${asked.slice(0, 3).join(', ')}`);
-  if (loops > cost + LOOPS_MS) broken.push(`the page's loops take ${loops.toFixed(1)} ms of a frame (${cost.toFixed(1)} before)`);
-  if (/city-ready|city-shown|playing/.test(shown)) broken.push(`the game shows itself: ${shown}`);
+  if (mode !== 'intro' || /playing/.test(body)) broken.push(`a key began the game: ${mode}, ${body}`);
 }
 
-async function visit(name, presses, long = false) {
+/** The visitor who looks round: Options, then Free drive while the city is not complete. */
+async function looksRound(page, broken) {
+  await page.locator('#start-options').click();
+  if (await page.evaluate(() => document.documentElement.classList.contains('loading-photo'))) broken.push('the photo covers the Options');
+  if (!await marked(page, 'playable')) broken.push('the game does not load behind the Options');
+  if (await shows(page)) broken.push('the city showed with its first picture, before it was complete');
+}
+
+async function visit(name, press, extra = null, { search = '', init = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } }), broken = [], said = [];
   try {
     const page = await context.newPage();
     page.on('pageerror', (error) => broken.push('page error: ' + error.message.split('\n')[0]));
     await page.addInitScript(watch, process.env.START ?? null);
-    await page.goto(`http://127.0.0.1:${server.address().port}/${long ? '?board=1' : ''}`, { waitUntil: 'load' });
+    if (init) await page.addInitScript(init);
+    await page.goto(`http://127.0.0.1:${server.address().port}/${search}`, { waitUntil: 'load' });
     await page.locator('#early-race').waitFor({ timeout: 30000 });
     await page.waitForTimeout(LOOK_S * 1000);
-    // (what the page itself needs is in when it has loaded)
-    const { looked, begun } = await page.evaluate(() => {
-      const { loadEventStart } = performance.getEntriesByType('navigation')[0], since = performance.getEntriesByType('resource').filter((file) => file.startTime >= loadEventStart);
-      return { looked: since.reduce((sum, file) => sum + file.encodedBodySize, 0) / 1000, begun: window.__firstPage.linked.length };
+    if (extra) await extra(page, broken, said, context);
+    const before = await page.evaluate(() => ({ start: window.__fcStart, complete: document.body.classList.contains('city-shown'), begun: window.__firstPage.linked.length }));
+    await page.locator(press).click();
+    const phase = () => page.waitForFunction((drive) => document.getElementById('game-recovery').open || (document.body.classList.contains('playing')
+      && (drive ? window.__waterfront.info().mode === 'driver' : ['countdown', 'racing'].includes(window.__waterfront.info().race.phase))), press === '#drive', { timeout: LIMIT_S * 1000, polling: 100 }).then(() => true, () => false);
+    const ready = await phase();
+    const { answer, photo, dock, lost, start, twice, made, linked, failed } = await page.evaluate(() => {
+      const { pressed, answered, photo, lost, linked } = window.__firstPage, times = new Map();
+      for (const [texts, on] of linked) { const key = texts + JSON.stringify(Object.entries(on).sort()); times.set(key, (times.get(key) ?? 0) + 1); }
+      return { answer: answered - pressed, photo: Boolean(photo), dock: Boolean(document.getElementById('load-dock')), lost, start: window.__fcStart, twice: [...times.values()].filter((n) => n > 1).length, linked: linked.length,
+        made: window.__airPerf?.info().shaderGate.made ?? null, failed: document.getElementById('game-recovery').open };
     });
-    said.push(`${begun} programs begun and ${looked.toFixed(0)} kB loaded after ${LOOK_S} s`);
-    if (!begun) broken.push('the first page made no program');
-    if (looked > LOOK_KB) broken.push(`it loaded ${looked.toFixed(0)} kB for a visitor who only looks`);
-    if (long) await stays(page, context, broken, said);
-    if (presses) {
-      const shown = await page.evaluate(() => window.__fcStart);
-      await page.locator('#early-race').click();
-      const ready = await page.waitForFunction(() => document.body.classList.contains('city-shown') || document.getElementById('game-recovery').open, null, { timeout: LIMIT_S * 1000, polling: 200 }).then(() => true, () => false);
-      const { answer, lost, start, twice, made, linked, failed } = await page.evaluate(() => {
-        const { pressed, answered, lost, linked } = window.__firstPage, times = new Map();
-        for (const [texts, on] of linked) { const key = texts + JSON.stringify(Object.entries(on).sort()); times.set(key, (times.get(key) ?? 0) + 1); }
-        return { answer: answered - pressed, lost, start: window.__fcStart, twice: [...times.values()].filter((n) => n > 1).length, linked: linked.length,
-          made: window.__airPerf?.info().shaderGate.made ?? null, failed: document.getElementById('game-recovery').open };
-      });
-      said.push(`answer after ${answer.toFixed(0)} ms, ${made?.met ?? 0} of ${made?.listed ?? 0} listed programs taken, ${linked} made in all, ${twice} of them twice`);
-      if (!ready || failed) broken.push('the game did not start');
-      if (!(answer <= ANSWER_MS)) broken.push(`the press was answered after ${answer.toFixed(0)} ms`);
-      if (start !== shown) broken.push(`the photo shows ${shown}, the game starts at ${start}`);
-      if (lost) broken.push('the graphics were lost');
-      if (!made || made.met < made.listed / 2) broken.push('the game does not use what the first page made: are the lists still those of this game (program-list.mjs)?');
-      if (twice > PAIRS) broken.push(`${twice} programs were made twice`);
-    }
+    said.push(`${before.complete ? 'the city was complete' : 'not complete yet'} at the press, answer after ${answer.toFixed(0)} ms${photo ? ' with the photo' : ''}, ${before.begun} programs begun before it, ${made?.met ?? 0} of ${made?.listed ?? 0} listed programs taken, ${linked} made in all, ${twice} of them twice`);
+    if (!ready || failed) broken.push('the game did not start');
+    if (!(answer <= ANSWER_MS)) broken.push(`the press was answered after ${answer.toFixed(0)} ms`);
+    if (photo === before.complete) broken.push(before.complete ? 'the photo came back in a complete city' : 'no photo stood in front of a city that was not complete');
+    if (photo && !dock) broken.push('the photo had no bar');
+    if (start !== before.start) broken.push(`the photo shows ${before.start}, the game starts at ${start}`);
+    if (lost) broken.push('the graphics were lost');
+    if (!made || made.met < made.listed / 2) broken.push('the game does not use what the first page made: are the lists still those of this game (program-list.mjs)?');
+    if (twice > PAIRS) broken.push(`${twice} programs were made twice`);
   } catch (error) { broken.push(String(error.message).split('\n')[0]); } finally { await context.close(); }
   console.log(`${broken.length ? 'FAIL' : 'pass'} ${name}: ${said.join('; ')}${broken.length ? '\n     ' + broken.join('\n     ') : ''}`);
   return broken.length === 0;
 }
 
-const VISITS = [['a visitor who only looks', false], ['a visitor who presses', true], ['a visitor who stays', true, true]].filter(([name]) => name.includes(process.env.VISITOR ?? ''));
+/** (Data saving on: the browser says so to the page.) */
+const savesData = () => Object.defineProperty(navigator, 'connection', { get: () => ({ saveData: true, effectiveType: '4g' }) });
+async function nothingYet(page, broken, said) {
+  const { begun, files } = await page.evaluate(() => ({ begun: window.__firstPage.linked.length, files: performance.getEntriesByType('resource').filter((file) => /game-|\.bin$|\.glb$/.test(file.name)).map((file) => file.name.split('/').at(-1)) }));
+  if (begun || files.length) broken.push(`before the press the page made ${begun} programs and loaded ${files.slice(0, 4).join(', ')}`);
+  said.push('nothing loaded before the press');
+}
+
+const VISITS = [
+  ['a visitor who presses', '#early-race'],
+  ['a visitor who stays', '#early-race', (page, broken, said, context) => stays(page, context, broken, said), { search: '?board=1' }],
+  ['a visitor who looks round', '#drive', looksRound],
+  ['a visitor who saves data', '#early-race', nothingYet, { init: savesData }],
+].filter(([name]) => name.includes(process.env.VISITOR ?? ''));
 let passed = true;
 for (const each of VISITS) passed = await visit(...each) && passed;
 await browser.close();

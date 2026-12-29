@@ -21,8 +21,6 @@ export const SHARE_MS = 400;
 const FILE_BYTES = 1e6;
 /** Bytes a second (8 Mbit/s). On a slower line the near street has all of it. */
 export const SLOW = 1e6;
-/** Bytes a second (50 Mbit/s). On a line as quick as this all the files of the start come before anybody has pressed (30 MB in 5 s). */
-export const QUICK = 6.25e6;
 
 /** Files that may be on the line together before their turn. `rate`: bytes a second that the line brings, 0 while nobody knows it. */
 export const roomFor = (rate) => (rate < SLOW ? 0 : Math.max(1, Math.min(AT_ONCE, Math.round(rate * SHARE_MS / 1000 / FILE_BYTES))));

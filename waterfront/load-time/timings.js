@@ -10,13 +10,14 @@
 //   programs     shader programs linked
 //   transferMB   bytes downloaded (0 for a file the browser had cached), requests, lastResponseMs
 //   shownMs      page opened -> the loading picture goes, the player sees the game (body.city-shown)
+//   waitedMs     of that, how long the player waited: from Start race on (0: the city was ready behind the menu before it)
 //   settledMs    the city round the start is complete (air-perf/ready.js), when that comes within 90 s
 // One `load_timing` event goes to analytics at playable and one `load_shown` when the game shows
 // (waterfront/analytics.mjs: anonymous, and off on this machine and in automated browsers), and `window.__fcLoad.info()` has the same numbers for the
 // repo's checks (scripts/qa/waterfront/safari-load.mjs). Off with ?loadTimings=0.
 import { track } from '../analytics.mjs';
 import { signalMark } from './signals.mjs';
-import { cityLoadMs } from '../menu-starts/online.js';
+import { cityLoadMs, waitedMs } from '../menu-starts/online.js';
 
 export const BEAT_MS = 20;
 const marks = [];
@@ -190,7 +191,7 @@ function install() {
   };
   const onShown = () => {
     const ms = Math.round(performance.now()), curtain = window.__fcCurtain?.info() ?? null;
-    shown = { shownMs: ms, cityLoadMs: Math.round(cityLoadMs(ms)), sincePlayableMs: ms - playable.playableMs, waits: curtain?.log ?? [] };
+    shown = { shownMs: ms, cityLoadMs: Math.round(cityLoadMs(ms)), waitedMs: Math.round(waitedMs(ms)), sincePlayableMs: ms - playable.playableMs, waits: curtain?.log ?? [] };
     track('load_shown', { ...shown, waits: shown.waits.map(([why, at]) => why + ':' + at).join(' '), hidden: hiddenSeen });
   };
   const watch = new MutationObserver(() => look());

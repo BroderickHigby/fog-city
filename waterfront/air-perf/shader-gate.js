@@ -63,6 +63,8 @@ import { toWay } from './first-stretch.mjs';
 import { inView, isMissed, mayPrepare, ofShownLandmark } from './look-around.js';
 import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
 import { isAsked } from '../menu-starts/asked.mjs';
+import { photoHides } from '../menu-starts/loading-photo.mjs';
+import { LOOKING } from '../load-time/early-programs.mjs';
 import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
@@ -340,10 +342,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const pace = installFirstDrawPace(gl, { stored: watch.stored, safari: globalThis.navigator?.vendor?.startsWith('Apple') === true, flag: new URLSearchParams(globalThis.location?.search ?? '').get('firstPace'),
     costMs: () => photo ? PHOTO_COST_MS : document.body?.classList.contains('playing') ? COST_MS : phase.settling ? SETTLE_COST_MS : MENU_COST_MS });
   if (pace) stats.pace = pace.stats;
-  // Behind the loading photo of the first start (behind-photo.mjs): on until it fades. (Not when it comes back for another race:
-  // the old place stands under it then until it covers all. Not in Safari's engine, which has no pace.) ?photoWork=0: off.
-  // (and on the first page that has begun the game: the photo comes with the press, menu-starts/asked.mjs)
-  const photoUp = () => { const c = globalThis.document?.documentElement?.classList; return !isAsked() || Boolean(c?.contains('loading-photo') && !c.contains('loading-photo-again')); };
+  // Behind the loading photo of the first start (behind-photo.mjs), in front of the start menu or behind it: on until it fades. (Not when it
+  // comes back for another race: the old place stands under it then until it covers all. Not in Safari's engine, which has no pace.) ?photoWork=0: off.
+  const photoUp = () => photoHides() && !globalThis.document?.documentElement?.classList.contains('loading-photo-again');
   let photo = pace && photoUp() && renderer.info?.programs && new URLSearchParams(globalThis.location?.search ?? '').get('photoWork') !== '0'
     ? createPhotoPrograms({ may: () => { if (!listed()) return pace.may(); pace.note(); return true; }, note: () => { if (live) pace.note(); } }) : null;
   // The same for the shadows of the drive after it: one whose program is still being linked is left out for a few pictures. The page
@@ -375,7 +376,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
    *  way to the graphics process: a question is answered at once then. */
   function makeMore(guess) {
     if (!photo || !photoUp()) return;
-    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: BESIDE.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
+    // (while the start menu stands in front, few are on their way: a picture of the page waits for them)
+    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: isAsked() ? BESIDE.ahead : LOOKING.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
   }
   if (photo) {
     stats.photo = photo.stats; stats.links = links.stats;

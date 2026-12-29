@@ -1,8 +1,8 @@
 // Does the visitor want the game yet, and is its start through?
 //
 // A page that asks for the city as it opens (an app, an invitation, a link with a start of its own) wants it from the first moment. A web visit
-// that stops at "Play Online" (./online.js) wants it from the press on. Until then the first page may have begun the game
-// (../load-time/early-game.mjs). Nobody sees it or hears it, it answers no key, and what went wrong is said at the press.
+// that stops at the start menu (./online.js) wants it from the press on. Until then the game loads behind the menu (../load-time/early-game.mjs):
+// nobody hears it, it answers no key, no server is told of it, and what went wrong is said at the press.
 // While the game begins like that it pauses between its parts. What runs by itself (a part's own loop of frames) begins when the start is
 // through: before that a part may ask for one that is not made yet.
 
@@ -24,9 +24,16 @@ export function createGate(each = (run) => { Promise.resolve().then(run); }) {
   };
 }
 
-const asked = createGate(), through = createGate();
-/** The page offers the game first (offerGame), and the visitor presses (askForGame). whenAsked(run): at once where the game is wanted already. */
-export const { isOpen: isAsked, whenOpen: whenAsked, shut: offerGame, open: askForGame } = asked;
+/** What waited for the press begins one part a task: the press itself is answered first, and a race that starts with it does not stop for all of them at once. */
+const oneATask = (run) => { setTimeout(run, 0); };
+const asked = createGate(oneATask), through = createGate(), stands = createGate(oneATask);
+export const { isOpen: isAsked, whenOpen: whenAsked } = asked;
+/** The page offers the game first, and the visitor presses. whenAsked(run): then, and at once where the game is wanted already. */
+export const offerGame = () => { asked.shut(); stands.shut(); };
+export const askForGame = () => { asked.open(); stands.open(); };
+/** main.js: the city shows. whenStands(run): what a drive needs soon and the city does not. Behind the start menu it begins when the city is
+ *  complete there, so that a race that is asked for then has it already. With the press at the latest, and at once where the game is wanted already. */
+export const { whenOpen: whenStands, open: cityStands } = stands;
 /** main.js: the start of the game begins, and it is through. whenThrough(run): at once where no start is on its way. */
 export const { whenOpen: whenThrough, shut: startBegins, open: startIsThrough } = through;
 

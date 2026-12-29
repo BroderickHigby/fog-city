@@ -1,9 +1,9 @@
 // Keep the first real gesture while the street is being built. Only carry gas
 // across the handoff if the key is still physically down, or the player tapped.
 // The city loads behind this menu from the start (online.js, owner 2026-12-29: "it should be loading in the
-// background while they have the menu going"). Pressed before it stands, the start waits for it (the loading
-// photo shows); once it stands (finish), the button stays where it is, and a press starts the race: at once, or
-// behind the loading photo while streets near the start are still missing (main.js chooseMode).
+// background while they have the menu going"). Pressed before its first picture, the start waits for it (the loading
+// photo shows). After that (finish) the button stays where it is, and a press starts the race: at once in a complete
+// city, or behind the loading photo until it is complete.
 import { bindRaceClick } from '../touch-driving.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
 
@@ -85,14 +85,17 @@ export function earlyRace({ $, play, pause, online }) {
     ready = null;
     held.clear();
   }
-  // (the city stands: the same start as a press that waited for it)
+  // (the city stands: the same start as a press that waited for it. First the photo, where it is not complete yet: online.js load)
   function go(tapped) {
+    online?.choose(false);
     play();
     if (ready(tapped, held)) close();
-    else held.clear();
+    else { held.clear(); online?.choose(true); }
   }
   return {
     cancel,
+    /** The player starts in another way (main.js): the page asks for the game as Start race does. */
+    ask() { online?.ask(); },
     finish(start) {
       if (!pending) { ready = start; return; } // (the menu stays as it is: the next press starts)
       const started = active() && start(pending.tapped, held);

@@ -42,7 +42,7 @@ export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 
  * and `work` times the device's speed. When the near city is there, the hand-over and the last frames take `last` seconds more.
  * The graphics process may be behind. A program is asked for by the page, which has more to do: the list takes `slower` times the seconds
  * of its programs, and `after` seconds later the picture goes. What stands along the way of the first half mile is made behind it too,
- * until `by`, in seconds since the city was asked for (air-perf/first-stretch.mjs MADE_BY_MS).
+ * until `by`, in seconds since the player wanted the game (air-perf/first-stretch.mjs MADE_BY_MS).
  * (Eighteen played starts at Market Street and by the Ferry Building, 2026-12-29, with the speeds of an M5 Max.)
  */
 export const LISTED = Object.freeze({ streets: 1, city: 0.9, built: 0.4, playable: 0.3, frames: 2, work: 0.8, last: 1.1, slower: 1.05, after: 1, by: 9, tail: 0.1 });
@@ -99,8 +99,8 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * learned: seconds each stage took on this device in an earlier visit (result() of that load); a
  * stage it names is taken at that time, whatever cpu and profile say.
  * firstVisit: the browser has nothing of the game yet (FIRST_VISIT).
- * mapDone: how much of the map the first page had made ready when the city was asked for (0 to 1).
- * All times are seconds since the page opened, or since the city was asked for (bar.js). A mark before that moment has a time below 0.
+ * mapDone: how much of the map the first page had made ready when the player wanted the game (0 to 1).
+ * All times are seconds since the page opened, or since the player wanted the game (bar.js). A mark before that moment has a time below 0.
  */
 export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null, firstVisit = false, mapDone = 0 } = {}) {
   const ref = { ...REFERENCE };

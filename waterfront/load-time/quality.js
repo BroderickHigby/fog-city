@@ -163,9 +163,8 @@ function beginVisit() {
     globalThis.document?.addEventListener?.('visibilitychange', seen);
     if (globalThis.document?.hidden) seen(); // (it opened behind another window)
   }
-  // (another page of the game may have written since the first page read it. A game that the first page has begun is built for the
-  // level that it had then: ./early-game.mjs)
-  if (!Object.isFrozen(pageQuality)) Object.freeze(Object.assign(pageQuality, read(storedAuto())));
+  // (another page of the game may have written since the first page read it)
+  Object.freeze(Object.assign(pageQuality, read(storedAuto())));
   mediumCanvas();
   // A saved choice with no flag: write the flag before main.js reads its parameters, so ?quality=low takes main.js's Low path.
   const params = gameParams();
@@ -175,9 +174,9 @@ function beginVisit() {
 }
 if (typeof window !== 'undefined') {
   mediumCanvas();
-  // The first page reads the level too, for what it makes ahead (early-programs.mjs, early-city.mjs). Until "Play Online" its
-  // address stays as it came, for somebody may copy it for a friend with another computer, and it uses up no try: another tab
-  // may have the game. (menu-starts/online.js says when, before the game's own code runs.)
+  // The first page reads the level too. Until the game begins to load, its address stays as it came, for somebody may copy it for
+  // a friend with another computer, and it uses up no try: another tab may have the game. (menu-starts/online.js says when: behind
+  // the start menu a moment after its first look, and with Start race where nothing loads before that.)
   if (globalThis.document?.getElementById?.('play-assets')) addEventListener('fc-play', beginVisit, { once: true });
   else beginVisit();
 }

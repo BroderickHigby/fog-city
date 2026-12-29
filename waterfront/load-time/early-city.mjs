@@ -1,11 +1,9 @@
 // The first page makes the map of the city ready while the visitor still looks at it (2026-12-29).
 //
-// After "Play Online" the page waited for the game's code and the street packs, and then made the map out of them (../world.mjs loadWorld): 2 of
-// the 10 s until the loading photo goes on an M5 Max, and nothing of the city can be built before. But most visitors look at the first page for
-// some seconds. So on a computer, from the first move of the pointer, key or controller on, the page asks for that code and those packs (7 to
-// 13 MB) and makes the map a few milliseconds at a time, in the pauses that the browser has: a press still answers at once. The game goes on
-// with it (main.js: takeEarlyCity()).
-// Somebody who only looks loads nothing of it, and neither does a phone, a browser that saves data or one on a slow line.
+// Nothing of the city can be built before its map is there (../world.mjs loadWorld): 2 s of work in one go on an M5 Max. So on a computer the
+// first page asks for the game's code and the street packs as soon as it stands (menu-starts/grid.js) and makes the map a few milliseconds at a
+// time, in the pauses that the browser has: a press still answers at once. Then the game's code runs (./early-game.mjs) and goes on with it
+// (main.js: takeEarlyCity()). On a phone and on a slow line the game makes it itself.
 import { gameParams, pageQuality } from './quality.js';
 import { isSteps, runSteps } from '../air-perf/steps.mjs';
 
@@ -61,8 +59,8 @@ export function createEarlyCity() {
   /** The visitor goes on to another page. The browser may keep this one for its Back button. */
   const leaves = () => { if (its) letGo(); };
   return {
-    /** The first page, at the first sign of life (menu-starts/grid.js). True when it has begun. pressed(): the visitor wants the game (menu-starts/online.js).
-     *  next(): the map is ready, and nobody has pressed yet. */
+    /** The first page, once it stands (menu-starts/grid.js). True when it has begun. pressed(): the visitor wants the game (menu-starts/online.js).
+     *  next(): the map is ready, or it could not be made, and nobody has pressed yet. */
     begin({ next = () => {}, doc = document, page = window, params = gameParams(), quality = pageQuality, pressed = () => !doc.getElementById('play-assets'), may = mayAhead,
       code = askForCode, load = () => import('./start-world.mjs'), pace = createPace } = {}) {
       if (its || over || pressed() || !may()) return false;
@@ -79,7 +77,8 @@ export function createEarlyCity() {
         mine.near = Boolean(nearFirst?.(extras, params));
         return openWorld({ openingPack, extras, params, run: (steps) => mine.run(steps), pace: pace({ pressed, spent }) });
       });
-      mine.world.then(() => { mine.ready = true; if (its === mine && !pressed()) next(); }, () => { delete globalThis.__fcMap; }); // (the game makes its own: main.js)
+      const goOn = () => { if (its === mine && !pressed()) next(); };
+      mine.world.then(() => { mine.ready = true; goOn(); }, () => { delete globalThis.__fcMap; goOn(); }); // (the game makes its own then: main.js)
       globalThis.__fcMap = tells(mine);
       return true;
     },

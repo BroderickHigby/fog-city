@@ -1,6 +1,6 @@
 // The first page as a player gets it: the plain address, a new browser profile, no robot in the page. Every other play opens the game
-// with ?perf=1, which skips all of this: the start menu stands from the first moment, the city loads behind it (menu-starts/online.js),
-// and Start race brings the loading photo as long as that city is not complete (menu-starts/curtain.mjs photoForStart).
+// with ?perf=1, which skips all of this: the start menu stands from the first moment, the city loads behind it (menu-starts/online.js) and
+// behind the photo of the start, and Start race brings that photo to the front as long as the city is not complete (menu-starts/curtain.mjs).
 // On 2026-12-29 two faults came in that no robot could see: in Chrome at Medium or High the road, the walls of the Ferry Building and
 // the player's car stayed invisible for a whole visit (air-perf/open-ready-made.mjs), and a race counted down behind the photo.
 import { readFileSync } from 'node:fs';
@@ -32,14 +32,14 @@ export function watchStart() {
   });
 }
 
-/** In the page: Enter on "Start race" right after the menu's first picture of the city, when that is not complete yet. */
+/** In the page: Enter on "Start race" right after the game's first picture, which nobody sees yet: the city is not complete. */
 export function pressAtFirstPicture(buttons) {
   document.addEventListener('DOMContentLoaded', () => {
     const wait = new MutationObserver(() => {
-      if (!document.body.classList.contains('city-shown')) return;
+      if (!document.body.classList.contains('city-ready')) return;
       wait.disconnect();
       setTimeout(() => {
-        const button = [...document.querySelectorAll(buttons)].find((b) => b.checkVisibility()), ready = document.body.classList.contains('city-ready');
+        const button = [...document.querySelectorAll(buttons)].find((b) => b.checkVisibility()), ready = document.body.classList.contains('city-shown');
         (button ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         window.__start.pressed = { at: Math.round(performance.now()), button: button?.textContent ?? null, ready, photo: document.documentElement.classList.contains('loading-photo') };
       });

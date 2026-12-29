@@ -2,9 +2,9 @@
 //
 // On a first visit a Mac needs 5 to 8 s for the first draws of these programs, one after the other in its graphics process
 // (air-perf/ready-made.mjs), and the loading photo waited for them. But a visitor looks at the first page for some seconds before
-// "Play Online", and which start this visit gets is known as the page opens (menu-starts/first-start.mjs). So once the page stands,
-// it gets the list of that start (0.2 MB; the city itself still waits for the press) and begins, in the canvas that the game will
-// draw into. When the game's code runs, it goes on with the canvas and the programs (main.js: takeEarly()).
+// Start race, and which start this visit gets is known as the page opens (menu-starts/first-start.mjs). So once the page stands,
+// it gets the list of that start (0.2 MB) and begins, in the canvas that the game will draw into. When the game's code runs, it goes
+// on with the canvas and the programs (main.js: takeEarly()).
 // Nobody shall feel it: few programs at a time, for a picture of the page waits for those that are on their way.
 // Where a start makes its programs in another way (Safari, phones, low quality), or where the graphics chip wants easier settings
 // than the usual ones, nothing begins here.

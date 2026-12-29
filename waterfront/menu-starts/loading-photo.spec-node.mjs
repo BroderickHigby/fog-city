@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { FADE_MS, attachLoadingPhoto, coverGame, inLoadingPhoto, opensAtOnce, photoGone, startLoadingPhoto } from './loading-photo.mjs';
+import { FADE_MS, attachLoadingPhoto, coverGame, inLoadingPhoto, opensAtOnce, photoGone, photoHides, startLoadingPhoto } from './loading-photo.mjs';
 import { offerPlatforms } from './online.js';
 import { POSTER, posterSize } from './pick.mjs';
 
@@ -103,11 +103,46 @@ test('a race or a jump to another place brings the same picture back until that 
   assert.equal(coverGame(), false, '?loadingPhoto=0');
 });
 
-test('the city loads behind the start menu: the photo that comes at Start race has its line with the light that runs', () => {
+test('the city loads behind the start menu: the photo stands there until the city is complete, and the game fades in over it', () => {
+  const p = page(), { photo, timers } = attach(p);
+  assert.deepEqual([photoHides(), inLoadingPhoto(p.doc), p.byId.has('load-dock')], [true, false, false], 'nobody sees the game, and the menu stands in front with no bar');
+  p.body.classList.add('city-shown');
+  photo.finish(true);
+  assert.deepEqual([photoHides(), photoGone(p.doc), p.root.classList.contains('photo-behind-out')], [false, true, true], 'a race that is asked for now does not wait for the fade');
+  assert.equal(startLoadingPhoto(), false, 'and no photo comes in front of it');
+  assert.ok(p.view.getAttribute('src') && !p.view.hidden, 'the picture lies under the game until that is there');
+  assert.ok(timers[0].ms >= FADE_MS);
+  timers.shift().fn();
+  assert.ok(photo.state() === 'done' && p.view.hidden && p.view.getAttribute('src') === null && !p.root.classList.contains('photo-behind-out'));
+});
+
+test('Start race before the city is complete: the photo from behind the menu comes to the front with its bar', () => {
+  const p = page(), { photo, timers } = attach(p);
+  assert.equal(startLoadingPhoto(), true);
+  assert.deepEqual([photoHides(), inLoadingPhoto(p.doc), p.byId.has('load-dock')], [true, true, true]);
+  p.body.classList.add('city-shown');
+  photo.finish(true);
+  assert.ok(p.root.classList.contains('loading-photo-out') && !p.root.classList.contains('photo-behind-out'));
+  assert.deepEqual([photoHides(), photoGone(p.doc)], [false, false]);
+  timers.shift().fn();
+  assert.equal(photoGone(p.doc), true);
+});
+
+test('where no photo stands, nothing hides the game', () => {
+  attach(page({ src: null }));
+  assert.equal(photoHides(), false);
+  attach(page(), { off: true });
+  assert.equal(photoHides(), false, '?loadingPhoto=0');
+  const failed = page(), { photo } = attach(failed);
+  photo.finish(false);
+  assert.equal(photoHides(), false, 'a start that failed');
+});
+
+test('a slow computer shows an unfinished city behind the menu after its limit: the photo that comes at Start race has its line with the light that runs', () => {
   const p = page();
   Object.defineProperty(p.view, 'src', { set: (v) => p.view.setAttribute('src', v) });
   const { photo } = attach(p);
-  photo.finish(true); // (the menu's first picture: the photo was never up)
+  photo.finish(true); // (behind the menu: the photo was never in front)
   assert.equal(p.byId.has('load-dock'), false);
   assert.equal(coverGame(), true);
   assert.ok(p.byId.has('load-dock'), 'a picture on which nothing moves looks like a game that hangs');
@@ -218,6 +253,7 @@ test('the style sheet fades for as long as the script waits', () => {
   const rule = (selector) => css.slice(css.indexOf(selector), css.indexOf('}', css.indexOf(selector)));
   const fade = /transition: opacity ([\d.]+)s/.exec(rule('html.loading-photo-out #loading-view { opacity: 0'));
   assert.equal(Math.round(Number(fade?.[1]) * 1000), FADE_MS);
+  assert.equal(Math.round(Number(/animation: photo-in ([\d.]+)s/.exec(rule('html.photo-behind-out #world canvas'))?.[1]) * 1000), FADE_MS, 'behind the menu the game fades in over it');
   assert.match(rule('html.loading-photo :is(#intro, #vignette)'), /visibility: hidden/);
 });
 

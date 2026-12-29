@@ -395,7 +395,7 @@ test('nobody follows the list: it ends, and what three.js has got from it is lin
   made.turn(); await new Promise((go) => { setTimeout(go, 40); });
   assert.deepEqual(log.map(([what, text]) => `${what} ${text}`), ['link b'], 'nothing more is sent, drawn or thrown away');
   assert.deepEqual([made.left, made.awaited], [0, 0]);
-  endUnfollowed(null, undefined); // (Safari, a phone, Low, or a city that loads behind the start menu: there is no list)
+  endUnfollowed(null, undefined); // (Safari, a phone or Low: there is no list)
 });
 
 test('when the graphics stop and come back, three.js gets no program from before', async () => {
@@ -419,7 +419,7 @@ test('a program that three has let go is never touched again', () => {
   assert.deepEqual([maker.stats.drawn, now.program], [1, null]);
 });
 
-test('the city loads behind the start menu: nobody goes on with the list there, so three.js gets no program from it', async () => {
+test('the list is used only while the photo hides the game: with an open view nobody goes on with it, so three.js gets no program from it', async () => {
   const stage = chip(), page = (...classes) => ({ documentElement: { classList: { contains: (name) => classes.includes(name) } } });
   const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {} } };
   const list = { ...packTexts(['v', 'a']), states: [state()], programs: [[0, 1, 'position', 0]], photo: 1 };
@@ -427,7 +427,7 @@ test('the city loads behind the start menu: nobody goes on with the list there, 
   const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
   try {
     globalThis.document = page();
-    assert.equal(open(), null, 'behind the start menu');
+    assert.equal(open(), null, 'the player sees the game');
     assert.equal(globalThis.__fcReadyMade, undefined);
     globalThis.document = page('loading-photo');
     assert.equal(open('photoWork=0'), null, 'the gate does nothing behind the photo');

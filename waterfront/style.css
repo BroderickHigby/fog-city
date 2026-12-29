@@ -861,6 +861,8 @@ html.loading-photo :is(#intro, #vignette) { opacity: 0; visibility: hidden; }
 html.loading-photo #vignette { transition: opacity .3s ease-out, visibility 0s .3s; }
 html.loading-photo-out :is(#intro, #vignette) { transition: opacity .45s ease-out; }
 html.loading-photo-out #loading-view { opacity: 0; transition: opacity .45s ease-in-out; }
+/* (the city is complete while the start menu still stands: it comes in over the photo there) */
+html.photo-behind-out #world canvas { animation: photo-in .45s ease-in-out; }
 #load-dock { position: fixed; z-index: 71; inset: auto 0 max(env(safe-area-inset-bottom), clamp(18px, 6vh, 56px)); width: min(300px, 44vw); margin: 0 auto; pointer-events: none; }
 #load-dock::before { content: ''; position: fixed; inset: auto 0 0; height: 24vh; background: linear-gradient(0deg, #04101899, transparent); }
 #load-dock #load-bar { position: relative; height: 4px; margin: 0; background: #ffffff47; box-shadow: none; }

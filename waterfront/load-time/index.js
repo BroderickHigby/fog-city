@@ -37,13 +37,12 @@ import { applyQuality, installQualityMenu, pageQuality } from './quality.js';
 import './quick-three.mjs'; // (the sums over whole shapes, sooner)
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
-import { isAsked } from '../menu-starts/asked.mjs';
 import { countBody } from './signals.mjs';
 import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
 import { plainGet, shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
-import { QUICK, createBeforehand, roomFor } from './beforehand.mjs';
+import { createBeforehand, roomFor } from './beforehand.mjs';
 import { watchLine } from './line-seen.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
@@ -183,14 +182,13 @@ const line = hand && watchLine();
 let looking = false;
 /**
  * The line rests while the page builds the street: the held files that have a turn come now, the near street's in front, until the
- * loading picture has gone. For a visitor who only looks at the first page yet, the near street's alone come (2 MB of 32), but on a
- * quick line all of them. Not before it is known where the start looks (phase.way).
+ * loading picture has gone. Not before it is known where the start looks (phase.way).
  */
 function bringNext() {
   if (!globalThis.__fcAirPhase?.way) return;
   if (playable && !picture) { hand.plan([], 0); return; } // (the picture has gone)
-  const rate = line.rate(), all = isAsked() || rate >= QUICK, turns = inOrder().filter(({ h, first, next }) => h.address && (first || (all && next)));
-  hand.plan(turns.map(({ h }) => h.address), roomFor(rate), turns.filter(({ first }) => first).length);
+  const turns = inOrder().filter(({ h, first, next }) => h.address && (first || next));
+  hand.plan(turns.map(({ h }) => h.address), roomFor(line.rate()), turns.filter(({ first }) => first).length);
 }
 /** A file was held: look at them all once, when the part of the game that asks has asked for all of its files. */
 function lookSoon() {
@@ -338,7 +336,6 @@ if (ON || LEARN) {
       const now = performance.now();
       if (now - lastTick > 250) lastBusy = now;
       lastTick = now;
-      if (!isAsked()) lastMove = now; // (the first page has begun the game, and nobody has pressed yet: its first picture waits for that, not for a file)
       if (!playable && playableNow()) becomePlayable();
       if (!playable && !noStall && held.length && inflight === 0 && now - lastMove > STALL_MS && now - lastBusy > STALL_MS) {
         for (const h of held.splice(0, stepping ? 1 : held.length)) { stalled.push(h.key); h.release(false, false); }

@@ -283,11 +283,11 @@ await build({
               return list ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (list = null));
             };
           })();
-          // At Play Online (menu-starts/online.js), or before it when the first page makes the map of the city ready (load-time/early-city.mjs).
+          // When the player wants the game (menu-starts/online.js), or before it, as the game loads behind the start menu (load-time/early-city.mjs).
           window.__fcStartPacks = () => window.__fcAskPacks();
           window.__fcAskPacks = () => {
             window.__fcAskPacks = () => {};
-            // (a city that loads behind the start menu does without the list: air-perf/open-ready-made.mjs)
+            // (behind the start menu the first page has asked for the list: menu-starts/grid.js)
             if (document.documentElement.classList.contains('loading-photo')) window.__fcProgramList('high');
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
@@ -346,7 +346,7 @@ await build({
             // Keep the same direct fetch as the collision pack. The game's
             // district loader defers unrecognised binaries until after play.
             const get = window.fetch.bind(window);
-            // The street records come with the street pack, at Play Online: the world is built in one long
+            // The street records come with the street pack: the world is built in one long
             // task once both are in, and then runs while the taxi and the rest of the start still download.
             // Asked for when the game began (after its 1.7 MB script), they came last but one, and on a slow
             // processor that task then waited for them (2026-12-24, cloud at 12 Mbps: 'world' 1.2 s later).

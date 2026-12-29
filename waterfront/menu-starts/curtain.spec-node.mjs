@@ -151,6 +151,30 @@ test('nobody waits longer than lastMs, whatever comes', () => {
   assert.ok(t >= CURTAIN.lastMs && t < CURTAIN.lastMs + 1000, `gone at ${t} ms`);
 });
 
+test('behind the start menu nobody waits: the picture stays until the city is complete, however long that takes', () => {
+  let t = 0, asked = false;
+  const curtain = createCurtain({ now: () => t, waited: () => asked }), step = (missing, ms = 100) => { t += ms; return curtain.step(missing, 16, null, 0); };
+  curtain.close();
+  while (t < 3 * CURTAIN.lastMs) assert.equal(step('city'), false, `an unfinished street at ${t} ms`);
+  let frames = 0;
+  while (!step(null, 16)) assert.ok(++frames < 20, 'complete: it goes at once');
+  // (pressed after that time: a line that has stopped keeps nobody waiting, and one that brings something has lastMs from the press on)
+  curtain.close();
+  for (const until = t + 2 * CURTAIN.lastMs; t < until;) step('files');
+  asked = true;
+  const at = t;
+  while (!step('files')) assert.ok(t - at < 1500, 'nothing new came for a long time');
+  asked = false;
+  curtain.close();
+  let here = 0;
+  const comes = () => { t += 100; here++; return curtain.step('files', 16, null, here); };
+  for (const until = t + 2 * CURTAIN.lastMs; t < until;) assert.equal(comes(), false);
+  asked = true;
+  const press = t;
+  while (!comes()) { /* a file every 0.1 s */ }
+  assert.ok(t - press >= CURTAIN.lastMs && t - press < CURTAIN.lastMs + 1000, `${t - press} ms after the press`);
+});
+
 test('the time that the tab was behind another one does not count', () => {
   let t = 0;
   const curtain = createCurtain({ now: () => t }), step = (ms = 100) => { t += ms; return curtain.step('city', 16, null, 0); };
@@ -169,7 +193,7 @@ test('the menu says that streets are loading behind the photo only, or when a st
   for (const shown of [false, true]) assert.equal(saysLoading({ choice: 'driver', ready: false, shown }), true);
 });
 
-test('Start race between the first picture of the menu and a complete city: the loading photo comes back', () => {
+test('Start race over a city that is not complete: the loading photo comes back', () => {
   for (const waits of ['start', 'city', 'files', 'textures', 'shaders']) assert.equal(photoForStart({ ready: false, waits }), true, waits);
   assert.equal(photoForStart({ ready: false, waits: null }), false, 'complete: the photo would only flash up');
   assert.equal(photoForStart({ ready: true, waits: null }), false);

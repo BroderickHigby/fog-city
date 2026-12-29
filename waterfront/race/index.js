@@ -285,6 +285,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     ensureView();
     fieldViews.prepare(preview.others, true);
   }
+  /** Behind the loading photo all of its cars get their own bodies, as the race will have them (it takes the same field: the seed says so). */
+  function previewAll() { if (preview) fieldViews.prepare(preview.others); }
   let gridPose = null; // (the player's grid slot this race: where R puts the car on the grid and in the countdown)
   // (the daily shift's race is run for the $1,000 stake against Dax and the purse on every course: no
   // ladder prize, and its cards and notices say so)
@@ -1280,6 +1282,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     wayAhead: () => wayOf(route, COURSE.start),
     /** What the grid itself still waits for behind the picture: 'move', or 'cars' while a car on it has no body to draw; or null. */
     gridWaits() {
+      if (state.phase === 'idle' && preview) return (!view && !gridBody.visible) || fieldViews.waiting() ? 'cars' : null; // (the grid behind the start menu)
       if (state.phase !== 'grid') return null;
       if (state.t < TIMING.fade) return 'move';
       return (dax && !daxGone && !view && !gridBody.visible) || fieldViews.waiting() ? 'cars' : null;
@@ -1377,7 +1380,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     start: (car, blocked = null) => startPress(car, blocked),
     /** What the next Start race press does instead of opening the course list (sticky: "Race again"), or null. */
     retryWith(go = null) { retry = go; },
-    previewOpening,
+    previewOpening, previewAll,
     startOpening(car, staged = false) {
       lastCar = car;
       openingPays = true;

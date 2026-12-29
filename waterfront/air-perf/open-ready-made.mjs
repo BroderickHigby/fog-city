@@ -5,7 +5,7 @@ import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, Subtr
 import { joinsTexts, LOOKING } from '../load-time/early-programs.mjs';
 import { readPrograms } from '../load-time/program-list.mjs';
 import { isAsked } from '../menu-starts/asked.mjs';
-import { inLoadingPhoto } from '../menu-starts/loading-photo.mjs';
+import { photoHides } from '../menu-starts/loading-photo.mjs';
 import { askFirst, forgetAnswers } from './known-answers.mjs';
 import { createReadyMade, EVERY_MS } from './ready-made.mjs';
 
@@ -28,15 +28,15 @@ export function threeAgain({ state }) {
 /**
  * main.js, as soon as the renderer is there. `list`: the list of this release or its promise, or nothing. msaa: the samples of the game's own
  * picture at this quality (the list was written with High's). early: what the first page has begun in this canvas (takeEarly()). photo: does
- * the city load behind the loading photo? Returns null, or what the shader gate goes on with:
+ * the city load behind the photo of the start, in front of the menu or behind it? Returns null, or what the shader gate goes on with:
  *   here      a promise: the list is in, or does not come in time. From then on three.js finds the programs that are made
  *   turn()    the first one goes out with the first turn. Another turn between two long pieces of the start: the next ones go
  *   follow(go)  the gate has its programs from now on, and go(guess) runs where the maker's own step ran: it calls step() (createReadyMade)
  */
-export function openReadyMade({ renderer, list, msaa, early = null, options = new URLSearchParams(location.search), photo = inLoadingPhoto() }) {
+export function openReadyMade({ renderer, list, msaa, early = null, options = new URLSearchParams(location.search), photo = photoHides() }) {
   const gl = renderer.getContext();
-  // (The shader gate goes on with the list behind the loading photo only. When the city loads behind the start menu, nobody does: three.js then
-  // asked a program of the list what it reads before the browser had it, noted "nothing", and the road or a wall was invisible for the whole visit.)
+  // (The shader gate goes on with the list behind the photo only, and has to ask the same question: shader-gate.js photoUp. Where nobody goes on with
+  // it three.js asks a program of the list what it reads before the browser has it, notes "nothing", and the road or a wall is invisible for the whole visit.)
   if (!photo || options.get('photoWork') === '0') list = null;
   // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
   if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !askFirst(gl)) { delete globalThis.__fcMaking; return null; }

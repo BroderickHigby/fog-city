@@ -62,8 +62,6 @@ const STATE = String.raw`(() => {
   return { failed: Boolean(dialog?.open), message: dialog?.open ? document.getElementById('recovery-message')?.textContent : null,
     failure: window.__waterfrontFailure ?? null, mode: info?.mode ?? null,
     online, elapsedMs: Math.round(performance.now()),
-    eagerGame: online && (Boolean(document.querySelector('#world canvas')) ||
-      performance.getEntriesByType('resource').some(r => /\/assets\/(game-[^/]+\.js|three\.|streets-|street-tables-)|\.(glb|mp3)$/.test(r.name))),
     // (a staged start, load-time/start-area.mjs: true until the rest of the city is in the running game)
     restPending: (() => { try { return Boolean(window.__fcStartArea?.info().pending); } catch { return false; } })(),
     // (how far the rest has come: tries > 0 means its download failed and is being asked for again)
@@ -201,7 +199,8 @@ async function safari(report) {
 
 async function play(report, read, drive, online) {
   const menu = await until(report, read, (s) => s?.online || (s?.mode === 'intro' && s.driveReady), MENU_MS, 'The start menu');
-  assert.equal(menu.eagerGame, false, 'The renderer loaded before choosing Play Online');
+  // (the game loads behind the start menu, issue #744: nothing of that stands in front of the menu before Start race)
+  assert.ok(!menu.online || !menu.photo?.loading, 'The loading photo stood in front of the start menu before Start race');
   report.menuSeconds = menu.elapsedMs / 1000;
   report.revision = menu.revision;
   log(report.player, `start menu in ${report.menuSeconds} s; ${menu.online ? 'choosing Play Online' : 'taking the wheel'}`);
@@ -214,9 +213,10 @@ async function play(report, read, drive, online) {
   }, menu.online ? MENU_MS : DRIVE_MS, 'Taking the wheel');
   report.driverSeconds = driving.elapsedMs / 1000;
   if (menu.online && menu.photo) {
-    assert.ok(photo, 'The loading photo did not show while the game loaded');
-    report.photoSeconds = photo.map((ms) => ms / 1000);
-    log(report.player, `the loading photo stood from ${report.photoSeconds[0]} to at least ${report.photoSeconds[1]} s, driving at ${report.driverSeconds} s`);
+    // (a city that was complete behind the menu before the press needs no photo)
+    assert.ok(photo || menu.photo.shown, 'The loading photo did not show while the game loaded');
+    report.photoSeconds = photo?.map((ms) => ms / 1000) ?? null;
+    log(report.player, `${photo ? `the loading photo stood from ${report.photoSeconds[0]} to at least ${report.photoSeconds[1]} s` : 'the city was complete before the press'}, driving at ${report.driverSeconds} s`);
   }
   const watchEnd = Date.now() + WATCH_MS;
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
