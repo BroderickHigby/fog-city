@@ -60,7 +60,9 @@ async function visit(dir, out, name) {
   const smoke = fileURLToPath(new URL('smoke.mjs', import.meta.url));
   // DEBUG: Playwright passes on WebKit's own messages only then. Else a page ended for its memory looks like a page
   // that gives no answer.
-  const child = spawn(process.execPath, [smoke, 'http://127.0.0.1:5200/', path.join(path.dirname(out), 'pictures'), 'webkit'], {
+  // bgLoad=0: the city loads at the press of Play, not behind the menu. A copy on the same machine loads so fast that the
+  // visit could not tell the menu from the game. The city and its memory are the same.
+  const child = spawn(process.execPath, [smoke, 'http://127.0.0.1:5200/?bgLoad=0', path.join(path.dirname(out), 'pictures'), 'webkit'], {
     env: { ...process.env, DEBUG: 'pw:browser', SMOKE_HEADED: '1', SMOKE_PLAYERS: '1', SMOKE_VIEWPORT: '960x600', SMOKE_REST_MS: '420000' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
