@@ -133,15 +133,24 @@ describe("pavement exclusion", () => {
       }
       return odd;
     });
-    let yes = 0;
+    /** Does a side of a shape pass within `most` metres of the place? */
+    const nearSide = (x: number, z: number, most: number): boolean => shapes.some(shape => shape.some(([ax, az], i) => {
+      const [bx, bz] = shape[(i + 1) % shape.length]!, dx = bx - ax, dz = bz - az;
+      const along = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+      return Math.hypot(ax + dx * along - x, az + dz * along - z) < most;
+    }));
+    let yes = 0, no = 0;
     for (let i = 0; i < 6000; i++) {
       const x = roll() * 480 - 240, z = roll() * 480 - 240, answer = inside(x, z);
       expect(mask.contains(x, z)).toBe(answer);
-      // A tiny triangle around the place touches the same shapes.
-      if (answer) expect(mask.intersectsTriangle([x, z], [x + .01, z], [x, z + .01])).toBe(true);
+      // A tiny triangle beside the place touches the same shapes, and none where none is near.
+      const tiny = mask.intersectsTriangle([x, z], [x + .01, z], [x, z + .01]);
+      if (answer) expect(tiny).toBe(true);
+      else if (!nearSide(x, z, .02)) { expect(tiny).toBe(false); no++; }
       yes += Number(answer);
     }
     expect(yes).toBeGreaterThan(600);
+    expect(no).toBeGreaterThan(600);
     for (const shape of shapes) shape.forEach(([ax, az], i) => {
       const [bx, bz] = shape[(i + 1) % shape.length]!;
       expect(mask.contains(ax, az)).toBe(true);

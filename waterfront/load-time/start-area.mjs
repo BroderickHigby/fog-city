@@ -217,7 +217,8 @@ const unkey = key => [Math.floor(key / 2097152) - 1048576, key % 2097152 - 10485
  * Diagnosis (?startAreaAudit=1): record every lookup the start world gets
  * outside the start pack before the full world is in, with the calling code:
  * through the cells ('buildings', 'boxes') and straight from a far tile's
- * building list ('tile'). Each record: { what, x, z, stack, count }.
+ * building list ('tile'). Each record: { what, x, z, stack, count }. (A question by id, housesIn in src/sim/pack.ts,
+ * goes past both and is not noted: the repairs of the map ask that way, once, while the world is made.)
  * (Build with `minify: false` for readable names in the stacks.)
  */
 export function auditStartWorld(world, area = START_AREA) {
@@ -243,8 +244,8 @@ export function auditStartWorld(world, area = START_AREA) {
   };
   watch('buildings', world.cells, 50);
   watch('boxes', world.cellBoxes, 50);
-  // Building records read straight from a far tile, not through the cells. The start reads some of
-  // them once and never again (START_EXTRA_TILES): a reader here that looks for a far building needs its tile.
+  // Building lists read straight from a far tile, not through the cells: a reader here that looks for a far building
+  // needs its tile in the start (START_EXTRA_TILES). (To watch them makes the houses of the far tiles, which stay packed without the diagnosis.)
   for (const tile of world.tiles ?? []) {
     if (!far(tile.ix, tile.iz)) continue;
     let list = tile.buildings;

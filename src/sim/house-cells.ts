@@ -129,12 +129,14 @@ type Cell = BuildingCollider[] | Float64Array;
 /**
  * The Map that World.cells and World.cellBoxes promise, over cells that are made when they are asked for. Whoever goes
  * through the whole map (keys, values, entries, forEach) gets the cells in the order of a world of plain tiles, and
- * with values, entries and forEach of `cells` all houses of the city are made.
+ * with values, entries and forEach of `cells` all houses of the city are made. (A structuredClone of it is an empty
+ * Map: copy it with copyCells.)
  */
 export class HouseCells<T extends Cell> extends Map<number, T> {
   private readonly kind: Kind;
   private squares: Squares | null;
-  // (a cell that was set here stands in the Map itself; `gone`: the cells of the squares that were deleted)
+  // (a cell that was set or asked for stands in the Map itself: the next question for it costs no more than one of a
+  // plain Map. `gone`: the cells of the squares that were deleted)
   private readonly gone = new Set<number>();
   private lastX = NaN;
   private lastZ = NaN;
@@ -168,7 +170,10 @@ export class HouseCells<T extends Cell> extends Map<number, T> {
     const own = super.get(key);
     if (own !== undefined) return own;
     const c = this.find(key);
-    return c < 0 ? undefined : ((this.kind === "list" ? this.squares!.list(this.last!, c) : this.squares!.boxList(this.last!, c)) as T);
+    if (c < 0) return undefined;
+    const cell = (this.kind === "list" ? this.squares!.list(this.last!, c) : this.squares!.boxList(this.last!, c)) as T;
+    super.set(key, cell);
+    return cell;
   }
 
   override has(key: number): boolean {
