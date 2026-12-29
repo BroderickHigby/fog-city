@@ -641,8 +641,20 @@ function rejoin(w,track){
 /** The height of the ground a person stands on, and what stops a body there. */
 function groundOf(state,w){
   const own=w.y!==undefined?w.y-state.surface(w.x,w.z,w.base??0):0,lift=Math.abs(own)<.6?own:0,at=w.fall??{};
-  if(at.y0===undefined){at.y0=w.y??state.surface(w.x,w.z,w.base??0);at.lift=lift;}
+  if(at.y0===undefined){at.y0=w.y??state.surface(w.x,w.z,w.base??0);at.lift=lift;at.deck=own!==lift;}
   return bodyGround(at,at.y0,(x,z)=>state.surface(x,z,w.base??0)+at.lift,(x,z)=>solidAt(state.world,x,z,.12));
+}
+/**
+ * A walker of another street who has a height of their own is on their feet again, on a hill perhaps some feet higher or
+ * lower than before: they stand and walk back on the street. (On a pier's deck, which `surface` does not know, they keep theirs.)
+ */
+function keepToGround(state,g,fall,wasDown){
+  if(g.y===undefined||fall.deck)return;
+  fall.home.y??=fall.y0;
+  if(!g.fall){g.y=fall.home.y;return;}
+  if(fall.points)return;
+  const to=state.surface(g.x,g.z,g.base??0)+fall.lift,most=2*DT;
+  g.y=wasDown?to:g.y+Math.max(-most,Math.min(most,to-g.y));
 }
 /**
  * The player is on them, or nearly (tumble.mjs): knocked over, a leap, or a step aside. `v`: the car as its threat
@@ -1164,7 +1176,10 @@ export function stepCrowd(state,car,fare=null,doorFraction=1,boardPoint,guests=[
     // The walkers of other streets and parks, the run club and the cyclists keep their own path; what the player does to them happens here.
     if(!g.knockable||g.visible===false||state.taken?.(g.id)||!g.fall&&!(Math.abs(g.x-car.x)<60&&Math.abs(g.z-car.z)<60||player&&Math.hypot(g.x-player.x,g.z-player.z)<7))continue;
     const hit=!player&&Math.abs(car.speed)>=TUMBLE.leapFrom&&(!g.fall||g.fall.phase==='back'||g.fall.phase==='wait')?threatened(v,g):null;
-    if(meetPlayer(state,g,car,v,player,hit))stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
+    if(!meetPlayer(state,g,car,v,player,hit))continue;
+    const fall=g.fall,down=!!fall.points;
+    stepTumble(g,{...groundOf(state,g),car,player,back:true,tick:state.tick});
+    keepToGround(state,g,fall,down);
   }
   state.crossing=active.filter(w=>w.mode==='cross'&&w.crossing?.len>2);
   updatePassenger(state,car,fare,v,doorFraction,boardPoint);
