@@ -1,0 +1,63 @@
+{
+ "montage_end": 26.0,
+ "endcard": {
+  "in": 49.47,
+  "dur": 3.6,
+  "sec": "a"
+ },
+ "audio": {
+  "in": 23.47,
+  "dur": 29.6
+ },
+ "segments": [
+  {
+   "src": "golden-gate-full-dusk",
+   "sec": "a",
+   "dur": 2.0
+  },
+  {
+   "src": "ferry-front",
+   "sec": "a",
+   "dur": 2.0
+  },
+  {
+   "src": "palace-fine-arts",
+   "sec": "a",
+   "dur": 2.0
+  },
+  {
+   "src": "file",
+   "path": "jump-field-front.mp4",
+   "in": 2.2,
+   "sec": "a",
+   "dur": 6.4
+  },
+  {
+   "src": "lombard",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "ferry-front-night",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "file",
+   "path": "taxi-wins.mp4",
+   "in": 24.0,
+   "sec": "a",
+   "dur": 4.0
+  },
+  {
+   "src": "city-hall",
+   "sec": "a",
+   "dur": 2.2
+  },
+  {
+   "src": "golden-gate-air-800",
+   "sec": "a",
+   "dur": 3.0
+  }
+ ]
+}
