@@ -106,10 +106,6 @@ export const PLAN = [
   { venue: 'alamo', activity: 'picnic', at: [-3664, 2122] },
   // park-polish: the queue at the ice cream truck on Hayes Street, on the park sidewalk (waterfront/ice-cream-truck/)
   { venue: 'street', activity: 'icecream-queue', fixed: true, at: QUEUE_AT, heading: QUEUE_HEADING },
-  // Haight-Ashbury: hand drummers on the north sidewalk of Haight Street, 2.4 m out from the shopfronts
-  // (in front of Love on Haight at Masonic, and of San Francisco Mercantile near Cole; waterfront/haight-street)
-  { venue: 'haight', activity: 'sidewalk-drummers', fixed: true, at: [-4574.6, 2802.5], heading: 2.982 },
-  { venue: 'haight', activity: 'sidewalk-drummers', fixed: true, at: [-4965.2, 2866], heading: 2.982 },
   // arguello: the line out the door of Arsicault Bakery, 397 Arguello Blvd at Clement (waterfront/arguello/site.mjs)
   { venue: 'street', activity: 'bakery-queue', fixed: true, at: ARSICAULT_LINE.at, heading: ARSICAULT_LINE.heading, lift: ARSICAULT_LINE.lift },
   // Marina Green, east of the lawn the Marina visitors already use
@@ -169,6 +165,11 @@ export const PLAN = [
   // Placed exactly, like the ice cream queue; appended last so the groups above keep their seeds.
   ...SALSA.map((p) => ({ venue: 'street', activity: 'salsa', fixed: true, at: p.at, heading: p.heading })),
   ...TACO_CARTS.map((p) => ({ venue: 'street', activity: 'taco-cart', fixed: true, at: p.at, heading: p.heading })),
+  // Haight-Ashbury (issue #735, waterfront/haight-street): hand drummers on the north sidewalk of Haight Street,
+  // 2.4 m out from the shopfronts, in front of Love on Haight at Masonic and of San Francisco Mercantile near Cole.
+  // Appended last so the groups above keep their seeds.
+  { venue: 'street', activity: 'sidewalk-drummers', fixed: true, at: [-4574.6, 2802.5], heading: 2.982 },
+  { venue: 'street', activity: 'sidewalk-drummers', fixed: true, at: [-4965.2, 2866], heading: 2.982 },
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);
