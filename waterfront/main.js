@@ -71,6 +71,7 @@ import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, standStill as restingCar, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState, RACE_KEYS } from './race/index.js';
 import { attachProfile } from './profile/index.js';
+import { voicesOn, setVoicesOn, voicesLabel } from './voices/switch.mjs';
 import { attachMenuLayers } from './menu-layers/index.js';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
@@ -198,6 +199,7 @@ import { crossingStart, roadGround } from './crossings/streets.mjs';
 import { createStreetCrossings } from './crossings/view.js';
 import { fourthDeckHeight } from './crossings/fourth-street.mjs';
 import { createFourthStreetBridge } from './crossings/fourth-view.js';
+import { createExploratorium } from './embarcadero/exploratorium.js';
 import { createMissionBay } from './mission-bay/view.js';
 import { createCaltrainYard } from './caltrain/view.js';
 import { trimBallparkQuay } from './ballpark/quay.mjs';
@@ -243,6 +245,7 @@ function presidioGate(...args) {
   return null;
 }
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
+import { createPierFifteenSlip } from './embarcadero/pier-fifteen-slip.js';
 import { createCoastalGround } from './landscape/ground.js';
 import {
   createDrivingSurface,
@@ -689,6 +692,7 @@ async function start() {
     'presidio-terrace': [LATE_SITES.presidioTerrace, () => import('./presidio-heights/index.js')],
     'chestnut-steps': [LATE_SITES.chestnutSteps, () => import('./chestnut-steps/index.js')],
     'great-highway': [LATE_SITES.greatHighway, () => import('./street-fixes/great-highway-view.js')],
+    'haight-street': [LATE_SITES.haight, () => import('./haight-street/index.js')],
     highway: [LATE_SITES.highway, () => import('./highway/view.js')],
     ballpark: [LATE_SITES.ballpark, () => import('./ballpark/index.js')],
     harbor: [LATE_SITES.harbor, () => import('./harbor/index.js')],
@@ -927,7 +931,7 @@ async function start() {
   clipStripes(addRoadMarkings(scene, route, roads, ground, junctionPaint));
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
-  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null;
+  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null, haightStreet = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
@@ -938,6 +942,7 @@ async function start() {
   startQueue.later('japan-center', LATE_SITES.japantown, (m) => m.japanCenterSteps(scene, world, { quality }), r => { japanCenter = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite, knocks }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+  startQueue.later('haight-street', LATE_SITES.haight, (m) => m.haightStreetSteps(scene, world, { quality, ground, roads }), r => { haightStreet = r; r.update(startupFocus); }, r => r.setWeather(weather)); // Haight-Ashbury's shops, murals and flags (waterfront/haight-street)
   startQueue.later('presidio-terrace', LATE_SITES.presidioTerrace, (m) => m.presidioTerraceSteps(scene, { quality, ground }), r => { presidioTerrace = r; }); // the Presidio Terrace gate and its guard (presidio-heights/)
   startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), r => { chestnutSteps = r; }, hideLate); // the Chestnut Street stairway, Culebra Terrace's steps and cottages (waterfront/chestnut-steps)
   startQueue.later('arguello', LATE_SITES.arguello, (m) => m.createArguello(scene, ground), r => { arguello = r; }, hideLate); // the Presidio gate on Arguello and Temple Emanu-El's dome
@@ -999,9 +1004,11 @@ async function start() {
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   createFourthStreetBridge(scene, ground, !low);
+  createExploratorium(scene, { ground, shadows: !low }); // (Pier 15's roof array, Bay Observatory and name: embarcadero/exploratorium.js)
   cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
   startQueue.later('highway', LATE_SITES.highway, (m) => m.highwaySteps(scene, world, { asphalt: city.freewayAsphalt, shadows: !low, low }), r => { highway = r; }, r => r.setWeather(weather)); // US 101 and Highway 1 in the Presidio
   let ballpark = null;
+  createPierFifteenSlip(scene, { ground, shadows: !low }); // the water between Piers 15 and 17, its quay rail and footbridges
   startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.ballparkSteps(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
   const sculptureGround = (x,z) => southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z) ?? ground(x,z);
@@ -2004,6 +2011,7 @@ async function start() {
     bikeShare?.setWeather(weather);
     marinaHouses?.setWeather(weather);
     marinaRestaurants?.setWeather(weather);
+    haightStreet?.setWeather(weather);
     pradoFrontages?.setWeather(weather);
     for (const halls of [crissyBuildings, pier70, japanCenter]) halls?.setWeather(weather);
     street.setWeather(lamps);
@@ -2774,6 +2782,10 @@ async function start() {
     radio?.setHost(id);
   };
   $('mute').onclick = changeMute;
+  // (one switch for every spoken line, issue 700: music, the engine and effects stay; the words show as captions)
+  const markVoices = (on = voicesOn()) => { $('voices').textContent = voicesLabel(on); $('voices').setAttribute('aria-pressed', String(on)); };
+  $('voices').onclick = () => markVoices(setVoicesOn(!voicesOn()));
+  markVoices();
   $('menu').onclick = () => menu($('options').hidden);
   $('restart').onclick = () => {
     race.stop(car);
@@ -3781,6 +3793,7 @@ async function start() {
     arguello?.update(camera.position);
     highway?.update(camera.position);
     marinaRestaurants?.update(camera.position);
+    haightStreet?.update(camera.position);
     pradoFrontages?.update(camera.position);
     for (const halls of [crissyBuildings, pier70, japanCenter]) halls?.update(camera.position);
     frontages.update(camera.position);
@@ -4220,6 +4233,7 @@ async function start() {
         marinaLandmarks: marinaLandmarks?.info() ?? null,
         marinaHouses: marinaHouses?.info() ?? null,
         restaurants: marinaRestaurants?.info() ?? null,
+        haight: haightStreet?.info() ?? null,
         pradoFrontages: pradoFrontages?.info() ?? null,
         crissyBuildings: crissyBuildings?.info() ?? null, presidioTerrace: presidioTerrace?.info() ?? null, realHalls: [pier70?.info() ?? null, japanCenter?.info() ?? null],
         presidio: frontages.info(),

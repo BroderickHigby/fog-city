@@ -2,7 +2,7 @@
 // The pause menu in layers, the quit step and the settings kept online (issue 724).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TAB_IDS, tabFor, stepTab, keyLabel, quitLabel, quitPlan, savedLine, padAction } from './model.mjs';
+import { TAB_IDS, tabFor, stepTab, keyLabel, quitLabel, quitPlan, savedLine, padAction, driveFront, DRIVE_MAX, nameLabel, resumeLabel } from './model.mjs';
 import { SYNC_KEYS, STAMP_KEY, MAX_CHARS, SAVE_AFTER_MS, snapshot, reconcile, createSettingsSync } from './sync.mjs';
 
 const memory = (init = {}) => { const m = new Map(Object.entries(init)); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
@@ -13,11 +13,11 @@ test('four tabs, Drive first', () => {
 
 test('every part of today\'s menu has one tab; an unknown part goes to Settings', () => {
   const parts = {
-    drive: [{ labelledBy: 'opt-drive' }, { labelledBy: 'opt-explore' }, { classes: ['opt-group', 'mc-fold', 'mc-pause-more'] }, { classes: ['opt-group', 'mc-time'] }],
+    drive: [{ labelledBy: 'opt-drive' }, { labelledBy: 'opt-explore' }, { classes: ['opt-group', 'mc-fold', 'mc-pause-more'] }],
     radio: [{ labelledBy: 'opt-radio' }],
     trainer: [{ id: 'trainer-menu', labelledBy: 'opt-trainer' }],
     settings: [{ labelledBy: 'opt-settings' }, { labelledBy: 'opt-controls', classes: ['opt-group', 'opt-controls'] }, { classes: ['opt-group', 'mc-fold', 'mc-pause-keys'] },
-      { classes: ['opt-group', 'opt-sources'] }, { id: 'multiplayer-panel' }, {}],
+      { classes: ['opt-group', 'opt-sources'] }, { id: 'multiplayer-panel' }, { classes: ['opt-group', 'mc-time'] }, {}],
   };
   for (const [tab, list] of Object.entries(parts)) for (const p of list) assert.equal(tabFor(p), tab, JSON.stringify(p));
 });
@@ -136,4 +136,52 @@ test('sync: a device with no player on the board sends nothing and makes no play
   assert.equal(await sync.poll(), null);
   assert.equal(board.saves.length, 0);
   assert.deepEqual(await createSettingsSync({ client: null, storage }).start(), { none: true });
+});
+
+// The Drive tab's front (UI review 2026-12-29): the buttons of today's menu, as the game shows them.
+const today = (racing) => [
+  ['menu-story'], ['menu-race'], ['where-to'], ['fare'], ['sticky-race', !racing], ['race-dax'], ['progress-garage'], ['career-menu'], ['walk', true, racing],
+].map(([id, shown = true, disabled = false]) => ({ id, shown, disabled }));
+
+test('driving free, the Drive tab shows five things to do now, the rest under More', () => {
+  const r = driveFront(today(false), { racing: false });
+  assert.deepEqual(r.front, ['menu-race', 'menu-story', 'where-to', 'progress-garage', 'fare']);
+  assert.ok(r.front.length <= DRIVE_MAX);
+  assert.deepEqual(r.more, ['sticky-race', 'race-dax', 'career-menu', 'walk']);
+  assert.deepEqual(r.off, []);
+});
+
+test('in a race, the Drive tab shows Leave race and Directions; nothing greyed out is shown', () => {
+  const r = driveFront(today(true), { racing: true });
+  assert.deepEqual(r.front, ['fare', 'where-to']);
+  assert.ok(!r.more.includes('walk') && !r.front.includes('walk'), 'a disabled Get out is not shown');
+  assert.deepEqual(r.off, ['walk']);
+  assert.ok(!r.more.includes('sticky-race'), 'a hidden button stays hidden');
+});
+
+test('a button this plan does not know goes under More, never lost', () => {
+  const r = driveFront([...today(false), { id: 'later-mode', shown: true, disabled: false }]);
+  assert.ok(r.more.includes('later-mode'));
+});
+
+test('the header names the driver plainly, and Resume names its key', () => {
+  assert.equal(nameLabel('  Bright Parrot 40 '), 'Bright Parrot 40');
+  assert.equal(nameLabel(''), 'Driver');
+  assert.equal(nameLabel(null), 'Driver');
+  assert.equal(resumeLabel('pad'), 'Resume · B');
+  assert.equal(resumeLabel('keys'), 'Resume · Esc');
+  assert.equal(resumeLabel('touch'), 'Resume');
+});
+
+test('Resume, Quit and the quit step name the buttons of the shared list (controls/bindings.mjs)', async () => {
+  const { row } = await import('../controls/bindings.mjs');
+  const { withButton } = await import('./model.mjs');
+  assert.equal(resumeLabel('pad'), `Resume · ${row('menu-close').pad}`);
+  assert.equal(resumeLabel('keys'), `Resume · ${row('menu-close').keys}`);
+  assert.equal(quitLabel('pad'), `Quit · ${row('menu-quit').pad}`);
+  assert.equal(quitLabel('keys'), `Quit · ${row('menu-quit').keys}`);
+  const plan = quitPlan(null, 'pad');
+  assert.equal(plan.go, `Quit · ${row('menu-choose').pad}`);
+  assert.equal(plan.stay, `Keep driving · ${row('menu-close').pad}`);
+  assert.equal(withButton('Resume', 'no-such-row', 'pad'), 'Resume');
 });

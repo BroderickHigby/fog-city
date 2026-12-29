@@ -103,6 +103,44 @@ def('drum-circle', {
   },
 });
 
+// Haight-Ashbury (waterfront/haight-street): hand drummers sit on the sidewalk against a shopfront and a
+// dancer in tie-dye sways in front of them. Small enough for a city sidewalk (2.4 m out from the wall).
+def('sidewalk-drummers', {
+  label: 'Hand drummers and a dancer on the Haight Street sidewalk', radius: 1.8, stare: 'look', fixed: true,
+  cast: () => [adult('drummer', { seat: 0, hippie: true }), adult('drummer', { seat: 1, hippie: true }), adult('drummer', { seat: 2, hippie: true }), adult('dancer', { style: 'sway', hippie: true })],
+  frame(g, t, ms) {
+    const out = [], props = [], beat = t * 1.9;
+    for (const m of ms) {
+      const d = m.d;
+      if (m.role === 'drummer') {
+        const x = (m.seat - 1) * 1.05, z = 0.55 + (m.seat === 1 ? 0.15 : 0);
+        const pattern = [[0, 1], [0, 0.5, 1, 1.5], [0.5, 1.5]][m.seat];
+        const bar = cyc(beat + m.seat * 0.17, 2);
+        const lift = (s) => {
+          const mine = pattern.filter((_, k) => (k % 2 === 0) === (s < 0));
+          if (!mine.length) return 0.05;
+          let since = 9, gap = 2;
+          mine.forEach((p, k) => { const dt = cyc(bar - p, 2); if (dt < since) { since = dt; gap = cyc((mine[(k + 1) % mine.length] - p), 2) || 2; } });
+          return 0.15 * Math.sin(clamp(since / gap, 0, 1) * Math.PI);
+        };
+        const top = 0.56;
+        const pose = { ...sit(d, 'knees', { bend: 0.28 }), footL: [-0.3, d.ankleY, -0.5], footR: [0.3, d.ankleY, -0.5], kneeL: [-1, 0.6, -0.2], kneeR: [1, 0.6, -0.2],
+          handL: [-0.09, top + 0.02 + lift(-1), -0.43], handR: [0.09, top + 0.02 + lift(1), -0.43], elbowL: [-1, -0.3, 0.3], elbowR: [1, -0.3, 0.3],
+          hNod: 0.25 + 0.12 * Math.abs(Math.sin(beat * Math.PI)), hTilt: 0.08 * Math.sin(beat * 0.5 + m.seat) };
+        const heading = (m.seat - 1) * -0.25;
+        out.push({ x, z, heading, pose });
+        const c = Math.cos(heading), s = Math.sin(heading);
+        props.push({ type: 'djembe', x: x + 0.44 * s, y: 0, z: z - 0.44 * c, yaw: heading, pitch: 0.18 });
+      } else {
+        const x = 0.35 * Math.sin(t * 0.23), z = -0.95;
+        const pose = dance(d, m.style, beat * 0.5);
+        out.push({ x, z, heading: Math.PI + 0.5 * Math.sin(t * 0.17) + (pose.turn ?? 0), pose });
+      }
+    }
+    return { members: out, props };
+  },
+});
+
 def('skate-ring', {
   label: 'Roller skaters dancing in a ring', radius: 8.5, stare: 'look', onRoad: true,
   cast: () => Array.from({ length: 7 }, (_, i) => adult('skater', { skates: true, slot: i })),
