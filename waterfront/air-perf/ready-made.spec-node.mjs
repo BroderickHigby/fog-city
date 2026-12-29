@@ -21,7 +21,7 @@ test('the browser gets them in the order of the list, so many at once', () => {
 test('a linked one is drawn once in each of its states, and the chip is then as it was', () => {
   const stage = chip(), { gl, log } = stage, blend = [770, 771, 1, 771, 32774, 32774];
   stage.state.program = { kind: 'of the game' }; stage.state.textures['33984 TEXTURE_2D'] = { kind: 'of the game too' };
-  const before = JSON.stringify([stage.state, [...stage.state.on]]);
+  const before = JSON.stringify([{ ...stage.state, program: null }, [...stage.state.on]]);
   // (three.js sets these two itself)
   const putBack = () => { gl.colorMask(true, true, true, true); gl.blendFuncSeparate(1, 0, 1, 0); gl.blendEquationSeparate(1, 1); gl.disable('BLEND'); };
   const made = createReadyMade({ gl, msaa: 2, putBack, programs: [program('a', [state(), state({ kind: 0, blend, mask: 7, into: { at: { 0x8ce0: ['RGBA', 0] }, colors: [true] } }), state({ into: { at: { 0x8ce0: null }, colors: [true] } })])] });
@@ -186,17 +186,20 @@ test('at the end the programs go that nobody has asked for', () => {
   assert.equal(made.take('v', 'b', 'position'), undefined);
 });
 
-test('three.js then has the blending and the mask of its own notes on the chip, whatever they said', () => {
+test('three.js then has the program, the blending and the mask of its own notes on the chip, whatever they said', () => {
   // (three's own state module on a chip that keeps what it is told)
-  const real = { blend: null, how: null, mask: null, on: false }, names = {}, own = {
+  const real = { blend: null, how: null, mask: null, on: false, program: null }, names = {}, own = {
+    useProgram: (p) => { real.program = p; },
     blendFunc: (a, b) => { real.blend = [a, b, a, b]; }, blendFuncSeparate: (...a) => { real.blend = a; }, blendEquation: (a) => { real.how = [a, a]; }, blendEquationSeparate: (...a) => { real.how = a; },
     colorMask: (...a) => { real.mask = a; }, enable: (w) => { if (w === 'BLEND') real.on = true; }, disable: (w) => { if (w === 'BLEND') real.on = false; }, getParameter: () => [0, 0, 1, 1], getExtension: () => null,
   }, gl = new Proxy(own, { get: (o, name) => (name in o ? o[name] : /^[A-Z0-9_]+$/.test(name) ? (names[name] ??= name) : () => ({})) });
   for (const [blending, ...more] of [[NoBlending], [NormalBlending, AddEquation], [AdditiveBlending, AddEquation], [CustomBlending, SubtractEquation, ZeroFactor, ZeroFactor, null, null, null, new Color(0, 0, 0), 0], [CustomBlending, AddEquation, OneFactor, OneFactor, null, null, null, new Color(1, 0, 0), 1]]) {
     const state = new WebGLState(gl, { get: () => false, has: () => false }), again = threeAgain({ state });
-    state.setBlending(blending, ...more); state.buffers.color.setMask(false);
-    gl.blendFuncSeparate(7, 7, 7, 7); gl.blendEquationSeparate(7, 7); gl.colorMask(false, true, false, true); // (what the early draws leave)
+    state.setBlending(blending, ...more); state.buffers.color.setMask(false); state.useProgram('its own');
+    gl.blendFuncSeparate(7, 7, 7, 7); gl.blendEquationSeparate(7, 7); gl.colorMask(false, true, false, true); gl.useProgram(null); // (what the early draws leave)
     again();
+    assert.equal(state.useProgram('its own'), true, 'it sets it again');
+    assert.equal(real.program, 'its own');
     assert.deepEqual([real.on, real.mask, real.how.includes(7), real.blend.includes(7)], [false, [true, true, true, true], false, false]);
     state.setBlending(NormalBlending, AddEquation);
     assert.deepEqual([real.on, real.how, real.blend], [true, ['FUNC_ADD', 'FUNC_ADD'], ['SRC_ALPHA', 'ONE_MINUS_SRC_ALPHA', 'ONE', 'ONE_MINUS_SRC_ALPHA']]);
@@ -270,7 +273,7 @@ test('it sees to its own programs as long as it draws them', () => {
 
 test('somebody comes by all the time from the first turn on until the game shows, and it is the gate once that follows', async () => {
   const stage = chip(), wait = () => new Promise((go) => { setTimeout(go, 40); }), goes = [];
-  const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {} } };
+  const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
   const list = { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 1 };
   const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams() });
   await made.here; await wait();
@@ -288,12 +291,11 @@ test('somebody comes by all the time from the first turn on until the game shows
   made.clear();
 });
 
-test('a program that three has let go is not put back', () => {
-  const { gl, state: now, link, done } = chip(), maker = createReadyMade({ gl, programs: [program('a'), program('b')] }), old = gl.createProgram();
+test('a program that three has let go is never touched again', () => {
+  const { gl, state: now, link, done } = chip(), maker = createReadyMade({ gl, programs: [program('a')] }), old = gl.createProgram();
   gl.useProgram(old);
-  maker.step(); link('a'); done(); maker.step();
-  assert.equal(now.program, old, 'it is as before');
+  maker.step(); link('a'); done();
   gl.attachShader(old, { text: 'old' }); gl.attachShader(old, { text: 'old' }); gl.deleteProgram(old);
-  link('b'); done(); maker.step();
-  assert.deepEqual([maker.stats.drawn, now.program], [2, null]);
+  maker.step();
+  assert.deepEqual([maker.stats.drawn, now.program], [1, null]);
 });

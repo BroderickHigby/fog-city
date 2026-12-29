@@ -57,7 +57,8 @@ const BINDING = { TEXTURE_2D: 'TEXTURE_BINDING_2D', TEXTURE_3D: 'TEXTURE_BINDING
 
 /**
  * `programs`: [{ vertex, pixel, first, states }], texts and states in full; the loading photo waits for the first `photo` of them.
- * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes.
+ * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes,
+ * and notes that no program is in use.
  */
 export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, stats = {}, now = () => performance.now() }) {
   const rows = programs.map((p, i) => ({ ...p, awaited: i < photo, program: null, shaders: [], sent: false, linked: false, tried: false, drawn: false, user: null }));
@@ -187,7 +188,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
   function aside(run) {
     // (what the browser itself knows. It would have to ask the graphics process for the blending and the color mask: putBack())
     const ask = (name) => gl.getParameter(gl[name]);
-    const program = ask('CURRENT_PROGRAM'), layout = ask('VERTEX_ARRAY_BINDING'), array = ask('ARRAY_BUFFER_BINDING'), draws = ask('DRAW_FRAMEBUFFER_BINDING'), reads = ask('READ_FRAMEBUFFER_BINDING');
+    const layout = ask('VERTEX_ARRAY_BINDING'), array = ask('ARRAY_BUFFER_BINDING'), draws = ask('DRAW_FRAMEBUFFER_BINDING'), reads = ask('READ_FRAMEBUFFER_BINDING');
     const box = ask('RENDERBUFFER_BINDING'), unit = ask('ACTIVE_TEXTURE'), on = ['SAMPLE_ALPHA_TO_COVERAGE', 'SCISSOR_TEST'].map((name) => [gl[name], gl.isEnabled(gl[name])]);
     borrowed = new Map();
     try {
@@ -200,7 +201,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       gl.activeTexture(unit); gl.bindVertexArray(layout); gl.bindBuffer(gl.ARRAY_BUFFER, array); gl.bindRenderbuffer(gl.RENDERBUFFER, box);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draws); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, reads);
       for (const [what, was] of on) if (was) gl.enable(what); else gl.disable(what);
-      gl.useProgram(program && !gl.getProgramParameter(program, gl.DELETE_STATUS) ? program : null); // (three may have let it go since)
+      gl.useProgram(null); // (not the one of before: three may have let it go since, and sets the next one itself: putBack())
       putBack();
     }
   }

@@ -22,7 +22,7 @@ export function chip() {
     createProgram: () => ({ ...thing('program'), shaders: [], first: null }), createShader: (kind) => ({ ...thing('shader'), type: kind, text: null }),
     shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); },
     bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { log.push(['link', p.shaders[1].text]); },
-    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (what === 'DELETE_STATUS') return p.gone === true; if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? 3 : 0; },
+    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); assert.ok(!p.gone, 'this program is gone'); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? 3 : 0; },
     getActiveUniform: (p, i) => [{ name: 'map', type: SAMPLER, size: 1 }, { name: 'color', type: 0x8b51, size: 1 }, { name: 'shade[0]', type: SHADOW, size: 2 }][i],
     getUniformLocation: (p, name) => name, useProgram: (p) => { assert.ok(!p?.gone, 'this program is gone'); state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },
     activeTexture: (unit) => { state.unit = unit; }, createTexture: () => thing('texture'), bindTexture: (target, t) => { state.textures[`${state.unit} ${target}`] = t; }, texImage2D() {}, texImage3D() {}, texParameteri() {},

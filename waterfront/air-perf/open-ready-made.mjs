@@ -9,10 +9,11 @@ import { createReadyMade, EVERY_MS } from './ready-made.mjs';
 /** The start waits so long for the list at most (ms): it was asked for together with the game's code. */
 const LIST_MS = 100;
 
-/** three.js keeps its own notes of the chip's state, and sets only what changes. Now it sets the blending and the mask itself, so that both are the same again. */
+/** three.js keeps its own notes of the chip's state, and sets only what changes. Now it sets the program, the blending and the mask itself, so that both are the same again. */
 export function threeAgain({ state }) {
   const none = new Color(0, 0, 0);
   return () => {
+    state.useProgram(null);
     state.buffers.color.reset(); state.buffers.color.setMask(true);
     // (two that have nothing in common: whatever the notes said, the second one is set for real, function and equation)
     state.setBlending(CustomBlending, SubtractEquation, ZeroFactor, ZeroFactor, SubtractEquation, ZeroFactor, ZeroFactor, none, 0);

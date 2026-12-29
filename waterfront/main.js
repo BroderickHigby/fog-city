@@ -2057,8 +2057,8 @@ async function start() {
   // (air-perf 4, air-perf/ready.js) A start pressed before the city round the cab is complete is kept: the
   // button says so, and the drive begins when the city is ready (or on a second press).
   const readyHold = readyHoldAllowed(params);
-  const DRAWS_ON = new Set(['view', 'hand-over', 'first stretch', QUIET]);
-  const SETTLE_DRAW_MS = 250, settleDraws = params.get('settleDraw') !== '1';
+  const DRAWS_ON = new Set(['hand-over', QUIET]);
+  const SETTLE_DRAW_MS = 250, MAKING_DRAW_MS = 100, settleDraws = params.get('settleDraw') !== '1';
   let lastSettleDraw = 0, photoFades = false; // (photoFades: a photo closed over a place, and no picture was drawn since)
   let restBy = 0; // (from the first frame until the rest of the city is begun: when it begins at the latest)
   let cityReady = false;
@@ -3744,11 +3744,11 @@ async function start() {
     // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
     // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
-    // smooth frames, the first draw of each new program. Behind the loading photo a picture comes at once when it brings new
-    // programs, and none while those are made: air-perf/behind-photo.mjs)
-    const brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(curtain.waits) && (brings === null || curtain.waits !== 'view');
-    const everyFrame = (brings ?? airPhase.programs) || forIt || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
-    if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= SETTLE_DRAW_MS) {
+    // smooth frames, the first draw of each new program. Behind the photo of a first visit the graphics process makes those by itself:
+    // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
+    const { waits } = curtain, brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(waits) || (brings === null && (airPhase.programs || waits === 'view'));
+    const everyFrame = forIt || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
+    if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= (brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
       photoFades = false;
       sceneLook.render(scene, camera);
@@ -3792,7 +3792,7 @@ async function start() {
     // On a first visit the browser still makes the programs of the drive then. Nobody sees its stops behind the picture, so the way
     // of the first half minute has its turn there as long as the start is young; what is left is made while the race counts.
     const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < asked + MADE_BY_MS;
-    if (young && calm && !full && !airPhase.ahead && !wayMade) goAhead(asked + MADE_BY_MS);
+    if (young && (calm || worldReady.here) && !full && !airPhase.ahead && !wayMade) goAhead(asked + MADE_BY_MS);
     const along = makes && staysForPrograms({ now: performance.now(), asked, awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
     if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null)) showGame();
     if (curtain.closed && !curtain.building) airPerf?.madeStops?.(); // (it goes after a few smooth frames)
