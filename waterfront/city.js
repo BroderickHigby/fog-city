@@ -93,6 +93,7 @@ import { openCoffeeFloor } from './city-facades/mira/floor-ground.js';
 import { addMira } from './city-facades/mira/index.js';
 import { cafeId, formerBuildings as oldMiraSite } from './city-facades/mira/site.mjs';
 import { createPhotoFacades, photoShopIds } from './city-facades/index.js';
+import { HERO_STOREFRONT_IDS as haightShopIds } from './haight-street/sites.mjs';
 import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
 import { correctStreetWidthTile } from './street-fixes/street-width-ribbons.js';
@@ -343,7 +344,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     materials:shared, roads:options.roads, signals:options.intersections.controls, takenOut:TAKEN_OUT,
     // Boudin's street face supplies its own fascia and awnings.
     extraNames:arguelloStorefrontNames(),
-    customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
+    customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,...haightShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
     colliders:terrain.map,
     passCull:passCull ?? undefined,
     whenDrawn,

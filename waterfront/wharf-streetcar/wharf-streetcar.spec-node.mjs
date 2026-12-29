@@ -87,7 +87,7 @@ test('a car on the street a race holds, even one at a stop, leaves the street un
   const cars = createWharfStreetcars({ add() {} }, { ground: () => 3 });
   cars.setHold(held); cars.update({ dt: 1 / 60 });
   const p = carPose(path, cars.state.cars[0], () => 3);
-  assert.equal(cars.nearby({ x: p.x, z: p.z }).length, 0, 'nothing solid in the race\'s road');
+  assert.equal(cars.nearby({ x: p.x, z: p.z }).filter((c) => c.body).length, 0, 'no car solid in the race\'s road');
   assert.equal(cars.yieldPoints().length, 0);
   st = run(st, 30, {});
   assert.ok(st.cars.every((c) => !c.away), 'back on the street after the race');
@@ -97,7 +97,7 @@ test('a car on the street a race holds, even one at a stop, leaves the street un
 test('the cab meets the cars as solid bodies, and traffic gives way to them', () => {
   const cars = createWharfStreetcars({ add() {} }, { ground: () => 3 });
   const p = carPose(path, cars.state.cars[0], () => 3);
-  const circles = cars.nearby({ x: p.x, z: p.z });
+  const circles = cars.nearby({ x: p.x, z: p.z }).filter((c) => !c.pole);
   assert.ok(circles.length >= 10 && circles.every((c) => c.body && c.body.kind === 'streetcar' && c.body.mass >= 15000));
   assert.ok(cars.yieldPoints().length >= 10);
   assert.equal(cars.nearby({ x: 0, z: 0 }).length, 0, 'nothing at the Ferry Building');
@@ -113,7 +113,7 @@ test('budget: nothing built at the Ferry Building; near the Wharf a few draws an
   const info = cars.info();
   assert.ok(info.built && info.visible);
   let draws = 0; scene.children[0].traverse((o) => { if (o.isMesh) draws++; });
-  assert.ok(draws <= 7, `${draws} draws`);
+  assert.ok(draws <= 8, `${draws} draws`); // rails, overhead line, four car meshes, doors, signs
   assert.ok(info.triangles < 40000, `${info.triangles} triangles`);
   assert.ok(nearest(path, -1975, -1404).dist < 7);
 });
@@ -142,4 +142,43 @@ test('every rail and trackway face looks up, over the drawn asphalt', async () =
   }
   assert.equal(down, 0, 'a face turned down is culled from above and the rails vanish');
   assert.ok(RAIL_LIFT >= 0.25 && low >= 0.25, `the trackway sits over the asphalt, which is drawn 0.15-0.2 m above the ground (lowest ${low.toFixed(3)} m)`);
+});
+
+test('overhead line: the wire runs over the track and the poles stand on the sidewalk, clear of trees, furniture and buildings', async () => {
+  const { POLES } = await import('./index.js');
+  const { wharfPoleGround } = await import('./make-overhead.mjs');
+  const { OVERHEAD } = await import('../streetcar/overhead.mjs');
+  const ground = wharfPoleGround();
+  assert.ok(POLES.length >= 30, `${POLES.length} poles`);
+  for (const p of POLES) {
+    const where = `pole at ${p.s} m (${p.x}, ${p.z})`;
+    assert.equal(ground.inRoad(p.x, p.z), null, `${where} stands on asphalt`);
+    assert.ok(!ground.byBuilding(p.x, p.z), `${where} is in a building`);
+    assert.ok(ground.furniture.every((o) => Math.hypot(o.x - p.x, o.z - p.z) >= 1), `${where} by street furniture`);
+    assert.ok(ground.trees.every(([, x, z]) => Math.hypot(x - p.x, z - p.z) >= 3), `${where} under a street tree`);
+    assert.ok(p.u > 0 && p.u <= OVERHEAD.reach, `${where} is ${p.u} m from its track, on the curb side`);
+    assert.ok(nearest(path, p.hx, p.hz).dist < 0.3, `${where}: its hanger is over the track`);
+  }
+  const gaps = POLES.map((p, i) => (i ? p.s - POLES[i - 1].s : p.s + path.length - POLES[POLES.length - 1].s));
+  assert.ok(Math.max(...gaps) <= OVERHEAD.every + OVERHEAD.slide, `a span of ${Math.max(...gaps)} m`);
+});
+
+test('overhead line: one mesh under 6,000 triangles, every face turned outward, and the poles are solid to the cab', async () => {
+  const { overheadGeometry } = await import('../streetcar/overhead-view.js');
+  const { wireLine } = await import('../streetcar/overhead.mjs');
+  const { POLES } = await import('./index.js');
+  const g = overheadGeometry(POLES, wireLine({ length: path.length, at: (s) => pathAt(path, s) }, { closed: true }), { base: () => 0, railTop: () => 0.27 });
+  const p = g.attributes.position.array, n = g.attributes.normal.array;
+  assert.ok(p.length / 9 < 6000, `${p.length / 9} triangles`);
+  let inward = 0;
+  for (let i = 0; i < p.length; i += 9) {
+    const a = [p[i + 3] - p[i], p[i + 4] - p[i + 1], p[i + 5] - p[i + 2]], b = [p[i + 6] - p[i], p[i + 7] - p[i + 1], p[i + 8] - p[i + 2]];
+    const c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    if (c[0] * n[i] + c[1] * n[i + 1] + c[2] * n[i + 2] <= 0) inward++;
+  }
+  assert.equal(inward, 0, 'faces wound against their normal are culled');
+  const cars = createWharfStreetcars({ add() {} }, { ground: () => 3 });
+  const pole = POLES[3], hit = cars.nearby({ x: pole.x, z: pole.z }).filter((c) => c.pole);
+  assert.ok(hit.some((c) => Math.hypot(c.x - pole.x, c.z - pole.z) < 0.01 && c.r >= 0.15));
+  assert.equal(cars.nearby({ x: 0, z: 0 }).length, 0, 'nothing at the Ferry Building');
 });
