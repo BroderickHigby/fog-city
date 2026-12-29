@@ -10,16 +10,24 @@
 //   1. a pixel ratio above 1 drops to 1 (the GPU fills fewer pixels: 2.25x fewer at 1.5). A phone or tablet goes from
 //      2 to 1.4 first (half the pixels), then to 1, and a step that did not make its frames shorter is taken back: the
 //      processor was the limit, or Low Power Mode, which holds every page to 30 frames a second;
-//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay);
-// and the next visit starts one quality level lower (localStorage fogcity.quality.auto).
+//   2. the look's finishing picture drops its multisampling and ambient occlusion (shadows, grade stay).
+// Way back (2026-12-25, 2026-12-29): a slow spell says little about the computer. The first minute of a first visit, or of a new
+// version, is slow while the graphics programs are made; a new district may be, too. After five smooth windows with the smaller
+// picture the page draws the full one again, on trial: when that is slow again, the smaller one is back at once. The next visit
+// starts one quality level lower (localStorage fogcity.quality.auto) only after such a trial, or after a minute of driving with
+// the smaller picture (half a minute in a try of Medium) of which a quarter was not smooth. A window in which many programs were
+// made counts for nothing, unless it was smooth all the same. The page's last trial then comes after a minute, and three good
+// minutes of it take the lower start back. From Low, Medium gets a try after smooth visits (load-time/quality-tries.mjs). Until
+// then one slow first drive left a fast Mac at Low for ever.
+// A window that is not in front may get few pictures, and a display that sleeps gives none: nothing is judged there.
 // Step up (2026-12-03): a Medium page whose frames are healthy (median at most 18 ms and 95 of 100 frames
 // at most 25 ms) for five windows in a row takes High's finishing picture (4x multisampling, 12 AO taps,
 // 16x anisotropy) and High's 1 px detail limit, and the next visit starts on High. Safari hides the chip,
 // so every Mac starts on Medium there: this is how a fast one gets to High. If frames then turn slow, the
-// step up is undone first, the next visit is Medium again, and this page does not step up a second time. A hidden tab,
+// step up is undone first, the next visit is what it was before, and this page does not step up a second time. A hidden tab,
 // the menu's fly-around before the city is ready, a ?quality= flag, a saved choice, ?trailer and
 // ?quality=cinema are never touched. window.__airPerf.info() for tests.
-import { pageQuality, AUTO_KEY, LEVELS } from '../load-time/quality.js';
+import { pageQuality, qualityTries, LEVELS } from '../load-time/quality.js';
 import { installShaderGate } from './shader-gate.js';
 import { installUniformThrift } from './uniform-thrift.js';
 import { installTextureGate } from './texture-gate.js';
@@ -27,7 +35,7 @@ import { installLookAroundDraws } from './look-around.js';
 import { phase } from './ready.js';
 import { Vector2 } from 'three';
 import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, handheldDataPx, handheldTexturePx } from '../device-profile.mjs';
-import { saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
+import { crowdAtlasesReleased, saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
 import { installHiddenMatrixSkip } from './hidden-matrix.js';
@@ -49,9 +57,10 @@ const LOADING_MS = 30000;
 /** Whether the watch may judge the frame rate now, `since` ms after the city is ready (pure, for the spec). */
 export const mayJudge = (since, loading) => since >= SETTLE_MS && (!loading || since >= LOADING_MS);
 
+const SLOW_WINDOWS = 3;
 /** The step the watch takes after `slowWindows` slow windows in a row (pure, for the spec). */
 export function nextStep({ step, slowWindows, pixelRatio }) {
-  if (slowWindows < 3 || step >= 2) return null;
+  if (slowWindows < SLOW_WINDOWS || step >= 2) return null;
   if (step === 0 && pixelRatio > 1) return 'pixel-ratio';
   return 'look';
 }
@@ -72,9 +81,87 @@ export function fastWindow(intervals) {
   return s[s.length >> 1] <= FAST_MEDIAN_MS && s[Math.floor(s.length * 0.95)] <= FAST_P95_MS;
 }
 
+const SMOOTH_MEAN_MS = 21; // (47 pictures a second; a screen of 50 shows 50)
+/** True when a window of frame intervals is smooth: enough to draw the full picture again, or to give Medium a try at the next
+ *  visit, which measure again (pure, for the spec). A step up to High adds work and asks for more: fastWindow. */
+export function smoothWindow(intervals) {
+  return intervals.length >= 60 && intervals.reduce((sum, ms) => sum + ms, 0) <= SMOOTH_MEAN_MS * intervals.length;
+}
+
+/** Fast windows in a row, after one more (pure, for the spec). Only a drive says that a computer has time left: the city stands behind the start
+ *  menu since 2026-12-29, its picture there is an easy one, and a computer that went up for that would drop frames in the race. */
+export const fastInARow = (before, { fast, driving }) => (fast && driving ? before + 1 : 0);
+
 /** True when the watch should step a page up to High (pure, for the spec). */
-export function shouldRaise({ level, step, raised, wasRaised, fastWindows }) {
-  return level === 'medium' && step === 0 && !raised && !wasRaised && fastWindows >= FAST_WINDOWS;
+export function shouldRaise({ level, step, raised, wasRaised, lowered, fastWindows }) {
+  return level === 'medium' && step === 0 && !raised && !wasRaised && !lowered && fastWindows >= FAST_WINDOWS;
+}
+
+/** Two frames that lie this far apart: the display slept, or the page did. That is no slow frame. */
+const PAUSE_MS = 900;
+/** As many new graphics programs in two windows explain slow frames (a drive makes one now and then). */
+const MANY_PROGRAMS = 4;
+/** This much driving with the smaller picture says something about the computer: too slow, when this part of it was not smooth.
+ *  Half of it is enough in a try of Medium: that computer was at Low before. */
+export const STEADY_MS = 60000;
+const TRY_MS = 30000, ROUGH_PART = 1 / 4;
+/** Smooth windows until the full picture is drawn again (one that is not smooth takes two away), and windows without a slow one
+ *  until it holds. In a page that was too slow for its level: a minute, and three. */
+const BACK_WINDOWS = 5, BACK_WINDOWS_SLOW = 20, HOLD_WINDOWS_SLOW = 60;
+
+/**
+ * What the windows of frames mean for this page's way back and for the next visit (pure, for the spec; one for each page).
+ * window({ ms, slow, smooth, driving, programs, step, low }) after each window that may be judged:
+ *   ms            its length
+ *   slow, smooth  its frames were slow for the page's own level (SLOW_MEDIAN_MS), or smooth (smoothWindow)
+ *   driving       the player drives (the menu is lighter than a drive)
+ *   programs      many graphics programs were made or drawn for the first time in it
+ *   step          the steps down that the page has taken: 0 (the full picture), 1, 2 (all)
+ *   low           the page is at Low, where a step takes nothing away
+ * -> { back: draw the full picture again, held: it is no longer on trial, lower: the next visit starts one level lower,
+ *      smooth: this visit runs smoothly at its level (once) }.
+ * stepped() after a step down -> whether the next visit starts one level lower.
+ */
+export function createWayBack({ handheld = false, enough = STEADY_MS } = {}) {
+  let small = 0, rough = 0, // ms of driving with the smaller picture since the full one last held, and those of them not smooth
+    calm = 0, // smooth windows
+    steady = 0, // smooth windows of driving in a row at the page's own picture
+    trial = false, // the full picture is drawn again and has to hold
+    fair = false, // and the smaller one was smooth in the same drive before it
+    good = 0, // windows of the trial since its last slow one (many programs explain a slow one)
+    excused = false, // something else explains the slow windows now: many new programs, or the menu
+    failed = 0, lowered = false, told = false;
+  const lower = () => !lowered && (lowered = true);
+  return {
+    stepped() {
+      calm = 0;
+      const lost = trial && fair && !excused;
+      trial = false;
+      if (lost) failed++;
+      return lost && lower();
+    },
+    window({ ms, slow, smooth, driving, programs, step, low = false }) {
+      const verdict = { back: false, held: false, lower: false, smooth: false };
+      if (smooth) calm++; else if (!programs) calm = Math.max(0, calm - 2);
+      steady = smooth && driving && (step === 0 || low) ? steady + 1 : 0;
+      excused = slow && (excused || programs || !driving);
+      if (!told && steady >= FAST_WINDOWS) verdict.smooth = told = true;
+      if (trial) {
+        // (a page that was too slow has to show it in a drive)
+        if (!slow) good += driving || !lowered ? 1 : 0; else if (!programs) good = 0;
+        if (good >= (lowered ? HOLD_WINDOWS_SLOW : BACK_WINDOWS)) { trial = lowered = false; small = rough = failed = 0; verdict.held = true; }
+      } else if (step > 0) {
+        if (driving && !programs) {
+          small += ms;
+          if (!smooth) rough += ms;
+          if (small >= enough && rough >= small * ROUGH_PART && !smooth) verdict.lower = lower();
+        }
+        if (!handheld && failed < 2 && calm >= (lowered ? BACK_WINDOWS_SLOW : BACK_WINDOWS)) { verdict.back = trial = true; fair = driving; good = calm = 0; }
+      }
+      return verdict;
+    },
+    info: () => ({ smallMs: Math.round(small), roughMs: Math.round(rough), trial, failed, lowered, smooth: told }),
+  };
 }
 
 export function median(values) {
@@ -134,12 +221,14 @@ export function installAirPerf({ renderer, look }) {
     keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
   around.install();
   phase.leftOut = around.leftOut;
-  if (pageQuality.handheld) saveCrowdMemory({ side: HANDHELD_CROWD_PX, releaseBytes: true });
+  // (the page lets the people's pictures go once the graphics chip holds them, on every device: ?crowdFree=0 keeps them)
+  if (params.get('crowdFree') !== '0') saveCrowdMemory({ side: pageQuality.handheld ? HANDHELD_CROWD_PX : undefined, releaseBytes: true });
   // (a phone or tablet at Low: the page lets a shape's numbers go once the graphics chip holds them: geometry-release.js)
   const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext()) : null;
   if (shapes) setInterval(() => shapes.beat(), BEAT_MS);
-  // After a lost graphics context: whether the page has to load again, because its shapes were on the chip only.
-  state.shapesLost = () => shapes?.lost() ?? false;
+  // After a lost graphics context: whether the page has to load again, because shapes or pictures were on the chip only.
+  // (Pictures too since 2026-12-29: the texture gate closes them on a computer as well, and a game that "went on by itself" was black.)
+  state.shapesLost = () => (shapes?.lost() ?? false) || crowdAtlasesReleased() > 0 || (textureGate.evicted ?? 0) > 0;
   const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
   installFastSkinnedSphere();
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
@@ -161,7 +250,7 @@ export function installAirPerf({ renderer, look }) {
   state.busyFull = () => ((window.__loadGate?.fullLeft?.() ?? 0) > 0 ? 'full models' : (phase.leftOut?.handing ?? 0) > 0 ? 'hand-over' : null);
   // And along the way of the first half minute (first-stretch.mjs): its files, and each thing there drawn once out of view.
   state.busyAhead = () => ((window.__loadGate?.aheadLeft?.() ?? 0) > 0 ? 'files' : around.waitsAhead?.() ? 'things' : shaderGate.waitsSoon?.() ? 'programs' : null);
-  window.__airPerf = { info: () => ({ ...state, busy: state.busy(), busyNear: state.busyNear(), ahead: { ...around.ahead }, pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, share: globalThis.__fcAirPhase?.purse?.() ?? null, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
+  window.__airPerf = { info: () => ({ ...state, fit: undefined, wayBack: state.wayBack?.() ?? null, tries: qualityTries.info(), busy: state.busy(), busyNear: state.busyNear(), ahead: { ...around.ahead }, pixelRatio: renderer.getPixelRatio(), shadowEvery, loadStretch: Math.round((globalThis.__fcAirPhase?.stretch ?? 1) * 10) / 10, lookAround: { ...around.stats }, shaderGate: { ...shaderGate }, thrift: { ...thrift }, textureGate: { ...textureGate }, shadowProxies: { ...shadowProxies }, hiddenSkip: { ...hiddenSkip }, deliveries: { ...deliveryStats }, share: globalThis.__fcAirPhase?.purse?.() ?? null, shapesLost: state.shapesLost(), geometry: shapes?.info() ?? null }) };
   // The sun's shadow map is drawn on every frame. ?shadowEvery=2 on Medium draws it on every second frame
   // (a measurement flag, shadowEveryFor above): it was Medium's default until 2026-12-03 and made moving cars flicker.
   const shadowEvery = shadowEveryFor({ level: pageQuality.level, cinema: pageQuality.cinema, trailer: params.has('trailer'), flag: params.get('shadowEvery') });
@@ -181,9 +270,32 @@ export function installAirPerf({ renderer, look }) {
   if (!watch) return state;
   let readyAt = 0, start = 0, prev = 0;
   const intervals = [];
+  const wayBack = createWayBack({ handheld: pageQuality.handheld, enough: qualityTries.trying() ? TRY_MS : STEADY_MS });
+  state.wayBack = wayBack.info;
+  /** Grows with each graphics program that is made, or that a picture asks for the first time. */
+  const programsMet = () => (shaderGate.met ?? 0) + (renderer.info?.programs ?? []).reduce((most, p) => Math.max(most, p.id), 0);
+  let met = 0, metBefore = 0, undoLower = null, undoRaise = null;
+  /** The system may give a window behind another one few pictures. (A phone shows one page.) */
+  const inFront = () => pageQuality.handheld || document.hasFocus?.() !== false;
+  // (graphics that stopped during a try of Medium: it did not work)
+  renderer.domElement?.addEventListener('webglcontextlost', () => qualityTries.stopped());
   function lowerNextVisit() {
     const i = LEVELS.indexOf(state.level);
-    if (i > 0) try { localStorage.setItem(AUTO_KEY, LEVELS[i - 1]); } catch {}
+    state.lowered = true;
+    if (i > 0) undoLower = qualityTries.lower(LEVELS[i - 1]);
+  }
+  // The steps down are taken back: the picture this page began with. `had`: what a trial that is slow again goes back to.
+  let full = null, had = 0;
+  function goBack() {
+    look.setLevel(full.look);
+    had = state.step;
+    state.step = 0; state.slowWindows = 0; state.fastWindows = 0;
+    state.steps.push('back');
+    if (!state.dropped) return;
+    state.dropped = false;
+    renderer.setPixelRatio(full.ratio);
+    if (state.fit) state.fit(); // (main.js: the window's size now, and Play Online's pixel budget)
+    else renderer.setSize(innerWidth, innerHeight, false);
   }
   // Step up to High's finishing picture and detail limit; unraise() puts this page's own back.
   let mediumLook = null;
@@ -195,14 +307,14 @@ export function installAirPerf({ renderer, look }) {
     setDetailPx(1);
     state.raised = state.wasRaised = true;
     state.steps.push('raise');
-    try { localStorage.setItem(AUTO_KEY, 'high'); } catch {}
+    undoRaise = qualityTries.raise();
   }
   function unraise() {
     if (mediumLook) look.setLevel(mediumLook);
     setDetailPx(detailPx);
     state.raised = false; state.slowWindows = 0; state.fastWindows = 0;
     state.steps.push('unraise');
-    try { localStorage.removeItem(AUTO_KEY); } catch {}
+    undoRaise?.();
   }
   function setHandheldRatio(ratio) {
     const size = renderer.getSize(new Vector2());
@@ -210,41 +322,52 @@ export function installAirPerf({ renderer, look }) {
     sizeHandheld(renderer, size.x, size.y, ratio);
   }
   function take(kind) {
+    full ??= { look: structuredClone(look.settings), ratio: renderer.getPixelRatio() };
     state.step++;
     state.steps.push(kind);
+    if (wayBack.stepped()) lowerNextVisit();
     if (kind === 'pixel-ratio' && pageQuality.handheld) {
       const from = renderer.getPixelRatio(), to = slowerRatio(from);
       state.trial = { from, before: state.lastMedian, windows: 0 };
       if (to > 1) state.step--; // (the next step is the pixel ratio again)
       setHandheldRatio(to);
     } else if (kind === 'pixel-ratio') {
+      state.dropped = true; // (main.js keeps it on a resize)
       renderer.setPixelRatio(1);
       renderer.setSize(innerWidth, innerHeight, false); // CSS keeps sizing the canvas on rotation.
     } else {
       const s = structuredClone(look.settings);
       s.msaa = 0; s.ao = { ...s.ao, on: false };
       look.setLevel(s);
-      lowerNextVisit();
       state.step = 2; // the last step
     }
     state.slowWindows = 0;
   }
   function tick(t) {
-    if (state.step < 2) requestAnimationFrame(tick);
-    if (!readyAt) {
-      if (document.body.classList.contains('city-shown')) readyAt = t; // (behind the loading picture the page builds: its frames say nothing)
-      prev = t;
-      return;
-    }
+    if (state.step < 2 || !pageQuality.handheld) requestAnimationFrame(tick);
+    // (the city round the player is being built, behind the loading picture, or since 2026-12-29 behind the start menu: its long frames say
+    // nothing about the drive, nor do the first ones after it)
+    if (!document.body.classList.contains('city-shown') || globalThis.__fcAirPhase?.settling) { readyAt = 0; prev = start = t; intervals.length = 0; return; }
+    readyAt ||= t;
     // (the start's held files come first: their decode and upload are not the steady frame rate)
     const loading = (window.__loadGate?.pending?.() ?? 0) > 0;
-    if (document.hidden || globalThis.__fcAirPhase?.resting?.() || !mayJudge(t - readyAt, loading)) { prev = t; start = t; intervals.length = 0; return; }
+    if (document.hidden || !inFront() || t - prev >= PAUSE_MS || globalThis.__fcAirPhase?.resting?.() || !mayJudge(t - readyAt, loading)) { prev = t; start = t; intervals.length = 0; return; }
     intervals.push(t - prev); prev = t;
     if (t - start < WINDOW_MS) return;
     state.lastMedian = +median(intervals).toFixed(1);
-    state.slowWindows = state.lastMedian > SLOW_MEDIAN_MS ? state.slowWindows + 1 : 0;
-    state.fastWindows = fastWindow(intervals) ? state.fastWindows + 1 : 0;
+    const slow = state.lastMedian > SLOW_MEDIAN_MS, smooth = smoothWindow(intervals), ms = t - start;
+    state.slowWindows = slow ? state.slowWindows + 1 : 0;
+    const driving = document.body.classList.contains('playing');
+    state.fastWindows = fastInARow(state.fastWindows, { fast: fastWindow(intervals), driving });
     intervals.length = 0; start = t;
+    const now = programsMet(), programs = now - metBefore >= MANY_PROGRAMS; // (new in this window or in the one before: its first draws may come a little later)
+    metBefore = met; met = now;
+    // (a page that stepped up is slow at High's picture: it goes back to its own first, below)
+    const verdict = wayBack.window({ ms, slow: slow && !state.raised, smooth, driving, programs, step: state.step, low: state.level === 'low' });
+    if (verdict.lower) lowerNextVisit();
+    if (verdict.smooth) qualityTries.smooth(state.level);
+    if (verdict.held) { had = 0; undoLower?.(); undoLower = null; }
+    if (verdict.back) { goBack(); return; }
     if (state.trial) {
       state.slowWindows = 0;
       if (++state.trial.windows < 2) return; // (the first window after a change holds the change itself)
@@ -257,6 +380,7 @@ export function installAirPerf({ renderer, look }) {
     if (shouldRaise(state)) { raise(); return; }
     const kind = nextStep({ step: state.step, slowWindows: state.slowWindows, pixelRatio: renderer.getPixelRatio() });
     if (kind) take(kind);
+    if (kind && had > state.step) take('look');
   }
   document.addEventListener('visibilitychange', () => { intervals.length = 0; start = prev = performance.now(); });
   requestAnimationFrame(tick);

@@ -11,10 +11,10 @@
 //    touch player has in place of the R key.
 //  touch-layout-<device>: the thumb rules (in the screen and its safe area, 44 px, not covered, no overlap,
 //    no cut text) in the start menu, the race, a fare, a card and the Menu, then the device turned.
-import { StepFailed, sleep } from '../session.mjs';
+import { START_RACE, StepFailed, sleep } from '../session.mjs';
 import { TouchPlayer } from '../touch.mjs';
 import { DEVICES, contextFor } from '../touch-core.mjs';
-import { driveFare, shiftEnd, shiftEnded } from './fares.mjs';
+import { driveFare, firstPay, shiftEnd, shiftEnded } from './fares.mjs';
 import { COURSES } from './races.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
@@ -140,7 +140,7 @@ function goldenPath(name) {
       if (!start.ok) return;
 
       const grid = await s.step('Tap "Start race"', async () => {
-        await s.hands.tap('#sticky-intro-race');
+        await s.hands.tap(START_RACE);
         const v = await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
         if (v.race.course !== 'opening') throw new StepFailed(`The race is on course "${v.race.course}", not the opening course`);
         await s.hands.look('race grid');
@@ -190,20 +190,20 @@ function goldenPath(name) {
         return { metres: Math.round(v.route.s) };
       });
       if (!drop.ok) return;
+      const trip = s.last.fare.tripId;
       await s.step('Get paid for the fare', async () => {
-        const v = await s.until('the receipt', (v) => v.receipt && v.earnings.rides === 1, { sim: 60 });
-        if (v.receipt.amount <= 0) throw new StepFailed(`The fare paid ${dollars(v.receipt.amount)} (quote ${dollars(v.receipt.quote)})`);
+        const v = await firstPay(s, 100000);
         return { amount: v.receipt.amount, cents: v.earnings.cents };
       });
       await s.step('Tap "Find a fare" for the next one', async () => {
         await s.goal({ kind: 'brake' });
         await s.until('the rider to walk off', (v) => v.fare.phase !== 'drop' && !['boarded', 'exiting', 'alighting'].includes(v.fare.passenger), { sim: 60 });
         await s.goal({ kind: 'idle' });
-        const before = s.last.fare.tripId;
         // (the loop's results card covers the street until the player chooses: "Race again" or "Keep driving")
         await s.hands.tap('.sticky-card button', { text: 'Keep driving', must: false });
-        await s.hands.tap('#hail');
-        const v = await s.until('a new booking', (v) => v.fare.phase === 'pickup' && v.fare.tripId !== before, { sim: 30 });
+        // (in a shift the next rider comes by themselves some seconds after the pay: then the button would call them off)
+        if ((await s.view()).fare.phase !== 'pickup') await s.hands.tap('#hail');
+        const v = await s.until('a new booking', (v) => v.fare.phase === 'pickup' && v.fare.tripId !== trip, { sim: 30 });
         return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop };
       });
       await menuByTouch(s, 'after the first fare');
@@ -389,7 +389,8 @@ function wall() {
         await s.quiet('moved', 3);
         await s.pass(1);
         const from = await s.view();
-        await s.eval(() => { window.__pt.goals.creep = () => ({ throttle: .5, brake: 0, steer: 0 }); });
+        // (at a walking pace, 9 mph: a hard hit takes the barrier away, and the next try drove on to the building 40 m behind it, at 45 mph)
+        await s.eval(() => { window.__pt.goals.creep = (i) => ({ throttle: Math.abs(i.car?.speed ?? 0) < 4 ? .5 : 0, brake: 0, steer: 0 }); });
         await s.goal({ kind: 'creep' });
         const track = [];
         const v = await s.until('the taxi to stop at the barrier', (v) => v.t - from.t > 1.5 && Math.abs(v.car.speed) < .3, { sim: 12, every: 150, fail: (v) => (track.push(sample(v, from)), null) })
@@ -424,7 +425,7 @@ function wall() {
         // player taps what it offers. A cab that reaches the barrier at speed can bounce off it, and a cab that
         // moves 1 m every 3 s is not stuck: reset-hint.mjs)
         await s.goal({ kind: 'creep' });
-        await s.until('the taxi at the barrier again', (v) => v.t - v0.t > 1 && Math.abs(v.car.speed) < .3, { sim: 12, every: 150, fail: (v) => (track.push(sample(v, v0)), null) }).catch(() => null);
+        await s.until('the taxi at the barrier again', (v) => v.t - v0.t > 1 && Math.abs(v.car.speed) < .3, { sim: 25, every: 150, fail: (v) => (track.push(sample(v, v0)), null) }).catch(() => null);
         await s.goal({ kind: 'push' });
         const shown = await s.until('the reset prompt', (v) => v.extra.touch?.resetHint, { sim: 20, every: 150, fail: (v) => (track.push(sample(v, v0)), null) }).catch(() => null);
         await s.goal({ kind: 'idle' });
@@ -483,7 +484,7 @@ function layout(name) {
       });
       if (!opened.ok) return;
       await s.step('Race grid and racing', async () => {
-        await s.hands.tap('#sticky-intro-race');
+        await s.hands.tap(START_RACE);
         await s.until('the race', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
         const a = await s.hands.look('race grid');
         await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });

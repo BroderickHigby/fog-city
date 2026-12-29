@@ -32,7 +32,6 @@ jobs:
             scripts/mac-app
             src/ui/loading
             waterfront/mac
-            waterfront/menu-starts/stills
       - uses: actions/setup-node@v5
         with:
           node-version: 22

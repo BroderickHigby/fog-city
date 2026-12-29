@@ -12,13 +12,15 @@
 //    and Enter on the results card (a real key press: a page-made Enter does not press a button).
 //  touch-presidio-run-<phone-landscape | phone-portrait>: an iPhone by touch (touch.mjs): a tap on Start
 //    race, auto gas and the left stick, a tap on "Race again", and the thumb rules at each stop.
-//  <id>-crash (pad, keyboard, iPhone landscape): the same until the rider is in the cab, then the taxi is set
-//    against parked cars until damage has taken the whole fare: the rider gets out, no loop counts, and the
+//  <id>-crash (pad, keyboard, iPhone landscape): the same until the rider is in the cab, then the taxi hits
+//    a wall until damage has taken the whole fare: the rider gets out, no loop counts, and the
 //    input that the notice names (View, T, a tap on Race) starts the loop again.
 //  touch-presidio-run-phone-landscape-twice: after "Race again" the whole loop once more, with the Fort Point
 //    fare again and a second results card, which keeps the better loop of the two.
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
+import { putAtSpeed } from './car-numbers.mjs';
 import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
+import { atWall } from './wall-crash.mjs';
 import { HAND } from '../bot-core.mjs';
 import { DEVICES } from '../touch-core.mjs';
 import { touchDevice, openByTouch, withHands } from './touch.mjs';
@@ -50,8 +52,8 @@ const loopNow = () => ({
 const secondsOf = (text) => { const m = /(\d+):(\d\d\.\d)/.exec(text ?? ''); return m ? +(Number(m[1]) * 60 + Number(m[2])).toFixed(1) : NaN; };
 
 /** What lies on the start menu's button: null when a player can press it (the loading photo is gone, no other panel is over it). */
-const overStart = () => {
-  const button = document.querySelector('#sticky-intro-race'), r = button?.getBoundingClientRect();
+const overStart = (sel) => {
+  const button = [...document.querySelectorAll(sel)].find((b) => b.getBoundingClientRect().width), r = button?.getBoundingClientRect();
   if (!r?.width) return 'the button is not on the screen';
   const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return button.contains(top) ? null : (top?.id || top?.className || top?.tagName || 'nothing');
@@ -125,7 +127,7 @@ const touch = (name) => ({
   async open(s, query) { return (await openByTouch(s, name, query)).v; },
   startLabel: 'a tap on Start race',
   async start(s) {
-    await s.hands.tap('#sticky-intro-race');
+    await s.hands.tap(START_RACE);
     await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
     // (no thumb on the screen: the race's auto gas starts the taxi at the green light)
     return {};
@@ -136,26 +138,19 @@ const touch = (name) => ({
   async noteAgain(s) { await s.hands.tap('#race-start'); },
 });
 
-/** Parked cars, and street cars where none are parked, hit one after the other, until damage has taken the whole fare and the rider gets out. */
+/** A wall, hit again and again at 36 mph, until damage has taken the whole fare and the rider gets out. (A bump into a car costs only the tip, issue 585.) */
 async function crashFare(s) {
   await s.goal({ kind: 'idle' });
   await s.quiet('fare-paid-nothing', 120); // (a fare that pays nothing is what this test makes)
-  for (let hit = 0; hit < 40; hit++) {
-    await s.quiet('moved', 3);
-    await s.eval((n) => {
-      const w = window.__waterfront, c = w.info().car, near = w.vehiclesNear(c.x, c.z, 150), list = [...near.kerb, ...near.parked, ...near.traffic];
-      // (each one from 7 m behind it, at 36 mph; a place that is not free is passed over)
-      for (let k = 0; k < list.length; k++) {
-        const v = list[(n + k) % list.length];
-        if (w.placeCar(v.x - Math.sin(v.heading) * 9, v.z + Math.cos(v.heading) * 9, v.heading, 16)) return true;
-      }
-      return false;
-    }, hit);
+  for (let hit = 0; hit < 20; hit++) {
+    await s.quiet('moved', hit ? 3 : 30);
+    // (the first time from the pickup, a mile away: the loading photo comes, and the car is put there once more after it)
+    await putAtSpeed(s, () => s.eval((p) => window.__waterfront.placeCar(p.x, p.z, p.heading, 16), atWall(9)));
     const t = s.last.t;
     const v = await s.until('a hit', (v) => v.t > t + 1.2 || v.fare.phase === 'complete', { sim: 5 });
     if (v.fare.phase === 'complete') return v;
   }
-  throw new StepFailed('Forty hits on cars did not take the whole fare');
+  throw new StepFailed('Twenty hits on a wall did not take the whole fare');
 }
 
 /**
@@ -185,7 +180,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
       const v = await input.open(s, { ...input.query, board: '1', boardUrl: s.board.base });
       if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
       await s.picture('menu');
-      const over = await s.eval(overStart);
+      const over = await s.eval(overStart, START_RACE);
       if (over) throw new StepFailed(`The start menu is up, but a player cannot press "Start race": ${over}`);
       savedBefore = (await s.eval(loopNow)).saved;
       return { bootSeconds: s.bootSeconds, layoutProblems: await look('start menu') };

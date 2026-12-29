@@ -9,6 +9,7 @@
 // add the same numbers to the shipped survey.
 import table from './road-bench.json' with { type: 'json' };
 import { heightOnField } from '../../src/sim/world.ts';
+import { tileWith } from '../../src/sim/pack.ts';
 import { refineStreetField } from '../marine-drive/field.mjs';
 import { flatten } from '../road-level/surface.mjs';
 
@@ -42,7 +43,9 @@ export function gradeBenchTile(tile) {
   const delta = correction(tile.tileId);
   // (a tile that already has a finer lattice keeps it, when the correction fits on it)
   const spacing = Math.min(BENCH_M, ground.cellSizeM);
-  const { field, changed } = refineStreetField(ground, (x, z, base) => ({ y: base + heightOnField(delta, x, z) }), spacing);
+  // (on the correction's own lattice each node has its number in the table)
+  const { field, changed } = refineStreetField(ground, spacing === BENCH_M ? (x, z, base, i, k) => ({ y: base + delta.heights[k * NODES + i] })
+    : (x, z, base) => ({ y: base + heightOnField(delta, x, z) }), spacing);
   // (as the level streets do, road-level/surface.mjs: what is flat enough lies on larger triangles, and what hardly
   // moved goes back to the survey, so the drawn ground has a third of the triangles)
   if (field.cellSizeM === BENCH_M && field.nx === NODES) {
@@ -51,7 +54,7 @@ export function gradeBenchTile(tile) {
     field.sizes = flatten(field.heights, base);
   }
   sources.set(field, { original: ground, changed });
-  return { ...tile, ground: field };
+  return tileWith(tile, { ground: field });
 }
 
 /** Is this tile, or one beside it, corrected? (a neighbour's road ribbon can reach over the border) */

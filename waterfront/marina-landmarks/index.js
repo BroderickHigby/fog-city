@@ -17,6 +17,7 @@ import { carLook } from '../parked-share.mjs';
 import * as T from 'three';
 import { STREET_COLORS } from '../fleet-colors.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
+import { housesIn } from '../../src/sim/pack.ts';
 import { Builder, Kit, createMaterials } from './geometry.js';
 import { fortMasonSteps } from './fort-mason.js';
 import { UPPER_MASON_IDS } from './upper-fort-mason.js';
@@ -248,7 +249,7 @@ export function* marinaLandmarksSteps(scene, options = {}) {
   });
   // The replaced DataSF records themselves (footprint, baseY, topY), for the far skyline's mask.
   const keep = new Set(replacedBuildings);
-  const replacedRecords = world ? world.tiles.flatMap((t) => (t.buildings ?? []).filter((b) => keep.has(b.id))) : [];
+  const replacedRecords = world ? world.tiles.flatMap((t) => housesIn(t, keep)) : [];
   if (typeof hideBuildings === 'function' && replacedBuildings.length) hideBuildings(replacedBuildings, replacedRecords);
 
   let disposed = false, seenX = Infinity, seenZ = Infinity, glow = 0, shoreNight = 0;

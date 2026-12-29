@@ -32,6 +32,11 @@ function badgeTexture(kind, name) {
   return tex;
 }
 
+/** Stands in for a badge's picture until the badge is first shown: most of the city's markers are never met in one drive. */
+const NO_BADGE = new T.DataTexture(new Uint8Array(4), 1, 1);
+NO_BADGE.colorSpace = T.SRGBColorSpace;
+NO_BADGE.needsUpdate = true;
+
 function ringMaterial(colour, opacity) {
   // (air-perf 2: additive and no depth write, so one pass over both sides adds up to the same light as
   // three's back-then-front two passes: half the draws)
@@ -59,7 +64,7 @@ export function createPlaygroundView(scene, ground) {
     const beam = createBeam(beamGeo, k.colour);
     const ring = new T.Mesh(ringGeo, ringMaterial(k.colour, 0.8));
     ring.position.y = 0.12;
-    const badge = new T.Sprite(new T.SpriteMaterial({ map: badgeTexture(ch.kind, ch.name), transparent: true, depthWrite: false, fog: false }));
+    const badge = new T.Sprite(new T.SpriteMaterial({ map: NO_BADGE, transparent: true, depthWrite: false, fog: false }));
     badge.center.set(0.16, 0);
     badge.position.y = 5;
     // (air-perf 2: a marker out of view costs no draw)
@@ -67,7 +72,7 @@ export function createPlaygroundView(scene, ground) {
     badge.renderOrder = 6;
     g.add(beam, ring, badge);
     root.add(g);
-    markers.set(ch.id, { g, beam, ring, badge, y });
+    markers.set(ch.id, { g, beam, ring, badge, y, picture: () => badgeTexture(ch.kind, ch.name) });
   }
 
   // During a run: the target column (gold) and a zone ring (a drift zone).
@@ -98,6 +103,7 @@ export function createPlaygroundView(scene, ground) {
    * 2026-12-03: "a large light comes up in front of me but doesn't direct where i need to go"); the rings and badges stay. */
   function update(dt, eye, { active = null, hidden = false, targetAt = null, quiet = false } = {}) {
     clock += dt;
+    let drew = false;
     for (const [id, m] of markers) {
       const d = Math.hypot(m.g.position.x - eye.x, m.g.position.z - eye.z), air = eye.y - m.y;
       m.g.visible = !hidden && !active && d < 2600;
@@ -110,6 +116,11 @@ export function createPlaygroundView(scene, ground) {
       // (owner, 2026-12-24: the name badges piled up over the buildings. On the street a badge shows only near
       // its marker, none while a fare is on; from the air every badge shows, as a map)
       m.badge.visible = !quiet && (air > 40 || d < 300);
+      // (from the air many are first seen at once: one name is drawn in a frame, the others come in the next ones)
+      if (m.badge.visible && m.badge.material.map === NO_BADGE) {
+        if (drew) m.badge.visible = false;
+        else { m.badge.material.map = m.picture(); drew = true; }
+      }
       m.ring.material.opacity = 0.55 + 0.3 * Math.sin(clock * 3 + id.length);
       void id;
     }

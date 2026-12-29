@@ -28,3 +28,19 @@ export function thumbHelp(input, { speed = 0, heading = 0, road = null, thumb = 
   }
   return { ...input, steer, throttle };
 }
+
+const PEDALS = Object.freeze(['w', 's', 'brake', 'shift', 'drift']);
+/**
+ * The touch controls (touch-driving.mjs bindTouchDriving) with this help on: `touch` itself is changed, because the game
+ * holds it. `now`: () => ({ heading, road }), the car's heading and its street.
+ */
+export function withThumbHelp(touch, now) {
+  const sample = touch.sample.bind(touch);
+  // (all that the game asks with goes on to the sticks. Until 2026-12-29 the burst did not: Boost on the street burned a
+  // bottle and showed its flame, and the car only rolled)
+  touch.sample = (speed, dt, racing = false, ...more) => {
+    const input = sample(speed, dt, racing, ...more), { heading, road } = now();
+    return thumbHelp(input, { speed, heading, road, thumb: input.steer, pedals: PEDALS.some((k) => touch.has(k)), held: touch.active, racing });
+  };
+  return touch;
+}

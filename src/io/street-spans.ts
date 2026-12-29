@@ -14,6 +14,7 @@
 // The source has no soffit height; the deck depth is a model, and the clearance it leaves is
 // checked against UNDER_CLEARANCE_M. The renderer cuts the baked mesh to the same pieces.
 import { UNDER_CLEARANCE_M, pointInPolygon, type BuildingCollider, type TileCollider } from "../sim/world.ts";
+import { housesIn } from "../sim/pack.ts";
 import type { LandmarkWorldReplacement } from "./landmark-world.ts";
 
 import { bridgeSupports, PIER39_BRIDGE_ID } from "./pier39-footbridge.ts";
@@ -163,9 +164,10 @@ export function splitRecord(source: BuildingCollider & { meta?: Record<string, u
 export function splitStreetSpans(tiles: TileCollider[], world: string | undefined): { tiles: TileCollider[]; replacements: LandmarkWorldReplacement[] } {
   if (world !== "sf") return { tiles, replacements: [] };
   const wanted = new Map(STREET_SPANS.map((c) => [c.building, c]));
+  const ids = new Set(wanted.keys());
   const replacements: LandmarkWorldReplacement[] = [];
   const out = tiles.map((tile) => {
-    if (!tile.buildings.some((b) => wanted.has(b.id))) return tile;
+    if (!housesIn(tile, ids).length) return tile;
     return {
       ...tile,
       buildings: tile.buildings.flatMap((b) => {

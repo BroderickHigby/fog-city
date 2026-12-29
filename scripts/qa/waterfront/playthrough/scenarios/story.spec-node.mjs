@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TOLD, WANT, cardFaults, endings, scenarios, voiceFaults, voicesOf } from './story.mjs';
+import { TOLD, WANT, cardFaults, endings, freeSeconds, scenarios, voiceFaults, voicesOf } from './story.mjs';
 
 const line = (t, o = {}) => ({ t, id: `line-${t}`, speaker: 'bayfm', text: 'Good news, San Francisco!', seconds: 6, ...o });
 /** Ten minutes from second 100 on: a line every `every` seconds, four speakers in turn. */
@@ -8,15 +8,31 @@ const drive = (every) => Array.from({ length: Math.floor(600 / every) }, (_, n) 
 
 test('a voice about once a minute, from four speakers, passes', () => {
   const v = voicesOf(drive(60), 100, 700);
-  assert.deepEqual(v, { lines: 10, without: 54, quiet: 54, speakers: ['bayfm', 'dax', 'engineer', 'rider-1'], twice: [], longest: 4 });
+  assert.deepEqual(v, { lines: 10, story: 10, without: 54, quiet: 54, speakers: ['bayfm', 'dax', 'engineer', 'rider-1'], twice: [], longest: 4 });
   assert.deepEqual(voiceFaults(v), []);
 });
 
 test('the time without a voice counts before the first line and after the last one too', () => {
   assert.equal(voicesOf([line(190), line(250)], 100, 700).without, 444);
   assert.equal(voicesOf([line(300)], 100, 310).without, 200);
-  assert.deepEqual(voicesOf([], 100, 700), { lines: 0, without: 600, quiet: null, speakers: [], twice: [], longest: 0 });
+  assert.deepEqual(voicesOf([], 100, 700), { lines: 0, story: 0, without: 600, quiet: null, speakers: [], twice: [], longest: 0 });
   assert.equal(voicesOf([line(50), line(720)], 100, 700).lines, 0); // (before and after the drive)
+});
+
+test('a passer-by and Bay FM are voices too, and the time of Robot night or of a mission is no free drive', () => {
+  const said = [line(110), line(280)], shout = { from: 190, to: 192, why: 'a voice (the street or a game)' }, own = { from: 110, to: 116, why: 'a voice (line-110)' }, nothing = { from: 116.25, to: 189.75, why: 'nothing' };
+  assert.equal(voicesOf(said, 100, 300, [own, nothing]).without, 164);
+  const v = voicesOf(said, 100, 300, [own, nothing, shout]);
+  assert.deepEqual([v.lines, v.story, v.without], [3, 2, 88]);
+  // (60 seconds of robots between the shout and the next line)
+  const night = { from: 200, to: 259.75, why: 'Robot night' };
+  assert.equal(freeSeconds([shout, night], 100, 300), 140);
+  assert.equal(freeSeconds([shout, night], 100, 230), 100);
+  assert.equal(voicesOf(said, 100, 300, [own, nothing, shout, night]).without, 74);
+  // (nobody on the back seat: three speakers are all there are)
+  const three = drive(60).map((l) => ({ ...l, speaker: l.speaker === 'rider-1' ? 'dax' : l.speaker }));
+  assert.deepEqual(voiceFaults(voicesOf(three, 100, 700), { rider: false }), []);
+  assert.match(voiceFaults(voicesOf(three, 100, 700)).join('; '), /only 3 speakers/);
 });
 
 test('two voices at once, too little quiet, a line said twice, one speaker and a long line are named', () => {

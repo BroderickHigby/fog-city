@@ -7,9 +7,11 @@ import { MPH, place } from './car-numbers.mjs';
 /** The sheds beside Gorgas Avenue, with a lawn before them: a wall with 85 feet of free ground. */
 const WALL = Object.freeze({ from: Object.freeze([-4977.3, -757.2]), to: Object.freeze([-5024.8, -796.7]), before: 26 });
 const along = Math.atan2(WALL.to[0] - WALL.from[0], WALL.from[1] - WALL.to[1]);
-const START = Object.freeze({
-  x: (WALL.from[0] + WALL.to[0]) / 2 + Math.cos(along) * WALL.before, z: (WALL.from[1] + WALL.to[1]) / 2 + Math.sin(along) * WALL.before, heading: along - Math.PI / 2,
+/** A place `before` metres in front of the wall, facing it. */
+export const atWall = (before) => ({
+  x: (WALL.from[0] + WALL.to[0]) / 2 + Math.cos(along) * before, z: (WALL.from[1] + WALL.to[1]) / 2 + Math.sin(along) * before, heading: along - Math.PI / 2,
 });
+const START = Object.freeze(atWall(WALL.before));
 /** A picture is drawn for each tenth of a second of the game. The longest time without the car: two pictures. */
 const PICTURE = .1;
 export const WANTED = Object.freeze({ out: .2, whole: 6.5, up: 3.5 });
