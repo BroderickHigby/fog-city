@@ -29,13 +29,14 @@ test('the check leaves out only the jumps that a race adds, and at 40 mph a car 
   // (Twin Peaks: four. Grant Ave and Stockton St: three, on the ladder's race and on the same race as a start)
   const spots = new Map(raised.map(r => [r.name, r]));
   assert.ok(spots.size <= 7 && raised.every(r => r.reach < 31), [...spots.keys()].join(', '));
-  const HILL = { c3534000: 36, c10986000: 22 }; // (California St at Grant Ave, and Rex Ave: their own hill throws a car there, just as long without these jumps)
+  const HILL = { c3534000: 36 }; // (California St at Grant Ave: its own hill throws a car there, just as long without these jumps)
   const bad = [];
   let drives = 0;
   for (const spot of spots.values()) for (const e of roads.edges) for (const back of notChecked(e) ? [] : e.oneway ? [false] : [false, true]) {
     const points = back ? [...e.points].reverse() : e.points, path = makePath(points.map(p => p[0]), points.map(p => p[1])), on = [];
     for (let s = 0; s <= path.len; s += 2) { const p = pathPoint(path, s); if (isRaised([spot], p.x, p.z)) on.push(s); }
-    const from = Math.max(3, on[0] - 40), stop = Math.min(path.len - 3, on.at(-1) + 40) - from;
+    // (a run that would start just past the head of its street starts at the head: on Rex Ave it set the car down flat on the far side of the crest)
+    const from = on[0] - 40 < 20 ? 3 : on[0] - 40, stop = Math.min(path.len - 3, on.at(-1) + 40) - from;
     if (!(stop > 10)) continue;
     const r = driveStreet(city, e, { back, mph: 40, from, stop });
     drives++;
