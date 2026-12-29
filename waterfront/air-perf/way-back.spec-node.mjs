@@ -43,6 +43,15 @@ test('a first drive that is slow only while programs are made: the full picture 
   assert.equal((await again(first, { visit: [] })).level, 'medium');
 });
 
+test('the long frames of a city that is built behind the start menu say nothing about the drive', async () => {
+  const behind = { shows: true, builds: true, seconds: 40 }, race = { builds: false, plays: true };
+  const fast = await visit({ visit: [{ ...behind, ms: SLOW }, { ...race, seconds: 30, ms: FAST, note: 'end' }, { ends: true }] });
+  assert.deepEqual(fast.log[0].steps, ['raise'], 'the race begins with the picture of its level, and a fast one goes up from there');
+  assert.equal(whole(fast), true);
+  const slow = await visit({ visit: [{ ...behind, ms: FAST }, { ...race, seconds: 60, ms: SLOW, note: 'end' }, { ends: true }] });
+  assert.deepEqual(slow.log[0].steps, ['pixel-ratio', 'look'], 'a slow drive is still helped');
+});
+
 test('a slow spell while programs are made costs the picture 20 s, whenever and however often it comes, and the next visit nothing', async () => {
   const spell = { seconds: 30, ms: SLOW, news: 2 };
   for (const [what, visits, spells] of [

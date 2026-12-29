@@ -1,0 +1,67 @@
+// A start between the menu's first picture and a complete city (2026-12-29): the loading photo comes first, then the race takes its grid, and it
+// counts when the player sees the game. The other way round 3, 2, 1 and GO rang behind the photo, and the rivals left there.
+// showGame(), closeCurtain(), gameSeen() and chooseMode() are cut out of main.js as they are; the curtain, the photo and the race's state are the real ones.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRaceState, startNow } from '../race/state.mjs';
+import { createCurtain, photoForStart } from './curtain.mjs';
+import { attachLoadingPhoto, coverGame, inLoadingPhoto, photoGone } from './loading-photo.mjs';
+
+const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+const cut = (from, to) => { const a = main.indexOf(from), b = main.indexOf(to, a); assert.ok(a > 0 && b > a, `${from} is no longer in main.js`); return main.slice(a, b); };
+const code = cut('  function showGame() {', '  window.__fcCurtain = ') + cut('  function chooseMode(next, startNow = false) {', '  function changeLeg(next) {');
+
+/** The start menu with the city's first picture behind it. `waits`: what the city still waits for, null when it is complete. */
+function menu({ waits }) {
+  const byId = new Map(), timers = [];
+  const element = (id = '') => {
+    const names = new Set(), attributes = new Map();
+    const el = { id, style: {}, dataset: {}, hidden: false, append() {}, after(next) { byId.set(next.id, next); },
+      classList: { add: (...c) => c.forEach((k) => names.add(k)), remove: (...c) => c.forEach((k) => names.delete(k)), contains: (c) => names.has(c), toggle: (c, on) => (on ? names.add(c) : names.delete(c)) },
+      getAttribute: (k) => attributes.get(k) ?? null, setAttribute: (k, v) => attributes.set(k, String(v)), removeAttribute: (k) => attributes.delete(k) };
+    if (id) byId.set(id, el);
+    return el;
+  };
+  const doc = { documentElement: element(), body: element(), getElementById: (id) => byId.get(id) ?? null, createElement: () => element() }, view = element('loading-view');
+  view.setAttribute('src', 'poster.webp');
+  const photo = attachLoadingPhoto({ doc, view, later: (run) => timers.push(run) });
+  let t = 0;
+  // What these functions use of main.js. Whatever is not named here does nothing.
+  const none = new Proxy(function () {}, { get: (_, name) => (name === Symbol.toPrimitive ? () => 0 : none), apply: () => undefined });
+  const now = { mode: 'intro', readyHold: true, cityReady: waits === null, worldReady: { waitingFor: waits }, curtain: createCurtain({ now: () => t }), document: doc,
+    coverGame, photoForStart, photoGone: () => photoGone(doc), performance: { now: () => t }, afterCurtain: null, airPhase: { place: 0, way: null }, $: (id) => byId.get(id) ?? element(id),
+    startHold: { ask: () => true, cancel() {} }, atBaths: false, cliffVisit: false, bank: false, riding: null, autopilot: null, pickedView: null, sight: null, race: { locked: () => false, movesPlayer: () => false } };
+  const scope = new Proxy(now, { has: (own, name) => name in own || !(name in globalThis), get: (own, name) => (typeof name === 'symbol' ? undefined : name in own ? own[name] : none) });
+  const game = new Function('scope', `with (scope) { ${code}; return { showGame, closeCurtain, gameSeen, chooseMode }; }`)(scope);
+  game.showGame(); photo.finish(true); // (the first picture: no loading photo was up)
+  return { ...game, now, photoUp: () => inLoadingPhoto(doc),
+    /** Start race (sticky/index.js startGrid): the driver sits in the car, and the race asks whether the player sees the game. */
+    startGrid() { game.chooseMode('driver', true); return startNow(createRaceState(), null, true, true, game.gameSeen()).state.phase; },
+    /** The city is complete: frames until the photo is gone. */
+    complete() { for (let i = 0; i < 200 && now.curtain.closed; i++) { t += 16; if (now.curtain.step(null, 16)) { game.showGame(); photo.finish(true); } } for (const run of timers.splice(0)) run(); } };
+}
+
+test('Start race before the city is complete: the photo stands in front, and the race waits on its grid until it is gone', () => {
+  const page = menu({ waits: 'city' });
+  assert.deepEqual([page.photoUp(), page.gameSeen()], [false, true], 'the menu over the first picture');
+  assert.equal(page.startGrid(), 'grid', 'no countdown behind the photo');
+  assert.deepEqual([page.now.mode, page.photoUp(), page.gameSeen()], ['driver', true, false]);
+  assert.equal(page.now.document.body.classList.contains('playing'), false, 'nothing of the drive stands over the photo');
+  assert.equal(page.now.airPhase.place, 0, 'the player stays in the same place: what is known about it still counts');
+  page.complete();
+  assert.deepEqual([page.photoUp(), page.gameSeen()], [false, true]);
+  assert.ok(page.now.document.body.classList.contains('playing'));
+});
+
+test('Start race in a complete city: no photo, and the countdown begins with the press', () => {
+  const page = menu({ waits: null });
+  assert.equal(page.startGrid(), 'countdown');
+  assert.equal(page.photoUp(), false);
+});
+
+test('who presses twice "to start now" goes without the photo', () => {
+  const page = menu({ waits: 'files' });
+  page.chooseMode('driver'); // (the first press is kept, startHold; the second one asks for it)
+  assert.deepEqual([page.now.mode, page.photoUp()], ['driver', false]);
+});

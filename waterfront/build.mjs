@@ -280,7 +280,8 @@ await build({
           window.__fcStartPacks = () => window.__fcAskPacks();
           window.__fcAskPacks = () => {
             window.__fcAskPacks = () => {};
-            window.__fcProgramList('high');
+            // (a city that loads behind the start menu does without the list: air-perf/open-ready-made.mjs)
+            if (document.documentElement.classList.contains('loading-photo')) window.__fcProgramList('high');
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
             let codec = 'gzip';

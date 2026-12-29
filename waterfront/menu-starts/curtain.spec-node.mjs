@@ -151,6 +151,17 @@ test('nobody waits longer than lastMs, whatever comes', () => {
   assert.ok(t >= CURTAIN.lastMs && t < CURTAIN.lastMs + 1000, `gone at ${t} ms`);
 });
 
+test('the time that the tab was behind another one does not count', () => {
+  let t = 0;
+  const curtain = createCurtain({ now: () => t }), step = (ms = 100) => { t += ms; return curtain.step('city', 16, null, 0); };
+  curtain.close();
+  for (let i = 0; i < 50; i++) assert.equal(step(), false);
+  assert.equal(step(CURTAIN.lastMs + 10000), false, 'back in the tab: nothing was built meanwhile');
+  let more = 0;
+  while (!step()) { more += 100; assert.ok(more < CURTAIN.mostMs, 'the limit counts on from where it stood'); }
+  assert.ok(more > CURTAIN.mostMs - 6000, `gone ${more} ms after the way back`);
+});
+
 test('the menu says that streets are loading behind the photo only, or when a start waits for them', () => {
   for (const ready of [false, true]) assert.equal(saysLoading({ choice: null, ready, shown: true }), false, 'the line flashes in the menu while the rest of the city comes');
   assert.equal(saysLoading({ choice: null, ready: false, shown: false }), true);

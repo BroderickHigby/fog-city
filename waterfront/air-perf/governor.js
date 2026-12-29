@@ -345,11 +345,10 @@ export function installAirPerf({ renderer, look }) {
   }
   function tick(t) {
     if (state.step < 2 || !pageQuality.handheld) requestAnimationFrame(tick);
-    if (!readyAt) {
-      if (document.body.classList.contains('city-shown')) readyAt = t; // (behind the loading picture the page builds: its frames say nothing)
-      prev = t;
-      return;
-    }
+    // (the city round the player is being built, behind the loading picture, or since 2026-12-29 behind the start menu: its long frames say
+    // nothing about the drive, nor do the first ones after it)
+    if (!document.body.classList.contains('city-shown') || globalThis.__fcAirPhase?.settling) { readyAt = 0; prev = start = t; intervals.length = 0; return; }
+    readyAt ||= t;
     // (the start's held files come first: their decode and upload are not the steady frame rate)
     const loading = (window.__loadGate?.pending?.() ?? 0) > 0;
     if (document.hidden || !inFront() || t - prev >= PAUSE_MS || globalThis.__fcAirPhase?.resting?.() || !mayJudge(t - readyAt, loading)) { prev = t; start = t; intervals.length = 0; return; }

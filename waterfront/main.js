@@ -440,7 +440,7 @@ async function start() {
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first programsTurn() on.
   const readyMade = airPhase.readyMade = madeAhead(pageQuality)
-    ? openReadyMade({ renderer, early, list: window.__fcProgramList?.(), msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
+    ? openReadyMade({ renderer, early, list: inLoadingPhoto() ? window.__fcProgramList?.() : null, msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
   await readyMade?.here;
   const programsTurn = () => { readyMade?.turn(); }; // (between two long pieces of the start)
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
@@ -2198,6 +2198,9 @@ async function start() {
     tourPlaced = false;
     const entering = mode === 'intro';
     if (entering) menuPadLatched = true; // (the A that chose is still held: it does not boost)
+    // (a start after the menu's first picture, before the city behind it is complete: the loading photo stands in front until it is. It comes
+    // before the race takes its grid, which counts at once when the player sees the game. Who presses twice "to start now" goes without it.)
+    if (entering && startNow && photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
     if (next === 'tour') {
       touch.clear(); touchDriving = false;
       // The stunt start faces down a parking aisle. A guided fare starts on its mapped street.
@@ -3900,8 +3903,6 @@ async function start() {
       // (the race takes its grid behind the picture, and counts when it is gone)
       earlyGrid?.finish((tapped, held) => {
         if (!sticky.startGrid()) return false;
-        // (pressed after the menu's first picture, before the city behind it is complete: the loading photo stands in front until it is)
-        if (photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
         if (tapped && touchScreen.matches) engageTouch(true);
         for (const key of held) keys.add(key);
         return true;
