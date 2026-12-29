@@ -168,3 +168,9 @@ test('a drift zone that begins while "Hold RB to drift" is up shows its own hint
   assert.equal(a.show, 'drift');
   assert.equal(run(a.h, .1, { ...FAST_FULL_LOCK, teach: 'drift' }).show, 'drift-how');
 });
+
+test('a drift done unasked in the air over a kerb also keeps the drift hint away', () => {
+  const air = { ...FAST_FULL_LOCK, drifting: true, car: car({ speed: 26.8, yawRate: .9, grounded: false }) };
+  const a = run(createHints(), .1, air);
+  assert.equal(run(a.h, 1, FAST_FULL_LOCK).seen.includes('drift'), false);
+});

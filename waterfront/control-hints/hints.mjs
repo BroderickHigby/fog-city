@@ -82,6 +82,8 @@ export function stepHints(h, s) {
   const dt = s.dt ?? 1 / 60, car = s.car ?? {}, speed = Math.abs(car.speed ?? 0);
   const next = { ...h, wait: { drift: Math.max(0, h.wait.drift - dt), reverse: Math.max(0, h.wait.reverse - dt) } };
   let used = null;
+  // (a player who drifts knows the button: no drift hint for a while after any drift, shown or not, on the ground or in the air)
+  if (s.drifting && s.teach !== 'drift') next.wait.drift = Math.max(next.wait.drift, HINTS.afterUse);
   // (a wheel off the ground over a kerb or a bump is no reason to put a hint away: only a flight of HINTS.air s is)
   next.airFor = car.grounded === false ? (h.airFor ?? 0) + dt : 0;
   if (s.driving && car.grounded === false && next.airFor < HINTS.air) {
@@ -98,8 +100,6 @@ export function stepHints(h, s) {
     Object.assign(next, { show: null, up: 0, gone: 0, driftFor: 0, pushFor: 0, stuckFor: 0, stuckAt: null, gasOff: 0, stoodAt: null });
     return { h: next, show: null, used };
   }
-  // (a player who drifts knows the button: no drift hint for a while after any drift, shown or not)
-  if (s.drifting && s.teach !== 'drift') next.wait.drift = Math.max(next.wait.drift, HINTS.afterUse);
   // drift-how: in a drift zone, until the car drifts, and again after a while without one
   next.teachIdle = s.teach !== 'drift' ? Infinity : s.drifting ? 0 : h.teachIdle + dt;
   const teaching = s.teach === 'drift' && !s.drifting && next.teachIdle >= HINTS.teachIdle;
