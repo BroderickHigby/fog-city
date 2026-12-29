@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAim } from '../../../../../waterfront/robot-uprising/aim.js';
-import { finger, fromSeat, harmed, mark, mouseMoves, scenarios, stickFor, toRobot } from './guns.mjs';
+import { finger, fromSeat, harmed, mark, mouseMoves, only, scenarios, stickFor, taps, toRobot } from './guns.mjs';
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 /** The game's own sight, on a page of nothing: `send(type, event)` is what the browser would tell it. */
@@ -80,4 +80,11 @@ test('harm counts from the first look on: a robot an earlier shot broke is not h
   assert.deepEqual(harmed(before, [r(573, 0, 'down'), r(574, 1.6, 'stagger'), r(575, 1.6, 'down')], 2.4), [573, 574]);
   // (hurt before and hurt again; somebody of the street who turns out to be a robot, whole as they are; one that came in later)
   assert.deepEqual(harmed([r(1, 1.6), r(2, 2.4)], [r(1, .8), r(2, 2.4, 'down'), r(3, 1.6), r(4, 2.4)], 2.4), [1, 2, 3]);
+});
+
+test('a careful hand stays with its robot while it stands, also when another one comes much nearer', () => {
+  const near = [{ id: 2, metres: 4 }, { id: 1, metres: 16 }];
+  assert.equal(only(near, 1).id, 1); assert.equal(mark(near, 1).id, 2); assert.equal(only(near, 9).id, 2); assert.equal(only([], 1), null);
+  // (it shoots at that robot alone, and sees one shot land before the next)
+  assert.ok(taps({ target: 1, t: 8 }, 1, -9)); assert.ok(!taps({ target: 2, t: 8 }, 1, -9)); assert.ok(!taps({ target: 1, t: 8 }, 1, 7.9)); assert.ok(taps({ target: 1, t: 8 }, 1, 7.8)); assert.ok(!taps({ target: undefined, t: 8 }, undefined, -9));
 });
