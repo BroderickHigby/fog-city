@@ -3,6 +3,7 @@
 // its catalog: pure, the same group and t give the same frame. The group faces -z; `places.mjs` turns that to the street.
 import { clamp, rand } from './rig.mjs';
 import { stand, dance, laugh, side, blendPose, sit } from './moves.mjs';
+import { addMusicActs } from '../street-music/acts.mjs';
 
 /** Adds the acts to the catalog. `kit`: activities.mjs def, ACTIVITIES, adult, child, cyc, pulse, face. */
 export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face }) {
@@ -26,7 +27,7 @@ export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face 
     list.forEach((m, i) => {
       const d = m.d, [x, z, toAct] = halfRing(g, i, list.length), k = m.kind2, sw = Math.sin(beat * Math.PI * 0.5 + i * 1.3);
       let heading = toAct + 0.05 * sw, lift = 0, pose;
-      if (k === 'dance') { pose = dance(d, i % 2 ? 'twist' : 'sway', beat * 0.5 + i * 0.3); heading += (pose.turn ?? 0) * 0.5; } else if (k === 'jump') {
+      if (k === 'dance') { pose = dance(d, i % 2 && m.kind !== 'child' ? 'twist' : 'sway', beat * 0.5 + i * 0.3); heading += (pose.turn ?? 0) * 0.5; } else if (k === 'jump') {
         const hop = Math.max(0, Math.sin(beat * Math.PI));
         lift = 0.12 * hop;
         pose = { ...stand(d), handL: side(-1, 0.12, 0.45, -0.1), handR: side(1, 0.12, 0.45, -0.1), mouth: 0.6 };
@@ -173,4 +174,6 @@ export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face 
       return { members: out, props };
     },
   });
+
+  addMusicActs({ def, adult, child, cyc, pulse, face, fans, listen }); // (the brass band, the drummers, the market's fiddlers: street-music/)
 }

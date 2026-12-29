@@ -38,6 +38,7 @@ import { secondsToGreen, signalAspect } from '../src/sim/traffic-signals.ts';
 import radioCredits from './assets/radio/credits.html?url&no-inline';
 import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
+import { createStreetMusic } from './street-music/index.js';
 import { createNosSound } from './nos-sound.mjs';
 import { BUS_LEVEL } from './mix.mjs';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, groundWater, meshGroundHeight, segmentBlocked, surfaceHeight } from '../src/sim/world.ts';
@@ -292,7 +293,7 @@ import { createParkedView, PARKED_COLORS } from './parked-view.js';
 import { electricVehicles, sportsVehicles, streetModel, streetVariant, vehicleBody, vehicleCircles } from './street-vehicles.mjs';
 import { parkedTint, placeShowCars, rideRecord, sportsNear, bodyDistance } from './sports-cars.mjs';
 import { RIVAL_COLORS, STREET_COLORS } from './fleet-colors.mjs';
-import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, createWalkOffs, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
+import { createFamilyRideView, createTramView, createTargetMarker, createPrompt, createWalkOffs, pickTarget, promptFor, footGuide, tramLever, familyName, TAKE_SPEED, REACH, GUIDE_RANGE } from './any-car/index.js';
 import { SERVICE as STREETCAR_SERVICE } from './streetcar/layout.mjs';
 import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/index.js';
 import { createEmbarcaderoMetro } from './metro/index.js';
@@ -1094,7 +1095,7 @@ async function start() {
   let cameraMode = 'chase',
     carSound,
     streetAudio,
-    nosSound, lineOnAir = false, lineEndedAt = -Infinity,
+    nosSound, streetMusic, lineOnAir = false, lineEndedAt = -Infinity,
     overheard,
     requestedVoices = false,
     cableAudio,
@@ -2025,6 +2026,7 @@ async function start() {
       streetAudio = createStreetAudio(audioContext, bus, () => !muted, voiceBudget);
       nosSound = createNosSound({ ctx: audioContext, bus, audible: () => !muted, onBang: (size) => radio.dip(.55 * size) });
       cableAudio = createCableAudio(audioContext, bus);
+      streetMusic = createStreetMusic({ ctx: audioContext, bus, giveWay: (share) => radio.giveWay(share) });
       import('./trainer/bike-sound.js').then(({ createBikeSound }) => { bikeSound = createBikeSound(audioContext, bus); }).catch(() => {});
     } catch {
       /* Keyboard driving remains available on devices without a sound context. */
@@ -3248,12 +3250,14 @@ async function start() {
       if (down) Object.assign(riding.tram, { grip: false, brake: true }); else riding.tram.brake = false;
       if (riding.tram.gripman) cableDriven = { id: riding.tram.id, grip: riding.tram.grip, brake: riding.tram.brake };
     } else if (aboard) {
-      riding.tram.setting = tramSetting(riding.tram.setting, foot('w', 'arrowup') || (pad?.buttons[7]?.value ?? 0) > .3,
-        foot('s', 'arrowdown', ' ') || (pad?.buttons[6]?.value ?? 0) > .3, DT, STREETCAR_SERVICE.lineSpeed);
+      const trip = streetcars.pose(riding.tram.id)?.trip, arrived = riding.tram.trip !== undefined && trip !== riding.tram.trip;
+      Object.assign(riding.tram, { trip }, tramLever(riding.tram, { arrived,
+        up: foot('w', 'arrowup') || (pad?.buttons[7]?.value ?? 0) > .3,
+        down: foot('s', 'arrowdown', ' ') || (pad?.buttons[6]?.value ?? 0) > .3 }, DT, STREETCAR_SERVICE.lineSpeed));
       driven = { id: riding.tram.id, setting: riding.tram.setting };
     }
     const railVehicles = traffic.vehicles.concat(strays.map(st => st.record), taxiPark ? [{ id: 'taxi-parked', state: taxiPark.car }] : []);
-    streetcars.update(contacts, aboard ? null : car, railVehicles, driven);
+    streetcars.update(contacts, aboard ? null : car, railVehicles, driven, (promenade?.state.people ?? []).concat(walking.player ?? []));
     const cableVehicles = [];
     const addVehicle = (st, hl = 2.3, hw = 0.95) => {
       const sx = Math.sin(st.heading), cz = -Math.cos(st.heading);
@@ -3629,7 +3633,7 @@ async function start() {
     streetcars.passengers(transitPeople, camera);
     const onCableNow = riding?.tram?.system === 'cable';
     cablecars.view(camera, dt, onCableNow ? { id: riding.tram.id, grip: riding.tram.gripman, figure: cameraMode === 'chase' } : null);
-    cableAudio?.frame({ listener: camera.position, events: cablecars.events(), track: cablecars.trackDistance(camera.position.x, camera.position.z), aboard: onCableNow, muted });
+    cableAudio?.frame({ listener: camera.position, events: cablecars.events().concat(streetcars.events()), track: cablecars.trackDistance(camera.position.x, camera.position.z), aboard: onCableNow, muted });
     if ((engine || walking.player) && mode !== 'flight') {
       streetAudio?.environment(
         car,
@@ -3654,7 +3658,9 @@ async function start() {
     groundCover.update(sceneryViewer,camera.position.y);
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
-    parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk, talk: smallTalk?.hold });
+    const life = parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk, talk: smallTalk?.hold });
+    // (live music from the street acts as the player passes, and Bay FM steps back for it: street-music/)
+    streetMusic?.frame({ listener: streetViewer, mover: walking.player ? null : car, life, on: mode !== 'intro' && mode !== 'flight' && !racePaused, line: lineOnAir, dt });
     alamoSquare?.update();
     spill.update();
     wrecks.frame();
@@ -4127,7 +4133,7 @@ async function start() {
         voice: voiceBudget?.info() ?? null,
         engineSound: carSound?.info() ?? null,
         trainer: trainer.info(),
-        nosSound: nosSound?.info() ?? null,
+        nosSound: nosSound?.info() ?? null, streetMusic: streetMusic?.info() ?? null,
         storyVoices: storyVoices?.info() ?? null,
         speechSynthesisSpeaking: Boolean(globalThis.speechSynthesis?.speaking),
         harbor: harbor?.info() ?? null,
