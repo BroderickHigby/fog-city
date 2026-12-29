@@ -4,24 +4,26 @@
 import { parentPort, workerData } from 'node:worker_threads';
 
 const { stored, gpu, search = '', state = null, visit } = workerData;
-const storage = new Map(stored), classes = new Set(), pages = {}, frames = [];
-let now = 0, focus = true;
+const storage = new Map(stored), classes = new Set(), pages = {}, seen = {}, frames = [];
+let now = 0, focus = true, hidden = false;
 const url = new URL(`https://game.test/${search ? `?${search}&` : '?'}gpu=${encodeURIComponent(gpu)}&thrift=0&lookAround=0&shaderGate=0&texGate=0&hiddenSkip=0&sameWrites=0&shadowProxy=0`);
 const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 set('window', globalThis); set('location', url); set('innerWidth', 1200); set('innerHeight', 800); set('devicePixelRatio', 2);
+set('performance', { now: () => now });
 set('navigator', { vendor: 'Apple Computer, Inc.', userAgent: 'Macintosh', platform: 'MacIntel', maxTouchPoints: 0, hardwareConcurrency: 8 });
 set('localStorage', { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) });
 set('history', { state, replaceState(s, _, path) { this.state = s; if (path) url.href = new URL(path, url).href; } });
 set('HTMLCanvasElement', class { getContext() { return null; } });
 set('addEventListener', (type, run) => { (pages[type] ??= []).push(run); });
 set('requestAnimationFrame', (run) => { frames.push(run); });
-set('document', { hidden: false, hasFocus: () => focus, addEventListener() {}, getElementById: () => null, createElement: () => new HTMLCanvasElement(), body: { classList: { contains: (c) => classes.has(c), add: (c) => classes.add(c) } } });
+set('document', { get hidden() { return hidden; }, hasFocus: () => focus, addEventListener(type, run) { (seen[type] ??= []).push(run); }, getElementById: () => null, createElement: () => new HTMLCanvasElement(), body: { classList: { contains: (c) => classes.has(c), add: (c) => classes.add(c) } } });
+if (visit[0]?.hidden) hidden = true; // (a tab that opens behind another one)
 
 const { pageQuality } = await import('../load-time/quality.js');
 const { installAirPerf } = await import('./governor.js');
 const { lookSettings } = await import('../look/settings.js');
 let ratio = 1.5, programs = [{ id: 200 }];
-const canvas = new EventTarget();
+const canvas = new EventTarget(), fits = [];
 const renderer = {
   domElement: canvas,
   info: { get programs() { return programs; } }, getContext: () => null, extensions: { get: () => null }, shadowMap: {},
@@ -30,13 +32,27 @@ const renderer = {
 const look = { settings: lookSettings(pageQuality.level), setLevel(next) { this.settings = structuredClone(next); } };
 const began = { ratio, msaa: look.settings.msaa, ao: look.settings.ao.on };
 const watch = installAirPerf({ renderer, look });
+watch.fit = () => fits.push({ ratio, dropped: watch.dropped }); // (main.js fits the picture to the window)
 
-/** `seconds` of frames of `ms` each; `news`: a new graphics program each second. */
-function run({ seconds, ms, news = false }) {
-  for (let left = seconds * 1000, second = 0; left > 0; left -= ms, second += ms) {
-    if (news && second >= 1000) { second = 0; programs = [...programs, { id: programs.at(-1).id + 1 }]; }
-    now += ms;
+// The steps of the watch and the levels it stored, each with its second.
+const story = [];
+let steps = 0, level = storage.get('fogcity.quality.auto') ?? null;
+function tell() {
+  for (; steps < watch.steps.length; steps++) story.push([Math.round(now / 1000), watch.steps[steps]]);
+  const at = storage.get('fogcity.quality.auto') ?? null;
+  if (at !== level) story.push([Math.round(now / 1000), `next: ${level = at}`]);
+}
+
+/** `seconds` of frames of `ms` each. `ms` may be a list that repeats, or { full, one, both }: what this computer needs with the
+ *  full picture, with the first step down and with both. `news`: that many new graphics programs each second. */
+function run({ seconds, ms, news = 0 }) {
+  const end = now + seconds * 1000;
+  for (let i = 0, made = 0, began = now; now < end; i++) {
+    const at = ms.full === undefined ? ms : ratio === 1.5 || pageQuality.level === 'low' ? ms.full : look.settings.ao.on ? ms.one : ms.both;
+    now += Array.isArray(at) ? at[i % at.length] : at;
+    for (const due = Math.floor((now - began) / 1000 * news); made < due; made++) programs = [...programs, { id: programs.at(-1).id + 1 }];
     for (const f of frames.splice(0)) f(now);
+    tell();
   }
 }
 const log = [];
@@ -44,9 +60,11 @@ for (const part of visit) {
   if (part.shows) classes.add('city-ready').add('city-shown');
   if (part.plays) classes.add('playing');
   if (part.focus !== undefined) focus = part.focus;
+  if (part.hidden !== undefined && part.hidden !== hidden) { hidden = part.hidden; for (const change of seen.visibilitychange ?? []) change(); }
+  if (part.writes) for (const [k, v] of part.writes) storage.set(k, v); // (another tab of the game)
   if (part.seconds) run(part);
   if (part.graphicsStop) canvas.dispatchEvent(new Event('webglcontextlost'));
-  if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null });
+  if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null, tries: storage.get('fogcity.quality.auto.tries') ?? null });
   if (part.ends) for (const leave of pages.pagehide ?? []) leave();
 }
-parentPort.postMessage({ level: pageQuality.level, source: pageQuality.source, search: url.search, state: history.state, began, log, stored: [...storage] });
+parentPort.postMessage({ level: pageQuality.level, source: pageQuality.source, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });

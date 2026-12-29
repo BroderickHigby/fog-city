@@ -29,7 +29,7 @@ import { createTries } from './quality-tries.mjs';
 export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
 /** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
-export const AUTO_KEY = 'fogcity.quality.auto';
+const AUTO_KEY = 'fogcity.quality.auto';
 const LABELS = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High', cinema: 'Cinematic' };
 // Cinematic (?quality=cinema) is the trailer finish of the shared look (waterfront/look/cinema.js): High here,
 // plus bloom, motion blur, depth of field and a film grade there. It is offered in the menu but never saved,
@@ -104,7 +104,7 @@ export function qualityLevel(search = typeof location === 'undefined' ? '' : loc
 }
 
 /** This computer's way back from Low (the watch reports to it: air-perf/governor.js). */
-export const qualityTries = createTries({ getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) }, AUTO_KEY);
+export const qualityTries = createTries({ getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value), removeItem: (key) => localStorage.removeItem(key) }, AUTO_KEY);
 
 /** Before this page's level is chosen. A page that loads again still has our own flag in its address: it goes out, so that the
  *  level is chosen anew. (A page that the system stopped comes back this way, and must not start at the same level.) */
@@ -120,6 +120,9 @@ function beginVisit() {
   }
   qualityTries.begin();
   globalThis.addEventListener?.('pagehide', () => qualityTries.end());
+  const seen = () => { if (document.hidden) qualityTries.end(); else qualityTries.again(); };
+  globalThis.document?.addEventListener?.('visibilitychange', seen);
+  if (globalThis.document?.hidden) seen(); // (it opened behind another window)
 }
 if (typeof window !== 'undefined') beginVisit();
 
