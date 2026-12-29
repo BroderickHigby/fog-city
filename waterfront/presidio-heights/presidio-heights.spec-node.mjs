@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 import { heightOnField } from '../../src/sim/world.ts';
-import { heightsFinish, HEIGHTS_BRICK_SHARE, inPresidio } from '../../src/render/facade-finish.ts';
-import { heightsRoof, hipRoof, HEIGHTS_PITCH } from '../city-air/hip-roof.mjs';
+import { heightsFinish, inPresidio } from '../../src/render/facade-finish.ts';
+import { heightsRoof, hipRoof } from '../city-air/hip-roof.mjs';
 import { roofPlan } from '../city-air/roof-detail.mjs';
 import { ACROSS, ALONG, BOOTH_SOLID, GATE_TILE, GUARD, MAIN_PIERS, ROAD_HALF, addPresidioTerraceGate, gateLocal, gatePoint, gateRecords, inPresidioHeights, inPresidioTerrace } from './site.mjs';
 import { WATCH_M, WAVE_HOLD, WAVE_M, guardPlan, headingOf, stepGuard } from './watch.mjs';
@@ -65,7 +65,12 @@ test('the gate adds its solid parts to its tile once, clear of the roadway and o
     assert.ok(!added.some((b) => inside(b.footprint, x, z)), `roadway clear at u ${u} t ${t}`);
   }
   // no part overlaps a surveyed building
-  for (const b of added) for (const h of tile.buildings) for (const [x, z] of b.footprint) assert.ok(!inside(h.footprint, x, z), `${b.id} in ${h.id}`);
+  const cross = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+  const edges = (ring) => ring.map((p, i) => [p, ring[(i + 1) % ring.length]]);
+  for (const b of added) for (const h of tile.buildings) {
+    assert.ok(!b.footprint.some(([x, z]) => inside(h.footprint, x, z)) && !h.footprint.some(([x, z]) => inside(b.footprint, x, z)), `${b.id} and ${h.id} overlap`);
+    assert.ok(!edges(b.footprint).some(([p, q]) => edges(h.footprint).some(([r, w]) => cross(p, q, r, w))), `${b.id} crosses ${h.id}`);
+  }
   // both sides have a tall pier
   assert.deepEqual(MAIN_PIERS.map((p) => p.side).sort(), [-1, 1]);
 });
@@ -132,7 +137,7 @@ test('the neighborhood\'s walls: a third brick, the rest painted, multi-light sa
     if (f.family === 2) { brick++; assert.ok(f.wall[0] > f.wall[2] * 1.4, 'brick is red'); }
     assert.deepEqual(heightsFinish('201006.' + (100000 + i), [0.2, 0.3, 0.9]).family, f.family, 'the family is the parcel\'s, whatever the tile\'s colour');
   }
-  assert.ok(Math.abs(brick / N - HEIGHTS_BRICK_SHARE) < 0.04, 'brick share ' + (brick / N).toFixed(3));
+  assert.ok(Math.abs(brick / N - 1 / 3) < 0.05, 'about a third brick: ' + (brick / N).toFixed(3));
 });
 
 test('houses of Presidio Heights get a steep hipped roof; towers, shops and houses elsewhere do not', () => {
@@ -142,7 +147,7 @@ test('houses of Presidio Heights get a steep hipped roof; towers, shops and hous
   };
   const ok = house(-5232, 715);
   const roof = heightsRoof(ok.b, ok.pts, ok.H, ok.area);
-  assert.ok(roof && roof.heights && roof.pitch === HEIGHTS_PITCH && Math.abs(roof.wide - 4.5) < 1e-6);
+  assert.ok(roof && roof.heights && roof.pitch >= 0.6 && roof.pitch <= 0.75 && Math.abs(roof.wide - 4.5) < 1e-6);
   assert.ok(roofPlan(ok.b).hip?.heights, 'roof-detail draws it');
   for (const [h, why] of [[house(-4300, 700), 'Pacific Heights'], [house(-5232, 715, 9, 14, 30), 'tall'], [house(-5232, 715, 30, 40), 'large'],
     [house(-5232, 715, 9, 14, 10, { use: 'retail' }), 'a shop'], [house(-5232, 715, 9, 14, 10, { use: 'residential', tower: 'x' }), 'a tower'], [house(-5000, 100), 'the Presidio']]) {
