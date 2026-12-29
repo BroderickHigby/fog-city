@@ -30,7 +30,7 @@ export function addWharfWest(scene, world, hydePier = null) {
     if (n === night) return;
     night = n; ships.setNight(n); street.setNight(n);
   });
-  const api = {group, ships, street, nearby: street.nearby, update: street.update};
+  const api = {group, ships, street, nearby: street.nearby, update(camera) { street.update(); street.crowd.update(camera); }};
   // Read-only probe for capture scripts and specs (counts, levels).
   if (typeof window !== 'undefined') window.__wharfWest = api;
   return api;
