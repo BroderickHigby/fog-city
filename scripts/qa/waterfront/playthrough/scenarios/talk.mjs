@@ -1,7 +1,7 @@
 // People on the street answer a player on foot (waterfront/small-talk, issue 545). With the controller: walk up to somebody at the Ferry
 // Building, read the line with the button, X for a word, X again to end it, and walk away in the middle of one. Then the same with the
-// key E. Beside that the things that go wrong easily: X calls no rider while somebody stands there, the ray gun points at nobody, and back
-// in the car X calls the rider as it always did.
+// key E. Beside that the things that go wrong easily: X calls no rider while somebody stands there, the ray gun points at nobody, back in
+// the car X calls the rider as it always did, and by Robot night, when X pulls the gun, no line promises a talk.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
 import { tapKey } from './bindings.mjs';
@@ -137,6 +137,19 @@ export const scenario = {
       const detail = { talks: (await look(s)).talks - a.talks, fare: b?.fare ?? null };
       await dropFare(s, INPUTS.pad);
       if (!b || detail.talks) throw new StepFailed(b ? 'X in the car also talked to somebody' : 'X in the car called no rider', detail);
+      return detail;
+    });
+    // (last: from here on robots come)
+    await s.step('Robot night falls while somebody stands there: the line offers no word any more, because X pulls the gun now', async () => {
+      await getOut(s);
+      const v = await meet(/^X · Talk/, false);
+      await s.goal({ kind: 'idle' });
+      if (!await s.eval(() => window.__waterfront.guns?.night?.() ?? false)) throw new StepFailed('Robot night did not begin');
+      const none = await wait(s, look, (w) => w.offers !== 'talk' && !/Talk/.test(w.line ?? ''), 1.5), a = none ?? await look(s);
+      if (!none) throw new StepFailed(`By Robot night the line still says "${a.line}"`, { v, a });
+      await X();
+      const b = await wait(s, look, (w) => Boolean(w.pulled), 2), c = b ?? await look(s), detail = { before: v.line, line: a.line, gun: c.pulled, talks: c.talks - a.talks };
+      if (!b || detail.talks) throw new StepFailed(b ? 'X pulled the gun and talked to somebody too' : 'X by Robot night pulled no gun', detail);
       return detail;
     });
   },

@@ -47,7 +47,7 @@
         t: +(i.simTick / HZ).toFixed(2), there: Boolean(t), target: t?.target ?? null, held: t?.held ?? null, offers: t?.prompt ?? null, says: t?.says ?? null, key: t?.key ?? null, kind: t?.kind ?? null, talks: t?.talks ?? 0,
         bubble: words(bubble), whole: box ? box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight : null, line: words(shown('act-prompt')),
         person: person && { x: +person.x.toFixed(2), z: +person.z.toFixed(2), feet: +person.feet.toFixed(1) }, onFoot: i.onFoot ? { x: +i.onFoot.x.toFixed(2), z: +i.onFoot.z.toFixed(2) } : null,
-        gun: Boolean(w.guns?.info?.()?.held), fare: i.phase ?? null, cents: i.earnings.cents,
+        gun: Boolean(w.guns?.info?.()?.held), pulled: w.guns?.info?.()?.gun ?? null, fare: i.phase ?? null, cents: i.earnings.cents,
       };
     },
   };
