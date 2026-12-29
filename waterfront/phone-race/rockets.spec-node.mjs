@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { FILES, readPhoneRace } from './data/read.mjs';
 import { createPhoneRace, DT, HZ, RULES, stronger } from './race.mjs';
+import { createRails } from './rails.mjs';
 import { createRockets, ROCKET } from './rockets.mjs';
 import { seeded } from '../race/rival-driver.mjs';
 
@@ -77,6 +78,17 @@ function drive({ seed, fires = true, back = false, seconds = 60, each = () => {}
   return { it, blasts };
 }
 
+/** How far inside the rails a place is, m. (The rails and not the width of the street: on the outside of a corner they stand farther out.) */
+const { sides } = createRails(data, createPhoneRace(data, { parked }).course.route, { parked });
+const inside = ({ x, z }) => Math.min(...sides.map((line, k) => {
+  let least = Infinity, on = 1;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1], dx = line[i].x - a.x, dz = line[i].z - a.z, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1))), far = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+    if (far < least) { least = far; on = Math.sign((z - a.z) * dx - (x - a.x) * dz) || 1; } // (1: right of the line)
+  }
+  return least * (k ? -on : on);
+}));
+
 /** The first eight races, there and back in turn. Whom a rocket meets changes with every change of the cars; that it meets somebody in most races does not. */
 const RACES = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => [seed, seed % 2 === 0]);
 
@@ -85,20 +97,25 @@ test('the car that is hit flies up, rolls, comes down on the road, and drives on
   for (const [seed, back] of RACES) {
     if (lost.length === 5) break;
     // (the same race twice: with one rocket, and without)
-    let hit = null, high = 0, rolled = 0, wide = -9; const reaches = [new Map(), new Map()];
+    let hit = null, high = 0, rolled = 0, rail = 9; const reaches = [new Map(), new Map()];
     const watch = (n) => (it) => { const { key } = hit ?? {}; if (!key) return; const r = it.rivals.find((q) => q.key === key), m = Math.floor(r.d.progress.best / 10); if (!reaches[n].has(m)) reaches[n].set(m, it.seconds); };
+    // (he fires at a car that drives: who was knocked a moment before and slides across the street loses his seconds without a rocket too)
     let fired = false; const first = createPhoneRace(data, { seed, parked, hard: 0 }); if (back) first.grid(seed, true); first.start();
-    for (let t = 0; t < 45 * HZ; t++) {
-      const fire = !fired && first.rocket.loaded && Boolean(first.rocket.aim); first.step({ ...first.autopilot(), rocket: fire }); fired ||= fire;
-      for (const e of first.events) if (e.type === 'blast') hit ??= { key: e.key, metre: first.rivals.find((q) => q.key === e.key).d.progress.best, at: first.seconds };
+    const drives = (key) => Math.abs(first.rivals.find((r) => r.key === key)?.d.car.lateral ?? 9) < 3;
+    // (45 s with the count for the shot, and 20 s after the hit for the way)
+    let end = 45 * HZ;
+    for (let t = 0; t < end; t++) {
+      const fire = !fired && first.rocket.loaded && drives(first.rocket.aim); first.step({ ...first.autopilot(), rocket: fire }); fired ||= fire;
+      for (const e of first.events) if (e.type === 'blast' && !hit) { hit = { key: e.key, metre: first.rivals.find((q) => q.key === e.key).d.progress.best, at: first.seconds }; end = t + 20 * HZ; }
       if (hit) {
-        const { d } = first.rivals.find((q) => q.key === hit.key), { route } = first.course, near = route.nearest(d.car.x, d.car.z, d.progress.s); watch(0)(first);
-        if (first.seconds < hit.at + 5) { high = Math.max(high, d.car.y - first.ground(d.car.x, d.car.z)); wide = Math.max(wide, Math.abs(near.d) - route.street(near.s).width / 2); if (!d.susp.tumble) hit.up ??= first.seconds - hit.at; else if (!hit.up) rolled = Math.max(rolled, Math.abs(d.susp.tumble.righting ? 0 : d.susp.tumble.angle)); }
+        const { d } = first.rivals.find((q) => q.key === hit.key); watch(0)(first);
+        if (first.seconds < hit.at + 5) { high = Math.max(high, d.car.y - first.ground(d.car.x, d.car.z)); rail = Math.min(rail, inside(d.car)); if (!d.susp.tumble) hit.up ??= first.seconds - hit.at; else if (!hit.up) rolled = Math.max(rolled, Math.abs(d.susp.tumble.righting ? 0 : d.susp.tumble.angle)); }
       }
     }
     if (!hit) continue; // (his one rocket found nobody: the next race)
-    assert.ok(high > 1.2 && high < 4, `seed ${seed}: ${high.toFixed(1)} m up`); assert.ok(rolled > Math.PI, `seed ${seed}: it rolled ${rolled.toFixed(1)} rad`); assert.ok(wide < .5, `seed ${seed}: ${wide.toFixed(1)} m past the edge`); assert.ok(hit.up > 1 && hit.up < 3.2, `seed ${seed}: on its wheels after ${hit.up?.toFixed(1)} s`); // (somebody else may run into it later)
-    drive({ seed, back, fires: false, seconds: 45, each: watch(1) });
+    assert.ok(high > 1.2 && high < 4, `seed ${seed}: ${high.toFixed(1)} m up`); assert.ok(rolled > Math.PI, `seed ${seed}: it rolled ${rolled.toFixed(1)} rad`); assert.ok(rail > .8, `seed ${seed}: ${rail.toFixed(1)} m from the rail`); // (half of a car is .97)
+    assert.ok(hit.up > 1 && hit.up < 3.2, `seed ${seed}: on its wheels after ${hit.up?.toFixed(1)} s`); // (somebody else may run into it later)
+    drive({ seed, back, fires: false, seconds: end / HZ, each: watch(1) });
     const m = Math.floor(hit.metre / 10) + 40, late = reaches[0].get(m) - reaches[1].get(m); assert.ok(late > 0, `seed ${seed}: metre ${m * 10}`); lost.push(late);
   }
   assert.equal(lost.length, 5, 'in five of the first eight races one rocket is enough for a hit');
