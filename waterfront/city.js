@@ -691,7 +691,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   while (performance.now() - startedAt < STARTUP_TIMEOUT_MS) {
     streamer.update(spawn.x, spawn.z, 12);
     if (startupDone()) break;
-    await sleep(16);
+    // (it slept 16 ms after every 12 ms of work: 0.3 to 0.5 s of a start. A sleep is for a file that is still on its way)
+    await (streamer.building() ? nextTurn() : sleep(16));
   }
   const startupMs = Math.round(performance.now() - startedAt);
   if (!startupDone()) console.warn(`[city] startup timed out after ${startupMs} ms; streaming continues`);
