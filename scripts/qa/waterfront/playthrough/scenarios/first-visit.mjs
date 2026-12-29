@@ -3,7 +3,9 @@
 // and Start race brings the loading photo as long as that city is not complete (menu-starts/curtain.mjs photoForStart).
 // On 2026-12-29 two faults came in that no robot could see: in Chrome at Medium or High the road, the walls of the Ferry Building and
 // the player's car stayed invisible for a whole visit (air-perf/open-ready-made.mjs), and a race counted down behind the photo.
-import { START_RACE, StepFailed } from '../session.mjs';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { START_RACE, StepFailed, launchBrowser } from '../session.mjs';
 
 /** What the game may be told on the plain address (menu-starts/online.js offerPlatforms): no counts of visitors, no sound. */
 const QUIET_VISIT = { analytics: 'off', mute: '1' };
@@ -70,6 +72,38 @@ export function slowPrograms(ms) {
   }
 }
 
+/** What is the same in every visit when the race counts: the sky, the towers, the palms and the Ferry Building, above the cars and the people. In cells of a picture
+ *  of `columns` x `rows`, without the big number. */
+const SCENERY = { columns: 64, rows: 36, top: 4, bottom: 16, number: { left: 26, right: 37, top: 8 } };
+/** Two good visits are 0 to 1 percent apart. With the fault of 2026-12-29 (no walls, no palms) it was 28 to 41 percent. */
+const APART = 5;
+
+/** Two pictures of the countdown (JPEG files): so much of the scenery is not the same, in percent. */
+export async function sceneryApart(first, second) {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    return await page.evaluate(async ({ pictures, columns, rows, top, bottom, number }) => {
+      const cells = [];
+      for (const src of pictures) {
+        const image = new Image(), c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+        image.src = src; await image.decode();
+        c.width = image.width; c.height = image.height; g.drawImage(image, 0, 0);
+        const w = c.width / columns, h = c.height / rows, colors = [];
+        for (let y = top; y < bottom; y++) for (let x = 0; x < columns; x++) {
+          if (x >= number.left && x <= number.right && y >= number.top) continue;
+          const d = g.getImageData(Math.round(x * w), Math.round(y * h), Math.round(w), Math.round(h)).data, sum = [0, 0, 0];
+          for (let k = 0; k < d.length; k += 4) for (let i = 0; i < 3; i++) sum[i] += d[k + i];
+          colors.push(sum.map((v) => v / (d.length / 4)));
+        }
+        cells.push(colors);
+      }
+      const other = cells[0].filter((color, n) => color.some((v, i) => Math.abs(v - cells[1][n][i]) > 30));
+      return Math.round(1000 * other.length / cells[0].length) / 10;
+    }, { ...SCENERY, pictures: [first, second].map((file) => `data:image/jpeg;base64,${readFileSync(file).toString('base64')}`) });
+  } finally { await browser.close(); }
+}
+
 /** What is wrong with a start that was pressed before the city was complete, `seen` as watchStart leaves it. */
 export function earlyStartFaults({ pressed, photo, behind, counted, ran }) {
   const bad = [];
@@ -112,33 +146,37 @@ async function waitFor(s, what, done, seconds) {
 const ownErrors = (s, from) => s.errors.slice(from).filter((e) => e.kind === 'page-error').map((e) => 'an error in the page: ' + e.text);
 
 export const scenario = {
-  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, and Chrome at High', viewport: { width: 1280, height: 720 }, minutes: 20, task: '#421',
+  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, and Chrome at High', viewport: { width: 1280, height: 720 }, minutes: 25, task: '#421',
   async run(s) {
+    let whole = null; // the picture of the countdown in a browser that makes each graphics program when it is asked for: nothing can be missing in it
     await s.step('Start race at the first picture of the city: the loading photo stands until that is complete, and only then the race counts', async () => {
       const from = s.errors.length;
-      await s.visit({ ...QUIET_VISIT, quality: 'low' }, { scripts: [[watchStart], [pressAtFirstPicture, START_RACE]] });
+      await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [[watchStart], [pressAtFirstPicture, START_RACE]] });
       await waitFor(s, 'the start menu', (v) => v.menu || v.start?.pressed, 60);
-      await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 260);
-      await s.picture('early-start-count');
-      const { start } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 120);
+      await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 400);
+      const count = await s.picture('early-start-count');
+      const { start } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);
       await s.picture('early-start-race');
       const bad = [...earlyStartFaults(start), ...ownErrors(s, from)];
       if (bad.length) throw new StepFailed(bad.join('; '), start);
+      whole = count;
       return start;
     });
-    await s.step('Chrome at High makes its graphics programs beside the game: none is used before it is there, in the menu and in the race', async () => {
+    await s.step('Chrome at High makes its graphics programs beside the game: none is used before it is there, and nothing is missing when the race counts', async () => {
       const from = s.errors.length;
       await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [[slowPrograms, 30], [watchStart]] });
       await waitFor(s, 'the city behind the start menu', (v) => v.ready && v.shown, 300);
       await s.picture('high-menu');
       await s.click(START_RACE);
       await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 260);
-      await s.picture('high-count');
+      const count = await s.picture('high-count');
       const { programs, start } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);
       await s.picture('high-race');
+      const apart = whole && count ? await sceneryApart(path.join(s.o.out, whole), path.join(s.o.out, count)) : 'not compared: a picture is missing';
       const bad = [...programFaults(programs), ...(start.behind.length ? [`the race was at "${start.behind[0][1]}" while the loading photo still stood in front of it`] : []), ...ownErrors(s, from)];
-      if (bad.length) throw new StepFailed(bad.join('; '), { programs, start });
-      return { programs, start };
+      if (apart > APART) bad.push(`${apart} percent of the towers, trees and walls look different from the first visit when the race counts: something is not drawn`);
+      if (bad.length) throw new StepFailed(bad.join('; '), { programs, apart, start });
+      return { programs, apart, start };
     });
   },
 };
