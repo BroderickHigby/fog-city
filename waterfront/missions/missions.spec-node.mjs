@@ -280,6 +280,16 @@ test('at Robot night no ring starts anything: who fights on foot comes back to t
   assert.equal(out, spot, 'the ring that the player goes to by the map is open at night, too');
 });
 
+test('a ring some car lengths ahead stays open: when a game ends before it, and for one who picks it on the map at night (issue 573)', () => {
+  const on = (s, from, o = {}) => { let out = null; for (let x = from; x > -2; x--) out = s.step(there({ x, ...o })).start ?? out; return out; };
+  const over = createStarts(); for (let x = 60; x >= 15; x -= 5) over.step(there({ x, free: false }));
+  over.used(null); assert.equal(on(over, 15), spot, 'the mission ends 15 m before the ring, and the player drives on into it');
+  const dark = { night: true, rest: true }, map = createStarts(); for (let x = 60; x >= 15; x -= 5) map.step(there({ x, ...dark }));
+  assert.equal(on(map, 15, { ...dark, goal: spot }), spot, 'picked on the map from 15 m away');
+  const beside = createStarts(); beside.used(spot); for (let i = 0; i < 9; i++) beside.step(there(dark));
+  for (let x = 0; x <= 15; x++) beside.step(there({ x, ...dark })); assert.equal(on(beside, 15, { ...dark, goal: spot }), spot, 'also after a fight beside it');
+});
+
 test('a mission that comes back to its own ring and ends there does not begin again by itself', () => {
   const s = createStarts(); s.used(spot);
   for (let x = 0; x <= 60; x += 5) s.step(there({ x, free: false })); for (let x = 60; x >= 0; x -= 5) s.step(there({ x, free: false }));
@@ -287,8 +297,9 @@ test('a mission that comes back to its own ring and ends there does not begin ag
 });
 
 // (what index.js asks of the parts above; it needs a page, so its lines are read)
-test('the story\'s key waits for every offer that is there, and each end of a mission shuts the ring', () => {
+test('the story\'s key waits for every offer that is there, counts only while its line stands under the map, and each end of a mission shuts the ring', () => {
   const code = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(code, /if \(takeOffer\(\) \|\| \(storyTold\(document\.getElementById\('sticky-next'\)\) && nextNow\(\)\)\) event\.stopImmediatePropagation\(\);/);
   assert.match(code, /function nextNow\(\) \{ return [^\n]*!ctx\.hud\?\.waiting\?\.\(\) && playChapter\(\); \}/, 'not only for the one that shows');
   assert.match(code, /if \(wasLive && !live\) starts\.used\(null\);\n\s*wasLive = Boolean\(live\);/);
   assert.match(code, /ask\.night = ctx\.night\?\.on\(\) === true \|\| nightDue > 0;/);

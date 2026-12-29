@@ -64,10 +64,13 @@ export const handsOn = (id, has) => is(id, has, 'hands');
 export const goesOn = (id, has) => is(id, has, 'on');
 /** Is it the offer of something right here, with a button that key Y (the controller's X) presses? */
 export const offersHere = (id, has) => { const i = placeOf(id, has); return i >= 0 && CARDS[i].offer === 'here'; };
-/** Is such an offer there, seen or not (`there`: it waits while somebody talks, and a fare's calm screen does not show it)? Key Y is its
+/** Is such an offer there, seen or not (`there`: it waits while somebody talks, and a fare's calm screen shows no mission)? Key Y is its
  *  own from its first moment on: a press that comes too early does nothing, and does not take the player across the city to the story's
  *  next chapter. */
 export const offerDue = (things) => things.some((t) => t.there && offersHere(t.id, t.has));
+/** The same for what stands where the player is: a challenge at its marker, a delivery, a viewer. The controller's X is its own then, too.
+ *  A mission is called out anywhere: while it waits unseen, X calls a rider as ever. */
+export const standsHere = (things) => things.some((t) => t.there && t.id !== 'mission-offer' && offersHere(t.id, t.has));
 /** Does the card at place `i` of the list wait now? `quiet`: the minute after a game; `talk`: somebody is talking. */
 const waits = (i, quiet, talk) => i >= 0 && Boolean(CARDS[i].offer) && (talk || (quiet && CARDS[i].offer !== 'here'));
 

@@ -35,6 +35,7 @@ import { STARTS, createStarts } from './starts.mjs';
 import { MISSIONS } from './table.mjs';
 import { createStory, LAST } from '../story/story.mjs';
 import { lastRace } from '../story/last-race.mjs';
+import { storyTold } from '../sticky/mission-offer.mjs';
 import { robotNight, survived } from '../story/robot-night.mjs';
 import { createEnding } from '../story/ending.js';
 import { CALL } from './sounds.mjs';
@@ -241,8 +242,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     // (the key that ends it, whatever it is at)
     if (!up.result && run.live() && key === (run.on().row.guns ? 'e' : 'x')) { event.preventDefault(); event.stopImmediatePropagation(); run.leave(); return; }
     if (key !== 'y') return;
-    // (an offer on the screen, whoever makes it, comes before the story: one thing at a time has this key)
-    if (takeOffer() || nextNow()) event.stopImmediatePropagation();
+    // (an offer on the screen, whoever makes it, comes before the story: one thing at a time has this key, and nothing that the screen does not say)
+    if (takeOffer() || (storyTold(document.getElementById('sticky-next')) && nextNow())) event.stopImmediatePropagation();
   }, true);
   /** The story's next chapter by its key: Y, or the controller's D-pad down. Not on foot, and not while there is an offer, also one that
    *  waits for somebody who talks: Y at the marker of a jump began a mission at the other end of the city (issue 573). */

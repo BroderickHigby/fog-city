@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CARDS, NOTES, arrange, goesOn, handsOn, leads, offerDue, offersHere, placeOf } from './front.mjs';
+import { CARDS, NOTES, arrange, goesOn, handsOn, leads, offerDue, standsHere, offersHere, placeOf } from './front.mjs';
 
 /** Things of the column: 'id' or 'id.class', up; a leading '-' makes one that has nothing to say. */
 const column = (...names) => names.map((n) => {
@@ -190,9 +190,19 @@ test('an offer owns the key Y from its first moment, also while it waits for som
   assert.equal(arrange(all, null, false, true), null, 'Dax is talking: the challenge waits, and nothing is in front');
   assert.equal(all[0].behind, true); assert.equal(offerDue(all), true);
   assert.equal(offerDue(column('-pg-offer', NOTES)), false, 'no marker here');
-  assert.equal(offerDue(column('pg-offer', NOTES).map((t) => ({ ...t, up: false }))), true, 'a rider is booked: the calm screen does not show it, and the key is still its own');
+  assert.equal(offerDue(column('mission-offer', NOTES).map((t) => ({ ...t, up: false }))), true, 'a rider is aboard: the calm screen does not show it, and the key is still its own');
   // (what is somewhere in the city, or is taken up, has no such key)
   assert.equal(offerDue(column('hap-card', 'lost-line', 'viewer-card.look', 'cold-card.run', NOTES)), false);
+});
+
+test('what stands where the player is has the controller\'s X too, seen or not; a mission is called out anywhere, and while it waits X calls a rider (issue 518)', () => {
+  for (const id of ['pg-offer', 'cold-card', 'viewer-card', 'mixer-card']) {
+    const all = column(id, NOTES); arrange(all, null, false, true);
+    assert.equal(all[0].behind, true, id + ' waits for the voice'); assert.equal(standsHere(all), true, id);
+  }
+  assert.equal(standsHere(column('mission-offer', NOTES)), false); assert.equal(standsHere(column('-pg-offer', 'hap-card', NOTES)), false);
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /!\(canRequestRider\(\) && globalThis\.__fogLoops\?\.here\?\.\(\)\)\) requestRider\(\);/, 'main.js asks for it');
+  assert.match(readFileSync(new URL('./index.js', import.meta.url), 'utf8'), /\n {4}here: hud\.here,/);
 });
 
 test('whatever a part asks of the column is there', () => {

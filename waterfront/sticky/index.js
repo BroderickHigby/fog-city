@@ -687,6 +687,7 @@ export function attachSticky(ctx) {
     // The race is a pin on the map, on foot too, and never a tip.
     next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch(), rider: riderNear(g.hail) });
     if (!next.hidden) {
+      next.dataset.story = thing.story ?? ''; // (key Y begins a chapter only while this line names one: storyTold)
       // (a phone has the words of its pedals on the screen too: there a small arrow says "Next")
       const lead = onTouch() ? '▸ ' : 'Next: ', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '');
       if (next.textContent !== text) {

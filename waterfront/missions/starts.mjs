@@ -35,6 +35,7 @@ export const STARTS = Object.freeze({
 export function createStarts({ rules = {}, called = 0 } = {}) {
   const S = { ...STARTS, ...rules };
   let shut = null, passed = null, inside = 0, wait = called ? S.nextS : S.firstS, offer = null, left = 0, calls = 0, lx = Infinity, lz = Infinity;
+  let ended = false; // (used(): a game has just ended here, or begins from afar)
   let asked = false, wanted = false; // (soon(): the next call may come in the quiet minute; the offer that is up is one that may stay in it)
   const out = { near: null, start: null, call: null, offer: null };
   const same = (a, b) => Boolean(a && b) && a.id === b.id && a.spot === b.spot;
@@ -44,8 +45,10 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       let best = null, least = Infinity;
       for (const s of p.spots) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < least) { least = d; best = s; } }
       if (best && least < S.nearM) out.near = best;
-      if (best && least <= S.rearmM && (!(Math.hypot(p.x - lx, p.z - lz) <= S.leapM) || (p.night && !same(best, p.goal)))) shut = best;
-      lx = p.x; lz = p.z;
+      // (put down near one, or beside one when a game ends, or at night: it is used. A ring some car lengths ahead is not)
+      if (best && (!(Math.hypot(p.x - lx, p.z - lz) <= S.leapM) ? least <= S.rearmM : (ended || p.night) && least <= S.passM)) shut = best;
+      if (p.night && same(shut, p.goal)) shut = null;
+      lx = p.x; lz = p.z; ended = false;
       if (shut && (!p.spots.some((s) => same(s, shut)) || Math.hypot(shut.x - p.x, shut.z - p.z) > S.rearmM)) shut = null;
       if (passed && Math.hypot(passed.x - p.x, passed.z - p.z) > S.rearmM) passed = null;
       const there = p.free && best && least <= (p.foot ? S.footM : S.carM) && (p.foot || Math.abs(p.speed) <= S.slow) && !same(best, shut);
@@ -64,9 +67,9 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       return out;
     },
     /** A mission has begun, or ended at `spot`: the ring there is shut until the player has left it, and the calls wait. So is the ring
-     *  that the player stands in now, whichever it is (lx: as if put down there): Robot night begins from afar, on the card of a mission
-     *  that was lost in its own ring, and that ring began it again at once, and so ended the night before a robot came (issue 573). */
-    used(spot) { shut = spot ?? null; lx = lz = Infinity; offer = passed = null; asked = false; inside = 0; wait = Math.max(wait, S.afterS); },
+     *  that the player stands in now, whichever it is: Robot night begins from afar, on the card of a mission that was lost in its own
+     *  ring, and that ring began it again at once, and so ended the night before a robot came (issue 573). */
+    used(spot) { shut = spot ?? null; ended = true; offer = passed = null; asked = false; inside = 0; wait = Math.max(wait, S.afterS); },
     /** Something has just ended well (a race): the next call comes in `seconds`, not after minutes, and not after the quiet one either. */
     soon(seconds = 0) { if (offer) { wanted = true; left = S.offerS; } else { asked = true; wait = Math.min(wait, seconds); } },
     /** The player waved the offer off, or took it. */

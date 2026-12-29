@@ -2905,7 +2905,7 @@ async function start() {
     grabPadHeld = grabPad;
     const farePad = !!pad?.buttons[PAD.x]?.pressed;
     // (with a gun out X is the gun's; at an offer that waits for somebody who talks it is the offer's already, and calls no rider)
-    if (farePad && !farePadHeld && !gunplay?.armed && !(canRequestRider() && globalThis.__fogLoops?.waiting?.())) requestRider();
+    if (farePad && !farePadHeld && !gunplay?.armed && !(canRequestRider() && globalThis.__fogLoops?.here?.())) requestRider();
     farePadHeld = farePad;
     if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
