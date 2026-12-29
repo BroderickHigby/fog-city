@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { AGAIN, CAPTURE, SIDES, createStreetCapture, leftOut, sideDue } from './street-capture.js';
+import { AGAIN, BEHIND, CAPTURE, SIDES, createStreetCapture, leftOut, sideDue } from './street-capture.js';
 import { live, liveMirror, streetShine } from './street-shine.js';
 
 const car = (over) => ({ x: 0, z: 0, seconds: 10, moving: false, light: 'clear', ...over });
@@ -90,4 +90,16 @@ test('paint, glass and wheels find their places in this three.js; other cars kee
   assert.equal(earlier, 1);
   assert.ok(g.fragmentShader.includes('return fcLiveOver( envMapColor.rgb, reflectVec, roughness )'));
   assert.equal(glass.customProgramCacheKey(), 'mine|live-mirror-1');
+});
+
+test('at any speed and frame rate the mirror keeps to the car, so it does not fade out in a fast drive', () => {
+  for (const [speed, rate] of [[10, 60], [30, 30], [60, 60], [60, 20]]) {
+    const mirror = createStreetCapture(city(), fake(), { level: 'high' }); let x = 0;
+    for (let i = 0; i < 200; i++) {
+      x += speed / rate; mirror.update({ x, y: 0, z: 0, speed }, { seconds: i / rate, light: 'clear' });
+      if (i > 60) { assert.ok(Math.abs(live.fcLiveAt.value.x - x) <= BEHIND + 1e-6); assert.equal(live.fcLiveCar.value.x, x); }
+    }
+    assert.equal(live.fcLiveAt.value.w, 1);
+    mirror.dispose();
+  }
 });

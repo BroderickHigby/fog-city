@@ -30,6 +30,10 @@ export const EYE = 0.85;
 /** A side is drawn again when the car went this far since (m), or after this time while it drives (s) or stands (s). */
 export const AGAIN = Object.freeze({ metres: 0.35, driving: 0.25, standing: 3 });
 
+/** A fast car is some metres on before all sides are new. So the eye goes ahead of it by half of that way, m at most; and the
+ *  middle that the paint measures from is never further than this from the car. */
+export const AHEAD = 3, BEHIND = 5;
+
 /** The sides in the order in which they are drawn, as places in T.CubeCamera's children (+x -x +y -y +z -z). Not the one that looks down. */
 export const SIDES = Object.freeze([0, 5, 1, 4, 2]);
 
@@ -69,7 +73,7 @@ export function sideDue(drawn, from, { x, z, seconds, moving, light }) {
 export function createStreetCapture(scene, renderer, { level = pageQuality.level } = {}) {
   const set = CAPTURE[level] ?? CAPTURE.high;
   const stats = { on: captureOn, size: set.size, pictures: 0, draws: 0, triangles: 0, ms: 0 };
-  let target = null, eye = null, drawn = SIDES.map(() => null), next = 0, frame = 0, broken = false, hidden = [], hiddenFor, hiddenAt = -Infinity;
+  let target = null, eye = null, drawn = SIDES.map(() => null), next = 0, frame = 0, broken = false, hidden = [], hiddenFor, hiddenAt = -Infinity, last = null;
   const showed = [];
   const cleared = new T.Color();
 
@@ -126,16 +130,22 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
       if (!captureOn || broken) return;
       if (!car) { live.fcLiveAt.value.w = 0; return; }
       const at = live.fcLiveAt.value;
-      if (drawn.some(Boolean) && Math.hypot(car.x - at.x, car.z - at.z) > 30) this.forget();
+      live.fcLiveCar.value.set(car.x, car.y + EYE, car.z);
+      let vx = last ? car.x - last.x : 0, vz = last ? car.z - last.z : 0; // (the way of one frame)
+      last = { x: car.x, z: car.z };
+      if (Math.hypot(vx, vz) > 4) vx = vz = 0;
+      if (drawn.some(Boolean) && Math.hypot(car.x - at.x, car.z - at.z) > 30) this.forget(); // (`at` is at most BEHIND from the car)
       const whole = drawn.every(Boolean);
       if (!whole || ++frame % set.every === 0) {
         const side = sideDue(drawn, next, { x: car.x, z: car.z, seconds, moving: Math.abs(car.speed ?? 0) > .5, light });
         if (side >= 0) {
           const t0 = performance.now();
           if (hiddenFor !== own || seconds < hiddenAt || seconds - hiddenAt > LOOK_AGAIN) { hidden = leftOut(scene, own); hiddenFor = own; hiddenAt = seconds; }
-          try { draw(side, car.x, car.y + EYE, car.z); } catch (error) { broken = true; at.w = 0; console.warn('[car mirror]', error); return; }
+          const way = Math.hypot(vx, vz), lead = way > 0 ? Math.min(AHEAD, way * set.every * SIDES.length / 2) / way : 0;
+          const x = car.x + vx * lead, z = car.z + vz * lead;
+          try { draw(side, x, car.y + EYE, z); } catch (error) { broken = true; at.w = 0; console.warn('[car mirror]', error); return; }
           stats.ms = performance.now() - t0; stats.pictures++;
-          drawn[side] = { x: car.x, z: car.z, at: seconds, light };
+          drawn[side] = { x, z, at: seconds, light };
           next = (side + 1) % SIDES.length;
           live.fcLive.value = target.texture;
         }
@@ -144,7 +154,9 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
       if (drawn.every(Boolean)) {
         let x = 0, z = 0;
         for (const d of drawn) { x += d.x; z += d.z; }
-        at.set(x / drawn.length, car.y + EYE, z / drawn.length, Math.min(1, at.w + .08));
+        x = x / drawn.length - car.x; z = z / drawn.length - car.z;
+        const back = Math.min(1, BEHIND / Math.max(BEHIND, Math.hypot(x, z)));
+        at.set(car.x + x * back, car.y + EYE, car.z + z * back, Math.min(1, at.w + .08));
       } else { at.x = car.x; at.z = car.z; }
     },
     dispose() { target?.dispose(); target = null; live.fcLive.value = null; live.fcLiveAt.value.w = 0; },

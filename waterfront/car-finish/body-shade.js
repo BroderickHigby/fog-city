@@ -15,10 +15,10 @@ const CELL = 0.04;
 /** The cone: how far out along the normal (cells), half width of the blur there (cells), weight. A flat panel does not touch it. */
 const CONE = [[2.6, 1, 1.5], [5, 2, 2.2], [9, 4, 2.6]];
 /** Height under which the road takes the light of the low sky, m, and how much of it at most. */
-const ROAD = Object.freeze({ high: 0.62, most: 0.42 });
+const ROAD = Object.freeze({ high: 0.62, most: 0.36 });
 
 /** The materials that take the shade. Lamps, glass and lettering keep their own light. */
-export const SHADED = new Set(['paint', 'carbon', 'trim_black', 'trim_gloss', 'underbody', 'interior', 'upholstery', 'brightwork', 'stripe', 'graphite']);
+export const SHADED = new Set(['paint', 'carbon', 'trim_black', 'trim_gloss', 'underbody', 'interior', 'upholstery', 'stripe', 'graphite']);
 const CLEAR = /glass|lens|light_|lamp|plate|screen|decal/;
 
 /** One pass of a box blur along each axis, in place of `from`. */
@@ -118,7 +118,7 @@ export function bodyShade(material) {
   // (the sky's light goes, and most of what the coat mirrors there; of the sun and the lamps only a part, for the shadow map has them)
   reflectedLight.indirectDiffuse *= fcOpen;
   reflectedLight.indirectSpecular *= mix(0.15, 1.0, fcOpen);
-  reflectedLight.directDiffuse *= mix(0.55, 1.0, fcOpen);
+  reflectedLight.directDiffuse *= mix(0.68, 1.0, fcOpen);
   reflectedLight.directSpecular *= mix(0.4, 1.0, fcOpen);
 #ifdef USE_CLEARCOAT
   clearcoatSpecularIndirect *= mix(0.15, 1.0, fcOpen);

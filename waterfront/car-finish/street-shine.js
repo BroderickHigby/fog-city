@@ -20,13 +20,14 @@ export const SCUFFS = 6;
 /** One set for every car: day brightness of the horizon, the high sky and the walls, and the share of the coat that shows the street. */
 export const shine = { value: new T.Vector4(5.5, 2.2, 4, .92) };
 
-/** The real street round the player's car (street-capture.js fills these): the cube picture; its middle, and how much of it shows. */
-export const live = { fcLive: { value: null }, fcLiveAt: { value: new T.Vector4(0, 0, 0, 0) } };
+/** The real street round the player's car (street-capture.js fills these): the cube picture; its middle, and how much of it shows; and where the car is now. */
+export const live = { fcLive: { value: null }, fcLiveAt: { value: new T.Vector4(0, 0, 0, 0) }, fcLiveCar: { value: new T.Vector3() } };
 
 /** The street that street-capture.js drew, as light: rgb, and in a how much stands there (0: open sky). `rough`: 0 to 1. */
 const LIVE_PARS = /* glsl */ `
 uniform samplerCube fcLive;
 uniform vec4 fcLiveAt;
+uniform vec3 fcLiveCar;
 vec4 fcLiveStreet(vec3 P, vec3 R, float rough) {
   // (a ray from this panel, not from the car's middle: it meets the street some 14 m away. So a flat door shows the houses pass, and not one color.)
   vec4 c = texture(fcLive, P + R * 14.0 - fcLiveAt.xyz, rough * 7.0);
@@ -85,7 +86,7 @@ vec3 fcStreet(vec3 env, vec3 R, float rough) {
 #ifdef FC_LIVE
   // the real street over the imagined one: what stands there, and the plain sky or road where nothing does (the sky
   // held back: over an open shore a whole door is sky, and the orange turned to salmon)
-  float here = fcLiveAt.w * (1.0 - smoothstep(3.4, 6.0, distance(P, fcLiveAt.xyz)));
+  float here = fcLiveAt.w * (1.0 - smoothstep(3.4, 6.0, distance(P, fcLiveCar)));
   if (here > 0.0) {
     vec4 real = fcLiveStreet(P, R, rough);
     vec3 open_ = mix(mix(skyDay * 0.68, vec3(0.16, 0.2, 0.36), fcNight), mix(vec3(0.075, 0.078, 0.082) * fcShine.z, vec3(0.05, 0.048, 0.05), fcNight), road);
@@ -115,7 +116,7 @@ uniform float fcNight;
 uniform vec2 fcGain;
 vec3 fcLiveOver(vec3 env, vec3 R, float rough) {
   vec3 P = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
-  float here = fcLiveAt.w * (1.0 - smoothstep(3.4, 6.0, distance(P, fcLiveAt.xyz)));
+  float here = fcLiveAt.w * (1.0 - smoothstep(3.4, 6.0, distance(P, fcLiveCar)));
   if (here <= 0.0) return env;
   vec4 real = fcLiveStreet(P, R, rough);
   return mix(env, real.rgb * mix(fcGain.x, fcGain.y, fcNight), real.a * here * (1.0 - 0.6 * smoothstep(0.15, 0.6, rough)));
