@@ -62,8 +62,10 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       out.offer = p.free ? offer : null;
       return out;
     },
-    /** A mission has begun, or ended at `spot`: the ring there is shut until the player has left it, and the calls wait. */
-    used(spot) { shut = spot ?? null; offer = passed = null; asked = false; inside = 0; wait = Math.max(wait, S.afterS); },
+    /** A mission has begun, or ended at `spot`: the ring there is shut until the player has left it, and the calls wait. So is the ring
+     *  that the player stands in now, whichever it is (lx: as if put down there): Robot night begins from afar, on the card of a mission
+     *  that was lost in its own ring, and that ring began it again at once, and so ended the night before a robot came (issue 573). */
+    used(spot) { shut = spot ?? null; lx = lz = Infinity; offer = passed = null; asked = false; inside = 0; wait = Math.max(wait, S.afterS); },
     /** Something has just ended well (a race): the next call comes in `seconds`, not after minutes, and not after the quiet one either. */
     soon(seconds = 0) { if (offer) { wanted = true; left = S.offerS; } else { asked = true; wait = Math.min(wait, seconds); } },
     /** The player waved the offer off, or took it. */

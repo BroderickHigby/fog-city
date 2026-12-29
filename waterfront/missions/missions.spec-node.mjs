@@ -258,6 +258,17 @@ test('a jump on the map into a ring does not start its mission: the player leave
   const first = createStarts(); for (let i = 0; i < 100; i++) assert.equal(first.step(there()).start, null, 'the game began in it');
 });
 
+test('a mission that ends in a ring, and another that begins there from afar (Robot night, the last race), leaves that ring shut until the player has left it (issue 573)', () => {
+  const s = createStarts(), night = { id: 'night', spot: 0, x: 4000, z: 0 }, spots = [spot, night];
+  for (let x = 60; x > 0; x -= 5) s.step(there({ x, spots })); // (they come to the ring, and its mission begins)
+  s.used(spot); for (let i = 0; i < 20; i++) s.step(there({ free: false, spots })); // (it is lost on the spot)
+  s.used(night); // ("Next: Robot night": it comes to the player, its own ring is far away)
+  for (let i = 0; i < 100; i++) assert.equal(s.step(there({ spots })).start, null, 'the car still stands there');
+  for (let x = 0; x <= STARTS.rearmM + 5; x += 5) assert.equal(s.step(there({ x, spots })).start, null);
+  let out = null; for (let x = STARTS.rearmM + 3; x > -STARTS.carM; x -= 4) out = s.step(there({ x, spots })).start ?? out;
+  assert.equal(out, spot, 'and open again for one who comes back');
+});
+
 test('the radio calls one out to a player who drives about, now and then, and an offer goes by itself', () => {
   const s = createStarts(), far = there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }) }); let calls = [], offered = 0;
   for (let t = 1; t <= 400; t++) { const o = s.step(far); if (o.call) calls.push(t); if (o.offer) offered++; }
