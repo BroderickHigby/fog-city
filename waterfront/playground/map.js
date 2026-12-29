@@ -13,6 +13,7 @@ import fortMason from '../landscape/fort-mason/surfaces.json' with { type: 'json
 import { FOOT, MILE, distanceText } from '../units.mjs';
 import { ONLINE_INK, onlineCount, onlineDrivers } from '../multiplayer/online-store.mjs';
 import { SMALL, firstView, medalsWon, nearby } from './brief.mjs';
+import { holding } from '../key-names.mjs';
 
 export const MAP_INK = Object.freeze({
   water: '#1c3347', shallows: '#223d54', land: '#39414a', block: '#4a545e', blockEdge: '#2f363e', park: '#3d5a41', sand: '#6d6a52', wetland: '#2f5560',
@@ -660,8 +661,11 @@ export function createCityMap(opts) {
     });
     side.append(selBox, placeBox, missionBox, ...now, nearBox, fold('All places', ...rest, ...districts), fold('Show on the map', legendBox()));
     const hints = el('div', { className: 'hints' });
-    for (const [k2, text] of [['Click', 'set your goal'], ['Double-click', 'jump there'], ['Right-click', 'clear']])
-      hints.append(el('span', {}, el('b', { textContent: k2 }), text));
+    // (what moves in the "Where to?" list, named for what the player holds: a controller has no mouse, a touch screen no keys)
+    const device = holding();
+    const lines = device === 'pad' ? [['D-pad ↑ ↓', 'choose a sight'], ['A', 'directions'], ['B', 'close']]
+      : [['Click', 'set your goal'], ['Double-click', 'jump there'], ['Right-click', 'clear'], ...(device === 'keys' ? [['↑ ↓', 'choose a sight'], ['Enter', 'directions'], ['Esc', 'close']] : [])];
+    for (const [k2, text] of lines) hints.append(el('span', {}, el('b', { textContent: k2 }), text));
     panel.append(bar, stage, side, hints);
     host.append(panel);
     wire();
