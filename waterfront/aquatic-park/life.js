@@ -1,11 +1,13 @@
-// People at Aquatic Park: about 35 park-life figures (park-life/figures.js), posed once and left still. They
+// People at Aquatic Park: about 35 park-life figures (park-life/figures.js), real bodies near the camera
+// (park-life/near-crowd.js); on a phone they are posed once and left still. They
 // sit on the bleachers and the beach steps, walk both promenades, sit and lie on towels on the sand and stand at
 // the water's edge; four row the club boats (life-geometry.js BOATS). Fourteen instanced draws for all of them,
 // inside the site's detail group, so they draw only near the cove.
 //
 //   const life = aquaticLife(); if (life) sites['aquatic-park'].detail.add(life.group);
-import { Figures, lookFor } from '../park-life/figures.js';
-import { bodyDims, solvePose } from '../park-life/rig.mjs';
+import { Group } from 'three';
+import { Figures } from '../park-life/figures.js';
+import { alive, crowdMember, livingCrowd, thereAndBack } from '../park-life/near-crowd.js';
 import { lie, sit, sitBench, stand, walk } from '../park-life/moves.mjs';
 import { seatingBanks, standPoint, standTop } from './stands-site.mjs';
 import { STEPS, beachY, lowerWalkY, shoreAt } from './site.mjs';
@@ -18,7 +20,8 @@ function along(x) {
   return [dx / l, dz / l];
 }
 
-/** Every person: { x, y, z, heading, pose(d), seed, height }. Pure, for the spec. */
+const PACE_M = 14;
+/** Every person: { x, y, z, heading, pose(d), seed, height, walk? }. walk(s): the place s metres along the walk. Pure, for the spec. */
 export function lifeSpots() {
   const r = stream(90210), spots = [];
   const add = (x, y, z, heading, pose, extra = {}) => spots.push({ x, y, z, heading, pose, seed: Math.floor(r() * 1e9), height: 1.58 + r() * .3, build: r() * 2 - 1, ...extra });
@@ -34,14 +37,17 @@ export function lifeSpots() {
   }
   // The upper and lower promenades, people walking both ways.
   for (let i = 0; i < 6; i++) {
-    const x = -2790 + r() * 300, s = shoreAt(x), [ux, uz] = along(x), dir = r() < .5 ? 1 : -1, ph = r();
-    add(x, s.y, s.z + 1.2 + r() * (s.walk - 2), face(ux * dir, uz * dir), (d) => walk(d, ph));
+    const x = -2790 + r() * 300, s = shoreAt(x), [ux, uz] = along(x), dir = r() < .5 ? 1 : -1, ph = r(), off = 1.2 + r() * (s.walk - 2);
+    const at = (m) => { const q = shoreAt(x + ux * dir * m); return [x + ux * dir * m, q.y, q.z + Math.min(off, q.walk - .6)]; };
+    add(x, s.y, s.z + off, face(ux * dir, uz * dir), (d, m = 0) => walk(d, ph + m / (1.16 * d.H / 1.72)), { walk: at });
   }
   for (let i = 0; i < 5; i++) {
     const x = -2750 + r() * 250, s = shoreAt(x);
     if (s.lower < 1.5) continue;
     const [ux, uz] = along(x), dir = r() < .5 ? 1 : -1, ph = r();
-    add(x, lowerWalkY(s), s.z - stair - s.lower * (.3 + .4 * r()), face(ux * dir, uz * dir), (d) => walk(d, ph));
+    const part = .3 + .4 * r();
+    const at = (m) => { const q = shoreAt(x + ux * dir * m); return [x + ux * dir * m, lowerWalkY(q), q.z - stair - q.lower * part]; };
+    add(x, lowerWalkY(s), s.z - stair - s.lower * part, face(ux * dir, uz * dir), (d, m = 0) => walk(d, ph + m / (1.16 * d.H / 1.72)), { walk: at });
   }
   // Sitting on the beach steps, looking out over the cove.
   for (let i = 0; i < 4; i++) {
@@ -68,19 +74,37 @@ export function lifeSpots() {
   return spots;
 }
 
+/** How far a walker gets before the walk ends or gets too narrow (m). */
+function paceOf(p) {
+  let m = 0;
+  for (; m < PACE_M; m++) {
+    const [ax, ay, az] = p.walk(m), [bx, by, bz] = p.walk(m + 1);
+    if (Math.hypot(bx - ax, bz - az) > 1.3 || Math.abs(by - ay) > .12) break;
+  }
+  return m;
+}
+
 export function aquaticLife() {
   if (typeof document === 'undefined') return null;
-  const spots = lifeSpots();
-  const figures = new Figures(spots.length + 4);
-  figures.group.name = 'aquatic-park people';
-  figures.begin();
-  for (const p of spots) {
-    const d = bodyDims({ height: p.height, build: p.build });
-    const look = lookFor({ seed: p.seed, kind: 'adult', sport: p.sport });
-    // Bathers on the sand: bare arms and legs.
-    if (p.swim) Object.assign(look, { shorts: true, shortSleeve: true, skirt: false });
-    figures.person([p.x, p.y + .01, p.z], p.heading, solvePose(d, p.pose(d)), d, look);
-  }
-  figures.end();
-  return { group: figures.group, people: spots.length };
+  const group = new Group(); group.name = 'aquatic-park people';
+  const figures = new Figures(40);
+  figures.group.name = 'aquatic-park figures';
+  group.add(figures.group);
+  const cast = lifeSpots().map((p, slot) => {
+    const m = crowdMember(p.seed, { slot, height: p.height, build: p.build }), pose = p.pose(m.d);
+    return { m, p, still: pose, pace: p.walk ? paceOf(p) : 0, wx: p.x, wy: p.y + .01, wz: p.z, wh: p.heading, pose };
+  });
+  const people = (t) => {
+    for (const e of cast) {
+      const { p, m } = e;
+      if (e.pace < 3) { e.pose = alive(p.walk ? stand(m.d) : e.still, t, p.seed); continue; }
+      const go = thereAndBack(t + p.seed % 31, e.pace, 1.15), [x, y, z] = p.walk(go.s), [ax, , az] = p.walk(go.s + .5);
+      e.wx = x; e.wy = y + .01; e.wz = z;
+      e.wh = face(ax - x, az - z) + go.turn;
+      e.pose = go.moving ? p.pose(m.d, go.metres) : alive(stand(m.d), t, p.seed);
+    }
+    return cast;
+  };
+  livingCrowd(group, figures, people, { centre: [-2660, -1240], radius: 230 });
+  return { group, people: cast.length };
 }
