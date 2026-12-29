@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { AGAIN, BEHIND, CAPTURE, SIDES, createStreetCapture, leftOut, sideDue } from './street-capture.js';
+import { AGAIN, BEHIND, CAPTURE, SIDES, SLOW, createStreetCapture, leftOut, pace, sideDue } from './street-capture.js';
 import { live, liveMirror, streetShine } from './street-shine.js';
 
 const car = (over) => ({ x: 0, z: 0, seconds: 10, moving: false, light: 'clear', ...over });
@@ -109,4 +109,37 @@ test('at any speed and frame rate the mirror keeps to the car, so it does not fa
     assert.equal(live.fcLiveAt.value.w, 1);
     mirror.dispose();
   }
+});
+
+test('small things and people with bones stay out of the mirror, houses and trees stay in', () => {
+  const scene = new T.Scene(), named = (name, o = new T.Mesh()) => { o.name = name; scene.add(o); return o; };
+  const bench = named('street-furniture-bench'), rider = named('Mesh', new T.SkinnedMesh()), lines = named('');
+  lines.material.name = 'fc:lane-paint';
+  named('buildings'); named('palm crown feather-a 0');
+  assert.deepEqual(leftOut(scene, null, () => true), [bench, rider, lines]);
+});
+
+test('slow frames get fewer pictures and very slow ones none, and the pace does not jump to and fro', () => {
+  assert.equal(pace(12), 1); assert.equal(pace(SLOW.half + 1), 2); assert.equal(pace(SLOW.rest + 1, 2), 0);
+  assert.equal(pace(SLOW.back + 1, 0), 0); assert.equal(pace(SLOW.back + 1, 2), 2); assert.equal(pace(SLOW.back - 1, 0), 2);
+  const pictures = (ms) => {
+    const r = fake(), mirror = createStreetCapture(city(), r, { level: 'high' });
+    for (let i = 0; i < 240; i++) mirror.update({ x: i * .4, y: 0, z: 0, speed: 24 }, { seconds: i * ms / 1000, light: 'clear', now: i * ms });
+    const w = live.fcLiveAt.value.w; mirror.dispose();
+    return [r.seen.length, w];
+  };
+  const [fast, shown] = pictures(10), [slow] = pictures(25), [none, faded] = pictures(50);
+  assert.ok(slow > fast * .4 && slow < fast * .6, `${slow} of ${fast}`);
+  assert.equal(shown, 1); assert.ok(none <= 1); assert.equal(faded, 0); // (the first frame has no time yet)
+});
+
+test('a frame that follows a long one gets no picture', () => {
+  const r = fake(), mirror = createStreetCapture(city(), r, { level: 'high' }); let now = 0, x = 0;
+  const step = (ms) => { now += ms; x += .4; const n = r.seen.length; mirror.update({ x, y: 0, z: 0, speed: 24 }, { seconds: now / 1000, light: 'clear', now }); return r.seen.length - n; };
+  for (let i = 0; i < 100; i++) step(10);
+  while (!step(10)); // (just drawn)
+  for (let i = 1; i < CAPTURE.high.every; i++) assert.equal(step(10), 0);
+  assert.equal(step(18), 0);
+  assert.equal(step(10), 1);
+  mirror.dispose();
 });

@@ -5,12 +5,14 @@
 // Cheap on purpose:
 //  - one side of the cube at a time, and for a parked car only one round every 3 s;
 //  - only what stands within REACH: the haze and the skyline behind it come from the paint's own sky;
+//  - only what shows in a car door: no benches, litter bins, lane lines, roof parts or people (SMALL);
+//  - never in a frame that runs long, less often when frames are slow, and not at all when they are very slow (pace);
 //  - no shadow pass: the main picture's shadow map is read again;
 //  - the target has the main picture's colour space and tone mapping, so no material needs a second shader program.
 // The side that looks down is never drawn: under the car the paint shows plain road.
 //
 // The near plane stands just outside the car's body, so its lamps' glow and its driver are not in its own mirror.
-// Where nothing was drawn (the sky) the picture's alpha is 0. Not on Low (phones). ?carMirror=0 turns it off.
+// Where nothing was drawn (the sky) the picture's alpha is 0. Not on Low (phones). ?carMirror=0 turns it off, ?carMirror=1 keeps it at its full pace on a slow computer.
 import * as T from 'three';
 import { pageQuality } from '../load-time/quality.js';
 import { live, shineOn } from './street-shine.js';
@@ -20,8 +22,8 @@ export const captureOn = shineOn && flag !== '0';
 
 /** Side of the picture (pixels), how far it sees (m), frames from one side to the next, by quality. */
 export const CAPTURE = Object.freeze({
-  high: Object.freeze({ size: 256, reach: 120, every: 3 }),
-  medium: Object.freeze({ size: 128, reach: 80, every: 5 }),
+  high: Object.freeze({ size: 256, reach: 90, every: 5 }),
+  medium: Object.freeze({ size: 128, reach: 70, every: 6 }),
 });
 /** Outside the car's corners when it stands across the axes (2.2 m long half, 1 m wide half), m. */
 export const NEAR = 2.35;
@@ -41,18 +43,38 @@ export const SIDES = Object.freeze([0, 5, 1, 4, 2]);
 const LEFT_OUT = new Set(['promenade', 'park life', 'silly things', 'south-waterfront', 'waterfront-harbor', 'harbor-grade', 'Powell–Hyde cable car line']);
 const LEFT_OUT_INSIDE = ['atmosphere-sky', 'atmosphere-landforms', 'grass'];
 
+/** Small and flat things by a part of their name, and all bodies with bones (cyclists): a third of the triangles, some pixels in the paint. */
+const SMALL = new RegExp([
+  'street-furniture|cabinet|delineator|shrub|kite|swans|bay-boats|air taxis|far masts|mast-frames|lantern-frames|wires', // on the walks, in the air and on the bay
+  'bike line|sidewalk-finishes|lane-paint|streetcar-track|tire impressions|contact-shadow|roof-detail|detail-lines', // flat on the road, or lines on a far thing
+  'traffic:distance|street-life:far|streetcar-cabin|car:bits|spill-|tyre-smoke|road-rush|nos-sparks|atmosphere-water', // far cars, seats, crash parts and the car's own smoke: many are drawn in every direction
+].join('|'), 'i');
+const isSmall = new WeakMap(); // (thousands of meshes, asked again and again)
+const small = (o) => {
+  let is = isSmall.get(o);
+  if (is === undefined) isSmall.set(o, is = o.isSkinnedMesh === true || SMALL.test(o.name) || (!Array.isArray(o.material) && SMALL.test(o.material?.name ?? '')) || SMALL.test(o.parent?.name ?? ''));
+  return is;
+};
+
+/** The mean time of a frame (ms) from which the mirror takes half as many pictures, from which it rests, and under which it comes back. */
+export const SLOW = Object.freeze({ half: 20, rest: 34, back: 27 });
+/** How often the mirror draws at this mean time of a frame: 1 full pace, 2 half of it, 0 rests. `was`: the pace until now. Pure, for the spec. */
+export const pace = (mean, was = 1) => (mean > SLOW.rest || (was === 0 && mean > SLOW.back) ? 0 : mean > SLOW.half ? 2 : 1);
+/** A frame this much longer than the mean one gets no picture on top, but no picture waits longer than so many frames. */
+const LONG = 1.35, WAIT = 12;
+
 const hasLight = (o) => { let found = false; o.traverse((c) => { found ||= c.isLight === true; }); return found; };
 
 /**
  * What the car's mirror leaves out: the groups above and the car's own meshes. Nothing with a light in it: when the count of the
- * lights changes, three.js makes every material's program anew. `ready`: has this mesh been drawn before? The others stay out too:
+ * lights changes, three.js makes every material's program anew. Nor SMALL things and empty rows. `ready`: has this mesh been drawn before? The others stay out too:
  * the first drawing of what stands behind the camera made programs and sent pictures, and one frame waited 171 ms for it.
  */
 export function leftOut(scene, own = null, ready = null) {
   const out = scene.children.filter((o) => LEFT_OUT.has(o.name) && !hasLight(o));
   for (const name of LEFT_OUT_INSIDE) { const o = scene.getObjectByName(name); if (o && !hasLight(o)) out.push(o); }
   own?.traverse((o) => { if (o.isMesh && !hasLight(o)) out.push(o); });
-  if (ready) scene.traverseVisible((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !ready(o) && !hasLight(o)) out.push(o); });
+  if (ready) scene.traverseVisible((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && (small(o) || o.count === 0 || !ready(o)) && !hasLight(o)) out.push(o); });
   return out;
 }
 /** The city is read again for them this often, s (it grows while the car drives). */
@@ -74,8 +96,8 @@ export function sideDue(drawn, from, { x, z, seconds, moving, light }) {
  */
 export function createStreetCapture(scene, renderer, { level = pageQuality.level } = {}) {
   const set = CAPTURE[level] ?? CAPTURE.high;
-  const stats = { on: captureOn, size: set.size, pictures: 0, draws: 0, triangles: 0, ms: 0 };
-  let target = null, eye = null, drawn = SIDES.map(() => null), next = 0, frame = 0, broken = false, hidden = [], hiddenFor, hiddenAt = -Infinity, last = null;
+  const stats = { on: captureOn, size: set.size, pictures: 0, draws: 0, triangles: 0, ms: 0, frameMs: 0, pace: 1 };
+  let target = null, eye = null, drawn = SIDES.map(() => null), next = 0, frame = 0, broken = false, hidden = [], hiddenFor, hiddenAt = -Infinity, last = null, clock = null, waited = 0;
   /** Every material of the mesh has a finished program. */
   const ready = (o) => (Array.isArray(o.material) ? o.material : [o.material]).every((m) => {
     if (!m || !renderer.properties?.has(m)) return !m || !renderer.properties;
@@ -93,6 +115,15 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
     eye = new T.CubeCamera(NEAR, set.reach, target);
     eye.coordinateSystem = renderer.coordinateSystem;
     eye.updateCoordinateSystem();
+  }
+
+  /** Notes the time of the last frame. True: it ran long, so this one gets no picture. */
+  function ranLong(now) {
+    const ms = clock === null ? 0 : now - clock; clock = now;
+    if (!(ms > 0 && ms < 250)) return false; // (the first one, or the page was hidden)
+    stats.frameMs = stats.frameMs ? stats.frameMs + (ms - stats.frameMs) * .05 : ms;
+    if (flag !== '1') stats.pace = pace(stats.frameMs, stats.pace);
+    return ms > stats.frameMs * LONG;
   }
 
   function draw(side, x, y, z) {
@@ -136,8 +167,9 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
     get texture() { return target?.texture ?? null; },
     /** The next pictures are all made new (the city round the car is another one: a jump over the map). */
     forget() { drawn = SIDES.map(() => null); live.fcLiveAt.value.w = 0; },
-    update(car, { seconds, light = 0, own = null }) {
+    update(car, { seconds, light = 0, own = null, now = performance.now() }) {
       if (!captureOn || broken) return;
+      const long = ranLong(now);
       if (!car) { live.fcLiveAt.value.w = 0; return; }
       const at = live.fcLiveAt.value;
       live.fcLiveCar.value.set(car.x, car.y + EYE, car.z);
@@ -145,13 +177,19 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
       last = { x: car.x, z: car.z };
       if (Math.hypot(vx, vz) > 4) vx = vz = 0;
       if (drawn.some(Boolean) && Math.hypot(car.x - at.x, car.z - at.z) > 30) this.forget(); // (`at` is at most BEHIND from the car)
-      const whole = drawn.every(Boolean);
-      if (!whole || ++frame % set.every === 0) {
+      if (!stats.pace) { // (very slow frames: the paint goes back to the imagined street, softly)
+        at.w = Math.max(0, at.w - .04);
+        if (!at.w && drawn.some(Boolean)) drawn = SIDES.map(() => null);
+        return;
+      }
+      const whole = drawn.every(Boolean), every = set.every * stats.pace;
+      if (++frame >= (whole ? every : stats.pace) && (!long || ++waited > WAIT)) {
+        frame = waited = 0;
         const side = sideDue(drawn, next, { x: car.x, z: car.z, seconds, moving: Math.abs(car.speed ?? 0) > .5, light });
         if (side >= 0) {
           const t0 = performance.now();
           if (hiddenFor !== own || seconds < hiddenAt || seconds - hiddenAt > LOOK_AGAIN) { hidden = leftOut(scene, own, ready); hiddenFor = own; hiddenAt = seconds; }
-          const way = Math.hypot(vx, vz), lead = way > 0 ? Math.min(AHEAD, way * set.every * SIDES.length / 2) / way : 0;
+          const way = Math.hypot(vx, vz), lead = way > 0 ? Math.min(AHEAD, way * every * SIDES.length / 2) / way : 0;
           const x = car.x + vx * lead, z = car.z + vz * lead;
           try { draw(side, x, car.y + EYE, z); } catch (error) { broken = true; at.w = 0; console.warn('[car mirror]', error); return; }
           stats.ms = performance.now() - t0; stats.pictures++;
