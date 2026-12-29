@@ -6,13 +6,19 @@ import { benchSource } from '../city-surfaces/road-bench.mjs';
 import { gradedSource } from '../marine-drive/index.mjs';
 import { somaSource } from '../soma-streets/grade.mjs';
 import { bryantShare, bryantSource } from '../bay-bridge/bryant-grade.mjs';
-import { unpackStreets } from './pack.mjs';
-import { LEVEL_M, indexStations, latticeOf, levelHeights } from './surface.mjs';
+import { unpackStreets, unpackStreetsSteps } from './pack.mjs';
+import { LEVEL_M, indexStations, indexStationsSteps, latticeOf, levelHeights } from './surface.mjs';
 import { STATIONS } from './stations.mjs';
 import { gradeHighway, gradesTile } from '../highway/index.mjs';
 
 let index = null;
 const tiles = () => index ??= indexStations(unpackStreets(STATIONS));
+/** The streets by tile, in steps (air-perf/steps.mjs), before the first tile asks for them: at once they hold the start menu for a tenth of a second. */
+export function* readStreetsSteps() {
+  if (index) return;
+  const read = yield* indexStationsSteps(yield* unpackStreetsSteps(STATIONS));
+  index ??= read;
+}
 /** For the bake: the world as it is without them (''), or with others. */
 export const useStations = text => { index = indexStations(text ? unpackStreets(text) : []); };
 const sources = new WeakMap();

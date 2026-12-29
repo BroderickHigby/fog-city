@@ -535,11 +535,11 @@ export function createStreetLife(parent, options = {}) {
       if ('pieces' in parts) { near.mesh.visible = !!parts.pieces; far.mesh.visible = !!parts.pieces; (bodies ?? plain).mesh.visible = !!parts.pieces; real.group.visible = !!parts.pieces; }
       if ('trees' in parts) { treesOff = !parts.trees; if (treesOff) foliage?.removePlacements?.('street-life'); else treesDirty = true; }
     },
-    /** Once per frame: plan one waiting tile, then refresh what is drawn when the camera moved. */
+    /** Once per frame: plan one waiting tile (not in a frame that draws a picture behind the start menu), then refresh what is drawn when the camera moved. */
     update(camera) {
       const p = camera?.position;
       if (!p) return;
-      if (data.ready) {
+      if (data.ready && !phase.draws) {
         let best = null, bd = Infinity;
         for (const t of tiles.values()) {
           if (t.planned) continue;

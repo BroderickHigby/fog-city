@@ -350,13 +350,13 @@ function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
 test('on recorded first visits the bar stays near the share of the wait that is over', () => {
   for (const visit of VISITS) {
     const { worst, worstAt } = relive(visit);
-    // (The worst of the eighteen are 13 and 14 points, which are half a second. The same visit does not take the same time twice, 3.6 to 4.9 s
-    // by the Ferry Building after four seconds on the first page, and no bar can know that before.)
-    assert.ok(Math.abs(worst) <= .15, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
+    // (The worst of the twelve is 12 points, half a second. The same visit does not take the same time twice, 7.8 and 8.4 s by the Ferry
+    // Building when it is pressed at once, and no bar can know that before.)
+    assert.ok(Math.abs(worst) <= .13, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
     // (another guess of the device, until the work on the map has measured it)
     for (const cpu of [.8, 2.5]) {
       const guess = relive(visit, { cpu });
-      assert.ok(Math.abs(guess.worst) <= .16, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
+      assert.ok(Math.abs(guess.worst) <= .15, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
     }
   }
 });

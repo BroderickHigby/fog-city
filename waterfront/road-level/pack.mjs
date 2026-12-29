@@ -3,7 +3,11 @@
 // then per station x and z (dm), height (cm) and fall across (1/1000). Each of these four is written as
 // its difference from what the two stations before it lead to expect, zigzag, 5 bits a digit, digit
 // columns together, which is what makes the file small once it is zipped.
+import { runSteps } from '../air-perf/steps.mjs';
+
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+/** Streets read between two pauses. */
+const STEP_STREETS = 40;
 
 export function packStreets(streets) {
   const heads = [], columns = [[], [], [], []];
@@ -29,7 +33,9 @@ export function packStreets(streets) {
   }).join('\n');
 }
 
-export function unpackStreets(text) {
+export const unpackStreets = text => runSteps(unpackStreetsSteps(text));
+/** The same in steps (air-perf/steps.mjs): all of the city's streets take a computer a tenth of a second. */
+export function* unpackStreetsSteps(text) {
   const value = new Int8Array(128); for (let i = 0; i < 64; i++) value[DIGITS.charCodeAt(i)] = i;
   const readers = text.trim().split('\n').map(line => {
     let at = 0;
@@ -49,6 +55,7 @@ export function unpackStreets(text) {
       for (let i = 0; i < n; i++) { const v = columns[k]() + (i > 1 ? 2 * b - a : b); points[i][k] = v / [10, 10, 100, 1000][k]; a = b; b = v; }
     }
     streets.push({ half, own: kind > 0, sharp: kind === 2, points });
+    if (streets.length % STEP_STREETS === 0) yield;
   }
   return streets;
 }

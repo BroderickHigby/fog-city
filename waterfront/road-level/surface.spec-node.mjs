@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { openColliderPack } from '../../src/sim/pack.ts';
 import { heightOnField } from '../../src/sim/world.ts';
-import { unpackStreets } from './pack.mjs';
+import { unpackStreets, unpackStreetsSteps } from './pack.mjs';
 import { STATIONS } from './stations.mjs';
-import { indexStations, latticeOf, levelHeights, LEVEL_M } from './surface.mjs';
+import { indexStations, indexStationsSteps, latticeOf, levelHeights, LEVEL_M } from './surface.mjs';
 
 const N = 500 / LEVEL_M + 1, stations = indexStations(unpackStreets(STATIONS));
 const { tiles } = openColliderPack(new Uint8Array(readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url))));
@@ -38,4 +38,13 @@ test('a street is level from curb to curb, and flat ground gets large triangles'
   assert.ok(Math.abs(heights[at(100, 250)] - 80) < 1e-5 && share[at(100, 250)] === 0, 'the hillside beside it stays as it was');
   const half = (N - 1) / 2, size = (x, z) => sizes[Math.floor(z / 5) * half + Math.floor(x / 5)];
   assert.equal(size(100, 250), 4); assert.equal(size(250, 250), 4); assert.ok(size(267, 250) < 4, 'small ones where the bank begins');
+});
+
+test('the streets are read in short steps, because the start menu answers its visitor between two of them: the same streets, the same index', () => {
+  const inSteps = (steps) => { let n = 0; for (;;) { const step = steps.next(); if (step.done) return { value: step.value, n }; n++; } };
+  const read = inSteps(unpackStreetsSteps(STATIONS)), index = inSteps(indexStationsSteps(read.value));
+  assert.deepEqual(read.value, unpackStreets(STATIONS));
+  assert.deepEqual([...index.value.keys()], [...stations.keys()]);
+  for (const [id, list] of stations) assert.deepEqual(index.value.get(id), list, id);
+  for (const n of [read.n, index.n]) assert.ok(n >= read.value.length / 40 - 1, `${n} pauses for ${read.value.length} streets`);
 });

@@ -6,6 +6,7 @@
 // them, on a 2.5 m lattice. Every station is a small plane; a point takes the planes near it, weighed by
 // distance, so bends and corners come out smooth. Behind the sidewalk a bank meets the old ground.
 // The driven ground (world.mjs) and the drawn ground (city.js) both use this, on the same shipped survey.
+import { runSteps } from '../air-perf/steps.mjs';
 
 export const LEVEL_M = 2.5;
 const TILE = 500, NODES = TILE / LEVEL_M + 1;
@@ -15,6 +16,7 @@ export const WALK = 3.4;   // level past the curb: the sidewalk
 const BANK = .9;           // steepest cut or fill behind it
 const REACH = [9, 16];     // metres past the sidewalk where the bank has met the old ground
 const KEEP = 5;            // a street that is not changed keeps its own ground this far past its curb
+const STEP_STREETS = 40;   // streets put in the index between two pauses
 
 const [FADE, CREST_FADE] = [ALONG, CREST_ALONG].map(a => Float64Array.from({ length: CUT * 20 + 1 }, (_, i) => Math.exp(-((i / 20) ** 2) / (2 * a * a))));
 
@@ -24,11 +26,15 @@ const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a
  * Stations by tile. `streets`: [{half, own, sharp, points: [[x, z, y, tilt], ...]}], `own` false for a street that
  * only guards its ground. tilt: metres of rise per metre to the left of the direction of travel (dz, -dx).
  */
-export function indexStations(streets) {
+export const indexStations = streets => runSteps(indexStationsSteps(streets));
+/** The same in steps (air-perf/steps.mjs), a few streets each. */
+export function* indexStationsSteps(streets) {
   const tiles = new Map(), ends = new Map(), at = (x, z) => Math.round(x / 2) + ',' + Math.round(z / 2);
   for (const { points } of streets) for (const [x, z] of [points[0], points.at(-1)]) ends.set(at(x, z), (ends.get(at(x, z)) ?? 0) + 1);
   const alone = (x, z) => { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) n += ends.get(at(x + 2 * i, z + 2 * k)) ?? 0; return n < 2; };
+  let read = 0;
   for (const { half, own, sharp, points } of streets) for (let i = 0; i < points.length; i++) {
+    if (!i && ++read % STEP_STREETS === 0) yield;
     const [x, z, y, tilt] = points[i], a = points[Math.max(0, i - 1)], b = points[Math.min(points.length - 1, i + 1)];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, grade = own ? (b[2] - a[2]) / l : 0;
     const wide = own ? half + WALK + REACH[1] : half + KEEP, r = Math.hypot(wide, CUT);
