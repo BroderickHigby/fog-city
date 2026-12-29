@@ -68,6 +68,7 @@ import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, standStill as restingCar, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState, RACE_KEYS } from './race/index.js';
 import { attachProfile } from './profile/index.js';
+import { attachMenuLayers } from './menu-layers/index.js';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
 import { createKnocks } from './knockables/knocks.mjs';
@@ -2025,6 +2026,7 @@ async function start() {
   // left and right change a list. Buttons pressed for the menu act in the game only after release.
   const menuPadHeld = new Map();
   let menuPadLatched = false;
+  let menuLayers = null; // (the menu's tabs and Quit: menu-layers/index.js, attached once the leaderboard client is in hand)
   function menuPad(pad) {
     rightStick.here(Boolean(pad)); // (its setting is in this menu)
     if (!pad) return false;
@@ -2034,6 +2036,8 @@ async function start() {
     if (start && mode !== 'intro' && mode !== 'flight') { menu(!open); menuPadLatched = true; return true; }
     if (open) {
       menuPadLatched = true;
+      // (LB and RB change tab, X quits, B leaves the quit step: issue 724)
+      if (menuLayers?.pad({ lb: edge(PAD.lb), rb: edge(PAD.rb), x, a, b })) return true;
       const focused = document.activeElement;
       const inMenu = focused instanceof HTMLElement && $('options').contains(focused);
       if (up || down) stepMenuFocus($('options'), down ? 1 : -1);
@@ -2345,6 +2349,7 @@ async function start() {
     rumble: () => { if (gamepadDriving || currentPad()) currentPad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 160, strongMagnitude: .8, weakMagnitude: .4 })?.catch?.(() => {}); },
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
   const profile = attachProfile({ race, ghosts }); // (its board client also takes the Presidio run's loop time: sticky/presidio-run.mjs)
+  menuLayers = attachMenuLayers({ $, trainer, board: profile?.client ?? null });
   /** Why no race can start now, or null. */
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
@@ -2441,6 +2446,31 @@ async function start() {
     return true;
   }
   /** "Drive there" on the map, after letGo(): the car drives itself to `target` { x, z, name }. Returns null, or why it can't: 'off-street' (it stands off the streets), 'no-street' or 'no-way'. */
+  // A trainer rider's way into races and from race to race (owner, 2026-12-29: "it should be extremely clear on how to race";
+  // "once they finish a race, have them go on to the next race ... keep going from race to race"). The ride card's yellow line
+  // says what to do now; on the result card the legs that keep going take the next race (race/index.js continueRace), with
+  // no card to answer: stopping pedalling, or any other choice on the card, stays.
+  let trainerNextIn = 0;
+  const TRAINER_NEXT_S = 7;
+  function trainerRaceHints(dt) {
+    if (!trainer.connected() || mode !== 'driver' || walking.player) { trainerNextIn = 0; trainer.hint(''); return; }
+    const phase = race.phase?.() ?? 'idle';
+    // (with Menu open, nothing starts by itself: the countdown waits until the rider is back)
+    if (phase === 'result' && race.resultUp() && !$('options').hidden) { trainerNextIn = 0; trainer.hint(''); return; }
+    if (phase === 'result' && race.resultUp()) {
+      if (!trainer.pedalling()) { trainerNextIn = 0; trainer.hint('Keep pedalling for the next race'); return; }
+      trainerNextIn += dt;
+      const left = Math.max(0, Math.ceil(TRAINER_NEXT_S - trainerNextIn));
+      trainer.hint(`Next race in ${left} s · stop pedalling to stay here`);
+      if (trainerNextIn >= TRAINER_NEXT_S) { trainerNextIn = 0; race.continueRace(car); }
+      return;
+    }
+    trainerNextIn = 0;
+    if (phase === 'grid' || phase === 'countdown') trainer.hint(!gamepadDriving && trainer.info().settings.autoSteer && !trainer.onBike() ? 'Pedal hard at GO · the race steers for you' : 'Pedal hard at GO · you steer');
+    else if (phase === 'racing') trainer.hint(trainer.info().steering === 'auto' ? 'Auto steering · steer any time to take over' : '');
+    else if (phase === 'idle' && !race.locked()) trainer.hint(withName('Start a race', 'T', 'View ⧉ (two squares)', gamepadDriving ? 'pad' : 'keys'));
+    else trainer.hint('');
+  }
   function startAutopilot(target) {
     let way = dispatch.routeTo(car, target);
     // (a point with no street that a car may take within reach, in a park or on a freeway: the nearest one)
@@ -3037,7 +3067,7 @@ async function start() {
       (rider?.state === 'boarded' && !fareTarget(fare));
     const raceAuto = race.autopilot();
     // (a trainer rider's race: the legs set the top speed against the field and, with nobody steering, the race steers: waterfront/trainer)
-    const trainerRace = (at) => { const r = race.trainerRace?.(); return r && { pace: r.pace, steer: (cruise, o) => r.steer(at, cruise, o) }; };
+    const trainerRace = (at) => { if (!trainer.connected()) return null; const r = race.trainerRace?.(); return r && { pace: r.pace, steer: (cruise, o) => r.steer(at, cruise, o) }; };
     // Playground counts after the driving frame. Keep sampling every input, but
     // park the car and leave boost and drift alone until the trial clock starts.
     const trialHeld = mode === 'driver' && globalThis.__fogPlayground?.holdsTrialStart?.();
@@ -3047,7 +3077,7 @@ async function start() {
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
-            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car) });
+            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car), nos: race.nos().firing });
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;
     // (a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too)
@@ -3070,7 +3100,7 @@ async function start() {
     if (byHand.tune && drifting) input.brake = 0; // (the drift button holds the drift: it does not brake there)
     const limits = carLimits(car, suspension, roadFeel.wheels, wetness, { manual: mode === 'driver' && !handlingDoor, tour: mode === 'tour' && !handlingDoor,
       handbrake: !empty && drifting,
-      nos: byHand.nos, ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) ?? byHand.tune });
+      nos: byHand.nos, ride: riding && !riding.tram ? riding.view : null, tune: race.drive(tuneNow(), input, car, DT) ?? byHand.tune, legsTop: trainer.legsTop() });
     if (riding && !riding.tram && riding.view.family && input.throttle > 0) input.throttle *= riding.view.drive.power;
     // Let the gearbox ease torque during an upshift (the electric taxi has none).
     if (mode==='driver' && engine && gearbox.cut>0 && input.throttle>0)
@@ -3471,6 +3501,7 @@ async function start() {
     if (trainer.onBike() && (walking.player || riding)) trainer.setBike(false);
     if (trainer.onBike()) cab.setVisible(false);
     trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible, hud: mode !== 'intro' && mode !== 'flight' });
+    trainerRaceHints(dt);
     // (pedalling on the start screen starts the free drive, as the Free drive button does)
     if (mode === 'intro' && trainer.pedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);
