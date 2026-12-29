@@ -43,13 +43,14 @@ export const earlyGrid = opening
 // The menu has its first look: index.html's first script kept the page's raw words out of sight until now.
 document.documentElement.classList.remove('menu-coming');
 // While the visitor looks at it, the browser begins with the graphics programs of this start (../load-time/early-programs.mjs), and from the first
-// move of the pointer, key or controller on with the map of the city (../load-time/early-city.mjs).
+// move of the pointer, key or controller on with the map of the city (../load-time/early-city.mjs) and then with the game itself (../load-time/early-game.mjs).
 if (online && !navigator.connection?.saveData) {
   const looked = new Promise(resolve => atFirstSign(resolve));
   const begin = () => (window.requestIdleCallback ?? setTimeout)(() => {
     const list = $('play-assets') && window.__fcProgramList?.('low'); // (null from Play Online on: the game does it then)
     if (list) import('../load-time/early-programs.mjs').then(({ beginEarly }) => beginEarly({ list })).catch(() => { /* the game makes them */ });
-    looked.then(() => import('../load-time/early-city.mjs')).then(({ beginEarlyCity }) => beginEarlyCity()).catch(() => { /* the game makes it */ });
+    const next = () => import('../load-time/early-game.mjs').then(({ mayBeginGame }) => { if (mayBeginGame()) online.begin(); }).catch(() => { /* it begins at the press */ });
+    looked.then(() => import('../load-time/early-city.mjs')).then(({ beginEarlyCity }) => beginEarlyCity({ next })).catch(() => { /* the game makes it */ });
   }, { timeout: 1000 });
   if (document.readyState === 'complete') begin(); else addEventListener('load', begin, { once: true });
 }

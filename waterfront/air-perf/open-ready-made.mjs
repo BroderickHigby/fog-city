@@ -2,7 +2,9 @@
 // first page has begun (load-time/early-programs.mjs), and hands three.js over to them.
 
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
+import { LOOKING } from '../load-time/early-programs.mjs';
 import { readPrograms } from '../load-time/program-list.mjs';
+import { isAsked } from '../menu-starts/asked.mjs';
 import { askFirst, forgetAnswers } from './known-answers.mjs';
 import { createReadyMade, EVERY_MS } from './ready-made.mjs';
 
@@ -34,7 +36,7 @@ export function openReadyMade({ renderer, list, msaa, early = null, options = ne
   const gl = renderer.getContext();
   // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
   if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !askFirst(gl)) { delete globalThis.__fcMaking; return null; }
-  let maker = null, begun = false, shown = false, open = true, go = (guess) => { maker.step({ guess }); };
+  let maker = null, begun = false, shown = false, open = true, go = (guess) => { maker.step({ guess, ...(isAsked() ? null : LOOKING) }); }; // (somebody still looks at the first page: few at a time)
   const made = {
     onDrawn: () => {}, stats: early?.stats ?? { at: null },
     adopt: (p) => maker?.adopt(p),

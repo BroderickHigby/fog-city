@@ -1,7 +1,7 @@
-// Only the public Play Online chooser sets onlineStartMs. Bundled apps, direct
+// Only a page that offers "Play Online" first. Bundled apps, direct
 // starts, trailer cameras and a player's explicit Quality choice keep their sizes.
-export function browserFrame(onlineStartMs, quality, device) {
-  if (!(onlineStartMs > 0) || quality.source !== 'auto' || quality.cinema) return null;
+export function browserFrame(offered, quality, device) {
+  if (!offered || quality.source !== 'auto' || quality.cinema) return null;
   const small = n => n > 0 && n <= 4;
   const limited = quality.level === 'low' || small(device.hardwareConcurrency) || small(device.deviceMemory);
   const pixels = limited ? 1280 * 720 : quality.level === 'medium' ? 1920 * 1080 : 2560 * 1440;

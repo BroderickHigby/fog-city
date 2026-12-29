@@ -1,3 +1,4 @@
+import { askForGame, holdKeys, offerGame, whenAsked } from './asked.mjs';
 import { startLoadingPhoto } from './loading-photo.mjs';
 
 // A normal web visit can stop at the platform choice. Bundled apps, game
@@ -32,21 +33,30 @@ export function prepareOnline($, eligible, cancel) {
   const assets = $('play-assets');
   if (!assets) return null; // Unbundled Vite serves main.js directly.
   const intro = $('intro');
+  let runs = false;
+  /** The game's code comes into the page and runs. */
+  function run() {
+    if (runs) return;
+    runs = true;
+    const graph = document.importNode(assets.content, true);
+    graph.querySelector('script').addEventListener('error', () => whenAsked(() => {
+      cancel();
+      window.__fcShowFailure();
+    }));
+    document.head.append(graph);
+  }
   function load() {
     if (!assets.isConnected) return;
     assets.remove();
     if (eligible) onlineStartMs = performance.now();
     // (before the packs: the bar then goes under the picture, load-time/bar.js)
     startLoadingPhoto();
-    const graph = document.importNode(assets.content, true);
-    graph.querySelector('script').addEventListener('error', () => {
-      cancel();
-      window.__fcShowFailure();
-    });
     window.__fcStartPacks();
-    document.head.append(graph);
+    run();
+    askForGame();
   }
   if (!eligible) { load(); return null; }
+  offerGame();
   const platforms = $('platforms');
   $('start-options').addEventListener('click', load, { once: true });
   return {
@@ -55,6 +65,8 @@ export function prepareOnline($, eligible, cancel) {
       intro.classList.toggle('choosing', choosing);
       if (!choosing) load();
     },
+    /** Nobody has pressed yet, and the game begins (load-time/early-game.mjs). */
+    begin() { if (runs || !assets.isConnected) return; holdKeys(); run(); },
     done() { intro.classList.remove('choosing'); },
   };
 }

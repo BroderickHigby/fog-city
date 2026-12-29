@@ -240,6 +240,7 @@ import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
 import { madeAhead, takeEarly } from './load-time/early-programs.mjs';
 import { takeEarlyCity } from './load-time/early-city.mjs';
+import { createRest } from './load-time/early-game.mjs';
 import { nearFirst, openWorld } from './load-time/start-world.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
@@ -250,6 +251,7 @@ import { createCurtain, CURTAIN, QUIET, saysLoading } from './menu-starts/curtai
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, inView, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { isAsked, whenAsked } from './menu-starts/asked.mjs';
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
 import { HANDHELD_CANVAS_PX, handheldTexturePx } from './device-profile.mjs';
@@ -342,13 +344,16 @@ if (lastRun) track('unexpected_restart', lastRun);
 const runRecord = createRunRecord(runStore);
 // The renderer's tier is fixed for this page, even when the menu shows Auto.
 const runQuality = pageQuality.cinema ? 'cinema' : pageQuality.level;
-runRecord.begin({ mode: 'loading', weather: startingWeather, quality: runQuality }); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
+whenAsked(() => runRecord.begin({ mode: 'loading', weather: startingWeather, quality: runQuality })); // (from the first moment: a loss of graphics or a restart while the city loads is on the record too)
 addEventListener('pagehide', () => runRecord.end());
 const recovery = $('game-recovery');
 let needsReload = false;
 function showRecovery(message) {
-  earlyGrid?.cancel();
-  window.__fcShowFailure(message); // (index.html)
+  // (who only looks at the first page yet, where the game may have begun (load-time/early-game.mjs), hears of it at the press)
+  whenAsked(() => {
+    earlyGrid?.cancel();
+    window.__fcShowFailure(message); // (index.html)
+  });
 }
 // (2026-12-05: a failed start used to send nothing, so nobody knew players met it. Now it is reported once,
 // with the start-up stage it reached and the browser's graphics, and kept on window.__waterfrontFailure.)
@@ -367,6 +372,9 @@ let failureReported = false, errorsReported = 0, startDone = false;
 function failGame(error, message) {
   needsReload = true;
   console.error('[waterfront]', error);
+  whenAsked(() => tellFailure(error, message));
+}
+function tellFailure(error, message) {
   showRecovery(message);
   let graphicsHelp = null;
   if (message === NO_WEBGL) { try { graphicsHelp = showGraphicsHelp(recovery, error?.reason); } catch { /* the one-line message stays */ } }
@@ -399,7 +407,9 @@ const gunControls = gunControlsAvailable(params);
 keepControlGuide(() => fillControlGuide($('intro-keys'), Boolean(activeTune(tuneParam(params), false, params.get('cab') ?? ownCar)), gunControls));
 async function start() {
   const low = params.get('quality') === 'low';
-  const budget = browserFrame(onlineStartMs, pageQuality, navigator);
+  // Between two parts of the start (await rest()): on the first page, before anybody has pressed, the browser gets a pause there. Else nothing.
+  const rest = createRest();
+  const budget = browserFrame(onlineStartMs > 0 || !isAsked(), pageQuality, navigator);
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
@@ -431,7 +441,7 @@ async function start() {
     if (needsReload) return;
     // (the page has let pictures go once the chip held them, a phone its shapes too (air-perf/governor.js, shapesLost): it has to load again)
     if (airPerf?.shapesLost()) { needsReload = true; return showRecovery('The graphics stopped. Press Try again to restart the game.'); }
-    showRecovery('The graphics paused. The game goes on by itself in a moment, or press Try again to restart it.');
+    whenAsked(() => { if (graphicsPaused) showRecovery('The graphics paused. The game goes on by itself in a moment, or press Try again to restart it.'); });
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     graphicsPaused = false;
@@ -2113,7 +2123,7 @@ async function start() {
   // too: until then the work behind it has the menu's wide budgets. (?photoLimit=<seconds>: for a test on a slow computer)
   const photoLimit = 1000 * params.get('photoLimit') || 0;
   // (?madeBy=<seconds>: scripts/qa/waterfront/program-list.mjs, on a slow computer too, sees all that the first stretch draws)
-  const asked = Math.max(onlineStartMs, 1000 * params.get('madeBy') - MADE_BY_MS);
+  const askedAt = () => Math.max(onlineStartMs, 1000 * params.get('madeBy') - MADE_BY_MS);
   const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs, lastMs: Math.max(CURTAIN.lastMs, 1.5 * photoLimit) } });
   const FAR_MOVE_M = 200;
   let afterCurtain = null; // (a start that only begins when the game shows: Ride along, the flight)
@@ -2367,7 +2377,7 @@ async function start() {
   // (the player's own start of a race: a fare does not block it, the rider gets out: stepRiderOut. A honk still minds the fare.)
   const raceStartBlocked = () => { const why = raceBlocked(); return why === 'fare' && !walking.player && mode === 'driver' && !riding?.tram ? null : why; };
   // Live multiplayer (waterfront/multiplayer): other drivers' cars and races against them, on a page that names a room server.
-  startMultiplayer({ scene, $, ground, roads, northRoute, traffic, takeover, courses: race.courses(), springs: c => restingSuspension(wheelSupports(c, tireHeight)),
+  whenAsked(() => startMultiplayer({ scene, $, ground, roads, northRoute, traffic, takeover, courses: race.courses(), springs: c => restingSuspension(wheelSupports(c, tireHeight)),
     async createView(id) {
       const model = streetModel(id);
       const sport = Object.hasOwn(SPORTS_RIDES, id) ? id : null;
@@ -2386,7 +2396,7 @@ async function start() {
       return there;
     },
     blocked: () => (race.active() ? 'race' : streetBlocked()), cityReady: () => cityReady, vehicle: () => riding?.record?.model?.id ?? (openTop ? ownCar : 'taxi-sedan'),
-  }).then((m) => { multiplayer = m; }).catch((error) => console.warn('Multiplayer unavailable', error));
+  }).then((m) => { multiplayer = m; }).catch((error) => console.warn('Multiplayer unavailable', error)));
   /** R outside a race: with a fare on, the nearest clear place on the way to its stop, facing that way; else the nearest clear lane (recoveryPose). */
   function wayBack() {
     const target = fareTarget(fare);
@@ -3840,9 +3850,9 @@ async function start() {
     const full = calm && airPhase.way && performance.now() - fullSince < FULL_WAIT_MS ? airPerf?.busyFull?.() ?? null : null;
     // On a first visit the browser still makes the programs of the drive then. Nobody sees its stops behind the picture, so the way
     // of the first half minute has its turn there as long as the start is young; what is left is made while the race counts.
-    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < asked + MADE_BY_MS;
-    if (young && (calm || worldReady.here) && !full && !airPhase.ahead && !wayMade) goAhead(asked + MADE_BY_MS);
-    const along = makes && staysForPrograms({ now: performance.now(), asked, awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
+    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < askedAt() + MADE_BY_MS;
+    if (young && (calm || worldReady.here) && !full && !airPhase.ahead && !wayMade) goAhead(askedAt() + MADE_BY_MS);
+    const along = makes && staysForPrograms({ now: performance.now(), asked: askedAt(), awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
     if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null)) showGame();
     if (curtain.closed && !curtain.building) airPerf?.madeStops?.(); // (it goes after a few smooth frames)
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));
@@ -4167,11 +4177,12 @@ async function start() {
   const storyVoicesWhenDriving = () => (mode === 'intro' ? setTimeout(storyVoicesWhenDriving, 1000) : loadStoryVoices());
   // (on the staged start the loops wait for the rest of the city, at most a minute: their places outside the start area
   // need its ground and buildings, and their start then does not share the frames of the world upgrade)
-  if (world.startArea) {
+  whenAsked(() => {
+    if (!world.startArea) { loopsWhenIdle(); return; }
     const until = performance.now() + 60000;
     const whenWhole = () => (!world.startArea || performance.now() > until) ? loopsWhenIdle() : setTimeout(whenWhole, 500);
     whenWhole();
-  } else loopsWhenIdle();
+  });
   // The rest of the street tiles after the first frame (load-time/start-area.mjs). The full world moves into
   // the same world object, Maps and tile list; the far districts wait for it (startQueue.pump above).
   let worldUpgrade = null, upgradeTries = 0, worldRefreshing = false;
@@ -4216,6 +4227,8 @@ async function start() {
   }
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   markLoad('built');
+  // (a first page that has begun the game comes to here: its first picture waits for the press)
+  await new Promise(whenAsked);
   openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
   startDone = true;
   startQueue.started();

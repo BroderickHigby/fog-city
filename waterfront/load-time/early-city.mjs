@@ -18,11 +18,12 @@ const PAUSE_MS = 100;
 export const mayAhead = ({ quality = pageQuality, line = navigator.connection, coarse = matchMedia('(pointer: coarse)').matches } = {}) =>
   !quality.handheld && !coarse && !line?.saveData && !/2g|3g/.test(line?.effectiveType ?? '');
 
-const pause = globalThis.requestIdleCallback
+/** turn(ms that are free), when the page has nothing to do. */
+export const idlePause = globalThis.requestIdleCallback
   ? (turn) => requestIdleCallback((idle) => turn(idle.timeRemaining()), { timeout: PAUSE_MS })
   : (turn) => setTimeout(turn, 4, LOOKING_MS / 2); // (Safari)
 /** How the steps of a long build run beside the page (air-perf/steps.mjs): steps -> the promise of what they return. spent(ms): each piece. */
-export function createPace({ pressed, spent = () => {}, now = () => performance.now(), idle = pause, soon = (turn) => setTimeout(turn, 0) }) {
+export function createPace({ pressed, spent = () => {}, now = () => performance.now(), idle = idlePause, soon = (turn) => setTimeout(turn, 0) }) {
   return (steps) => (!isSteps(steps) ? steps : new Promise((resolve, reject) => {
     const next = () => (pressed() ? soon : idle)(turn);
     function turn(free = LOOKING_MS) {
@@ -47,8 +48,9 @@ function askForCode(doc) {
 export function createEarlyCity() {
   let its = null, over = false;
   return {
-    /** The first page, at the first sign of life (menu-starts/grid.js). True when it has begun. pressed(): the visitor wants the game (menu-starts/online.js). */
-    begin({ doc = document, page = window, params = new URLSearchParams(location.search), pressed = () => !doc.getElementById('play-assets'), may = mayAhead,
+    /** The first page, at the first sign of life (menu-starts/grid.js). True when it has begun. pressed(): the visitor wants the game (menu-starts/online.js).
+     *  next(): the map is ready, and nobody has pressed yet. */
+    begin({ next = () => {}, doc = document, page = window, params = new URLSearchParams(location.search), pressed = () => !doc.getElementById('play-assets'), may = mayAhead,
       code = askForCode, load = () => import('./start-world.mjs'), pace = createPace } = {}) {
       if (its || over || pressed() || !may()) return false;
       page.__fcAskPacks?.();
@@ -63,7 +65,7 @@ export function createEarlyCity() {
         mine.near = Boolean(nearFirst?.(extras, params));
         return openWorld({ openingPack, extras, params, run: (steps) => mine.run(steps), pace: pace({ pressed, spent }) });
       });
-      mine.world.then(() => { mine.ready = true; }, () => { delete globalThis.__fcMap; }); // (the game makes its own: main.js)
+      mine.world.then(() => { mine.ready = true; if (!pressed()) next(); }, () => { delete globalThis.__fcMap; }); // (the game makes its own: main.js)
       globalThis.__fcMap = () => ({ seconds: mine.seconds, ready: mine.ready, near: mine.near }); // (the loading bar asks: ./bar.js)
       return true;
     },

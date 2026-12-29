@@ -61,6 +61,7 @@ import { createSidesGate } from './two-sides.mjs';
 import { toWay } from './first-stretch.mjs';
 import { inView, isMissed, mayPrepare, ofShownLandmark } from './look-around.js';
 import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
+import { isAsked } from '../menu-starts/asked.mjs';
 import { lookAround } from '../../src/render/look-around.ts';
 
 /** ready(program): isReady() within the frame's time for questions; false when it may not be asked now. */
@@ -340,7 +341,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   if (pace) stats.pace = pace.stats;
   // Behind the loading photo of the first start (behind-photo.mjs): on until it fades. (Not when it comes back for another race:
   // the old place stands under it then until it covers all. Not in Safari's engine, which has no pace.) ?photoWork=0: off.
-  const photoUp = () => { const c = globalThis.document?.documentElement?.classList; return Boolean(c?.contains('loading-photo') && !c.contains('loading-photo-again')); };
+  // (and on the first page that has begun the game: the photo comes with the press, menu-starts/asked.mjs)
+  const photoUp = () => { const c = globalThis.document?.documentElement?.classList; return !isAsked() || Boolean(c?.contains('loading-photo') && !c.contains('loading-photo-again')); };
   let photo = pace && photoUp() && renderer.info?.programs && new URLSearchParams(globalThis.location?.search ?? '').get('photoWork') !== '0'
     ? createPhotoPrograms({ may: () => { if (!listed()) return pace.may(); pace.note(); return true; }, note: () => { if (live) pace.note(); } }) : null;
   // The same for the shadows of the drive after it: one whose program is still being linked is left out for a few pictures. The page

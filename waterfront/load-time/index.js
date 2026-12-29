@@ -35,6 +35,7 @@ import { unshuffleBytes } from '../../src/io/assets.ts';
 import { applyQuality, installQualityMenu, pageQuality } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
+import { isAsked } from '../menu-starts/asked.mjs';
 import { countBody } from './signals.mjs';
 import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
 import { shareFetch, shareLoad } from './shared-fetch.mjs';
@@ -306,6 +307,7 @@ if (ON || LEARN) {
       const now = performance.now();
       if (now - lastTick > 250) lastBusy = now;
       lastTick = now;
+      if (!isAsked()) lastMove = now; // (the first page has begun the game, and nobody has pressed yet: its first picture waits for that, not for a file)
       if (!playable && playableNow()) becomePlayable();
       if (!playable && !noStall && held.length && inflight === 0 && now - lastMove > STALL_MS && now - lastBusy > STALL_MS) {
         for (const h of held.splice(0, stepping ? 1 : held.length)) { stalled.push(h.key); h.release(false, false); }
