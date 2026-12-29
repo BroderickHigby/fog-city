@@ -1,5 +1,5 @@
-// The pedals under the right thumb, one joined control: Gas in the middle, Brake on its left side, Boost on top. The thumb slides
-// from one to the other without lifting. The car drives only as long as somebody gives gas, and nobody brakes for the player.
+// The pedals under the right thumb, one joined control: Gas in the middle, Brake on its left side, Boost on top, and beside Boost
+// Rocket, while one is loaded (rockets.mjs). The thumb slides from one to the other without lifting. The car drives only as long as somebody gives gas, and nobody brakes for the player.
 // The brake button drifts too: on a straight it is a brake, before a corner it brakes down to the corner's speed, and with the
 // wheel turned into the corner the car slides round it and shoots out with a push. "Automatic gas" in the pause brings back a car
 // that drives by itself and slows down for the corners (help.mjs). Keys and a controller have pedals of their own
@@ -25,15 +25,16 @@ export const PEDALS = Object.freeze({
 });
 
 /**
- * The control's shape, in radii of Gas from its middle: a ring round Gas in two parts. Degrees go from the right counter-clockwise.
+ * The control's shape, in radii of Gas from its middle: a ring round Gas in three parts. Degrees go from the right counter-clockwise.
  * controls.js draws it and a finger is measured with the same numbers. `phone`, `tablet`: the radius in points (style.css).
  */
 export const POD = Object.freeze({
   phone: 54, tablet: 72,
-  ring: Object.freeze([1.1, 2]), arcs: Object.freeze({ brake: Object.freeze([140, 204]), shift: Object.freeze([74, 134]) }),
+  ring: Object.freeze([1.1, 2]), arcs: Object.freeze({ brake: Object.freeze([147, 208]), shift: Object.freeze([101, 141]), rocket: Object.freeze([60, 95]) }),
   edge: 1.05, keep: .1,    // for a finger Gas ends here, and it keeps the pedal it has for so much longer
-  split: 137, turn: 8,     // the same between Brake and Boost, degrees
-  brake: 240, boost: 40,   // Brake ends here, below Gas, and Boost here, on its right side: from there on it is Gas again
+  split: 144, turn: 8,     // the same between Brake and Boost, degrees
+  over: 98,                // and between Boost and Rocket
+  brake: 240, rocket: 40,  // Brake ends here, below Gas, and Rocket here, on its right side: from there on it is Gas again
   far: 2.6,                // farther away a finger keeps what it had
 });
 
@@ -46,17 +47,21 @@ export function podMiddle(pedal) {
 /** How much of the screen it covers, in squared radii of Gas. */
 export const podCovers = () => Math.PI + Object.values(POD.arcs).reduce((sum, [from, to]) => sum + (to - from) * RAD / 2 * (POD.ring[1] ** 2 - POD.ring[0] ** 2), 0);
 
-/** The pedal under a finger at (x, y). `was`: what it was on, or gets when it comes down beside the control; `middle`: the pedal in the middle. */
-export function pedalAt(x, y, was = null, middle = 'gas') {
+/**
+ * The pedal under a finger at (x, y). `was`: what it was on, or gets when it comes down beside the control; `middle`: the pedal in the
+ * middle; `rocket`: is one loaded? Without one its place is Gas, or nothing when Boost has the middle.
+ */
+export function pedalAt(x, y, was = null, middle = 'gas', rocket = false) {
   const r = Math.hypot(x, y), at = (Math.atan2(y, x) / RAD + 360) % 360;
   if (r > POD.far) return was;
   if (r < POD.edge + (was === middle ? POD.keep : was ? -POD.keep : 0)) return middle;
-  const split = POD.split + (was === 'brake' ? -POD.turn : was === 'shift' ? POD.turn : 0);
-  return at >= split && at < POD.brake ? 'brake' : at >= POD.boost && at < split ? 'shift' : middle;
+  const split = POD.split + (was === 'brake' ? -POD.turn : was === 'shift' ? POD.turn : 0), over = POD.over + (was === 'rocket' ? POD.turn : was === 'shift' ? -POD.turn : 0);
+  if (at >= POD.rocket && at < over) return rocket ? 'rocket' : middle === 'gas' ? middle : null;
+  return at >= split && at < POD.brake ? 'brake' : at >= over && at < split ? 'shift' : middle;
 }
 
 const NONE = Object.freeze({ mode: null, side: 0, aim: 0, left: 0, wheel: 1, top: 0 }), DRIFTS = new Set(['drift']), GAS = new Set(['gas']), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-export const createPedals = () => ({ steer: 0, throttle: 0, brake: 0, still: 0, ...NONE });
+export const createPedals = () => ({ steer: 0, throttle: 0, brake: 0, still: 0, rocket: false, ...NONE });
 
 /** What the brake button does now. mode: 'slide', 'out' (after a slide), 'keep' (slow enough for the corner ahead) or null: it brakes. */
 function brakeButton(state, speed, corner, dt) {
@@ -78,14 +83,14 @@ function brakeButton(state, speed, corner, dt) {
 export function stepPedals(state, wheel, held, speed, dt, { auto = false, corner = null } = {}) {
   const braking = held.has('brake'), button = braking ? brakeButton(state, speed, corner?.(Math.max(state.top, speed)) ?? null, dt) : NONE, { mode } = button;
   const { steer, throttle, brake, drift, boost } = touchDrivingInput(state, wheel * button.side > 0 ? wheel * button.wheel : wheel, mode === 'slide' ? DRIFTS : mode ? GAS : held, speed, dt, true, true);
-  const input = { steer, throttle, brake, drift, boost };
+  const rocket = held.has('rocket'), input = { steer, throttle, brake, drift, boost, rocket: rocket && !state.rocket }; // (one press, one shot)
   let still = 0;
   if (!auto && !mode) {
     if (braking && (Math.abs(speed) < PEDALS.still || state.still >= PEDALS.reverseAfter)) still = state.still + dt;
     if (still >= PEDALS.reverseAfter) Object.assign(input, { throttle: -PEDALS.back, brake: 0 });
-    else if (!held.has('gas') && !held.has('shift')) input.throttle = 0; // (Boost keeps the gas on)
+    else if (!held.has('gas') && !held.has('shift') && !rocket) input.throttle = 0; // (Boost and Rocket keep the gas on)
   }
-  return { input, state: { steer, throttle: input.throttle, brake: input.brake, still, ...button } };
+  return { input, state: { steer, throttle: input.throttle, brake: input.brake, still, rocket, ...button } };
 }
 
 /** Who gives gas: the player, or the car (`auto`). It stays on the device. */
