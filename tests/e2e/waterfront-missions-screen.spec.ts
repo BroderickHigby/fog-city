@@ -144,6 +144,20 @@ test("Bomb on board: too slow turns the speed red and it is the largest number, 
   await expect(page.locator("#mission-card b")).toHaveText("Stay above 70!");
 });
 
+test("while the start card says where to go, the arrow points and says nothing", async ({ page }) => {
+  await open(page);
+  const arrow = page.locator("#mission-hud .arrow");
+  await page.evaluate(() => {
+    const { hud, rows } = (window as any).__screen;
+    hud.clear(); hud.card(rows.find((r: any) => r.id === "heist"), "Dax hides his gold on Alcatraz"); hud.target({ x: 400, z: -900, label: "Pier 33" });
+  });
+  await expect(arrow).toBeVisible();
+  await expect(page.locator("#mission-card b")).toHaveText("Get to Pier 33!");
+  expect(await arrow.textContent()).toBe("");
+  await page.evaluate(() => (window as any).__screen.hud.go("GO!"));
+  await expect(arrow).toHaveText(/^Pier 33 · 0\.6 mi$/);
+});
+
 test("the buttons of a mission do what they say", async ({ page }) => {
   await open(page);
   await show(page, "getaway", "drive");
