@@ -2447,7 +2447,7 @@ async function start() {
     trainerNextIn = 0;
     if (phase === 'grid' || phase === 'countdown') trainer.hint(gamepadDriving ? 'Pedal hard at GO · you steer' : 'Pedal hard at GO · the race steers for you');
     else if (phase === 'racing') trainer.hint(trainer.info().steering === 'auto' ? 'Auto steering · steer any time to take over' : '');
-    else if (phase === 'idle' && !race.locked()) trainer.hint(gamepadDriving ? 'Start a race: press View ⧉ (two squares)' : 'Start a race: press T, or View ⧉ on a controller');
+    else if (phase === 'idle' && !race.locked()) trainer.hint(withName('Start a race', 'T', 'View ⧉ (two squares)', gamepadDriving ? 'pad' : 'keys'));
     else trainer.hint('');
   }
   function startAutopilot(target) {
