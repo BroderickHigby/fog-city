@@ -1,8 +1,9 @@
 // The Wharf loop service (pure, plain JSON state, fixed ticks). Each car takes the lowest of: its top speed, the
 // curve speed, a braking curve to its next stop, to the car ahead (SERVICE.gap) and to anything on its rails ahead
 // (SERVICE.short metres short). At a stop it dwells with its doors open; at Jones & Beach it lays over longer.
-// held(x, z): true where a race holds the street (race/rail-hold.mjs): a car stops short of it, and a car already
-// inside drives on out of it first (as the cable cars do).
+// held(x, z): true where a race holds the street (race/rail-hold.mjs): a car stops short of it. A car that is already
+// on the held street when the hold begins goes off the street (`away`: not drawn, not solid) until the hold ends: the
+// opening race and the Wharf sprint run on Jefferson and Beach, and a car dwelling at a stop there would block them.
 import { SERVICE } from './site.mjs';
 import { pathAt, ahead, bendAt } from './route.mjs';
 import { SPEC } from '../streetcar/layout.mjs';
@@ -42,6 +43,8 @@ export function stepService(path, state, { dt = 1 / 60, obstacles = [], held = n
   const S = SERVICE, L = path.length;
   const cars = state.cars.map((c) => ({ ...c }));
   for (const car of cars) {
+    if (car.away) { if (held && inHold(path, car.s, held)) continue; car.away = false; car.mode = 'run'; car.v = 0; car.door = 0; }
+    if (held && inHold(path, car.s, held)) { car.away = true; car.v = 0; car.mode = 'run'; car.door = 0; continue; }
     if (car.mode === 'dwell') {
       car.t -= dt;
       const total = car.last === 1 ? S.layover : S.dwell;
@@ -50,19 +53,16 @@ export function stepService(path, state, { dt = 1 / 60, obstacles = [], held = n
       if (car.t <= 0) { car.mode = 'run'; car.door = 0; car.t = 0; }
       continue;
     }
-    const inside = held ? inHold(path, car.s, held) : false;
     let limit = bendAt(path, car.s + HALF * 0.6) > 0.02 || bendAt(path, car.s) > 0.02 ? S.corner : S.top;
     // the next stop
     let stopD = Infinity, stopIndex = -1;
     path.stops.forEach((st, i) => { if (i === car.last) return; const d = ahead(path, car.s, st.s); if (d < stopD) { stopD = d; stopIndex = i; } });
     limit = Math.min(limit, brakeTo(stopD));
     // the car ahead
-    for (const o of cars) if (o !== car) { const d = ahead(path, car.s, o.s); limit = Math.min(limit, brakeTo(d - S.gap)); }
-    if (!inside) {
-      const ob = obstacleAhead(path, car.s, obstacles);
-      if (ob < Infinity) limit = Math.min(limit, brakeTo(ob - S.short));
-      if (held) { const h = heldAhead(path, car.s, held); if (h < Infinity) limit = Math.min(limit, brakeTo(h - S.short)); }
-    }
+    for (const o of cars) if (o !== car && !o.away) { const d = ahead(path, car.s, o.s); limit = Math.min(limit, brakeTo(d - S.gap)); }
+    const ob = obstacleAhead(path, car.s, obstacles);
+    if (ob < Infinity) limit = Math.min(limit, brakeTo(ob - S.short));
+    if (held) { const h = heldAhead(path, car.s, held); if (h < Infinity) limit = Math.min(limit, brakeTo(h - S.short)); }
     const dv = limit - car.v;
     car.v = Math.max(0, dv > 0 ? Math.min(limit, car.v + S.accel * dt) : Math.max(limit, car.v - S.brake * 1.6 * dt));
     car.s = (((car.s + car.v * dt) % L) + L) % L;

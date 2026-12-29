@@ -83,6 +83,13 @@ export function createWharfStreetcars(scene, { ground, quality = 'high' } = {}) 
   function draw() {
     const { meshes, sign, parts } = built;
     state.cars.forEach((car, i) => {
+      if (car.away) { // off the street while a race holds it: folded away out of sight
+        carMatrix.makeScale(0, 0, 0);
+        for (const k of ['body', 'glass', 'metal', 'lights']) meshes[k].setMatrixAt(i, carMatrix);
+        for (let k = 0; k < DOORS.length * 2; k++) meshes.doors.setMatrixAt(i * DOORS.length * 2 + k, carMatrix);
+        for (const j of [0, 1]) sign.setMatrixAt(i * 2 + j, carMatrix);
+        return;
+      }
       const p = carPose(path, car, railTop);
       e.set(p.pitch, -p.heading, 0, 'YXZ'); q.setFromEuler(e); pos.set(p.x, p.y, p.z);
       carMatrix.compose(pos, q, one);
@@ -108,7 +115,7 @@ export function createWharfStreetcars(scene, { ground, quality = 'high' } = {}) 
 
   /** Each car as an ImpactBody for the cab's step: ten circles along its body. Rails hold it: it is not pushed. */
   function bodies() {
-    return state.cars.map((car) => {
+    return state.cars.filter((car) => !car.away).map((car) => {
       const p = carPose(path, car, railTop);
       const body = { key: car.id, mass: SPEC.car.mass, x: p.x, z: p.z, vx: p.tx * car.v, vz: p.tz * car.v, box: { heading: p.heading, hl: HALF, hw: HW }, y: p.y, kind: 'streetcar', height: SPEC.car.height };
       return { p, body };

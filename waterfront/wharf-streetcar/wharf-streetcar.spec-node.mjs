@@ -78,6 +78,22 @@ test('a race holds the cars short of its course', () => {
   assert.ok(!held(nose.x, nose.z) && st.cars[0].v < 0.05);
 });
 
+test('a car on the street a race holds, even one at a stop, leaves the street until the race is over', () => {
+  // the opening race and the Wharf sprint drive Jefferson and Beach: a car dwelling at a stop there would block them
+  const stop = path.stops[0], held = (x, z) => x > -2400 && x < -1500 && z > -1500 && z < -1200; // the whole loop
+  let st = { tick: 0, cars: [{ id: 'a', s: stop.s, v: 0, mode: 'dwell', t: SERVICE.dwell, door: 1, last: 0 }, { id: 'b', s: stop.s + 300, v: SERVICE.top, mode: 'run', t: 0, door: 0, last: 1 }] };
+  st = run(st, 5, { held });
+  assert.ok(st.cars.every((c) => c.away && c.v === 0), 'both cars are off the street');
+  const cars = createWharfStreetcars({ add() {} }, { ground: () => 3 });
+  cars.setHold(held); cars.update({ dt: 1 / 60 });
+  const p = carPose(path, cars.state.cars[0], () => 3);
+  assert.equal(cars.nearby({ x: p.x, z: p.z }).length, 0, 'nothing solid in the race\'s road');
+  assert.equal(cars.yieldPoints().length, 0);
+  st = run(st, 30, {});
+  assert.ok(st.cars.every((c) => !c.away), 'back on the street after the race');
+  assert.ok(st.cars.some((c) => c.v > 1), 'and running again');
+});
+
 test('the cab meets the cars as solid bodies, and traffic gives way to them', () => {
   const cars = createWharfStreetcars({ add() {} }, { ground: () => 3 });
   const p = carPose(path, cars.state.cars[0], () => 3);
