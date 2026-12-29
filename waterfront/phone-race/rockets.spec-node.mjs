@@ -149,8 +149,8 @@ test('the car that is hit flies over the player, it never throws him: he drives 
  * A race in which a test puts the cars where it wants them: `at(metre)` drives there, `put(key, s, d, speed)` puts a rival on the street,
  * and `alone(keys)` sends all the others back, out of the way.
  */
-function stage(seed = 1) {
-  const it = createPhoneRace(data, { seed, parked, hard: 0 }), { route } = it.course, who = (key) => it.rivals.find((r) => r.key === key); it.start();
+function stage(seed = 1, back = false) {
+  const it = createPhoneRace(data, { seed, parked, hard: 0 }); if (back) it.grid(seed, true); const { route } = it.course, who = (key) => it.rivals.find((r) => r.key === key); it.start();
   const put = (key, s, d, speed, more = {}) => {
     const r = who(key).d, p = route.at(s, d); r.car = { ...r.car, x: p.x, z: p.z, y: it.ground(p.x, p.z) + (more.up ?? 0), heading: p.heading, speed, lateral: 0, vy: more.vy ?? 0, grounded: !more.up }; r.progress = { ...r.progress, s, best: s };
   };
@@ -202,6 +202,40 @@ test('it never hangs in the air: he stops, or drives as slowly as the car that h
   const me = route.nearest(it.car.x, it.car.z, it.progress.s); alone([key]); put(key, me.s + 3, me.d, 0); who(key).over = true; right(watch(() => -1, 6), 6, 'he stands');
 });
 
+test('a car that has just stood up in a bend is not in his way either, although it is far beside the line of his nose', () => {
+  // (in his own lane, 35 or 50 m ahead: measured along his nose it was up to 6 m beside him, so it was solid at once, and at all of these places he was
+  // thrown over when he drove at it)
+  let bends = 0;
+  for (const [seed, back, places] of [[1, false, [[361, 35], [1447, 50], [1863, 50], [2202, 50], [3889, 50], [4512, 35]]], [2, true, [[2619, 50], [3845, 50]]]]) {
+    const { it, route, who, put, at, alone } = stage(seed, back), { key } = it.rivals[0];
+    for (const [metre, far] of places) {
+      at(metre); const me = route.nearest(it.car.x, it.car.z, it.progress.s); alone([key]); put(key, me.s + far, me.d, 4); who(key).over = true;
+      const { x, z } = who(key).d.car; bends += Math.abs((x - it.car.x) * Math.cos(it.car.heading) + (z - it.car.z) * Math.sin(it.car.heading)) > 2.6;
+      for (let i = 0; i < HZ * 3; i++) {
+        const c = who(key).d.car, words = `seed ${seed}, metre ${metre}, ${(i * DT).toFixed(1)} s`; it.step(it.autopilot({ lane: route.nearest(c.x, c.z, who(key).d.progress.s).d }));
+        for (const e of it.events) assert.ok(!(e.type === 'hit' && e.key === key && e.speed > RULES.crash.from), `${words}: he runs into it at ${Math.round(e.speed / MPH)} mph`);
+        assert.ok(!it.springs.tumble, `${words}: he rolls`);
+      }
+    }
+  }
+  assert.ok(bends >= 6, `${bends} of 8 beside the line of his nose`);
+});
+
+test('he drives on beside it: once it stands, and there is room between them, they can touch again', () => {
+  // (it stayed a ghost for as long as he was within 5.5 m of it: here he could drive through it 12 and 25 s after the hit)
+  for (const [seed, back, metre] of [[1, false, 2667], [2, true, 2304]]) {
+    const { it, route, who, put, at, alone } = stage(seed, back), { key } = it.rivals[0]; at(metre);
+    const me = route.nearest(it.car.x, it.car.z, it.progress.s); alone([key]); put(key, me.s + 14, me.d, 40); it.rocket.ready();
+    for (let i = 0; i < HZ * 2 && !who(key).over; i++) it.step({ ...it.autopilot({ lane: me.d }), rocket: i === 0 });
+    assert.ok(who(key).over, `metre ${metre}: hit`); let after = 0;
+    for (; after < 25 && who(key).over; after += DT) {
+      const c = who(key).d.car, { d } = route.nearest(c.x, c.z, who(key).d.progress.s), along = (c.x - it.car.x) * Math.sin(it.car.heading) - (c.z - it.car.z) * Math.cos(it.car.heading), v = along * .5 - (it.car.speed - c.speed) * .25;
+      it.step({ ...it.autopilot({ lane: d + (d > 0 ? -2.4 : 2.4) }), throttle: Math.max(0, Math.min(1, v)), brake: Math.max(0, Math.min(1, -v)), boost: false, drift: false });
+    }
+    assert.ok(after < 10, `seed ${seed}, metre ${metre}: solid again after ${after.toFixed(1)} s`);
+  }
+});
+
 test('another rival drives on under a car that flies, too: he is neither stopped nor thrown over', () => {
   // (a car had no height for the others: 50 of 54 rivals rolled over against the empty air under it)
   const { it, who, put, at, alone } = stage(), [key, other] = it.rivals.map((r) => r.key); let under = 0;
@@ -231,7 +265,7 @@ test('a rocket in the launcher changes nothing, only a shot does: nobody drives 
   assert.ok(ROCKET.first > RULES.launch, 'nobody is hit in the first metres');
 });
 
-test('after a hit the others come closer at the higher levels, so that the player has somebody to fight again; a new player is left alone', () => {
+test('after a hit the others come closer at the higher levels, so that the player has somebody to fight again (at the level of a new player their answer is 0)', () => {
   // (the same race with one shot, with the others' answer at the highest level and without it: how far behind the player all the others
   // are, 15 s after the hit. One of them alone says little: whom he meets on the way changes with everything)
   const behind = (seed, back, answer) => {

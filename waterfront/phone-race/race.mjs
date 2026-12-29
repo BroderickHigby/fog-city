@@ -5,7 +5,7 @@
 //
 //   const race = createPhoneRace(readPhoneRace(files), { seed: 1 });
 //   race.start(); race.step({ throttle, brake, steer, drift, boost, rocket });   // 60 times a second; rocket: its button went down
-import { makeCar } from '../../src/sim/car.ts';
+import { CAR, makeCar } from '../../src/sim/car.ts';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { restingSuspension, startTumble, TUMBLE, wheelSupports } from '../suspension.mjs';
 import { drivingPose } from '../driving-pose.mjs';
@@ -99,14 +99,15 @@ export const RULES = Object.freeze({
   // A rocket (rockets.mjs) throws the car that it hits off the road: `up` m/s, `aside` m/s out of the player's way, with a roll of `spin`
   // rad/s; `keep`: the share of its speed that is left, and up to `near.keep` for who is less than `near.to` m in front of the player: that
   // car stays in his view longer, and when it bangs down it keeps only `near.land` of what a car farther off has then. It flies over the
-  // player's car, and the two touch each other again only when it stands on its wheels, is `clear` m away, and he does not come at it
-  // within `roof.soon` s (one hit in four threw the player over as well, one in a hundred when it came down right in front of him and
-  // still rolled, and who drove at it, one in six when it had just stood up). Until then he drives on under it: whom he reaches within
-  // `roof.before` s he finds `high` m up. A car on the road bounces up once more, one in the air falls slower (`pull`, m/s2), never higher
-  // than `top` m. He who comes at less than `slow` m/s needs none of it: over a player who stood still a car hung in the air for good.
-  // `apart`: a rival so many m under a car in the air is not touched by it. From there on it is a crash like any other: it drives on.
-  blast: Object.freeze({ up: 7.4, aside: 3.4, spin: 5.6, keep: .25, near: Object.freeze({ keep: .55, from: 6, to: 30, land: .5 }), clear: 5.5, apart: 1.2,
-    roof: Object.freeze({ high: 1.5, top: 3.3, before: .45, soon: 2, slow: 8, long: 4.4, wide: 2.6, pull: 25 }) }),
+  // player's car, and the two touch each other again only when it stands on its wheels, `clear` m are free between them, and he does not
+  // come at it within `roof.soon` s on the street (one hit in four threw the player over as well, one in a hundred when it came down right
+  // in front of him and still rolled, and who drove at it, one in six when it had just stood up: he sees it standing there, and brakes
+  // for a corner, and drives on again, so `soon` is long). Until then he drives on under it: whom
+  // he reaches within `roof.before` s he finds `high` m up. A car on the road bounces up once more, one in the air falls slower (`pull`,
+  // m/s2), never higher than `top` m. He who comes at less than `slow` m/s needs none of it: over a player who stood still a car hung in
+  // the air for good. `apart`: a rival so many m under a car in the air is not touched by it. From there on it is a crash like any other.
+  blast: Object.freeze({ up: 7.4, aside: 3.4, spin: 5.6, keep: .25, near: Object.freeze({ keep: .55, from: 6, to: 30, land: .5 }), clear: .3, apart: 1.2,
+    roof: Object.freeze({ high: 1.5, top: 3.3, before: .45, soon: 3.5, slow: 8, long: 4.4, wide: 2.6, pull: 25 }) }),
   // A hit wakes the others up, until the line: who is not where he wants to be (fightOf) has an engine that is stronger by up to this
   // share, and drives quicker by the part `quicker` of it, in the corners as well (there a strong engine alone is no help). So the next
   // one comes past the player, who has something to do again. More of it at every level (results.mjs).
@@ -257,17 +258,31 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       if (!it.over) return it;
       let { over, d: { car: c, susp: { tumble } } } = it; const lands = c.grounded !== false;
       if (lands && over !== true) { c = { ...c, speed: c.speed * over, lateral: (c.lateral ?? 0) * over }; over = true; }
-      const comes = coming(c), up = comes ? above(c, tumble, comes) : c;
-      if (lands && !comes && !tumble && Math.hypot(c.x - car.x, c.z - car.z) >= RULES.blast.clear) over = false;
+      const comes = coming(c, near, route.nearest(c.x, c.z, it.d.progress.s)), up = comes?.under ? above(c, tumble, comes) : c;
+      if (lands && !comes && !tumble && clearOf(c)) over = false;
       return up === it.d.car && over === it.over ? it : { ...it, over, d: { ...it.d, car: up } };
     };
     rivals = racing ? out.list.map(after).map(down) : out.list;
   }
-  /** Does the player come at this car (RULES.blast.roof)? { from, to }: the seconds until he is under it, and until he is past it. Null: no, or slowly, or he has as good as passed it. */
-  function coming(c) {
-    const R = RULES.blast.roof, sin = Math.sin(car.heading), cos = Math.cos(car.heading), dx = c.x - car.x, dz = c.z - car.z, along = dx * sin - dz * cos, turn = c.heading - car.heading;
-    const by = car.speed - c.speed * Math.cos(turn) + (c.lateral ?? 0) * Math.sin(turn), from = (along - R.long) / by, to = (along + R.long) / by;
-    return by < R.slow || Math.abs(dx * cos + dz * sin) > R.wide || from > R.soon || to < .1 ? null : { from, to };
+  /** The way to the middle of another car, metres in front of the player's nose and to his right. */
+  function wayTo(c) {
+    const sin = Math.sin(car.heading), cos = Math.cos(car.heading), dx = c.x - car.x, dz = c.z - car.z;
+    return { along: dx * sin - dz * cos, aside: dx * cos + dz * sin };
+  }
+  /** Is there room between the player's car and this one, whatever way it stands? */
+  function clearOf(c) {
+    const { along, aside } = wayTo(c), sin = Math.abs(Math.sin(c.heading - car.heading)), cos = Math.abs(Math.cos(c.heading - car.heading)), { halfLength: long, halfWidth: half } = CAR;
+    return Math.abs(along) > long * (1 + cos) + half * sin + RULES.blast.clear || Math.abs(aside) > half * (1 + cos) + long * sin + RULES.blast.clear;
+  }
+  /**
+   * Does the player, at `me` of the street, come at this car, at `his` (RULES.blast.roof)? { from, to }: the seconds until he is at it, and
+   * until he is past it; `under`: it is in his way as he drives now. Null: no, or slowly, or he has as good as passed it. (Along the
+   * street: in a bend a car in his own lane is far beside the line of his nose, and he may still steer at one in another lane.)
+   */
+  function coming(c, me, his) {
+    const R = RULES.blast.roof, turn = c.heading - car.heading, far = (his.s - me.s) * (Math.cos(car.heading - route.at(me.s).heading) < 0 ? -1 : 1);
+    const by = car.speed - c.speed * Math.cos(turn) + (c.lateral ?? 0) * Math.sin(turn), from = (far - R.long) / by, to = (far + R.long) / by;
+    return by < R.slow || from > R.soon || to < .1 ? null : { from, to, under: Math.min(Math.abs(wayTo(c).aside), Math.abs(his.d - me.d)) <= R.wide };
   }
   /** A car that a rocket hit and that he reaches in a moment, on its way up, so that he drives on under it; any other as it is. */
   function above(c, tumble, { from, to }) {
