@@ -1,5 +1,5 @@
-// Rocket sounds, made on the fly (no files to download): a launch whoosh, a deep boom with a crackle,
-// and a confetti pop. s: { ctx (AudioContext), bus (the game's output node), audible() }.
+// Rocket sounds, made on the fly (no files to download): a launch whoosh, a deep boom with a crackle and a thump,
+// a wreck's follow-up crack, and a confetti pop. s: { ctx (AudioContext), bus (the game's output node), audible() }.
 export function createRocketSound({ ctx, bus, audible = () => true }) {
   const out = bus ?? ctx.destination;
   const len = Math.floor(ctx.sampleRate * 1.6);
@@ -16,12 +16,26 @@ export function createRocketSound({ ctx, bus, audible = () => true }) {
     src.start(t, Math.random() * .3);
     src.stop(t + attack + hold + release + .05);
   }
+  /** A deep thump under a boom: a sine dropping from `from` Hz, felt more than heard (issue 713, "more fun"). */
+  function thump(gain, from = 90) {
+    const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(32, t + .45);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(.0002, gain), t + .01); g.gain.exponentialRampToValueAtTime(0.0001, t + .6);
+    o.connect(g).connect(out); o.start(t); o.stop(t + .65);
+  }
   return {
     launch(level = 1) { if (ok()) burst({ gain: .32 * level, from: 900, to: 4200, q: 1.4, attack: .01, hold: .05, release: .55, type: 'bandpass' }); },
     boom(level = 1) {
       if (!ok()) return;
       burst({ gain: .9 * level, from: 1400, to: 60, q: .7, attack: .004, hold: .04, release: 1.3 });
       burst({ gain: .25 * level, from: 5000, to: 1200, q: .5, attack: .002, release: .35, type: 'highpass', rate: 1.6 });
+      thump(.8 * level);
+    },
+    /** A follow-up pop on a wreck: a short crack with a small thump (issue 713). */
+    crack(level = 1) {
+      if (!ok()) return;
+      burst({ gain: .45 * level, from: 2600, to: 200, q: .9, attack: .002, hold: .01, release: .35 });
+      thump(.3 * level, 70);
     },
     pop() { if (ok()) burst({ gain: .22, from: 3000, to: 800, q: 2, attack: .002, release: .18, type: 'bandpass' }); },
   };
