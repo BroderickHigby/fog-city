@@ -198,7 +198,7 @@ test('people who meet a shot are beaten robots too, but the count of the wave le
   assert.deepEqual([s.broken, s.shows], [2, 1], 'two who stand side by side and are shot in one moment both blow up'); calm(s); s.on = false; rise(s); assert.equal(s.shows, 0, 'a new fight counts anew');
 });
 test('also one who stands right before a car that rolls blows up: the bumper does not make a robot of him', () => {
-  for (const speed of [1.5, 3, 4.5]) for (const ahead of [0, .3, .8, 1.5]) for (const across of [-.8, 0, .6]) {
+  for (const speed of [1.5, 3, 4.5, 14]) for (const ahead of [0, .3, .8, 1.5, 2.3]) for (const across of [-.8, 0, .6]) {
     const car = { x: 0, z: 0, heading: 0, speed, hl: 2.3, hw: .95 }, p = { ...crowd(1)[0], x: across, z: -2.3 - ahead }, s = createUprising(); rise(s); s.taking = 0;
     const w = world([p], { car }); show(s, p, { x: 0, z: -1 }, w.ground);
     for (let i = 0; i < 18; i++) { car.z -= speed * DT; w.player.z = car.z; step(s, DT, w); }
