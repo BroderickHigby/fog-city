@@ -47,6 +47,7 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
     const start = await page.evaluate(async () => {
       const root = document.documentElement.classList, count = document.getElementById('race-count'), turn = () => new Promise((r) => setTimeout(r, 20));
       const city = { cityReady: false, waitingFor: 'files' }, says = [window.__complete()]; // (no word from the game yet)
+      window.__airPerf = { info: () => { throw new ReferenceError('a part of the game is not made yet'); } }; says.push(window.__complete());
       window.__airPerf = { info: () => ({ ready: city }) };
       document.getElementById('early-race').addEventListener('keydown', (e) => { if (e.key === 'Enter') root.add('loading-photo'); });
       document.body.classList.add('city-shown'); await turn(); // (the menu's first picture)
@@ -60,7 +61,7 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
       return { quiet, end: window.__start, says };
     });
     assert.deepEqual([start.quiet.pressed.button, start.quiet.pressed.photo, start.quiet.pressed.complete, start.quiet.counted, start.quiet.behind], ['Start race', true, false, null, []]);
-    assert.deepEqual(start.says, [null, false, true, true], 'complete as main.js asks it for the photo');
+    assert.deepEqual(start.says, [null, null, false, true, true], 'complete as main.js asks it for the photo, and no word before the game stands');
     assert.deepEqual(start.end.photo.map(([, on]) => on), [false, true, false]);
     assert.equal(start.end.behind[0][1], '3');
     assert.ok(start.end.ran > start.end.photo.at(-1)[0]);
