@@ -71,11 +71,16 @@ export const scenario = {
     if (!open.ok) return;
 
     await s.step('Walk up to somebody: they stop and stand, and the line says "X · Talk"', async () => {
-      const v = await meet(/^X · Talk/);
-      await s.pass(2);
-      const w = await look(s), moved = apart(v.person, w.person);
-      if (w.held !== v.target || !(moved < .4)) throw new StepFailed(`After 2 s the person ${w.held === v.target ? `has gone ${moved} m on` : 'does not wait any more'}`, { v, w });
-      return { line: v.line, kind: v.kind, feet: v.person?.feet ?? null, moved };
+      // (somebody who walks by nearer to the player takes the turn, and the first goes on: then the two seconds begin again)
+      for (let n = 1; ; n++) {
+        const v = await meet(/^X · Talk/, false);
+        const gone = await wait(s, look, (w) => w.target !== v.target || w.held !== v.target, 2), w = gone ?? await look(s);
+        const moved = apart(v.person, w.person), detail = { line: v.line, kind: v.kind, feet: v.person?.feet ?? null, moved, tries: n };
+        if (gone && gone.target !== null && gone.target !== v.target && n < 6) continue;
+        if (gone) throw new StepFailed('The person did not wait for the player for 2 s', { ...detail, v, w });
+        if (!(moved < .4)) throw new StepFailed(`The person who waits has gone ${moved} m on in 2 s`, { ...detail, v, w });
+        return detail;
+      }
     });
     await s.step('X: a short answer over their head, gone within 6 s, and no rider is called', async () => {
       if ((await look(s)).offers !== 'talk') await meet(/^X · Talk/, false);
