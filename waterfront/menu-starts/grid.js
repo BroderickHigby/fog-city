@@ -9,6 +9,7 @@ import { startAudioContext } from '../audio-start.mjs';
 import { createCabRadio } from '../radio.js';
 import { BUS_LEVEL, createLimiter } from '../mix.mjs';
 import { withKey } from '../key-names.mjs';
+import { attachTrainerFront } from '../trainer/front.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -40,6 +41,8 @@ export const earlyGrid = opening
       pause() { audio?.radio.hold(true); },
     })
   : null;
+// Under Start race: Connect your trainer, then the FTP question (trainer/front.js; Chrome and Edge only).
+if (earlyGrid) attachTrainerFront({ after: document.querySelector('#intro .grid-early') });
 // The menu has its first look: index.html's first script kept the page's raw words out of sight until now.
 document.documentElement.classList.remove('menu-coming');
 
