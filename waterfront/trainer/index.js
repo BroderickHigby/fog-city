@@ -18,6 +18,7 @@ import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, stepSpeed, chase,
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
 import { createResistance, keptResistance } from './resistance.mjs';
+import { createZwiftPad } from './zwift-pad.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
 const STALE_MS = 3000;          // no reading for this long: the legs have stopped (or the trainer went to sleep)
@@ -156,6 +157,15 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     changed: (label) => { hud.status(label); persist(); menuView?.refresh(); },
     onErg: (w) => sim?.set({ watts: w }) });
   let felt = 0;
+  // a Zwift controller (Ride, Click v2, Play): its buttons are a pad for the game, its shift buttons the gears
+  const zwift = createZwiftPad({ bluetooth: globalThis.navigator?.bluetooth, onShift: (n) => resistance.shift(n), onStatus: (t) => { hud.status(t); showStart(); } });
+  async function connectZwift() {
+    const missing = bluetoothMissing();
+    if (missing) { hud.status(missing); return; }
+    hud.status('Choose your Zwift controller in the Bluetooth list (press a button on it to wake it)…');
+    await zwift.connect();
+    showStart();
+  }
 
   // ------------------------------------------------------------ drawing
   let pedalFor = 0;
@@ -211,6 +221,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
           menuView?.refresh();
         },
         resetRide: () => { log = emptyLog(); },
+        zwift: () => connectZwift(),
         setResist: (m) => resistance.setResist(m), shift: (n) => resistance.shift(n), resistLabel: () => resistance.label(),
         totals: () => ({ ride: log, lifetime }),
       });
@@ -227,7 +238,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow.className = 'trainer-start';
     startRow.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 4px;font-size:13px;color:#cfd8d4';
     startRow.innerHTML = '<button type="button" class="quiet" id="trainer-start-connect">Connect smart trainer</button>'
-      + '<button type="button" class="quiet" id="trainer-start-hr">Connect heart rate</button><span id="trainer-start-status" aria-live="polite"></span>';
+      + '<button type="button" class="quiet" id="trainer-start-hr">Connect heart rate</button>'
+      + '<button type="button" class="quiet" id="trainer-start-zwift">Connect Zwift controller</button><span id="trainer-start-status" aria-live="polite"></span>';
     // (the look of the start card's Garage and album buttons)
     for (const b of startRow.querySelectorAll('button')) b.style.cssText = 'height:40px;padding:0 16px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;font-weight:600;cursor:pointer';
     // (above the keys row; menu-clean leaves a .trainer-start where it stands)
@@ -235,6 +247,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (keysRow) keysRow.before(startRow); else startPanel.append(startRow);
     startRow.querySelector('#trainer-start-connect').addEventListener('click', () => connectTrainer());
     startRow.querySelector('#trainer-start-hr').addEventListener('click', () => connectHeartRate());
+    startRow.querySelector('#trainer-start-zwift').addEventListener('click', () => connectZwift());
   }
   // a heart rate strap (Chrome lists the straps it hears); kept apart from the trainer, which need not be connected
   async function connectHeartRate() {
@@ -250,6 +263,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     const on = source() === 'trainer';
     startRow.querySelector('#trainer-start-connect').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
     startRow.querySelector('#trainer-start-hr').textContent = status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'Connect heart rate';
+    const z = zwift.info();
+    startRow.querySelector('#trainer-start-zwift').textContent = z.connected ? 'Zwift: ' + z.names.join(' + ') : 'Connect Zwift controller';
     startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine();
   }
 

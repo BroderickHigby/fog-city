@@ -12,6 +12,7 @@ export function createTrainerMenu(options, api) {
     <p class="opt-note" id="trainer-status" aria-live="polite"></p>
     <button id="trainer-connect" type="button">Connect trainer (Bluetooth)</button>
     <button id="trainer-hr" type="button">Add heart rate strap</button>
+    <button id="trainer-zwift" type="button">Connect Zwift controller</button>
     <button id="trainer-sim" type="button">Try without a trainer</button>
     <label class="opt-field" id="trainer-sim-row" hidden><span>Simulated watts</span><select id="trainer-sim-watts" aria-label="Simulated watts"></select></label>
     <button id="trainer-bike" type="button" aria-pressed="false" aria-keyshortcuts="K">Ride the bike<span class="key-name">&nbsp;· K</span></button>
@@ -47,6 +48,7 @@ export function createTrainerMenu(options, api) {
 
   $('trainer-connect').addEventListener('click', () => api.connect());
   $('trainer-hr').addEventListener('click', () => api.heartRate());
+  $('trainer-zwift').addEventListener('click', () => api.zwift?.());
   $('trainer-sim').addEventListener('click', () => api.simulate());
   $('trainer-off').addEventListener('click', () => api.disconnect());
   $('trainer-bike').addEventListener('click', () => api.toggleBike());
