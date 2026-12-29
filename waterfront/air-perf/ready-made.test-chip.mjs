@@ -17,13 +17,15 @@ export function chip() {
   const told = { VERSION: 'WebGL 2.0', SAMPLES: 4, SCISSOR_BOX: [0, 0, 300, 150], VIEWPORT: [0, 0, 300, 150], MAX_TEXTURE_MAX_ANISOTROPY_EXT: 16, UNMASKED_RENDERER_WEBGL: 'a chip' }, extensions = new Map();
   // (a question to the graphics process waits for the draws before it: the page would stand still)
   const question = (what) => { if (busy) problems.push(`${what} asked while the last draws are made`); };
+  // (each program has these three, and the switches of a joined text)
+  const uniforms = (p) => [{ name: 'map', type: SAMPLER, size: 1 }, { name: 'color', type: 0x8b51, size: 1 }, { name: 'shade[0]', type: SHADOW, size: 2 }, ...new Set(p.shaders[1].text.match(/fcOn\d+/g))].map((u) => u.name ? u : { name: u, type: 0x8b56, size: 1 });
   const own = {
     TEXTURE0: 0x84c0, COLOR_ATTACHMENT0: 0x8ce0,
     createProgram: () => ({ ...thing('program'), shaders: [], first: null }), createShader: (kind) => ({ ...thing('shader'), type: kind, text: null }),
     shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); },
     bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { log.push(['link', p.shaders[1].text]); },
-    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); assert.ok(!p.gone, 'this program is gone'); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? 3 : 0; },
-    getActiveUniform: (p, i) => [{ name: 'map', type: SAMPLER, size: 1 }, { name: 'color', type: 0x8b51, size: 1 }, { name: 'shade[0]', type: SHADOW, size: 2 }][i],
+    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (what === 'DELETE_STATUS') return Boolean(p.gone); assert.ok(!p.gone, 'this program is gone'); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? uniforms(p).length : 0; },
+    getActiveUniform: (p, i) => uniforms(p)[i],
     getUniformLocation: (p, name) => name, useProgram: (p) => { assert.ok(!p?.gone, 'this program is gone'); state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },
     activeTexture: (unit) => { state.unit = unit; }, createTexture: () => thing('texture'), bindTexture: (target, t) => { state.textures[`${state.unit} ${target}`] = t; }, texImage2D() {}, texImage3D() {}, texParameteri() {},
     createFramebuffer: () => ({ ...thing('frame'), at: {} }), bindFramebuffer(target, f) { if (target !== 'READ_FRAMEBUFFER') state.draws = f; if (target !== 'DRAW_FRAMEBUFFER') state.reads = f; },

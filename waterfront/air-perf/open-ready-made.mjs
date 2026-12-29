@@ -2,7 +2,7 @@
 // first page has begun (load-time/early-programs.mjs), and hands three.js over to them.
 
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
-import { LOOKING } from '../load-time/early-programs.mjs';
+import { joinsTexts, LOOKING } from '../load-time/early-programs.mjs';
 import { readPrograms } from '../load-time/program-list.mjs';
 import { isAsked } from '../menu-starts/asked.mjs';
 import { askFirst, forgetAnswers } from './known-answers.mjs';
@@ -72,7 +72,7 @@ export function openReadyMade({ renderer, list, msaa, early = null, options = ne
   const read = Promise.resolve(list).then((list) => {
     made.stats.at = Math.round(performance.now());
     if (!list || !open || gl.isContextLost()) { open = false; return; }
-    maker = createReadyMade({ gl, msaa, photo: list.photo, stats: made.stats, programs: readPrograms(list), ...its });
+    maker = createReadyMade({ gl, msaa, photo: list.photo, stats: made.stats, programs: readPrograms(list, joinsTexts(gl, options)), ...its });
     globalThis.__fcReadyMade = maker;
     globalThis.__fcMaking = () => maker?.secondsLeft ?? null; // (the loading bar asks: load-time/bar.js)
     tick();

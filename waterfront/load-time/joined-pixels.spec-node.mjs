@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { declared, live, parts, say, statements, tokens } from './glsl.mjs';
-import { add, alone, Apart, joinPrograms, readPixel, SWITCH, write } from './joined-pixels.mjs';
+import { add, alone, Apart, joinPrograms, readPixel, write } from './joined-pixels.mjs';
 import { listOf } from './program-files.mjs';
-import { readPrograms } from './program-list.mjs';
+import { readPrograms, SWITCH } from './program-list.mjs';
 
 const known = new Map();
 /** What a text does when the switches `on` are on: the statements of each function in their order, and the type of each name. */

@@ -14,13 +14,12 @@
 // things stay apart. scripts/qa/waterfront/joined-programs.mjs draws each program of the lists beside its own one and compares every pixel.
 
 import { declared, isWord, live, parts, say, statements, tokens } from './glsl.mjs';
+import { SWITCH } from './program-list.mjs';
 
-/** The name of a switch, with its number behind it. */
-export const SWITCH = 'fcOn';
 /** So many texts in one at most, and so many lines behind switches. */
 export const JOIN = { most: 12, lines: 60 };
-/** What a pixel text may read on any chip: pictures, and values from the corners. */
-const PICTURES = 16, VALUES = 26;
+/** What a pixel text may read on any chip: pictures, and values from the corners. And so many switches fit in one number. */
+const PICTURES = 16, VALUES = 26, SWITCHES = 30;
 
 /** Two texts that cannot be one. */
 export class Apart extends Error {}
@@ -60,18 +59,24 @@ function flatOf(item) {
   return its;
 }
 
-/** A pixel text, read: { heads, items: Map(key -> part), lines: Map(statement -> how often), cuts: does it leave points out?, gives: the colors that it writes, and its own depth }. */
+const numbers = new Map();
+/** A statement's number: the same text, the same number. */
+const numberOf = (text) => { let n = numbers.get(text); if (n === undefined) numbers.set(text, n = numbers.size); return n; };
+
+/** A pixel text, read: { heads, items: Map(key -> part), lines: Map(number of a statement -> how often), many: all of them, cuts: does it leave
+ *  points out?, gives: the colors that it writes, and its own depth }. */
 export function readPixel(text) {
   const { heads, tokens: list } = live(text), items = new Map(), lines = new Map();
+  let many = 0, cuts = false, depth = false;
   for (const p of parts(list)) {
     if (p.kind === 'prototype') continue; // (a joined text has each part behind those that it uses)
     const key = p.kind === 'function' ? 'function ' + p.head : p.kind === 'precision' ? p.name : 'name ' + p.name;
     if (items.has(key) && items.get(key).text !== p.text) throw new Apart('twice: ' + key);
     items.set(key, p);
-    for (const l of flatOf(p)) lines.set(l, (lines.get(l) ?? 0) + 1);
+    for (const l of flatOf(p)) { const n = numberOf(l); lines.set(n, (lines.get(n) ?? 0) + 1); many++; }
+    cuts ||= /\bdiscard\b/.test(p.text); depth ||= /\bgl_FragDepth\b/.test(p.text);
   }
-  const has = (what) => [...lines.keys()].some((l) => what.test(l));
-  return { heads: heads.join('\n'), items, lines, cuts: has(/^discard\b/), gives: [...items.values()].filter((p) => p.kind === 'out').map((p) => p.text).sort().join('') + (has(/\bgl_FragDepth\b/) ? 'depth' : '') };
+  return { heads: heads.join('\n'), items, lines, many, cuts, gives: [...items.values()].filter((p) => p.kind === 'out').map((p) => p.text).sort().join('') + (depth ? 'depth' : '') };
 }
 
 const mark = (n, set) => (n.kind === 'say' ? { ...n, set } : { ...n, set, words: undefined, parts: n.parts.map((l) => l.map((c) => mark(c, set))) });
@@ -212,8 +217,6 @@ const isLit = (text) => /RE_IndirectSpecular/.test(text), reads = new Map(), cor
 const readOnce = (text) => { if (!reads.has(text)) reads.set(text, readPixel(text)); return reads.get(text); };
 /** What a vertex text says of its names: Map(name -> part). */
 const cornersOf = (text) => { if (!corners.has(text)) corners.set(text, new Map(parts(live(text).tokens).map((p) => [p.name, p]))); return corners.get(text); };
-/** So many statements `b` has more than `a`. */
-function more(a, b) { let n = 0; for (const [l, k] of b) n += Math.max(0, k - (a.get(l) ?? 0)); return n; }
 /** Can a program with this vertex text have the joined pixel text? A name that both know has to be the same thing for both. */
 function fits(vertex, u) {
   const its = cornersOf(vertex);
@@ -243,29 +246,32 @@ function giveMore(vertex, missing) {
 export function joinTexts(texts, verticesOf, { first = texts.length, most = JOIN.most, lines = JOIN.lines } = {}) {
   const groups = [];
   let left = [];
+  /** So many statements a text has in common with a group. */
+  const common = (g, { lines }) => { let n = 0; for (const [l, k] of lines) n += Math.min(k, g.has[l] ?? 0); return n; };
+  const take = (g, { lines }) => { for (const [l, k] of lines) if (k > (g.has[l] ?? 0)) { g.many += k - (g.has[l] ?? 0); g.has[l] = k; } };
   for (const some of [texts.slice(0, first), texts.slice(first)]) {
-    left = some.filter(isLit).sort((a, b) => more(new Map(), readOnce(a).lines) - more(new Map(), readOnce(b).lines));
+    left = some.filter(isLit).sort((a, b) => readOnce(a).many - readOnce(b).many);
     const grow = (g) => {
       const no = new Set();
       while (g.texts.length < most) {
-        let best = null, least = Infinity;
+        let best = null, least = Infinity, news = 0;
         for (const text of left) {
           const its = readOnce(text);
           if (no.has(text) || its.cuts !== g.cuts) continue; // (a program that leaves points out is slower for the chip: it stays with its like)
-          const n = more(g.lines, its.lines) + more(its.lines, g.lines) / 5;
-          if (n < least) { least = n; best = text; }
+          const both = common(g, its), n = its.many - both + (g.many - both) / 5; // (what it brings, and what of the group it has no use for)
+          if (n < least) { least = n; best = text; news = its.many - both; }
         }
-        if (best === null || more(g.lines, readOnce(best).lines) > lines) return;
+        if (best === null || news > lines) return;
         try {
           const u = add(g.union, readOnce(best)), joined = write(u);
-          if (joined.pictures > PICTURES || joined.ins.length > VALUES || joined.behind > lines || ![...g.texts, best].every((t) => verticesOf.get(t).every((v) => fits(v, u)))) { no.add(best); continue; }
+          if (joined.pictures > PICTURES || joined.ins.length > VALUES || joined.behind > lines || joined.switches.length > SWITCHES || ![...g.texts, best].every((t) => verticesOf.get(t).every((v) => fits(v, u)))) { no.add(best); continue; }
           Object.assign(g, { union: u, joined }); g.texts.push(best); left = left.filter((t) => t !== best);
-          for (const [l, k] of readOnce(best).lines) g.lines.set(l, Math.max(k, g.lines.get(l) ?? 0));
+          take(g, readOnce(best));
         } catch (e) { if (!(e instanceof Apart)) throw e; no.add(best); }
       }
     };
     for (const g of groups) grow(g);
-    while (left.length) { const text = left.shift(), its = readOnce(text), g = { texts: [text], union: alone(its), joined: null, lines: new Map(its.lines), cuts: its.cuts }; groups.push(g); grow(g); }
+    while (left.length) { const text = left.shift(), its = readOnce(text), g = { texts: [text], union: alone(its), joined: null, has: [], many: 0, cuts: its.cuts }; take(g, its); groups.push(g); grow(g); }
   }
   return groups.filter((g) => g.texts.length > 1).map(({ texts, joined }) => ({ texts, joined }));
 }

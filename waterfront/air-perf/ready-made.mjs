@@ -14,7 +14,12 @@
 //      the picture sends it at once (want()), and so does somebody who uses it all the same.
 // A program that is not in the list is made as before. Nothing here changes a picture: each state of the chip that is changed is
 // put back. (No three.js in this file: the first page has it, too.)
+//
+// Joined texts (2026-12-29): most of the time of a first draw goes into a pixel text that is new to the chip. So where the list has them
+// (load-time/joined-pixels.mjs), up to 12 programs get one pixel text together, and each its own switches. three.js asks with its own texts
+// and knows nothing of it: the switches, and a picture for each name that only the others have, are set here once, before it uses the program.
 
+import { SWITCH } from '../load-time/program-list.mjs';
 import { STORED_PRICE, STORED_READS } from './first-draw-pace.mjs';
 
 /** While the page builds the street, so many programs are with the browser at once: work for its linkers until somebody comes by again. */
@@ -25,7 +30,7 @@ export const AHEAD_MS = 700;
  *  after: at once when the photo's part is done. It goes soon, and a question in the drive would wait for all that is with the browser then. */
 export const BESIDE = { atOnce: 24, after: 8, ahead: 350 };
 /** Drawn in one go at most: the page needs some time for each, too. */
-export const DRAWS = 24;
+export const DRAWS = 40;
 /** The game's own questions have a turn this often (ms), when it has some: until then the next draws follow the last ones without a gap. */
 export const ASK_EVERY_MS = 300;
 /** So many programs that are not on the list may be with the browser meanwhile (link-queue.mjs). */
@@ -41,45 +46,54 @@ const READS = 100;
 const SIZE = 4, NUMBERS = 4096, TRIANGLES = 4, DONE = 0x91b1, DEPTH = 0x8d00, STENCIL = 0x8d20, DEPTH_STENCIL = 0x821a;
 /** While the page builds the street, somebody comes by this often (ms), and between two long pieces of it (turn()). */
 export const EVERY_MS = 8;
-/** What the graphics process needs (ms): for the first draw of a program, as a guess (a Mac: 34; it learns from them), and to take in the texts of one. */
-const DRAW_MS = 30, SEND_MS = 1;
+/** What the graphics process needs (ms): for the first draw of a program with a cost of 1 (load-time/program-list.mjs costOf), as a guess (it learns from
+ *  them), and to take in the texts of one. */
+const DRAW_MS = 34, SEND_MS = 1;
 /** It may grow to this. */
 const MOST_MS = 160;
 
-/** The kinds of picture that a shader reads: each needs a place of its own, and a picture of its kind there. */
+/** The kinds of picture that a shader reads: each needs a place of its own, and a picture of its kind there. These places are behind those that
+ *  three.js uses (16 at most; each chip has 32), so the little pictures stay there. */
+const FIRST_PLACE = 17;
 const KINDS = new Map([
   [0x8b5e, 'TEXTURE_2D'], [0x8b5f, 'TEXTURE_3D'], [0x8b60, 'TEXTURE_CUBE_MAP'], [0x8dc1, 'TEXTURE_2D_ARRAY'], // numbers
   [0x8b62, 'TEXTURE_2D'], [0x8dc5, 'TEXTURE_CUBE_MAP'], [0x8dc4, 'TEXTURE_2D_ARRAY'], // compared depths
   [0x8dca, 'TEXTURE_2D'], [0x8dcb, 'TEXTURE_3D'], [0x8dcc, 'TEXTURE_CUBE_MAP'], [0x8dcf, 'TEXTURE_2D_ARRAY'], // whole numbers
   [0x8dd2, 'TEXTURE_2D'], [0x8dd3, 'TEXTURE_3D'], [0x8dd4, 'TEXTURE_CUBE_MAP'], [0x8dd7, 'TEXTURE_2D_ARRAY'], // and those without a sign
-].map(([type, target], unit) => [type, { target, unit }]));
-const BINDING = { TEXTURE_2D: 'TEXTURE_BINDING_2D', TEXTURE_3D: 'TEXTURE_BINDING_3D', TEXTURE_CUBE_MAP: 'TEXTURE_BINDING_CUBE_MAP', TEXTURE_2D_ARRAY: 'TEXTURE_BINDING_2D_ARRAY' };
+].map(([type, target], i) => [type, { target, unit: FIRST_PLACE + i }]));
+/** What the first draw of a program costs when the chip knows both of its texts. */
+const AGAIN = 0.01;
+/** A program before its way. */
+const FRESH = { program: null, sent: false, linked: false, tried: false, drawn: false, missed: false, user: null, given: false, reads: null, set: false, begin: null };
 
 /**
- * `programs`: [{ vertex, pixel, first, states }], texts and states in full; the loading photo waits for the first `photo` of them.
+ * `programs`: [{ vertex, pixel, first, states, cost, made }], texts and states in full; the loading photo waits for the first `photo` of them.
+ * made: { vertex, pixel, on }, the texts that the browser gets in place of its own, and the switches (bit n: fcOn<n> is on).
  * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes,
  * and notes that no program is in use.
  */
 export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, stats = {}, now = () => performance.now() }) {
-  const rows = programs.map((p, i) => ({ ...p, awaited: i < photo, program: null, shaders: [], sent: false, linked: false, tried: false, drawn: false, missed: false, user: null }));
+  const rows = programs.map((p, i) => ({ cost: 1, ...p, awaited: i < photo, shaders: [], ...FRESH }));
   const known = new Map(); // vertex text -> pixel text -> the row
   for (const row of rows) (known.get(row.vertex) ?? known.set(row.vertex, new Map()).get(row.vertex)).set(row.pixel, row);
   // (their way: waiting for the browser, sent to it, linked, read: ready to be drawn)
   let waiting = rows.slice(), sent = [], linked = [], ready = [], over = false, draws = true;
   const boxes = new Map();
-  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, other: 0, refused: 0, over: null, photoLinked: null, photoDrawn: null, went: [] });
+  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, again: 0, other: 0, refused: 0, joined: rows.filter((row) => row.made).length, over: null, photoLinked: null, photoDrawn: null, went: [] });
   const byProgram = new Map();
 
   /** The browser's program with its texts. It has nothing to do for it yet. */
   function prepare(row) {
+    const { vertex, pixel } = row.made ?? row;
     row.program = gl.createProgram();
-    for (const [kind, text] of [[gl.VERTEX_SHADER, row.vertex], [gl.FRAGMENT_SHADER, row.pixel]]) {
+    for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, pixel]]) {
       const shader = gl.createShader(kind);
       gl.shaderSource(shader, text); gl.attachShader(row.program, shader);
       row.shaders.push(shader);
     }
     if (row.first) gl.bindAttribLocation(row.program, 0, row.first);
     byProgram.set(row.program, row);
+    row.begin = () => begin(row);
   }
   function send(row) {
     if (!row.program) prepare(row);
@@ -121,45 +135,53 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     return boxes.get(key);
   }
 
-  const pictures = new Map(); // the kind of a shader's picture -> the smallest one
-  function pictureFor(type, { target }) {
-    if (pictures.has(type)) return pictures.get(type);
-    const texture = gl.createTexture(), t = gl[target], shadow = [0x8b62, 0x8dc5, 0x8dc4].includes(type);
+  const pictures = new Set(); // the kinds of a shader's picture whose place has the smallest one
+  function pictureFor(type, { target, unit }) {
+    if (pictures.has(type)) return;
+    pictures.add(type);
+    const t = gl[target], shadow = [0x8b62, 0x8dc5, 0x8dc4].includes(type), before = gl.getParameter(gl.ACTIVE_TEXTURE);
     const [inside, format, kind] = shadow ? [gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT]
       : type >= 0x8dd2 ? [gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT] : type >= 0x8dca ? [gl.R32I, gl.RED_INTEGER, gl.INT] : [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE];
-    gl.bindTexture(t, texture);
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(t, gl.createTexture());
     if (target === 'TEXTURE_3D' || target === 'TEXTURE_2D_ARRAY') gl.texImage3D(t, 0, inside, 1, 1, 1, 0, format, kind, null);
     else for (let i = 0; i < (target === 'TEXTURE_CUBE_MAP' ? 6 : 1); i++) gl.texImage2D(target === 'TEXTURE_CUBE_MAP' ? gl.TEXTURE_CUBE_MAP_POSITIVE_X + i : t, 0, inside, 1, 1, 0, format, kind, null);
     gl.texParameteri(t, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(t, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     if (shadow) gl.texParameteri(t, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-    pictures.set(type, texture);
-    return texture;
+    gl.activeTexture(before);
   }
 
-  let numbers = null;
-  /** What a linked program reads, and the pictures that it draws into. The browser keeps the answers: three.js gets them at once, too. */
+  /** What a linked program reads. The browser keeps the answers: three.js gets them at once, too. */
   function look(row) {
-    const { program } = row;
+    const { program, made } = row;
     row.reads = [];
-    row.boxes = [];
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
     for (let i = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
-      const { name, type, size } = gl.getActiveUniform(program, i), kind = KINDS.get(type);
-      if (kind) row.reads.push([gl.getUniformLocation(program, name), new Array(size).fill(kind.unit), type, kind]);
+      const { name, type, size } = gl.getActiveUniform(program, i), kind = KINDS.get(type), switches = made && name.startsWith(SWITCH);
+      if (kind || switches) row.reads.push([gl.getUniformLocation(program, name), kind ? new Array(size).fill(kind.unit) : [made.on >> name.slice(SWITCH.length) & 1], type, kind]);
     }
-    row.boxes = row.states.map((state) => boxOf(state.into));
+  }
+  /** Once, before anybody draws with it: each picture that it reads is one of the little ones, and its switches stand. three.js then sets what it knows. */
+  function setUp(row) {
+    if (!row.reads) look(row);
+    row.set = true;
+    gl.useProgram(row.program);
+    for (const [place, numbers, type, kind] of row.reads) { if (kind) pictureFor(type, kind); gl.uniform1iv(place, numbers); }
+  }
+  /** three.js uses it for the first time (load-time/three-thrift.mjs): a joined one has to be set up. The program in use stays the same. */
+  function begin(row) {
+    if (!row.made || row.set) return;
+    if (!row.sent) sendNow(row);
+    const was = gl.getParameter(gl.CURRENT_PROGRAM);
+    setUp(row);
+    gl.useProgram(was && !gl.getProgramParameter(was, gl.DELETE_STATUS) ? was : null); // (three may have let that one go since)
   }
   /** Draws it once in each of its states. Nothing is asked here: the answer would wait for the draws before it. False: this chip has no such picture. */
   function draw(row) {
     const { program } = row;
     if (!row.boxes.some(Boolean)) return false;
+    if (!row.set) setUp(row);
     gl.useProgram(program);
-    for (const [place, units, type, kind] of row.reads) {
-      gl.uniform1iv(place, units);
-      gl.activeTexture(gl.TEXTURE0 + kind.unit);
-      borrow(kind);
-      gl.bindTexture(gl[kind.target], pictureFor(type, kind));
-    }
     for (const [i, { kind, blend, mask, cover, shape }] of row.states.entries()) {
       const box = row.boxes[i];
       if (!box) continue;
@@ -182,23 +204,20 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     return true;
   }
 
-  // What is changed for these draws, and how it was before.
-  let borrowed = null;
-  function borrow({ target, unit }) { const key = target + unit; if (!borrowed.has(key)) borrowed.set(key, [gl.TEXTURE0 + unit, gl[target], gl.getParameter(gl[BINDING[target]])]); }
+  let numbers = null;
+  /** What is changed for these draws is then as it was before. */
   function aside(run) {
     // (what the browser itself knows. It would have to ask the graphics process for the blending and the color mask: putBack())
     const ask = (name) => gl.getParameter(gl[name]);
     const layout = ask('VERTEX_ARRAY_BINDING'), array = ask('ARRAY_BUFFER_BINDING'), draws = ask('DRAW_FRAMEBUFFER_BINDING'), reads = ask('READ_FRAMEBUFFER_BINDING');
-    const box = ask('RENDERBUFFER_BINDING'), unit = ask('ACTIVE_TEXTURE'), on = ['SAMPLE_ALPHA_TO_COVERAGE', 'SCISSOR_TEST'].map((name) => [gl[name], gl.isEnabled(gl[name])]);
-    borrowed = new Map();
+    const box = ask('RENDERBUFFER_BINDING'), on = ['SAMPLE_ALPHA_TO_COVERAGE', 'SCISSOR_TEST'].map((name) => [gl[name], gl.isEnabled(gl[name])]);
     try {
       gl.disable(gl.SCISSOR_TEST);
       if (!numbers) { gl.bindBuffer(gl.ARRAY_BUFFER, numbers = gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, NUMBERS, gl.STATIC_DRAW); }
       gl.bindBuffer(gl.ARRAY_BUFFER, numbers);
       run();
     } finally {
-      for (const [place, target, texture] of borrowed.values()) { gl.activeTexture(place); gl.bindTexture(target, texture); }
-      gl.activeTexture(unit); gl.bindVertexArray(layout); gl.bindBuffer(gl.ARRAY_BUFFER, array); gl.bindRenderbuffer(gl.RENDERBUFFER, box);
+      gl.bindVertexArray(layout); gl.bindBuffer(gl.ARRAY_BUFFER, array); gl.bindRenderbuffer(gl.RENDERBUFFER, box);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draws); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, reads);
       for (const [what, was] of on) if (was) gl.enable(what); else gl.disable(what);
       gl.useProgram(null); // (not the one of before: three may have let it go since, and sets the next one itself: putBack())
@@ -206,27 +225,28 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     }
   }
 
-  // What is on its way to the graphics process, the oldest first: [{ sign, at, drawn, texts }]. A fence behind it says when it is done, but
+  // What is on its way to the graphics process, the oldest first: [{ sign, at, drawn, cost, texts }]. A fence behind it says when it is done, but
   // that answer only changes from one task of the page to the next, and building the street has tasks of a second and more: inside one
   // of them a guess has to do.
   let way = [], askedAt = 0, seen = 0; // (seen: somebody saw then that the oldest one was not done)
   let begun = [0, 0]; // (the oldest one is in work since then: not before the first, not after the second)
-  let price = DRAW_MS, learned = [DRAW_MS * 4, 4], cost = 0, counted = 0; // (what a draw costs: learned from the last ones, [ms, draws])
-  function setFence(drawn, texts = 0) {
-    way.push({ sign: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: now(), drawn, texts }); gl.flush();
+  let price = DRAW_MS, learned = [DRAW_MS * 4, 4], spent = 0, counted = 0; // (what a draw with a cost of 1 needs: learned from the last ones, [ms, costs])
+  const costs = (list) => list.reduce((sum, { cost }) => sum + cost, 0);
+  function setFence(drawn, cost, texts = 0) {
+    way.push({ sign: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: now(), drawn, cost, texts }); gl.flush();
   }
   /** So many of the oldest ones are done, since some time between `from` and `to`. */
   function done(many, from, to) {
-    const its = way.splice(0, many), drawn = its.reduce((n, w) => n + w.drawn, 0), { at } = its[0];
+    const its = way.splice(0, many), drawn = its.reduce((n, w) => n + w.drawn, 0), cost = costs(its), { at } = its[0];
     const least = Math.max(0, from - Math.max(begun[1], at)), most = Math.max(0, to - Math.max(begun[0], at)), known = most - least < 2 * EVERY_MS;
     for (const { sign } of its) gl.deleteSync(sign);
     begun = [from, to];
     if (!drawn) return;
-    const ms = known ? (least + most) / 2 : Math.min(most, Math.max(least, price * drawn)), fades = 0.9 ** drawn, cheap = STORED_PRICE * drawn;
-    learned = [learned[0] * fades + ms, learned[1] * fades + drawn];
+    const ms = known ? (least + most) / 2 : Math.min(most, Math.max(least, price * cost)), fades = 0.9 ** cost, cheap = STORED_PRICE * drawn;
+    learned = [learned[0] * fades + ms, learned[1] * fades + cost];
     price = Math.min(MOST_MS, Math.max(1, learned[0] / learned[1]));
     // (are the versions stored from an earlier visit? That is plain if the time was short, or long enough, or known well)
-    if (most < cheap || least >= cheap || known) { cost += (least + most) / 2; counted += drawn; }
+    if (most < cheap || least >= cheap || known) { spent += (least + most) / 2; counted += drawn; }
   }
   function lookAtFences(guess) {
     const t = now(), open = way.findIndex(({ sign }) => !gl.isContextLost() && gl.getSyncParameter(sign, gl.SYNC_STATUS) !== gl.SIGNALED), many = open < 0 ? way.length : open;
@@ -236,26 +256,29 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
   /** So much work is on its way (ms), as far as one can tell. */
   function onItsWay(guess) {
     if (!way.length) return 0;
-    const [first, ...others] = way.map((w) => w.drawn * price + w.texts * SEND_MS), since = now() - Math.max(begun[1], way[0].at), rest = others.reduce((ms, w) => ms + w, 0);
+    const [first, ...others] = way.map((w) => w.cost * price + w.texts * SEND_MS), since = now() - Math.max(begun[1], way[0].at), rest = others.reduce((ms, w) => ms + w, 0);
     return guess ? Math.max(0, first + rest - since) : Math.max(0, first - since) + rest;
   }
   /** All that is linked is asked what it reads, while nothing is on its way. (If the guess was wrong, the first answer waits, and tells when it was done.) */
   function readLinked() {
     const from = now();
     for (const row of linked.splice(0, READS)) {
-      look(row); ready.push(row);
+      look(row);
+      row.boxes = row.states.map((state) => boxOf(state.into));
+      ready.push(row);
       if (way.length) { const t = now(); done(way.length, t - from > 1 ? t : Math.min(t, Math.max(seen, way[0].at)), t); }
     }
   }
-  /** The next ones: what somebody misses first, then what the photo waits for. */
-  function drawSome(most) {
-    const turn = (row) => (row.missed ? 0 : row.awaited ? 1 : 2), rows = [0, 1, 2].flatMap((t) => ready.filter((row) => turn(row) === t)).slice(0, most);
-    let drawn = 0;
-    ready = ready.filter((row) => !rows.includes(row));
+  /** The next ones, for about so long (ms), one at least: what somebody misses first, then what the photo waits for. */
+  function drawSome(ms) {
+    const turn = (row) => (row.missed ? 0 : row.awaited ? 1 : 2), rows = new Set(), drawn = [];
+    let room = ms / price;
+    for (const row of [0, 1, 2].flatMap((t) => ready.filter((row) => turn(row) === t))) { if (rows.size && (room < row.cost / 2 || rows.size === DRAWS)) break; rows.add(row); room -= row.cost; }
+    ready = ready.filter((row) => !rows.has(row));
     for (const row of rows) {
       row.tried = true;
       if (!draw(row)) { stats.refused++; continue; } // (its first draw is the game's own, and has its turn there)
-      row.drawn = true; stats.drawn++; drawn++;
+      row.drawn = true; stats.drawn++; drawn.push(row);
       if (row.user) onDrawn(row.user);
     }
     return drawn;
@@ -267,13 +290,15 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     stats,
     /** three.js makes a program with these texts: this one, or undefined. `first`: the name that it binds to place 0. */
     take(vertex, pixel, first) {
-      const row = known.get(vertex)?.get(pixel);
+      let row = known.get(vertex)?.get(pixel);
       if (!row || row.first !== (first ?? null)) {
         if (++stats.other >= ENOUGH && stats.other > 2 * stats.met && !over) stop('other texts');
         return undefined;
       }
-      known.get(vertex).delete(pixel);
-      stats.met++;
+      // (another program with these texts: the chip knows them by now. But of a joined one it does not know three's own texts, so the next one has the joined ones, too)
+      if (!row.made) known.get(vertex).delete(pixel);
+      else if (row.given) { row = { ...row, ...FRESH, shaders: [], awaited: false, cost: AGAIN }; rows.push(row); if (!over) waiting.unshift(row); stats.again++; }
+      row.given = true; stats.met++;
       if (!row.program) { stats.early++; prepare(row); }
       return row;
     },
@@ -305,7 +330,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
      * turn. Returns how many were drawn now.
      */
     step({ most = AT_ONCE, ahead = AHEAD_MS, used = () => false, guess = false, idle = null, asks = () => false } = {}) {
-      let polls = 0, texts = 0, drawn = 0;
+      let polls = 0, texts = 0, drawn = [];
       sent = sent.filter((row) => {
         if (gone(row)) return false;
         if (polls >= ASKS || (polls++, !gl.getProgramParameter(row.program, DONE))) return true;
@@ -323,21 +348,21 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
         // (the questions first, while nothing is on its way; the draws last: they are the long work)
         if (reads) readLinked();
         more();
-        drawn = drawSome(Math.min(DRAWS, Math.max(1, Math.round(room / price))));
+        drawn = drawSome(room);
       });
       more();
-      if (drawn || texts) setFence(drawn, texts);
+      if (drawn.length || texts) setFence(drawn.length, costs(drawn), texts);
       noteTimes();
-      return drawn;
+      return drawn.length;
     },
     /** The game itself has drawn so many programs for the first time: the next ones wait for these too. */
-    after(drawn) { setFence(drawn); },
+    after(drawn) { setFence(drawn, drawn); },
     /** Is it one of the list that will still be drawn here? */
     sees: (p) => draws && byProgram.get(p.program)?.tried === false,
     /** Do its texts fit this browser? */
     get fits() { return !over; },
     /** The chip's versions are there from an earlier visit: the draws so far cost nothing. */
-    get stored() { return counted >= STORED_READS && cost / counted < STORED_PRICE; },
+    get stored() { return counted >= STORED_READS && spent / counted < STORED_PRICE; },
     /** The game goes on with what the first page began: its own onDrawn() and putBack() from now on. */
     goOn(how) { ({ onDrawn, putBack } = how); stats.before = [stats.sent, stats.linked, stats.drawn]; },
     /** Programs of the list that are not made yet, and those that the photo waits for. */
@@ -345,7 +370,11 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     get awaited() { return [waiting, sent, linked, ready].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
     /** The graphics process is busy for so long (s), as far as one can tell: [with those that the photo waits for in any case, with all of the list]. null: this
      *  browser's texts are others (load-time/bar.js). */
-    get secondsLeft() { const way = onItsWay(true); return over ? null : [this.awaited, this.left].map((many) => (many * price + way) / 1000); },
+    get secondsLeft() {
+      if (over) return null;
+      const way = onItsWay(true), left = [waiting, sent, linked, ready].flat();
+      return [left.filter((row) => row.awaited), left].map((list) => (costs(list) * price + way) / 1000);
+    },
     /** The game shows in a moment. A draw here would be a stop there: the rest is only linked, and drawn when the scene needs it. */
     shown() { draws = false; linked = []; ready = []; },
     /** What nobody asked for goes. */
@@ -353,6 +382,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       if (!over) stop('done');
       for (const row of rows) if (row.program && !row.user) { gl.deleteProgram(row.program); for (const shader of row.shaders) gl.deleteShader(shader); byProgram.delete(row.program); row.program = null; }
       [sent, linked, ready] = [sent, linked, ready].map((list) => list.filter((row) => row.program)); known.clear();
+      // (three's programs keep their rows, for begin(): not the texts, 60 MB)
+      for (const row of rows) { row.vertex = row.pixel = null; if (row.made) row.made = { on: row.made.on }; }
     },
   };
 }

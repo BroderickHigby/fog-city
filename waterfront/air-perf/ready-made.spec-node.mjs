@@ -28,13 +28,14 @@ test('a linked one is drawn once in each of its states, and the chip is then as 
   made.step(); stage.link('a'); stage.done(); made.step();
   const draws = log.filter(([kind]) => kind === 'draw').map(([, , how]) => how);
   assert.equal(draws.length, 2); // (a picture of an unknown kind: not that one)
-  assert.deepEqual(draws[0], { kind: 4, at: { 0x8ce0: ['RGBA16F', 2], 0x8d00: ['DEPTH24', 2] }, colors: [0x8ce0, 'NONE'], blend: null, mask: [true, true, true, true], cut: false, rows: [0, 1], reads: [[0], [4, 4]] });
+  assert.deepEqual(draws[0], { kind: 4, at: { 0x8ce0: ['RGBA16F', 2], 0x8d00: ['DEPTH24', 2] }, colors: [0x8ce0, 'NONE'], blend: null, mask: [true, true, true, true], cut: false, rows: [0, 1], reads: [[17], [21, 21]] });
   assert.deepEqual([draws[1].kind, draws[1].at, draws[1].blend, draws[1].mask], [0, { 0x8ce0: ['RGBA8', 0] }, blend, [true, true, true, false]]);
   assert.equal(made.left, 0); assert.equal(made.stats.drawn, 1);
   const after = JSON.stringify([{ ...stage.state, textures: { '33984 TEXTURE_2D': stage.state.textures['33984 TEXTURE_2D'] } }, [...stage.state.on]]);
   assert.deepEqual(JSON.parse(after)[0], JSON.parse(before)[0]);
   assert.deepEqual([...stage.state.on], ['SCISSOR_TEST']);
-  for (const [place, texture] of Object.entries(stage.state.textures)) assert.ok(texture === null || texture.kind === 'of the game too', place);
+  // (three.js has the first 16 places for its pictures; the little ones stay behind them)
+  for (const [place, texture] of Object.entries(stage.state.textures)) assert.equal(texture.kind, parseInt(place) < 0x84c0 + 17 ? 'of the game too' : 'texture', place);
 });
 
 test('depth and stencil are one picture, and a program that no picture here fits is left to the game', () => {
@@ -52,7 +53,7 @@ const many = (n, photo = n) => ({ programs: Array.from({ length: n }, (_, i) => 
 
 test('nothing is asked while the graphics process works; what was asked before is drawn meanwhile, as long as it has less than so much to do', () => {
   let t = 0;
-  const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd', 'e'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), now: () => t }), step = () => made.step({ ahead: 80 });
+  const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd', 'e'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), now: () => t }), step = () => made.step({ ahead: 90 });
   step(); stage.link('a', 'b', 'c', 'd');
   assert.equal(step(), 0, 'it takes in the texts');
   stage.done();
@@ -176,14 +177,72 @@ test('what a picture misses is drawn before all others, then what the photo wait
 test('it says how long the graphics process still needs for what the photo waits for, and for all of the list', () => {
   let t = 0;
   const stage = chip(), names = Array.from({ length: 20 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), photo: 10, now: () => t });
-  assert.deepEqual(made.secondsLeft, [.3, .6], 'a guess of 30 ms each');
-  made.step(); stage.link(...names); t += 100; stage.done(); made.step({ ahead: 120 });
-  for (const [i, s] of [.3, .6].entries()) assert.ok(Math.abs(made.secondsLeft[i] - s) < .02, 'four are on their way, and not done yet');
+  assert.deepEqual(made.secondsLeft, [.34, .68], 'a guess of 34 ms each');
+  made.step(); stage.link(...names); t += 100; stage.done(); made.step({ ahead: 136 });
+  for (const [i, s] of [.34, .68].entries()) assert.ok(Math.abs(made.secondsLeft[i] - s) < .02, 'four are on their way, and not done yet');
   for (let i = 0; i < 8; i++) { t += 400; stage.done(); made.step({ ahead: 120 }); }
   t += 400; stage.done(); made.step({ ahead: 0 });
   assert.deepEqual(made.secondsLeft, [0, 0]);
   for (let i = 0; i < ENOUGH; i++) made.take('v', `other ${i}`, 'position');
   assert.equal(made.secondsLeft, null, 'this list is of no use here');
+});
+
+// (a joined text with two switches: load-time/joined-pixels.mjs)
+const JOINED = 'uniform bool fcOn0; uniform bool fcOn1; joined', inUse = (stage, p) => { stage.gl.useProgram(p); return p; };
+const joinedOnes = (...on) => on.map((bits, i) => ({ ...program(`own ${i}`), made: { vertex: 'v+', pixel: JOINED, on: bits } }));
+
+test('programs that have a pixel text together: three.js asks with its own texts, the browser gets the joined ones, and each has its own switches and a picture for every name', () => {
+  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: [...joinedOnes(0b01, 0b10), program('alone')] });
+  assert.equal(made.stats.joined, 2);
+  const [a, b] = [0, 1].map((n) => made.take('v', `own ${n}`, 'position'));
+  assert.deepEqual([a, b].map((row) => row.program.shaders.map((s) => s.text)), [['v+', JOINED], ['v+', JOINED]]);
+  made.step(); stage.link(JOINED, 'alone'); stage.done(); made.step();
+  assert.deepEqual(of(log, 'draw'), [JOINED, JOINED, 'alone']);
+  assert.deepEqual([a, b].map(({ program: p }) => [p.fcOn0, p.fcOn1, p.map, p['shade[0]']]), [[[1], [0], [17], [21, 21]], [[0], [1], [17], [21, 21]]]);
+  assert.deepEqual(stage.problems, []);
+});
+
+test('three.js uses a joined one before its turn: it is set up then, once, and the program in use stays', () => {
+  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: [...joinedOnes(0b10, 0b01), program('alone')] }), game = inUse(stage, gl.createProgram());
+  const row = made.take('v', 'own 0', 'position'), alone = made.take('v', 'alone', 'position'), p = row.program;
+  row.begin();
+  assert.deepEqual(of(log, 'link'), [JOINED], 'it goes to the browser at once');
+  assert.deepEqual([p.fcOn0, p.fcOn1, p.map, stage.state.program, stage.state.unit], [[0], [1], [17], game, 0x84c0]);
+  p.map = 'of the game';
+  row.begin(); stage.link(JOINED, 'alone'); stage.done(); made.step(); stage.link(JOINED); stage.done(); made.step();
+  assert.equal(p.map, 'of the game', 'what three.js has set since stays');
+  alone.begin();
+  assert.equal(stage.state.program, null, 'one with its own texts needs nothing');
+  // (three.js may have let the program go that is in use: a browser takes it no more)
+  const late = made.take('v', 'own 1', 'position'), old = inUse(stage, gl.createProgram()), other = createReadyMade({ gl, programs: joinedOnes(1) }).take('v', 'own 0', 'position');
+  old.gone = true;
+  other.begin();
+  assert.equal(stage.state.program, null);
+  assert.ok(late);
+});
+
+test('three.js asks again for a joined one: another program of the same texts. The chip knows them, and not three\'s own', () => {
+  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: joinedOnes(0b11) }), first = made.take('v', 'own 0', 'position'), second = made.take('v', 'own 0', 'position');
+  assert.notEqual(first.program, second.program);
+  assert.deepEqual([made.stats.again, made.left, made.awaited], [1, 2, 1], 'the photo does not wait for it');
+  made.step(); stage.link(JOINED); stage.done(); made.step();
+  assert.deepEqual(of(log, 'draw'), [JOINED, JOINED]);
+  assert.deepEqual([second.program.fcOn0, second.program.fcOn1], [[1], [1]]);
+  made.adopt({ program: second.program });
+  made.clear();
+  assert.deepEqual(of(log, 'delete'), [JOINED], 'the first one, that nobody has');
+  second.begin();
+  assert.deepEqual([second.pixel, second.made], [null, { on: 0b11 }], 'the texts are gone');
+});
+
+test('a dear program and a cheap one: so many go out as fit the time', () => {
+  let t = 0;
+  const stage = chip(), names = Array.from({ length: 30 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n, i) => ({ ...program(n), cost: i < 4 ? 1 : 0.2 })), photo: 8, now: () => t });
+  for (const [i, s] of [4.8 * .034, 9.2 * .034].entries()) assert.ok(Math.abs(made.secondsLeft[i] - s) < 1e-6);
+  made.step(); stage.link(...names); stage.done(); t += 8;
+  assert.equal(made.step({ ahead: 100 }), 3);
+  stage.done(); t += 100;
+  assert.equal(made.step({ ahead: 100 }), 11, 'one dear one, and ten for a fifth of it');
 });
 
 test('one that the game has drawn, or let go, is not drawn again', () => {

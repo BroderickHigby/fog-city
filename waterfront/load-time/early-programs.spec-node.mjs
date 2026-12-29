@@ -4,7 +4,7 @@ import { WebGLRenderer } from 'three';
 import { chip, of, state } from '../air-perf/ready-made.test-chip.mjs';
 import { CONTEXT_LADDER } from '../graphics-check/check.mjs';
 import { packTexts } from './program-list.mjs';
-import { LOOKING, PRESSED, asThree, createEarly, madeAhead } from './early-programs.mjs';
+import { LOOKING, PRESSED, asThree, createEarly, joinsTexts, madeAhead } from './early-programs.mjs';
 
 const HIGH = { level: 'high', cinema: false, handheld: false };
 const listOf = (...names) => ({ ...packTexts(['v', ...names]), states: [state()], programs: names.map((n, i) => [0, i + 1, 'position', 0]), photo: names.length });
@@ -22,11 +22,13 @@ function page({ list = listOf('a', 'b', 'c', 'd', 'e'), quality = HIGH, params =
 }
 
 test('the first page begins with the programs of its start, a few at a time, so that its own pictures come in between', async () => {
-  const names = Array.from({ length: 40 }, (_, i) => `p${i}`), p = page({ list: listOf(...names) });
+  const names = Array.from({ length: 40 }, (_, i) => `p${i} RE_IndirectSpecular`), p = page({ list: listOf(...names) }); // (lit surfaces: they take longest)
   assert.equal(await p.begin(), true);
   assert.deepEqual(of(p.log, 'link'), names.slice(0, LOOKING.most));
-  p.link(...names); p.done(); p.next(); p.done(); p.next(70);
-  assert.ok(of(p.log, 'draw').length <= 4, 'few in one go');
+  p.link(...names); p.done(); p.next();
+  assert.equal(of(p.log, 'draw').length, 2);
+  p.done(); p.next(70);
+  assert.ok(of(p.log, 'draw').length <= 5, 'few in one go');
   for (let i = 0; i < 100 && p.turns.length; i++) { p.done(); p.next(70); }
   assert.deepEqual(of(p.log, 'draw'), names, 'all of them in the end, in their order');
   assert.equal(p.turns.length, 0, 'and then nobody comes by any more');
@@ -83,7 +85,8 @@ test('the canvas is opened as three.js opens it with these settings, and has wha
 });
 
 test('the chip is as new when the game gets it', async () => {
-  const p = page(), states = () => JSON.stringify([{ ...p.state, textures: Object.values(p.state.textures).filter(Boolean) }, [...p.state.on]]);
+  // (but for the little pictures of the early draws: they stay, at places that three.js never uses)
+  const p = page(), states = () => JSON.stringify([{ ...p.state, textures: Object.entries(p.state.textures).filter(([place, texture]) => texture && parseInt(place) < 0x84c0 + 17) }, [...p.state.on]]);
   p.state.on.delete('SCISSOR_TEST'); p.state.blends = ['ONE', 'ZERO', 'ONE', 'ZERO']; p.state.how = ['FUNC_ADD', 'FUNC_ADD'];
   const fresh = states();
   await p.begin();
@@ -145,4 +148,13 @@ test('nothing begins where the start makes its programs in another way', async (
     assert.deepEqual([p.log, p.early.take()], [[], null]);
   }
   assert.deepEqual([madeAhead(HIGH), madeAhead({ ...HIGH, level: 'medium' })], [true, true]);
+});
+
+test('joined pixel texts are for Chrome on an Apple chip, where they were measured; a test may say otherwise', () => {
+  const joins = (name, address = '') => joinsTexts({ getExtension: () => (name === null ? null : { UNMASKED_RENDERER_WEBGL: 1 }), getParameter: () => name }, new URLSearchParams(address));
+  for (const name of ['ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)', 'ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)']) assert.equal(joins(name), true, name);
+  for (const name of ['ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (Intel Inc., ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics, Unspecified Version)', 'Apple M1, or similar', 'Adreno (TM) 740', '', null]) assert.equal(joins(name), false, String(name));
+  assert.equal(joins('Adreno (TM) 740', '?gpu=Apple M5 Max'), true);
+  assert.equal(joins('Adreno (TM) 740', '?joinedPrograms=1'), true);
+  assert.equal(joins('ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Max, Unspecified Version)', '?joinedPrograms=0'), false);
 });
