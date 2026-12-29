@@ -29,6 +29,7 @@ import {CrowdHumans} from '../../src/render/crowd-humans.ts';
 import {PLAYER_DODGE_FILE,MIXAMO_DODGE_FILE} from '../../src/render/player-body.ts';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
 import {leapDrawOffset} from '../../src/render/human-motion.ts';
+import {rollDraw} from '../hood-roll/roll.mjs';
 import {ContactShadows} from '../../src/render/contact-shadows.ts';
 import {createMarketBags} from './market-bags.js';
 import {createPassengerHandoff} from '../boarding/handoff.mjs';
@@ -238,6 +239,15 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
   // ---- per frame
   const glances=createGlances(),wardrobe=createWardrobe(),portraits=createPortraits();
   let time=0,hornAt=-Infinity;
+  // (a person in a hop or a roll off the hood: the stumble plays while they are up, and the body turns about the car's side axis)
+  const rolled={},TUMBLE={phase:'dive',leap:true,t:0,dur:1,sx:0,sz:0,tx:0,tz:0,vx:0,vz:0,hop:0};
+  const turnAxis=new T.Vector3(),turnQ=new T.Quaternion(),yawQ=new T.Quaternion(),upAxis=new T.Vector3(0,1,0);
+  const turnBody=(root,roll)=>{
+    if(!root)return;
+    yawQ.setFromAxisAngle(upAxis,root.rotation.y-roll.twist);
+    turnQ.setFromAxisAngle(turnAxis.set(roll.kx,0,roll.kz),roll.angle);
+    root.quaternion.copy(turnQ.multiply(yawQ));
+  };
   const seen=new Set(),nearNow=new Set(),offset={x:0,z:0},frustum=new T.Frustum(),pv=new T.Matrix4(),sphere=new T.Sphere(new T.Vector3(),1.3);
   const standsIn=createStandIns();
   const stats={near:0,lod0:0,lod1:0,nearDraws:0,peopleDraws:0,propDraws:0,visible:0,rehearsed:0};
@@ -302,11 +312,15 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
     for(const item of list){
       const {w,d}=item;let {y}=item;
       leapDrawOffset(w.dodge,0,offset);
-      const x=w.x+offset.x,z=w.z+offset.z;
-      const speed=w.dodge?Math.hypot(w.dodge.vx,w.dodge.vz):w.groundSpeed??w.v??0;
+      // (met by the player's car: a hop aside or a roll off the hood, drawn moved and turned: hood-roll/roll.mjs)
+      const roll=w.roll?rollDraw(w.roll,w,rolled):null;
+      const x=roll?roll.x:w.x+offset.x,z=roll?roll.z:w.z+offset.z;
+      if(roll)y+=roll.lift;
+      const heading=roll?roll.heading:w.heading;
+      const speed=roll?roll.speed:w.dodge?Math.hypot(w.dodge.vx,w.dodge.vz):w.groundSpeed??w.v??0;
       // A ground escape is ordinary locomotion. The player's authored dodge
       // sequence starts a run even at walking speed and holds it while braking.
-      const pose=w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;
+      const pose=roll?(roll.tumbling?TUMBLE:null):w.dodge?.phase==='dive'&&!w.dodge.leap?null:w.dodge;
       const wasNear=seen.has(w.id);let isNear=false;
       if(nearNow.size<nearCap&&(d<nearM*zoom||wasNear&&d<nearKeep*zoom||w===pas&&d<nearKeep+10)){
         base=w.base??0;absoluteFloor=w.y;
@@ -315,8 +329,9 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
         item.activity=activityFor(w,state.tick,speed,lookOf(w));
         if(state.lively&&w===pas)item.activity=eagerHail(item.activity); // (lively fares: the fare's rider waves hard)
         const rigId=w.id;
-        if(isNear=w.jog?runners.add(rigId,x,y,z,w.heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,w.heading,w.robot?.away?-speed:speed,step,pose,item.activity)){
-          nearNow.add(w.id);shadows.add(x,y+(w.sunk??0),z,w.heading,.62,.5);
+        if(isNear=w.jog?runners.add(rigId,x,y,z,heading,runners.drawSpeed(w,speed),step,pose):humans.add(rigId,x,y,z,heading,w.robot?.away?-speed:speed,step,pose,roll?null:item.activity)){
+          if(roll)turnBody((w.jog?runners:humans).rootOf(rigId),roll);
+          nearNow.add(w.id);shadows.add(x,y-(roll?roll.lift:0)+(w.sunk??0),z,heading,.62,.5);
           if(!w.jog&&w!==pas){
             const root=humans.rootOf(rigId);
             if(root){
@@ -337,7 +352,7 @@ export async function createPromenadeView(scene,state,{assetRoot='/',low=false,i
       const look=lookOf(w),mesh=isClose&&lod0?lod0:n1<LOD1_CAP?lod1:null;
       if(!mesh)continue;
       const i=mesh===lod1?n1++:n0++;
-      o3.position.set(x,y,z);o3.rotation.set(0,-w.heading,0);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);
+      o3.position.set(x,y,z);o3.rotation.set(0,-heading,0);if(roll)turnBody(o3,roll);o3.scale.setScalar(look.height);o3.updateMatrix();mesh.setMatrixAt(i,o3.matrix);
       if(isClose){close++;if(!isNear)shadows.add(x,y+(w.sunk??0),z,w.heading,.6,.48);}
       const moving=speed>.2;
       const clip=moving?walk:w.chat?talk:idle;

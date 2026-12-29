@@ -311,6 +311,7 @@ import { createCashCounter } from './cash-counter.mjs';
 import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
 import { createTrainer, BIKE_RIG } from './trainer/index.js';
+import { createHoodRolls } from './hood-roll/index.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -804,6 +805,7 @@ async function start() {
   const cameraDirection = new T.Vector3();
   const streetViewer = {x:car.x,z:car.z,fx:Math.sin(car.heading),fz:-Math.cos(car.heading)};
   let transitPeople = transit.people(), guests = trailLife.fliers;
+  const hoodRolls = createHoodRolls(); // (people the car meets: a hop aside or a roll off the hood, waterfront/hood-roll)
   let roadFeel = { grip: 1, drag: 0, soft: 0 };
   let suspension = restingSuspension(wheelSupports(car, tireHeight));
   ({ car, suspension } = restingCar({ world, car, suspension, tireHeight, dt: DT }));
@@ -2636,6 +2638,7 @@ async function start() {
     transit.reset();
     crossings?.reset();
     neighborhoodWalkers?.reset();
+    hoodRolls.reset();
     traffic.reset();
     parked.reset();
     if(cityStart)reset(cityStart.s,cityStart.route);
@@ -3063,12 +3066,16 @@ async function start() {
     const parkedTaxi = taxiPark && !race.ownsTaxi() && Math.hypot(taxiPark.car.x - car.x, taxiPark.car.z - car.z) < 12 ? carCircles(taxiPark.car) : [];
     const aboard = Boolean(riding?.tram);
     const parkedHere = trialHeld || (Boolean(walking.player) && !empty);
-    const obstacles = parkedHere || aboard ? [] : wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car);
+    // (a person never holds the car: they dash out of its way, or hop aside or go over the hood, waterfront/hood-roll)
+    const bodySize = riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined;
+    if (!parkedHere && !aboard) hoodRolls.watch(car, guests, bodySize);
+    const obstacles = parkedHere || aboard ? [] : hoodRolls.pass(wrecks.clear(knocks.filter(race.filter([...nearbyObjects(car), ...beachCarBarrier(car), ...parkedTaxi, ...rampTrucks.obstacles(car)])), car), guests, car);
     chase.cars = carsAmong([...obstacles, ...race.bodies(car), ...traffic.overhead(car)]); // (the camera comes in front of a car behind: chase-room.mjs)
     let advanced = car;
     if (!parkedHere && !aboard) ({ car, suspension, advanced } = stepCarBody({ world, car, input, obstacles, contacts, suspension,
       dimensions: riding?.view.family ? riding.view.drive.dimensions ?? undefined : undefined, limits, roadFeel, tireHeight, dt: DT, player: true, wrecked: wrecks.wrecked(), rideSurface: rampTrucks.rideSurface(car) }));
     if (!parkedHere && !aboard) {
+      car = hoodRolls.meet(before, car, bodySize);
       car = knocks.step(car, DT, contacts);
       // (a rocket blast's lift and roll on the player's car: waterfront/race/rockets)
       if (rockets && !wrecks.safe()) ({ car, suspension } = rockets.applyToPlayer(car, suspension, contacts));
@@ -3161,6 +3168,7 @@ async function start() {
     restaurant.step(DT,doorwayUsers);
     const residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT) ?? [];
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);
+    hoodRolls.step(DT, car);
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;
     // on foot its clock pauses.
     if (promenade) promenade.state.closed = streetClosed;
@@ -3866,6 +3874,9 @@ async function start() {
       },
       // The streets as the game has them (world.mjs moves some of roads.json's): [{ a, b, name, kind, widthM, points }].
       objectsAt: (x, z, y) => nearbyObjects({ x, z, y }),
+      // (people the car met or sent running: waterfront/hood-roll)
+      hoodRolls: () => hoodRolls.list(),
+      guestsNear: (x, z, r = 60) => guests.filter((p) => p && p.visible !== false && Math.hypot(p.x - x, p.z - z) < r).map((p) => ({ id: p.id, x: p.x, z: p.z, heading: p.heading, roll: p.roll?.kind ?? null })),
       roadEdges: () => roads.edges.map(({ a, b, name, kind, widthM, points }) => ({ a, b, name, kind, widthM, points })),
       // Race test hooks: Dax's base pace and the game's own route driving for the player's car;
       // advance(n) runs n sim ticks at once (the frame loop waits).
