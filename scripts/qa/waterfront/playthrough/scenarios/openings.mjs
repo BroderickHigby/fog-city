@@ -6,6 +6,7 @@
 import { StepFailed } from '../session.mjs';
 import { HAND, SKILLS } from '../bot-core.mjs';
 import { askRider } from './fares.mjs';
+import { takeInMenu } from './pad-bindings.mjs';
 import { BOARD_KEY } from '../../../../../waterfront/sticky/board.mjs';
 import { densify, loadRoads, streetGraph, wayOn } from './street-plan.mjs';
 
@@ -143,8 +144,8 @@ const whole = (id) => ({
       const v = await s.until('the next race', (v) => RACING.includes(v.race.phase), { sim: 4, wall: 60 }), startedAfter = +(v.t - t0).toFixed(1);
       if (startedAfter > 3) throw new StepFailed(`The next race started ${startedAfter} s after the line: too late for this test`);
       const now = await onBoard(had, t0, () => ({ race: s.last.race.phase, course: s.last.race.course }));
-      // (out of it again, as the screen says: X held down)
-      await s.goal({ kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.fare]: 1 } });
+      // (out of it again: the menu, "Leave race". No button of the controller leaves a race since 2026-12-28, issue 709)
+      await takeInMenu(s, 'fare', 9, HAND.choose);
       await s.until('the next race to end', (v) => v.race.phase === 'idle', { sim: 8, wall: 60 });
       await s.goal({ kind: 'idle' });
       return { startedAfter, course: v.race.course, times: now };
