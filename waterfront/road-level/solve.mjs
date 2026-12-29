@@ -132,8 +132,26 @@ function splitCrossings(edges) {
       list.push({ f: e, k: i }); cells.set(key, list);
     }
   }
-  return edges.flatMap(e => {
-    const list = cuts.get(e); if (!list) return [e];
+  // A street that ends on another one's roadway without a corner there (an alley, drawn a little short) meets it all the same.
+  const ends = new Map(), joined = new Map();
+  for (const e of edges) for (const n of [e.a, e.b]) ends.set(n, (ends.get(n) ?? 0) + 1);
+  for (const e of edges) for (const end of ['a', 'b']) {
+    if (ends.get(e[end]) > 1 || e.points.length < 2) continue;
+    const [p, q] = end === 'a' ? e.points : [e.points.at(-1), e.points.at(-2)], out = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    let best = null;
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) for (const { f, k } of cells.get((Math.floor(p[0] / 50) + x) + ',' + (Math.floor(p[1] / 50) + z)) ?? []) {
+      if (f === e) continue;
+      const [cx, cz] = f.points[k - 1], vx = f.points[k][0] - cx, vz = f.points[k][1] - cz, v = Math.hypot(vx, vz) || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - cx) * vx + (p[1] - cz) * vz) / v / v)), at = [cx + vx * t, cz + vz * t], d = Math.hypot(at[0] - p[0], at[1] - p[1]);
+      const sharp = Math.abs((q[0] - p[0]) * vz - (q[1] - p[1]) * vx) / out / v;
+      if (d < f.widthM / 2 && sharp > .4 && (!best || d < best.d)) best = { d, f, at: k - 1 + t, p: at };
+    }
+    if (!best || [best.f.points[0], best.f.points.at(-1)].some(c => Math.hypot(c[0] - best.p[0], c[1] - best.p[1]) <= 8)) continue;
+    const node = 'e:' + e.id + end, l = cuts.get(best.f) ?? [];
+    l.push({ at: best.at, node, p: best.p }); cuts.set(best.f, l); joined.set(e, { ...joined.get(e), [end]: node });
+  }
+  return edges.flatMap(e0 => {
+    const list = cuts.get(e0), e = joined.has(e0) ? { ...e0, ...joined.get(e0) } : e0; if (!list) return [e];
     list.sort((a, b) => a.at - b.at);
     const parts = []; let points = [e.points[0]], from = 1, a = e.a;
     for (const c of [...list, null]) {
