@@ -57,6 +57,8 @@ export const ROWS = Object.freeze([
   { id: 'grab', modes: ['foot'], action: 'Grab or release', keys: 'G', pad: 'LB', padSection: null, section: 'On foot' },
   { id: 'get-in', modes: ['foot'], action: 'Get in a car', keys: 'F', pad: null, section: 'On foot' },
   { id: 'take-car', modes: ['foot'], action: 'Drive a nearby car', keys: 'E', pad: null, section: 'On foot' },
+  // (the same press as 'reset' in the car, main.js recover: the player sits at the wheel again. With a gun out R reloads, and with the ray gun D-pad ↑ changes the shot)
+  { id: 'back-to-wheel', modes: ['foot'], action: 'Back to the wheel', keys: 'R', pad: 'D-pad ↑', padSection: null, section: null },
   // Robot night: the ray gun (owner, 2026-12-28: "press X to pull out a gun and left bumper to shoot")
   { id: 'night-pull', modes: ['robot-night'], action: 'Robot night: pull the ray gun', keys: '3', pad: 'X', guns: true, section: 'Guns' },
   { id: 'night-fire', modes: ['robot-night'], action: 'Robot night: fire', keys: 'Click', pad: 'LB in the car / RT on foot', guns: true, section: 'Guns' },
@@ -70,6 +72,8 @@ export const ROWS = Object.freeze([
   // a smart trainer (trainer/): the pedals are the gas; in a race with no controller the game steers
   { id: 'pedal', modes: ['trainer'], action: 'Pedal to go: the trainer is the gas', keys: null, pad: null, section: null },
   { id: 'bike', modes: ['trainer'], action: 'Ride the bike', keys: 'K', pad: null, section: 'Driving' },
+  // (trainer/resistance.mjs: a virtual gear, or 10 watts with ERG; not on foot, and not with a gun out)
+  { id: 'gear', modes: ['trainer'], action: 'Harder or easier gear', keys: null, pad: 'D-pad ↑ / ↓', padSection: null, section: null },
   // street challenges (playground/): speed traps, time trials, drift zones, photo runs
   { id: 'challenge-take', modes: ['challenge'], action: 'Take the challenge, or try again', keys: 'Y', pad: 'A', padSection: null, section: 'Fares & races' },
   { id: 'challenge-close', modes: ['challenge'], action: 'Not now, or close the result', keys: 'X', pad: 'B', padSection: null, section: 'Fares & races' },

@@ -73,6 +73,7 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | Grab or release | G | LB |
 | Get in a car | F | — |
 | Drive a nearby car | E | — |
+| Back to the wheel | R | D-pad ↑ |
 
 ## On a smart trainer
 
@@ -81,6 +82,7 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | Steer | — | Left stick |
 | Pedal to go: the trainer is the gas | — | — |
 | Ride the bike | K | — |
+| Harder or easier gear | — | D-pad ↑ / ↓ |
 
 ## In a street challenge
 

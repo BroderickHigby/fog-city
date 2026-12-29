@@ -10,6 +10,8 @@ import { KEY_PAD } from '../key-names.mjs';
 import { MENU_PAD, padAction } from '../menu-layers/model.mjs';
 import { HINT_TEXT } from '../control-hints/hints.mjs';
 import { GUNS } from '../robot-uprising/guns.mjs';
+import { RESET_HINT } from '../reset-hint/reset-hint.mjs';
+import { PAD_UP, PAD_DOWN } from '../trainer/resistance.mjs';
 
 const BUTTONS = new Set(['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Start', 'L3', 'R3', 'D-pad', '↑', '↓', '←', '→', 'Left', 'Right', 'stick']);
 const MOUSE = new Set(['Click', 'Drag', 'Mouse', 'wheel']);
@@ -19,7 +21,7 @@ const caps = (text) => (text ?? '').split(' ').filter((t) => t && !PLAIN_WORDS.h
 const buttons = (text) => {
   const out = [];
   let pad = false;
-  for (const t of caps(text)) { if (t === 'D-pad') { pad = true; out.push('D-pad'); } else if (pad && '↑↓←→'.includes(t)) { out.pop(); out.push('D-pad ' + t); } else { pad = false; out.push(t); } }
+  for (const t of caps(text)) { if (t === 'D-pad') { pad = true; out.push('D-pad'); } else if (pad && '↑↓←→'.includes(t)) { pad = false; out.pop(); out.push('D-pad ' + t); } else { pad = false; out.push(t); } }
   // (a side of the D-pad after a slash keeps its "D-pad": "D-pad ← / →")
   return out.map((b) => ('↑↓←→'.includes(b) ? 'D-pad ' + b : b));
 };
@@ -80,6 +82,10 @@ test('the controller\'s buttons in the list are the ones that the game\'s pad co
   // D-pad ↑: back to the route, or the next shot with the ray gun
   assert.deepEqual(pad('reset', 'drive'), ['D-pad ↑']); assert.equal(padUp(), 'reset');
   assert.ok(row('gun-kind').pad.startsWith('D-pad ↑')); assert.equal(padUp({ kinds: true }), 'shot');
+  // on foot it is key R too: back to the wheel (reset-hint.mjs reads the button there as well)
+  assert.deepEqual(pad('back-to-wheel', 'foot'), ['D-pad ↑']); assert.equal(row('back-to-wheel').keys, row('reset').keys); assert.equal(RESET_HINT.padButton, PAD.up);
+  // a smart trainer: up is a harder gear, down an easier one
+  assert.deepEqual(pad('gear', 'trainer'), ['D-pad ↑', 'D-pad ↓']); assert.deepEqual([PAD_UP, PAD_DOWN], [PAD.up, PAD.down]);
   // Y: the door; in a race with rockets Y and X fire
   assert.deepEqual(pad('door', 'drive'), ['Y']); assert.equal(padY(), 'door');
   assert.deepEqual(pad('rocket', 'race'), ['X', 'Y']); assert.equal(padY({ locked: true, rockets: true, speed: 20 }), 'rocket');
