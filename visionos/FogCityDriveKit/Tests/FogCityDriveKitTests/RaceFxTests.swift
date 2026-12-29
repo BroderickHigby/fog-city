@@ -98,7 +98,7 @@ final class RaceFxTests: XCTestCase {
     func testAReadingReadsOut() throws {
         let puff: [Double] = [1, 1, 10, 2.5, -30, 1.2, 1.6, 0.4, 0.7, 3, 1, 0.6, -0.8]
         let mark: [Double] = [5, 0.18, 6, 0, 0, 1, 0.9, 0.24, 0.7, 12.5]
-        let spark: [Double] = [1, 2, 3, 4, 5, 6, 0.1, 0.4]
+        let spark: [Double] = [1, 2, 3, 4, 5, 6, 0.1, 0.4, 2]
         // (built a part at a time: as one sum of literals the compiler gave up on its types)
         var packed: [Double] = [1, 1, 1, 1, 13.25]
         packed += puff
@@ -112,7 +112,7 @@ final class RaceFxTests: XCTestCase {
         XCTAssertEqual(fx.now, 13.25)
         XCTAssertEqual(fx.puffs, [RaceFx.Puff(own: true, spray: true, position: SIMD3(10, 2.5, -30), size: 1.2, width: 1.6, alpha: 0.4, rot: 0.7, shape: 3, flip: true, dirx: 0.6, dirz: -0.8)])
         XCTAssertEqual(fx.marks, [RaceFx.Mark(position: SIMD3(5, 0.18, 6), along: SIMD3(0, 0, 1), length: 0.9, width: 0.24, strength: 0.7, born: 12.5)])
-        XCTAssertEqual(fx.sparks, [RaceFx.Spark(position: SIMD3(1, 2, 3), velocity: SIMD3(4, 5, 6), age: 0.1, life: 0.4)])
+        XCTAssertEqual(fx.sparks, [RaceFx.Spark(position: SIMD3(1, 2, 3), velocity: SIMD3(4, 5, 6), age: 0.1, life: 0.4, wide: 2)])
         XCTAssertEqual(fx.player, RaceFx.Flame(punch: true, position: SIMD3(7, 8, 9), heading: 0.5, flicker: 0.9))
         XCTAssertNil(fx.dax, "Dax's burst is not firing")
         // (numbers that are not a reading)
@@ -298,9 +298,10 @@ final class RaceFxTests: XCTestCase {
         var checked = 0
         for view in ref.views where !view.sparks.isEmpty {
             let fx = try XCTUnwrap(RaceFx(packed: view.packed))
+            let eye = SIMD3(view.eye[0], view.eye[1], view.eye[2])
             XCTAssertEqual(fx.sparks.count, view.sparks.count)
             for (n, (spark, want)) in zip(fx.sparks, view.sparks).enumerated() {
-                let streak = RaceSparks.streak(spark), m = RaceSparks.matrix(streak)
+                let streak = RaceSparks.streak(spark, eye: eye), m = RaceSparks.matrix(streak)
                 for c in 0..<4 {
                     for r in 0..<4 { Self.assertNear(Float(m[c][r]), want.matrix[c * 4 + r], "tick \(view.tick), spark \(n), column \(c), row \(r)") }
                 }
@@ -309,15 +310,19 @@ final class RaceFxTests: XCTestCase {
             }
         }
         XCTAssertGreaterThanOrEqual(checked, 26, "a crash's spray")
-        // (one flying straight up stands upright; straight down, turned over)
-        let up = RaceSparks.streak(RaceFx.Spark(position: .zero, velocity: SIMD3(0, 5, 0), age: 0, life: 0.4))
-        XCTAssertEqual(up.rotation, SIMD4(0, 0, 0, 1))
-        XCTAssertEqual(up.scale.x, 0.052, accuracy: 1e-15)
-        XCTAssertEqual(up.scale.y, 0.15, accuracy: 1e-15)
+        // (one flying straight up, seen from the south, stands upright with its face to the eye)
+        let up = RaceSparks.streak(RaceFx.Spark(position: .zero, velocity: SIMD3(0, 5, 0), age: 0, life: 0.4), eye: SIMD3(0, 0, 10))
+        XCTAssertEqual(up.along, SIMD3(0, 1, 0))
+        XCTAssertEqual(up.across, SIMD3(1, 0, 0))
+        XCTAssertEqual(up.facing, SIMD3(0, 0, 1))
+        XCTAssertEqual(up.scale.x, 0.014, accuracy: 1e-15)
+        XCTAssertEqual(up.scale.y, 0.225, accuracy: 1e-15)
         XCTAssertEqual(up.scale.z, 1)
-        let down = RaceSparks.streak(RaceFx.Spark(position: .zero, velocity: SIMD3(0, -40, 0), age: 0.2, life: 0.4))
-        XCTAssertEqual(down.rotation, SIMD4(0, 0, 1, 0))
-        XCTAssertEqual(down.scale.y, 0.6, "its streak at most 0.6 m")
+        // (one struck off the floor by a landing is drawn twice as wide; a fast one at most 0.55 m long)
+        let down = RaceSparks.streak(RaceFx.Spark(position: .zero, velocity: SIMD3(0, -40, 0), age: 0.2, life: 0.4, wide: 2), eye: SIMD3(10, 0, 0))
+        XCTAssertEqual(down.facing, SIMD3(1, 0, 0))
+        XCTAssertEqual(down.scale.x, 0.02, accuracy: 1e-15)
+        XCTAssertEqual(down.scale.y, 0.55, "its streak at most 0.55 m")
         XCTAssertEqual(simd_distance(down.colour, SIMD3(1, 0.75, 0.45)), 0, accuracy: 1e-15)
     }
 
@@ -340,8 +345,10 @@ final class RaceFxTests: XCTestCase {
                     case "cone":
                         XCTAssertEqual(drawn.kind, "cone")
                         XCTAssertNotNil(part.node)
-                        XCTAssertEqual(Array(drawn.scale.prefix(2)), [1, 1])
-                        XCTAssertEqual(drawn.scale[2], RaceFlames.coneStretch(flame), accuracy: 1e-12)
+                        let scale = RaceFlames.coneScale(flame)
+                        XCTAssertEqual(drawn.scale[0], scale.x, accuracy: 1e-12)
+                        XCTAssertEqual(drawn.scale[1], scale.y, accuracy: 1e-12)
+                        XCTAssertEqual(drawn.scale[2], scale.z, accuracy: 1e-12)
                     case "halo":
                         XCTAssertEqual(drawn.kind, "halo")
                         for s in drawn.scale { XCTAssertEqual(s, RaceFlames.haloScale(flame), accuracy: 1e-12) }

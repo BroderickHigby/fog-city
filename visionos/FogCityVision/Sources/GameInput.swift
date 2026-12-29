@@ -131,8 +131,9 @@ final class GameInput {
     /// Buttons pressed since the last call: pause (Menu, Esc), recenter (View/Options), put back (Y, R,
     /// and the web game's own reset on a controller, D-pad up: reset-hint.mjs RESET_HINT.padButton 12),
     /// and in a taxi shift ask for a ride (the web game's E, and its controller's button 2: X); the
-    /// playground's Y (start, retry), X (not now, drive on, stop) and K (a hunt's photo), as the web
-    /// game's page reads them (its controller has none for the playground: its card's buttons are pinched).
+    /// playground's keys Y (play, retry), X (put away, drive on, stop) and K (a hunt's photo), as the web
+    /// game's page reads them. The controller's A, B and X go to the playground first, in the drive's
+    /// loop (main.js menuPad, index.js padCard: DriveLoop's PlaygroundPad): a press it takes asks for no ride.
     func pressed(pad: PadState?) -> [AppModel.Command] {
         let kb = GCKeyboard.coalesced?.keyboardInput
         let keyR = kb?.button(forKeyCode: .keyR)?.isPressed ?? false

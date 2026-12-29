@@ -19,12 +19,15 @@
 // 2^L / ppm metres, as a GPU picks it from the pixel's footprint) is .85 smoothstep(.1, .22,
 // 2^L / ppm) all over: 0 at levels 0 and 1, so near the cab there is no yellow, as in the game.
 import { inflateSync } from 'node:zlib';
+import { COLLECTOR_RED } from '../../waterfront/city-air/center-line.mjs';
 
 export const ROAD_AIR_SOURCE = 'waterfront/city-air/shaders.js';
 
 export const AIR_YELLOW = Object.freeze({
-  /** the ribbons it paints: widthM in [from, to), from `alongFrom` metres along */
-  width: Object.freeze([8.5, 15.5]), alongFrom: 9.0,
+  /** the ribbons it paints: widthM in [from, to), from `alongFrom` metres along (13.8 and 14.7 m ribbons are all one-way) */
+  width: Object.freeze([8.5, 12.6]), alongFrom: 9.0,
+  /** and only a two-way collector's or an arterial's: its gray's red at most `collectorRed` (+ .5) of 255, its alpha (0 on a one-way collector's, center-line.mjs markOneWay) at least `twoWay` */
+  collectorRed: COLLECTOR_RED, twoWay: 0.99,
   /** the two lines, metres either side of the ribbon's middle */
   lines: Object.freeze([Object.freeze([-0.15, -0.04]), Object.freeze([0.04, 0.15])]),
   /** the pixel's own filter width at least this (fm) */
@@ -107,7 +110,7 @@ function cut(poly, f) {
  * edge are then joined where the road under them is flat to `mergeM` (`mergeBands`), so a straight,
  * even run of road takes a few long quads instead of a few triangles a triangle of the road.
  */
-export function yellowStrip(pos, uv, indices, { look = AIR_YELLOW, tex = YELLOW_TEX, lift = YELLOW_LIFT, keep = () => true, mergeM = YELLOW_MERGE_M, bendM = YELLOW_BEND_M, why = null } = {}) {
+export function yellowStrip(pos, uv, indices, { look = AIR_YELLOW, tex = YELLOW_TEX, lift = YELLOW_LIFT, keep = () => true, mergeM = YELLOW_MERGE_M, bendM = YELLOW_BEND_M, why = null, colour = null } = {}) {
   const pieces = [];
   // (the picture's u: `ppm` texels a metre, as along)
   const uPerM = tex.ppm / tex.width;
@@ -116,6 +119,13 @@ export function yellowStrip(pos, uv, indices, { look = AIR_YELLOW, tex = YELLOW_
     const p = vs.map((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]]), q = vs.map((v) => [uv[v * 2], uv[v * 2 + 1]]);
     const widthM = ribbonWidth(p, q, look);
     if (!(widthM >= look.width[0] && widthM < look.width[1])) continue;
+    // (`lane *= step( vColor.r, (COLLECTOR_RED + .5) / 255 ) * step( .99, vColor.a )`, read at the
+    // triangle's middle: `colour(v)` is a vertex's [red, alpha] as the shader has them)
+    if (colour) {
+      let r = 0, a = 0;
+      for (const v of vs) { const c = colour(v); r += c[0] / 3; a += c[1] / 3; }
+      if (!(r <= (look.collectorRed + 0.5) / 255 && a >= look.twoWay)) continue;
+    }
     // the plane's normal, facing up
     const e1 = [0, 1, 2].map((k) => p[1][k] - p[0][k]), e2 = [0, 1, 2].map((k) => p[2][k] - p[0][k]);
     let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];

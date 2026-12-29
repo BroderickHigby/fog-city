@@ -8,9 +8,9 @@ public enum PlaygroundPhase: Int, CaseIterable {
     case free, intro, count, run, result
 }
 
-/// A key of the playground's (waterfront/playground/index.js: the keyboard's Y, X and K, and the
-/// card's buttons): `start` starts from a card or retries, `later` puts a card away, drives on or
-/// stops a run, `snap` takes a photo hunt's photo.
+/// A key of the playground's (waterfront/playground/index.js onKey: the keyboard's Y, X and K, and the
+/// offer's and card's buttons): `start` plays an offer or retries from a result, `later` puts an offer
+/// or a result away (drives on) or ends a run at once, `snap` takes a photo hunt's photo.
 public enum PlaygroundKey: String, CaseIterable {
     case start = "y", later = "x", snap = "k"
 }
@@ -31,18 +31,38 @@ public struct PlaygroundInfo: Decodable, Equatable {
         public var y: Double
         public var z: Double
     }
-    /// view.js's numbers (PLAYGROUND_VIEW): the pieces' sizes and opacities, how the badge, the
-    /// column and the target scale with the eye's distance, the rings' pulse.
+    /// view.js's numbers (PLAYGROUND_VIEW): the pieces' sizes, how a beam (light-beam.js), the badge
+    /// and the target show with the eye's distance, the rings' pulse.
     public struct Look: Decodable, Equatable {
-        public struct Piece: Decodable, Equatable {
-            public var radius: Double
-            public var segments: Int
-            public var opacity: Double
-        }
         public struct Pulse: Decodable, Equatable {
             public var base: Double
             public var swing: Double
             public var rate: Double
+        }
+        /// A beam's strength and width (light-beam.js updateBeam): `opacity * smoothstep(far, near,
+        /// far)`, gone at `gone` or less; `clamp(far / perM, min, wide)` across. A marker's beam is
+        /// `marker`'s, the run's target's `target`'s (its own colour); `power` is how its light fades up
+        /// it (the shader's `(1 - up)^power`).
+        public struct Beam: Decodable, Equatable {
+            public struct Use: Decodable, Equatable {
+                public var opacity: Double
+                public var wide: Double
+            }
+            public struct TargetUse: Decodable, Equatable {
+                public var colour: String
+                public var opacity: Double
+                public var wide: Double
+            }
+            public var radius: Double
+            public var segments: Int
+            public var near: Double
+            public var far: Double
+            public var perM: Double
+            public var min: Double
+            public var gone: Double
+            public var power: Double
+            public var marker: Use
+            public var target: TargetUse
         }
         public struct Ring: Decodable, Equatable {
             public var inner: Double
@@ -53,7 +73,8 @@ public struct PlaygroundInfo: Decodable, Equatable {
             public var pulse: Pulse
         }
         /// The badge: a sprite `up` m over the marker (plus `min(riseMax, d * risePerM)`), its foot at
-        /// `centre` (of its width, of its height), `max(min, min(max, d * perM))` m high and `aspect` as wide.
+        /// `centre` (of its width, of its height), `max(min, min(max, d * perM))` m high and `aspect` as
+        /// wide; it shows only within `near` m on the ground or from more than `air` m over the marker.
         public struct Badge: Decodable, Equatable {
             public var up: Double
             public var centre: [Double]
@@ -63,22 +84,13 @@ public struct PlaygroundInfo: Decodable, Equatable {
             public var perM: Double
             public var risePerM: Double
             public var riseMax: Double
-        }
-        /// A column's width: `max(min, min(max, d / perM + air / perAir))` (the target's has no `perAir`).
-        public struct Width: Decodable, Equatable {
-            public var min: Double
-            public var max: Double
-            public var perM: Double
-            public var perAir: Double?
+            public var air: Double
+            public var near: Double
         }
         public struct Target: Decodable, Equatable {
             public var colour: String
-            public var core: String
-            public var opacity: Double
-            public var coreOpacity: Double
             public var ringOpacity: Double
             public var lift: Double
-            public var width: Width
             public var pulse: Pulse
         }
         public struct Zone: Decodable, Equatable {
@@ -87,12 +99,11 @@ public struct PlaygroundInfo: Decodable, Equatable {
             public var lift: Double
             public var opacity: Double
         }
+        /// The beam's height.
         public var columnH: Double
-        public var column: Piece
-        public var core: Piece
+        public var beam: Beam
         public var ring: Ring
         public var badge: Badge
-        public var width: Width
         public var target: Target
         public var zone: Zone
         /// A marker farther than this from the eye (on the ground) is not drawn.
@@ -103,27 +114,46 @@ public struct PlaygroundInfo: Decodable, Equatable {
 }
 
 /// What the playground shows after the last tick (DriveCore.playgroundText: core/playground.mjs
-/// text, index.js's card, count, run box, toast and arrow). Every word is the game's.
+/// text, index.js's offer, result card, count, run box, hold line, toast and arrow). Every word is the
+/// game's. A key's names are `[keyboard, controller]` (key-names.mjs withName: the device in use says
+/// which shows; nil where the controller has none).
 public struct PlaygroundText: Decodable, Equatable {
-    /// The card: a thing to do's (intro: its kind as the kick, its name, line, district, goal, the
-    /// best kept and its medal, Start and Not now) or a run's result (the kind and name as the kick,
-    /// the score, the medal or "No medal this time", "NEW BEST", the detail, the best line, Retry and
-    /// Drive on; a run that failed: "No score" and why).
+    /// A marker's offer (index.js #pg-offer, issue 489): one line at the edge, the kind's colour and
+    /// letter, its label ("Speed trap"), the goal ("Gold: 110 mph": hidden while the cab rolls, `rolls`),
+    /// the thing's name, and Play with its keys (Y, the controller's X).
+    public struct Offer: Decodable, Equatable {
+        public var kind: String
+        public var colour: String
+        public var glyph: String
+        public var name: String
+        public var goal: String
+        public var challenge: String
+        public var play: String
+        public var keys: [String?]
+        public var rolls: Bool
+    }
+    /// A run's result card: the thing's name as the kick; done: the score, the medal or "No medal this
+    /// time", "NEW BEST", the detail and the best line; failed: why, its head as the title and the
+    /// rest as the detail. Retry and Drive on, each with its keys. It goes by itself.
     public struct Card: Decodable, Equatable {
         public var kind: String
         public var kick: String
-        public var title: String?
-        public var line: String?
-        public var district: String?
-        public var goal: String?
-        public var best: String?
-        public var medal: String?
-        public var tried: Bool?
         public var buttons: [String]
+        public var keys: [[String?]]
         public var score: String?
+        public var medal: String?
         public var noMedal: String?
         public var newBest: Bool?
         public var detail: String?
+        public var best: String?
+        public var title: String?
+    }
+    /// The count: "3", "2", "1", "GO!", the task under it until GO ("Full speed past the camera!"),
+    /// and a photo hunt's key for its photo (K).
+    public struct Count: Decodable, Equatable {
+        public var text: String
+        public var task: String?
+        public var keys: [String?]?
     }
     /// Where the run's target is: its place, its foot on the game's ground, and the game's word for it
     /// ("Camera", "Crest", "820 m to go").
@@ -139,9 +169,9 @@ public struct PlaygroundText: Decodable, Equatable {
             self.label = label
         }
     }
-    /// The run box (index.js hud): the kind, the thing's name, the clock ("0:39.5"; urgent under 10 s
-    /// left, not in a trial), its lines, the bar's per cent, Stop, and the arrow to the target: its
-    /// words ("Camera · 355 m") and the target's bearing from the cab (rad, clockwise from north).
+    /// The run box (index.js hud): the kind, the clock ("0:39.5"; urgent under 10 s left, not in a
+    /// trial), its lines, a kind's gauge, the bar's per cent, Stop with its keys, and the arrow to the
+    /// target: its words ("Camera · 0.2 mi") and the target's bearing from the cab (rad, clockwise from north).
     public struct Run: Decodable, Equatable {
         public struct Arrow: Decodable, Equatable {
             public var x: Double
@@ -150,15 +180,28 @@ public struct PlaygroundText: Decodable, Equatable {
             public var words: String
             public var bearing: Double
         }
+        /// A kind's gauge under the lines: its label, its bar's per cent, hot past its warning, a tone.
+        public struct Meter: Decodable, Equatable {
+            public var label: String
+            public var value: Int
+            public var hot: Bool
+            public var tone: String?
+        }
         public var kind: String
-        public var label: String
-        public var name: String
         public var clock: String
         public var urgent: Bool
         public var lines: [String]
+        public var meter: Meter?
         public var progress: Int
         public var stop: String
+        public var keys: [String?]
         public var target: Arrow?
+    }
+    /// Hold to stop (loops/hold-stop.js): "Hold X to stop" and how full its bar is, while the
+    /// controller's X is held in a run, and a moment after a press too short.
+    public struct Hold: Decodable, Equatable {
+        public var words: String
+        public var part: Double
     }
     /// The drift zone's ring while a drift runs.
     public struct Zone: Decodable, Equatable {
@@ -168,7 +211,7 @@ public struct PlaygroundText: Decodable, Equatable {
         public var colour: String
     }
     /// How the markers show (index.js's view.update): all hidden (a race, the guided drive), the one
-    /// running (every marker hides then), the run's target, the columns quiet (a fare is on), the zone.
+    /// running (every marker hides then), the run's target, the beams and badges quiet (a fare is on), the zone.
     public struct Shown: Decodable, Equatable {
         public var hidden: Bool
         public var active: String?
@@ -185,56 +228,70 @@ public struct PlaygroundText: Decodable, Equatable {
     }
     public var phase: Int
     public var id: String?
+    public var offer: Offer?
     public var card: Card?
-    /// "3", "2", "1", "GO!" while the count shows.
-    public var count: String?
+    public var count: Count?
     /// A passing line ("Got it: Coit Tower", "Airborne at 42 mph!").
     public var toast: String?
     public var run: Run?
+    public var hold: Hold?
     public var view: Shown
 
     public var stage: PlaygroundPhase { PlaygroundPhase(rawValue: phase) ?? .free }
-    /// The card is a result's (Retry, Drive on), not a thing to do's (Start, Not now).
-    public var isResult: Bool { stage == .result }
 
-    /// What VoiceOver hears of a card when it shows: an intro's kind, name, goal and best; a result's
-    /// score and medal, or why there is none, and its best line.
+    /// The name a key goes by on the device in use (key-names.mjs withName): the controller's
+    /// button with a controller, else the keyboard's key.
+    public static func keyName(_ keys: [String?]?, pad: Bool) -> String? {
+        guard let keys, !keys.isEmpty else { return nil }
+        if pad { return keys.count > 1 ? keys[1] : nil }
+        return keys[0]
+    }
+
+    /// What VoiceOver hears of an offer: the kind, the thing's name, the goal, and Play.
+    public static func speech(offer: Offer) -> String {
+        [offer.name, offer.challenge, offer.goal, offer.play].joined(separator: " · ")
+    }
+
+    /// What VoiceOver hears of a result card: the thing's name, the score and medal (or "No medal
+    /// this time"), "NEW BEST", the detail and the best line; or why the run ended.
     public static func speech(card: Card) -> String {
         var parts: [String?] = [card.kick]
         if let score = card.score {
             let best: String? = card.newBest == true ? "NEW BEST" : nil
             parts += [score, card.medal ?? card.noMedal, best, card.detail, card.best]
-        } else if card.goal == nil {
-            // (a run without a score: "No score" and why)
-            parts += [card.title, card.detail]
         } else {
-            parts += [card.title, card.goal, card.best]
+            parts += [card.title, card.detail]
         }
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 }
 
 /// The playground's markers as view.js's update draws them each frame, from the eye: whether each
-/// shows, its badge's size and height, its columns' width and whether they show (not while a fare
-/// is on), its ring's pulsing opacity; and the run's gold target. Numbers from PLAYGROUND_VIEW
+/// shows, its badge's size and height and whether it shows (near it, or from the air; not while a
+/// fare is on), its beam's width and strength (light-beam.js updateBeam: none while a fare is on),
+/// its ring's pulsing opacity; and the run's target, its beam and ring. Numbers from PLAYGROUND_VIEW
 /// (PlaygroundInfo.Look); PlaygroundTests holds it to the game's own view frame by frame.
 public struct PlaygroundMarks {
+    /// A beam as updateBeam leaves it: its scale across and its light's strength (its opacity).
+    public struct Beam: Equatable {
+        public var width: Double
+        public var strength: Double
+    }
     public struct Marker: Equatable {
         public var shown: Bool
-        /// The badge's width and height (m) and its foot's height over the marker.
+        /// The badge's width and height (m), its foot's height over the marker, and whether it shows.
         public var badge: SIMD2<Double>
         public var badgeUp: Double
-        /// The column's and its core's scale across (their height is their own).
-        public var width: Double
-        /// The columns show (they go while a fare is on: its own column is the light to follow).
-        public var columns: Bool
+        public var badgeShown: Bool
+        /// The beam; nil where it does not show (too near, or quiet).
+        public var beam: Beam?
         public var ring: Double
-        public static let hidden = Marker(shown: false, badge: .zero, badgeUp: 0, width: 1, columns: false, ring: 0)
+        public static let hidden = Marker(shown: false, badge: .zero, badgeUp: 0, badgeShown: false, beam: nil, ring: 0)
     }
     public struct Target: Equatable {
         /// Its foot, on the ground.
         public var at: SIMD3<Double>
-        public var width: Double
+        public var beam: Beam?
         public var ring: Double
     }
     public struct Drawn: Equatable {
@@ -248,29 +305,95 @@ public struct PlaygroundMarks {
 
     public init(_ info: PlaygroundInfo) { self.info = info }
 
+    /// three's MathUtils.smoothstep.
+    static func smoothstep(_ x: Double, _ lo: Double, _ hi: Double) -> Double {
+        if x <= lo { return 0 }
+        if x >= hi { return 1 }
+        let t = (x - lo) / (hi - lo)
+        return t * t * (3 - 2 * t)
+    }
+
+    /// light-beam.js updateBeam: a beam `far` m from the eye at `opacity`, no wider than `wide`.
+    static func beam(_ look: PlaygroundInfo.Look.Beam, far: Double, opacity: Double, wide: Double) -> Beam? {
+        let strength = opacity * smoothstep(far, look.near, look.far)
+        let width = max(look.min, min(wide, far / look.perM))
+        guard strength > look.gone else { return nil }
+        return Beam(width: width, strength: strength)
+    }
+
     /// One drawn frame of `dt` s, the eye at `eye` (world metres), the markers as `shown` says.
     public mutating func update(dt: Double, eye: SIMD3<Double>, shown: PlaygroundText.Shown) -> Drawn {
         clock += dt
         let v = info.view
         var markers: [String: Marker] = [:]
         for m in info.markers {
-            let d = hypot(m.x - eye.x, m.z - eye.z), air = eye.y - m.y
+            let d = hypot(m.x - eye.x, m.z - eye.z)
+            let air = eye.y - m.y
             guard !shown.hidden, shown.active == nil, d < v.showM else {
                 markers[m.id] = .hidden
                 continue
             }
             let s = max(v.badge.min, min(v.badge.max, d * v.badge.perM))
-            let w = max(v.width.min, min(v.width.max, d / v.width.perM + air / (v.width.perAir ?? .infinity)))
+            let rise = min(v.badge.riseMax, d * v.badge.risePerM)
+            let light: Beam? = shown.quiet ? nil : PlaygroundMarks.beam(v.beam, far: hypot(d, air), opacity: v.beam.marker.opacity, wide: v.beam.marker.wide)
+            let badgeShown = !shown.quiet && (air > v.badge.air || d < v.badge.near)
             let ring = v.ring.pulse.base + v.ring.pulse.swing * sin(clock * v.ring.pulse.rate + Double(m.id.utf16.count))
-            markers[m.id] = Marker(shown: true, badge: SIMD2(s * v.badge.aspect, s), badgeUp: v.badge.up + min(v.badge.riseMax, d * v.badge.risePerM),
-                                   width: w, columns: !shown.quiet, ring: ring)
+            markers[m.id] = Marker(shown: true, badge: SIMD2(s * v.badge.aspect, s), badgeUp: v.badge.up + rise,
+                                   badgeShown: badgeShown, beam: light, ring: ring)
         }
         var target: Target?
         if let t = shown.target {
-            let d = hypot(t.x - eye.x, t.z - eye.z), tw = v.target.width
-            target = Target(at: SIMD3(t.x, t.y, t.z), width: max(tw.min, min(tw.max, d / tw.perM)),
-                            ring: v.target.pulse.base + v.target.pulse.swing * sin(clock * v.target.pulse.rate))
+            let foot = SIMD3(t.x, t.y, t.z)
+            let far = simd_distance(foot, eye)
+            let light = PlaygroundMarks.beam(v.beam, far: far, opacity: v.beam.target.opacity, wide: v.beam.target.wide)
+            target = Target(at: foot, beam: light, ring: v.target.pulse.base + v.target.pulse.swing * sin(clock * v.target.pulse.rate))
         }
         return Drawn(markers: markers, target: target)
+    }
+}
+
+/// The controller's A, B and X as main.js's menuPad hands them to what stands on the screen first
+/// (index.js padCard, through DriveCore.playgroundPad): a new press of any goes to the playground,
+/// with whether the cab drives on (pad-buttons.mjs drivesOn: then A starts nothing); a press it takes
+/// latches the buttons until A, B, X, Y and Start are all let go (menuPadLatched), so that press
+/// neither boosts, drifts nor asks for a fare.
+public struct PlaygroundPad: Equatable {
+    public struct Press: Equatable {
+        public var a = false, b = false, x = false
+        public var any: Bool { a || b || x }
+    }
+    public private(set) var latched = false
+    private var heldA = false, heldB = false, heldX = false
+    public init() {}
+
+    /// The new presses since the last frame (menuPad's edge()).
+    public mutating func edges(_ pad: PadState?) -> Press {
+        let p = pad ?? PadState()
+        var press = Press()
+        press.a = p.a && !heldA
+        press.b = p.b && !heldB
+        press.x = p.x && !heldX
+        heldA = p.a
+        heldB = p.b
+        heldX = p.x
+        return press
+    }
+
+    /// After the hand-off: whether the pad's buttons are the playground's this frame (main.js
+    /// padInMenu), latched from a press it took until every one of them is let go.
+    public mutating func settle(took: Bool, pad: PadState?) -> Bool {
+        if took {
+            latched = true
+            return true
+        }
+        let p = pad ?? PadState()
+        if latched, p.a || p.b || p.x || p.y || p.menu { return true }
+        latched = false
+        return false
+    }
+
+    /// pad-buttons.mjs drivesOn: the cab moves faster than 6.7 m/s, or the gas is down past .3.
+    public static func drivesOn(speed: Double, lateral: Double, gas: Double) -> Bool {
+        hypot(speed, lateral) > 6.7 || gas > 0.3
     }
 }

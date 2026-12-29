@@ -963,7 +963,7 @@ final class DriveSession {
             }
             // The bump meter's faces and sign, as the game draws them (bumps/faces.mjs).
             if let drawings = runner.sync({ $0.core.bumpDrawings() }) { model.bumpDrawings = drawings }
-            // The playground's markers: the game's own columns, rings and badges; the drive says where each stands and how it shows.
+            // The playground's markers: the game's own beams, rings and badges; the drive says where each stands and how it shows.
             if let scene = manifest.playground, let listed = runner.sync({ $0.core.playgroundInfo() }), let info = listed {
                 do {
                     let markers = try PlaygroundMarkers(scene: scene, info: info, dir: dir)

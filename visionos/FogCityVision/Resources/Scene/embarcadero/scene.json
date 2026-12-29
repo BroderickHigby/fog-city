@@ -79548,19 +79548,21 @@
    "trap"
   ],
   "pieces": [
-   "column",
-   "core",
+   "beam",
    "ring"
   ],
   "opacity": {
-   "column": 0.22,
-   "core": 0.55,
    "ring": 0.8
   },
   "target": {
-   "column": 0.3,
-   "core": 0.7,
    "ring": 0.9
+  },
+  "facing": [
+   "beam"
+  ],
+  "picture": {
+   "width": 64,
+   "height": 256
   },
   "badges": {
    "tt-ferry-pier39": "badge-tt-ferry-pier39",
@@ -79568,14 +79570,11 @@
    "tt-pier39-ghirardelli": "badge-tt-pier39-ghirardelli"
   },
   "triangles": {
-   "column-trial": 40,
-   "core-trial": 20,
+   "beam-trial": 2,
    "ring-trial": 96,
-   "column-trap": 40,
-   "core-trap": 20,
+   "beam-trap": 2,
    "ring-trap": 96,
-   "target-column": 40,
-   "target-core": 20,
+   "target-beam": 2,
    "target-ring": 96
   }
  },

@@ -70,7 +70,12 @@ test('two bands, the lines, down the middle of a ribbon 8.5 to 15.5 m wide, from
   const turn = ([a, b, c]) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
   const own = turn([0, 2, 1].map((v) => [r.pos[v * 3], r.pos[v * 3 + 2]]));
   for (let i = 0; i < s.indices.length; i += 3) assert.equal(turn([0, 1, 2].map((k) => s.indices[i + k] * 3).map((j) => [s.positions[j], s.positions[j + 2]])), own);
-  for (const w of [8, 15.5, 16, 30]) assert.equal(yellowStrip(...Object.values(ribbon(w, 30))).triangles, 0, `${w} m: no yellow`);
+  for (const w of [8, 12.6, 13.8, 14.7, 15.5, 16, 30]) assert.equal(yellowStrip(...Object.values(ribbon(w, 30))).triangles, 0, `${w} m: no yellow`);
+  // (only a two-way collector's or an arterial's ribbon, by its gray's red and its alpha: center-line.mjs)
+  const r11 = ribbon(11.4, 30), red = (r) => (v) => [r / 255, 1];
+  assert.ok(yellowStrip(r11.pos, r11.uv, r11.indices, { colour: red(12) }).triangles > 0, 'a collector');
+  assert.equal(yellowStrip(r11.pos, r11.uv, r11.indices, { colour: red(13) }).triangles, 0, 'a residential street');
+  assert.equal(yellowStrip(r11.pos, r11.uv, r11.indices, { colour: () => [12 / 255, 0] }).triangles, 0, 'a one-way collector');
   assert.ok(yellowStrip(...Object.values(ribbon(8.5, 30))).triangles > 0);
   assert.equal(yellowStrip(...Object.values(ribbon(12, 9))).triangles, 0, 'nothing in the first 9 m');
 });

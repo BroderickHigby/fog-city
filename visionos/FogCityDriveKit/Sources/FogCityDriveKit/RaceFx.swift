@@ -18,7 +18,7 @@ public struct RaceFx: Equatable {
     public static let head = ["puffs", "marks", "sparks", "cleared", "now"]
     public static let smokeRow = ["own", "kind", "x", "y", "z", "size", "width", "alpha", "rot", "shape", "flip", "dirx", "dirz"]
     public static let skidRow = ["x", "y", "z", "ax", "ay", "az", "len", "width", "strength", "born"]
-    public static let sparkRow = ["x", "y", "z", "vx", "vy", "vz", "age", "life"]
+    public static let sparkRow = ["x", "y", "z", "vx", "vy", "vz", "age", "life", "wide"]
     public static let flameRow = ["on", "x", "y", "z", "heading", "flicker"]
 
     /// raceFxInfo(): whether a race's effects run, the layout and the game file.
@@ -61,12 +61,22 @@ public struct RaceFx: Equatable {
         public var born: Double
     }
 
-    /// A spark: where it is, its velocity (m/s), its age and its life (s).
+    /// A spark: where it is, its velocity (m/s), its age and its life (s), and how wide its streak
+    /// is drawn (fx.js `k.wide ?? 1`: 2 for those struck off the floor by a landing).
     public struct Spark: Equatable {
         public var position: SIMD3<Double>
         public var velocity: SIMD3<Double>
         public var age: Double
         public var life: Double
+        public var wide: Double
+
+        public init(position: SIMD3<Double>, velocity: SIMD3<Double>, age: Double, life: Double, wide: Double = 1) {
+            self.position = position
+            self.velocity = velocity
+            self.age = age
+            self.life = life
+            self.wide = wide
+        }
     }
 
     /// A car's flames while its burst fires: `punch` in the burst's first push (fx.js `on > 1`), at the car, its flicker now.
@@ -121,7 +131,7 @@ public struct RaceFx: Equatable {
         at += marks * m
         self.sparks = (0..<sparks).map { i in
             let o = at + i * k
-            return Spark(position: SIMD3(p[o], p[o + 1], p[o + 2]), velocity: SIMD3(p[o + 3], p[o + 4], p[o + 5]), age: p[o + 6], life: p[o + 7])
+            return Spark(position: SIMD3(p[o], p[o + 1], p[o + 2]), velocity: SIMD3(p[o + 3], p[o + 4], p[o + 5]), age: p[o + 6], life: p[o + 7], wide: p[o + 8])
         }
         at += sparks * k
         let flame = { (o: Int) -> Flame? in
@@ -406,55 +416,69 @@ public struct RaceRubber {
     }
 }
 
-/// The sparks as fx.js draws them: each a thin streak along its motion (the unit quad turned from up
-/// to its velocity, as wide as `.04 x life + .012`, as long as `speed x .03` up to 0.6 m), its colour
-/// from yellow-white to red as it dies, over the view's own colour.
+/// The sparks as fx.js draws them: each a thin streak along its motion with its face turned to the
+/// eye, never a line seen edge on (the unit quad's y along its velocity, its x across that and the
+/// way to the eye; as wide as `(.008 x life + .006) x wide`, as long as `.05 + speed x .035` up to
+/// 0.55 m), its colour from yellow-white to red as it dies, over the view's own colour.
 public enum RaceSparks {
     public struct Streak: Equatable {
         public var position: SIMD3<Double>
-        /// three's Quaternion.setFromUnitVectors(up, the velocity's way): x, y, z, w.
-        public var rotation: SIMD4<Double>
+        /// fx.js's basis (makeBasis(wide, dir, face)): across the flight, along it, toward the eye.
+        public var across: SIMD3<Double>
+        public var along: SIMD3<Double>
+        public var facing: SIMD3<Double>
         public var scale: SIMD3<Double>
         public var colour: SIMD3<Double>
     }
 
-    public static func streak(_ k: RaceFx.Spark) -> Streak {
-        let v = k.velocity, sp = GameMath.hypot(v.x, v.y, v.z), len = min(0.6, sp * 0.03), life = 1 - k.age / k.life
-        // (three's Vector3.normalize: times one over its length, or 1)
-        var l = (v.x * v.x + v.y * v.y + v.z * v.z).squareRoot()
-        if l == 0 { l = 1 }
-        let d = v * (1 / l)
-        // (setFromUnitVectors from (0, 1, 0): r = up . d + 1; the axis up x d; then normalised, times one over its length)
-        var q: SIMD4<Double>
-        let r = d.y + 1
-        if r < 1e-8 { q = SIMD4(0, 0, 1, 0) } else { q = SIMD4(d.z, 0, -d.x, r) }
-        let ql = (q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w).squareRoot()
-        q = ql == 0 ? SIMD4(0, 0, 0, 1) : q * (1 / ql)
-        return Streak(position: k.position, rotation: q, scale: SIMD3(0.04 * life + 0.012, len, 1), colour: SIMD3(1, 0.55 + 0.4 * life, 0.2 + 0.5 * life))
+    /// A spark's streak seen from `eye` (the camera's place, the game's metres).
+    public static func streak(_ k: RaceFx.Spark, eye: SIMD3<Double>) -> Streak {
+        let v = k.velocity, sp = GameMath.hypot(v.x, v.y, v.z), len = min(0.55, 0.05 + sp * 0.035), life = 1 - k.age / k.life
+        let along = unit(v)
+        let toEye: SIMD3<Double> = eye - k.position
+        let across = unit(cross(along, toEye))
+        let facing = cross(across, along)
+        let width = (0.008 * life + 0.006) * k.wide
+        return Streak(position: k.position, across: across, along: along, facing: facing, scale: SIMD3(width, len, 1), colour: SIMD3(1, 0.55 + 0.4 * life, 0.2 + 0.5 * life))
     }
 
-    /// three's Matrix4.compose(position, quaternion, scale), column major.
+    /// three's Vector3.normalize: times one over its length, or 1.
+    static func unit(_ v: SIMD3<Double>) -> SIMD3<Double> {
+        var l = (v.x * v.x + v.y * v.y + v.z * v.z).squareRoot()
+        if l == 0 { l = 1 }
+        return v * (1 / l)
+    }
+
+    /// three's Vector3.crossVectors(a, b).
+    static func cross(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
+        let x = a.y * b.z - a.z * b.y
+        let y = a.z * b.x - a.x * b.z
+        let z = a.x * b.y - a.y * b.x
+        return SIMD3(x, y, z)
+    }
+
+    /// three's Matrix4.makeBasis(across, along, facing).scale(scale).setPosition(position), column major.
     public static func matrix(_ s: Streak) -> simd_double4x4 {
-        let (x, y, z, w) = (s.rotation.x, s.rotation.y, s.rotation.z, s.rotation.w)
-        let x2 = x + x, y2 = y + y, z2 = z + z
-        let xx = x * x2, xy = x * y2, xz = x * z2, yy = y * y2, yz = y * z2, zz = z * z2, wx = w * x2, wy = w * y2, wz = w * z2
-        let (sx, sy, sz) = (s.scale.x, s.scale.y, s.scale.z)
-        return simd_double4x4(columns: (
-            SIMD4((1 - (yy + zz)) * sx, (xy + wz) * sx, (xz - wy) * sx, 0),
-            SIMD4((xy - wz) * sy, (1 - (xx + zz)) * sy, (yz + wx) * sy, 0),
-            SIMD4((xz + wy) * sz, (yz - wx) * sz, (1 - (xx + yy)) * sz, 0),
-            SIMD4(s.position, 1)))
+        let c0: SIMD3<Double> = s.across * s.scale.x
+        let c1: SIMD3<Double> = s.along * s.scale.y
+        let c2: SIMD3<Double> = s.facing * s.scale.z
+        return simd_double4x4(columns: (SIMD4(c0, 0), SIMD4(c1, 0), SIMD4(c2, 0), SIMD4(s.position, 1)))
     }
 }
 
 /// The boost's flames as fx.js places them: the car's flame group at the car, turned with it; each
-/// cone stretched along the car by the flicker (more in the burst's first push), each halo sized by
-/// it, the light on the road brighter with it.
+/// cone fattened (more in the burst's first push) and stretched along the car by the flicker, each
+/// halo sized by it, the light on the road brighter with it.
 public enum RaceFlames {
-    /// A part's scale (cones: z only) or opacity (the light on the road) for a flame now.
-    public static func coneStretch(_ f: RaceFx.Flame) -> Double { (f.punch ? 1.4 : 1) * (0.9 + 0.15 * f.flicker) }
-    public static func haloScale(_ f: RaceFx.Flame) -> Double { (f.punch ? 1.25 : 0.9) * (0.85 + 0.3 * f.flicker) }
-    public static func lightOpacity(_ f: RaceFx.Flame) -> Double { (f.punch ? 0.46 : 0.32) * (0.8 + 0.25 * f.flicker) }
+    /// A cone's scale: across (x and y, `on > 1 ? 1.45 : 1.1`) and along the car (z, by the flicker).
+    public static func coneScale(_ f: RaceFx.Flame) -> SIMD3<Double> {
+        let girth = f.punch ? 1.45 : 1.1
+        let along = (f.punch ? 1.9 : 1.2) * (0.9 + 0.15 * f.flicker)
+        return SIMD3(girth, girth, along)
+    }
+    /// A halo's scale (all three) or the light on the road's opacity, for a flame now.
+    public static func haloScale(_ f: RaceFx.Flame) -> Double { (f.punch ? 1.8 : 1.05) * (0.85 + 0.3 * f.flicker) }
+    public static func lightOpacity(_ f: RaceFx.Flame) -> Double { (f.punch ? 0.6 : 0.36) * (0.8 + 0.25 * f.flicker) }
     /// The group's turn about up (three's rotation.y): the car's heading, negated (it faces -z).
     public static func yaw(_ f: RaceFx.Flame) -> Double { -f.heading }
 

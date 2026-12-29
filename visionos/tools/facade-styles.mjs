@@ -28,7 +28,9 @@ const root = new URL('../../', import.meta.url);
 /** The facade kit's six layers (public/textures/facades/facade-kit.json), by the shader's index. */
 export const FACADE_LAYERS = Object.freeze(['stone', 'deco', 'brick', 'stucco', 'lap', 'curtain']);
 /** facade-textures.ts `fcKitLayerFor( family, seed )`. */
-export const kitLayerFor = (family, seed) => (family < 0.5 ? 0 : family < 1.5 ? 1 : family < 2.5 ? 2 : family < 3.5 ? (seed > 0.55 ? 4 : 3) : 5);
+export const kitLayerFor = (family, seed, rows = 0) => (family < 0.5 ? 0 : family < 1.5 ? 1 : family < 2.5 ? 2 : family < 3.5 ? (seed > 0.55 && rows < 3.9 ? 4 : 3) : 5);
+/** The rows of windows up a building's wall, as the shader counts them for the kit (`vFcBuilding.z / fcBaseGrid.y`): lap siding is for houses of fewer than 3.9. */
+export const rowsOf = (b) => b.height / facadeGrid(b.storeyM, b.glazing).floorH;
 /** Glazing classes: no windows (the shader draws none at 0.04 or less), wide-spaced (column 6 m below 0.2), plain, shop band (0.35), tall shop band (0.8). */
 export const GLAZING_CLASSES = Object.freeze([
   { id: 'none', below: 0.04 }, { id: 'blank', below: 0.2 }, { id: 'low', below: 0.35 }, { id: 'mid', below: 0.8 }, { id: 'high', below: Infinity },
@@ -92,7 +94,7 @@ export function airRoofShade(seed) {
 
 /** The look a building wears, as a key. */
 export function facadeKey(b) {
-  const layer = kitLayerFor(b.family, b.seed);
+  const layer = kitLayerFor(b.family, b.seed, rowsOf(b));
   const parts = [FACADE_LAYERS[layer], GLAZING_CLASSES[glazingClass(b.glazing)].id];
   if (layer === 3 && b.seed < 0.44) parts.push('dark');
   if ((layer === 0 && b.seed > 0.35) || (layer === 4 && b.seed > 0.72)) parts.push('arched');
@@ -227,7 +229,7 @@ export function facadeStyles(characterized) {
     const rep = [...own].sort((a, b) =>
       (Math.abs(a.storeyM - tStorey) / tStorey + Math.abs(a.glazing - tGlazing) * 5) - (Math.abs(b.storeyM - tStorey) / tStorey + Math.abs(b.glazing - tGlazing) * 5)
       || b.area - a.area || (a.id < b.id ? -1 : 1))[0];
-    const layer = kitLayerFor(rep.family, rep.seed);
+    const layer = kitLayerFor(rep.family, rep.seed, rowsOf(rep));
     const finish = [0, 1, 2].map((k) => Math.max(...members.map((b) => b.finish[k])));
     return {
       id: key, keys: keys.filter((k) => folds[k] === key), buildings: members.length, wallM2: Math.round(areaOf(members)),

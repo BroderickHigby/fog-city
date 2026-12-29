@@ -308,11 +308,13 @@ export const SIDEWALKS = Object.freeze({
  * Market St's brick walk (`part` -1, city-surfaces/neighborhoods.mjs sidewalkFinish): roadside.js
  * loads pier39/plaza-pavers.webp (sRGB, repeating) and concrete.js lays it where the strip is more
  * than 0.22 m in from the kerb line, in world metres (`texture2D( uSidewalkBrick, vHgLocal.xz / 3.2
- * )`: the material's origin is whole repeats off the city's), as the colour itself times (.94, .72,
- * .62) dry, its height `.004 * dot( paver, vec3( .3, .59, .11 ) )` and roughness .93; the 0.22 m
- * by the kerb is the ordinary pour (the deck window).
+ * )`: the material's origin is whole repeats off the city's), as the colour itself times (.62, .42,
+ * .36) dry, its height `.004 * dot( paver, vec3( .3, .59, .11 ) )` and roughness .93; the 0.22 m
+ * by the kerb is the ordinary pour (the deck window). (While the texture gate holds the picture back
+ * its alpha is 0 and the game shows the paver's mean colour, `mix( vec3( .367, .231, .129 ), bond.rgb,
+ * bond.a )`: the app's picture is always there, so the picture's own colour.)
  */
-export const SIDEWALK_BRICK = Object.freeze({ file: 'waterfront/pier39/plaza-pavers.webp', part: -1, sizeM: 3.2, tint: Object.freeze([0.94, 0.72, 0.62]), heightM: 0.004, luma: Object.freeze([0.3, 0.59, 0.11]), roughness: 0.93, kerbBandM: 0.22, normalEvery: 2 });
+export const SIDEWALK_BRICK = Object.freeze({ file: 'waterfront/pier39/plaza-pavers.webp', part: -1, sizeM: 3.2, tint: Object.freeze([0.62, 0.42, 0.36]), heightM: 0.004, luma: Object.freeze([0.3, 0.59, 0.11]), roughness: 0.93, kerbBandM: 0.22, normalEvery: 2 });
 
 /**
  * The brick's pictures from the decoded paver (RGBA rows as the game uploads them, row 0 at the
@@ -365,6 +367,17 @@ function hgNoise(x, y, wrap = 0) {
   const lo = a + (b - a) * ux, hi = c + (d - c) * ux;
   return lo + (hi - lo) * uy;
 }
+/** hgNoise on a lattice that wraps every `wx` cells along x and `wy` along y (the grain's turned lattice, below). */
+function hgNoise2(x, y, wx, wy) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const i0 = ((ix % wx) + wx) % wx, i1 = (i0 + 1) % wx, j0 = ((iy % wy) + wy) % wy, j1 = (j0 + 1) % wy;
+  const a = hgHash(i0, j0), b = hgHash(i1, j0), c = hgHash(i0, j1), d = hgHash(i1, j1);
+  const lo = a + (b - a) * ux, hi = c + (d - c) * ux;
+  return lo + (hi - lo) * uy;
+}
+/** concrete.js grainP: the grain's noise read on the slab's axes turned (`mat2( 0.79, 0.61, -0.61, 0.79 ) * slab`), lest it weave. */
+export const GRAIN_TURN = Object.freeze([0.79, 0.61]);
 /** concrete.js hgFbm (four octaves); wrapping, each octave doubles exactly (the game's 2.03) so it wraps too. */
 function hgFbm(x, y, wrap = 0) {
   let s = 0, amp = 0.5;
@@ -390,6 +403,13 @@ const mix = (a, b, t) => a + (b - a) * t;
 export function sidewalkSampler(win, scan) {
   const [SA, SB] = win.slabM, N = win.slabs, W = SA * N, B0 = 0.5, wide = win.part === -3, ferry = win.part === -5;
   const tile = (freq) => { const L = Math.max(1, Math.round(W * freq)); return { k: L / W, L }; };
+  // (the grain on its turned lattice: a step of the window along the strip moves it whole cells along both turned axes)
+  const [C, S] = GRAIN_TURN;
+  const turned = (freq, swap = false) => {
+    const along = swap ? [S, C] : [C, S], Lx = Math.max(1, Math.round(W * along[0] * freq)), Ly = Math.max(1, Math.round(W * along[1] * freq));
+    return { kx: Lx / (W * along[0]), ky: Ly / (W * along[1]), Lx, Ly };
+  };
+  const G = { grit41: turned(41), grit97: turned(97, true), pit: turned(38), dark: turned(150), pale: turned(120) };
   const T = Object.fromEntries(Object.entries({ grit41: 41, grit97: 97, pit: 38, dark: 150, pale: 120, cloud: 0.9, broom: 55, wobB: 0.45,
     mottle: 0.35, mottle2: 2.1, big: 0.045, hue: 0.07, stain: 0.16, spots: 2.3 }).map(([name, freq]) => [name, tile(freq)]));
   const wrapN = (k, n) => ((k % n) + n) % n;
@@ -403,8 +423,10 @@ export function sidewalkSampler(win, scan) {
     // pour mottle and fine aggregate, pitting
     const mottle = hgFbm(lx * T.mottle.k, lz * 0.35, T.mottle.L) - 0.5;
     const mottle2 = hgFbm(lx * T.mottle2.k + 7, lz * 2.1 + 7, T.mottle2.L) - 0.5;
-    const grit = (hgNoise(a * T.grit41.k, y * 41, T.grit41.L) - 0.5) * fine + (hgNoise(a * T.grit97.k + 3, y * 97 + 3, T.grit97.L) - 0.5) * fine * 0.6;
-    const pit = smoothstep(0.84, 0.95, hgNoise(a * T.pit.k + 17, y * 38 + 17, T.pit.L)) * fine;
+    // (concrete.js: `vec2 grainP = mat2( 0.79, 0.61, -0.61, 0.79 ) * slab;` grit at 41 and, its axes swapped, 97; pits at 38)
+    const gx = C * a - S * y, gy = S * a + C * y;
+    const grit = (hgNoise2(gx * G.grit41.kx, gy * G.grit41.ky, G.grit41.Lx, G.grit41.Ly) - 0.5) * fine + (hgNoise2(gy * G.grit97.kx + 3, gx * G.grit97.ky + 3, G.grit97.Lx, G.grit97.Ly) - 0.5) * fine * 0.6;
+    const pit = smoothstep(0.84, 0.95, hgNoise2(gx * G.pit.kx + 17, gy * G.pit.ky + 17, G.pit.Lx, G.pit.Ly)) * fine;
     const grain = (1 + mottle * 0.16 + mottle2 * 0.07 + grit * 0.13) * (1 - pit * 0.12);
     h += grit * 0.0009 - pit * 0.0012;
     // saw-cut slabs: the joints across the walk (jittered, skewed, wobbling, every fifth wider)
@@ -428,15 +450,16 @@ export function sidewalkSampler(win, scan) {
     const grime = ((1 - smoothstep(0, 0.11, dA)) * (1 - lineA) + (1 - smoothstep(0, 0.09, dB)) * (1 - lineB)) * mid;
     const avgJ = (1 - mid) * (wA / SA + wB / SB) * 3;
     const joints = Math.min(1, Math.max(0, Math.max(lineA * mix(0.42, 0.62, expansion), lineB * 0.36) + avgJ * 0.7));
-    // each slab's pour: tint, repairs and soaked slabs, the broad wash and cast, aggregate (the
-    // pour keyed by the nearest joint's number, so it changes halfway across a slab; at the Ferry
-    // Building by the slab's own: `cell = vec2( kNear - step( a, cut ), jb - step( b, jb * SB + wobB ) )`)
-    const ck = ferry ? kNear - (cut >= a ? 1 : 0) : kc, cy = ferry ? jb - (jb * SB + wobB >= b ? 1 : 0) : jb, cx = wrapN(ck, N);
+    // each slab's pour: tint, repairs and soaked slabs, the broad wash and cast, aggregate (the pour
+    // keyed by the slab between its own cuts, every window's part under 0.5: `if (part < 0.5) cell =
+    // vec2( kNear - step( a, cut ), jb - step( b, jb * SB + wobB ) )`)
+    const own = win.part < 0.5;
+    const ck = own ? kNear - (cut >= a ? 1 : 0) : kc, cy = own ? jb - (jb * SB + wobB >= b ? 1 : 0) : jb, cx = wrapN(ck, N);
     const s1 = hgHash(cx + 0.31, cy + 0.31), s2 = hgHash(cx + 4.7, cy + 4.7), s3 = hgHash(cx + 8.2, cy + 8.2);
     const slab = [(1 + (s2 - 0.5) * 0.05), (1 + (s3 - 0.5) * 0.02), (1 - (s2 - 0.5) * 0.05)].map((c) => c * (1 + (s1 - 0.5) * 0.14));
     const repair = hgHash(cx + 13.3, cy + 13.3) >= 0.94 ? 1 : 0, soaked = hgHash(cx + 21.7, cy + 21.7) >= 0.95 ? 1 : 0;
     const big = hgFbm(lx * T.big.k + 3, lz * 0.045 + 3, T.big.L) - 0.5, hue = hgFbm(lx * T.hue.k + 41, lz * 0.07 + 41, T.hue.L) - 0.5;
-    const dark = smoothstep(0.8, 0.97, hgNoise(a * T.dark.k, y * 150, T.dark.L)) * fine, pale = smoothstep(0.86, 0.98, hgNoise(a * T.pale.k + 9, y * 120 + 9, T.pale.L)) * fine;
+    const dark = smoothstep(0.8, 0.97, hgNoise2(gx * G.dark.kx, gy * G.dark.ky, G.dark.Lx, G.dark.Ly)) * fine, pale = smoothstep(0.86, 0.98, hgNoise2(gx * G.pale.kx + 9, gy * G.pale.ky + 9, G.pale.Lx, G.pale.Ly)) * fine;
     const slabAll = (1 + repair * 0.13) * (1 - soaked * 0.14) * (1 + big * 0.32) * (1 - dark * 0.22) * (1 + pale * 0.16);
     const cast = [1 + hue * 0.08, 1, 1 - hue * 0.08];
     // within a slab: trowel cloud, broom grain, stains, spots, a hairline crack in some

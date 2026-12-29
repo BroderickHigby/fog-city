@@ -11,7 +11,7 @@ import { SLICE_FILE } from '../tools/export-slice.mjs';
 import { SCENE_DIR } from '../tools/export-scene.mjs';
 import { SCENERY_DIR } from '../tools/capture-scenery.mjs';
 import { readFCMesh } from '../tools/fcmesh.mjs';
-import { characterizeSlice, facadeStyles, facadeKey, kitLayerFor, glassStock, FACADE_LAYERS, airWall, airWallClass, AIR_ROOFS, airRoofClass, airRoofShade } from '../tools/facade-styles.mjs';
+import { characterizeSlice, facadeStyles, facadeKey, kitLayerFor, rowsOf, glassStock, FACADE_LAYERS, airWall, airWallClass, AIR_ROOFS, airRoofClass, airRoofShade } from '../tools/facade-styles.mjs';
 import { readFacades, facadesStale, FACADES_FILE, FACADE_PPM, EYE, GROUND_EYE, AIR_TOLERANCE, AIR_ROOF_TOLERANCE } from '../tools/capture-facades.mjs';
 import { facadeGrid } from '../../src/render/tile-geometry.ts';
 
@@ -57,7 +57,7 @@ test('every building of the slice wears one of the game facade looks the capture
     assert.ok(look, `${b.id} (${facadeKey(b)}) has no look`);
     wall += b.area;
     // (a look holds one facade kit layer; a modern tower's glass stock is its own look's unless folded)
-    assert.equal(FACADE_LAYERS[kitLayerFor(b.family, b.seed)], look.layer);
+    assert.equal(FACADE_LAYERS[kitLayerFor(b.family, b.seed, rowsOf(b))], look.layer);
     for (const k of [0, 1, 2]) assert.ok(b.finish[k] <= look.finish[k] + 1e-9, 'every finish at or under the look\'s painted finish');
   }
   assert.equal(Math.round(wall), record.wallM2);

@@ -58,6 +58,7 @@ import { addStreetRepairs } from '../../waterfront/street-repairs/index.js';
 import { yellowPictures, yellowStrip, AIR_YELLOW, YELLOW_TEX, YELLOW_LIFT, ROAD_AIR_SOURCE, AIR_DARK, ROAD_ANISOTROPY, darkPictures, asphaltShare, readPNG } from './road-air.mjs';
 import { bakeGreenLane, GREEN_LANE_SOURCE, GREEN_LOOK, GREEN_MESH, GREEN_MATERIAL, REPAIR_LINES, REPAIR_PAINT } from './green-lane.mjs';
 import { roadPatchPack } from './road-patches.mjs';
+import { oneWayIndex, COLLECTOR_RED } from '../../waterfront/city-air/center-line.mjs';
 import { familyLamps, glowPicture, lampGlowRecord, LAMP_GLOW_PICTURE } from './lamp-glow.mjs';
 import { maritimeModel, MARITIME_ID, MARITIME_SOURCE } from './maritime-tower.mjs';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshPhysicalMaterial, PlaneGeometry, Scene as ThreeScene, Texture } from 'three';
@@ -1022,8 +1023,8 @@ function drapeRibbons(m, fields, stats, near) {
   if (!draped) { stats.drawnTriangles += tris; return m; }
   const P = draped.getAttribute('position').array, C = draped.getAttribute('color').array, U = m.uv ? draped.getAttribute('uv').array : null;
   // every drawn corner with its uv, unwelded (a ribbon's ends meet the next one's start at other uvs)
-  const soup = U ? { pos: [], uv: [], indices: [] } : null;
-  const soupCorner = (x, y, z, u, v) => { soup.indices.push(soup.pos.length / 3); soup.pos.push(x, y, z); soup.uv.push(u, v); };
+  const soup = U ? { pos: [], uv: [], col: [], indices: [] } : null;
+  const soupCorner = (x, y, z, u, v, c) => { soup.indices.push(soup.pos.length / 3); soup.pos.push(x, y, z); soup.uv.push(u, v); soup.col.push(...c); };
   const boxed = fields.map((g) => ({ g, x1: g.x0 + (g.nx - 1) * g.cellSizeM, z1: g.z0 + (g.nz - 1) * g.cellSizeM }));
   const groundAt = (x, z) => {
     const f = boxed.find(({ g, x1, z1 }) => x >= g.x0 && z >= g.z0 && x <= x1 && z <= z1);
@@ -1056,12 +1057,12 @@ function drapeRibbons(m, fields, stats, near) {
     if (!cut) {
       stats.mostLeftFlat = Math.max(stats.mostLeftFlat, moved);
       ids.forEach((v, k) => corner(...[a, b, c][k], colour(m.col, v)));
-      if (soup) ids.forEach((v, k) => soupCorner(...[a, b, c][k], m.uv[v * 2], m.uv[v * 2 + 1]));
+      if (soup) ids.forEach((v, k) => soupCorner(...[a, b, c][k], m.uv[v * 2], m.uv[v * 2 + 1], colour(m.col, v)));
       continue;
     }
     stats.cut += 1;
     for (let v = g.start; v < g.start + g.count; v++) corner(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], colour(C, v));
-    if (soup) for (let v = g.start; v < g.start + g.count; v++) soupCorner(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], U[v * 2], U[v * 2 + 1]);
+    if (soup) for (let v = g.start; v < g.start + g.count; v++) soupCorner(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], U[v * 2], U[v * 2 + 1], colour(C, v));
   }
   stats.drawnTriangles += indices.length / 3;
   return { ...m, pos: Float64Array.from(pos), col: Float64Array.from(col), nrm: null, uv: null, indices, ribbons: soup };
@@ -1667,10 +1668,19 @@ async function exportCity(slice) {
     const opacityMips = pictures.slice(1).map((bytes, i) => image(`road-air-yellow-${i + 1}`, bytes));
     const mat = material('road-air-yellow', () => ({ base: [...AIR_YELLOW.colour, 1], roughness: 0.9, metallic: 0, opacityTex, opacityMips, alpha: 'blend', air: 'yellow' }));
     const strip = { material: mat, positions: [], normals: [], uvs: [], indices: [] };
+    // (city.js: `const oneWay = oneWayIndex(options.roads?.edges ?? []);` over the game's streets)
+    const oneWay = oneWayIndex(slice.roads.edges);
     for (const t of data) {
       // (the drawn ribbon with its uvs: draped where the drape cut it, else as the tile has it)
       const m = t.roads?.ribbons ?? (t.roads?.uv ? t.roads : null); if (!m) continue;
-      const s = yellowStrip(m.pos, m.uv, m.indices, { why: roadAir.unjoined ??= {} }), off = strip.positions.length / 3;
+      // (each vertex's red and alpha as the game's shader reads them: alpha 0 where city.js's
+      // markOneWay marks a one-way collector's ribbon, center-line.mjs)
+      const cs = m.col.length / (m.pos.length / 3);
+      const colourOf = (v) => {
+        const r = m.col[v * cs], a = cs > 3 ? m.col[v * cs + 3] : 1;
+        return [r, Math.round(r * 255) === COLLECTOR_RED && oneWay.at(m.pos[v * 3], m.pos[v * 3 + 2], m.uv[v * 2]) ? 0 : a];
+      };
+      const s = yellowStrip(m.pos, m.uv, m.indices, { why: roadAir.unjoined ??= {}, colour: colourOf }), off = strip.positions.length / 3;
       roadAir.pieces = (roadAir.pieces ?? 0) + s.pieces;
       strip.positions.push(...s.positions.map((v) => round(v, 4)));
       strip.normals.push(...s.normals.map((v) => round(v, 5)));
@@ -2469,48 +2479,63 @@ export function exportFareMarks() {
 /**
  * The playground's markers as the game draws them (waterfront/playground/view.js, made as
  * playground/index.js makes it: game-playground-view.mjs, a marker for each thing to do the drive
- * carries): each kind's light column, its core and its ring on the road, in the kind's colour; the
- * gold target column, its core and its ring for a run; and each marker's badge, the picture the
- * game paints (capture-playground-badges.mjs) on a quad the sprite's size at scale 1 (1 by 1 m),
- * its foot at the sprite's centre (0.16 across, the bottom), facing +z as three's sprite faces the
- * camera: the app turns it to the eye (BillboardComponent) and scales it as view.js does. Each
- * piece is its shape as view.js builds and places it in its marker (the column standing on its foot,
- * the ring laid flat and lifted); where each marker is comes from the drive core (playgroundInfo),
- * and how big and how strong each piece shows from the eye (the kit's PlaygroundMarks, view.js's
- * update with the core's PLAYGROUND_VIEW). The game's paint is unlit, see-through and glows
- * additively: here its alpha is whole and the app sets each piece's opacity (RealityKit blends it).
- * The drift zone's ring is not carried: no drift zone is on the drive.
+ * carries): each kind's light beam (light-beam.js) and its ring on the road, in the kind's colour;
+ * the target's beam and ring for a run; and each marker's badge, the picture the game paints
+ * (capture-playground-badges.mjs) on a quad the sprite's size at scale 1 (1 by 1 m), its foot at
+ * the sprite's centre (0.16 across, the bottom), facing +z as three's sprite faces the camera: the
+ * app turns it to the eye (BillboardComponent) and scales it as view.js does. The beam is drawn by a
+ * small shader in the game, lit along the cylinder's middle as seen and fading out up it: here a
+ * strip as wide as the game's cylinder, standing on its foot, facing +z, with a picture of the
+ * shader's light in its alpha (`middle² (1 - up)^power` across and up it); the app turns it to the
+ * eye about the vertical. The ring is the game's shape as view.js places it (laid flat and lifted).
+ * Where each marker is comes from the drive core (playgroundInfo), and how big, how strong and
+ * whether each piece shows from the eye from the kit's PlaygroundMarks (view.js's update and
+ * light-beam.js's updateBeam with the core's PLAYGROUND_VIEW). The game's paint is unlit and
+ * see-through (the rings glow additively; RealityKit blends them): here its alpha is whole and the
+ * app sets each piece's opacity. The drift zone's ring is not carried: no drift zone is on the drive.
  */
 export function exportPlayground(core, badges) {
   const info = core.playgroundInfo();
   if (!info?.markers.length) return null;
-  const look = badges.record.sprite;
-  if (!(look && look.transparent && !look.depthWrite && look.depthTest && look.sizeAttenuation && look.centre[0] === info.view.badge.centre[0] && look.centre[1] === info.view.badge.centre[1] && look.up === info.view.badge.up))
+  const look = badges.record.sprite, V = info.view, B = V.beam;
+  if (!(look && look.transparent && !look.depthWrite && look.depthTest && look.sizeAttenuation && look.centre[0] === V.badge.centre[0] && look.centre[1] === V.badge.centre[1] && look.up === V.badge.up))
     throw new Error('the playground badges: the game stands or draws them another way now (update exportPlayground and the app)');
   const game = gamePlaygroundView(info.markers, core.ground);
   const kinds = [...new Set(info.markers.map((m) => m.kind))];
   /** A mesh's own shape as it stands in its marker (its turn and lift baked in). */
   const shaped = (mesh) => { mesh.updateMatrix(); return mesh.geometry.clone().applyMatrix4(mesh.matrix); };
+  /** The game's beam as made: light-beam.js's shader on an open cylinder `radius` round and COLUMN_H tall, standing on its foot, see-through, writing no depth, not added. */
+  const beamOk = (mesh, colour) => {
+    const q = mesh.geometry.parameters, m = mesh.material;
+    return Math.abs(q.radiusTop - B.radius) < 1e-9 && q.radiusBottom === q.radiusTop && q.height === V.columnH && q.openEnded && q.radialSegments === B.segments
+      && m.transparent && !m.depthWrite && m.blending !== AdditiveBlending && '#' + m.uniforms.color.value.getHexString() === colour && mesh.position.y === 0;
+  };
   const materials = [], images = [], nodes = [];
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const paint = (name, colour) => materials.push(plainMaterial(name, linear(colour), { unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true })) - 1;
+  const paint = (name, colour, extra = {}) => materials.push(plainMaterial(name, linear(colour), { unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true, ...extra })) - 1;
+  // (the beam's light: white, the shader's alpha across the strip and up it; each beam's colour tints it)
+  const W = 64, H = 256, rgba = new Uint8Array(W * H * 4);
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const across = ((i + 0.5) / W) * 2 - 1, up = 1 - (j + 0.5) / H, k = (j * W + i) * 4;
+    rgba.fill(255, k, k + 3);
+    rgba[k + 3] = Math.max(0, Math.min(255, Math.round((1 - across * across) * (1 - up) ** B.power * 255)));
+  }
+  const light = images.push({ name: 'playground-beam', bytes: encodePNG(W, H, 4, rgba), mime: 'image/png' }) - 1;
+  const strip = new PlaneGeometry(B.radius * 2, V.columnH).translate(0, V.columnH / 2, 0);
   const opacity = {};
   for (const kind of kinds) {
     const marker = info.markers.find((m) => m.kind === kind), p = game.pieces.get(marker.id);
-    const hex = '#' + p.column.material.color.getHexString();
-    if (hex !== marker.colour || p.column.material.blending !== AdditiveBlending || p.column.material.depthWrite) throw new Error(`the playground's ${kind} column: not the kind's colour glowing additively now (update exportPlayground)`);
-    const m = paint(`playground-${kind}`, marker.colour);
-    for (const [piece, mesh] of [['column', p.column], ['core', p.core], ['ring', p.ring]]) {
-      nodes.push({ name: `${piece}-${kind}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(mesh), m)] });
-      opacity[piece] = mesh.material.opacity;
-    }
+    if (!beamOk(p.beam, marker.colour)) throw new Error(`the playground's ${kind} beam: not light-beam.js's column in the kind's colour now (update exportPlayground)`);
+    if ('#' + p.ring.material.color.getHexString() !== marker.colour || p.ring.material.blending !== AdditiveBlending || p.ring.material.depthWrite) throw new Error(`the playground's ${kind} ring: not the kind's colour glowing additively now (update exportPlayground)`);
+    nodes.push({ name: `beam-${kind}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(strip, paint(`playground-${kind}-beam`, marker.colour, { baseTex: light, wrap: 'clamp' }))] },
+      { name: `ring-${kind}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(p.ring), paint(`playground-${kind}`, marker.colour))] });
+    opacity.ring = p.ring.material.opacity;
   }
   const t = game.target;
-  const gold = paint('playground-target', '#' + t.column.material.color.getHexString()), white = paint('playground-target-core', '#' + t.core.material.color.getHexString());
-  nodes.push({ name: 'target-column', parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(t.column), gold)] },
-    { name: 'target-core', parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(t.core), white)] },
-    { name: 'target-ring', parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(t.ring), gold)] });
-  const target = { column: t.column.material.opacity, core: t.core.material.opacity, ring: t.ring.material.opacity };
+  if (!beamOk(t.beam, B.target.colour)) throw new Error('the playground\'s target beam: not light-beam.js\'s column in its gold now (update exportPlayground)');
+  nodes.push({ name: 'target-beam', parent: -1, matrix: flat, extras: null, parts: [geometryPart(strip, paint('playground-target-beam', B.target.colour, { baseTex: light, wrap: 'clamp' }))] },
+    { name: 'target-ring', parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(t.ring), paint('playground-target', '#' + t.ring.material.color.getHexString()))] });
+  const target = { ring: t.ring.material.opacity };
   // (the badges: the game's sprite is unlit, SpriteMaterial, the picture as it is, its alpha cutting it out)
   const [cx, cy] = look.centre;
   const quad = new PlaneGeometry(1, 1).translate(0.5 - cx, 0.5 - cy, 0);
@@ -2525,7 +2550,9 @@ export function exportPlayground(core, badges) {
   return {
     file: writeFCMesh({ materials, images, nodes, meta: { kind: 'playground' } }),
     view: {
-      file: 'playground.fcm', source: 'waterfront/playground/view.js', kinds, pieces: ['column', 'core', 'ring'], opacity, target,
+      file: 'playground.fcm', source: 'waterfront/playground/view.js', kinds, pieces: ['beam', 'ring'], opacity, target,
+      // (the pieces the app turns to the eye about the vertical, and the beam's picture's size)
+      facing: ['beam'], picture: { width: W, height: H },
       badges: Object.fromEntries(info.markers.map((m) => [m.id, `badge-${m.id}`])),
       triangles: Object.fromEntries(nodes.filter((n) => !n.name.startsWith('badge-')).map((n) => [n.name, triangles(n)])),
     },

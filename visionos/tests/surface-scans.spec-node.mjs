@@ -260,16 +260,15 @@ test("the sidewalks hold concrete.js's pour: saw-cut joints, every fifth wider, 
   const p = marina(FL / 2, 1.3, fp), q = deck(FL / 2, 1.3, fp);
   assert.ok(p.tint[2] / p.tint[0] > q.tint[2] / q.tint[0], 'the flags take a cool cast');
   void plain;
-  // the Ferry Building forecourt: the pour changes at the cut itself, not halfway across a slab as on
-  // the deck (a millimetre either side of mid-slab, with the fine grain blurred away: fp of 30 cm)
+  // every pour changes at the cut itself, not halfway across a slab (concrete.js `if (part < 0.5)`:
+  // the deck's and the Ferry Building forecourt's alike; a millimetre either side of mid-slab, with
+  // the fine grain blurred away: fp of 30 cm), and it does change at the cuts
   const ferry = sidewalkSampler(SIDEWALKS.ferry, () => 0.35), blur = 0.3;
-  let deckJumps = 0, ferryJump = 0;
-  for (let k = 1; k <= 8; k++) {
-    const a = (k + 0.5) * 1.83, jump = (f) => Math.max(...[0, 1, 2].map((c) => Math.abs(f(a - 0.001, 1.2, blur).tint[c] - f(a + 0.001, 1.2, blur).tint[c])));
-    if (jump(deck) > 0.004) deckJumps++;
-    ferryJump = Math.max(ferryJump, jump(ferry));
-  }
-  assert.ok(deckJumps >= 5 && ferryJump < 0.002, `mid-slab: the deck's pour jumps at ${deckJumps} of 8, the forecourt's by at most ${ferryJump.toFixed(4)}`);
+  const jump = (f, a) => Math.max(...[0, 1, 2].map((c) => Math.abs(f(a - 0.001, 1.2, blur).tint[c] - f(a + 0.001, 1.2, blur).tint[c])));
+  let midJump = 0, cutJumps = 0;
+  for (let k = 1; k <= 8; k++) midJump = Math.max(midJump, jump(deck, (k + 0.5) * 1.83), jump(ferry, (k + 0.5) * 1.83));
+  for (let a = 1.83 * 0.75; a < 1.83 * 8.75; a += 0.002) if (jump(deck, a) > 0.004) cutJumps++;
+  assert.ok(midJump < 0.002 && cutJumps >= 5, `mid-slab the pours jump by at most ${midJump.toFixed(4)}; the deck's changes at ${cutJumps} places over 8 slabs`);
   // (a scan of tone .35 leaves the shade at .98, darker by .13 at the kerb's edge, under the cool cast)
   const fq = ferry(4.0, 1.2, blur), dq = deck(4.0, 1.2, blur);
   [0.92, 0.96, 0.99].forEach((c, k) => assert.ok(Math.abs(fq.tint[k] / dq.tint[k] - c * 0.98) < 0.1, `forecourt cast ${k}`));
@@ -299,7 +298,7 @@ test("the route's and the side streets' sidewalks are drawn in the pour, along e
   assert.equal(scene.sideCurbs.strips, 42179 + 44 + 9 + scene.sideCurbs.parkDressing.segments, 'every strip in a finish or dressed by the park');
   // (Market St's brick: the game's own paver picture as its record names it, the relief at half its size)
   const brick = sidewalk.brick;
-  assert.deepEqual([brick.file, brick.part, brick.sizeM, brick.tint, brick.roughness, brick.kerbBandM, brick.width, brick.normalEvery], ['waterfront/pier39/plaza-pavers.webp', -1, 3.2, [0.94, 0.72, 0.62], 0.93, 0.22, 2048, 2]);
+  assert.deepEqual([brick.file, brick.part, brick.sizeM, brick.tint, brick.roughness, brick.kerbBandM, brick.width, brick.normalEvery], ['waterfront/pier39/plaza-pavers.webp', -1, 3.2, [0.62, 0.42, 0.36], 0.93, 0.22, 2048, 2]);
   assert.equal(scene.sideCurbs.sidewalk.brick, brick.file);
   for (const [file, ids, record_] of [[readFCMesh(cityBytes), ['deck', 'face', 'ferry', 'marina'], scene.city.sidewalks], [readFCMesh(sideBytes), ['brick', 'deck', 'face'], scene.sideCurbs.sidewalk]]) {
     const hasBrick = ids.includes('brick');

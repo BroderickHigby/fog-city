@@ -14,7 +14,9 @@
 //               createRadioHost(context, bus, gain, player, guide, () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
 //                 { clipUrl, ..., host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => { ...setItem('bayFmGuideCursor', ...) } })
 //   grid.js:    createVoiceBudget({ clock: () => audioContext.currentTime })
-//   main.js:    if (mode !== 'intro' && !race.launching()) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player, weather});
+//   main.js:    if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player && !missionOn, weather});
+//               (one voice at a time: a line from Dax's story voices or a rocket's call takes the air and the host
+//               waits 8 s after it; the headset speaks neither, and has no missions, so neither holds him here)
 //   and what cuts a line short: radio.js toggleHost `if (!hostOn) host.cancel(true);`, toggle (the
 //   music off) `host.cancel()`, setHost, the page hidden `host.cancel()`; main.js, the sound muted,
 //   `radio?.cancelBreak()`. visionos/tests/bay-fm.spec-node.mjs runs radio.js itself beside this.
@@ -23,9 +25,10 @@ import { createCityGuide } from '../../waterfront/bay-fm/city-guide.mjs';
 import { createVoiceBudget } from '../../waterfront/voice-budget.mjs';
 import { joinInProgress } from '../../waterfront/bay-fm/live.mjs';
 import guideScript from '../../waterfront/bay-fm/guide-lines.json' with { type: 'json' };
+import { MUSIC_LEVEL } from '../../waterfront/mix.mjs';
 
-/** radio.js: the music's own gain (`gain.gain.value = .55`) and the key the general lines' place in their rotation is kept under. */
-export const BAY_FM = Object.freeze({ musicLevel: 0.55, cursorKey: 'bayFmGuideCursor', hostKey: 'bayFmHost' });
+/** radio.js: the music's own gain (`gain.gain.value = MUSIC_LEVEL`, mix.mjs) and the key the general lines' place in their rotation is kept under. */
+export const BAY_FM = Object.freeze({ musicLevel: MUSIC_LEVEL, cursorKey: 'bayFmGuideCursor', hostKey: 'bayFmHost' });
 /** The hosts the game's script names, first the default (radio.js BAY_FM_HOSTS, savedBayFmHost). */
 export const BAY_FM_HOST_IDS = Object.freeze(Object.keys(guideScript.hosts));
 /** The general lines (station idents and the like) the guide fills long stretches with, as the script has them. */

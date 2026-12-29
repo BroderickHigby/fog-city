@@ -1,16 +1,17 @@
 // The promenade's animals as the web game's view makes them to draw (waterfront/promenade/view.js):
 // the walking dog (waterfront/assets/walking-dog.glb) and the pigeon (public/models/pigeon.glb),
-// each merged into one vertex-coloured shape by the view's own `flatten`, whose lines are read out
-// of view.js and run here with three, as the page runs them. The view's finish for each (its
+// each merged into one vertex-coloured shape by the view's own `flatten` (waterfront/promenade/flatten.mjs,
+// run here with three, as the page runs it). The view's finish for each (its
 // MeshStandardMaterial's roughness), the dog's flatten call (its keys and the coat's material
 // prefix) and the dog's root extras (strideM, coatTints) are read from the game's files too.
 // export-scene.mjs exportAnimals writes them for the app.
 import { readFileSync } from 'node:fs';
-import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+import { flatten } from '../../waterfront/promenade/flatten.mjs';
+
 export const VIEW_FILE = 'waterfront/promenade/view.js';
+export const FLATTEN_FILE = 'waterfront/promenade/flatten.mjs';
 export const DOG_FILE = 'waterfront/assets/walking-dog.glb';
 export const PIGEON_FILE = 'public/models/pigeon.glb';
 const root = new URL('../../', import.meta.url);
@@ -18,11 +19,11 @@ const root = new URL('../../', import.meta.url);
 /** view.js's text. */
 export const viewText = () => readFileSync(new URL(VIEW_FILE, root), 'utf8');
 
-/** view.js's `flatten` (from `function flatten(` to the line that closes it), as text. */
-export function flattenSource(text = viewText()) {
-  const start = text.indexOf('function flatten(');
-  const end = start < 0 ? -1 : text.indexOf('\n}\n', start);
-  if (start < 0 || end < 0) throw new Error(`${VIEW_FILE} has no function flatten now`);
+/** The view's `flatten` (flatten.mjs, from `export function flatten(` to the line that closes it), as text. */
+export function flattenSource(text = readFileSync(new URL(FLATTEN_FILE, root), 'utf8')) {
+  const start = text.indexOf('export function flatten(');
+  const end = start < 0 ? -1 : text.indexOf('\n}', start);
+  if (start < 0 || end < 0) throw new Error(`${FLATTEN_FILE} has no function flatten now`);
   return text.slice(start, end + 2);
 }
 
@@ -63,7 +64,6 @@ async function loadGLB(path) {
  */
 export async function gameAnimals() {
   const text = viewText(), lines = viewAnimalLines(text);
-  const flatten = new Function('T', 'mergeGeometries', `${flattenSource(text)}\nreturn flatten;`)(T, mergeGeometries);
   const [dogGlb, pigeonGlb] = await Promise.all([loadGLB(DOG_FILE), loadGLB(PIGEON_FILE)]);
   // (view.js: a textured dog brings coat maps; the flat file has none and keeps the plain look)
   let coat = null;

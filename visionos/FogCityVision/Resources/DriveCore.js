@@ -9226,7 +9226,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/knockables/body.mjs
-	var BODY$1 = Object.freeze({
+	var BODY$2 = Object.freeze({
 		gravity: 9.81,
 		/** Rubber, steel and wood on concrete, and how little an object bounces. */
 		friction: .62,
@@ -9382,25 +9382,25 @@ var FogCityDriveCore = (function(exports) {
 	function moveBody(s, dt, floor = s.floor) {
 		if (s.rest) return s;
 		s.floor = floor;
-		const h = dt / BODY$1.steps;
+		const h = dt / BODY$2.steps;
 		let grounded = false;
-		for (let k = 0; k < BODY$1.steps; k++) grounded = small(s, h, floor) || grounded;
-		s.still = grounded && Math.hypot(s.vx, s.vy, s.vz) < BODY$1.slow && Math.hypot(s.wx, s.wy, s.wz) < BODY$1.slowSpin ? s.still + dt : 0;
-		if (s.still > BODY$1.settle) {
+		for (let k = 0; k < BODY$2.steps; k++) grounded = small(s, h, floor) || grounded;
+		s.still = grounded && Math.hypot(s.vx, s.vy, s.vz) < BODY$2.slow && Math.hypot(s.wx, s.wy, s.wz) < BODY$2.slowSpin ? s.still + dt : 0;
+		if (s.still > BODY$2.settle) {
 			s.rest = true;
 			s.vx = s.vy = s.vz = s.wx = s.wy = s.wz = 0;
 		}
 		return s;
 	}
 	function small(s, h, floor) {
-		s.vy -= BODY$1.gravity * h;
+		s.vy -= BODY$2.gravity * h;
 		const touching = [];
 		for (const [a, b, c] of CORNERS$1) {
 			const [rx, ry, rz] = turn$5(s.q, a * s.half[0], b * 2 * s.half[1] - s.cy, c * s.half[2]);
 			const deep = floor - (s.y + ry);
 			if (deep < -.004) continue;
 			const vn = velocityAt(s, rx, ry, rz)[1];
-			const aim = Math.max(vn < -1 ? -vn * BODY$1.bounce : 0, Math.min(1.2, Math.max(0, deep - .004) * .2 / h));
+			const aim = Math.max(vn < -1 ? -vn * BODY$2.bounce : 0, Math.min(1.2, Math.max(0, deep - .004) * .2 / h));
 			touching.push({
 				rx,
 				ry,
@@ -9414,14 +9414,14 @@ var FogCityDriveCore = (function(exports) {
 				gz: give(s, rx, ry, rz, 0, 0, 1)
 			});
 		}
-		for (let i = 0; i < BODY$1.rounds; i++) for (const c of touching) {
+		for (let i = 0; i < BODY$2.rounds; i++) for (const c of touching) {
 			let v = velocityAt(s, c.rx, c.ry, c.rz);
 			const n = Math.max(0, c.n + (c.aim - v[1]) / c.up);
 			push$1(s, c.rx, c.ry, c.rz, 0, n - c.n, 0);
 			c.n = n;
 			v = velocityAt(s, c.rx, c.ry, c.rz);
 			let tx = c.tx - v[0] / c.gx, tz = c.tz - v[2] / c.gz;
-			const most = BODY$1.friction * c.n, l = Math.hypot(tx, tz);
+			const most = BODY$2.friction * c.n, l = Math.hypot(tx, tz);
 			if (l > most) {
 				tx *= most / l;
 				tz *= most / l;
@@ -9430,16 +9430,16 @@ var FogCityDriveCore = (function(exports) {
 			c.tx = tx;
 			c.tz = tz;
 		}
-		const keep = Math.exp(-BODY$1.drag * h), spin = Math.exp(-BODY$1.spinDrag * h);
+		const keep = Math.exp(-BODY$2.drag * h), spin = Math.exp(-BODY$2.spinDrag * h);
 		s.vx *= keep;
 		s.vz *= keep;
-		s.vy = Math.min(s.vy, BODY$1.riseMost);
+		s.vy = Math.min(s.vy, BODY$2.riseMost);
 		s.wx *= spin;
 		s.wy *= spin;
 		s.wz *= spin;
 		const w = Math.hypot(s.wx, s.wy, s.wz);
-		if (w > BODY$1.spinMost) {
-			const k = BODY$1.spinMost / w;
+		if (w > BODY$2.spinMost) {
+			const k = BODY$2.spinMost / w;
 			s.wx *= k;
 			s.wy *= k;
 			s.wz *= k;
@@ -15759,7 +15759,7 @@ var FogCityDriveCore = (function(exports) {
 	];
 	var TIRE_DV = (REFERENCE_DRIVE.grip * 1.2 + 2.5) * DT;
 	var M = CAR.mass;
-	var HOLD = {
+	var HOLD$1 = {
 		wall: .35,
 		post: .35,
 		vehicle: .25,
@@ -15783,7 +15783,7 @@ var FogCityDriveCore = (function(exports) {
 	var SCRAPE_HOLD_S = .22;
 	var REHIT = 2.5;
 	var clamp01$7 = (v) => Math.max(0, Math.min(1, v));
-	var worldVelocity$1 = (c) => {
+	var worldVelocity$2 = (c) => {
 		const s = Math.sin(c.heading), k = Math.cos(c.heading);
 		return [s * c.speed + k * c.lateral, -k * c.speed + s * c.lateral];
 	};
@@ -15868,7 +15868,7 @@ var FogCityDriveCore = (function(exports) {
 		function admit(event) {
 			const prior = keys.get(event.key);
 			let level = event.level;
-			if (prior && time - prior.time < HOLD[event.kind]) {
+			if (prior && time - prior.time < HOLD$1[event.kind]) {
 				if (event.speed < 1.6 * prior.speed + .5) {
 					prior.time = time;
 					suppressed++;
@@ -15936,7 +15936,7 @@ var FogCityDriveCore = (function(exports) {
 			if (obstacles) {
 				for (const o of obstacles) if (o.body) bodies.set(o.body.key, o.body);
 			}
-			const [vx, vz] = worldVelocity$1(car);
+			const [vx, vz] = worldVelocity$2(car);
 			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
 			const local = (x, z) => [(x - car.x) * fx + (z - car.z) * fz, (x - car.x) * -fz + (z - car.z) * fx];
 			for (const c of contacts ?? []) {
@@ -15981,7 +15981,7 @@ var FogCityDriveCore = (function(exports) {
 			const touched = car.sinceContact === 0;
 			const person = car.personBumps > before.personBumps && car.hits === before.hits;
 			if (touched && !bodyKeys.size && !person) {
-				const [ax, az] = worldVelocity$1(before);
+				const [ax, az] = worldVelocity$2(before);
 				const dvx = vx - ax, dvz = vz - az, dv = Math.hypot(dvx, dvz);
 				const collision = Math.max(0, dv - TIRE_DV);
 				const was = touching.get("fixed");
@@ -16170,7 +16170,7 @@ var FogCityDriveCore = (function(exports) {
 		pitch: .1,
 		roll: .12
 	};
-	var worldVelocity = (c) => {
+	var worldVelocity$1 = (c) => {
 		const s = Math.sin(c.heading), k = Math.cos(c.heading);
 		return [s * c.speed + k * c.lateral, -k * c.speed + s * c.lateral];
 	};
@@ -16186,7 +16186,7 @@ var FogCityDriveCore = (function(exports) {
 			return [x, z];
 		}
 		if (car.sinceContact !== 0 || car.personBumps > before.personBumps) return [0, 0];
-		const [ax, az] = worldVelocity(before), [bx, bz] = worldVelocity(car);
+		const [ax, az] = worldVelocity$1(before), [bx, bz] = worldVelocity$1(car);
 		const dx = bx - ax, dz = bz - az, dv = Math.hypot(dx, dz);
 		const extra = Math.max(0, dv - TIRE_DV);
 		return dv > 0 ? [dx / dv * extra, dz / dv * extra] : [0, 0];
@@ -24192,7 +24192,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const edge of roads.edges) {
 			byId.set(edge.id, edge);
 			if (!edge.name || !DRIVABLE.includes(edge.kind) || edge.points.length < 2) continue;
-			const [x, z] = edge.points[0], long = edge.points.some((p) => Math.abs(p[0] - x) > FAR_M || Math.abs(p[1] - z) > FAR_M);
+			const [x, z] = edge.points[0], long = edge.points.some((p) => Math.abs(p[0] - x) > FAR_M$1 || Math.abs(p[1] - z) > FAR_M$1);
 			add(edge, false, long);
 			if (!edge.oneway) add(edge, true, long);
 		}
@@ -24214,7 +24214,7 @@ var FogCityDriveCore = (function(exports) {
 			far
 		};
 	}
-	var FAR_M = 370;
+	var FAR_M$1 = 370;
 	/** The 200 m cells that a line passes. */
 	function cellsAlong(points) {
 		const keys = /* @__PURE__ */ new Set();
@@ -30123,6 +30123,15 @@ var FogCityDriveCore = (function(exports) {
 		const gas = pad?.buttons?.[PAD$1.rt]?.value ?? 0, brake = pad?.buttons?.[PAD$1.lt]?.value ?? 0;
 		return brake > .05 ? -brake : gas;
 	}
+	/**
+	* A press of A or B (edges) with a card over the road: a race's result, an activity. start: A, only from a car that is slow and
+	* off the gas, so that a boost never starts a thing; close: B, always; taken: the press does nothing else (else it boosts or drifts).
+	*/
+	var cardPad = ({ a = false, b = false, driving = false }) => ({
+		start: a && !b && !driving,
+		close: b,
+		taken: (a || b) && !driving
+	});
 	//#endregion
 	//#region waterfront/race/street-nos.mjs
 	/** Refill: a bottle in `bottleSeconds` of driving faster than `moving` m/s, and not during a burst. */
@@ -31302,7 +31311,7 @@ var FogCityDriveCore = (function(exports) {
 		anR: 13
 	});
 	/** The driver's measures (public/models/crowd/driver.glb), metres. */
-	var BODY = Object.freeze({
+	var BODY$1 = Object.freeze({
 		shoulder: .2,
 		hip: .09,
 		torso: .55,
@@ -31679,10 +31688,10 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/promenade/fall-moves.mjs
 	var GRAVITY$1 = 9.81;
-	var LEG = BODY.thigh + BODY.calf;
+	var LEG = BODY$1.thigh + BODY$1.calf;
 	var REACH$2 = LEG - .004;
 	var SIDE = .1;
-	var STAND$2 = BODY.ankle + LEG * .985;
+	var STAND$2 = BODY$1.ankle + LEG * .985;
 	var LEFT = 0;
 	var RIGHT = 1;
 	var clamp$15 = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -31715,17 +31724,17 @@ var FogCityDriveCore = (function(exports) {
 	* ankles, [left, right]), and the ways the knees and elbows point.
 	*/
 	function figure({ H, S, L, hands, feet, knees, elbows, crown = null }) {
-		const P = Array(14), s = unit$4(S), l = unit$4(add$1(L, s, -dot$2(L, s))), chest = add$1(H, s, BODY.torso);
-		P[J.hipL] = add$1(H, l, BODY.hip);
-		P[J.hipR] = add$1(H, l, -BODY.hip);
-		P[J.shL] = add$1(chest, l, BODY.shoulder);
-		P[J.shR] = add$1(chest, l, -BODY.shoulder);
-		P[J.neck] = add$1(chest, s, BODY.neck);
-		P[J.crown] = add$1(P[J.neck], crown ? unit$4(crown) : s, BODY.head);
-		[P[J.knL], P[J.anL]] = bend(P[J.hipL], feet[0], BODY.thigh, BODY.calf, knees[0]);
-		[P[J.knR], P[J.anR]] = bend(P[J.hipR], feet[1], BODY.thigh, BODY.calf, knees[1]);
-		[P[J.elL], P[J.haL]] = bend(P[J.shL], hands[0], BODY.upperArm, BODY.foreArm, elbows[0]);
-		[P[J.elR], P[J.haR]] = bend(P[J.shR], hands[1], BODY.upperArm, BODY.foreArm, elbows[1]);
+		const P = Array(14), s = unit$4(S), l = unit$4(add$1(L, s, -dot$2(L, s))), chest = add$1(H, s, BODY$1.torso);
+		P[J.hipL] = add$1(H, l, BODY$1.hip);
+		P[J.hipR] = add$1(H, l, -BODY$1.hip);
+		P[J.shL] = add$1(chest, l, BODY$1.shoulder);
+		P[J.shR] = add$1(chest, l, -BODY$1.shoulder);
+		P[J.neck] = add$1(chest, s, BODY$1.neck);
+		P[J.crown] = add$1(P[J.neck], crown ? unit$4(crown) : s, BODY$1.head);
+		[P[J.knL], P[J.anL]] = bend(P[J.hipL], feet[0], BODY$1.thigh, BODY$1.calf, knees[0]);
+		[P[J.knR], P[J.anR]] = bend(P[J.hipR], feet[1], BODY$1.thigh, BODY$1.calf, knees[1]);
+		[P[J.elL], P[J.haL]] = bend(P[J.shL], hands[0], BODY$1.upperArm, BODY$1.foreArm, elbows[0]);
+		[P[J.elR], P[J.haR]] = bend(P[J.shR], hands[1], BODY$1.upperArm, BODY$1.foreArm, elbows[1]);
 		return P;
 	}
 	/** Hands as (out to the side, up, ahead) of the shoulder, metres. */
@@ -31800,7 +31809,7 @@ var FogCityDriveCore = (function(exports) {
 			const s = k ? -.1 : SIDE, fx = x + l[0] * s, fz = z + l[2] * s;
 			return [
 				fx,
-				height(fx, fz) + BODY.ankle,
+				height(fx, fz) + BODY$1.ankle,
 				fz
 			];
 		};
@@ -31829,7 +31838,7 @@ var FogCityDriveCore = (function(exports) {
 			a.tilt[1] * k
 		], l = unit$4(add$1(L, S, -dot$2(L, S))), front = cross(l, S);
 		const hands = [LEFT, RIGHT].map((i) => {
-			const side = i ? -1 : 1, sh = add$1(add$1(a.H, S, BODY.torso), l, BODY.shoulder * side), [out, up, ahead] = a.arms[i];
+			const side = i ? -1 : 1, sh = add$1(add$1(a.H, S, BODY$1.torso), l, BODY$1.shoulder * side), [out, up, ahead] = a.arms[i];
 			return add$1(add$1(add$1(sh, l, out * side), [
 				0,
 				1,
@@ -31889,7 +31898,7 @@ var FogCityDriveCore = (function(exports) {
 			const s = i ? -.1 : SIDE, x = a.H[0] + L[0] * s + a.V[0] * ahead, z = a.H[2] + L[2] * s + a.V[1] * ahead;
 			return [
 				x,
-				height(x, z) + BODY.ankle,
+				height(x, z) + BODY$1.ankle,
 				z
 			];
 		};
@@ -31923,7 +31932,7 @@ var FogCityDriveCore = (function(exports) {
 				const long = Math.hypot(a.swing.to[0] - a.swing.from[0], a.swing.to[2] - a.swing.from[2]), most = Math.max(5.6, speed * 1.9) * time;
 				if (long > most) {
 					const to = mix$2(a.swing.from, a.swing.to, most / long);
-					to[1] = height(to[0], to[2]) + BODY.ankle;
+					to[1] = height(to[0], to[2]) + BODY$1.ankle;
 					a.swing.to = to;
 				}
 				a.swing.time = Math.max(time, Math.min(long, most) * .16);
@@ -31931,7 +31940,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		if (speed > 3) {
 			for (const i of [LEFT, RIGHT]) if (a.swing?.i !== i) {
-				const f = a.feet[i], dx = f[0] - a.H[0], dz = f[2] - a.H[2], d = Math.hypot(dx, dz), y = height(f[0], f[2]) + BODY.ankle;
+				const f = a.feet[i], dx = f[0] - a.H[0], dz = f[2] - a.H[2], d = Math.hypot(dx, dz), y = height(f[0], f[2]) + BODY$1.ankle;
 				if (d > .46) {
 					const to = Math.max(.46, d - .1) / d;
 					f[0] = a.H[0] + dx * to;
@@ -31944,7 +31953,7 @@ var FogCityDriveCore = (function(exports) {
 		a.vy += ((ground + up - a.H[1]) * 95 - a.vy * 15) * DT;
 		a.H[1] += a.vy * DT;
 		for (const i of [LEFT, RIGHT]) if (a.swing?.i !== i) {
-			const f = a.feet[i], s = i ? -BODY.hip : BODY.hip, d = Math.hypot(a.H[0] + L[0] * s - f[0], a.H[2] + L[2] * s - f[2]), top = f[1] + Math.sqrt(Math.max(.09, REACH$2 * REACH$2 - d * d));
+			const f = a.feet[i], s = i ? -BODY$1.hip : BODY$1.hip, d = Math.hypot(a.H[0] + L[0] * s - f[0], a.H[2] + L[2] * s - f[2]), top = f[1] + Math.sqrt(Math.max(.09, REACH$2 * REACH$2 - d * d));
 			if (a.H[1] > top) {
 				a.H[1] = Math.max(top, a.H[1] - 2.4 * DT);
 				a.vy = Math.min(a.vy, 0);
@@ -31981,7 +31990,7 @@ var FogCityDriveCore = (function(exports) {
 			const s = i ? -.1 : SIDE, on = both ? i === lead ? .16 : .06 : i === lead ? .3 : -.42, x = end[0] + L[0] * s + dir[0] * on, z = end[2] + L[2] * s + dir[2] * on;
 			return [
 				x,
-				height(x, z) + BODY.ankle + (both || i === lead ? 0 : .16),
+				height(x, z) + BODY$1.ankle + (both || i === lead ? 0 : .16),
 				z
 			];
 		});
@@ -32110,7 +32119,7 @@ var FogCityDriveCore = (function(exports) {
 			]]) {
 				const to = add$1(add$1(p[sh], way, .5), L, side * .1);
 				to[1] = Math.max(to[1], height(to[0], to[2]) + .06);
-				const [e, h] = bend(p[sh], to, BODY.upperArm, BODY.foreArm, add$1(add$1([
+				const [e, h] = bend(p[sh], to, BODY$1.upperArm, BODY$1.foreArm, add$1(add$1([
 					0,
 					.3,
 					0
@@ -32132,7 +32141,7 @@ var FogCityDriveCore = (function(exports) {
 			0,
 			1,
 			0
-		], .75)), BODY.head), .012);
+		], .75)), BODY$1.head), .012);
 		for (const [h, k, a] of [[
 			J.hipL,
 			J.knL,
@@ -32243,7 +32252,7 @@ var FogCityDriveCore = (function(exports) {
 				S: spine(.12),
 				L,
 				hands: [at(G, -.12, .32, .05), at(G, -.12, -.32, .05)],
-				feet: [at(G, .52, .1, BODY.ankle), at(G, .46, -.12, BODY.ankle)],
+				feet: [at(G, .52, .1, BODY$1.ankle), at(G, .46, -.12, BODY$1.ankle)],
 				knees: [[
 					0,
 					1,
@@ -32257,7 +32266,7 @@ var FogCityDriveCore = (function(exports) {
 				crown: spine(.3)
 			}]);
 		}
-		const plant = at(base, .4, .1, BODY.ankle), over = add$1(plant, L, -.1), behind = at(base, -.36, -.12, .09);
+		const plant = at(base, .4, .1, BODY$1.ankle), over = add$1(plant, L, -.1), behind = at(base, -.36, -.12, .09);
 		keys.push([.62, {
 			H: at(base, .04, 0, .5),
 			S: spine(.5),
@@ -32281,7 +32290,7 @@ var FogCityDriveCore = (function(exports) {
 				1,
 				0
 			], .47), at(over, .12, -.3, .55)],
-			feet: [plant, at(over, -.2, -.1, BODY.ankle + .09)],
+			feet: [plant, at(over, -.2, -.1, BODY$1.ankle + .09)],
 			knees: knee,
 			elbows: back,
 			crown: spine(.3)
@@ -32290,7 +32299,7 @@ var FogCityDriveCore = (function(exports) {
 			0,
 			1,
 			0
-		], BODY.torso), L, side * BODY.shoulder);
+		], BODY$1.torso), L, side * BODY$1.shoulder);
 		keys.push([1, {
 			H: top,
 			S: [
@@ -32304,7 +32313,7 @@ var FogCityDriveCore = (function(exports) {
 				1,
 				0
 			], -.53), d, .06)),
-			feet: [plant, at(over, 0, -.1, BODY.ankle)],
+			feet: [plant, at(over, 0, -.1, BODY$1.ankle)],
 			knees: knee,
 			elbows: back,
 			crown: [
@@ -32397,18 +32406,18 @@ var FogCityDriveCore = (function(exports) {
 			y + up,
 			z + r[2] * side + f[2] * ahead
 		];
-		const hipUp = BODY.ankle + (BODY.thigh + BODY.calf) * (.985 - .17 * lean), s = Math.sin(lean * .95), c = Math.cos(lean * .95), hipAhead = .3 * lean;
+		const hipUp = BODY$1.ankle + (BODY$1.thigh + BODY$1.calf) * (.985 - .17 * lean), s = Math.sin(lean * .95), c = Math.cos(lean * .95), hipAhead = .3 * lean;
 		const trunk = (side, up) => put(side, hipUp + up * c, hipAhead + up * s);
-		P[J.hipL] = trunk(-BODY.hip, 0);
-		P[J.hipR] = trunk(BODY.hip, 0);
-		P[J.shL] = trunk(-BODY.shoulder, BODY.torso);
-		P[J.shR] = trunk(BODY.shoulder, BODY.torso);
-		P[J.neck] = trunk(0, BODY.torso + BODY.neck);
+		P[J.hipL] = trunk(-BODY$1.hip, 0);
+		P[J.hipR] = trunk(BODY$1.hip, 0);
+		P[J.shL] = trunk(-BODY$1.shoulder, BODY$1.torso);
+		P[J.shR] = trunk(BODY$1.shoulder, BODY$1.torso);
+		P[J.neck] = trunk(0, BODY$1.torso + BODY$1.neck);
 		P[J.crown] = add$1(P[J.neck], [
 			f[0] * s * .7,
 			1 - .4 * lean,
 			f[2] * s * .7
-		], BODY.head);
+		], BODY$1.head);
 		for (const [side, sh, el, ha, hip, kn, an] of [[
 			-1,
 			J.shL,
@@ -32435,12 +32444,12 @@ var FogCityDriveCore = (function(exports) {
 				.06,
 				f[2] * .5 + r[2] * side * .05
 			]);
-			[P[el], P[ha]] = bend(P[sh], mix$2(down, ahead, lean), BODY.upperArm, BODY.foreArm, [
+			[P[el], P[ha]] = bend(P[sh], mix$2(down, ahead, lean), BODY$1.upperArm, BODY$1.foreArm, [
 				-f[0] + r[0] * side * .4,
 				-.3,
 				-f[2] + r[2] * side * .4
 			]);
-			[P[kn], P[an]] = bend(P[hip], put(side * BODY.hip, BODY.ankle + (side > 0 ? .24 * lean : 0), lean * (side > 0 ? .34 : -.2)), BODY.thigh, BODY.calf, f);
+			[P[kn], P[an]] = bend(P[hip], put(side * BODY$1.hip, BODY$1.ankle + (side > 0 ? .24 * lean : 0), lean * (side > 0 ? .34 : -.2)), BODY$1.thigh, BODY$1.calf, f);
 		}
 		return P;
 	}
@@ -32467,7 +32476,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	var clearOfCar = (w, car) => boxDistance$1(w.x, w.z, car.x, car.z, Math.sin(car.heading), -Math.cos(car.heading), CAR.halfLength, CAR.halfWidth);
 	/** The hips of a person who stands (m over the ground). */
-	var STANDS = BODY.ankle + (BODY.thigh + BODY.calf) * .985;
+	var STANDS = BODY$1.ankle + (BODY$1.thigh + BODY$1.calf) * .985;
 	var homeOf = (w) => w.fall?.home ?? {
 		x: w.x,
 		z: w.z,
@@ -74459,6 +74468,7 @@ var FogCityDriveCore = (function(exports) {
 		"weight",
 		"coat"
 	]);
+	var FAR_M = DOG_VIEW.farM;
 	function hash$7(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
@@ -74469,7 +74479,7 @@ var FogCityDriveCore = (function(exports) {
 	/**
 	* The dogs of the crowd's dog walkers (view.js: `const dogWalkers=state.people.filter(w=>w.dog);`,
 	* each with its stride `{phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}`). `people`: the crowd's people.
-	* Returns { pose(surface, time), rows(out, cx, cz), count }.
+	* Returns { pose(surface, time, cx, cz), rows(out), count }.
 	*/
 	function createDogs(people, { tints = DOG_VIEW.coats } = {}) {
 		const dogWalkers = [], keys = [];
@@ -74490,19 +74500,27 @@ var FogCityDriveCore = (function(exports) {
 			x: 0,
 			y: 0,
 			z: 0,
-			h: 0
+			h: 0,
+			drawn: false
 		}));
-		/** A drawn frame's dogs (view.js render) at the view's `time`: `surface(x, z, base)` the crowd's (state.surface). */
-		function pose(surface, time) {
-			dogWalkers.forEach((w, i) => {
+		/**
+		* A drawn frame's dogs (view.js render) at the view's `time`, the camera at (cx, cz): `surface(x,
+		* z, base)` the crowd's (state.surface). Only a dog whose walker is within FAR_M of the camera
+		* either way is drawn and moves its trot on (view.js: `if(Math.abs(w.x-cx)>FAR_M||Math.abs(w.z-cz)>FAR_M)return;`).
+		*/
+		function pose(surface, time, cx, cz) {
+			dogWalkers.forEach((w, k) => {
+				const at = poses[k];
+				at.drawn = false;
+				if (Math.abs(w.x - cx) > FAR_M || Math.abs(w.z - cz) > FAR_M) return;
 				const h = w.heading, fx = Math.sin(h), fz = -Math.cos(h), rx = -fz, rz = fx, x = w.x + rx * .57 + fx * .62, z = w.z + rz * .57 + fz * .62;
 				const dy = surface(x, z, w.base ?? 0);
-				const at = poses[i];
 				at.x = x;
 				at.y = dy;
 				at.z = z;
 				at.h = h;
-				const gait = strides[i], distance = Math.hypot(x - gait.x, z - gait.z);
+				at.drawn = true;
+				const gait = strides[k], distance = Math.hypot(x - gait.x, z - gait.z);
 				gait.x = x;
 				gait.z = z;
 				if (Number.isFinite(distance) && distance < .5) gait.phase = (gait.phase + distance / dogStride) % 1;
@@ -74512,14 +74530,13 @@ var FogCityDriveCore = (function(exports) {
 			});
 		}
 		/**
-		* The dogs, ANIMAL_ROW each, in the order of their walkers: every one while any walker is within
-		* the view's reach of (cx, cz), none otherwise (view.js: `dogs.visible=dogWalkers.some(w=>Math.hypot(w.x-cx,w.z-cz)<FAR_M)`,
-		* one instanced draw of them all).
+		* The dogs the last frame drew, ANIMAL_ROW each, in the order of their walkers (view.js: the
+		* dogs within FAR_M of the camera either way, `dogs.count=n`, one instanced draw of them).
 		*/
-		function rows(out, cx, cz) {
-			if (!dogWalkers.some((w) => Math.hypot(w.x - cx, w.z - cz) < DOG_VIEW.farM)) return;
+		function rows(out) {
 			dogWalkers.forEach((w, i) => {
 				const at = poses[i];
+				if (!at.drawn) return;
 				out.push(ANIMALS.dog, keys[i], at.x, at.y, at.z, at.h, strides[i].phase, strides[i].weight, w.id % tints);
 			});
 		}
@@ -74663,7 +74680,7 @@ var FogCityDriveCore = (function(exports) {
 				time += dt;
 				posed = true;
 				dogGround.begin();
-				dogs.pose(dogGround, time);
+				dogs.pose(dogGround, time, car.x, car.z);
 				const near = pigeons.flock.some((p) => Math.hypot(p.x - car.x, p.z - car.z) < shyReach);
 				pigeonGround.begin();
 				pigeons.pose(pigeonGround, car, near ? listOf() : [], dt, time);
@@ -74672,7 +74689,7 @@ var FogCityDriveCore = (function(exports) {
 			packed(cx, cz) {
 				const out = [];
 				if (!posed) return out;
-				dogs.rows(out, cx, cz);
+				dogs.rows(out);
 				pigeons.rows(out, cx, cz);
 				return out;
 			}
@@ -110770,6 +110787,16 @@ var FogCityDriveCore = (function(exports) {
 	pageQuality.level;
 	//#endregion
 	//#region visionos/core/race-fx.mjs
+	/** fx.js: `const FULL = pageQuality.level !== 'low';` (the headset is not a phone) */
+	var FULL$1 = true;
+	/** fx.js update's `carVel`: the car's way at its speed, level (`carVel.set(Math.sin(car.heading ?? 0) * v, 0, -Math.cos(car.heading ?? 0) * v)`). */
+	var velocityOf = (car) => {
+		const v = car.speed ?? 0;
+		return {
+			x: Math.sin(car.heading ?? 0) * v,
+			z: -Math.cos(car.heading ?? 0) * v
+		};
+	};
 	/** A puff in raceFxPacked(): the player's own (1) or another car's, smoke (0) or spray (1), where it is (x, its middle's height y, z), its look now (size: m tall, width m, alpha), its turn, its shape in the atlas (0..3), mirrored or not, and the way its trail runs (dirx, dirz). */
 	var SMOKE_ROW = Object.freeze([
 		"own",
@@ -110807,7 +110834,7 @@ var FogCityDriveCore = (function(exports) {
 		"strength",
 		"born"
 	]);
-	/** A live spark: where it is, its velocity (m/s), its age and life (s). */
+	/** A live spark: where it is, its velocity (m/s), its age and life (s), its width's factor (fx.js `k.wide ?? 1`). */
 	var SPARK_ROW = Object.freeze([
 		"x",
 		"y",
@@ -110816,7 +110843,8 @@ var FogCityDriveCore = (function(exports) {
 		"vy",
 		"vz",
 		"age",
-		"life"
+		"life",
+		"wide"
 	]);
 	/** A flame pair (the player's, then Dax's): shown (0, 1 while a burst fires, 2 in its first punch), the car's place and heading, and the flicker now. */
 	var FLAME_ROW = Object.freeze([
@@ -110832,10 +110860,10 @@ var FogCityDriveCore = (function(exports) {
 	* the driving surface's kind (main.js `surface.kind`: marks only on 'pavement').
 	*/
 	function createSliceRaceFx({ ground = null, surface = null } = {}) {
-		const K = FX.sparks;
+		const K = FX.sparks, U = FX.burst, G = FX.grab;
 		let smokeSim = createSmoke(11), skids = createSkids();
-		let sparkList = [];
-		let seconds = 0, rng = 11, lastContact = 0;
+		let sparkList = [], burstList = [];
+		let seconds = 0, rng = 11, lastContact = 0, lit = false;
 		const rand = () => {
 			rng = Math.imul(rng, 1664525) + 1013904223 >>> 0;
 			return rng / 4294967296;
@@ -110857,26 +110885,63 @@ var FogCityDriveCore = (function(exports) {
 				surface
 			})) laid.push(k);
 		}
-		/** Sparks off the side that met the wall. */
+		/** Sparks off the side that met the wall (where the body was touched, when the hit says: scuffs.mjs hitBetween). */
 		function sparksFrom(car, hit) {
 			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx;
 			const side = hit.side || 1, v = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
 			const n = Math.min(K.perHit, Math.round(8 + hit.speed * 2.5));
+			const hx = hit.x !== void 0 ? hit.x : side * .95, hz = hit.x !== void 0 ? -hit.z : 0;
+			const len = Math.hypot(hx, hz) || 1, ox = (rx * hx + fx * hz) / len, oz = (rz * hx + fz * hz) / len;
 			for (let i = 0; i < n; i++) {
-				const along = (rand() - .3) * 2.2;
-				const x = car.x + fx * along + rx * side * .95, z = car.z + fz * along + rz * side * .95;
+				const along = hz + (rand() - .5) * 1.1;
+				const x = car.x + fx * along + rx * hx, z = car.z + fz * along + rz * hx;
 				const s = K.speed * (.4 + rand()), back = -(.3 + rand() * .5);
 				if (sparkList.length >= K.count) sparkList.shift();
 				sparkList.push({
 					x,
 					y: (car.y ?? 0) + .25 + rand() * .3,
 					z,
-					vx: fx * (v * .5 + back * s) + rx * side * s * .5,
-					vz: fz * (v * .5 + back * s) + rz * side * s * .5,
+					floor: (car.y ?? 0) + .02,
+					vx: fx * (v * .5 + back * s) + ox * s * .5,
+					vz: fz * (v * .5 + back * s) + oz * s * .5,
 					vy: 1 + rand() * 3,
 					age: 0,
 					life: K.life * (.6 + rand() * .8)
 				});
+			}
+		}
+		/**
+		* fx.js ignite, the first hard push of a burst: sparks from the two exhausts and vapour (its flash,
+		* puffs and screen edge are the page's). Made here so the effects' generator runs on as the game's;
+		* the sparks are kept (`bursts`), not drawn.
+		*/
+		function ignite(car, carVel) {
+			const fx0 = Math.sin(car.heading), fz0 = -Math.cos(car.heading), y = (car.y ?? 0) + .45;
+			for (const side of [-1, 1]) {
+				const x = car.x - fx0 * 2.4 - fz0 * .42 * side, z = car.z - fz0 * 2.4 + fx0 * .42 * side;
+				for (let i = 0; i < U.sparks; i++) {
+					if (burstList.length >= U.pool) burstList.shift();
+					const back = 5 + rand() * 13, out = (rand() - .5) * 5, hot = rand();
+					burstList.push({
+						x,
+						y,
+						z,
+						vx: carVel.x * U.carry - fx0 * back - fz0 * out,
+						vy: .4 + rand() * 3,
+						vz: carVel.z * U.carry - fz0 * back + fx0 * out,
+						age: 0,
+						life: U.life * (.6 + rand() * .6),
+						r: hot > .6 ? 1 : .5,
+						g: hot > .6 ? .75 : .85,
+						b: hot > .6 ? .35 : 1
+					});
+				}
+			}
+			for (let n = 0; n < U.puffs; n++) {
+				rand();
+				rand();
+				rand();
+				rand();
 			}
 		}
 		/** fx.js placeFlame: shown while the burst fires, at the car, its flicker by the effects' clock. */
@@ -110926,9 +110991,11 @@ var FogCityDriveCore = (function(exports) {
 			const playerDrift = car && s.drift?.phase === "drift" && Math.hypot(car.speed ?? 0, car.lateral ?? 0) > 8;
 			if (car) {
 				const lvl = s.drift?.level ?? 0;
-				tyres("player", car, playerDrift, false, wet, dt, lvl, burnOf(s, car));
+				const freeSlide = !s.racing && Math.abs(car.speed ?? 0) > 11 ? Math.min(1, Math.max(0, (Math.abs(car.lateral ?? 0) - 1.6) / 2.6)) : 0;
+				const onSoft = [2, 3].every((i) => (s.tires?.[i]?.surface ?? "pavement") !== "pavement");
+				tyres("player", car, !onSoft && (playerDrift || freeSlide > 0), false, wet, dt, lvl, onSoft ? 0 : Math.max(burnOf(s, car), freeSlide));
 				marksFrom("player", car, playerDrift || burnOf(s, car) > .3, dt, lvl, wet);
-				if (s.hit && s.hit.speed > 1.2 && seconds - lastContact > .05) {
+				if (s.hit && (s.racing || FULL$1) && s.hit.speed > 1.2 && seconds - lastContact > .05) {
 					sparksFrom(car, s.hit);
 					lastContact = seconds;
 				}
@@ -110955,18 +111022,36 @@ var FogCityDriveCore = (function(exports) {
 				k.y += k.vy * dt;
 				k.z += k.vz * dt;
 				k.vy -= 9.8 * dt;
+				if (k.road) k.floor = ground(k.x, k.z) + k.road;
+				if (k.y < k.floor && (k.road || k.vy < 0)) {
+					k.y = k.floor;
+					k.vy = Math.abs(k.vy) * .35;
+					k.vx *= .7;
+					k.vz *= .7;
+				}
 			}
-			placeFlame("player", car, s.boost);
+			const own = car;
+			if (own && s.boost > 1 && !lit) ignite(own, velocityOf(own));
+			lit = s.boost > 1;
+			placeFlame("player", own, s.boost);
 			placeFlame("dax", s.dax, s.daxBoost);
+			const gdt = Math.min(dt, G.step);
+			for (let i = burstList.length - 1; i >= 0; i--) {
+				const k = burstList[i];
+				k.age += gdt;
+				if (k.age >= k.life) burstList.splice(i, 1);
+			}
 		}
 		/** A new race (main.js's restart makes the race's effects anew with the page): nothing smokes, no rubber, no sparks. */
 		function reset() {
 			smokeSim = createSmoke(11);
 			skids = createSkids();
 			sparkList = [];
+			burstList = [];
 			seconds = 0;
 			rng = 11;
 			lastContact = 0;
+			lit = false;
 			laid = [];
 			cleared = true;
 			flames.player = flames.dax = null;
@@ -111011,7 +111096,7 @@ var FogCityDriveCore = (function(exports) {
 					o += M;
 				}
 				for (const k of sparkList) {
-					for (let j = 0; j < P; j++) out[o + j] = k[SPARK_ROW[j]];
+					for (let j = 0; j < P; j++) out[o + j] = k[SPARK_ROW[j]] ?? 1;
 					o += P;
 				}
 				for (const f of [flames.player, flames.dax]) {
@@ -111030,6 +111115,7 @@ var FogCityDriveCore = (function(exports) {
 				marks: skids.laid,
 				refused: skids.refused,
 				sparks: sparkList.length,
+				bursts: burstList.length,
 				flame: Boolean(flames.player),
 				daxFlame: Boolean(flames.dax)
 			}),
@@ -111043,6 +111129,9 @@ var FogCityDriveCore = (function(exports) {
 			get sparks() {
 				return sparkList;
 			},
+			get bursts() {
+				return burstList;
+			},
 			get seconds() {
 				return seconds;
 			}
@@ -111053,26 +111142,85 @@ var FogCityDriveCore = (function(exports) {
 	* and its race car's drift and burst, Dax (the field's first, drawn apart from the rest) and the
 	* others, each at its tick's pose (alpha 1), and a hit the last tick met.
 	*/
-	function raceFxInput(car, raceCar, rivals, hit) {
+	function raceFxInput(car, raceCar, rivals, hit, racing = true) {
 		const b = raceCar.boost;
 		const it = rivals.find((r) => r.key === "race:dax") ?? null, dax = it ? it.d : null;
-		const others = dax ? rivals.filter((r) => r !== it) : [];
+		const fieldPoses = (dax ? rivals.filter((r) => r !== it) : []).map((r) => ({
+			key: r.key,
+			pose: daxPoseAt(r.d, 1),
+			drift: r.d.rc.drift,
+			loose: Boolean(r.d.loose),
+			placed: false
+		}));
 		return {
+			racing,
 			car,
 			drift: raceCar.drift,
 			boost: firing(b) ? b.fresh && b.t < BOOST.punchSeconds ? 2 : 1 : 0,
 			dax: dax ? daxPoseAt(dax, 1) : null,
-			daxBoost: dax && firing(dax.rc.boost) ? 1 : 0,
+			daxBoost: dax && !dax.susp?.tumble && firing(dax.rc.boost) ? 1 : 0,
 			daxDrift: dax?.rc.drift ?? null,
 			daxLoose: Boolean(dax?.loose),
-			others: others.map((r) => ({
-				key: r.key,
-				pose: daxPoseAt(r.d, 1),
-				drift: r.d.rc.drift,
-				loose: Boolean(r.d.loose)
+			others: nearestTo(fieldPoses, car).map((o) => ({
+				key: o.key,
+				pose: o.pose,
+				drift: o.drift,
+				loose: o.loose
 			})),
 			wet: 0,
-			hit
+			tires: null,
+			hit: car ? hit : null
+		};
+	}
+	/** (race/index.js nearestTo: the field's cars nearest the viewer, not those knocked loose, when there are more than FX_CARS) */
+	function nearestTo(poses, viewer) {
+		const on = poses.filter((o) => !o.placed);
+		if (on.length <= 8 || !viewer) return on;
+		const far = (o) => (o.pose.x - viewer.x) ** 2 + (o.pose.z - viewer.z) ** 2;
+		return on.sort((a, b) => far(a) - far(b)).slice(0, 8);
+	}
+	//#endregion
+	//#region waterfront/car-finish/scuffs.mjs
+	/** Half width, half length of the body, and the band of heights a mark sits in (m, car frame: x right, z back). */
+	var BODY = Object.freeze({
+		hw: .96,
+		hl: 2.25,
+		low: .42,
+		high: .74
+	});
+	Object.freeze({
+		from: 1.5,
+		full: 9,
+		least: .35,
+		near: .7,
+		jump: 12
+	});
+	var worldVelocity = (c) => {
+		const s = Math.sin(c.heading), k = Math.cos(c.heading), v = c.speed ?? 0, l = c.lateral ?? 0;
+		return [s * v + k * l, -k * v + s * l];
+	};
+	/** The place on the body (car frame) that faces the push (px, pz: world, the way the car was pushed). */
+	function touchPoint(heading, px, pz) {
+		const s = Math.sin(heading), k = Math.cos(heading);
+		const right = -(px * k + pz * s), forward = -(px * s - pz * k);
+		const n = Math.hypot(right, forward);
+		if (n < 1e-6) return null;
+		const t = Math.min(BODY.hw / Math.max(1e-6, Math.abs(right / n)), BODY.hl / Math.max(1e-6, Math.abs(forward / n)));
+		return {
+			x: right / n * t,
+			z: -forward / n * t
+		};
+	}
+	/** One tick: the hit on the car since `before`, or null. Returns { x, z, speed, side } in the car frame. */
+	function hitBetween(before, car) {
+		if (!before || car.sinceContact !== 0 || !((car.impactSpeed ?? 0) > 1)) return null;
+		const a = worldVelocity(before), b = worldVelocity(car);
+		const at = touchPoint(car.heading, b[0] - a[0], b[1] - a[1]);
+		if (!at) return null;
+		return {
+			...at,
+			speed: car.impactSpeed,
+			side: Math.sign(at.x) || 1
 		};
 	}
 	//#endregion
@@ -111263,7 +111411,7 @@ var FogCityDriveCore = (function(exports) {
 		});
 		let you = createProgress(grid.s);
 		let rc = createRaceCar(0), tuneOn = false;
-		let lastHit = null, prevLateral = 0;
+		let lastHit = null, prevLateral = 0, prevCar = null;
 		let launch = createLaunch(), launched = null;
 		let pickups = createPickups(cells);
 		let keyState = createRaceKeysState();
@@ -111755,12 +111903,16 @@ var FogCityDriveCore = (function(exports) {
 			lastCar = car;
 			const input = {};
 			slip = false;
-			if (car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = {
-				tick: state.tick,
-				speed: car.impactSpeed,
-				side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1
+			const freshHit = car.hits !== prevCar?.hits, sliding = Math.hypot(car.speed, car.lateral ?? 0);
+			const sparking = freshHit ? car.impactSpeed ?? 0 : sliding > 3 ? Math.min(car.impactSpeed ?? 0, sliding * .3) : 0;
+			if (car.sinceContact === 0 && sparking > 1) lastHit = {
+				side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1,
+				speed: sparking,
+				...hitBetween(prevCar, car),
+				tick: state.tick
 			};
 			prevLateral = car.lateral ?? 0;
+			prevCar = car;
 			if (state.phase === "racing") {
 				const near = route.nearest(car.x, car.z, you.s);
 				you = advanceProgress(you, near, gates);
@@ -112263,7 +112415,7 @@ var FogCityDriveCore = (function(exports) {
 			fxInput(car) {
 				const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;
 				if (hit) lastHit = null;
-				return raceFxInput(car, rc, rivals, tuneOn && car ? hit : null);
+				return raceFxInput(car, rc, rivals, hit, tuneOn);
 			},
 			/** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
 			kept: keptNow,
@@ -112298,8 +112450,8 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}),
 			held: () => brakesHeld(state),
-			/** The opening race's start, from its count to 7 s after Go (race/index.js launching): main.js gives the radio no update then. */
-			launching: () => Boolean(course.opening) && (state.phase === "countdown" || state.phase === "racing" && state.tick - state.startTick < 420),
+			/** The opening race's start, staged on the grid, through its count to 7 s after Go (race/index.js launching): main.js gives the radio no update then. */
+			launching: () => Boolean(course.opening) && (state.phase === "grid" && state.staged || state.phase === "countdown" || state.phase === "racing" && state.tick - state.startTick < 420),
 			/**
 			* Do the opening race's fans cheer, with the viewer here (race/index.js drawFans `cheering`: in
 			* the race's phases on the opening course, or after the opening run's finish at its line within
@@ -117429,7 +117581,7 @@ var FogCityDriveCore = (function(exports) {
 			detail: `${caught} of ${total} ${noun}` + (sweep ? ` · all in ${clock(seconds)}` : ` · ${total - caught} got away`)
 		};
 	}
-	var cap = (w) => w[0].toUpperCase() + w.slice(1);
+	var cap$1 = (w) => w[0].toUpperCase() + w.slice(1);
 	var oranges = Object.freeze({
 		id: "oranges",
 		label: "Hill spill",
@@ -117686,7 +117838,7 @@ var FogCityDriveCore = (function(exports) {
 					target = {
 						x: ahead.x - ahead.fz * cargo.u[st.aim],
 						z: ahead.z + ahead.fx * cargo.u[st.aim],
-						label: cap(kind.noun)
+						label: cap$1(kind.noun)
 					};
 				} else if (best < 0 && inCrate) target = {
 					x: ch.crate.x,
@@ -119467,8 +119619,7 @@ var FogCityDriveCore = (function(exports) {
 		...d,
 		...toLocal$3(d.lat, d.lon)
 	})));
-	/** Every district of the Playground: the first eleven, MORE_DISTRICTS, then the areas' (areas/README.md). */
-	var ALL_DISTRICTS = Object.freeze([
+	Object.freeze([
 		...DISTRICTS,
 		...MORE_DISTRICTS,
 		...AREA_DISTRICTS
@@ -120026,12 +120177,12 @@ var FogCityDriveCore = (function(exports) {
 			]
 		}
 	].map((c) => Object.freeze(c)));
-	Object.freeze([
+	/** Every challenge of the Playground: the first 43, those a kind brings itself (its module's `challenges`), then the areas'. */
+	var ALL_CHALLENGES = Object.freeze([
 		...CHALLENGES,
 		...KIND_CHALLENGES,
 		...AREA_CHALLENGES
 	]);
-	var districtOf = (id) => ALL_DISTRICTS.find((d) => d.id === id);
 	//#endregion
 	//#region waterfront/playground/bests.mjs
 	var STORE_KEY = "fog-city-playground.v1";
@@ -120101,8 +120252,132 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/playground/travel.mjs
+	/**
+	* A fare under way: a rider to pick up or on board. A paid or expired fare stays in main.js's `fare` until
+	* the next one, and blocks nothing.
+	*/
+	var fareUnderWay = (fare) => fare?.phase === "pickup" || fare?.phase === "drop";
+	/**
+	* True when a marker may offer its challenge: at the wheel of the cab, no menu, no race that owns the car, and no
+	* fare under way. (Playthrough 2026-12-14: a paid fare left in `fare` hid every offer for the rest of the
+	* session.)
+	*/
+	function cardAllowed({ car = null, menuOpen = false, mode, raceBusy = false, fare = null }) {
+		if (!car || menuOpen || mode !== "driver" || raceBusy) return false;
+		return !fareUnderWay(fare);
+	}
+	/** A challenge's offer stands at its marker this long after the car went past it: to this distance [m]; and the car stands on the
+	*  marker below this speed [m/s]. */
+	var OFFER = Object.freeze({
+		goneM: 22,
+		standMps: 2
+	});
+	/**
+	* Does the marker offer its challenge now? One line at the edge (issue 489), gone when the car drives past. `d`: the player's distance
+	* from it [m]; `speed` [m/s]; `up`: it stands there already; `mine`: the player's own point on the map brought them here; `rest`: the
+	* quiet minute after a game (issue 491), when only what the player came for shows: their own point, or a marker they stop at.
+	*/
+	function offersAt({ d, speed, up = false, mine = false, rest = false }, { markerReach, markerSpeed }) {
+		if (d > (up ? OFFER.goneM : markerReach) || !up && speed > markerSpeed) return false;
+		return !rest || mine || up || speed <= OFFER.standMps;
+	}
+	/** A target that moves by more than this from one frame to the next is another place [m]. */
+	var OTHER_M = 30;
+	/**
+	* Has the player driven away from the run? Call it once a frame with their place and the run's target ({ x, z }, or null while there is
+	* nothing to go to). It starts again with each new place to go to.
+	*/
+	function createGone(slack = 400) {
+		let x = null, z = 0, least = Infinity;
+		return (me, target) => {
+			if (!me || !target) {
+				x = null;
+				return false;
+			}
+			if (x === null || Math.hypot(target.x - x, target.z - z) > OTHER_M) least = Infinity;
+			x = target.x;
+			z = target.z;
+			const d = Math.hypot(me.x - x, me.z - z);
+			least = Math.min(least, d);
+			return d > least + slack;
+		};
+	}
+	//#endregion
+	//#region waterfront/playground/brief.mjs
+	var cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+	/**
+	* Why a run ended without a score, as the card says it: [headline, the rest or '']. "Out of time. A delivery robot took the
+	* space." is "Out of time" over "A delivery robot took the space." (That there is no score needs no words.)
+	*/
+	function whyEnded(reason) {
+		const text = String(reason ?? "").replace(/\s*No score\.?\s*$/i, "").trim();
+		const at = text.search(/[.:](\s|$)/);
+		if (at < 0) return [text || "Stopped", ""];
+		return [text.slice(0, at), cap(text.slice(at + 1).trim())];
+	}
+	Object.freeze({
+		width: 640,
+		height: 400
+	});
+	//#endregion
+	//#region waterfront/playground/pad.mjs
+	/**
+	* What a press does in `phase`: 'start' (X on the line at a challenge's marker, A for Retry on a result), 'leave' (X in a run: held
+	* down it ends the run), 'close' (B or X on a result), or null: the press is the game's own.
+	*/
+	function cardPadAction(phase, { a = false, b = false, x = false } = {}) {
+		if (phase === "intro") return x ? "start" : null;
+		if (phase === "count" || phase === "run") return x ? "leave" : null;
+		if (phase === "result") return a ? "start" : b || x ? "close" : null;
+		return null;
+	}
+	//#endregion
+	//#region waterfront/loops/hold.mjs
+	/** `s`: how long X is held. `readS`: how long the line stays after a press that was too short. `button`: X on a standard pad. */
+	var HOLD = Object.freeze({
+		s: .7,
+		readS: 1.6,
+		button: 2
+	});
+	function createHold({ s = HOLD.s, readS = HOLD.readS } = {}) {
+		let held = -1, left = 0;
+		return {
+			/** X went down. */
+			press() {
+				held = 0;
+				left = readS;
+			},
+			/** What was on is over. */
+			drop() {
+				held = -1;
+				left = 0;
+			},
+			/** One frame of `dt` seconds. `down`: is X still down? True in the one frame in which it was held long enough. */
+			step(dt, down) {
+				if (held < 0) {
+					left = Math.max(0, left - dt);
+					return false;
+				}
+				if (!down) {
+					held = -1;
+					return false;
+				}
+				held += dt;
+				if (held < s) return false;
+				held = -1;
+				left = 0;
+				return true;
+			},
+			/** Is the line on the screen? */
+			up: () => held >= 0 || left > 0,
+			/** How much of its bar is full: 0 to 1. */
+			part: () => held < 0 ? 0 : Math.min(1, held / s)
+		};
+	}
+	//#endregion
 	//#region visionos/core/playground.mjs
-	/** Where the playground is (the frame's `playground`): markers out, a card, the count, a run, its result. */
+	/** Where the playground is (the frame's `playground`): markers out, an offer, the count, a run, its result. */
 	var PLAYGROUND_PHASES = Object.freeze({
 		free: 0,
 		intro: 1,
@@ -120113,65 +120388,90 @@ var FogCityDriveCore = (function(exports) {
 	/**
 	* index.js's own numbers (a drift guard holds each to its line):
 	* - frameMax: the longest frame it steps (`Math.min(0.2, ...)`)
-	* - toast: s a toast stays (`toast(text, seconds = 2.2)`); takeoff: the take-off's (`, 1.2)`)
+	* - toast: s a toast stays (`toast(text, seconds = 2.2)`)
 	* - go: s "GO!" stays into the run (`countLeft <= -0.5`)
-	* - leave: m past the marker's reach at which an intro card goes (`RULES.markerReach + 12`)
-	* - urgent: s left on a clock (not a trial's) from which it shows urgent (`h.clock < 10`)
-	* - stores: the key the bests are kept under (bests.mjs STORE_KEY)
+	* - urgent: s left on a clock (not a kind that counts up) from which it shows urgent (`h.clock < 10`)
+	* - stands: m/s under which the offer has its second line (`STANDS = 1.4`)
+	* - result: the result stands `s` seconds, then until the cab has moved on `m` metres (`RESULT = { s: 5, m: 12 }`)
+	* - holdMax: the longest frame the hold to stop steps (loops/hold-stop.js `Math.min(0.5, ...)`)
+	* - store: the key the bests are kept under (bests.mjs STORE_KEY)
 	*/
 	var PLAYGROUND$2 = Object.freeze({
 		frameMax: .2,
 		toast: 2.2,
-		takeoff: 1.2,
 		go: .5,
-		leave: 12,
 		urgent: 10,
+		stands: 1.4,
+		result: Object.freeze({
+			s: 5,
+			m: 12
+		}),
+		holdMax: .5,
 		store: STORE_KEY
 	});
-	/** The words of index.js's cards, run box and toasts (a drift guard holds them). */
+	/**
+	* The words of index.js's offer, cards, run box and count (a drift guard holds them), and the keys
+	* each names (key-names.mjs withName and nameOf: the keyboard's key and the controller's button;
+	* a touch screen, and the headset's pinch, names none): `keys` [key, button].
+	*/
 	var PLAYGROUND_WORDS = Object.freeze({
-		start: "Start",
-		later: "Not now",
+		play: "Play",
 		retry: "Retry",
 		driveOn: "Drive on",
 		stop: "Stop",
-		untried: "Not tried yet",
-		best: "Best ",
 		noMedal: "No medal this time",
 		newBest: "NEW BEST",
 		lastBest: "Last best ",
 		first: "Your first run here",
 		yourBest: "Your best ",
-		noScore: "No score",
+		go: "GO!",
+		hold: "Hold X to stop",
 		between: " · ",
-		stopped: "You stopped the run.",
-		modeEnded: "The run was stopped.",
-		raceEnded: "A race started: the run was stopped.",
-		got: "Got it: ",
-		go: "GO!"
+		keys: Object.freeze({
+			play: Object.freeze(["Y", "X"]),
+			retry: Object.freeze(["Y", "A"]),
+			driveOn: Object.freeze(["X", "B"]),
+			stop: Object.freeze(["X", "X"]),
+			snap: Object.freeze(["K", null])
+		})
 	});
 	/**
-	* The marker's look (view.js): a light column COLUMN_H tall (radius 1.5, its core 0.45), a ring on
-	* the road (4.2 to 5.4 m, 0.12 up), the badge 5 m up; their opacities; the gold target column and
+	* The marker's look (view.js): a light beam (light-beam.js) COLUMN_H tall, 1.5 m round, over the
+	* marker, a ring on the road (4.2 to 5.4 m, 0.12 up), the badge 5 m up; the gold target's beam and
 	* its ring (0.15 up); the drift zone's ring (1.2 m wide, 0.3 up); how far a marker shows (2600 m).
 	* The badge keeps a size `max(5, min(60, d * .045))` high (badge min, max, perM), 3.2 wide to 1,
-	* `5 + min(40, d * .02)` up (risePerM, riseMax); the column `max(1, min(6, d / 160 + air / 200))`
-	* wide (width: `perM` and `perAir` divide); the ring's opacity pulses `.55 + .3 sin(clock * 3 +
-	* id.length)` (ring.pulse); the target column `max(1, min(5, d / 150))` wide, its ring
-	* `.6 + .35 sin(clock * 6)`. `d` is the eye's distance to the marker on the ground, `air` its height
-	* over it. A drift guard holds each to view.js; the kit's PlaygroundMarks draws with them.
+	* `5 + min(40, d * .02)` up (risePerM, riseMax), and shows only near its marker or from the air
+	* (`!quiet && (air > 40 || d < 300)`: badge.air, badge.near); the ring's opacity pulses
+	* `.55 + .3 sin(clock * 3 + id.length)` (ring.pulse); the target's ring `.6 + .35 sin(clock * 6)`.
+	* A beam (light-beam.js updateBeam) is `opacity * smoothstep(far, 14, 45)` strong (beam.near,
+	* beam.far) and `clamp(far / 150, 1, wide)` wide (beam.perM, beam.min); a marker's at opacity .75,
+	* wide 6, `far` its distance from the eye `hypot(d, air)`; the target's at .95, wide 5, `far` the
+	* eye's distance to its foot. A beam is gone (not drawn) at .01 strength and under. Its shader
+	* (beam.shader) is the beam's colour, its alpha `middle² (1 - up)^1.3` times the strength:
+	* `middle` the facing of the cylinder's surface to the eye across it, `up` the height up it (0 to
+	* 1). `d` is the eye's distance to the marker on the ground, `air` its height over it. A drift
+	* guard holds each to view.js and light-beam.js; the kit's PlaygroundMarks draws with them.
 	*/
 	var PLAYGROUND_VIEW = Object.freeze({
 		columnH: 70,
-		column: Object.freeze({
+		beam: Object.freeze({
 			radius: 1.5,
-			segments: 20,
-			opacity: .22
-		}),
-		core: Object.freeze({
-			radius: .45,
-			segments: 10,
-			opacity: .55
+			segments: 24,
+			near: 14,
+			far: 45,
+			perM: 150,
+			min: 1,
+			gone: .01,
+			power: 1.3,
+			marker: Object.freeze({
+				opacity: .75,
+				wide: 6
+			}),
+			target: Object.freeze({
+				colour: "#ffb52e",
+				opacity: .95,
+				wide: 5
+			})
 		}),
 		ring: Object.freeze({
 			inner: 4.2,
@@ -120193,26 +120493,14 @@ var FogCityDriveCore = (function(exports) {
 			max: 60,
 			perM: .045,
 			risePerM: .02,
-			riseMax: 40
-		}),
-		width: Object.freeze({
-			min: 1,
-			max: 6,
-			perM: 160,
-			perAir: 200
+			riseMax: 40,
+			air: 40,
+			near: 300
 		}),
 		target: Object.freeze({
 			colour: "#ffd36b",
-			core: "#fff1c2",
-			opacity: .3,
-			coreOpacity: .7,
 			ringOpacity: .9,
 			lift: .15,
-			width: Object.freeze({
-				min: 1,
-				max: 5,
-				perM: 150
-			}),
 			pulse: Object.freeze({
 				base: .6,
 				swing: .35,
@@ -120228,20 +120516,29 @@ var FogCityDriveCore = (function(exports) {
 		showM: 2600
 	});
 	/**
-	* Of the game's challenges, those the drive can carry (each resolved as index.js resolves it, a
-	* trial with its course on the slice's streets): a marker within the free drive's reach (the
-	* course's onRoute, past which the cab is put back, plus the marker's reach) between the drive's
-	* first metre and its end, a trap's gate within reach of the cab, a photo hunt whose sights are
-	* each within their range of the cab somewhere on the drive, and a trial whose course keeps
-	* within `limit` m of the route, where the slice still holds the city (drive-core.mjs's own limit).
-	* The deliveries are not carried. `route` the drive's route, `def` the slice's drive.
-	*/
-	/**
 	* How far a held trial's course may run from the drive's route, as a share of the slice's buffer
 	* (where the slice still holds the city round it): drive-core.mjs's `limit` for heldChallenges.
 	*/
 	var TRIAL_REACH_SHARE = .7;
-	function heldChallenges(roads, route, def, limit) {
+	/** The kinds the drive can run: those whose run draws nothing of its own but the marker, the target and the zone (kinds/views.js). */
+	var RUNS_HERE = /* @__PURE__ */ new Set([
+		"jump",
+		"trial",
+		"drift",
+		"trap",
+		"photo"
+	]);
+	/**
+	* Of the game's challenges (ALL_CHALLENGES), those the drive can carry, each resolved as index.js
+	* resolves it (`resolveChallenge(c, { trucks, roads, world, ground })`: a trial with its course on
+	* the slice's streets): a marker within the free drive's reach (the course's onRoute, past which the
+	* cab is put back, plus the marker's reach) between the drive's first metre and its end, a trap's
+	* gate within reach of the cab, a photo hunt whose sights are each within their range of the cab
+	* somewhere on the drive, and a trial whose course keeps within `limit` m of the route, where the
+	* slice still holds the city (drive-core.mjs's own limit). The deliveries are not carried, nor the
+	* kinds that draw their own run. `route` the drive's route, `def` the slice's drive.
+	*/
+	function heldChallenges(roads, route, def, limit, env = {}) {
 		const reach = COURSE.onRoute + RULES.markerReach;
 		const spine = [];
 		for (let s = def.from; s <= def.to; s += 10) spine.push(route.at(s));
@@ -120250,31 +120547,16 @@ var FogCityDriveCore = (function(exports) {
 			return n.dist <= within && n.s >= def.from && n.s <= def.to - 20;
 		};
 		const list = [];
-		for (const c of CHALLENGES) {
-			if (c.kind === "delivery") continue;
+		for (const c of ALL_CHALLENGES) {
+			if (!RUNS_HERE.has(c.kind)) continue;
 			let r = null;
 			try {
-				r = resolveChallenge(c, { trucks: null });
-				if (!r) continue;
-				if (c.kind === "trial") {
-					const course = buildCourse(roads, {
-						id: c.id,
-						name: c.name,
-						stops: c.stops,
-						start: 15,
-						runOut: 20
-					});
-					r = {
-						...r,
-						course,
-						par: trialPar(course.length),
-						start: {
-							x: course.startPose.x,
-							z: course.startPose.z,
-							heading: course.startPose.heading
-						}
-					};
-				}
+				r = resolveChallenge(c, {
+					trucks: null,
+					roads,
+					...env
+				});
+				if (!r?.start) continue;
 			} catch {
 				continue;
 			}
@@ -120290,63 +120572,101 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return list;
 	}
-	/** A thing to do's goal on its card (index.js showIntro `goal`; the photo key's hint is the keyboard's: `keys` false leaves it out). */
-	function goalOf(c, keys = true) {
-		return c.kind === "jump" ? `Gold: ${c.par} m, clean` : c.kind === "trial" ? `Par ${clock(c.par)} · ${(c.course.length / 1e3).toFixed(1)} km` : c.kind === "delivery" ? `${RULES.delivery.drops} drops · ${RULES.delivery.seconds} s` : c.kind === "drift" ? `${RULES.drift.seconds} s in the ring` : c.kind === "trap" ? "Gold: 72 mph" : `${c.targets.length} sights · ${RULES.photo.seconds / 60} min` + (keys ? " · photo key K" : "");
-	}
 	/**
 	* `list` heldChallenges's. `host`: { storage (what the device keeps: getItem, setItem), place(pose)
 	* (index.js act.place: the cab put there, standing; true when it went), ground(x, z) (the markers'
-	* ground), wall() (the time a best is stamped with, ms since 1970: the app's clock) }. Each tick after the core's: frame(look, view, ms), `look` what main.js's `get()` gives it
-	* ({ mode, car, fare, menuOpen, cameraMode, autopilot, raceBusy }), `view` the camera ({ x, z, fx,
-	* fz }) and `ms` the page clock.
+	* ground), wall() (the time a best is stamped with, ms since 1970: the app's clock), roads, world
+	* (what a run is made with: index.js `createRun(c, { roads, world, ground, trucks })`) }. Each tick
+	* after the core's: frame(look, view, ms), `look` what main.js's `get()` gives it ({ mode, car,
+	* walking, fare, menuOpen, cameraMode, autopilot, raceBusy }), `view` the camera ({ x, z, fx, fz })
+	* and `ms` the page clock.
 	*/
 	function createPlayground(list, host) {
 		let bests = createBests(host.storage);
 		const byId = new Map(list.map((c) => [c.id, c]));
 		let phase = "free", current = null, run = null, runT = 0, countLeft = 0, dismissed = null, lastResult = null, snapAsked = null;
-		let ms = 0, lastMs = 0, toastText = null, toastUntil = 0, card = null, hud = null, count = null, zone = null, shown = {
+		let gone = null;
+		const read = {
+			s: 0,
+			x: 0,
+			z: 0
+		};
+		let ms = 0, lastMs = 0, toastText = null, toastUntil = 0, card = null, offer = null, hud = null, count = null, zone = null;
+		let shown = {
 			hidden: false,
 			active: null,
 			quiet: false,
 			target: null
 		};
 		let version = 0, events = [];
+		const hold = createHold();
+		let holdOn = null, holdLast = 0, padX = false;
 		const toast = (text, seconds = PLAYGROUND$2.toast) => {
 			toastText = text;
 			toastUntil = ms + seconds * 1e3;
+			if (phase === "run" && countLeft > -PLAYGROUND$2.go) {
+				countLeft = -PLAYGROUND$2.go;
+				count = null;
+			}
 		};
-		const eligible = (g) => Boolean(g.car) && !g.menuOpen && g.mode === "driver" && !g.raceBusy && !g.fare;
-		function showIntro(c) {
+		/** A card says it all: no note over it. */
+		const hush = () => {
+			toastText = null;
+			toastUntil = 0;
+		};
+		const clearCard = () => {
+			card = null;
+			offer = null;
+		};
+		const eligible = (g) => cardAllowed({
+			car: g.car,
+			menuOpen: g.menuOpen,
+			mode: g.mode,
+			raceBusy: Boolean(g.raceBusy),
+			fare: g.fare
+		});
+		const playerPos = (g) => g.walking ?? g.car;
+		const speedOf = (g) => g.walking ? 0 : Math.abs(g.car?.speed ?? 0);
+		const away = (c, me) => Math.hypot(c.start.x - me.x, c.start.z - me.z);
+		/** A marker offers its challenge (issue 489): one line at the edge, and Y starts it. It is gone when the car drives past. */
+		function showOffer(c, g) {
 			phase = "intro";
 			current = c;
-			const best = bests.get(c.id), d = districtOf(c.district);
-			card = {
+			clearCard();
+			const k = KINDS$1[c.kind];
+			offer = {
 				kind: c.kind,
-				kick: KINDS$1[c.kind].label,
-				title: c.name,
-				line: c.line,
-				district: d?.name ?? "",
-				goal: goalOf(c, false),
-				best: best ? PLAYGROUND_WORDS.best + best.score : PLAYGROUND_WORDS.untried,
-				medal: best ? best.medal ?? null : null,
-				tried: Boolean(best),
-				buttons: [PLAYGROUND_WORDS.start, PLAYGROUND_WORDS.later]
+				colour: k.colour,
+				glyph: k.glyph,
+				name: k.label,
+				goal: k.goal(c, "card"),
+				challenge: c.name,
+				play: PLAYGROUND_WORDS.play,
+				keys: PLAYGROUND_WORDS.keys.play,
+				rolls: false
 			};
+			keepOffer(g);
+		}
+		/** While it stands: the second line only while the car does. */
+		function keepOffer(g) {
+			offer.rolls = speedOf(g) > PLAYGROUND$2.stands;
 		}
 		function begin(id) {
 			const c = byId.get(id);
 			if (!c) return false;
-			card = null;
+			clearCard();
 			current = c;
-			const extra = {};
-			if (c.kind === "trial") extra.course = c.course;
-			run = createRun(c, extra);
-			if (c.start.heading !== void 0 && (c.kind === "jump" || c.kind === "trial" || c.kind === "trap")) host.place({
+			run = createRun(c, {
+				roads: host.roads ?? null,
+				world: host.world ?? null,
+				ground: host.ground,
+				trucks: null
+			});
+			if (c.start.heading !== void 0 && KINDS$1[c.kind].placed) host.place({
 				x: c.start.x,
 				z: c.start.z,
 				heading: c.start.heading
-			});
+			}, { keepDriving: c.kind === "trial" });
 			zone = c.kind === "drift" ? {
 				x: c.center.x,
 				z: c.center.z,
@@ -120357,6 +120677,13 @@ var FogCityDriveCore = (function(exports) {
 			countLeft = RULES.countdown;
 			runT = 0;
 			lastResult = null;
+			gone = createGone();
+			const { task, snaps } = KINDS$1[c.kind];
+			count = {
+				text: null,
+				task: task(c),
+				keys: snaps ? PLAYGROUND_WORDS.keys.snap : null
+			};
 			events.push({
 				type: "start",
 				id: c.id,
@@ -120370,11 +120697,14 @@ var FogCityDriveCore = (function(exports) {
 			count = null;
 			const c = current;
 			phase = "result";
-			const k = KINDS$1[c.kind];
+			clearCard();
+			hush();
+			read.s = 0;
 			card = {
 				kind: c.kind,
-				kick: k.label + PLAYGROUND_WORDS.between + c.name,
-				buttons: [PLAYGROUND_WORDS.retry, PLAYGROUND_WORDS.driveOn]
+				kick: c.name,
+				buttons: [PLAYGROUND_WORDS.retry, PLAYGROUND_WORDS.driveOn],
+				keys: [PLAYGROUND_WORDS.keys.retry, PLAYGROUND_WORDS.keys.driveOn]
 			};
 			if (out.status === "done") {
 				const rec = bests.record(c.id, out.result, host.wall?.() ?? 0);
@@ -120396,8 +120726,11 @@ var FogCityDriveCore = (function(exports) {
 					type: "result",
 					id: c.id,
 					kind: c.kind,
+					district: c.district,
 					score: out.result.score,
 					medal: out.result.medal,
+					previousMedal: rec.previous?.medal ?? null,
+					medalUp: rec.medalUp,
 					isNew: rec.isNew
 				});
 			} else {
@@ -120405,9 +120738,10 @@ var FogCityDriveCore = (function(exports) {
 					id: c.id,
 					failed: out.reason
 				};
+				const [head, rest] = whyEnded(out.reason);
 				Object.assign(card, {
-					title: PLAYGROUND_WORDS.noScore,
-					detail: out.reason
+					title: head,
+					detail: rest || null
 				});
 				events.push({
 					type: "fail",
@@ -120418,33 +120752,84 @@ var FogCityDriveCore = (function(exports) {
 			}
 			run = null;
 		}
+		/** The result, or an offer, is put away: that marker offers nothing until the player has left it. */
 		function finishResult() {
-			card = null;
+			clearCard();
 			phase = "free";
 			dismissed = current?.id ?? null;
 			current = null;
 		}
-		function quit(reason = PLAYGROUND_WORDS.stopped) {
-			if (phase === "run" || phase === "count") end({
-				status: "failed",
-				reason
+		/** The run ends at once and costs nothing (issue 491): the player stopped it, drove away, or began something else. */
+		function quit() {
+			if (phase === "run" || phase === "count") {
+				dismissed = current.id;
+				drop();
+			}
+		}
+		/** What is on ends with no card. */
+		function drop() {
+			if (phase === "run" || phase === "count") events.push({
+				type: "fail",
+				id: current.id,
+				kind: current.kind,
+				reason: "left"
 			});
+			zone = null;
+			clearCard();
+			hud = null;
+			count = null;
+			phase = "free";
+			current = null;
+			run = null;
 		}
 		function key(k) {
 			const before = version;
-			if (k === "y") {
-				if (phase === "intro" && current) begin(current.id);
-				else if (phase === "result" && current) begin(current.id);
+			if (k === "x" && (phase === "count" || phase === "run")) quit();
+			else if (k === "y") {
+				if (phase === "result" || phase === "intro") begin(current.id);
 			} else if (k === "x") {
-				if (phase === "intro") {
-					dismissed = current.id;
-					phase = "free";
-					current = null;
-					card = null;
-				} else if (phase === "result") finishResult();
-				else if (phase === "run" || phase === "count") quit(PLAYGROUND_WORDS.stopped);
-			} else if (k === "k" && phase === "run" && current?.kind === "photo") snapAsked = "key";
+				if (phase === "result" || phase === "intro") finishResult();
+			} else if (k === "k" && phase === "run" && current && KINDS$1[current.kind].snaps) snapAsked = "key";
 			version = before + 1;
+		}
+		/**
+		* index.js padCard: new presses of the controller's A, B and X (`driving`: pad-buttons.mjs drivesOn).
+		* X plays an offer, held down ends a run (loops/hold-stop.js holdToStop), and closes a result; A
+		* plays again from a result, only from a slow car off the gas; B closes it. True when the presses
+		* were for the playground alone (then they are not the car's).
+		*/
+		function pad({ a = false, b = false, x = false, driving = false } = {}) {
+			const press = cardPad({
+				a,
+				b,
+				driving
+			}), what = current && cardPadAction(phase, {
+				a: press.start,
+				b: press.close,
+				x
+			});
+			if (!what) return false;
+			const before = version;
+			if (what === "start") begin(current.id);
+			else if (what === "leave") {
+				holdOn = current;
+				hold.press();
+				holdLast = null;
+			} else finishResult();
+			version = before + 1;
+			return x || press.taken;
+		}
+		/** loops/hold-stop.js frame: `dt` on the page clock (at most holdMax), the hold dropped when the run it was for is over, the run stopped once X was held long enough. */
+		function holdFrame(at) {
+			if (!hold.up()) return;
+			if (holdLast === null) {
+				holdLast = at;
+				return;
+			}
+			const dt = Math.min(PLAYGROUND$2.holdMax, Math.max(0, (at - holdLast) / 1e3));
+			holdLast = at;
+			if (!(current === holdOn && (phase === "count" || phase === "run"))) hold.drop();
+			if (hold.step(dt, padX)) quit();
 		}
 		const sample = (g, dt, view) => {
 			const flat = Math.hypot(view.fx, view.fz) || 1;
@@ -120452,7 +120837,10 @@ var FogCityDriveCore = (function(exports) {
 				t: runT,
 				dt,
 				car: g.car,
-				onFoot: null,
+				onFoot: g.walking ? {
+					x: g.walking.x,
+					z: g.walking.z
+				} : null,
 				view: {
 					x: view.x,
 					z: view.z,
@@ -120461,32 +120849,46 @@ var FogCityDriveCore = (function(exports) {
 				}
 			};
 		};
+		/** A kind's gauge under the lines (`hud.meter`): its label, its bar's share and whether it is hot (from `warn`, .75 when left out). */
+		const gaugeOf = (m) => {
+			if (!m) return null;
+			const v = Math.max(0, Math.min(1, Number(m.value) || 0)), hot = v >= (m.warn ?? .75);
+			return {
+				label: m.label ?? "",
+				value: Math.round(v * 100),
+				hot,
+				tone: m.tone && !hot ? m.tone : null
+			};
+		};
 		function runBox(h) {
 			const c = current;
 			hud = {
 				kind: c.kind,
-				label: KINDS$1[c.kind].label,
-				name: c.name,
 				clock: clock(h.clock),
-				urgent: c.kind !== "trial" && h.clock < PLAYGROUND$2.urgent,
+				urgent: !KINDS$1[c.kind].countsUp && h.clock < PLAYGROUND$2.urgent,
 				lines: [...h.lines],
+				meter: gaugeOf(h.meter),
 				progress: Math.round(100 * Math.max(0, Math.min(1, h.progress))),
 				stop: PLAYGROUND_WORDS.stop,
+				keys: PLAYGROUND_WORDS.keys.stop,
 				target: h.target ? { ...h.target } : null
 			};
 		}
 		function onEvents(out) {
-			for (const e of out) if (e.type === "photo") {
-				toast(PLAYGROUND_WORDS.got + e.target.name);
-				events.push({
-					type: "photo",
-					id: current.id,
-					kind: "photo",
-					sight: e.target.id
-				});
-			} else if (e.type === "miss") toast(e.hint);
-			else if (e.type === "drop") toast(`Drop ${e.n} delivered · ${e.street}`);
-			else if (e.type === "takeoff") toast(`Airborne at ${Math.round(e.speed * MPH)} mph!`, PLAYGROUND$2.takeoff);
+			for (const e of out) {
+				const n = KINDS$1[current.kind].notify?.(e, current);
+				if (!n) continue;
+				if (n.toast) toast(n.toast, n.seconds);
+				if (n.emit) {
+					const { type, ...rest } = n.emit;
+					events.push({
+						type,
+						id: current.id,
+						kind: current.kind,
+						...rest
+					});
+				}
+			}
 		}
 		/**
 		* One frame of index.js's tick, after the core's tick, at the page clock `at` (ms): its time
@@ -120496,36 +120898,57 @@ var FogCityDriveCore = (function(exports) {
 			ms = at;
 			const dt = Math.min(PLAYGROUND$2.frameMax, Math.max(0, (at - lastMs) / 1e3));
 			lastMs = at;
+			holdFrame(at);
 			if (toastText !== null && ms > toastUntil) toastText = null;
-			const me = g.car;
-			if ((phase === "count" || phase === "run") && (g.mode !== "driver" || g.raceBusy)) quit(g.mode !== "driver" ? PLAYGROUND_WORDS.modeEnded : PLAYGROUND_WORDS.raceEnded);
-			const hideMarkers = g.mode === "intro" || g.raceBusy || Boolean(g.autopilot) || g.mode !== "flight" && g.cameraMode === "cabin";
+			const me = playerPos(g);
+			if (g.mode !== "driver" || g.raceBusy) {
+				quit();
+				if (phase === "result") finishResult();
+			}
+			const hideMarkers = g.mode === "intro" || Boolean(g.raceBusy) || Boolean(g.autopilot) || g.mode !== "flight" && (g.walking ? g.eyeLevel : g.cameraMode === "cabin");
 			if (phase === "free" && me && eligible(g)) {
-				const speed = Math.abs(g.car.speed);
 				let best = null, bd = Infinity;
 				for (const c of list) {
-					const d = Math.hypot(c.start.x - me.x, c.start.z - me.z);
+					const d = away(c, me);
 					if (d < bd) {
 						bd = d;
 						best = c;
 					}
 				}
-				if (dismissed && byId.has(dismissed) && Math.hypot(byId.get(dismissed).start.x - me.x, byId.get(dismissed).start.z - me.z) > RULES.rearm) dismissed = null;
-				if (best && bd <= RULES.markerReach && speed <= RULES.markerSpeed && best.id !== dismissed) showIntro(best);
+				const left = (id) => id && byId.has(id) && away(byId.get(id), me) > RULES.rearm;
+				if (left(dismissed)) dismissed = null;
+				if (best && best.id !== dismissed && offersAt({
+					d: bd,
+					speed: speedOf(g),
+					mine: false,
+					rest: false
+				}, RULES)) showOffer(best, g);
 			} else if (phase === "intro") {
-				if (!me || !eligible(g) || Math.hypot(current.start.x - me.x, current.start.z - me.z) > RULES.markerReach + PLAYGROUND$2.leave) {
+				if (me && eligible(g) && offersAt({
+					d: away(current, me),
+					speed: speedOf(g),
+					up: true
+				}, RULES)) keepOffer(g);
+				else {
 					dismissed = null;
 					phase = "free";
 					current = null;
-					card = null;
+					clearCard();
 				}
+			} else if (phase === "result" && me) {
+				if (read.s < PLAYGROUND$2.result.s) {
+					if (!g.menuOpen) read.s += dt;
+					read.x = me.x;
+					read.z = me.z;
+				} else if (Math.hypot(me.x - read.x, me.z - read.z) > PLAYGROUND$2.result.m) finishResult();
 			} else if (phase === "count") {
 				countLeft -= dt;
-				count = countLeft > 0 ? String(Math.ceil(countLeft)) : PLAYGROUND_WORDS.go;
+				count.text = countLeft > 0 ? String(Math.ceil(countLeft)) : PLAYGROUND_WORDS.go;
 				if (countLeft <= -PLAYGROUND$2.go) count = null;
 				if (countLeft <= 0 && phase === "count") {
 					phase = "run";
 					runT = 0;
+					if (count) count.task = null;
 				}
 			} else if (phase === "run") {
 				if (countLeft > -PLAYGROUND$2.go) {
@@ -120540,8 +120963,9 @@ var FogCityDriveCore = (function(exports) {
 				}
 				const out = run.step(s);
 				onEvents(out.events);
-				if (out.status === "running") runBox(out.hud);
-				else end(out);
+				if (out.status !== "running") end(out);
+				else if (gone(me, out.hud.target)) quit();
+				else runBox(out.hud);
 			}
 			if (phase !== "run") hud = null;
 			if (phase !== "count" && phase !== "run") count = null;
@@ -120553,22 +120977,27 @@ var FogCityDriveCore = (function(exports) {
 			};
 			version++;
 		}
-		/** What the app shows now: the card, the count, the run box, the toast and the markers' state. */
+		/** What the app shows now: the offer, the card, the count, the run box, the hold, the toast and the markers' state. */
 		function text(me) {
 			const target = hud?.target ?? null;
 			return {
 				phase: PLAYGROUND_PHASES[phase],
 				id: current?.id ?? null,
+				offer: offer ? { ...offer } : null,
 				card,
-				count,
+				count: count?.text != null ? { ...count } : null,
 				toast: toastText,
 				run: hud ? {
 					...hud,
 					target: target ? {
 						...target,
-						words: `${target.label} · ${Math.round(Math.hypot(target.x - me.x, target.z - me.z))} m`,
+						words: target.way ? target.label : `${target.label}${PLAYGROUND_WORDS.between}${distanceText(Math.hypot(target.x - me.x, target.z - me.z))}`,
 						bearing: Math.atan2(target.x - me.x, -(target.z - me.z))
 					} : null
+				} : null,
+				hold: hold.up() ? {
+					words: PLAYGROUND_WORDS.hold,
+					part: Math.round(hold.part() * 100) / 100
 				} : null,
 				view: {
 					...shown,
@@ -120583,8 +121012,13 @@ var FogCityDriveCore = (function(exports) {
 		return {
 			frame,
 			key,
+			pad,
 			text,
 			quit,
+			/** Is the controller's X down now (loops/hold-stop.js xDown)? Set before each tick. */
+			padX: (down) => {
+				padX = Boolean(down);
+			},
 			phase: () => PLAYGROUND_PHASES[phase],
 			version: () => version,
 			takeEvents: () => {
@@ -120593,12 +121027,12 @@ var FogCityDriveCore = (function(exports) {
 				return out;
 			},
 			/** The trial now counting, running or showing its result (its course's route), else null. */
-			course: () => current?.kind === "trial" && phase !== "free" && phase !== "intro" ? current.course.route : null,
+			course: () => current?.kind === "trial" && (phase === "count" || phase === "run" || phase === "result") ? current.course.route : null,
 			/** The bests read again from `storage`, when the device's record came in. */
 			restore(storage) {
 				bests = createBests(storage);
 			},
-			/** A new drive: no card, no run; the bests stay. */
+			/** A new drive: no offer, card or run; the bests stay. */
 			reset() {
 				phase = "free";
 				current = null;
@@ -120608,9 +121042,17 @@ var FogCityDriveCore = (function(exports) {
 				dismissed = null;
 				lastResult = null;
 				snapAsked = null;
+				gone = null;
+				read.s = 0;
+				read.x = 0;
+				read.z = 0;
+				hold.drop();
+				holdOn = null;
+				padX = false;
 				lastMs = 0;
 				toastText = null;
 				card = null;
+				offer = null;
 				hud = null;
 				count = null;
 				zone = null;
@@ -125436,9 +125878,9 @@ var FogCityDriveCore = (function(exports) {
 	};
 	//#endregion
 	//#region visionos/core/bay-fm.mjs
-	/** radio.js: the music's own gain (`gain.gain.value = .55`) and the key the general lines' place in their rotation is kept under. */
+	/** radio.js: the music's own gain (`gain.gain.value = MUSIC_LEVEL`, mix.mjs) and the key the general lines' place in their rotation is kept under. */
 	var BAY_FM = Object.freeze({
-		musicLevel: .55,
+		musicLevel: MUSIC_LEVEL,
 		cursorKey: "bayFmGuideCursor",
 		hostKey: "bayFmHost"
 	});
@@ -147794,7 +148236,7 @@ var FogCityDriveCore = (function(exports) {
 			for (const w of crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);
 			for (const w of guests()) if (w.visible !== false) consider(w);
 			if (pas?.visible) consider(pas);
-			list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
+			list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
 			return list;
 		}
 		/**
@@ -148708,6 +149150,8 @@ var FogCityDriveCore = (function(exports) {
 			storage: hintStore,
 			ground,
 			wall: () => playgroundWall,
+			roads,
+			world,
 			place: (p) => {
 				waterCrash?.reset();
 				playgroundPut(p);
@@ -149308,6 +149752,7 @@ var FogCityDriveCore = (function(exports) {
 				look: {
 					mode: guided ? "tour" : "driver",
 					car,
+					walking: null,
 					fare: shift?.fare ?? null,
 					menuOpen: false,
 					cameraMode: "bonnet",
@@ -150910,11 +151355,26 @@ var FogCityDriveCore = (function(exports) {
 				markers: playground.markers(),
 				view: PLAYGROUND_VIEW
 			} : null,
-			/** What the playground shows now (playground.mjs text: its card, count, run box, toast and the markers' state); null without one. */
+			/** What the playground shows now (playground.mjs text: its offer, card, count, run box, hold, toast and the markers' state); null without one. */
 			playgroundText: () => playground ? playground.text(car) : null,
-			/** A key of the playground's (index.js: 'y' start or retry, 'x' not now, drive on or stop, 'k' a hunt's photo). */
+			/** A key of the playground's (index.js: 'y' plays an offer or retries, 'x' stops a run, puts an offer or a result away, 'k' a hunt's photo). */
 			playgroundKey: (k) => {
 				playground?.key(String(k));
+			},
+			/**
+			* New presses of the controller's A, B and X before a tick (index.js padCard, which main.js's frame
+			* calls before the car takes the buttons; `driving`: pad-buttons.mjs drivesOn of the cab's speed and
+			* the right trigger). True when they were the playground's alone: then they are not the car's.
+			*/
+			playgroundPad: (a, b, x, driving) => playground ? playground.pad({
+				a: Boolean(a),
+				b: Boolean(b),
+				x: Boolean(x),
+				driving: Boolean(driving)
+			}) : false,
+			/** Is the controller's X held down now (loops/hold-stop.js: held long enough, it stops a run)? Set before each tick. */
+			playgroundPadX: (down) => {
+				playground?.padX(down);
 			},
 			/** Where the eye is and looks, in the game's frame (x, z and the look's x and z; a look of 0, 0: the bonnet's again). */
 			playgroundLook: (x, z, fx, fz) => {
@@ -151660,9 +152120,15 @@ var FogCityDriveCore = (function(exports) {
 			* id, card, count, toast, run, view }), or "null". Read it when the frame's playgroundVersion moves.
 			*/
 			playgroundText: () => JSON.stringify(core.playgroundText()),
-			/** A key of the playground's: 'y' start or retry, 'x' not now, drive on or stop, 'k' a hunt's photo. */
+			/** A key of the playground's: 'y' plays an offer or retries, 'x' stops a run, puts an offer or a result away, 'k' a hunt's photo. */
 			playgroundKey: (k) => {
 				core.playgroundKey(String(k));
+			},
+			/** New presses of the controller's A, B and X before a tick (1 or 0 each; `driving` 1 when the cab drives on): 1 when the playground took them. */
+			playgroundPad: (a, b, x, driving) => core.playgroundPad(Boolean(a), Boolean(b), Boolean(x), Boolean(driving)) ? 1 : 0,
+			/** The controller's X held down (1) or not (0), before each tick. */
+			playgroundPadX: (down) => {
+				core.playgroundPadX(Boolean(down));
 			},
 			/** The eye's place and look in the game's frame (x, z, and the look's x and z; 0, 0 for the bonnet's). */
 			playgroundLook: (x, z, fx, fz) => {

@@ -925,17 +925,21 @@ public struct SceneManifest: Decodable {
     }
     public var fare: Fare?
     /// The playground's markers (export-scene.mjs exportPlayground: waterfront/playground/view.js's
-    /// own pieces): for each kind of thing to do on the drive, its light column, core and ring
-    /// (`column-<kind>`, `core-<kind>`, `ring-<kind>`; standing on the marker's foot, the ring laid
-    /// flat and lifted), the run's gold target (`target-column`, `-core`, `-ring`) and each marker's
-    /// badge, the picture the game paints on a 1 by 1 m quad standing on its foot (`badges`: marker id
-    /// -> node). Unlit and see-through with whole alpha: `opacity` and `target` give each piece's, as
-    /// the game paints it (a ring's pulses: PlaygroundMarks).
+    /// own pieces): for each kind of thing to do on the drive, its light beam and ring (`beam-<kind>`,
+    /// `ring-<kind>`; standing on the marker's foot, the ring laid flat and lifted), the run's target
+    /// (`target-beam`, `target-ring`) and each marker's badge, the picture the game paints on a 1 by
+    /// 1 m quad standing on its foot (`badges`: marker id -> node). A beam is a strip as wide as the
+    /// game's cylinder with the game's beam shader's light in its picture's alpha, which the app turns
+    /// to the eye about the vertical (`facing`). Unlit and see-through with whole alpha: `opacity` and
+    /// `target` give each ring's, as the game paints it (a ring's pulses and a beam's strength:
+    /// PlaygroundMarks).
     public struct Playground: Decodable {
         public struct Opacity: Decodable {
-            public var column: Double
-            public var core: Double
             public var ring: Double
+        }
+        public struct Picture: Decodable {
+            public var width: Int
+            public var height: Int
         }
         public var file: String
         public var source: String
@@ -943,6 +947,8 @@ public struct SceneManifest: Decodable {
         public var pieces: [String]
         public var opacity: Opacity
         public var target: Opacity
+        public var facing: [String]
+        public var picture: Picture
         public var badges: [String: String]
         public var triangles: [String: Int]
     }

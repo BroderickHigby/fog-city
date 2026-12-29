@@ -1103,7 +1103,7 @@ export async function exportRaceFxReference() {
     eye = [view.position.x, (s.car?.y ?? 0) + RACE_FX_EYE, view.position.z];
     camera.position.set(...eye);
     camera.updateMatrixWorld();
-    game.update(dt, { racing: true, ...s });
+    game.update(dt, s);
   };
   const bridge = createBridge(readFileSync(SLICE_FILE('embarcadero'), 'utf8'), { raceFxTap });
   const info = JSON.parse(bridge.startRace(R.rivals, R.seed));
@@ -1323,14 +1323,16 @@ export const PLAYGROUND_WALL = Date.UTC(2026, 11, 17, 12);
  * (`hidden`), one marker active with a target (`run`: the target `ahead` m past the eye), the
  * columns quiet (`quiet`). Every `every`th frame is recorded.
  */
-export const PLAYGROUND_MARKS_SCRIPT = Object.freeze({ dt: 1 / 90, frames: 240, every: 4, from: 2, by: 6, up: 1.5, hidden: [30, 50], run: [80, 160], ahead: 140, quiet: [180, 210] });
+export const PLAYGROUND_MARKS_SCRIPT = Object.freeze({ dt: 1 / 90, frames: 240, every: 4, from: 2, by: 6, up: 1.5, hidden: [30, 50], run: [80, 160], ahead: 140, quiet: [180, 210], high: [220, 240], highUp: 120 });
 
 /**
  * The game's playground through the bridge, as the app drives it: the cab driven by hand (raw
  * controls, a steering law toward the route, then toward the speed trap's marker, coming to rest on
- * it) until the trap's card shows, Start (Y), the 3, 2, 1 with the brakes on, then flat out through
- * the camera at Pier 7 to the result, and Drive on (X). Each tick's controls (rounded as the bridge
- * was handed them), the keys pressed after a tick, the playground's text whenever it changed in more
+ * it) until the trap's marker offers it, the controller's A (a driving button: refused) and X (it
+ * plays the trap), the 3, 2, 1 with the brakes on, then flat out through the camera at Pier 7 to the
+ * result, and Drive on (X). Each tick's controls (rounded as the bridge was handed them), the keys
+ * and the controller's presses after a tick (and whether the playground took them), the
+ * playground's text whenever it changed in more
  * than its run clock and every 30 ticks, and the best kept (the 'store' events' text). And the
  * markers' look as the game's own view draws them (PLAYGROUND_MARKS_SCRIPT).
  */
@@ -1348,7 +1350,7 @@ export function exportPlaygroundReference() {
     const want = stop ? Math.min(cruise, Math.sqrt(Math.max(0, 6 * (d - 2)))) : cruise;
     return [f.speed < want - 0.3 ? 0.6 : f.speed > want + 0.5 ? -0.5 : 0, steer];
   };
-  const inputs = [], keys = [], texts = [], stores = [];
+  const inputs = [], keys = [], pads = [], texts = [], stores = [];
   let last = null;
   // (`pressed`: the text seen right after a key at that tick, apart from the one seen after the tick's step)
   const look = (pressed = false) => {
@@ -1367,15 +1369,20 @@ export function exportPlaygroundReference() {
     look();
   };
   const press = (key) => { keys.push({ tick: inputs.length, key }); bridge.playgroundKey(key); look(true); };
+  // (the controller's new presses before the next tick: index.js padCard, which main.js's frame calls)
+  const pad = (a, b, x, driving) => { const took = bridge.playgroundPad(a, b, x, driving); pads.push({ tick: inputs.length, a, b, x, driving, took }); look(true); return took; };
   const phase = () => JSON.parse(bridge.playgroundText()).phase;
-  // to the trap's marker along the route, coming to rest on it, until its card shows
+  // to the trap's marker along the route, coming to rest on it, its offer up
   const at = core.route.nearest(trap.x, trap.z).s;
-  while (phase() !== 1) {
-    if (inputs.length > 60 * 120) throw new Error('no card at the trap');
+  while (phase() !== 1 || Math.abs(core.frame().speed) > 0.5) {
+    if (inputs.length > 60 * 120) throw new Error('no offer at the trap');
     const f = core.frame(), here = core.route.nearest(f.x, f.z).s, near = Math.hypot(trap.x - f.x, trap.z - f.z) < 40;
     tick(toward(near ? trap : core.route.at(Math.min(here + 20, at)), near ? 6 : 10, near));
   }
-  press('y');
+  // (A is a driving button: it does not play the offer; the controller's X does)
+  if (pad(1, 0, 0, 0) !== 0) throw new Error('A played the trap');
+  tick([0, 0]);
+  if (pad(0, 0, 1, 0) !== 1) throw new Error('X did not play the trap');
   // flat out through the camera, aiming past it on the line from the start (the brakes on in the count)
   const start = core.frame(), gate = core.playgroundState().hud?.target ?? null;
   const placed = { x: start.x, z: start.z };
@@ -1395,13 +1402,13 @@ export function exportPlaygroundReference() {
   const game = gamePlaygroundView(info.markers, core.ground);
   const marks = [];
   for (let f = 0; f < S.frames; f++) {
-    const eye = { x: trap.x + S.from + S.by * f, y: trap.y + S.up, z: trap.z };
     const within = ([a, b]) => f >= a && f < b;
+    const eye = { x: trap.x + S.from + S.by * f, y: trap.y + (within(S.high) ? S.highUp : S.up), z: trap.z };
     const shown = { hidden: within(S.hidden), active: within(S.run) ? trap.id : null, targetAt: within(S.run) ? { x: eye.x + S.ahead, z: eye.z } : null, quiet: within(S.quiet) };
     game.update(S.dt, eye, shown);
     if (f % S.every === 0) marks.push({ frame: f, eye: [eye.x, eye.y, eye.z], shown: { ...shown, targetAt: shown.targetAt && [shown.targetAt.x, shown.targetAt.z] }, drawn: game.drawn() });
   }
-  return { wall: PLAYGROUND_WALL, info, inputs, keys, texts, stores, ticks: inputs.length, final: core.playgroundState(), marksScript: S, marks };
+  return { wall: PLAYGROUND_WALL, info, inputs, keys, pads, texts, stores, ticks: inputs.length, final: core.playgroundState(), marksScript: S, marks };
 }
 
 export const NEAR_TREES_REFERENCE_FILE = new URL('../FogCityDriveKit/Tests/FogCityDriveKitTests/Fixtures/reference-near-trees.json', import.meta.url);

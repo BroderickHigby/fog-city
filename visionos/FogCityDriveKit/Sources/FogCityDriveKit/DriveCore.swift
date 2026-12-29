@@ -753,10 +753,24 @@ public final class DriveCore {
         decoded(PlaygroundText.self, "playgroundText")
     }
 
-    /// A key of the playground's (index.js: Y starts or retries, X puts a card away, drives on or
-    /// stops a run, K takes a hunt's photo); its card's buttons press the same.
+    /// A key of the playground's (index.js onKey: Y plays an offer or retries, X puts an offer or a
+    /// result away or ends a run, K takes a hunt's photo); the offer's and card's buttons press the same.
     public func playgroundKey(_ key: PlaygroundKey) {
         call("playgroundKey", [key.rawValue]) { _ in }
+    }
+
+    /// The controller's new presses of A, B and X, handed to the playground before the car takes the
+    /// buttons (index.js padCard, which main.js's menuPad calls), with whether the cab drives on
+    /// (PlaygroundPad.drivesOn): X plays an offer, starts holding to stop a run or closes a result;
+    /// A retries from a result while the cab stands; B closes a result. True when it took them.
+    public func playgroundPad(a: Bool, b: Bool, x: Bool, driving: Bool) -> Bool {
+        call("playgroundPad", [a ? 1 : 0, b ? 1 : 0, x ? 1 : 0, driving ? 1 : 0]) { $0?.toBool() ?? false }
+    }
+
+    /// Whether the controller's X is down now (loops/hold.mjs reads the pad's button each frame while
+    /// X is held to stop a run).
+    public func playgroundPadX(_ down: Bool) {
+        call("playgroundPadX", [down ? 1 : 0]) { _ in }
     }
 
     /// The eye the playground looks from (world metres, and where it looks on the ground); nil the

@@ -48,6 +48,7 @@ import { createGhostShelf, GHOST_CHOICES } from '../../waterfront/ghost/run.mjs'
 import { fleetDrawLift } from '../../waterfront/vehicle-ground.mjs';
 import { FAN_CHEER } from './fans.mjs';
 import { raceFxInput } from './race-fx.mjs';
+import { hitBetween } from '../../waterfront/car-finish/scuffs.mjs';
 
 /** The phases the street's traffic gives way to the race's cars in (race/index.js ACTIVE). */
 const RACE_ACTIVE = ['grid', 'countdown', 'racing', 'banner', 'result'];
@@ -188,7 +189,7 @@ export function createRaceSession(env, options = {}) {
   let you = createProgress(grid.s);
   let rc = createRaceCar(0), tuneOn = false;
   // (race/index.js: the player's car's last hit, for the sparks, and its lateral speed the tick before)
-  let lastHit = null, prevLateral = 0;
+  let lastHit = null, prevLateral = 0, prevCar = null;
   let launch = createLaunch(), launched = null;
   let pickups = createPickups(cells);
   let keyState = createRaceKeysState();
@@ -492,8 +493,12 @@ export function createRaceSession(env, options = {}) {
     const input = {};
     slip = false;
     // (race/index.js tick, first: the player's car met a wall or a car on the last step: sparks off the side that went into it)
-    if (car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = { tick: state.tick, speed: car.impactSpeed, side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1 };
+    // (impactSpeed stays from the first touch: a car that then slides sparks by its speed, one held still against a wall not at all)
+    const freshHit = car.hits !== prevCar?.hits, sliding = Math.hypot(car.speed, car.lateral ?? 0);
+    const sparking = freshHit ? car.impactSpeed ?? 0 : sliding > 3 ? Math.min(car.impactSpeed ?? 0, sliding * .3) : 0;
+    if (car.sinceContact === 0 && sparking > 1) lastHit = { side: Math.sign(prevLateral) || Math.sign(car.yawRate ?? 0) || 1, speed: sparking, ...hitBetween(prevCar, car), tick: state.tick };
     prevLateral = car.lateral ?? 0;
+    prevCar = car;
     if (state.phase === 'racing') {
       const near = route.nearest(car.x, car.z, you.s);
       you = advanceProgress(you, near, gates);
@@ -810,7 +815,7 @@ export function createRaceSession(env, options = {}) {
     fxInput(car) {
       const hit = lastHit && state.tick - lastHit.tick <= 2 ? lastHit : null;
       if (hit) lastHit = null;
-      return raceFxInput(car, rc, rivals, tuneOn && car ? hit : null);
+      return raceFxInput(car, rc, rivals, hit, tuneOn);
     },
     /** What the device should keep between races ({ [key]: text }): the NOS hint's record (race/nos-hint.mjs NOS_HINT.key). */
     kept: keptNow,
@@ -823,8 +828,8 @@ export function createRaceSession(env, options = {}) {
     /** The ghost race as the game reads it out (ghost/race.mjs info), and what its view and line were last told. */
     ghost: () => ({ info: ghosts.info(), choice: ghostShelf.choice, seen: { ...ghostSeen, pose: { ...ghostSeen.pose } } }),
     held: () => brakesHeld(state),
-    /** The opening race's start, from its count to 7 s after Go (race/index.js launching): main.js gives the radio no update then. */
-    launching: () => Boolean(course.opening) && (state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
+    /** The opening race's start, staged on the grid, through its count to 7 s after Go (race/index.js launching): main.js gives the radio no update then. */
+    launching: () => Boolean(course.opening) && ((state.phase === 'grid' && state.staged) || state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
     /**
      * Do the opening race's fans cheer, with the viewer here (race/index.js drawFans `cheering`: in
      * the race's phases on the opening course, or after the opening run's finish at its line within

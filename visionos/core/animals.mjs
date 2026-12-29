@@ -34,6 +34,8 @@ export const ANIMALS = Object.freeze({ dog: 0, pigeon: 1 });
  */
 export const ANIMAL_ROW = Object.freeze(['kind', 'key', 'x', 'y', 'z', 'heading', 'pose', 'weight', 'coat']);
 
+// (view.js: `export const LOD0_M=70,FAR_M=175;`)
+const FAR_M = DOG_VIEW.farM;
 // (view.js: the hash its looks and flocks are picked by)
 function hash(n){let h=n>>>0;h=Math.imul(h^(h>>>16),0x85ebca6b);h=Math.imul(h^(h>>>13),0xc2b2ae35);return (h^(h>>>16))>>>0;}
 const unit=(n,salt)=>hash(n^salt)/4294967296;
@@ -41,22 +43,28 @@ const unit=(n,salt)=>hash(n^salt)/4294967296;
 /**
  * The dogs of the crowd's dog walkers (view.js: `const dogWalkers=state.people.filter(w=>w.dog);`,
  * each with its stride `{phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}`). `people`: the crowd's people.
- * Returns { pose(surface, time), rows(out, cx, cz), count }.
+ * Returns { pose(surface, time, cx, cz), rows(out), count }.
  */
 export function createDogs(people, { tints = DOG_VIEW.coats } = {}) {
   const dogWalkers = [], keys = [];
   people.forEach((w, index) => { if (w.dog) { dogWalkers.push(w); keys.push(index); } });
   const strides=dogWalkers.map(w=>({phase:(w.id*.37)%1,x:NaN,z:NaN,weight:0}));
   const dogStride = DOG_VIEW.strideM;
-  const poses = dogWalkers.map(() => ({ x: 0, y: 0, z: 0, h: 0 }));
-  /** A drawn frame's dogs (view.js render) at the view's `time`: `surface(x, z, base)` the crowd's (state.surface). */
-  function pose(surface, time) {
-      dogWalkers.forEach((w,i)=>{
+  const poses = dogWalkers.map(() => ({ x: 0, y: 0, z: 0, h: 0, drawn: false }));
+  /**
+   * A drawn frame's dogs (view.js render) at the view's `time`, the camera at (cx, cz): `surface(x,
+   * z, base)` the crowd's (state.surface). Only a dog whose walker is within FAR_M of the camera
+   * either way is drawn and moves its trot on (view.js: `if(Math.abs(w.x-cx)>FAR_M||Math.abs(w.z-cz)>FAR_M)return;`).
+   */
+  function pose(surface, time, cx, cz) {
+      dogWalkers.forEach((w,k)=>{
+        const at = poses[k];
+        at.drawn = false;
+        if(Math.abs(w.x-cx)>FAR_M||Math.abs(w.z-cz)>FAR_M)return;
         const h=w.heading,fx=Math.sin(h),fz=-Math.cos(h),rx=-fz,rz=fx,x=w.x+rx*.57+fx*.62,z=w.z+rz*.57+fz*.62;
         const dy=surface(x,z,w.base??0);
-        const at = poses[i];
-        at.x = x; at.y = dy; at.z = z; at.h = h;
-        const gait=strides[i], distance=Math.hypot(x-gait.x,z-gait.z);
+        at.x = x; at.y = dy; at.z = z; at.h = h; at.drawn = true;
+        const gait=strides[k], distance=Math.hypot(x-gait.x,z-gait.z);
         gait.x=x; gait.z=z;
         if(Number.isFinite(distance)&&distance<.5)gait.phase=(gait.phase+distance/dogStride)%1;
         const elapsed=Math.max(0,Math.min(.12,time-(gait.time??time)));
@@ -65,14 +73,13 @@ export function createDogs(people, { tints = DOG_VIEW.coats } = {}) {
       });
   }
   /**
-   * The dogs, ANIMAL_ROW each, in the order of their walkers: every one while any walker is within
-   * the view's reach of (cx, cz), none otherwise (view.js: `dogs.visible=dogWalkers.some(w=>Math.hypot(w.x-cx,w.z-cz)<FAR_M)`,
-   * one instanced draw of them all).
+   * The dogs the last frame drew, ANIMAL_ROW each, in the order of their walkers (view.js: the
+   * dogs within FAR_M of the camera either way, `dogs.count=n`, one instanced draw of them).
    */
-  function rows(out, cx, cz) {
-    if (!dogWalkers.some(w=>Math.hypot(w.x-cx,w.z-cz)<DOG_VIEW.farM)) return;
+  function rows(out) {
     dogWalkers.forEach((w, i) => {
       const at = poses[i];
+      if (!at.drawn) return;
       out.push(ANIMALS.dog, keys[i], at.x, at.y, at.z, at.h, strides[i].phase, strides[i].weight, w.id % tints);
     });
   }
@@ -175,7 +182,7 @@ export function createAnimals(crowd) {
       time += dt;
       posed = true;
       dogGround.begin();
-      dogs.pose(dogGround, time);
+      dogs.pose(dogGround, time, car.x, car.z);
       const near = pigeons.flock.some((p) => Math.hypot(p.x - car.x, p.z - car.z) < shyReach);
       pigeonGround.begin();
       pigeons.pose(pigeonGround, car, near ? listOf() : [], dt, time);
@@ -184,7 +191,7 @@ export function createAnimals(crowd) {
     packed(cx, cz) {
       const out = [];
       if (!posed) return out;
-      dogs.rows(out, cx, cz);
+      dogs.rows(out);
       pigeons.rows(out, cx, cz);
       return out;
     },

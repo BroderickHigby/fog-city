@@ -46,7 +46,7 @@ test('the race\'s smoke, rubber, sparks and flames are the game\'s own fx.js, ti
     // (the game's camera where the core's view stands, at the eye)
     camera.position.set(view.position.x, (s.car?.y ?? 0) + RACE_FX_EYE, view.position.z);
     camera.updateMatrixWorld();
-    game.update(dt, { racing: true, ...s });
+    game.update(dt, s);
     handed++;
   };
   const core = createDriveCore(slice, { raceFxTap });
@@ -56,8 +56,8 @@ test('the race\'s smoke, rubber, sparks and flames are the game\'s own fx.js, ti
   const mine = stage();
   const skids = createSkidMarksView(mine.scene), smoke = createSmokeView(mine.scene, camera);
   const sparkMesh = added.find((o) => o.name === 'race:sparks');
-  const m = new T.Matrix4(), q = new T.Quaternion(), p = new T.Vector3(), sc = new T.Vector3(), dir = new T.Vector3(), up = new T.Vector3(0, 1, 0), c = new T.Color();
-  const seen = { ticks: 0, marks: 0, own: 0, rest: 0, sparks: 0, sparkTicks: 0, flame: 0, daxFlame: 0, cleared: 0 };
+  const m = new T.Matrix4(), p = new T.Vector3(), sc = new T.Vector3(), dir = new T.Vector3(), face = new T.Vector3(), wide = new T.Vector3(), c = new T.Color();
+  const seen = { ticks: 0, marks: 0, own: 0, rest: 0, sparks: 0, sparkTicks: 0, flame: 0, daxFlame: 0, cleared: 0, bursts: 0 };
   let tick = 0;
   while (tick < steps.length) {
     const [method, input] = steps[tick];
@@ -87,10 +87,13 @@ test('the race\'s smoke, rubber, sparks and flames are the game\'s own fx.js, ti
       sameArrays(skids.mesh.instanceMatrix.array, game.marks.instanceMatrix.array, `tick ${tick}: marks`);
       sameArrays(skids.mesh.instanceColor.array, game.marks.instanceColor.array, `tick ${tick}: marks' births and strengths`);
     }
-    // Each spark's streak (fx.js: along its motion, thinner and redder as it dies).
+    // Each spark's streak (fx.js: along its motion, its face to the camera, thinner and redder as it dies).
     fx.sparks.forEach((k, n) => {
-      const sp = Math.hypot(k.vx, k.vy, k.vz), len = Math.min(.6, sp * .03), life = 1 - k.age / k.life;
-      m.compose(p.set(k.x, k.y, k.z), q.setFromUnitVectors(up, dir.set(k.vx, k.vy, k.vz).normalize()), sc.set(.04 * life + .012, len, 1));
+      const sp = Math.hypot(k.vx, k.vy, k.vz), len = Math.min(.55, .05 + sp * .035), life = 1 - k.age / k.life;
+      p.set(k.x, k.y, k.z);
+      dir.set(k.vx, k.vy, k.vz).normalize();
+      face.copy(camera.position).sub(p); wide.crossVectors(dir, face).normalize(); face.crossVectors(wide, dir);
+      m.makeBasis(wide, dir, face).scale(sc.set((.008 * life + .006) * k.wide, len, 1)).setPosition(p);
       const got = new T.Matrix4();
       sparkMesh.getMatrixAt(n, got);
       sameArrays(new Float32Array(m.elements), new Float32Array(got.elements), `tick ${tick}: spark ${n}`);
@@ -98,6 +101,9 @@ test('the race\'s smoke, rubber, sparks and flames are the game\'s own fx.js, ti
       sameArrays(Float32Array.of(1, .55 + .4 * life, .2 + .5 * life), Float32Array.of(c.r, c.g, c.b), `tick ${tick}: spark ${n}'s colour`);
     });
     seen.sparks = Math.max(seen.sparks, fx.sparks.length);
+    // (the burst's first push: its sparks made as the game's, so the effects' generator runs on as the game's)
+    assert.equal(core.raceFx().bursts.length, game.info().sparksLive, `tick ${tick}: the burst's sparks`);
+    seen.bursts = Math.max(seen.bursts, game.info().sparksLive);
     if (fx.sparks.length) seen.sparkTicks++;
     // The flames: shown, at the car, turned with it, each part's flicker.
     for (const [name, row] of [['player', fx.flames.player], ['dax', fx.flames.dax]]) {
@@ -107,9 +113,9 @@ test('the race\'s smoke, rubber, sparks and flames are the game\'s own fx.js, ti
       seen[name === 'player' ? 'flame' : 'daxFlame']++;
       assert.deepEqual([g.position.x, g.position.y, g.position.z, g.rotation.y], [row.x, row.y, row.z, -row.heading], `tick ${tick}: ${name}'s flames placed`);
       for (const part of g.children) {
-        if (part.userData.spill) assert.equal(part.material.opacity, (row.on > 1 ? .46 : .32) * (.8 + .25 * row.flicker));
-        else if (!part.isSprite) assert.deepEqual([part.scale.x, part.scale.y, part.scale.z], [1, 1, (row.on > 1 ? 1.4 : 1) * (.9 + .15 * row.flicker)]);
-        else assert.equal(part.scale.x, (row.on > 1 ? 1.25 : .9) * (.85 + .3 * row.flicker));
+        if (part.userData.spill) assert.equal(part.material.opacity, (row.on > 1 ? .6 : .36) * (.8 + .25 * row.flicker));
+        else if (!part.isSprite) assert.deepEqual([part.scale.x, part.scale.y, part.scale.z], [row.on > 1 ? 1.45 : 1.1, row.on > 1 ? 1.45 : 1.1, (row.on > 1 ? 1.9 : 1.2) * (.9 + .15 * row.flicker)]);
+        else assert.equal(part.scale.x, (row.on > 1 ? 1.8 : 1.05) * (.85 + .3 * row.flicker));
       }
     }
     seen.ticks = tick;
@@ -117,7 +123,7 @@ test('the race\'s smoke, rubber, sparks and flames are the game\'s own fx.js, ti
   }
   assert.equal(handed, seen.ticks, 'the effects step once a tick in a race');
   assert.equal(seen.cleared, 1, 'the first reading of a race empties the marks');
-  assert.ok(seen.marks > 600 && seen.own > 50 && seen.rest > 50 && seen.sparkTicks > 20 && seen.flame > 600 && seen.daxFlame > 300, JSON.stringify(seen));
+  assert.ok(seen.marks > 600 && seen.own > 50 && seen.rest > 50 && seen.sparkTicks > 20 && seen.flame > 600 && seen.daxFlame > 300 && seen.bursts > 0, JSON.stringify(seen));
   process.stdout.write(`race effects: ${JSON.stringify(seen)}\n`);
 });
 

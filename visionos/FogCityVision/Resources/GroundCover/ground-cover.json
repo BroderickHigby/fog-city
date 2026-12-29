@@ -5,7 +5,7 @@
  "weather": "clear",
  "lookLevel": "high",
  "three": "186",
- "material": "fc:ground:v2|wf:pier-half-paving|fort-point-naip-1|rincon-path-false|pier27-survey-paving|fishermans-wharf|torpedo-wharf-water|wf:ground-cover:v1|point-lobos:v1|fc:surface:concrete:v2",
+ "material": "fc:ground:v3|wf:pier-half-paving|fort-point-naip-1|rincon-path-false|pier27-survey-paving|fishermans-wharf|torpedo-wharf-water|wf:lot-age-v1|wf:ground-cover:v4|point-lobos:v1|wf:steep-ground:v1|fc:surface:concrete:v2",
  "supersample": 2,
  "cover": {
   "cellM": 10,
@@ -35,41 +35,41 @@
   ]
  },
  "layout": {
-  "hash": "ca3b229b4374b931774e61c71c661032af2e4e8422df3aa335244fd3b31e87fe",
+  "hash": "f376711ca2e113ae6d37f5a9a844744095fe753fe940c451ce81c6dedf308c1f",
   "atlas": {
    "width": 2048,
-   "height": 12004
+   "height": 7216
   },
-  "places": 54204,
-  "green": 104818,
-  "vertices": 315328,
-  "parked": 66017,
-  "cells": 129351
+  "places": 30041,
+  "green": 65454,
+  "vertices": 163337,
+  "parked": 51449,
+  "cells": 73817
  },
  "pictures": {
   "colour": {
    "file": "ground-cover-colour.jpg",
-   "sha256": "6bdaa482a2f3d22cd5f1b5bee01b7fdd33756f02bc3760d0424b42d960474e78",
+   "sha256": "b2d264cf627a0aae3918ecdd42f5e9ab0eb8145b02265409cfdb9311134d2b1d",
    "width": 2048,
-   "height": 12004,
+   "height": 7216,
    "quality": 0.92
   },
   "amount": {
    "file": "ground-cover-amount.png",
-   "sha256": "ae2748317006f88ff7758ddf8e4d6fdf15add57a28bc6399b061e4747745f9f0",
+   "sha256": "4d2be4eecc0c2a67e11cf2b586ce361b6acd50c63ad44a852d70de0b0d11e567",
    "width": 1024,
-   "height": 6002,
+   "height": 3608,
    "scale": 2
   }
  },
- "bareTexels": 73738,
- "coveredShare": 0.845,
+ "bareTexels": 97983,
+ "coveredShare": 0.827,
  "errors": [],
  "inputs": {
-  "waterfront/city/ground-cover.js": "7565d7293407a125ac428134f8b91f776a4c7cd631bf72895940bf14fd5a13ea",
+  "waterfront/city/ground-cover.js": "573e71e15e0e23ba9d2b49c065dc37be87ff566c2ed8addda2629173ff5c8372",
   "waterfront/city/point-lobos.mjs": "a36420fd29207f01e02e5c7089548cf871221bc0e24e093889f09e4bf7f8333e",
   "waterfront/golden-gate-set/ground.js": "35b7e42b20b50f7a268e4799e56c264fa6b18e785ae275ce84264c3aefebe001",
-  "waterfront/city/surface.js": "280348767ec96ede18dc9e89afb37ea03acb58ee47b134c88b6f94f6a5580166",
+  "waterfront/city/surface.js": "bfa36ff794e775ea12d4bd3bb874b0b20b933b34d778e8232d0ae05cb44dd6fc",
   "waterfront/landscape/fort-point-cover.js": "d3f4250f635eb12f46711ab6f41dd85ebad261053cdec8424e32c035edd93a22",
   "waterfront/marine-drive/wharf-water.js": "0f2abe34b2dbeda9899d39853fcbd0179e641d0e0c45d87939119962e36cdb9f",
   "waterfront/fishermans-wharf/shore.js": "b059ef9940d58b650298c4b2b122d511f17ad6cdeb9b820900f979fe72bdda9a",
@@ -78,14 +78,14 @@
   "waterfront/city/pier-half-paving.js": "a33651739696b8ddd90796e970790b27f678f9a46b0d73f2a327b4bbcb97caff",
   "waterfront/art/land-scrub.webp": "a78b05b3b9680019689a36528dac745f42a8c7bb5c40140b35cc547562f31544",
   "waterfront/landscape/turf-detail.webp": "eea2602ccc283cb17f77c07c7d5ac71ee1bb7dd7e36968205fb5833f4304b354",
-  "src/render/materials.ts": "383b0748c3843ed83737a467eb3d0af4b60e826fab02c43c0a556660c15c315d",
-  "src/render/surface-textures.ts": "b5f6a2449df41d7ced105fec28b682ce371d80f754b29cb19ec52e37afb3f460",
+  "src/render/materials.ts": "08284dec39e5b55fe8658fb09d3df179d647f951af1255548f514b14597c26e9",
+  "src/render/surface-textures.ts": "4bc311d49c3f8778ff42a1da0719fa3b65dbd599be786f09080ed59119d0ae99",
   "public/textures/surfaces/concrete_albedo.webp": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
   "public/textures/surfaces/concrete_normal.webp": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
   "public/textures/surfaces/concrete_orm.webp": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
   "visionos/tools/ground-cover.mjs": "48a4c3a0bba3912a8a7c64a773a26eaeb9f12576bf9a8c0be55b12feafdba778",
   "visionos/tools/capture-ground-cover.mjs": "29c149f9561f8c7a630018a664aba77cba06053d6a30c0975b9db9e5382e3d0e",
-  "layout": "ca3b229b4374b931774e61c71c661032af2e4e8422df3aa335244fd3b31e87fe",
+  "layout": "f376711ca2e113ae6d37f5a9a844744095fe753fe940c451ce81c6dedf308c1f",
   "weather": "clear"
  }
 }

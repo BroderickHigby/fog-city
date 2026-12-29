@@ -213,7 +213,7 @@ final class RaceFxView {
         root.isEnabled = true
         if shownParts.contains("rubber") { layRubber(readings, now: last.now) }
         if shownParts.contains("smoke") { drawSmoke(last, eye: eye, car: car) }
-        if shownParts.contains("sparks") { drawSparks(last) }
+        if shownParts.contains("sparks") { drawSparks(last, eye: eye) }
         if shownParts.contains("flames") { placeFlames(last) }
     }
 
@@ -323,7 +323,7 @@ final class RaceFxView {
 
     // MARK: the sparks
 
-    private func drawSparks(_ fx: RaceFx) {
+    private func drawSparks(_ fx: RaceFx, eye: SIMD3<Double>) {
         guard !fx.sparks.isEmpty else {
             sparkModel?.isEnabled = false
             return
@@ -332,7 +332,7 @@ final class RaceFxView {
         var groups = Array(repeating: [simd_double4x4](), count: Self.sparkSteps)
         for k in fx.sparks.prefix(max(look.sparks.count, 1)) {
             let life = 1 - k.age / k.life
-            groups[min(Self.sparkSteps - 1, max(0, Int(life * Double(Self.sparkSteps))))].append(RaceSparks.matrix(RaceSparks.streak(k)))
+            groups[min(Self.sparkSteps - 1, max(0, Int(life * Double(Self.sparkSteps))))].append(RaceSparks.matrix(RaceSparks.streak(k, eye: eye)))
         }
         let corners: [SIMD4<Double>] = [SIMD4(-0.5, -0.5, 0, 1), SIMD4(0.5, -0.5, 0, 1), SIMD4(-0.5, 0.5, 0, 1), SIMD4(0.5, 0.5, 0, 1)]
         var parts: [LowLevelMesh.Part] = []
@@ -381,9 +381,11 @@ final class RaceFxView {
             group.entity.isEnabled = true
             group.entity.position = SIMD3<Float>(Float(flame.position.x), Float(flame.position.y), Float(flame.position.z))
             group.entity.orientation = simd_quatf(angle: Float(RaceFlames.yaw(flame)), axis: [0, 1, 0])
-            let stretch = Float(RaceFlames.coneStretch(flame)), halo = Float(RaceFlames.haloScale(flame))
+            let coneScale = RaceFlames.coneScale(flame)
+            let stretch = SIMD3<Float>(Float(coneScale.x), Float(coneScale.y), Float(coneScale.z))
+            let halo = Float(RaceFlames.haloScale(flame))
             for cone in group.cones {
-                cone.entity.scale = SIMD3(1, 1, stretch)
+                cone.entity.scale = stretch
                 if step != group.step { cone.entity.model?.materials = [group.coneMaterials[min(max(cone.core, 0), 1)][max(step, 0)]] }
             }
             for h in group.halos { h.scale = SIMD3(repeating: halo) }

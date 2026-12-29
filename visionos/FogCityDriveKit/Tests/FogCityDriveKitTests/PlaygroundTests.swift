@@ -7,15 +7,24 @@ import simd
 /// things to do along the course). visionos/tests/playground.spec-node.mjs holds the core to the game's
 /// own page, run untouched beside it tick by tick. Here: the bundle under JavaScriptCore runs the
 /// Embarcadero speed trap as Node ran it through the same bridge calls (export-reference.mjs
-/// exportPlaygroundReference: the cab driven to the trap's marker by hand, its card, Start, the 3, 2,
-/// 1, the run through the camera, the gold, Drive on), shows the same card, count, run box and result
-/// on the same ticks and keeps the same best; and the kit's PlaygroundMarks draws the markers as the
-/// game's own view.js does, frame by frame.
+/// exportPlaygroundReference: the cab driven to the trap's marker by hand, its offer, the controller's
+/// A refused and its X playing it, the 3, 2, 1, the run through the camera, the gold, Drive on), shows
+/// the same offer, count, run box and result on the same ticks and keeps the same best; and the kit's
+/// PlaygroundMarks draws the markers, their beams and badges as the game's own view.js does, frame by frame.
 final class PlaygroundTests: XCTestCase {
     struct Reference: Decodable {
         struct Key: Decodable {
             var tick: Int
             var key: String
+        }
+        /// The controller's new presses after a tick (index.js padCard) and whether the playground took them.
+        struct Pad: Decodable {
+            var tick: Int
+            var a: Int
+            var b: Int
+            var x: Int
+            var driving: Int
+            var took: Int
         }
         struct Said: Decodable {
             var tick: Int
@@ -39,19 +48,22 @@ final class PlaygroundTests: XCTestCase {
             var run: [Int]
             var ahead: Double
             var quiet: [Int]
+            var high: [Int]
+            var highUp: Double
         }
         struct Drawn: Decodable {
+            /// A beam as [width, strength]; nil where it does not show.
             struct Marker: Decodable {
                 var shown: Bool
                 var badge: [Double]?
                 var badgeUp: Double?
-                var width: Double?
-                var columns: Bool?
+                var badgeShown: Bool?
+                var beam: [Double]?
                 var ring: Double?
             }
             struct Target: Decodable {
                 var at: [Double]
-                var width: Double
+                var beam: [Double]?
                 var ring: Double
             }
             var markers: [String: Marker]
@@ -73,6 +85,7 @@ final class PlaygroundTests: XCTestCase {
         var info: PlaygroundInfo
         var inputs: [[Double]]
         var keys: [Key]
+        var pads: [Pad]
         var texts: [Said]
         var stores: [Store]
         var ticks: Int
@@ -105,7 +118,7 @@ final class PlaygroundTests: XCTestCase {
     }
 
     /// The speed trap through the bridge, as Node ran it: the same words on the same ticks, the
-    /// same best kept, stamped with the device's clock.
+    /// controller's presses taken or refused alike, the same best kept, stamped with the device's clock.
     func testTheSpeedTrapRunsAsTheGamesPageRunsIt() throws {
         let ref = try Self.reference()
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
@@ -114,6 +127,9 @@ final class PlaygroundTests: XCTestCase {
         var next = said.next()
         var keys = ref.keys.makeIterator()
         var key = keys.next()
+        var pads = ref.pads.makeIterator()
+        var pad = pads.next()
+        var took: [Int] = []
         var stores: [Reference.Store] = []
         var compared = 0, cards = 0, counts: [String] = []
         /// The words now against Node's at this tick, after its step or after its key: every word the
@@ -124,7 +140,7 @@ final class PlaygroundTests: XCTestCase {
                 XCTAssertNotNil(got, "tick \(tick)")
                 if let got { check(got, want.text, tick) }
                 if want.text.card != nil { cards += 1 }
-                if let c = want.text.count, counts.last != c { counts.append(c) }
+                if let c = want.text.count?.text, counts.last != c { counts.append(c) }
                 compared += 1
                 next = said.next()
             }
@@ -140,9 +156,18 @@ final class PlaygroundTests: XCTestCase {
                 compare(i + 1, pressed: true)
                 key = keys.next()
             }
+            while let p = pad, p.tick == i + 1 {
+                let taken = core.playgroundPad(a: p.a == 1, b: p.b == 1, x: p.x == 1, driving: p.driving == 1)
+                took.append(taken ? 1 : 0)
+                compare(i + 1, pressed: true)
+                pad = pads.next()
+            }
             if i + 1 == ref.ticks { XCTAssertEqual(frame.playground, .free) }
         }
         XCTAssertNil(next, "every recorded text was compared")
+        // (the controller's A is a driving button and plays nothing; its X plays the offer)
+        XCTAssertEqual(took, ref.pads.map(\.took))
+        XCTAssertEqual(took, [0, 1])
         XCTAssertGreaterThan(compared, 100)
         XCTAssertGreaterThan(cards, 2)
         XCTAssertEqual(counts, ["3", "2", "1", "GO!"])
@@ -161,9 +186,11 @@ final class PlaygroundTests: XCTestCase {
     func check(_ got: PlaygroundText, _ want: PlaygroundText, _ tick: Int, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(got.phase, want.phase, "tick \(tick)", file: file, line: line)
         XCTAssertEqual(got.id, want.id, "tick \(tick)", file: file, line: line)
+        XCTAssertEqual(got.offer, want.offer, "tick \(tick)", file: file, line: line)
         XCTAssertEqual(got.card, want.card, "tick \(tick)", file: file, line: line)
         XCTAssertEqual(got.count, want.count, "tick \(tick)", file: file, line: line)
         XCTAssertEqual(got.toast, want.toast, "tick \(tick)", file: file, line: line)
+        XCTAssertEqual(got.hold, want.hold, "tick \(tick)", file: file, line: line)
         XCTAssertEqual(got.view.hidden, want.view.hidden, "tick \(tick)", file: file, line: line)
         XCTAssertEqual(got.view.active, want.view.active, "tick \(tick)", file: file, line: line)
         XCTAssertEqual(got.view.quiet, want.view.quiet, "tick \(tick)", file: file, line: line)
@@ -175,7 +202,9 @@ final class PlaygroundTests: XCTestCase {
         }
         XCTAssertEqual(got.run == nil, want.run == nil, "tick \(tick)", file: file, line: line)
         if let a = got.run, let b = want.run {
-            XCTAssertEqual([a.kind, a.label, a.name, a.clock, a.stop], [b.kind, b.label, b.name, b.clock, b.stop], "tick \(tick)", file: file, line: line)
+            XCTAssertEqual([a.kind, a.clock, a.stop], [b.kind, b.clock, b.stop], "tick \(tick)", file: file, line: line)
+            XCTAssertEqual(a.keys, b.keys, "tick \(tick)", file: file, line: line)
+            XCTAssertEqual(a.meter, b.meter, "tick \(tick)", file: file, line: line)
             XCTAssertEqual(a.lines, b.lines, "tick \(tick)", file: file, line: line)
             XCTAssertEqual(a.urgent, b.urgent, "tick \(tick)", file: file, line: line)
             XCTAssertEqual(a.progress, b.progress, "tick \(tick)", file: file, line: line)
@@ -185,28 +214,31 @@ final class PlaygroundTests: XCTestCase {
     }
 
     /// The markers as the game's own view.js draws them, frame by frame: shown or hidden (everything
-    /// hides while a run is on), the badge's size and height, the columns' width (and gone while a
-    /// fare is on), the rings' pulse, the gold target.
+    /// hides while a run is on), the badge's size and height and whether it shows (near, or from the
+    /// air), the beams' width and strength (none near the eye, none while a fare is on), the rings'
+    /// pulse, the run's target and its beam.
     func testTheMarkersShowAsTheGamesViewDrawsThem() throws {
         let ref = try Self.reference()
         let s = ref.marksScript
         var marks = PlaygroundMarks(ref.info)
         var expected = ref.marks.makeIterator()
         var next = expected.next()
-        var compared = 0, hidden = 0, targets = 0, quiet = 0
+        var compared = 0, hidden = 0, targets = 0, quiet = 0, beams = 0, badges = 0, high = 0
         let trap = try XCTUnwrap(ref.info.markers.first { $0.kind == "trap" })
         for f in 0..<s.frames {
             guard let want = next else { break }
             // (the script as Node ran it: the eye out along +x from the trap's marker, the markers hidden,
             // one running with its target ahead of the eye, the columns quiet)
-            let eye = SIMD3(trap.x + s.from + s.by * Double(f), trap.y + s.up, trap.z)
             let within = { (span: [Int]) in f >= span[0] && f < span[1] }
+            let up: Double = within(s.high) ? s.highUp : s.up
+            let eye = SIMD3(trap.x + s.from + s.by * Double(f), trap.y + up, trap.z)
             let running = within(s.run)
             let shown = PlaygroundText.Shown(hidden: within(s.hidden), active: running ? trap.id : nil,
                                              target: running ? PlaygroundText.Target(x: eye.x + s.ahead, y: 0, z: eye.z, label: "") : nil, quiet: within(s.quiet))
             let drawn = marks.update(dt: s.dt, eye: eye, shown: shown)
             guard want.frame == f else { continue }
             XCTAssertEqual(eye.x, want.eye[0], accuracy: 1e-9)
+            XCTAssertEqual(eye.y, want.eye[1], accuracy: 1e-9)
             XCTAssertEqual(shown.hidden, want.shown.hidden)
             XCTAssertEqual(shown.active, want.shown.active)
             XCTAssertEqual(shown.quiet, want.shown.quiet)
@@ -217,16 +249,19 @@ final class PlaygroundTests: XCTestCase {
                 XCTAssertEqual(got.badge.x, m.badge?[0] ?? -1, accuracy: 1e-9, "frame \(f) \(id)")
                 XCTAssertEqual(got.badge.y, m.badge?[1] ?? -1, accuracy: 1e-9, "frame \(f) \(id)")
                 XCTAssertEqual(got.badgeUp, m.badgeUp ?? -1, accuracy: 1e-9, "frame \(f) \(id)")
-                XCTAssertEqual(got.width, m.width ?? -1, accuracy: 1e-9, "frame \(f) \(id)")
-                XCTAssertEqual(got.columns, m.columns, "frame \(f) \(id)")
+                XCTAssertEqual(got.badgeShown, m.badgeShown, "frame \(f) \(id)")
+                checkBeam(got.beam, m.beam, "frame \(f) \(id)")
                 XCTAssertEqual(got.ring, m.ring ?? -1, accuracy: 1e-9, "frame \(f) \(id)")
-                if m.columns == false { quiet += 1 }
+                if shown.quiet { quiet += 1 }
+                if m.beam != nil { beams += 1 }
+                if m.badgeShown == true { badges += 1 }
+                if within(s.high), m.badgeShown == true { high += 1 }
             }
             XCTAssertEqual(drawn.target == nil, want.drawn.target == nil, "frame \(f)")
             if let a = drawn.target, let b = want.drawn.target {
                 XCTAssertEqual(a.at.x, b.at[0], accuracy: 1e-9)
                 XCTAssertEqual(a.at.z, b.at[2], accuracy: 1e-9)
-                XCTAssertEqual(a.width, b.width, accuracy: 1e-9, "frame \(f)")
+                checkBeam(a.beam, b.beam, "frame \(f) target")
                 XCTAssertEqual(a.ring, b.ring, accuracy: 1e-9, "frame \(f)")
                 targets += 1
             }
@@ -237,20 +272,34 @@ final class PlaygroundTests: XCTestCase {
         XCTAssertGreaterThan(hidden, 0)
         XCTAssertGreaterThan(targets, 0)
         XCTAssertGreaterThan(quiet, 0)
+        XCTAssertGreaterThan(beams, 0)
+        XCTAssertGreaterThan(badges, 0)
+        XCTAssertGreaterThan(high, 0)
     }
 
-    /// The loop puts the playground on the dashboard, presses its keys and says its card.
-    func testTheLoopShowsTheCardAndPressesItsKeys() throws {
+    /// A beam the same as the game's: both gone, or the same width and strength.
+    func checkBeam(_ got: PlaygroundMarks.Beam?, _ want: [Double]?, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(got == nil, want == nil, what, file: file, line: line)
+        guard let got, let want, want.count == 2 else { return }
+        XCTAssertEqual(got.width, want[0], accuracy: 1e-9, what, file: file, line: line)
+        XCTAssertEqual(got.strength, want[1], accuracy: 1e-9, what, file: file, line: line)
+    }
+
+    /// The loop puts the playground's offer on the dashboard and says it, naming its key for the
+    /// device in use; the controller's X plays it, and held on it stops nothing (main.js latches the
+    /// press); let go and held again, X stops the run with no card (hold to stop).
+    func testTheLoopShowsTheOfferAndHandsItTheController() throws {
         let ref = try Self.reference()
         let core = try DriveCore(bundleURL: Paths.bundle, sliceURL: Paths.slice)
         let loop = DriveLoop(core: core, slice: try SliceData.load(Paths.slice), eye: SIMD3(-0.37, 1.155, 0.855))
         loop.wallClock = { ref.wall }
-        // (Node's drive to the trap's card, tick by tick, then the loop's own frames, the cab standing)
-        let cardTick = try XCTUnwrap(ref.keys.first?.tick)
-        for input in ref.inputs.prefix(cardTick) { _ = core.step(.raw(throttle: input[0], steer: input[1], handbrake: 0, kickdown: false)) }
+        // (Node's drive to the trap's offer, tick by tick, then the loop's own frames, the cab standing)
+        let offerTick = try XCTUnwrap(ref.pads.first?.tick)
+        for input in ref.inputs.prefix(offerTick) { _ = core.step(.raw(throttle: input[0], steer: input[1], handbrake: 0, kickdown: false)) }
         XCTAssertEqual(core.frame.playground, .intro)
         var inputs = DriveLoop.Inputs()
         inputs.mode = .controller
+        inputs.pad = PadState()
         var spoken: [String] = []
         var hud: DriveHUD?
         for _ in 0..<12 {
@@ -259,11 +308,61 @@ final class PlaygroundTests: XCTestCase {
             if let h = out.hud { hud = h }
         }
         XCTAssertEqual(hud?.playground?.stage, .intro)
-        XCTAssertEqual(hud?.playground?.card?.title, "Embarcadero speed trap")
-        XCTAssertTrue(spoken.contains("Speed trap, Embarcadero speed trap, Gold: 72 mph, Not tried yet"), "\(spoken)")
-        // Not now: the card goes at once
-        let out = loop.update(dt: 1.0 / 60, inputs: inputs, commands: [.playground(.later)])
-        XCTAssertNil(out.hud?.playground?.card)
+        XCTAssertEqual(hud?.playground?.offer?.challenge, "Embarcadero speed trap")
+        XCTAssertEqual(hud?.playground?.offer?.name, "Speed trap")
+        XCTAssertEqual(PlaygroundText.keyName(hud?.playground?.offer?.keys, pad: true), "X")
+        XCTAssertEqual(PlaygroundText.keyName(hud?.playground?.offer?.keys, pad: false), "Y")
+        XCTAssertTrue(spoken.contains("Speed trap, Embarcadero speed trap, Gold: 110 mph, Play"), "\(spoken)")
+        XCTAssertEqual(hud?.keysFor, .pad)
+        // the controller's X: the count begins, and the same press held stops nothing
+        var held = inputs
+        held.pad?.x = true
+        _ = loop.update(dt: 1.0 / 60, inputs: held)
+        XCTAssertEqual(core.frame.playground, .count)
+        for _ in 0..<240 { _ = loop.update(dt: 1.0 / 60, inputs: held) }
+        XCTAssertEqual(core.frame.playground, .run)
+        // let go, then X held: "Hold X to stop" fills, and the run ends with no card
+        _ = loop.update(dt: 1.0 / 60, inputs: inputs)
+        var filled = 0.0
+        for _ in 0..<120 {
+            let out = loop.update(dt: 1.0 / 60, inputs: held)
+            if let hold = out.hud?.playground?.hold {
+                XCTAssertEqual(hold.words, "Hold X to stop")
+                filled = max(filled, hold.part)
+            }
+            if core.frame.playground == .free { break }
+        }
         XCTAssertEqual(core.frame.playground, .free)
+        XCTAssertGreaterThan(filled, 0.5)
+        let out = loop.update(dt: 1.0 / 60, inputs: inputs)
+        XCTAssertNil(out.hud?.playground?.card)
+        XCTAssertNil(out.hud?.playground?.offer)
+    }
+
+    /// The controller's buttons as main.js hands them on: a new press only, and a press taken latches
+    /// the buttons until all are let go.
+    func testThePadsPressesAreNewAndLatchWhenTaken() {
+        var hand = PlaygroundPad()
+        var pad = PadState()
+        pad.x = true
+        XCTAssertEqual(hand.edges(pad), PlaygroundPad.Press(a: false, b: false, x: true))
+        XCTAssertTrue(hand.settle(took: true, pad: pad))
+        // (held: no new press, still the playground's)
+        XCTAssertFalse(hand.edges(pad).any)
+        XCTAssertTrue(hand.settle(took: false, pad: pad))
+        pad.x = false
+        pad.y = true
+        XCTAssertFalse(hand.edges(pad).any)
+        XCTAssertTrue(hand.settle(took: false, pad: pad))
+        pad.y = false
+        XCTAssertFalse(hand.settle(took: false, pad: pad))
+        // (a press not taken latches nothing)
+        pad.a = true
+        XCTAssertTrue(hand.edges(pad).a)
+        XCTAssertFalse(hand.settle(took: false, pad: pad))
+        // (pad-buttons.mjs drivesOn)
+        XCTAssertTrue(PlaygroundPad.drivesOn(speed: 6, lateral: 4, gas: 0))
+        XCTAssertFalse(PlaygroundPad.drivesOn(speed: 6, lateral: 0, gas: 0.3))
+        XCTAssertTrue(PlaygroundPad.drivesOn(speed: 0, lateral: 0, gas: 0.31))
     }
 }

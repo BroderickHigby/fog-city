@@ -1319,7 +1319,8 @@ export function createDriveCore(source, options = {}) {
     for (const w of crowd.people) if (!w.onFare && Math.abs(w.x - cx) < reach && Math.abs(w.z - cz) < reach) consider(w);
     for (const w of guests()) if (w.visible !== false) consider(w);
     if (pas?.visible) consider(pas);
-    list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
+    // (view.js render's sort: the fare's rider, then anyone tumbling off a bonnet, then the nearest; no robots here)
+    list.sort((a, b) => (a.w === pas ? -1 : b.w === pas ? 1 : 0) || (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
     return list;
   }
   /**
@@ -2025,8 +2026,9 @@ export function createDriveCore(source, options = {}) {
   // challenges the drive can carry, their bests kept with what the device keeps. `look`: where the
   // app's eye is and looks (the game's camera, flattened), else the bonnet's.
   const playground = harness || options.playground === false ? null : createPlayground(heldChallenges(roads, route, def, def.buffer * TRIAL_REACH_SHARE), {
-    storage: hintStore, ground, wall: () => playgroundWall,
-    // (main.js act.place: `waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) });`)
+    storage: hintStore, ground, wall: () => playgroundWall, roads, world,
+    // (main.js act.place: `place: (p, { keepDriving } = {}) => { waterCrash.reset(); return recoverCab({ ...p, y: ground(p.x, p.z) }, { keepDriving }); }`;
+    // keepDriving keeps the keyboard's held keys, which the app hands each tick anyway)
     place: (p) => { waterCrash?.reset(); playgroundPut(p); return true; },
   });
   // (and, for the tests, what its last frame was handed: main.js's `get()`, the camera and the page clock)
@@ -2539,7 +2541,7 @@ export function createDriveCore(source, options = {}) {
   function stepPlayground(guided) {
     if (!playground) return;
     const view = eyeView();
-    playgroundSeen = { look: { mode: guided ? 'tour' : 'driver', car, fare: shift?.fare ?? null, menuOpen: false, cameraMode: 'bonnet', autopilot: null,
+    playgroundSeen = { look: { mode: guided ? 'tour' : 'driver', car, walking: null, fare: shift?.fare ?? null, menuOpen: false, cameraMode: 'bonnet', autopilot: null,
       raceBusy: Boolean(race?.keyMap()) }, view, ms: runMs(tick, DT) };
     playground.frame(playgroundSeen.look, view, playgroundSeen.ms);
     for (const e of playground.takeEvents()) events.push({ ...e, type: 'playground', what: e.type });
@@ -3696,10 +3698,18 @@ export function createDriveCore(source, options = {}) {
      * colour, glyph, x, y, z) and the markers' look (PLAYGROUND_VIEW); null when the drive has none.
      */
     playgroundInfo: () => (playground ? { markers: playground.markers(), view: PLAYGROUND_VIEW } : null),
-    /** What the playground shows now (playground.mjs text: its card, count, run box, toast and the markers' state); null without one. */
+    /** What the playground shows now (playground.mjs text: its offer, card, count, run box, hold, toast and the markers' state); null without one. */
     playgroundText: () => (playground ? playground.text(car) : null),
-    /** A key of the playground's (index.js: 'y' start or retry, 'x' not now, drive on or stop, 'k' a hunt's photo). */
+    /** A key of the playground's (index.js: 'y' plays an offer or retries, 'x' stops a run, puts an offer or a result away, 'k' a hunt's photo). */
     playgroundKey: (k) => { playground?.key(String(k)); },
+    /**
+     * New presses of the controller's A, B and X before a tick (index.js padCard, which main.js's frame
+     * calls before the car takes the buttons; `driving`: pad-buttons.mjs drivesOn of the cab's speed and
+     * the right trigger). True when they were the playground's alone: then they are not the car's.
+     */
+    playgroundPad: (a, b, x, driving) => (playground ? playground.pad({ a: Boolean(a), b: Boolean(b), x: Boolean(x), driving: Boolean(driving) }) : false),
+    /** Is the controller's X held down now (loops/hold-stop.js: held long enough, it stops a run)? Set before each tick. */
+    playgroundPadX: (down) => { playground?.padX(down); },
     /** Where the eye is and looks, in the game's frame (x, z and the look's x and z; a look of 0, 0: the bonnet's again). */
     playgroundLook: (x, z, fx, fz) => { playgroundEye = Number.isFinite(x + z + fx + fz) && Math.hypot(fx, fz) > 1e-6 ? { x, z, fx, fz } : null; },
     /** The app's clock now (ms since 1970): a best the playground keeps is stamped with it. */

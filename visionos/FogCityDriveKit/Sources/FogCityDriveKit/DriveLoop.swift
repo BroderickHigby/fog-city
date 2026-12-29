@@ -133,9 +133,12 @@ public struct DriveHUD: Equatable {
     public var bumps: BumpText?
     /// The number that flew up from the bump meter at the last bump, while it flies (1.1 s, bumps/index.js `bump-fly`).
     public var bumpFly: BumpAnswer?
-    /// The game's playground: its card, the 3, 2, 1, the run box, a passing line and how its markers
-    /// show; nil from a core without one.
+    /// The game's playground: its offer, result card, the 3, 2, 1, the run box, the hold line, a
+    /// passing line and how its markers show; nil from a core without one.
     public var playground: PlaygroundText?
+    /// The device in use, whose key names the playground's buttons show (key-names.mjs holding():
+    /// the controller's buttons with a controller, the keyboard's keys with keys, none by touch).
+    public var keysFor: HintDevice = .touch
     /// The playground's arrow on the dashboard (index.js's #pg-arrow, turned by the target's bearing
     /// less the way the camera looks): here the target's bearing less the cab's heading, rad, + to
     /// the right; nil with no target.
@@ -565,8 +568,10 @@ public final class DriveLoop {
     private var garageScreen: GarageText?
     private var garageLoadout: GarageLoadout?
     private var saidGarage: String?
-    /// What VoiceOver last heard of the playground: the card (by its phase and thing), the count, the passing line.
-    private var saidPlayground: (card: String?, count: String?, toast: String?) = (nil, nil, nil)
+    /// What VoiceOver last heard of the playground: the offer and the card (by their thing), the count, the passing line.
+    private var saidPlayground: (offer: String?, card: String?, count: String?, toast: String?) = (nil, nil, nil, nil)
+    /// The controller's A, B and X as main.js hands them to the playground, and whether its buttons are the playground's this frame.
+    private var playgroundPad = PlaygroundPad()
 
     /// A dashboard line as it is spoken: the game's " · " between its parts becomes a pause.
     public static func speech(_ line: String) -> String { line.replacingOccurrences(of: " · ", with: ", ") }
@@ -643,7 +648,7 @@ public final class DriveLoop {
         saidRun = (nil, nil, nil)
         saidNote = nil
         bumpFly = nil
-        saidPlayground = (nil, nil, nil)
+        saidPlayground = (nil, nil, nil, nil)
         // (what was written since the last frame stands even so: a stake race found left on an
         // earlier launch is booked as lost in the device's record, and the notice says so; one this
         // start leaves comes with the start's own events)
@@ -831,6 +836,26 @@ public final class DriveLoop {
         var all = commands
         var fareAsked = false
         var playgroundAsked = false
+        // The controller's new presses go first to what stands on the screen (main.js menuPad, before
+        // the car and the fare read the pad): the playground's offer, run or result (index.js padCard).
+        // A press it takes latches the buttons until all are let go: that press neither boosts, drifts
+        // nor asks for a fare.
+        var padInMenu = false
+        if hasPlayground {
+            let pad = inputs.mode == .controller ? inputs.pad : nil
+            core.playgroundPadX(phase == .driving && (pad?.x ?? false))
+            let press = playgroundPad.edges(pad)
+            var took = false
+            if press.any, phase == .driving {
+                let f = core.frame
+                core.playgroundClock(wallClock())
+                took = core.playgroundPad(a: press.a, b: press.b, x: press.x,
+                                          driving: PlaygroundPad.drivesOn(speed: f.speed, lateral: f[.lateral], gas: pad?.rightTrigger ?? 0))
+                if took { playgroundAsked = true }
+            }
+            padInMenu = playgroundPad.settle(took: took, pad: pad)
+            if padInMenu { all.removeAll { $0 == .askFare } }
+        }
         var garageAsked = false
         var marks: [[Double]] = []
         var soil: [Double]? = nil
@@ -913,6 +938,13 @@ public final class DriveLoop {
         device = usedDevice ?? (inputs.mode == .controller && inputs.pad != nil ? .pad : .touch)
 
         var frame = core.frame
+        // (a press the playground took drives nothing: main.js's padDrift, padBoost and padHorn are quiet while padInMenu)
+        var driveInputs = inputs
+        if padInMenu {
+            driveInputs.pad?.a = false
+            driveInputs.pad?.b = false
+            driveInputs.pad?.rightStickClick = false
+        }
         var events: [DriveEvent] = []
         var spoken: [String] = []
         var ticks = 0
@@ -938,7 +970,7 @@ public final class DriveLoop {
                 var steps = 1, alpha = 1.0
                 if pace == .display { (steps, alpha) = clock.advance(by: dt) }
                 for _ in 0..<steps {
-                    frame = core.step(input(inputs, after: frame))
+                    frame = core.step(input(driveInputs, after: frame))
                     let fresh = core.takeEvents()
                     events += fresh
                     // (the opening run paid at its line: the core has ended the race and booked the park
@@ -1119,13 +1151,16 @@ public final class DriveLoop {
             // (the shift's note at the top when it ends on the way, and its card when the cab stands)
             if let shown = run?.note, shown != saidNote { spoken.append(DriveLoop.speech(FareRunText.speech(note: shown))) }
             saidNote = run?.note
-            // (the playground's card when it shows, the count's 3, 2, 1 and GO!, and a passing line)
+            // (the playground's offer and result card when they show, the count's 3, 2, 1 and GO!, and a passing line)
             let ground = fresh.playground
-            let card = ground?.card.map { "\(ground?.phase ?? 0):\(ground?.id ?? ""):\($0.kick)" }
+            let offer = ground?.offer.map { "\(ground?.id ?? ""):\($0.challenge)" }
+            if let o = ground?.offer, offer != saidPlayground.offer { spoken.append(DriveLoop.speech(PlaygroundText.speech(offer: o))) }
+            let card = ground?.card.map { "\(ground?.id ?? ""):\($0.kick):\($0.score ?? $0.title ?? "")" }
             if let c = ground?.card, card != saidPlayground.card { spoken.append(DriveLoop.speech(PlaygroundText.speech(card: c))) }
-            if let count = ground?.count, count != saidPlayground.count { spoken.append(count) }
+            let count = ground?.count?.text
+            if let count, count != saidPlayground.count { spoken.append(count) }
             if let toast = ground?.toast, toast != saidPlayground.toast { spoken.append(DriveLoop.speech(toast)) }
-            saidPlayground = (card, ground?.count, ground?.toast)
+            saidPlayground = (offer, card, count, ground?.toast)
             // (the garage's toast when it shows: "Harbor blue is yours", "Already yours")
             if let toast = fresh.garage?.toast, toast != saidGarage { spoken.append(toast) }
             saidGarage = fresh.garage?.toast
@@ -1273,6 +1308,7 @@ public final class DriveLoop {
         }
         if hasPlayground {
             hud.playground = core.playgroundText()
+            hud.keysFor = device
             if let bearing = hud.playground?.run?.target?.bearing {
                 let turn = bearing - frame[.heading]
                 hud.playgroundTurn = atan2(sin(turn), cos(turn))

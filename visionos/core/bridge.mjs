@@ -466,8 +466,12 @@ export function createBridge(sliceText, options = {}) {
      * id, card, count, toast, run, view }), or "null". Read it when the frame's playgroundVersion moves.
      */
     playgroundText: () => JSON.stringify(core.playgroundText()),
-    /** A key of the playground's: 'y' start or retry, 'x' not now, drive on or stop, 'k' a hunt's photo. */
+    /** A key of the playground's: 'y' plays an offer or retries, 'x' stops a run, puts an offer or a result away, 'k' a hunt's photo. */
     playgroundKey: (k) => { core.playgroundKey(String(k)); },
+    /** New presses of the controller's A, B and X before a tick (1 or 0 each; `driving` 1 when the cab drives on): 1 when the playground took them. */
+    playgroundPad: (a, b, x, driving) => (core.playgroundPad(Boolean(a), Boolean(b), Boolean(x), Boolean(driving)) ? 1 : 0),
+    /** The controller's X held down (1) or not (0), before each tick. */
+    playgroundPadX: (down) => { core.playgroundPadX(Boolean(down)); },
     /** The eye's place and look in the game's frame (x, z, and the look's x and z; 0, 0 for the bonnet's). */
     playgroundLook: (x, z, fx, fz) => { core.playgroundLook(Number(x), Number(z), Number(fx), Number(fz)); },
     /** The app's clock (ms since 1970), which a kept best is stamped with. */

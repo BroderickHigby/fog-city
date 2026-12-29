@@ -80,7 +80,7 @@ const GROUND_EL = 9.5;
 export const GROUND_EYE = eyeAt(AZ, GROUND_EL);
 /** The game's shader lines the capture changes, and what to. */
 export const SHADER_EDITS = Object.freeze({
-  eye: ['vec3 eye = normalize( cameraPosition - vFcBuildingWorld );', 'vec3 eye = normalize( fcCaptureEye );'],
+  eye: ['vec3 wallView = normalize( cross( px, py ) ), eyeView = normalize( vViewPosition );', 'vec3 wallView = normalize( cross( px, py ) ), eyeView = normalize( ( viewMatrix * vec4( fcCaptureEye, 0.0 ) ).xyz );'],
   kit: ['vec2 fcKitUv = vFcUv / fcKitSpec.w + vec2( fract( fcSeed * 7.13 ), 0.0 );', 'vec2 fcKitUv = vFcUv / ( fcKitSpec.w * fcCaptureKitStretch ) + vec2( fract( fcSeed * 7.13 ), 0.0 );'],
 });
 const SLICE = 'embarcadero';
@@ -154,11 +154,13 @@ async function pageSetup({ edits, look }) {
     return new Uint8Array(await r.arrayBuffer());
   };
   // waterfront/city.js loadCityAppearance: the city's materials, then the kit, then the atlas
-  // (a second set with city-air's wrap round it, last, as city.js puts it: for the repaint's check)
+  // (a second set with city-air's wrap round it, last, as city.js puts it: for the repaint's check).
+  // The desktop page's: the streets' and walls' wear, the roads aged, the walls' light (its sky
+  // unbound here: the app lights the walls itself), the full facade pictures, sent whole.
   const sets = [];
   for (const air of [false, true]) {
-    const mats = G.createCityMaterials({ heightFog: false });
-    const kit = G.loadFacadeTextures(mats.shared, bytes, { anisotropy: 8 });
+    const mats = G.createCityMaterials({ heightFog: false, streetWear: true, agedRoads: true, wallLight: true });
+    const kit = G.loadFacadeTextures(mats.shared, bytes, { anisotropy: 8, tier: 'high', sendLayer: null });
     const atlas = G.loadWindowAtlas(mats.shared, bytes, { anisotropy: 8, tier: 'high' });
     const kitReady = await kit.ready, atlasReady = await atlas.ready;
     if (!kitReady.loaded || !atlasReady.loaded) throw new Error(`facade kit ${JSON.stringify(kitReady)}, window atlas ${JSON.stringify(atlasReady)}`);
