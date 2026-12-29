@@ -31,7 +31,7 @@ function setup(t) {
     window.dispatchEvent(e);
   };
   const finish = () => grid.finish((tap, held) => { events.push([tap, ...held]); return true; });
-  return { events, key, button, options, finish };
+  return { events, key, button, options, finish, grid };
 }
 
 test('one held key starts music immediately and passes gas only once on the first frame', t => {
@@ -66,4 +66,26 @@ test('a completed touch carries through as a tap for the race controls', t => {
   button.dispatchEvent(Object.assign(new Event('click'), { detail: 1 }));
   finish();
   assert.deepEqual(events, ['play', [true]]);
+});
+
+// Issue 744: the city loads behind the menu, so it is often ready before anybody presses.
+test('a press after the city is ready starts the race at once, and only once', t => {
+  const { key, events, finish, button } = setup(t);
+  finish(); // (ready, nobody pressed: the menu stays)
+  assert.deepEqual(events, []);
+  assert.equal(button.textContent, 'Start race');
+  key('Enter');
+  assert.deepEqual(events, ['play', [false]]);
+  key('Enter'); key('W');
+  assert.deepEqual(events, ['play', [false]], 'the start is done: later keys belong to the race');
+});
+
+test('a ready start the game refuses keeps the button for another press', t => {
+  const { key, events, grid } = setup(t);
+  let allow = false;
+  grid.finish((tap) => { events.push(allow ? 'started' : 'refused'); return allow; });
+  key('Enter');
+  allow = true;
+  key('Enter');
+  assert.deepEqual(events, ['play', 'refused', 'play', 'started']);
 });

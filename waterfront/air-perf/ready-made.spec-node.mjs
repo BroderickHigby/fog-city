@@ -278,7 +278,7 @@ test('somebody comes by all the time from the first turn on until the game shows
   const stage = chip(), wait = () => new Promise((go) => { setTimeout(go, 40); }), goes = [];
   const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {} } };
   const list = { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 1 };
-  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams() });
+  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(), photo: true });
   await made.here; await wait();
   assert.deepEqual(stage.log, []);
   made.turn(); stage.link('a', 'b'); stage.done(); await wait();
@@ -292,4 +292,22 @@ test('somebody comes by all the time from the first turn on until the game shows
   made.turn(); await wait();
   assert.equal(goes.length, so);
   made.clear();
+});
+
+test('the city loads behind the start menu: nobody goes on with the list there, so three.js gets no program from it', async () => {
+  const stage = chip(), page = (...classes) => ({ documentElement: { classList: { contains: (name) => classes.includes(name) } } });
+  const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {} } };
+  const list = { ...packTexts(['v', 'a']), states: [state()], programs: [[0, 1, 'position', 0]], photo: 1 };
+  const open = (options = '') => openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(options) });
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  try {
+    globalThis.document = page();
+    assert.equal(open(), null, 'behind the start menu');
+    assert.equal(globalThis.__fcReadyMade, undefined);
+    globalThis.document = page('loading-photo');
+    assert.equal(open('photoWork=0'), null, 'the gate does nothing behind the photo');
+    const made = open();
+    assert.ok(made, 'behind the loading photo');
+    await made.here; made.clear();
+  } finally { if (before) Object.defineProperty(globalThis, 'document', before); else delete globalThis.document; }
 });

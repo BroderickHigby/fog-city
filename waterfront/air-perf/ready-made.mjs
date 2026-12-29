@@ -15,6 +15,7 @@
 
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
 import { readTexts } from '../load-time/program-list.mjs';
+import { inLoadingPhoto } from '../menu-starts/loading-photo.mjs';
 import { STORED_PRICE, STORED_READS } from './first-draw-pace.mjs';
 
 /** While the page builds the street, so many programs are with the browser at once: work for its linkers until somebody comes by again. */
@@ -334,13 +335,16 @@ export function threeAgain({ state }) {
 
 /**
  * main.js, as soon as the renderer is there. `list`: the list of this release or its promise, or nothing. msaa: the samples of the game's own
- * picture at this quality (the list was written with High's). Returns null, or what the shader gate goes on with:
+ * picture at this quality (the list was written with High's). photo: does the city load behind the loading photo? Returns null, or what the shader gate goes on with:
  *   here      a promise: the list is in, or does not come in time. From then on three.js finds the programs that are made
  *   turn()    the first one goes out with the first turn. Another turn between two long pieces of the start: the next ones go
  *   follow(go)  the gate has its programs from now on, and go(guess) runs where the maker's own step ran: it calls step() (createReadyMade)
  */
-export function openReadyMade({ renderer, list, msaa, options = new URLSearchParams(location.search) }) {
+export function openReadyMade({ renderer, list, msaa, options = new URLSearchParams(location.search), photo = inLoadingPhoto() }) {
   const gl = renderer.getContext();
+  // (The shader gate goes on with the list behind the loading photo only. When the city loads behind the start menu, nobody does: three.js then
+  // asked a program of the list what it reads before the browser had it, noted "nothing", and the road or a wall was invisible for the whole visit.)
+  if (!photo || options.get('photoWork') === '0') return null;
   // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
   if (!list || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !gl.getExtension('KHR_parallel_shader_compile')) return null;
   let maker = null, begun = false, shown = false, open = true, go = (guess) => { maker.step({ guess }); };
