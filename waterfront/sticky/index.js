@@ -30,7 +30,7 @@ import { cardMission, takeMission, missionLive, nextChapter, secondWanted } from
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
-import { bestKey, playSecond, secondDone } from './second-game.mjs';
+import { bestKey, playSecond, secondDone, wentOn } from './second-game.mjs';
 import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
@@ -249,7 +249,7 @@ export function attachSticky(ctx) {
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
     await new Promise((done) => setTimeout(done, SHOW_S * 1000)); // (the place has the screen first: finish/)
-    if (get().fare || ['grid', 'countdown', 'racing'].includes(race.info().phase)) { run = runOff(run); return; } // (the player went on already)
+    if (wentOn(get().fare, race.info().phase)) { run = runOff(run); return; } // (the player went on already)
     const placeText = ordinal(place) + ' of ' + of;
     // (no rider is given to a player who asked for none, owner, 2026-12-24: "dropping off a passenger as the second game isn't
     // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRun, startRun, raceDone, readRecord, saveRun, resultRows } from './presidio-run.mjs';
-import { SECOND, bestKey, playSecond, secondDone } from './second-game.mjs';
+import { SECOND, bestKey, playSecond, secondDone, wentOn } from './second-game.mjs';
 
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)) }; };
 const RACE = { place: 2, of: 24, seconds: 200, cents: 100_000 };
@@ -70,4 +70,12 @@ test('the card has three short rows', () => {
   assert.deepEqual(resultRows(run, { best: 350 }), [['Race', '2nd of 24'], [SECOND.name, '+$600.00'], ['Best', '5:50.0']]);
   const caught = secondDone(raced(), { ...got, type: 'fail', cents: 0 });
   assert.deepEqual(resultRows(caught, { best: null }), [['Race', '2nd of 24'], ['Best', '—']], 'the headline says "Caught"');
+});
+
+test('a ride that is over is no ride: the result of the next opening race still comes, and goes to the board', () => {
+  assert.equal(wentOn(null, 'idle'), false);
+  assert.equal(wentOn({ phase: 'complete', passenger: 'gone' }, 'idle'), false);
+  for (const phase of ['pickup', 'drop']) assert.equal(wentOn({ phase }, 'idle'), true, phase);
+  for (const phase of ['grid', 'countdown', 'racing']) assert.equal(wentOn(null, phase), true, phase);
+  assert.equal(wentOn({ phase: 'complete' }, 'offered'), false);
 });
