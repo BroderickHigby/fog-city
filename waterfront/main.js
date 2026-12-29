@@ -2180,7 +2180,10 @@ async function start() {
   const SETTLE_DRAW_MS = 250, MAKING_DRAW_MS = 100, settleDraws = params.get('settleDraw') !== '1';
   let lastSettleDraw = 0, photoFades = false; // (photoFades: a photo closed over a place, and no picture was drawn since)
   let restBy = 0; // (from the first frame until the rest of the city is begun: when it begins at the latest)
-  let cityReady = false;
+  let cityReady = false, stoodIn = null; // (stoodIn: the light in which the city round the player was complete)
+  /** Does a start from the menu find the whole city? Once it stood complete in this light, what still comes is small: a person's body, a ship, the
+   *  city behind it. For a tenth of the time after the city shows something of that kind is on its way, and no start waits for it. */
+  const cityStood = () => cityReady || (stoodIn !== null && stoodIn === weather);
   // (2026-12-04) A start waits for what is near (?readyAll=1: for the whole city, as before): the full tiles within 450 m,
   // the far cells that stand in for the rest, and the files, maps and shaders of what is being drawn near by.
   const readyAll = params.get('readyAll') === '1';
@@ -2189,7 +2192,7 @@ async function start() {
     nearCityBuilt(building === null);
     return building ?? (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null;
   } });
-  const startHold = createStartHold({ ready: () => !readyHold || cityReady });
+  const startHold = createStartHold({ ready: () => !readyHold || cityStood() });
   // Behind the picture, once the start's own view is complete, its light models give way to the full ones (governor.js busyFull):
   // since then, and how long at most. After the picture: until when the way of the first half minute goes first (first-stretch.mjs).
   const FULL_WAIT_MS = 1500;
@@ -2231,7 +2234,7 @@ async function start() {
     if (!readyHold || (!covered && (curtain.closed || !document.body.classList.contains('city-shown') || !coverGame()))) return;
     curtain.close();
     pictureStands(true);
-    if (!here) airPhase.place++;
+    if (!here) { airPhase.place++; stoodIn = null; }
     if (!here) airPhase.way = race.movesPlayer() ? race.wayAhead() : null; // (nobody knows where somebody goes who jumped there)
     // (no picture is drawn until the photo has faded in: what the player sees under it is the place they leave. style.css photo-in)
     airPhase.ahead = wayMade = false;
@@ -2261,7 +2264,7 @@ async function start() {
     // (a start after the menu's first picture, before the city behind it is complete: the loading photo stands in front until it is. It comes
     // before the race takes its grid, which counts at once when the player sees the game. Who presses twice "to start now" goes without it,
     // and so does a start that has `waited` its 25 s in the menu: air-perf/ready.js MAX_HOLD_MS.)
-    if (entering && startNow && !waited && photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
+    if (entering && startNow && !waited && photoForStart({ ready: cityStood(), waits: worldReady.waitingFor })) closeCurtain({ here: true });
     if (next === 'tour') {
       touch.clear(); touchDriving = false;
       // The stunt start faces down a parking aisle. A guided fare starts on its mapped street.
@@ -4008,6 +4011,7 @@ async function start() {
     startQueue.pump(curtain.closed ? car : camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld, !world.startArea && (!curtain.closed || onlyChip || HERE_M));
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
+    if (cityReady) stoodIn = weather;
     // The rest of the city takes its turn when the near street is built, and behind a picture when that has gone and the way of the
     // first half minute is ready: its arithmetic and its files would take their time.
     if (restBy && ((worldReady.waitingFor !== 'city' && !curtain.closed && !airPhase.ahead) || performance.now() > restBy)) { restBy = 0; if (world.startArea) upgradeWorld(); }

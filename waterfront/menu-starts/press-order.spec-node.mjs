@@ -13,7 +13,7 @@ import { attachLoadingPhoto, coverGame, inLoadingPhoto, photoGone, startLoadingP
 const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
 const cut = (from, to) => { const a = main.indexOf(from), b = main.indexOf(to, a); assert.ok(a > 0 && b > a, `${from} is no longer in main.js`); return main.slice(a, b); };
 const code = cut('  function showGame() {', '  window.__fcCurtain = ') + cut('  function chooseMode(next, startNow = false, waited = false) {', '  function changeLeg(next) {')
-  + cut('  function startFromMenu(start) {', '  const startSelectedMode = ');
+  + cut('  function startFromMenu(start) {', '  const startSelectedMode = ') + cut('  const cityStood = ', '  // (2026-12-04) A start waits');
 
 /** The start menu. Behind it: the photo of the start, or, `open`, the city (a slow computer shows it unfinished after its limit). `waits`: what
  *  the city still waits for, null when it is complete. */
@@ -33,7 +33,7 @@ function menu({ waits, open = true }) {
   let t = 0;
   // What these functions use of main.js. Whatever is not named here does nothing.
   const none = new Proxy(function () {}, { get: (_, name) => (name === Symbol.toPrimitive ? () => 0 : none), apply: () => undefined });
-  const now = { mode: 'intro', readyHold: true, cityReady: waits === null, worldReady: { waitingFor: waits }, curtain: createCurtain({ now: () => t }), document: doc,
+  const now = { mode: 'intro', readyHold: true, cityReady: waits === null, stoodIn: null, weather: 'golden', worldReady: { waitingFor: waits }, curtain: createCurtain({ now: () => t }), document: doc,
     coverGame, photoForStart, photoGone: () => photoGone(doc), performance: { now: () => t }, afterCurtain: null, airPhase: { place: 0, way: null }, $: (id) => byId.get(id) ?? element(id),
     startHold: { ask: () => true, cancel() {} }, earlyGrid: { ask() { if (doc.body.classList.contains('city-shown')) return; startLoadingPhoto(); } }, atBaths: false, cliffVisit: false, bank: false, riding: null, autopilot: null, pickedView: null, sight: null, race: { locked: () => false, movesPlayer: () => false } };
   const scope = new Proxy(now, { has: (own, name) => name in own || !(name in globalThis), get: (own, name) => (typeof name === 'symbol' ? undefined : name in own ? own[name] : none) });
@@ -78,6 +78,24 @@ test('Start race in a complete city: no photo, and the countdown begins with the
   const page = menu({ waits: null });
   assert.equal(page.startGrid(), 'countdown');
   assert.equal(page.photoUp(), false);
+});
+
+test('the city stood complete behind the menu: what still arrives after that does not bring the photo back, another light does', () => {
+  // (for a tenth of the time after the city shows something small is on its way: a press in such a moment brought the photo for half a second)
+  const press = (weather) => {
+    const page = menu({ waits: null });
+    Object.assign(page.now, { cityReady: false, stoodIn: 'golden', weather });
+    page.now.worldReady.waitingFor = 'view';
+    return [page.startGrid(), page.photoUp()];
+  };
+  assert.deepEqual(press('golden'), ['countdown', false]);
+  assert.deepEqual(press('night'), ['grid', true], 'the lamps of the night need programs and pictures of their own');
+  assert.match(main, /cityReady = worldReady\.check\(\);\n\s+if \(cityReady\) stoodIn = weather;/);
+  assert.match(main, /createStartHold\(\{ ready: \(\) => !readyHold \|\| cityStood\(\) \}\)/, 'and Free drive is not kept waiting either');
+  const page = menu({ waits: null });
+  page.now.stoodIn = 'golden';
+  page.closeCurtain();
+  assert.equal(page.now.stoodIn, null, 'another place is another city');
 });
 
 test('who presses twice "to start now" goes without the photo', () => {

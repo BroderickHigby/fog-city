@@ -5,10 +5,10 @@
 //                           bar within ANSWER_MS, the start is the one in the photo, the race begins by itself, once. The graphics stay, no error; the
 //                           game took over most of the programs that were made ahead, and the browser made (nearly) none of them twice: three.js
 //                           itself has a few pairs with the same texts
-//   a visitor who stays     touches nothing until the game is built, then moves the pointer and tries some keys: the page looks the same picture
-//                           for picture until the city is complete, and its menu after that, with Start race in focus from the start; nothing is
-//                           heard, no server is asked (the visitor has a name on the leaderboard). Then Start race begins the race in one step: no
-//                           photo comes back, and the game is heard
+//   a visitor who stays     touches nothing until the game has its first picture, then moves the pointer and tries some keys: the page looks the
+//                           same, picture for picture, until the last program is made and the city is complete, and its menu after that,
+//                           with Start race in focus from the start. Nothing is heard, no server is asked (the visitor has a name on the
+//                           leaderboard). Then Start race begins the race in one step: no photo comes back, and the game is heard
 //   a visitor who looks round   opens the Options, where nothing covers the menu, and takes Free drive before the city is complete: the photo stands in
 //                           front, and the drive begins when it goes
 //   a visitor who saves data    nothing of the game is loaded before the press, and the start works as it did
@@ -37,7 +37,7 @@ function watch(start) {
   const { getExtension, getSupportedExtensions, getProgramParameter, linkProgram, shaderSource, attachShader } = gl, NAME = 'KHR_parallel_shader_compile';
   gl.getSupportedExtensions = function () { return [...new Set([...getSupportedExtensions.call(this), NAME])]; };
   gl.getExtension = function (name) { return name === NAME ? { COMPLETION_STATUS_KHR: LINKED } : getExtension.call(this, name); };
-  gl.getProgramParameter = function (program, what) { return what === LINKED ? true : getProgramParameter.call(this, program, what); };
+  gl.getProgramParameter = function (program, what) { return what === LINKED ? program !== seen.held : getProgramParameter.call(this, program, what); };
   const { get } = URLSearchParams.prototype;
   URLSearchParams.prototype.get = function (name) { return name === 'gpu' ? 'Apple M5 Max' : get.call(this, name); };
   const texts = new WeakMap(), parts = new WeakMap();
@@ -45,7 +45,7 @@ function watch(start) {
   gl.attachShader = function (program, shader) { (parts.get(program) ?? parts.set(program, []).get(program)).push(shader); return attachShader.call(this, program, shader); };
   // (programs that share both texts differ in their switches: waterfront/load-time/joined-pixels.mjs)
   const { getUniformLocation, uniform1iv } = gl, switches = new WeakMap(), places = new WeakMap();
-  gl.linkProgram = function (program) { const on = {}; switches.set(program, on); seen.linked.push([parts.get(program).map((shader) => texts.get(shader)).join('\0'), on]); return linkProgram.call(this, program); };
+  gl.linkProgram = function (program) { const on = {}; switches.set(program, on); seen.linked.push([parts.get(program).map((shader) => texts.get(shader)).join('\0'), on]); if (seen.linked.length === seen.holds) seen.held = program; return linkProgram.call(this, program); };
   gl.getUniformLocation = function (program, name) { const place = getUniformLocation.call(this, program, name); if (place && name.startsWith('fcOn')) places.set(place, [switches.get(program), name]); return place; };
   gl.uniform1iv = function (place, numbers) { const [on, name] = places.get(place) ?? []; if (on) on[name] = numbers[0]; return uniform1iv.call(this, place, numbers); };
   addEventListener('webglcontextlost', () => { seen.lost++; }, true);
@@ -70,10 +70,10 @@ function watch(start) {
   if (start) { localStorage.setItem('fog-city-starts.v1', JSON.stringify({ last: 'none', left: [start] })); Object.defineProperty(navigator, 'webdriver', { get: () => false }); }
 }
 
-/** How many pixels of two pictures differ, and where: by a page of its own. */
+/** How many pixels of two pictures differ, and where: by a page of its own. (SAME: an edge that is smoothed a little differently is the same.) */
 async function differ(context, a, b) {
   const page = await context.newPage(), urls = [a, b].map((png) => `data:image/png;base64,${png.toString('base64')}`);
-  const found = await page.evaluate(async (list) => {
+  const found = await page.evaluate(async ([list, SAME]) => {
     const [one, two] = await Promise.all(list.map(async (url) => {
       const image = new Image(); image.src = url; await image.decode();
       const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }), at = canvas.getContext('2d');
@@ -82,12 +82,12 @@ async function differ(context, a, b) {
     }));
     let n = 0, box = [Infinity, Infinity, -1, -1];
     for (let i = 0; i < one.data.length; i += 4) {
-      if (one.data[i] === two.data[i] && one.data[i + 1] === two.data[i + 1] && one.data[i + 2] === two.data[i + 2]) continue;
+      if (![0, 1, 2].some((c) => Math.abs(one.data[i + c] - two.data[i + c]) > SAME)) continue;
       const x = i / 4 % one.width, y = Math.floor(i / 4 / one.width);
       n++; box = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x), Math.max(box[3], y)];
     }
     return { n, box };
-  }, urls);
+  }, [urls, 24]);
   await page.close();
   return found;
 }
@@ -114,6 +114,8 @@ const menuOf = (page) => page.evaluate(() => [...document.querySelectorAll('#int
 const marked = (page, name) => page.waitForFunction((mark) => performance.getEntriesByName('fc:' + mark).length > 0, name, { timeout: LIMIT_S * 1000, polling: 100 }).then(() => true, () => false);
 const shows = (page) => page.evaluate(() => document.body.classList.contains('city-shown'));
 
+/** (One of the start's programs is not ready before the page has been looked at: the city is not complete until then, however quick the rest is.) */
+const holdsOne = () => { window.__firstPage.holds = 60; };
 /** The visitor who stays: until the city stands behind the menu. */
 async function stays(page, context, broken, said) {
   // (a computer without a graphics chip has work for a minute with the programs that the page asks for: a picture of the page waits for it)
@@ -122,25 +124,18 @@ async function stays(page, context, broken, said) {
   page.on('websocket', (socket) => asked.push(`a socket to ${socket.url().slice(0, 80)}`));
   const keys = async () => { for (const key of KEYS) await page.keyboard.press(key); };
   const before = await seen(), menu = await menuOf(page);
-  if (!await marked(page, 'built')) broken.push('the game does not load by itself');
+  if (!await marked(page, 'playable')) broken.push('the game does not load by itself');
   await page.mouse.move(20, 300); await page.mouse.move(24, 304);
   await keys();
-  // (the last picture before the city shows)
-  let after = null;
-  for (let from = Date.now(); Date.now() - from < LIMIT_S * 1000;) {
-    const next = await seen();
-    if (await shows(page)) break;
-    after = next;
-    await page.waitForTimeout(200);
+  const after = await seen();
+  if (await shows(page)) broken.push('the city showed while a program of its street was still being made');
+  const { n, box } = await differ(context, before.picture, after.picture);
+  if (n) {
+    broken.push(`${n} pixels of the first page changed, in ${box.join(' ')}`);
+    if (out) { writeFileSync(`${out}/before.png`, before.picture); writeFileSync(`${out}/after.png`, after.picture); }
   }
-  if (!await shows(page)) broken.push('the city was never complete');
-  if (after) {
-    const { n, box } = await differ(context, before.picture, after.picture);
-    if (n) {
-      broken.push(`${n} pixels of the first page changed, in ${box.join(' ')}`);
-      if (out) { writeFileSync(`${out}/before.png`, before.picture); writeFileSync(`${out}/after.png`, after.picture); }
-    }
-  } else broken.push('the city showed before the page could be looked at a second time');
+  if (!await page.evaluate(() => { const { held } = window.__firstPage; window.__firstPage.held = null; return Boolean(held); })) broken.push('no program was held back');
+  if (!await page.waitForFunction(() => document.body.classList.contains('city-shown'), null, { timeout: LIMIT_S * 1000, polling: 100 }).then(() => true, () => false)) broken.push('the city was never complete');
   await keys();
   await page.waitForTimeout(1000);
   const now = await menuOf(page), { focus, heard, body, mode, shown, heap } = await page.evaluate(() => ({ focus: document.activeElement?.id || document.activeElement?.tagName, heard: window.__firstPage.heard(), body: document.body.className,
@@ -184,16 +179,16 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
       if (!document.body.classList.contains('playing') || window.__waterfrontStatus?.().mode !== 'driver') return false;
       return drive || ['race-count', 'race-status'].some((id) => !document.getElementById(id).hidden);
     }, press === '#drive', { timeout: LIMIT_S * 1000, polling: 100 }).then(() => null, (error) => String(error.message).split('\n')[0]);
-    const { answer, photo, dock, lost, start, twice, made, linked, failed, heard } = await page.evaluate(() => {
+    const { answer, photo, dock, lost, start, twice, made, linked, failed, heard, waits } = await page.evaluate(() => {
       const { pressed, answered, photo, lost, linked } = window.__firstPage, times = new Map();
       for (const [texts, on] of linked) { const key = texts + JSON.stringify(Object.entries(on).sort()); times.set(key, (times.get(key) ?? 0) + 1); }
       return { answer: answered - pressed, photo: Boolean(photo), dock: Boolean(document.getElementById('load-dock')), lost, start: window.__fcStart, twice: [...times.values()].filter((n) => n > 1).length, linked: linked.length,
-        made: window.__airPerf?.info().shaderGate.made ?? null, failed: document.getElementById('game-recovery').open, heard: window.__firstPage.heard() };
+        made: window.__airPerf?.info().shaderGate.made ?? null, failed: document.getElementById('game-recovery').open, heard: window.__firstPage.heard(), waits: window.__fcCurtain?.info().log ?? [] };
     });
     said.push(`${before.complete ? 'the city was complete' : 'not complete yet'} at the press, answer after ${answer.toFixed(0)} ms${photo ? ' with the photo' : ''}, ${before.begun} programs begun before it, ${made?.met ?? 0} of ${made?.listed ?? 0} listed programs taken, ${linked} made in all, ${twice} of them twice`);
     if (why || failed) broken.push('the game did not start' + (why ? ': ' + why : ''));
     if (!(answer <= ANSWER_MS)) broken.push(`the press was answered after ${answer.toFixed(0)} ms`);
-    if (photo === before.complete) broken.push(before.complete ? 'the photo came back in a complete city' : 'no photo stood in front of a city that was not complete');
+    if (photo === before.complete) broken.push(before.complete ? `the photo came back in a complete city: ${waits.map(([what, ms]) => `${what} ${ms} ms`).join(', ')}` : 'no photo stood in front of a city that was not complete');
     if (photo && !dock) broken.push('the photo had no bar');
     if (start !== before.start) broken.push(`the photo shows ${before.start}, the game starts at ${start}`);
     if (lost) broken.push('the graphics were lost');
@@ -215,7 +210,7 @@ async function nothingYet(page, broken, said) {
 
 const VISITS = [
   ['a visitor who presses', null, null, { init: controller }],
-  ['a visitor who stays', '#early-race', (page, broken, said, context) => stays(page, context, broken, said), { search: '?board=1' }],
+  ['a visitor who stays', '#early-race', (page, broken, said, context) => stays(page, context, broken, said), { search: '?board=1', init: holdsOne }],
   ['a visitor who looks round', '#drive', looksRound],
   ['a visitor who saves data', '#early-race', nothingYet, { init: savesData }],
 ].filter(([name]) => name.includes(process.env.VISITOR ?? ''));
