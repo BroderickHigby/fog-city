@@ -15,10 +15,18 @@ export function hang(d, s, sway = 0) {
   return side(s, 0.04 * d.H, -reach(d) * 0.97, 0.03 + sway);
 }
 
+/** How far behind the hips a foot is at `q` (in strides, -0.5 to 0.5): on the ground it goes back at the speed of the walk, so it stands still on the street; in the air it swings forward. */
+function footBack(q) {
+  const u = (((q + Math.PI / 2) / Math.PI) % 2 + 2) % 2;
+  if (u >= 1) return u - 1.5;
+  const a = u * u, b = a * u;
+  return 0.5 * (2 * b - 3 * a + 1) + (b - 2 * a + u) - 0.5 * (3 * a - 2 * b) + (b - a);
+}
+
 /** Walking in place in the root frame; `ph` in cycles, `stride` the foot travel (m). */
 export function walk(d, ph, o = {}) {
   const stride = o.stride ?? 0.58 * d.H / 1.72, a = ph * TAU, lift = o.lift ?? 0.085;
-  const step = (q) => [0, d.ankleY + lift * Math.pow(Math.max(0, Math.cos(q)), 1.6), -0.5 * stride * Math.sin(q)];
+  const step = (q) => [0, d.ankleY + lift * Math.pow(Math.max(0, Math.cos(q)), 1.6), stride * footBack(q)];
   const fl = step(a), fr = step(a + Math.PI);
   fl[0] = -d.hipHalf * 0.95; fr[0] = d.hipHalf * 0.95;
   const swing = (o.arms ?? 1) * 0.22 * stride / 0.58;
@@ -35,7 +43,7 @@ export function run(d, ph, o = {}) {
   const a = ph * TAU, stride = o.stride ?? 0.9 * d.H / 1.72;
   const step = (q) => {
     const swingPhase = Math.cos(q) > 0;
-    return [0, d.ankleY + (swingPhase ? 0.26 * Math.pow(Math.cos(q), 1.2) : 0.02), -0.5 * stride * Math.sin(q)];
+    return [0, d.ankleY + (swingPhase ? 0.26 * Math.pow(Math.cos(q), 1.2) : 0.02), stride * footBack(q)];
   };
   const fl = step(a), fr = step(a + Math.PI);
   fl[0] = -d.hipHalf * 0.9; fr[0] = d.hipHalf * 0.9;
@@ -131,15 +139,19 @@ export function dance(d, move, b, o = {}) {
   switch (move) {
     case 'armsUp': return { ...base, pLean: 0.06 * s1, cLean: 0.08 * s1, handL: side(-1, 0.2 + 0.12 * s1, 0.55, -0.05), handR: side(1, 0.2 - 0.12 * s1, 0.55, -0.05), hTilt: 0.15 * s1 };
     case 'robot': {
-      const step = Math.floor(b) % 4, snap = [[0.5, -0.1], [-0.2, 0.4], [0.3, 0.3], [-0.4, -0.2]][step];
+      const POSES = [[0.5, -0.1], [-0.2, 0.4], [0.3, 0.3], [-0.4, -0.2]], step = Math.floor(b), q = clamp((b - step) / 0.16, 0, 1);
+      const to = POSES[((step % 4) + 4) % 4], from = POSES[(((step - 1) % 4) + 4) % 4], snap = [mix(from[0], to[0], q), mix(from[1], to[1], q)]; // (a jerk, not a jump)
       return { ...base, hipY: d.hipY * 0.98, cTurn: 0.25 * snap[0], hTurn: 0.6 * snap[1],
         handL: side(-1, 0.1, -0.24 + 0.16 * snap[0], -0.4), handR: side(1, 0.1, -0.24 - 0.16 * snap[1], -0.4), elbowL: { c: [-1, 0, 0] }, elbowR: { c: [1, 0, 0] } };
     }
     case 'sprinkler': {
-      const sweep = (b % 8) / 8;
+      const u = ((b % 8) + 8) % 8, sweep = u < 7 ? u / 7 : 1 - smooth(u - 7); // (and quickly back)
       return { ...base, cTurn: -0.6 + 1.2 * sweep, hTurn: -0.2 + 0.4 * sweep, handL: side(-1, 0.05, 0.25, 0.1), elbowL: { c: [-1, 0.5, 0] }, handR: side(1, 0.6, 0.05 + 0.05 * Math.sin(b * TAU * 2), -0.15) };
     }
-    case 'point': return { ...base, pLean: 0.1 * s1, handR: s1 > 0 ? side(1, 0.35, 0.5, -0.25) : side(1, -0.15, -0.5, -0.2), handL: side(-1, 0.18, -0.35, -0.05), hTurn: 0.3 * Math.sign(s1) };
+    case 'point': {
+      const up = 0.5 + 0.5 * Math.tanh(4 * s1); // (up on one beat and down on the next, and quick between them)
+      return { ...base, pLean: 0.1 * s1, handR: side(1, mix(-0.15, 0.35, up), mix(-0.5, 0.5, up), mix(-0.2, -0.25, up) - 0.7 * up * (1 - up)), handL: side(-1, 0.18, -0.35, -0.05), hTurn: 0.6 * up - 0.3 };
+    }
     case 'shuffle': {
       const k = Math.sin(b * Math.PI * 2);
       return { ...base, footL: [-d.hipHalf * (1.1 + 0.6 * k), d.ankleY + 0.04 * Math.max(0, k), 0.1 * k], footR: [d.hipHalf * (1.1 - 0.6 * k), d.ankleY + 0.04 * Math.max(0, -k), -0.1 * k], toeL: 0.5 * k, toeR: -0.5 * k, handL: side(-1, 0.15, -0.3, -0.2 + 0.1 * k), handR: side(1, 0.15, -0.3, -0.2 - 0.1 * k) };
