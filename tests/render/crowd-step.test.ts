@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CROWD_FILES, CrowdHumans } from "../../src/render/crowd-humans.ts";
+import { CROWD_FILES, CrowdHumans, characterFor } from "../../src/render/crowd-humans.ts";
 import type { ActivityRequest } from "../../src/render/crowd-activities.ts";
 
 const bytes = async (path: string): Promise<Uint8Array> => new Uint8Array(readFileSync(new URL(`../../public/${path}`, import.meta.url)));
@@ -45,5 +45,32 @@ it("starts each walk at the step it is given (0: the left foot is furthest forwa
     crowd.add(id, 0, 0, 0, 0, 0, 0);
     crowd.end();
     expect(crowd.stepOf(id), "nobody who stands is in a step").toBeNull();
+  } finally { crowd.dispose(); }
+}, 60_000);
+
+it("stands on the ground within 1 inch in every step, as the distant figure does", async () => {
+  const crowd = new CrowdHumans(bytes, false, CROWD_FILES, { activities: true });
+  try {
+    await vi.waitFor(() => { expect(crowd.loaded).toBe(CROWD_FILES.length); expect(crowd.activitiesReady).toBe(true); }, { timeout: 20_000 });
+    const point = new THREE.Vector3(), off: string[] = [];
+    let id = 0;
+    for (const [activity, speed] of [[null, 1.2], [{ activity: "slow" }, 0.9], [{ activity: "stroll" }, 0.75], [{ activity: "casual" }, 1.4], [{ activity: "brisk" }, 1.6], [{ activity: "wait" }, 0]] as [ActivityRequest | null, number][])
+      for (const file of CROWD_FILES) for (const step of [0, 0.25, 0.5, 0.75]) {
+        while (CROWD_FILES[characterFor(++id, CROWD_FILES.length)] !== file);
+        crowd.begin(1 / 60);
+        crowd.add(id, 0, 0, 0, 0, speed, 0, null, activity, speed ? step : null);
+        crowd.end();
+        const root = crowd.rootOf(id)!;
+        root.updateMatrixWorld(true);
+        let low = Infinity;
+        root.traverse(object => {
+          const mesh = object as THREE.SkinnedMesh;
+          if (!mesh.isSkinnedMesh) return;
+          const feet = new Set(mesh.skeleton.bones.flatMap((b, i) => /_Foot$|_Toe/.test(b.name) ? [i] : [])), { skinIndex, skinWeight } = mesh.geometry.attributes;
+          for (let i = 0; i < skinIndex!.count; i++) if (feet.has(skinIndex!.getX(i)) && skinWeight!.getX(i) > 0.5) low = Math.min(low, mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld).y);
+        });
+        if (!(Math.abs(low) < 0.0254)) off.push(`${activity?.activity ?? "walk"} ${file.slice(-19, -4)} ${step}: ${(low / 0.0254).toFixed(2)} in`);
+      }
+    expect(off).toEqual([]);
   } finally { crowd.dispose(); }
 }, 60_000);

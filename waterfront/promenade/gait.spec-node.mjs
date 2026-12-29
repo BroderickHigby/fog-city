@@ -56,3 +56,17 @@ test('the step of the distant figure is 0 when its left foot is furthest forward
   for (const step of [0, .2, .5, .97]) { const look = { phase: 2.3 }; followStep(look, step, walk.durationS); assert.ok(Math.abs(figureStep(look, walk.durationS) - step) < 1e-9); }
   assert.ok(Math.abs(figureStep({ phase: 2.3 }, 1) - .34) < 1e-9, 'before the first step: its own phase');
 });
+
+test('the distant figure stands on the ground within 1 inch, walking and standing', () => {
+  const read = (f) => readFileSync(new URL('../../public/models/' + f, import.meta.url)), meta = JSON.parse(read('humanoid-vat.json'));
+  for (const lodKey of ['0', '1']) {
+    const lod = meta.models.adult.lods[lodKey], figure = new VatData(lod, new Uint8Array(read(lod.file)));
+    for (const name of ['walk', 'idle', 'talk']) {
+      const clip = meta.clips.adult.find((c) => c.name === name);
+      for (let f = clip.startFrame; f < clip.startFrame + clip.frameCount; f++) {
+        let low = Infinity; for (let v = 0; v < lod.vertexCount; v++) low = Math.min(low, figure.position(v, f)[1]);
+        assert.ok(Math.abs(low) < .0254, `${name} ${lodKey}, picture ${f}: ${(low / .0254).toFixed(2)} in`);
+      }
+    }
+  }
+});
