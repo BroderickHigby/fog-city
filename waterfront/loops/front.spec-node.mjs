@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CARDS, NOTES, arrange, goesOn, handsOn, leads, offersHere, placeOf } from './front.mjs';
+import { CARDS, NOTES, arrange, goesOn, handsOn, leads, offerDue, offersHere, placeOf } from './front.mjs';
 
 /** Things of the column: 'id' or 'id.class', up; a leading '-' makes one that has nothing to say. */
 const column = (...names) => names.map((n) => {
@@ -185,6 +185,15 @@ test('an offer right here has the key Y: which cards are such offers', () => {
   assert.deepEqual(['hap-card', 'lost-line', 'relic-radar', 'regular-card', NOTES].filter((id) => offersHere(id, none)), []);
 });
 
+test('an offer owns the key Y from its first moment, also while it waits for somebody who talks (issue 573)', () => {
+  const all = column('pg-offer', NOTES);
+  assert.equal(arrange(all, null, false, true), null, 'Dax is talking: the challenge waits, and nothing is in front');
+  assert.equal(all[0].behind, true); assert.equal(offerDue(all), true);
+  assert.equal(offerDue(column('-pg-offer', NOTES)), false, 'no marker here');
+  // (what is somewhere in the city, or is taken up, has no such key)
+  assert.equal(offerDue(column('hap-card', 'lost-line', 'viewer-card.look', 'cold-card.run', NOTES)), false);
+});
+
 test('whatever a part asks of the column is there', () => {
   // (`ctx.hud?.offering?.()` is quiet when there is no such thing: at a delivery and at a challenge key Y began a mission instead)
   const root = new URL('../', import.meta.url), given = new Set(readFileSync(new URL('index.js', import.meta.url), 'utf8').match(/ hud: \{ ([^}]*) \}/)[1].split(',').map((x) => x.split(':')[0].trim()));
@@ -193,6 +202,6 @@ test('whatever a part asks of the column is there', () => {
     if (!/\.m?js$/.test(f) || /spec-node|node_modules/.test(f)) continue;
     for (const [, name] of readFileSync(new URL(String(f), root), 'utf8').matchAll(/\bctx\.hud\??\.(\w+)/g)) if (!asked.has(name)) asked.set(name, f);
   }
-  assert.ok(asked.has('offering') && asked.has('onScreen'), 'the search finds them');
+  assert.ok(asked.has('waiting') && asked.has('onScreen'), 'the search finds them');
   for (const [name, f] of asked) assert.ok(given.has(name), 'ctx.hud.' + name + ' (' + f + ')');
 });

@@ -49,7 +49,7 @@
 //     phone held sideways, where it reaches over the left column, that column hides; on a phone held upright the right
 //     column moves down under it.
 import { addStyle, el } from './ui.js';
-import { NOTES, arrange, goesOn, handsOn, leads, offersHere } from './front.mjs';
+import { NOTES, arrange, goesOn, handsOn, leads, offersHere, offerDue } from './front.mjs';
 
 const CSS = `
 #loops-hud{position:fixed;inset:0;z-index:31;pointer-events:none;font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:#f8f1df}
@@ -221,8 +221,11 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   /** Does an offer stand on the screen that key Y takes (a mission, a challenge, a delivery, a viewer, the mixer)? Then the key is
    *  that button's, and the story's next chapter waits (missions/index.js). Cheap: no layout is read. */
   const offering = () => Boolean(front && offersHere(front.id, front.has) && onScreen(front.node));
+  /** Is such an offer there, also while it waits for somebody who talks? (missions/index.js: the story's next chapter, which has the key Y
+   *  too, waits then.) Cheap: no layout is read. */
+  const waiting = () => hidden === false && offerDue(placed);
   /** Is the card in front something the player took up (a delivery, a look, a slow zone), going on or just over? */
   const playing = () => Boolean(front && goesOn(front.id, front.has));
 
-  return { slot, shows, onScreen, offering, update, arrange: arrangeCards, notesCovered, playing, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, calm, rest, rolling, front: front?.id ?? null, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
+  return { slot, shows, onScreen, offering, waiting, update, arrange: arrangeCards, notesCovered, playing, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, calm, rest, rolling, front: front?.id ?? null, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
 }

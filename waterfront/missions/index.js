@@ -240,8 +240,9 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     // (an offer on the screen, whoever makes it, comes before the story: one thing at a time has this key)
     if (takeOffer() || nextNow()) event.stopImmediatePropagation();
   }, true);
-  /** The story's next chapter by its key: Y, or the controller's D-pad down. Not while an offer stands on the screen, and not on foot. */
-  function nextNow() { return ask.free && !ask.foot && !offerSeen() && !ctx.hud?.offering?.() && playChapter(); }
+  /** The story's next chapter by its key: Y, or the controller's D-pad down. Not on foot, and not while there is an offer, also one that
+   *  waits for somebody who talks: Y at the marker of a jump began a mission at the other end of the city (issue 573). */
+  function nextNow() { return ask.free && !ask.foot && !offerSeen() && !ctx.hud?.waiting?.() && playChapter(); }
 
   /** Key Y and the controller's X take the offer that stands on the screen. */
   function takeOffer() { if (!ask.free || !offerSeen()) return false; hud.nodes.offer.click(); return true; }
@@ -330,7 +331,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       const row = run.live() || ctx.night?.on() ? null : chapter(), at = row && me();
       if (!at) return null;
       const n = nearestSpot(row, at);
-      return { id: row.id, name: row.name, brief: row.brief ?? row.name, color: row.color, icon: row.icon, x: n.x, z: n.z, offered: hud.offered() || ctx.hud?.offering?.() === true };
+      return { id: row.id, name: row.name, brief: row.brief ?? row.name, color: row.color, icon: row.icon, x: n.x, z: n.z, offered: hud.offered() || ctx.hud?.waiting?.() === true };
     },
     /** The id of the story's next chapter, or null (story/voices.js asks). */
     nextChapter: () => (ctx.night?.on() ? null : chapter()?.id ?? null),

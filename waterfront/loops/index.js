@@ -39,6 +39,7 @@
 //                                   offer and goes (offer.mjs)
 //             hud.offering()        an offer that key Y takes stands on the screen (a challenge, a delivery ...): the key is
 //                                   its button's, so nobody else may answer it
+//             hud.waiting()         such an offer is there, also while it waits for somebody who talks
 //             panel.open(sectionId?), panel.close(), panel.isOpen()   the Career panel (career/ owns it)
 //             storage               localStorage, or null in a private window: keep working without it
 //             claim(key, owner), release(key, owner), claimed(key)   one module says a thing is its own for now, so the
@@ -210,7 +211,7 @@ export function attachLoops(main) {
   };
   const release = (key, owner) => { if (claims.get(key) === owner) claims.delete(key); };
   const claimed = (key) => claims.get(key) ?? null;
-  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, drop: notes.drop }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen, offering: hud.offering }, panel,
+  const ctx = { ...main, params, storage: main.storage ?? null, notes: { note: say, drop: notes.drop }, emit: emitGameEvent, on: onGameEvent, state: () => state, hud: { slot: hud.slot, shows: hud.shows, onScreen: hud.onScreen, offering: hud.offering, waiting: hud.waiting }, panel,
     claim, release, claimed };
 
   attachNotes({
