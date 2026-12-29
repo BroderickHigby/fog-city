@@ -3,6 +3,7 @@
 // The gates leave a new model out until its programs and pictures are ready. What stood there was taken away as soon as the
 // model's file was in: on a first visit the Ferry Building was then gone for seconds. Here the new model is prepared out of
 // sight, then both are drawn for two pictures, and only then the old one goes (look-around.js createLeftOut).
+import { NeverDepth } from 'three';
 import { phase } from './ready.js';
 import { SLOTS, waitForSurfaceMaps } from './texture-gate.js';
 import { canWarm, warm } from '../load-time/warm.js';
@@ -47,13 +48,14 @@ export function takeOver(model, leave) {
   }));
 }
 
-/** Draws these without color and depth until the function it returns is called: their buffers, pictures and programs get ready.
- *  Around each draw, because bodies share their materials. */
+/** Draws these so that no pixel passes the depth test until the function it returns is called: their buffers, pictures and
+ *  programs get ready. Around each draw, because bodies share their materials. (Not with the color mask: on a Mac it is a part of
+ *  the program, which would be built a second time when the body is seen. In a reversed depth buffer "never" means "always".) */
 function drawUnseen(roots) {
   const meshes = [], kept = new Map();
   for (const root of roots) root.traverse((o) => { if (o.isMesh) meshes.push(o); });
-  const before = (r, s, c, g, material) => { kept.set(material, [material.colorWrite, material.depthWrite]); material.colorWrite = material.depthWrite = false; };
-  const after = (r, s, c, g, material) => { const was = kept.get(material); if (was) [material.colorWrite, material.depthWrite] = was; };
+  const before = (r, s, c, g, material) => { if (material.depthTest && !kept.has(material) && !r?.capabilities?.reversedDepthBuffer) { kept.set(material, material.depthFunc); material.depthFunc = NeverDepth; } };
+  const after = (r, s, c, g, material) => { if (kept.has(material)) material.depthFunc = kept.get(material); kept.delete(material); };
   const own = meshes.map((o) => [o, Object.hasOwn(o, 'onBeforeRender') && o.onBeforeRender, Object.hasOwn(o, 'onAfterRender') && o.onAfterRender]);
   for (const [o, was, then] of own) {
     o.onBeforeRender = was ? function (...a) { was.apply(this, a); before(...a); } : before;

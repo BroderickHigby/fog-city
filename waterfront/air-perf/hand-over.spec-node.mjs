@@ -77,7 +77,7 @@ test('with { unseen }: the better body leaves no mark in the pictures that still
   const before = phase.leftOut; phase.leftOut = createLeftOut(); t.after(() => { phase.leftOut = before; });
   const standsIn = createStandIns(undefined, { unseen: true }), body = model(), other = body.clone(), part = body.children[0]; // (two bodies of one file share their material)
   new T.Scene().add(body, other);
-  const marks = (mesh) => { mesh.onBeforeRender(null, null, null, mesh.geometry, mesh.material, null); const m = mesh.material, seen = m.colorWrite || m.depthWrite; mesh.onAfterRender(null, null, null, mesh.geometry, m, null); return seen; };
+  const marks = (mesh) => { mesh.onBeforeRender(null, null, null, mesh.geometry, mesh.material, null); const m = mesh.material, seen = m.depthFunc !== T.NeverDepth; assert.ok(m.colorWrite && m.depthWrite); /* (with another color mask a Mac builds the program twice) */ mesh.onAfterRender(null, null, null, mesh.geometry, m, null); return seen; };
   const frame = () => { const both = standsIn(body), seen = marks(part); phase.leftOut.asked(part); phase.leftOut.picture(); return [both, seen, marks(other.children[0])]; };
   assert.deepEqual([frame(), frame()], [[true, false, true], [true, false, true]]);
   assert.equal(marks(part), false); // (one more picture of the same step still has the simpler one in it)
