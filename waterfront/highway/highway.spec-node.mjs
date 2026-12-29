@@ -10,7 +10,7 @@ import { NEUTRAL_INPUT } from '../../src/sim/contract.ts';
 import { blocksBand, circleBlocked, meshGroundHeight, nearbyBuildings, pointInPolygon, surfaceHeight } from '../../src/sim/world.ts';
 import { LIMIT } from '../city-surfaces/road-level.mjs';
 import { DECK, TUNNEL, highwayLevel, highwayLines, highwayWalls, onLevel } from './index.mjs';
-import { lineCrossings, shape, streetCrossings } from './check.mjs';
+import { lineCrossings, openEdges, shape, streetCrossings } from './check.mjs';
 import { LINES } from './lines.mjs';
 import { highwaySteps } from './view.js';
 import { CLEAR_M, DECK_M, DIPS, PLAN } from './plan.mjs';
@@ -136,4 +136,8 @@ test('from Marina Boulevard the whole highway is a dozen draws, and near it noth
   assert.ok(shown(-3900, -1190, 4.6).length <= 14, shown(-3900, -1190, 4.6).join(', '));
   const [x, z] = LINES[0].at[20];
   assert.deepEqual([...new Set(shown(x, z, 0).concat(shown(x, z, Math.PI)))].filter(n => /lane-paint|concrete/.test(n)).length, 2);
+});
+
+test('no edge is left open: a barrier stands on it, or another road goes on beside it', () => {
+  assert.deepEqual(openEdges(lines, plan).map(o => `${o.line} ${o.i} ${o.side < 0 ? 'left' : 'right'}`), []);
 });
