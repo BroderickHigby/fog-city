@@ -1,0 +1,91 @@
+name: Strava Worker on Cloudflare
+# Tests the Strava Worker (server/strava: Strava sign-in and ride uploads for the trainer), then deploys it. main deploys
+# fog-city-strava, which the game uses; a pull request from this repository, or a manual run on
+# another branch, deploys a separate fog-city-strava-test copy.
+on:
+  push:
+    branches: [main]
+    paths: ['server/strava/**', '.github/workflows/strava-cloudflare.yml']
+  pull_request:
+    paths: ['server/strava/**', '.github/workflows/strava-cloudflare.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: strava-cloudflare-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Strava Worker tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: node --test 'server/strava/*.spec-node.mjs'
+
+  deploy:
+    name: Deploy the Strava Worker
+    needs: test
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      STRAVA_CLIENT_ID: ${{ secrets.STRAVA_CLIENT_ID }}
+      STRAVA_CLIENT_SECRET: ${{ secrets.STRAVA_CLIENT_SECRET }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Check for the Cloudflare secrets
+        id: secrets
+        run: |
+          if [[ -n "$CLOUDFLARE_API_TOKEN" && -n "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "Strava Worker deploy skipped: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.secrets.outputs.present == 'true'
+        uses: actions/checkout@v5
+      - if: steps.secrets.outputs.present == 'true'
+        uses: pnpm/action-setup@v5
+      - if: steps.secrets.outputs.present == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Deploy
+        id: deploy
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          name=fog-city-strava
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then name=fog-city-strava-test; fi
+          pnpm dlx wrangler@4.165.0 deploy --config server/strava/wrangler.jsonc --name "$name" | tee "$RUNNER_TEMP/wrangler.log"
+          url=$(grep -o 'https://[a-z0-9.-]*\.workers\.dev' "$RUNNER_TEMP/wrangler.log" | head -n 1)
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Strava Worker: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Give it the Strava app's id and secret
+        # (without them the game's own "Use my own Strava app" still works; see server/strava/README.md)
+        if: steps.secrets.outputs.present == 'true' && env.STRAVA_CLIENT_ID != '' && env.STRAVA_CLIENT_SECRET != ''
+        run: |
+          name=fog-city-strava
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then name=fog-city-strava-test; fi
+          printf '%s' "$STRAVA_CLIENT_ID" | pnpm dlx wrangler@4.165.0 secret put STRAVA_CLIENT_ID --config server/strava/wrangler.jsonc --name "$name"
+          printf '%s' "$STRAVA_CLIENT_SECRET" | pnpm dlx wrangler@4.165.0 secret put STRAVA_CLIENT_SECRET --config server/strava/wrangler.jsonc --name "$name"
+      - name: Check the deployed Worker
+        if: steps.secrets.outputs.present == 'true'
+        run: |
+          for try in 1 2 3 4 5; do
+            if curl --fail --silent --max-time 10 "${{ steps.deploy.outputs.url }}/health" > /dev/null; then break; fi
+            sleep 5
+          done
+          curl --fail --silent --max-time 10 "${{ steps.deploy.outputs.url }}/health"
+          # (an unknown path must not reach Strava)
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "${{ steps.deploy.outputs.url }}/api/athlete/activities")" = 404
