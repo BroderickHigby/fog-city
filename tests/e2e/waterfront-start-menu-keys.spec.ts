@@ -24,6 +24,16 @@ async function startMenu(page: Page, options = true) {
       window.__menu = navigator.bluetooth ? await import('/waterfront/menu-starts/grid.js') : attachMenuClean();
       window.__game = []; // (the keys that reach the game behind the menu)
       addEventListener('keydown', (e) => window.__game.push(e.key));
+      // (the card of today's shift as daily/index.js puts it into the menu: drawn each second, with a look at the controller in each frame)
+      const { createDailyView } = await import('/waterfront/daily/daily-view.js');
+      const day = createDailyView(), today = '2026-12-29';
+      window.__shifts = 0;
+      const board = () => day.boardPanel({ today, yesterday: '2026-12-28', tab: 'today', you: null, entries: [], boardOn: false, history: [] },
+        { tab: board, close: () => day.closeSheet() });
+      const card = () => day.showMenuCard({ day: today, rule: { id: 'clear', name: 'Clear day' }, streak: 0, best: 0, until: new Date().toISOString().slice(11, 19),
+        ready: true, running: false, online: false, boardOn: false, stepsDone: 0 }, { start: () => { window.__shifts++; }, board });
+      card(); setInterval(card, 1000);
+      (function frame() { requestAnimationFrame(frame); day.gamepad(() => day.closeSheet()); })();
       document.getElementById('drive').disabled = false;
       document.body.classList.add('city-ready', 'city-shown');
     `,
@@ -33,7 +43,7 @@ async function startMenu(page: Page, options = true) {
   await page.locator("#start-options").click();
   await expect(page.locator("#start-name")).toBeVisible();
 }
-type Told = { __game: string[]; __sent: string[]; __hold(): void; __release(): void };
+type Told = { __game: string[]; __sent: string[]; __shifts: number; __buttons: { pressed: boolean }[]; __hold(): void; __release(): void };
 const told = (page: Page, what: "__game" | "__sent") => page.evaluate((key) => (window as unknown as Told)[key], what);
 const focused = (page: Page) => page.evaluate(() => {
   const n = document.activeElement as HTMLElement | null;
@@ -122,7 +132,13 @@ test("the arrow keys go through More, the leaderboard included, and round again"
   }
   expect(await focused(page), seen.join(" | ")).toBe(first);
   expect(seen.length, seen.join(" | ")).toBe(new Set(seen).size);
-  for (const word of ["Leaderboard", "Rename", "Delete my online data"]) expect(seen.join(" | ")).toContain(word);
+  for (const word of ["Start today's shift | Board |", "Leaderboard", "Rename", "Delete my online data"]) expect(seen.join(" | ")).toContain(word);
+  // Left and right go between the two buttons of today's shift, which stand side by side.
+  await page.getByRole("button", { name: "Start today's shift" }).focus();
+  await page.keyboard.press("ArrowRight");
+  expect(await focused(page)).toBe("Board");
+  await page.keyboard.press("ArrowLeft");
+  expect(await focused(page)).toBe("Start today's shift");
   // Left and right choose a course, as in every list of the menu.
   const course = board.locator("select").first();
   await course.focus();
@@ -138,6 +154,46 @@ test("the arrow keys go through More, the leaderboard included, and round again"
   await page.keyboard.press("Escape");
   await expect(page.locator(".mc-more")).toBeHidden();
   expect(await told(page, "__game")).toEqual([]);
+});
+
+test("a controller goes through More as the arrow keys do, and A presses once", async ({ page }) => {
+  await page.addInitScript(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    (window as unknown as Told).__buttons = buttons;
+    Object.defineProperty(navigator, "getGamepads", { value: () => [{ id: "Test pad", index: 0, connected: true, mapping: "standard", axes: [0, 0, 0, 0], buttons }] });
+  });
+  await startMenu(page);
+  const A = 0, B = 1, DOWN = 13, RIGHT = 15;
+  const press = (button: number) => page.evaluate(async (n) => {
+    const frames = async (count: number) => { for (let i = 0; i < count; i++) await new Promise((done) => requestAnimationFrame(done)); };
+    const it = (window as unknown as Told).__buttons[n]!;
+    it.pressed = true; await frames(3); it.pressed = false; await frames(3);
+  }, button);
+  await page.locator(".mc-more-btn").click();
+  const first = await focused(page), seen = [first];
+  for (let n = 0; n < 40; n++) {
+    await press(DOWN);
+    const now = await focused(page);
+    if (now === first) break;
+    seen.push(now);
+  }
+  expect(await focused(page), seen.join(" | ")).toBe(first);
+  expect(seen.length, seen.join(" | ")).toBe(new Set(seen).size);
+  for (const word of ["Start today's shift | Board |", "Leaderboard", "Controls guide"]) expect(seen.join(" | ")).toContain(word);
+  // One press starts one shift.
+  await page.getByRole("button", { name: "Start today's shift" }).focus();
+  await press(A);
+  expect(await page.evaluate(() => (window as unknown as Told).__shifts)).toBe(1);
+  // Right is the board. The press that opens it is no press in it, and B closes the board alone.
+  await press(RIGHT);
+  expect(await focused(page)).toBe("Board");
+  const sheet = page.locator(".daily-sheet");
+  await press(A);
+  await expect(sheet).toBeVisible();
+  await press(B);
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator(".mc-more")).toBeVisible();
+  expect(await focused(page)).toBe("Board");
 });
 
 test("the trainer's question on the first page: the arrows go into its box and out of it, and the number stays in it", async ({ page }) => {
