@@ -776,6 +776,9 @@ body:has(#race-card:not([hidden])) #race-start-hint { display: none; }
 #race-caption small { display: block; color: #ff7cbf; font-size: 10px; letter-spacing: .12em; margin-bottom: 2px; }
 #race-caption.narrator small { color: var(--gold); }
 #race-caption small:last-child { margin: 0; } /* (a voice that is heard: the name alone) */
+/* (Dax's first lines: who he is and what to do about him, under his name: race/dax-intro.mjs) */
+#race-caption .dax-role { display: block; color: #ffc2df; font-size: 12px; margin: -1px 0 3px; }
+#race-caption .dax-role:last-child { margin-bottom: 0; }
 .shift-meter.debt { border-color: #ff5b5b88; background: #2a1414ed; }
 .shift-meter.debt #earnings { color: #ff6b6b; }
 .shift-meter.debt .shift-label { color: #ffb0a8; }
@@ -1236,6 +1239,7 @@ body.pad-in-hand :is(.key-name, #pg-open kbd) { display: none; }
       border-radius: 4px;
     }
     & #race-caption small { display: inline; margin-right: 6px; }
+    & #race-caption .dax-role { display: inline; margin: 0 6px 0 0; font-size: 11px; }
     & #hud-messages {
       grid-row: 4; align-self: stretch; display: flex; flex-direction: column;
       align-items: flex-end; min-height: 0;
@@ -1808,6 +1812,9 @@ body.city-shown #intro.grid-start:not(.grid-options, .choosing) #load-status[hid
 #intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
 #intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar),
 #intro:not(.choosing) #platforms { display: none; }
+/* The front keeps Start race simple: the game's full trainer row (heart rate, Zwift, pedal feel) lives in Options; the front's
+   own Connect your trainer is trainer/front.js (issue 744). */
+#intro.grid-start:not(.grid-options) .trainer-start { display: none !important; } /* (its own style says display: flex) */
 #intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
   background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
 }

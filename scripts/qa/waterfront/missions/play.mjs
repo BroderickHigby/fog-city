@@ -107,7 +107,7 @@ await page.evaluate(async () => {
     const i = W.info(), at = cameraIn(i), m = M.state(); camera.frames++;
     if (!at) return;
     camera.bad++;
-    if (camera.first.length < 12 && camera.bad % 5 === 1) camera.first.push([m.id, m.phase, (m.t ?? 0).toFixed(1), at, Math.round(i.car.speed * 2.237) + ' mph', 'camera ' + Math.hypot(i.camera[0] - i.car.x, i.camera[2] - i.car.z).toFixed(1) + ' m off, ' + (i.camera[1] - i.car.y).toFixed(1) + ' up'].join(' | '));
+    if (camera.first.length < 12 && camera.bad % 5 === 1) camera.first.push([m.id, m.phase, (m.t ?? 0).toFixed(1), at, Math.round(i.car.speed * 2.237) + ' mph', 'camera ' + Math.hypot(i.camera[0] - i.car.x, i.camera[2] - i.car.z).toFixed(1) + ' m off, ' + (i.camera[1] - i.car.y).toFixed(1) + ' up', m.info?.hunters ? 'turn ' + m.info.turn + ', cut-in ' + m.info.block + ', ' + m.info.hunters.filter((h) => h.on).map((h) => h.mode + ' ' + h.gap + '/' + h.d).join(' ') : ''].join(' | '));
   };
   window.__play = {
     told, trace, camera, resets: [],
@@ -219,7 +219,7 @@ const STEPS = {
   /** Four black cars, and a driver who fights back. */
   async fight() {
     if ((await st()).id !== 'getaway') { await page.evaluate(() => window.__fogMissions.play('getaway')); await begins('getaway'); }
-    const s = await drives('getaway', 'fighting', { mph: 50 }, 170, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")', over: '(m) => m.phase === "over"' });
+    const s = await drives('getaway', 'fighting', { mph: 50 }, 200, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")', 'cut-in': '(m) => m.info?.block === "cut"', spikes: '(m) => (m.info?.strips ?? []).length > 0', 'brake-check': '(m) => m.info?.block === "check"', flat: '(m) => m.info?.flat > 0', over: '(m) => m.phase === "over"' });
     check('a computer driver gets away', s.phase === 'result' && s.out?.won, JSON.stringify(s.out));
     await go(0.6); await picture('getaway-result');
     check('the result says the pay', /\$\d/.test(await words('#mission-result') ?? ''), (await words('#mission-result')) ?? 'no card');

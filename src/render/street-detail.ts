@@ -135,6 +135,8 @@ export interface StreetDetailOptions {
   paintForCell?: (junctions: readonly MarkingJunction[], base: THREE.MeshStandardMaterial) => THREE.Material;
   base: string;
   customShopIds?: ReadonlySet<string>;
+  /** Names for storefront records the storefrontNames layer leaves unnamed, merged over it (waterfront/arguello/site.mjs). */
+  extraNames?: Readonly<Record<string, { name: string }>>;
   /** Reads a JSON file under the site root (the asset layer), rejecting when it is absent. */
   json: <T>(path: string) => Promise<T>;
   ground: GroundFn;
@@ -144,6 +146,8 @@ export interface StreetDetailOptions {
   roads?: RoadGraph | null;
   signals?: TrafficSignalControls;
   colliders?: ReadonlyMap<string, TileCollider>;
+  /** Signal poles taken out of the road: no head is filled in for them (signal-placement.ts `takenOut`). */
+  takenOut?: ReadonlySet<string>;
   foliage?: {
     setOverride?(pose: ((x: number, z: number, matrix: THREE.Matrix4) => THREE.Matrix4 | null) | null): void;
     setPlacements(key: string, list: readonly TreePlacement[]): void;
@@ -386,8 +390,8 @@ export class StreetDetailLayer {
       this.treeClasses = Array.isArray(doc.classes) ? (doc.classes as string[]) : [];
       for (const t of (doc.trees as TreeRecord[] | undefined) ?? []) if (Array.isArray(t) && t.length >= 5) this.cellAt(t[1], t[2]).trees.push(t);
     });
-    let names: Record<string, { name: string }> = {};
-    await layer("storefrontNames", (doc) => { names = (doc.names ?? {}) as typeof names; });
+    let names: Record<string, { name: string }> = { ...this.opts.extraNames };
+    await layer("storefrontNames", (doc) => { names = { ...(doc.names ?? {}) as typeof names, ...this.opts.extraNames }; });
     await layer("storefronts", (doc) => {
       for (const r of (doc.storefronts as unknown[] | undefined) ?? []) {
         if (!isPlaced(r) || typeof (r as StorefrontRecord).heading !== "number" || this.opts.customShopIds?.has(r.id)) continue;
@@ -403,7 +407,7 @@ export class StreetDetailLayer {
   private addMissingSignals(): void {
     const existing = [...this.cells.values()].flatMap(cell => cell.signals);
     const result = supplementalSignals(existing, { roads: this.opts.roads, controls: this.opts.signals,
-      ground: this.opts.ground, colliders: this.opts.colliders });
+      ground: this.opts.ground, colliders: this.opts.colliders, takenOut: this.opts.takenOut });
     for (const signal of result.signals) this.cellAt(signal.x, signal.z).signals.push(signal);
     if (result.signals.length && !this.layers.includes("furniture")) this.layers.push("furniture");
     if (result.unplaced.length) console.warn(`[fog-city] ${result.unplaced.length} signal approaches have no safe supplemental pole: ` +

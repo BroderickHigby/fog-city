@@ -196,6 +196,39 @@ function bike() {
   ]);
 }
 
+
+// The Mission (issue #725): a conga for the salsa drummer, a taco cart under a striped umbrella, and a taco.
+function conga() {
+  const pts = [[0.001, 0], [0.13, 0], [0.15, 0.25], [0.155, 0.45], [0.14, 0.68], [0.13, 0.74], [0.001, 0.74]].map(([r, y]) => new T.Vector2(r, y));
+  const wood = col(0x9b4a1e), band = col(0xd9b04a), skin = col(0xeadbb6);
+  return merge([paint(new T.LatheGeometry(pts, 16), (x, y) => (y > 0.735 ? skin : (y > 0.66 && y < 0.7) || (y > 0.05 && y < 0.09) ? band : wood))]);
+}
+function tacoCart() {
+  const steel = 0xb9bec2, body = 0xff7a1a, trim = 0x18b8b0, tyre = 0x1f1f1f, parts = [];
+  // the cart: 1.5 m long along x, 0.75 m deep, the griddle on top at 0.95 m
+  parts.push(box(1.5, 0.62, 0.75, 0, 0.55, 0, body), box(1.52, 0.06, 0.77, 0, 0.88, 0, steel), box(1.52, 0.04, 0.77, 0, 0.25, 0, trim));
+  parts.push(box(0.7, 0.03, 0.5, -0.3, 0.92, 0.05, 0x2b2b2b), box(0.5, 0.18, 0.4, 0.42, 1.0, 0.05, steel)); // griddle and the glass of fillings
+  for (const [x, c] of [[0.3, 0xd7262e], [0.42, 0x3fc25a], [0.54, 0xf6efe0]]) parts.push(box(0.1, 0.03, 0.3, x, 1.1, 0.05, c));
+  // a painted band on the customers' side (-z): a row of coloured diamonds
+  for (let k = 0; k < 6; k++) parts.push(paint(new T.PlaneGeometry(0.16, 0.16).rotateZ(Math.PI / 4).rotateY(Math.PI).translate(-0.6 + k * 0.24, 0.55, -0.378), col([0xffd21f, 0xff3d8b, 0x18c7c0][k % 3])));
+  for (const x of [-0.55, 0.55]) parts.push(paint(new T.CylinderGeometry(0.17, 0.17, 0.07, 14).rotateX(Math.PI / 2).translate(x, 0.17, -0.4), col(tyre)), paint(new T.CylinderGeometry(0.17, 0.17, 0.07, 14).rotateX(Math.PI / 2).translate(x, 0.17, 0.4), col(tyre)));
+  parts.push(cyl(0.02, 0.02, 1.4, 0.68, 1.6, 0.25, 0x6b6b6b, 6));
+  // the umbrella: eight panels in alternating colours, 1.0 m across the ribs
+  const panels = [0xd7262e, 0xf6efe0, 0x1f8a46, 0xffd21f];
+  for (let k = 0; k < 8; k++) {
+    const a0 = (k / 8) * Math.PI * 2, a1 = ((k + 1) / 8) * Math.PI * 2, R = 1.0, top = 2.42, rim = 2.12, cx = 0.68, cz = 0.25;
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute([cx, top, cz, cx + Math.cos(a1) * R, rim, cz + Math.sin(a1) * R, cx + Math.cos(a0) * R, rim, cz + Math.sin(a0) * R], 3));
+    g.computeVertexNormals();
+    parts.push(paint(g, col(panels[k % 4])));
+  }
+  return merge(parts);
+}
+function taco() {
+  const shell = paint(new T.CylinderGeometry(0.075, 0.075, 0.03, 12, 1, true, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI), col(0xe9b44c));
+  const filling = box(0.12, 0.025, 0.02, 0, 0.005, 0, 0x5a9a3a);
+  return merge([shell, filling]);
+}
 // --- the street acts (street-acts.mjs) ---
 // An ice cream cart: a tub on two wheels with a counter, an umbrella on a pole and a handle. The customer stands at -z.
 function cart() {
@@ -271,6 +304,8 @@ const SHAPES = {
   djembe: () => djembe(),
   speaker: () => merge([box(0.36, 0.24, 0.2, 0, 0.12, 0, 0x222222), cyl(0.07, 0.07, 0.01, -0.09, 0.12, -0.1, 0x555555).rotateX(Math.PI / 2), box(0.2, 0.02, 0.02, 0, 0.25, 0, 0x111111)]),
   blanket, basket, plate,
+  // arguello (2026-12-29): a bakery's paper bag, folded over at the top, for the line at Arsicault
+  bag: () => merge([box(0.16, 0.2, 0.09, 0, -0.1, 0, 0xc9a274), box(0.16, 0.03, 0.05, 0, 0.015, 0, 0xb48a5c)]),
   cup: () => merge([cyl(0.04, 0.032, 0.11, 0, 0.0, 0, 0xffffff), cyl(0.043, 0.043, 0.012, 0, 0.058, 0, 0x6a4a30)]),
   frisbee: () => merge([paint(new T.CylinderGeometry(0.135, 0.12, 0.025, 20), WHITE)]),
   ball: () => merge([paint(new T.IcosahedronGeometry(0.036, 1), WHITE)]),
@@ -282,6 +317,7 @@ const SHAPES = {
   cone: () => merge([cyl(0.032, 0.004, 0.11, 0, -0.02, 0, 0xd6a058), cyl(0.034, 0.036, 0.03, 0, 0.05, 0, 0xfaf2dc), cyl(0.026, 0.006, 0.05, 0, 0.09, 0, 0xf7ecd8)]),
   laptop, basketball: basketballGeo, stroller,
   easel: () => easelFrame(),
+  conga, 'taco-cart': tacoCart, taco,
   guitar, sax, 'mic-stand': micStand, 'drum-kit': drumKit, amp, bottle, sandwich, watermelon, bowl, camera, tripod, bike, cart, 'guitar-case': guitarCase, 'guide-flag': guideFlag,
   'big-banana': bigBanana, 'banana-suit': bananaSuit, 'rubber-duck': rubberDuck, flamingo, baguette, pole, skate,
 };
