@@ -40,8 +40,11 @@ function laidBefore(list, ground) {
   return one;
 }
 function keepLaid(list, ground, heights, sizes, share) {
-  if (laid.size >= LAID) laid.delete(laid.keys().next().value);
-  laid.set(laidKey(ground), { list, ground: { nx: ground.nx, cellSizeM: ground.cellSizeM }, from: ground.heights.slice(), heights: heights.slice(), sizes: sizes.slice(), share });
+  let old = null;
+  if (laid.size >= LAID) { const first = laid.keys().next().value; old = laid.get(first); laid.delete(first); }
+  // (the oldest one's tables are used again: nobody else holds them)
+  const copy = (of, into) => { if (into?.length !== of.length || into.constructor !== of.constructor) return of.slice(); into.set(of); return into; };
+  laid.set(laidKey(ground), { list, ground: { nx: ground.nx, cellSizeM: ground.cellSizeM }, from: Array.isArray(ground.heights) ? ground.heights.slice() : copy(ground.heights, old?.from), heights: copy(heights, old?.heights), sizes: copy(sizes, old?.sizes), share });
 }
 
 /**
