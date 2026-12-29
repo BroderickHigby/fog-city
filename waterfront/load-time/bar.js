@@ -20,7 +20,7 @@
 //                         on, how long each stage took on this device the last time (localStorage)
 // The fill moves by a compositor animation, so it keeps moving while the page builds the city and
 // the main thread is busy. ?loadBar=0 turns the bar off.
-import { createLoadProgress, DEFAULT_RATE, STAGES, WEBKIT } from './progress.mjs';
+import { createLoadProgress, DEFAULT_RATE, REFERENCE_MAP_S, STAGES, WEBKIT } from './progress.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
 import { onlineStartMs } from '../menu-starts/online.js';
 import { inLoadingPhoto } from '../menu-starts/loading-photo.mjs';
@@ -164,13 +164,19 @@ function begin() {
   const phone = matchMedia?.('(pointer: coarse)').matches;
   const webkit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|OPR/.test(navigator.userAgent);
   const downlink = navigator.connection?.downlink; // Mbit/s, where the browser tells (it stops at 10)
+  const cpu = phone ? 3 : cores >= 10 ? 1.3 : cores >= 8 ? 1.8 : 2.5;
+  /** The map of the city, where the first page has begun with it: { seconds: the work so far, ready } (./early-city.mjs). */
+  const map = () => globalThis.__fcMap?.() ?? null;
+  const begun = map();
   const model = createLoadProgress({ first, late }, {
-    cpu: phone ? 3 : cores >= 10 ? 1.3 : cores >= 8 ? 1.8 : 2.5,
+    cpu,
     rate: downlink > 0 && downlink < 10 ? Math.max(1, downlink) * 125e3 : DEFAULT_RATE,
     profile: webkit ? WEBKIT : null,
     learned: saved,
     firstVisit,
+    mapDone: !begun ? 0 : begun.ready ? 1 : Math.min(0.9, begun.seconds / (cpu * REFERENCE_MAP_S)),
   });
+  if (begun?.ready) model.prepared(begun.seconds, REFERENCE_MAP_S);
 
   // ---------------------------------------------------------------- drawing
   /** The bar's clock: seconds since the city was asked for. */
@@ -215,9 +221,10 @@ function begin() {
   function onMark(name, at = performance.now()) {
     if (over) return;
     if (name === 'got-world' && pulse) {
-      const task = (at - beat) / 1000;
+      const beside = map()?.seconds, task = (at - beat) / 1000;
       stopPulse();
-      if (!wasHidden && !document.hidden && task > 0.06) model.prepared(task);
+      if (beside) model.prepared(beside, REFERENCE_MAP_S);
+      else if (!wasHidden && !document.hidden && task > 0.06) model.prepared(task);
     }
     model.mark(name, seconds(at));
     // The world is built: a file of the first part that has not come was not needed for it (the sky

@@ -72,13 +72,13 @@ import parkCanopy from './golden-gate-park/trees.json' with { type: 'json' };
 import { forestProps, hasForest } from './presidio/forest.mjs';
 import canopy from './landscape/canopy.json' with { type: 'json' };
 import { makeIntersections } from './intersections.mjs';
-import { STREET_TABLES, decodeTables } from './load-time/street-tables.mjs';
-import { decodeStreetPack, decodeStreetPackSteps } from './load-time/street-pack.mjs';
+import { STREET_TABLES, readTablesSteps } from './load-time/street-tables.mjs';
+import { decodeStreetPackSteps } from './load-time/street-pack.mjs';
 import { runSteps } from './air-perf/steps.mjs';
 import { inOneCopy } from './foot-building.mjs';
 import { adopt, adoptSteps, mergeTiles, mergeTables } from './load-time/start-area.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
-import { decodeColliderPack, decodeColliderPackSteps } from '../src/sim/pack.ts';
+import { decodeColliderPackSteps } from '../src/sim/pack.ts';
 import { buildWalls } from '../src/sim/boundary.ts';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
 import { buildWorldSteps, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
@@ -255,7 +255,8 @@ export function waterfrontCurbs(northRoute, roads, world, route = northRoute) {
 // the start-area tiles and startArea.rest() gives the other tiles. The result
 // gets full(): it builds the citywide world with the same code and moves it
 // into the start world's objects. Until then, only start-area tiles exist.
-export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null, startArea = null) {
+// pace(steps): runs the long parts, at once or (load-time/early-city.mjs) a little at a time; what comes out is the same.
+export async function loadWorld(fetchAsset = fetch, openingPack = null, openingTables = null, startArea = null, pace = runSteps) {
   async function read(file, format) {
     const response = await fetchAsset(CITY_ASSET_ROOT + 'tiles/sf/' + file);
     if (!response.ok) throw Error(file + ' returned ' + response.status);
@@ -263,20 +264,20 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
   }
   const cache = new Map();
   let tableArea = startArea; // (startArea turns null when the street pack comes whole)
-  const restPack = (run = runSteps) => Promise.resolve().then(() => startArea.rest())
+  const restPack = (run = pace) => Promise.resolve().then(() => startArea.rest())
     .then(bytes => bytes && run(decodeStreetPackSteps(new Uint8Array(bytes)))).catch(() => null);
   let restNow = startArea?.now ? restPack() : null;
   // With startArea, the opening tables hold only the records near the start
   // (splitTables) and startArea.restTables() the others.
   const restTables = () => Promise.resolve().then(() => (startArea ?? tableArea).restTables?.())
-    .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes)))).catch(() => null);
+    .then(bytes => bytes && pace(readTablesSteps(new Uint8Array(bytes)))).catch(() => null);
   let partTables = null; // the start tables while the rest is still to come
   // The tables that the world itself does not use: citywide in the objects that the layers hold.
   const wholeShops = all => { for (const file of ['storefronts.json', 'storefront-names.json', 'hydrants.json']) adopt(partTables[file], all[file]); };
   if (openingTables) {
     const restNow = tableArea?.now ? restTables() : null;
     const tables = Promise.resolve(openingTables)
-      .then(bytes => bytes && JSON.parse(decodeTables(new Uint8Array(bytes))))
+      .then(bytes => bytes && pace(readTablesSteps(new Uint8Array(bytes))))
       .catch(() => null)
       .then(async data => {
         if (!data || !tableArea) return data;
@@ -306,12 +307,12 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     districts,
   ] = await Promise.all([
     // A failed early fetch, dev build or old HTML shell uses the normal load path.
-    Promise.resolve(openingPack).then(bytes => bytes && decodeStreetPack(new Uint8Array(bytes)).buffer)
+    Promise.resolve(openingPack).then(bytes => bytes && pace(decodeStreetPackSteps(new Uint8Array(bytes)))).then(bytes => bytes && bytes.buffer)
       .catch(() => null).then(async bytes => {
         if (bytes && startArea?.now) {
           // A start away from the Ferry Building: the whole city before the first frame.
           const rest = await restNow;
-          if (rest) return mergeTiles(decodeColliderPack(new Uint8Array(bytes)).tiles, decodeColliderPack(rest).tiles);
+          if (rest) return mergeTiles((await pace(decodeColliderPackSteps(new Uint8Array(bytes)))).tiles, (await pace(decodeColliderPackSteps(rest))).tiles);
           bytes = null;
         }
         if (!bytes) startArea = null; // the citywide file below holds every tile
@@ -339,12 +340,12 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     wholeShops(all);
     partTables = null;
   }
-  const result = prepareWorld(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore);
+  const result = await pace(prepareWorldSteps(Array.isArray(pack) ? pack : new Uint8Array(pack), roads, shore));
   // (the whole city is in: the packs' bytes, some 30 MB, would stay with the functions below for as long as the game runs)
   if (!startArea) pack = restNow = tableArea = null;
   let full = null;
-  let clearTrees = null;
-  const clearTreeSite = (...args) => clearTrees(...args);
+  const trees = { clearSite: null };
+  const clearTreeSite = (...args) => trees.clearSite(...args);
   const upgrade = async () => {
     const run = startArea.run ?? (steps => runSteps(steps));
     // The files first: a download that fails here leaves the start-area world whole, and the retry begins from it.
@@ -385,7 +386,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       for (const key of ['lawns', 'trees', 'markings', 'furniture', 'signs']) adopt(tables[key], next[key]);
       Object.assign(propIndex(result.world), index);
       tables.intersections.forRoute = next.intersections.forRoute;
-      clearTrees = next.clearTreeSite;
+      trees.clearSite = next.clearTreeSite;
       wholeShops(all);
       partTables = null;
     }
@@ -398,9 +399,9 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     ? upgrade().catch(error => { full = null; throw error; })
     : Promise.resolve(result.world);
   const raw = { streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals };
-  const tables = prepareTables(raw, result.roads, (x, z) => meshGroundHeight(result.world, x, z));
+  const tables = await pace(prepareTablesSteps(raw, result.roads, (x, z) => meshGroundHeight(result.world, x, z)));
   // The tree clearance knows the junction paint it was made with: the citywide one replaces it at the upgrade.
-  clearTrees = tables.clearTreeSite;
+  trees.clearSite = tables.clearTreeSite;
   const { lawns, markings, intersections } = tables;
   for (const [file, value] of Object.entries({
     'roads.json': result.roads,
@@ -413,7 +414,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     cache.set(file, Promise.resolve(value));
   }
   result.world.props = tables.props;
-  propIndex(result.world);
+  await pace(propIndexSteps(result.world));
   return {
     ...result,
     full: fullWorld,
@@ -429,7 +430,6 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
 // The street tables as the game uses them: corrected, with the extra trees and
 // lawns, the props and the junction rules. Run once on the start tables and
 // again on the citywide tables (load-time/start-area.mjs).
-const prepareTables = (raw, roads, groundAt) => runSteps(prepareTablesSteps(raw, roads, groundAt));
 /** Trees checked between two pauses. */
 const STEP_TREES = 4000;
 function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, groundAt) {

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, START_EXTRA_TILES, adopt, adoptSteps, splitTables, mergeTables } from './start-area.mjs';
 import { STREET_TABLES, encodeTables } from './street-tables.mjs';
 import { propIndex } from '../../src/sim/props.ts';
 import { encodeStreetPack } from './street-pack.mjs';
 import { decodeColliderPack } from '../../src/sim/pack.ts';
 import { loadWorld } from '../world.mjs';
+import { digest } from './digest.mjs';
 import { groundHeight, groundWater, circleBlocked } from '../../src/sim/world.ts';
 import { propsNear } from '../../src/sim/props.ts';
 import { createParked } from '../parked.mjs';
@@ -25,30 +25,6 @@ const buffer = bytes => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + 
 const allTables = Object.fromEntries(STREET_TABLES.map(f => [f, JSON.parse(readFileSync(new URL(f, dir), 'utf8'))]));
 const tableParts = splitTables(allTables);
 const tableBytes = value => buffer(encodeTables(JSON.stringify(value)));
-
-// A canonical walk over everything the world holds: Maps, typed arrays and
-// non-enumerable grades included. Same hash = same values, bit for bit.
-function digest(value) {
-  const hash = createHash('sha256'), seen = new Map();
-  const walk = v => {
-    if (v === null || typeof v !== 'object') {
-      if (typeof v === 'function') return hash.update('f');
-      if (typeof v === 'number') { const b = Buffer.alloc(8); b.writeDoubleLE(v); return hash.update(b); }
-      return hash.update(typeof v + ':' + String(v) + ';');
-    }
-    if (seen.has(v)) return hash.update('@' + seen.get(v));
-    seen.set(v, seen.size);
-    if (ArrayBuffer.isView(v)) return hash.update(Buffer.from(v.buffer, v.byteOffset, v.byteLength));
-    if (v instanceof Map) { hash.update('M' + v.size); for (const [k, x] of v) { walk(k); walk(x); } return; }
-    if (v instanceof Set) { hash.update('S' + v.size); for (const x of v) walk(x); return; }
-    if (Array.isArray(v)) { hash.update('A' + v.length); for (const x of v) walk(x); return; }
-    const keys = Reflect.ownKeys(v).filter(k => k !== 'startArea').map(String).sort();
-    hash.update('O' + keys.join(','));
-    for (const k of keys) walk(v[k]);
-  };
-  walk(value);
-  return hash.digest('hex');
-}
 
 test('the start and rest packs hold every tile of the citywide pack, record for record', () => {
   const [start, rest] = cutColliderPack(pack, inStartPack);

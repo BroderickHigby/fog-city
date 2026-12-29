@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createLoadProgress, HOLD_AT, REFERENCE, STAGES, WEBKIT } from './progress.mjs';
+import { createLoadProgress, HOLD_AT, REFERENCE, REFERENCE_MAP_S, STAGES, WEBKIT } from './progress.mjs';
 import { recall, remember, sameRelease } from './bar.js';
 
 const LOADS = JSON.parse(readFileSync(new URL('./progress.loads.json', import.meta.url), 'utf8'));
@@ -255,10 +255,11 @@ test('a stored value that is not the bar\'s own is ignored', () => {
 });
 
 /** A visit whose picture stays until `end`, for so many files and programs after the first frame. Returns the bar every 0.2 s. */
-function longPicture({ rate, first = 9.8e6, late = 1.9e6, marks, end, files, programs, ahead = .6, firstVisit = true, learned = null, makes = null, prepare = 0 }) {
-  const model = createLoadProgress({ first, late }, { cpu: 1.3, firstVisit, learned }), line = [], from = marks.playable;
+function longPicture({ rate, first = 9.8e6, late = 1.9e6, marks, end, files, programs, ahead = .6, firstVisit = true, learned = null, makes = null, prepare = 0, mapDone = 0, map = 0 }) {
+  const model = createLoadProgress({ first, late }, { cpu: 1.3, firstVisit, learned, mapDone }), line = [], from = marks.playable;
+  if (mapDone === 1) model.prepared(map, REFERENCE_MAP_S);
   for (let t = 0; t <= end + 1e-9; t += .2) {
-    if (prepare && marks.world - .1 <= t && marks.world - .1 > t - .2) model.prepared(prepare);
+    if ((prepare || map) && marks.world - .1 <= t && marks.world - .1 > t - .2) model.prepared(map || prepare, map ? REFERENCE_MAP_S : undefined);
     for (const [name, at] of Object.entries(marks)) if (at <= t) model.mark(name, at);
     if (makes) { const i = makes.findIndex(([at]) => at > t); model.making(i < 0 ? makes.at(-1)[1] : i === 0 ? null : makes[i - 1][1], t); }
     model.bytes(Math.min(first + late, rate * t), t);
@@ -296,6 +297,9 @@ test('a first visit that makes its programs ahead: the bar goes by the page, or 
   const visits = {
     'pressed at once': { rate: 12e6, prepare: 1.1, marks: { world: 1.9, streets: 3.6, city: 5, built: 5.6, playable: 6.2 }, end: 10.5, files: 75, programs: 90, makes: [[.4, 8.1], [1.9, 6.6], [3.6, 5], [5, 3.6], [6.3, 2.8], [7.1, 2.2], [8.1, 1.6], [9, .9], [9.8, .5], [10.3, 0]] },
     'four seconds on the first page': { rate: 12e6, prepare: 1.1, marks: { world: 1.6, streets: 2.8, city: 3.8, built: 4.4, playable: 4.8 }, end: 8.8, files: 75, programs: 90, makes: [[0, 3.8], [1.6, 2.2], [3.8, .6], [4.6, 0]] },
+    // (the first page has made the map, too: early-city.mjs, recorded at Market Street)
+    'the map is ready at the press': { rate: 12e6, first: 3.4e6, mapDone: 1, map: 1.3, marks: { world: .3, streets: 1.4, city: 2.5, built: 3, playable: 3.3 }, end: 7.1, files: 75, programs: 90, makes: [[0, 3], [1.6, 1.6], [3.3, .4], [4, 0]] },
+    'half of the map is ready': { rate: 12e6, mapDone: .5, map: 1.4, marks: { world: 1, streets: 2.1, city: 3.2, built: 3.7, playable: 4 }, end: 7.9, files: 75, programs: 90, makes: [[0, 5], [1.6, 3.6], [3.3, 2], [5, .2], [5.4, 0]] },
     'half as quick': { rate: 6e6, prepare: 2.2, marks: { world: 3.7, streets: 7.2, city: 9.9, built: 11.2, playable: 12.3 }, end: 20.5, files: 75, programs: 90, makes: [[.4, 16], [3.8, 13], [7.2, 10], [10, 7.2], [12.6, 5.6], [14, 4.4], [16, 3.2], [18, 1.8], [19.6, 1], [20.4, 0]] },
     'a slow graphics chip': { rate: 12e6, prepare: 1.1, marks: { world: 1.9, streets: 3.6, city: 5, built: 5.6, playable: 6.2 }, end: 25, files: 75, programs: 90, makes: Array.from({ length: 50 }, (_, i) => [.4 + i / 2, 24 - i / 2]) },
     'the usual line': { rate: 1.5e6, prepare: 1.1, marks: { world: 7, streets: 8.7, city: 10, built: 10.6, playable: 11.2 }, end: 16.2, files: 75, programs: 90, makes: [[.4, 8.1], [4, 4], [8, 0]] },
@@ -325,4 +329,15 @@ test('the next visit does not take the end of the first one as its measure', () 
   const kept = remember(first, null);
   assert.equal(kept.shown, undefined);
   assert.equal(remember({ ...first, shown: 4 }, kept).shown, 4);
+});
+
+test('a map that was ready before the press says how quick the device is, and its first part is no measure for the next visit', () => {
+  const model = createLoadProgress({ first: 3.4e6, late: 1.9e6 }, { cpu: 2.5, firstVisit: true, mapDone: 1 }), before = model.eta(0);
+  model.prepared(1.04); // (1.3 times the reference Mac's)
+  assert.ok(before - model.eta(0) > 4, 'the seconds of its work count for all that follows');
+  for (const [name, at] of Object.entries({ world: .3, streets: 1.7, city: 3, built: 3.7, playable: 4.2 })) model.mark(name, at);
+  model.finish(8);
+  assert.ok(!model.result().own.includes('first'), 'the time to the world mark is not what a visit takes that presses at once');
+  const [usual, ready] = [0, 1].map((mapDone) => createLoadProgress({ first: 1e6, late: 1e6 }, { cpu: 1.3, learned: { first: 2 }, mapDone }));
+  assert.ok(usual.eta(0) - ready.eta(0) > 1.4, 'and what an earlier visit took is shorter by the map');
 });

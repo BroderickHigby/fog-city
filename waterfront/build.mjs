@@ -276,7 +276,10 @@ await build({
               return list ??= fetch(file, { priority }).then(r => r.ok ? r.json() : null).catch(() => null).then(its => its ?? (list = null));
             };
           })();
-          window.__fcStartPacks = () => {
+          // At Play Online (menu-starts/online.js), or before it when the first page makes the map of the city ready (load-time/early-city.mjs).
+          window.__fcStartPacks = () => window.__fcAskPacks();
+          window.__fcAskPacks = () => {
+            window.__fcAskPacks = () => {};
             window.__fcProgramList('high');
             if (typeof DecompressionStream === 'undefined') return;
             // Prefer the smaller Brotli copy where the browser can inflate it.
@@ -376,7 +379,7 @@ await build({
             // that module, so Play and the radio keep a single instance.
             { name: 'grid', priority: 2, test: id => id === entries.grid },
             // What the first page does beside it comes in a file of its own, and the game reuses that one, too.
-            { name: 'early', priority: 2, test: id => id === path.join(root, 'load-time/early-programs.mjs') },
+            { name: 'early', priority: 2, test: id => ['early-programs', 'early-city'].some(name => id === path.join(root, 'load-time', name + '.mjs')) },
             // Cache Three separately from city edits. Only group startup code,
             // leaving dynamic districts, CSS and Vite's shared page helpers alone.
             { name: 'three', priority: 1, tags: ['$initial'], test: /[/\\]node_modules[/\\]three[/\\]/ },

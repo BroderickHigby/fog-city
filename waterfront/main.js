@@ -45,7 +45,7 @@ import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
 import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain, stepPull } from './car-sound.mjs';
-import { loadWorld, waterfrontCurbs, routeCurbsOf } from './world.mjs';
+import { waterfrontCurbs, routeCurbsOf } from './world.mjs';
 import {
   advanceCab,
   spawnCab, randomStart,
@@ -235,6 +235,8 @@ import { installAirPerf, airWetPavement } from './air-perf/governor.js';
 import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
 import { madeAhead, takeEarly } from './load-time/early-programs.mjs';
+import { takeEarlyCity } from './load-time/early-city.mjs';
+import { nearFirst, openWorld } from './load-time/start-world.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayOf } from './air-perf/first-stretch.mjs';
@@ -477,35 +479,19 @@ async function start() {
   };
   const loadCab = (convertible, rideId, pack) => createCab(scene, renderer, convertible, rideId, vehicleSurface, pack);
   const openingCab = startPick?.opening && openTop && !ownRide && typeof __OPENING_CAB__ !== 'undefined' ? __OPENING_CAB__ : null;
+  // (the first page may have begun with the map of the city: load-time/early-city.mjs)
+  const ahead = takeEarlyCity();
   const openingPack = window.__fcOpeningPack;
   // Give the small grid and game modules first use of the connection.
-  const extras = window.__fcOpeningExtras?.();
+  const extras = ahead?.extras ?? window.__fcOpeningExtras?.();
   delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
-  // The default Ferry Building start builds its world from the start-area street tiles and gets the rest
-  // after the first frame (load-time/start-area.mjs). Every other start waits for the whole city first.
-  // Not on a phone or tablet for now (2026-12-23): there the upgrade to the whole city raised the page's memory
-  // peak by about 0.4 GB over a whole-city start (heap 1.0 GB against 0.67 GB, measured as an iPhone in
-  // Chromium), and an iPhone stops a page at 2 GB. `?startArea=1` asks for it there all the same.
-  const handheldStart = Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches) && params.get('startArea') !== '1';
-  const stagedStart = Boolean(extras?.rest) && startPick?.opening !== false && !OPENING_STARTS[startPick?.race]?.wholeCity && openingWanted(params) &&
-    deferStartAllowed(params) && params.get('startArea') !== '0' && !handheldStart;
-  // The rest of the street tiles and records: asked for once, at the 'city' mark on the staged start and at
-  // once otherwise; asked again after a failure.
-  const later = (load, name) => {
-    let asked = null;
-    return (priority) => asked ??= (() => {
-      const request = Promise.resolve(load(priority));
-      request.then(bytes => { markLoad(bytes ? name + '-in' : name + '-failed'); if (!bytes && asked === request) asked = null; },
-        () => { if (asked === request) asked = null; });
-      return request;
-    })();
-  };
-  const startArea = extras?.rest ? { rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !stagedStart,
-    run: steps => startQueue.job('the whole city', steps) } : null; // (a few milliseconds of it after each frame)
+  const stagedStart = nearFirst(extras, params); // (the near streets first, the rest of the city after the first frame)
+  const wholeCity = steps => startQueue.job('the whole city', steps); // (a few milliseconds of it after each frame)
+  if (ahead) ahead.run = wholeCity;
   markLoad('start');
   const skyLoad = low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r));
-  const worldLoad = loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r));
+  const worldLoad = (ahead?.world.catch(() => openWorld({ params })) ?? openWorld({ openingPack, extras, params, run: wholeCity })).then(r => (markLoad('got-world'), r));
   const cabLoad = loadCab(openTop, ownRide, openingCab).then(r => (markLoad('got-cab'), r));
   const reflectionLoad = addReflection(renderer).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r));
   // The files the city mark needs (the Ferry Building preview, the signal poles, the walkers) are asked for

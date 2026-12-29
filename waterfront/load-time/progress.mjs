@@ -41,6 +41,13 @@ export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 
  * what the picture then waits for is the page's own work like all before it, at the device's speed. (2026-12-29: 4 s at a speed of 1.4.)
  */
 export const LISTED = Object.freeze({ shown: 2.8, tail: 0.3 });
+/**
+ * The first page may have made the map of the city ready before the press (./early-city.mjs). This is then left of `first`, on the
+ * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)
+ */
+export const MAP_READY_FIRST_S = 0.35;
+/** All the work on that map in small pieces, on the reference Mac: longer than the one long task, for the page does other things in between. */
+export const REFERENCE_MAP_S = 1.1;
 /** While the picture still finds more to wait for, this share of the time that it has waited is still to come, at least. */
 const MORE = 0.4;
 /** The long task that builds the world, on the reference Mac: bar.js times it to learn the device's speed. */
@@ -82,9 +89,10 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
  * learned: seconds each stage took on this device in an earlier visit (result() of that load); a
  * stage it names is taken at that time, whatever cpu and profile say.
  * firstVisit: the browser has nothing of the game yet (FIRST_VISIT).
+ * mapDone: how much of the map the first page had made ready when the city was asked for (0 to 1).
  * All times are seconds since the page opened.
  */
-export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null, firstVisit = false } = {}) {
+export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, rate = DEFAULT_RATE, profile = null, learned = null, firstVisit = false, mapDone = 0 } = {}) {
   const ref = { ...REFERENCE };
   if (profile) for (const key of Object.keys(ref)) ref[key] *= profile[key] ?? 1;
   const reached = new Map(); // mark -> time
@@ -95,7 +103,8 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   let list = null; // the programs that are made ahead: { seconds: what those that the picture waits for still take, at }
   let knots = [[0, 0], [0, 0]]; // the bar's path: [time, share], straight between
   /** Seconds a stage takes on this device. */
-  const takes = (stage, programS = FIRST_VISIT.programS) => (learned?.[stage] > 0 ? learned[stage]
+  const takes = (stage, programS) => (stage === 'first' ? 1 - mapDone * (1 - MAP_READY_FIRST_S / REFERENCE.first) : 1) * wholeStage(stage, programS);
+  const wholeStage = (stage, programS = FIRST_VISIT.programS) => (learned?.[stage] > 0 ? learned[stage]
     : stage !== 'shown' || !firstVisit ? k * ref[stage]
       : list ? Math.max(k * LISTED.shown, FIRST_VISIT.bytes / speed()) + LISTED.tail
         : Math.max(k * ref.shown, FIRST_VISIT.bytes / speed(), FIRST_VISIT.programs * programS) + FIRST_VISIT.tail);
@@ -205,8 +214,8 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     /** The start has a list of its programs, and they are made ahead: seconds that those take which the picture waits for. null: no such list here. */
     making(seconds, t) { list = seconds === null ? null : { seconds, at: t }; },
     mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
-    /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac). */
-    prepared(seconds) { if (seconds > 0) { k = clamp(seconds / REFERENCE_PREPARE_S, 0.6, 8); timed = true; } },
+    /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac), or for the map beside the first page (REFERENCE_MAP_S). */
+    prepared(seconds, reference = REFERENCE_PREPARE_S) { if (seconds > 0) { k = clamp(seconds / reference, 0.6, 8); timed = true; } },
     /** The game shows: run to the end in `seconds`. */
     finish(t, seconds = 0.25) {
       if (done === null) { done = t; knots = [[t, shown(t)], [t + seconds, 1]]; }
@@ -224,7 +233,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     result() {
       if (done === null || !reached.has('world')) return null;
       const fast = timed && reached.get('world') <= FAST_WITHIN * k * ref.first;
-      const out = { first: reached.get('world') }, own = fast ? ['first'] : [];
+      const out = { first: reached.get('world') }, own = fast && !mapDone ? ['first'] : [];
       let from = reached.get('world');
       for (const stage of STAGES.slice(1)) {
         const at = stage === 'shown' ? done : reached.get(stage);
