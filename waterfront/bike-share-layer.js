@@ -178,6 +178,8 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
       drawLoose();
       if ((position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 4) write(position);
     },
+    /** The sidewalks were laid again (main.js afterFullWorld): the rows are planned again at the next look. */
+    refresh() { planKey = ''; },
     setWeather(weather) {
       night = weather === 'night';
       for (const m of lamps) applyLamp(m);

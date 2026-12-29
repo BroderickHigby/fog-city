@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as T from 'three';
+import { createBikeShareLayer } from './bike-share-layer.js';
 import { planBikeStations, stationSize, BIKE_SHARE_RULES as R, STATION_LENGTH_M } from './bike-share-placements.mjs';
 
 // Strips shaped like curbs.mjs curbSample/curbSegment output, on a straight street (as in street-furniture-plan.spec-node.mjs).
@@ -81,4 +83,21 @@ test('a median strip (back to back with another) gets no station', () => {
   assert.equal(stations.length, 0);
   assert.equal(skipped.median, 1);
   assert.equal(planBikeStations(street(), [{ id: 'a', x: 100, z: 9, capacity: 8 }]).skipped.median, 0, 'a normal street is not a median');
+});
+
+test('a row stands by the curb of a sidewalk that is laid again, without a wait for the next street', async (t) => {
+  const { fetch, location } = globalThis;
+  globalThis.location = { href: 'http://localhost/' };
+  globalThis.fetch = async (url) => ({ ok: String(url).endsWith('stations.json'), json: async () => ({ stations: [{ id: 'a', x: 100, z: 12, capacity: 12 }] }) });
+  t.after(() => Object.assign(globalThis, { fetch, location }));
+  let chunk = { key: '1,0', segments: street() };
+  const bikes = createBikeShareLayer(new T.Scene(), { stream: { liveChunks: () => [chunk] } });
+  await new Promise(setImmediate);
+  // (far enough off that no model is asked for)
+  const row = () => { for (let i = 0; i < 15; i++) bikes.update({ x: 100, z: -200 }); return bikes.placed()[0].z; };
+  const before = row();
+  chunk = { key: '1,0', segments: street({ half: 7 }) };
+  assert.equal(row(), before, 'the same squares of street are not planned at every look');
+  bikes.refresh();
+  assert.ok(Math.abs(row() - before - 1) < 1e-6);
 });

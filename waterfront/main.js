@@ -4265,7 +4265,10 @@ async function start() {
     paving.refresh();
     yield;
     furniture?.refresh();
+    bikeShare?.refresh();
     street.hydrants.refresh();
+    // (a trip chosen before this has no painted line at a far crossing: it stops 9 m before the middle, and knows no far stop sign)
+    rules = intersections.forRoute(navigation);
   }
   window.__fcStartArea = { info: () => ({ staged: stagedStart, pending: Boolean(world.startArea) || worldRefreshing, tries: upgradeTries, misses: startAreaMisses?.() ?? null }), upgrade: upgradeWorld };
   markLoad('built');

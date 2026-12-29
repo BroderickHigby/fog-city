@@ -13,7 +13,7 @@ import { createNeighborhoodMarkings } from './markings.js';
 import { createCurbView } from './roadside.js';
 import { makeCurbs } from './curbs.mjs';
 import { prepareWorld } from './world.mjs';
-import { adopt, splitTables } from './load-time/start-area.mjs';
+import { adopt, cutColliderPack, inStartPack, splitTables } from './load-time/start-area.mjs';
 import { STREET_TABLES } from './load-time/street-tables.mjs';
 import { runSteps } from './air-perf/steps.mjs';
 
@@ -28,6 +28,8 @@ const arrive = (table) => { adopt(table, whole); return runSteps(junctionLegs(ta
 const main = roads.edges.filter((e) => e.kind === 'arterial' || e.kind === 'collector');
 // South Van Ness Avenue at Mission Street, far south of the start area; and the Embarcadero at Mission Street in it.
 const FAR = { id: 'n24388000', x: -2195, z: 2491 };
+// Geary and O'Farrell Street, at the southern edge of the start area: their corners are there at the start, the houses south of them are not.
+const EDGE = { x: -1760, z: 990 };
 
 test('every street has the paint of a start with the whole city', () => {
   const table = atStart(), paint = createJunctionPaint(roads, table), today = createJunctionPaint(roads, whole);
@@ -87,10 +89,12 @@ test('streets drawn too early are drawn again, the others stay as they are', () 
 });
 
 test('sidewalks drawn too early are laid again, with their red curbs, and none is missing meanwhile', () => {
-  const read = (file) => fs.readFileSync(new URL('../public/tiles/sf/' + file, import.meta.url));
-  const { route, world, roads } = prepareWorld(read('world.colliders.bin'), structuredClone(tables['roads.json']), JSON.parse(read('boundary.json')));
-  const routeCurbs = makeCurbs(route, roads, world);
-  const drive = (table, at) => {
+  const read = (file) => fs.readFileSync(new URL('../public/tiles/sf/' + file, import.meta.url)), pack = new Uint8Array(read('world.colliders.bin'));
+  const city = (pack) => prepareWorld(pack, structuredClone(tables['roads.json']), JSON.parse(read('boundary.json')));
+  // (at the start the houses of the start area alone, as in the game)
+  const { route, world: all, roads } = city(pack), { world } = city(cutColliderPack(pack, inStartPack)[0]);
+  const routeCurbs = makeCurbs(route, roads, all);
+  const drive = (world, table, at) => {
     const meshes = new Set(), view = createCurbView(sceneOf(meshes), route, routeCurbs, world, roads, table, [], { aged: true });
     view.stream.prime({ heading: 0, speed: 0, ...at });
     return { view, meshes };
@@ -98,29 +102,33 @@ test('sidewalks drawn too early are laid again, with their red curbs, and none i
   // (the first mesh is the guided route's own sidewalk)
   const digest = (lists) => lists.reduce((sum, { array }) => sum.update(array), crypto.createHash('sha256')).digest('hex');
   const drawn = ({ meshes }) => [...meshes].slice(1).map(({ geometry: { attributes: a } }) => digest([a.position, a.curbZone, a.part])).sort();
-  const table = atStart(), early = drive(table, FAR), today = drive(whole, FAR), count = early.meshes.size;
-  assert.ok(count > 15 && drawn(early).join() !== drawn(today).join());
+  const table = atStart(), places = [FAR, EDGE].map((at) => ({ early: drive(world, table, at), today: drive(all, whole, at) }));
+  // Where every record and every house was there at the start, all stays as it is.
+  const home = drive(world, table, { x: -1400, z: -600 }), stays = [...home.meshes];
+  const before = places.map(({ early }) => drawn(early));
+  adopt(world, all);
   arrive(table);
-  let shown = new Set(early.meshes);
-  for (const _ of early.view.stream.refreshSteps()) {
-    assert.ok([...early.meshes].filter((m) => !shown.has(m)).length <= 1, 'one piece a step');
-    assert.equal(early.meshes.size, count, 'nothing is missing between two steps');
-    shown = new Set(early.meshes);
-  }
-  assert.deepEqual(drawn(early), drawn(today));
-  // Where every record was there at the start, all stays as it is.
-  const near = atStart(), home = drive(near, { x: -1400, z: -600 }), before = [...home.meshes];
-  arrive(near);
+  places.forEach(({ early, today }, i) => {
+    const count = early.meshes.size, target = drawn(today);
+    assert.ok(count > 15 && before[i].join() !== target.join());
+    let shown = new Set(early.meshes);
+    for (const _ of early.view.stream.refreshSteps()) {
+      assert.ok([...early.meshes].filter((m) => !shown.has(m)).length <= 1, 'one piece a step');
+      assert.equal(early.meshes.size, count, 'nothing is missing between two steps');
+      shown = new Set(early.meshes);
+    }
+    assert.deepEqual(drawn(early), target);
+  });
   home.view.stream.refreshMarkings();
-  assert.ok(before.length > 15);
-  assert.deepEqual([...home.meshes], before);
+  assert.ok(stays.length > 15);
+  assert.deepEqual([...home.meshes], stays);
 });
 
 test('the game reads the records again when the whole city is in', () => {
   const code = fs.readFileSync(new URL('./main.js', import.meta.url), 'utf8');
   const after = code.slice(code.indexOf('function* afterFullWorld()'), code.indexOf('window.__fcStartArea'));
   // (in this order: the paint of curbs and roads reads the index, the paving is read from the sidewalks and the junctions, the furniture stands on it)
-  const calls = ['repainted = yield* junctionLegs(markings).refresh()', 'yield* curbs.stream.refreshSteps()', 'yield* updateNeighborhoodPaint.refresh(repainted)', 'yield* junctionTop.refresh()', 'paving.refresh()', 'furniture?.refresh()'];
+  const calls = ['repainted = yield* junctionLegs(markings).refresh()', 'yield* curbs.stream.refreshSteps()', 'yield* updateNeighborhoodPaint.refresh(repainted)', 'yield* junctionTop.refresh()', 'paving.refresh()', 'furniture?.refresh()', 'bikeShare?.refresh()', 'rules = intersections.forRoute(navigation)'];
   const at = calls.map((call) => after.indexOf(call));
   assert.ok(at.every((place, i) => place > (at[i - 1] ?? 0)), JSON.stringify(calls.map((call, i) => [call, at[i]])));
 });

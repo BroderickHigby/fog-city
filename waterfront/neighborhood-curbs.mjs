@@ -41,6 +41,7 @@ import {groundWater,blocksBand,pointInPolygon,cellKey} from '../src/sim/world.ts
 import {CURB_STEP,CURB_WIDTH,MARINA_WALK_WIDTH,CURB_BASE_LIFT,curbGround,curbSample,curbSegment,curbGeometry,withEndRamps,stoneTopIn,binHeight,curbCellKey,insertCurbCell} from './curbs.mjs';
 import {harborCurbCut} from './harbor-grade/cuts.mjs';
 import {trailCurbCut} from './marina-trail/crossings.mjs';
+import {REACH_M as BACK_REACH_M} from './street-fixes/sidewalk-back.mjs';
 import {runSteps} from './air-perf/steps.mjs';
 
 export const CHUNK_M=64;
@@ -312,10 +313,11 @@ export function createNeighborhoodCurbs(roads,world,options={}){
   let liveSegments=0,saturated=false,disposed=false,mark=0;
   let P=index.pieces,R=index.rings,pieceSeen=new Uint32Array(P.e.length),ringSeen=new Uint32Array(R.len.length);
   /**
-   * The citywide junction paint after the start-area records (load-time/start-area.mjs). In the start area the records
-   * were already complete, so its chunks stay as they are. A driver may have left it by then: a new record moves the
-   * ends of every street it names, and with them all strips of these streets, so a live chunk with such a street is laid
-   * again. Steps (air-perf/steps.mjs), a chunk a step: the old strips go out and the new ones come in within it.
+   * The whole city after the start area (load-time/start-area.mjs): the junction paint and the houses of all other streets.
+   * A new record moves the ends of every street it names, and with them all strips of these streets; a new house stops a
+   * strip, and the paving behind one runs to its wall. So a live chunk with other street ends or other houses than when it
+   * was laid is laid again: those of a driver who has left the start area by then, or stands at its edge. Steps
+   * (air-perf/steps.mjs), a chunk a step: the old strips go out and the new ones come in within it.
    */
   function* refreshSteps(markings=opts.markings){
     const before=index.edges;
@@ -323,8 +325,8 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     P=index.pieces;R=index.rings;pieceSeen=new Uint32Array(P.e.length);ringSeen=new Uint32Array(R.len.length);
     paths.clear();plannedChunks.clear();
     const moved=i=>index.edges[i].t0!==before[i].t0||index.edges[i].t1!==before[i].t1,{slot,start,items}=P.cells,r=CURB_REACH_M;
-    const early=[...live].filter(([,{chunk:{x0,z0}}])=>{
-      let found=false;
+    const early=[...live].filter(([,{chunk:{x0,z0,houses}}])=>{
+      let found=housesBy(x0,z0)!==houses;
       boxCells(x0-r,z0-r,x0+CHUNK_M+r,z0+CHUNK_M+r,cell=>{
         const j=slot.get(cell);
         if(j!==undefined)for(let t=start[j],end=start[j+1];t<end&&!found;t++)found=moved(P.e[items[t]]);
@@ -402,6 +404,14 @@ export function createNeighborhoodCurbs(roads,world,options={}){
     return true;
   }
 
+  /** Counts the houses in the squares that a chunk's strips, and the paving behind them, can reach. */
+  function housesBy(x0,z0){
+    const r=CURB_REACH_M+BACK_REACH_M,from=v=>Math.floor((v-r)/BUILDING_CELL),to=v=>Math.floor((v+CHUNK_M+r)/BUILDING_CELL);
+    let n=0;
+    for(let cx=from(x0);cx<=to(x0);cx++)for(let cz=from(z0);cz<=to(z0);cz++)n+=(world.cellBoxes.get(cellKey(cx,cz))?.length??0)/4;
+    return n;
+  }
+
   /** Generate one chunk's strips. Pure: the same chunk always gives the same strips. */
   function generate(cx,cz){
     const start=performance.now(),x0=cx*CHUNK_M,z0=cz*CHUNK_M,x1=x0+CHUNK_M,z1=z0+CHUNK_M;
@@ -440,7 +450,7 @@ export function createNeighborhoodCurbs(roads,world,options={}){
       }
     }
     const ms=performance.now()-start;
-    return {key:chunkKey(cx,cz),cx,cz,x0,z0,size:CHUNK_M,segments,tally,ms,
+    return {key:chunkKey(cx,cz),cx,cz,x0,z0,size:CHUNK_M,houses:housesBy(x0,z0),segments,tally,ms,
       edges:[...new Set(segments.map(s=>s.edge))],geometry(){return curbGeometry(this.segments);}};
   }
 
