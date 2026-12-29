@@ -8,6 +8,10 @@ const CSS = `
 #gun-hud kbd { min-width: 17px; box-sizing: border-box; padding: 3px 5px; border-radius: 4px; background: #ffffff24; color: #fff; font: 700 12px/1 Menlo, monospace; text-align: center; }
 #gun-hint kbd.pad { border-radius: 10px; padding: 3px 7px; white-space: nowrap; background: #f2c14e; color: #22190a; }
 #gun-box:not([hidden]) + #gun-hint { margin-top: 5px; }
+/* (Robot night with no gun out: the line is large and warm, so it is plain that a gun can be pulled; owner, 2026-12-28, issue 712) */
+#gun-hint.night { padding: 9px 14px 9px 10px; font-size: 18px; background: rgba(60, 22, 8, .9); box-shadow: 0 0 0 2px #f2c14e; animation: gun-night 1.2s ease-in-out infinite; }
+#gun-hint.night kbd { font-size: 16px; padding: 5px 9px; }
+@keyframes gun-night { 50% { box-shadow: 0 0 0 2px #f2c14e, 0 0 18px #f2c14e99; } }
 #gun-box { padding: 6px 10px 6px 6px; }
 #gun-box .kinds { display: flex; gap: 3px; align-items: center; color: #8d9a9c; } #gun-box .kinds svg { display: block; width: 22px; height: 14px; } #gun-box .kinds svg.on { color: #7fd0ff; }
 #gun-box .guns { display: flex; gap: 4px; } #gun-box .guns kbd.on { background: #ff9a3c; color: #241202; } #gun-box .guns kbd.on[data-gun=ray] { background: #73dcff; color: #072543; }
@@ -62,7 +66,7 @@ body.sticky-run-card #gun-hud { display: none; }
 /** The three kinds of shot, as they look: short streaks in a row, one large, a fan. */
 const KINDS = ['<path d="M1 7h5M9 7h5M17 7h4"/>', '<path stroke-width="5" d="M4 7h13"/>', '<path d="M2 7h5M10 5l9-3M10 7h10M10 9l9 3"/>'].map((d) => `<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">${d}</svg>`).join('');
 /** One short line, what to do and with what: on the keys, on a controller. */
-const TIPS = { pull: ['Pull a gun', '3', 'D-pad →'], raise: ['Raise your gun', 'Click', 'RT'], away: ['Put it away', '', 'D-pad ↓'], reload: ['Reload', 'R', 'X'] }; // (away: the number of the gun that is out)
+const TIPS = { night: ['Robots! Pull your ray gun · LB fires', '3', 'X'], pull: ['Pull a gun', '3', 'D-pad →'], raise: ['Raise your gun', 'Click', 'RT'], away: ['Put it away', '', 'D-pad ↓'], reload: ['Reload', 'R', 'X'] }; // (away: the number of the gun that is out)
 export function createGunHud(hud) {
   const doc = hud.ownerDocument, el = (tag, id, html = '') => Object.assign(doc.createElement(tag), { id, innerHTML: html });
   if (!doc.getElementById('gun-hud-css')) doc.head.append(Object.assign(doc.createElement('style'), { id: 'gun-hud-css', textContent: CSS }));
@@ -84,16 +88,19 @@ export function createGunHud(hud) {
     /** view: {tip ('pull', 'raise', 'away' or null), gun (id or null), kind (0 to 2, or null), pad, health 0..1, broken, wave, fight (robots are after them), charge 0..1 or null, target, hurt 0..1, x, y (sight, px from the middle)} */
     frame(dt, view) {
       put('shown', Boolean(view.tip || view.gun), (v) => { box.hidden = !v; doc.body.classList.toggle('gun-line', v); });
-      put('gun', view.gun ?? '', (v) => { doc.body.classList.toggle('gun-out', Boolean(v)); armedBox.hidden = !v; for (const k of keys) k.classList.toggle('on', k.dataset.gun === v); });
+      put('gun', view.gun ?? '', (v) => { doc.body.classList.toggle('gun-out', Boolean(v)); for (const k of keys) k.classList.toggle('on', k.dataset.gun === v); });
+      // (by night the guns and the health stand there before a gun is out: which key pulls which, and how much he can take)
+      put('box', Boolean(view.gun || view.night), (v) => { armedBox.hidden = !v; });
       put('kind', view.gun ? view.kind : null, (v) => { kinds.hidden = v === null; looks.forEach((x, i) => x.classList.toggle('on', i === v)); });
       put('kindKey', view.pad ? '↑' : 'Z', (v) => { kindKey.textContent = v; });
       put('sight', Boolean(view.gun && view.sight), (v) => { sight.hidden = !v; });
       put('tip', view.tip ? view.tip + (view.pad ? '+' : '') + view.gun : '', () => {
         hint.hidden = !view.tip; if (!view.tip) return;
         const [text, key, button] = TIPS[view.tip];
-        hintText.textContent = text; hintKey.textContent = view.pad ? button : key || GUNS.find((g) => g.id === view.gun)?.key; hintKey.classList.toggle('pad', Boolean(view.pad));
+        hintText.textContent = view.tip === 'night' && !view.pad ? text.replace('LB fires', 'click fires') : text; hintKey.textContent = view.pad ? button : key || GUNS.find((g) => g.id === view.gun)?.key; hintKey.classList.toggle('pad', Boolean(view.pad));
+        hint.classList.toggle('night', view.tip === 'night');
       });
-      if (view.gun) {
+      if (view.gun || view.night) {
         put('health', Math.round(view.health * 50) / 50, (v) => { bar.style.transform = `scaleX(${v})`; life.classList.toggle('low', v < .35); });
         put('charged', view.charge !== null, (v) => { charge.hidden = !v; });
         if (view.charge !== null) put('charge', Math.ceil(view.charge * 40) / 40, (v) => { level.style.transform = `scaleX(${v})`; charge.classList.toggle('low', v < .2); });

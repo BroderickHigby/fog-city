@@ -194,7 +194,9 @@ export function createUi({ $, courses, on, slotColour, app = false }) {
   const leaveBtn = el('button', { type: 'button', textContent: 'Leave room' });
   leaveBtn.onclick = () => on.leave();
   const players = el('ul', { ariaLabel: 'Drivers in this room' });
-  const sayStrip = createSay({ hud, onSay: (id) => { const r = on.say(id); if (r?.message) say(r.message, r.ok === false); } });
+  // (lastRoom is set by setRoom below; the strip asks when it opens)
+  const sayStrip = createSay({ hud, onSay: (id) => { const r = on.say(id); if (r?.message) say(r.message, r.ok === false); },
+    audience: () => (lastRoom ? [...lastRoom.players].filter(([slot, p]) => slot !== lastRoom.me && !isHidden(p)).map(([, p]) => p.name) : []) });
   const tagView = createTagView({ hud, on: on.tag, say });
   const askBox = el('div', {});
   const courseSelect = el('select', { ariaLabel: 'Race course' }, ...courses.map((c) => el('option', { value: c.id, textContent: c.name + ' · ' + miles(c.km * 1000) + ' mi' + (c.laps > 1 ? ' · ' + c.laps + ' laps' : '') })));

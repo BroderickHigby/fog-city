@@ -26,7 +26,7 @@ export const TUNE = Object.freeze({
   weight: 3.6,                  // how fast a heavy body gets up to speed (1/s): nine tenths of it in .65 s
   strike: 1.35, windup: .42, rest: .85, damage: 6, // an attack: from this near (m), after this long, so often
   apart: .76, touch: .95,       // how near (m) two robots may stand to each other, and one to the player on foot
-  carGap: .75, carBreak: 5,     // to a car: they strike from this far off its body; a car this fast blows them up
+  carGap: .75, carBreak: 5, carBreakBack: 2.2, // to a car: they strike from this far off its body; a car this fast blows them up (backing up: this fast, owner 2026-12-28: "you're not able to mow them down in reverse"; a car backs up at 8 m/s at most and gets there slowly)
   aim: .75, shots: 3, between: .16, after: .45, // a shooter stands, opens its arm and aims for so long, then fires so many
   shootFrom: 10, shootTo: 34, shooters: 4, charge: 1.1, restMin: 2.2, restMax: 5.4, // from how far, how many at once; s after an attack begins before the first shot; the pause until the next time
   bolt: 21, boltLife: 2.4, burn: 3, // a bolt's speed (m/s), how long it flies, and what it does to the player's health
@@ -143,7 +143,7 @@ function take(s, p, ground) {
     phase: 'turn', t: 0, morph: 0, hp: s.grade?.hp ?? TUNE.hp, side: next(s) < .5 ? -1 : 1, pace: Math.min(1, (run < .22 ? 1 : .15 + .6 * next(s)) + (s.grade?.pace ?? 0)), lane: (next(s) - .5) * 2, hits: 0, lost: 0, torn: 0, fire: 0, lit: -99, drop: 0, wait: 1 + 4 * next(s), fired: 0, probe: Math.floor(next(s) * 6), turnTo: null,
   };
   // What the crowd's own drawing needs of the person: their looks, and none of what they were doing.
-  r.body = { ...p, chat: false, tote: false, lookOut: false, mode: 'walk', phase: undefined, activity: undefined, state: undefined, dodge: null, attention: null, hailSince: undefined, hailActive: false, hailTick: undefined,
+  r.body = { ...p, chat: false, tote: false, lookOut: false, mode: 'walk', phase: undefined, activity: undefined, state: undefined, dodge: null, thrill: null, attention: null, hailSince: undefined, hailActive: false, hailTick: undefined,
     visible: true, onFare: false, robot: r };
   s.robots.set(p.id, r);
   s.events.push({ type: 'turn', robot: r });
@@ -408,7 +408,7 @@ export function step(s, dt, ctx) {
       const fx = Math.sin(car.heading), fz = -Math.cos(car.heading), ox = r.x - car.x, oz = r.z - car.z;
       const across = -ox * fz + oz * fx, out = Math.sign(across) || r.side, metal = r.morph >= 1 && r.phase !== 'back' && r.phase !== 'home';
       if (carGap(car, r.x, r.z) < .32) {
-        if (metal && Math.abs(car.speed) >= TUNE.carBreak) crumble(s, r, fx * car.speed * .8 - fz * out * 2, fz * car.speed * .8 + fx * out * 2, 'car');
+        if (metal && Math.abs(car.speed) >= (car.speed < 0 ? TUNE.carBreakBack : TUNE.carBreak)) crumble(s, r, fx * car.speed * .8 - fz * out * 2, fz * car.speed * .8 + fx * out * 2, 'car');
         else { const m = car.hw + .36 - Math.abs(across); if (metal && Math.abs(car.speed) > 1.2 && r.phase !== 'stagger') { r.phase = 'stagger'; r.t = 0; } if (m > 0) { r.x += -fz * out * m; r.z += fx * out * m; } }
       } else if (!metal && Math.abs(car.speed) > 1) {
         // (seen coming: they step off its line before it is there)

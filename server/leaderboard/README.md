@@ -48,6 +48,8 @@ the server stores only a SHA-256 of the secret).
 | `POST /players` | | New player with a friendly name: `{ id, name, token }` |
 | `GET /players/me` | yes | Name and email status (address masked) |
 | `PATCH /players/me` `{ name }` | yes | Rename: 3 to 20 of `A-Z a-z 0-9 _ -`, profanity filter, unique ignoring case and `_ -` |
+| `GET /players/me/settings` | yes | The game's driver name and menu settings kept with this player: `{ settings, at }` (`settings` null when none) |
+| `PUT /players/me/settings` `{ settings }` | yes | Replaces them: one JSON object, at most about 4 KB; only this player reads it; deleted with the player |
 | `DELETE /players/me` | yes | Deletes the player, their times, daily totals, run tokens and email |
 | `PUT /players/me/email` `{ email, consent: true, consentVersion, consentText }` | yes | Stores the address as pending with the consent time and text version, mails a confirm link |
 | `DELETE /players/me/email` | yes | Withdraws the email |
