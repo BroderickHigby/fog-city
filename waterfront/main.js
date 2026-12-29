@@ -1208,6 +1208,8 @@ async function start() {
     plainRig = next?.rig ? { ...chase.rig } : null;
     if (next?.rig) Object.assign(chase.rig, next.rig);
     outing = next ?? null;
+    // (the car's own hints, "Hold RB to drift" and "Press R to reset": in the boat nothing else would take them away)
+    if (next?.drive) { controlHints.hide(); resetHint.update({ car, driving: false, dt: DT }); }
     // (a key or a thumb held through the cut goes on: nobody has to let go and press again. The stage makes its own cut: no loading picture)
     if (next?.at && recoverCab(next.at, { keepDriving: true, cover: false })) { car = { ...car, speed: next.at.speed ?? 0 }; previousCar = car; }
   }

@@ -137,6 +137,14 @@ test('a car that is put back on the bridge stands on the deck, and does not fall
   assert.match(put, /restingCar\(\{ world: road\?\.world \?\? world, car: put, [^\n]*rideSurface: road\?\.rideSurface/);
 });
 
+test('the car\'s own hints ("Hold RB to drift", "Press R to reset") go when the boat takes over: nothing takes them away out there', () => {
+  // (they step with the car, and in the boat main.js steps the outing alone)
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8'), from = main.indexOf('function setOuting(next)');
+  assert.match(main.slice(from, main.indexOf('\n  }\n', from)), /if \(next\?\.drive\) \{ controlHints\.hide\(\); resetHint\.update\(\{ car, driving: false, dt: DT \}\); \}/);
+  const alone = main.slice(main.indexOf('function driveOuting()'), main.indexOf('function step()', main.indexOf('function driveOuting()')));
+  assert.ok(alone.length > 200 && !/controlHints|resetHint/.test(alone));
+});
+
 test('the stages: a clock to the pier, a meter for the chasers, a retry from the stage that failed', () => {
   assert.deepEqual(Object.keys(GOALS), [...STAGES]);
   for (const text of Object.values(GOALS)) assert.ok(text.length <= 28);
