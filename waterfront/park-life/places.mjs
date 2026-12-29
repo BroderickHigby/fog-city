@@ -100,6 +100,10 @@ export const PLAN = [
   { venue: 'alamo', activity: 'picnic', at: [-3664, 2122] },
   // park-polish: the queue at the ice cream truck on Hayes Street, on the park sidewalk (waterfront/ice-cream-truck/)
   { venue: 'street', activity: 'icecream-queue', fixed: true, at: QUEUE_AT, heading: QUEUE_HEADING },
+  // Haight-Ashbury: hand drummers on the north sidewalk of Haight Street, 2.4 m out from the shopfronts
+  // (in front of Love on Haight at Masonic, and of San Francisco Mercantile near Cole; waterfront/haight-street)
+  { venue: 'haight', activity: 'sidewalk-drummers', fixed: true, at: [-4574.6, 2802.5], heading: 2.982 },
+  { venue: 'haight', activity: 'sidewalk-drummers', fixed: true, at: [-4965.2, 2866], heading: 2.982 },
   // Marina Green, east of the lawn the Marina visitors already use
   { venue: 'marina', activity: 'standup', at: [-4100, -1215] },
   { venue: 'marina', activity: 'frisbee', at: [-4020, -1231] },

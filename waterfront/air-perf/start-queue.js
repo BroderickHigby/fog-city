@@ -42,6 +42,7 @@ export const LATE_SITES = {
   alamo: [-3602, 2120], lombard: [-2202, -733], ballpark: [388, 1876],
   greatHighway: [-10180, 4600], highway: [-6000, -700],
   crissy: [-6330, -900], pier70: [800, 3930], japantown: [-3180, 1140],
+  haight: [-4880, 2860],
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */
 export function deferStartAllowed(params) {
