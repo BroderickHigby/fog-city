@@ -72,6 +72,11 @@ export function apart(runs) {
 }
 
 const contact = (s) => s.eval(() => JSON.stringify(window.__waterfront.info().lastContact ?? null));
+/** The car is whole: a wreck answers no pedal, also at another place, until the game puts it back on the road itself, six seconds after the
+ *  crash at the latest (waterfront/wrecks/back.mjs). A try that ended in a house took the next ones with it on GitHub's machines. */
+export async function whole(s) {
+  for (let n = 0; n < 80 && await s.eval(() => window.__waterfront.info().wrecks?.phase === 'wreck'); n++) await s.pass(.1);
+}
 /**
  * The car on a free part of the road at `mph`, in the lane `lane` metres right of the middle and `off` radians right of the
  * road's direction, and from that very step on the pedals of `plan` (straight.page.js): the page drives the whole try, so
@@ -79,6 +84,7 @@ const contact = (s) => s.eval(() => JSON.stringify(window.__waterfront.info().la
  * puts a car back that is off the course for three seconds.
  */
 export async function start(s, { course, mph, lane, off = 0, plan, places: along = PLACES }) {
+  await whole(s);
   if (course) {
     await s.eval((p) => window.__waterfront.placeCar(p.x, p.z, p.heading), course);
     await s.pass(.1);

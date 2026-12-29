@@ -64,6 +64,9 @@ const plays = (a, notes) => a.state === 'running' && Boolean(a.radio?.playing) &
 
 /** A real click on the middle of a control, as a player's mouse makes it. Fails when something else lies there. */
 async function click(s, selector) {
+  // (a control in another tab of the Menu, waterfront/menu-layers: the mouse takes that tab first)
+  const tab = await s.eval((sel) => document.querySelector(sel)?.closest('.ml-off[data-ml-tab]')?.dataset.mlTab ?? null, selector);
+  if (tab) await click(s, `.ml-tabs button[data-tab="${tab}"]`);
   const at = await s.eval((sel) => {
     const el = document.querySelector(sel);
     if (!el) return { why: 'it is not on the page' };

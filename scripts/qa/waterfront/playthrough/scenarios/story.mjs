@@ -360,8 +360,10 @@ function chapterPlay(hand) {
         if (!v) throw new StepFailed('No card tells the end of the story 12 s after the race', await tell(s));
         await s.pass(.8); await s.picture('the-end');
         await hands.card(s);
-        const car = await wait(s, (v) => v.end === null && v.vehicle && /dax|spider/i.test(JSON.stringify(v.vehicle)), 20), now = await tell(s);
-        if (!car) throw new StepFailed(`"${v.endCard}" did not give the player the car`, now);
+        // (his is the pink Riptide; the player's own car is a Spider too, "foschia-spider")
+        const car = await wait(s, (v) => v.end === null && v.vehicle === 'riptide-spider', 20), now = await tell(s);
+        if (!car) throw new StepFailed(`The button on the last card did not put the player into his car: he sits in ${JSON.stringify(now.vehicle)}`, now);
+        await s.pass(1.5); await s.picture('his-car');
         const list = await s.eval(() => globalThis.__fogMissions.list().filter((m) => !m.open).map((m) => m.id));
         if (!now.over || list.length) throw new StepFailed(`After the end the story is ${now.over ? 'over' : 'not over'}, and closed are: ${list.join(', ') || 'none'}`, now);
         return { card: v.end, vehicle: now.vehicle };

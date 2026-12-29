@@ -23,3 +23,5 @@ export const heist = ({ mph = 90, bend = 34 } = {}) => {
     return () => ({ throttle: car.speed < most ? 1 : 0, steer, brake: car.speed > most + 5 ? 1 : 0 });
   };
 };
+/** All the gas, and the wheel hard over to the left: over the whole road into the far rail, so steep that the game would throw a driver out in the street (play.mjs, step heist-rail). */
+export const rail = () => () => () => ({ throttle: 1, steer: -1, brake: 0 });

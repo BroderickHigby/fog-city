@@ -83,3 +83,8 @@ export function cardPress(e, { count, at, takes }) {
  * 2026-12-14: the down arrow stayed on "Save name").
  */
 export const PAUSE_NAME_PASS = Object.freeze(['Escape', 'ArrowUp', 'ArrowDown']);
+/**
+ * The start menu's keys in a field: up and down leave a line of text and a checkbox for the next choice; every other key, and a field in
+ * which the arrows count or slide, keeps its own.
+ */
+export const staysInField = (key, type) => type !== 'checkbox' && !(type === 'text' && (key === 'ArrowUp' || key === 'ArrowDown'));

@@ -88,9 +88,21 @@ export const scenario = {
       await s.until('the rider to walk off', (v) => v.fare.phase !== 'drop' && v.fare.passenger !== 'boarded' && v.fare.passenger !== 'exiting' && v.fare.passenger !== 'alighting', { sim: 60 });
       await keepDriving(s);
       // (X on the pad asks for a rider, as E does on the keyboard. In a shift the next one comes by themselves some seconds after the pay)
-      if (s.last.fare.phase !== 'pickup') await askOnce(s);
-      const v = await s.until('a new booking', (v) => v.fare.phase === 'pickup' && v.fare.tripId !== trip, { sim: 30 });
-      return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote };
+      // (what the screen says after the press, and where the car stood, go into the report of a press that finds nobody: "No rider here")
+      const booked = (v) => v.fare.phase === 'pickup' && v.fare.tripId !== trip, asked = [];
+      const ask = async () => {
+        const from = (await s.view()).car;
+        await askOnce(s); await s.pass(.4);
+        asked.push({ x: Math.round(from.x), z: Math.round(from.z), heading: +from.heading.toFixed(2), speed: +from.speed.toFixed(1),
+          said: await s.eval(() => { const n = document.getElementById('notice'); return n && !n.hidden ? n.textContent.trim() : ''; }) });
+      };
+      if (s.last.fare.phase !== 'pickup') await ask();
+      const v = await s.until('a new booking', booked, { sim: 30 }).catch(async (e) => {
+        // (would a second press have found one? The step fails all the same)
+        if (!booked(await s.view())) await ask();
+        throw new StepFailed(e.message, { ...e.detail, asked, afterTheSecondPress: (await s.view()).fare.phase });
+      });
+      return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, asked };
     });
   },
 };
