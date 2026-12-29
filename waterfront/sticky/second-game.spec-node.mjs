@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRun, startRun, raceDone, readRecord, saveRun, resultRows } from './presidio-run.mjs';
 import { SECOND, bestKey, playSecond, secondDone, wentOn } from './second-game.mjs';
 
@@ -78,4 +79,6 @@ test('a ride that is over is no ride: the result of the next opening race still 
   for (const phase of ['pickup', 'drop']) assert.equal(wentOn({ phase }, 'idle'), true, phase);
   for (const phase of ['grid', 'countdown', 'racing']) assert.equal(wentOn(null, phase), true, phase);
   assert.equal(wentOn({ phase: 'complete' }, 'offered'), false);
+  // (index.js needs a page, so its line is read: who went on sees no note, and the time still goes to the board)
+  assert.match(readFileSync(new URL('./index.js', import.meta.url), 'utf8'), /if \(wentOn\(get\(\)\.fare, race\.info\(\)\.phase\)\) \{ run = runOff\(run\); send\(\)\.catch\(\(\) => \{\}\); return; \}/);
 });

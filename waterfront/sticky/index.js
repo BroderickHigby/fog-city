@@ -249,7 +249,8 @@ export function attachSticky(ctx) {
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
     await new Promise((done) => setTimeout(done, SHOW_S * 1000)); // (the place has the screen first: finish/)
-    if (wentOn(get().fare, race.info().phase)) { run = runOff(run); return; } // (the player went on already)
+    const send = async () => board.submit({ course: record.id, name, seconds, place });
+    if (wentOn(get().fare, race.info().phase)) { run = runOff(run); send().catch(() => {}); return; } // (the player went on already: no note, and the time still counts)
     const placeText = ordinal(place) + ' of ' + of;
     // (no rider is given to a player who asked for none, owner, 2026-12-24: "dropping off a passenger as the second game isn't
     // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
@@ -264,7 +265,7 @@ export function attachSticky(ctx) {
       booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : '', '');
     let rows = [];
     try {
-      rows = await board.submit({ course: record.id, name, seconds, place });
+      rows = await send();
       rows = (await board.top(record.id, 5)) ?? rows;
     } catch { rows = []; }
     opening.result = { place, of, seconds, rows: rows.length };
