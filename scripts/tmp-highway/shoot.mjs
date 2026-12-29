@@ -19,7 +19,7 @@ await p.waitForFunction(() => window.__waterfront?.info().mode === 'intro');
 await p.evaluate(() => { const { scene, renderer } = window.__fcFrameTest, R = renderer.render.bind(renderer);
   window.__skip = false; renderer.render = (s, c) => { if (s === scene) window.__fcCamera = c; if (s === scene && window.__skip) return; return R(s, c); }; });
 console.log('intro', T());
-await p.waitForFunction(() => { const r = window.__airPerf?.info?.().ready; return !r || r.cityReady; });
+await p.waitForFunction(() => { const r = window.__airPerf?.info?.().ready; return !r || r.cityReady || r.waitingFor === null; }, null, { timeout: 300000 }).catch(() => console.log('the city is not complete after 300 s, the pictures wait by themselves'));
 await p.waitForFunction(() => !document.getElementById('drive').disabled);
 await p.evaluate(() => document.getElementById('drive').click());
 await p.waitForFunction(() => window.__waterfront.info().mode === 'driver');

@@ -86,7 +86,6 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   heist:
     name: Heist
-    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env: { WATERFRONT_PROFILE: ci-swiftshader }
