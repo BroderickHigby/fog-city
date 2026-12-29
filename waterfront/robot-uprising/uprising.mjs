@@ -172,7 +172,7 @@ export function carGap(car, x, z) {
 }
 
 function crumble(s, r, vx, vz, how) {
-  r.phase = 'down'; r.t = 0; r.v = 0; r.vx = r.vz = 0;
+  r.phase = 'down'; r.t = 0; r.v = 0; r.vx = r.vz = 0; r.shown = null;
   if (r.raid) r.gone = true;
   if (how === 'calm') { s.events.push({ type: 'broke', robot: r, vx, vz, how }); return; }
   s.broken++;
@@ -412,7 +412,7 @@ export function step(s, dt, ctx) {
       const across = -ox * fz + oz * fx, out = Math.sign(across) || r.side, metal = r.morph >= 1 && r.phase !== 'back' && r.phase !== 'home';
       if (carGap(car, r.x, r.z) < .32) {
         if (metal && Math.abs(car.speed) >= TUNE.carBreak) crumble(s, r, fx * car.speed * .8 - fz * out * 2, fz * car.speed * .8 + fx * out * 2, 'car');
-        else { const m = car.hw + .36 - Math.abs(across); if (metal && Math.abs(car.speed) > 1.2 && r.phase !== 'stagger') { r.phase = 'stagger'; r.t = 0; } if (m > 0) { r.x += -fz * out * m; r.z += fx * out * m; } }
+        else { const m = car.hw + .36 - Math.abs(across); if (metal && !r.shown && Math.abs(car.speed) > 1.2 && r.phase !== 'stagger') { r.phase = 'stagger'; r.t = 0; } if (m > 0) { r.x += -fz * out * m; r.z += fx * out * m; } }
       } else if (!metal && Math.abs(car.speed) > 1) {
         // (seen coming: they step off its line before it is there)
         const along = (ox * fx + oz * fz) * Math.sign(car.speed);
