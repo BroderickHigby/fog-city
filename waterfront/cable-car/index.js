@@ -11,6 +11,8 @@ import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { buildCableRoute, poseAt, GAUGE, CABLE_SPEED } from './route.mjs';
 import { initialCableState, stepCableCars, cablePose, tableHeadings, carAt, cableInfo, spacings, SERVICE } from './service.mjs';
 import { lerpMetre } from '../cablecar-jump/run.mjs';
+import { createRealRiders, footOf, poleFor } from './real-riders.js';
+import { standingCrowd } from '../park-life/near-crowd.js';
 import { buildCablecarParts, boardTexture, personParts, CLOTHES, SKIN, UNIFORM, CAR } from './model.js';
 
 const NEAR_M = 170, PEOPLE_M = 140, VIEW_M = 1400;
@@ -41,7 +43,7 @@ export function riderLayout(id) {
   let k = 0;
   for (const s of [-1, 1]) {
     for (const z of [-3.55, -2.95, -2.35, -1.75, -1.15]) if (hash(id, k++) < 0.72) out.push(['sit', s * 0.98, 1.08, z, s > 0 ? -Math.PI / 2 : Math.PI / 2, 'rider']);
-    for (const z of [-3.25, -1.95, -0.85, 2.0]) if (hash(id, k++) < 0.55) out.push(['stand', s * 1.43, 0.49, z, s > 0 ? -Math.PI / 2 + 0.5 * s : Math.PI / 2 + 0.5 * s, 'board']);
+    for (const z of [-3.25, -1.95, -0.85, 3.25]) if (hash(id, k++) < 0.55) out.push(['stand', s * 1.43, 0.49, z, s > 0 ? -Math.PI / 2 + 0.5 * s : Math.PI / 2 + 0.5 * s, 'board']);
   }
   return out;
 }
@@ -188,9 +190,19 @@ export function createCablecars(scene, options) {
       queues.push({ x, z, y: ground(x, z) + 0.2, yaw: -Math.atan2(-p.tx, p.tz) });
     }
   }
+  // Near the camera both lines are real people, and `waiting` tells the simple ones below to stay out.
+  const rail = queues.findIndex((q, k) => k && Math.hypot(q.x - queues[k - 1].x, q.z - queues[k - 1].z) > 50);
+  const waiting = [queues.slice(0, rail), queues.slice(rail)].map((line, n) => {
+    const far = { visible: true }, { x, z } = line[line.length >> 1];
+    standingCrowd(group, 'cable car line ' + n, line.map((q, k) => ({ x: q.x, y: q.y, z: q.z, heading: -q.yaw - Math.sin((k + n * rail) * 2.3) * 0.4, seed: 63000 + n * 9001 + k * 1123 })), [x, z], far);
+    return far;
+  });
   const color = new T.Color(), m4 = new T.Matrix4(), local = new T.Matrix4(), q4 = new T.Quaternion(), e = new T.Euler(0, 0, 0, 'YXZ');
   const v3 = new T.Vector3(), one = new T.Vector3(1, 1, 1);
   let rider = null;
+  // The people of the nearest car, for the real bodies: filled by draw(), in the world's frame.
+  const beside = [], besideAt = [0, 0], spot = new T.Vector3(), polePoint = new T.Vector3();
+  const riders = createRealRiders(group, () => beside, besideAt);
   const carMatrices = state.cars.map(() => new T.Matrix4());
   function poseOf(c) {
     const p = cablePose(route, c, headings);
@@ -228,7 +240,17 @@ export function createCablecars(scene, options) {
     let nn = 0, nf = 0;
     const nb = [0, 0];
     const list = poses();
+    // The nearest car's people are real bodies (real-riders.js): the simple ones stay out of that car.
+    let nearest = -1, least = Infinity;
+    if (riders) list.forEach((p, i) => { const d = Math.hypot(p.x - observer.x, p.z - observer.z); if (d < least) { least = d; nearest = i; } });
+    if (riders) { beside.length = 0; if (nearest >= 0) { besideAt[0] = list[nearest].x; besideAt[1] = list[nearest].z; } }
+    const real = !!riders && nearest >= 0 && riders.shown(observer);
     state.cars.forEach((c, i) => {
+      const put = (id, kind, role, wh, hold = null) => {
+        if (i !== nearest || !riders) return;
+        const pole = hold && polePoint.set(...poleFor(...hold)).applyMatrix4(carMatrices[i]).toArray();
+        beside.push({ id: c.id * 64 + id, kind, role, pole, wx: spot.x, wy: spot.y, wz: spot.z, wh });
+      };
       const p = drawnOf(c, list[i]);
       e.set(p.pitch, -p.heading, 0, 'YXZ');
       q4.setFromEuler(e);
@@ -251,6 +273,9 @@ export function createCablecars(scene, options) {
         if (pushing && (role === 'gripman' || role === 'conductor')) return;
         if (rider && rider.id === c.id && ((rider.grip && role === 'gripman'))) return;
         if (role === 'board' && boardHidden.has(c.id)) return;
+        spot.set(x, footOf(kind, y), z).applyMatrix4(carMatrices[i]);
+        put(k, kind, role, p.heading - yaw, role === 'board' ? [x, y, z] : null);
+        if (real && i === nearest) return;
         local.makeRotationY(yaw).setPosition(x, y, z);
         m4.multiplyMatrices(carMatrices[i], local);
         const uniform = role === 'gripman' || role === 'conductor';
@@ -259,8 +284,10 @@ export function createCablecars(scene, options) {
       // The player: on the running board holding a pole, or at the grip.
       if (rider && rider.id === c.id && rider.figure) {
         const [x, y, z] = rider.grip ? PLAYER_SPOT.grip : PLAYER_SPOT.board;
+        spot.set(x, y, z).applyMatrix4(carMatrices[i]);
+        put(60, 'stand', rider.grip ? 'gripman' : 'player', p.heading - (rider.grip ? 0 : -Math.PI / 2 + 0.55), rider.grip ? null : [x, y, z]);
         local.makeRotationY(rider.grip ? 0 : -Math.PI / 2 + 0.55).setPosition(x, y, z);
-        addPerson('stand', m4.multiplyMatrices(carMatrices[i], local), '#c8553d', SKIN[0], idx);
+        if (!(real && i === nearest)) addPerson('stand', m4.multiplyMatrices(carMatrices[i], local), '#c8553d', SKIN[0], idx);
       }
       // Two crew push the car round at its ends while the table turns.
       if (pushing) {
@@ -273,8 +300,10 @@ export function createCablecars(scene, options) {
           e.set(-0.32, -face, 0, 'YXZ');
           q4.setFromEuler(e);
           v3.set(wx, p.y + 0.0 + bob, wz);
+          spot.set(wx, p.y, wz);
+          put(62 + (end > 0 ? 1 : 0), 'stand', 'pusher', face);
           m4.compose(v3, q4, one);
-          addPerson('stand', m4, UNIFORM, SKIN[(c.id + end + 2) % SKIN.length], idx);
+          if (!(real && i === nearest)) addPerson('stand', m4, UNIFORM, SKIN[(c.id + end + 2) % SKIN.length], idx);
         }
       }
     });
@@ -291,11 +320,13 @@ export function createCablecars(scene, options) {
       for (const k of [0, 1]) {
         const a = t.mesh.rotation.y + Math.PI / 2 + k * Math.PI + 0.35;
         const x = t.x + Math.cos(a) * 5.4, z = t.z + Math.sin(a) * 5.4;
+        if (riders && Math.hypot(t.x - besideAt[0], t.z - besideAt[1]) < 25) { beside.push({ id: 900 + k, kind: 'stand', role: 'conductor', wx: x, wy: t.y, wz: z, wh: -a }); if (real) continue; }
         local.makeRotationY(a).setPosition(x, t.y, z);
         addPerson('stand', local, UNIFORM, SKIN[(k + 3) % SKIN.length], idx);
       }
     }
     queues.forEach((qp, k) => {
+      if (!waiting[k < rail ? 0 : 1].visible) return; // (real people stand there: standingCrowd below)
       if (Math.hypot(qp.x - observer.x, qp.z - observer.z) > PEOPLE_M) return;
       local.makeRotationY(qp.yaw + Math.sin(k * 2.3) * 0.4).setPosition(qp.x, qp.y, qp.z);
       addPerson('stand', local, CLOTHES[(k * 3 + 1) % CLOTHES.length], SKIN[(k * 2) % SKIN.length], idx);
@@ -389,7 +420,7 @@ export function createCablecars(scene, options) {
       time += dt;
       rider = aboard;
       const o = observer?.position ?? observer ?? lastView;
-      lastView = { x: o.x, z: o.z };
+      lastView = { x: o.x, y: o.y, z: o.z };
       visible = api.trackDistance(o.x, o.z) < VIEW_M;
       group.visible = visible;
       if (visible) draw(lastView, time);
