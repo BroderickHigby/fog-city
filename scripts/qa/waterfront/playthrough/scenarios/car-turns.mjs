@@ -9,7 +9,9 @@ import { aloneAtCurb } from './curb-cars.mjs';
 import { raceOver } from './fares.mjs';
 import { pickCourse } from './races.mjs';
 
-const STEP = 1 / 60, LANE = 3.6;
+const STEP = 1 / 60;
+/** A turn at full lock starts this far on the other side of the street's middle (m): so it ends before the curb, where poles and bins stand. */
+const LANE = 5.4;
 // The notes of straight.page.js: [step, speed, along, across, height, slide, turned, gas, brake, knocked, yaw, wheel, stick, drifting, ...].
 const SPEED = 1, SLIDE = 5, TURNED = 6, YAW = 10, WHEEL = 11, STICK = 12, DRIFTING = 13;
 /** Metres from the middle of the car to an axle (src/sim/car.ts, the wheels at 2.76 m). */
@@ -130,6 +132,8 @@ export async function crashAndTurn(s, side) {
   const next = (along) => LEVEL.find((a) => a > along + 70 && a < along + 200), list = cars.filter((car) => next(car[0]));
   if (!list.length) throw new StepFailed('No car stands at the curb with free room before it and a level place behind it', { cars: cars.map((car) => Math.round(car[0])) });
   for (const car of list.slice(0, 5)) {
+    // (the street round it loads first, with the car itself)
+    await place(s, car[0] - 40, 0, car[1], 0, WIDE); await s.pass(3);
     await place(s, car[0] - 40, 50 / MPH, car[1], 0, WIDE);
     const before = await contact(s), into = await watch(s, (q) => q.length > 90, 3), struck = await contact(s);
     if (struck === before) { tried.push({ car, hit: false }); continue; }
@@ -152,7 +156,8 @@ export async function drift(s, course, mph, { seconds = .6, off = 0, buttons = {
   const v = mph / MPH;
   for (let n = 1; ; n++) {
     const before = await contact(s);
-    await start(s, { course, mph, lane: off ? LANE : -LANE, off: -off * Math.PI / 180, places: placesOf(n), plan: [
+    // (from the right, two feet clear of the cars at the curb)
+    await start(s, { course, mph, lane: off ? 4.6 : -LANE, off: -off * Math.PI / 180, places: placesOf(n), plan: [
       { steps: 18, keep: v }, { steps: Math.round(seconds * 60), keep: v, steer: 1, free: true, buttons }, { gas: 1, free: true }] });
     const notes = await watch(s, (q) => outOfDrift(q) !== null, 3), hit = await contact(s) !== before || jumped(notes);
     if (!hit || n === 5) return { notes, held: lock(notes).filter((q) => Math.abs(q[STICK]) > .99), hit };

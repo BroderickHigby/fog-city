@@ -113,6 +113,19 @@ export async function dropFare(s, input) {
   return v.fare;
 }
 
+/**
+ * The menu's fare button is locked while a rider who was aboard gets out (main.js lettingRiderOut), and the open menu stops the game: a player
+ * closes it and waits. True when there was such a rider.
+ */
+async function riderOut(s, input) {
+  const locked = () => s.eval(() => document.getElementById('fare').disabled);
+  if (!await locked()) return false;
+  if ((await look(s)).menuOpen) { await input.close(s); await s.pass(.3); }
+  for (let n = 0; n < 40 && await locked(); n++) await s.pass(.5);
+  if (await locked()) throw new StepFailed('The menu\'s fare button is still locked after 20 seconds of driving', { v: await look(s) });
+  return true;
+}
+
 function pauseScenario(kind) {
   const input = INPUTS[kind], label = kind === 'keys' ? 'the keyboard' : 'the pad';
   const scenario = {
@@ -323,8 +336,9 @@ function pauseScenario(kind) {
         // too: so what a press must do comes from the fare at the press. One press that a booking met in the same
         // moment is let pass.)
         const booked = (v) => ['pickup', 'drop'].includes(v.fare), did = [];
-        let closedBy = null, wrong = null;
+        let closedBy = null, wrong = null, gotOut = 0;
         for (let n = 0; n < 7 && !(did.includes('booked') && did.includes('cancelled')); n++) {
+          if (await riderOut(s, input)) gotOut++;
           // (a waving rider booked by the game closed the menu under the player: the press again)
           const v = await choose(s, input, 'fare').catch((e) => { if (e.detail?.closedBy === undefined || closedBy) throw e; closedBy = e.detail.closedBy; return null; });
           if (!v) continue;
@@ -334,7 +348,7 @@ function pauseScenario(kind) {
         }
         if (!did.includes('booked') || !did.includes('cancelled')) throw new StepFailed(`Seven presses of the menu's fare button: ${did.join(', ')}`, { wrong });
         await dropFare(s, input);
-        return { did, menuClosedByBooking: closedBy };
+        return { did, menuClosedByBooking: closedBy, waitedForRiders: gotOut };
       });
 
       await s.step(`The menu closes with ${kind === 'keys' ? 'Esc' : 'B'} from deep in the list`, async () => {

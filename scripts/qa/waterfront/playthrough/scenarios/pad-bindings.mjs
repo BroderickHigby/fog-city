@@ -310,9 +310,9 @@ export const scenario = {
       const a = await look(s);
       await s.tap(one(street, 'Return to route'), 8); await s.pass(2);
       // (without a fare the game takes the nearest lane, and after a race and a fight on foot the route can lie streets away: main.js wayBack)
-      const b = await look(s), street = await nearestStreet(s, b.car), moved = Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z);
-      if (street.metres > 0 || moved < .5) throw new StepFailed(`The car stands ${street.metres} m beside ${street.name ?? 'the nearest street'} after the press, ${moved.toFixed(1)} m from where it was`, { a, b });
-      return { street: street.name, moved: +moved.toFixed(1), metresOffTheRoute: [a.cross, b.cross] };
+      const b = await look(s), near = await nearestStreet(s, b.car), moved = Math.hypot(b.car.x - a.car.x, b.car.z - a.car.z);
+      if (near.metres > 0 || moved < .5) throw new StepFailed(`The car stands ${near.metres} m beside ${near.name ?? 'the nearest street'} after the press, ${moved.toFixed(1)} m from where it was`, { a, b });
+      return { street: near.name, moved: +moved.toFixed(1), metresOffTheRoute: [a.cross, b.cross] };
     });
 
     await s.step(`Find a fare (${street.get('Find a fare')})`, async () => {

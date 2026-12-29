@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { roadGround } from '../../../../../waterfront/crossings/streets.mjs';
 import { prepareWorld } from '../../../../../waterfront/world.mjs';
-import { ROAD, WIDE, lineOf } from './car-numbers.mjs';
+import { OPEN, ROAD, WIDE, lineOf } from './car-numbers.mjs';
 import { LEVEL, PLACES, apart, axles, jumped, lock, outOfDrift, slip, turnG } from './car-turns.mjs';
 
 const STEP = 1 / 60;
@@ -49,7 +49,7 @@ test('the worst difference between the turns, in percent of the first run', () =
 });
 
 // (the robots' numbers are the car's only while these streets stay as they are: a change of the roads shows here, not at night in a robot)
-test('the two test streets are what the tries need: straight, level, and as wide as the car goes', () => {
+test('the test streets are what the tries need: straight, level, and as wide as the car goes', () => {
   const read = (f) => fs.readFileSync(new URL('../../../../../public/tiles/sf/' + f, import.meta.url));
   const { world, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
   /** The street `road` beside a point of its line: how far its middle is from there, and its width (m). */
@@ -61,7 +61,12 @@ test('the two test streets are what the tries need: straight, level, and as wide
   for (const a of new Set([...PLACES, ...LEVEL])) {
     const { off, width } = middle(WIDE, lineOf(WIDE, a + 15));
     assert.ok(off < .8 && width >= 18, `${WIDE.name} at ${a} m: its middle is ${off.toFixed(1)} m beside the line, and it is ${width} m wide`);
-    for (const across of [-3.6, 0, 3.6]) assert.ok(rise(WIDE, a, a + 24, across) < .15, `${WIDE.name} at ${a} m rises ${rise(WIDE, a, a + 24, across).toFixed(2)} m, ${across} m from its middle`);
+    for (const across of [-5.4, 0, 5.4]) assert.ok(rise(WIDE, a, a + 24, across) < .15, `${WIDE.name} at ${a} m rises ${rise(WIDE, a, a + 24, across).toFixed(2)} m, ${across} m from its middle`);
+  }
+  for (let a = 40; a <= 280; a += 20) {
+    const { off, width } = middle(OPEN, lineOf(OPEN, a));
+    assert.ok(off < 3 && width >= 14, `${OPEN.name} in the south at ${a} m: its middle is ${off.toFixed(1)} m beside the line, and it is ${width} m wide`);
+    assert.ok(rise(OPEN, a, a + 24, 4) < .4, `${OPEN.name} in the south at ${a} m rises ${rise(OPEN, a, a + 24, 4).toFixed(2)} m in 24 m`);
   }
   const length = Math.hypot(ROAD.to[0] - ROAD.from[0], ROAD.to[1] - ROAD.from[1]);
   for (let a = 0; a < length - 150; a += 50) {

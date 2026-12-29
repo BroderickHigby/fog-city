@@ -13,6 +13,11 @@ export const ROAD = Object.freeze({ name: 'Great Hwy', from: Object.freeze([-995
  * A car at full lock needs that, and the Great Highway has 26 feet. Its traffic comes from both sides and crosses it, so a try is short.
  */
 export const WIDE = Object.freeze({ name: 'South Van Ness Ave', from: Object.freeze([-2123, 3007]), to: Object.freeze([-1960, 5142]) });
+/**
+ * The street of the cars that are pushed aside (keep.mjs), south to north: the Great Highway below Sloat Boulevard, 48 feet wide. Beside its
+ * right curb lies open ground. A pushed car stops at the first tree, pole or bin, and most sidewalks have one within three feet.
+ */
+export const OPEN = Object.freeze({ name: 'Great Hwy', from: Object.freeze([-9940, 7367]), to: Object.freeze([-9975, 7102]) });
 export const lineOf = ({ from: [x, z], to: [x2, z2] }, along = 0, across = 0) => {
   const heading = Math.atan2(x2 - x, z - z2);
   return { x: x + along * Math.sin(heading) + across * Math.cos(heading), z: z - along * Math.cos(heading) + across * Math.sin(heading), heading };
