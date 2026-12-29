@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createLoadProgress, HOLD_AT, LISTED, REFERENCE, REFERENCE_MAP_S, STAGES, WEBKIT } from './progress.mjs';
+import { createLoadProgress, HOLD_AT, LISTED, mapReference, REFERENCE, REFERENCE_MAP_S, REFERENCE_NEAR_MAP_S, STAGES, WEBKIT } from './progress.mjs';
 import { lineSeen, recall, remember, sameRelease } from './bar.js';
 import { MADE_BY_MS } from '../air-perf/first-stretch.mjs';
 
@@ -258,9 +258,9 @@ test('a stored value that is not the bar\'s own is ignored', () => {
 /** A visit whose picture stays until `end`, for so many files and programs after the first frame. Returns the bar every 0.2 s. */
 function longPicture({ rate, first = 9.8e6, late = 1.9e6, marks, end, files, programs, ahead = .6, firstVisit = true, learned = null, makes = null, prepare = 0, mapDone = 0, map = 0 }) {
   const model = createLoadProgress({ first, late }, { cpu: 1.3, firstVisit, learned, mapDone }), line = [], from = marks.playable;
-  if (mapDone === 1) model.prepared(map, REFERENCE_MAP_S);
+  if (mapDone === 1) model.prepared(map, 1); // (map: how many times slower than the reference Mac the work on the map showed this device to be)
   for (let t = 0; t <= end + 1e-9; t += .2) {
-    if ((prepare || map) && marks.world - .1 <= t && marks.world - .1 > t - .2) model.prepared(map || prepare, map ? REFERENCE_MAP_S : undefined);
+    if ((prepare || map) && marks.world - .1 <= t && marks.world - .1 > t - .2) model.prepared(map || prepare, map ? 1 : undefined);
     for (const [name, at] of Object.entries(marks)) if (at <= t) model.mark(name, at);
     if (makes) { const i = makes.findIndex(([at]) => at > t); model.making(i < 0 ? makes.at(-1)[1] : i === 0 ? null : makes[i - 1][1], t); }
     model.bytes(Math.min(first + late, rate * t), t);
@@ -299,8 +299,8 @@ test('a first visit that makes its programs ahead: the bar goes by the page, or 
     'pressed at once': { rate: 12e6, prepare: 1.1, marks: { world: 1.9, streets: 3.6, city: 5, built: 5.6, playable: 6.2 }, end: 10.5, files: 75, programs: 90, makes: [[.4, 8.1], [1.9, 6.6], [3.6, 5], [5, 3.6], [6.3, 2.8], [7.1, 2.2], [8.1, 1.6], [9, .9], [9.8, .5], [10.3, 0]] },
     'four seconds on the first page': { rate: 12e6, prepare: 1.1, marks: { world: 1.6, streets: 2.8, city: 3.8, built: 4.4, playable: 4.8 }, end: 8.8, files: 75, programs: 90, makes: [[0, 3.8], [1.6, 2.2], [3.8, .6], [4.6, 0]] },
     // (the first page has made the map, too: early-city.mjs, recorded at Market Street)
-    'the map is ready at the press': { rate: 12e6, first: 3.4e6, mapDone: 1, map: 1.3, marks: { world: .3, streets: 1.4, city: 2.5, built: 3, playable: 3.3 }, end: 7.1, files: 75, programs: 90, makes: [[0, 3], [1.6, 1.6], [3.3, .4], [4, 0]] },
-    'half of the map is ready': { rate: 12e6, mapDone: .5, map: 1.4, marks: { world: 1, streets: 2.1, city: 3.2, built: 3.7, playable: 4 }, end: 7.9, files: 75, programs: 90, makes: [[0, 5], [1.6, 3.6], [3.3, 2], [5, .2], [5.4, 0]] },
+    'the map is ready at the press': { rate: 12e6, first: 3.4e6, mapDone: 1, map: 1.2, marks: { world: .3, streets: 1.4, city: 2.5, built: 3, playable: 3.3 }, end: 7.1, files: 75, programs: 90, makes: [[0, 3], [1.6, 1.6], [3.3, .4], [4, 0]] },
+    'half of the map is ready': { rate: 12e6, mapDone: .5, map: 1.27, marks: { world: 1, streets: 2.1, city: 3.2, built: 3.7, playable: 4 }, end: 7.9, files: 75, programs: 90, makes: [[0, 5], [1.6, 3.6], [3.3, 2], [5, .2], [5.4, 0]] },
     'half as quick': { rate: 6e6, prepare: 2.2, marks: { world: 3.7, streets: 7.2, city: 9.9, built: 11.2, playable: 12.3 }, end: 20.5, files: 75, programs: 90, makes: [[.4, 16], [3.8, 13], [7.2, 10], [10, 7.2], [12.6, 5.6], [14, 4.4], [16, 3.2], [18, 1.8], [19.6, 1], [20.4, 0]] },
     'a slow graphics chip': { rate: 12e6, prepare: 1.1, marks: { world: 1.9, streets: 3.6, city: 5, built: 5.6, playable: 6.2 }, end: 25, files: 75, programs: 90, makes: Array.from({ length: 50 }, (_, i) => [.4 + i / 2, 24 - i / 2]) },
     'the usual line': { rate: 1.5e6, prepare: 1.1, marks: { world: 7, streets: 8.7, city: 10, built: 10.6, playable: 11.2 }, end: 16.2, files: 75, programs: 90, makes: [[.4, 8.1], [4, 4], [8, 0]] },
@@ -318,19 +318,19 @@ test('a first visit that makes its programs ahead: the bar goes by the page, or 
 /**
  * First visits as the bar saw them (progress.visits.json, played with the speeds of an M5 Max, 2026-12-29). A tick: [seconds since the
  * press, kB in, seconds of work left for the graphics process, and from the first frame on: files left, files here, programs left,
- * programs here, whether that is all of it].
+ * programs here, whether that is all of it]. speed: how many times slower than the reference Mac the map showed the device to be.
  */
 const VISITS = JSON.parse(readFileSync(new URL('./progress.visits.json', import.meta.url), 'utf8'));
 function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
   const model = createLoadProgress({ first: visit.first, late: visit.late }, { cpu, rate: 1.4 * 125e3, firstVisit: true, mapDone: visit.mapDone }); // (Chrome took the line for 1.4 Mbit/s)
-  if (visit.mapDone === 1) model.prepared(visit.map, REFERENCE_MAP_S);
+  if (visit.mapDone === 1) model.prepared(visit.speed, 1);
   const moments = [0, ...visit.ticks.map(([t]) => t), ...Object.values(visit.marks)].sort((a, b) => a - b);
   let worst = 0, worstAt = 0, before = 0;
   for (let t = 0; t <= visit.end; t += .05) {
     while (moments[0] <= t) {
       const now = moments.shift(), [, kB, making, files, filesHere, programs, programsHere, whole] = visit.ticks.findLast(([at]) => at <= now) ?? visit.ticks[0];
       if (seen) model.line(seen);
-      for (const [name, at] of Object.entries(visit.marks)) if (at <= now) { if (name === 'world' && visit.mapDone < 1) model.prepared(visit.map, REFERENCE_MAP_S); model.mark(name, at); }
+      for (const [name, at] of Object.entries(visit.marks)) if (at <= now) { if (name === 'world' && visit.mapDone < 1) model.prepared(visit.speed, 1); model.mark(name, at); }
       model.bytes(kB * 1000, now);
       if (files !== undefined && now >= visit.marks.playable) model.left({ files, programs, done: { files: filesHere, programs: programsHere }, whole: Boolean(whole) }, now);
       model.making(making, now);
@@ -371,6 +371,13 @@ test('the files that are in show how quick the line is, whatever the browser gue
   assert.ok(guessed > 60 && model.eta(0) < 11, `${guessed.toFixed(0)} s, then ${model.eta(0).toFixed(0)} s`);
   model.line(1e6);
   assert.equal(model.info(0).rate, 12e6, 'the most that it has shown');
+});
+
+test('the work on the map tells the speed of the device, whichever map it was and whenever it was made', () => {
+  assert.equal(mapReference(), REFERENCE_MAP_S);
+  assert.equal(mapReference({ near: true, done: 1 }), REFERENCE_NEAR_MAP_S);
+  assert.ok(mapReference({ done: 0 }) > 1.4 * REFERENCE_MAP_S, 'beside the game\'s code the same work takes longer');
+  assert.ok(mapReference({ done: .5 }) > REFERENCE_MAP_S && mapReference({ done: .5 }) < mapReference({ done: 0 }));
 });
 
 test('the picture stays for the way ahead as long as the model takes it', () => assert.equal(LISTED.by, MADE_BY_MS / 1000));

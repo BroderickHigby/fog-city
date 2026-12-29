@@ -49,8 +49,13 @@ export const LISTED = Object.freeze({ streets: 1, city: 0.9, built: 0.4, playabl
  * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)
  */
 export const MAP_READY_FIRST_S = 0.35;
-/** All the work on that map in small pieces, on the reference Mac: longer than the one long task, for the page does other things in between. */
-export const REFERENCE_MAP_S = 1.1;
+/**
+ * All the work on that map in small pieces, on the reference Mac: of the whole city, and of the near streets alone. After the press the
+ * game's code comes beside it, and the same work takes BESIDE_CODE times as long. (Played starts, 2026-12-29.)
+ */
+export const REFERENCE_MAP_S = 0.78, REFERENCE_NEAR_MAP_S = 0.6, BESIDE_CODE = 1.5;
+/** What the seconds of that work are measured against (createLoadProgress prepared): near: only the near streets; done: how much was ready at the press. */
+export const mapReference = ({ near = false, done = 1 } = {}) => (near ? REFERENCE_NEAR_MAP_S : REFERENCE_MAP_S) * (BESIDE_CODE - done * (BESIDE_CODE - 1));
 /** While the picture still finds more to wait for, this share of the time that it has waited is still to come, at least. */
 const MORE = 0.4;
 /** The long task that builds the world, on the reference Mac: bar.js times it to learn the device's speed. */
@@ -226,7 +231,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     /** The start has a list of its programs, and they are made ahead: seconds that those take which the picture waits for. null: no such list here. */
     making(seconds, t) { list = seconds === null ? null : { seconds, at: t }; },
     mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
-    /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac), or for the map beside the first page (REFERENCE_MAP_S). */
+    /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac), or for the map beside the first page (mapReference). */
     prepared(seconds, reference = REFERENCE_PREPARE_S) { if (seconds > 0) { k = clamp(seconds / reference, 0.6, 8); timed = true; } },
     /** The game shows: run to the end in `seconds`. */
     finish(t, seconds = 0.25) {

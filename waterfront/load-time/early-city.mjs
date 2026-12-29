@@ -57,11 +57,14 @@ export function createEarlyCity() {
       delete page.__fcOpeningExtras;
       code(doc);
       // run: how the rest of the city is made ready while the game runs, which the game says as it takes over
-      const mine = its = { extras, run: runSteps, seconds: 0, ready: false, world: null };
+      const mine = its = { extras, run: runSteps, seconds: 0, ready: false, near: false, world: null };
       const spent = (ms) => { mine.seconds += ms / 1000; };
-      mine.world = Promise.resolve(load()).then(({ openWorld }) => openWorld({ openingPack, extras, params, run: (steps) => mine.run(steps), pace: pace({ pressed, spent }) }));
+      mine.world = Promise.resolve(load()).then(({ openWorld, nearFirst }) => {
+        mine.near = Boolean(nearFirst?.(extras, params));
+        return openWorld({ openingPack, extras, params, run: (steps) => mine.run(steps), pace: pace({ pressed, spent }) });
+      });
       mine.world.then(() => { mine.ready = true; }, () => { delete globalThis.__fcMap; }); // (the game makes its own: main.js)
-      globalThis.__fcMap = () => ({ seconds: mine.seconds, ready: mine.ready }); // (the loading bar asks: ./bar.js)
+      globalThis.__fcMap = () => ({ seconds: mine.seconds, ready: mine.ready, near: mine.near }); // (the loading bar asks: ./bar.js)
       return true;
     },
     /** main.js, as it begins: { extras, world (the promise of loadWorld), run, seconds, ready } to go on with, or null. The first page begins nothing more. */

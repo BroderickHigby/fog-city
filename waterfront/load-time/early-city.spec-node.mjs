@@ -57,7 +57,7 @@ const parts = (page, more = {}) => ({ doc: {}, page, params: new URLSearchParams
 
 test('the first page asks for the packs and the code once, and the game goes on with the map', async () => {
   const early = createEarlyCity(), page = packs(), asked = [];
-  const load = async () => ({ openWorld: (with_) => { asked.push(with_); return Promise.resolve('the map'); } });
+  const load = async () => ({ openWorld: (with_) => { asked.push(with_); return Promise.resolve('the map'); }, nearFirst: (extras) => Boolean(extras.rest) });
   assert.equal(early.begin(parts(page, { load })), true);
   assert.equal(early.begin(parts(page, { load })), false, 'a second sign begins nothing');
   assert.equal(globalThis.__fcMap().ready, false);
@@ -66,6 +66,7 @@ test('the first page asks for the packs and the code once, and the game goes on 
   assert.deepEqual([asked[0].openingPack, asked[0].extras.tables, asked[0].pace], ['pack', 'tables', 'pace']);
   assert.equal(page.__fcOpeningExtras, undefined, 'nobody else opens the packs');
   assert.equal(globalThis.__fcMap().ready, true, 'the loading bar can ask');
+  assert.equal(globalThis.__fcMap().near, true, 'and which map it is: the near streets take less time than the whole city');
   const its = early.take();
   assert.equal(await its.world, 'the map');
   assert.equal(its.extras.tables, 'tables');
