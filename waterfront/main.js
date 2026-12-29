@@ -2214,10 +2214,17 @@ async function start() {
   // (2026-12-04) A start waits for what is near (?readyAll=1: for the whole city, as before): the full tiles within 450 m,
   // the far cells that stand in for the rest, and the files, maps and shaders of what is being drawn near by.
   const readyAll = params.get('readyAll') === '1';
+  // (the tables of the cafes, rental bikes, benches and bins look for new sidewalks only every 15 or 60 frames: once more when nothing else is on its
+  // way, so that none comes after the photo has gone. The benches last, they keep clear of the others)
+  const streetBehind = () => [patio, bikeShare, furniture].filter((layer) => layer?.catchUp(camera.position)).length > 0;
+  let streetLooked = false;
   const worldReady = createReadiness({ busy: () => {
     const building = !(readyAll ? city.settled() : city.settledNear?.() ?? city.settled()) ? 'city' : (params.get('readyHold') === '1' ? startQueue.pendingNear(car) : startQueue.pendingHere(car)) ? 'districts' : null;
     nearCityBuilt(building === null);
-    return building ?? (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null;
+    const why = building ?? (readyAll ? airPerf?.busy?.() : (airPerf?.busyNear ?? airPerf?.busy)?.()) ?? null;
+    if (why || !curtain.closed) streetLooked = false;
+    else if (!streetLooked) { streetLooked = !streetBehind(); if (!streetLooked) return 'street'; }
+    return why;
   } });
   const startHold = createStartHold({ ready: () => !readyHold || cityStood() });
   // Behind the picture, once the start's own view is complete, its light models give way to the full ones (governor.js busyFull):

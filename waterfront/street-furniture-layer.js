@@ -227,6 +227,8 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
   const layer = {
     group,
     refresh: readDoors,
+    /** Looks now for sidewalks that came since the last turn (the loading photo asks before it goes: main.js). True: there is a new plan. */
+    catchUp() { const was = planKey; if (!disposed) replan(); return planKey !== was; },
     update(position) {
       if (disposed) return;
       if (frame++ % 15 === 0) replan();
