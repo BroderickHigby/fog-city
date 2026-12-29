@@ -317,6 +317,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const roadGrade = (x, z, h) => isLevelled(tileIdAt(x, z)) ? h : lincolnRoadGrade(x, z, potreroRoadGrade(x, z, h));
   const terrain = new TerrainCache({
     manifest,
+    tile: options.packTile, // (from the street pack in memory; the tile's own file when that does not have it)
     load: (file) => assets.json(TILE_DIR + file),
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
@@ -482,6 +483,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     maxConcurrent: 3,
     loadGltf: loadTile,
     readySteps: prepareTile,
+    // (a tile whose glb failed is built from its houses. Its own file also says how many stories each has: load-time/house-facts.mjs leaves that out)
+    fallbackCollider: id => assets.json(`${TILE_DIR}${id}.collider.json`)
+      .then(({ ground, buildings }) => drawnTile(replaceRecords({ tileId: id, ground, buildings }))).catch(() => null),
     onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
