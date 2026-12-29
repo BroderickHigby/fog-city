@@ -207,6 +207,11 @@ function knownCells(mesh: THREE.Mesh): MeshCells | null | undefined {
  * marks every cell its footprint (x, z box) overlaps, with its height range, clipped to the cell.
  * A mesh rebuilt more than three times (it moves, or its shape changes) is left to its sphere.
  */
+// (the corners of one mesh in the world, used again for the next: a start asks for some 86 MB of them, and Safari's engine is
+// slow to give back tables that are thrown away)
+let spareWorld: Float32Array | null = null;
+const SPARE_MOST = 3 * 262144;
+
 function* buildCells(mesh: THREE.Mesh): Generator<void, MeshCells | null> {
   const geometry = mesh.geometry, position = geometry?.getAttribute("position");
   if (!position || (mesh as THREE.SkinnedMesh).isSkinnedMesh || geometry.morphAttributes.position) { cellCache.set(mesh, null); return null; }
@@ -214,7 +219,9 @@ function* buildCells(mesh: THREE.Mesh): Generator<void, MeshCells | null> {
   if (changes > 3) { cellCache.set(mesh, null); return null; }
   const e = Float64Array.from(mesh.matrixWorld.elements), shape = shapeOf(geometry);
   const matrix = new THREE.Matrix4().fromArray(e);
-  const n = position.count, world = new Float32Array(n * 3), p = new THREE.Vector3();
+  const n = position.count, p = new THREE.Vector3();
+  const world = spareWorld && spareWorld.length >= n * 3 ? spareWorld : new Float32Array(Math.max(n * 3, Math.min(SPARE_MOST, 2 * (spareWorld?.length ?? 0))));
+  spareWorld = null; // (taken: another mesh may begin before this one is done)
   for (let i = 0; i < n; i++) {
     p.fromBufferAttribute(position, i).applyMatrix4(matrix).toArray(world, i * 3);
     if ((i & 8191) === 8191) yield;
@@ -241,6 +248,7 @@ function* buildCells(mesh: THREE.Mesh): Generator<void, MeshCells | null> {
       if (bx > boxes[at + 3]!) boxes[at + 3] = bx; if (y1 > boxes[at + 4]!) boxes[at + 4] = y1; if (bz > boxes[at + 5]!) boxes[at + 5] = bz;
     }
   }
+  if (world.length <= SPARE_MOST) spareWorld = world;
   // Cells in groups of 4 x 4 (a group box first, then its cells), so a test skips a whole group at once.
   const byGroup = new Map<number, number[]>();
   for (const [key, at] of cells) {

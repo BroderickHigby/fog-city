@@ -41,4 +41,5 @@ test('a car that keeps its speed does not jump, however far apart the pictures a
   const jump = worstJump([at(0), at(.1), [200, 4, 0]], 10);
   assert.ok(Math.abs(jump.feet - 2 * 3.28) < .1, `2 m too far is ${jump.feet} feet`);
   assert.equal(jump.pictures, 2);
+  assert.equal(jump.tookSeconds, .1);
 });

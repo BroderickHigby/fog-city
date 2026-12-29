@@ -79,7 +79,7 @@ What `m` can do:
 | `m.say(moment)` | somebody says a line of `lines.mjs`, once it has been recorded (`scripts/audio/story-voices.py` records every line that has no file yet; new words are a new line). Never the only way to learn something. What comes again and again needs many lines and a rest between them (`REST`), and small talk (`SMALL`) never cuts anybody off: the same words twice within a minute are a nuisance. One line for one thing: the last car that is out is the end's (`won`), and a second line in the same moment would cut off the first |
 | `m.stage(n)` | "Retry" begins with stage `n` from now on (`at.stage`) |
 | `m.finish({ title, stars, cash, line })`, `m.fail({ title, line, cash })` | the end, and what it pays |
-| `m.chase({ tell, rules })` | the hunters (`chase/index.js`) |
+| `m.chase({ tell, rules, street })` | the hunters (`chase/index.js`). `street`: other `ground`, `blocked`, `hides`, `people` for a road of the mission's own (`heist/`) |
 | `m.env` | the street: `ground`, `traffic`, `places`, `actors`, `sound`, `people`, `rand` (`street-events/env.js`) and the hands below |
 
 | Hand (`m.env`) | What it does |

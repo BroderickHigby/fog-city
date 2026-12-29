@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { MODES, ROWS, KEY_SECTIONS, PAD_ORDER, PLAIN_WORDS, guideSections, forMode, row } from './bindings.mjs';
 import { controlsMarkdown, CONTROLS_MD } from './controls-md.mjs';
 import { padBoost, padDrift, padDriftBrake, padHorn, padPedals, padUp, padY, PAD } from '../pad-buttons.mjs';
+import { RESET_HINT } from '../reset-hint/reset-hint.mjs';
 import { KEY_PAD } from '../key-names.mjs';
 import { MENU_PAD, padAction } from '../menu-layers/model.mjs';
 import { HINT_TEXT } from '../control-hints/hints.mjs';
@@ -20,7 +21,7 @@ const caps = (text) => (text ?? '').split(' ').filter((t) => t && !PLAIN_WORDS.h
 const buttons = (text) => {
   const out = [];
   let pad = false;
-  for (const t of caps(text)) { if (t === 'D-pad') { pad = true; out.push('D-pad'); } else if (pad && '↑↓←→'.includes(t)) { out.pop(); out.push('D-pad ' + t); } else { pad = false; out.push(t); } }
+  for (const t of caps(text)) { if (t === 'D-pad') { pad = true; out.push('D-pad'); } else if (pad && '↑↓←→'.includes(t)) { pad = false; out.pop(); out.push('D-pad ' + t); } else { pad = false; out.push(t); } }
   // (a side of the D-pad after a slash keeps its "D-pad": "D-pad ← / →")
   return out.map((b) => ('↑↓←→'.includes(b) ? 'D-pad ' + b : b));
 };
@@ -78,6 +79,8 @@ test('the controller\'s buttons in the list are the ones that the game\'s pad co
   // horn R3, not on foot (there R3 runs)
   assert.deepEqual(pad('horn', 'drive'), ['R3']); assert.deepEqual(pad('run', 'foot'), ['R3']);
   assert.ok(padHorn(fake('R3')) && !padHorn(fake('R3'), { onFoot: true }));
+  // D-pad ↑ on foot is key R: back to the wheel (reset-hint.mjs reads the button there as well)
+  assert.deepEqual(pad('back-to-wheel', 'foot'), ['D-pad ↑']); assert.equal(row('back-to-wheel').keys, row('reset').keys); assert.equal(RESET_HINT.padButton, PAD.up);
   // D-pad ↑: back to the route, or the next shot with the ray gun
   assert.deepEqual(pad('reset', 'drive'), ['D-pad ↑']); assert.equal(padUp(), 'reset');
   assert.ok(row('gun-kind').pad.startsWith('D-pad ↑')); assert.equal(padUp({ kinds: true }), 'shot');

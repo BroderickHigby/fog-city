@@ -19,6 +19,25 @@ test('gives the same top as a search through every deck', () => {
   assert.ok(hits > 2000);
 });
 
+test('a deck with bends has the same edge as before', () => {
+  let s = 11; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  // (a star with 26 corners, like the basin beside the Ferry Building)
+  const poly = Array.from({ length: 26 }, (_, i) => { const a = i / 26 * Math.PI * 2, d = 20 + r() * 40; return [Math.cos(a) * d, Math.sin(a) * d]; });
+  const at = deckTops([{ poly, top: 2 }]);
+  const plain = (x, z) => poly.reduce((inside, [xi, zi], i) => {
+    const [xj, zj] = poly.at(i - 1);
+    return zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi ? !inside : inside;
+  }, false);
+  let on = 0;
+  for (let i = 0; i < 20000; i++) {
+    // (every tenth question sits on a corner's own height)
+    const x = r() * 130 - 65, z = i % 10 ? r() * 130 - 65 : poly[i % 26][1];
+    assert.equal(at(x, z), plain(x, z) ? 2 : null);
+    if (plain(x, z)) on++;
+  }
+  assert.ok(on > 2000);
+});
+
 test('a ramp answers for itself, a little past its edge too, and a lawn gives its own height', () => {
   const ramp = { poly: rect(1, 1, 5, 2), top: 9, heightAt: (x) => (x > 0.9 && x < 6.1 ? x / 10 : null) };
   const at = deckTops([ramp, { poly: rect(20, 1, 5, 5), top: 1, bed: 'b' }], (bed, x) => (bed === 'b' ? x / 100 : null));

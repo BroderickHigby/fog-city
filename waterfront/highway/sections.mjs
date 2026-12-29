@@ -11,3 +11,9 @@ export function sections(line) {
       p: (off, up = 0) => [q[0] - dz * off, y + up, q[1] + dx * off] };
   });
 }
+
+/** Where the lane lines lie on a section: [offset, color, dashed]. */
+export function laneLines(c) {
+  const width = c.left + c.right, lane = Math.min(3.45, (width - .5) / c.lanes), rest = width - lane * c.lanes, first = -c.left + Math.min(1.25, rest * .3);
+  return [[first, 'yellow', false], ...Array.from({ length: c.lanes - 1 }, (_, i) => [first + lane * (i + 1), 'white', true]), [first + lane * c.lanes, 'white', false]];
+}

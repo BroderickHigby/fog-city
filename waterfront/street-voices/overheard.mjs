@@ -1,6 +1,7 @@
 // On-foot ambience. A passing remark follows the person, never the camera.
 // The radio host and cab reactions retain their own in-car voice budget.
 import lines from './lines.json' with { type: 'json' };
+import { voicesOn } from '../voices/switch.mjs';
 
 const range = (a, b) => Math.hypot(a.x - b.x, a.z - b.z, a.y - b.y);
 const roles = new Set(['market vendor', 'market shopper', 'walker', 'dog walker', 'neighborhood resident', 'crosswalk']);
@@ -54,7 +55,7 @@ export function createOverheard(ctx, bus, people, load, random = Math.random) {
 
   function frame(listener, view) {
     const now = ctx.currentTime;
-    if (!listener || ctx.state !== 'running') { stop(); return; }
+    if (!listener || ctx.state !== 'running' || !voicesOn()) { if (exchange || active) stop(); return; }
     if (now < inspectAt || (!exchange && now < quietUntil)) return;
     inspectAt = now + .15;
     const list = people();

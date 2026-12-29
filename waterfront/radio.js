@@ -1,6 +1,7 @@
 import { createSongGap } from './bay-fm/song-gap.mjs';
 import { createRadioHost } from './radio-host.mjs';
 import { robotVoiceOn, builtInSpeaker } from './voices/robot.mjs';
+import { voicesOn, onVoicesChange } from './voices/switch.mjs';
 import { createCityGuide } from './bay-fm/city-guide.mjs';
 import { nativeMusic, startFirstTrack } from './bay-fm/first-track.mjs';
 import { songFromMemory } from './bay-fm/memory-song.mjs';
@@ -178,7 +179,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
   try { generalCursor = Number(globalThis.localStorage.getItem('bayFmGuideCursor')) || 0; } catch { /* Storage is optional. */ }
   const guide = createCityGuide({ places: guideScript.places, general: guideScript.general, generalCursor });
   const host = createRadioHost(context, bus, gain, () => player, guide,
-    () => hostOn && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
+    () => hostOn && voicesOn() && !blocked && !isMuted() && !document.hidden && !budget?.onFoot,
     { clipUrl, speak: builtInSpeaker(speakBuiltIn), host: savedBayFmHost(), budget, musicOn: () => enabled && !blocked, onLine: line => {
       // Continue the general rotation across page reloads and short rides.
       try { globalThis.localStorage.setItem('bayFmGuideCursor', String(guide.status().generalCursor)); } catch { /* optional */ }
@@ -272,6 +273,7 @@ export function createCabRadio(context, bus, onChange, onLine = () => {}, isMute
     } else { host.cancel(); player.pause(); offAt = performance.now(); }
     report();
   }
+  onVoicesChange((on) => { if (!on) host.cancel(true); }); // (all the voices off: the host's break on air ends)
   function toggleHost() {
     hostOn = !hostOn;
     remember('bayFmVoice', hostOn);

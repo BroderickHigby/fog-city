@@ -33,6 +33,8 @@ export const INPUTS = {
     down: (s) => tapKey(s, 'ArrowDown'),
     up: (s) => tapKey(s, 'ArrowUp'),
     choose: (s) => tapKey(s, 'Enter'),
+    // (the menu's tabs: a player with keys goes to the tab's button and presses Enter)
+    tab: async (s, tab) => { const n = await focusOn(s, INPUTS.keys, tab.button); await tapKey(s, 'Enter'); await s.pass(.3); return n + 1; },
   },
   // (a tap, then a short real-time wait so the next tap is a new press: the open menu may pause a race and its clock)
   pad: {
@@ -41,8 +43,26 @@ export const INPUTS = {
     down: async (s) => { await s.tap(13, 6); await sleep(500); },
     up: async (s) => { await s.tap(12, 6); await sleep(500); },
     choose: async (s) => { await s.tap(0, 6); await sleep(500); },
+    // (a player with a controller presses RB until the tab is there)
+    tab: async (s, tab) => {
+      for (let n = 0; n < 6; n++) {
+        if ((await tabUp(s)) === tab.id) return n;
+        await s.tap(5, 6); await sleep(500);
+      }
+      throw new StepFailed(`Six presses of RB did not bring the menu's tab "${tab.id}"`, { up: await tabUp(s) });
+    },
   },
 };
+
+/** The pause menu's tabs (waterfront/menu-layers): the one that is up, every one that shows, and the one that holds an item which does not show now. */
+const tabUp = (s) => s.eval(() => document.querySelector('.ml-tabs button[aria-selected="true"]')?.dataset.tab ?? null);
+const tabsShown = (s) => s.eval(() => [...document.querySelectorAll('.ml-tabs button[data-tab]')].filter((b) => !b.hidden).map((b) => ({ id: b.dataset.tab, button: `${b.tagName}:${b.textContent.trim().slice(0, 24)}` })));
+const tabOf = (s, id) => s.eval((i) => {
+  const name = (e) => e.id || `${e.tagName}:${(e.textContent || '').trim().slice(0, 24)}`;
+  const e = document.getElementById(i) ?? [...document.querySelectorAll('#options a, #options button, #options summary, #options select, #options input')].find((x) => name(x) === i);
+  const tab = e?.closest('.ml-off[data-ml-tab]')?.dataset.mlTab, b = tab && document.querySelector(`.ml-tabs button[data-tab="${tab}"]`);
+  return b ? { id: tab, button: name(b) } : null;
+}, id);
 
 async function startDrive(s, query) {
   await s.boot(query);
@@ -56,13 +76,15 @@ async function startDrive(s, query) {
 
 /** Move the focus with the arrows or the d-pad until `id` has it. Returns the presses, or throws. */
 export async function focusOn(s, input, id, { max = 40 } = {}) {
+  // (an item in another tab of the menu: that tab first)
+  const other = input.tab && await tabOf(s, id), before = other ? await input.tab(s, other) : 0;
   // (down first; a player whose down press no longer moves the focus turns to up)
   let dir = 'down', last = null, same = 0;
   const trail = [];
   for (let n = 0; n <= max; n++) {
     const v = await look(s);
     if (!v.alive) throw new StepFailed(`The page left the game while the focus moved to #${id}: it is now ${v.url}`, { v });
-    if (v.focus === id) return n;
+    if (v.focus === id) return before + n;
     // (the game closed the open menu under the player: a waving rider by the standing cab was booked,
     // main.js curbDwell > bookTrip > menu(false), 2026-12-15)
     if (n > 0 && !v.menuOpen && trail.length && !trail[trail.length - 1].includes('(closed)')) throw new StepFailed(`The menu closed by itself while the focus moved to #${id} (the fare is now ${v.fare})`, { trail, closedBy: v.fare, v });
@@ -113,6 +135,19 @@ export async function dropFare(s, input) {
   return v.fare;
 }
 
+/**
+ * The menu's fare button is locked while a rider who was aboard gets out (main.js lettingRiderOut), and the open menu stops the game: a player
+ * closes it and waits. True when there was such a rider.
+ */
+async function riderOut(s, input) {
+  const locked = () => s.eval(() => document.getElementById('fare').disabled);
+  if (!await locked()) return false;
+  if ((await look(s)).menuOpen) { await input.close(s); await s.pass(.3); }
+  for (let n = 0; n < 40 && await locked(); n++) await s.pass(.5);
+  if (await locked()) throw new StepFailed('The menu\'s fare button is still locked after 20 seconds of driving', { v: await look(s) });
+  return true;
+}
+
 function pauseScenario(kind) {
   const input = INPUTS[kind], label = kind === 'keys' ? 'the keyboard' : 'the pad';
   const scenario = {
@@ -135,30 +170,37 @@ function pauseScenario(kind) {
         return { firstFocus: a.focus, focusAfter: b.focus };
       });
 
-      await s.step(`${kind === 'keys' ? 'The down arrow' : 'The d-pad'} goes through every item and round`, async () => {
+      await s.step(`${kind === 'keys' ? 'The down arrow' : 'The d-pad'} goes through every item of every tab and round`, async () => {
         await input.open(s); await s.pass(.3);
-        // (the "More" fold opened first, as a player opens it: its items join the list)
-        const fold = await s.eval(() => { const d = document.querySelector('#options details.mc-pause-more'); return d ? `SUMMARY:${d.querySelector('summary').textContent.trim().slice(0, 24)}` : null; });
-        if (fold) { await focusOn(s, input, fold); await input.choose(s); await s.pass(.3); }
-        const reach = await s.eval(() => [...document.querySelectorAll('#options button, #options a[href], #options select, #options summary')]
-          .filter((e) => { if (e.disabled || e.closest('[hidden]') || !e.getClientRects().length) return false;
-            for (let p = e.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open && !(e.tagName === 'SUMMARY' && e.parentElement === p)) return false;
-            return true; }).map((e) => e.id || `${e.tagName}:${e.textContent.trim().slice(0, 24)}`));
-        const seen = [];
-        for (let n = 0; n < reach.length + 3; n++) {
-          const v = await look(s);
-          if (!v.alive) throw new StepFailed(`After ${n} presses on the item "${seen.at(-1)}" the page left the game (now ${v.url}): one press on a select changed it and loaded another start`, { seen });
-          if (!v.menuOpen) throw new StepFailed(`After ${n} presses the menu closed`, { seen });
-          seen.push(v.focus);
-          if (v.route !== '') throw new StepFailed(`A press on "${v.focus}" changed the "Start in another neighborhood" list to "${v.route}"`, { seen });
-          await input.down(s); await s.pass(.25);
+        // (a menu from before the tabs is one list)
+        const tabs = await tabsShown(s), order = {};
+        for (const tab of tabs.length ? tabs : [null]) {
+          if (tab && (await tabUp(s)) !== tab.id) await input.tab(s, tab);
+          const where = tab ? ` in the tab "${tab.id}"` : '';
+          // (the "More" fold opened first, as a player opens it: its items join the list)
+          const fold = await s.eval(() => { const d = document.querySelector('#options details.mc-pause-more'); return d && !d.closest('.ml-off') ? `SUMMARY:${d.querySelector('summary').textContent.trim().slice(0, 24)}` : null; });
+          if (fold) { await focusOn(s, input, fold); await input.choose(s); await s.pass(.3); }
+          const reach = await s.eval(() => [...document.querySelectorAll('#options button, #options a[href], #options select, #options summary')]
+            .filter((e) => { if (e.disabled || e.closest('[hidden]') || !e.getClientRects().length) return false;
+              for (let p = e.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS' && !p.open && !(e.tagName === 'SUMMARY' && e.parentElement === p)) return false;
+              return true; }).map((e) => e.id || `${e.tagName}:${e.textContent.trim().slice(0, 24)}`));
+          const seen = [];
+          for (let n = 0; n < reach.length + 3; n++) {
+            const v = await look(s);
+            if (!v.alive) throw new StepFailed(`After ${n} presses on the item "${seen.at(-1)}" the page left the game (now ${v.url}): one press on a select changed it and loaded another start`, { seen });
+            if (!v.menuOpen) throw new StepFailed(`After ${n} presses the menu closed`, { seen });
+            seen.push(v.focus);
+            if (v.route !== '') throw new StepFailed(`A press on "${v.focus}" changed the "Start in another neighborhood" list to "${v.route}"`, { seen });
+            await input.down(s); await s.pass(.25);
+          }
+          const missed = reach.filter((id) => !seen.includes(id));
+          const stuck = seen.findIndex((f, n) => n >= 2 && f === seen[n - 1] && f === seen[n - 2]);
+          if (stuck >= 0) throw new StepFailed(`The focus stays on "${seen[stuck]}": ${kind === 'keys' ? 'the down arrow' : 'the d-pad'} does not move it on (${missed.length} items never reached${where})`, { seen, reach, missed });
+          if (missed.length) throw new StepFailed(`The focus never reached${where}: ${missed.join(', ')}`, { seen, reach });
+          order[tab?.id ?? 'all'] = seen;
         }
-        const missed = reach.filter((id) => !seen.includes(id));
-        const stuck = seen.findIndex((f, n) => n >= 2 && f === seen[n - 1] && f === seen[n - 2]);
-        if (stuck >= 0) throw new StepFailed(`The focus stays on "${seen[stuck]}": ${kind === 'keys' ? 'the down arrow' : 'the d-pad'} does not move it on (${missed.length} items never reached)`, { seen, reach, missed });
-        if (missed.length) throw new StepFailed(`The focus never reached: ${missed.join(', ')}`, { seen, reach });
         await input.close(s); await s.pass(.3);
-        return { items: reach.length, order: seen };
+        return { items: Object.values(order).flat().filter((id, n, all) => all.indexOf(id) === n).length, order };
       });
       if (!(await look(s)).alive) {
         // (the page went to another start: begin again, so the buttons still get their turn)
@@ -275,6 +317,8 @@ function pauseScenario(kind) {
             // CodeRabbit on PR 249)
             for (const t = Date.now(); opened.length === before && Date.now() - t < 10000;) await new Promise((r) => setTimeout(r, 250));
             if (opened.length === before) dead.push(l.text);
+            // (the player comes back to the game's tab. Behind the new one the page draws nothing, and reads no controller)
+            else await s.page.bringToFront();
           }
           await s.pass(1);
           const tabs = opened.map((p) => { try { return new URL(p.url()).host || p.url(); } catch { return p.url(); } });
@@ -303,6 +347,8 @@ function pauseScenario(kind) {
         try { await s.pass(2); } finally { await s.page.keyboard.up('w'); }
         const c = await look(s);
         if (Math.abs(c.car.speed) < 2) bad.push(`W after it left the taxi at ${c.car.speed} m/s`);
+        // (it stands before the next step: at the Marina it rolled on into the bay, and a car that is fished out closes the menu)
+        await s.goal({ kind: 'brake' }); await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 }); await s.goal({ kind: 'idle' });
         if (bad.length) throw new StepFailed(`"Restart drive": ${bad.join('; ')}`, { v0, a, b, c });
         return { cents: [v0.cents, a.cents], menuAfter: b.menuOpen, moved: Math.hypot(a.car.x - v0.car.x, a.car.z - v0.car.z).toFixed(0), speed: c.car.speed };
       });
@@ -323,8 +369,9 @@ function pauseScenario(kind) {
         // too: so what a press must do comes from the fare at the press. One press that a booking met in the same
         // moment is let pass.)
         const booked = (v) => ['pickup', 'drop'].includes(v.fare), did = [];
-        let closedBy = null, wrong = null;
+        let closedBy = null, wrong = null, gotOut = 0;
         for (let n = 0; n < 7 && !(did.includes('booked') && did.includes('cancelled')); n++) {
+          if (await riderOut(s, input)) gotOut++;
           // (a waving rider booked by the game closed the menu under the player: the press again)
           const v = await choose(s, input, 'fare').catch((e) => { if (e.detail?.closedBy === undefined || closedBy) throw e; closedBy = e.detail.closedBy; return null; });
           if (!v) continue;
@@ -334,7 +381,7 @@ function pauseScenario(kind) {
         }
         if (!did.includes('booked') || !did.includes('cancelled')) throw new StepFailed(`Seven presses of the menu's fare button: ${did.join(', ')}`, { wrong });
         await dropFare(s, input);
-        return { did, menuClosedByBooking: closedBy };
+        return { did, menuClosedByBooking: closedBy, waitedForRiders: gotOut };
       });
 
       await s.step(`The menu closes with ${kind === 'keys' ? 'Esc' : 'B'} from deep in the list`, async () => {
@@ -392,9 +439,30 @@ function startScenario(kind) {
       await s.step('With nothing in focus, as after a click on the picture, the arrow comes back to the menu', async () => {
         await s.eval(() => { document.activeElement?.blur?.(); });
         const seen = [(await look(s)).focus];
-        for (let n = 0; n < 2; n++) { await input.down(s); await wait(); seen.push((await look(s)).focus); }
+        // (a slow machine shows a press a moment later: up to two seconds for each)
+        for (let n = 0; n < 2; n++) {
+          await input.down(s);
+          let now = seen.at(-1);
+          for (const t0 = Date.now(); now === seen.at(-1) && Date.now() - t0 < 2000;) { await wait(); now = (await look(s)).focus; }
+          seen.push(now);
+        }
         if (!seen[1] || /^BODY/.test(seen[1]) || seen[2] === seen[1]) throw new StepFailed('The arrow does not come back to the menu', { seen });
         return { seen };
+      });
+      // (only the keyboard types; W, the space bar and the arrows start and drive the car outside the field)
+      if (kind === 'keys') await s.step('Letters, the space bar and the left and right arrows stay in the name field, and nothing drives', async () => {
+        if (!await s.eval(() => Boolean(document.getElementById('start-name')?.getClientRects().length))) return { field: 'not on this front' };
+        await focusOn('start-name');
+        await s.eval(() => document.getElementById('start-name').select());
+        const now = () => s.eval(() => ({ value: document.getElementById('start-name').value, focus: document.activeElement?.id ?? null, mode: window.__waterfront.info().mode }));
+        const seen = [];
+        for (const key of ['w', 'a', ' ', 'ArrowLeft', 'd', 'ArrowRight', 's']) { await tapKey(s, key); await wait(60); seen.push((await now()).value); }
+        await wait();
+        const end = await now();
+        // (nothing is left in the field: leaving it would keep the letters as the name)
+        await s.eval(() => document.getElementById('start-name').select()); await tapKey(s, 'Backspace');
+        if (end.value !== 'wad s' || end.focus !== 'start-name' || end.mode !== 'intro') throw new StepFailed(`The field holds "${end.value}", not "wad s", with the focus on ${end.focus} in ${end.mode}`, { seen });
+        return { ...end, seen };
       });
       await s.step('More opens its view, Back closes it', async () => {
         const moreId = await s.eval(() => { const b = document.querySelector('.mc-more-btn'); b.id ||= 'mc-more-btn'; return b.id; });

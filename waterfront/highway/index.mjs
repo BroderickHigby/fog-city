@@ -6,6 +6,7 @@
 // and filled to meet it (`gradeHighway`, called by road-level/index.mjs for the driven and the drawn ground).
 import { LINES as BAKED, DIPPED, PILLARS as BAKED_PILLARS, BESIDE, CROSSED } from './lines.mjs';
 import { CLEAR_M, COVER_M, DECK_M } from './plan.mjs';
+import { housesIn } from '../../src/sim/pack.ts';
 
 let lines = BAKED, dips = DIPPED, pillars = BAKED_PILLARS, cells = null, byTile = null;
 /** For the bake and tests: other lines, or none. */
@@ -189,8 +190,9 @@ export function addHighwayWalls(tiles) {
     if (!add.has(id)) add.set(id, []); add.get(id).push(b);
   }
   return tiles.map(tile => {
-    const buildings = tile.buildings.some(b => REPLACED.has(b.id)) ? tile.buildings.filter(b => !REPLACED.has(b.id)) : tile.buildings;
-    return add.has(tile.tileId) ? { ...tile, buildings: [...buildings, ...add.get(tile.tileId)] } : buildings === tile.buildings ? tile : { ...tile, buildings };
+    const more = add.get(tile.tileId);
+    if (!more && !housesIn(tile, REPLACED).length) return tile; // (the houses of the other tiles stay packed)
+    return { ...tile, buildings: [...tile.buildings.filter(b => !REPLACED.has(b.id)), ...more ?? []] };
   });
 }
 /** The survey's one block round the toll plaza stood across the lanes: render.js draws the plaza's canopy instead. */

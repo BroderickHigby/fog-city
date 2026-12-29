@@ -99,7 +99,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
   }
   /** The street the car is on (the last one while it is off the road, a block at most) and the next that crosses it. */
   function streets(car, look = true) {
-    const roads = atlas.query([car.x - 160, car.z - 160, car.x + 160, car.z + 160]);
+    const roads = atlas.query([car.x - 160, car.z - 160, car.x + 160, car.z + 160], false);
     const name = streetHere(roads, car);
     if (name) lastStreet = { x: car.x, z: car.z, name };
     const here = name ?? (lastStreet && Math.hypot(car.x - lastStreet.x, car.z - lastStreet.z) < 100 ? lastStreet.name : null);
@@ -117,7 +117,7 @@ export function createStreetMap({ world, roads, boundary, districts }, { now = (
     ctx.lineWidth = size * .28;
     ctx.strokeStyle = '#0d1a1d';
     ctx.fillStyle = '#fff4d8';
-    shownNames = placeNames({ roads: atlas.query([car.x - reach, car.z - reach, car.x + reach, car.z + reach]), car, view, skip, size, most, before: shownNames, measure: (text) => ctx.measureText(text).width });
+    shownNames = placeNames({ roads: atlas.query([car.x - reach, car.z - reach, car.x + reach, car.z + reach], false), car, view, skip, size, most, before: shownNames, measure: (text) => ctx.measureText(text).width });
     for (const n of shownNames) { ctx.setTransform(1, 0, 0, view.tall ?? 1, n.px, n.py); ctx.strokeText(n.text, 0, 0); ctx.fillText(n.text, 0, 0); }
     ctx.restore();
   }

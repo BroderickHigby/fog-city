@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WANT, scenario, wavesOf } from './guns-waves.mjs';
 
-/** One look of robots.page.js: [t, wave, phase, stare, health, down, broken, near, rush, announced, packs]. */
-const look = (t, o = {}) => [t, o.wave ?? 1, o.phase ?? 'fight', o.stare ?? 0, o.health ?? 100, o.down ?? 0, o.broken ?? 0, o.near ?? 0, o.rush ?? 0, o.says ?? 0, o.packs ?? 3];
+/** One look of robots.page.js: [t, wave, phase, stare, health, down, broken, near, rush, announced, packs, shows]. */
+const look = (t, o = {}) => [t, o.wave ?? 1, o.phase ?? 'fight', o.stare ?? 0, o.health ?? 100, o.down ?? 0, o.broken ?? 0, o.near ?? 0, o.rush ?? 0, o.says ?? 0, o.packs ?? 3, o.shows ?? 0];
 
 test('two waves: the robots, the warning, the first hit, the pause, the number on the screen and the packs', () => {
   const looks = [
@@ -24,9 +24,19 @@ test('a hit while people still change comes before every warning', () => {
   assert.deepEqual([w.hit, w.warning, w.announced], [0, 3.5, 0]);
 });
 
-test('a wave that he lost has no number of robots, and one without a warning says so', () => {
+test('a wave that he lost has no number of robots, one without a warning says 0, and one in which no robot ran says nothing', () => {
   const [w] = wavesOf({ looks: [look(0), look(1, { rush: 6 }), look(2, { health: 50 }), look(9, { broken: 4, packs: 3 }), look(10, { phase: 'off', broken: 4, packs: 0 })], seen: [] });
-  assert.deepEqual([w.robots, w.warning, w.hit, w.pause, w.feet, w.packs], [null, null, 0, null, null, 3]); // (the packs go away with the fight)
+  assert.deepEqual([w.robots, w.warning, w.hit, w.pause, w.feet, w.packs], [null, 0, 0, null, null, 3]); // (the packs go away with the fight)
+  const [still] = wavesOf({ looks: [look(0), look(1, { stare: .1 }), look(3, { stare: .6, broken: 6 }), look(3.5, { broken: 11, phase: 'rest' })], seen: [] });
+  assert.deepEqual([still.robots, still.warning, still.hit], [11, null, null]);
+});
+
+test('people on the street who meet a shot are beaten robots too, but not of the wave', () => {
+  const waves = wavesOf({ looks: [
+    look(0), look(5, { broken: 11, shows: 4, phase: 'rest' }), look(11, { wave: 2, phase: 'change', broken: 12, shows: 5 }), look(30, { wave: 2, broken: 32, shows: 14, phase: 'rest' }),
+    look(36, { wave: 3, phase: 'change', broken: 32, shows: 14 }), look(60, { wave: 3, broken: 49, shows: 16, phase: 'rest' }),
+  ], seen: [] });
+  assert.deepEqual(waves.map((w) => w.robots), [7, 11, 15]);
 });
 
 test('the robot asks for what the tasks ask for', () => {
