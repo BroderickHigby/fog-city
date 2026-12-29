@@ -155,7 +155,7 @@ export const scenario = {
   id: 'golden-path', title: 'First visit: ...', minutes: 45,   // the real time one run may take
   async run(s) {                                                 // s: a Session (session.mjs)
     await s.step('Open the game', async () => { await s.boot({ opening: '1' }); });
-    await s.step('Press "Start race"', async () => { await s.click('#sticky-intro-race'); ... });
+    await s.step('Press "Start race"', async () => { await s.click(START_RACE); ... });
     await s.step('Race', () => s.drive('the finish line', { kind: 'race' }, (v) => v.race.phase !== 'racing', { sim: 900, progress: (v) => v.race.s }));
   },
 };

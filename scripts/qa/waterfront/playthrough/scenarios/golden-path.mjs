@@ -1,7 +1,7 @@
 // The first ten minutes of a new player, end to end: the start menu, the opening race from the Ferry
 // Building to Marina Boulevard, the $1,000, the pickup on Marina Boulevard that the race books, the
 // drive through the Presidio to Fort Point, the fare on the meter, and the next fare after it.
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { askOnce, firstPay, keepDriving } from './fares.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
@@ -16,14 +16,14 @@ export const scenario = {
     const start = await s.step('Open the game (first visit)', async () => {
       const v = await s.boot(scenario.query);
       if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
-      if (!await s.eval(() => Boolean(document.getElementById('sticky-intro-race')))) throw new StepFailed('The start menu has no "Start race" button');
+      if (!await s.eval((sel) => [...document.querySelectorAll(sel)].some((b) => b.getBoundingClientRect().width), START_RACE)) throw new StepFailed('The start menu has no "Start race" button');
       if (v.earnings.cents !== 0 || v.earnings.rides !== 0) throw new StepFailed(`A new player starts with ${dollars(v.earnings.cents)} and ${v.earnings.rides} rides, not $0`);
       return { bootSeconds: s.bootSeconds };
     });
     if (!start.ok) return;
 
     const grid = await s.step('Press "Start race"', async () => {
-      await s.click('#sticky-intro-race');
+      await s.click(START_RACE);
       const v = await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
       if (v.race.course !== 'opening') throw new StepFailed(`The race is on course "${v.race.course}", not the opening course`);
       // (the countdown waits for the city around the grid: that part is real time, not game time)

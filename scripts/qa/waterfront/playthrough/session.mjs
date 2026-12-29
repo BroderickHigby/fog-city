@@ -68,6 +68,9 @@ export function hostGuard(url) {
 /** The findings a picture is taken of when they happen. */
 const PICTURED = new Set(['softlock', 'reset-pressed', 'not-a-number', 'fare-ended-unpaid', 'fare-paid-nothing', 'card-over-fare', 'in-the-air', 'rolled', 'water', 'long-wait', 'traffic-jam']);
 
+/** "Start race" on the start menu: the button that stands there from the page's first moment (menu-starts/early-race.mjs), or where there is none the menu's own one behind it. */
+export const START_RACE = '#early-race, #sticky-intro-race';
+
 export class StepFailed extends Error {
   constructor(message, detail = {}) { super(message); this.name = 'StepFailed'; this.detail = detail; }
 }
@@ -267,17 +270,17 @@ export class Session {
   /** What the bot does now: { kind: 'idle' | 'brake' | 'race' | 'route' | 'points' | 'walk', ... } (page.js). */
   async goal(goal) { return this.call((g) => window.__pt.setGoal(g), goal); }
 
-  /** A click on a control, made in the page (a pointer click can wait many seconds on a software-drawn frame). */
+  /** A click on a control, made in the page (a pointer click can wait many seconds on a software-drawn frame). Of several it takes the first that shows. */
   async click(selector, { must = true } = {}) {
     const done = await this.call((sel) => {
-      const el = document.querySelector(sel);
+      const shows = (e) => { const b = e.getBoundingClientRect(); return b.width && b.height && getComputedStyle(e).visibility !== 'hidden'; };
+      const all = [...document.querySelectorAll(sel)], el = all.find(shows) ?? all[0];
       if (!el) return 'missing';
       if (el.disabled) return 'disabled';
       // (a part of the pause menu that is in another tab of it, waterfront/menu-layers: a player presses that tab first)
       const off = el.closest('.ml-off[data-ml-tab]');
       if (off) document.querySelector(`.ml-tabs button[data-tab="${off.dataset.mlTab}"]`)?.click();
-      const box = el.getBoundingClientRect();
-      if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') return 'hidden';
+      if (!shows(el)) return 'hidden';
       el.click();
       return 'ok';
     }, selector);
