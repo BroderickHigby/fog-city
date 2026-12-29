@@ -171,7 +171,9 @@ test('the view: one element, the pad edge resets once, nothing when not driving 
   const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.match(main, /resetHint\.update\(\{.*gears: trainer\.dpad\(\) && !walking\.player && /);
   // (under the city map, too: its "Where to?" list moves with the same press. pageUp: the Menu, the map and the Career page)
-  assert.match(main, /resetHint\.update\(\{.*menuOpen: pageUp\(\) \|\| race\.listOpen\(\)/);
+  // (and so does the mark on the shift's total, a run's results and the day's sheet. padInMenu: a card has the controller. While the reset
+  // prompt shows, the press is the reset, as it says)
+  assert.match(main, /resetHint\.update\(\{.*menuOpen: pageUp\(\) \|\| race\.listOpen\(\) \|\| \(padInMenu && !resetHint\.shown\), /);
   assert.match(main, /const pageUp = \(\) => !\$\('options'\)\.hidden \|\| .*career-panel-open.* \|\| .*mapOpen/);
   assert.equal(view.info().device, 'pad');
   tick({ tumble: { flipped: true, settled: true, t: 1, still: 1 }, resetIn: 1 });

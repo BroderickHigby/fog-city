@@ -6,9 +6,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { browserOr } from '../spec-browser.mjs';
-import { earlyStartFaults, lateStartFaults, pictureFaults, pressAtFirstPicture, programFaults, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
+import { CURTAIN } from '../../../../../waterfront/menu-starts/curtain.mjs';
+import { BY_CLOCK_MS, earlyStartFaults, lateStartFaults, pictureFaults, pressStart, programFaults, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
 
-const pressed = { at: 100, button: 'Start race', complete: false, photo: true }, good = { pressed, photo: [[1, false], [100, true], [900, false]], behind: [], counted: 950, ran: 4000 };
+const pressed = { at: 100, button: 'Start race', covered: false, complete: false, photo: true }, good = { pressed, photo: [[1, false], [100, true], [900, false]], lifted: { after: 700, complete: true }, behind: [], counted: 950, ran: 4000 };
 
 test('a start before the city is complete: the photo comes, and the race counts when it is gone', () => {
   assert.deepEqual(earlyStartFaults(good), []);
@@ -18,14 +19,23 @@ test('a start before the city is complete: the photo comes, and the race counts 
   assert.match(earlyStartFaults({ ...good, pressed: { ...pressed, photo: false, complete: null } }).join(), /did not say whether the city was complete/, 'a check that knows nothing does not pass');
   assert.match(earlyStartFaults({ ...good, behind: [[300, '3']], counted: 300 }).join(), /"3" while the loading photo still stood.*0\.6 s before the photo was gone/);
   assert.match(earlyStartFaults({ ...good, counted: null, ran: null }).join(), /never counted down; ?|never ran/);
+  assert.match(earlyStartFaults({ ...good, pressed: { ...pressed, covered: true } }).join(), /something lay over/);
+});
+
+test('the photo stands until the city is complete, or until the clock lets it go', () => {
+  assert.match(earlyStartFaults({ ...good, lifted: { after: 3200, complete: false } }).join(), /photo went after 3\.2 s, before the city was complete/);
+  assert.deepEqual(earlyStartFaults({ ...good, lifted: { after: BY_CLOCK_MS, complete: false } }), [], 'a slow machine: the photo goes by the clock');
+  assert.equal(BY_CLOCK_MS, CURTAIN.mostMs, 'the clock of the game');
 });
 
 test('a start in a complete city: no photo comes, and none stands before a race that counts', () => {
-  const none = { photo: [[1, false]], behind: [] }, came = { photo: [[1, false], [200, true], [900, false]], behind: [] };
-  assert.deepEqual(lateStartFaults({ ...none, complete: true }), []);
-  assert.match(lateStartFaults({ ...came, complete: true }).join(), /photo came although the city was complete/);
-  assert.deepEqual(lateStartFaults({ ...came, complete: false }), [], 'a machine that is too slow for a complete city: the photo is right');
-  assert.match(lateStartFaults({ ...came, complete: false, behind: [[300, '3']] }).join(), /"3" while the loading photo still stood/);
+  const whole = { ...pressed, complete: true, photo: false }, none = { pressed: whole, photo: [[1, false]], behind: [] }, came = { pressed: whole, photo: [[1, false], [200, true], [900, false]], behind: [] };
+  assert.deepEqual(lateStartFaults(none), []);
+  assert.match(lateStartFaults(came).join(), /photo came although the city was complete/);
+  assert.deepEqual(lateStartFaults({ ...came, pressed }), [], 'a machine that is too slow for a complete city: the photo is right');
+  assert.match(lateStartFaults({ ...came, pressed, behind: [[300, '3']] }).join(), /"3" while the loading photo still stood/);
+  assert.match(lateStartFaults({ ...none, pressed: null }).join(), /no "Start race"/);
+  assert.match(lateStartFaults({ ...none, pressed: { ...whole, complete: null } }).join(), /did not say whether the city was complete/);
 });
 
 test('graphics programs that are read or drawn before they were sent are faults, and so is a visit that made none', () => {
@@ -50,7 +60,7 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
     const page = await browser.newPage();
     await page.addInitScript(slowPrograms, 40);
     await page.addInitScript(watchStart);
-    await page.addInitScript(pressAtFirstPicture, '#early-race, #sticky-intro-race');
+    await page.addInitScript(pressStart, { buttons: '#early-race, #sticky-intro-race' });
     await page.goto(PAGE);
     const start = await page.evaluate(async () => {
       const root = document.documentElement.classList, count = document.getElementById('race-count'), turn = () => new Promise((r) => setTimeout(r, 20));
@@ -62,7 +72,7 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
       document.getElementById('race-clock').textContent = '0:00.0 · 3.0 mi'; await turn();
       const quiet = structuredClone(window.__start);
       count.textContent = '3'; count.hidden = false; await turn(); // (the fault: it counts behind the photo)
-      root.add('loading-photo-out'); root.remove('loading-photo'); await turn();
+      root.add('loading-photo-out'); root.remove('loading-photo'); await turn(); // (the city is not complete yet: another fault)
       root.remove('loading-photo-out'); await turn();
       count.hidden = true; document.getElementById('race-clock').textContent = '0:01.5 · 3.0 mi'; await turn();
       says.push(window.__complete()); city.waitingFor = null; says.push(window.__complete()); city.waitingFor = 'shaders'; city.cityReady = true; says.push(window.__complete());
@@ -73,7 +83,8 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
     assert.deepEqual(start.end.photo.map(([, on]) => on), [false, true, false]);
     assert.equal(start.end.behind[0][1], '3');
     assert.ok(start.end.ran > start.end.photo.at(-1)[0]);
-    assert.equal(earlyStartFaults(start.end).length, 2);
+    assert.equal(start.end.lifted.complete, false); assert.ok(start.end.lifted.after >= 40);
+    assert.equal(earlyStartFaults(start.end).length, 3);
 
     const programs = await page.evaluate(async () => {
       const gl = document.querySelector('canvas').getContext('webgl2');
@@ -95,6 +106,35 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
     assert.deepEqual([programs.first, programs.wrong, programs.later], [false, true, true], 'ready after its time; one that was never sent counts as ready, as in Chrome');
     assert.deepEqual(programs.before, { sent: 1, readEarly: 0, blindDraws: 0 });
     assert.deepEqual(programs.after, { sent: 1, readEarly: 1, blindDraws: 1 });
+  } finally { await browser.close(); }
+});
+
+test('its hand in a browser: a click in the first moment in which the city is complete, and it sees what lies over the button', async (t) => {
+  const browser = await browserOr(t);
+  if (!browser) return;
+  try {
+    const visit = async (whole, over = '') => {
+      const page = await browser.newPage();
+      await page.addInitScript(watchStart);
+      await page.addInitScript(pressStart, { buttons: '#early-race, #sticky-intro-race', whole });
+      await page.goto(PAGE + encodeURIComponent(over));
+      const got = await page.evaluate(async () => {
+        const city = { cityReady: false, waitingFor: 'files' }, turn = (ms) => new Promise((r) => setTimeout(r, ms));
+        let clicks = 0;
+        window.__airPerf = { info: () => ({ ready: city }) };
+        document.getElementById('early-race').addEventListener('click', () => clicks++);
+        document.body.classList.add('city-shown'); await turn(250);
+        const before = clicks;
+        city.waitingFor = null; await turn(250);
+        return { before, clicks, pressed: window.__start.pressed };
+      });
+      await page.close();
+      return got;
+    };
+    const patient = await visit(300), covered = await visit(300, '<div style="position:fixed;inset:0"></div>'), hasty = await visit(.1);
+    assert.deepEqual([patient.before, patient.clicks, patient.pressed.complete, patient.pressed.covered, patient.pressed.photo], [0, 1, true, false, false]);
+    assert.equal(covered.pressed.covered, true);
+    assert.deepEqual([hasty.before, hasty.pressed.complete], [1, false], 'nobody waits for ever: after its time it presses all the same');
   } finally { await browser.close(); }
 });
 
