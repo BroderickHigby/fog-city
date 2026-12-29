@@ -6,8 +6,8 @@
 // While the game begins like that it pauses between its parts. What runs by itself (a part's own loop of frames) begins when the start is
 // through: before that a part may ask for one that is not made yet.
 
-/** A gate, open at first. What waits for it runs when it opens, one after the other: one that fails does not stop the next. */
-export function createGate() {
+/** A gate, open at first. What waits for it runs when it opens, one after the other (`each`): one that fails does not stop the next. */
+export function createGate(each = (run) => { Promise.resolve().then(run); }) {
   let open = true, waiting = [];
   return {
     isOpen: () => open,
@@ -18,7 +18,7 @@ export function createGate() {
       open = true;
       const due = waiting;
       waiting = [];
-      for (const run of due) Promise.resolve().then(run);
+      for (const run of due) each(run);
       return Promise.resolve();
     },
   };

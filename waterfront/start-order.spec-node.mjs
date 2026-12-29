@@ -1,6 +1,9 @@
 // A part of the city that stands near the start is built at once, in the middle of main.js's start (air-perf/start-queue.js later()):
 // what its two functions use has to be there by then. One name from further down stops the whole start, and only at the places near
 // that part (2026-12-29: the highway asked for the weather. The start at the Golden Gate Bridge never opened, the other nine did).
+//
+// And between its parts the start lets the browser go on (load-time/early-game.mjs `await pause()`), on the first page for seconds. A function
+// that something calls in such a pause (a key, a file that comes in, a clock) may use nothing that main.js makes only later.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -8,29 +11,71 @@ import ts from 'typescript';
 
 const MAIN = fileURLToPath(new URL('./main.js', import.meta.url));
 
-/** "name (line)" of all that build() and assign() of a startQueue.later(...) use at once and that the code declares only after it. */
-function tooEarly(path, text = ts.sys.readFile(path)) {
+/** main.js (or `text`) with the compiler's knowledge of which name is which. */
+function read(path, text = ts.sys.readFile(path)) {
   const options = { allowJs: true, noResolve: true, noLib: true, noEmit: true, types: [], target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext };
-  const host = ts.createCompilerHost(options), read = host.getSourceFile;
-  host.getSourceFile = (name, ...rest) => (name === path ? ts.createSourceFile(name, text, ts.ScriptTarget.ES2023, true, ts.ScriptKind.JS) : read(name, ...rest));
-  const program = ts.createProgram([path], options, host), checker = program.getTypeChecker(), file = program.getSourceFile(path), found = [];
+  const host = ts.createCompilerHost(options), other = host.getSourceFile;
+  host.getSourceFile = (name, ...rest) => (name === path ? ts.createSourceFile(name, text, ts.ScriptTarget.ES2023, true, ts.ScriptKind.JS) : other(name, ...rest));
+  const program = ts.createProgram([path], options, host), checker = program.getTypeChecker(), file = program.getSourceFile(path);
+  return {
+    file, line: (at) => file.getLineAndCharacterOfPosition(at).line + 1,
+    /** The const, let, class or function that this name stands for, or null (a property, a parameter). */
+    made(node) {
+      if (!ts.isIdentifier(node) || (ts.isPropertyAccessExpression(node.parent) || ts.isPropertyAssignment(node.parent)) && node.parent.name === node) return null;
+      const symbol = ts.isShorthandPropertyAssignment(node.parent) ? checker.getShorthandAssignmentValueSymbol(node.parent) : checker.getSymbolAtLocation(node);
+      return symbol && symbol.flags & (ts.SymbolFlags.BlockScopedVariable | ts.SymbolFlags.Class | ts.SymbolFlags.Function) ? symbol.valueDeclaration : null;
+    },
+  };
+}
+
+/** "name (line)" of all that build() and assign() of a startQueue.later(...) use at once and that the code declares only after it. */
+function tooEarly(path, text) {
+  const { file, line, made } = read(path, text), found = [];
   let calls = 0;
   (function look(node) {
     if (ts.isCallExpression(node) && node.expression.getText(file) === 'startQueue.later') {
       calls++;
       for (const part of node.arguments.slice(2, 4)) (function uses(inner) {
         if (ts.isFunctionLike(inner) && inner !== part) return; // (a function of its own runs later)
-        if (ts.isIdentifier(inner) && !(ts.isPropertyAccessExpression(inner.parent) && inner.parent.name === inner)) {
-          const symbol = ts.isShorthandPropertyAssignment(inner.parent) ? checker.getShorthandAssignmentValueSymbol(inner.parent) : checker.getSymbolAtLocation(inner);
-          const made = symbol?.valueDeclaration;
-          if (made && made.pos > node.end && symbol.flags & (ts.SymbolFlags.BlockScopedVariable | ts.SymbolFlags.Class)) found.push(`${inner.text} (${file.getLineAndCharacterOfPosition(inner.getStart(file)).line + 1})`);
-        }
+        const at = made(inner);
+        if (at?.pos > node.end && !ts.isFunctionDeclaration(at)) found.push(`${inner.text} (${line(inner.getStart(file))})`);
         ts.forEachChild(inner, uses);
       })(part);
     }
     ts.forEachChild(node, look);
   })(file);
   return { calls, found };
+}
+
+/**
+ * The pauses (`await pause()` between the statements of function `name`) and the names that are open at one of them: made only after it, and
+ * used by a function that is there already, or by a function of `name`'s own that one of those calls.
+ */
+function openAtPauses(path, name, pause, text) {
+  const { file, made } = read(path, text);
+  let build = null;
+  file.forEachChild((node) => { if (ts.isFunctionDeclaration(node) && node.name.text === name) build = node; });
+  const lines = build.body.statements, own = (node) => { while (node && !ts.isFunctionLike(node)) node = node.parent; return node === build; };
+  const known = new Map();
+  /** What the functions in a statement use: names of build() and its functions. (All of a function of build(): it runs when somebody calls it.) */
+  const uses = (line) => known.get(line) ?? known.set(line, (() => {
+    const found = [];
+    (function look(node, inside) {
+      inside ||= ts.isFunctionLike(node);
+      const at = inside && made(node);
+      if (at && ts.isFunctionDeclaration(at)) { if (lines.includes(at)) found.push([at, 0]); } else if (at && at.pos >= build.body.pos && at.end <= build.body.end && own(at)) found.push([node.text, at.pos]);
+      node.forEachChild((child) => look(child, inside));
+    })(line, false);
+    return found;
+  })()).get(line);
+  const pauses = lines.filter((line) => line.getText(file) === pause), open = new Set();
+  for (const at of pauses) {
+    const seen = new Set(), todo = lines.filter((line) => line.pos < at.pos && !ts.isFunctionDeclaration(line));
+    for (const line of todo) for (const [what, from] of uses(line)) {
+      if (typeof what !== 'string') { if (!seen.has(what)) { seen.add(what); todo.push(what); } } else if (from >= at.pos) open.add(what);
+    }
+  }
+  return { pauses: pauses.length, open: [...open].sort() };
 }
 
 test('a part near the start uses nothing that main.js makes only later', () => {
@@ -44,4 +89,26 @@ test('the rule sees the fault that it was made for', () => {
   assert.deepEqual(tooEarly(MAIN, start('r => { highway = r; r.setWeather(weather); }')).found, ['weather (3)']);
   assert.deepEqual(tooEarly(MAIN, start('r => { highway = r; }, r => r.setWeather(weather)')).found, []);
   assert.deepEqual(tooEarly(MAIN, start('r => { highway = r; r.later = () => weather; }')).found, []);
+});
+
+// What only a frame of the game, a key, or a part that is built after the first frame can ask for. All of them wait until the start is
+// through (menu-starts/asked.mjs whenThrough, holdKeys). A new name here: can a file that comes in, a click on the first page or a clock of
+// its own call that function before? Then make the name before the pause, or give it a first value there. If not, add it.
+const ONLY_FROM_FRAMES = ['city', 'cityReady', 'crossings', 'curbDwell', 'curbs', 'forecourt', 'ground', 'lastReceipt', 'multiplayer', 'nearbyHail', 'neighborhoodWalkers', 'nextDispatchTick', 'notRobot', 'patio',
+  'promenade', 'pullOverArmed', 'race', 'resetHint', 'riding', 'staged', 'startHold', 'startQueue', 'strays', 'streetFurniture', 'taxiPark', 'tireHeight', 'tuneNow', 'upgradeTries', 'walking', 'weather', 'worldReady',
+  'worldRefreshing', 'worldUpgrade'];
+test('while the start pauses, nothing that is there already asks for what is not made yet', () => {
+  const main = openAtPauses(MAIN, 'start', 'await pause();'), city = openAtPauses(fileURLToPath(new URL('./city.js', import.meta.url)), 'createCity', 'await rest();');
+  assert.ok(main.pauses > 90 && city.pauses > 5, `${main.pauses} and ${city.pauses} pauses`);
+  assert.deepEqual(main.open.filter((name) => !ONLY_FROM_FRAMES.includes(name)), []);
+  assert.deepEqual(city.open, []);
+});
+
+test('that rule sees a name that a function reaches through another one, and not one that is made in time', () => {
+  const start = (line) => `async function start(button) {\n  let car = null;\n  ${line}\n  await pause();\n  const rain = 1;\n  function wet() { return [rain, car]; }\n  await pause();\n  return wet;\n}\n`;
+  const open = (line) => openAtPauses(MAIN, 'start', 'await pause();', start(line));
+  assert.deepEqual(open('button.onclick = () => wet();'), { pauses: 2, open: ['rain'] });
+  assert.deepEqual(open('button.onclick = () => rain;'), { pauses: 2, open: ['rain'] });
+  assert.deepEqual(open('button.onclick = () => car;'), { pauses: 2, open: [] });
+  assert.deepEqual(open('car = { rain: 2, wet: 3 }; button.onclick = () => car.wet + car.rain;'), { pauses: 2, open: [] });
 });

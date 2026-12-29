@@ -186,7 +186,7 @@ import { addWharfWheels } from './pier45/wharf-wheels.js';
 import { addPier41Vessels } from './pier41/vessels.js';
 import { addPier35Shed } from './fishermans-wharf/pier35-shed.js';
 import { addFishermansWharf } from './fishermans-wharf/index.js';
-import { createSouthWaterfront } from './south-waterfront/index.js';
+import { southWaterfrontSteps } from './south-waterfront/index.js';
 import { landingParkedCars } from './south-waterfront/landing-parking.mjs';
 import { crossingStart, roadGround } from './crossings/streets.mjs';
 import { createStreetCrossings } from './crossings/view.js';
@@ -240,7 +240,7 @@ import { warmTreePictures } from './landscape/tree-cards.js';
 import { openReadyMade } from './air-perf/open-ready-made.mjs';
 import { madeAhead, takeEarly } from './load-time/early-programs.mjs';
 import { takeEarlyCity } from './load-time/early-city.mjs';
-import { createRest, pressed } from './load-time/early-game.mjs';
+import { createRest, inPieces, pressed } from './load-time/early-game.mjs';
 import { nearFirst, openWorld } from './load-time/start-world.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
@@ -260,7 +260,7 @@ import { browserFrame, frameRatio } from './air-perf/browser-frame.js';
 import { lookLevelFromParams, lookSettings } from './look/settings.js';
 import { PRESETS, WEATHER_CHOICES, startingWeatherFor } from './art/presets.js';
 
-import { createCurbView, createRoadside } from './roadside.js';
+import { curbViewSteps, createRoadside } from './roadside.js';
 import { createTreeWells } from './street-fixes/tree-wells.mjs';
 import { createInstruments } from './instruments.js';
 import { southWalks } from './promenade/places.mjs';
@@ -429,7 +429,7 @@ async function start() {
     ? openReadyMade({ renderer, early, list: window.__fcProgramList?.(), msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
   await readyMade?.here;
   // Between two parts of the start: the programs have their turn, and on the first page, before anybody has pressed, the browser a pause (load-time/early-game.mjs).
-  const rest = createRest(), pause = () => { readyMade?.turn(); return rest(); };
+  const rest = createRest(), pause = () => { readyMade?.turn(); return rest(); }, pieces = (steps) => inPieces(steps, pause);
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
   // picture files smaller: device-profile.mjs)
   if (pageQuality.handheld) renderer.capabilities.maxTextureSize = Math.min(renderer.capabilities.maxTextureSize, Math.max(HANDHELD_CANVAS_PX, handheldTexturePx(params)));
@@ -534,10 +534,10 @@ async function start() {
   walkingModels.catch(() => {});
   const cinemaFrames = lookLevelFromParams(params) === 'cinema'; // (water mirrors render every frame for film: art/harbor-reflection.js)
   await pause();
-  const sky = (fullSky?.createAtmosphere ?? createLowSky)(scene, renderer, {
+  const sky = await pieces((fullSky?.atmosphereSteps ?? createLowSky)(scene, renderer, {
     surveyedIsland: true, environment: false, shadows: !low,
     everyFrameReflections: () => cinemaFrames,
-  });
+  }));
   await pause();
   const startAreaMisses = world.startArea && params.get('startAreaAudit') === '1' ? auditStartWorld(world) : null;
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
@@ -739,7 +739,7 @@ async function start() {
   const pier39 = createPier39(scene, world, ground, groundCover);
   attachPier39Night(scene, { ground, assetRoot: CITY_ASSET_ROOT });
   await pause();
-  const southWaterfront = createSouthWaterfront(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true });
+  const southWaterfront = await pieces(southWaterfrontSteps(scene, { world, ground, roads, waterY: sky.waterY, quality, shadows: !low, benchModels: true }));
   await pause();
   const chinaBasin = createChinaBasin(scene, ground, sky.waterY);
   await pause();
@@ -747,7 +747,7 @@ async function start() {
   const drawnCurbTop = stoneTop(withEndRamps(routeCurbs.segments)); // (its end ramps too)
   const forecourt = createForecourt(routeCurbs, terrainGround, curbTop);
   await pause();
-  const pavement = createCurbView(
+  const pavement = await pieces(curbViewSteps(
     scene,
     route,
     routeCurbs,
@@ -756,7 +756,7 @@ async function start() {
     markings,
     forecourt.strips,
     { aged: !low && params.get('roadWear') !== '0' },
-  );
+  ));
   function wheelDeck(x, z) {
     return southWaterfront.deckHeight(x, z) ?? chinaBasin.deckHeight(x, z) ?? pier39.platformHeight(x, z);
   }
@@ -984,7 +984,7 @@ async function start() {
   // (street-life plants 900 m around at once, again every 150 m: only the sidewalks that are there already count)
   const standingNow = (x, z) => curbTop(x, z) ?? forecourt.height(x, z) ?? curbs.stream.stoneTop(x, z) ?? islandTop(x, z) ?? quayTop(x, z) ?? bedTop(x, z) ?? terrainGround(x, z);
   const cityLoad = createCity(scene, startupFocus, terrainGround, {
-    standing, standingNow,
+    rest: pause, standing, standingNow,
     rendererName, // (the skyline's budget, independent of the detail at the street)
     handheld: pageQuality.handheld,
     appearance,

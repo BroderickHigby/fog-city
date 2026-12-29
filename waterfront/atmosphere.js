@@ -48,7 +48,8 @@ import { createSkyUniforms, createSkyMaterial, createSkyMesh, horizonRadiance } 
 import { stripTexture } from './cloud-strip/shader.js';
 import { createHarborReflection } from './art/harbor-reflection.js';
 import { createWater, createLagoonMaterial } from './art/water.js';
-import { createLandforms } from './art/landforms.js';
+import { landformsSteps } from './art/landforms.js';
+import { runSteps } from './air-perf/steps.mjs';
 
 export { WEATHER_IDS };
 
@@ -118,7 +119,9 @@ function lerpState(a, b, t) {
 
 const mod = (x, m) => ((x % m) + m) % m;
 
-export function createAtmosphere(scene, renderer, options = {}) {
+export function createAtmosphere(...given) { return runSteps(atmosphereSteps(...given)); }
+/** The same in steps (air-perf/steps.mjs): the far land takes a tenth of a second. */
+export function* atmosphereSteps(scene, renderer, options = {}) {
   const { landforms: withLand = true, environment: withEnv = true } = options;
   const caps = renderer.capabilities;
   const anisotropy = Math.min(8, caps.getMaxAnisotropy?.() ?? 1);
@@ -131,7 +134,7 @@ export function createAtmosphere(scene, renderer, options = {}) {
 
   const sky = createSkyMesh(createSkyMaterial(U, { reversedDepth }));
   const water = createWater(U, slopeTex);
-  const land = withLand ? createLandforms(U, options.surveyedIsland) : null;
+  const land = withLand ? yield* landformsSteps(U, options.surveyedIsland) : null;
   const group = new T.Group();
   group.name = 'atmosphere';
   group.add(sky, water.mesh);

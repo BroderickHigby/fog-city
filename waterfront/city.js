@@ -270,12 +270,13 @@ export function loadCityAppearance({ heightFog = false, streetDetail = true, fer
  * once the spawn's tiles and nearest landmarks are in `scene` (or after a timeout).
  * groundHeight(x, z): the route's height in its driving corridor; nearby terrain and road
  * surfaces move to it (small mismatches only).
+ * options.rest(): waited for between its parts, where given (load-time/early-game.mjs: the first page makes the city beside itself).
  * Resolves { update(position, dt), setWeather(id), info(), dispose() }.
  */
 export async function createCity(scene, initialPosition, groundHeight, options = {}) {
   if (!scene || typeof scene.add !== 'function') throw new TypeError('createCity: scene must be a THREE.Scene or Object3D');
   setGpuMaterialsEnabled(false);
-  const root = new THREE.Group();
+  const root = new THREE.Group(), rest = options.rest ?? (() => undefined);
   root.name = 'waterfront-city';
   scene.add(root);
 
@@ -330,6 +331,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   // Street-tree crowns: generated at once, then the tree models (public/models/vegetation) when they arrive.
   if(foliage) void installStreetCrowns(foliage, CITY_ASSET_ROOT, { cards: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low',
     nearest: options.streetJson('street-trees.json').then((table) => nearestTrees(table, spawn)) });
+  await rest();
   // View culling at each screen render (src/render/pass-cull.ts): street detail and trees per instance and
   // per pass, and the whole scene's sub-pixel meshes and shadows that cannot reach the view.
   const passCull = scene.isScene ? passCullFor(scene, { detail: true }) : null;
@@ -361,6 +363,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const districtFile = TILE_DIR + (manifest.layers?.districts ?? 'districts.json');
   const districts = await (options.streetJson ? options.streetJson(districtFile) : assets.json(districtFile)).catch(() => null);
   const parks = parkShapes(districts);
+  await rest();
 
   // Window light and street wetness ease toward the weather's look.
   const look = { ...DEFAULT_LOOK };
@@ -528,8 +531,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     available: null,
   }, {});
   const landmarkSources = [...(options.replacedBuildings ?? []), ...exhibitionBuildings, ...RINCON_RESTAURANTS,...oldMiraSite, unionIronWorksParcel, audiffredParcel, hillstoneParcel, ...hillstoneCanopies, ...ONE_MARKET_RECORDS];
+  await rest();
   const powerhouse=buildPowerhouse();
   root.add(buildUnionIronWorks(),powerhouse);
+  await rest();
   options.footSurfaces?.add(powerhouseId,[powerhouse.getObjectByName('580 entrance stair treads')]);
   const neighborhoodLandmarks = new THREE.Group();
   neighborhoodLandmarks.name='Chinatown and Japantown';
@@ -538,12 +543,14 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   addPeacePlaza(neighborhoodLandmarks,groundHeight,districtMaterial);
   addBazaars(neighborhoodLandmarks,groundHeight,landmarkSources,districtMaterial);
   setShadows(neighborhoodLandmarks);root.add(neighborhoodLandmarks);
+  await rest();
   const oneMarket = buildOneMarket();
   root.add(oneMarket);
   const mira=addMira(root);
   const restaurants = addRinconRestaurants(root);
   const audiffred = addAudiffred(root);
   const hillstone = addHillstone(root);
+  await rest();
   let bayBridge = null;
   // The forest of Mount Sutro and Twin Peaks: at a start among its trees the first picture waits for them.
   const hillTrees = hillForest(root);
@@ -578,8 +585,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     void placeLandmarks(batch).catch((err) => { console.warn('[city] landmarks in view', err); for (const { entry } of batch) firstLandmarks.done(entry.id); });
   }
   hide([...landmarkSources.map(record => record.id),powerhouseId]);
-  const fortPoint = attachFortPoint({parent:root,hide,farSources:landmarkSources,onModel:setShadows});
   let disposed = false;
+  await rest();
+  const fortPoint = attachFortPoint({parent:root,hide,farSources:landmarkSources,onModel:setShadows});
+  await rest();
   const placeLandmarks = async (picked) => {
     if (!picked.length) return [];
     // Ground and the replaced buildings come from the colliders around each site.
@@ -692,7 +701,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     streamer.update(spawn.x, spawn.z, 12);
     if (startupDone()) break;
     // (it slept 16 ms after every 12 ms of work: 0.3 to 0.5 s of a start. A sleep is for a file that is still on its way)
-    await (streamer.building() ? nextTurn() : sleep(16));
+    await (streamer.building() ? rest() ?? nextTurn() : sleep(16));
   }
   const startupMs = Math.round(performance.now() - startedAt);
   if (!startupDone()) console.warn(`[city] startup timed out after ${startupMs} ms; streaming continues`);
