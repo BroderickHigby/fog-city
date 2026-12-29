@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { decodeColliderPack } from '../../src/sim/pack.ts';
+import { decodeColliderPack, housesCount, housesIn, housesMade, openColliderPack } from '../../src/sim/pack.ts';
 import { heightOnField } from '../../src/sim/world.ts';
 import { heightsFinish, inPresidio } from '../../src/render/facade-finish.ts';
 import { heightsRoof, hipRoof } from '../city-air/hip-roof.mjs';
@@ -15,7 +15,8 @@ import { WATCH_M, WAVE_HOLD, WAVE_M, guardPlan, headingOf, stepGuard } from './w
 
 const root = new URL('../../public/tiles/sf/', import.meta.url);
 const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
-const tiles = decodeColliderPack(new Uint8Array(fs.readFileSync(new URL(manifest.worldColliders, root)))).tiles;
+const pack = new Uint8Array(fs.readFileSync(new URL(manifest.worldColliders, root)));
+const tiles = decodeColliderPack(pack).tiles;
 const tile = tiles.find((t) => t.tileId === GATE_TILE);
 const roads = JSON.parse(fs.readFileSync(new URL('roads.json', root), 'utf8'));
 
@@ -38,6 +39,14 @@ test('the gate frame runs along the DataSF entrance road and its north side is n
   assert.ok(ACROSS[1] < -0.99, 't > 0 is north (-z)');
   const [u, t] = gateLocal(...gatePoint(12.5, -3));
   assert.ok(Math.abs(u - 12.5) < 1e-9 && Math.abs(t + 3) < 1e-9);
+});
+
+test('the gate joins a packed tile without making its houses (src/sim/pack.ts): the game starts with them packed', () => {
+  const packed = openColliderPack(pack).tiles.find((t) => t.tileId === GATE_TILE), changed = addPresidioTerraceGate(packed, heightOnField);
+  assert.equal(housesCount(changed), housesCount(packed) + 7);
+  assert.equal(housesIn(changed, new Set(['presidio-terrace:booth'])).length, 1);
+  assert.equal(addPresidioTerraceGate(changed, heightOnField), changed, 'once');
+  assert.ok(housesMade(changed) <= 7, `${housesMade(changed)} houses made`);
 });
 
 test('the gate adds its solid parts to its tile once, clear of the roadway and of the houses', () => {
