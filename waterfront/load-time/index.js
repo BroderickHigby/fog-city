@@ -43,7 +43,7 @@ import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
 import { plainGet, shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
-import { createBeforehand, roomFor } from './beforehand.mjs';
+import { QUICK, createBeforehand, roomFor } from './beforehand.mjs';
 import { watchLine } from './line-seen.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
@@ -183,13 +183,13 @@ const line = hand && watchLine();
 let looking = false;
 /**
  * The line rests while the page builds the street: the held files that have a turn come now, the near street's in front, until the
- * loading picture has gone. For a visitor who only looks at the first page the near street's alone come (2 MB of 32). Not before it
- * is known where the start looks (phase.way).
+ * loading picture has gone. For a visitor who only looks at the first page yet, the near street's alone come (2 MB of 32), but on a
+ * quick line all of them. Not before it is known where the start looks (phase.way).
  */
 function bringNext() {
   if (!globalThis.__fcAirPhase?.way) return;
-  const asked = isAsked(), turns = playable && !picture ? [] : inOrder().filter(({ h, first, next }) => h.address && (first || (asked && next)));
-  hand.plan(turns.map(({ h }) => h.address), roomFor(line.rate()), turns.filter(({ first }) => first).length);
+  const rate = line.rate(), all = isAsked() || rate >= QUICK, turns = playable && !picture ? [] : inOrder().filter(({ h, first, next }) => h.address && (first || (all && next)));
+  hand.plan(turns.map(({ h }) => h.address), roomFor(rate), turns.filter(({ first }) => first).length);
 }
 /** A file was held: look at them all once, when the part of the game that asks has asked for all of its files. */
 function lookSoon() {
