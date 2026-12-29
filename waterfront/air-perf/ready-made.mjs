@@ -18,6 +18,7 @@
 // Joined texts (2026-12-29): most of the time of a first draw goes into a pixel text that is new to the chip. So where the list has them
 // (load-time/joined-pixels.mjs), up to 12 programs get one pixel text together, and each its own switches. three.js asks with its own texts
 // and knows nothing of it: the switches, and a picture for each name that only the others have, are set here once, before it uses the program.
+// A chip that refuses such a text says so only when it is asked, and would draw nothing: then the program gets its own two texts after all (apart()).
 
 import { SWITCH } from '../load-time/program-list.mjs';
 import { STORED_PRICE, STORED_READS } from './first-draw-pace.mjs';
@@ -71,31 +72,42 @@ const FRESH = { program: null, sent: false, linked: false, tried: false, drawn: 
 /**
  * `programs`: [{ vertex, pixel, first, states, cost, made }], texts and states in full; the loading photo waits for the first `photo` of them.
  * made: { vertex, pixel, on }, the texts that the browser gets in place of its own, and the switches (bit n: fcOn<n> is on).
- * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes,
+ * refused(why): this chip does not take a joined text (told once). msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes,
  * and notes that no program is in use.
  */
-export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, sends = () => 0, hurry = () => false, stats = {}, now = () => performance.now() }) {
+export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, sends = () => 0, hurry = () => false, refused = () => {}, stats = {}, now = () => performance.now() }) {
   const rows = programs.map((p, i) => ({ cost: 1, ...p, awaited: i < photo, shaders: [], ...FRESH }));
   const known = new Map(); // vertex text -> pixel text -> the row
   for (const row of rows) (known.get(row.vertex) ?? known.set(row.vertex, new Map()).get(row.vertex)).set(row.pixel, row);
   // (their way: waiting for the browser, sent to it, linked, read: ready to be drawn)
   let waiting = rows.slice(), sent = [], linked = [], ready = [], over = false, draws = true;
   const boxes = new Map();
-  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, again: 0, other: 0, refused: 0, joined: rows.filter((row) => row.made).length, over: null, photoLinked: null, photoDrawn: null, went: [] });
+  Object.assign(stats, { listed: rows.length, photo: Math.min(photo, rows.length), sent: 0, linked: 0, drawn: 0, met: 0, early: 0, wanted: 0, again: 0, other: 0, refused: 0, joined: rows.filter((row) => row.made).length, apart: 0, why: null, over: null, photoLinked: null, photoDrawn: null, went: [] });
   const byProgram = new Map();
 
   /** The browser's program with its texts. It has nothing to do for it yet. */
   function prepare(row) {
-    const { vertex, pixel } = row.made ?? row;
     row.program = gl.createProgram();
+    giveTexts(row);
+    if (row.first) gl.bindAttribLocation(row.program, 0, row.first);
+    byProgram.set(row.program, row);
+    row.begin = () => begin(row);
+  }
+  function giveTexts(row) {
+    const { vertex, pixel } = row.made ?? row;
     for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, pixel]]) {
       const shader = gl.createShader(kind);
       gl.shaderSource(shader, text); gl.attachShader(row.program, shader);
       row.shaders.push(shader);
     }
-    if (row.first) gl.bindAttribLocation(row.program, 0, row.first);
-    byProgram.set(row.program, row);
-    row.begin = () => begin(row);
+  }
+  /** Its joined text is refused here. It goes to the browser again with its own two, the same program for whoever has it already. */
+  function apart(row) {
+    if (stats.apart++ === 0) refused(stats.why = String(gl.getProgramInfoLog(row.program) || gl.getShaderInfoLog(row.shaders[1]) || 'no reason given').slice(0, 300));
+    for (const shader of row.shaders.splice(0)) { gl.detachShader(row.program, shader); gl.deleteShader(shader); }
+    [sent, linked, ready] = [sent, linked, ready].map((list) => list.filter((r) => r !== row));
+    row.made = row.reads = null; row.cost = 1;
+    giveTexts(row); send(row);
   }
   function send(row) {
     if (!row.program) prepare(row);
@@ -153,11 +165,11 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     gl.activeTexture(before);
   }
 
-  /** What a linked program reads. The browser keeps the answers: three.js gets them at once, too. */
+  /** What a linked program reads. The browser keeps the answers: three.js gets them at once, too. (Nothing yet: it is on its way again, apart().) */
   function look(row) {
     const { program, made } = row;
     row.reads = [];
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { if (made && !gl.isContextLost()) apart(row); return; }
     for (let i = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) - 1; i >= 0; i--) {
       const { name, type, size } = gl.getActiveUniform(program, i), kind = KINDS.get(type), switches = made && name.startsWith(SWITCH);
       if (kind || switches) row.reads.push([gl.getUniformLocation(program, name), kind ? new Array(size).fill(kind.unit) : [made.on >> name.slice(SWITCH.length) & 1], type, kind]);
@@ -165,7 +177,6 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
   }
   /** Once, before anybody draws with it: each picture that it reads is one of the little ones, and its switches stand. three.js then sets what it knows. */
   function setUp(row) {
-    if (!row.reads) look(row);
     row.set = true;
     gl.useProgram(row.program);
     for (const [place, numbers, type, kind] of row.reads) { if (kind) pictureFor(type, kind); gl.uniform1iv(place, numbers); }
@@ -174,6 +185,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
   function begin(row) {
     if (!row.made || row.set) return;
     if (!row.sent) sendNow(row);
+    if (!row.reads) look(row);
+    if (!row.made) return; // (three.js waits for its own texts now, as for those of any other program)
     const was = gl.getParameter(gl.CURRENT_PROGRAM);
     setUp(row);
     gl.useProgram(was && !gl.getProgramParameter(was, gl.DELETE_STATUS) ? was : null); // (three may have let that one go since)
@@ -280,8 +293,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     const from = now();
     for (const row of linked.splice(0, READS)) {
       look(row);
-      row.boxes = row.states.map((state) => boxOf(state.into));
-      ready.push(row);
+      if (row.reads) { row.boxes = row.states.map((state) => boxOf(state.into)); ready.push(row); }
       if (way.length) { const t = now(); done(way.length, t - from > 1 ? t : Math.min(t, Math.max(seen, way[0].at)), t); }
     }
   }
@@ -312,8 +324,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
         return undefined;
       }
       // (another program with these texts: the chip knows them by now. But of a joined one it does not know three's own texts, so the next one has the joined ones, too)
-      if (!row.made) known.get(vertex).delete(pixel);
-      else if (row.given) { row = { ...row, ...FRESH, shaders: [], awaited: false, cost: AGAIN }; rows.push(row); if (!over) waiting.unshift(row); stats.again++; }
+      if (row.given) { row = { ...row, ...FRESH, shaders: [], awaited: false, cost: AGAIN }; rows.push(row); if (!over) waiting.unshift(row); stats.again++; }
+      else if (!row.made) known.get(vertex).delete(pixel);
       row.given = true; stats.met++;
       if (!row.program) { stats.early++; prepare(row); }
       return row;
@@ -380,7 +392,11 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     /** The chip's versions are there from an earlier visit: the draws so far cost nothing. */
     get stored() { return counted >= STORED_READS && spent / counted < STORED_PRICE; },
     /** The game goes on with what the first page began: its own onDrawn() and putBack() from now on. */
-    goOn(how) { ({ onDrawn, putBack, sends = sends, hurry = hurry } = how); stats.before = [stats.sent, stats.linked, stats.drawn]; },
+    goOn(how) {
+      ({ onDrawn, putBack, sends = sends, hurry = hurry, refused = refused } = how);
+      stats.before = [stats.sent, stats.linked, stats.drawn];
+      if (stats.apart) refused(stats.why);
+    },
     /** Programs of the list that are not made yet, and those that the photo waits for. */
     get left() { return waiting.length + sent.length + linked.length + ready.length; },
     get awaited() { return [waiting, sent, linked, ready].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
@@ -398,8 +414,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       if (!over) stop('done');
       for (const row of rows) if (row.program && !row.user) { gl.deleteProgram(row.program); for (const shader of row.shaders) gl.deleteShader(shader); byProgram.delete(row.program); row.program = null; }
       [sent, linked, ready] = [sent, linked, ready].map((list) => list.filter((row) => row.program)); known.clear();
-      // (three's programs keep their rows, for begin(): not the texts, 60 MB)
-      for (const row of rows) { row.vertex = row.pixel = null; if (row.made) row.made = { on: row.made.on }; }
+      // (three's programs keep their rows, for begin(): not the texts, 60 MB. Only a joined one that nobody has asked anything yet may need its own)
+      for (const row of rows) { if (!row.made || row.reads || !row.user) row.vertex = row.pixel = null; if (row.made) row.made = { on: row.made.on }; }
     },
   };
 }

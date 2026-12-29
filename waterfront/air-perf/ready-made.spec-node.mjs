@@ -275,6 +275,43 @@ test('three.js asks again for a joined one: another program of the same texts. T
   assert.deepEqual([second.pixel, second.made], [null, { on: 0b11 }], 'the texts are gone');
 });
 
+// (the joined texts are drawn beside the own ones in the test browser only: no one has seen each of them on each chip. A refused program draws nothing, and says nothing)
+test('a chip that refuses a joined text: the program gets its own two texts after all, in the same place, and the game hears of it once', () => {
+  const heard = [], stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: [...joinedOnes(0b01, 0b10), program('alone')], refused: (why) => heard.push(why) });
+  stage.refuse(JOINED);
+  const row = made.take('v', 'own 0', 'position'), p = row.program;
+  made.step(); stage.link(JOINED, 'alone'); stage.done(); made.step();
+  assert.deepEqual([of(log, 'link'), of(log, 'draw')], [[JOINED, JOINED, 'alone', 'own 0', 'own 1'], ['alone']]);
+  assert.equal(made.waits({ program: p }), true, 'the photo waits for it still');
+  stage.link('own 0', 'own 1'); stage.done(); made.step();
+  assert.deepEqual(of(log, 'draw'), ['alone', 'own 0', 'own 1']);
+  assert.deepEqual([row.program === p, p.shaders.map((s) => s.text), p.fcOn0, p.map], [true, ['v', 'own 0'], undefined, [17]]);
+  assert.deepEqual([heard, made.stats.apart, made.left], [['too many words'], 2, 0]);
+  row.begin();
+  assert.equal(of(log, 'link').length, 5, 'nothing more to do for it');
+  // (another program of the same texts is a program of its own)
+  const again = made.take('v', 'own 0', 'position');
+  assert.notEqual(again.program, p);
+  assert.deepEqual(again.program.shaders.map((s) => s.text), ['v', 'own 0']);
+  assert.deepEqual(stage.problems, []);
+});
+
+test('three.js uses a refused one before its turn, or long after the photo: it draws with its own texts from the first time', () => {
+  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: joinedOnes(0b10, 0b01) }), game = inUse(stage, gl.createProgram());
+  stage.refuse(JOINED);
+  const [now, late] = [0, 1].map((n) => made.take('v', `own ${n}`, 'position'));
+  now.begin();
+  assert.deepEqual([of(log, 'link'), now.program.shaders.map((s) => s.text), stage.state.program], [[JOINED, 'own 0'], ['v', 'own 0'], game]);
+  stage.link(JOINED, 'own 0'); stage.done(); made.adopt({ program: now.program }); made.adopt({ program: late.program });
+  made.shown(); made.step(); made.clear();
+  late.begin();
+  assert.deepEqual([of(log, 'link').slice(2), late.program.shaders.map((s) => s.text)], [[JOINED, 'own 1'], ['v', 'own 1']]);
+  // (what the first page has found the game hears when it takes over)
+  const heard = [];
+  made.goOn({ onDrawn() {}, putBack() {}, refused: (why) => heard.push(why) });
+  assert.deepEqual(heard, ['too many words']);
+});
+
 test('a dear program and a cheap one: so many go out as fit the time', () => {
   let t = 0;
   const stage = chip(), names = Array.from({ length: 30 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n, i) => ({ ...program(n), cost: i < 4 ? 1 : 0.2 })), photo: 8, now: () => t });
@@ -436,6 +473,14 @@ test('nobody follows the list: it ends, and what three.js has got from it is lin
   assert.deepEqual(log.map(([what, text]) => `${what} ${text}`), ['link b'], 'nothing more is sent, drawn or thrown away');
   assert.deepEqual([made.left, made.awaited], [0, 0]);
   endUnfollowed(null, undefined); // (Safari, a phone or Low: there is no list)
+});
+
+test('the game reports a joined text that its chip refuses, also when the first page has met it', () => {
+  const heard = [], stage = chip(), { gl } = stage, maker = createReadyMade({ gl, programs: joinedOnes(0b01) });
+  const renderer = { getContext: () => gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
+  stage.refuse(JOINED); maker.step(); stage.link(JOINED); stage.done(); maker.step();
+  openReadyMade({ renderer, early: { maker, stats: maker.stats }, msaa: 4, options: new URLSearchParams(), photo: true, refused: (why) => heard.push(why) }).clear();
+  assert.deepEqual(heard, ['too many words']);
 });
 
 test('when the graphics stop and come back, three.js gets no program from before', async () => {

@@ -6,7 +6,7 @@ export const DONE = 0x91b1;
 /** A chip that keeps its state, says what it was asked, and links and draws when the test says so. */
 export function chip() {
   let next = 0, busy = false;
-  const thing = (kind) => ({ kind, id: ++next }), names = {}, log = [], linked = new Set(), signs = new Set(), problems = [];
+  const thing = (kind) => ({ kind, id: ++next }), names = {}, log = [], linked = new Set(), refused = new Set(), signs = new Set(), problems = [];
   const state = { program: null, layout: null, array: null, draws: null, reads: null, box: null, unit: 0x84c0, mask: [true, true, true, true], blends: [1, 0, 1, 0], how: [1, 1], on: new Set(['SCISSOR_TEST']), textures: {} };
   const said = {
     CURRENT_PROGRAM: () => state.program, VERTEX_ARRAY_BINDING: () => state.layout, ARRAY_BUFFER_BINDING: () => state.array, DRAW_FRAMEBUFFER_BINDING: () => state.draws, READ_FRAMEBUFFER_BINDING: () => state.reads,
@@ -22,9 +22,9 @@ export function chip() {
   const own = {
     TEXTURE0: 0x84c0, COLOR_ATTACHMENT0: 0x8ce0,
     createProgram: () => ({ ...thing('program'), shaders: [], first: null }), createShader: (kind) => ({ ...thing('shader'), type: kind, text: null }),
-    shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); },
-    bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { log.push(['link', p.shaders[1].text]); },
-    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (what === 'DELETE_STATUS') return Boolean(p.gone); assert.ok(!p.gone, 'this program is gone'); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? uniforms(p).length : 0; },
+    shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); }, detachShader: (p, s) => { assert.ok(p.shaders.includes(s)); p.shaders = p.shaders.filter((one) => one !== s); },
+    bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { p.known = false; log.push(['link', p.shaders[1].text]); }, getProgramInfoLog: (p) => { question('a log'); return refused.has(p.shaders[1].text) ? 'too many words' : ''; }, getShaderInfoLog: () => '',
+    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (what === 'DELETE_STATUS') return Boolean(p.gone); assert.ok(!p.gone, 'this program is gone'); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? !refused.has(p.shaders[1].text) : what === 'ACTIVE_UNIFORMS' ? uniforms(p).length : 0; },
     getActiveUniform: (p, i) => uniforms(p)[i],
     getUniformLocation: (p, name) => name, useProgram: (p) => { assert.ok(!p?.gone, 'this program is gone'); state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },
     activeTexture: (unit) => { state.unit = unit; }, createTexture: () => thing('texture'), bindTexture: (target, t) => { state.textures[`${state.unit} ${target}`] = t; }, texImage2D() {}, texImage3D() {}, texParameteri() {},
@@ -49,7 +49,7 @@ export function chip() {
   };
   // (its functions belong to its kind, as in a browser: somebody may put one of its own in front, and take it away)
   const gl = new Proxy(Object.create(own), { get: (o, name) => (name in o ? o[name] : (names[name] ??= name)) });
-  return { gl, log, state, problems, link: (...texts) => { for (const t of texts) linked.add(t); }, done() { busy = false; for (let i = 1; i <= next; i++) signs.add(i); }, rest() { busy = false; } };
+  return { gl, log, state, problems, link: (...texts) => { for (const t of texts) linked.add(t); }, /** Texts that its compiler does not take. */ refuse: (...texts) => { for (const t of texts) refused.add(t); }, done() { busy = false; for (let i = 1; i <= next; i++) signs.add(i); }, rest() { busy = false; } };
 }
 export const state = (more = {}) => ({ kind: 4, blend: null, mask: 15, cover: false, into: { at: { 0x8ce0: ['RGBA16F', 4], 0x8d00: ['DEPTH24', 4] }, colors: [true, false] }, shape: [['position', 0, 3, 5126, false, false, 0, 0, 0], ['gone', 0, 3, 5126, false, false, 0, 0, 0], ['normal', 0, 3, 5120, true, false, 4, 0, 1]], ...more });
 export const program = (pixel, states = [state()], first = 'position') => ({ vertex: 'v', pixel, first, states });
