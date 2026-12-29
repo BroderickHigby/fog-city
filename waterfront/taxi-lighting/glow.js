@@ -87,8 +87,10 @@ export function createGlow(capacity, { pull = 0.22, maxSize = 420 } = {}) {
   const buffer = new T.Vector2();
   points.onBeforeRender = (renderer, scene, camera) => {
     renderer.getDrawingBufferSize(buffer);
+    const target = renderer.getRenderTarget?.();
+    if (target?.isWebGLCubeRenderTarget) buffer.y = target.height; // (the mirror of the player's car; its cameras have a negative angle)
     uniforms.uScale.value = camera.isPerspectiveCamera
-      ? (buffer.y * (camera.zoom || 1)) / (2 * Math.tan(T.MathUtils.degToRad(camera.fov) / 2))
+      ? (buffer.y * (camera.zoom || 1)) / (2 * Math.tan(T.MathUtils.degToRad(Math.abs(camera.fov)) / 2))
       : buffer.y;
     const fog = scene.fog;
     uniforms.uFogDensity.value = fog?.isFogExp2 ? fog.density : fog?.isFog ? 1.6 / Math.max(1, fog.far) : 0;
