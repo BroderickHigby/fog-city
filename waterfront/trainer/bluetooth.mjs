@@ -16,6 +16,12 @@ export function bluetoothMissing(nav = globalThis.navigator, secure = globalThis
   return null;
 }
 
+/** What Chrome's chooser lists for a trainer. The start screen (front.js) asks with it too, before the game has loaded. */
+export const TRAINER_REQUEST = Object.freeze({
+  filters: [{ services: [SERVICES.fitnessMachine] }, { services: [SERVICES.cyclingPower] }, { services: [SERVICES.speedCadence] }],
+  optionalServices: [SERVICES.fitnessMachine, SERVICES.cyclingPower, SERVICES.speedCadence, SERVICES.heartRate],
+});
+
 const POWER_FRESH_MS = 2500;
 const GRADE_EVERY_MS = 1200;
 
@@ -146,15 +152,13 @@ export function createTrainerLink({ bluetooth, now = () => Date.now(), onSample 
   }
 
   let asks = 0;
-  async function connect() {
-    if (!bluetooth) { setState('error', bluetoothMissing()); return info(); }
+  /** `chosen`: a trainer the player already picked in the chooser (the start screen's, front.js): no chooser then. */
+  async function connect(chosen = null) {
+    if (!bluetooth && !chosen) { setState('error', bluetoothMissing()); return info(); }
     const ask = ++asks;
     let next;
     try {
-      next = await bluetooth.requestDevice({
-        filters: [{ services: [SERVICES.fitnessMachine] }, { services: [SERVICES.cyclingPower] }, { services: [SERVICES.speedCadence] }],
-        optionalServices: [SERVICES.fitnessMachine, SERVICES.cyclingPower, SERVICES.speedCadence, SERVICES.heartRate],
-      });
+      next = chosen ?? await bluetooth.requestDevice(TRAINER_REQUEST);
     } catch (e) {
       // (the player closed the chooser: not an error worth a red line)
       setState(state === 'connected' ? 'connected' : 'idle', e?.name === 'NotFoundError' ? '' : String(e?.message ?? e));

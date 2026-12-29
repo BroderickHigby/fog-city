@@ -9,6 +9,7 @@ import { startAudioContext } from '../audio-start.mjs';
 import { createCabRadio } from '../radio.js';
 import { BUS_LEVEL, createLimiter } from '../mix.mjs';
 import { withKey } from '../key-names.mjs';
+import { attachTrainerFront } from '../trainer/front.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -40,11 +41,14 @@ export const earlyGrid = opening
       pause() { audio?.radio.hold(true); },
     })
   : null;
+// Under Start race: Connect your trainer, then the FTP question (trainer/front.js; Chrome and Edge only).
+if (earlyGrid) attachTrainerFront({ after: document.querySelector('#intro .grid-early') });
 // The menu has its first look: index.html's first script kept the page's raw words out of sight until now.
 document.documentElement.classList.remove('menu-coming');
-// While the visitor looks at it, the browser begins with the graphics programs of this start (../load-time/early-programs.mjs), and from the first
-// move of the pointer, key or controller on with the map of the city (../load-time/early-city.mjs) and then with the game itself (../load-time/early-game.mjs).
-if (online && !navigator.connection?.saveData) {
+// The game loads behind the menu and makes all of its own. Where it waits for the press (?bgLoad=0, online.js), the browser begins with the
+// graphics programs of this start while the visitor looks at the menu (../load-time/early-programs.mjs), and from the first move of the
+// pointer, key or controller on with the map of the city (../load-time/early-city.mjs) and then with the game itself (../load-time/early-game.mjs).
+if (online && !online.behind && !navigator.connection?.saveData) {
   const looked = new Promise(resolve => atFirstSign(resolve));
   const begin = () => (window.requestIdleCallback ?? setTimeout)(() => {
     const list = $('play-assets') && window.__fcProgramList?.('low'); // (null from Play Online on: the game does it then)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, NormalBlending, OneFactor, SubtractEquation, ZeroFactor } from 'three';
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
-import { openReadyMade, threeAgain } from './open-ready-made.mjs';
+import { endUnfollowed, openReadyMade, threeAgain } from './open-ready-made.mjs';
 import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH } from './ready-made.mjs';
 import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
 
@@ -364,7 +364,7 @@ test('somebody comes by all the time from the first turn on until the game shows
   const stage = chip(), wait = () => new Promise((go) => { setTimeout(go, 40); }), goes = [];
   const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
   const list = { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 1 };
-  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams() });
+  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(), photo: true });
   await made.here; await wait();
   assert.deepEqual(stage.log, []);
   made.turn(); stage.link('a', 'b'); stage.done(); await wait();
@@ -380,10 +380,28 @@ test('somebody comes by all the time from the first turn on until the game shows
   made.clear();
 });
 
+test('nobody follows the list: it ends, and what three.js has got from it is linked before three.js asks for it', async () => {
+  const stage = chip(), { gl, log } = stage, sent = (name) => of(log, 'link').includes(name), texts = ['v', 'a', 'b', 'c'];
+  const renderer = { getContext: () => gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
+  const list = { ...packTexts(texts), states: [state()], programs: [1, 2, 3].map((i) => [0, i, 'position', 0]), photo: 3 };
+  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(), photo: true });
+  await made.here;
+  // (a browser says of a program that it was never asked to link that it is done with it: three.js reads its inputs then, finds none, and never asks again)
+  const { program: its } = globalThis.__fcReadyMade.take('v', 'b', 'position'), b = { program: its, isReady: () => !sent('b') || gl.getProgramParameter(its, DONE), getUniforms: () => (sent('b') ? 'uniforms' : 'nothing') };
+  assert.deepEqual([b.isReady(), b.getUniforms()], [true, 'nothing'], 'this is the fault');
+  endUnfollowed(made, [b, { program: { kind: 'of the game' } }]);
+  assert.deepEqual([of(log, 'link'), b.isReady(), b.getUniforms()], [['b'], false, 'uniforms']);
+  assert.equal(globalThis.__fcReadyMade, undefined, 'three.js makes the others itself');
+  made.turn(); await new Promise((go) => { setTimeout(go, 40); });
+  assert.deepEqual(log.map(([what, text]) => `${what} ${text}`), ['link b'], 'nothing more is sent, drawn or thrown away');
+  assert.deepEqual([made.left, made.awaited], [0, 0]);
+  endUnfollowed(null, undefined); // (Safari, a phone, Low, or a city that loads behind the start menu: there is no list)
+});
+
 test('when the graphics stop and come back, three.js gets no program from before', async () => {
   const stage = chip(), canvas = new EventTarget();
   const renderer = { domElement: canvas, getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
-  const made = openReadyMade({ renderer, list: { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 2 }, msaa: 4, options: new URLSearchParams() });
+  const made = openReadyMade({ renderer, list: { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 2 }, msaa: 4, options: new URLSearchParams(), photo: true });
   await made.here;
   made.turn(); stage.link('a', 'b'); stage.done();
   assert.ok(globalThis.__fcReadyMade.take('v', 'a', 'position').program, 'three.js asks here');
@@ -399,4 +417,22 @@ test('a program that three has let go is never touched again', () => {
   gl.attachShader(old, { text: 'old' }); gl.attachShader(old, { text: 'old' }); gl.deleteProgram(old);
   maker.step();
   assert.deepEqual([maker.stats.drawn, now.program], [1, null]);
+});
+
+test('the city loads behind the start menu: nobody goes on with the list there, so three.js gets no program from it', async () => {
+  const stage = chip(), page = (...classes) => ({ documentElement: { classList: { contains: (name) => classes.includes(name) } } });
+  const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {} } };
+  const list = { ...packTexts(['v', 'a']), states: [state()], programs: [[0, 1, 'position', 0]], photo: 1 };
+  const open = (options = '') => openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(options) });
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  try {
+    globalThis.document = page();
+    assert.equal(open(), null, 'behind the start menu');
+    assert.equal(globalThis.__fcReadyMade, undefined);
+    globalThis.document = page('loading-photo');
+    assert.equal(open('photoWork=0'), null, 'the gate does nothing behind the photo');
+    const made = open();
+    assert.ok(made, 'behind the loading photo');
+    await made.here; made.clear();
+  } finally { if (before) Object.defineProperty(globalThis, 'document', before); else delete globalThis.document; }
 });

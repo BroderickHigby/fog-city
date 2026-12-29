@@ -65,6 +65,7 @@ const log = [];
 for (const part of visit) {
   if (part.shows) classes.add('city-ready').add('city-shown');
   if (part.plays) classes.add('playing');
+  if (part.builds !== undefined) (globalThis.__fcAirPhase ??= {}).settling = part.builds; // (the city round the player is in the making)
   if (part.focus !== undefined) focus = part.focus;
   if (part.hidden !== undefined && part.hidden !== hidden) { hidden = part.hidden; for (const change of seen.visibilitychange ?? []) change(); }
   if (part.writes) for (const [k, v] of part.writes) storage.set(k, v); // (another tab of the game)

@@ -46,24 +46,28 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** One press, with the time for the next one to count as new. Real time: the open menu pauses a race. */
 const press = async (s, button) => { await s.tap(button, 6); await sleep(500); };
 
-/** Out of a race with the controller alone: the menu, its "More" fold, "Restart drive". */
-async function leaveRace(s, start, choose, close) {
+/** In a race, with the controller alone: the menu, the focus down to `id` (through the "More" fold when it is in there), and A. The open menu stops the race's clock, so all of it goes by real time. */
+export async function takeInMenu(s, id, start, choose) {
   const at = () => s.eval(() => { const a = document.activeElement; return { open: !document.getElementById('options').hidden, id: a?.id ?? '', fold: a?.tagName === 'SUMMARY' && a.closest('.mc-pause-more') ? (a.parentElement.open ? 'open' : 'closed') : null }; });
   if (!(await at()).open) await press(s, start);
   const trail = [];
   for (let n = 0; n < 40; n++) {
     const v = await at();
     trail.push(v.id || v.fold);
-    if (v.id === 'restart') {
+    if (v.id === id) {
       await s.quiet('moved', 40); // (the game puts the car back into the street)
       await press(s, choose);
-      if ((await at()).open) await press(s, close);
-      await s.until('the race to stop', (v) => ['idle', 'banner', 'result'].includes(v.race.phase), { sim: 20 });
-      return s.until('the race card to go', (v) => v.race.phase === 'idle', { sim: 40 });
+      return at();
     }
     await press(s, v.fold === 'closed' ? choose : BUTTON['D-pad ↓']);
   }
-  throw new StepFailed('The controller did not reach "Restart drive" in the menu', { trail });
+  throw new StepFailed(`The controller did not reach "${id}" in the menu`, { trail });
+}
+/** Out of a race with the controller alone: the menu, its "More" fold, "Restart drive". */
+async function leaveRace(s, start, choose, close) {
+  if ((await takeInMenu(s, 'restart', start, choose)).open) await press(s, close);
+  await s.until('the race to stop', (v) => ['idle', 'banner', 'result'].includes(v.race.phase), { sim: 20 });
+  return s.until('the race card to go', (v) => v.race.phase === 'idle', { sim: 40 });
 }
 
 /** What a player who leaves a race sees: the line about the held button, a banner, a result card. */
@@ -199,6 +203,7 @@ export const scenario = {
       await press(s, up); const c = await look(s);
       if (b.focus === a.focus || c.focus !== a.focus) throw new StepFailed(`The d-pad moved the focus from ${a.focus} down to ${b.focus} and up to ${c.focus}`);
       // (the sound button shows by its own words that it was pressed)
+      await s.showTab('#mute');
       await s.eval(() => { const m = document.getElementById('mute'), f = m.closest('details'); if (f) f.open = true; m.focus(); });
       await press(s, choose); const d = await look(s);
       await press(s, choose); const e = await look(s);
@@ -266,27 +271,29 @@ export const scenario = {
           drift: { name: racing.get('Drift'), hold: () => s.goal({ kind: 'pad', axes: [.9, 0], buttons: { [one(racing, 'Gas')]: 1, [one(racing, 'Drift')]: 1 } }) },
         });
       }
-      await s.step('Out of the race with one button: a press of X says how, X held ends the race at once, with no card', async () => {
+      // (X was the way out until 2026-12-28, and races ended by mistake: issue 709. It fires a rocket now, as Y does)
+      await s.step('X fires a rocket and never leaves the race, held as well; the menu\'s "Leave race" ends it at once, with no card', async () => {
         const x = one(street, 'Find a fare');
         // (the drift before this left the car sideways at 60 mph beside the water)
         await s.goal({ kind: 'brake' }); await s.pass(3);
         await s.goal({ kind: 'idle' });
         await s.eval(() => window.__pt.plain(false));
-        await s.tap(x, 4);
-        const said = await wait(s, wayOut, (w) => w.line, 3);
-        await s.pass(2);
-        const after = await wayOut(s);
-        if (!/Hold X/i.test(said?.line ?? '') || after.phase !== 'racing') throw new StepFailed(said ? `One press of X showed "${said.line}" and left the race at "${after.phase}"` : 'One press of X in a race says nothing', { said, after });
-        await s.quiet('moved', 20);
+        const before = await wait(s, raceLook, (v) => v.armed && v.rounds >= 1, 20);
         await s.goal({ kind: 'pad', buttons: { [x]: 1 } });
-        const left = await wait(s, wayOut, (w) => w.phase !== 'racing', 6);
+        const fired = before && await wait(s, raceLook, (v) => v.rounds < before.rounds, 1.5);
+        await s.pass(4);
+        const held = await wayOut(s);
         await s.goal({ kind: 'idle' });
-        if (!left) throw new StepFailed('X was held for 6 s and the race went on');
+        if (held.phase !== 'racing' || held.line) throw new StepFailed(`X was held for 5 s: the race is "${held.phase}"${held.line ? `, and the screen says "${held.line}"` : ''}`, { held });
+        if (!fired) throw new StepFailed(`X fired no rocket: ${before?.rounds ?? 'no'} rounds before and after`, { before, v: await raceLook(s) });
+        await takeInMenu(s, 'fare', start, choose); // ("Leave race" in a race, main.js)
+        const left = await wait(s, wayOut, (w) => w.phase !== 'racing', 6);
+        if (!left) throw new StepFailed('"Leave race" in the menu left the race running');
         const cards = [];
         for (let k = 0; k < 10; k++) { const w = await wayOut(s); if (w.card || w.banner) cards.push(w); await s.pass(.3); }
         if (cards.length) throw new StepFailed('A race that was left shows a card', { cards: cards.slice(0, 2) });
         const v = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
-        return { said: said.line, phase: v.race.phase };
+        return { rounds: [before.rounds, fired.rounds], phase: v.race.phase };
       });
     }
 

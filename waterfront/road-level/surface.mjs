@@ -114,7 +114,7 @@ export function levelHeights(stations, tx, tz, old) {
  */
 const FLAT = .02;
 export const HALVES = (NODES - 1) / 2;
-function flatten(h, base) {
+export function flatten(h, base) {
   const sizes = new Uint8Array(HALVES * HALVES).fill(1), FROM = 4, TO = NODES - 5;
   /** The s by s cells from node (i, k) on two triangles, if they lie within FLAT of them. */
   const lay = (i, k, s) => {

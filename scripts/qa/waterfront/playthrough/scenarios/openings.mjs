@@ -3,9 +3,10 @@
 // `openings-first-look`: each start for its first twelve seconds of racing: the menu names the place, the car stands on its wheels on
 // the street, the field is there, and the car drives away. `opening-from-<start>`: the whole race to the line, the $1,000, and the
 // drive that goes on after it.
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { HAND, SKILLS } from '../bot-core.mjs';
 import { askRider } from './fares.mjs';
+import { takeInMenu } from './pad-bindings.mjs';
 import { BOARD_KEY } from '../../../../../waterfront/sticky/board.mjs';
 import { densify, loadRoads, streetGraph, wayOn } from './street-plan.mjs';
 
@@ -53,7 +54,8 @@ const toGreen = (s, id, label) => s.step(label + ': the menu names the place, an
   if (v.mode !== 'intro') throw new StepFailed('The game opened in "' + v.mode + '", not on its start menu');
   // (what the loading photo waited for before the menu came: [reason, ms since it closed]. Null: there was no photo, and the menu stands before a city in the making)
   const photo = await s.eval(() => { const log = window.__fcCurtain?.info().log; return log?.length ? log.slice(-6) : null; });
-  const menu = await s.eval(() => ({ line: document.querySelector('.itinerary')?.textContent?.trim() ?? '', race: document.getElementById('sticky-intro-race')?.textContent?.trim() ?? null }));
+  const menu = await s.eval((sel) => ({ line: document.querySelector('.itinerary')?.textContent?.trim() ?? '',
+    race: [...document.querySelectorAll(sel)].find((b) => b.getBoundingClientRect().width)?.textContent?.trim() ?? null }), START_RACE);
   // (The robots' clock stands still in the menu, and its camera with it, so the picture would show the sky: the real clock for a moment)
   await s.warp(false);
   await new Promise((done) => setTimeout(done, 2500));
@@ -63,7 +65,7 @@ const toGreen = (s, id, label) => s.step(label + ': the menu names the place, an
   const want = game.OPENING_STARTS[id].short;
   if (id !== game.FERRY_START && menu.line !== want) throw new StepFailed('The menu names "' + menu.line + '", not "' + want + '"', menu);
   const t0 = Date.now();
-  await s.click('#sticky-intro-race');
+  await s.click(START_RACE);
   await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 120 });
   await s.goal({ kind: 'race', launch: true });
   await s.until('the countdown', (v) => v.race.phase === 'countdown' || v.race.phase === 'racing', { sim: 90, wall: 300 });
@@ -143,8 +145,8 @@ const whole = (id) => ({
       const v = await s.until('the next race', (v) => RACING.includes(v.race.phase), { sim: 4, wall: 60 }), startedAfter = +(v.t - t0).toFixed(1);
       if (startedAfter > 3) throw new StepFailed(`The next race started ${startedAfter} s after the line: too late for this test`);
       const now = await onBoard(had, t0, () => ({ race: s.last.race.phase, course: s.last.race.course }));
-      // (out of it again, as the screen says: X held down)
-      await s.goal({ kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.fare]: 1 } });
+      // (out of it again: the menu, "Leave race". No button of the controller leaves a race since 2026-12-28, issue 709)
+      await takeInMenu(s, 'fare', 9, HAND.choose);
       await s.until('the next race to end', (v) => v.race.phase === 'idle', { sim: 8, wall: 60 });
       await s.goal({ kind: 'idle' });
       return { startedAfter, course: v.race.course, times: now };

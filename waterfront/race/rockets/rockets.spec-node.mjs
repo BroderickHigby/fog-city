@@ -195,3 +195,27 @@ test('a burnt-out wreck stays solid: the player who runs into it loses speed and
   assert.ok(race.cars.get('race:dax').car.z < wreck.z - 2, 'the wreck was shoved');
   r.dispose();
 });
+
+test('a car thrown on its roof is never drawn under the road: the box is as tall as the drawn car (issue 713)', async () => {
+  const { fitBox } = await import('./index.js');
+  // (a drawn car 1.9 m tall from its tyres, taller than the race's 1.5 m box: a body and a narrower cabin, as the wreck world's two boxes)
+  const root = new T.Group(), body = new T.Mesh(new T.BoxGeometry(1.9, 1.04, 4.4)), cabin = new T.Mesh(new T.BoxGeometry(1.5, .84, 2.3));
+  body.position.y = .52; cabin.position.set(0, 1.47, -.1); root.add(body, cabin);
+  const half = fitBox(root, { x: .95, y: .75, z: 2.2 }).half;
+  assert.ok(Math.abs(half.y - .945) < 1e-3, 'half height ' + half.y);
+  assert.deepEqual(fitBox(new T.Group(), { x: 1, y: .75, z: 2 }).half, { x: 1, y: .75, z: 2 }, 'nothing drawn: the race box');
+  // (in the wreck world: thrown, it comes to rest on its roof or wheels; the drawn car's lowest point stays at the road)
+  const race = fakeRace([{ key: 'race:dax', x: 0, z: -40 }]);
+  race.cars.get('race:dax').root = root;
+  const r = createRockets({ race, scene: new T.Scene(), player: () => ({ car: { x: 0, y: 0, z: 0, heading: 0, speed: 0 } }), seed: 3 });
+  race.run(5); race.setPhase('racing');
+  assert.ok(r._blast({ key: 'race:dax', outcome: 'flip', kick: { x: 0, y: 6, z: 0 }, spin: { x: 0, y: 0, z: 9 }, struck: false }));
+  let lowest = Infinity;
+  race.run(60 * 3, (i) => {
+    r.frame(1 / 60, 1, null);
+    if (i < 60 * 2.5) return;
+    root.updateMatrixWorld(true);
+    lowest = Math.min(lowest, new T.Box3().setFromObject(root).min.y);
+  });
+  assert.ok(lowest > -.06, 'lowest point ' + lowest.toFixed(3));
+});

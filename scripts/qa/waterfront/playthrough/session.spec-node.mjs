@@ -194,6 +194,18 @@ test('a run in which the car lost a number fails, although the game went on', as
   assert.equal(s.steps.length, 1); // (the record only: the run's own steps stay as they were)
 });
 
+test('a run in which a race counted behind the loading photo fails, although every step went well', async () => {
+  const s = session(fakePage(() => false));
+  await s.step('Start race', async () => {});
+  s.findings.push({ type: 'race-respawn', t: 3, step: 'Start race' });
+  assert.equal(s.report().result, 'pass');
+  s.findings.push({ type: 'race-behind-photo', t: 0.4, racePhase: 'countdown', step: 'Start race' });
+  const run = s.report();
+  assert.equal(run.result, 'fail');
+  assert.deepEqual(run.failedSteps, ['A race counts when the player sees the game']);
+  assert.match(run.steps.at(-1).error, /"countdown" behind the loading photo at 0.4 s \(Start race\)/);
+});
+
 test('the start-up calls go through call(): a tab that crashes while the start menu is checked ends open() at once', { timeout: 5000 }, async () => {
   // (open() asked the page directly before: a page that stopped answering there held the run to its whole budget)
   const page = {

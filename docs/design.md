@@ -1384,6 +1384,11 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   touched: they step clear, as before. This replaces "contact is a gentle push" for `waterfront/` only; the sim in
   `src/sim/` and the phone race keep their rules. Code: `waterfront/promenade/tumble.mjs`; `?tumble=0` turns the leaps
   and falls off.
+- 2026-12-29 · **Fast hits go over the hood** (owner, 2026-12-28: a person hit should bounce "off the hood of the car ... in a
+  very funny or very realistic manner"). From 14 mph (6.2 m/s) the bumper takes their legs: they go up, slower than the
+  car, which passes beneath them, turn one somersault about its side axis, head back over the hood first, and come down
+  beside or behind it; then lie, get up and go on as before. Slower hits, leaps, dives and cyclists are unchanged. Code:
+  `knockOver` in `waterfront/promenade/tumble.mjs`; issue 684.
 - 2026-12-24 · **Guns, and people who turn into robots** (owner: "add in shooting, add some guns, make it more fun ...
   press 1 to pull a gun ... if they pull a gun, then have everyone turn into a zombie robot, and then attack them",
   with "a morphing animation"). In the Waterfront game on the website, outside a race, the player can pull a pistol, a

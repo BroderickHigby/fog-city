@@ -4,7 +4,7 @@
 // sees the purse on the meter, takes one rematch (the card's Rematch button), goes "Back to the shift",
 // and then books a fare and drives it for 200 m: a race must leave the player a way back to the fares.
 import { HAND } from '../bot-core.mjs';
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { askRider } from './fares.mjs';
 
 const dollars = (cents) => (cents < 0 ? '−$' : '$') + (Math.abs(cents) / 100).toFixed(2);
@@ -422,7 +422,7 @@ scenarios.push({
   async run(s) {
     const open = await s.step('Open the game, press "Start race"', async () => {
       await s.boot({ opening: '1' });
-      await s.click('#sticky-intro-race');
+      await s.click(START_RACE);
       await s.until('the opening race', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
       await s.goal({ kind: 'race', launch: true });
       const v = await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });

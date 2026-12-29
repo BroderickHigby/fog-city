@@ -851,7 +851,7 @@ html:not(.loading-photo-again) body:not(.city-shown) #world canvas { visibility:
 [data-behind] { display: none !important; }
 /* The loading photo (menu-starts/loading-photo.mjs): the start's picture alone with a thin bar at the bottom, in front of
    everything, until the game behind it is ready to be seen. Then it fades (.loading-photo-out, FADE_MS there). It comes back
-   (.loading-photo-again) while the game puts the player in another part of the city. */
+   (.loading-photo-again) while the game puts the player in another part of the city, and at a start before the city is complete. */
 html.loading-photo #loading-view, html.loading-photo-out #loading-view { position: fixed; z-index: 70; }
 html.loading-photo-again #loading-view { animation: photo-in .25s ease-out; }
 @keyframes photo-in { from { opacity: 0; } }
@@ -865,7 +865,7 @@ html.loading-photo-out #loading-view { opacity: 0; transition: opacity .45s ease
 #load-dock::before { content: ''; position: fixed; inset: auto 0 0; height: 24vh; background: linear-gradient(0deg, #04101899, transparent); }
 #load-dock #load-bar { position: relative; height: 4px; margin: 0; background: #ffffff47; box-shadow: none; }
 #load-dock #load-retry { position: relative; display: block; min-height: 44px; margin: 14px auto 0; padding: 0 22px; border: 1px solid #ffffff80; border-radius: 22px; background: #172326d9; color: #fff8e5; font-weight: 600; pointer-events: auto; }
-/* (on the way to another place nothing measures the wait: a light runs along the line) */
+/* (when it comes back nothing measures the wait: a light runs along the line) */
 html.loading-photo-again #load-dock::after { content: ''; display: block; height: 4px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--gold), transparent) no-repeat 0 / 40% 100% #ffffff47; animation: load-run 1.1s ease-in-out infinite; }
 @keyframes load-run { from { background-position: -66% 0; } to { background-position: 166% 0; } }
 html.loading-photo-out #load-dock { opacity: 0; transition: opacity .45s ease-out; }
@@ -1814,6 +1814,9 @@ body.city-shown #intro.grid-start:not(.grid-options, .choosing) #load-status[hid
 #intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
 #intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar),
 #intro:not(.choosing) #platforms { display: none; }
+/* The front keeps Start race simple: the game's full trainer row (heart rate, Zwift, pedal feel) lives in Options; the front's
+   own Connect your trainer is trainer/front.js (issue 744). */
+#intro.grid-start:not(.grid-options) .trainer-start { display: none !important; } /* (its own style says display: flex) */
 #intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
   background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
 }
@@ -1899,3 +1902,8 @@ body:has(#pg-arrow.way:not([hidden])) #district-name { top: max(244px, 32vh); }
   100% { opacity: 0; clip-path: inset(-20% -5% -20% 0); }
 }
 @media (prefers-reduced-motion: reduce) { #district-name { animation: none; } }
+/* A short window keeps the start front's trainer row to its first button (Connect smart trainer); heart rate and Zwift
+   stay in Options there, so Start race keeps its place under the title (first-race e2e at 480x300). trainer/index.js */
+@media (max-height: 460px) {
+  #intro:not(.grid-options) .trainer-start :is(#trainer-start-hr, #trainer-start-zwift) { display: none; }
+}

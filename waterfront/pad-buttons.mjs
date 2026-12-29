@@ -1,7 +1,9 @@
 // What the buttons of a controller do (GitHub issue 518). The owner, as he drove on 2026-12-25: A is the boost, B is the
-// drift, Y gets him out of the car. The rest is the project coordinator's pick, easy to change here:
+// drift, Y gets him out of the car. And on 2026-12-28 (issue 709): "X shouldn't, you shouldn't be able to just leave the race",
+// Y shoots the gun, "B should probably brake and drift". The rest is the project coordinator's pick, easy to change here:
 //   in the car: X calls a rider, the left bumper fires the gun (in a race it boosts too), the right bumper drifts like B,
-//   a click of the right stick is the horn, Y gets out, also while the car moves; in a race Y is the rocket.
+//   B off the gas also brakes, a click of the right stick is the horn, Y gets out, also while the car moves; in a race Y and X
+//   fire the rockets on the roof, and no button leaves the race (the pause menu's "Leave race" does).
 //   on foot: A jumps, Y gets in, a click of the right stick runs, the right trigger fires.
 //   the D-pad: left and right pull the gun and change it, down puts it away, up puts the car back; with the ray gun out up
 //   changes the kind of shot.
@@ -16,6 +18,16 @@ const down = (pad, i) => Boolean(pad?.buttons?.[i]?.pressed);
 export const padBoost = (pad, { quiet = false, race = false } = {}) => (!quiet && down(pad, PAD.a)) || (race && down(pad, PAD.lb));
 /** The drift button, 0 to 1: B or the right bumper. */
 export const padDrift = (pad, { quiet = false } = {}) => Math.max(pad?.buttons?.[PAD.rb]?.value ?? 0, Number(!quiet && down(pad, PAD.b)));
+/** How hard B brakes while it drifts (0 to 1), and the least speed (m/s, 7 mph) and the most gas at which it does. */
+export const B_BRAKE = Object.freeze({ amount: .6, from: 3.1, gas: .3 });
+/**
+ * B brakes as well as drifts (owner, 2026-12-28): off the gas and faster than 7 mph, B is a brake of `B_BRAKE.amount`. On the
+ * gas it only drifts (a slide through a corner keeps its speed), at a crawl or going backwards it never brakes, so it never becomes a reverse or a push backwards.
+ * `gas`: the gas now, 0 to 1; `speed`: the car's speed, m/s. Returns the brake it adds, 0 to 1.
+ */
+export function padDriftBrake(pad, { quiet = false, gas = 0, speed = 0 } = {}) {
+  return !quiet && down(pad, PAD.b) && gas < B_BRAKE.gas && speed > B_BRAKE.from ? B_BRAKE.amount : 0;
+}
 /** The horn, in the car only: on foot the same button runs. */
 export const padHorn = (pad, { quiet = false, onFoot = false } = {}) => !quiet && !onFoot && down(pad, PAD.r3);
 
@@ -38,9 +50,10 @@ export const cardPad = ({ a = false, b = false, driving = false }) => ({ start: 
 
 /**
  * What the D-pad's up does now: 'shot' (the next kind of shot of the gun in hand) or 'reset' (the car goes back on the route).
- * kinds: the gun in hand has more than one kind of shot; asked: the screen says "Press D-pad ↑ to reset", and means it.
+ * kinds: the gun in hand has more than one kind of shot; asked: the screen says "Press D-pad ↑ to reset", and means it;
+ * gears: a smart trainer rides, so up is a harder gear ('gear', trainer/resistance.mjs) unless the prompt asks.
  */
-export const padUp = ({ kinds = false, asked = false } = {}) => kinds && !asked ? 'shot' : 'reset';
+export const padUp = ({ kinds = false, asked = false, gears = false } = {}) => asked ? 'reset' : kinds ? 'shot' : gears ? 'gear' : 'reset';
 
 /** Under this speed (m/s, 3 mph) a race lets the player out beside a car that can be taken; faster than that Y is the rocket. */
 export const RACE_DOOR = 1.35;

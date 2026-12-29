@@ -72,7 +72,8 @@ export function createResetHintView({ parent = globalThis.document?.body, storag
     /**
      * Once a sim tick. s: { car, tumble, resetIn, throttle, driving, held, race, racing, menuOpen, dt }
      * (reset-hint.mjs stepResetHint; racing: a race runs, so the reset rejoins it; menuOpen: no pad reset; kinds: the gun in
-     * hand has the d-pad's up, until the prompt here asks for it; onFoot: the player walks, with no gun in his hands).
+     * hand has the d-pad's up, until the prompt here asks for it; gears: so has a riding trainer's gears; onFoot: the player
+     * walks, with no gun in his hands).
      */
     update(s = {}) {
       const dt = s.dt ?? 0;
@@ -89,7 +90,7 @@ export function createResetHintView({ parent = globalThis.document?.body, storag
       if (r.save) writeResetHint(storage, r.save);
       shown = r.show;
       draw(r.reason, r.countdown, Boolean(s.racing), r.tip);
-      if (edge && (s.driving || s.onFoot) && !s.menuOpen && padUp({ kinds: s.kinds, asked: shown }) === 'reset' && onReset) { padResets++; onReset(); }
+      if (edge && (s.driving || s.onFoot) && !s.menuOpen && padUp({ kinds: s.kinds, asked: shown, gears: s.gears }) === 'reset' && onReset) { padResets++; onReset(); }
     },
     /** The prompt is on the screen. */
     get shown() { return shown; },

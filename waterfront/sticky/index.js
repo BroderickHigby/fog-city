@@ -38,6 +38,9 @@ import { withThumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 import { fareTip, riderNear, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
+import { buttonCap } from '../control-hints/button-cap.js';
+const BARE_KEY = /^(?:[A-Z0-9]|LB|RB|LT|RT|View|Start|Space|Esc|D-pad [↑↓←→])$/;
+import { holding } from '../key-names.mjs';
 import { SHOW_S } from '../finish/look.mjs';
 import { whenThrough } from '../menu-starts/asked.mjs';
 
@@ -601,7 +604,7 @@ export function attachSticky(ctx) {
     }
     // (the story: which big game comes next, also after months, one press from anywhere, story/)
     const chapter = !g.walking && nextChapter(globalThis.__fogMissions, onTouch());
-    if (chapter) return chapter;
+    if (chapter) return g.trainerPad && chapter.key === 'D-pad ↓' ? { ...chapter, key: null } : chapter; // (a riding trainer's D-pad ↓ is an easier gear)
     if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · ' + words.place, key: null, race: true };
     return fareTip({ walking: Boolean(g.walking), touch: onTouch() });
   }
@@ -690,9 +693,11 @@ export function attachSticky(ctx) {
     if (!next.hidden) {
       next.dataset.story = thing.story ?? ''; // (key Y begins a chapter only while this line names one: storyTold)
       // (a phone has the words of its pedals on the screen too: there a small arrow says "Next")
-      const lead = onTouch() ? '▸ ' : 'Next: ', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '');
-      if (next.textContent !== text) {
-        next.replaceChildren(lead, el('b', { textContent: thing.label }), thing.key ? ' · ' + thing.key : '');
+      // (a bare button, "Y" or "D-pad ↓", is drawn as the button itself: control-hints/button-cap.js; words stay words)
+      const lead = onTouch() ? '▸ ' : 'Next: ', bare = BARE_KEY.test(thing.key ?? ''), device = bare ? holding() : '', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '') + device;
+      if (next.dataset.said !== text) {
+        next.dataset.said = text;
+        next.replaceChildren(lead, el('b', { textContent: thing.label }), ...(thing.key ? (bare ? [' ', buttonCap(document, thing.key, device)] : [' · ' + thing.key]) : []));
         next.setAttribute('aria-label', 'Next: ' + thing.label);
         next.style.setProperty('--next', thing.color ?? '#f7c774');
       }

@@ -130,12 +130,13 @@ const REST_TICKS = 70;
  * A car that was just put down, at rest: leaning as its street leans, its springs still. makeCar puts it down flat, at the
  * height of the street under its middle, and in the game it would then drop and roll onto its springs for half a second:
  * 24 cars at once at the start of a race, in full view (the owner, 2026-12-24: they bounce around too much).
+ * `rideSurface`: a road over the ground, as for stepCarBody. Without it a car that is put on a bridge falls through the deck here.
  */
-export function standStill({ world, car, suspension, tireHeight = () => 0, dt = 1 / 60 }) {
+export function standStill({ world, car, suspension, tireHeight = () => 0, rideSurface, dt = 1 / 60 }) {
   const input = { throttle: 0, steer: 0, brake: 1, actions: 0 };
   let c = car, susp = suspension;
   for (let i = 0; i < REST_TICKS; i++) {
-    ({ car: c, suspension: susp } = stepCarBody({ world, car: c, input, suspension: susp, limits: carLimits(c, susp, PAVEMENT.wheels, 0), roadFeel: PAVEMENT, tireHeight, dt }));
+    ({ car: c, suspension: susp } = stepCarBody({ world, car: c, input, suspension: susp, limits: carLimits(c, susp, PAVEMENT.wheels, 0), roadFeel: PAVEMENT, tireHeight, rideSurface, dt }));
   }
   return { car: { ...c, x: car.x, z: car.z, heading: car.heading }, suspension: susp };
 }

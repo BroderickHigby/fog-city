@@ -123,6 +123,7 @@ export const scenario = {
       const seen = [];
       for (const [name, side, height] of CHOICES) {
         await s.tap(START, 8);
+        await s.showTab('#right-stick');
         await s.eval(() => document.getElementById('right-stick')?.focus());
         await s.tap(NEXT, 8);
         const f = await field();

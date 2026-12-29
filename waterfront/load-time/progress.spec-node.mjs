@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createLoadProgress, HOLD_AT, LISTED, mapReference, REFERENCE, REFERENCE_MAP_S, REFERENCE_NEAR_MAP_S, STAGES, WEBKIT } from './progress.mjs';
-import { recall, remember, sameRelease } from './bar.js';
+import { endCounts, recall, remember, sameRelease } from './bar.js';
 import { lineSeen } from './line-seen.mjs';
 import { MADE_BY_MS } from '../air-perf/first-stretch.mjs';
 
@@ -411,6 +411,8 @@ test('a new release is a first visit for the graphics programs, whatever the dev
   for (const nothing of [null, undefined, '', 'no text of ours']) assert.equal(sameRelease(nothing, 'a-1.js'), false);
   assert.deepEqual(recall(text), { first: 2, shown: 3 });
   assert.equal(remember({ first: 2, shown: 17, own: ['shown'] }, { first: 2 }, true).shown, undefined, 'the end of its first visit is no measure for the next');
+  // (the city that loads behind the start menu shows with its first picture: a bar that learned that would stand full in front of the next race)
+  assert.deepEqual([endCounts({ firstVisit: true, photo: true }), endCounts({ firstVisit: false, photo: true }), endCounts({ firstVisit: false, photo: false })], [false, true, false]);
 });
 
 test('the next visit does not take the end of the first one as its measure', () => {

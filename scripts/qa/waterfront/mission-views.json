@@ -1,0 +1,5 @@
+[
+  { "id": "mission-salsa-farolito", "start": "mission", "pose": [-2187, 24.6, 4818, -2163, 23.4, 4772, 62], "weather": "clear", "regions": {} },
+  { "id": "mission-24th-tacos", "start": "mission", "pose": [-1872, 21.9, 4792, -1800, 20.0, 4776, 62], "weather": "clear", "regions": {} },
+  { "id": "presidio-lombard-gate", "start": "marina", "pose": [-4706, 20.4, -323.5, -4737, 20.0, -327, 58], "weather": "clear", "regions": {} }
+]

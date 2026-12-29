@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { afterBrake, lostToBrake, press, stopWrong } from './boost-bottles.mjs';
+import { afterBrake, lostToBrake, press, stopWrong, weak } from './boost-bottles.mjs';
 
 const MPH = 2.236936;
 /** Notes of straight.page.js, one a step: 40 steps at `v` m/s, the button down for 5, and `add(k)` m/s on top in the k-th step after the
@@ -38,4 +38,10 @@ test('the brake is measured from its first step to its last', () => {
   const line = Array.from({ length: 40 }, (_, k) => { const q = Array(16).fill(0); q[1] = k < 20 ? 70 : Math.max(62, 70 - (k - 20) * .5); q[8] = k >= 20 && k < 35 ? 1 : 0; return q; });
   assert.equal(lostToBrake(line), +(7 * MPH).toFixed(1));
   assert.equal(lostToBrake(line.slice(0, 20)), null, 'nobody braked');
+});
+
+test('a weak bottle is one that added too little, not one whose boost ended in a crash or began behind a slow car', () => {
+  const good = { from: 148.2, gain: 26.1, flame: true }, poor = { from: 148.2, gain: 9.4, flame: true }, none = { from: 148.2, gain: 1.2, flame: false };
+  assert.deepEqual(weak([good, poor, none]), ['9.4 mph from 148.2', '1.2 mph from 148.2'], 'a press that did nothing on a free road is a fault');
+  assert.deepEqual(weak([good, { ...none, hit: { key: 'traffic-43', wreck: true } }, { ...poor, from: 120, disturbed: true }]), []);
 });
