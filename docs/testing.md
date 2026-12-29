@@ -542,7 +542,8 @@ GitHub's machines have no graphics chip, so `scripts/qa/waterfront/frame-work.mj
 draw calls, triangles, shader programs, texture memory and script time. It opens main's build and the change's build
 on the same machine, puts the car at five fixed places (Ferry Building, Pier 39, Marina Boulevard, Market Street,
 Golden Gate Park) and at the start of a race with its full field, holds the game's clock while the city loads, and
-counts 60 frames at each. The draw calls are counted and left out, so a frame takes 50 ms and not seconds. Two runs of
+counts 60 frames at each. Before the first place it waits until the street around the start is complete, so that both builds
+have drawn the same shops there. The draw calls are counted and left out, so a frame takes 50 ms and not seconds. Two runs of
 the same build give the same draw calls and triangles; texture memory differs by up to 2 percent.
 
 It runs in the "Waterfront release" check of a pull request that changes something drawn; for others it says that
