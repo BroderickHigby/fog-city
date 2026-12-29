@@ -9,7 +9,7 @@ import { groundStreets } from './road-depth.mjs';
 
 const CELL = 50;
 /** Metres of room between the two curb lines that a pole needs to stand on its own sidewalk. */
-export const SLIVER_M = 1.6;
+export const SLIVER_M = 2.5;
 /** A pole this far past a curb line is in the street (the curb's own width and the pole's foot are less). */
 export const PAST_CURB_M = 0;
 /** Two streets lie on either side of a place when the directions to them are this far apart (cosine). */
@@ -45,6 +45,9 @@ export function createPoleCheck(roads) {
   };
 }
 
+/** Every pole id taken out so far: the renderer fills in no signal head for these (src/render/signal-placement.ts `takenOut`). */
+export const TAKEN_OUT = new Set();
+
 /** The streets cleared so far (issue 733): the rest of the city keeps its poles until each street is seen in the game. */
 export const CLEARED_STREETS = Object.freeze(['Market St']);
 
@@ -53,9 +56,10 @@ export function clearPolesOffRoad({ furniture, signs }, roads, streets = CLEARED
   const inRoad = createPoleCheck(roads), removed = [], named = new Set(streets);
   const keep = (list) => list?.filter((p) => {
     const found = inRoad(p.x, p.z), out = found && found.streets.some((n) => named.has(n));
-    if (out) removed.push({ id: p.id, ...found });
+    if (out) { removed.push({ id: p.id, ...found }); TAKEN_OUT.add(p.id); }
     return !out;
   });
   const out = { furniture: furniture && { ...furniture, signals: keep(furniture.signals), stopSigns: keep(furniture.stopSigns) }, signs: signs?.corners ? { ...signs, corners: keep(signs.corners) } : signs };
   return { ...out, removed };
 }
+

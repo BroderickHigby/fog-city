@@ -25,7 +25,7 @@ test('no signal pole, stop sign or street-name post stands in the road on Market
   const ids = cleared.removed.map((r) => r.id);
   // (2026-12-28: the Duboce Avenue pole stood on the asphalt where Duboce runs into Market by Dolores Street, and stopped a car)
   assert.ok(ids.includes('sig:n30758000:c4984000'), 'the pole by Dolores Street');
-  assert.ok(ids.length >= 15 && ids.length <= 25, 'poles taken off Market ' + ids.length);
+  assert.ok(ids.length >= 20 && ids.length <= 30, 'poles taken off Market ' + ids.length);
   const left = [...cleared.furniture.signals, ...cleared.furniture.stopSigns, ...cleared.signs.corners].filter((p) => check(p.x, p.z)?.streets.some((n) => names.has(n)));
   assert.deepEqual(left.map((p) => p.id), []);
   // only those: every other pole of the city stays as it was
@@ -37,4 +37,16 @@ test('the game takes them out of what it draws and of what a car hits', () => {
   const world = readFileSync(new URL('../world.mjs', import.meta.url), 'utf8');
   assert.match(world, /\{ furniture, signs \} = clearPolesOffRoad\(detail, roads\)/);
   assert.ok(world.indexOf('clearPolesOffRoad(detail, roads)') < world.indexOf('propsFromStreetDetail({ furniture'));
+});
+
+test('the renderer fills in no signal head for a pole that was taken out of the road', async () => {
+  const { supplementalSignals } = await import('../../src/render/signal-placement.ts');
+  const roads = { nodes: [{ id: 'n0', x: 0, z: 0 }, { id: 'n1', x: -200, z: 0 }],
+    edges: [{ id: 'a', a: 'n1', b: 'n0', name: 'Market St', kind: 'arterial', widthM: 14, lanes: 3, oneway: true, points: [[-200, 0], [0, 0]] }] };
+  const controls = new Map([['n0', { node: 'n0', approaches: new Map([['a', 0]]) }]]);
+  assert.equal(supplementalSignals([], { roads, controls, ground: () => 5 }).signals.length, 1, 'a missing head is filled in');
+  assert.equal(supplementalSignals([], { roads, controls, ground: () => 5, takenOut: new Set(['sig:n0:a']) }).signals.length, 0, 'but not for one taken out');
+  // (its first try stood the new head beside the old place: on the same asphalt, where the junction is paved past the curb lines)
+  const city = readFileSync(new URL('../city.js', import.meta.url), 'utf8');
+  assert.match(city, /takenOut:TAKEN_OUT/);
 });
