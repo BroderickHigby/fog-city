@@ -15,7 +15,11 @@
   "waterfront/assets/radio/guide/a/liberty-ship.mp3": "84f9677b63ba4d1e1ae64d8557436f3b2f7a9aceb50a63f828ad2f2baee60711",
   "waterfront/assets/radio/guide/a/pier-39.mp3": "e02beb37c29243782569c8a80e9b6a0c0339aea672cb10acf261d1dc746c21a6",
   "waterfront/assets/radio/guide/a/sea-lions.mp3": "87b388e3df7952de00fa3a94c74eeabf938033b43c5d6e6c651b9be0f8260645",
+  "waterfront/assets/radio/guide/a/pier-45-submarine.mp3": "7ed4626fd51dc54b089f07b7b90b8d05473af8d95efdd848778c6686c50f2ea9",
+  "waterfront/assets/radio/guide/a/hyde-street-pier.mp3": "29b89f4315917af00d03e199720554c7b35af18e68b631fe5070a48b68fb80f7",
+  "waterfront/assets/radio/guide/a/hyde-turnaround.mp3": "2d419516328cc3ea15544bbe1f577796377fcdde1c5997d13db5905ec475ccc3",
   "waterfront/assets/radio/guide/a/ghirardelli-square.mp3": "fa8714267bfd0eb5f1e737d1cc053f4ce25c8fd1075d628441138d43ed220d6f",
+  "waterfront/assets/radio/guide/a/maritime-museum.mp3": "9b73179802cd6e73b7880b76e8ffe3e1213570405ac3687529e15fd1753ff492",
   "waterfront/assets/radio/guide/a/alcatraz-occupation.mp3": "1ce32e57cfaafb89656bf6dc9d306796ddbaddc38c994c6d1fe21648ab45053c",
   "waterfront/assets/radio/guide/a/fort-mason.mp3": "03f4fc9edb597e808c02dd78bb9081bf62599d31847502cfe5a718fa06ab0a29",
   "waterfront/assets/radio/guide/a/marina-green.mp3": "bf4609d0c38f43ccd3ce04cc79f7b71154edb50c37a5d0d232e4ed8bbf998a1a",
@@ -47,7 +51,11 @@
   "waterfront/assets/radio/guide/b/liberty-ship.mp3": "90434e1a9e8392b2482d4ca20915b4d86e86278a27f411a980d7d3236aa3f8ed",
   "waterfront/assets/radio/guide/b/pier-39.mp3": "a55a14334de51a1edd706aefb4800538c5e2435b4af28cb5e345927e31090c5a",
   "waterfront/assets/radio/guide/b/sea-lions.mp3": "95eddb45f5859be02c5e6e169693249ec19ca71f014f4385647cb66bdcc88eb6",
+  "waterfront/assets/radio/guide/b/pier-45-submarine.mp3": "ce8e9db10c5dd351deb3f6a1d06ac2876c8d61e45cb491ef1d7ce681f127ab63",
+  "waterfront/assets/radio/guide/b/hyde-street-pier.mp3": "ee6628bf7816c7c6e67b2c70f93865c0df764ff54791c3b07e56f4693c2f4375",
+  "waterfront/assets/radio/guide/b/hyde-turnaround.mp3": "f9fbeaec4e3ccca49fc3f02845e9ad4462677bf285890baf565515ee3f6bf697",
   "waterfront/assets/radio/guide/b/ghirardelli-square.mp3": "4be442c326ebf61037d2989f5a56d76a4057e386149bf14e321e0d4965b29cce",
+  "waterfront/assets/radio/guide/b/maritime-museum.mp3": "6a24836d76ac8d08a82834436dcd1fa0c80023f91c358dfdfe4588787303e351",
   "waterfront/assets/radio/guide/b/alcatraz-occupation.mp3": "8d5a80ba9193b56b893494b1b6455420acb2403ebacdc6869a2284c135d9a8f4",
   "waterfront/assets/radio/guide/b/fort-mason.mp3": "c6453535460c3a7e5837c5a6d3d9c3d4643608acdd238818bbf59200aac7f603",
   "waterfront/assets/radio/guide/b/marina-green.mp3": "c600a06849b56355953df2eae5a2b9090d2536085a05469bd815132fb29149ce",
@@ -68,7 +76,7 @@
   "waterfront/assets/radio/guide/b/quiet-1.mp3": "08825aeae1a147891661d67de67303479ee3c48d2ad44d7f923d7486221a00db",
   "waterfront/assets/radio/guide/b/quiet-2.mp3": "ee0a5d46f0861f56e1adda463e381bd3ba64acd31bb916dec8aade018b1825de",
   "waterfront/assets/radio/guide/b/quiet-3.mp3": "d7988c32503951f30ffb408f250107057668748c31b8520b68b276c923c56787",
-  "render": "0f0a5362602c666d82fd1f09c23771f0cbb2f7ad9543ab0127169162cea052c7",
+  "render": "4dda4943aa07cf012a36a614008265e7198cf85fe687d6abe999262ba8b38cf5",
   "visionos/tools/capture-bay-fm-host.mjs": "cbb36dc376033fc903fcc914f46b54e9edb95f9a1ded1be0d281a0a41fea34a7"
  },
  "source": "waterfront/radio-tone.mjs createRadioTone, as radio-host.mjs puts the host's recordings through it",
@@ -280,6 +288,60 @@
      "heard": 0.00000307
     }
    },
+   "pier-45-submarine": {
+    "file": "a/pier-45-submarine.m4a",
+    "sha256": "0f9266cb5e879933b9308da805d46777fef9a4f4f137f3fbf1fab8ae855984c2",
+    "bytes": 160510,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 12.16,
+    "frames": 583680,
+    "peak": 0.5945,
+    "below": {
+     "recording": 0.00523,
+     "heard": 0.00164
+    },
+    "above": {
+     "recording": 0.0000616,
+     "heard": 0.00000462
+    }
+   },
+   "hyde-street-pier": {
+    "file": "a/hyde-street-pier.m4a",
+    "sha256": "cca100c69d2217374061efdc8da932d480ec1fdb76af7f3e69a6df822796b97c",
+    "bytes": 123186,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 9.28,
+    "frames": 445440,
+    "peak": 0.5702,
+    "below": {
+     "recording": 0.00535,
+     "heard": 0.00194
+    },
+    "above": {
+     "recording": 0.0000429,
+     "heard": 0.00000298
+    }
+   },
+   "hyde-turnaround": {
+    "file": "a/hyde-turnaround.m4a",
+    "sha256": "294aa6ca58f1ee2d3ffc81125f956eb3686a280b8ff50c7727fdda5f28a1edaa",
+    "bytes": 111774,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 8.32,
+    "frames": 399360,
+    "peak": 0.5332,
+    "below": {
+     "recording": 0.00582,
+     "heard": 0.00199
+    },
+    "above": {
+     "recording": 0.0000312,
+     "heard": 0.0000029
+    }
+   },
    "ghirardelli-square": {
     "file": "a/ghirardelli-square.m4a",
     "sha256": "2cc2faa1197e055213432f91bcb6c44818a69bf39c97440eedc12bf134e4cf46",
@@ -296,6 +358,24 @@
     "above": {
      "recording": 0.0000539,
      "heard": 0.00000518
+    }
+   },
+   "maritime-museum": {
+    "file": "a/maritime-museum.m4a",
+    "sha256": "906c8ed8cbdd23ff21225f14d0dedc932bc8ace1d048965ed60837c77dc6e046",
+    "bytes": 126077,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 9.36,
+    "frames": 449280,
+    "peak": 0.5399,
+    "below": {
+     "recording": 0.00583,
+     "heard": 0.002
+    },
+    "above": {
+     "recording": 0.0000324,
+     "heard": 0.00000304
     }
    },
    "alcatraz-occupation": {
@@ -858,6 +938,60 @@
      "heard": 0.0000108
     }
    },
+   "pier-45-submarine": {
+    "file": "b/pier-45-submarine.m4a",
+    "sha256": "56fbc9ec7bad97f5fbf856eec0cd565c86b43e962d8a10aa6995e8ae9bbf5687",
+    "bytes": 153393,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 11.68,
+    "frames": 560640,
+    "peak": 0.5607,
+    "below": {
+     "recording": 0.0126,
+     "heard": 0.00118
+    },
+    "above": {
+     "recording": 0.0000768,
+     "heard": 0.0000166
+    }
+   },
+   "hyde-street-pier": {
+    "file": "b/hyde-street-pier.m4a",
+    "sha256": "86b92574abe53ed00850be9e09e2891706c7b0a3188174b70dc175b83d1d375d",
+    "bytes": 117366,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 8.8,
+    "frames": 422400,
+    "peak": 0.5654,
+    "below": {
+     "recording": 0.0129,
+     "heard": 0.00117
+    },
+    "above": {
+     "recording": 0.0000428,
+     "heard": 0.00000912
+    }
+   },
+   "hyde-turnaround": {
+    "file": "b/hyde-turnaround.m4a",
+    "sha256": "4ac3cc3cd168c69bd9a0344ad46c7194000b6a392fbbbf6606548c88b2a307cd",
+    "bytes": 107559,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 8.08,
+    "frames": 387840,
+    "peak": 0.5649,
+    "below": {
+     "recording": 0.0105,
+     "heard": 0.00129
+    },
+    "above": {
+     "recording": 0.0000498,
+     "heard": 0.0000105
+    }
+   },
    "ghirardelli-square": {
     "file": "b/ghirardelli-square.m4a",
     "sha256": "8b9cc51544df929862274aded604248f5aee5bcf5656e99432bb2c9c425dae6a",
@@ -874,6 +1008,24 @@
     "above": {
      "recording": 0.0000459,
      "heard": 0.000013
+    }
+   },
+   "maritime-museum": {
+    "file": "b/maritime-museum.m4a",
+    "sha256": "ee7ded9da37df2573c760c74b9ad53d42ef5b5d8f3aa5ea6fbb6ddc6816ff1f0",
+    "bytes": 124417,
+    "rate": 48000,
+    "channels": 1,
+    "seconds": 9.28,
+    "frames": 445440,
+    "peak": 0.5766,
+    "below": {
+     "recording": 0.0226,
+     "heard": 0.0013
+    },
+    "above": {
+     "recording": 0.000017,
+     "heard": 0.00000672
     }
    },
    "alcatraz-occupation": {

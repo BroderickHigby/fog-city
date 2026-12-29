@@ -1,6 +1,7 @@
 // The surface DriveCore.swift calls through JavaScriptCore: plain numbers in, number arrays and JSON
 // text out, so a tick costs one call and no object conversion. It only routes to drive-core.mjs.
 import { createDriveCore, FRAME_FIELDS } from './drive-core.mjs';
+import { COURSE_MENU } from './race-session.mjs';
 import { crowdDigest } from '../../waterfront/promenade/crowd.mjs';
 import { startChime } from '../../waterfront/race/start-chime.mjs';
 import cues from '../../waterfront/race/start-cues.json' with { type: 'json' };
@@ -271,18 +272,29 @@ export function createBridge(sliceText, options = {}) {
      */
     publicArtLevels: () => core.publicArtPacked(),
     /**
-     * The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
-     * `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
-     * 'store' events say what to keep). `ghost`: whose ghost to race ('best', 'off'; '' keeps the
-     * choice kept). Returns the race as JSON text (race-session.mjs info: the rivals in the order of
-     * rivals(), the cells).
+     * A race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw. `kept`: what
+     * the device remembers between races, as JSON text ({ [key]: text }; the race's 'store' events
+     * say what to keep). `ghost`: whose ghost to race ('best', 'off'; '' keeps the choice kept).
+     * `course`: '' the opening run (the Race button), else a pick from the course list (courseList:
+     * the stake race on it). Returns the race as JSON text (race-session.mjs info: the rivals in the
+     * order of rivals(), the cells).
      */
-    startRace: (rivals, seed, kept = '', ghost = '') => {
+    startRace: (rivals, seed, kept = '', ghost = '', course = '') => {
       let saved = {};
       try { saved = JSON.parse(kept || '{}') ?? {}; } catch { /* (an unreadable record is no record) */ }
-      core.startRace({ rivals, seed, kept: saved, ...(ghost ? { ghost } : {}) });
+      core.startRace({ rivals, seed, kept: saved, ...(ghost ? { ghost } : {}), ...(course ? { course } : {}) });
       return JSON.stringify(core.raceInfo());
     },
+    /**
+     * The game's course list for the cab where it stands, nearest start first, as JSON text
+     * ({ title, items: [{ id, name, km, laps, dist, line, where }] }: drive-core.mjs courseList).
+     */
+    courseList: () => JSON.stringify({ title: COURSE_MENU.title, items: core.courseList() }),
+    /**
+     * A stake race's result card as JSON text ({ title, text, rows: [[label, text]], won }:
+     * race-session.mjs card), or "null": none in a free drive, the opening run, or before the line.
+     */
+    raceCard: () => JSON.stringify(core.race?.card() ?? null),
     /**
      * Once per drawn frame in a race, before its ticks (the game's race/pause.mjs): `stop` 1 while the
      * pause menu is open or after the app was away, `dt` the frame's seconds. Returns 0: run the

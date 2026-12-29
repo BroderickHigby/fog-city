@@ -454,6 +454,14 @@ public struct SceneManifest: Decodable {
             public var file: String
             public var s: Double
         }
+        /// One of the course list's other courses (slice.courses): its own gate at its line and its
+        /// cells' rings on its road (race/index.js: each course its own gate; its cells' ids count from
+        /// 0 as the opening's do, so a course's rings are its own list).
+        public struct Course: Decodable {
+            public var course: String
+            public var gate: Gate
+            public var rings: [Cell.Glow.Ring]
+        }
         /// The waypoints' quads (nodes "gate-next", "gate-later" and "board"): the app stands a copy at
         /// each place DriveCore.race.arrows names.
         public struct Arrows: Decodable {
@@ -530,6 +538,8 @@ public struct SceneManifest: Decodable {
         public var tags: Tags?
         public var cell: Cell?
         public var gate: Gate?
+        /// The course list's other courses' gates and rings (nil in a scene made before them).
+        public var courses: [Course]?
         public var arrows: Arrows?
         public var ghost: Ghost?
         public var fans: Fans?

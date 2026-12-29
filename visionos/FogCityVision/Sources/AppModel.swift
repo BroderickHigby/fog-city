@@ -61,6 +61,14 @@ final class AppModel {
     var racing = false
     /// How the race ended, for the finish card.
     var raceResult: RaceResult?
+    /// A stake race's result card in the game's words (a pick from the course list), for the finish card.
+    var raceCard: RaceCard?
+    /// The game's course list for the cab where it stands, while the pause card shows it (nil: closed).
+    var courseList: CourseList?
+    /// The pause card asks for the course list (the drive fills `courseList` in on its next frame).
+    var coursesAsked = false
+    /// The course of the race on now when it is a pick from the list (its id), so it can be raced again.
+    var raceCourse: String?
     /// How the taxi shift ended, for the end card.
     var shiftSummary: FareHUD.Summary?
 
@@ -89,6 +97,11 @@ final class AppModel {
         d.set(raceOn ? "1" : "0", forKey: Keys.race)
         d.set(choice == .shift ? "1" : "0", forKey: Keys.shift)
         d.set(rivalCount, forKey: Keys.rivals)
+    }
+
+    /// A pick from the game's course list: the stake race on it from its grid, a fresh grid draw.
+    func coursePlan(_ id: String) -> DrivePlan {
+        .course(id: id, rivals: rivalCount, seed: autodrive ? 1 : Int.random(in: 1...9_999))
     }
 
     /// The next drive: the race from its grid (a fresh grid draw each time; the unattended run's is

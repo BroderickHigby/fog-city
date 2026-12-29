@@ -552,22 +552,35 @@ public final class DriveCore {
         decoded([DriveEvent].self, "cableCarSounds", none: "[]") ?? []
     }
 
-    /// The opening race from its grid: `rivals` of the game's field (0...7, in its order) and the seed
-    /// of its grid draw. The count begins on the next tick. `kept`: what the device remembers between
-    /// races (the web game's localStorage: the NOS hint's record, the ghost's runs); a "store" event
-    /// carries each change. `ghost`: whose ghost to race, the game's choice ("best": the player's best
-    /// run on this device; "off": none), kept with the runs; nil keeps the choice kept.
+    /// A race from its grid: `rivals` of the game's field (0...7, in its order) and the seed of its
+    /// grid draw. The count begins on the next tick. `kept`: what the device remembers between races
+    /// (the web game's localStorage: the NOS hint's record, the ghost's runs); a "store" event carries
+    /// each change. `ghost`: whose ghost to race, the game's choice ("best": the player's best run on
+    /// this device; "off": none), kept with the runs; nil keeps the choice kept. `course`: nil for the
+    /// opening run (the Race button, $1,000 at the line); a course list's id for the stake race on it
+    /// ($1,000 on Dax and the purse by place; the car is taken to its grid).
     @discardableResult
-    public func startRace(rivals: Int, seed: Int = 1, kept: [String: String] = [:], ghost: String? = nil) throws -> RaceInfo {
+    public func startRace(rivals: Int, seed: Int = 1, kept: [String: String] = [:], ghost: String? = nil, course: String? = nil) throws -> RaceInfo {
         lastScriptError = nil
         let saved = (try? JSONEncoder().encode(kept)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-        let text = call("startRace", [rivals, seed, saved, ghost ?? ""]) { $0?.toString() } ?? ""
+        let text = call("startRace", [rivals, seed, saved, ghost ?? "", course ?? ""]) { $0?.toString() } ?? ""
         if let error = lastScriptError { throw DriveCoreError.script(error) }
         guard let info = try? JSONDecoder().decode(RaceInfo.self, from: Data(text.utf8)) else { throw DriveCoreError.missing("the race (this slice has none)") }
         race = info
         shift = nil
         frame = DriveFrame(values: numbers("frame"))
         return info
+    }
+
+    /// The game's course list for the cab where it stands, nearest start first (race/field-game.js
+    /// createCourseMenu's items and words).
+    public func courseList() -> CourseList {
+        decoded(CourseList.self, "courseList", none: "null") ?? CourseList(title: "", items: [])
+    }
+
+    /// A stake race's result card in the game's words, or nil (a free drive, the opening run, before the line).
+    public func raceCard() -> RaceCard? {
+        decoded(RaceCard.self, "raceCard", none: "null")
     }
 
     /// The rivals between their last two ticks (alpha 0...1), in the order of `race.rivals`; none in a free drive.

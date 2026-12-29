@@ -24,8 +24,9 @@ jobs:
   node:
     name: One source of truth (Node)
     runs-on: ubuntu-24.04
-    # (the suite takes 8 to 9 min on most runners; on 17 Dec one took twice as long and was stopped at 20)
-    timeout-minutes: 40
+    # (the suite takes 8 to 9 min on most runners; on 17 Dec one took twice as long and was stopped at 20;
+    # the whole job, with every tool's check, took 34 min on 24 Dec before the slice grew by the wharf course)
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -86,7 +87,7 @@ jobs:
   scenery:
     name: Capture the street scenery from the web game (Linux, headless Chromium)
     runs-on: ubuntu-24.04
-    # (137 stations since Dec 18: the course's 51 and the park ride's 86; about 75 minutes here)
+    # (161 stations since Dec 24: the course's, the park ride's and the Fisherman's Wharf course's; 137 took about 75 minutes here)
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5

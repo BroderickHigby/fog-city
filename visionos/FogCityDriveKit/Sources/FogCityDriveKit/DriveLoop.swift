@@ -12,6 +12,9 @@ public enum DrivePlan: Equatable {
     case cruise
     /// The web game's opening race from its grid, against `rivals` of the game's field (0...7, in its order).
     case race(rivals: Int, seed: Int)
+    /// A pick from the web game's course list (CourseList's ids): the race for the stake on that
+    /// course, $1,000 on Dax and the purse by place, from its grid.
+    case course(id: String, rivals: Int, seed: Int)
     /// A taxi shift: the web game's fares over the course's streets, from the Ferry Building on
     /// (visionos/core/fare-session.mjs). It needs the street's traffic; a core without it drives the
     /// sightseeing drive instead.
@@ -19,6 +22,7 @@ public enum DrivePlan: Equatable {
 
     public var isRace: Bool {
         if case .race = self { return true }
+        if case .course = self { return true }
         return false
     }
     public var isShift: Bool { self == .shift }
@@ -394,6 +398,11 @@ public final class DriveLoop {
     public private(set) var plan: DrivePlan
     /// How the race ended, from the line until the next start.
     public private(set) var result: RaceResult?
+    /// A stake race's result card in the game's words (DriveCore.raceCard), from the line until the next start.
+    public private(set) var card: RaceCard?
+    /// Stake races left after Go (as a start or reset left them, or found on this launch: the game's
+    /// forfeit record), and what they cost, all through this drive.
+    public private(set) var forfeit: (lost: Int, cents: Double)?
     /// What the device keeps between races and shifts (the web game's localStorage: the NOS hint's
     /// record, the taxi wallet and the trips booked). The "store" events update it; the app saves it
     /// and hands it back at the next launch.
@@ -593,9 +602,10 @@ public final class DriveLoop {
     private func begin() {
         // (whichever way it starts, the traffic is where the new drive has it, with no tick before it)
         defer { seeTraffic() }
-        _ = core.takeEvents()
+        let since = core.takeEvents()
         if cableTables != nil { _ = core.cableCarSounds() }
         result = nil
+        card = nil
         count = nil
         note = nil
         caption = nil
@@ -619,6 +629,10 @@ public final class DriveLoop {
         saidFare = nil
         saidRun = (nil, nil, nil)
         saidPlayground = (nil, nil, nil)
+        // (what was written since the last frame stands even so: a stake race found left on an
+        // earlier launch is booked as lost in the device's record, and the notice says so; one this
+        // start leaves comes with the start's own events)
+        for event in since { keepWrites(event) }
         if plan == .shift {
             do {
                 try core.startShift(kept: kept, wall: wallClock())
@@ -628,9 +642,12 @@ public final class DriveLoop {
                 plan = .cruise
             }
         }
-        if case let .race(field, seed) = plan {
+        var race: (field: Int, seed: Int, course: String?)?
+        if case let .race(field, seed) = plan { race = (field, seed, nil) }
+        if case let .course(id, field, seed) = plan { race = (field, seed, id) }
+        if let race {
             do {
-                try core.startRace(rivals: field, seed: seed, kept: kept, ghost: ghostChoice)
+                try core.startRace(rivals: race.field, seed: race.seed, kept: kept, ghost: ghostChoice, course: race.course)
                 rivals = core.rivalPoses(alpha: 1)
                 rivalLamps = core.rivalLamps()
                 ghostNow = core.frame.ghost
@@ -642,6 +659,20 @@ public final class DriveLoop {
             }
         }
         core.reset()
+    }
+
+    /// A write to the device's record ("store": a key the game takes away, localStorage.removeItem,
+    /// comes with no text), or stake races left after Go ("forfeit"). Returns the line to speak, if any.
+    @discardableResult
+    private func keepWrites(_ event: DriveEvent) -> String? {
+        if event.type == "store", let key = event.key { kept[key] = event.text }
+        guard event.type == "forfeit" else { return nil }
+        let lost = event.lost ?? 1, cents = event.cents ?? 0
+        forfeit = ((forfeit?.lost ?? 0) + lost, (forfeit?.cents ?? 0) + cents)
+        // (race/index.js notice: "You left a race. You lose $1,000." for 8 s)
+        guard let text = event.note else { return nil }
+        note = (text, driven + (event.seconds ?? 8))
+        return text
     }
 
     /// The near bodies as they stand now, with no tick before them to draw from.
@@ -974,8 +1005,8 @@ public final class DriveLoop {
                 if let label = event.label { count = (label, event.type == "go", driven + 1); spoken.append(label) }
             case "count-restart":
                 count = nil
-            case "store":
-                if let key = event.key, let text = event.text { kept[key] = text }
+            case "store", "forfeit":
+                if let line = keepWrites(event) { spoken.append(line) }
             case "hint":
                 break
             case "caption":
@@ -985,6 +1016,8 @@ public final class DriveLoop {
                 result = RaceResult(title: event.title ?? "", clock: event.clock ?? "", banner: event.banner ?? "",
                                     place: event.place ?? 0, of: event.of ?? 0, seconds: event.seconds ?? 0,
                                     cents: event.cents ?? 0, first: event.first)
+                // (a stake race's card: its stake and purse are booked at the line, so it is whole now)
+                card = core.raceCard()
                 let time = event.seconds.map { String(format: "%.1f seconds", $0) }
                 spoken.append([event.title, time, event.banner].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
             case "race-result":

@@ -6181,3 +6181,92 @@ test('the garage and shop are still the game\'s: progress/index.js\'s marker, ho
   }
   assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
 });
+
+test('the other courses are still raced as race/index.js races a pick from its course list: the stake, the purse, the cut-off, the forfeit, the card', async () => {
+  const index = read('waterfront/race/index.js'), menu = read('waterfront/race/field-game.js'), sticky = read('waterfront/sticky/index.js');
+  const race = read('visionos/core/race-session.mjs'), core = read('visionos/core/drive-core.mjs');
+  const squash = (text) => text.replace(/\s+/g, ' ').trim();
+  const missed = [];
+  const inOrder = (text, lines, what) => {
+    const flat = squash(text);
+    let from = 0;
+    for (const line of lines) {
+      const at = flat.indexOf(squash(line), from);
+      if (at < 0) missed.push(`${what}: ${line.slice(0, 120)}`); else from = at + 1;
+    }
+  };
+  const { FIELD_RULES, COURSE_MENU, HUD_WORDS } = await import('../core/race-session.mjs');
+  // -- a pick from the list is the stake race, the opening's too; the sticky Race button's is the opening run
+  inOrder(index, [
+    `export const FIELD_RULES = Object.freeze({ dnf: ${FIELD_RULES.dnf} });`,
+    'const menu = createCourseMenu({ onPick: (id) => pickCourse(id) });',
+    'function pickCourse(id, staged = false, openingRun = false) {',
+    'const r = startNow(state, null, staged, openingRun);',
+    "if (!rematch && !state.openingRun) forfeit.begin({ lock: 'fog-city-race:' + session + ':' + e.raceId, money: moneyId(e.raceId), stakeCents: STAKE_CENTS });",
+    "forfeit.stage('leg1');",
+    'const lock = forfeit.pending()?.lock;',
+    'const settled = settleFinish({ event: e, order: finalOrder, openingRun: state.openingRun, rematch, moneyId: moneyId(e.raceId) });',
+    'if (!settled.stake) forfeit.end(lock);',
+    "text: state.openingRun ? (settled.rewardCents ? 'You earned $1,000' : 'Race unfinished')",
+    ": ordinal(position) + ' of ' + finalOrder.length + '. ' + (rematch ? (won ? 'You won the rematch.' : 'Rematch lost.')",
+    ": resultLine({ won, how: e.how, playerInDaxCar: Boolean(stolen), daxInTaxi: inTaxi })) + (purse ? ' Purse +$' + (purse / 100).toFixed(0) + '.' : ''),",
+    "case 'end':", 'forfeit.end();',
+    "case 'cancelled': forfeit.end(); break;",
+    'const gapS = i === 0 ? null : c.at !== null && lead.at !== null ? c.at - lead.at : Math.max(0, (lead.best - c.best) / v);',
+    'if (crossedAt.size && dnfAfter === null) dnfAfter = t + FIELD_RULES.dnf;',
+    'const out = !state.openingRun && dnfAfter !== null && t >= dnfAfter;',
+    "input.finished = youIn || out ? (daxIn && (!youIn || crossedAt.get('race:dax') < crossedAt.get('player')) ? 'dax' : youIn ? 'player' : (you.best >= daxNow ? 'player' : 'dax')) : null;",
+    `course.name + (rematch ? ' · rematch' : state.openingRun ? '${HUD_WORDS.atFinish}' : '${HUD_WORDS.onDax}')`,
+    "const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun;",
+    "setText('race-card-title', fieldResult ? ordinal(fieldResult.position) + ' OF ' + fieldResult.order.length",
+    `: won ? '${HUD_WORDS.youBeat}' : '${HUD_WORDS.daxBeat}'));`,
+    "const want = [['Time', raceClock(state.raceTicks / HZ)], ['Gap', Math.round(state.gapM) + ' m'],",
+    "['Drift', car3.drift.total.toFixed(1) + ' s' + (car3.drift.best ? ' · best level ' + car3.drift.best : '')],",
+    "['Boost', (pickups.taken.player ?? 0) + ' cells · ' + car3.boost.bursts + ' bursts'],",
+    "rematch ? ['Race', 'Rematch · no stake'] : ['Race', (won ? '+' : '−') + '$1,000'], ...(rematch ? [] : story.resultRows()), ['Purse', fieldResult?.purse ? '+$' + (fieldResult.purse / 100).toFixed(0) : '$0'], ['Balance', signedDollars(cents)],",
+    "return [(i + 1) + '. ' + c.name, c.at !== null ? raceClock(c.at) : g !== null && g !== undefined ? '+' + g.toFixed(1) + ' s' : 'not in']; }) : []),",
+    '...(progress()?.cardRows?.() ?? [])];',
+    "return pickCourse('opening', staged, true);",
+  ], 'race/index.js');
+  // (story.resultRows is the Presidio chase's, after the north course alone; the forfeit found on load)
+  inOrder(index, ['forfeit.recover((id, cents) => meter.adjust(id, cents)).then((lost) => {', `lostUntil = state.tick + ${HUD_WORDS.leftFor} * HZ;`, "say('Dax', LINES.forfeit[0]);",
+    `if (state.tick < lostUntil) return '${HUD_WORDS.left}';`], 'race/index.js on load');
+  inOrder(read('waterfront/race/story.js'), ['function resultRows() {', 'if (!lastResult) return [];'], 'race/story.js');
+  // (only the sticky opening run reserves the park ride)
+  inOrder(sticky, ['act.reserveParkRide(opening.course);'], 'sticky/index.js');
+  // -- the course list's words
+  inOrder(menu, [
+    `export const MENU = Object.freeze({ here: ${COURSE_MENU.here} });`,
+    `${COURSE_MENU.title} <span`,
+    "const c = it.course, km = (c.length / 1000).toFixed(1);",
+    "const where = i === 0 && it.dist < MENU.here ? 'Race here' : i === 0 ? 'Go to the start · ' + (it.dist / 1000).toFixed(1) + ' km away' : (it.dist / 1000).toFixed(1) + ' km away';",
+    "${km} km · ${c.laps} lap${c.laps > 1 ? 's' : ''} · ${c.short}",
+    'open(courses, x, z) { items = coursesByDistance(courses, x, z);',
+  ], 'race/field-game.js createCourseMenu');
+  // -- the core's own: the mirrored cut-off and finish, the forfeit at each end, and leaving after Go
+  inOrder(race, [
+    "if (!state.openingRun) { const money = moneyId(state.raceId); forfeit.begin({ lock: 'fog-city-race:' + session + ':' + state.raceId, money, stakeCents: STAKE_CENTS }); }",
+    "forfeit.stage('leg1');",
+    'const lock = forfeit.pending()?.lock;',
+    'forfeit.end(lock);',
+    'if (crossedAt.size && dnfAfter === null) dnfAfter = t + FIELD_RULES.dnf;',
+    'const out = !state.openingRun && dnfAfter !== null && t >= dnfAfter;',
+    "input.finished = youIn || out ? (daxIn && (!youIn || crossedAt.get('race:dax') < crossedAt.get('player')) ? 'dax' : youIn ? 'player' : (you.best >= daxNow ? 'player' : 'dax')) : null;",
+  ], 'core/race-session.mjs');
+  inOrder(core, ['if (race && !race.openingRun() && race.active()) {', 'race.stop();', 'events = left;', 'onEnd: () => { if (navigation !== route) legTo(route); },',
+    'if (other) legTo(other.course.route);', 'if (!picked) reserveParkRide();', 'recoverForfeits();'], 'core/drive-core.mjs');
+  inOrder(race, ["if (e.type === 'end' && !course.opening) env.onEnd?.();"], 'core/race-session.mjs end');
+  // -- the course's streets from its grid to its end (main.js onGrid, onEnd), and each course its own gate
+  inOrder(index, [
+    'gate: c.id === courses[0].id && kits.size === 0 ? gate : finishGate(c.route, c.closed ? c.start : c.finish, ground) };',
+    'onGrid(gridPose, course.north ? north : route);',
+    'if (!course.north) onEnd?.();',
+  ], 'race/index.js grid and end');
+  inOrder(read('waterfront/main.js'), [
+    'onEnd() { if (navigation !== northRoute) changeLeg(northRoute); },',
+    'onGrid(p, course = northRoute) {', 'if (navigation !== course) changeLeg(course);',
+  ], 'main.js onGrid and onEnd');
+  inOrder(read('visionos/tools/export-scene.mjs'), ['const G = GATE_VIEW, s = def.closed ? def.start : def.finish;', 'const way = core.ways.find((w) => w.id === record.course);',
+    "const gate = exportGate(record, core, art, way.route, `race-gate-${record.course}.fcm`);"], 'export-scene.mjs course gates');
+  assert.deepEqual(missed, [], 'lines of the game or the core that have moved');
+});

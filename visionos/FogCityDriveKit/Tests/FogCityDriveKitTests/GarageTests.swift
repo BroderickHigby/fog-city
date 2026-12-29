@@ -89,7 +89,12 @@ final class GarageTests: XCTestCase {
                 XCTFail("step \(i): \(step.call)")
             }
             XCTAssertEqual(ok, step.ok, "step \(i) \(step.call) \(step.arg ?? "")")
-            let text = core.garageText()
+            var text = core.garageText()
+            // (the marker's distance is Math.hypot's, whose last bits differ between engines)
+            if let got = text?.marker.d, let want = step.text.marker.d {
+                XCTAssertEqual(got, want, accuracy: 1e-6, "step \(i): the marker's distance")
+                text?.marker.d = want
+            }
             XCTAssertEqual(text, step.text, "step \(i) \(step.call) \(step.arg ?? ""): the screen")
             XCTAssertEqual(core.garageLoadout(), step.loadout, "step \(i): the loadout")
             var events: [Reference.Event] = []

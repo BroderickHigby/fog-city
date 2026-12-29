@@ -671,6 +671,45 @@ test("the race's cars, bottles and gate are the game's: the field's fleet models
   assert.ok(side(left) < 0 && side(right) > 0, 'the banner faces the cars that come up the course');
 });
 
+test("each course of the course list has its own gate at its line and its cells' rings on its own road, as the game makes them for the course it races", async () => {
+  const { gameRaceCells } = await import('../tools/game-race-cells.mjs');
+  const { createDriveCore } = await import('../core/drive-core.mjs');
+  const slice = JSON.parse(sliceText), core = createDriveCore(slice);
+  const views = fresh.scene.race.courses ?? [];
+  assert.deepEqual(views.map((v) => v.course), (slice.courses ?? []).map((c) => c.course));
+  assert.ok(views.length >= 1, 'the slice races the Fisherman\'s Wharf sprint from the list');
+  for (const view of views) {
+    const record = slice.courses.find((c) => c.course === view.course), route = core.ways.find((w) => w.id === view.course).route;
+    // (race/index.js: `finishGate(c.route, c.closed ? c.start : c.finish, ground)`)
+    const s = record.closed ? record.start : record.finish, at = route.at(s);
+    assert.equal(view.gate.s, s);
+    assert.equal(view.gate.file, `race-gate-${view.course}.fcm`);
+    assert.ok(Math.hypot(view.gate.x - at.x, view.gate.z - at.z) < 0.01, `${view.course}: the gate stands at its line`);
+    assert.ok(Math.abs(view.gate.y - core.ground(at.x, at.z)) < 0.01);
+    assert.ok(Math.abs(view.gate.width - (route.street(s).width + 1.2)) < 0.01, `${view.course}: its road's width and the margins`);
+    const gate = readFCMesh(fresh.files.get(view.gate.file));
+    const parts = gate.header.nodes[0].parts;
+    assert.equal(parts.length, 3, 'two posts and the banner');
+    for (const p of parts.slice(0, 2)) {
+      const P = gate.part(p).positions;
+      let x = 0, z = 0, lo = Infinity;
+      for (let k = 0; k < P.length; k += 3) { x += P[k]; z += P[k + 2]; lo = Math.min(lo, P[k + 1]); }
+      x /= P.length / 3; z /= P.length / 3;
+      assert.ok(Math.abs(lo - core.ground(x, z)) < 0.05, `${view.course}: a post stands on the ground`);
+      assert.ok(Math.abs(route.nearest(x, z).dist - view.gate.width / 2) < 0.3, `${view.course}: a post stands just off its road`);
+    }
+    // (the pickups' glows over this course's cells: its ids count from 0 as the opening's do, so each course keeps its own list)
+    const want = gameRaceCells(record.cells, core.ground).rings;
+    assert.deepEqual(view.rings.map((r) => r.id), want.map((r) => r.id));
+    for (let i = 0; i < want.length; i++) {
+      for (let k = 0; k < 3; k++) assert.ok(Math.abs(view.rings[i].position[k] - want[i].position[k]) < 1e-4);
+      assert.ok(Math.abs(view.rings[i].scale - want[i].scale) < 1e-4);
+    }
+    const far = view.rings.reduce((m, r) => Math.max(m, route.nearest(r.position[0], r.position[2]).dist), 0);
+    assert.ok(far < 6, `${view.course}: every ring sits on its road (${far.toFixed(2)} m)`);
+  }
+});
+
 test("the race's floating arrows are quads with the game's own pictures: the next gate, the dimmer ones after it, a turn's board", async () => {
   const { WAYPOINTS } = await import('../../waterfront/race/waypoints.mjs');
   const { readRaceArt } = await import('../tools/capture-race-art.mjs');

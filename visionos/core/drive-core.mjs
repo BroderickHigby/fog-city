@@ -93,7 +93,10 @@ import { CAB_KEY as RAIL_CAB_KEY, initialState as railsAtStart, stepStreetcars, 
 import { createStreetcarRiders, stoneTop as railStoneTop, ID_BASE as RIDER_ID_BASE, ID_SPAN as RIDER_ID_SPAN } from '../../waterfront/streetcar/riders/index.mjs';
 import { createAboard } from '../../waterfront/streetcar/cabin/aboard.mjs';
 import { railHoldFor } from '../../waterfront/race/rail-hold.mjs';
-import { createRaceSession, RACE_PHASES } from './race-session.mjs';
+import { createRaceSession, courseMenu, RACE_PHASES, HUD_WORDS } from './race-session.mjs';
+import { buildCourse, windowedRoute, COURSES } from '../../waterfront/race/courses.mjs';
+import { createForfeit } from '../../waterfront/race/forfeit.mjs';
+import { LINES, STAKE_CENTS } from '../../waterfront/race/state.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
@@ -111,7 +114,7 @@ import { createTrailLife } from './trail-life.mjs';
 import { createCoreStreetMap } from './street-map.mjs';
 import { createCableCars, restoreCableLine, cityCableLine, cableRiders, CABLE_CARS, CABLE_CAR_FIELDS, CABLE_CAR_TABLES, CABLE_PEOPLE, CABLE_RIDER_FIELDS, CABLE_QUEUE_FIELDS, CABLE_CREW_FIELDS } from './cable-cars.mjs';
 
-export const CORE_VERSION = 58;
+export const CORE_VERSION = 59;
 
 /**
  * The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
@@ -700,10 +703,37 @@ export function createDriveCore(source, options = {}) {
   // test's whole city keeps the game's own route as it is)
   if (!context?.route) route.nearest = quickNearest(route.path);
   if (parkWay) parkWay.nearest = quickNearest(parkWay.path);
-  // The drive's ways: the course, and the park ride's on from its line. The slice holds the city
-  // within `buffer` m of either.
+  // The game's other courses the slice carries (slices.mjs `courses`, export-slice.mjs courseRace):
+  // each built as race/index.js builds every course (race/courses.mjs buildCourse), on the slice's
+  // streets with the game's north route; the slice's record has its cells, arrows and grid.
+  const courses = Object.freeze((slice.courses ?? []).map((record) => {
+    const built = buildCourse(roads, COURSES.find((c) => c.id === record.course), { north: route });
+    if (built.finish !== record.finish || built.gates.join() !== record.gates.join()) throw Error(`the slice's ${record.course} course is not the game's: export the slice again`);
+    // (its nearest point without a car's own metre answered from cells: quick-nearest.mjs; with one, the game's window)
+    if (!context?.roads) {
+      const quick = quickNearest(built.route.path);
+      built.route = windowedRoute(built.route, quick);
+      built.route.nearest.held = quick.held;
+    }
+    return Object.freeze({ record, course: built });
+  }));
+  // The drive's ways: the course, the park ride's on from its line, and the other courses. The slice
+  // holds the city within `buffer` m of each.
   const ways = Object.freeze([Object.freeze({ id: 'course', route, from: def.from, to: def.to }),
-    ...(parkWay ? [Object.freeze({ id: 'park', route: parkWay, from: 0, to: def.parkRide.to })] : [])]);
+    ...(parkWay ? [Object.freeze({ id: 'park', route: parkWay, from: 0, to: def.parkRide.to })] : []),
+    ...courses.map((c) => Object.freeze({ id: c.record.course, route: c.course.route, from: 0, to: c.course.route.length }))]);
+  const courseWays = ways.filter((w) => w.id !== 'course' && w.id !== 'park');
+  // (race/index.js's course list, createCourseMenu: the opening course, then the others; a race from
+  // the list is the stake race on it, the opening's too)
+  const menuCourses = slice.race ? Object.freeze([
+    { id: slice.race.course, name: slice.race.name, short: OPENING_COURSE.short, laps: 1, length: slice.race.finish - slice.race.start, startPose: route.at(slice.race.start) },
+    ...courses.map((c) => c.course)]) : Object.freeze([]);
+  /** The other courses' way nearest (x, z), as the free drive keeps the cab on it: { ...nearest, end, way }, or null. */
+  const otherNear = (x, z) => {
+    let best = null;
+    for (const way of courseWays) { const n = way.route.nearest(x, z); if (!best || n.dist < best.dist) best = { ...n, end: way.to, way }; }
+    return best;
+  };
   // The route's kerbs as the game builds them (world.mjs waterfrontCurbs: makeCurbs, then the
   // Embarcadero's junction trims).
   const curbs = context?.curbs ?? trimJunctionCurbs(makeCurbs(route, roads, world), { roads, world });
@@ -969,6 +999,11 @@ export function createDriveCore(source, options = {}) {
   function quickLeg(next) {
     if (next !== route && next.nearest.held === undefined && !Object.isFrozen(next)) next.nearest = quickNearest(next.path);
     changeLeg(next);
+  }
+  /** main.js changeLeg for a race's grid and end (onGrid, onEnd): without the street's traffic there is no guided cab, only the streets. */
+  function legTo(next) {
+    if (guide) quickLeg(next);
+    else navigation = next;
   }
 
   // The people on the pavements: the web game's promenade crowd (promenade/crowd.mjs). populate()
@@ -1916,7 +1951,10 @@ export function createDriveCore(source, options = {}) {
   const deviceKept = {};
   // (the drive's one store, as the page has one localStorage: the race, the shift and the garage's shop
   // read and write the same wallet through it; `snapshot`: what it holds now)
-  const hintStore = { getItem: (k) => deviceKept[k] ?? null, setItem: (k, text) => { deviceKept[k] = text; events.push({ type: 'store', key: k, text }); }, snapshot: () => ({ ...deviceKept }) };
+  const hintStore = { getItem: (k) => deviceKept[k] ?? null, setItem: (k, text) => { deviceKept[k] = text; events.push({ type: 'store', key: k, text }); },
+    // (a key taken away, as localStorage.removeItem: its 'store' event carries no text)
+    removeItem: (k) => { if (!(k in deviceKept)) return; delete deviceKept[k]; events.push({ type: 'store', key: k, text: null }); },
+    snapshot: () => ({ ...deviceKept }) };
   /**
    * What the device kept, handed over (keep(), a race's or a shift's start): the drive's store takes it
    * up. `whole`: it is the whole of the device's record (a start handed one: the bridge's "an unreadable
@@ -1925,6 +1963,9 @@ export function createDriveCore(source, options = {}) {
   const adoptKept = (kept, whole = false) => {
     if (whole) for (const key of Object.keys(deviceKept)) delete deviceKept[key];
     for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === 'string') deviceKept[key] = text;
+    // (the record handed over is the app's as of its last frame: what was written since and not yet
+    // taken, a stake race left as this start resets the drive, stands on it)
+    if (whole) for (const e of events) if (e.type === 'store') { if (e.text === null) delete deviceKept[e.key]; else deviceKept[e.key] = e.text; }
     garage?.reload();
   };
   let resetHint = createResetHint(readResetHint(hintStore)), resetShown = { reason: null, countdown: null, tip: false, racing: false };
@@ -1949,6 +1990,25 @@ export function createDriveCore(source, options = {}) {
     read: () => (shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()),
   };
   const garage = ownMeter ? createProgressSession({ storage: hintStore, meter: walletMeter }) : null;
+  // The forfeit record (race/forfeit.mjs, as race/index.js keeps it in the page's localStorage): a
+  // stake race left after Go (the app closed, the drive left) costs the stake, booked when the
+  // device's record is next handed over (keep). The page asks navigator.locks whether the race behind
+  // a record still runs in another tab; the app runs one drive, so a record that is not this drive's
+  // own race is from one that ended, and no heartbeat is needed (no clock: its beat stays 0).
+  const oneDrive = { request: (name, a, b) => (typeof a === 'function' ? a({ name }) : b({ name })) };
+  const forfeit = harness ? null : createForfeit({ storage: hintStore, locks: oneDrive, now: () => 0 });
+  /** race/index.js on load: `forfeit.recover((id, cents) => meter.adjust(id, cents))`, and Dax's line when a stake was lost. */
+  function recoverForfeits() {
+    if (!forfeit) return;
+    const book = (id, cents) => (ownMeter ? walletMeter : createTaximeter(hintStore)).adjust(id, cents);
+    forfeit.recover(book).then((lost) => {
+      if (!lost.length) return;
+      // (race/index.js: `say('Dax', LINES.forfeit[0])`, and the lost races counted for its HUD)
+      const text = LINES.forfeit[0];
+      events.push({ type: 'forfeit', lost: lost.length, cents: lost.reduce((sum, r) => sum + r.stakeCents, 0), note: HUD_WORDS.left, seconds: HUD_WORDS.leftFor },
+        { type: 'caption', who: 'Dax', text, seconds: HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1] });
+    }).catch(() => { /* the record stays for the next load */ });
+  }
 
   /**
    * The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
@@ -1979,6 +2039,18 @@ export function createDriveCore(source, options = {}) {
   }
 
   function reset(view = true, racing = false) {
+    // (a stake race left: race/state.mjs stopRace, as the game's "Restart" or a new start does. After
+    // Go the line's 'forfeit', the stake lost and the record ended; before Go a cancel, which costs
+    // nothing; the opening run costs nothing either. Dax's line is said; the race itself goes.)
+    // (what that writes to the device's store, and Dax's line, outlast the reset's fresh events)
+    let left = [];
+    if (race && !race.openingRun() && race.active()) {
+      const lost = race.racing() && !race.crossed(), mark = events.length;
+      race.stop();
+      for (const e of race.takeEvents()) if (e.type === 'caption') events.push(e);
+      if (lost) events.push({ type: 'forfeit', lost: 1, cents: STAKE_CENTS, note: HUD_WORDS.left, seconds: HUD_WORDS.leftFor });
+      left = events.splice(mark);
+    }
     // (a race left before its end gives the street its cars back, as race/index.js does at its end)
     race?.restoreCourse();
     race = null;
@@ -2004,7 +2076,7 @@ export function createDriveCore(source, options = {}) {
     padDriving = false;
     nextPulse = 0;
     speedHistory = [];
-    events = [];
+    events = left;
     toppled = 0;
     breakables.reset();
     // (main.js restart: `southWaterfront.resetLamps()`)
@@ -2148,24 +2220,34 @@ export function createDriveCore(source, options = {}) {
   }
 
   /**
-   * The opening race from its grid (the slice's `race` block): the count, then the race to the
-   * slice's line. `options`: { rivals (0..7 of the game's field, in its order; all by default),
-   * seed, paceBase, kept (what the device remembers between races), ghost (whose ghost to race:
-   * race-session.mjs) }. reset() goes back to a free drive.
+   * A race from its grid: the count, then the race to its line. With no `course`, the opening run
+   * (the sticky Race button: the slice's `race` block, $1,000 at the line); with one, the game's
+   * course list's pick (race/index.js pickCourse): 'opening', or one of the slice's other courses
+   * (slice.courses), each $1,000 on Dax and the purse by place, the car taken to its grid.
+   * `options`: { course, rivals (0..7 of the game's field, in its order; all by default), seed,
+   * paceBase, kept (what the device remembers between races), ghost (whose ghost to race:
+   * race-session.mjs) }. reset() goes back to a free drive (a stake race left after Go costs the stake).
    */
   function startRace(raceOptions = {}) {
     if (!slice.race) throw Error('this slice has no race');
+    const picked = raceOptions.course ?? null;
+    const other = picked && picked !== 'opening' ? courses.find((c) => c.record.course === picked) : null;
+    if (picked && picked !== 'opening' && !other) throw Error('this slice has no ' + picked + ' course');
     reset(false, true);
     adoptKept(raceOptions.kept, raceOptions.kept !== undefined);
     race = createRaceSession({
-      def: slice.race, route, world, ground, tireHeight: tyre, harness,
+      // (the other course's record, with the start's cues the opening race's block has: race/start-cues.json)
+      def: other ? { ...other.record, cues: slice.race.cues } : slice.race, course: other?.course ?? null, forfeit,
+      route, world, ground, tireHeight: tyre, harness,
       feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
       // (main.js nearbyObjects: the roadside, the public art, then the parked cars, the traffic, the neighbourhood's kerb cars)
       street: harness ? null : around,
       traffic,
       // (race/index.js reads the garage's hook, globalThis.__fogCityProgress: the upgraded tune, the stories at the line)
       progress: garage,
-    }, { ...raceOptions, storage: hintStore });
+      // (main.js onEnd: a course of the list ended, the cab is on the north route's streets again)
+      onEnd: () => { if (navigation !== route) legTo(route); },
+    }, { ...raceOptions, storage: hintStore, ...(picked ? { openingRun: false } : {}) });
     // (race/index.js: `createRaceFx(scene, camera, ground, { surface: body.surface, ... })`, main.js's
     // body.surface `(x, z) => surface.kind(x, z)`: rubber is laid on the pavement only)
     raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({ ground, surface: (x, z) => surface.kind(x, z) });
@@ -2179,12 +2261,15 @@ export function createDriveCore(source, options = {}) {
       life?.keepOut(zones);
     }
     place(race.grid);
+    // (main.js onGrid(pose, course): a course of the list puts the cab on that course's streets, its
+    // map line and road rules, `if (navigation !== course) changeLeg(course)`)
+    if (other) legTo(other.course.route);
     parkedView(true);
     kerbView();
     kerbWholeView(true);
     coneView();
-    // (main.js reserveParkRide, which race/index.js asks for as its race starts)
-    reserveParkRide();
+    // (main.js reserveParkRide, which sticky/index.js asks for as its opening run starts)
+    if (!picked) reserveParkRide();
     return frame();
   }
 
@@ -2345,11 +2430,15 @@ export function createDriveCore(source, options = {}) {
       events.push({ type: 'recover', x: car.x, z: car.z, heading: car.heading, s: race.grid.s });
       return;
     }
-    let pose, speed;
+    let pose, speed, other = null;
     if (race) ({ pose, speed } = race.respawn(speedHistory[0] ?? car.speed));
     else if (onLeg() && navigation.nearest(car.x, car.z).dist <= route.nearest(car.x, car.z).dist + LEG_SHARED_M) {
       // (the park ride: back on its own streets, behind the furthest the cab came along them)
       pose = respawnPose(navigation, { best: Math.max(COURSE.start, legBest) });
+      speed = respawnSpeed(speedHistory[0] ?? car.speed);
+    } else if (courseWays.length && (other = otherNear(car.x, car.z)) && other.dist < route.nearest(car.x, car.z).dist) {
+      // (another course's streets, nearer than the drive's course: back on that course behind the cab)
+      pose = respawnPose(other.way.route, { best: other.s });
       speed = respawnSpeed(speedHistory[0] ?? car.speed);
     } else {
       pose = respawnPose(route, progress);
@@ -2683,6 +2772,8 @@ export function createDriveCore(source, options = {}) {
     if (race) {
       // (the race counts its own progress, gate by gate, at the start of its next tick)
       near = race.course.route.nearest(car.x, car.z, race.progress.s);
+      // (another course's own end: the slice carries the city along it to its route's end)
+      if (!race.course.opening) near = { ...near, end: race.course.route.length };
       const moving = race.racing() && !race.crossed() ? Math.hypot(car.speed, car.lateral ?? 0) : Infinity;
       help = stepHelp(help, { speed: up ? moving : 0, dist: near.dist, upright: up }, DT);
     } else {
@@ -2694,12 +2785,16 @@ export function createDriveCore(source, options = {}) {
       // (on the park ride the cab may be on the ride's own streets: within reach of them it is not off)
       const leg = onLeg() ? navigation.nearest(car.x, car.z) : null;
       if (leg && leg.dist < COURSE.onRoute) legBest = Math.max(legBest, leg.s);
-      const dist = Math.min(near.dist, trial ? trial.nearest(car.x, car.z).dist : Infinity, leg ? leg.dist : Infinity);
+      // (the other courses' streets, which the slice carries too: on one of them the cab is not off)
+      const other = otherNear(car.x, car.z);
+      const dist = Math.min(near.dist, trial ? trial.nearest(car.x, car.z).dist : Infinity, leg ? leg.dist : Infinity, other ? other.dist : Infinity);
       help = stepHelp(help, { speed: up ? Infinity : 0, dist, upright: up }, DT);
-      // (the slice holds the city `buffer` m either side of the course and the ride's way: the edge
-      // nearest the car is the one to keep it from; the course's own end only where the course is
-      // clearly the nearer, the two being one street on Marina Blvd from the line to the course's end)
+      // (the slice holds the city `buffer` m either side of the course, the ride's way and the other
+      // courses: the edge nearest the car is the one to keep it from; the course's own end only where
+      // the course is clearly the nearer, the two being one street on Marina Blvd from the line to the
+      // course's end; another course's end where that course is the nearer)
       if (leg && leg.dist <= near.dist + LEG_SHARED_M) near = { ...leg, end: Infinity };
+      if (other && other.dist < near.dist) near = other;
     }
     const putBack = help.auto && (race ? race.racing() : help.offer === 'off' || !up);
     // (the slice holds the city only `buffer` m either side of the route: never let the car reach its edge)
@@ -3231,6 +3326,9 @@ export function createDriveCore(source, options = {}) {
       // (the race this slice can run: its course and who may be on the grid; startRace picks how many)
       race: slice.race ? { course: slice.race.course, name: slice.race.name, start: slice.race.start, finish: slice.race.finish, rewardCents: slice.race.rewardCents,
         field: slice.race.field, cells: slice.race.cells.length, cues: slice.race.cues } : null,
+      // (the game's course list as the slice can race it: the opening course and the other courses,
+      // each with its start; courseList orders them for where the cab is, in the game's words)
+      courses: slice.race ? menuCourses.map((c) => ({ id: c.id, name: c.name, short: c.short ?? '', laps: c.laps ?? 1, length: c.length, start: { x: c.startPose.x, z: c.startPose.z, heading: c.startPose.heading } })) : [],
       // (how many kerb-parked cars the street has: parkedInfo lists them)
       parked: fleet?.cars.length ?? 0,
       // (and how many neighbourhood kerb cars furnish() gave it: kerbInfo lists them)
@@ -3320,8 +3418,15 @@ export function createDriveCore(source, options = {}) {
      * reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'
      * event carries each change. Races and shifts are handed it as they start.
      */
+    /**
+     * The game's course list for the cab where it stands (race/field-game.js createCourseMenu, open at
+     * the car: nearest start first): [{ id, name, km, laps, dist, line, where }], its title COURSE_MENU.title.
+     */
+    courseList: () => courseMenu(menuCourses, car.x, car.z),
     keep(kept = {}) {
       adoptKept(kept);
+      // (race/index.js on load: a stake race left after Go costs the stake)
+      recoverForfeits();
       resetHint = { ...resetHint, saved: readResetHint(hintStore) };
       playground?.restore(hintStore);
     },

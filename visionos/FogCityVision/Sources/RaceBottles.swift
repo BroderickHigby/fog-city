@@ -34,8 +34,9 @@ final class RaceBottles {
     private var cells: [Cell] = []
 
     /// `bottles`: the game's bottle for each type of cell (cloned over each cell). `glowShown`: draw the far cue.
+    /// `rings`: where the far cue's rings stand for a course of the list (its own; nil: the opening's, the glow's own).
     init(look: SceneManifest.Race.Cell, cells info: [RaceInfo.Cell], bottles: [String: Entity], dir: URL, glowShown: Bool,
-         light: (Entity) -> Void) {
+         rings courseRings: [SceneManifest.Race.Cell.Glow.Ring]? = nil, light: (Entity) -> Void) {
         var glow = glowShown ? look.glow : nil
         var parts: (beam: MeshResource, core: MeshResource, ring: MeshResource)?
         var looks: [String: (light: UnlitMaterial, core: UnlitMaterial)] = [:]
@@ -68,7 +69,9 @@ final class RaceBottles {
         self.glow = glow
         root.name = "race-bottles"
         root.isEnabled = false
-        let rings = Dictionary((glow?.rings ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let ringList: [SceneManifest.Race.Cell.Glow.Ring] = courseRings ?? glow?.rings ?? []
+        var rings: [Int: SceneManifest.Race.Cell.Glow.Ring] = [:]
+        for ring in ringList where rings[ring.id] == nil { rings[ring.id] = ring }
         for cell in info {
             let bottle = bottles[cell.kind]?.clone(recursive: true) ?? Entity()
             bottle.name = "nos:\(cell.id)"

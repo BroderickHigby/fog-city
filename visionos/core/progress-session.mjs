@@ -187,6 +187,10 @@ export function createProgressSession(host) {
   const state = { buys: 0, previews: 0, opened: 0 };
   const data = () => store.get();
   const balance = () => shop.balance();
+  // (what the screen shows from the store and the wallet, when the device's record was last read:
+  // a record handed over again with nothing new in it moves nothing, so the app reads nothing again)
+  const looked = () => JSON.stringify([store.get(), balance()]);
+  let seen = looked();
   const say = (text) => { toastText = text; toastUntil = t + GARAGE_TOAST_S; changed(); };
 
   function setTab(id) {
@@ -423,7 +427,11 @@ export function createProgressSession(host) {
     hornSamples: (id) => (id === 'stock' ? null : hornSamples(id, HORN_RATE)),
     store: () => store.get(), balance, version: () => version,
     /** What the device kept was handed over: the store reads it again. */
-    reload() { store.reload(); changed(); },
+    reload() {
+      store.reload();
+      const now = looked();
+      if (now !== seen) { seen = now; changed(); }
+    },
     info: () => ({ store: store.get(), balance: balance(), lastRace, marker: { ...marker }, open, tab, selected, preview, viewCar, focus, focusable: open ? focusable() : [], ...state,
       next: nextPurchase(forSale(), store.get().owned)?.id ?? null }),
     takeEvents() { const out = events; events = []; return out; },

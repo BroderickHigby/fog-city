@@ -1816,6 +1816,31 @@ Only rendering, head tracking, comfort and native input live in Swift.
   taxi to drive (the drive has no takeover; the turntable shows the taxi), and the rematches
   themselves (a rival's home course is a race the drive has no grid for yet: the offer is told
   and kept, as the game keeps it).
+- **The course list and the Fisherman's Wharf sprint** (Dec 24, CORE_VERSION 59). The game's
+  Start race list (`race/field-game.js` createCourseMenu) is on the pause card's Courses button:
+  the courses the slice carries, nearest start first, each with its number, name, length, laps
+  and streets and how far its start is ("Race here" within 300 m, "Go to the start · 2.2 km
+  away" for the nearest, the distance for the rest), in the menu's words. The slice carries the
+  opening course and the game's Fisherman's Wharf sprint (`courses.mjs` 'wharf': Pier 39, west
+  along Jefferson St past the wharf to Aquatic Park, Beach, Polk and Bay St, then North Point St
+  east to Powell, 2.7 km). `export-slice.mjs` builds it on the whole city as the game does and
+  checks that the slice's own streets build the same path, line and gates; the slice gained the
+  tiles, streets and ground along it. A pick from the list is the game's stake race
+  (`race/index.js` pickCourse): the grid, the count and the field on that course at its pace,
+  $1,000 on Dax and the purse by place ($500, $250, $100, $50) booked on the race's money lines
+  (`settle.mjs`), the 45 s cut-off after the first car is in, and the forfeit record
+  (`forfeit.mjs`): leave after Go, by starting something else or by closing the app, and the
+  stake is lost, with the game's notice and Dax's line on the next drive. The line's banner and
+  the result card are the game's words ("2nd of 4. You won. Dax pays $1,000. Purse +$250.",
+  "2ND OF 4", the time, gap, drift, boost, stake, purse, balance and the field in the order it
+  finished). The course's own gate stands at its line and its NOS cells' rings on its road (the
+  scene's `race.courses`), the cab takes the course's streets at its grid for the map's line and
+  the road's rules and goes back to the drive's own at its end (main.js onGrid, onEnd), and Race
+  again starts the same pick from a fresh grid draw. The opening run stays the Race button's
+  ($1,000 at the line, the park ride after it); the opening course picked from the list is a
+  stake race, as in the game. Not carried: the game's other courses (Golden Gate Park, the
+  Presidio chase and the north course, the iconic-place races: the slice does not reach them
+  yet), and the game's drive to a far course's start (a pick starts at its grid).
 - **Credits.** The launcher shows the map notice the web game's menu always shows ("Map data
   © OpenStreetMap contributors (ODbL)") and a Credits button. The list behind it is the game's
   own: `tools/credits.mjs` runs the menu's renderer (`waterfront/credits/render.mjs`) over the
@@ -2360,6 +2385,19 @@ Cloud, every push to the visionOS branch (`.github/workflows/visionos.yml`):
     cut a two-tone body at the belt and write a horn's WAV. The drift guard pins `index.js`'s
     marker, hooks and fifth bottle, `garage-view.js`'s tabs, words, pad and keys, the horns'
     rate and `street-audio.js`'s horn play, the GLSL and every bridge call the kit makes.
+  - the course list and the Fisherman's Wharf sprint (`courses.spec-node.mjs`, 7 tests): the
+    slice's course is the game's whole course (line, gates, grid slots, cells, arrows, boost
+    spots, streets, the ground along it equal to the whole city's); the wharf race is tick for
+    tick the game's headless field race (`runFieldRace`: 8 cars seed 1 and 4 cars seed
+    20261224, 4,600 and 4,760 ticks); the line pays $1,000 on Dax and the purse on their money
+    lines and words the card as the game does; leaving after Go costs the stake (by reset, by
+    starting the next race, on the next launch from the forfeit record), before Go nothing; the
+    list's order and words; the free drive keeps the cab on the wharf streets with no put-back.
+    The reference course (`reference-course.json`) records the list and the race through the
+    bridge, and the kit's `CourseTests` replay it under JavaScriptCore, decode the card and run a
+    pick in the loop to its card and again. The scene test checks each course's gate and rings.
+    The drift guard pins `race/index.js`'s pick, stake, forfeit, cut-off, banner and card lines,
+    the on-load notice and the menu's words.
   - the fare's rider looking about (`rider-look.spec-node.mjs`): the scene's look is the game's
     own line; every body's skin goes with its node part for part and, turned by the look at 0 s,
     is the posed body to 0.02 mm; and for every one of the 13 bodies the game seats, frame after
@@ -4326,6 +4364,13 @@ The cloud cannot measure or judge these:
     Play each horn: say whether its level sits with the stock horn's and the drive's sound, and
     whether a tune plays once a press. Open it again from the pause card, and with Reduce Motion
     on the turntable should stand still.
+90. **The course list and the wharf sprint** (Dec 24: `CourseListView`, `StakeCard`, the course's
+    gate and rings): open the pause card, press Courses and pick the Fisherman's Wharf sprint with
+    the controller and with a pinch. Say whether the list reads cleanly at arm's length, whether
+    the grid at Pier 39 and the finish gate on North Point St stand on the road, and whether the
+    NOS rings glow over the wharf course's cells (not the opening's). Finish once and say whether
+    the result card's rows line up; start one, leave it after Go from the pause card and say
+    whether the next drive shows "You left a race. You lose $1,000." and Dax's line.
 
 ## Street scenery from the running game
 

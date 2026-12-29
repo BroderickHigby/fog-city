@@ -668,7 +668,13 @@ struct PauseMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            if model.phase == .finished, let result = model.raceResult {
+            if let list = model.courseList {
+                // the game's course list (race/field-game.js createCourseMenu): nearest start first
+                CourseListView(list: list)
+            } else if model.phase == .finished, let card = model.raceCard {
+                // a stake race's result card, in the web game's words (race/index.js race-card)
+                StakeCard(card: card)
+            } else if model.phase == .finished, let result = model.raceResult {
                 // the race's result, in the web game's words
                 Text(result.title).font(.extraLargeTitle2)
                 Text([result.clock, result.banner].filter { !$0.isEmpty }.joined(separator: " · "))
@@ -703,26 +709,44 @@ struct PauseMenu: View {
                     Text("Drive complete: \(model.drive.name).").font(.title3).foregroundStyle(.secondary)
                 }
             }
-            HStack(spacing: 14) {
-                if model.phase != .finished {
-                    Button { model.send(.resume) } label: { Label("Resume", systemImage: "play.fill").frame(minWidth: 150) }
-                        .buttonStyle(.borderedProminent)
-                }
-                Button { model.send(.start(model.nextPlan())) } label: {
-                    Label(model.choice == .race ? "Race from the grid" : model.choice == .shift ? "New shift" : "Drive again", systemImage: "arrow.counterclockwise").frame(minWidth: 150)
-                }
-                Button { model.send(.recenter) } label: { Label("Recenter", systemImage: "scope").frame(minWidth: 130) }
-                // the game's options menu's Garage and shop (progress/index.js): the menu goes and the
-                // garage opens over the drive; not while a race is on
-                if model.phase != .finished, model.hud.race == nil, model.hud.loadout != nil {
-                    Button { model.send(.openGarage(nil)) } label: { Label("Garage and shop", systemImage: "wrench.and.screwdriver").frame(minWidth: 150) }
-                }
-                Button(role: .destructive) {
-                    Task {
-                        openWindow(id: AppModel.launcherID)
-                        await dismissImmersiveSpace()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 14) {
+                    if model.phase != .finished {
+                        Button { model.send(.resume) } label: { Label("Resume", systemImage: "play.fill").frame(minWidth: 150) }
+                            .buttonStyle(.borderedProminent)
                     }
-                } label: { Label("End drive", systemImage: "xmark").frame(minWidth: 130) }
+                    if let course = model.raceCourse {
+                        // (the course list's pick again, a fresh grid draw: the stake race on that course)
+                        Button { model.courseList = nil; model.send(.start(model.coursePlan(course))) } label: {
+                            Label("Race again", systemImage: "arrow.counterclockwise").frame(minWidth: 150)
+                        }
+                    } else {
+                        Button { model.courseList = nil; model.send(.start(model.nextPlan())) } label: {
+                            Label(model.choice == .race ? "Race from the grid" : model.choice == .shift ? "New shift" : "Drive again", systemImage: "arrow.counterclockwise").frame(minWidth: 150)
+                        }
+                    }
+                    // the game's Start race: its course list (race/index.js startPress: only with no race
+                    // on, and closed while a fare is in hand); at the finish the drive is over
+                    if coursesOffered {
+                        Button {
+                            if model.courseList == nil { model.coursesAsked = true } else { model.courseList = nil }
+                        } label: { Label(model.courseList == nil ? "Courses" : "Close courses", systemImage: "flag.checkered").frame(minWidth: 150) }
+                    }
+                }
+                HStack(spacing: 14) {
+                    Button { model.send(.recenter) } label: { Label("Recenter", systemImage: "scope").frame(minWidth: 130) }
+                    // the game's options menu's Garage and shop (progress/index.js): the menu goes and the
+                    // garage opens over the drive; not while a race is on
+                    if model.phase != .finished, model.hud.race == nil, model.hud.loadout != nil {
+                        Button { model.send(.openGarage(nil)) } label: { Label("Garage and shop", systemImage: "wrench.and.screwdriver").frame(minWidth: 150) }
+                    }
+                    Button(role: .destructive) {
+                        Task {
+                            openWindow(id: AppModel.launcherID)
+                            await dismissImmersiveSpace()
+                        }
+                    } label: { Label("End drive", systemImage: "xmark").frame(minWidth: 130) }
+                }
             }
             .controlSize(.large)
             SettingsForm()
@@ -730,6 +754,72 @@ struct PauseMenu: View {
         .padding(32)
         .frame(width: 820)
         .glassBackgroundEffect()
+        .onChange(of: coursesOffered) { _, offered in
+            if !offered { model.courseList = nil }
+        }
+    }
+
+    /// The course list is offered with no race on and no fare in hand (race/index.js startPress:
+    /// `state.phase !== 'idle'` and main.js raceBlocked's 'fare'), or once the drive is over.
+    private var coursesOffered: Bool {
+        if model.phase == .finished { return true }
+        return model.hud.race == nil && model.hud.fare?.arrow == nil
+    }
+}
+
+/// The game's course list (race/field-game.js createCourseMenu): its title, then each course nearest
+/// start first, its number, name, length, laps and streets, and how far its start is. A pick races
+/// for the stake there: $1,000 on Dax and the purse by place, from its grid.
+struct CourseListView: View {
+    @Environment(AppModel.self) private var model
+    let list: CourseList
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(list.title).font(.title.weight(.bold))
+            ForEach(Array(list.items.enumerated()), id: \.offset) { i, item in
+                Button {
+                    model.courseList = nil
+                    model.send(.start(model.coursePlan(item.id)))
+                } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(i + 1). \(item.name)").font(.title3.weight(.bold))
+                        Text(item.line).font(.callout).foregroundStyle(.secondary)
+                        // (the nearest in the game's yellow, the rest in its slate)
+                        Text(item.away).font(.callout).foregroundStyle(i == 0 ? Color(hex: "#ffd23a") : Color(hex: "#9fb3c8"))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("\(item.name), \(item.line), \(item.away)")
+            }
+            Text("$1,000 on Dax · the purse by place").font(.callout).foregroundStyle(.secondary)
+        }
+        .frame(width: 560, alignment: .leading)
+    }
+}
+
+/// A stake race's result card in the game's words (race/index.js race-card): "2nd OF 8", the course
+/// and who pays whom, then its rows (the time, the gap, the drift, the boost, the stake, the purse,
+/// the wallet, the field in the order it finished, the garage's lines).
+struct StakeCard: View {
+    let card: RaceCard
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(card.title).font(.extraLargeTitle2)
+            Text(card.text).font(.title3).foregroundStyle(card.won ? Color(hex: "#96f3d1") : Color(hex: "#f7c774"))
+            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 3) {
+                ForEach(Array(card.rows.enumerated()), id: \.offset) { _, row in
+                    GridRow {
+                        Text(row.first ?? "").foregroundStyle(.secondary)
+                        Text(row.dropFirst().joined(separator: " ")).monospacedDigit()
+                    }
+                }
+            }
+            .font(.callout)
+        }
+        .frame(width: 560, alignment: .leading)
     }
 }
 

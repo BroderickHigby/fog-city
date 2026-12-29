@@ -17,7 +17,8 @@ const sliceText = readFileSync(SLICE_FILE('embarcadero'), 'utf8');
 
 test('the nearest point of each way, from cells, is projectOnPath\'s to the bit', () => {
   const core = createDriveCore(sliceText);
-  assert.deepEqual(core.ways.map((way) => way.id), ['course', 'park']);
+  // (the drive's own course, the park ride's way, and the course list's Fisherman's Wharf sprint)
+  assert.deepEqual(core.ways.map((way) => way.id), ['course', 'park', 'wharf']);
   let asked = 0, far = 0;
   for (const way of core.ways) {
     const path = way.route.path, quick = quickNearest(path);

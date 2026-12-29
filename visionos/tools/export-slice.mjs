@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { loadWorld, waterfrontCurbs } from '../../waterfront/world.mjs';
 import { buildItinerary, makeRoute } from '../../waterfront/route.mjs';
 import { extendItinerary } from '../../waterfront/presidio/mason.mjs';
-import { buildCourse, courseCells, courseBoostSpots, COURSE_RULES } from '../../waterfront/race/courses.mjs';
+import { buildCourse, courseCells, courseBoostSpots, COURSE_RULES, COURSES } from '../../waterfront/race/courses.mjs';
 import { gridSlots, OPENING_SLOT, FIELD, GRID } from '../../waterfront/race/field.mjs';
 import { layoutPickups, crosswalksNear, PICKUPS } from '../../waterfront/race/pickups.mjs';
 import { createWaypoints } from '../../waterfront/race/waypoints-view.js';
@@ -572,6 +572,55 @@ function openingRace(def, { roads, route, world, junctions }) {
 }
 
 /**
+ * One of the game's other courses (race/courses.mjs COURSES, slices.mjs `courses`): built on the
+ * whole city as race/index.js builds every course (buildCourses), with the cells, waypoints and
+ * finish its kitOf lays on it, its grid, and its streets in order (the slice carries the city along
+ * them). The core builds the course again from the game's own definition on the slice's streets
+ * (checkCourses); what it races is the game's: its stake against Dax and its purse by place
+ * (race/state.mjs STAKE_CENTS, field.mjs PURSE).
+ */
+function courseRace(id, { roads, route, world, junctions }) {
+  const def = COURSES.find((c) => c.id === id);
+  if (!def || def.north || def.opening) throw Error('slices.mjs courses: ' + id + ' is not one of the game\'s other courses');
+  const course = buildCourse(roads, def, { north: route });
+  const to = course.closed ? course.start + course.lapLength : course.finish;
+  const { rows, gold } = courseCells(course);
+  const cells = layoutPickups(course.route, crosswalksNear(course.route, junctions, course.start, to), { rows, gold, blocked: (x, z) => circleBlocked(world, x, z, 1.2) });
+  const ground = (x, z) => meshGroundHeight(world, x, z);
+  // (race/index.js kitOf: the waypoints over one lap, the way its view code places them about the buildings)
+  const way = createWaypoints({ scene: { add() {} }, route: course.route, world, ground, from: course.start, to, laps: course.laps, lapLength: course.closed ? course.lapLength : 0 });
+  const record = {
+    course: course.id, name: course.name, short: course.short, laps: course.laps, closed: course.closed,
+    start: course.start, finish: course.finish, lapLength: course.lapLength, length: course.length, pace: course.pace ?? 1,
+    gates: [...course.gates], boostSpots: [...course.boostSpots],
+    cells,
+    arrows: {
+      corners: way.corners.map((c) => ({ s: c.s, angle: c.angle, side: c.side, sharp: c.sharp })),
+      boards: way.boards.map((b) => ({ corner: b.corner, s: b.s, x: b.x, z: b.z, ground: b.ground, y: b.y, heading: b.heading, side: b.side })),
+      gates: way.gates.map((g) => ({ s: g.s, x: g.x, z: g.z, ground: ground(g.x, g.z), heading: g.heading })),
+      board: WAYPOINTS.board, gate: WAYPOINTS.gate, near: WAYPOINTS.near,
+    },
+    grid: { ...GRID, slots: gridSlots(course).map((p) => ({ i: p.i, s: p.s, offset: p.offset, x: p.x, z: p.z, heading: p.heading })) },
+    // (its streets in order, each once: the city along them is the slice's)
+    streets: [...new Set(course.route.streets.map((street) => street.id))],
+    routeLength: course.route.length,
+  };
+  return { course, record };
+}
+/** Each other course as the core builds it, from the game's definition on the slice's own streets, against the whole city's. */
+function checkCourses(slice, others, route) {
+  for (const { course } of others) {
+    const def = COURSES.find((c) => c.id === course.id);
+    const mine = buildCourse(slice.roads, def, { north: route });
+    const a = mine.route.path, b = course.route.path;
+    if (a.xs.length !== b.xs.length || a.xs.some((x, i) => x !== b.xs[i] || a.zs[i] !== b.zs[i]))
+      throw Error(`the ${course.id} course: the slice's streets give another way than the whole city's`);
+    if (mine.start !== course.start || mine.finish !== course.finish || mine.lapLength !== course.lapLength || mine.gates.join() !== course.gates.join())
+      throw Error(`the ${course.id} course: the slice's course differs from the game's`);
+  }
+}
+
+/**
  * The game's parked fleet as waterfront/main.js fills it at load: the kerb cars of parked.mjs
  * createParked, then its lots (Pier 45's bakery court, the Presidio, Pier 3's landing, Steiner
  * Street, Lombard's queue), then the show cars by its two waterfront starts (sports-cars.mjs
@@ -900,10 +949,14 @@ export async function exportSlice(id = 'embarcadero') {
     throw Error('the exported itinerary does not rebuild the game route');
 
   // The opening race (its line is where the park ride starts).
-  const race = openingRace(def, { roads, route, world, junctions: (await loaded.streetJson('street-markings.json'))?.junctions ?? [] });
+  const crosswalks = (await loaded.streetJson('street-markings.json'))?.junctions ?? [];
+  const race = openingRace(def, { roads, route, world, junctions: crosswalks });
   const park = def.parkRide ? parkRideOf(def, { loaded, route, finish: race.finish }) : null;
-  // The drive's ways: the course, and the park ride on past its line, everything below within reach of either.
-  const points = [...spine(route, def.from, def.to), ...(park ? spine(park.way, 0, park.to) : [])];
+  // The game's other courses the drive races (each on its own route through the city).
+  const others = (def.courses ?? []).map((id) => courseRace(id, { roads, route, world, junctions: crosswalks }));
+  // The drive's ways: the course, the park ride on past its line, and the other courses, everything
+  // below within reach of any.
+  const points = [...spine(route, def.from, def.to), ...(park ? spine(park.way, 0, park.to) : []), ...others.flatMap((o) => spine(o.course.route, 0, o.course.route.length))];
   const reach = def.buffer;
   const distance = corridorDistance(points, reach + 40);
 
@@ -1039,6 +1092,8 @@ export async function exportSlice(id = 'embarcadero') {
       respawn: { ...RESPAWN }, help: { ...HELP }, curb: { height: CURB_HEIGHT, baseLift: CURB_BASE_LIFT },
     },
     race,
+    // (the game's other courses the drive races, slices.mjs `courses`)
+    courses: others.map((o) => o.record),
     itinerary: { edges: itinerary.edges, districts: itinerary.districts },
     tiles,
     walls: { segments, cells, shore: { segs: shore.segs, cells: shore.cells }, corridors: shore.corridors },
@@ -1075,6 +1130,7 @@ export async function exportSlice(id = 'embarcadero') {
   // its nose, and the farthest the game looks for a dry place to put it back, respawnNearWater's 26 m and dryCabPose's 4 m)
   slice.walls.shore.checked = checkWater(world, restoreWorld(slice), points, Math.ceil(def.buffer * 0.7 + 3 + 26 + 5));
   if (park) checkParkRide(slice, park);
+  checkCourses(slice, others, route);
   // (the harbour's walkways and railing, out to where the drive turns the cab back, and a car's length past)
   slice.harbor.checked = await checkHarbor({ loaded, slice, points, out: Math.ceil(def.buffer * 0.7 + 3) });
   // (the version is the content's own hash, so the app and the tests can tell two exports apart)

@@ -59,6 +59,11 @@ public final class DriveRunner: @unchecked Sendable {
     public private(set) var race: RaceInfo?
     /// How the race ended, from the line until the next start.
     public private(set) var result: RaceResult?
+    /// A stake race's result card, from the line until the next start (DriveLoop.card).
+    public private(set) var card: RaceCard?
+    /// Stake races left after Go, and what they cost, until the next start (DriveLoop.forfeit).
+    public private(set) var forfeitLost: Int = 0
+    public private(set) var forfeitCents: Double = 0
     /// The taxi shift on now (DriveCore.shift: its numbers and the stop's mark style), or nil.
     public private(set) var shift: ShiftInfo?
     /// How the taxi shift ended, from its end until the next start (DriveLoop.shiftSummary).
@@ -90,6 +95,9 @@ public final class DriveRunner: @unchecked Sendable {
         var late: Double
         var race: RaceInfo?
         var result: RaceResult?
+        var card: RaceCard?
+        var forfeitLost: Int
+        var forfeitCents: Double
         var shift: ShiftInfo?
         var shiftSummary: FareHUD.Summary?
         var kept: [String: String]
@@ -203,7 +211,7 @@ public final class DriveRunner: @unchecked Sendable {
 
     private func snapshot(_ loop: DriveLoop, _ step: DriveLoop.Step, due: Double, cut: Bool, cost: Double, late: Double = 0) -> Tick {
         Tick(step: step, due: due, cut: cut || step.restarted || step.events.contains { $0.type == "recover" }, cost: cost, late: late,
-             race: loop.core.race, result: loop.result, shift: loop.core.shift, shiftSummary: loop.shiftSummary, kept: loop.kept, plan: loop.plan, time: loop.time, eye: loop.presenter.rig.eye)
+             race: loop.core.race, result: loop.result, card: loop.card, forfeitLost: loop.forfeit?.lost ?? 0, forfeitCents: loop.forfeit?.cents ?? 0, shift: loop.core.shift, shiftSummary: loop.shiftSummary, kept: loop.kept, plan: loop.plan, time: loop.time, eye: loop.presenter.rig.eye)
     }
 
     private func run(make: () throws -> DriveLoop, started: DispatchSemaphore) {
@@ -304,6 +312,9 @@ public final class DriveRunner: @unchecked Sendable {
     private func adopt(_ tick: Tick) {
         race = tick.race
         result = tick.result
+        card = tick.card
+        forfeitLost = tick.forfeitLost
+        forfeitCents = tick.forfeitCents
         shift = tick.shift
         shiftSummary = tick.shiftSummary
         kept = tick.kept

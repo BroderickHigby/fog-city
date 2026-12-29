@@ -470,6 +470,13 @@ public struct DriveEvent: Decodable, Equatable {
     public var booked: Bool?
     public var park: Bool?
     public var name: String?
+    /// A stake race's "finish" (a pick from the course list): `won` (the player crossed before Dax),
+    /// `stakeCents` (+ or - the $1,000 on Dax) and `purseCents` (the purse by place). A "forfeit"
+    /// event: `lost` stake races left after Go (on the next launch, or now), `cents` their stakes.
+    public var won: Bool?
+    public var stakeCents: Double?
+    public var purseCents: Double?
+    public var lost: Int?
 
     public init(type: String) { self.type = type }
 
@@ -486,6 +493,8 @@ public struct DriveEvent: Decodable, Equatable {
         case duration, strongMagnitude, weakMagnitude
         case cue, found, move, fare, multiplier, extra, total, late, mood, line, best, fares, count, isBest, stars, word
         case instruction, booked, park, name
+        case won, stakeCents, purseCents, lost
+        case what
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -526,6 +535,9 @@ public struct DriveEvent: Decodable, Equatable {
         best = string(.best); fares = string(.fares); count = whole(.count); isBest = flag(.isBest)
         stars = whole(.stars); word = string(.word)
         instruction = string(.instruction); booked = flag(.booked); park = flag(.park); name = string(.name)
+        won = flag(.won); stakeCents = number(.stakeCents); purseCents = number(.purseCents); lost = whole(.lost)
+        // (a "garage" event's what happened: open, close, horn, bought, chose, story, fares, race)
+        what = string(.what)
     }
 }
 
@@ -633,6 +645,14 @@ public struct RaceInfo: Decodable, Equatable {
     public var start: Double
     public var finish: Double
     public var gates: [Double]
+    /// The opening run ($1,000 at the line: the Race button), or a pick from the course list: the
+    /// stake on Dax (`stakeCents`) and the purse by place (`purse`, cents, 1st first). `status`: the
+    /// game's line before the field is placed ("Fisherman's Wharf sprint · $1,000 on Dax").
+    public var openingRun: Bool?
+    public var stakeCents: Double?
+    public var purse: [Double]?
+    public var status: String?
+    public var laps: Int?
     public var seed: Double
     public var playerSlot: Int
     public var grid: Grid
@@ -674,6 +694,43 @@ public struct RaceInfo: Decodable, Equatable {
         }
     }
     public var arrows: Arrows?
+}
+
+/// The game's course list for the cab where it stands (race/field-game.js createCourseMenu: nearest
+/// start first), in its words (drive-core.mjs courseList).
+public struct CourseList: Decodable, Equatable {
+    public struct Item: Decodable, Equatable, Identifiable {
+        public var id: String
+        public var name: String
+        public var km: Double
+        public var laps: Int
+        /// Metres from the cab to its start.
+        public var dist: Double
+        /// "2.7 km · 1 lap · Pier 39 · Jefferson · Aquatic Park · Bay"
+        public var line: String
+        /// "Race here", "Go to the start · 2.2 km away", "2.2 km away" (the list's `where`)
+        public var away: String
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, km, laps, dist, line
+            case away = "where"
+        }
+    }
+    /// "Race · choose a course"
+    public var title: String
+    public var items: [Item]
+}
+
+/// A stake race's result card as the web game words it (race/index.js race-card; race-session.mjs card).
+public struct RaceCard: Decodable, Equatable {
+    /// "2nd OF 8"
+    public var title: String
+    /// "Fisherman's Wharf sprint. You beat Dax: he pays $1,000."
+    public var text: String
+    /// [label, text]: the time, the gap, the drift, the boost, the stake, the purse, the wallet, the
+    /// field in the order it finished, the garage's lines.
+    public var rows: [[String]]
+    public var won: Bool
 }
 
 /// The race HUD's lines as the web game words them (race-session.mjs text).

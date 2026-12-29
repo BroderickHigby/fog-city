@@ -2293,9 +2293,13 @@ function exportCells(def, art, core) {
   };
 }
 
-/** The finish gate at the race's line, in the game's coordinates; its banner is the picture the game paints (capture-race-art.mjs). */
-function exportGate(def, core, art) {
-  const G = GATE_VIEW, route = core.route, s = def.finish;
+/**
+ * The finish gate at the race's line, in the game's coordinates; its banner is the picture the game
+ * paints (capture-race-art.mjs). `route` is the course's (race/index.js: each course its own gate,
+ * `finishGate(c.route, c.closed ? c.start : c.finish, ground)`); `file` its name in the scene.
+ */
+function exportGate(def, core, art, route = core.route, file = 'race-gate.fcm') {
+  const G = GATE_VIEW, s = def.closed ? def.start : def.finish;
   const p = route.at(s), half = route.street(s).width / 2 + G.margin;
   const pa = route.at(s - G.span), pb = route.at(s + G.span);
   const heading = Math.atan2(pb.x - pa.x, -(pb.z - pa.z));
@@ -2316,8 +2320,27 @@ function exportGate(def, core, art) {
   parts.push(geometryPart(new PlaneGeometry(2 * half, G.banner.height), 1, { dx: p.x, dy: y + G.banner.lift, dz: p.z, yaw: -heading }));
   return {
     file: writeFCMesh({ materials, images, nodes: [{ name: 'finish-gate', parent: -1, matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], extras: null, parts }], meta: { kind: 'race-gate' } }),
-    view: { file: 'race-gate.fcm', s, x: round(p.x, 3), y: round(y, 3), z: round(p.z, 3), heading: round(heading, 5), width: round(2 * half, 3) },
+    view: { file, s, x: round(p.x, 3), y: round(y, 3), z: round(p.z, 3), heading: round(heading, 5), width: round(2 * half, 3) },
   };
+}
+
+/**
+ * The slice's other courses (slice.courses, the course list's picks): each one's own gate at its
+ * line and its cells' rings on its road, as the game makes them for the course it races
+ * (race/index.js: `finishGate(c.route, ...)`, and the pickups' glows over that course's cells).
+ * Cell ids count from 0 on each course, so each course's rings are its own list.
+ */
+function exportCourses(slice, core, art) {
+  const out = [];
+  for (const record of slice.courses ?? []) {
+    const way = core.ways.find((w) => w.id === record.course);
+    if (!way) throw new Error(`the core has no way for the ${record.course} course: export the slice again`);
+    const gate = exportGate(record, core, art, way.route, `race-gate-${record.course}.fcm`);
+    const rings = gameRaceCells(record.cells, core.ground).rings
+      .map((r) => ({ id: r.id, position: r.position.map((v) => round(v, 5)), turn: r.turn.map((v) => round(v, 7)), scale: round(r.scale, 5) }));
+    out.push({ course: record.course, gate, rings });
+  }
+  return out;
 }
 
 /**
@@ -4291,6 +4314,12 @@ export async function exportScene(id = 'embarcadero') {
     files.set(cells.view.glow.picture.file, cells.glowPicture);
     files.set(gate.view.file, gate.file);
     raceView = { rivals, rivalView, cell: cells.view, gate: gate.view };
+    // (the course list's other courses: each its own gate and its cells' rings)
+    const others = exportCourses(slice, raceCore, art);
+    if (others.length) {
+      raceView.courses = others.map((c) => ({ course: c.course, gate: c.gate.view, rings: c.rings }));
+      for (const c of others) files.set(c.gate.view.file, c.gate.file);
+    }
     const tags = exportTags(slice.race, art, FIELD_VIEW);
     files.set(tags.view.file, tags.file);
     raceView.tags = tags.view;

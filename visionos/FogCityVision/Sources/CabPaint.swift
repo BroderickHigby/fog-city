@@ -77,7 +77,9 @@ final class CabPaint {
         guard let index = file.header.materials[paint].baseTex else { return nil }
         let data = file.imageData(index)
         let image = await Task.detached(priority: .userInitiated) { GaragePaint.paintedPicture(data, target: colour, stock: stock) }.value
-        guard let image, let resource = try? TextureResource(image: image, options: .init(semantic: .color)) else { return nil }
+        guard let image else { return nil }
+        // (in an async function the SDK's TextureResource(image:options:) is its async form)
+        guard let resource = try? await TextureResource(image: image, options: .init(semantic: .color)) else { return nil }
         pictures[colour] = resource
         return resource
     }

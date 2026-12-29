@@ -215,7 +215,7 @@ test('a time trial from the Ferry Building to Pier 39 is the game\'s page tick f
   console.log(`# trial Ferry Building to Pier 39: ${result.detail}, ${result.medal}, ${s.ticks()} ticks`);
 });
 
-test('Pier 39 to Ghirardelli leaves the course by 105 m on its own streets and is not put back until the card is put away', async () => {
+test('Pier 39 to Ghirardelli leaves the course by 105 m on its own streets and is not put back: Ghirardelli is on the wharf course\'s streets', async () => {
   const s = await side();
   const { core, page } = s;
   const m = core.playgroundInfo().markers.find((k) => k.id === 'tt-pier39-ghirardelli');
@@ -230,13 +230,16 @@ test('Pier 39 to Ghirardelli leaves the course by 105 m on its own streets and i
   const off = runTrial(s, trial.course, 13);
   assert.ok(off > 90, `off the route by ${off.toFixed(0)} m`);
   assert.equal(core.frame().recoveries, recoveries);
-  // the card up, the cab stays at Ghirardelli; Drive on, and the drive's own help puts it back on its route
+  // the card up, the cab stays at Ghirardelli; Drive on, and it stays there too: since Dec 24 the
+  // slice carries the course list's Fisherman's Wharf sprint, whose streets (Beach, Polk, Bay, North
+  // Point) are the drive's as its own route's are, so the drive's help leaves the cab on them
   for (let i = 0; i < 60 * 5; i++) s.tick({ throttle: 0, steer: 0, handbrake: 1 });
   assert.equal(core.frame().recoveries, recoveries);
   core.playgroundKey('x'); page.press('x');
-  for (let i = 0; i < 60 * 5 && core.frame().recoveries === recoveries; i++) s.tick({ throttle: 0, steer: 0 });
-  assert.equal(core.frame().recoveries, recoveries + 1);
-  assert.ok(core.frame().routeDist < 5);
+  for (let i = 0; i < 60 * 5; i++) s.tick({ throttle: 0, steer: 0 });
+  assert.equal(core.frame().recoveries, recoveries);
+  const wharf = core.ways.find((w) => w.id === 'wharf').route, f = core.frame();
+  assert.ok(wharf.nearest(f.x, f.z).dist < slice.drive.buffer, `on the wharf course's streets (${wharf.nearest(f.x, f.z).dist.toFixed(1)} m)`);
 });
 
 test('a card put away stays away until the cab leaves its marker, a run stopped has no score, and Retry and Drive on are the page\'s', async () => {

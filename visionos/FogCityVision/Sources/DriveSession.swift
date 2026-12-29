@@ -1199,6 +1199,9 @@ final class DriveSession {
     private func setUpRace() {
         hideRace()
         guard let runner, let race = runner.race, let dir = sceneDir else { return }
+        // (a pick from the course list: the scene's gate and rings for that course)
+        var otherCourse: SceneManifest.Race.Course?
+        for c in manifest?.race?.courses ?? [] where c.course == race.course { otherCourse = c }
         racing = race.rivals.map(\.id)
         if raceFx == nil, model.raceFx, let view = manifest?.raceFx, let atmosphere = manifest?.atmosphere {
             do {
@@ -1232,15 +1235,24 @@ final class DriveSession {
                let model = try? FCMeshBuilder().entity(for: file, name: "nos-bottles") {
                 for type in view.types { if let e = model.findEntity(named: type) { bottles[type] = e } }
             }
-            let made = RaceBottles(look: view, cells: race.cells, bottles: bottles, dir: dir, glowShown: model.cellGlow) { [weak self] entity in self?.lightFromSky(entity) }
+            // (a course of the list: its own rings; the opening: the glow's own)
+            let made = RaceBottles(look: view, cells: race.cells, bottles: bottles, dir: dir, glowShown: model.cellGlow,
+                                   rings: otherCourse?.rings) { [weak self] entity in self?.lightFromSky(entity) }
             world.addChild(made.root)
             raceBottles = made
         }
-        if gate == nil, let view = manifest?.race?.gate, let file = try? FCMeshFile(contentsOf: dir.appendingPathComponent(view.file)),
-           let model = try? FCMeshBuilder().entity(for: file, name: "finish-gate") {
-            lightFromSky(model)
-            world.addChild(model)
-            gate = model
+        // (race/index.js: each course its own gate at its line; the opening's is the scene's own)
+        let gateView = otherCourse?.gate ?? manifest?.race?.gate
+        if let view = gateView, gate?.name != "finish-gate:\(view.file)" {
+            gate?.removeFromParent()
+            gate = nil
+            if let file = try? FCMeshFile(contentsOf: dir.appendingPathComponent(view.file)),
+               let model = try? FCMeshBuilder().entity(for: file, name: "finish-gate") {
+                model.name = "finish-gate:\(view.file)"
+                lightFromSky(model)
+                world.addChild(model)
+                gate = model
+            }
         }
         gate?.isEnabled = true
         if let view = manifest?.race?.arrows, let arrows = race.arrows {
@@ -1503,6 +1515,16 @@ final class DriveSession {
         let keys = out.frame.racePhase == .countdown || out.frame.racePhase == .racing || out.frame.racePhase == .banner
         if model.racing != keys { model.racing = keys }
         if model.raceResult != runner.result { model.raceResult = runner.result }
+        if model.raceCard != runner.card { model.raceCard = runner.card }
+        // (a pick from the course list: its id, so the pause card can race it again)
+        var course: String?
+        if case let .course(id, _, _) = runner.plan { course = id }
+        if model.raceCourse != course { model.raceCourse = course }
+        // (the pause card's course list, for the cab where it stands: race/field-game.js createCourseMenu open)
+        if model.coursesAsked {
+            model.coursesAsked = false
+            model.courseList = runner.sync({ $0.core.courseList() })
+        }
         if model.shiftSummary != runner.shiftSummary { model.shiftSummary = runner.shiftSummary }
         if out.phaseChanged {
             switch out.phase {

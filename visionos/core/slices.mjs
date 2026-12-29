@@ -43,19 +43,24 @@ export const EMBARCADERO = Object.freeze({
   // city's streets. The slice carries everything above along its way too, to `runOut` metres past the
   // end of the drop's street.
   parkRide: Object.freeze({ runOut: 160 }),
+  // The game's other courses the drive races (waterfront/race/courses.mjs COURSES, by id; the game's
+  // course list, race/index.js createCourseMenu, offers them all). The slice carries everything above
+  // along each one's route too.
+  courses: Object.freeze(['wharf']),
 });
 
 export const SLICES = Object.freeze({ embarcadero: EMBARCADERO });
 
 /**
  * The points of the drive's streets as a slice records them, for the tools that measure how near
- * something is to the drive without making a core: the course's itinerary (all of it) and the park
- * ride's streets (each whole), where the slice carries that ride.
+ * something is to the drive without making a core: the course's itinerary (all of it), the park
+ * ride's streets (each whole), where the slice carries that ride, and the other courses' streets.
  */
 export function wayPoints(slice) {
   const out = [];
   for (const e of slice.itinerary.edges) for (const p of e.points) out.push(p);
   const park = new Set(slice.drive.parkRide?.streets ?? []);
+  for (const r of slice.courses ?? []) for (const id of r.streets) park.add(id);
   for (const e of slice.roads.edges) if (park.has(e.id)) for (const p of e.points) out.push(p);
   return out;
 }

@@ -64714,7 +64714,9 @@ var FogCityDriveCore = (function(exports) {
 			name: "Taylor St at Greenwich St"
 		})
 	]);
-	Object.freeze([
+	//#endregion
+	//#region waterfront/race/courses.mjs
+	var COURSES = Object.freeze([
 		Object.freeze({
 			id: "north",
 			name: "Ferry Building to the Marina",
@@ -65040,6 +65042,13 @@ var FogCityDriveCore = (function(exports) {
 		const spots = [];
 		for (let s = start + B.first; s < finish - B.last; s += B.step) if ((!spots.length || s - spots.at(-1) >= B.apart) && straight(s)) spots.push(s);
 		return Object.freeze(spots);
+	}
+	/** The courses nearest first from a point: [{ course, dist (m to its start) }]. */
+	function coursesByDistance(courses, x, z) {
+		return courses.map((course) => ({
+			course,
+			dist: Math.hypot(course.startPose.x - x, course.startPose.z - z)
+		})).sort((a, b) => a.dist - b.dist);
 	}
 	Object.freeze({
 		version: 1,
@@ -65519,6 +65528,26 @@ var FogCityDriveCore = (function(exports) {
 				cents: purseCents
 			} : null
 		};
+	}
+	Object.freeze({
+		/** s from the takeover's start to his run: the pull-out, getting up and the arm (driver-takeover README: about 4.28 s). */
+		getUp: 4.3,
+		/** His run (m/s): the takeover's PATH.runSpeed. */
+		run: 4.3,
+		/** The door point: this far out from the taxi's side (m), and this far forward of its centre (m). */
+		out: .75,
+		forward: .3,
+		/** Getting in (s), and in the taxi by this many seconds from the start whatever the run did. */
+		board: .9,
+		most: 16,
+		/** A runner (the drawn figure) this near the door is there (m). */
+		near: 1.2
+	});
+	/** The line on the result banner: who won, in which car, and the money (as the stake card says). */
+	function resultLine({ won, how = "line", playerInDaxCar = false, daxInTaxi = false }) {
+		if (won) return playerInDaxCar ? "You won in Dax's car. Dax pays $1,000." : "You won. Dax pays $1,000.";
+		if (how === "forfeit") return "You left the race. You lose $1,000.";
+		return daxInTaxi ? "Dax won in your taxi. You lose $1,000." : "Dax won. You lose $1,000.";
 	}
 	//#endregion
 	//#region waterfront/ghost/codec.mjs
@@ -68615,6 +68644,42 @@ var FogCityDriveCore = (function(exports) {
 		result: 4,
 		over: 5
 	});
+	/**
+	* The game's course list (race/field-game.js createCourseMenu, a three.js file this cannot import;
+	* the drift guard test reads its lines there): its title, and within `here` m of the nearest start
+	* "Race here", else the way to it.
+	*/
+	var COURSE_MENU = Object.freeze({
+		here: 300,
+		title: "Race · choose a course",
+		where: (i, dist) => i === 0 && dist < 300 ? "Race here" : i === 0 ? "Go to the start · " + (dist / 1e3).toFixed(1) + " km away" : (dist / 1e3).toFixed(1) + " km away",
+		line: (c) => (c.length / 1e3).toFixed(1) + " km · " + c.laps + " lap" + (c.laps > 1 ? "s" : "") + " · " + c.short
+	});
+	/**
+	* The course list for a player at (x, z), nearest start first as the game lists them (createCourseMenu
+	* open: courses.mjs coursesByDistance): [{ id, name, km, laps, dist, line, where }], its items() and
+	* the words of each row. `courses`: the courses as race/index.js builds them (buildCourse).
+	*/
+	function courseMenu(courses, x, z) {
+		return coursesByDistance(courses, x, z).map((it, i) => ({
+			id: it.course.id,
+			name: it.course.name,
+			km: +(it.course.length / 1e3).toFixed(2),
+			laps: it.course.laps ?? 1,
+			dist: Math.round(it.dist),
+			line: COURSE_MENU.line({
+				length: it.course.length,
+				laps: it.course.laps ?? 1,
+				short: it.course.short ?? ""
+			}),
+			where: COURSE_MENU.where(i, it.dist)
+		}));
+	}
+	/**
+	* The field's cut-off (race/index.js FIELD_RULES, a three.js file this cannot import; the drift guard
+	* test reads the line there): a stake race ends `dnf` s after the first car crosses its line.
+	*/
+	var FIELD_RULES = Object.freeze({ dnf: 45 });
 	/** The game's race test driver, as the headless race drives it (race/field-race.mjs). */
 	var TEST_DRIVER = Object.freeze({
 		lateral: 17,
@@ -68642,6 +68707,13 @@ var FogCityDriveCore = (function(exports) {
 		unfinished: "Race unfinished",
 		leading: "Leading",
 		caption: [2.6, .045],
+		onDax: " · $1,000 on Dax",
+		atFinish: " · $1,000 at the finish",
+		purse: (cents) => " Purse +$" + (cents / 100).toFixed(0) + ".",
+		youBeat: "You beat Dax: he pays $1,000.",
+		daxBeat: "Dax beat you: you owe him $1,000.",
+		left: "You left a race. You lose $1,000.",
+		leftFor: 8,
 		cell: "NOS +25",
 		gold: "Gold NOS · meter full",
 		near: "Near miss +5",
@@ -68659,9 +68731,17 @@ var FogCityDriveCore = (function(exports) {
 	/**
 	* The course the game's race modules read, from a slice's `race` block (visionos/tools/export-slice.mjs
 	* openingRace) on `route` (the game's north route; a race car's nearest point is windowed about its
-	* own counted metre, as race/courses.mjs builds every course).
+	* own counted metre, as race/courses.mjs builds every course). One of the game's other courses
+	* (`built`: race/courses.mjs buildCourse, as drive-core.mjs builds it on the slice's streets) is
+	* itself, as race/index.js races it.
 	*/
-	function courseOf(def, route) {
+	function courseOf(def, route, built = null) {
+		if (built) return {
+			...built,
+			opening: false,
+			pace: built.pace ?? 1,
+			boostSpots: built.boostSpots ?? []
+		};
 		return {
 			id: def.course,
 			name: def.name,
@@ -68679,7 +68759,9 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	/**
-	* A race from the grid. `env`: { def (slice.race), route, world, ground(x, z), tireHeight(x, z),
+	* A race from the grid. `env`: { def (slice.race, or one of slice.courses with the start's cues),
+	* course (with one of the other courses: that course as drive-core.mjs builds it), forfeit (the
+	* game's forfeit record on the drive's store, race/forfeit.mjs), route, world, ground(x, z), tireHeight(x, z),
 	* feel(car, springs) (the road under each wheel, or null: pavement), street(point) (the street's
 	* solid things round a rival, or null), traffic (the street's moving traffic, traffic.mjs's record,
 	* or null), harness (as the game's headless race: no count and no launch) }. `options`: { rivals (0..7 of the game's field, in its order), seed, paceBase, kept (what
@@ -68691,7 +68773,14 @@ var FogCityDriveCore = (function(exports) {
 	function createRaceSession(env, options = {}) {
 		const { def, world, ground, tireHeight, feel = null, street = null, traffic = null, harness = false } = env;
 		const progress = () => env.progress ?? null;
-		const course = courseOf(def, env.route), route = course.route, finish = course.finish, gates = course.gates;
+		const course = courseOf(def, env.route, env.course ?? null), route = course.route, finish = course.finish, gates = course.gates;
+		const forfeit = env.forfeit ?? {
+			begin() {},
+			stage() {},
+			beat() {},
+			end() {},
+			pending: () => null
+		};
 		const cells = def.cells ?? [];
 		const marina = course.opening ? route.at(finish) : null;
 		let paid = 0, finishSeen = null;
@@ -68853,7 +68942,16 @@ var FogCityDriveCore = (function(exports) {
 			hidden.clear();
 		}
 		const rivalStreet = street && traffic ? (point) => [...street(point), ...trafficAhead(traffic.vehicles, point)] : street;
-		let state = startNow(createRaceState(), null, true, true).state;
+		let state = startNow(createRaceState(), null, true, options.openingRun ?? Boolean(course.opening)).state;
+		if (!state.openingRun) {
+			const money = moneyId(state.raceId);
+			forfeit.begin({
+				lock: "fog-city-race:" + session + ":" + state.raceId,
+				money,
+				stakeCents: STAKE_CENTS
+			});
+		}
+		let dnfAfter = null, outcome = null, lastCar = grid;
 		clearCourse(grid);
 		chimes = 1;
 		if (harness) {
@@ -68885,12 +68983,14 @@ var FogCityDriveCore = (function(exports) {
 			for (const e of list) if (e.type === "honk") {
 				chimes = e.n;
 				events.push(countEvent(e.n));
-			} else if (e.type === "go") events.push({
-				type: "go",
-				label: cues.go?.label ?? "Go",
-				hz: cues.go?.pitchHz ?? 0
-			});
-			else if (e.type === "lead") events.push({
+			} else if (e.type === "go") {
+				forfeit.stage("leg1");
+				events.push({
+					type: "go",
+					label: cues.go?.label ?? "Go",
+					hz: cues.go?.pitchHz ?? 0
+				});
+			} else if (e.type === "lead") events.push({
 				type: "lead",
 				leader: e.leader
 			});
@@ -68903,6 +69003,7 @@ var FogCityDriveCore = (function(exports) {
 			else if (e.type === "finish") {
 				const keys = standings(cars()), first = keys[0];
 				const place = keys.indexOf("player") + 1;
+				const lock = forfeit.pending()?.lock;
 				const settled = settleFinish({
 					event: e,
 					order: keys,
@@ -68911,6 +69012,7 @@ var FogCityDriveCore = (function(exports) {
 					moneyId: moneyId(e.raceId)
 				});
 				if (settled.stake) meter.adjust(settled.stake.id, settled.stake.cents);
+				forfeit.end(lock);
 				try {
 					progress()?.raceFinished?.({
 						id: session + ":" + e.raceId,
@@ -68931,6 +69033,26 @@ var FogCityDriveCore = (function(exports) {
 					title: ordinal(place) + " of " + (rivals.length + 1),
 					clock: raceClock(e.seconds)
 				};
+				const banner = state.openingRun ? e.deltaCents > 0 ? HUD_WORDS.earned : HUD_WORDS.unfinished : ordinal(place) + " of " + keys.length + ". " + resultLine({
+					won: settled.won,
+					how: e.how
+				}) + (settled.purseCents ? HUD_WORDS.purse(settled.purseCents) : "");
+				const atLine = standingRows(lastCar);
+				outcome = {
+					won: settled.won,
+					how: e.how,
+					place,
+					stakeCents: settled.stake?.cents ?? 0,
+					purseCents: settled.purseCents,
+					rewardCents: settled.rewardCents,
+					order: keys,
+					seconds: e.seconds,
+					cars: new Map(atLine.map((r) => [r.key, {
+						name: r.name,
+						at: r.at
+					}])),
+					rows: new Map(atLine.map((r) => [r.key, r]))
+				};
 				events.push({
 					type: "finish",
 					place,
@@ -68939,17 +69061,25 @@ var FogCityDriveCore = (function(exports) {
 					cents: e.deltaCents,
 					how: e.how,
 					first: first === "player" ? HUD_WORDS.you : rivals.find((it) => it.key === first)?.entry.name ?? null,
-					banner: e.deltaCents > 0 ? HUD_WORDS.earned : HUD_WORDS.unfinished,
+					banner,
 					title: ordinal(place) + " of " + (rivals.length + 1),
-					clock: raceClock(e.seconds)
+					clock: raceClock(e.seconds),
+					...state.openingRun ? {} : {
+						won: settled.won,
+						stakeCents: settled.stake?.cents ?? 0,
+						purseCents: settled.purseCents
+					}
 				});
 			} else if (e.type === "restart") {
 				launch = createLaunch();
 				launched = null;
 				chimes = 0;
 				events.push({ type: "count-restart" });
-			} else if (e.type === "result" || e.type === "end") {
+			} else if (e.type === "result" || e.type === "end" || e.type === "cancelled") {
+				if (e.type !== "result") forfeit.end();
+				if (e.type === "cancelled") continue;
 				if (e.type === "end") restoreCourse();
+				if (e.type === "end" && !course.opening) env.onEnd?.();
 				events.push({ type: "race-" + e.type });
 			}
 		}
@@ -69020,6 +69150,7 @@ var FogCityDriveCore = (function(exports) {
 		* the launch window still earns the bonus). Returns the race's phase.
 		*/
 		function before(car, throttle = 0, auto = false) {
+			lastCar = car;
 			const input = {};
 			slip = false;
 			if (car.sinceContact === 0 && (car.impactSpeed ?? 0) > 1) lastHit = {
@@ -69125,13 +69256,15 @@ var FogCityDriveCore = (function(exports) {
 				const t = (state.tick - state.startTick) / 60;
 				if (!crossedAt.has("player") && crossed(you, finish, gates)) crossedAt.set("player", t);
 				for (const it of rivals) if (!crossedAt.has(it.key) && crossed(it.d.progress, finish, gates)) crossedAt.set(it.key, t);
+				if (crossedAt.size && dnfAfter === null) dnfAfter = t + FIELD_RULES.dnf;
 				const dax = rivals.find((it) => it.key === "race:dax");
 				const daxNow = dax ? dax.d.progress.best : course.start;
 				const youIn = crossedAt.has("player"), daxIn = crossedAt.has("race:dax");
 				input.player = you.best;
 				input.dax = daxNow;
 				input.gapM = Math.abs(you.best - daxNow);
-				input.finished = youIn ? daxIn && crossedAt.get("race:dax") < crossedAt.get("player") ? "dax" : "player" : null;
+				const out = !state.openingRun && dnfAfter !== null && t >= dnfAfter;
+				input.finished = youIn || out ? daxIn && (!youIn || crossedAt.get("race:dax") < crossedAt.get("player")) ? "dax" : youIn ? "player" : you.best >= daxNow ? "player" : "dax" : null;
 				if (state.tick % 30 === 0) clearCourse(car);
 			} else stepField(car, null);
 			const r = stepRace(state, input);
@@ -69388,6 +69521,54 @@ var FogCityDriveCore = (function(exports) {
 				ghostLift: g ? fleetDrawLift(g.x, g.z) : 0
 			};
 		}
+		/** The standings for the HUD (race/index.js standingRows): [{ key, name, colour, player, gapS (s behind the leader), done, at }]. */
+		function standingRows(car) {
+			const list = cars(), keysNow = standings(list), byKey = new Map(list.map((c) => [c.key, c])), lead = byKey.get(keysNow[0]);
+			const v = Math.max(8, Math.hypot(car.speed ?? 20, car.lateral ?? 0));
+			return keysNow.map((k, i) => {
+				const c = byKey.get(k), entry = rivals.find((it) => it.key === k)?.entry;
+				const gapS = i === 0 ? null : c.at !== null && lead.at !== null ? c.at - lead.at : Math.max(0, (lead.best - c.best) / v);
+				return {
+					key: k,
+					name: entry ? entry.name : HUD_WORDS.you,
+					colour: entry ? entry.paint : HUD_WORDS.youColour,
+					player: !entry,
+					gapS,
+					done: c.at !== null,
+					at: c.at
+				};
+			});
+		}
+		/**
+		* A stake race's result card as the game words it (race/index.js, shown at `state.phase === 'result'
+		* && !state.openingRun`): its title, its line, and its rows ([label, text]: the time, the gap, the
+		* drift, the boost, the stake, the purse, the wallet, the field in the order it finished, and the
+		* garage's lines, progress/index.js cardRows). Null for the opening run, and before the line.
+		*/
+		function card() {
+			if (state.openingRun || !outcome) return null;
+			const won = state.winner === "player", cents = meter.read().cents;
+			const rows = [
+				["Time", raceClock(state.raceTicks / 60)],
+				["Gap", Math.round(state.gapM) + " m"],
+				["Drift", rc.drift.total.toFixed(1) + " s" + (rc.drift.best ? " · best level " + rc.drift.best : "")],
+				["Boost", (pickups.taken.player ?? 0) + " cells · " + rc.boost.bursts + " bursts"],
+				["Race", (won ? "+" : "−") + "$1,000"],
+				["Purse", outcome.purseCents ? "+$" + (outcome.purseCents / 100).toFixed(0) : "$0"],
+				["Balance", signedDollars(cents)],
+				...outcome.order.map((k, i) => {
+					const c = outcome.cars.get(k), g = outcome.rows.get(k)?.gapS;
+					return [i + 1 + ". " + c.name, c.at !== null ? raceClock(c.at) : g !== null && g !== void 0 ? "+" + g.toFixed(1) + " s" : "not in"];
+				}),
+				...progress()?.cardRows?.() ?? []
+			];
+			return {
+				title: ordinal(outcome.place) + " OF " + outcome.order.length,
+				text: course.name + ". " + (won ? HUD_WORDS.youBeat : HUD_WORDS.daxBeat),
+				rows,
+				won
+			};
+		}
 		/**
 		* The race HUD's lines as the game words them (race/index.js hud and standingRows, race/field-game.js
 		* createStandingsHud): the place, the cars ahead and behind in seconds, the clock and the way to
@@ -69397,20 +69578,7 @@ var FogCityDriveCore = (function(exports) {
 			const pace = Math.hypot(car.speed ?? 0, car.lateral ?? 0);
 			warning = arrowsShown() ? turnWarning(arrows.corners, you.best, (car.speed ?? 0) < 0 ? -pace : pace, WAYPOINTS, warning) : null;
 			const off = arrowsShown() ? backToCourse(route, car, you.best) : null;
-			const list = cars(), keysNow = standings(list), byKey = new Map(list.map((c) => [c.key, c])), lead = byKey.get(keysNow[0]);
-			const v = Math.max(8, Math.hypot(car.speed ?? 20, car.lateral ?? 0));
-			const rows = keysNow.map((k, i) => {
-				const c = byKey.get(k), entry = rivals.find((it) => it.key === k)?.entry;
-				const gapS = i === 0 ? null : c.at !== null && lead.at !== null ? c.at - lead.at : Math.max(0, (lead.best - c.best) / v);
-				return {
-					key: k,
-					name: entry ? entry.name : HUD_WORDS.you,
-					colour: entry ? entry.paint : HUD_WORDS.youColour,
-					player: !entry,
-					gapS,
-					done: c.at !== null
-				};
-			});
+			const rows = standingRows(car);
 			const me = rows.findIndex((r) => r.player), ahead = me > 0 ? rows[me - 1] : null, behind = me < rows.length - 1 ? rows[me + 1] : null;
 			const sec = (a, b) => Math.abs((a.gapS ?? 0) - (b.gapS ?? 0)).toFixed(1) + "\xA0s";
 			return {
@@ -69549,7 +69717,10 @@ var FogCityDriveCore = (function(exports) {
 			kept: keptNow,
 			/** The player's result at the line (its place, of how many, the time and its words), or null before it. */
 			finishResult: () => finishSeen,
+			card,
 			racing: () => racing(state),
+			/** The opening run ($1,000 at the line), or a race for the stake (race-state.mjs openingRun). */
+			openingRun: () => Boolean(state.openingRun),
 			active: () => RACE_ACTIVE.includes(state.phase) || state.phase === "offered",
 			/** The race key map drives the car while the race tune does (main.js tuneNow). */
 			keyMap: () => locked(state),
@@ -69570,6 +69741,11 @@ var FogCityDriveCore = (function(exports) {
 				gates: [...gates],
 				seed,
 				paceBase,
+				openingRun: Boolean(state.openingRun),
+				stakeCents: state.openingRun ? 0 : STAKE_CENTS,
+				purse: state.openingRun ? [] : [...PURSE],
+				status: course.name + (state.openingRun ? HUD_WORDS.atFinish : HUD_WORDS.onDax),
+				laps: course.laps ?? 1,
 				playerSlot: order.player,
 				grid: {
 					x: grid.x,
@@ -69649,6 +69825,120 @@ var FogCityDriveCore = (function(exports) {
 					at: crossedAt.get(k) ?? null
 				}))
 			})
+		};
+	}
+	//#endregion
+	//#region waterfront/race/forfeit.mjs
+	var FORFEIT_KEY = "fog-city-waterfront.race-pending.v1";
+	var DEAD_MS = 6e3;
+	function createForfeit({ storage = null, locks = null, now = () => Date.now() } = {}) {
+		let mine = null, release = null;
+		function readAll() {
+			try {
+				const value = JSON.parse(storage?.getItem("fog-city-waterfront.race-pending.v1") ?? "{}");
+				return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+			} catch {
+				return {};
+			}
+		}
+		function writeAll(all) {
+			try {
+				if (Object.keys(all).length) storage?.setItem(FORFEIT_KEY, JSON.stringify(all));
+				else storage?.removeItem(FORFEIT_KEY);
+			} catch {}
+		}
+		const put = (record) => {
+			const all = readAll();
+			all[record.lock] = record;
+			writeAll(all);
+		};
+		const drop = (lock) => {
+			const all = readAll();
+			if (Object.hasOwn(all, lock)) {
+				delete all[lock];
+				writeAll(all);
+			}
+		};
+		const valid = (r) => r && typeof r.lock === "string" && typeof r.money === "string" && Number.isSafeInteger(r.stakeCents) && r.stakeCents > 0;
+		/** Is the race behind this record dead? Calls `then(dead)` while it holds the race's lock (when locks exist). */
+		async function whenDead(record, then) {
+			if (locks?.request) try {
+				return await locks.request(record.lock, { ifAvailable: true }, (lock) => then(lock !== null));
+			} catch {
+				return then(false);
+			}
+			return then(!(now() - (record.beat ?? 0) < DEAD_MS));
+		}
+		return {
+			/** Accept: a pending record before Go, and the race's lock for as long as this tab runs it. */
+			begin({ lock, money, stakeCents }) {
+				this.end();
+				mine = {
+					lock,
+					money,
+					stakeCents,
+					stage: "start",
+					beat: now()
+				};
+				put(mine);
+				if (locks?.request) {
+					const held = new Promise((resolve) => {
+						release = resolve;
+					});
+					locks.request(lock, () => held).catch(() => {});
+				}
+			},
+			/** Go ('leg1'): from now on leaving the race costs the stake. */
+			stage(stage) {
+				if (!mine) return;
+				mine = {
+					...mine,
+					stage,
+					beat: now()
+				};
+				put(mine);
+			},
+			/** The heartbeat for a browser without navigator.locks (written every 2 s at most). */
+			beat() {
+				if (!mine || now() - mine.beat < 2e3) return;
+				mine = {
+					...mine,
+					beat: now()
+				};
+				put(mine);
+			},
+			/** The race booked its money at the line, or it was cancelled: no record, no lock. With `lock`: only that race's. */
+			end(lock) {
+				if (lock !== void 0 && mine?.lock !== lock) return;
+				if (mine) drop(mine.lock);
+				mine = null;
+				release?.();
+				release = null;
+			},
+			pending: () => mine && { ...mine },
+			/**
+			* On load: settle every pending record of a dead race. `book(money, deltaCents)` books the
+			* loss (it may return a promise). Resolves to the records booked as a loss.
+			*/
+			async recover(book) {
+				const lost = [];
+				for (const [lock, record] of Object.entries(readAll())) {
+					if (mine?.lock === lock) continue;
+					if (!valid(record)) {
+						drop(lock);
+						continue;
+					}
+					await whenDead(record, async (dead) => {
+						if (!dead) return;
+						if (record.stage !== "start") {
+							await book(record.money, -record.stakeCents);
+							lost.push(record);
+						}
+						drop(lock);
+					});
+				}
+				return lost;
+			}
 		};
 	}
 	//#endregion
@@ -74770,6 +75060,8 @@ var FogCityDriveCore = (function(exports) {
 		};
 		const data = () => store.get();
 		const balance = () => shop.balance();
+		const looked = () => JSON.stringify([store.get(), balance()]);
+		let seen = looked();
 		const say = (text) => {
 			toastText = text;
 			toastUntil = t + GARAGE_TOAST_S;
@@ -75158,7 +75450,11 @@ var FogCityDriveCore = (function(exports) {
 			/** What the device kept was handed over: the store reads it again. */
 			reload() {
 				store.reload();
-				changed();
+				const now = looked();
+				if (now !== seen) {
+					seen = now;
+					changed();
+				}
 			},
 			info: () => ({
 				store: store.get(),
@@ -95215,7 +95511,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 58;
+	var CORE_VERSION = 59;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -96000,17 +96296,61 @@ var FogCityDriveCore = (function(exports) {
 		const parkWay = def.parkRide ? parkWayOf(def, route, roads, world) : null;
 		if (!context?.route) route.nearest = quickNearest(route.path);
 		if (parkWay) parkWay.nearest = quickNearest(parkWay.path);
-		const ways = Object.freeze([Object.freeze({
-			id: "course",
-			route,
-			from: def.from,
-			to: def.to
-		}), ...parkWay ? [Object.freeze({
-			id: "park",
-			route: parkWay,
-			from: 0,
-			to: def.parkRide.to
-		})] : []]);
+		const courses = Object.freeze((slice.courses ?? []).map((record) => {
+			const built = buildCourse(roads, COURSES.find((c) => c.id === record.course), { north: route });
+			if (built.finish !== record.finish || built.gates.join() !== record.gates.join()) throw Error(`the slice's ${record.course} course is not the game's: export the slice again`);
+			if (!context?.roads) {
+				const quick = quickNearest(built.route.path);
+				built.route = windowedRoute(built.route, quick);
+				built.route.nearest.held = quick.held;
+			}
+			return Object.freeze({
+				record,
+				course: built
+			});
+		}));
+		const ways = Object.freeze([
+			Object.freeze({
+				id: "course",
+				route,
+				from: def.from,
+				to: def.to
+			}),
+			...parkWay ? [Object.freeze({
+				id: "park",
+				route: parkWay,
+				from: 0,
+				to: def.parkRide.to
+			})] : [],
+			...courses.map((c) => Object.freeze({
+				id: c.record.course,
+				route: c.course.route,
+				from: 0,
+				to: c.course.route.length
+			}))
+		]);
+		const courseWays = ways.filter((w) => w.id !== "course" && w.id !== "park");
+		const menuCourses = slice.race ? Object.freeze([{
+			id: slice.race.course,
+			name: slice.race.name,
+			short: OPENING_COURSE.short,
+			laps: 1,
+			length: slice.race.finish - slice.race.start,
+			startPose: route.at(slice.race.start)
+		}, ...courses.map((c) => c.course)]) : Object.freeze([]);
+		/** The other courses' way nearest (x, z), as the free drive keeps the cab on it: { ...nearest, end, way }, or null. */
+		const otherNear = (x, z) => {
+			let best = null;
+			for (const way of courseWays) {
+				const n = way.route.nearest(x, z);
+				if (!best || n.dist < best.dist) best = {
+					...n,
+					end: way.to,
+					way
+				};
+			}
+			return best;
+		};
 		const curbs = context?.curbs ?? trimJunctionCurbs(makeCurbs(route, roads, world), {
 			roads,
 			world
@@ -96281,6 +96621,11 @@ var FogCityDriveCore = (function(exports) {
 		function quickLeg(next) {
 			if (next !== route && next.nearest.held === void 0 && !Object.isFrozen(next)) next.nearest = quickNearest(next.path);
 			changeLeg(next);
+		}
+		/** main.js changeLeg for a race's grid and end (onGrid, onEnd): without the street's traffic there is no guided cab, only the streets. */
+		function legTo(next) {
+			if (guide) quickLeg(next);
+			else navigation = next;
 		}
 		let people = context?.people ?? null, crowd = null;
 		tents = context?.people?.tents ?? [];
@@ -97427,6 +97772,15 @@ var FogCityDriveCore = (function(exports) {
 					text
 				});
 			},
+			removeItem: (k) => {
+				if (!(k in deviceKept)) return;
+				delete deviceKept[k];
+				events.push({
+					type: "store",
+					key: k,
+					text: null
+				});
+			},
 			snapshot: () => ({ ...deviceKept })
 		};
 		/**
@@ -97437,6 +97791,12 @@ var FogCityDriveCore = (function(exports) {
 		const adoptKept = (kept, whole = false) => {
 			if (whole) for (const key of Object.keys(deviceKept)) delete deviceKept[key];
 			for (const [key, text] of Object.entries(kept ?? {})) if (typeof text === "string") deviceKept[key] = text;
+			if (whole) {
+				for (const e of events) if (e.type === "store") {
+					if (e.text === null) delete deviceKept[e.key];
+					else deviceKept[e.key] = e.text;
+				}
+			}
 			garage?.reload();
 		};
 		let resetHint = createResetHint(readResetHint(hintStore)), resetShown = {
@@ -97457,13 +97817,40 @@ var FogCityDriveCore = (function(exports) {
 		});
 		let playgroundEye = null, playgroundSeen = null, playgroundWall = 0;
 		const ownMeter = harness || options.garage === false ? null : createTaximeter(hintStore);
+		const walletMeter = {
+			adjust: (id, cents) => shift ? shift.adjust(id, cents) : race ? race.adjust(id, cents) : ownMeter.adjust(id, cents),
+			read: () => shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()
+		};
 		const garage = ownMeter ? createProgressSession({
 			storage: hintStore,
-			meter: {
-				adjust: (id, cents) => shift ? shift.adjust(id, cents) : race ? race.adjust(id, cents) : ownMeter.adjust(id, cents),
-				read: () => shift ? shift.wallet() : race ? race.wallet() : ownMeter.read()
-			}
+			meter: walletMeter
 		}) : null;
+		const forfeit = harness ? null : createForfeit({
+			storage: hintStore,
+			locks: { request: (name, a, b) => typeof a === "function" ? a({ name }) : b({ name }) },
+			now: () => 0
+		});
+		/** race/index.js on load: `forfeit.recover((id, cents) => meter.adjust(id, cents))`, and Dax's line when a stake was lost. */
+		function recoverForfeits() {
+			if (!forfeit) return;
+			const book = (id, cents) => (ownMeter ? walletMeter : createTaximeter(hintStore)).adjust(id, cents);
+			forfeit.recover(book).then((lost) => {
+				if (!lost.length) return;
+				const text = LINES.forfeit[0];
+				events.push({
+					type: "forfeit",
+					lost: lost.length,
+					cents: lost.reduce((sum, r) => sum + r.stakeCents, 0),
+					note: HUD_WORDS.left,
+					seconds: HUD_WORDS.leftFor
+				}, {
+					type: "caption",
+					who: "Dax",
+					text,
+					seconds: HUD_WORDS.caption[0] + text.length * HUD_WORDS.caption[1]
+				});
+			}).catch(() => {});
+		}
 		/**
 		* The side streets' kerbs the stream has up now, for the app to draw as the game's curb view does
 		* (a chunk with strips is drawn while it is live): a 'curbView' event names the chunks put up
@@ -97494,6 +97881,20 @@ var FogCityDriveCore = (function(exports) {
 			streamKerb();
 		}
 		function reset(view = true, racing = false) {
+			let left = [];
+			if (race && !race.openingRun() && race.active()) {
+				const lost = race.racing() && !race.crossed(), mark = events.length;
+				race.stop();
+				for (const e of race.takeEvents()) if (e.type === "caption") events.push(e);
+				if (lost) events.push({
+					type: "forfeit",
+					lost: 1,
+					cents: STAKE_CENTS,
+					note: HUD_WORDS.left,
+					seconds: HUD_WORDS.leftFor
+				});
+				left = events.splice(mark);
+			}
 			race?.restoreCourse();
 			race = null;
 			raceFx = null;
@@ -97515,7 +97916,7 @@ var FogCityDriveCore = (function(exports) {
 			padDriving = false;
 			nextPulse = 0;
 			speedHistory = [];
-			events = [];
+			events = left;
 			toppled = 0;
 			breakables.reset();
 			south?.reset();
@@ -97684,17 +98085,28 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 		/**
-		* The opening race from its grid (the slice's `race` block): the count, then the race to the
-		* slice's line. `options`: { rivals (0..7 of the game's field, in its order; all by default),
-		* seed, paceBase, kept (what the device remembers between races), ghost (whose ghost to race:
-		* race-session.mjs) }. reset() goes back to a free drive.
+		* A race from its grid: the count, then the race to its line. With no `course`, the opening run
+		* (the sticky Race button: the slice's `race` block, $1,000 at the line); with one, the game's
+		* course list's pick (race/index.js pickCourse): 'opening', or one of the slice's other courses
+		* (slice.courses), each $1,000 on Dax and the purse by place, the car taken to its grid.
+		* `options`: { course, rivals (0..7 of the game's field, in its order; all by default), seed,
+		* paceBase, kept (what the device remembers between races), ghost (whose ghost to race:
+		* race-session.mjs) }. reset() goes back to a free drive (a stake race left after Go costs the stake).
 		*/
 		function startRace(raceOptions = {}) {
 			if (!slice.race) throw Error("this slice has no race");
+			const picked = raceOptions.course ?? null;
+			const other = picked && picked !== "opening" ? courses.find((c) => c.record.course === picked) : null;
+			if (picked && picked !== "opening" && !other) throw Error("this slice has no " + picked + " course");
 			reset(false, true);
 			adoptKept(raceOptions.kept, raceOptions.kept !== void 0);
 			race = createRaceSession({
-				def: slice.race,
+				def: other ? {
+					...other.record,
+					cues: slice.race.cues
+				} : slice.race,
+				course: other?.course ?? null,
+				forfeit,
 				route,
 				world,
 				ground,
@@ -97703,10 +98115,14 @@ var FogCityDriveCore = (function(exports) {
 				feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
 				street: harness ? null : around,
 				traffic,
-				progress: garage
+				progress: garage,
+				onEnd: () => {
+					if (navigation !== route) legTo(route);
+				}
 			}, {
 				...raceOptions,
-				storage: hintStore
+				storage: hintStore,
+				...picked ? { openingRun: false } : {}
 			});
 			raceFx = harness || options.raceFx === false ? null : createSliceRaceFx({
 				ground,
@@ -97720,11 +98136,12 @@ var FogCityDriveCore = (function(exports) {
 				life?.keepOut(zones);
 			}
 			place(race.grid);
+			if (other) legTo(other.course.route);
 			parkedView(true);
 			kerbView();
 			kerbWholeView(true);
 			coneView();
-			reserveParkRide();
+			if (!picked) reserveParkRide();
 			return frame();
 		}
 		/**
@@ -97924,10 +98341,13 @@ var FogCityDriveCore = (function(exports) {
 				});
 				return;
 			}
-			let pose, speed;
+			let pose, speed, other = null;
 			if (race) ({pose, speed} = race.respawn(speedHistory[0] ?? car.speed));
 			else if (onLeg() && navigation.nearest(car.x, car.z).dist <= route.nearest(car.x, car.z).dist + LEG_SHARED_M) {
 				pose = respawnPose(navigation, { best: Math.max(COURSE.start, legBest) });
+				speed = respawnSpeed(speedHistory[0] ?? car.speed);
+			} else if (courseWays.length && (other = otherNear(car.x, car.z)) && other.dist < route.nearest(car.x, car.z).dist) {
+				pose = respawnPose(other.way.route, { best: other.s });
 				speed = respawnSpeed(speedHistory[0] ?? car.speed);
 			} else {
 				pose = respawnPose(route, progress);
@@ -98328,6 +98748,10 @@ var FogCityDriveCore = (function(exports) {
 			let near;
 			if (race) {
 				near = race.course.route.nearest(car.x, car.z, race.progress.s);
+				if (!race.course.opening) near = {
+					...near,
+					end: race.course.route.length
+				};
 				const moving = race.racing() && !race.crossed() ? Math.hypot(car.speed, car.lateral ?? 0) : Infinity;
 				help = stepHelp(help, {
 					speed: up ? moving : 0,
@@ -98340,7 +98764,8 @@ var FogCityDriveCore = (function(exports) {
 				const trial = playground?.course();
 				const leg = onLeg() ? navigation.nearest(car.x, car.z) : null;
 				if (leg && leg.dist < COURSE.onRoute) legBest = Math.max(legBest, leg.s);
-				const dist = Math.min(near.dist, trial ? trial.nearest(car.x, car.z).dist : Infinity, leg ? leg.dist : Infinity);
+				const other = otherNear(car.x, car.z);
+				const dist = Math.min(near.dist, trial ? trial.nearest(car.x, car.z).dist : Infinity, leg ? leg.dist : Infinity, other ? other.dist : Infinity);
 				help = stepHelp(help, {
 					speed: up ? Infinity : 0,
 					dist,
@@ -98350,6 +98775,7 @@ var FogCityDriveCore = (function(exports) {
 					...leg,
 					end: Infinity
 				};
+				if (other && other.dist < near.dist) near = other;
 			}
 			if (help.auto && (race ? race.racing() : help.offer === "off" || !up) || crashReset(suspension) || near.dist > def.buffer * .7 || near.s > (near.end ?? def.to) - 20) recover(true);
 			if (race && raceFx) {
@@ -99076,7 +99502,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 58,
+				coreVersion: 59,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -99100,6 +99526,18 @@ var FogCityDriveCore = (function(exports) {
 					cells: slice.race.cells.length,
 					cues: slice.race.cues
 				} : null,
+				courses: slice.race ? menuCourses.map((c) => ({
+					id: c.id,
+					name: c.name,
+					short: c.short ?? "",
+					laps: c.laps ?? 1,
+					length: c.length,
+					start: {
+						x: c.startPose.x,
+						z: c.startPose.z,
+						heading: c.startPose.heading
+					}
+				})) : [],
 				parked: fleet?.cars.length ?? 0,
 				kerbCars: kerbHomes.length,
 				kerbTiles: kerbTiles?.info() ?? null,
@@ -99270,8 +99708,14 @@ var FogCityDriveCore = (function(exports) {
 			* reset prompt's record (how many prompts have carried the tip) is read from it; a 'store'
 			* event carries each change. Races and shifts are handed it as they start.
 			*/
+			/**
+			* The game's course list for the cab where it stands (race/field-game.js createCourseMenu, open at
+			* the car: nearest start first): [{ id, name, km, laps, dist, line, where }], its title COURSE_MENU.title.
+			*/
+			courseList: () => courseMenu(menuCourses, car.x, car.z),
 			keep(kept = {}) {
 				adoptKept(kept);
+				recoverForfeits();
 				resetHint = {
 					...resetHint,
 					saved: readResetHint(hintStore)
@@ -99955,13 +100399,14 @@ var FogCityDriveCore = (function(exports) {
 			*/
 			publicArtLevels: () => core.publicArtPacked(),
 			/**
-			* The opening race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw.
-			* `kept`: what the device remembers between races, as JSON text ({ [key]: text }; the race's
-			* 'store' events say what to keep). `ghost`: whose ghost to race ('best', 'off'; '' keeps the
-			* choice kept). Returns the race as JSON text (race-session.mjs info: the rivals in the order of
-			* rivals(), the cells).
+			* A race from its grid: `rivals` of the game's field (0..7), `seed` its grid draw. `kept`: what
+			* the device remembers between races, as JSON text ({ [key]: text }; the race's 'store' events
+			* say what to keep). `ghost`: whose ghost to race ('best', 'off'; '' keeps the choice kept).
+			* `course`: '' the opening run (the Race button), else a pick from the course list (courseList:
+			* the stake race on it). Returns the race as JSON text (race-session.mjs info: the rivals in the
+			* order of rivals(), the cells).
 			*/
-			startRace: (rivals, seed, kept = "", ghost = "") => {
+			startRace: (rivals, seed, kept = "", ghost = "", course = "") => {
 				let saved = {};
 				try {
 					saved = JSON.parse(kept || "{}") ?? {};
@@ -99970,10 +100415,24 @@ var FogCityDriveCore = (function(exports) {
 					rivals,
 					seed,
 					kept: saved,
-					...ghost ? { ghost } : {}
+					...ghost ? { ghost } : {},
+					...course ? { course } : {}
 				});
 				return JSON.stringify(core.raceInfo());
 			},
+			/**
+			* The game's course list for the cab where it stands, nearest start first, as JSON text
+			* ({ title, items: [{ id, name, km, laps, dist, line, where }] }: drive-core.mjs courseList).
+			*/
+			courseList: () => JSON.stringify({
+				title: COURSE_MENU.title,
+				items: core.courseList()
+			}),
+			/**
+			* A stake race's result card as JSON text ({ title, text, rows: [[label, text]], won }:
+			* race-session.mjs card), or "null": none in a free drive, the opening run, or before the line.
+			*/
+			raceCard: () => JSON.stringify(core.race?.card() ?? null),
 			/**
 			* Once per drawn frame in a race, before its ticks (the game's race/pause.mjs): `stop` 1 while the
 			* pause menu is open or after the app was away, `dt` the frame's seconds. Returns 0: run the
