@@ -93,14 +93,16 @@ export function programFaults({ sent, readEarly, blindDraws }) {
   return bad;
 }
 
-/** The page now, for the waits of this file: null while the browser is still busy with the page itself. */
+/** The page now, for the waits of this file. */
 const look = (s) => s.call(() => ({
   menu: Boolean(document.querySelector('#intro.choosing')), shown: document.body.classList.contains('city-shown'), ready: document.body.classList.contains('city-ready'),
   failed: document.getElementById('game-recovery')?.open ? document.getElementById('recovery-message')?.textContent ?? 'open' : null, start: window.__start ?? null, programs: window.__programs ?? null,
 }));
 async function waitFor(s, what, done, seconds) {
   for (const end = Date.now() + seconds * 1000; ;) {
-    const v = await look(s);
+    // (one piece of the city's making can hold a slow machine for more than the minute that a call waits: that is not what is tested here)
+    const v = await look(s).catch((error) => { if (!error.detail?.hang || s.stopped || Date.now() > end) throw error; s.log('the page was busy for a minute'); return null; });
+    if (!v) continue;
     if (v.failed) throw new StepFailed(`The game showed its failure dialog while waiting for: ${what}`, { dialog: v.failed });
     if (done(v)) return v;
     if (Date.now() > end) throw new StepFailed(`${what}: not within ${seconds} s`, v);
