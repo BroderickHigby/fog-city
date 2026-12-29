@@ -738,6 +738,8 @@ export function attachPlayground(ctx) {
       return true;
     },
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** The kind of the run under way ('drift', 'trial', ...), or null: control-hints/ teaches its button while a drift zone runs. */
+    running: () => (phase === 'run' && current ? current.kind : null),
     /** main.js's menu pad: new presses of A, B and X (driving: pad-buttons.mjs drivesOn). True when they were for a challenge alone (pad.mjs). */
     padCard({ a = false, b = false, x = false, driving = false } = {}) {
       const press = cardPad({ a, b, driving }), what = current && cardPadAction(phase, { a: press.start, b: press.close, x });
