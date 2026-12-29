@@ -447,6 +447,21 @@ function startScenario(kind) {
         if (!seen[1] || /^BODY/.test(seen[1]) || seen[2] === seen[1]) throw new StepFailed('The arrow does not come back to the menu', { seen });
         return { seen };
       });
+      // (only the keyboard types; W, the space bar and the arrows start and drive the car outside the field)
+      if (kind === 'keys') await s.step('Letters, the space bar and the left and right arrows stay in the name field, and nothing drives', async () => {
+        if (!await s.eval(() => Boolean(document.getElementById('start-name')?.getClientRects().length))) return { field: 'not on this front' };
+        await focusOn('start-name');
+        await s.eval(() => document.getElementById('start-name').select());
+        const now = () => s.eval(() => ({ value: document.getElementById('start-name').value, focus: document.activeElement?.id ?? null, mode: window.__waterfront.info().mode }));
+        const seen = [];
+        for (const key of ['w', 'a', ' ', 'ArrowLeft', 'd', 'ArrowRight', 's']) { await tapKey(s, key); await wait(60); seen.push((await now()).value); }
+        await wait();
+        const end = await now();
+        // (nothing is left in the field: leaving it would keep the letters as the name)
+        await s.eval(() => document.getElementById('start-name').select()); await tapKey(s, 'Backspace');
+        if (end.value !== 'wad s' || end.focus !== 'start-name' || end.mode !== 'intro') throw new StepFailed(`The field holds "${end.value}", not "wad s", with the focus on ${end.focus} in ${end.mode}`, { seen });
+        return { ...end, seen };
+      });
       await s.step('More opens its view, Back closes it', async () => {
         const moreId = await s.eval(() => { const b = document.querySelector('.mc-more-btn'); b.id ||= 'mc-more-btn'; return b.id; });
         await focusOn(moreId);
