@@ -1,7 +1,7 @@
 // The player's hands: a thumb on the left half steers, and the other one has all the pedals under it as one joined control
 // (pedals.mjs): it slides from Gas to Brake or Boost without lifting, and to Rocket while one is loaded. With "Automatic gas" the
 // car drives by itself, and Boost takes the middle. A game controller and a keyboard work as in the full game (race/input.mjs);
-// X on the keys and Y on a controller fire a rocket.
+// X on the keys and Y on a controller fire a rocket: for these hands Rocket's part is all that shows, with its key under it.
 import { thumbTravel } from '../touch-driving.mjs';
 import { createRaceKeysState, raceKeys } from '../race/input.mjs';
 import { createPedals, POD, pedalAt, podMiddle, stepPedals } from './pedals.mjs';
@@ -29,8 +29,8 @@ function drawPod(pod, page) {
     const part = parts[pedal] = add(pod, 'g', { class: pedal }), { x, y } = podMiddle(pedal), arc = POD.arcs[pedal];
     if (arc) add(part, 'path', { d: arcPath(arc), 'data-pedal': pedal }); if (pedal === 'gas' || pedal === 'shift') add(part, 'circle', { r: UNIT, 'data-pedal': pedal }); // (Boost has two shapes: its arc, and the middle with the automatic gas)
     const label = add(part, 'g', { class: 'label', style: `--x:${(x * UNIT).toFixed(1)}px;--y:${(-y * UNIT).toFixed(1)}px` });
-    words.forEach((word, i) => add(label, 'text', { class: `word w${i}`, y: words.length > 1 ? i * 30 - 15 : 0 }, word)); add(label, 'text', { class: 'key', y: words.length > 1 ? 46 : 44 }, key);
-    if (pedal === 'rocket') { part.style.transformOrigin = `${(x * UNIT).toFixed(1)}px ${(-y * UNIT).toFixed(1)}px`; add(label, 'path', { class: 'icon', d: ROCKET, 'fill-rule': 'evenodd' }); }
+    words.forEach((word, i) => add(label, 'text', { class: `word w${i}`, y: words.length > 1 ? i * 30 - 15 : 0 }, word)); add(label, 'text', { class: 'key', y: words.length > 1 ? 46 : words.length ? 44 : 35 }, key);
+    if (pedal === 'rocket') { const cap = add(label, 'g', { class: 'cap' }); add(cap, 'rect', { x: -27, y: 58, width: 54, height: 54, rx: 11 }); for (const [hand, name] of [['keys', key], ['pad', 'Y']]) add(cap, 'text', { class: hand, y: 86 }, name); part.style.transformOrigin = `${(x * UNIT).toFixed(1)}px ${(-y * UNIT).toFixed(1)}px`; add(label, 'path', { class: 'icon', d: ROCKET, 'fill-rule': 'evenodd' }); }
     if (pedal === 'shift') { const pips = add(label, 'g', { id: 'pips' }); for (const i of [-1, 0, 1]) add(pips, 'rect', { x: i * 30 - 12, y: 17, width: 24, height: 10, rx: 5 }); }
   }
   return parts;
@@ -39,7 +39,7 @@ function drawPod(pod, page) {
 /** `gas`: who gives gas (createGas in pedals.mjs); `corner`: (top) => cornerAt(…), for the brake button. */
 export function createControls({ steer, hands, gas, corner = null, page = document }) {
   const held = {}, fingers = new Map(), early = new Set(), pod = hands.querySelector('svg'), parts = drawPod(pod, page);
-  let thumb = null, wanted = 0, pedals = createPedals(), keys = createRaceKeysState(), hand = 'touch', loaded = false, fired = false;
+  let thumb = null, wanted = 0, pedals = createPedals(), keys = createRaceKeysState(), hand = 'touch', loaded = false, fired = false, tapped = false; // (tapped: Rocket was pressed since the last tick. In a long frame a tap came and went, and nothing flew.)
   const wheel = steer.querySelector('i');
   function turn(next) {
     wanted = next;
@@ -63,12 +63,12 @@ export function createControls({ steer, hands, gas, corner = null, page = docume
   // The pedals: the finger is measured from the middle of the control, in its radii, so it may come down anywhere on this side.
   const held_ = () => new Set(fingers.values());
   const show = () => { const now = held_(); for (const [pedal, part] of Object.entries(parts)) part.classList.toggle('held', now.has(pedal)); };
-  // (`early`: a finger that was on Rocket's place before one was loaded. It fires none by itself: it has to come there anew.)
+  // (`early`: a finger that was on Rocket's place before one was loaded, or when a menu opened. It fires none by itself: it has to come there anew.)
   const put = (e, was) => {
     const { left, right, bottom, width } = (gas.auto ? parts.shift : parts.gas).querySelector('circle').getBoundingClientRect(), r = width / 2 || 1, id = e.pointerId;
     const on = (rocket) => pedalAt((e.clientX - (left + right) / 2) / r, (bottom - r - e.clientY) / r, was, gas.auto ? 'shift' : 'gas', rocket);
     if (on(true) !== 'rocket') early.delete(id); else if (!loaded) early.add(id);
-    const pedal = on(loaded && !early.has(id));
+    const pedal = on(loaded && !early.has(id)); if (pedal === 'rocket' && fingers.get(id) !== pedal) tapped = true;
     if (pedal) fingers.set(id, pedal); else fingers.delete(id); show();
   };
   hands.addEventListener('pointerdown', (e) => {
@@ -81,7 +81,7 @@ export function createControls({ steer, hands, gas, corner = null, page = docume
   page.addEventListener('keydown', (e) => {
     const name = KEYS[e.key.toLowerCase()];
     if (!name) return;
-    held[name] = true; hand = 'keys'; e.preventDefault();
+    held[name] = true; hand = 'keys'; e.preventDefault(); if (name === 'rocket' && !e.repeat) tapped = true;
   });
   page.addEventListener('keyup', (e) => { const name = KEYS[e.key.toLowerCase()]; if (name) held[name] = false; });
   const pad = () => { try { return [...(navigator.getGamepads?.() ?? [])].find((p) => p?.connected) ?? null; } catch { return null; } };
@@ -97,7 +97,7 @@ export function createControls({ steer, hands, gas, corner = null, page = docume
     get padA() { return Boolean(pad()?.buttons[0]?.pressed); },
     get padMenu() { return Boolean(pad()?.buttons[9]?.pressed); },
     /** Nothing is held any more (a menu opens, the app goes away). */
-    clear() { for (const k in held) held[k] = false; fingers.clear(); early.clear(); show(); thumb = null; turn(0); pedals = createPedals(); steer.classList.remove('held'); },
+    clear() { for (const k in held) held[k] = false; for (const id of fingers.keys()) early.add(id); fingers.clear(); tapped = false; show(); thumb = null; turn(0); pedals = createPedals(); steer.classList.remove('held'); },
     /** Rocket's part of the control: it is there only while one is loaded (`on`), and hot while a car is in its reach (`aim`). */
     launcher(on, aim) {
       const { classList } = parts.rocket; if (classList.contains('aim') !== aim) classList.toggle('aim', aim); if (on === loaded) return;
@@ -108,8 +108,9 @@ export function createControls({ steer, hands, gas, corner = null, page = docume
     read(speed, dt) {
       const p = pad();
       if (busy(p)) hand = 'pad';
-      if (hand === 'touch') { const got = stepPedals(pedals, wanted, held_(), speed, dt, { auto: gas.auto, corner }); pedals = got.state; return got.input; }
-      const o = raceKeys(keys, held, p, speed, dt), fires = Boolean(held.rocket || p?.buttons[3]?.pressed), rocket = fires && !fired;
+      const tap = tapped; tapped = false;
+      if (hand === 'touch') { const now = held_(); if (tap) now.add('rocket'); const got = stepPedals(pedals, wanted, now, speed, dt, { auto: gas.auto, corner }); pedals = got.state; return got.input; }
+      const o = raceKeys(keys, held, p, speed, dt), fires = Boolean(held.rocket || tap || p?.buttons[3]?.pressed), rocket = fires && !fired;
       keys = o.state; fired = fires;
       return { throttle: o.input.throttle, brake: o.input.brake, steer: o.input.steer, drift: o.input.drift, boost: o.input.boost, rocket };
     },

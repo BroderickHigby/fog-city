@@ -131,6 +131,8 @@ export function createSound({ model = 'riptide-spider', base = CITY_ASSET_ROOT, 
     },
     /** A rocket: 'launch', or 'boom' where it hits. `level`: 0 to 1, how near it is. */
     rocket(what, level) { if (rockets && on && !away) rockets[what](level); }, // (it says nothing while the sound engine is paused)
+    /** Another race: what a rocket of the last one still had to say is over. */
+    clear() { rockets?.stop(); },
     /** Once a drawn frame. (A paused sound engine keeps all it is told and does none of it: src/audio/glide.ts.) */
     frame(racing) {
       look?.(performance.now(), begun && on && !away && !player.paused && player.readyState >= 2); // (2: it has a sound to play)

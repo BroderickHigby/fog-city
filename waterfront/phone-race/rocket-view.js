@@ -169,7 +169,7 @@ export function createRocketView({ scene, coat, body, ground, smoke, seed = 5 })
       slid = loaded ? Math.min(1, slid + dt / .22) : 0;
       if (loaded) { body.updateWorldMatrix(true, false); const back = (1 - slid) * (1 - slid) * .9; m.multiplyMatrices(body.matrixWorld, own.copy(seat).multiply(pose(0, 0, .08 + back))); mesh.setMatrixAt(n++, m); }
       list.slice(0, POOL - 1).forEach((it, i) => {
-        const s = it.was[0] + (it.s - it.was[0]) * alpha, d = it.was[1] + (it.d - it.was[1]) * alpha, { x, z, heading } = route.at(s, d), next = route.at(s + 2, d), low = ground(x, z), to = race.rivals.find(({ key }) => key === it.key), gap = to ? to.d.progress.s - s : 99;
+        const s = it.was[0] + (it.s - it.was[0]) * alpha, d = it.was[1] + (it.d - it.was[1]) * alpha, { x, z, heading } = route.at(s, d), low = ground(x, z), to = race.rivals.find(({ key }) => key === it.key), gap = to ? to.d.progress.s - s : 99;
         const y = low + ROCKET.low + (TUBE.y - ROCKET.low) * Math.exp(-it.t * 5) + (ROCKET.high - ROCKET.low) * ease(it.t / ROCKET.climb) * ease(gap / ROCKET.dive), was = heights.get(it.id) ?? { s, y }, rise = s > was.s ? (y - was.y) / (s - was.s) : 0; heights.set(it.id, { s, y });
         const way = heading + Math.atan2(it.side, 100), large = 1 + (ROCKET.large - 1) * Math.min(1, it.t / .25), beat = .88 + .24 * fire.random();
         turn.set(Math.atan(rise), -way, it.t * 7); mesh.setMatrixAt(n++, m.compose(p.set(x, y, z), q.setFromEuler(turn), size.setScalar(large)));

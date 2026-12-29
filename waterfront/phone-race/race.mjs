@@ -99,9 +99,13 @@ export const RULES = Object.freeze({
   // A rocket (rockets.mjs) throws the car that it hits off the road: `up` m/s, `aside` m/s out of the player's way, with a roll of `spin`
   // rad/s; `keep`: the share of its speed that is left, and up to `near.keep` for who is less than `near.to` m in front of the player: that
   // car stays in his view longer, and when it bangs down it keeps only `near.land` of what a car farther off has then. It flies over the
-  // player's car, and the two touch each other again only when it is down and `clear` m away (one hit in four threw the player over as
-  // well). From there on it is a crash like any other: it stands up and drives on.
-  blast: Object.freeze({ up: 7.4, aside: 3.4, spin: 5.6, keep: .25, near: Object.freeze({ keep: .55, from: 6, to: 30, land: .5 }), clear: 5.5 }),
+  // player's car, and the two touch each other again only when it stands on its wheels and is `clear` m away (one hit in four threw the
+  // player over as well, and one in a hundred when it came down right in front of him and still rolled). `roof`: whom he reaches within
+  // `before` s until then, he finds `high` m up: a car on the road bounces up once more (at most with `most` m/s), one in the air falls
+  // slower (`pull`, m/s2). `apart`: a rival so many m under a car in the air is not touched by it. From there on it is a crash like any
+  // other: it stands up and drives on.
+  blast: Object.freeze({ up: 7.4, aside: 3.4, spin: 5.6, keep: .25, near: Object.freeze({ keep: .55, from: 6, to: 30, land: .5 }), clear: 5.5, apart: 1.2,
+    roof: Object.freeze({ high: 1.5, before: .45, long: 4.4, wide: 2.6, most: 8, pull: 25 }) }),
   // A hit wakes the others up, until the line: who is not where he wants to be (fightOf) has an engine that is stronger by up to this
   // share, and drives quicker by the part `quicker` of it, in the corners as well (there a strong engine alone is no help). So the next
   // one comes past the player, who has something to do again. More of it at every level (results.mjs).
@@ -109,6 +113,8 @@ export const RULES = Object.freeze({
 });
 const PAVED = Object.freeze({ grip: 1, drag: 0, soft: 0, wheelDrag: null, wheels: Object.freeze(['pavement', 'pavement', 'pavement', 'pavement']) });
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+/** Does one of the two cars fly over the other one? (field.mjs: then they do not touch) */
+const aloft = (a, b) => (a.grounded === false || b.grounded === false) && Math.abs(a.y - b.y) > RULES.blast.apart;
 const HANDS_OFF = Object.freeze({ throttle: 0, brake: 1, steer: 0, drift: false, boost: false });
 
 /**
@@ -237,7 +243,7 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       rivals: rivals.map(({ key, d }) => { const n = route.nearest(d.car.x, d.car.z, d.progress.s); return { key, s: n.s, d: n.d, speed: d.car.speed, fit: !at.has(key) && !d.susp.tumble && !d.loose && !d.back && !(d.reverse > 0) && d.car.speed > 10 }; }) }, DT);
     const field = awake ? rivals.map((it) => { const tune = stronger(it.entry.tune, answer * chase(it)); return tune === it.d.tune ? it : { ...it, d: { ...it.d, tune } }; }) : rivals;
     const out = stepRivals(field, { pack: true, lanes: true, firm: RULES.firm, attack: (it) => (phase === 'race' ? rough.of(it.key) : null), route, world, dt: DT, racing, hold: !racing, finish, gates, targetOffset: aim, done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
-      boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, player: at.has('player') ? null : { ...carView('player', car, near), boosts: firing(rc.boost) || seconds() < RULES.launch }, people: [], obstacles: () => [],
+      boostSpots: course.boostSpots, feel: () => PAVED, tireHeight: curb, ground, apart: aloft, player: at.has('player') ? null : { ...carView('player', car, near), boosts: firing(rc.boost) || seconds() < RULES.launch }, people: [], obstacles: () => [],
       pace: (it) => (big ? pace * FIELD_PACE * keeps(it) : paceOf(pace * FIELD_PACE, lead(it), goal(it), left(it), form.value)) * (1 + (RULES.chase.pace + (awake ? answer * RULES.quicker : 0)) * chase(it)), chase, leadS: lead, cells: () => [] });
     const after = (it, i) => {
       const { d } = rivals[i], roll = it.d.susp.tumble;
@@ -245,13 +251,26 @@ export function createPhoneRace(data, { seed = 1, cars = RULES.cars, pace = RULE
       const car = it.d.loose || it.d.back || d.progress.s > it.d.progress.s + 5 ? it.d.car : freed(d.car, it.d.car, it.d.progress.s);
       return helpUp(car === it.d.car ? it : { ...it, d: { ...it.d, car } });
     };
-    // (whom a rocket hit, `over`: the share of his speed that is left when he bangs down; from there on the player can touch him again)
+    // (whom a rocket hit, `over`: the share of his speed that is left when he bangs down, then true until he stands and the player can touch him again)
     const down = (it) => {
-      const c = it.d.car; if (!it.over || c.grounded === false) return it;
-      const over = Math.hypot(c.x - car.x, c.z - car.z) < RULES.blast.clear;
-      return it.over === true ? { ...it, over } : { ...it, over, d: { ...it.d, car: { ...c, speed: c.speed * it.over, lateral: (c.lateral ?? 0) * it.over } } };
+      if (!it.over) return it;
+      let { over, d: { car: c, susp: { tumble } } } = it; const lands = c.grounded !== false;
+      if (lands && over !== true) { c = { ...c, speed: c.speed * over, lateral: (c.lateral ?? 0) * over }; over = true; }
+      const up = above(c, tumble); if (lands && up === c && !tumble && Math.hypot(c.x - car.x, c.z - car.z) >= RULES.blast.clear) over = false;
+      return up === it.d.car && over === it.over ? it : { ...it, over, d: { ...it.d, car: up } };
     };
     rivals = racing ? out.list.map(after).map(down) : out.list;
+  }
+  /** A car that a rocket hit and that is in the player's way in a moment, on its way up, so that he drives on under it (RULES.blast.roof); any other as it is. */
+  function above(c, tumble) {
+    const R = RULES.blast.roof, sin = Math.sin(car.heading), cos = Math.cos(car.heading), dx = c.x - car.x, dz = c.z - car.z, along = dx * sin - dz * cos, turn = c.heading - car.heading;
+    if (along < -R.long || Math.abs(dx * cos + dz * sin) > R.wide) return c;
+    // (how fast he comes closer; the time until he is under it, and until he is past it)
+    const by = Math.max(1, car.speed - c.speed * Math.cos(turn) + (c.lateral ?? 0) * Math.sin(turn)), from = (along - R.long) / by, to = Math.min(R.before, (along + R.long) / by);
+    if (from > R.before) return c;
+    const up = R.high - c.y + ground(c.x, c.z), least = Math.max(...[Math.max(from, .1), to].map((t) => up / t + 4.905 * t));
+    if (c.grounded !== false) return { ...c, y: c.y + RULES.crash.off, vy: Math.min(R.most, least), grounded: false };
+    return c.vy < least && !(tumble?.t < RULES.blast.up / 9.81) ? { ...c, vy: Math.min(least, c.vy + R.pull * DT) } : c; // (on its way up from the hit it needs no help)
   }
   /** Is the street straight for so many metres? */
   const straight = (s, metres) => Math.abs(wrap(route.at(s + metres).heading - route.at(s).heading)) < .16 && Math.abs(wrap(route.at(s + metres / 2).heading - route.at(s).heading)) < .16;

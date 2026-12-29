@@ -220,7 +220,7 @@ async function boot() {
   let tale = blank(), rolls = false;
   function begin() {
     const from = performance.now();
-    tale = blank(); turn(); governor?.rest(); rounds++; reset = true; over = idle = 0; controls.clear(); effects.clear(); crash.clear(); rockets.clear(); board.begin(); sound.start(); hud.begin(); hud.show('race');
+    tale = blank(); turn(); governor?.rest(); rounds++; reset = true; over = idle = 0; controls.clear(); effects.clear(); crash.clear(); rockets.clear(); sound.clear(); board.begin(); sound.start(); hud.begin(); hud.show('race');
     trace.step('race', { round: rounds, back: race.back, gas: gas.auto ? 'auto' : 'own', money: purse.money, took: Math.round(performance.now() - from) });
   }
   /** The player is in: the money moves, and the next race is on its way. */
@@ -349,7 +349,7 @@ async function boot() {
     if (drives && minutes && Date.now() > until && !leaving) freeHands();
   }
   /** Back to the first picture. */
-  function home() { race.grid(); turn(); reset = true; effects.clear(); crash.clear(); rockets.clear(); title(); }
+  function home() { race.grid(); turn(); reset = true; effects.clear(); crash.clear(); rockets.clear(); sound.clear(); title(); }
   /** A test drive is over, by its clock or because somebody `touched` the screen. (Its last picture stood still on a tablet for a quarter of an hour, and Race did nothing.) */
   function freeHands(touched = false) {
     trace.step('done', { ...numbers(), touched });

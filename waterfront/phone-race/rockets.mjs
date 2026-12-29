@@ -61,8 +61,8 @@ export function createRockets(R = ROCKET) {
       }
       const still = [];
       for (const it of list) {
-        // (whom it was after may have been hit already, or it went past him: it takes the next one)
-        const old = cars.find((c) => c.key === it.key && c.fit && c.s > it.s - R.hit.along), to = old ?? ahead(cars, it.s, it.d, 0, 0), t = it.t + dt;
+        // (whom it was after may have been hit already, or it went past him: it takes the next one, never who drove beside the player at the shot)
+        const old = cars.find((c) => c.key === it.key && c.fit && c.s > it.s - R.hit.along), to = old ?? ahead(cars.filter((c) => !it.past.includes(c.key)), it.s, it.d, 0, 0), t = it.t + dt;
         const v = Math.max(it.from + R.quicker * Math.min(1, t / R.rush), to ? to.speed + R.closing * Math.min(1, t / R.rush) : 0), s = it.s + v * dt;
         const want = to ? clamp((to.d - it.d) * R.eager, -R.turn, R.turn) : 0, side = it.side + clamp(want - it.side, -R.swing * dt, R.swing * dt), wide = Math.max(0, room(s) - R.edge), d = clamp(it.d + side * dt, -wide, wide);
         const now = { ...it, s, d, was: [it.s, it.d], t, side: d === it.d + side * dt ? side : 0, key: to?.key ?? null };
