@@ -1,9 +1,12 @@
 // The robot of the first page (first-visit.mjs): what it counts as a fault, and its eyes in a real browser on a small page.
-// The browser test skips with its reason where no browser is installed.
+// The two browser tests skip with their reason where no browser is installed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { launchBrowser } from '../session.mjs';
-import { earlyStartFaults, pressAtFirstPicture, programFaults, slowPrograms, watchStart } from './first-visit.mjs';
+import { earlyStartFaults, pressAtFirstPicture, programFaults, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
 
 const pressed = { at: 100, button: 'Start race', ready: false, photo: true }, good = { pressed, photo: [[1, false], [100, true], [900, false]], behind: [], counted: 950, ran: 4000 };
 
@@ -73,4 +76,24 @@ test('its eyes in a browser: the press, the photo, the count behind it, and a pr
     assert.deepEqual(programs.before, { sent: 1, readEarly: 0, blindDraws: 0 });
     assert.deepEqual(programs.after, { sent: 1, readEarly: 1, blindDraws: 1 });
   } finally { await browser.close(); }
+});
+
+test('two pictures of the countdown: other cars, people and numbers count for nothing, a wall that is not there does', async (t) => {
+  let browser;
+  try { browser = await launchBrowser(); } catch (error) { t.skip('no browser on this machine: ' + String(error.message).split('\n')[0]); return; }
+  const dir = mkdtempSync(path.join(tmpdir(), 'first-visit-'));
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }), box = (color, x, y, w, h) => `<i style="background:${color};left:${x}px;top:${y}px;width:${w}px;height:${h}px"></i>`;
+    const picture = async (name, ...boxes) => {
+      await page.setContent(`<style>body{margin:0;background:#8fb4d9}i{position:absolute}</style>${boxes.join('')}`);
+      const file = path.join(dir, name + '.jpg');
+      await page.screenshot({ path: file, type: 'jpeg', quality: 80 });
+      return file;
+    };
+    const wall = box('#cfc9bd', 800, 150, 480, 180), road = box('#3d3d42', 0, 330, 1280, 390);
+    const first = await picture('first', wall, road, box('#c33', 900, 420, 300, 200), box('#fc6', 600, 190, 60, 100));
+    assert.equal(await sceneryApart(first, await picture('others', wall, road, box('#2a8', 100, 420, 300, 200), box('#fff', 610, 200, 40, 90))), 0);
+    const missing = await sceneryApart(first, await picture('no-wall', road, box('#c33', 900, 420, 300, 200)));
+    assert.ok(missing > 25 && missing < 40, `without the wall ${missing} percent`);
+  } finally { await browser.close(); rmSync(dir, { recursive: true, force: true }); }
 });
