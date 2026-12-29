@@ -162,8 +162,8 @@ export function letGo(P, before) {
   return body;
 }
 /** The ragdoll of a body thrown at `v` that turns at `w` (rad/s, about the middle of its weight). */
-export function thrown(P, v, w) {
-  const body = startFall(P, { vx: 0, vy: 0, vz: 0, nx: 0, nz: 0, why: 'wall' }), m = mix(mid(P, J.hipL, J.hipR), mid(P, J.shL, J.shR), .4), dt = DT / 2;
+export function thrown(P, v, w, about = .4) {
+  const body = startFall(P, { vx: 0, vy: 0, vz: 0, nx: 0, nz: 0, why: 'wall' }), m = mix(mid(P, J.hipL, J.hipR), mid(P, J.shL, J.shR), about), dt = DT / 2;
   body.was = P.map((p) => sub(p, add(v, cross(w, sub(p, m))).map((c) => c * dt)));
   return body;
 }
