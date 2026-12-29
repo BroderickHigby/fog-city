@@ -14,7 +14,6 @@
 // ?trainer=sim connects the simulated trainer at the start (tests and trying it out).
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
-import { createFtpAsk } from './ftp-ask.js';
 import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, chase, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
@@ -45,7 +44,6 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     ftp: Number.isFinite(kept.ftp) ? kept.ftp : 250,
     // (false until the rider sets an FTP: until then the game's speed is reckoned on EFFORT.defaultRef watts, and it asks once)
     ftpSet: kept.ftpSet === true,
-    ftpAsked: kept.ftpAsked === true,
     autoSteer: kept.autoSteer !== false,
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
     pedalToDrive: kept.pedalToDrive !== false,
@@ -205,7 +203,6 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     sim?.tick(dt);
     // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
     pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
-    askFtp(dt);
     hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, log, ftp: settings.ftp,
       units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: settings.gear === 'effort' ? 0 : bike ? 1 : CAR_GEARS[settings.gear], steering });
     if (!bike || !view || !car) return;
@@ -221,27 +218,13 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ the HUD and the menu
   const hud = createTrainerHud({ parent: document.body });
-  // The one question, once per browser, after a few seconds of real pedalling: the FTP, a 3-minute warm-up, or Skip.
-  // (the simulator is a test stand: it is never asked, unless ?ftpask=1 for a look at the card)
-  const answered = (ftp) => {
-    settings.ftpAsked = true;
-    if (ftp) { settings.ftp = ftp; settings.ftpSet = true; }
-    persist();
-  };
-  const ftpAsk = globalThis.document ? createFtpAsk({ parent: document.body, onFtp: (ftp) => answered(ftp), onSkip: () => answered(0) }) : null;
-  let warmSeconds = 0, warmJoules = 0, ownHintUntil = 0;
-  function askFtp(dt) {
-    if (!ftpAsk) return;
-    if (ftpAsk.warming()) {
-      if (watts > 0) { warmSeconds += dt; warmJoules += watts * dt; }
-      const left = Math.ceil(ftpAsk.left());
-      hud.hint(`Warm-up: ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left · ride easy`);
-      if (ftpAsk.warmUp(warmSeconds, warmSeconds > 0 ? warmJoules / warmSeconds : 0)) { hud.hint(`FTP set to ${settings.ftp} W · Menu → Trainer changes it`); ownHintUntil = now() + 5000; }
-      return;
-    }
-    if (settings.ftpAsked || settings.ftpSet || (sim && params.get('ftpask') !== '1') || !source() || pedalFor < 4) return;
-    if (ftpAsk.el.hidden) ftpAsk.show();
-  }
+  // The FTP is asked once on the start screen (trainer/front.js, issue 744), which stores it as ftp + ftpSet and tells a running
+  // trainer with an 'fc-trainer-ftp' event (detail: watts). The game's speed is reckoned on it from then on (ride.mjs refWatts).
+  globalThis.addEventListener?.('fc-trainer-ftp', (e) => {
+    const ftp = Math.round(Number(e?.detail));
+    if (!(ftp >= 50 && ftp <= 600)) return;
+    settings.ftp = ftp; settings.ftpSet = true; persist();
+  });
   const statusLine = () => {
     if (sim) return 'Simulated trainer: set its watts below';
     if (status.state === 'connected') return `Connected: ${status.name}${status.features?.resistance ? ' · hills on the trainer' : ''}${status.heartRateName ? ' · ' + status.heartRateName : ''}`;
@@ -331,7 +314,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     /** m/s the legs ask of the car outside a race (effort speed, a little over so the car reaches it), or 0: race/car-step.mjs lifts the car's top to it. */
     legsTop: () => (!bike && racePace === null && smoothWatts > 0 && target > 0 ? target + 1 : 0),
     /** The ride card's what-to-do line (hud.js hint). */
-    hint: (text) => { if (!ftpAsk?.warming() && now() >= ownHintUntil) hud.hint(text); },
+    hint: (text) => hud.hint(text),
     setBike,
     toggleBike: () => setBike(!bike),
     setReflection(env) { envMap = env; view?.setReflection(env); },
