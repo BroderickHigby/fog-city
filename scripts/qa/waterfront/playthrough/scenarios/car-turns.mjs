@@ -4,8 +4,9 @@
 // The road is the one of car-numbers: the Great Highway, straight and level, three lanes wide.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
-import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
+import { FEET, MPH, ROAD, hold, lineOf, place, putAtSpeed } from './car-numbers.mjs';
 import { aloneAtCurb } from './curb-cars.mjs';
+import { raceOver } from './fares.mjs';
 import { pickCourse } from './races.mjs';
 
 const STEP = 1 / 60, LANE = 3.6;
@@ -79,10 +80,10 @@ export async function start(s, { course, mph, lane, off = 0, plan, places: along
   }
   await s.quiet('moved', 3);
   const places = along.map((a) => ({ ...lineOf(ROAD, a, lane), ahead: lineOf(ROAD, a + 30, lane) }));
-  const ok = await s.eval(({ places, line, off, speed, plan }) => {
+  const ok = await putAtSpeed(s, () => s.eval(({ places, line, off, speed, plan }) => {
     const w = window.__waterfront, at = places.find((p) => !w.vehiclesNear(p.ahead.x, p.ahead.z, 55).traffic.length) ?? places[0];
     return w.placeCar(at.x, at.z, at.heading + off, speed) && window.__pt.straight.hold(plan) && window.__pt.straight.go(line);
-  }, { places, line: lineOf(ROAD, 0, lane), off, speed: mph / MPH, plan });
+  }, { places, line: lineOf(ROAD, 0, lane), off, speed: mph / MPH, plan }));
   if (!ok) throw new StepFailed('The game did not take the car to the road');
 }
 /** The notes of the try until `done(notes)`, at most `seconds`. */
@@ -157,7 +158,9 @@ export async function drift(s, course, mph, { seconds = .6, off = 0, buttons = {
 export const scenario = {
   id: 'car-turns',
   title: 'The player\'s car in a turn: the same before a race, in it, after it and after a crash; and the drift, that only the rear steps out of',
-  query: { view: 'inner-sunset', parked: '1' }, // (parked=1: the turn after a crash needs a car at the curb, and the game has none: waterfront/parked-share.mjs)
+  // (parked=1: the turn after a crash needs a car at the curb, and the game has none: waterfront/parked-share.mjs. No readyHold: in the
+  // race the car goes from the course to the road and back within three seconds, and no photo may cover that: car-numbers underPhoto)
+  query: { view: 'inner-sunset', parked: '1', readyHold: null },
   page: [new URL('../straight.page.js', import.meta.url), new URL('./races.page.js', import.meta.url)],
   task: '#502',
   minutes: 25,
@@ -224,9 +227,7 @@ export const scenario = {
         if (!(await s.view()).menuOpen) await s.key('Escape');
         await s.until('the menu', (v) => v.menuOpen, { sim: 3, wall: 20 });
         await s.click('#restart');
-        const v = await s.until('the race to end', (v) => ['idle', 'result'].includes(v.race.phase), { sim: 20 });
-        if (v.race.phase === 'result') await s.click('#race-back');
-        await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
+        await raceOver(s);
         if ((await s.view()).menuOpen) await s.key('Escape');
         await place(s, 1500); await s.pass(3);
         runs['after a race'] = await turns(s);

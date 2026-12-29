@@ -6,6 +6,7 @@ import { LIMITS as ROW, MISSIONS } from '../missions/table.mjs';
 import { nextChapter, secondWanted } from '../sticky/mission-offer.mjs';
 import { CHAPTERS, createStory, LAST, LIMITS, TRIES } from './story.mjs';
 import { lastRace } from './last-race.mjs';
+import { robotNight, survived } from './robot-night.mjs';
 
 const shelf = () => { const kept = new Map(); return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) }; };
 const all = () => true, ids = CHAPTERS.map((c) => c.id);
@@ -65,4 +66,24 @@ test('the line at the map names the next chapter, and the getaway follows a race
   assert.equal(nextChapter({ chapter: () => ({ id: 'bomb', name: 'Bomb on board', brief: 'The bomb' }) }, true).label, 'The bomb');
   for (const row of [...MISSIONS.filter((r) => ids.includes(r.id)), lastRace(() => true)]) assert.ok((row.brief ?? row.name).split(' ').length <= 2, row.id);
   assert.equal(secondWanted(at('getaway')), true); assert.equal(secondWanted(at('bomb')), false); assert.equal(secondWanted(null), true);
+});
+
+test('Robot night is a chapter where there are guns, and is left out where there are none', () => {
+  const row = robotNight(() => true);
+  assert.equal(row.id, ids[ids.indexOf(LAST) - 1], 'it comes right before the last race');
+  assert.ok(row.name.length <= ROW.name && row.goal.length <= ROW.goal && ICONS[row.icon]); assert.ok(row.spots.every((s) => s.place.length <= ROW.place)); assert.ok((row.brief ?? row.name).split(' ').length <= 2);
+  assert.ok(!MISSIONS.some((r) => r.id === row.id));
+  const before = () => { const s = createStory(shelf()); for (const id of ids.slice(0, ids.indexOf('robot-night'))) s.ended(id, true); return s; };
+  const s = before(); assert.equal(s.next(all).id, 'robot-night'); assert.equal(s.lastOpen(all), false);
+  assert.match(s.ended('robot-night', survived('time')), /One race/); assert.equal(s.next(all).id, LAST);
+  const lost = before(); assert.equal(lost.ended('robot-night', survived('over')), null); assert.equal(lost.next(all).id, 'robot-night', 'once more');
+  lost.ended('robot-night', survived('blocked')); assert.equal(lost.next(all).id, LAST, 'nobody has to win it');
+  assert.equal(before().next((id) => id !== 'robot-night').id, LAST, 'on a phone');
+});
+
+test('no start card has more than twelve words with the reason it is played', () => {
+  for (const row of [...MISSIONS, robotNight(() => true), lastRace(() => true)]) {
+    const why = CHAPTERS.find((c) => c.id === row.id)?.why ?? row.name;
+    assert.ok((why + ' ' + row.goal).split(' ').length <= 12, row.id);
+  }
 });

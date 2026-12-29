@@ -4,6 +4,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { followingSpeed, givesWay, backsOff, CROSSING_HORIZON_S, STANDOFF_SECONDS } from './traffic.mjs';
+import { createTourPassing } from './tour-traffic.mjs';
+import { planKerb } from './street-life/plan.mjs';
+import { createKerbCars } from './street-life/kerb-cars.mjs';
 import { makeRoute } from './route.mjs';
 import { advanceCab, spawnCab, tourInput, DT } from './journey.mjs';
 import { buildWorld } from '../src/sim/world.ts';
@@ -112,6 +115,43 @@ const touching = (A, B) => ![A, B].some((P) => P.some(([x1, z1], i) => {
   const a = A.map(([x, z]) => x * n[0] + z * n[1]), b = B.map(([x, z]) => x * n[0] + z * n[1]);
   return Math.max(...a) < Math.min(...b) || Math.max(...b) < Math.min(...a);
 }));
+test('Ride Along clears the parked row when traffic slows it turning left from Prado onto Scott', () => {
+  const route = streets(edge('c10727000'), edge('c11722000', true), edge('c11721000', true), edge('c11720000', true));
+  const signs = intersections.forRoute(route), degree = new Map(), rules = new Map();
+  for (const e of roads.edges) for (const n of [e.a, e.b]) degree.set(n, (degree.get(n) ?? 0) + 1);
+  for (const r of file('parking').rules) {
+    const k = r.edge + '/' + r.side;
+    if (!rules.has(k)) rules.set(k, new Set());
+    rules.get(k).add(r.kind);
+  }
+  const { cars } = planKerb([-4500, -1000, -4000, -500], { roads, rules, degree, ground: () => 0, level: 1 });
+  const near = (p, r) => cars.filter(c => Math.hypot(c.x - p.x, c.z - p.z) <= r);
+  const row = near({ x: -4261.9, z: -995.8 }, 8);
+  assert.ok(row.some(c => c.id === 'c11722000L:8'), 'the first parked car after the turn is present');
+  const kerb = createKerbCars();
+  const bodies = row.flatMap(c => {
+    const along = c.half - c.r, body = kerb.body(c);
+    return [-along, 0, along].map(a => ({
+      x: c.x + Math.sin(c.angle) * a, z: c.z + Math.cos(c.angle) * a, r: c.r, person: false, body,
+    }));
+  });
+  // Change when the lane ahead clears. The driver must finish the turn even if it had to slow down.
+  for (const until of [82, 84, 84.5, 85, 86, 88]) {
+    const passing = createTourPassing(near), rule = {}, contacts = [];
+    let car = spawnCab(flat, route, 20);
+    for (let t = 0; t < 60 * 30; t++) {
+      const pos = route.nearest(car.x, car.z);
+      if (pos.s > 110) break;
+      const stop = drivingRule(signs, rule, intersections.controls, pos.s, car.speed, t);
+      const lane = passing.update(route, pos, car, [], [], [], stop, DT);
+      const cruise = pos.s > 82 && pos.s < until ? 2 : 26.8;
+      car = advanceCab(flat, car, tourInput(route, car, pos, stop, cruise, lane), bodies, contacts);
+    }
+    assert.deepEqual(contacts, [], 'parked car touched when the lane cleared at ' + until);
+    assert.ok(route.nearest(car.x, car.z).s > 110, 'drove past both parked cars');
+  }
+});
+
 const cabAtItsLine = () => {
   const rules = intersections.forRoute(cabRoute), s = rules[0].s - 0.3;
   return { rules, rule: {}, car: { ...makeCar(0, 0, 0), ...cabRoute.at(s, cabRoute.lane(s)), speed: 0 } };

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { encodeStreetPack, decodeStreetPack } from './street-pack.mjs';
+import { encodeStreetPack, decodeStreetPack, decodeStreetPackSteps } from './street-pack.mjs';
 import { encodeWorldColliders } from '../../pipeline/lib/world-colliders.ts';
 import { shuffleBytes } from '../../src/io/assets.ts';
 
@@ -17,6 +17,15 @@ test('all SF collision records round trip byte-for-byte with at least 1.5 MB sav
   assert.equal(Buffer.compare(decodeStreetPack(gunzipSync(zipped)), orig), 0);
   assert.throws(() => decodeStreetPack(packed.subarray(0, -1)));
   assert.throws(() => decodeStreetPack(packed.subarray(0, 5)));
+});
+
+test('the way back in steps gives the same bytes; the city takes at least forty steps, so that none of them stops a drive', () => {
+  const raw = readFileSync(new URL('../../public/tiles/sf/world.colliders.bin', import.meta.url));
+  const steps = decodeStreetPackSteps(encodeStreetPack(raw));
+  let n = 0, at;
+  do { at = steps.next(); n++; } while (!at.done);
+  assert.equal(Buffer.compare(at.value, raw), 0);
+  assert.ok(n >= 40, `${n} steps`);
 });
 
 function fixture(side, heights, footprints) {

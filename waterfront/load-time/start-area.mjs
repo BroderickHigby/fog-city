@@ -4,6 +4,8 @@
 // the first and the full world from both.
 // Every record is copied byte for byte, so the merged tiles are the same
 // values decodeColliderPack gives for the citywide pack.
+import { runSteps } from '../air-perf/steps.mjs';
+
 const TILE = 12, BUILDING = 20, ESCAPE = -32768;
 const align4 = n => (n + 3) & ~3;
 
@@ -139,6 +141,9 @@ export function routeInStartArea(route, from = 0, to = route.length, area = STAR
 
 const plain = value => value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype;
 
+/** Entries moved between two pauses, and the size from which a map is moved in steps. */
+const STEP_ENTRIES = 1500, LARGE_MAP = 3000;
+
 /**
  * Give `target` the contents of `source` without new container objects: Maps
  * and arrays keep their identity and get the new entries, plain objects (the
@@ -146,9 +151,33 @@ const plain = value => value && typeof value === 'object' && Object.getPrototype
  * course grades included) is copied by descriptor. Modules that hold the
  * world, its Maps or its tile list then see the full world. Keys that only
  * `target` has (props added after prepareWorld) stay.
+ *
+ * In steps, for a game that goes on meanwhile: the large maps (the building
+ * cells and their boxes) come first, entry by entry and side by side, so a cell
+ * always has its own boxes and no cell is missing between two steps. All the
+ * rest follows in one go.
  */
-export function adopt(target, source, depth = 2) {
+export function* adoptSteps(target, source, depth = 2) {
+  const large = new Map();
   for (const key of Reflect.ownKeys(source)) {
+    const s = Object.getOwnPropertyDescriptor(source, key).value, t = Object.getOwnPropertyDescriptor(target, key)?.value;
+    if (t !== s && t instanceof Map && s instanceof Map && s.size > LARGE_MAP) large.set(key, [t, s, s.entries()]);
+  }
+  for (let n = 1, moved = large.size > 0; moved; n++) {
+    moved = false;
+    for (const [t, , entries] of large.values()) {
+      const { done, value } = entries.next();
+      if (done) continue;
+      moved = true;
+      t.delete(value[0]); // (so the entries end in the order of the source)
+      t.set(value[0], value[1]);
+    }
+    if (n % STEP_ENTRIES === 0) yield;
+  }
+  // (what only the old map had now stands at its front)
+  for (const [t, s] of large.values()) for (const k of t.keys()) { if (s.has(k)) break; t.delete(k); }
+  for (const key of Reflect.ownKeys(source)) {
+    if (large.has(key)) continue;
     const from = Object.getOwnPropertyDescriptor(source, key);
     const to = Object.getOwnPropertyDescriptor(target, key);
     const s = from.value, t = to?.value;
@@ -172,6 +201,8 @@ export function adopt(target, source, depth = 2) {
   }
   return target;
 }
+/** The same in one go. */
+export const adopt = (target, source, depth = 2) => runSteps(adoptSteps(target, source, depth));
 
 const unkey = key => [Math.floor(key / 2097152) - 1048576, key % 2097152 - 1048576];
 
@@ -221,7 +252,7 @@ export function auditStartWorld(world, area = START_AREA) {
 // within TABLE_MARGIN_M of the start area come first, the others after the
 // first frame.
 export const TABLE_MARGIN_M = 100;
-/** [table, list, bounds of a record [x0, z0, x1, z1]] */
+/** [table, list, bounds of a record [x0, z0, x1, z1] (null: the record is about nothing in the tables)] */
 export const TABLE_SPLITS = [
   ['street-markings.json', 'junctions', r => [r.x, r.z, r.x, r.z]],
   ['street-furniture.json', 'signals', r => [r.x, r.z, r.x, r.z]],
@@ -229,7 +260,17 @@ export const TABLE_SPLITS = [
   ['street-trees.json', 'trees', r => [r[1], r[2], r[1], r[2]]],
   ['street-signs.json', 'corners', r => [r.x, r.z, r.x, r.z]],
   ['street-signs.json', 'curb', r => [r.x, r.z, r.x, r.z]],
+  ['storefronts.json', 'storefronts', r => [r.x, r.z, r.x, r.z]],
+  // (by shop: { <shop id>: { name } }, each with its shop)
+  ['storefront-names.json', 'names', ([id], tables) => { const shop = shopsOf(tables).get(id); return shop ? [shop.x, shop.z, shop.x, shop.z] : null; }],
+  ['hydrants.json', 'hydrants', r => [r.x, r.z, r.x, r.z]],
 ];
+const shops = new WeakMap();
+function shopsOf(tables) {
+  const list = tables['storefronts.json']?.storefronts ?? [];
+  if (!shops.has(list)) shops.set(list, new Map(list.map(shop => [shop.id, shop])));
+  return shops.get(list);
+}
 // (lawns stay whole: 0.3 MB, and the grass layer and the driving surface index them citywide at start)
 function reaches([x0, z0, x1, z1], area = START_AREA, m = TABLE_MARGIN_M) {
   return x1 >= area.ix0 * 500 - m && x0 <= (area.ix1 + 1) * 500 + m && z1 >= area.iz0 * 500 - m && z0 <= (area.iz1 + 1) * 500 + m;
@@ -239,25 +280,27 @@ function reaches([x0, z0, x1, z1], area = START_AREA, m = TABLE_MARGIN_M) {
  * Split the parsed street tables ({ file: table }) into start tables (same
  * shape, only the records near the start area) and the rest: { runs, records }.
  * runs[file][list] are run lengths, start records first, then rest records, and
- * so on, so mergeTables puts every record back in its place.
+ * so on, so mergeTables puts every record back in its place. (A list may be an
+ * object: its entries are the records.)
  */
 export function splitTables(tables, area = START_AREA) {
   const start = { ...tables }, rest = { runs: {}, records: {} };
   for (const [file, list, bounds] of TABLE_SPLITS) {
-    const table = tables[file], items = table?.[list];
-    if (!Array.isArray(items)) continue;
+    const table = tables[file], whole = table?.[list], named = plain(whole);
+    if (!named && !Array.isArray(whole)) continue;
+    const items = named ? Object.entries(whole) : whole;
     const kept = [], others = [], runs = [];
     let first = true, run = 0;
     for (const item of items) {
-      const near = reaches(bounds(item), area);
+      const at = bounds(item, tables), near = at !== null && reaches(at, area);
       if (near !== first) { runs.push(run); run = 0; first = near; }
       run++;
       (near ? kept : others).push(item);
     }
     runs.push(run);
-    start[file] = { ...(start[file] === table ? table : start[file]), [list]: kept };
+    start[file] = { ...(start[file] === table ? table : start[file]), [list]: named ? Object.fromEntries(kept) : kept };
     (rest.runs[file] ??= {})[list] = runs;
-    (rest.records[file] ??= {})[list] = others;
+    (rest.records[file] ??= {})[list] = named ? Object.fromEntries(others) : others;
   }
   return { start, rest };
 }
@@ -268,14 +311,15 @@ export function mergeTables(start, rest) {
   for (const [file, lists] of Object.entries(rest.runs)) {
     const table = { ...out[file] };
     for (const [list, runs] of Object.entries(lists)) {
-      const near = table[list], far = rest.records[file][list], items = [];
+      const named = plain(table[list]), records = part => named ? Object.entries(part) : part;
+      const near = records(table[list]), far = records(rest.records[file][list]), items = [];
       let a = 0, b = 0;
       runs.forEach((run, i) => {
         const from = i % 2 ? far : near;
         for (let k = 0; k < run; k++) items.push(i % 2 ? from[b++] : from[a++]);
       });
       if (a !== near.length || b !== far.length) throw Error('Street table ' + file + ' ' + list + ' does not match its rest');
-      table[list] = items;
+      table[list] = named ? Object.fromEntries(items) : items;
     }
     out[file] = table;
   }

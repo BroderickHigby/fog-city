@@ -34,6 +34,9 @@ describe("street tree models", () => {
         for (let i = 0; i < bark.count; i += 7) expect(bark.getX(i)).toBeGreaterThan(bark.getY(i));
       }
       expect(hero.extras.crownDiameter).toBeGreaterThan(2);
+      // The light files come first and give the species its pictures and its width; the full ones only add their shape.
+      for (const tree of [near, far]) expect(tree.images, name).toEqual(hero.images);
+      expect(near.extras.crownDiameter).toBe(hero.extras.crownDiameter);
     }
   });
 

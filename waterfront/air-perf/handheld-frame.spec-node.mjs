@@ -8,7 +8,7 @@ Object.assign(globalThis, {
   location: { search: '?shaderGate=0&texGate=0&geomFree=0&shadowProxy=0&hiddenSkip=0', pathname: '/', hash: '' },
   history: { state: null, replaceState(state) { this.state = state; } },
   localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) },
-  document: { hidden: false, body: { classList: { contains: (name) => name === 'city-ready' } }, addEventListener() {}, createElement: () => ({ getContext: () => null }), createElementNS: () => ({}) },
+  document: { hidden: false, body: { classList: { contains: (name) => name === 'city-ready' || name === 'city-shown' } }, addEventListener() {}, createElement: () => ({ getContext: () => null }), createElementNS: () => ({}) },
   devicePixelRatio: 3, innerWidth: 874, innerHeight: 402, MessageChannel: undefined, // (deliveries.js would keep the test open)
 });
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_5 like Mac OS X) Mobile/15E148', maxTouchPoints: 5, hardwareConcurrency: 6 } });

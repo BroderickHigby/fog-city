@@ -7,7 +7,7 @@ import { disposeObject } from '../../src/render/tile-streamer.ts';
 import { southGable } from './ferry-gable.js';
 import { southDisplays } from './ferry-displays.js';
 import { crownTower } from './ferry-crown.js';
-import { addFerryHall, marketHall } from './ferry-hall.js';
+import { marketHall, openShell } from './ferry-hall.js';
 import { addNave, naveSteps } from './ferry-hall-nave.js';
 import { door, backDoor, inMarket, lobby } from './ferry-hall-plan.mjs';
 import { ferryTransform } from './plan.mjs';
@@ -86,15 +86,23 @@ export function loadFerryPreview(loader) {
 export function ferryArrival(root, loader, near, setShadows, preloaded) {
   let preview = near && (preloaded ?? loadFerryPreview(loader));
   let layer, hall, nave, pendingNave, showNave = false, closed = false, stage = 'pending';
-  function furnish(model) {
+  const dressed = new WeakSet();
+  /** Its stone and its openings, once: they belong to its programs. */
+  function dress(model) {
+    if (dressed.has(model)) return;
+    dressed.add(model);
     towerDaylight(model);
+    openShell(model);
     crownTower(model);
+  }
+  function furnish(model) {
+    dress(model);
     if (!hall) {
       hall = marketHall({ deferNave: true });
       hall.add(southDisplays(), southGable());
       if (showNave) nave = addNave(hall);
     }
-    addFerryHall(model, hall);
+    model.add(hall);
   }
   function retire() {
     if (!layer) return;
@@ -103,6 +111,7 @@ export function ferryArrival(root, loader, near, setShadows, preloaded) {
     layer = null;
   }
   return {
+    dress,
     get stage() { return stage; },
     place(entry, ground, fallbacks) {
       if (!preview) return;

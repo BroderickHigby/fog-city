@@ -1,5 +1,5 @@
 import { placeVehicle } from './vehicle-ground.mjs';
-import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
+import { starterFamily, vehicleFamilyStarter, vehicleFamilyTiers } from './family-models.js';
 import { createFleetLighting, refineFamily } from './taxi-lighting/fleet.js';
 import { carPixels, fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { electricVehicles, sportsVehicles, streetVehicles } from './street-vehicles.mjs';
@@ -42,7 +42,7 @@ export function createWhole(drawn = wasDrawn) {
 // After the menu is playable it swaps to the normal three distance tiers.
 export async function createTrafficView(scene, traffic, vehicleSurface) {
   const specs = new Map([...streetVehicles, ...sportsVehicles, ...electricVehicles].map((spec) => [spec.id, spec]));
-  const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyFar(v.model.id)));
+  const farRoots = await Promise.all(traffic.vehicles.map((v) => vehicleFamilyStarter(v.model.id)));
   const group = new T.Group();
   group.name = 'traffic';
   scene.add(group);
@@ -51,7 +51,8 @@ export async function createTrafficView(scene, traffic, vehicleSurface) {
   const env = () => scene.environment ?? null;
   // Refine the starter materials before cloning them for traffic.
   await Promise.all(streetVehicles.map(async (spec) => {
-    const root = await vehicleFamilyFar(spec.id).catch(() => null);
+    if (starterFamily(spec.id) !== spec.id) return; // (starts as another family, which is refined by its own measures)
+    const root = await vehicleFamilyStarter(spec.id).catch(() => null);
     if (root) refineFamily(root, spec, env());
   }));
   traffic.vehicles.forEach((v, i) => { const spec = specs.get(v.model.id); if (spec) refineFamily(farRoots[i], spec, env()); });

@@ -15,7 +15,7 @@ import { seeded } from '../race/rival-driver.mjs';
 export const QUICKER = Object.freeze({ power: 6.75, drive: 18.92, top: 56, most: 62, brake: 26, theirs: 22, plan: 14, straight: 57, meter: 100 });
 const SPIDER = RACE_TUNES.riptide; // (the player's car; a slower car of the full game is slower here too)
 export const quicker = (tune, brake = QUICKER.brake, Q = QUICKER) => Object.freeze({ ...tune, power: Q.power * (tune.power / SPIDER.power), drive: Q.drive * (tune.drive / SPIDER.drive), top: Q.top * (tune.top / SPIDER.top),
-  maxSpeed: Q.most, boostCeiling: Q.most - (SPIDER.boostCeiling - tune.boostCeiling), boostCap: Q.meter, brake });
+  maxSpeed: Q.most, boostCeiling: Q.most - (SPIDER.boostCeiling - tune.boostCeiling), boostCap: Q.meter, brake, burst: 1 }); // (burst: a bottle here keeps its one second)
 
 /**
  * On this street every rival drives one of the two sports cars, each in the driver's own color: two models instead of five are less
@@ -25,7 +25,9 @@ const DRAWN = Object.freeze({ 'taxi-sedan': 'longshore-roadster', 'utility-suv':
 const PAINT = Object.freeze({ lark: '#e6e3da', boone: '#8a4fbf', hana: '#f6c9dc', kit: '#1d3fbb', edie: '#4f8a2f', pike: '#0c5f5c' });
 export const drawn = (entry) => ({ ...entry, model: DRAWN[entry.model] ?? entry.model, paint: PAINT[entry.id] ?? entry.paint });
 
-const EVERYONE = fieldOf(24).map((it) => Object.freeze({ ...it, tune: quicker(it.tune, QUICKER.theirs), drive: Object.freeze({ ...it.drive, top: QUICKER.straight, brake: Math.max(QUICKER.plan, it.drive.brake ?? 0) }) }));
+/** Priya and Lark got a little faster in the full game (2026-12-25); this race keeps the paces it was tuned with. */
+const PACES = Object.freeze({ priya: 1.02, lark: 1.09 });
+const EVERYONE = fieldOf(24).map((it) => Object.freeze({ ...it, tune: quicker(it.tune, QUICKER.theirs), drive: Object.freeze({ ...it.drive, ...(PACES[it.id] ? { pace: PACES[it.id] } : null), top: QUICKER.straight, brake: Math.max(QUICKER.plan, it.drive.brake ?? 0) }) }));
 
 /** `cars`: in a race, the player's with them. A field too big for others is always the same one. */
 export function createDrivers(cars, seed = 1) {

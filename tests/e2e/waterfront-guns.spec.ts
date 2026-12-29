@@ -4,9 +4,9 @@ import { expect, test, type Page } from "@playwright/test";
 // people nearby turn into robots and attack, shots break them, and it ends with everyone a person again.
 // The sim is run by window.__waterfront.advance.
 
-type Info = { gun: string | null; held: boolean; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; beaten: number | null; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
+type Info = { call: object | null; gun: string | null; held: boolean; offered: boolean; on: boolean; robots: number; phases: Record<string, number>; broken: number; health: number; best: number; beaten: number | null; hits: number; night: { phase: string; next: number }; pay: { beaten: number; cents: number; owed: number } };
 type Hooks = {
-  info(): { mode: string; car: { speed: number; x: number; z: number }; onFoot: { x: number; y: number; z: number } | null };
+  info(): { mode: string; radio?: { stepped: boolean }; car: { speed: number; x: number; z: number }; onFoot: { x: number; y: number; z: number } | null };
   advance(n: number): number;
   guns: { info(): Info | null; key(k: string): boolean; fire(): void; hurt(n: number): void; night(s?: number): boolean; people(): { id: number; x: number; y: number; z: number; feet: number }[]; lookAt(x: number, y: number, z: number): void };
 };
@@ -25,6 +25,20 @@ const FRAMES = { timeout: 60_000 };
 /** Full health again, while the player has a gun out. */
 const rested = (page: Page) => page.evaluate(() => { const g = (window as unknown as W).__waterfront.guns, i = g.info()!; if (i.on) g.hurt(i.health - 100); });
 const advance = (page: Page, n: number) => page.evaluate((n) => { (window as unknown as W).__waterfront.advance(n); }, n);
+
+// Keep the 60 s browser deadline. Avoid waiting for a render between each advance and read.
+// At 60 Hz the two 1.5 s phases at 0.35 and 0.7 allow 32 + 63 fixed steps.
+async function recoveryState(page: Page) {
+  return page.evaluate(() => {
+    const h = (window as unknown as W).__waterfront;
+    let beaten = h.guns.info()!.beaten;
+    for (let ticks = 0; beaten !== null && ticks < 95; ticks++) {
+      h.advance(1);
+      beaten = h.guns.info()!.beaten;
+    }
+    return beaten;
+  });
+}
 
 test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots break them, and it ends with people", async ({ page }) => {
   test.setTimeout(900_000);
@@ -68,7 +82,8 @@ test("3 pulls the ray gun, everyone near turns into a robot and attacks, shots b
   await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
   await expect(page.locator("#gun-beaten"), "one big word").toHaveText("FLATTENED", FRAMES);
   expect((await guns(page))!.best).toBeGreaterThan(1);
-  await expect.poll(async () => { await advance(page, 30); return (await guns(page))!.beaten; }, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
+  const recovery = recoveryState(page);
+  await expect.poll(() => recovery, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
   const back = (await guns(page))!;
   expect(back.health, "whole again").toBe(100);
   expect(back.gun, "the gun is away").toBeNull();
@@ -101,6 +116,10 @@ test("Robot night: begun on the map it gets dark, robots come with no gun out, e
   await expect(sky).toHaveValue("night", FRAMES);
   await advance(page, 130);
   await expect(page.locator("#gun-call"), "the radio says it, and the words are there to read").toBeVisible(FRAMES);
+  await expect.poll(() => page.evaluate(() => {
+    const h = (window as unknown as W).__waterfront;
+    return h.guns.info()!.call ? h.info().radio?.stepped : "the call is over";
+  }), { ...FRAMES, message: "the music steps back under the radio's voice" }).toBe(true);
   await advance(page, 4 * 60);
   expect((await night()).phase).toBe("night");
   await advance(page, 240);
@@ -138,7 +157,8 @@ test("on foot: beaten, he is back on his feet beside his car, and can walk; and 
   await advance(page, 60);
   await page.evaluate(() => { const h = (window as unknown as W).__waterfront; h.guns.hurt(500); h.advance(2); });
   await expect(page.locator("#gun-beaten")).toHaveText("FLATTENED", FRAMES);
-  await expect.poll(async () => { await advance(page, 30); return (await guns(page))!.beaten; }, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
+  const recovery = recoveryState(page);
+  await expect.poll(() => recovery, { message: "three seconds later he is back", timeout: 60_000 }).toBeNull();
   expect((await guns(page))!.held, "both arms are free: no gun in his hands").toBe(false);
   const back = (await foot())!;
   expect(back.feet, "beside his car").toBeLessThan(100);
@@ -148,7 +168,15 @@ test("on foot: beaten, he is back on his feet beside his car, and can walk; and 
   await page.keyboard.up("w");
 
   // Whoever is on the street is a robot in disguise: one shot shows it, and it blows up.
-  await expect.poll(async () => { await advance(page, 60); await page.evaluate(() => { const g = (window as unknown as W).__waterfront.guns; if (!g.info()!.gun) g.key("3"); }); return (await guns(page))!.gun; }, FRAMES).toBe("ray");
+  // (No gun for DEFEAT.calm - 1.2 = 4.8 s of the game's time after he is back. The steps run in one browser call: a call
+  // of its own for each second waits for a picture every time, and five of those took more than a minute on a slow machine.)
+  const again = await page.evaluate(() => {
+    const h = (window as unknown as W).__waterfront;
+    let ticks = 0;
+    for (; ticks < 360 && !h.guns.info()!.gun; ticks++) { h.advance(1); h.guns.key("3"); }
+    return { gun: h.guns.info()!.gun, ticks };
+  });
+  expect(again.gun, `a gun again within the six seconds of calm (${again.ticks} steps)`).toBe("ray");
   const shot = await page.evaluate(() => {
     const h = (window as unknown as W).__waterfront, out: number[] = [];
     for (const p of h.guns.people().filter((q) => q.feet < 200)) {

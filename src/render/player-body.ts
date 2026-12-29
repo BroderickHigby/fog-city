@@ -484,7 +484,7 @@ export class PlayerBodies {
     const parse = async (buffer: Uint8Array): Promise<GLTF> => {
       const parsed = await createGltfLoader().parseAsync(buffer.slice().buffer as ArrayBuffer, "");
       try {
-        if (options.compactCrowd) await compactCrowdAvatar(parsed.scene, { alphaTest: HAIR_ALPHA_CUT });
+        if (options.compactCrowd) await compactCrowdAvatar(parsed.scene, { alphaTest: HAIR_ALPHA_CUT, side: THREE.FrontSide });
       } catch (error) {
         disposeBodyPrototype(parsed.scene);
         throw error;

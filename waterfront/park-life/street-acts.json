@@ -116,7 +116,7 @@
   {"activity":"busker","x":-6377.69,"z":3538.02,"heading":1.515,"s":null,"side":0,"radius":4.4,"town":"Inner Sunset"},
   {"activity":"cart-line","x":-6385.91,"z":3432.47,"heading":1.515,"s":null,"side":0,"radius":3.8,"town":"Inner Sunset"},
   {"activity":"steel-pan","x":-10249.68,"z":3910.12,"heading":-1.675,"s":null,"side":0,"radius":4.5,"town":"Ocean Beach"},
-  {"activity":"steps-friends","x":-10244.1,"z":3959.4,"heading":-1.675,"s":null,"side":0,"radius":2.6,"town":"Ocean Beach"},
+  {"activity":"steps-friends","x":-10242.04,"z":3972.25,"heading":-1.675,"s":null,"side":0,"radius":2.6,"town":"Ocean Beach"},
   {"activity":"busker-duo","x":-6345.84,"z":6048.43,"heading":0.577,"s":null,"side":0,"radius":4.4,"town":"West Portal"},
   {"activity":"balloon-seller","x":-6399.06,"z":6108.48,"heading":-0.861,"s":null,"side":0,"radius":3,"town":"West Portal"},
   {"activity":"busker","x":-496.48,"z":3657.01,"heading":-0.076,"s":null,"side":0,"radius":4.4,"town":"Potrero Hill"},

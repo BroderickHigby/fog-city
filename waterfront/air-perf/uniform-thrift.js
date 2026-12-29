@@ -7,7 +7,8 @@
 //     commands for four dark lights at Medium. A dark light's numbers are now sent once, then only when it is lit.
 //   - arrays of matrices (the shadow's): three does not compare them with what the program has. Now it is compared.
 //   - program switches. three draws solid things in the order of their materials; materials with the same program now
-//     follow each other. What is drawn, and the order of see-through things, stay the same.
+//     follow each other, and what other things cover comes last (UNDER). What is drawn, and the order of see-through things,
+//     stay the same.
 // ?thrift=0 turns all of it off.
 
 /** A dark light's struct is skipped once the program has it as dark. `light`: three's uniform of one spot light. */
@@ -44,7 +45,18 @@ export function tuneUniforms(map) {
   if (map.directionalShadowMatrix) sendChanged(map.directionalShadowMatrix);
 }
 
-/** three's own order for solid things (painterSortStable), with the program before the material. */
+/**
+ * What lies under or behind the rest of the street is drawn last, whenever its program was made: a graphics chip leaves out the
+ * pixels of a solid thing that something nearer covers already, and for each pixel the shaders of the road, the walls and the
+ * ground are the most expensive ones of a street. In this order: the road hides the ground, a wall the city behind it.
+ * (Until 2026-12-25 the order was that in which the programs happened to be made. A start that asks for the street first drew
+ * the ground under the whole road first of all: without a graphics chip a picture took 3 seconds instead of 2.)
+ */
+const UNDER = [/^fc:(road|freeway)/, /^fc:building/, /^fc:ground$/, /^fc:far$/, /^fc:water$/];
+/** The place of a material with this name and this program in the order of drawing. */
+const placeOf = (name, program) => program + 1e6 * (1 + UNDER.findIndex((under) => under.test(name ?? '')));
+
+/** three's own order for solid things (painterSortStable), with the program before the material (__fcProgram: placeOf). */
 export function byProgram(a, b) {
   return a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder
     || (a.material.id === b.material.id ? 0 : (a.material.__fcProgram ?? 0) - (b.material.__fcProgram ?? 0) || a.material.id - b.material.id)
@@ -59,8 +71,9 @@ export function installUniformThrift({ renderer, enabled = true, sort = true }) 
   renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
     const out = direct.call(this, camera, scene, geometry, material, object, group);
     const program = props.get(material).currentProgram;
-    if (program !== undefined && material.__fcProgram !== program.id) {
-      material.__fcProgram = program.id;
+    if (program !== undefined && material.__fcProgramId !== program.id) {
+      material.__fcProgramId = program.id;
+      material.__fcProgram = placeOf(material.name, program.id);
       // (after its first draw: until then its uniforms are not read, and reading them waits for the link)
       if (!tuned.has(program)) { tuned.add(program); tuneUniforms(program.getUniforms().map); stats.programs++; }
     }

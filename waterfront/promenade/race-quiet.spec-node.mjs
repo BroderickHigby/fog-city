@@ -1,7 +1,7 @@
 // The extra people of the busy sidewalks wait for the first part of a race, and nobody comes or goes in view.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { QUIET_M, UNSEEN_M, raceQuiet } from './race-quiet.mjs';
+import { FANS_M, QUIET_M, UNSEEN_M, raceQuiet } from './race-quiet.mjs';
 
 const street=()=>{
   const people=Array.from({length:200},(_,id)=>({id,x:id*10,z:3,leader:-1,mate:-1,busy:id%2===0,onFare:false}));
@@ -70,4 +70,17 @@ test('with the old number of people, and with no race, nothing changes',()=>{
   const state=street(),car={x:300,z:0},before=JSON.stringify(state.people);
   drive(state,car,900);assert.equal(JSON.stringify(state.people),before);
   const old={...street(),busy:false,closed:true};raceQuiet(old,car);assert.equal(old.quiet,undefined);
+});
+
+test('where fans line the curb, nobody else walks between them at the grid: one cast of bodies, so a walker beside a fan may be the same person twice',()=>{
+  const state={...street(),fans:true},car={x:1900,z:0};
+  raceQuiet(state,car);state.tick++;
+  state.closed=true;raceQuiet(state,car);state.tick++;
+  car.x=400;raceQuiet(state,car);state.tick++;
+  assert.equal(state.people.filter(w=>Math.abs(w.x-car.x)<FANS_M).length,0);
+  const beyond=state.people.filter(w=>!w.busy&&Math.abs(w.id*10-400)>FANS_M);
+  assert(beyond.length>70&&beyond.every(w=>w.x===w.id*10),'the others stay');
+  const seen=drive(state,car,1700);
+  assert(seen.every(d=>d>=UNSEEN_M-10),'nobody comes or goes in view');
+  for(const w of state.people)if(!w.busy)assert.equal(w.x,w.id*10,'back again');
 });

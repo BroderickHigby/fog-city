@@ -29,7 +29,7 @@ export function createGreenVisitors(scene,ground,seed){
     if(cached)return cached;
     const result=loader.loadAsync(costumes.get(id)).then(async gltf=>{
       // Original PBR primitives are still usable when this outfit cannot be compacted.
-      try { await compactCrowdAvatar(gltf.scene,{alphaTest:HAIR_ALPHA_CUT}); } catch {}
+      try { await compactCrowdAvatar(gltf.scene,{alphaTest:HAIR_ALPHA_CUT,side:T.FrontSide}); } catch {}
       return gltf;
     }).catch(error=>{templates.delete(id);throw error;});
     templates.set(id,result);

@@ -31,6 +31,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { CHUNK_M } from './neighborhood-curbs.mjs';
 import { FURNITURE_KINDS, planFurniture, hash01 } from './street-furniture-plan.mjs';
+import { usedAt } from './load-time/used-at.mjs';
+import { besideOld } from './air-perf/hand-over.js';
 import { knockedMatrix } from './knockables/pose.js';
 // The light kinds a car knocks over (knockables/knocks.mjs); before, the car drove through every item here.
 const KNOCKED_HERE = new Set(['litter-bin', 'bench', 'news-rack', 'bike-rack', 'hydrant']);
@@ -81,6 +83,9 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
   const kinds = Object.keys(FURNITURE_KINDS);
   const meshes = new Map(kinds.map((k) => [k, []]));
   const far = new Map(kinds.map((k) => [k, []]));   // lod1 parts, for kinds the manifest gives one
+  // The parts that stood there before stay until those that take their place are drawn (air-perf/hand-over.js), else a bin is
+  // gone for the moment in which the browser makes the new one's program. With each: did it stand far away too?
+  const before = new Map(kinds.map((k) => [k, new Map()]));
   let lodM = 32;
   const matrix = new T.Matrix4(), rotation = new T.Quaternion(), up = new T.Vector3(0, 1, 0), one = new T.Vector3(1, 1, 1), at = new T.Vector3();
   let items = [], planKey = '', planMs = 0, frame = 0, dirty = true, doors = null, disposed = false;
@@ -90,11 +95,13 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
   const last = new T.Vector3(Infinity, 0, Infinity);
   const sources = Object.fromEntries(kinds.map((k) => [k, 'placeholder']));
 
-  function setParts(kind, parts, store = meshes) {
-    for (const mesh of store.get(kind)) { group.remove(mesh); mesh.dispose(); }
-    store.set(kind, parts.map(({ geometry, material, cast = true, paint = false }, i) => {
-      const mesh = new T.InstancedMesh(geometry, material, 64);
-      mesh.name = 'street-furniture-' + kind + (store === far ? '-lod1' : '') + (parts.length > 1 ? '-' + i : '');
+  /** These parts are the kind from now on: close by, and with `distant` far away too. */
+  function setParts(kind, parts, distant = null) {
+    const old = meshes.get(kind), left = before.get(kind), alone = !far.get(kind).length;
+    const room = Math.max(64, old[0]?.instanceMatrix.count ?? 0); // (not made anew while the old ones wait for them)
+    const made = (list, store) => store.set(kind, list.map(({ geometry, material, cast = true, paint = false }, i) => {
+      const mesh = new T.InstancedMesh(geometry, material, room);
+      mesh.name = 'street-furniture-' + kind + (store === far ? '-lod1' : '') + (list.length > 1 ? '-' + i : '');
       mesh.count = 0;
       mesh.castShadow = shadows && cast && store !== far;
       mesh.receiveShadow = true;
@@ -102,7 +109,12 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
       group.add(mesh);
       return cull(mesh);
     }));
+    made(parts, meshes);
+    if (distant) made(distant, far);
     dirty = true;
+    const leave = () => { left.delete(old); for (const mesh of old) { group.remove(mesh); mesh.dispose(); } };
+    if (!old.some((mesh) => mesh.count > 0)) leave();
+    else { left.set(old, alone); besideOld(distant ? [...meshes.get(kind), ...far.get(kind)] : meshes.get(kind), leave); }
   }
   for (const kind of kinds) setParts(kind, placeholderParts(kind));
   knocks?.add({
@@ -117,26 +129,35 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
   });
   const knockPose = new T.Matrix4();
 
-  // Models listed in the manifest replace the boxes as they arrive.
+  // Models listed in the manifest replace the boxes as they arrive: all kinds at once, each one's light model first, which
+  // stands close by too until the full one is in. (One file after the other, full models first, was the last thing that the
+  // loading picture waited for: ten turns on a line that was full of the rest of the city by then.)
+  async function show(kind, file, light) {
+    const parts = (name) => modelParts(new URL(name, new URL(assetRoot + 'models/street/', location.href)).href);
+    if (light) usedAt(['models/street/' + file], 0, { light: true });
+    const full = parts(file);
+    full.catch(() => {}); // (told below)
+    try {
+      const few = light ? await parts(light) : null;
+      if (few && !disposed) { setParts(kind, few, few); sources[kind] = light; }
+    } catch (error) { console.warn('street furniture: ' + kind + ' has no far model (' + error.message + ')'); }
+    try {
+      const all = await full;
+      if (!disposed) { setParts(kind, all); sources[kind] = file; }
+    } catch (error) { console.warn('street furniture: ' + kind + ' stays ' + sources[kind] + ' (' + error.message + ')'); }
+  }
   fetch(assetRoot + 'models/street/furniture.json')
     .then((r) => (r.ok ? r.json() : { models: {} }))
     .catch(() => ({ models: {} }))
-    .then(async ({ models = {}, lod1 = {}, lodM: switchM }) => {
+    .then(({ models = {}, lod1 = {}, lodM: switchM }) => {
       if (switchM > 0) lodM = switchM;
-      const href = (file) => new URL(file, new URL(assetRoot + 'models/street/', location.href)).href;
-      for (const kind of kinds) {
-        const file = models[kind];
-        if (!file || disposed) continue;
-        try { setParts(kind, await modelParts(href(file))); sources[kind] = file; }
-        catch (error) { console.warn('street furniture: ' + kind + ' stays a placeholder (' + error.message + ')'); continue; }
-        if (!lod1[kind] || disposed) continue;
-        try { setParts(kind, await modelParts(href(lod1[kind])), far); }
-        catch (error) { console.warn('street furniture: ' + kind + ' has no far model (' + error.message + ')'); }
-      }
+      for (const kind of kinds) if (models[kind] && !disposed) void show(kind, models[kind], lod1[kind]);
     });
-  streetJson?.('storefronts.json')
+  // (again when the shops of the whole city are in: load-time/start-area.mjs)
+  const readDoors = () => streetJson?.('storefronts.json')
     .then((doc) => { doors = (doc?.storefronts ?? []).map((r) => ({ x: r.x, z: r.z })); planKey = ''; })
     .catch((error) => console.warn('street furniture: no storefronts (' + error.message + ')'));
+  readDoors();
 
   function replan() {
     const chunks = stream?.liveChunks?.() ?? [];
@@ -177,7 +198,8 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
     for (const kind of kinds) {
       const all = visible.get(kind), split = far.get(kind).length > 0;
       const isNear = (item) => (item.x - position.x) ** 2 + (item.z - position.z) ** 2 < lodM * lodM;
-      for (const [parts, list] of [[meshes.get(kind), split ? all.filter(isNear) : all], [far.get(kind), split ? all.filter((item) => !isNear(item)) : []]]) parts.forEach((mesh, i) => {
+      const close = split ? all.filter(isNear) : all, old = [...before.get(kind)].map(([parts, alone]) => [parts, alone ? all : close]);
+      for (const [parts, list] of [[meshes.get(kind), close], ...old, [far.get(kind), split ? all.filter((item) => !isNear(item)) : []]]) parts.forEach((mesh, i) => {
         let target = mesh;
         if (list.length > mesh.instanceMatrix.count) {
           target = new T.InstancedMesh(mesh.geometry, mesh.material, Math.ceil(list.length * 1.5));
@@ -204,6 +226,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
 
   const layer = {
     group,
+    refresh: readDoors,
     update(position) {
       if (disposed) return;
       if (frame++ % 15 === 0) replan();
@@ -219,7 +242,7 @@ export function createStreetFurnitureLayer(scene, { routeSegments = [], stream, 
     keepOut(zones = []) { keptOut = zones.map(({ x, z, r }) => ({ x, z, r })); dirty = true; return keptOut.length; },
     dispose() {
       disposed = true;
-      for (const store of [meshes, far]) for (const list of store.values()) for (const mesh of list) mesh.dispose();
+      for (const lists of [meshes.values(), far.values(), ...[...before.values()].map((left) => left.keys())]) for (const list of lists) for (const mesh of list) mesh.dispose();
       scene.remove(group);
     },
   };

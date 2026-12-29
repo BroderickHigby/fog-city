@@ -29,7 +29,7 @@ async function open(s, name, query) {
   await s.boot({ ...(/^(phone|android)/.test(name) ? { portrait: '1' } : {}), ...query, ...JSON.parse(process.env.PT_TOUCH_QUERY || '{}') });
   // (a player taps once the loading view is gone: before the city's first frame Ride along and Start race are
   // disabled, and the start menu still moves its buttons)
-  for (let t0 = Date.now(); !(await s.eval(() => document.body.classList.contains('city-ready'))); ) {
+  for (let t0 = Date.now(); !(await s.eval(() => document.body.classList.contains(window.__fcCurtain ? 'city-shown' : 'city-ready'))); ) {
     if (Date.now() - t0 > 120000) throw new StepFailed('The loading view did not go within 120 s of real time');
     await sleep(250);
   }
@@ -523,7 +523,7 @@ function layout(name) {
           await s.quiet('moved', 6);
           await s.hands.openMore();
           await s.hands.tap('#restart');
-          await s.until('no race', (v) => v.race.phase === 'idle', { sim: 10, wall: 60 });
+          await s.until('no race', (v) => v.race.phase === 'idle', { sim: 20, wall: 90 }); // (its other cars drive on for 8 s)
           await s.pass(1);
         }
         if ((await s.view()).menuOpen) await s.hands.tap('#menu', { must: false });
@@ -535,7 +535,12 @@ function layout(name) {
         for (let k = 0; k < 40 && await s.eval(() => /again/i.test(document.getElementById('race-start')?.textContent ?? '')); k++) await s.pass(2);
         // (a shift can book its rider at once, and a booked rider keeps the race button off: on an upright phone it is then not on
         // the screen at all. A player cancels the rider in the Menu; the next one comes 6 s later, so the race button comes right away)
-        for (let k = 0; k < 3 && ['pickup', 'drop'].includes((await s.view()).fare.phase); k++) {
+        // (it hides too while the last race's card fades: so the tap waits for the button, and a rider goes each time one is booked)
+        const button = () => s.eval(() => { const b = document.getElementById('race-start'); return Boolean(b && !b.hidden && !b.disabled && b.getClientRects().length); });
+        for (const end = (await s.view()).t + 40; !(await button());) {
+          const v = await s.view();
+          if (v.t > end) throw new StepFailed('No race button came in 40 s', { fare: v.fare.phase, race: v.race.phase });
+          if (!['pickup', 'drop'].includes(v.fare.phase)) { await s.pass(.2); continue; }
           await s.quiet('fare-ended-unpaid', 5);
           await openMenu();
           await s.hands.tap('#fare');

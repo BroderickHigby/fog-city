@@ -24,24 +24,17 @@ import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';
 import cabUrl from './assets/cab/cab.glb?url';
 import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import reflectionUrl from './assets/urban_street_01_512.hdr?url';
+import { streetReflection } from './load-time/street-mirror.mjs';
+import reflectionUrl from './phone-race/looks/reflection.webp?url';
 import contactShadowUrl from './assets/cab/cab-contact-shadow.png?url';
 
-// Poly Haven (CC0) street lighting for the cab's paint, glass and chrome.
-// Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI:
-// magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
-export const REFLECTION_HDR_URL = reflectionUrl;
+// Poly Haven (CC0) street lighting for the cab's paint, glass and chrome: assets/urban_street_01_512.hdr in a third of its
+// size (load-time/street-mirror.mjs).
+// Average in linear HDR before PMREM filtering. Rebuild in assets/ with ImageMagick HDRI, then run
+// scripts/assets/phone-reflection.py: magick urban_street_01_1k.hdr -scale 512x256 -strip urban_street_01_512.hdr
+export const REFLECTION_URL = reflectionUrl;
+export const addReflection = (renderer) => streetReflection(renderer, REFLECTION_URL);
 
-export async function addReflection(renderer, url = REFLECTION_HDR_URL) {
-  const hdr = await new HDRLoader().loadAsync(url);
-  const generator = new T.PMREMGenerator(renderer),
-    env = generator.fromEquirectangular(hdr);
-
-  hdr.dispose();
-  generator.dispose();
-  return env;
-}
 function taxiSign() {
   // Taper the diffuser toward its crown while retaining the six labeled faces.
   const housing = new T.BoxGeometry(0.68, 0.16, 0.22);
@@ -70,6 +63,8 @@ export const SPORTS_RIDES = {
   'foschia-spider': {
     name: 'Foschia Spider',
     url: new URL('./assets/cab/foschia-spider.glb', import.meta.url).href,
+    // Its driver as a still figure (assets/cab/foschia/phone-driver.mjs), a tenth of the bytes: at the wheel until the one who moves is in.
+    stillDriver: new URL('./assets/cab/foschia-driver.glb', import.meta.url).href,
     bulbs: [[0.48, 0.55, -2.14], [0.63, 0.575, -2.00]], beam: [0.56, 0.56, -2.08],
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
     shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
@@ -132,6 +127,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   scene.add(chassis);
   chassis.add(body);
   const url = ride?.url ?? (convertible ? openCabUrl : cabUrl);
+  const still = ride?.stillDriver ? createGltfLoader(renderer).loadAsync(ride.stillDriver).then((g) => g.scene, () => null) : null;
   const { scene: model, maps } = await loadCabModel(createGltfLoader(renderer), url, openingPack);
   body.add(model);
   const cabNode = model.getObjectByName('cab');
@@ -143,7 +139,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   const interior = createCabInterior(interiorFrame, cabNode.userData.displays, interiorFrame.position);
   // The cluster and taxi meter displays sit where the taxi dashboard is.
   if (ride) interiorFrame.visible = false;
-  const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop });
+  const occupants = createOccupants({ assetRoot: CITY_ASSET_ROOT, renderer, cabin, headTop: ride?.headTop, still: await still });
   let airLift = null;
   body.add(occupants.group);
   const door = model.getObjectByName(cabin.frontRight ? 'door_FR' : 'door_RR');

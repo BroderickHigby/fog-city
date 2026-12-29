@@ -5,6 +5,7 @@
 // and then books a fare and drives it for 200 m: a race must leave the player a way back to the fares.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
+import { askRider } from './fares.mjs';
 
 const dollars = (cents) => (cents < 0 ? '−$' : '$') + (Math.abs(cents) / 100).toFixed(2);
 const page = new URL('./races.page.js', import.meta.url);
@@ -136,7 +137,9 @@ export async function raceOnce(s, label, { north = false, again = false } = {}) 
     const v = await s.drive('the finish line', { kind: 'race' }, over, { sim: 900, progress, stall: 75 });
     if (ghost === null) throw new StepFailed('No time against the last run shows in the rematch');
     if (ghost?.over) throw new StepFailed(`The sign of the next turn lies ${ghost.over} px on the time against the last run`, ghost);
-    return { ...(ghost && { ghost: ghost.text }), seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, rockets: v.race.rockets, phase: v.race.phase, rivalsOut: await s.eval(rivalsOut) };
+    // (no time: the race was over before this driver came to the line, 40 s behind the first car)
+    const crossed = await s.eval(() => window.__waterfront.info().race.field.crossed?.player ?? null);
+    return { ...(ghost && { ghost: ghost.text }), crossed, seconds: +v.race.seconds.toFixed(1), metres: Math.round(v.race.s), respawns: v.race.respawns, rockets: v.race.rockets, phase: v.race.phase, rivalsOut: await s.eval(rivalsOut) };
   });
   if (!race.ok) return { ok: false };
   const result = await s.step(`${label}: the result card and the purse`, async () => {
@@ -159,7 +162,7 @@ export async function raceOnce(s, label, { north = false, again = false } = {}) 
     if (why) throw new StepFailed(`The purse is wrong: ${why}`, out);
     return out;
   });
-  return { ok: result.ok, ...(result.result ?? {}), seconds: race.result?.seconds };
+  return { ok: result.ok, ...(result.result ?? {}), seconds: race.result?.seconds, crossed: race.result?.crossed ?? null };
 }
 
 /** After the card: the purse must not be paid again; the race must let go (`race.locked` false). */
@@ -184,7 +187,7 @@ export async function fareAfter(s) {
     let asked = -100;
     const t0 = s.last.t;
     const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 150,
-      fail: (v) => { if (v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+      fail: (v) => { if (v.t - asked > 8) { asked = v.t; askRider(s).catch(() => {}); } return null; } });
     await s.goal({ kind: 'brake' });
     return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote, route: Math.round(v.route.length), askedFor: +(v.t - t0).toFixed(1) };
   });
@@ -229,7 +232,7 @@ function courseScenario(id) {
         return { phase: v.race.phase, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };
       });
       if (re.ok) {
-        const second = await raceOnce(s, 'Rematch', { north: id === 'north', again: true });
+        const second = await raceOnce(s, 'Rematch', { north: id === 'north', again: first.crossed !== null });
         if (second.ok) {
           await s.step('Press "Back to the shift"', async () => {
             await s.click('#race-back');
@@ -373,16 +376,17 @@ scenarios.push({
       await s.step('Close the result', async () => {
         const v0 = await s.view();
         if (v0.menuOpen) await s.key('Escape');
-        const v = await s.until('the result card', (v) => v.race.phase === 'result' || v.race.phase === 'idle', { sim: 10 });
-        if (v.race.phase === 'result') await s.click('#race-back');
-        const w = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 10 });
+        // (a race that was left shows no card, and its other cars drive on for a few seconds: race/state.mjs wasLeft)
+        const v = await s.until('the race to be over', (v) => v.race.phase === 'result' || v.race.phase === 'idle', { sim: 10 });
+        if (v.extra.raceUi.card) throw new StepFailed('A race that was left shows a result card', v.extra.raceUi.card);
+        const w = await s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 15 });
         return { cents: w.earnings.cents };
       });
     }
     const booked = await s.step('Book a fare', async () => {
       let asked = -100;
       const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 45,
-        fail: (v) => { if (v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+        fail: (v) => { if (v.t - asked > 8) { asked = v.t; askRider(s).catch(() => {}); } return null; } });
       return { pickup: v.fare.booking.pickup };
     });
     if (!booked.ok) return;

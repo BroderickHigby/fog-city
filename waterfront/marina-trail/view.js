@@ -6,6 +6,7 @@ import { advanceRider, createRiderStates, riderSpeed } from './motion.mjs';
 import { makeSections } from './sections.mjs';
 import { createLaneRiders, stepLaneRider } from './lane.mjs';
 import { createBicycle, loadCyclists } from './bikes.js';
+import { warm } from '../load-time/warm.js';
 
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 function trailPavement() {
@@ -304,9 +305,11 @@ export function createTrailLife(scene, { trail, ground, curbTop, harborGrade, lo
       if (nearby.length && !loading && clock >= nextLoad) {
         loading = true;
         loadCyclists()
-          .then((bodies) => {
-            for (let i = 0; i < (low ? 4 : 8); i++) {
-              const bike = createBicycle(i, bodies[i % 2]);
+          .then(async (bodies) => {
+            const made = Array.from({ length: low ? 4 : 8 }, (_, i) => createBicycle(i, bodies[i % 2]));
+            // (a rider comes into view with the programs made: load-time/warm.js)
+            await Promise.all(made.map((bike) => warm(bike.group)));
+            for (const bike of made) {
               bike.group.visible = false;
               group.add(bike.group);
               pool.push(bike);

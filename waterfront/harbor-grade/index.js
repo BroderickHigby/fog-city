@@ -13,7 +13,7 @@
 import * as T from 'three';
 import {pierCut} from './scott-pier.mjs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
-import { buildGradeModel, gradeHarborWorld, harborSurfaces, railingCircles, circleIndex, streetTest, WATER_FLOOR, BANK_BAND } from './grade.mjs';
+import { buildGradeModel, gradeHarborWorld, harborSurfaces, railingCircles, circleIndex, streetTest, harborBox, WATER_FLOOR, BANK_BAND } from './grade.mjs';
 import { siteGeometry, siteChunks, lotGeometry, railingGeometry } from './geometry.mjs';
 import { createConcreteMaterial, createRailingMaterial } from './concrete.js';
 
@@ -89,7 +89,7 @@ export function createHarborGrade(scene, { world, roads, routeCurbs = null, shad
 
   // The city's drawn ground (src/render tile meshes, material fc:ground): in front of a wall, and
   // under a deck near its wall, push the bank under the water so the water meets the wall face.
-  const onStreet = streetTest(roads);
+  const onStreet = streetTest(roads, harborBox(model));
   // A street does not count: its ribbon need not reach the kerb exactly, so a sunken sample next to
   // it could open a gap at the kerb.
   const covered = (x, z) => (!!model.deckAt(x, z) || !!model.lotAt(x, z) || !!model.bankAt(x, z)) && !onStreet(x, z, 1.5);

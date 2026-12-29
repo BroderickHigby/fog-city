@@ -185,6 +185,28 @@ export const scenario = {
       return detail;
     });
 
+    // (the gas and the trigger are one button: who gets out with the gas still down has not pulled a trigger)
+    if ((await gunLook(s)).there) await s.step('Out of the moving car with a gun out and the gas held: no shot before the button was let go once', async () => {
+      await place(s, 250, 20 / MPH); await s.eval(() => window.__pt.straight.end());
+      await s.tap(HAND.gun, 8); await s.pass(.5);
+      const before = await gunLook(s), gas = { kind: 'pad', axes: [0, 0, 0, 0], buttons: { [HAND.gas]: 1 } };
+      await s.goal(gas); await s.pass(.3);
+      await s.tap(HAND.door, 8); await s.until('the player on foot', (v) => v.onFoot, { sim: 6 });
+      await s.pass(3);
+      const held = await gunLook(s);
+      await s.goal({ kind: 'idle' }); await s.pass(1); await s.goal(gas); await s.pass(1);
+      const again = await gunLook(s), detail = { gun: before.gun, held: held.shots - before.shots, again: again.shots - held.shots };
+      await s.goal({ kind: 'idle' }); await s.tap(HAND.gunAway, 8); await s.pass(1.5);
+      // (the empty car has rolled on, up to 155 m on a slow machine: too far for the door. Up on the D-pad, without a gun, puts the player
+      // back at the wheel)
+      await s.quiet('moved', 8);
+      await s.tap(HAND.route, 8); await s.until('the player back in the car', (v) => !v.onFoot && v.mode === 'driver', { sim: 25 });
+      if (!before.gun) throw new StepFailed('Right on the D-pad pulled no gun in the car', detail);
+      if (detail.held) throw new StepFailed(`${detail.held} shots by themselves in 3 s, with the gas held from the car on`, detail);
+      if (!detail.again) throw new StepFailed('The trigger, let go once and pulled again, fires nothing', detail);
+      return detail;
+    });
+
     // (an activity comes with a card, or with one line in the street that X takes: playground/pad.mjs)
     await s.step('An activity in the street: A boosts while the player is on the gas, and from a car at rest A starts its card, or X takes its line', async () => {
       await jumpThere(s, 'jump-taylor');

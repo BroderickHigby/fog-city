@@ -16,12 +16,13 @@
 // (swap.mjs, through main.js's body.taxi); the money settles at the line as the stake card says.
 import * as T from 'three';
 import cues from './start-cues.json' with { type: 'json' };
-import { lineAtTheEnd, createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, leaveLabel, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ } from './state.mjs';
+import { lineAtTheEnd, createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, leaveLabel, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ, wasLeft } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
 import { COURSE, finishMetre, gridPoses, createProgress, advanceProgress, crossed, standings, respawnPose, rejoinProgress, respawnSpeed, RESPAWN, raceClock, wrongWay, createHelp, stepHelp, upright } from './course.mjs';
 import { DAX_BOOST } from './rival-rail.mjs';
 import { createDax, stepDax, receiveHit, daxCircles, daxBody, daxPoseAt, daxGain, seedOf, readyCells, putBack, DAX_DRIVE } from './rival-driver.mjs';
+import { mayBeSeen, staying, LOOK_TICKS } from './after-race.mjs';
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { coursesWith, openingDef } from './opening-race.mjs';
@@ -31,8 +32,9 @@ import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
 import { nextCourseId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
+import { whenDrawn } from '../air-perf/hand-over.js';
 import { cardPad, drivesOn } from '../pad-buttons.mjs';
-import { prepareRaceBody, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
+import { prepareRaceBody, viewRoot, createGridBody, createFieldViews, createStandingsHud, createCourseMenu, holdParkGroups, ordinal } from './field-game.js';
 import { railHoldFor } from './rail-hold.mjs';
 import { PLAYER_DRIVE, PLAYER_TUNES, RACE_TUNES, carClass } from './tune.mjs';
 import { sportsVehicles } from '../street-vehicles.mjs';
@@ -73,8 +75,9 @@ import { track } from '../analytics.mjs';
 import { emitGameEvent } from '../game-events.mjs';
 
 import { distanceText } from '../units.mjs';
+import { wayOf } from '../air-perf/first-stretch.mjs';
 // The race's own modules main.js reaches through this one import.
-export { carLimits, stepCarBody, wholeCar } from './car-step.mjs';
+export { carLimits, standStill, stepCarBody, wholeCar } from './car-step.mjs';
 export { activeTune, tuneParam, TUNE_START_METRE, RACE_KEYS } from './tune.mjs';
 export { raceKeys, createRaceKeysState } from './input.mjs';
 
@@ -161,7 +164,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // (load-time/start-area.mjs: false while the world near course c is not in yet; the pick waits for worldChanged())
   courseReady = () => true,
   // (where this page's opening race is: sticky/opening-starts.mjs)
-  openingAt = FERRY_START }) {
+  openingAt = FERRY_START,
+  // (menu-starts/curtain.mjs: false while the loading picture is in front of the game; a race then counts when it is gone)
+  seen = () => true }) {
   let state = createRaceState();
   // A rival's rematch (waterfront/progress): { rival } for the race it starts, one against one on the
   // rival's course, with no stake and no purse; null for every other race.
@@ -185,11 +190,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // (drift-takes-2, the race start at the Ferry Building, S02b: gridHold keeps the field on the grid until let go, gridStart
   // puts the grid's line at that route metre, launchBurn ({ seconds, top }) smokes every car's rear tyres after Go; trailer only)
   let trailerGridHold = false, trailerGridStart = null, trailerBurn = null;
-  // (air-perf 4, air-perf/ready.js) A start that moved the player to a grid keeps the screen dark until the
-  // streets round the grid are built (main.js passes worldReady), at most WORLD_HOLD_TICKS. Then the fade
-  // in, Dax's arrival and the countdown go on as before. Without worldReady nothing waits.
-  const WORLD_HOLD_MIN = Math.round(0.35 * HZ), WORLD_HOLD_TICKS = 12 * HZ;
-  let worldWait = false, fadeInFrom = null, worldHeldTicks = 0;
+  // The grid waits behind the loading picture until the game is ready to be seen (main.js passes worldReady, from
+  // menu-starts/curtain.mjs, which also says how long at most). The countdown comes after it. Without worldReady nothing waits.
+  let worldWait = false, worldHeldTicks = 0;
   // (taxi-wins, S36: fieldPin (key, tick) => { car, susp?, brake } | null draws the field's others by a script (the trailer's
   // rivals: stepped by it, not by their drivers; their counted metres follow the drawn car); trailer only)
   let fieldPin = null;
@@ -219,7 +222,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   const log = [];
   const story = createStory({ HZ, meter, audio, $, ground, world, body, roads, scene, north: route, trafficAhead: (p) => trafficAhead(traffic?.vehicles, p), finishS: finishMetre(route), onEnd: () => onEnd?.(),
     onGrid: (p, r) => onGrid(p, r), muted: () => /[?&]mute=1\b/.test(globalThis.location?.search ?? '') });
-  yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));
+  yieldToRacers(traffic, () => (ACTIVE.includes(state.phase) || afterField ? [...(dax ? [dax.car] : []), ...others.map((it) => it.d.car)] : []));
   // The pause and the 3, 2, 1 count-in (pause.mjs). A hidden tab stops the frame loop, so the
   // race clock stops with it; the next drawn frame pauses, and the count-in follows.
   let pause = createPause(), tabHidden = false;
@@ -275,7 +278,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const c = opening;
     if (!c || preview || state.phase !== 'idle') return;
     const seed = seedOf(session + ':' + (state.raceId + 1));
-    const field = createField(c, { seed, order: orderFor(c, seed, entries.length), ground, tireHeight: body?.tireHeight, entries });
+    const field = createField(c, { seed, order: orderFor(c, seed, entries.length), ground, tireHeight: body?.tireHeight, world, entries });
     preview = { leader: field[0].d, others: field.slice(1) };
     ensureView();
     fieldViews.prepare(preview.others, true);
@@ -290,25 +293,18 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   /** False for an opening race started again without its finish reward (restartOpening). */
   let openingPays = true;
   /** A course picked from the list: the race starts there (the grid at its start; far away, the player is taken there). */
-  function pickCourse(id, staged = false, openingRun = false, lead = null, forDax = false) {
+  function pickCourse(id, staged = false, openingRun = false, forDax = false) {
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     const picked = courses.find((c) => c.id === id);
-    if (picked && !courseReady(picked)) { worldPick = { args: [id, staged, openingRun, lead, forDax], rematch: null }; return false; }
+    if (picked && !courseReady(picked)) { worldPick = { args: [id, staged, openingRun, forDax], rematch: null }; return false; }
     worldPick = null;
     pendingDaxStake = forDax;
     pendingPick = id;
     startAt = { where: staged ? 'here' : 'grid', course: id };
-    const r = startNow(state, null, staged, openingRun, lead);
+    const r = startNow(state, null, staged, openingRun, seen());
     state = r.state;
     handle(r.events, lastCar);
-    // A count that began during the load (menu-starts/early-count.mjs): the digit it reached shows at once,
-    // without its chime, so no frame of the hand-over is without a digit.
-    if (state.phase === 'countdown' && staged && Number.isInteger(lead) && lead >= 0) {
-      const into = state.t - TIMING.countIn, n = Math.min(cues.countdown.length - 1, Math.floor(into / TIMING.honkGap));
-      count = { text: cues.countdown[n].label, style: 'digit', until: state.tick + TIMING.honkGap - (into % TIMING.honkGap) };
-      drawCount();
-    }
-    return state.phase === (staged ? 'countdown' : 'grid');
+    return state.phase === 'grid' || state.phase === 'countdown';
   }
   let lastHit = null, prevLateral = 0, prevCar = null, scuffs = null, tires = null;
   const CAR_REACH = 2.3;
@@ -339,7 +335,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (car3.boost.units > street.units && !firing(street)) street = { ...street, units: car3.boost.units };
     if (car3.boost.units > 0) car3 = { ...car3, boost: createBoost(0) };
     const braking = input.throttle < 0;
-    const r = stepStreetNos(street, input.boost && !(input.brake > .5 && !held) && !braking, Math.hypot(car.speed ?? 0, car.lateral ?? 0), dt);
+    const r = stepStreetNos(street, input.boost, Math.hypot(car.speed ?? 0, car.lateral ?? 0), dt, input.throttle < -.5 || (input.brake > .5 && !held));
     street = r.nos; streetPhase = r.phase;
     for (const e of r.events) if (e.type === 'empty') dryPress();
     // The drift button at speed holds the race's drift (drift.mjs): the tail steps out and the front points along the road.
@@ -402,7 +398,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       v.setPaint(DAX_PAINT);
       const wait = prepareRaceBody(v.body);
       if (wait) await wait;
-      gridBody.release();
+      // (his simple body goes along until this one was drawn whole)
+      whenDrawn([viewRoot(v)].filter(Boolean), () => gridBody.release());
       view = v;
       record.ownView = v;
       v.setVisible(ACTIVE.includes(state.phase) && dax !== null);
@@ -416,6 +413,26 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   // street for the race and come back where they were afterwards.
   // (race-traffic.mjs: thinned by half, the start and the pinch kept clear; the rest stays in the race)
   const clearStreet = (car, all = false) => { if (!trailerTraffic) clearCourse(traffic, hidden, car, course, { route, finish, all }); };
+  // The race is over, and some of its cars are still in view: they stand there until they are not (after-race.mjs).
+  let afterField = 0; // (how many cars the race had: a few that are left still behave as the big field they were)
+  const seenCar = (c) => mayBeSeen(camera ? lookFrom(camera) : null, c);
+  /** Dax's own car, at rest in the player's view, with nobody else in it. */
+  const daxStays = () => Boolean(dax && view && !stolen && !record.taken && !inTaxi && !daxOut && !daxGone && !daxPin && !loose.has('race:dax') && seenCar(dax.car));
+  function daxLeaves() {
+    dax = null;
+    // (a car the player has taken stays the player's: its view is the player's ride now)
+    if (view && !stolen) view.setVisible(false);
+    if (!stolen) takeover?.unseat(record);
+    tag.visible = false;
+  }
+  /** While no race is on: the cars that are left go one by one, each when the player can not see it. */
+  function clearAfterRace() {
+    if (!afterField) return;
+    others = staying(others, { seen: seenCar, loose });
+    if (dax && !daxStays()) daxLeaves();
+    if (dax || others.length) return;
+    afterField = 0; farStreet.clear(); fieldViews.hideAll();
+  }
   function restoreCourse() {
     traffic?.open?.();
     if (traffic?.putBack) traffic.putBack(hidden);
@@ -454,6 +471,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           gridPose = null;
           // (after a car taken from him Dax has a new one: a new record and a new view)
           if (stolen) { record = newRecord(); view = null; loading = null; stolen = null; }
+          afterField = 0; // (the new grid takes the last race's cars)
           daxOut = false; swap = null; leaveTaxi();
           ensureView();
           resetM3();
@@ -477,7 +495,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           entries = entriesNow();
           order = rematch ? { player: 0, rivals: [1] } : orderFor(course, seed, entries.length);
           const gridCourse = trailerGridStart === null ? course : { ...course, start: trailerGridStart };
-          const field = createField(gridCourse, { seed, order, ground, tireHeight: body?.tireHeight, entries: rematch ? FIELD.filter((f) => f.id === rematch.rival) : entries });
+          const field = createField(gridCourse, { seed, order, ground, tireHeight: body?.tireHeight, world, entries: rematch ? FIELD.filter((f) => f.id === rematch.rival) : entries });
           dax = solo ? null : field[0].d;
           others = solo ? field : field.slice(1);
           loose.clear();
@@ -558,17 +576,17 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           story.cancel();
           car3 = settleRaceCar(car3);
           restoreCourse();
-          banner = null; count = null; dax = null; startAt = null; arrival = null; swap = null;
+          banner = null; count = null; startAt = null; arrival = null; swap = null;
+          afterField = others.length + (dax ? 1 : 0);
+          if (!daxStays()) daxLeaves();
           leaveTaxi();
-          others = []; order = null; loose.clear(); farStreet.clear(); fieldViews.hideAll(); standingsHud.hide(); rematch = null;
+          others = staying(others, { seen: seenCar, loose });
+          order = null; loose.clear(); standingsHud.hide(); rematch = null;
+          clearAfterRace();
           parkHold?.restore(); parkHold = null;
           body?.rails?.(null);
           body?.art?.(null);
           if (!course.north) onEnd?.();
-          // (a car the player has taken stays the player's: its view is the player's ride now)
-          if (view && !stolen) view.setVisible(false);
-          if (!stolen) takeover?.unseat(record);
-          tag.visible = false;
           gate.visible = false;
           break;
         case 'result': banner = null; break;
@@ -649,9 +667,9 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // (gates: the course's own, so a rival counts its laps and its finish on every course)
     const spread = spreadOn(you.best - course.start, leaderGone(course, list));
     const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, (state.tick - state.startTick) / HZ), base: paceBase, spread });
-    const r = stepRivals(list, { route, world, dt, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates: course.gates, targetOffset,
+    const r = stepRivals(list, { ...(afterField ? { pack: afterField >= CHASE.cars } : null), route, world, dt, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates: course.gates, targetOffset,
       done: (it) => crossedAt.has(it.key), viewer: { x: car.x, z: car.z },
-      boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn, finished: phase === 'banner' || phase === 'result' ? carView('player', car, route.nearest(car.x, car.z, you?.s)) : null,
+      boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn, finished: phase === 'banner' || phase === 'result' || afterField ? carView('player', car, route.nearest(car.x, car.z, you?.s)) : null,
       people: (point, old) => around(point, old).people, obstacles: (point, old) => around(point, old).out,
       // (a course's own pace: the field's speed on its streets, against the player's car, courses.mjs)
       pace: (it) => drive(it).pace,
@@ -762,8 +780,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     // Item 11: Dax's arrival on the grid: planned once the player's car stands, then driven in.
     {
-      const since = state.t - TIMING.fade; // (ticks since the player was put on the grid)
-      worldWait = worldReady !== undefined && state.phase === 'grid' && startAt?.where !== 'here' && since >= 0 && since < WORLD_HOLD_TICKS && (since < WORLD_HOLD_MIN || worldReady === false);
+      worldWait = worldReady === false && state.phase === 'grid' && state.t >= TIMING.fade; // (from there on the player is on the grid)
       if (worldWait) worldHeldTicks++;
     }
     if (state.phase === 'grid' && arrival && !arrival.done && dax && !worldWait) stepArrival(car, dt);
@@ -775,6 +792,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (b.text) say('Dax', b.text);
     }
     if (story.chasing()) {
+      if (worldReady === false) return; // (staged far from the finish line: it begins when the picture is gone)
       state = { ...state, tick: state.tick + 1 };
       const r = story.tick({ car, walker, dt, tick: state.tick });
       if (story.dax()) { dax = story.dax(); record.state = dax.car; }
@@ -841,6 +859,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     } else if ((dax || others.length) && (!arrival || arrival.done)) {
       // On the grid and in the count they hold; after the line they roll to a stop on their lines.
       fieldStep(car, walker, null, dt);
+      if (afterField && state.tick % LOOK_TICKS === 0) clearAfterRace();
     }
     for (const fn of listeners) fn({ tick: state.tick, dt, phase: state.phase });
     const r = stepRace(state, input);
@@ -990,15 +1009,15 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       if (view && !dax) view.setVisible(false);
       preview = null;
     }
-    const fieldPoses = (staged ? staged.others : dax ? others : []).map((it) => ({ key: it.key, entry: it.entry, pose: daxPoseAt(it.d, alpha), susp: it.d.susp, braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,
+    const fieldPoses = (staged ? staged.others : dax || afterField ? others : []).map((it) => ({ key: it.key, entry: it.entry, pose: daxPoseAt(it.d, alpha), susp: it.d.susp, braking: state.phase !== 'racing' || (it.d.lastBrake ?? 0) > .1,
       drift: it.d.rc.drift, loose: Boolean(it.d.loose), placed: loose.has(it.key) }));
     fieldViews.frame(dt, fieldHiddenForTest ? [] : fieldPoses, camera ? lookFrom(camera) : viewer);
     pause = tickPause(pause, dt);
     const pinned = daxPin && dax ? daxPin(state.tick - 1 + alpha, true) : null;
     const pose = pinned ? pinned.car : daxPose(alpha);
-    if (!view) {
+    if (!view || gridBody.root) {
       const waiting = staged ? staged.leader.car : pose;
-      if (waiting && !inTaxi && !daxGone) gridBody.draw(waiting, staged?.leader?.susp ?? pinned?.susp ?? dax?.susp ?? springs(waiting));
+      if (waiting && !inTaxi && !daxGone) gridBody[view ? 'follow' : 'draw'](waiting, staged?.leader?.susp ?? pinned?.susp ?? dax?.susp ?? springs(waiting));
       else gridBody.hide();
     }
     if (daxGone && view) { view.setVisible(false); tag.visible = false; }
@@ -1020,7 +1039,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       wet, tires: rendered ? tires : null, hit: rendered ? hit : null });
     if (chase) { chase.race = driven || fx.cue.on > .01 ? fx.cue : null; chase.kick = chase.race ? 0 : fx.cue.kick * (fx.cue.reduced ? .5 : 1); }
     boostHud.update(dt, { on: driven, street: !tuneOn, units: b.units, reserve: b.reserve, firing: firing(b), level: driftNow().level, drifting: driftNow().phase === 'drift',
-      cells: pickups.taken.player ?? 0, golds: pickups.gold.player ?? 0 });
+      cells: pickups.taken.player ?? 0, golds: pickups.gold.player ?? 0, button: nosHint.key() });
     nosHint.update(dt, { racing: state.phase === 'racing' && tuneOn, at: you.best, cells, taken: pickups.taken.player ?? 0, bursts: b.bursts });
     if (pose && inTaxi) {
       // (the taxi he took: main.js draws it at its parked pose, which is his car's, between ticks)
@@ -1077,6 +1096,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let retry = null;
   /** One press of Start race (the button, T, or the gamepad's View button). */
   function startPress(car, blocked = null) {
+    if (wasLeft(state)) { const r = stopRace(state); state = r.state; handle(r.events, car); } // (another race, right away: the last one is over)
     if (state.phase !== 'idle' && state.phase !== 'offered') return false;
     // The course list first (nearest first); one more press (the button, T, View or Enter) starts the first.
     if (blocked) { menu.close(); return false; }
@@ -1091,13 +1111,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     if (!btn) return null;
     if (ctx.car && (state.tick - buttonAt >= 15 || buttonAt < 0 || state.tick < buttonAt)) { buttonAt = state.tick; buttonWhere = startWhere(route, ctx.car, finish).where; }
     // (the button opens the course list: it always says where the stake stands)
-    const b = startButton({ inCar: ctx.inCar, driving: ctx.driving, phase: state.phase, blocked: ctx.blocked, where: 'here', device: startHint.device() });
+    const b = startButton({ inCar: ctx.inCar, driving: ctx.driving, phase: wasLeft(state) ? 'idle' : state.phase, blocked: ctx.blocked, where: 'here', device: startHint.device() });
     if (!b.shown && menu.isOpen()) menu.close();
     if (btn.hidden === b.shown) btn.hidden = !b.shown;
     if (b.shown) {
       const label = retry ? 'Race again' + (startHint.device() === 'touch' ? '' : startHint.device() === 'pad' ? ' · View' : ' · T') : btn.ownerDocument?.defaultView?.matchMedia('(pointer: coarse)').matches
         ? b.label.replace('Start race', 'Race').replace(' · T', '')
-        : b.label;
+        : b.label.replace('Start race ·', 'Race ·'); // (few words on the road: "Race · T")
       if (btn.textContent !== label) btn.textContent = label;
       if (btn.disabled === b.enabled) btn.disabled = !b.enabled;
     }
@@ -1126,29 +1146,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     drawCount();
     audio()?.raceChime?.(cue);
   }
-  /** The race's own HUD: fade, countdown and banner, the position line, the cards and the caption; the Start race button. */
+  /** The race's own HUD: countdown and banner, the position line, the cards and the caption; the Start race button. */
   function hud(ctx = {}) {
     startButtonView(ctx);
     const tk = state.tick;
-    const fade = el('race-fade');
-    if (fade) {
-      // (a button start on the course moves nobody: no fade)
-      let f = 0;
-      if (startAt?.where !== 'here' && (state.phase === 'grid' || fadeInFrom !== null)) {
-        if (state.phase === 'grid' && state.t < TIMING.fade) { f = state.t / TIMING.fade; fadeInFrom = null; }
-        else if (worldWait) f = 1;
-        else if (state.phase === 'grid' || state.phase === 'countdown') {
-          fadeInFrom ??= state.tick;
-          f = 1 - (state.tick - fadeInFrom) / TIMING.fade;
-          if (f <= 0 && state.phase !== 'grid') fadeInFrom = null;
-        } else fadeInFrom = null;
-      }
-      // (the dark screen says what it waits for once the wait is longer than a blink)
-      const waitText = worldWait && state.t - TIMING.fade > HZ / 2 ? 'Getting the grid ready…' : '';
-      if (fade.textContent !== waitText) fade.textContent = waitText;
-      const o = String(Math.max(0, Math.min(1, f)).toFixed(3));
-      if (fade.style.opacity !== o) fade.style.opacity = o;
-    }
     drawCount();
     const statusOn = state.phase === 'countdown' || state.phase === 'racing' || state.phase === 'banner';
     show('race-status', statusOn);
@@ -1171,7 +1172,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         : [ahead ? '▲ ' + ahead.name + ' ' + sec(ahead, rows[me]) : 'Leading', behind ? '▼ ' + behind.name + ' ' + sec(behind, rows[me]) : ''].filter(Boolean).join(' · '));
       setText('race-clock', raceClock(seconds) + ' · ' + distanceText(Math.max(0, finish - you.best)));
     }
-    const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun;
+    const offered = state.phase === 'offered', result = state.phase === 'result' && !state.openingRun && !wasLeft(state);
     show('race-card', offered || result);
     if (offered) {
       setText('race-card-title', 'RACE DAX');
@@ -1235,7 +1236,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // A tap can start the countdown before the first physics tick reads the controls.
     const touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches), onPad = !touch && startHint.device() === 'pad';
     if (countInDigit(pause)) return 'Get ready';
-    if (state.tick < refused) return 'To leave the race: Menu, Leave race';
+    if (state.tick < refused) return touchKeys ? 'To leave the race: Menu, Leave race' : 'Hold ' + (onPad ? 'X' : 'E') + ' to leave the race'; // (main.js holdToLeaveRace)
     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
     if (state.phase === 'grid' && arrival && !arrival.done) return (levelNow() && !rematch ? prizeLine(levelNow()) : 'Race Dax for ' + START.stake) + ' · here he comes';
@@ -1245,7 +1246,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     }
     if (state.phase === 'countdown') return (rematch ? 'Rematch · no stake' : levelNow() ? prizeLine(levelNow()) : START.stake + ' on it') + ' · ' + (onPad ? 'RT gas · LT brake · B drift · A boost · D-pad ↑ reset' : touchKeys ? 'Gas · Brake · drag to steer · Drift · Boost' : 'W gas · S brake · A D steer · Space drift · Shift boost · R reset');
     if (state.phase === 'offered') return 'Honk again to race Dax (' + (onPad ? 'R3' : 'H') + ') · ' + Math.ceil((TIMING.offer - state.t) / HZ) + ' s';
-    if (state.phase === 'result') return onPad ? (onward ? null : 'A for a rematch') : 'Honk for a rematch (H)';
+    if (state.phase === 'result') return wasLeft(state) ? null : onPad ? (onward ? null : 'A for a rematch') : 'Honk for a rematch (H)';
     // (Dax's own call is heard, not written: the Start race button is on the screen all the time)
     return null;
   }
@@ -1253,8 +1254,16 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   const clockOut = { phase: 'idle', raceId: 0, courseId: null, ticks: 0, crossed: null };
   return {
     tick, frame, drawFans, hud, notice,
-    /** True while a race start waits, screen dark, for the streets round the grid (air-perf/ready.js). */
-    worldHold: () => worldWait,
+    /** A race that puts the player on its grid has begun, and has not moved the player yet: the loading picture comes in front (main.js). */
+    movesPlayer: () => state.phase === 'grid' && !state.staged && state.t < TIMING.fade,
+    /** The way of the race's first half minute from its start on (air-perf/first-stretch.mjs): the picture waits for what stands there, too. */
+    wayAhead: () => wayOf(route, COURSE.start),
+    /** What the grid itself still waits for behind the picture: 'move', or 'cars' while a car on it has no body to draw; or null. */
+    gridWaits() {
+      if (state.phase !== 'grid') return null;
+      if (state.t < TIMING.fade) return 'move';
+      return (dax && !daxGone && !view && !gridBody.visible) || fieldViews.waiting() ? 'cars' : null;
+    },
     /** The full world is in (load-time/start-area.mjs): a course picked before it starts now. */
     worldChanged() {
       const p = worldPick; worldPick = null;
@@ -1270,7 +1279,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     racing: () => racing(state),
     /** The words of the opening race that is on (sticky/opening-starts.mjs), or null. */
     openingActive: () => (course.opening && locked(state) ? OPENING_STARTS[course.openingAt ?? FERRY_START] : null),
-    launching: () => Boolean(course.opening) && (state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
+    launching: () => Boolean(course.opening) && ((state.phase === 'grid' && state.staged) || state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
     /** The race's help for the reset prompt (waterfront/reset-hint/): 'off' | 'stuck' | null. */
     resetHelp: () => (state.phase === 'racing' ? help.offer : null),
     /** Seconds before the race puts a stuck or lost car back by itself (course.mjs HELP.auto), or null; autoRejoin(): now. */
@@ -1304,7 +1313,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       return true;
     },
     /** The result card's Rematch button: the same as a honk on the card. */
-    rematch() { if (state.phase === 'result') pendingHorn = true; },
+    rematch() { if (this.resultUp()) pendingHorn = true; },
     /** The result card's Next button: this race ends and the next level's grid is set (records.mjs nextUp). True when it is. */
     nextRace(car = null) {
       const id = state.phase === 'result' ? fieldResult?.next?.id : null;
@@ -1319,13 +1328,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      */
     padCard({ a = false, b = false, driving = false, car = null } = {}) {
       if (menu.isOpen()) { if (b) menu.close(); else if (a) menu.pickSelected(); return true; }
-      if (!padBackCloses(state.phase, state.openingRun)) return false;
+      if (!padBackCloses(state.phase, state.openingRun) || wasLeft(state)) return false;
       const press = cardPad({ a, b, driving });
       if (press.close) this.stop(car); else if (press.start) pendingHorn = true;
       return press.taken;
     },
     /** The result card is up: there the controller's horn is no rematch (A is), a honk on the keys is one. */
-    resultUp: () => state.phase === 'result',
+    resultUp: () => state.phase === 'result' && !wasLeft(state),
     request(blocked = null) { const r = requestRace(state, blocked); state = r.state; handle(r.events, null); },
     /**
      * Item 11: the Start race button (or T): one press, the race starts. On or near the course it starts
@@ -1335,10 +1344,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     /** What the next Start race press does instead of opening the course list (sticky: "Race again"), or null. */
     retryWith(go = null) { retry = go; },
     previewOpening,
-    startOpening(car, staged = false, lead = null) {
+    startOpening(car, staged = false) {
       lastCar = car;
       openingPays = true;
-      return pickCourse(opening?.id, staged, true, lead);
+      return pickCourse(opening?.id, staged, true);
     },
     /**
      * The opening race again from its grid, from its finish or in the middle of it. True when the grid
@@ -1483,6 +1492,16 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * boost on long straights (autopilot.mjs). main.js calls autopilot().drive(car, pos) for it.
      */
     autopilot: () => (auto && state.phase === 'racing' ? autoView : story.chasing() ? story.autopilot(auto, car3) : null),
+    /**
+     * A trainer rider's race (waterfront/trainer, race-pace.mjs), past Go only: { pace (the course's), steer(car, cruise, { boost })
+     * (the race driver's input toward `cruise` m/s on this course's line: autopilot.mjs, as the test driver races) }, or null.
+     */
+    trainerRace: () => (state.phase === 'racing' && route ? {
+      pace: course.pace ?? 1,
+      steer: (car, cruise, { boost = false } = {}) => raceAutopilot(route, car, route.nearest(car.x, car.z, you.s), {
+        ...PLAYER_DRIVE, cruise, drift: true, boost, pips: pipsReady(car3.boost), firing: firing(car3.boost), drifting: car3.drift.phase === 'drift',
+      }),
+    } : null),
     /** Per sim tick: the player's four tire patches (tire-feedback.mjs), for the dust off soft ground. */
     setTires(patches) { tires = patches; },
     /** Test hooks (?perf): Dax's base pace, and the game's own route driving for the player. */
@@ -1541,7 +1560,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       }
       // (course: the course of the next race, as a pick from the list does: the grid at its start; with
       // stake 'dax' it is run for his $1,000 and the purse, also on a ladder course: the daily shift)
-      if (pick) { lastCar = lastCar ?? lastDrawn; return pickCourse(pick, false, false, null, arguments[0]?.stake === 'dax'); }
+      if (pick) { lastCar = lastCar ?? lastDrawn; return pickCourse(pick, false, false, arguments[0]?.stake === 'dax'); }
       // (fieldHidden: the six others not drawn, to measure what they cost)
       if (fieldHidden !== undefined) { fieldHiddenForTest = Boolean(fieldHidden); return fieldHiddenForTest; }
       // (costOff: the race's cost cuts off, grid-cost.js, to compare a frame with and without them)
@@ -1623,6 +1642,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     },
     /** The fans at the curb, for promenade/tumble.mjs. */
     fans: () => fans?.people() ?? [],
+    /** Fans line the curb of this race (promenade/race-quiet.mjs). */
+    lined: () => Boolean(spectators && camera && course.opening),
     info: () => ({
       rematch: rematch && { ...rematch },
       phase: state.phase, t: state.t, tick: state.tick, raceId: state.raceId, openingRun: state.openingRun, races: state.races, wins: state.wins, losses: state.losses,
@@ -1659,7 +1680,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       pause: { ...pause, digit: countInDigit(pause) },
       m3: {
         tuneOn, practice,
-        boost: { units: car3.boost.units, pips: pipsReady(car3.boost), firing: firing(car3.boost), bursts: car3.boost.bursts, spent: car3.boost.spent, gained: car3.boost.gained },
+        boost: { units: car3.boost.units, pips: pipsReady(car3.boost), firing: firing(car3.boost), bursts: car3.boost.bursts, spent: car3.boost.spent, gained: car3.boost.gained, now: { units: meterNow().units, firing: firing(meterNow()) } },
         street: { pips: pipsReady(street), firing: firing(street), bursts: street.bursts }, // (the meter outside a race)
         moves: { ...moves.stats, chain: moves.chain, draft: moves.sling.draft },
         drift: { phase: car3.drift.phase, level: car3.drift.level, time: car3.drift.time, total: car3.drift.total, best: car3.drift.best, count: car3.drift.count },

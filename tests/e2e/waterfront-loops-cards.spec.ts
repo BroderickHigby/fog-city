@@ -12,7 +12,7 @@ const standIn = `
   const $ = (id) => document.getElementById(id);
   $('intro').style.display = 'none';
   $('hud').hidden = false;
-  document.body.classList.add('playing', 'city-ready');
+  document.body.classList.add('playing', 'city-ready', 'city-shown');
   const [roads, districts, boundary] = await Promise.all(['roads', 'districts', 'boundary'].map((name) => fetch('/tiles/sf/' + name + '.json').then((r) => r.json())));
   const car = { x: -2890, y: 4, z: -1790, heading: 4.5, speed: 0, steer: 0, hits: 0, lateral: 0, yawRate: 0, vy: 0, grounded: true, airTicks: 0, grip: 1, pitch: 0, roll: 0, sinceContact: 600, impactSpeed: 0, landingSpeed: 0, personBumps: 0, nearMisses: 0 };
   const game = { mode: 'driver', car, walking: null, riding: null, vehicle: 'taxi', fare: null, cameraMode: 'chase', autopilot: false, vehicles: [], weather: 'clear', simTick: 0 };

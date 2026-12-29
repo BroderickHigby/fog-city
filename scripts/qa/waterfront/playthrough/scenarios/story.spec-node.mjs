@@ -42,4 +42,5 @@ test('the start card of a chapter: one line of eight words at most, and twelve w
 
 test('the chapters end in every way: left twice, lost twice, then won', () => {
   assert.deepEqual(endings(['a', 'b', 'c', 'd']), [{ id: 'a', end: 'left', times: 2 }, { id: 'b', end: 'lost', times: 2 }, { id: 'c', end: 'won', times: 1 }, { id: 'd', end: 'won', times: 1 }]);
+  assert.deepEqual(endings(['a', 'b', 'c', 'robot-night']).at(-1), { id: 'robot-night', end: 'beaten', times: 2 }, 'in Robot night the robots win twice');
 });

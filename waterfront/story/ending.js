@@ -22,7 +22,7 @@ export function createEnding(ctx, { color = () => null, doc = globalThis.documen
   const progress = () => globalThis.fogCityProgress ?? null;
   function close() { sheet?.remove(); sheet = null; doc.body.classList.remove('story-end'); }
   function show(line) {
-    addStyle('story-end', CSS);
+    addStyle('story-end-css', CSS);
     // (the race's own result says the same with numbers: it goes)
     ctx.race?.stop?.(ctx.get().car);
     progress()?.grant?.('car', CAR, 'story');

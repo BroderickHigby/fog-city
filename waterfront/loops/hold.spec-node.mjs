@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createHold, HOLD } from './hold.mjs';
 
 const DT = 1 / 60;
@@ -44,4 +45,29 @@ test('what is over takes the line away with it', () => {
   hold.press(); hold.step(DT, true); hold.drop();
   assert.equal(hold.up(), false);
   assert.equal(hold.step(DT, true), false);
+});
+
+test('a race is left like that too, with X or with the key E: one press only says how, and the notice names the same (issue 491)', () => {
+  const src = (file) => readFileSync(new URL(file, import.meta.url), 'utf8'), main = src('../main.js'), race = src('../race/index.js');
+  const part = (from, to) => main.slice(main.indexOf(from), main.indexOf(to));
+  assert.match(part('function holdToLeaveRace(', 'function requestRider('), /holdToStop\(\(\) => \{ race\.stop\(car\);[^]*'Hold ' \+ \(byKey \? 'E' : 'X'\) \+ ' to leave the race'/);
+  assert.match(race, /'Hold ' \+ \(onPad \? 'X' : 'E'\) \+ ' to leave the race'/);
+  assert.doesNotMatch(part('function requestRider(', 'function toggleFare('), /race\.stop/, 'a press by habit ends no race');
+  assert.equal(main.match(/riderKeyDown = false;/g).length, 4, 'at the start, when the key comes up, and wherever all keys are let go');
+});
+
+test('X ends what is on before anything else can take the key, and is left alone when nothing is on', async () => {
+  // (on foot a gun is carried low and main.js takes X to raise it: a look through a coin viewer could not be ended)
+  const { stopKey } = await import('./hold-stop.js'), was = globalThis.addEventListener;
+  let hear = null, first = null, on = false, ended = 0, may = true;
+  globalThis.addEventListener = (type, fn, capture) => { hear = fn; first = type === 'keydown' && capture === true; };
+  try { stopKey(() => { ended++; return may; }, () => on); } finally { globalThis.addEventListener = was; }
+  assert.equal(first, true, 'heard on the way down, before the keys of the game');
+  const press = (key, more = {}) => { const e = { key, target: null, taken: 0, preventDefault() { e.taken++; }, stopImmediatePropagation() { e.taken++; }, ...more }; hear(e); return e.taken; };
+  assert.equal(press('x'), 0); assert.equal(ended, 0, 'nothing is on');
+  on = true;
+  assert.equal(press('x'), 2); assert.equal(press('X'), 2); assert.equal(ended, 2);
+  for (const other of [press('y'), press('x', { repeat: true }), press('x', { ctrlKey: true }), press('x', { target: { tagName: 'INPUT' } })]) assert.equal(other, 0);
+  assert.equal(ended, 2);
+  may = false; assert.equal(press('x'), 0, 'who does not end it leaves the key to the others');
 });

@@ -91,8 +91,23 @@ describe("compact prototype preservation", () => {
     }
     expect(result[0]!.skeleton.bones.map(b => b.name)).toEqual(originals[0]!.skeleton.bones.map(b => b.name));
     expect(result[0]!.geometry.getAttribute("position").count).toBe(originals.reduce((sum, mesh) => sum + mesh.geometry.getAttribute("position").count, 0));
-    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...Object.keys(originals[0]!.geometry.attributes),"uv1","uv2"])].sort());
-    for (const attr of Object.keys(originals[0]!.geometry.attributes).filter(name=>!["uv","uv1","uv2"].includes(name))) {
+    // Verify the source before allowing the redundant white secondary color to be absent.
+    for (const mesh of originals) {
+      const secondary = mesh.geometry.getAttribute("color_1");
+      if (!secondary) continue;
+      for (let i = 0; i < secondary.count; i++) {
+        for (let k = 0; k < secondary.itemSize; k++) expect(secondary.getComponent(i, k)).toBe(1);
+      }
+    }
+    const retained = Object.keys(originals[0]!.geometry.attributes).filter(name => name !== "color_1");
+    // (every body has colors at its vertices, so that all people share one graphics program: white where the file has none)
+    expect(Object.keys(result[0]!.geometry.attributes).sort()).toEqual([...new Set([...retained,"uv1","uv2","color"])].sort());
+    if (!originals[0]!.geometry.getAttribute("color")) {
+      const white = result[0]!.geometry.getAttribute("color");
+      expect(white.itemSize).toBe(4);
+      for (let i = 0; i < white.count; i++) for (let k = 0; k < 4; k++) expect(white.getComponent(i, k)).toBe(1);
+    }
+    for (const attr of retained.filter(name=>!["uv","uv1","uv2"].includes(name))) {
       const merged = result[0]!.geometry.getAttribute(attr); let at = 0;
       for (const mesh of originals) { const a = mesh.geometry.getAttribute(attr);
         expect(merged.itemSize).toBe(a.itemSize);expect(merged.normalized).toBe(a.normalized);expect(merged.array.constructor).toBe(a.array.constructor);
@@ -156,6 +171,7 @@ describe("compact prototype preservation", () => {
     const {root,source}=simple();
     for(const mesh of source){
       mesh.geometry.setAttribute("color",new THREE.Uint8BufferAttribute([1,127,255,255,3,191,5,129,253],3,true));
+      mesh.geometry.setAttribute("color_1",new THREE.Uint16BufferAttribute([65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65535,65534],4,true));
       mesh.geometry.setAttribute("_color_1",new THREE.Uint8BufferAttribute([7,19,31,43,59,71,83,97,109,127,139,151],4,true));
       const ids=new THREE.Uint16BufferAttribute([0,79,65535,17,23,29,31,37,41],3);ids.gpuType=THREE.IntType;mesh.geometry.setAttribute("authoredIds",ids);
       const tags=new THREE.Uint16BufferAttribute([2,65535,11,13,47,53],2);tags.gpuType=THREE.IntType;mesh.geometry.setAttribute("authoredTags",tags);
@@ -166,7 +182,7 @@ describe("compact prototype preservation", () => {
     owned.push({dispose(){compact.geometry.dispose();material.map!.dispose();material.normalMap!.dispose();material.roughnessMap!.dispose();material.dispose();compact.skeleton.dispose();}});
     expect(new Set(Object.values(compact.geometry.attributes).map(bufferOf)).size).toBeLessThanOrEqual(8);
     expect(material.vertexColors).toBe(true);
-    for(const name of ["color","_color_1","authoredIds","authoredTags"]){
+    for(const name of ["color","color_1","_color_1","authoredIds","authoredTags"]){
       const a=compact.geometry.getAttribute(name) as THREE.InterleavedBufferAttribute;
       expect(a.isInterleavedBufferAttribute).toBe(true);expect(a.offset*a.array.BYTES_PER_ELEMENT%4).toBe(0);expect(a.data.stride*a.array.BYTES_PER_ELEMENT%4).toBe(0);
       let at=0;for(const part of saved){const before=part[name]!;expect(a.itemSize).toBe(before.itemSize);expect(a.normalized).toBe(before.normalized);expect((a as unknown as THREE.BufferAttribute).gpuType).toBe(before.gpuType);expect(a.array.constructor).toBe(before.type);
@@ -175,6 +191,17 @@ describe("compact prototype preservation", () => {
     expect(bufferOf(compact.geometry.getAttribute("color"))).toBe(bufferOf(compact.geometry.getAttribute("_color_1")));
     expect(bufferOf(compact.geometry.getAttribute("authoredIds"))).toBe(bufferOf(compact.geometry.getAttribute("authoredTags")));
     expect(bufferOf(compact.geometry.getAttribute("authoredIds"))).not.toBe(bufferOf(compact.geometry.getAttribute("skinIndex")));
+  });
+
+  it("the whole cast needs one graphics program: the same attributes, sides, hair cut and vertex colours", async () => {
+    const kinds=new Set<string>();
+    for(const file of CROWD_FILES){
+      const body=await PlayerBodies.load(bytes,false,file,{compactCrowd:true});owned.push(body);
+      body.begin();body.add("a",0,0,0,0,0,0);body.end();
+      const mesh=skins(body.rootOf("a")!)[0]!,m=mesh.material as THREE.MeshStandardMaterial;
+      kinds.add([m.customProgramCacheKey(),m.side,m.alphaTest>0,m.vertexColors,m.transparent,!!m.map,!!m.normalMap,!!m.roughnessMap,...Object.keys(mesh.geometry.attributes).sort()].join());
+    }
+    expect([...kinds]).toHaveLength(1);
   });
 
   it("retires removed prototype resources once, while individual clones keep shared atlases alive", async () => {
