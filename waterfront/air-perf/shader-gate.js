@@ -55,6 +55,9 @@ import { createPhotoPrograms } from './behind-photo.mjs';
 import { createLinkQueue, MOST, MOST_AHEAD, MOST_IN_PLAY } from './link-queue.mjs';
 import { BESIDE, KEEP_MADE_MS, OTHERS } from './ready-made.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
+import { createChanges } from './changed-materials.mjs';
+import { createMirrorGate } from './mirror-first-draws.mjs';
+import { createSidesGate } from './two-sides.mjs';
 import { toWay } from './first-stretch.mjs';
 import { inView, isMissed, mayPrepare, ofShownLandmark } from './look-around.js';
 import { HIDDEN_LARGE, standInFor, unseenPaints } from './soon-programs.mjs';
@@ -413,7 +416,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   // (the texture gate leaves a new object out while its maps wait; its program is compiled meanwhile)
   renderer.__fcShaderGateNote = (cam, sc, material, object) => {
     if (!live || goesFree(object) || renderer.debug.checkShaderErrors) return;
-    if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
+    if ((sc !== scene || cam !== camera) && !(mirrors && cam.userData?.mirror)) { scene = sc; camera = cam; }
     if (props.get(material).currentProgram === undefined) queue.add(object);
   };
   let live = false, scene = null, camera = null; // the last scene pass's scene and camera (the compile target)
@@ -599,11 +602,104 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   };
   /** main.js: would a picture bring something that the last one left out? (null: nothing is left out behind a photo now) */
   phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0) : null;
+  // In a drive, what is never culled waits for a new program like the rest: the trees of the Panhandle and the things in the
+  // parks are such sets, and all their programs came in the one frame that reached them (his Mac, Oak St into the park, 658 ms).
+  // The player's car and separate passes draw immediately. ?freePass=1 disables this drive pacing.
+  const pacedDrive = Boolean(pace) && new URLSearchParams(globalThis.location?.search ?? '').get('freePass') !== '1';
+  let driving = false;
+  const COMPILES_IN_DRIVE = 8; // objects a frame
+  const isMine = (object) => {
+    const mine = phase.mine?.();
+    if (mine) for (let o = object; o; o = o.parent) if (o === mine) return true;
+    return false;
+  };
+  const waitsToo = (sc, material, object) => {
+    if (!driving || sc !== scene) return false;
+    const program = props.get(material).currentProgram;
+    return (program === undefined || !drawn.has(program)) && !isMine(object);
+  };
+  // After one long stop everything that waits is over its limit together: in a drive one a frame is drawn all the same.
+  let forced = 0;
+  const mayForce = (object, material) => !driving || rank(object, material) === 0 || forced++ === 0;
+  const first = (p) => {
+    readProgram(p);
+    read.add(p); linked.add(p); drawn.add(p);
+    fresh.delete(p); pending.delete(p);
+  };
+  const timing = { isDrawn: (p) => drawn.has(p), ready: isReady, may: () => pace.may(), first };
+  // The mirrors draw into a target of their own and need other programs for it (mirror-first-draws.mjs).
+  const mirrors = pacedDrive ? createMirrorGate({
+    ...timing,
+    compile(object, target, side) {
+      const paint = object.material;
+      if (!paint || Array.isArray(paint)) return null;
+      const material = props.get(paint);
+      if (!material.currentProgram || !scene || !camera) return undefined;
+      const was = renderer.getRenderTarget(), record = { ...material }, originalSide = paint.side;
+      try {
+        // Three restores DoubleSide after drawing. Compiling both here would
+        // leave its front program current even for a queued back-face pass.
+        paint.side = side;
+        renderer.setRenderTarget(target);
+        stand.list = [object];
+        renderer.compile(stand, camera, scene);
+        return material.currentProgram;
+      }
+      catch { return null; }
+      finally {
+        paint.side = originalSide;
+        stand.list = [];
+        renderer.setRenderTarget(was);
+        Object.assign(material, record);
+      }
+    },
+  }) : null;
+  if (mirrors) stats.mirrors = mirrors.stats;
+  // A material that changes in view keeps its old program until the new one is made (changed-materials.mjs).
+  const changes = pacedDrive ? createChanges({
+    props: (m) => props.get(m), ...timing,
+    compile(object, material) {
+      if (!scene || !camera) return null;
+      try { stand.list = [object]; renderer.compile(stand, camera, scene); return props.get(material).currentProgram; }
+      catch { return null; }
+      finally { stand.list = []; }
+    },
+  }) : null;
+  if (changes) stats.changes = changes.stats;
+  // What shows both sides and is see-through has two programs (two-sides.mjs).
+  const sides = pacedDrive ? createSidesGate({
+    programsOf: (m) => props.get(m).programs?.values() ?? [], ...timing,
+  }) : null;
+  if (sides) stats.sides = sides.stats;
   renderer.renderBufferDirect = function (cam, sc, geometry, material, object, group) {
     if (photo && live && material && (sc === null || sc.isScene) && drawing !== null && drawing === phase.view?.scene && !renderer.debug.checkShaderErrors) return drawBehindPhoto(cam, sc, geometry, material, object, group);
-    // (a person's body is never culled, but it waits like the rest: a new one stopped the frame for its program, 96 ms on the Mac)
-    if (live && sc !== null && sc.isScene && !goesFree(object) && material && !renderer.debug.checkShaderErrors) {
-      if (sc !== scene || cam !== camera) { scene = sc; camera = cam; }
+    // At a new location a mirror can be the first pass. Wait for the main
+    // camera before ranking its objects or asking for their programs.
+    if (mirrors && live && cam.userData?.mirror && sc !== null && sc !== scene && !renderer.debug.checkShaderErrors) return;
+    if (live && sc !== null && sc === scene && material && !renderer.debug.checkShaderErrors) {
+      if (mirrors && cam.userData?.mirror) {
+        if (driving) {
+          if (!mirrors.lets(object, material, renderer.getRenderTarget())) return;
+          return direct.call(this, cam, sc, geometry, material, object, group);
+        }
+        const had = props.get(material).currentProgram;
+        if (had && drawn.has(had)) {
+          direct.call(this, cam, sc, geometry, material, object, group);
+          const program = props.get(material).currentProgram;
+          if (program) drawn.add(program);
+          mirrors.drew(object, material);
+          return;
+        }
+      }
+      if (driving && props.get(material).currentProgram && !isMine(object)) {
+        changes.before(object, material);
+        if (!sides.lets(material)) { stats.skipped++; return; }
+      }
+    }
+    if (live && sc !== null && sc.isScene && material && !renderer.debug.checkShaderErrors
+      && (!goesFree(object) || waitsToo(sc, material, object))) {
+      // The mirror sees different lights. It cannot supply the main camera for the next compile.
+      if ((sc !== scene || cam !== camera) && !(mirrors && cam.userData?.mirror)) { scene = sc; camera = cam; }
       pictures++;
       const program = props.get(material).currentProgram;
       const settling = phase.settling || earlyUntil !== 0; // (the early start is a wait for the city too)
@@ -612,7 +708,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
         // (a material the compile did not take up is drawn after the wait all the same)
         const first = unseen.get(material);
         if (first === undefined) unseen.set(material, performance.now());
-        if (first === undefined || performance.now() - first < maxWait) { queue.add(object); stats.skipped++; return; }
+        if (first === undefined || performance.now() - first < maxWait || !mayForce(object, material)) { queue.add(object); stats.skipped++; return; }
         stats.timedOut++;
       }
       // (early first frame) a program something else began to compile, the start's warm-up above all
@@ -623,7 +719,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
       const since = pending.get(program);
       if (since !== undefined) {
         if (isReady(program) || (pace && rank(object, material) === 0 && ask(program))) pending.delete(program);
-        else if (performance.now() - since < maxWait) {
+        else if (performance.now() - since < maxWait || !mayForce(object, material)) {
           stats.skipped++;
           if (pace && !drawn.has(program)) {
             const r = rank(object, material);
@@ -728,6 +824,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function flush() {
     requestAnimationFrame(flush);
     firstUseMs = 0;
+    forced = 0;
     depthMs = 0;
     shadows.picture();
     asker.frame();
@@ -737,6 +834,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     rankNow = rankHeld; rankHeld = 2;
     const playing = document.body?.classList.contains('playing') === true;
     starting = startWindow(playing, performance.now());
+    driving = pacedDrive && playing && !photo && !phase.settling;
+    if (driving) { mirrors.frame(); changes.frame(); }
     // (behind the loading picture the player was put in another part of the city: what is new there is waited for as at the start)
     if (place !== phase.place) { place = phase.place; elsewhere = true; cityWaited = cityMet = false; leftOver = createLeftOver(); paintsMet = new WeakMap(); search = null; stats.soon = undefined; }
     if (phase.settling) cityWaited = true; else if (cityWaited) cityMet = true;
@@ -759,8 +858,13 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     const depthWaits = depthLeft; depthLeft = false;
     if (earlyUntil && (performance.now() > earlyUntil || (stats.early.frames++ > 2 && !queue.size && !pending.size && !depthWaits))) { earlyUntil = 0; stats.early.ms = Math.round(performance.now() - stats.early.at); }
     if (!queue.size || !scene) return;
-    stand.list = [...queue];
-    queue.clear();
+    // During a drive, limit work even when dozens of objects reach the queue at once.
+    const limit = driving ? COMPILES_IN_DRIVE : Infinity;
+    for (const object of queue) {
+      stand.list.push(object);
+      queue.delete(object);
+      if (stand.list.length >= limit) break;
+    }
     for (const p of renderer.info.programs ?? []) known.add(p); // (what exists before this compile is not new)
     let materials = null;
     try { materials = renderer.compile(stand, camera, scene); } catch { materials = null; }

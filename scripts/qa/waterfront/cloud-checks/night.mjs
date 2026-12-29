@@ -1,0 +1,22 @@
+import { chromium } from '@playwright/test';
+const [extra = '', X = '-4700', Z = '2560', H = '-1.7'] = process.argv.slice(2);
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await b.newPage({ viewport: { width: 480, height: 300 } }); const bad = []; page.on('pageerror', e => bad.push(e.message)); page.on('console', m => m.type() === 'error' && bad.push(m.text()));
+await page.addInitScript(() => { const P = WebGL2RenderingContext.prototype, at = new WeakMap(), ge = P.getExtension, gp = P.getProgramParameter, lp = P.linkProgram, up = P.useProgram;
+  P.getExtension = function (n) { return n === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: 0x91B1 } : ge.call(this, n); };
+  P.getProgramParameter = function (p, k) { return k === 0x91B1 ? performance.now() - (at.get(p) ?? 0) > 120 : gp.call(this, p, k); };
+  const F = window.__firsts = { links: 0, draws: 0, rows: [] }; const used = new WeakSet(); let cur = null;
+  P.linkProgram = function (p) { at.set(p, performance.now()); F.links++; return lp.call(this, p); };
+  P.useProgram = function (p) { cur = p; return up.call(this, p); };
+  for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const o = P[k]; P[k] = function (...a) { if (cur && !used.has(cur)) { used.add(cur); F.draws++; } return o.apply(this, a); }; }
+  const tick = () => { requestAnimationFrame(tick); if (F.links || F.draws) F.rows.push([Math.round(performance.now()), F.links, F.draws]); F.links = F.draws = 0; }; requestAnimationFrame(tick); });
+await page.goto('http://127.0.0.1:4192/?perf=1&gateLog=1&weather=night&quality=cinema&dynamic=0' + extra);
+await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
+await page.waitForFunction(() => !document.getElementById('tour').disabled, null, { timeout: 300000 });
+await page.waitForTimeout(8000); await page.evaluate(() => { window.__click = performance.now(); (document.getElementById('sticky-intro-race') ?? document.getElementById('drive')).click(); });
+await page.waitForFunction(() => window.__waterfront.info().mode !== 'intro', null, { timeout: 250000 });
+await page.waitForTimeout(100000);
+console.log(JSON.stringify(await page.evaluate(() => { const t0 = window.__click, all = window.__firsts.rows.filter(x => x[0] > t0), i = window.__waterfront.info(), g = window.__airPerf.info().shaderGate, inf = window.__airPerf.info();
+  return { mode: i.mode, car: [i.car.x, i.car.z].map(Math.round), speed: i.car.speed, race: i.race?.worldHold, rows: all.filter(x => x[2] > 2 || x[1] > 6).slice(0, 40).map(x => [x[0] - Math.round(t0), x[1], x[2]]), firsts: all.reduce((s, x) => s + x[2], 0), frames: all.length, menuDraws: g.menuDraws, menuLeft: g.menuLeft, shadows: g.shadows, timedOut: g.timedOut, log: inf.ready.log.filter(x => x[0] > t0 - 3000).slice(0, 14).map(x => [x[0] - Math.round(t0), x[1]]) }; })));
+await page.screenshot({ path: '/tmp/w/night.png', timeout: 200000 });
+console.log(JSON.stringify(bad.slice(0, 5))); await b.close();
