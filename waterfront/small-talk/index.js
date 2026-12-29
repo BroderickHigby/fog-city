@@ -61,6 +61,8 @@ export function createSmallTalk({ parent, camera, sources, taken = () => false, 
     prompt: () => talk.offers === 'talk' ? (onTouch() ? '' : 'E · Talk') : '',
     /** The words of the phone's button, or ''. */
     button: () => talk.offers === 'talk' ? 'Talk' : talk.offers === 'bye' ? 'Bye' : '',
+    /** Nobody is talked to with a gun in both hands: robot-uprising/ puts it away while this is true. */
+    get friendly() { return talk.friendly; },
     get busy() { return talk.offers === 'bye'; },
     stop: () => talk.stop(),
     /** The camera goes a little to the side for the answer, or the player's own back hides the speaker. The player's own look wins. */

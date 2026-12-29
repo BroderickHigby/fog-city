@@ -18,6 +18,8 @@ export const TALK = Object.freeze({
   turn: .35, base: 1.7, letter: .055, most: 5.4,
   /** The same person within this time (s) says one of the "again" lines. */
   again: 90,
+  /** The ray gun stays out of the hands this long (s) after the person has gone on. */
+  calm: 1,
 });
 
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -51,7 +53,7 @@ export const speakTime = (text) => Math.min(TALK.most, TALK.base + text.length *
 
 export function createTalk({ random = Math.random } = {}) {
   const hold = makeHold();
-  let target = null, time = 0, since = 0, says = null, left = 0, talks = 0;
+  let target = null, time = 0, since = 0, says = null, left = 0, talks = 0, calm = 0;
   const recent = [], met = new Map(), tired = new Map();
 
   function forget(map, span) { if (map.size > 40) for (const [id, at] of map) if (time - at > span) map.delete(id); }
@@ -75,7 +77,8 @@ export function createTalk({ random = Math.random } = {}) {
      */
     step(dt, player, people = [], clear = null) {
       time += dt;
-      if (!player) { clearAll(); return; }
+      if (!player) { clearAll(); calm = 0; return; }
+      calm = hold.id !== null ? TALK.calm : Math.max(0, calm - dt);
       if (says) {
         const p = people.find((q) => q.id === says.id);
         left -= dt;
@@ -113,6 +116,8 @@ export function createTalk({ random = Math.random } = {}) {
     },
     /** What the key does now: 'talk', 'bye' or null. */
     get offers() { return says ? 'bye' : target ? 'talk' : null; },
+    /** Somebody stands with the player, or did a moment ago: no gun between them. */
+    get friendly() { return hold.id !== null || calm > 0; },
     /** The answer to draw: { id, text, person } once they have turned, or null. */
     get speech() { return says && says.t >= TALK.turn ? { id: says.id, text: says.text, person: target } : null; },
     info: () => ({ target: target?.id ?? null, kind: target?.kind ?? null, held: hold.id, says: says ? says.text : null, key: says?.key ?? null, talks, left: says ? left : 0 }),

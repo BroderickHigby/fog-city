@@ -2325,6 +2325,7 @@ async function start() {
     playing: () => !pageUp() && !document.hidden, busy: () => doorBusy() || Boolean(doorWalk) || Boolean(staged) || rideLoading,
     // (a mission, a tumble out of the car and the investor mixer have their own hands: no gun hangs there)
     carry: () => !walking.riding && !document.body.classList.contains('mission-live') && !document.body.classList.contains('mixer-held'),
+    talking: () => Boolean(smallTalk?.friendly), // (he talks to somebody: the gun is not in his hands)
     resetAsked: () => resetHint.shown,
     // (Robot night does not come in a mission, at the mixer or with a rider; a mission that begins ends it)
     mission: () => document.body.classList.contains('mission-live'), waits: () => document.body.classList.contains('mission-live') || document.body.classList.contains('mixer-held') || Boolean(fareTarget(fare)) || lettingRiderOut(),

@@ -13,6 +13,7 @@ The key again sends them on. `?talk=0` turns it off.
 - Talking is possible only on foot with free hands: not in a race, a mission or a run, on the skateboard, or with a gun up (`mayTalk` in `main.js`).
 - People who are robots now, who fall, jump aside, jog, cross a street or go to the cab do not talk.
 - The camera goes a little to the side for the answer, or the player's own back hides the speaker (`look` in `index.js`).
+- The ray gun he carries on foot goes away while somebody stands with him (`friendly`), or it would point at them. A click still raises it and ends the talk.
 - With nobody in reach every key does what it did before.
 - A new crowd: give its people to `sources` in `main.js` and let them stand while `isHeld(hold, id)`.
 - The answers are written, not spoken: there are no recordings of them yet.

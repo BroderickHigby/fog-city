@@ -6,7 +6,7 @@ import {LIVELY,eagerPace,pathLeft} from '../lively-fares/pace.mjs';
 import {cabThreat} from './reaction.mjs';
 import {MARINA_WALK_WIDTH} from '../curbs.mjs';
 import {jogSteer,jogCarry} from './runners/gait.mjs';
-import {wayAround,clearance} from './walk-around.mjs';
+import {BODIES,aroundPlayer,wayAround,clearance} from './walk-around.mjs';
 import {standHeld} from '../small-talk/hold.mjs';
 import {TUMBLE,bodyGround,clearOfCar,knockOver,leapAway,stepAside,stepTumble} from './tumble.mjs';
 import {noticeFastCar,noticeLoud,stepThrill} from './thrills.mjs';
@@ -267,15 +267,17 @@ export function createCrowd(route,world,curbs,options={}){
 
 // ------------------------------------------------------------------ geometry helpers
 const tmp={},tmp2={};
-function place(state,w,initial=false){
+function place(state,w,initial=false,player=null){
   const track=state.tracks[w.track],px=w.x,pz=w.z;
   if(w.mode==='cross'&&w.crossing){
     const c=w.crossing,k=c.len>1e-6?Math.min(1,c.t/c.len):1;
     // Keep right on the crossing: people coming the other way pass, not meet.
     const keep=c.len>2?.38*Math.sin(Math.PI*k):0,ux=c.len>1e-6?(c.bx-c.ax)/c.len:0,uz=c.len>1e-6?(c.bz-c.az)/c.len:0;
     w.x=c.ax+(c.bx-c.ax)*k-uz*keep;w.z=c.az+(c.bz-c.az)*k+ux*keep;w.base=JUNCTION_TOP;
+    if(player||w.aside)aroundPlayer(w,player,ux*w.dir,uz*w.dir,state.surface(w.x,w.z,w.base),stepS);
   }else if(!w.dodge){
     framePoint(track.frame,w.s,w.u,tmp);w.x=tmp.x;w.z=tmp.z;w.base=track.base===PLAZA_TOP?PLAZA_TOP:(w.u<0?ROAD_TOP:JUNCTION_TOP);
+    if(w.aside)aroundPlayer(w,null,tmp.tx,tmp.tz,0,stepS); // (on a sidewalk giveRoom does it; this only ends the side step of a crossing)
   }
   // The opening frame has no previous position to derive a heading from.
   // Face the stall, the view, or the tangent of the actual walking lane.
@@ -592,6 +594,18 @@ function steer(state,w,track,cells,car,player){
   if(w.stuck>3){w.stuck=0;w.mode='turn';w.timer=range(w,.6,1.4);w.v=0;}
 }
 
+/** No step of a walker brings them closer than BODIES to a player who stands or strolls: they slide past to their own side. */
+const roomA={},roomB={};
+function giveRoom(state,w,track,player,s0,u0){
+  if(Math.abs(player.x-w.x)>2||Math.abs(player.z-w.z)>2||Math.abs(player.speed??0)>=2||Math.abs(player.y-state.surface(w.x,w.z,w.base))>1.8)return;
+  framePoint(track.frame,s0,u0,roomA);framePoint(track.frame,w.s,w.u,roomB);
+  const after=Math.hypot(player.x-roomB.x,player.z-roomB.z);
+  if(after>=BODIES||after>=Math.hypot(player.x-roomA.x,player.z-roomA.z))return;
+  const across=(player.x-roomA.x)*roomA.nx+(player.z-roomA.z)*roomA.nz,[a,b]=track.band(s0);
+  w.s=s0;w.u=u0+(across>0?-1:1)*LATERAL_MPS*stepS;
+  if(w.u<Math.min(a,u0)||w.u>Math.max(b,u0)){w.u=u0;w.v=0;} // (no room there: steer turns them back after a few seconds)
+}
+
 function endOfRun(state,w,track){
   const r=track.runs[w.run];if(!r)return;
   const edge=w.dir>0?r[1]-.3:r[0]+.3;
@@ -711,7 +725,7 @@ function stepPerson(state,w,v,car,cells,others,player){
     return;
   }
   if(standHeld(state.talk,w,DT)){w.groundSpeed=0;return;} // (they talk with the player on foot: small-talk/)
-  if(w.thrill&&stepThrill(state,w,car,track,turnToward,ACCEL)){place(state,w);return;}
+  if(w.thrill&&stepThrill(state,w,car,track,turnToward,ACCEL)){place(state,w,false,player);return;}
   switch(w.mode){
     case 'talk':{
       const friend=state.people[w.friend];
@@ -779,7 +793,9 @@ function stepPerson(state,w,v,car,cells,others,player){
       break;
     }
     default:{
+      const s0=w.s,u0=w.u;
       steer(state,w,track,cells,car,player);
+      if(player)giveRoom(state,w,track,player,s0,u0);
       if(w.leader<0&&!w.jog){
         w.nextPause-=w.v*stepS;
         if(w.nextPause<=0){w.nextPause=range(w,70,260);w.mode='pause';w.timer=range(w,2,8);w.v=0;
@@ -794,7 +810,7 @@ function stepPerson(state,w,v,car,cells,others,player){
       endOfRun(state,w,track);
     }
   }
-  place(state,w);
+  place(state,w,false,player);
 }
 function nearestRun(track,s){
   let best=0,d=Infinity;

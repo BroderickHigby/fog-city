@@ -74,3 +74,27 @@ export function wayAround(from, to, boxes, blocked = () => false) {
   for (let i = 1; i > 0; i = back[i]) way.unshift(nodes[i]);
   return way;
 }
+
+/** Middle of a walker to the middle of the player who stands on their line (m); they swing out over this much of the way (m). */
+export const BODIES = .72, SWING = 1.7;
+/**
+ * The last word on a walker's place: (w.x, w.z) is a point of their own path along (tx, tz), and it moves to the
+ * side while that line runs through the player on foot. For a crossing: on a sidewalk the crowd's own steering does it
+ * (crowd.mjs giveRoom). `w.aside` (m) eases, so nobody jumps.
+ */
+export function aroundPlayer(w, player, tx, tz, floor, dt) {
+  let want = 0, aside = w.aside ?? 0;
+  if (player && Math.abs(player.speed ?? 0) < 2 && Math.abs((player.y ?? floor) - floor) < 1.8) {
+    const dx = player.x - w.x, dz = player.z - w.z, along = dx * tx + dz * tz;
+    if (Math.abs(along) < SWING) {
+      const across = dz * tx - dx * tz, side = aside ? Math.sign(aside) : across > 0 ? -1 : 1;
+      want = across + side * BODIES * Math.cos(Math.PI * along / (2 * SWING)) ** 2;
+      if (want * side < 0 || Math.abs(across) >= BODIES) want = 0;
+    }
+  }
+  if (!want && !aside) return;
+  const most = Math.max(1.6, (w.v ?? 0) * 1.1) * dt;
+  aside += Math.max(-most, Math.min(most, want - aside));
+  w.aside = aside;
+  w.x -= tz * aside; w.z += tx * aside;
+}

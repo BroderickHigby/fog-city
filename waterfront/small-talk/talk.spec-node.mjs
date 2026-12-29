@@ -93,3 +93,14 @@ test('the camera goes to the side that keeps the person in view beside the playe
   assert.equal(cameraSide(me(), her({ x: -.8 })), 1);
   assert.equal(cameraSide(me({ heading: 3 }), her({ x: .8, z: 2 })), 1);
 });
+
+test('the ray gun is out of the way while somebody stops for the player and a moment after, and not for people who walk past', () => {
+  const talk = make();
+  run(talk, .2, me({ speed: 4 }), [her()]); assert.equal(talk.friendly, false);
+  run(talk, 1, me(), [her()]); assert.equal(talk.friendly, true);
+  talk.press(); run(talk, .5, me(), [her()]); assert.equal(talk.friendly, true);
+  talk.press(); run(talk, TALK.calm / 2, me(), []); assert.equal(talk.friendly, true);
+  run(talk, TALK.calm, me(), []); assert.equal(talk.friendly, false);
+  run(talk, 1, me(), [her({ id: 2 })]); assert.equal(talk.friendly, true);
+  talk.step(DT, null); assert.equal(talk.friendly, false, 'at once when he raises it');
+});
