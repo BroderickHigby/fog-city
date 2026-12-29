@@ -68,6 +68,7 @@ import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, standStill as restingCar, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState, RACE_KEYS } from './race/index.js';
 import { attachProfile } from './profile/index.js';
+import { voicesOn, setVoicesOn, voicesLabel } from './voices/switch.mjs';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
 import { createKnocks } from './knockables/knocks.mjs';
@@ -2636,6 +2637,10 @@ async function start() {
     radio?.setHost(id);
   };
   $('mute').onclick = changeMute;
+  // (one switch for every spoken line, issue 700: music, the engine and effects stay; the words show as captions)
+  const markVoices = (on = voicesOn()) => { $('voices').textContent = voicesLabel(on); $('voices').setAttribute('aria-pressed', String(on)); };
+  $('voices').onclick = () => markVoices(setVoicesOn(!voicesOn()));
+  markVoices();
   $('menu').onclick = () => menu($('options').hidden);
   $('restart').onclick = () => {
     race.stop(car);
