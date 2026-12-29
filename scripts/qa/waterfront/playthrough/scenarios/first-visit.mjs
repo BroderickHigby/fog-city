@@ -187,13 +187,16 @@ async function waitFor(s, what, done, seconds) {
 }
 const ownErrors = (s, from) => s.errors.slice(from).filter((e) => e.kind === 'page-error').map((e) => 'an error in the page: ' + e.text);
 
-/** A visit that presses Start race at the menu's first picture of the city, until the race runs. { start, programs, count: the file with the picture of the countdown } */
-async function pressedAtOnce(s, scripts, name) {
+/** A visit that presses Start race at the menu's first picture of the city, until the race runs. { start, programs, count: the file with the picture of the countdown,
+ *  given to `keep` at once too } */
+async function pressedAtOnce(s, scripts, name, keep = () => {}) {
   await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [...scripts, [watchStart], [pressStart, { buttons: START_RACE }]] });
   await waitFor(s, 'the start menu', (v) => v.menu || v.start?.pressed, 60);
   await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 400);
   const count = await s.picture(`${name}-count`);
-  const { start, programs } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);
+  keep(count);
+  // (a machine without a graphics chip draws each picture for seconds: one needed 290 s from the first light to the green one, 2026-12-29)
+  const { start, programs } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 400);
   await s.picture(`${name}-race`);
   return { start, programs, count };
 }
@@ -203,8 +206,7 @@ export const scenario = {
   async run(s) {
     let whole = null; // the picture of the countdown in a browser that makes each graphics program when it is asked for: nothing can be missing in it
     await s.step('Start race at the first picture of the city: the loading photo stands until that is complete, and only then the race counts', async () => {
-      const from = s.errors.length, { start, count } = await pressedAtOnce(s, [], 'early-start');
-      whole = count;
+      const from = s.errors.length, { start } = await pressedAtOnce(s, [], 'early-start', (count) => { whole = count; });
       const bad = [...earlyStartFaults(start), ...ownErrors(s, from)];
       if (bad.length) throw new StepFailed(bad.join('; '), start);
       return start;
