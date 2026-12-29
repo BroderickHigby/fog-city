@@ -17,12 +17,13 @@ Limits: 5 an hour and 20 a day per address, 500 a day in all, the same words twi
 
 ## Evaluation, the owner's Allow, and the Mac fixer
 
-No money is spent per request: the owner chose to use their own Claude plan, not an API key. So no AI runs
-on the server. The server only applies plain rules (`screen.mjs` quickScreen: keys, passwords, the owner's
+No extra money is spent: the owner's Mac pays for Claude from the monthly API credit included in the owner's
+Claude plan (a key from that Console organization, in a workspace with a spend limit, auto-reload off, kept in
+the fixer user's Keychain). When the credit runs out the Mac pauses. No AI runs on the server. The server only applies plain rules (`screen.mjs` quickScreen: keys, passwords, the owner's
 details, orders to the AI, harm) and replies at once. A turned-away request gets the same thanks as any other.
 
-`scripts/feedback/fix-worker.mjs` runs on the owner's Mac as its own macOS user (no keys, no sign-ins except
-Claude Code, signed in with the owner's Claude account). It asks the server for one step at a time:
+`scripts/feedback/fix-worker.mjs` runs on the owner's Mac as its own macOS user (no keys or sign-ins except that
+Keychain key). It asks the server for one step at a time:
 
 1. **Evaluate** a new request: `claude -p` with no tools answers in a fixed JSON shape whether it is real,
    harmless, only about Fog City and not after anyone's private information. Any raised flag rejects.

@@ -3,8 +3,8 @@
 //
 // Two steps. quickScreen() is plain rules, free and instant, on the server: it turns away requests that ask
 // for keys, passwords, accounts, personal information, or that try to give orders to the AI. Then the
-// owner's Mac evaluates each request with Claude Code signed in to the owner's own Claude plan (no API key,
-// no extra spend): `claude -p` with NO tools, so it can only read the words and answer in the fixed JSON
+// owner's Mac evaluates each request with Claude Code, paid from the API credit included in the owner's
+// plan (no extra spend): `claude -p` with NO tools, so it can only read the words and answer in the fixed JSON
 // shape below. A request that tries to trick it can at worst get a wrong verdict, and nothing is built
 // into the game until the owner presses Allow.
 

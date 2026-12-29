@@ -1,7 +1,7 @@
 // Players' requests as a Cloudflare Worker (issue 721). NOT DEPLOYED yet.
 //
 // No AI runs here and nothing bills per request: the owner's Mac evaluates and fixes requests with
-// Claude Code on the owner's own Claude plan (scripts/feedback/fix-worker.mjs).
+// Claude Code, paid from the API credit included in the owner's plan (scripts/feedback/fix-worker.mjs).
 //
 // Bindings and variables (wrangler.jsonc): DB (D1), ALLOWED_ORIGINS (comma-separated game origins),
 // PUBLIC_URL (this Worker's address, for the email's links). Secrets: SALT (any long random text; hashes

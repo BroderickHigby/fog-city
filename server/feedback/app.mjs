@@ -11,7 +11,7 @@
 //   GET/POST /allow             ?r=&a=allow|reject&s=   the owner's Allow / Reject buttons from the email (signed links)
 //
 // No AI runs on this server and nothing here costs money per request: the owner's Mac evaluates and
-// fixes with Claude Code on the owner's own Claude plan. A request goes: new -> (Mac eval) accepted ->
+// fixes with Claude Code, paid from the API credit included in the owner's Claude plan. A request goes: new -> (Mac eval) accepted ->
 // email to the owner with Allow / Reject -> (Mac builds locally meanwhile) built -> after Allow, the Mac
 // pushes a draft pull request -> fixed. Nothing goes public before the owner presses Allow.
 //
@@ -31,8 +31,8 @@ export const RATES = Object.freeze({
   day: { limit: 20, windowMs: 24 * 60 * 60_000 },   // requests per address
   all: { limit: 500, windowMs: 24 * 60 * 60_000 },  // requests from everyone
   listen: { limit: 12, windowMs: 60 * 60_000 },     // transcriptions per address
-  evals: { limit: 30, windowMs: 24 * 60 * 60_000 }, // evaluations on the owner's plan per day
-  fixes: { limit: 6, windowMs: 24 * 60 * 60_000 },  // fixes on the owner's plan per day
+  evals: { limit: 30, windowMs: 24 * 60 * 60_000 }, // evaluations per day (the included API credit)
+  fixes: { limit: 6, windowMs: 24 * 60 * 60_000 },  // fixes per day (the included API credit)
 });
 const MAX_BODY = 4_000;
 const MAX_AUDIO = 1_500_000; // 30 s of compressed speech is far below this

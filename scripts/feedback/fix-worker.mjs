@@ -1,13 +1,18 @@
-// The owner's Mac works players' requests (issue 721), on the owner's own Claude plan: Claude Code
-// signed in with the owner's Claude account, never an API key, so it spends no extra money. Each step
-// it asks the feedback server for:
+// The owner's Mac works players' requests (issue 721), paid from the monthly API credit included in the
+// owner's Claude plan: an API key from the Console organization that holds the credit, in a workspace with
+// a spend limit, auto-reload off and no bought credits, so it never spends real money. When the credit runs
+// out, the API refuses and this script pauses for an hour (players then stop being told a time).
+// The key lives in this macOS user's Keychain (service "fog-city-fixer-anthropic"):
+//   security add-generic-password -a "$USER" -s fog-city-fixer-anthropic -w      (it asks for the key, hidden)
+// Each step it asks the feedback server for:
 //   eval     judge a new request with `claude -p` and NO tools: real, harmless, only about Fog City, not
 //            after anyone's private information. Passing it emails the owner Allow / Reject buttons.
 //   fix      build an accepted request in a fresh copy of the public repo and commit it on a LOCAL branch
-//            (kept under ~/fog-fixer). Nothing is pushed yet.
+//            (kept under ~/fog-fixer). Nothing is pushed yet. Claude Code gets the key from the Keychain
+//            (apiKeyHelper), not its environment, and its commands run in Claude Code's sandbox.
 //   publish  once the owner pressed Allow: check the diff for keys, push the branch, open a DRAFT pull
 //            request for the owner to review.
-// The server caps it at 30 evaluations and 6 fixes a day, so it stays ordinary use of the plan.
+// The server caps it at 30 evaluations and 6 fixes a day, well inside the monthly credit.
 //
 //   node scripts/feedback/fix-worker.mjs            work the queue until stopped (checks every 5 minutes)
 //   node scripts/feedback/fix-worker.mjs --once     do one step and stop
@@ -15,12 +20,10 @@
 //
 // Players are strangers, and their words reach an agent that runs code. So:
 // - Run it as its own macOS user (for example "fogfixer") that holds none of the owner's files, keys or
-//   sign-ins, with Claude Code signed in there (`claude`, then /login with the owner's Claude account).
-//   The script refuses to start where it finds ~/.ssh keys, a gh sign-in or cloud credentials, unless
+//   sign-ins, only the Keychain key above. The script refuses to start where it finds ~/.ssh keys, a gh sign-in or cloud credentials, unless
 //   --allow-home is given.
-// - The agent gets the request inside tags marked untrusted, a key-free environment (no ANTHROPIC_API_KEY,
-//   so Claude Code uses the plan sign-in), no web tools, and only file tools plus the repository's test
-//   commands. It works in a temporary clone of the public repo.
+// - The agent gets the request inside tags marked untrusted, a key-free environment, no web tools, and only
+//   file tools plus the repository's test commands, sandboxed. It works in a temporary clone of the public repo.
 // - Only this script pushes, after the owner's Allow, with FIXER_GITHUB_TOKEN: a fine-grained token for
 //   this one repository (contents and pull requests). Main is protected; nothing merges from here.
 //
@@ -40,6 +43,8 @@ const REPO = process.env.FIXER_REPO ?? 'BroderickHigby/fog-city';
 const MODEL = process.env.FIXER_MODEL ?? 'claude-opus-5-6';
 const WORK = process.env.FIXER_HOME ?? join(homedir(), 'fog-fixer');
 const WAIT_MS = 5 * 60_000;
+const CREDIT_PAUSE_MS = 60 * 60_000;
+export const KEYCHAIN = ['security', ['find-generic-password', '-s', 'fog-city-fixer-anthropic', '-w']];
 const AGENT_TIMEOUT_MS = 50 * 60_000;
 
 export const ALLOWED_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash(pnpm install --frozen-lockfile)', 'Bash(node --test:*)',
@@ -70,7 +75,7 @@ tests that cover what you changed (node --test on the spec files, or pnpm test:w
 a test. Leave the changes uncommitted; the person running you reviews and commits them.`;
 }
 
-/** The environment Claude Code runs in: enough to work, no keys (so it signs in with the owner's plan, not an API key). */
+/** The environment Claude Code's commands run in: enough to work, no keys. */
 export function agentEnv(base = process.env) {
   const keep = ['PATH', 'HOME', 'USER', 'LANG', 'TERM', 'SHELL', 'TMPDIR'];
   return Object.fromEntries(keep.filter((k) => base[k]).map((k) => [k, base[k]]));
@@ -80,6 +85,20 @@ export function agentEnv(base = process.env) {
 export function evalArgs(job, model = MODEL) {
   return ['-p', evalPrompt(job.text, job.kind), '--model', model, '--tools', '', '--system-prompt', EVAL_SYSTEM,
     '--json-schema', JSON.stringify(SCREEN_SCHEMA), '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config'];
+}
+
+/** Settings for the fixing agent: the key from the Keychain (not the environment its commands see), sandboxed commands. */
+export function fixSettings(home = homedir()) {
+  return {
+    apiKeyHelper: [KEYCHAIN[0], ...KEYCHAIN[1]].join(' '),
+    permissions: { allow: ALLOWED_TOOLS, deny: [...DENIED_TOOLS, `Read(${home}/**)`, `Edit(${home}/**)`, 'Bash(security:*)'] },
+    sandbox: { enabled: true, autoAllowBashIfSandboxed: false, network: { allowedDomains: ['registry.npmjs.org'] } },
+  };
+}
+
+/** True when the API refused because the included credit (or the workspace's spend limit) ran out. */
+export function creditOut(text) {
+  return /credit balance|insufficient[_ ]credit|spend(ing)? limit|billing|usage limit|quota/i.test(String(text));
 }
 
 /** Things that must never be pushed: keys and tokens, including this machine's own. */
@@ -134,7 +153,9 @@ async function pushAndOpen(dir, job) {
 async function evaluate(job) {
   const dir = mkdtempSync(join(tmpdir(), 'fog-eval-')); // an empty folder: nothing to read even if it tried
   try {
-    const r = run('claude', evalArgs(job), { cwd: dir, env: agentEnv(), timeout: 5 * 60_000, allowFail: true });
+    // (no tools at all here, so the key can sit in the environment)
+    const r = run('claude', evalArgs(job), { cwd: dir, env: { ...agentEnv(), ANTHROPIC_API_KEY: apiKey() }, timeout: 5 * 60_000, allowFail: true });
+    if (r.status !== 0 && creditOut(r.stdout + r.stderr)) throw Object.assign(Error('the included API credit has run out'), { creditOut: true });
     const v = readVerdict(r.stdout); // (throws when there is none: the request comes back after its lease)
     await call('/admin/feedback/done', { id: job.id, step: 'eval', verdict: v.verdict, summary: v.summary, reason: v.reason });
     console.log(`  ${v.verdict}: ${v.reason}`);
@@ -150,11 +171,11 @@ async function build(job) {
   try {
     run('git', ['clone', '--depth', '20', `https://github.com/${REPO}.git`, dir]);
     mkdirSync(join(dir, '.player-request'), { recursive: true });
-    writeFileSync(join(dir, '.player-request', 'settings.json'), JSON.stringify({ permissions: {
-      allow: ALLOWED_TOOLS, deny: [...DENIED_TOOLS, `Read(${homedir()}/**)`, `Edit(${homedir()}/**)`] } }));
-    run('claude', ['-p', agentPrompt(job), '--model', MODEL, '--settings', join(dir, '.player-request', 'settings.json'),
+    writeFileSync(join(dir, '.player-request', 'settings.json'), JSON.stringify(fixSettings()));
+    const agent = run('claude', ['-p', agentPrompt(job), '--model', MODEL, '--settings', join(dir, '.player-request', 'settings.json'),
       '--allowedTools', ALLOWED_TOOLS.join(','), '--disallowedTools', DENIED_TOOLS.join(','), '--permission-mode', 'acceptEdits', '--output-format', 'json'],
     { cwd: dir, env: agentEnv(), timeout: AGENT_TIMEOUT_MS, allowFail: true });
+    if (agent.status !== 0 && creditOut(agent.stdout + agent.stderr)) throw Object.assign(Error('the included API credit has run out'), { creditOut: true });
     const file = join(dir, '.player-request', 'verdict.json');
     const verdict = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
     if (!verdict) throw Error('no verdict');
@@ -181,6 +202,12 @@ async function publish(job) {
   if (pr) rmSync(dir, { recursive: true, force: true });
 }
 
+function apiKey() {
+  const key = run(KEYCHAIN[0], KEYCHAIN[1], { allowFail: true }).stdout?.trim();
+  if (!key) throw Error('no API key in the Keychain (see the top of this file)');
+  return key;
+}
+
 async function workOne() {
   const { job } = await call('/admin/feedback/work');
   if (!job) return false;
@@ -189,6 +216,7 @@ async function workOne() {
     await ({ eval: evaluate, fix: build, publish })[job.step](job);
   } catch (error) {
     console.error('  failed:', error.message);
+    if (error.creditOut) return 'credit';
     if (job.step !== 'eval') await call('/admin/feedback/done', { id: job.id, step: job.step, outcome: 'failed', reason: error.message.slice(0, 200) }).catch(() => {});
   }
   return true;
@@ -205,6 +233,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   do {
     const worked = await workOne().catch((e) => { console.error(e.message); return false; });
     if (args.has('--once')) break;
-    if (!worked) await new Promise((r) => setTimeout(r, WAIT_MS));
+    // (out of credit: stop asking for work for an hour, so players stop being told a time; the step comes back after its lease)
+    if (worked === 'credit') console.error('Pausing an hour: the included API credit has run out.');
+    if (worked !== true) await new Promise((r) => setTimeout(r, worked === 'credit' ? CREDIT_PAUSE_MS : WAIT_MS));
   } while (true);
 }

@@ -1,5 +1,5 @@
 // Issue 721: every request is evaluated (real, harmless, only about Fog City) before anything is built,
-// on the owner's Mac with the owner's own Claude plan; the owner presses Allow before anything goes public;
+// on the owner's Mac (paid from the API credit included in the owner's plan); the owner presses Allow before anything goes public;
 // the player is told honestly what happens next.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -111,7 +111,7 @@ test('Reject from the email stops the build; Allow can come before the build is 
   assert.equal((await s.admin('work')).job.step, 'publish', 'already allowed: it publishes as soon as it is built');
 });
 
-test('a step the Mac never reports comes back after its lease, and the plan is capped per day', async () => {
+test('a step the Mac never reports comes back after its lease, and the Mac is capped per day', async () => {
   const s = setup();
   for (let i = 0; i < 32; i++) await s.send(`please add a new car model number ${'abcdefghijklmnopqrstuvwxyzABCDEF'[i]} ${i % 2 ? 'with fins' : 'that floats'}`);
   const first = (await s.admin('work')).job;
@@ -119,5 +119,5 @@ test('a step the Mac never reports comes back after its lease, and the plan is c
   assert.equal((await s.admin('work')).job.id, first.id, 'an evaluation never reported comes back');
   let n = 2;
   while ((await s.admin('work')).job) n++;
-  assert.equal(n, 30, 'at most 30 evaluations a day on the plan');
+  assert.equal(n, 30, 'at most 30 evaluations a day');
 });
