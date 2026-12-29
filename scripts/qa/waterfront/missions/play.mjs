@@ -107,7 +107,7 @@ await page.evaluate(async () => {
     const i = W.info(), at = cameraIn(i), m = M.state(); camera.frames++;
     if (!at) return;
     camera.bad++;
-    if (camera.first.length < 12 && camera.bad % 5 === 1) camera.first.push([m.id, m.phase, (m.t ?? 0).toFixed(1), at, Math.round(i.car.speed * 2.237) + ' mph', 'camera ' + Math.hypot(i.camera[0] - i.car.x, i.camera[2] - i.car.z).toFixed(1) + ' m off, ' + (i.camera[1] - i.car.y).toFixed(1) + ' up'].join(' | '));
+    if (camera.first.length < 12 && camera.bad % 5 === 1) camera.first.push([m.id, m.phase, (m.t ?? 0).toFixed(1), at, Math.round(i.car.speed * 2.237) + ' mph', 'camera ' + Math.hypot(i.camera[0] - i.car.x, i.camera[2] - i.car.z).toFixed(1) + ' m off, ' + (i.camera[1] - i.car.y).toFixed(1) + ' up', m.info?.hunters ? 'turn ' + m.info.turn + ', cut-in ' + m.info.block + ', ' + m.info.hunters.filter((h) => h.on).map((h) => h.mode + ' ' + h.gap + '/' + h.d).join(' ') : ''].join(' | '));
   };
   window.__play = {
     told, trace, camera, resets: [],
