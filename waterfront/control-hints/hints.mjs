@@ -85,6 +85,12 @@ export function stepHints(h, s) {
   // (a wheel off the ground over a kerb or a bump is no reason to put a hint away: only a flight of HINTS.air s is)
   next.airFor = car.grounded === false ? (h.airFor ?? 0) + dt : 0;
   if (s.driving && car.grounded === false && next.airFor < HINTS.air) {
+    // (a drift pressed in the air still counts: the hint goes and waits as on the ground)
+    if (s.drifting && (h.show === 'drift' || h.show === 'drift-how')) {
+      next.wait.drift = HINTS.afterUse;
+      Object.assign(next, { show: null, up: 0, gone: 0, driftFor: 0, pushFor: 0 });
+      return { h: next, show: null, used: 'drift' };
+    }
     if (h.show) next.up = h.up + dt;
     return { h: next, show: next.show, used };
   }
@@ -92,6 +98,8 @@ export function stepHints(h, s) {
     Object.assign(next, { show: null, up: 0, gone: 0, driftFor: 0, pushFor: 0, stuckFor: 0, stuckAt: null, gasOff: 0, stoodAt: null });
     return { h: next, show: null, used };
   }
+  // (a player who drifts knows the button: no drift hint for a while after any drift, shown or not)
+  if (s.drifting && s.teach !== 'drift') next.wait.drift = Math.max(next.wait.drift, HINTS.afterUse);
   // drift-how: in a drift zone, until the car drifts, and again after a while without one
   next.teachIdle = s.teach !== 'drift' ? Infinity : s.drifting ? 0 : h.teachIdle + dt;
   const teaching = s.teach === 'drift' && !s.drifting && next.teachIdle >= HINTS.teachIdle;
@@ -139,6 +147,7 @@ export function stepHints(h, s) {
       else if (!backing && next.gasOff >= HINTS.linger) done = true;
       next.gone = backing ? 0 : next.gasOff;
     }
+    if (h.show === 'drift' && s.teach === 'drift' && !s.drifting) done = true; // (a drift zone began: its own hint takes over)
     if (!done && h.show === 'drift' && next.gone >= HINTS.linger && next.up >= HINTS.least) done = true;
     if (done) {
       next.wait[h.show] = used ? HINTS.afterUse : HINTS.again;

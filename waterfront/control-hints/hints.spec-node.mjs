@@ -148,3 +148,23 @@ test('a hint stays up while a wheel leaves the ground over a kerb for a moment, 
   const b = run(run(a.h, .1, air).h, .1, { ...FAST_FULL_LOCK, drifting: true });
   assert.deepEqual(b.used, ['drift']);
 });
+
+test('a drift pressed in the air over a kerb puts the hint away and waits, as on the ground', () => {
+  const a = run(createHints(), .6, FAST_FULL_LOCK);
+  const air = { ...FAST_FULL_LOCK, drifting: true, car: car({ speed: 26.8, yawRate: .9, grounded: false }) };
+  const b = run(a.h, .1, air);
+  assert.equal(b.show, null);
+  assert.deepEqual(b.used, ['drift']);
+  assert.ok(b.h.wait.drift > HINTS.again);
+});
+
+test('no drift hint right after a drift the player did unasked', () => {
+  const a = run(createHints(), 1, { ...FAST_FULL_LOCK, drifting: true });
+  assert.equal(run(a.h, 1, FAST_FULL_LOCK).seen.includes('drift'), false);
+});
+
+test('a drift zone that begins while "Hold RB to drift" is up shows its own hint', () => {
+  const a = run(createHints(), .6, FAST_FULL_LOCK);
+  assert.equal(a.show, 'drift');
+  assert.equal(run(a.h, .1, { ...FAST_FULL_LOCK, teach: 'drift' }).show, 'drift-how');
+});

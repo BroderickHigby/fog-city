@@ -15,7 +15,7 @@ const CSS = `
   font:700 19px/1.1 'Avenir Next',system-ui,sans-serif;letter-spacing:.01em;white-space:nowrap;animation:control-hint-in .22s ease-out}
 #control-hint[hidden]{display:none}
 body:has(#bayfm-line:not([hidden])) #control-hint{bottom:220px}
-body:has(#control-hint:not([hidden])) #act-hint{display:none}
+body:has(#control-hint:not([hidden])) #act-hint{display:none}body:has(#options:not([hidden])) #control-hint{display:none}
 #control-hint .btn-cap{font-size:17px}
 @keyframes control-hint-in{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:reduce){#control-hint{animation:none}}
