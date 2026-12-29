@@ -86,6 +86,7 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   heist:
     name: Heist
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env: { WATERFRONT_PROFILE: ci-swiftshader }
@@ -153,7 +154,6 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   highway:
     name: Highway part 2
-    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { WATERFRONT_PROFILE: ci-swiftshader }
@@ -168,7 +168,7 @@ jobs:
       - run: curl -s https://fogcity.fun/release.json | head -c 400
       - run: |
           mkdir -p "$RUNNER_TEMP/out"
-          node scripts/tmp-highway/shoot.mjs "$RUNNER_TEMP/out" scripts/tmp-highway/v8.json --drive=scripts/tmp-highway/drive.json --url=https://fogcity.fun/ 2>&1 | cut -c1-6000
+          node scripts/tmp-highway/shoot.mjs "$RUNNER_TEMP/out" scripts/tmp-highway/v8.json --drive=scripts/tmp-highway/drive.json --wait=200 --url=https://fogcity.fun/ 2>&1 | cut -c1-6000
       - if: always()
         run: |
           sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
