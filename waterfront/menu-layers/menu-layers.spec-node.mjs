@@ -172,3 +172,16 @@ test('the header names the driver plainly, and Resume names its key', () => {
   assert.equal(resumeLabel('keys'), 'Resume · Esc');
   assert.equal(resumeLabel('touch'), 'Resume');
 });
+
+test('Resume, Quit and the quit step name the buttons of the shared list (controls/bindings.mjs)', async () => {
+  const { row } = await import('../controls/bindings.mjs');
+  const { withButton } = await import('./model.mjs');
+  assert.equal(resumeLabel('pad'), `Resume · ${row('menu-close').pad}`);
+  assert.equal(resumeLabel('keys'), `Resume · ${row('menu-close').keys}`);
+  assert.equal(quitLabel('pad'), `Quit · ${row('menu-quit').pad}`);
+  assert.equal(quitLabel('keys'), `Quit · ${row('menu-quit').keys}`);
+  const plan = quitPlan(null, 'pad');
+  assert.equal(plan.go, `Quit · ${row('menu-choose').pad}`);
+  assert.equal(plan.stay, `Keep driving · ${row('menu-close').pad}`);
+  assert.equal(withButton('Resume', 'no-such-row', 'pad'), 'Resume');
+});

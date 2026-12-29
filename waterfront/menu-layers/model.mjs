@@ -4,6 +4,8 @@
 // The menu keeps every button it had: index.js moves whole sections into four tabs, puts the driver name and a Quit button in a
 // header above them, and shows one tab at a time. This file is the plan: no DOM, so the specs run in node.
 
+import { row } from '../controls/bindings.mjs';
+
 /** The tabs, in order. Drive opens first. */
 export const TABS = Object.freeze([['drive', 'Drive'], ['radio', 'Radio'], ['trainer', 'Trainer'], ['settings', 'Settings']]);
 export const TAB_IDS = Object.freeze(TABS.map(([id]) => id));
@@ -50,7 +52,17 @@ export function nameLabel(name) {
 
 /** Resume's label: the button that closes the menu (Esc at a keyboard, B with a controller). */
 export function resumeLabel(device) {
-  return device === 'pad' ? 'Resume · B' : device === 'keys' ? 'Resume · Esc' : 'Resume';
+  return withButton('Resume', 'menu-close', device);
+}
+
+/**
+ * A menu button's label with the key or controller button that presses it, read from the shared list (controls/bindings.mjs):
+ * "Resume · B" with a controller, "Resume · Esc" at a keyboard, "Resume" on touch.
+ */
+export function withButton(label, id, device) {
+  const r = row(id);
+  const name = device === 'pad' ? r?.pad : device === 'keys' ? r?.keys : null;
+  return name ? `${label} · ${name}` : label;
 }
 
 /** The next tab for LB (-1) and RB (+1), wrapping. */
@@ -74,7 +86,7 @@ export function keyLabel(key, device) {
 
 /** The Quit button's own label: "Quit · X" with a controller, "Quit · Q" at a keyboard, "Quit" on touch. */
 export function quitLabel(device) {
-  return device === 'pad' ? 'Quit · X' : device === 'keys' ? 'Quit · Q' : 'Quit';
+  return withButton('Quit', 'menu-quit', device);
 }
 
 /**
@@ -82,13 +94,14 @@ export function quitLabel(device) {
  * trainer rides). Returns { title, line, go, stay }: the two buttons' labels with the buttons that press them.
  */
 export function quitPlan(ride, device) {
-  const pad = device === 'pad', keys = device === 'keys';
-  const go = pad ? 'Quit · A' : 'Quit', stay = pad ? 'Keep driving · B' : keys ? 'Keep driving · Esc' : 'Keep driving';
+  const pad = device === 'pad';
+  const choose = (label) => (pad ? withButton(label, 'menu-choose', device) : label);
+  const go = choose('Quit'), stay = withButton('Keep driving', 'menu-close', device);
   if (ride?.recording && ride.connected) {
-    return { title: 'End your ride?', line: `Your ride goes to Strava${ride.athlete ? ' (' + ride.athlete + ')' : ''}, then the game goes back to the start screen.`, go: pad ? 'Save ride and quit · A' : 'Save ride and quit', stay };
+    return { title: 'End your ride?', line: `Your ride goes to Strava${ride.athlete ? ' (' + ride.athlete + ')' : ''}, then the game goes back to the start screen.`, go: choose('Save ride and quit'), stay };
   }
   if (ride?.recording) {
-    return { title: 'End your ride?', line: 'Your ride is kept on this computer and goes to Strava once you connect it (Trainer → Strava). Then the game goes back to the start screen.', go: pad ? 'Save ride and quit · A' : 'Save ride and quit', stay };
+    return { title: 'End your ride?', line: 'Your ride is kept on this computer and goes to Strava once you connect it (Trainer → Strava). Then the game goes back to the start screen.', go: choose('Save ride and quit'), stay };
   }
   return { title: 'Quit this drive?', line: 'The game goes back to the start screen. Your money, cars and best times stay.', go, stay };
 }
