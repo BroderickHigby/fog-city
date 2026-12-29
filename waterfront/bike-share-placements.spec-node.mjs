@@ -148,8 +148,29 @@ test('a row stays until all the street it reaches into is drawn, and one planned
   assert.equal(rows().length, 0);
 });
 
-test('a row on a street that runs across the squares asks for those its ends stand in', async (t) => {
-  // From (121.7, 121.7) to (129.3, 129.3): squares 1,1 and 2,2, and neither 1,2 nor 2,1.
+test('a row waits for the squares that hold its curb too: the curb is in front of the docks and goes on past their ends', async (t) => {
+  const there = await layer(t, 100, 64.6), sidewalk = strips('e', [0, 70.6], [200, 70.6], { side: -1 }); // (the curb at z = 64.6, the docks at 63.43)
+  there.draw(['1,0'], ['1,1', sidewalk]);
+  assert.ok(there.rows()[0].z < 64);
+  there.draw(['9,9']); there.laidAgain(); there.draw(['1,0']);
+  assert.equal(there.rows().length, 1, 'the square across the border has its curb');
+  there.draw(['1,0'], ['1,1', sidewalk]);
+  assert.equal(there.rows().length, 1);
+  there.laidAgain(); there.draw(['1,0'], ['1,1']);
+  assert.equal(there.rows().length, 0);
+  for (const x of [119, 128 + 9]) { // (docks from 113.6 to 124.4: the last piece of curb that the row needs lies over the border at x = 128)
+    const { draw, laidAgain, rows } = await layer(t, x), [here, next] = x < 128 ? ['1,0', '2,0'] : ['2,0', '1,0'];
+    draw([here, street()], [next]);
+    assert.equal(rows().length, 1);
+    laidAgain(); draw([here]);
+    assert.equal(rows().length, 1, 'the piece next door may give it the room');
+    draw([here], [next]);
+    assert.equal(rows().length, 0);
+  }
+});
+
+test('a row on a street that runs across the squares asks for those its curb runs through', async (t) => {
+  // Docks from (121.7, 121.7) to (129.3, 129.3): squares 1,1 and 2,2. The curb in front of them cuts the corner of 2,1, and never 1,2.
   const { draw, laidAgain, rows } = await layer(t, 125.5, 125.5), u = Math.SQRT1_2, back = 6 + R.kerbGapM + R.depthM / 2;
   const from = [125.5 + u * back - u * 100, 125.5 - u * back - u * 100];
   draw(['1,1', strips('d', from, [from[0] + u * 200, from[1] + u * 200])]);
@@ -158,6 +179,8 @@ test('a row on a street that runs across the squares asks for those its ends sta
   draw(['1,1'], ['1,2'], ['2,1']);
   laidAgain();
   assert.equal(rows().length, 1);
-  draw(['1,1'], ['2,2']);
+  draw(['1,1'], ['1,2'], ['2,2']);
+  assert.equal(rows().length, 1);
+  draw(['1,1'], ['2,1'], ['2,2']);
   assert.equal(rows().length, 0);
 });

@@ -16,7 +16,7 @@ import { createGltfLoader } from '../src/render/gltf-loader.ts';
 import { createStandIns } from './air-perf/hand-over.js';
 import { knockedMatrix } from './knockables/pose.js';
 import { usedAt } from './load-time/used-at.mjs';
-import { planBikeStations, stationSize, STATION_FILES, STATION_LENGTH_M } from './bike-share-placements.mjs';
+import { curbOf, planBikeStations, stationSize, STATION_FILES, STATION_LENGTH_M } from './bike-share-placements.mjs';
 
 export const BIKE_SHARE_LOD1_M = 45;
 export const BIKE_SHARE_DRAW_M = 180;
@@ -109,11 +109,10 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
       group.add(root);
       placed.set(st.id, { plan: st, laying, root, lod0: undefined, lod1: undefined });
     }
-    // A station whose kerb left the live chunks keeps its spot while it is still near. One that the sidewalks laid again have no room for goes,
-    // as soon as all the squares of street it reaches into are drawn: behind the cab that can be long after they were laid.
+    // A station whose curb left the live chunks keeps its spot while it is still near. One that the sidewalks laid again have no room for goes,
+    // as soon as all the squares of street that hold its curb are drawn: behind the cab that can be long after they were laid.
     const drawn = new Set(chunks.map((c) => c.key));
-    const lost = ({ laying: then, plan: { x, z, yaw, len } }) => then !== laying && [-.5, 0, .5].every((part) =>
-      drawn.has(Math.floor((x + Math.cos(yaw) * len * part) / 64) + ',' + Math.floor((z - Math.sin(yaw) * len * part) / 64)));
+    const lost = (entry) => entry.laying !== laying && curbOf(entry.plan).every(({ x, z }) => drawn.has(Math.floor(x / 64) + ',' + Math.floor(z / 64)));
     for (const [id, entry] of placed) if (!keep.has(id) && (!near(entry.plan) || lost(entry))) { group.remove(entry.root); placed.delete(id); }
     last.set(Infinity, 0, Infinity);
   }

@@ -23,12 +23,28 @@ export const BIKE_SHARE_RULES = Object.freeze({
   medianM: 16,
 });
 
+/** The longest piece of curb (a sidewalk strip) is a little shorter than this. */
+const PIECE_M = 4.5;
+
 /** Station GLB per size (file stem; add .glb or _lod1.glb) and plate length (bike-share.json lengthM). */
 export const STATION_FILES = Object.freeze({ 8: 'bike-station-08', 12: 'bike-station-12', 19: 'bike-station-19' });
 export const STATION_LENGTH_M = Object.freeze({ 8: 7.52, 12: 10.72, 19: 16.32 });
 
 /** The station file for a dock count: up to 10 docks the 8, up to 15 the 12, more the 19. */
 export const stationSize = (docks) => (docks <= 10 ? 8 : docks <= 15 ? 12 : 19);
+
+/**
+ * Points along the curb that a planned row stands by, a meter apart. The plan knows whether the row has room when the squares of all of
+ * them are drawn: the row needs endClearM of curb past its docks, a piece of curb belongs to the square that its middle lies in, and on a
+ * sidewalk that is laid again the pieces begin elsewhere. So this goes on for one piece more.
+ */
+export function curbOf({ x, z, yaw, len }, rules = BIKE_SHARE_RULES) {
+  const sin = Math.sin(yaw), cos = Math.cos(yaw), front = rules.kerbGapM + rules.depthM / 2, end = len / 2 + rules.endClearM + PIECE_M, steps = Math.ceil(2 * end);
+  return Array.from({ length: steps + 1 }, (_, n) => {
+    const along = 2 * end * n / steps - end;
+    return { x: x + sin * front + cos * along, z: z + cos * front - sin * along };
+  });
+}
 
 export function planBikeStations(segments, stations, { rules = BIKE_SHARE_RULES, lengths = STATION_LENGTH_M, near = null } = {}) {
   const runs = sidewalkRuns(segments, FURNITURE_RULES).filter((run) => run.width >= rules.minWidthM);
