@@ -5,7 +5,8 @@ const RULES = Object.freeze({ seconds: 40, gate: 12 }), GOLD = 110, GOAL = `Gold
 
 export function trapScore(speed) {
   const mph = speed * MPH, score = Math.round(mph * 10);
-  return { score, medal: medalFor(mph, [70, 92, GOLD]), detail: Math.round(mph) + ' mph through the gate' };
+  // Show only whole mph actually reached. Rounding up can claim an unearned medal speed.
+  return { score, medal: medalFor(mph, [70, 92, GOLD]), detail: Math.floor(mph) + ' mph through the gate' };
 }
 
 export const trap = Object.freeze({

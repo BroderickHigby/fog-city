@@ -40,6 +40,7 @@ export const NEAR_M = 1500;
 export const LATE_SITES = {
   harbor: [-3990, -1221], fortMason: [-3329, -1165], chestnut: [-3902, -533], marina: [-4078, -999],
   alamo: [-3602, 2120], lombard: [-2202, -733], ballpark: [388, 1876],
+  greatHighway: [-10180, 4600], highway: [-6000, -700],
   crissy: [-6330, -900], pier70: [800, 3930], japantown: [-3180, 1140],
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */
@@ -100,7 +101,10 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
   function work() {
     const { job, steps } = running, t0 = now();
     const small = phase.settling ? SETTLE_STEP_MS * (phase.scale ?? 1) : (menu ? MENU_STEP_MS : STEP_MS) * (phase.stretch ?? 1);
-    const budget = phase.whole ? Infinity : job.resolve ? jobBudget(small, phase.drawMs) : small;
+    const own = phase.whole ? Infinity : job.resolve ? jobBudget(small, phase.drawMs) : small;
+    // (in play: as far as the frame has time left, ready.js createPurse; none: the next frame's pump asks again)
+    const budget = phase.settling || phase.whole ? own : phase.room(job.resolve ? 'the city' : 'a far place', own);
+    if (!(budget > 0)) return;
     let r = null, t = t0;
     try {
       do {
@@ -142,6 +146,8 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     // does not hold up the parts behind it (a slow or hanging file); it is built in a later task, after
     // the module has arrived. A part whose code did not load is dropped: the game goes on without it.
     // (`reach`: on a drive, only a part near the camera; a far part does not take the turn of a near one that waits for its code)
+    // (in play a new one begins in a frame that has time left)
+    if (!phase.settling && !phase.whole && !(phase.room('a far place', STEP_MS * (phase.stretch ?? 1)) > 0)) return;
     let best = -1, bestD = Infinity;
     for (let i = queue.length - 1; i >= 0; i--) {
       const code = codes.get(queue[i].name);

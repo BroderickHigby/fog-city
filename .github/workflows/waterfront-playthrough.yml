@@ -200,6 +200,11 @@ jobs:
           play now
           play before looks
       - name: Compare
+        # (the pictures of the lines judged by eye open a browser too: the same one the robots played in. Without this the
+        #  step looked for Playwright's own headless shell, which is not installed, and every night ended there with code 2)
+        env:
+          PLAYTHROUGH_CHANNEL: chrome
+          PT_WINDOW: 1280x720
         run: |
           code=0
           node scripts/qa/waterfront/playthrough/keep.mjs compare scripts/qa/waterfront/playthrough/keep-numbers.json "$RUNNER_TEMP/keep/now" || code=$?

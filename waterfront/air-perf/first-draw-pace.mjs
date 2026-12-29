@@ -17,6 +17,11 @@ export const BEHIND_MS = 40;
 export const COST_MS = 24, MENU_COST_MS = 60, SETTLE_COST_MS = 200;
 /** The price of a new program in ms: the first guess, and under which nothing has to wait for one (they are stored). */
 export const FIRST_PRICE = 6, CHEAP_PRICE = 1.5;
+/** Behind the loading photo nobody sees a picture, and the page builds the city while the graphics process makes the programs
+ *  of the last one (behind-photo.mjs): so a picture may bring this much work, and the first guess is a high one. */
+export const PHOTO_COST_MS = 400, PHOTO_PRICE = 30;
+/** There, on average, a program that is stored from an earlier visit costs less than this (ms); a new one 30 to 50 (Mac M5 Max). */
+export const STORED_PRICE = 6;
 export const MOST = 256;
 /** A frame's new programs once cost this much: nothing is stored here. */
 const SEEN_DEAR_MS = 100;
@@ -40,13 +45,15 @@ export function createStoredWatch() {
       if (sum >= DEAR_MS) dear = true;
     },
     stored: () => !dear && last.length >= STORED_READS,
+    /** Somebody else knows it (behind the loading photo the questions are quick on every visit, the first draws are not). */
+    tell(stored) { dear = !stored; if (stored) while (last.length < STORED_READS) last.push(0); },
   };
 }
 
 /** The rule without a graphics context (tests drive it). fence() returns a marker, passed(marker) whether it is behind us. */
 export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () => performance.now(), costMs = () => COST_MS, stored = () => false }) {
   const marks = []; // { mark, at, firsts, links, looks: how often it was not passed yet }
-  const stats = { on: true, firsts: 0, held: 0, allowance: 0, price: FIRST_PRICE, usual: 0, longest: 0 };
+  const stats = { on: true, firsts: 0, held: 0, allowance: 0, price: FIRST_PRICE, usual: 0, longest: 0, made: 0, cost: 0 };
   let over = 0, overLinks = false; // (went out while eight markers were on the way: they belong to the next marker, never to an earlier one)
   let here = 0, usual = null, price = FIRST_PRICE, looked = false, heldSince = null, firstsThen = 0, heldHere = false;
   /** As many as fit into a frame's cost at this price. */
@@ -64,6 +71,7 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
         // (passed by the very next frame: no cost that anyone can see, however long that frame was)
         const cost = looks === 0 ? 0 : lag - (usual ?? 0);
         stats.longest = Math.max(stats.longest, Math.round(cost));
+        stats.made += firsts; stats.cost += cost;
         // (a dear one counts at once; cheap ones bring the price down step by step, slowly where dear ones were seen: some
         // programs are small, and many of the others behind them would stop the page)
         const p = cost / firsts;
@@ -84,6 +92,10 @@ export function createFirstDrawPace({ fence, passed, drop = () => {}, now = () =
     /** No new program is on its way, to be linked or drawn, so a question to the graphics process is answered at once. (It answers in order: one
      *  asked behind a new program waits for it.) */
     clear() { look(); return price < CHEAP_PRICE || stored() ? !behind() : here === 0 && over === 0 && !overLinks && !marks.some((x) => x.firsts > 0 || x.links); },
+    /** Every new program that was drawn is made. (Others may still be linked: that is done beside it, and no question waits for them.) */
+    made() { look(); return here === 0 && over === 0 && !marks.some((x) => x.firsts > 0); },
+    /** What a new program costs here: a first guess, or a time that was measured. */
+    guess(ms) { price = ms; stats.price = Math.round(ms * 10) / 10; stats.allowance = allowance(); },
     /** Something has waited in every frame for a long time: then it goes, whatever it costs. */
     impatient,
     /** Something was held back for another reason than this count. */

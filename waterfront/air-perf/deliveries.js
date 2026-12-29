@@ -23,6 +23,8 @@ function run() {
   armed = false;
   // One model a frame; where frames are slow (phase.stretch over 1, ready.js) one a frame is a queue of
   // minutes, so more are handed over within the frame's share: DELIVERY_SHARE_MS for each extra base frame.
+  // And none in a frame that has no time left (ready.js createPurse): a model takes as long as it takes, the next frames pay for it.
+  if (!phase.settling && !(phase.room('models', DELIVERY_SHARE_MS * (phase.stretch ?? 1)) > 0)) { arm(); return; }
   const t0 = performance.now(), budget = DELIVERY_SHARE_MS * ((phase.stretch ?? 1) - 1);
   do {
     const job = queue.shift();

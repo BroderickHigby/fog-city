@@ -61,7 +61,7 @@ function kitOf({ scene, ground, world, renderer, camera }) {
 export function start(m, at = {}) {
   const ctx = m.env.ctx ?? m.env, { scene, act } = ctx, k = kitOf(ctx);
   let run = startRun(STAGES[at.stage ?? 0], k.last), began = false, held = true, ended = false;
-  let boat = null, patrols = [], crumbs = [], time = 0, turn = 0, chase = null, high = false, ships = [], failed = null;
+  let boat = null, patrols = [], crumbs = [], time = 0, turn = 0, chase = null, high = false, away = false, ships = [], failed = null;
   k.loading.catch((error) => { failed = error; });
   // (asked for far from the pier, as after the ten-minute loop's race: the car is brought to the ring)
   if (run.stage === 'pier' && Math.hypot(at.x - PIER.x, at.z - PIER.z) > FAR_M) { k.cut(); m.env.place(SPOT); }
@@ -106,7 +106,7 @@ export function start(m, at = {}) {
     return rideSurface ? { world: k.bridge, rideSurface, hold: Boolean(run.over) } : null;
   }
   /** The plain boxes that stand for the bridge's traffic from the air are away while the player drives there. */
-  function bridgeTraffic(on) { const boxes = scene.getObjectByName('gg-air-deck-traffic'); if (boxes) boxes.visible = on; }
+  function bridgeTraffic(on) { const boxes = scene.getObjectByName('gg-air-deck-traffic'); if (boxes) boxes.visible = on; return Boolean(boxes); }
   /** The arrow goes on to the turn after the last one reached (a short cut skips one). */
   function nextTurn(car) {
     for (let i = TURNS.length - 1; i >= turn; i--) if (Math.hypot(TURNS[i].x - car.x, TURNS[i].z - car.z) < 30) { turn = i + 1; aimAtTurn(); return; }
@@ -143,7 +143,7 @@ export function start(m, at = {}) {
       k.fleet.cargo.visible = true;
       m.target({ x: LANDING.x, z: LANDING.z, y: 0, label: 'Your car' });
     } else {
-      k.cut(); ashore(); turn = 0; k.road.visible = true; bridgeTraffic(false);
+      k.cut(); ashore(); turn = 0; k.road.visible = true; away = bridgeTraffic(false);
       act.outing({ deck: onDeck, back: (car) => (k.deck.on(car.x, car.z, car.y) ? k.deck.back(car) : null), at: { ...CAR, y: ctx.ground(CAR.x, CAR.z) } });
       chase = m.chase({ street: hunted(), rules: GUARDS }); m.signs(chase.pack.cars()); m.say('hunted');
       m.env.shot(OVER);
@@ -192,6 +192,7 @@ export function start(m, at = {}) {
         const eye = ctx.camera.position;
         if (run.stage === 'away') k.fleet.sparks.forEach((s, i) => { if (!run.crates.includes(i)) updateBeam(s, Math.hypot(s.position.x - eye.x, s.position.z - eye.z), { opacity: .8 }); });
       }
+      if (chase && !away && !ended) away = bridgeTraffic(false); // (the bridge may come after the player)
       chase?.draw(dt);
     },
     end(why) {

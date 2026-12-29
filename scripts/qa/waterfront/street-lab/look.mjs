@@ -14,6 +14,7 @@
 //     --eye 3,1.4,2             the camera this far from the car (m right of it, up, ahead) and looks at it, for a look from near
 //     --of target               the same, but round what the mission's arrow points at
 //     --ordinary                a second picture of each moment with the ordinary chase camera, to compare with the high one
+//     --car longshore-roadster  another car of the player's (waterfront/vehicle.js SPORTS_RIDES, or taxi)
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'vite';
 import { createRequire } from 'node:module';
@@ -32,7 +33,7 @@ try {
   page.on('pageerror', (e) => console.log('PAGE ERROR', e.message)); page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('GL Driver')) console.log('[' + m.type() + ']', m.text().slice(0, 300)); });
   const mission = arg('mission');
   if (mission) {
-    await page.goto(`${base}/scripts/qa/waterfront/street-lab/index.html?events=off&mission=${mission}${has('models') ? '&models=1' : ''}${has('high') ? '&quality=high' : ''}`);
+    await page.goto(`${base}/scripts/qa/waterfront/street-lab/index.html?events=off&mission=${mission}&car=${arg('car', '')}${has('models') ? '&models=1' : ''}${has('high') ? '&quality=high' : ''}`);
     await page.waitForFunction('window.labReady', null, { timeout: 60000 });
     await page.evaluate((o) => lab.begin(o), { spot: Number(arg('spot', 0)), mph: Number(arg('mph', 75)), driver: arg('driver', 'bold'), stage: Number(arg('stage', 0)), seed: Number(arg('seed', 1)) });
     const eye = arg('eye')?.split(',').map(Number) ?? null;

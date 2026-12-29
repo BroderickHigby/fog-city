@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { Builder, pointInRing, rgb } from '../marina-landmarks/geometry.js';
+import { Builder, createMaterials, pointInRing, rgb } from '../marina-landmarks/geometry.js';
 import { addEntranceBuildings } from './entrance-buildings.js';
 import { addEntranceSign } from './entrance-sign.js';
 import grounds from './grounds.json' with {type:'json'};
@@ -51,7 +51,12 @@ function entrancePaving(group, ground) {
 }
 
 // The beds trimmed to the road ribbons, with a kerb on each cut (beds.mjs, street repair row 16).
-const plantedBeds=TRIM_BEDS_TO_LANES?trimmedBeds.grass:grounds.grass;
+const plantedBeds=TRIM_BEDS_TO_LANES?trimmedBeds.grass:grounds.grass,BED_LIFT=.21;
+/** (x, z) => the top of the planted bed drawn there, or null: some of the city's trees stand in one. */
+export function plantedBedTop(ground){
+  const beds=plantedBeds.map(ring=>({ring,x0:Math.min(...ring.map(p=>p[0])),x1:Math.max(...ring.map(p=>p[0])),z0:Math.min(...ring.map(p=>p[1])),z1:Math.max(...ring.map(p=>p[1]))}));
+  return (x,z)=>beds.some(b=>x>=b.x0&&x<=b.x1&&z>=b.z0&&z<=b.z1&&pointInRing(x,z,b.ring))?ground(x,z)+BED_LIFT:null;
+}
 function islandKerbs(group,ground){
   if(!TRIM_BEDS_TO_LANES)return;
   const kit=new Builder(),concrete=rgb('#b9b5ab'),{width,bottom,top}=ISLAND_KERB;
@@ -68,21 +73,17 @@ function islandKerbs(group,ground){
   mesh.name='Pier 39 West Park island kerb';mesh.receiveShadow=true;mesh.castShadow=true;group.add(mesh);
 }
 
+const LAWN=rgb('#667548');
 function lawns(group,ground,groundCover){
   const kit=new Builder();
-  for(const ring of plantedBeds)kit.drape(ring,ground,.21,[1,1,1],5);
+  for(const ring of plantedBeds)kit.drape(ring,ground,BED_LIFT,LAWN,5);
   islandKerbs(group,ground);
   const g=kit.geometry();
-  const p=g.attributes.position,uv=[];
-  const [left,top,right,bottom]=grounds.crop;
-  for(let i=0;i<p.count;i++)uv.push((p.getX(i)-left)/(right-left),1-(p.getZ(i)-top)/(bottom-top));
-  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  const mat=new T.MeshStandardMaterial({color:0x6a8149,roughness:1,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});
+  // The same grass as the lawns beside it: the aerial photo, 4 KB for the whole park, was one flat olive.
+  const mat=createMaterials().parkTurf;
   if(typeof document!=='undefined'){
-    new T.TextureLoader().load(new URL('./west-park.webp',import.meta.url).href, texture=>{
-      texture.colorSpace=T.SRGBColorSpace;
-      texture.anisotropy=4;mat.map=texture;mat.color.set(0xffffff);mat.needsUpdate=true;
-      plantedBeds.forEach((ring,i)=>groundCover?.addPlantedBed('west-park-'+i,ring,(x,z)=>ground(x,z)+.21,texture.image,grounds.crop,[.02,.052]));
+    new T.TextureLoader().load(new URL('./west-park.webp',import.meta.url).href, texture=>{ // (only read for the blades' colors)
+      plantedBeds.forEach((ring,i)=>groundCover?.addPlantedBed('west-park-'+i,ring,(x,z)=>ground(x,z)+BED_LIFT,texture.image,grounds.crop,[.02,.052]));
     });
   }
   const mesh=new T.Mesh(g,mat);

@@ -1,3 +1,4 @@
+import { clearHighwayTile } from './highway/tile.js';
 import { lombardRibbonDrop } from './lombard/site.mjs';
 import { createBatteryRestaurant } from './embarcadero/battery-restaurant.js';
 import {createPierNineteenGate} from './embarcadero/pier-nineteen-gate.js';
@@ -8,12 +9,16 @@ import {createPierSeventeenGable} from './embarcadero/pier-seventeen-gable.js';
 import {gableCut,gableRelief} from './embarcadero/pier-seventeen-gable-site.mjs';
 import {createPierSeventeen} from './embarcadero/pier-seventeen.js';
 import {pier17Cut,pier17Relief} from './embarcadero/pier-seventeen-site.mjs';
-import { lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
+import { gradeLincolnTile, lincolnRoadGrade } from './city-surfaces/lincoln.mjs';
 import { crossingRibbonDrop } from './soma-streets/crossing.mjs';
 import { gradeTelegraphTile } from './city-surfaces/telegraph.mjs';
 import { gradeBenchTile } from './city-surfaces/road-bench.mjs';
+import { smoothStreetTile } from './city-surfaces/street-grade.mjs';
+import { gradesTile } from './highway/index.mjs';
+import { isLevelled, keepSmallWhere, levelTile, tileIdAt } from './road-level/index.mjs';
+import { lowerFootings } from './road-level/footings.mjs';
 import { prepareTelegraphMesh } from './city-surfaces/telegraph-render.js';
-import { potreroRoadGrade } from './city-surfaces/potrero.mjs';
+import { gradePotreroTile, potreroRoadGrade } from './city-surfaces/potrero.mjs';
 import { openWharfWater } from './marine-drive/wharf-water.js';
 import { correctSomaCollider } from './soma-streets/grade.mjs';
 import { createThirdCrosswalkFinish } from './soma-streets/crosswalk-finish.js';
@@ -90,6 +95,7 @@ import { cafeId, formerBuildings as oldMiraSite } from './city-facades/mira/site
 import { createPhotoFacades, photoShopIds } from './city-facades/index.js';
 import { cowellWarehouseId } from './city-facades/saigonese.js';
 import { correctPresidioTile } from './presidio/pavement.js';
+import { correctStreetWidthTile } from './street-fixes/street-width-ribbons.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
 import { setArmLettering } from '../src/render/street-furniture.ts';
@@ -140,7 +146,8 @@ import { addPeacePlaza } from './real-halls/peace-plaza.js';
 import { addBazaars, addDragonGateTablet } from './district-landmarks/chinatown.js';
 import { attachFortPoint } from './fort-point/render.js';
 import { finishGoldenGateSet } from './golden-gate-set/index.js';
-import { airStreamLead } from './gg-air/stream-lead.js';
+import { airStreamLead, hillLead } from './gg-air/stream-lead.js';
+import { createHillView, onePlace } from './gg-air/hill-view.mjs';
 import { correctMarineDriveCollider } from './marine-drive/index.mjs';
 import { correctMarineDriveGltf, correctMarineDriveLandmark } from './marine-drive/render.js';
 import { courseGradeAt } from './city-surfaces/course-grade.mjs';
@@ -154,7 +161,7 @@ import { dressCathedral } from './city/grace-cathedral.mjs';
 import { RINCON_RESTAURANTS, addRinconRestaurants } from './bay-bridge/rincon-restaurants.js';
 import { ferryArrival, loadFerryPreview } from './south-waterfront/ferry-arrival.js';
 import { placeLandmark } from '../src/render/landmarks.ts';
-import { splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
+import { LIGHT_LANDMARKS, splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
 import { createFirstLandmarks } from './city/first-landmarks.js';
 import { createCityAir } from './city-air/index.js';
 import { createStreetLife } from './street-life/index.js';
@@ -164,6 +171,7 @@ import { createFarCity } from './far-city/index.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { deferStartAssets, nearStreetAlone, nearStreetIn, smallPicture, smallWallsFirst } from './load-time/index.js';
 import { FIRST_M } from './load-time/near-first.mjs';
+import { usedAt } from './load-time/used-at.mjs';
 export { CITY_ASSET_ROOT };
 const WORLD = 'sf';
 const TILE_DIR = `tiles/${WORLD}/`;
@@ -187,10 +195,13 @@ const BUILD_BUDGET_MS = 3, DETAIL_BUDGET_MS = 2;
 const SETTLE_BUILD_BUDGET_MS = 40;
 /** The same while a place is chosen on the open map: its streets are built ahead (expect). */
 const EXPECT_BUILD_BUDGET_MS = 10;
-/** The budget of this frame (air-perf/ready.js): wide while the game waits for the city, and in play the same share of a slow frame. */
-const buildMs = (drivingMs) => {
+/** The budget of this frame (air-perf/ready.js): wide while the game waits for the city, and in play the same share of a slow frame,
+ *  as far as the frame has time left for this kind of work (null: nothing is built in this frame). */
+const buildMs = (kind, drivingMs) => {
   const airPhase = globalThis.__fcAirPhase;
-  return airPhase?.settling ? SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1) : drivingMs * (airPhase?.stretch ?? 1);
+  if (airPhase?.settling) return SETTLE_BUILD_BUDGET_MS * (airPhase.scale ?? 1);
+  const ms = drivingMs * (airPhase?.stretch ?? 1);
+  return airPhase?.room ? airPhase.room(kind, ms) || null : ms;
 };
 /** Streaming looks ahead of the car by up to this far (a position's leadMax raises it, as flight does). */
 const LEAD_MAX_M = 70;
@@ -290,19 +301,25 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return correctSomaCollider(correctBryantCollider(correctMarineDriveCollider(collider)));
     }
   };
+  // A tile with level streets (road-level/) takes every street grade in the order of world.mjs, so that the
+  // drawn ground is the driven one; on the others the two road grades below come on top, as before.
+  const drawnTile = tile => isLevelled(tile.tileId)
+    ? levelTile(gradeBenchTile(gradeLincolnTile(gradePotreroTile(gradeTelegraphTile(smoothStreetTile(tile))))), tile.ground)
+    : gradeBenchTile(gradeTelegraphTile(tile));
+  const roadGrade = (x, z, h) => isLevelled(tileIdAt(x, z)) ? h : lincolnRoadGrade(x, z, potreroRoadGrade(x, z, h));
   const terrain = new TerrainCache({
     manifest,
     load: (file) => assets.json(TILE_DIR + file),
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
-    authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,lincolnRoadGrade(x,z,potreroRoadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h)))))),
-    transform: collider => gradeBenchTile(gradeTelegraphTile(replaceRecords(collider))),
+    authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,roadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h))))),
+    transform: collider => drawnTile(replaceRecords(collider)),
   });
   const shared = materials.shared;
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).
   const air = createCityAir(shared);
   // Bays, cornices, garages, stairs, shopfronts, parked cars and street trees (street-life/).
-  const life = createStreetLife(root, { parkedLevel: parkedLevel(), groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, looks: options.parkedLooks, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
+  const life = createStreetLife(root, { parkedLevel: parkedLevel(), standing: options.standingNow, seated: options.standing, groundFloors: new URLSearchParams(globalThis.location?.search ?? '').get('quality') !== 'low', roads: options.roads, clearTreeSite: options.clearTreeSite, ground: (x, z) => terrain.height(x, z), groundReady: (x, z) => terrain.map.has(terrain.idAt(x, z)), streetJson: options.streetJson, occupied: options.parkedTaken, looks: options.parkedLooks, colliders: terrain.map, water: (x, z) => terrain.water(x, z) });
   // Ground that is not road, sidewalk, plaza or building grows grass and scrub (city/ground-cover.js).
   const cover = createGroundCover({ roads: options.roads, cells: options.buildingCells });
   const foliage = options.streetJson ? new FoliageLayer('near', wharfPlanePrototype, planeSprayTexture(), {prototype:magnoliaPrototype, map:magnoliaSprayTexture()}) : null;
@@ -318,7 +335,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const detail = foliage && new StreetDetailLayer({
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
-    foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight,
+    foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight, standing: options.standing,
     materials:shared, roads:options.roads, signals:options.intersections.controls,
     // Boudin's street face supplies its own fascia and awnings.
     customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
@@ -350,6 +367,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   lights.setNight(look.night);
   // A tile's glb waits for its collider and its neighbours' (building detail, paving drape
   // and the route conform read them); all fetches run together.
+  const turns = new MessageChannel(), waiting = [];
+  turns.port1.onmessage = () => waiting.shift()?.();
+  const nextTurn = () => new Promise((done) => { waiting.push(done); turns.port2.postMessage(0); });
   const loadTile = async (url) => {
     const id = url.slice(TILE_BASE.length).replace(/\.glb$/, '');
     const [gltf] = await Promise.all([loader.loadAsync(url), ...terrain.around(id).map((n) => terrain.ensure(n))]);
@@ -357,15 +377,20 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     correctSomaTile(id,gltf.scene,terrain.map);
     correctBryantTile(id,gltf.scene,terrain.map.get(id)?.ground);
     correctMarineDriveGltf(id,gltf.scene,terrain.map.get(id)?.ground);
+    // (the ground of nine tiles is laid here: one a turn, so that frames are drawn in between)
+    for (const n of terrain.around(id)) if (keepSmallWhere(terrain.map.get(n)?.ground, terrain.authoredHeight)) await nextTurn();
     prepareTelegraphMesh(gltf.scene, terrain.map.get(id)?.ground, (x, z) => terrain.map.get(terrain.idAt(x, z))?.ground);
+    if (gradesTile(id)) clearHighwayTile(gltf.scene);
     return gltf;
   };
   const conformed = { tiles: 0, vertices: 0 };
   const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;
   // Steps: the streamer runs them inside its frame budget, before the tile is drawn.
   const prepareTile = function* (group) {
-    const pavement=correctPresidioTile(group,Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean));
+    const fields=Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean);
+    const pavement=correctPresidioTile(group,fields);
     if(pavement.removed)conformed.masonPavement=pavement;
+    correctStreetWidthTile(group,fields);
     group.updateMatrixWorld(true);
     yield;
     let moved = 0;
@@ -449,6 +474,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
+      yield* lowerFootings(geometry, matrix, terrain.map.get(id)?.ground, terrain.height);
       cutPierHalfConnector(id, geometry, matrix);
       agriculture.prepare(id, geometry, matrix, group, detailSources);
       hotelCorner.prepare(id, geometry, matrix, group);
@@ -593,7 +619,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   function updatePalace(x,z) {
     const distance=Math.hypot(x+4818,z+824);
     if(!palaceGrounds && distance<1250 && terrain.map.has('t-10_-2')) {
-      palaceGrounds=createPalaceGrounds(terrain.height);root.add(palaceGrounds);
+      palaceGrounds=createPalaceGrounds(terrain.height,options.roads);root.add(palaceGrounds);
       options.lagoonReflection?.setReflectors([palaceModel,palaceGrounds,galleryHall]);
     }
     if(palaceGrounds){
@@ -698,6 +724,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   }
 
   let expected = null; // (a place chosen on the map, that the player may go to at once: expect)
+  const hillView = options.handheld ? null : createHillView(); // (a phone's memory has no room for a second place)
   let clockAt = 0, trimAt = 0, time = 0;
   let afterNear = null;
   // Buildings replaced after their far cell was built (a later landmark, a district built after the start, Fort
@@ -716,6 +743,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   return {
     frontageFootObstacles: angler.footObstacles,
     roadLight: materials.roadLight,
+    /** The freeways' asphalt, for the highway through the Presidio (highway/view.js). */
+    freewayAsphalt: shared.freewayUv,
     streetLife: life,
     /** Street-tree trunks near a point, nearest first. */
     trunksNear: (x, z, reach) => foliage?.trunksNear(x, z, reach) ?? [],
@@ -723,7 +752,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     /** Reads the street detail layers again (main.js, once the citywide street tables are in). */
     reloadStreetDetail: () => detail?.reload(),
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
-    update(position, dt, camera, tick=0, walker = null) {
+    update(position, dt, camera, tick=0, walker = null, filmTime = null) {
       if (disposed || !position) return;
       viewer = camera ?? viewer;
       ferry.updateMarket(walker, camera?.position);
@@ -745,10 +774,13 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       focus.lastX = x; focus.lastZ = z;
       const leadMax = Number.isFinite(position.leadMax) && position.leadMax > 0 ? position.leadMax : LEAD_MAX_M;
       const lead = Math.min(leadMax, Math.abs(speed) * 2.2) * back;
-      const air0 = airStreamLead(camera); // gg-air: high cameras stream what they look at
+      const air0 = airStreamLead(camera, groundHeight); // gg-air: cameras high in the air stream what they look at
+      const below = hillLead(camera, groundHeight); // (and from a hill the city below, after the streets round the player: gg-air/hill-view.mjs)
+      if (hillView) streamer.look(streamer.radius === TILE_RADIUS_M ? hillView.update({ x, z }, below, step, globalThis.__fcAirPhase?.settling === true) : null);
+      else { const near = onePlace(below); air0.x += near.x; air0.z += near.z; }
       focus.x = x + focus.dirX * lead + air0.x; focus.z = z + focus.dirZ * lead + air0.z;
       const buildT0 = performance.now();
-      streamer.update(focus.x, focus.z, buildMs(expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
+      streamer.update(focus.x, focus.z, !streamer.building() ? 0 : buildMs('streets', expected ? EXPECT_BUILD_BUDGET_MS : BUILD_BUDGET_MS));
       globalThis.__fcAirPhase?.spend?.(performance.now() - buildT0);
       air.update(camera);
       life.update(camera);
@@ -756,9 +788,10 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.update(x, z);
       far?.endFrame();
       updatePalace(x,z);
-      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,buildMs(DETAIL_BUDGET_MS));foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
+      if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,!detail.building()?0:buildMs('street detail',DETAIL_BUDGET_MS));globalThis.__fcAirPhase?.spend?.(detail.builtMs);foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
       time += step;
-      fcUniforms.fcTime.value = time;
+      // Streaming can take many display frames between two captured frames. Only the film clock moves the wind.
+      fcUniforms.fcTime.value = filmTime ?? time;
       const k = 1 - Math.exp(-step / 1.2);
       const wet = look.wet + (target.wet - look.wet) * k, night = look.night + (target.night - look.night) * k;
       if (Math.abs(wet - look.wet) > 1e-4 || Math.abs(night - look.night) > 1e-4) {
@@ -814,6 +847,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     expect(at) {
       if (!at && !expected) return;
       expected = at ? { x: at.x, z: at.z } : null;
+      if (globalThis.__fcAirPhase) globalThis.__fcAirPhase.expecting = expected !== null;
       streamer.expect(expected && { ...expected, radius: READY_RADIUS_M });
       far?.expect(expected && { ...expected, radius: FAR_READY_M });
       if (!expected || !streamLandmarks) return;
@@ -825,6 +859,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     },
     /** True once the streets, the houses and the skyline near the viewer stand there (settledNear asks for all that is seen on them, too). */
     standsNear: () => nearNow(),
+    /** True once the tiles below the hill that the viewer looks down from are in, too (true everywhere else). */
+    viewStands: () => streamer.lookSettled(),
     /** True once the tiles and far cells round the viewer are in (air-perf/ready.js asks every frame). */
     settled() {
       const tiles = streamer.settled(), skyline = far?.settled() ?? false;
@@ -848,6 +884,26 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       return near && Object.values(nearParts()).every(Boolean);
     },
     lookFrom,
+    /** The landmarks that the way of the first half minute shows (air-perf/first-stretch.mjs), and the start does not, are asked for now. */
+    lookAlong(way, camera) {
+      if (!options.landmarksInView || !camera) return;
+      const here = new Set(firstLandmarks.wanted), batch = [];
+      for (let i = 4; i < way.length; i += 4) {
+        const { x, z, heading } = way[i], sin = Math.sin(heading), cos = Math.cos(heading);
+        // (the camera behind the car, level, looks along the way)
+        const from = [x - sin * 7, terrain.height(x, z) + 3, z + cos * 7], view = { matrixWorld: { elements: [cos, 0, sin, 0, 0, 1, 0, 0, -sin, 0, cos, 0, ...from, 1] }, projectionMatrix: camera.projectionMatrix };
+        for (const site of options.landmarksInView(view, [...spawnLandmarks, ...laterLandmarks])) {
+          if (here.has(site.entry.id)) continue;
+          here.add(site.entry.id);
+          usedAt([LIGHT_LANDMARKS[site.entry.id] ?? site.entry.model], [[x, z]], { ahead: true });
+          batch.push(site);
+        }
+      }
+      const later = batch.filter((site) => laterLandmarks.includes(site));
+      if (!later.length) return;
+      laterLandmarks.splice(0, Infinity, ...laterLandmarks.filter((site) => !later.includes(site)));
+      void placeLandmarks(later).catch((err) => { console.warn('[city] landmarks along the way', err); });
+    },
     /** Loading and budget counters, for overlays and tests. */
     info() {
       return {
@@ -859,7 +915,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         far: far?.info() ?? null,
         ferryStage: ferry.stage,
         landmarks: landmarkSets.reduce((n, s) => n + s.layer.count, 0),
-        landmarksMissing: landmarkSets.flatMap((s) => s.layer.missingIds), landmarksInView: firstLandmarks.wanted,
+        landmarksMissing: landmarkSets.flatMap((s) => s.layer.missingIds), landmarksInView: firstLandmarks.wanted, landmarksLate: firstLandmarks.late,
         windowAtlas: windowAtlas.state,
         colliders: terrain.map.size,
         terrain: { ...terrain.stats },

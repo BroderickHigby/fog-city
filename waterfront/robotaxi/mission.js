@@ -55,7 +55,7 @@ export function start(m, at) {
     }
     const words = shout(event);
     if (words) m.flash(words[0], 1.1, words[1] === 'taxi' ? VOICE : undefined);
-    if (event.type !== 'empty') m.say(event.type);
+    if (event.type !== 'empty' && event.battery !== 0) m.say(event.type); // (what it says of the last hit is its good night)
   }
   /** A ride token falls out of it: with `along` of its speed, so high (m/s). */
   function spill(along, up) {

@@ -73,6 +73,8 @@ function rgb(hex){
   return [linear((v>>16&255)/255),linear((v>>8&255)/255),linear((v&255)/255)];
 }
 const STONE={top:rgb(CURB_COLORS.top),side:rgb(CURB_COLORS.side),seam:rgb(CURB_COLORS.seam)};
+/** How far the far end of a drawn end ramp (withEndRamps) is below the curb's top: it goes into the ground. */
+const RAMP_DROP=-.1-CURB_HEIGHT;
 /** Same rendered curb surface when the caller already owns a grid of candidate segments. */
 export function stoneTopIn(segments,x,z){
   let best=null;
@@ -83,7 +85,8 @@ export function stoneTopIn(segments,x,z){
       const t=Math.min(1,Math.max(0,t0));
       const nx=a.nx+(b.nx-a.nx)*t,nz=a.nz+(b.nz-a.nz)*t,u=(x-a.x-dx*t)*nx+(z-a.z-dz*t)*nz;
       if(u<0||u>seg.width)continue;
-      const y=(a.y+(a.outerY-a.y)*u/seg.width)*(1-t)+(b.y+(b.outerY-b.y)*u/seg.width)*t+CURB_HEIGHT;
+      const y=(a.y+(a.outerY-a.y)*u/seg.width)*(1-t)+(b.y+(b.outerY-b.y)*u/seg.width)*t
+        +(seg.drop?CURB_HEIGHT+RAMP_DROP*(seg.drop==='a'?1-t:t):CURB_HEIGHT);
       if(best===null||y>best)best=y;
     }
     return best;
@@ -104,7 +107,7 @@ export function curbGeometry(segments){
     const seg=segments[i],{a,b,width}=seg,start=i*12;
     const top=(seg.seam??i%6===0)?STONE.seam:STONE.top,side=STONE.side;
     for(const p of [a,b]){
-      const high=seg.drop&&p===seg[seg.drop]?-.1:CURB_HEIGHT;
+      const high=seg.drop&&p===seg[seg.drop]?CURB_HEIGHT+RAMP_DROP:CURB_HEIGHT;
       for(const [out,rise,color] of [[0,Math.min(0,high),side],[0,high,side],[0,high,STONE.top],[width,high,top],[width,high,side],[width,Math.min(0,high),side]]){
         positions[v++]=p.x+out*p.nx;positions[v++]=(out?p.outerY:p.y)+rise;positions[v++]=p.z+out*p.nz;
         colors[c++]=color[0];colors[c++]=color[1];colors[c++]=color[2];
@@ -113,6 +116,28 @@ export function curbGeometry(segments){
     for(const j of [0,2,4]){indices[t++]=start+j;indices[t++]=start+j+6;indices[t++]=start+j+1;indices[t++]=start+j+1;indices[t++]=start+j+6;indices[t++]=start+j+7;}
   }
   return {positions,colors,indices,vertexCount:n*12,byteLength:positions.byteLength+colors.byteLength+indices.byteLength};
+}
+
+/** The concrete gutter between the asphalt and the curb, two feet wide as in the city's streets, meters. */
+export const GUTTER_M=.6;
+/**
+ * The gutter as one flat quad a segment, 1.5 cm above the asphalt: { positions, slab, indices, count } to draw
+ * after `first` vertices of the same mesh. slab: meters along the street, and from the curb (negative: on the road).
+ */
+export function gutterGeometry(segments,first=0){
+  const n=segments.length,positions=new Float32Array(n*12),slab=new Float32Array(n*8),indices=new Uint32Array(n*6);
+  segments.forEach((seg,i)=>{
+    let v=i*4;
+    for(const p of [seg.a,seg.b]){
+      const along=p.s??p.x*seg.dx/seg.len+p.z*seg.dz/seg.len,fall=(p.outerY-p.y)*GUTTER_M/seg.width;
+      for(const out of [-GUTTER_M,.01]){
+        positions.set([p.x+out*p.nx,p.y-.01-(out<0?fall:0),p.z+out*p.nz],v*3);
+        slab.set([along,Math.min(-.001,out)],v*2);v++;
+      }
+    }
+    const o=first+i*4;indices.set([o,o+2,o+1,o+1,o+2,o+3],i*6);
+  });
+  return {positions,slab,indices,count:n*4};
 }
 
 /** Length of the ramp that closes an open sidewalk end, metres. */

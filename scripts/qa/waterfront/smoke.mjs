@@ -17,6 +17,7 @@
 // on a machine somebody is using: it opens a Safari window.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { restTiming, visibleCity } from './rest-timing.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -72,7 +73,15 @@ const STATE = String.raw`(() => {
     photo: (() => {
       if (!window.__fcPoster) return null;
       const view = document.getElementById('loading-view');
-      return { on: document.documentElement.classList.contains('loading-photo') && Boolean(view?.complete && view.naturalWidth), gone: !view || view.hidden };
+      const root = document.documentElement.classList;
+      const loading = root.contains('loading-photo');
+      let curtain = null;
+      try {
+        const info = window.__fcCurtain?.info();
+        if (info) curtain = { phase: info.phase, waits: info.waits };
+      } catch { /* keep the original visibility check even on an older page */ }
+      return { on: loading && Boolean(view?.complete && view.naturalWidth), gone: !view || view.hidden,
+        loading, fading: root.contains('loading-photo-out'), shown: body.contains('city-shown'), curtain };
     })(),
     driveReady: Boolean(document.getElementById('drive') && !document.getElementById('drive').disabled),
     revision: document.querySelector('meta[name="fogcity-revision"]')?.content ?? null };
@@ -86,11 +95,11 @@ function fail(state, what) {
 }
 
 /** Waits for `done(state)`, failing at once on the recovery dialog or a page error. */
-async function until(report, read, done, ms, what) {
+async function until(report, read, done, ms, what, measure = (fn) => fn()) {
   const deadline = Date.now() + ms;
   let state = null, last = '';
   while (Date.now() < deadline) {
-    state = await within(STEP_MS, `Reading the page (${what})`, read());
+    state = await measure(() => within(STEP_MS, `Reading the page (${what})`, read()));
     report.state = state;
     const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}${state?.restPending ? ` rest of city pending ${JSON.stringify(state.rest)}` : ""}`;
     if (now !== last) { log(report.player, now); last = now; }
@@ -210,8 +219,16 @@ async function play(report, read, drive, online) {
   await until(report, read, () => Date.now() >= watchEnd, WATCH_MS + 30000, 'Driving for a few seconds');
   // The start shows the Ferry Building area first: the visit passes only when the rest of the city
   // has been taken into the running game (a failed upgrade retries, and would otherwise pass unseen).
-  const whole = await until(report, read, (s) => s && !s.restPending, REST_MS, 'The rest of the city after the start area');
-  report.restSeconds = whole.elapsedMs / 1000;
+  report.restTiming = {};
+  // One existing deadline for both conditions. Preserve the first settlement time separately.
+  const whole = await until(report, read, (s) => {
+    if (s?.restPending === false && report.restSeconds == null) {
+      report.restSeconds = s.elapsedMs / 1000;
+      if (s.photo && !s.photo.gone) log(report.player, 'Poster at settlement ' + JSON.stringify(s.photo));
+    }
+    return visibleCity(s, Boolean(menu.photo || photo));
+  }, REST_MS, 'The rest of the city after the start area', restTiming(report.restTiming));
+  report.visibleCitySeconds = whole.elapsedMs / 1000;
   if (report.files?.waiting()) await until(report, read, () => !report.files.waiting(), GRACE_MS + 15000, 'A later try for a refused file');
   if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
   report.ok = true;
@@ -230,6 +247,8 @@ async function visit(n) {
     report.failure = error.message;
     console.error(`FAILED ${browserName} visitor ${n}: ${error.message}`);
     if (report.errors.length) console.error(report.errors.join('\n'));
+  } finally {
+    if (report.restTiming) log(n, 'Rest timing ' + JSON.stringify(report.restTiming));
   }
 }
 // The whole check gives up before the job's own time limit, so the report and screenshots still get saved.

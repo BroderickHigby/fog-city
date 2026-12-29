@@ -62,6 +62,8 @@ export function createFirstLandmarks({ sites, inView, load, stand, drop }) {
     shows: (id) => (inView && ids.has(id) ? wanted.has(id) : undefined),
     /** Is a landmark of the first view still missing? */
     get missing() { for (const id of wanted) if (!there.has(id)) return true; return false; },
+    /** Which ones (for runs and tests). */
+    get late() { return [...wanted].filter((id) => !there.has(id)); },
     /** For tests: the ones that the start waits for. */
     get wanted() { return [...wanted]; },
   };
