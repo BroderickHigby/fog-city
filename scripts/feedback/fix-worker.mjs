@@ -12,7 +12,12 @@
 //            (apiKeyHelper), not its environment, and its commands run in Claude Code's sandbox.
 //   publish  once the owner pressed Allow: check the diff for keys, push the branch, open a DRAFT pull
 //            request for the owner to review.
-// The server caps it at 30 evaluations and 6 fixes a day, well inside the monthly credit.
+// The server caps it at 30 evaluations and 6 fixes a day. The Mac also keeps its own monthly ledger
+// (~/fog-fixer/spend.json, from Claude Code's reported cost) and stops at FIXER_MONTHLY_USD (default $150,
+// under the $200 credit, which other uses of that organization share), with a cap per run
+// (--max-budget-usd: $0.50 an evaluation, $15 a fix) so one run cannot jump past it.
+// The key goes only to this script's own Claude Code runs, never into a shell profile or a shared settings
+// file, so the owner's everyday Claude Code keeps using the plan and never bills the credit.
 //
 //   node scripts/feedback/fix-worker.mjs            work the queue until stopped (checks every 5 minutes)
 //   node scripts/feedback/fix-worker.mjs --once     do one step and stop
@@ -44,6 +49,8 @@ const MODEL = process.env.FIXER_MODEL ?? 'claude-opus-5-6';
 const WORK = process.env.FIXER_HOME ?? join(homedir(), 'fog-fixer');
 const WAIT_MS = 5 * 60_000;
 const CREDIT_PAUSE_MS = 60 * 60_000;
+export const BUDGET = Object.freeze({ monthUsd: Number(process.env.FIXER_MONTHLY_USD) || 150, evalUsd: 0.5, fixUsd: 15 });
+const LEDGER = join(WORK, 'spend.json');
 export const KEYCHAIN = ['security', ['find-generic-password', '-s', 'fog-city-fixer-anthropic', '-w']];
 const AGENT_TIMEOUT_MS = 50 * 60_000;
 
@@ -84,7 +91,8 @@ export function agentEnv(base = process.env) {
 /** Arguments for the evaluation: no tools at all, no settings or MCP servers, the verdict in a fixed JSON shape. */
 export function evalArgs(job, model = MODEL) {
   return ['-p', evalPrompt(job.text, job.kind), '--model', model, '--tools', '', '--system-prompt', EVAL_SYSTEM,
-    '--json-schema', JSON.stringify(SCREEN_SCHEMA), '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config'];
+    '--json-schema', JSON.stringify(SCREEN_SCHEMA), '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config',
+    '--max-budget-usd', String(BUDGET.evalUsd)];
 }
 
 /** Settings for the fixing agent: the key from the Keychain (not the environment its commands see), sandboxed commands. */
@@ -94,6 +102,33 @@ export function fixSettings(home = homedir()) {
     permissions: { allow: ALLOWED_TOOLS, deny: [...DENIED_TOOLS, `Read(${home}/**)`, `Edit(${home}/**)`, 'Bash(security:*)'] },
     sandbox: { enabled: true, autoAllowBashIfSandboxed: false, network: { allowedDomains: ['registry.npmjs.org'] } },
   };
+}
+
+/** The month's spend so far, from the ledger (a new month starts at 0). */
+export function spentThisMonth(ledger, now = new Date()) {
+  const month = now.toISOString().slice(0, 7);
+  return ledger?.month === month ? Number(ledger.usd) || 0 : 0;
+}
+/** The ledger after a run that cost `usd`. */
+export function addSpend(ledger, usd, now = new Date()) {
+  const month = now.toISOString().slice(0, 7);
+  return { month, usd: Math.round((spentThisMonth(ledger, now) + (Number(usd) || 0)) * 10_000) / 10_000 };
+}
+/** null when a run that may cost up to `cap` still fits the month, else why not. */
+export function overBudget(ledger, cap, monthUsd = BUDGET.monthUsd, now = new Date()) {
+  const spent = spentThisMonth(ledger, now);
+  return spent + cap > monthUsd ? `this month's budget is used ($${spent.toFixed(2)} of $${monthUsd})` : null;
+}
+const readLedger = () => { try { return JSON.parse(readFileSync(LEDGER, 'utf8')); } catch { return null; } };
+function record(stdout, cap) {
+  let usd = cap; // (no cost reported: count the whole cap, to stay safe)
+  try { const c = JSON.parse(stdout).total_cost_usd; if (Number.isFinite(c)) usd = c; } catch {}
+  mkdirSync(WORK, { recursive: true });
+  writeFileSync(LEDGER, JSON.stringify(addSpend(readLedger(), usd)));
+}
+function budgetCheck(cap) {
+  const why = overBudget(readLedger(), cap);
+  if (why) throw Object.assign(Error(why), { creditOut: true });
 }
 
 /** True when the API refused because the included credit (or the workspace's spend limit) ran out. */
@@ -153,8 +188,10 @@ async function pushAndOpen(dir, job) {
 async function evaluate(job) {
   const dir = mkdtempSync(join(tmpdir(), 'fog-eval-')); // an empty folder: nothing to read even if it tried
   try {
-    // (no tools at all here, so the key can sit in the environment)
+    budgetCheck(BUDGET.evalUsd);
+    // (no tools at all here, so the key can sit in this one run's environment)
     const r = run('claude', evalArgs(job), { cwd: dir, env: { ...agentEnv(), ANTHROPIC_API_KEY: apiKey() }, timeout: 5 * 60_000, allowFail: true });
+    record(r.stdout, BUDGET.evalUsd);
     if (r.status !== 0 && creditOut(r.stdout + r.stderr)) throw Object.assign(Error('the included API credit has run out'), { creditOut: true });
     const v = readVerdict(r.stdout); // (throws when there is none: the request comes back after its lease)
     await call('/admin/feedback/done', { id: job.id, step: 'eval', verdict: v.verdict, summary: v.summary, reason: v.reason });
@@ -166,6 +203,7 @@ async function build(job) {
   const dir = join(WORK, String(job.id));
   const branch = `player-request/${job.id}`;
   const done = (outcome, reason, more = {}) => call('/admin/feedback/done', { id: job.id, step: 'fix', outcome, reason, ...more });
+  budgetCheck(BUDGET.fixUsd);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(WORK, { recursive: true });
   try {
@@ -173,8 +211,9 @@ async function build(job) {
     mkdirSync(join(dir, '.player-request'), { recursive: true });
     writeFileSync(join(dir, '.player-request', 'settings.json'), JSON.stringify(fixSettings()));
     const agent = run('claude', ['-p', agentPrompt(job), '--model', MODEL, '--settings', join(dir, '.player-request', 'settings.json'),
-      '--allowedTools', ALLOWED_TOOLS.join(','), '--disallowedTools', DENIED_TOOLS.join(','), '--permission-mode', 'acceptEdits', '--output-format', 'json'],
+      '--allowedTools', ALLOWED_TOOLS.join(','), '--disallowedTools', DENIED_TOOLS.join(','), '--permission-mode', 'acceptEdits', '--output-format', 'json', '--max-budget-usd', String(BUDGET.fixUsd)],
     { cwd: dir, env: agentEnv(), timeout: AGENT_TIMEOUT_MS, allowFail: true });
+    record(agent.stdout, BUDGET.fixUsd);
     if (agent.status !== 0 && creditOut(agent.stdout + agent.stderr)) throw Object.assign(Error('the included API credit has run out'), { creditOut: true });
     const file = join(dir, '.player-request', 'verdict.json');
     const verdict = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
@@ -216,7 +255,10 @@ async function workOne() {
     await ({ eval: evaluate, fix: build, publish })[job.step](job);
   } catch (error) {
     console.error('  failed:', error.message);
-    if (error.creditOut) return 'credit';
+    if (error.creditOut) {
+      if (job.step !== 'eval') await call('/admin/feedback/done', { id: job.id, step: job.step, outcome: 'failed', reason: 'paused: budget' }).catch(() => {});
+      return 'credit';
+    }
     if (job.step !== 'eval') await call('/admin/feedback/done', { id: job.id, step: job.step, outcome: 'failed', reason: error.message.slice(0, 200) }).catch(() => {});
   }
   return true;
@@ -234,7 +276,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const worked = await workOne().catch((e) => { console.error(e.message); return false; });
     if (args.has('--once')) break;
     // (out of credit: stop asking for work for an hour, so players stop being told a time; the step comes back after its lease)
-    if (worked === 'credit') console.error('Pausing an hour: the included API credit has run out.');
+    if (worked === 'credit') console.error("Pausing an hour: the included API credit or this month's budget has run out.");
     if (worked !== true) await new Promise((r) => setTimeout(r, worked === 'credit' ? CREDIT_PAUSE_MS : WAIT_MS));
   } while (true);
 }

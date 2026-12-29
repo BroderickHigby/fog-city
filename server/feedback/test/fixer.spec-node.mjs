@@ -60,3 +60,17 @@ test('the fixing agent gets the key from the Keychain, sandboxed, and cannot ask
   assert.equal(creditOut('Your credit balance is too low to access the Anthropic API'), true);
   assert.equal(creditOut('tests failed: 2'), false);
 });
+
+test('the Mac stops well under the $200 credit: its own monthly ledger and a cap per run', async () => {
+  const { addSpend, overBudget, spentThisMonth, evalArgs, BUDGET } = await import('../../../scripts/feedback/fix-worker.mjs');
+  const dec = new Date('2026-12-29T12:00:00Z'), jan = new Date('2027-01-01T00:00:01Z');
+  assert.equal(BUDGET.monthUsd, 150);
+  let ledger = addSpend(null, 0.12, dec);
+  ledger = addSpend(ledger, 140, dec);
+  assert.equal(spentThisMonth(ledger, dec), 140.12);
+  assert.equal(overBudget(ledger, 0.5, 150, dec), null);
+  assert.match(overBudget(ledger, 15, 150, dec), /budget is used/, 'a fix that could pass $150 does not start');
+  assert.equal(spentThisMonth(ledger, jan), 0, 'a new month starts again');
+  const a = evalArgs({ text: 'x', kind: 'bug' });
+  assert.equal(a[a.indexOf('--max-budget-usd') + 1], '0.5');
+});
