@@ -679,6 +679,7 @@ async function start() {
     'pier-70': [LATE_SITES.pier70, () => import('./real-halls/index.js')],
     'japan-center': [LATE_SITES.japantown, () => import('./real-halls/index.js')],
     lombard: [LATE_SITES.lombard, () => import('./lombard/index.js')],
+    'presidio-terrace': [LATE_SITES.presidioTerrace, () => import('./presidio-heights/index.js')],
     'chestnut-steps': [LATE_SITES.chestnutSteps, () => import('./chestnut-steps/index.js')],
     'great-highway': [LATE_SITES.greatHighway, () => import('./street-fixes/great-highway-view.js')],
     highway: [LATE_SITES.highway, () => import('./highway/view.js')],
@@ -915,7 +916,7 @@ async function start() {
   clipStripes(addRoadMarkings(scene, route, roads, ground, junctionPaint));
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
-  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, arguello = null;
+  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
@@ -926,6 +927,7 @@ async function start() {
   startQueue.later('japan-center', LATE_SITES.japantown, (m) => m.japanCenterSteps(scene, world, { quality }), r => { japanCenter = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite, knocks }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+  startQueue.later('presidio-terrace', LATE_SITES.presidioTerrace, (m) => m.presidioTerraceSteps(scene, { quality, ground }), r => { presidioTerrace = r; }); // the Presidio Terrace gate and its guard (presidio-heights/)
   startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), r => { chestnutSteps = r; }, hideLate); // the Chestnut Street stairway, Culebra Terrace's steps and cottages (waterfront/chestnut-steps)
   startQueue.later('arguello', LATE_SITES.arguello, (m) => m.createArguello(scene, ground), r => { arguello = r; }, hideLate); // the Presidio gate on Arguello and Temple Emanu-El's dome
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
@@ -3719,6 +3721,7 @@ async function start() {
     westBluff.update(camera.position);
     marinaLandmarks?.update(camera.position);
     marinaHouses?.update(camera.position);
+    presidioTerrace?.update(dt, walking.player ?? car, camera.position);
     greatHighway?.update(camera.position);
     arguello?.update(camera.position);
     highway?.update(camera.position);
@@ -4157,7 +4160,7 @@ async function start() {
         marinaHouses: marinaHouses?.info() ?? null,
         restaurants: marinaRestaurants?.info() ?? null,
         pradoFrontages: pradoFrontages?.info() ?? null,
-        crissyBuildings: crissyBuildings?.info() ?? null, realHalls: [pier70?.info() ?? null, japanCenter?.info() ?? null],
+        crissyBuildings: crissyBuildings?.info() ?? null, presidioTerrace: presidioTerrace?.info() ?? null, realHalls: [pier70?.info() ?? null, japanCenter?.info() ?? null],
         presidio: frontages.info(),
         streetcars: streetcars.info(),
         cablecars: { ...cablecars.info(), audio: cableAudio?.info() ?? null },

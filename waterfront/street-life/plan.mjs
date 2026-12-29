@@ -10,6 +10,7 @@
 // A placement: { piece, far, x, y, z, angle, pitch, sx, sy, sz, color: [r, g, b] (linear), r, id }.
 // `angle` turns the piece's +z (out of the wall, or a car's nose) to the world: +z -> (sin a, cos a).
 import { inPresidio } from '../city-air/hip-roof.mjs';
+import { inPresidioHeights } from '../../src/render/facade-finish.ts';
 import { carFree } from '../car-free.mjs';
 import { carLook, CURB_SHARE, OPEN_APART_M, OPEN_END_M, OPEN_GAP_M, OPEN_SHARE, OPEN_SHIFT_M, OPEN_STEP_M, OPEN_STREETS } from '../parked-share.mjs';
 import { BAY, bayHeight, CORNICE, GARAGE, STAIRS, AWNING, SHOP, TILE_ROOF, CAR_TYPES, lin } from './kit.mjs';
@@ -137,7 +138,7 @@ const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[
 /** The parapet roof-detail.mjs gives the parcel (its cap is where a cornice goes). */
 export function parapetTop(b) {
   const plan = roofPlan(b);
-  if (!plan || plan.shed || plan.H < 4.5 || rand(String(b.id), 2) <= 0.08) return b.topY;
+  if (!plan || plan.shed || plan.hip || plan.wings || plan.H < 4.5 || rand(String(b.id), 2) <= 0.08) return b.topY;
   return b.topY + (plan.tower ? 1.0 + rand(String(b.id), 3) * 0.6 : 0.4 + rand(String(b.id), 3) * 0.7);
 }
 
@@ -240,6 +241,9 @@ export function planBuilding(b, ctx) {
   const style = styleOf(b, district);
   // The Presidio's Army houses and barracks have plain fronts: a door, no bay windows, no garage in the front wall.
   const army = style !== 'commercial' && inPresidio(cx, cz);
+  // Presidio Heights' big houses: eaves of a hipped roof (city-air/hip-roof.mjs heightsRoof) and no row of painted bays.
+  const heights = style !== 'commercial' && !army && inPresidioHeights(cx, cz);
+  const hipped = heights && Boolean(roofPlan(b)?.hip);
   const tall = b.topY - b.baseY > 26;
   const units = Number.isFinite(meta.units) ? meta.units : 1;
   // The baked wall colour is not what the wall shader shows (city-air and the facade sets change it),
@@ -284,7 +288,7 @@ export function planBuilding(b, ctx) {
     const shopsHere = shops.map((s) => [(s.x - a[0]) * ux + (s.z - a[1]) * uz, (s.x - a[0]) * nx + (s.z - a[1]) * nz])
       .filter(([, out]) => Math.abs(out) < 2.5).map(([u]) => u);
     const overShop = (u, half) => shopsHere.some((s) => Math.abs(s - u) < half + SHOP_HALF);
-    const cornice = !army && (style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall));
+    const cornice = !army && !hipped && (style === 'victorian' || style === 'edwardian' || (style === 'commercial' && year !== null && year < 1940 && !tall));
     const row = ctx.groundFloors && !id.endsWith('-tower') && mz > SHOP_ROW.z0 && mz < SHOP_ROW.z1 && ctx.index.edges[street.edge]?.name === SHOP_ROW.street ? SHOP_ROW : null;
     const chinatown = row !== null || district === 'Chinatown';
     if (style === 'commercial' || row) {
@@ -313,7 +317,8 @@ export function planBuilding(b, ctx) {
       let hasGarage = atStreet && H > 5.2 && street.sidewalk > 1.6 && !army && lr(2) < garageP;
       const marina = style === 'marina';
       // Bay positions along the lot (centres), and the entry beside them.
-      const bayPlan = army || style === 'modern' ? [] : marina || style === 'stucco'
+      const bayPlan = army || style === 'modern' ? [] : heights ? (lr(3) < 0.35 ? [uc + side * lw * 0.22] : [])
+        : marina || style === 'stucco'
         ? (lr(3) < (marina ? 0.3 : 0.5) ? [uc + side * lw * 0.18] : [])
         : flats ? [uc - lw * 0.27, uc + lw * 0.27] : [uc + side * lw * 0.2];
       let entryU = flats && bayPlan.length === 2 ? uc : bayPlan.length ? uc - side * lw * 0.3 : uc + side * lw * 0.3;
