@@ -28,6 +28,7 @@ import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
 import { correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
+import { clearPolesOffRoad } from './street-fixes/poles-off-road.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
@@ -461,11 +462,13 @@ function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns,
     trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);
   }
   yield;
-  const { markings, furniture, signs } = prepareStreetDetail({
+  const detail = prepareStreetDetail({
     markings: rawMarkings,
     furniture: rawFurniture,
     signs: rawSigns,
   });
+  // (no signal pole or sign post on the asphalt: street-fixes/poles-off-road.mjs)
+  const { markings } = detail, { furniture, signs } = clearPolesOffRoad(detail, roads);
   // Filter after local additions and corrections, before both rendering and collision indexing.
   yield;
   const clearTreeSite = createTreeClearance(roads, markings, groundAt);
