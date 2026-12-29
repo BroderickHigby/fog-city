@@ -1,0 +1,110 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { WebGLRenderer } from 'three';
+import { chip, of, state } from '../air-perf/ready-made.test-chip.mjs';
+import { CONTEXT_LADDER } from '../graphics-check/check.mjs';
+import { packTexts } from './program-list.mjs';
+import { LOOKING, asThree, createEarly, madeAhead } from './early-programs.mjs';
+
+const HIGH = { level: 'high', cinema: false, handheld: false };
+const listOf = (...names) => ({ ...packTexts(['v', ...names]), states: [state()], programs: names.map((n, i) => [0, i + 1, 'position', 0]), photo: names.length });
+/** A first page: its canvases (the first one is for the graphics check only), its clock in the test's hand. */
+function page({ list = listOf('a', 'b', 'c', 'd', 'e'), quality = HIGH, params = new URLSearchParams(), step = 0, manualShadows = false } = {}) {
+  const stage = chip(), made = [], turns = [], doc = { hidden: false };
+  let lost = false;
+  const gl = new Proxy(stage.gl, { get: (o, name) => (name === 'isContextLost' ? () => lost : o[name]) });
+  const makeCanvas = () => { const canvas = { style: {}, asked: null, getContext(kind, how) { canvas.asked = [kind, how]; return gl; } }; made.push(canvas); return canvas; };
+  const early = createEarly();
+  const find = () => ({ ok: true, attributes: CONTEXT_LADDER[step], step, manualShadows });
+  const begin = () => early.begin({ list, quality, params, doc, makeCanvas, find, later: (run, ms) => { turns.push([run, ms]); }, now: () => 0 });
+  return { ...stage, gl, made, turns, doc, early, begin, lose() { lost = true; }, next() { const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
+}
+
+test('the first page begins with the programs of its start, a few at a time, so that its own pictures come in between', async () => {
+  const names = Array.from({ length: 40 }, (_, i) => `p${i}`), p = page({ list: listOf(...names) });
+  assert.equal(await p.begin(), true);
+  assert.deepEqual(of(p.log, 'link'), names.slice(0, LOOKING.most));
+  p.link(...names); p.done(); p.next(); p.done(); p.next();
+  assert.ok(of(p.log, 'draw').length <= 2 * LOOKING.draws, 'few in one go');
+  for (let i = 0; i < 100 && p.turns.length; i++) { p.done(); p.next(); }
+  assert.deepEqual(of(p.log, 'draw'), names, 'all of them in the end, in their order');
+  assert.equal(p.turns.length, 0, 'and then nobody comes by any more');
+  assert.deepEqual(p.problems, []);
+});
+
+test('nothing goes out while the page is in the background', async () => {
+  const names = Array.from({ length: 40 }, (_, i) => `p${i}`), p = page({ list: listOf(...names) });
+  await p.begin();
+  p.doc.hidden = true; p.link(...names); p.done();
+  p.next(); p.next();
+  assert.deepEqual([of(p.log, 'draw').length, of(p.log, 'link').length], [0, LOOKING.most]);
+  p.doc.hidden = false; p.next();
+  assert.ok(of(p.log, 'link').length > LOOKING.most);
+});
+
+test('the game goes on with the canvas and the programs, and the first page does nothing more', async () => {
+  const p = page();
+  await p.begin();
+  const early = p.early.take();
+  assert.equal(early.canvas, p.made.at(-1));
+  assert.equal(early.graphics.attributes, CONTEXT_LADDER[0]);
+  assert.equal(early.stats.listed, 5);
+  const sent = p.log.length;
+  p.link('a', 'b'); p.done(); p.next();
+  assert.equal(p.log.length, sent);
+  assert.equal(p.turns.length, 0);
+  p.done(); early.maker.step({ draws: 2 });
+  assert.deepEqual(of(p.log, 'draw'), ['a', 'b']);
+  assert.equal(p.early.take(), null, 'once');
+});
+
+test('the canvas is opened as three.js opens it with these settings, and has what the texts name', async () => {
+  for (const attributes of CONTEXT_LADDER) {
+    let asked = null;
+    const canvas = { addEventListener() {}, removeEventListener() {}, getContext(kind, how) { asked ??= [kind, how]; return null; } }, { error } = console;
+    console.error = () => {};
+    try { new WebGLRenderer({ ...attributes, canvas }); } catch { /* (it got no context) */ } finally { console.error = error; }
+    assert.deepEqual(['webgl2', asThree(attributes)], asked);
+  }
+  const p = page();
+  await p.begin();
+  assert.deepEqual(p.made.at(-1).asked, ['webgl2', asThree(CONTEXT_LADDER[0])]);
+  assert.equal(p.made.at(-1).style.display, 'block');
+});
+
+test('the chip is as new when the game gets it', async () => {
+  const p = page(), states = () => JSON.stringify([{ ...p.state, textures: Object.values(p.state.textures).filter(Boolean) }, [...p.state.on]]);
+  p.state.on.delete('SCISSOR_TEST'); p.state.blends = ['ONE', 'ZERO', 'ONE', 'ZERO']; p.state.how = ['FUNC_ADD', 'FUNC_ADD'];
+  const fresh = states();
+  await p.begin();
+  p.link('a', 'b', 'c', 'd', 'e');
+  while (p.turns.length) { p.done(); p.next(); }
+  assert.equal(of(p.log, 'draw').length, 5);
+  assert.equal(states(), fresh);
+});
+
+test('a press before the list is here: the game makes its programs itself, and the first page begins nothing', async () => {
+  let come;
+  const p = page({ list: new Promise((go) => { come = go; }) }), begun = p.begin();
+  assert.equal(p.early.take(), null);
+  come(listOf('a'));
+  assert.equal(await begun, false);
+  assert.deepEqual([p.log, p.made.length], [[], 0]);
+});
+
+test('a canvas that has lost its graphics is not handed over', async () => {
+  const p = page();
+  await p.begin();
+  p.lose(); p.next();
+  assert.equal(p.turns.length, 0);
+  assert.equal(p.early.take(), null);
+});
+
+test('nothing begins where the start makes its programs in another way', async () => {
+  for (const how of [{ list: null }, { quality: { ...HIGH, level: 'low' } }, { quality: { ...HIGH, cinema: true } }, { quality: { ...HIGH, handheld: true } }, { params: new URLSearchParams('programList=0') }, { step: 1 }, { manualShadows: true }]) {
+    const p = page(how);
+    assert.equal(await p.begin(), false, JSON.stringify(how));
+    assert.deepEqual([p.log, p.early.take()], [[], null]);
+  }
+  assert.deepEqual([madeAhead(HIGH), madeAhead({ ...HIGH, level: 'medium' })], [true, true]);
+});

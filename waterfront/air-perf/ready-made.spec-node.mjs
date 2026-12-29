@@ -3,50 +3,9 @@ import assert from 'node:assert/strict';
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, NormalBlending, OneFactor, SubtractEquation, ZeroFactor } from 'three';
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
-import { createReadyMade, ENOUGH, openReadyMade, threeAgain } from './ready-made.mjs';
-
-const SAMPLER = 0x8b5e, SHADOW = 0x8b62, DONE = 0x91b1;
-/** A chip that keeps its state, says what it was asked, and links and draws when the test says so. */
-function chip() {
-  let next = 0, busy = false;
-  const thing = (kind) => ({ kind, id: ++next }), names = {}, log = [], linked = new Set(), signs = new Set(), problems = [];
-  const state = { program: null, layout: null, array: null, draws: null, reads: null, box: null, unit: 0x84c0, mask: [true, true, true, true], blends: [1, 0, 1, 0], how: [1, 1], on: new Set(['SCISSOR_TEST']), textures: {} };
-  const said = {
-    CURRENT_PROGRAM: () => state.program, VERTEX_ARRAY_BINDING: () => state.layout, ARRAY_BUFFER_BINDING: () => state.array, DRAW_FRAMEBUFFER_BINDING: () => state.draws, READ_FRAMEBUFFER_BINDING: () => state.reads,
-    RENDERBUFFER_BINDING: () => state.box, ACTIVE_TEXTURE: () => state.unit, TEXTURE_BINDING_2D: () => state.textures[`${state.unit} TEXTURE_2D`] ?? null,
-  }; // (what the browser knows by itself: all else would be a question to the graphics process)
-  // (a question to the graphics process waits for the draws before it: the page would stand still)
-  const question = (what) => { if (busy) problems.push(`${what} asked while the last draws are made`); };
-  const own = {
-    TEXTURE0: 0x84c0, COLOR_ATTACHMENT0: 0x8ce0,
-    createProgram: () => ({ ...thing('program'), shaders: [], first: null }), createShader: (kind) => ({ ...thing('shader'), type: kind, text: null }),
-    shaderSource: (s, text) => { s.text = text; }, compileShader() {}, attachShader: (p, s) => { p.shaders.push(s); },
-    bindAttribLocation: (p, place, name) => { p.first = name; }, linkProgram: (p) => { log.push(['link', p.shaders[1].text]); },
-    getProgramParameter(p, what) { if (what === DONE) return linked.has(p.shaders[1].text); if (!p.known) question('a program'); p.known = true; return what === 'LINK_STATUS' ? true : what === 'ACTIVE_UNIFORMS' ? 3 : 0; },
-    getActiveUniform: (p, i) => [{ name: 'map', type: SAMPLER, size: 1 }, { name: 'color', type: 0x8b51, size: 1 }, { name: 'shade[0]', type: SHADOW, size: 2 }][i],
-    getUniformLocation: (p, name) => name, useProgram: (p) => { state.program = p; }, uniform1iv: (place, units) => { state.program[place] = units; },
-    activeTexture: (unit) => { state.unit = unit; }, createTexture: () => thing('texture'), bindTexture: (target, t) => { state.textures[`${state.unit} ${target}`] = t; }, texImage2D() {}, texImage3D() {}, texParameteri() {},
-    createFramebuffer: () => ({ ...thing('frame'), at: {} }), bindFramebuffer(target, f) { if (target !== 'READ_FRAMEBUFFER') state.draws = f; if (target !== 'DRAW_FRAMEBUFFER') state.reads = f; },
-    createRenderbuffer: () => thing('box'), bindRenderbuffer: (target, b) => { state.box = b; }, renderbufferStorageMultisample(target, samples, format) { state.box.is = [format, samples]; },
-    framebufferRenderbuffer: (target, place, what, b) => { state.draws.at[place] = b.is; }, drawBuffers: (list) => { state.draws.colors = list; }, checkFramebufferStatus: () => { question('a picture'); const { 0x8d00: depth, 0x8d20: stencil } = state.draws.at; return depth && stencil && depth !== stencil ? 'FRAMEBUFFER_UNSUPPORTED' : 'FRAMEBUFFER_COMPLETE'; }, deleteFramebuffer() {},
-    enable: (what) => { state.on.add(what); }, disable: (what) => { state.on.delete(what); }, isEnabled: (what) => state.on.has(what),
-    blendFuncSeparate: (...a) => { state.blends = a; }, blendEquationSeparate: (...a) => { state.how = a; }, colorMask: (...a) => { state.mask = a; },
-    createVertexArray: () => ({ ...thing('layout'), rows: [] }), bindVertexArray: (l) => { state.layout = l; }, deleteVertexArray: (l) => { l.gone = true; },
-    getAttribLocation: (p, name) => ({ position: 0, normal: 1 })[name] ?? -1, enableVertexAttribArray: (i) => { state.layout.rows.push(i); }, vertexAttribPointer() {}, vertexAttribIPointer() {}, vertexAttribDivisor() {},
-    drawArraysInstanced(kind) {
-      busy = true;
-      log.push(['draw', state.program.shaders[1].text, { kind, at: state.draws.at, colors: state.draws.colors, blend: state.on.has('BLEND') ? [...state.blends, ...state.how] : null, mask: state.mask, cut: state.on.has('SCISSOR_TEST'), rows: state.layout.rows, reads: [state.program.map, state.program['shade[0]']] }]);
-    },
-    getParameter: (what) => (said[what] ?? assert.fail(`${what} is a question to the graphics process`))(), createBuffer: () => thing('numbers'), bindBuffer: (target, b) => { state.array = b; }, bufferData() {},
-    fenceSync: () => thing('fence'), getSyncParameter: (f) => (signs.has(f.id) ? 'SIGNALED' : 'UNSIGNALED'), deleteSync() {}, flush() {}, isContextLost: () => false,
-    deleteProgram: (p) => { log.push(['delete', p.shaders[1].text]); }, deleteShader() {}, getExtension: () => ({}),
-  };
-  const gl = new Proxy(own, { get: (o, name) => (name in o ? o[name] : (names[name] ??= name)) });
-  return { gl, log, state, problems, link: (...texts) => { for (const t of texts) linked.add(t); }, done() { busy = false; for (let i = 1; i <= next; i++) signs.add(i); }, rest() { busy = false; } };
-}
-const state = (more = {}) => ({ kind: 4, blend: null, mask: 15, cover: false, into: { at: { 0x8ce0: ['RGBA16F', 4], 0x8d00: ['DEPTH24', 4] }, colors: [true, false] }, shape: [['position', 0, 3, 5126, false, false, 0, 0, 0], ['gone', 0, 3, 5126, false, false, 0, 0, 0], ['normal', 0, 3, 5120, true, false, 4, 0, 1]], ...more });
-const program = (pixel, states = [state()], first = 'position') => ({ vertex: 'v', pixel, first, states });
-const of = (log, what) => log.filter(([kind]) => kind === what).map(([, text]) => text);
+import { openReadyMade, threeAgain } from './open-ready-made.mjs';
+import { createReadyMade, ENOUGH } from './ready-made.mjs';
+import { DONE, chip, of, program, state } from './ready-made.test-chip.mjs';
 
 test('the browser gets them in the order of the list, so many at once', () => {
   const { gl, log, link } = chip(), made = createReadyMade({ gl, programs: ['a', 'b', 'c', 'd'].map((n) => program(n)) });

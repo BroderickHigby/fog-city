@@ -1,0 +1,69 @@
+// The first page makes the graphics programs of its start while the visitor still looks at it (2026-12-25).
+//
+// On a first visit a Mac needs 5 to 8 s for the first draws of these programs, one after the other in its graphics process
+// (air-perf/ready-made.mjs), and the loading photo waited for them. But a visitor looks at the first page for some seconds before
+// "Play Online", and which start this visit gets is known as the page opens (menu-starts/first-start.mjs). So once the page stands,
+// it gets the list of that start (0.2 MB; the city itself still waits for the press) and begins, in the canvas that the game will
+// draw into. When the game's code runs, it goes on with the canvas and the programs (main.js: takeEarly()).
+// Nobody shall feel it: few programs at a time, for a picture of the page waits for those that are on their way.
+// Where a start makes its programs in another way (Safari, phones, low quality), or where the graphics chip wants easier settings
+// than the usual ones, nothing begins here.
+
+import { createReadyMade, EVERY_MS } from '../air-perf/ready-made.mjs';
+import { findContext } from '../graphics-check/check.mjs';
+import { lookLevelFromParams, lookSettings } from '../look/settings.js';
+import { readPrograms } from './program-list.mjs';
+import { pageQuality } from './quality.js';
+
+/** So many programs are with the browser at once, and so many are drawn in one go, some 35 ms each on a Mac. It stays so until the
+ *  game has them: its first question to the graphics process waits for those on their way, too. */
+export const LOOKING = { most: 24, draws: 2 };
+/** The page is in the background: somebody looks again after (ms). */
+const AWAY_MS = 500;
+
+/** Does a page of this quality make its programs ahead of time? */
+export const madeAhead = (quality) => quality.level !== 'low' && !quality.cinema && !quality.handheld;
+
+/** What three.js asks a canvas for with these settings of its renderer. A canvas gives its context only once, so it has to be the same here. */
+export const asThree = ({ depth = true, stencil = false, antialias = false, premultipliedAlpha = true, preserveDrawingBuffer = false, powerPreference = 'default', failIfMajorPerformanceCaveat = false }) =>
+  ({ alpha: true, depth, stencil, antialias, premultipliedAlpha, preserveDrawingBuffer, powerPreference, failIfMajorPerformanceCaveat });
+
+/** What the texts of the list name, what three.js switches on for itself, and how one hears that a program is linked. */
+const EXTENSIONS = ['KHR_parallel_shader_compile', 'WEBGL_multi_draw', 'EXT_color_buffer_float', 'WEBGL_clip_cull_distance', 'OES_texture_float_linear', 'EXT_color_buffer_half_float', 'WEBGL_multisampled_render_to_texture', 'WEBGL_render_shared_exponent'];
+
+/** One for the page (below); the tests make their own. */
+export function createEarly() {
+  let its = null, over = false;
+  return {
+    /** menu-starts/grid.js, once the first page stands. Resolves to true when it has begun. */
+    async begin({ list, quality = pageQuality, params = new URLSearchParams(location.search), doc = document, makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
+      if (over || its || !madeAhead(quality) || params.get('programList') === '0') return false;
+      const programs = await list;
+      if (!programs || over) return false;
+      const at = Math.round(now()), graphics = find(makeCanvas);
+      if (!graphics.ok || graphics.step > 0 || graphics.manualShadows) return false;
+      const canvas = makeCanvas(), gl = canvas.getContext('webgl2', asThree(graphics.attributes));
+      canvas.style.display = 'block'; // (as three.js does with its own)
+      if (!gl || !EXTENSIONS.map((name) => gl.getExtension(name))[0]) return false;
+      const plain = () => { gl.disable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ZERO); gl.blendEquation(gl.FUNC_ADD); gl.colorMask(true, true, true, true); };
+      const stats = {}, maker = createReadyMade({ gl, msaa: lookSettings(lookLevelFromParams(params)).msaa, photo: programs.photo, programs: readPrograms(programs), stats, now, putBack: plain });
+      Object.assign(stats, { at });
+      its = { canvas, graphics, maker, stats, gl };
+      const mine = its;
+      (function turn() {
+        if (its !== mine || gl.isContextLost() || !maker.left) return;
+        if (!doc.hidden) maker.step(LOOKING);
+        later(turn, doc.hidden ? AWAY_MS : EVERY_MS);
+      })();
+      return true;
+    },
+    /** main.js, before it makes its renderer: { canvas, graphics (findContext's answer), maker, stats } to go on with, or null. The first page begins nothing more. */
+    take() {
+      const has = its;
+      its = null; over = true;
+      return has && !has.gl.isContextLost() ? has : null;
+    },
+  };
+}
+const { begin, take } = createEarly();
+export { begin as beginEarly, take as takeEarly };

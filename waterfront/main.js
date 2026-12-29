@@ -233,7 +233,8 @@ import { createLowSky } from './low-sky.js';
 import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
 import { warmTreePictures } from './landscape/tree-cards.js';
-import { openReadyMade } from './air-perf/ready-made.mjs';
+import { openReadyMade } from './air-perf/open-ready-made.mjs';
+import { madeAhead, takeEarly } from './load-time/early-programs.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
 import { AHEAD_MS, MADE_BY_MS, SEEN_SOON_MS, wayOf } from './air-perf/first-stretch.mjs';
@@ -392,18 +393,20 @@ async function start() {
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
-  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
+  // (the first page may have begun with the programs of this start, in the canvas that the game draws into: load-time/early-programs.mjs)
+  const early = takeEarly();
+  const graphics = early?.graphics ?? findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
-  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
+  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low, ...(early && { canvas: early.canvas }) });
   // (asked for now, while the graphics process has nothing to do: at the first batched mesh, where three asks, the answer
   // waits behind every program and picture sent until then, 0.8 s on a slow computer)
   renderer.extensions.has('WEBGL_multi_draw');
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first programsTurn() on.
-  const readyMade = airPhase.readyMade = pageQuality.level !== 'low' && !pageQuality.cinema && !pageQuality.handheld
-    ? openReadyMade({ renderer, list: window.__fcPrograms, msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
+  const readyMade = airPhase.readyMade = madeAhead(pageQuality)
+    ? openReadyMade({ renderer, early, list: window.__fcProgramList?.(), msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
   await readyMade?.here;
   const programsTurn = () => { readyMade?.turn(); }; // (between two long pieces of the start)
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes

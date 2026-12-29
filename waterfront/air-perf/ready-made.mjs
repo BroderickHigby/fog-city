@@ -1,7 +1,8 @@
 // The graphics programs of the start are made while the page builds the street (2026-12-25).
 //
 // load-time/program-list.mjs has the texts of the programs that this start draws, in the order in which it needs them. Here the
-// browser gets them as soon as the canvas is there, seconds before three.js knows that it will need them:
+// browser gets them as soon as the canvas is there, seconds before three.js knows that it will need them: on the first page
+// already (load-time/early-programs.mjs), or as soon as the game's code runs (open-ready-made.mjs).
 //   1. a program is compiled and linked: the browser does that beside the page, two or three at a time;
 //   2. it is drawn once, three points of nothing into a picture of 4 x 4 pixels, with the state of the chip that the game will
 //      have: a Mac makes the chip's own version of a program at that moment, one after the other in its graphics process, which
@@ -11,10 +12,8 @@
 //      has not come yet keeps its place in the row: for three it is then a program that is not linked yet. Somebody who misses it in
 //      the picture sends it at once (want()), and so does somebody who uses it all the same.
 // A program that is not in the list is made as before. Nothing here changes a picture: each state of the chip that is changed is
-// put back.
+// put back. (No three.js in this file: the first page has it, too.)
 
-import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
-import { readTexts } from '../load-time/program-list.mjs';
 import { STORED_PRICE, STORED_READS } from './first-draw-pace.mjs';
 
 /** While the page builds the street, so many programs are with the browser at once: work for its linkers until somebody comes by again. */
@@ -34,9 +33,7 @@ export const KEEP_MADE_MS = 90000;
 const ASKS = 12;
 const SIZE = 4, NUMBERS = 4096, TRIANGLES = 4, DONE = 0x91b1, DEPTH = 0x8d00, STENCIL = 0x8d20, DEPTH_STENCIL = 0x821a;
 /** While the page builds the street, somebody comes by this often (ms), and between two long pieces of it (turn()). */
-const EVERY_MS = 8;
-/** The start waits so long for the list at most (ms): it was asked for together with the game's code. */
-const LIST_MS = 100;
+export const EVERY_MS = 8;
 /** What the graphics process needs, as a guess (ms): for a drawn program, and to take in the texts of one. */
 const DRAW_MS = 55, SEND_MS = 4;
 /** An answer that took longer (ms) waited for something: the guess was too low. */
@@ -306,6 +303,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     get fits() { return !over; },
     /** The chip's versions are there from an earlier visit: the draws so far cost nothing. */
     get stored() { return counted >= STORED_READS && cost / counted < STORED_PRICE; },
+    /** The game goes on with what the first page began: its own onDrawn() and putBack() from now on. */
+    goOn(how) { ({ onDrawn, putBack } = how); stats.before = [stats.sent, stats.linked, stats.drawn]; },
     /** Programs of the list that are not made yet, and those that the photo waits for. */
     get left() { return waiting.length + sent.length + linked.length; },
     get awaited() { return [waiting, sent, linked].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
@@ -318,63 +317,4 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       sent = sent.filter((row) => row.program); linked = linked.filter((row) => row.program); known.clear();
     },
   };
-}
-
-/** three.js keeps its own notes of the chip's state, and sets only what changes. Now it sets the blending and the mask itself, so that both are the same again. */
-export function threeAgain({ state }) {
-  const none = new Color(0, 0, 0);
-  return () => {
-    state.buffers.color.reset(); state.buffers.color.setMask(true);
-    // (two that have nothing in common: whatever the notes said, the second one is set for real, function and equation)
-    state.setBlending(CustomBlending, SubtractEquation, ZeroFactor, ZeroFactor, SubtractEquation, ZeroFactor, ZeroFactor, none, 0);
-    state.setBlending(AdditiveBlending, AddEquation);
-    state.setBlending(NoBlending);
-  };
-}
-
-/**
- * main.js, as soon as the renderer is there. `list`: the list of this release or its promise, or nothing. msaa: the samples of the game's own
- * picture at this quality (the list was written with High's). Returns null, or what the shader gate goes on with:
- *   here      a promise: the list is in, or does not come in time. From then on three.js finds the programs that are made
- *   turn()    the first one goes out with the first turn. Another turn between two long pieces of the start: the next ones go
- *   follow(go)  the gate has its programs from now on, and go(guess) runs where the maker's own step ran: it calls step() (createReadyMade)
- */
-export function openReadyMade({ renderer, list, msaa, options = new URLSearchParams(location.search) }) {
-  const gl = renderer.getContext();
-  // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
-  if (!list || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !gl.getExtension('KHR_parallel_shader_compile')) return null;
-  let maker = null, begun = false, shown = false, open = true, go = (guess) => { maker.step({ guess }); };
-  const made = {
-    onDrawn: () => {}, stats: { at: null },
-    adopt: (p) => maker?.adopt(p),
-    waits: (p) => maker?.waits(p) ?? false,
-    want(p) { maker?.want(p); },
-    sees: (p) => maker?.sees(p) ?? false,
-    after(drawn) { maker?.after(drawn); },
-    step: (how) => maker?.step(how) ?? 0,
-    get fits() { return maker?.fits ?? false; },
-    get stored() { return maker?.stored ?? false; },
-    get left() { return maker ? maker.left : open ? 1 : 0; },
-    get awaited() { return maker ? maker.awaited : open ? 1 : 0; },
-    shown() { shown = true; maker?.shown(); },
-    turn() {
-      if (begun) { if (maker && !shown) go(true); return; }
-      begun = true;
-      tick();
-    },
-    follow(run) { go = run; },
-    clear() { maker?.clear(); maker = null; open = false; delete globalThis.__fcReadyMade; },
-  };
-  function tick() { if (shown || !begun || !maker) return; go(false); setTimeout(tick, EVERY_MS); }
-  const read = Promise.resolve(list).then((list) => {
-    made.stats.at = Math.round(performance.now());
-    if (!list || !open || gl.isContextLost()) { open = false; return; }
-    const texts = readTexts(list);
-    maker = createReadyMade({ gl, msaa, photo: list.photo, stats: made.stats, putBack: threeAgain(renderer), onDrawn: (p) => made.onDrawn(p),
-      programs: list.programs.map(([vertex, pixel, first, ...states]) => ({ vertex: texts[vertex], pixel: texts[pixel], first: first || null, states: states.map((i) => list.states[i]) })) });
-    globalThis.__fcReadyMade = maker;
-    tick();
-  }).catch(() => { open = false; }); // (no list: each program is made when the scene asks for it)
-  made.here = Promise.race([read, new Promise((go) => { setTimeout(go, LIST_MS); })]);
-  return made;
 }
