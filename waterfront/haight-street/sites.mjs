@@ -11,10 +11,10 @@ export const STRETCH = Object.freeze({ east: -4548.7, west: -5270.2 });
 export const HAIGHT_SITE = Object.freeze([-4880, 2860]);
 
 /** The block that the build looks at: minX, minZ, maxX, maxZ. */
-export const NEAR = Object.freeze([-5330, 2700, -4480, 3000]);
+const NEAR = Object.freeze([-5330, 2700, -4480, 3000]);
 
-/** The houses whose first corner stands in that block, in the tiles' order. All others stay packed: to ask each tile
- * for its `buildings` makes every house of the city at once (181,492 of them, 163 MB, where 527 are needed). */
+/** The houses whose first corner stands in that block, in the tiles' order: 527. Only houses whose box touches the block are made for
+ * that, 560 in all. To ask each tile for its `buildings` makes every house of the city at once, 181,492 of them in 163 MB. */
 export function housesNear(tiles) {
   const [minX, minZ, maxX, maxZ] = NEAR, near = [];
   for (const tile of tiles) {
