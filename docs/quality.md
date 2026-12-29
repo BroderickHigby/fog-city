@@ -28,6 +28,19 @@ Two exceptions must be written in the pull request's text, where a check on GitH
 - **A frame that takes over 5 percent more work** needs a line under the heading `## Slower on purpose`, and the numbers
   before and after under the heading `## Frame rate on the Mac`. Rule 5 still holds: the Mac must not lose frame rate.
 
+**Memory in Safari's engine.** Safari's engine ends a page that uses more than 8,192 MB, and the player loses the game.
+A change that adds things to the city (houses, people, trees, streets, models, pictures) therefore shows its highest
+memory against main in the pull request's text:
+
+- Start the measurement with "Run workflow" on the
+  [measurement's page](https://github.com/BroderickHigby/fog-city/actions/workflows/waterfront-memory.yml), or with the
+  command at the top of [its file](../.github/workflows/waterfront-memory.yml). It visits the built game three times
+  with the change and three times without it, and writes a table with the result.
+- The change stays under 8,192 MB in every visit.
+- When main itself is over 8,192 MB, the change is not blocked for that, but it must not add to it. Two visits to one
+  build differ by about 200 MB, so only a larger difference counts.
+- Do not raise the limit, and do not take Safari's engine out of a check: the limit is the browser's, not ours.
+
 The [testing guide](testing.md) explains how each check counts, from the pull request on that adds the check.
 
 Pull requests say "Part of #number", never "Fixes" or "Closes": a merge must not close a task that nobody has seen
