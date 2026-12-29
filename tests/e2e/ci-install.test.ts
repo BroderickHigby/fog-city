@@ -122,3 +122,75 @@ ${pnpm}
     expect(r.asked).toEqual(["azure.test", "archive.test", "security.test"]);
   });
 });
+
+// The job that plays in Safari's engine gets its packages straight from apt. On 2026-12-29 the first Ubuntu mirror sent nothing:
+// `timeout 120 sudo apt-get update` ended with 124, and because a step's shell stops at the first command that fails, the loop
+// of three tries ended with its first one. The step's own script runs here as GitHub runs it (`bash -e`).
+describe.skipIf(process.platform !== "linux")("the packages of the Safari job", () => {
+  const step = () => {
+    const text = readFileSync(join(ROOT, ".github/workflows/waterfront-playthrough.yml"), "utf8");
+    const found = text.split(/\n(?=\s+- (?:name|uses|run|if): )/).find((s) => s.includes("webkit2gtk-driver xvfb"));
+    if (!found) throw new Error("waterfront-playthrough.yml no longer installs webkit2gtk-driver");
+    const [, indent, body] = /\n(\s+)run: \|\n([\s\S]*)$/.exec(found)!;
+    return { found, script: body.replaceAll(`\n${indent}  `, "\n").replace(`${indent}  `, "") };
+  };
+
+  /** `update` and `install` say how each try ends: 0 is good, 124 is a server that sent nothing. */
+  function run(update: number[], install: number[]) {
+    const dir = mkdtempSync(join(tmpdir(), "safari-packages-"));
+    try {
+      const mirrors = join(dir, "apt-mirrors.txt");
+      writeFileSync(mirrors, "http://azure.test/ubuntu/\tpriority:1\nhttps://archive.test/ubuntu/\tpriority:2\nhttps://security.test/ubuntu/\tpriority:3\n");
+      writeFileSync(join(dir, "calls"), "");
+      writeFileSync(join(dir, "sudo"), `#!/usr/bin/env bash
+if [ "$1" = sed ]; then exec "$@"; fi
+what=other; codes=(0)
+case " $* " in *" update "*) what=update; codes=(${update.join(" ")});; *" install "*) what=install; codes=(${install.join(" ")});; esac
+n=$(grep -c "^$what " "${join(dir, "calls")}")
+echo "$what $(sort -t: -k3 -n "${mirrors}" | head -n 1 | cut -d/ -f3)" >> "${join(dir, "calls")}"
+exit "\${codes[$n]:-0}"
+`);
+      writeFileSync(join(dir, "sleep"), "#!/usr/bin/env bash\n");
+      writeFileSync(join(dir, "dpkg-query"), "#!/usr/bin/env bash\necho installed\n");
+      for (const f of ["sudo", "sleep", "dpkg-query"]) chmodSync(join(dir, f), 0o755);
+      const out = spawnSync("bash", ["-e", "-c", step().script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, APT_MIRRORS: mirrors }, encoding: "utf8", timeout: 20_000 });
+      return { code: out.status, text: `${out.stdout}${out.stderr}`, calls: readFileSync(join(dir, "calls"), "utf8").trim().split("\n") };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("asks once when the first server answers", () => {
+    const r = run([0], [0]);
+    expect(r.code, r.text).toBe(0);
+    expect(r.calls).toEqual(["update azure.test", "install azure.test"]);
+  });
+
+  it("a server that sends nothing ends one try, not the job: the next try asks another server", () => {
+    const r = run([124, 0], [0]);
+    expect(r.code, r.text).toBe(0);
+    expect(r.calls).toEqual(["update azure.test", "update archive.test", "install archive.test"]);
+  });
+
+  it("an install that breaks off is tried again too", () => {
+    const r = run([0, 0], [100, 0]);
+    expect(r.code, r.text).toBe(0);
+    expect(r.calls).toEqual(["update azure.test", "install azure.test", "update archive.test", "install archive.test"]);
+  });
+
+  it("fails when three tries bring no packages", () => {
+    const r = run([124, 124, 124], []);
+    expect(r.code).toBe(1);
+    expect(r.calls).toEqual(["update azure.test", "update archive.test", "update security.test"]);
+    expect(r.text).toContain("::error::");
+  });
+
+  it("the step's own time limit leaves room for the last try", () => {
+    const { found, script } = step();
+    const tries = Number(/for try in ([\d ]+);/.exec(script)?.[1].trim().split(" ").length);
+    const each = [...script.matchAll(/timeout (\d+) sudo/g)].reduce((sum, m) => sum + Number(m[1]), 0);
+    const pause = Number(/sleep (\d+)/.exec(script)?.[1]);
+    expect(tries).toBe(3);
+    expect(stepLimit(found)).toBeGreaterThanOrEqual(tries * each + (tries - 1) * pause);
+  });
+});
