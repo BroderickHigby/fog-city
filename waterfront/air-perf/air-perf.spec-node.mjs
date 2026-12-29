@@ -386,6 +386,22 @@ test('the rest of the city comes in a minute too on a computer that draws a pict
   for (const ms of [16, 16, 16, 900, 16, 16]) { meter.frame(ms); assert.equal(jobBudget(STEP_MS, meter.drawMs()), STEP_MS); }
 });
 
+test('start queue: behind the loading photo only the parts that it waits for have a turn', async () => {
+  const { createStartQueue, HERE_M } = await import('./start-queue.js');
+  const built = [], asked = [], car = { x: 0, z: 0 }, site = { here: [0, HERE_M - 1], next: [0, HERE_M + 1], far: [-6000, 0] };
+  const q = createStartQueue({ at: { x: 20000, z: 0 } }); // (all of them wait)
+  void q.code({ here: [site.here, async () => (asked.push('here'), {})], far: [site.far, async () => (asked.push('far'), {})] });
+  for (const name of ['here', 'next', 'far']) q.later(name, site[name], () => built.push(name));
+  q.started();
+  const frames = async (n, parts) => { for (let i = 0; i < n; i++) { q.pump(car, true, parts); await new Promise((r) => setTimeout(r, 1)); } };
+  assert.equal(q.pendingHere(car), true);
+  await frames(30, HERE_M);
+  assert.deepEqual([built, asked], [['here'], ['here']], 'the others take no time from it, their code neither');
+  assert.deepEqual([q.pendingHere(car), q.pending()], [false, 2]);
+  await frames(30, true);
+  assert.deepEqual([built, asked], [['here', 'next', 'far'], ['here', 'far']]);
+});
+
 test('the game\'s own long work goes first, a little after each frame, and hands over its result or its error', async (t) => {
   const { createStartQueue } = await import('./start-queue.js');
   const { phase } = await import('./ready.js');

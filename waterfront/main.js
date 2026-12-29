@@ -255,7 +255,7 @@ import { createSight } from './air-perf/in-sight.mjs';
 import { createCurtain, CURTAIN, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
-import { createStartQueue, inView, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
+import { createStartQueue, inView, warmPrograms, deferStartAllowed, HERE_M, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
 import { isAsked, startBegins, startIsThrough, whenAsked } from './menu-starts/asked.mjs';
 import { onlineStartMs } from './menu-starts/online.js';
 import { pageQuality } from './load-time/quality.js';
@@ -2209,6 +2209,7 @@ async function start() {
   // since then, and how long at most. After the picture: until when the way of the first half minute goes first (first-stretch.mjs).
   const FULL_WAIT_MS = 1500;
   let fullSince = 0, aheadUntil = 0, wayMade = false; // (wayMade: all of it was ready behind the picture)
+  let onlyChip = false; // (the picture stays for nothing but graphics programs that are still made)
   /** The way of the first half minute has its turn, until then at most. */
   function goAhead(until) { airPhase.ahead = true; aheadUntil = until; city.lookAlong?.(airPhase.way, camera); }
   /** Everything that is here by now: shapes, pictures, programs and files. (While it grows, the picture waits: menu-starts/curtain.mjs.) */
@@ -3970,7 +3971,8 @@ async function start() {
     const parkedDriver = mode === 'driver' && car.grounded && Math.hypot(car.speed, car.lateral) < .15 && !race.locked();
     // (the far districts read the whole city: they wait for it: load-time/start-area.mjs)
     // (a phone at Low: far districts only on approach, menu too: device-profile.mjs)
-    startQueue.pump(camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld, !world.startArea);
+    // (behind the photo only the parts that it waits for, until it waits for the graphics chip alone)
+    startQueue.pump(curtain.closed ? car : camera.position, (mode === 'intro' || mode === 'flight' || parkedDriver) && !pageQuality.handheld, !world.startArea && (!curtain.closed || onlyChip || HERE_M));
     // (air-perf 4) Is the city round the player complete? The menu's view stands still until it is, and a kept start begins.
     cityReady = worldReady.check();
     // The rest of the city takes its turn when the near street is built, and behind a picture when that has gone and the way of the
@@ -3991,6 +3993,7 @@ async function start() {
     const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < askedAt() + MADE_BY_MS;
     if (young && (calm || worldReady.here) && !full && !airPhase.ahead && !wayMade) goAhead(askedAt() + MADE_BY_MS);
     const along = makes && staysForPrograms({ now: performance.now(), asked: askedAt(), awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
+    onlyChip = wayMade && along !== null;
     if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null)) showGame();
     if (curtain.closed && !curtain.building) airPerf?.madeStops?.(); // (it goes after a few smooth frames)
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));

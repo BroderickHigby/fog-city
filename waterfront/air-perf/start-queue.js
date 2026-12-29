@@ -14,6 +14,7 @@
 //                                                         // afterLate(result) only when built late
 //   queue.started();          // end of the start: what is queued from now on is never built at once
 //   queue.pump(camera.position, wide);   // once per frame, after the frame is drawn (wide: menu, fly mode)
+//   queue.pump(car, true, HERE_M);       // behind the loading picture: only the parts that it waits for
 //   queue.pending(); queue.info();
 // The code of a far part can stay out of the start's script (load-time T2, 2026-12-14): name its
 // module in `code` before `later`, and `build` gets the loaded module. A part built at the start
@@ -76,8 +77,10 @@ export const SLOW_STEP_MS = 8;
 export function createStartQueue({ at, enabled = true, now = () => performance.now() } = {}) {
   const queue = [];
   const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [], steps: 0, slow: [], jobs: [] };
-  let starting = true, gap = 0, busy = false, fetched = false;
+  let starting = true, gap = 0, busy = false, fetched = 0; // (fetched: the code of the parts this near is asked for, metres)
   const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
+  /** Does a part there stand less than `m` metres from `position`? (One without a site stands everywhere.) */
+  const within = (site, position, m) => !site || !position || m === Infinity || Math.hypot(site[0] - position.x, site[1] - position.z) < m;
   /** name -> { load, promise, mod } for parts whose code loads on demand. */
   const codes = new Map();
   /** The game's own work in steps, first come first served, before the queued parts. */
@@ -158,9 +161,10 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
         stats.failed++; console.warn(`[start-queue] ${job.name} (code)`, code.failed);
         continue;
       }
-      if (code && !code.mod) { fetchCode(code).catch(() => {}); continue; }
       const s = queue[i].site, d = s && focus ? Math.hypot(s[0] - focus.x, s[1] - focus.z) : 0;
-      if (d < reach && d <= bestD) { bestD = d; best = i; }
+      if (d >= reach) continue;
+      if (code && !code.mod) { fetchCode(code).catch(() => {}); continue; }
+      if (d <= bestD) { bestD = d; best = i; }
     }
     if (best < 0) return;
     const [job] = queue.splice(best, 1);
@@ -172,7 +176,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     code(table) {
       const now = [];
       for (const [name, [site, load]] of Object.entries(table)) {
-        const entry = { load, promise: null, mod: null };
+        const entry = { site, load, promise: null, mod: null };
         codes.set(name, entry);
         if (!enabled || (starting && near(site))) now.push(fetchCode(entry));
       }
@@ -192,20 +196,23 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       return new Promise((resolve, reject) => jobs.push({ name, steps, resolve, reject }));
     },
     started() { starting = false; },
-    /** `parts` false: only the game's own jobs (the queued parts stand on the whole city, which is not in yet). */
+    /** `parts` false: only the game's own jobs (the queued parts stand on the whole city, which is not in yet). A number: only the
+     *  parts within so many metres of `position` (behind the loading picture: what that waits for). */
     pump(position, wide = true, parts = true) {
+      const m = parts === true ? Infinity : parts || 0;
       // (after the first frame: fetch the queued parts' code, so a part does not wait for it at its turn)
-      if (!starting && !fetched && parts) { fetched = true; for (const code of codes.values()) fetchCode(code).catch(() => {}); }
+      if (!starting && m > fetched) { fetched = m; for (const code of codes.values()) if (within(code.site, position, m)) fetchCode(code).catch(() => {}); }
       if (busy || starting) return;
       menu = wide;
       if (running || jobs.length) { busy = true; post(); return; }
-      if (!queue.length || !parts) return;
+      if (!queue.length || !m) return;
       // (air-perf 4: no gap while the game waits for the city; slow frames: none either when a frame is already several parts long)
       if (++gap <= GAP_FRAMES && !phase.settling && !((phase.stretch ?? 1) >= 4)) return;
-      if (!wide && position && !queue.some((j) => !j.site || Math.hypot(j.site[0] - position.x, j.site[1] - position.z) < DRIVE_NEAR_M)) return;
+      const most = Math.min(m, !wide && position ? DRIVE_NEAR_M : Infinity);
+      if (!queue.some((j) => within(j.site, position, most))) return;
       gap = 0; busy = true;
       if (position) focus = { x: position.x, z: position.z };
-      reach = !wide && position ? DRIVE_NEAR_M : Infinity;
+      reach = most;
       post();
     },
     pending() { return queue.length + jobs.length + (running ? 1 : busy ? 1 : 0); },
