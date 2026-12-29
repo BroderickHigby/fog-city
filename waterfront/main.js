@@ -1761,7 +1761,8 @@ async function start() {
   /** Thrown out by this tick's crash (bail.mjs thrownOut); `before`: the car just before it. */
   function throwOut(before) {
     const inRace = race.racing() || Boolean(multiplayer?.racing());
-    if (mode !== 'driver' || walking.player || !walking.ready || riding?.tram || doorBusy() || race.locked() && !inRace) return;
+    // (nobody falls from a mission's own road: under the heist's bridge there is only the Bay)
+    if (outing || mode !== 'driver' || walking.player || !walking.ready || riding?.tram || doorBusy() || race.locked() && !inRace) return;
     if (comeOut(bail.thrown(before, vehicleSize()), inRace) && empty) empty.thrown = true;
   }
   const OUT_WAIT = 180;
@@ -2877,7 +2878,9 @@ async function start() {
   }
   /** One tick of a stage that moves the player itself (a boat): the city's traffic and people wait meanwhile. */
   function driveOuting() {
-    const input = manualInput(currentPad());
+    const pad = currentPad();
+    padInMenu = menuPad(pad); // (the menu, the cards and "X held ends it" have the controller's buttons here as on the street)
+    const input = manualInput(pad);
     simTick++;
     car = outing.drive(car, input, DT);
     pos = trackRoute(navigation, car.x, car.z, pos?.s);
