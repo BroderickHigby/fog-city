@@ -5,7 +5,7 @@ import type { BuildingCollider } from "../sim/world.ts";
 import { hashString, unit } from "./hash.ts";
 import { MeshBuilder, facadeGrid, srgb, type FacadeCode, type MeshData, type RGB } from "./tile-geometry.ts";
 import { geometryFromMeshData } from "./props.ts";
-import { armyFinish, inPresidio, parcelFinish } from "./facade-finish.ts";
+import { armyFinish, heightsFinish, inPresidio, inPresidioHeights, parcelFinish } from "./facade-finish.ts";
 import { windowProfileRect } from "./building-window-profile.ts";
 import { addFacadeAttachments, type WallPoint } from "./urban-attachments.ts";
 import type { GroundFn } from "./types.ts";
@@ -25,6 +25,8 @@ export interface BuildingCharacter {
   underY?:number;
   /** An Army building in the Presidio: no awnings, fire escapes or window air conditioners. */
   army?:true;
+  /** A house of Presidio Heights (facade-finish.ts heightsFinish): no fire escapes, window units or awnings. */
+  heights?:true;
 }
 
 /** Classify only from the available visual record; unknown dates remain unknown. */
@@ -124,8 +126,11 @@ export function* characterizeSteps(geo:THREE.BufferGeometry,matrix:THREE.Matrix4
     }
     if(!code||!Number.isFinite(baseY)||!Number.isFinite(maxY)||maxY-baseY<=.5)continue;
     const height=collider?collider.topY-baseY:maxY-baseY;
-    const seed=unit(hashString(id)),army=inPresidio(minX,minZ),family=army?3:buildingFamily(height,code.glazing,code.year,wall);
-    const finish=army?armyFinish(id,wall):parcelFinish(id,family,wall);
+    const seed=unit(hashString(id)),army=inPresidio(minX,minZ);
+    // A house of Presidio Heights (under 20 m, not glass): its brick or painted finish (facade-finish.ts heightsFinish).
+    const heights=!army&&height<20&&code.glazing<.46&&inPresidioHeights((minX+maxX)/2,(minZ+maxZ)/2)?heightsFinish(id,wall):null;
+    const family=army?3:heights?heights.family:buildingFamily(height,code.glazing,code.year,wall);
+    const finish=army?armyFinish(id,wall):heights??parcelFinish(id,family,wall);
     const channels=finish.wall.map(v=>Math.round(Math.min(1,Math.max(0,v))*255));
     for(let at=first;at<end;at++){
       const i=index.getX(at);if(i>=size||done[i]===mark)continue; // (triangles share corners)
@@ -141,7 +146,7 @@ export function* characterizeSteps(geo:THREE.BufferGeometry,matrix:THREE.Matrix4
         rise[i*4]=Number.isFinite(above)?Math.min(255,Math.max(0,Math.round(above/WALL_GROUND_STEP_M))):0;
       }
     }
-    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls,footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{}),...(army?{army}:{})});
+    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls,footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{}),...(army?{army}:{}),...(heights?{heights:true as const}:{})});
   }
   geo.setAttribute("_building",new THREE.BufferAttribute(values,4));
   geo.setAttribute("_frontage",new THREE.Uint8BufferAttribute(finishes,4,true));
@@ -211,7 +216,7 @@ export function addBuildingCharacter(mb:MeshBuilder,b:Readonly<BuildingCharacter
     return new THREE.Vector3(w.ax+(w.bx-w.ax)/length*p.along+w.nx*p.out,p.y,w.az+(w.bz-w.az)/length*p.along+w.nz*p.out);
   };
   const safe=(points:readonly THREE.Vector3[],w:CharacterWall):boolean=>points.every(p=>p.y>=Math.max(b.baseY+3.25,w.bottom+.02)&&p.y<=w.top-.12&&(!ground||p.y>=ground(p.x,p.z)+3.35));
-  if(!b.army)addFacadeAttachments(b,walls,grid.floorH,grid.colW,win,{
+  if(!b.army&&!b.heights)addFacadeAttachments(b,walls,grid.floorH,grid.colW,win,{
     box:(w,at,width,height,depth,col)=>{
       if(mb.indexCount/3+12>stop)return false;
       const len=Math.hypot(w.bx-w.ax,w.bz-w.az);

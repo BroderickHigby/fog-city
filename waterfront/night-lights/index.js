@@ -419,8 +419,11 @@ export function attachNightLights(scene, { roads = null, ground = null, roadLigh
     shared.level.value = next;
     shared.dark.value = duskShare(fcUniforms.fcNight.value);
     shared.fog.value = scene.fog?.isFogExp2 ? scene.fog.density : 0;
-    const h = renderer.getDrawingBufferSize(tmpSize).y;
-    shared.pixelScale.value = camera.isPerspectiveCamera ? h / (2 * Math.tan((camera.fov * Math.PI) / 360)) : 600;
+    // (the mirror of the player's car is a small cube picture, whose cameras have a negative angle)
+    const mirror = renderer.getRenderTarget()?.isWebGLCubeRenderTarget ? renderer.getRenderTarget() : null;
+    const h = mirror?.height ?? renderer.getDrawingBufferSize(tmpSize).y;
+    shared.pixelScale.value = camera.isPerspectiveCamera ? h / (2 * Math.tan((Math.abs(camera.fov) * Math.PI) / 360)) : 600;
+    if (mirror) return;
     const f = renderer.info.render.frame;
     if (camera.isPerspectiveCamera && f !== lastFrame) { lastFrame = f; tick(camera, next); }
   };

@@ -91,19 +91,24 @@ async function boost(s, course) {
   const before = await shown(s), { notes, hit } = await run(s, course, [{ steps: 18, gas: 1 }, { steps: 5, gas: 1, boost: 1 }, { steps: 126, gas: 1 }]);
   const p = press(notes);
   if (!p) throw new StepFailed('The boost button was never down', { notes: notes.length });
-  // (a rival's push, or the race that puts the car back on its course, can take speed before the press: such a try spends its bottle,
-  // but its gain says nothing about the boost)
   // (a press without a flame: what the game says of its meter, and of the race)
   const why = p.flame ? null : await s.eval(() => { const r = window.__waterfront.info().race; return { phase: r?.phase ?? null, boost: r?.m3?.boost ?? null, spun: r?.m3?.spun ?? null }; });
-  // (and if it hit something, with the notes of the steps around the press: step, m/s, metres along and across, height, gas, brake, boost)
-  return { before, ...p, ...(p.from < FAST && { disturbed: true }), ...(why && { ...(hit && { hit }), why, notes: notes.slice(17, 34).map((q) => [0, SPEED, 2, 3, 4, 7, BRAKE, PRESSED].map((k) => +Number(q[k]).toFixed(1))) }) };
+  return kept({ before, p, hit, why, notes });
 }
-/** The bottles that added too little. A press that ended in a crash says nothing about its bottle. */
-export const weak = (tries) => tries.filter((t) => !t.disturbed && !t.hit && t.gain < WANTED.gain).map((t) => `${t.gain} mph from ${t.from}`);
+/** One press as the report keeps it: `p` as press() reads it, `hit` as touched() does, `why` of a press without a flame, with the notes of the steps
+ *  around it (step, m/s, metres along and across, height, gas, brake, boost). `disturbed`: a rival's push, or the race that puts the car back on its
+ *  course, took speed before the press. */
+export const kept = ({ before = null, p, hit = null, why = null, notes = [] }) => ({ before, ...p, ...(p.from < FAST && { disturbed: true }), ...(hit && { hit }),
+  ...(why && { why, notes: notes.slice(17, 34).map((q) => [0, SPEED, 2, 3, 4, 7, BRAKE, PRESSED].map((k) => +Number(q[k]).toFixed(1))) }) });
+/** A press that spent its bottle and says nothing about it: it was disturbed, or the car hit something and the boost did too little then. (One
+ *  that touched something and did all it should is as good as any.) */
+export const spoilt = (t) => Boolean(t.disturbed || (t.hit && (!t.flame || t.gain < WANTED.gain || t.seconds < WANTED.seconds)));
+/** The bottles that added too little. */
+export const weak = (tries) => tries.filter((t) => !spoilt(t) && t.gain < WANTED.gain).map((t) => `${t.gain} mph from ${t.from}`);
 /** The presses that made no flame, without a crash that explains it: what the game says of each, first in the report. */
 const dark = (tries) => tries.filter((t) => !t.flame && !t.hit).map(({ why, notes }) => ({ why, notes }));
-/** The bottles that burnt for less than two seconds, as text. */
-const brief = (tries) => tries.filter((t) => t.flame && t.seconds < WANTED.seconds).map((t) => `${t.seconds} s`);
+/** The bottles that burnt for less than two seconds, as text. (A wreck puts the flame out: such a press is spoilt.) */
+export const brief = (tries) => tries.filter((t) => t.flame && !spoilt(t) && t.seconds < WANTED.seconds).map((t) => `${t.seconds} s`);
 /** A boost that the brake stops after half a second: { seconds: flame before the brake, after: flame after it, lost: mph that a quarter
  *  second of the brake took, spent: of a bottle }. The gas comes back after the brake, and the boost does not. */
 async function stopped(s, course) {
@@ -215,7 +220,7 @@ export const scenario = {
             let t = await boost(s, course);
             // (a street car in the way right after the press: the crash ended the boost, not the bottle. One more bottle, and the try again,
             // three times at most in the whole step)
-            while (!t.flame && t.hit && crashes.length < 3) { crashes.push(t.hit); await another(s, course); t = await boost(s, course); }
+            while (t.hit && spoilt(t) && crashes.length < 3) { crashes.push(t.hit); await another(s, course); t = await boost(s, course); }
             tries.push(t);
           }
           const spent = tries.filter((t) => t.flame).length, few = weak(tries);
@@ -223,8 +228,8 @@ export const scenario = {
           if (few.length) throw new StepFailed(`A boost added only ${few.join(', ')}`, { tries });
           const short = brief(tries);
           if (short.length) throw new StepFailed(`A bottle burnt for only ${short.join(', ')}, not for two seconds`, { tries });
-          const measured = tries.filter((t) => !t.disturbed).length;
-          if (measured < MEASURED) throw new StepFailed(`Only ${measured} of ${WANTED.bottles} presses came at ${FAST} mph or more, so they say too little about the boost`, { tries });
+          const measured = tries.filter((t) => !spoilt(t)).length;
+          if (measured < MEASURED) throw new StepFailed(`Only ${measured} of ${WANTED.bottles} presses came at ${FAST} mph or more on a free road, so they say too little about the boost`, { crashes, tries });
           return { ...(crashes.length && { crashes }), tries };
         });
         if (full.ok) await s.step('An empty meter gives no speed and no flame', async () => {
@@ -261,7 +266,7 @@ export const scenario = {
       if (short.length) throw new StepFailed(`A bottle burnt for only ${short.join(', ')}, not for two seconds`, { at, tries });
       const few = weak(tries), left = await shown(s);
       if (!tries.length || left) throw new StepFailed(`${left} bottles are left after ${tries.length} boosts`, { at, tries });
-      if (!tries.some((t) => !t.hit && !t.disturbed)) throw new StepFailed('Each press was disturbed or ended in a crash, so nothing is known of these bottles', { at, tries });
+      if (tries.every(spoilt)) throw new StepFailed('Each press was disturbed or ended in a crash, so nothing is known of these bottles', { at, tries });
       const empty = await emptyPress(s);
       if (few.length) throw new StepFailed(`A boost added only ${few.join(', ')}`, { at, tries, empty });
       if (empty.before === 0 && (empty.flame || empty.gain > WANTED.nothing)) throw new StepFailed(`The empty meter added ${empty.gain} mph`, { at, tries, empty });

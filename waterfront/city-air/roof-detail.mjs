@@ -9,7 +9,7 @@
 // three-storey and taller flats, scattered skylights, and pale cap-sheet or dark torch-down
 // roofs. Visual only: colliders and the shipped tile meshes do not change.
 
-import { addHipRoof, hipRoof, wingRoofs } from './hip-roof.mjs';
+import { addHipRoof, heightsRoof, hipRoof, wingRoofs } from './hip-roof.mjs';
 
 /** FNV-1a, so the same parcel id always gets the same roof (streaming, reloads). */
 export function hashId(s) {
@@ -209,7 +209,7 @@ export function roofPlan(b, pts = cleanRing(b.footprint)) {
   const tower = H >= 30;
   const commercial = tower || use.includes('office') || use.includes('retail') || use.includes('commercial') || area > 900;
   const year = Number.isFinite(meta.year) ? meta.year : null;
-  const hip = hipRoof(b, pts, H, area);
+  const hip = hipRoof(b, pts, H, area) ?? heightsRoof(b, pts, H, area);
   return { pts, H, area, shed, tower, commercial, residential: !commercial && !shed, year, hip, wings: hip ? null : wingRoofs(b, pts, H, area) };
 }
 
@@ -223,7 +223,7 @@ export function addRoof(base, near, b, plan = roofPlan(b), neighbourTop = null) 
   const id = String(b.id), y = b.topY, hash = hashId(id);
   const r = (n) => randOf(hash, n);
   const b0 = base.corners, n0 = near.corners;
-  // A hipped tile roof in the Presidio: nothing else stands on it.
+  // A hipped tile roof in the Presidio, or a slate one in Presidio Heights: nothing else stands on it.
   if (plan.hip || plan.wings) {
     for (const box of plan.wings ?? [plan.hip]) addHipRoof(base, box, y, r, area < 260);
     fixWinding(base, b0);

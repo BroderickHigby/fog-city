@@ -1,3 +1,4 @@
+import { createStreetCapture } from './car-finish/street-capture.js';
 import { createAirTaxis } from './air-taxis/index.js';
 import { bathhouse, touringBaths } from './sutro-baths/entry.js';
 import { sutroWorld, sutroFloor, cliffFloor, SUTRO_VIEW, CLIFF_VIEW, CLIFF, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
@@ -293,6 +294,7 @@ import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/
 import { createEmbarcaderoMetro } from './metro/index.js';
 import startTransit from './load-time/start-transit.json' with { type: 'json' }; // (load-time/start-transit.mjs)
 import { createStreetcars } from './streetcar/index.js';
+import { createWharfStreetcars } from './wharf-streetcar/index.js';
 import { addStreetRow2 } from './street-row-2/index.js';
 import { addTrackBed } from './embarcadero/track-bed.js';
 import { MEDIAN_PALMS } from './embarcadero/median-palms.mjs';
@@ -546,6 +548,7 @@ async function start() {
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
   airPhase.inSight = createSight(world); // (what a start waits for: air-perf/look-around.js isMissed)
   sceneLook.attach(scene, sky, { ground: terrainGround });
+  const carMirror = createStreetCapture(scene, renderer);
   markLoad('world');
   await pause();
   introMenu.status('Preparing streets and traffic…');
@@ -676,6 +679,7 @@ async function start() {
     'pier-70': [LATE_SITES.pier70, () => import('./real-halls/index.js')],
     'japan-center': [LATE_SITES.japantown, () => import('./real-halls/index.js')],
     lombard: [LATE_SITES.lombard, () => import('./lombard/index.js')],
+    'presidio-terrace': [LATE_SITES.presidioTerrace, () => import('./presidio-heights/index.js')],
     'chestnut-steps': [LATE_SITES.chestnutSteps, () => import('./chestnut-steps/index.js')],
     'great-highway': [LATE_SITES.greatHighway, () => import('./street-fixes/great-highway-view.js')],
     highway: [LATE_SITES.highway, () => import('./highway/view.js')],
@@ -785,6 +789,10 @@ async function start() {
     quality: low ? 'low' : 'high',
   });
   await pause();
+  // F-line cars on the Fisherman's Wharf loop (wharf-streetcar/): built when the camera comes near the Wharf.
+  const wharfCars = createWharfStreetcars(scene, { ground: terrainGround, quality: low ? 'low' : 'high' });
+  // (?perf&wharfAt=330,600: the cars stand still at these loop metres, for still captures)
+  if (params.has('perf') && params.has('wharfAt')) wharfCars.place(params.get('wharfAt').split(',').map(Number));
   addStreetRow2(scene, { streetcars, ground, low });
   // Their tracks go on north to Pier 35 (?trackBed=0 leaves them away).
   addTrackBed(scene, { streetcars, roads, ground, raised: (x, z) => curbTop(x, z) != null, palms: MEDIAN_PALMS, low });
@@ -927,7 +935,7 @@ async function start() {
   await pause();
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
-  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, arguello = null, wharf = null, museumParc = null, frontages = null, herbCaenArt = null;
+  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, presidioTerrace = null, arguello = null, wharf = null, museumParc = null, frontages = null, herbCaenArt = null;
   const hideRecords = (records) => city.hideBuildings(new Set(records.map((b) => b.id)), records);
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
@@ -939,6 +947,7 @@ async function start() {
   startQueue.later('japan-center', LATE_SITES.japantown, (m) => m.japanCenterSteps(scene, world, { quality }), r => { japanCenter = r; r.update(startupFocus); }, r => { hideLate(r); r.setWeather(weather); });
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite, knocks }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
+  startQueue.later('presidio-terrace', LATE_SITES.presidioTerrace, (m) => m.presidioTerraceSteps(scene, { quality, ground }), r => { presidioTerrace = r; }); // the Presidio Terrace gate and its guard (presidio-heights/)
   startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), r => { chestnutSteps = r; }, hideLate); // the Chestnut Street stairway, Culebra Terrace's steps and cottages (waterfront/chestnut-steps)
   startQueue.later('arguello', LATE_SITES.arguello, (m) => m.createArguello(scene, ground), r => { arguello = r; }, hideLate); // the Presidio gate on Arguello and Temple Emanu-El's dome
   // Pier 35 to the Hyde Street Pier (wharf/)
@@ -1282,7 +1291,7 @@ async function start() {
     const shopLeaves = wharf?.shopDoors.nearby(point) ?? [];
     const level = onLevel(point, ground);
     const things = [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []).filter(notRobot), ...(westBluff?.nearby(point) ?? []), ...lagoonWalk.nearby(point), ...(wharf?.nearby(point) ?? []), ...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []), ...southWaterfront.nearby(point), ...ferryStallContacts(promenade?.state.tents, point, knocks), ...rincon.nearby(point),
-      ...publicArt.nearby(point), ...(herbCaenArt?.nearby(point) ?? []), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { onFoot })];
+      ...publicArt.nearby(point), ...(herbCaenArt?.nearby(point) ?? []), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...wharfCars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { onFoot })];
     return [...(level ? things.filter(level) : things), ...(race?.obstacles(point) ?? []), ...(multiplayer?.obstacles(point) ?? [])];
   }
   /** False for a person who is a robot now: they are where their robot is, not on their own line (robot-uprising/). */
@@ -2240,7 +2249,7 @@ async function start() {
     $('load-status').hidden = !menuSaysLoading(choice);
     $('load-status').textContent = 'Loading nearby streets…' + (choice ? ' Press again to start now.' : '');
   }
-  function chooseMode(next, startNow = false) {
+  function chooseMode(next, startNow = false, waited = false) {
     if (mode === 'intro') earlyGrid?.ask(); // (whatever begins from the start menu: the player wants the game now)
     if (mode === 'intro' && !startNow && !startHold.ask(next)) { showStartHold(next); return; }
     if (mode === 'intro') { startHold.cancel(); showStartHold(null); }
@@ -2250,8 +2259,9 @@ async function start() {
     const entering = mode === 'intro';
     if (entering) menuPadLatched = true; // (the A that chose is still held: it does not boost)
     // (a start after the menu's first picture, before the city behind it is complete: the loading photo stands in front until it is. It comes
-    // before the race takes its grid, which counts at once when the player sees the game. Who presses twice "to start now" goes without it.)
-    if (entering && startNow && photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
+    // before the race takes its grid, which counts at once when the player sees the game. Who presses twice "to start now" goes without it,
+    // and so does a start that has `waited` its 25 s in the menu: air-perf/ready.js MAX_HOLD_MS.)
+    if (entering && startNow && !waited && photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
     if (next === 'tour') {
       touch.clear(); touchDriving = false;
       // The stunt start faces down a parking aisle. A guided fare starts on its mapped street.
@@ -2394,7 +2404,7 @@ async function start() {
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
-      rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },
+      rails: (held) => { streetcars.setHold?.(held); wharfCars.setHold(held); cablecars.setHold?.(held); },
       // (the sculptures on a course are away for its race; null puts them back)
       art: (on) => publicArt.setAside(on),
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
@@ -2795,6 +2805,7 @@ async function start() {
     street.reset();
     southWaterfront.resetLamps();
     streetcars.reset();
+    wharfCars.reset();
     cablecars.reset();
     metro.reset();
     transit.reset();
@@ -3062,8 +3073,9 @@ async function start() {
     // (the walking body loads during the first drive, so a dive out of the car has it at once; on a phone at the first exit)
     if (outAsked !== null && (walking.ready || simTick >= outAsked + OUT_WAIT)) { if (mode === 'driver' && !walking.player) useKey(); outAsked = null; }
     if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
-    gunplay?.padButtons(pad, padInMenu || race.listOpen()); // (in the list of races the D-pad moves the mark)
+    // (before the gun reads the same press: D-pad ↓ puts a gun away and is no gear then)
     trainer.padShift(pad, padInMenu || race.listOpen() || Boolean(gunplay?.armed || gunplay?.down) || Boolean(walking.player) || resetHint.shown); // (while the reset prompt shows, D-pad ↑ is the reset) // (a trainer's D-pad ↑ ↓: harder, easier)
+    gunplay?.padButtons(pad, padInMenu || race.listOpen()); // (in the list of races the D-pad moves the mark)
     if (doorWalk) stepDoorWalk(pad);
     else if (walking.player && (gunplay?.armed || gunplay?.down) && !touchDriving) {
       const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[PAD.r3]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
@@ -3170,6 +3182,7 @@ async function start() {
     if (walking.player && !walking.aboard) movingPeople.push(walking.player);
     // Traffic yields to a cable car on its rails as it yields to people crossing.
     for (const p of cablecars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);
+    for (const p of wharfCars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);
     const stop = stopping ?? passenger;
     // Pulled up at the waypoint: the wheel is the driver's again.
     if (autopilot && autopilotArrived(car, autopilot.stop)) { autopilotEnded = 'arrived'; chooseMode('driver'); }
@@ -3276,7 +3289,7 @@ async function start() {
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
     if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
-    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, gears: trainer.dpad() && !walking.player && !(gunplay?.armed || gunplay?.down), onFoot: Boolean(walking.player) && !aboard && !handlingDoor && !gunplay?.armed, dt: DT });
+    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: pageUp() || race.listOpen() || (padInMenu && !resetHint.shown), kinds: gunplay?.kinds, gears: trainer.dpad() && !walking.player && !(gunplay?.armed || gunplay?.down), onFoot: Boolean(walking.player) && !aboard && !handlingDoor && !gunplay?.armed, dt: DT });
     // ("Hold RB to drift" into a curve too fast, "Hold LT to back up" against a wall: control-hints/. Not while the race's auto
     // steering drives a trainer rider: trainer.info().steering, 'auto' or 'you'.)
     const byHandNow = mode === 'driver' && !walking.player && !aboard && !wrecks.busy() && !handlingDoor && !raceAuto && !scripted && !empty && !suspension.tumble && $('options').hidden;
@@ -3344,6 +3357,7 @@ async function start() {
     if (!aboard) addVehicle(car, CAR.halfLength, CAR.halfWidth);
     cablecars.update({ dt: DT, vehicles: cableVehicles, people: walking.player ? guests.concat(walking.player) : guests,
       aspect: (node, edge) => signalAspect(intersections.controls, node, edge, simTick), driven: cableDriven });
+    wharfCars.update({ dt: DT, vehicles: cableVehicles, people: walking.player ? guests.concat(walking.player) : guests });
     if (aboard) car = tramCar(riding.tram.id, car);
     walkOffs.step(DT);
     metro.step(DT, car, traffic.vehicles);
@@ -3718,6 +3732,7 @@ async function start() {
     }
     if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player && !missionOn, weather});
     streetcars.view(car);
+    wharfCars.view(camera);
     streetcars.passengers(transitPeople, camera);
     const onCableNow = riding?.tram?.system === 'cable';
     cablecars.view(camera, dt, onCableNow ? { id: riding.tram.id, grip: riding.tram.gripman, figure: cameraMode === 'chase' } : null);
@@ -3779,6 +3794,7 @@ async function start() {
     westBluff?.update(camera.position);
     marinaLandmarks?.update(camera.position);
     marinaHouses?.update(camera.position);
+    presidioTerrace?.update(dt, walking.player ?? car, camera.position);
     greatHighway?.update(camera.position);
     arguello?.update(camera.position);
     highway?.update(camera.position);
@@ -3951,6 +3967,11 @@ async function start() {
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
+      // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)
+      // (only a car with the paint that shows it: not a bike, a streetcar or a family car)
+      const mirrorCar = rendered?.car ?? car, mirrorBody = (riding ? riding.view : cab).body;
+      const mirrors = mirrorBody?.userData.scuffs && !trainer.onBike() && mode !== 'intro' && mode !== 'flight' && camera.position.distanceToSquared(mirrorCar) < 1600;
+      carMirror.update(mirrors ? mirrorCar : null, { seconds, light: weather, own: mirrorBody });
       airPhase.leftOut?.picture();
     }
     if (!introMenu.ready && !rehearsal) {
@@ -4004,7 +4025,7 @@ async function start() {
       menuPan.hold(readyHold && !cityReady);
       if (readyHold && !startHold.waiting && $('load-status').hidden === menuSaysLoading(null)) showStartHold(null);
       const kept = startHold.take();
-      if (kept) chooseMode(kept, true);
+      if (kept) chooseMode(kept, true, true);
     }
     if (warming) {
       warming.warm.after();
@@ -4130,6 +4151,7 @@ async function start() {
         mode,
         race: { ...race.info(), tune: tuneSwitch, raceTune: Boolean(tuneNow()) },
         ghost: ghosts?.info() ?? null,
+        carMirror: carMirror.info(),
         multiplayer: multiplayer?.info() ?? null,
         walkingBody: walking.ready,
         onFoot: walking.player && {...walking.player, eyeLevel, avatarVisible:walking.visible && !eyeLevel, move:walking.move, movePrompt:movePromptLabel, movePromptShown:!movePromptView.hidden},
@@ -4215,7 +4237,7 @@ async function start() {
         marinaHouses: marinaHouses?.info() ?? null,
         restaurants: marinaRestaurants?.info() ?? null,
         pradoFrontages: pradoFrontages?.info() ?? null,
-        crissyBuildings: crissyBuildings?.info() ?? null, realHalls: [pier70?.info() ?? null, japanCenter?.info() ?? null],
+        crissyBuildings: crissyBuildings?.info() ?? null, presidioTerrace: presidioTerrace?.info() ?? null, realHalls: [pier70?.info() ?? null, japanCenter?.info() ?? null],
         presidio: frontages?.info() ?? null,
         streetcars: streetcars.info(),
         cablecars: { ...cablecars.info(), audio: cableAudio?.info() ?? null },

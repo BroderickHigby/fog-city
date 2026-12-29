@@ -5,13 +5,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { MAX_HOLD_MS, createStartHold } from '../air-perf/ready.js';
 import { createRaceState, startNow } from '../race/state.mjs';
 import { createCurtain, photoForStart } from './curtain.mjs';
 import { attachLoadingPhoto, coverGame, inLoadingPhoto, photoGone, startLoadingPhoto } from './loading-photo.mjs';
 
 const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
 const cut = (from, to) => { const a = main.indexOf(from), b = main.indexOf(to, a); assert.ok(a > 0 && b > a, `${from} is no longer in main.js`); return main.slice(a, b); };
-const code = cut('  function showGame() {', '  window.__fcCurtain = ') + cut('  function chooseMode(next, startNow = false) {', '  function changeLeg(next) {')
+const code = cut('  function showGame() {', '  window.__fcCurtain = ') + cut('  function chooseMode(next, startNow = false, waited = false) {', '  function changeLeg(next) {')
   + cut('  function startFromMenu(start) {', '  const startSelectedMode = ');
 
 /** The start menu. Behind it: the photo of the start, or, `open`, the city (a slow computer shows it unfinished after its limit). `waits`: what
@@ -83,4 +84,17 @@ test('who presses twice "to start now" goes without the photo', () => {
   const page = menu({ waits: 'files' });
   page.chooseMode('driver'); // (the first press is kept, startHold; the second one asks for it)
   assert.deepEqual([page.now.mode, page.photoUp()], ['driver', false]);
+});
+
+test('a start that has waited its 25 seconds in the menu begins then, without the photo on top of the wait', () => {
+  let t = 0;
+  const hold = createStartHold({ ready: () => false, now: () => t }), page = menu({ waits: 'files' }); // (one file never comes)
+  assert.equal(hold.ask('driver'), false, 'the first press waits for the city');
+  t = MAX_HOLD_MS - 1; assert.equal(hold.take(), null);
+  t = MAX_HOLD_MS; const kept = hold.take();
+  assert.equal(kept, 'driver');
+  // (the frame of main.js gives it on so)
+  const line = main.match(/if \(kept\) (chooseMode\(kept, [^;]+\));/)[1];
+  new Function('chooseMode', 'kept', line)(page.chooseMode, kept);
+  assert.deepEqual([page.now.mode, page.photoUp(), page.gameSeen()], ['driver', false, true]);
 });

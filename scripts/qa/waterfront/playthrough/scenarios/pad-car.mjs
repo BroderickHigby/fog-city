@@ -143,7 +143,7 @@ export const scenario = {
       return detail;
     });
 
-    await s.step('The card at the end of a shift: the gas drives off and it goes, B closes it, A starts the next shift, and nobody gets out', async () => {
+    await s.step('The card at the end of a shift: the gas drives off and it goes, up on the D-pad puts no car back, B closes it, A starts the next shift, and nobody gets out', async () => {
       const show = () => s.eval(() => (globalThis.__sticky?.endShiftForTest ? globalThis.__sticky.endShiftForTest() ?? 'does not fit here' : null));
       const card = () => s.eval(() => document.querySelector('.sticky-card')?.dataset.kind ?? null), foot = async () => Boolean((await s.view()).onFoot);
       const first = await show();
@@ -152,14 +152,20 @@ export const scenario = {
       const gone = await wait(s, async () => ({ card: await card() }), (c) => c.card === null, 8), mph = round((await raceLook(s)).speed * MPH);
       await still();
       if (!gone) throw new StepFailed(`The gas does not drive the car away from under the card (${mph} mph)`, { mph });
-      await show(); await s.pass(1.2); await s.tap(HAND.close, 8); await s.pass(1.6);
+      await show(); await s.pass(1.2);
+      // (up on the D-pad moves the card's mark. It put the car back as well, found by a reader of the code on 2026-12-29)
+      const resets = () => s.eval(() => window.__waterfront.info().resetHint?.padResets ?? 0), were = await resets();
+      await s.tap(HAND.route, 8); await s.pass(.4);
+      const up = { put: await resets() - were, card: await card() };
+      if (up.put || up.card !== 'sticky-shift-card') throw new StepFailed(up.put ? 'Up on the D-pad under the card put the car back on the street' : 'Up on the D-pad closed the card', up);
+      await s.tap(HAND.close, 8); await s.pass(1.6);
       const afterB = { card: await card(), onFoot: await foot() };
       if (afterB.card || afterB.onFoot) throw new StepFailed(afterB.onFoot ? 'B on the card opened the door' : 'B did not close the card', afterB);
       await show(); await s.pass(1.2); await s.tap(HAND.choose, 8); await s.pass(.6);
       const afterA = { card: await card(), shift: await s.eval(() => globalThis.__sticky.info().shift.on), onFoot: await foot() };
       await dropFare(s, INPUTS.pad);
       if (afterA.card || !afterA.shift || afterA.onFoot) throw new StepFailed('A on "Again" did not start the next shift', afterA);
-      return { gas: 'drives off, the card goes', B: 'closes it', A: 'starts the next shift' };
+      return { gas: 'drives off, the card goes', up: 'moves the mark', B: 'closes it', A: 'starts the next shift' };
     });
 
     await s.step('Y at a standstill: out of the car, and with one more press in again; the horn button does not honk on foot', async () => {

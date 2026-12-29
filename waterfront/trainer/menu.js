@@ -20,6 +20,8 @@ export function createTrainerMenu(options, api) {
     <label class="opt-field"><span>Game speed</span><select id="trainer-gear" aria-label="Game speed"></select></label>
     <label class="opt-field"><span>Hills on the trainer</span><select id="trainer-hills" aria-label="Hills on the trainer">
       <option value="0">Off (flat)</option><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 % (real grade)</option></select></label>
+    <label class="opt-field"><span>Pedal feel</span><select id="trainer-style" aria-label="Pedal feel">
+      <option value="spin">Spin: easy, fast cadence</option><option value="mixed">Mixed</option><option value="climb">Hill training: real climbs</option></select></label>
     <label class="opt-field"><span>Resistance</span><select id="trainer-resist" aria-label="Resistance">
       <option value="gears">Virtual gears (D-pad ↑ ↓)</option><option value="erg">ERG: hold the watts (D-pad ↑ ↓)</option></select></label>
     <p class="opt-note" id="trainer-resist-now"></p>
@@ -79,6 +81,7 @@ export function createTrainerMenu(options, api) {
   paint.addEventListener('change', () => api.change('paint', paint.value));
   $('trainer-units').addEventListener('change', (e) => api.change('units', e.target.value));
   $('trainer-resist').addEventListener('change', (e) => api.setResist(e.target.value));
+  $('trainer-style').addEventListener('change', (e) => api.setStyle?.(e.target.value));
   $('trainer-easier').addEventListener('click', () => api.shift(-1));
   $('trainer-harder').addEventListener('click', () => api.shift(1));
 
@@ -150,6 +153,7 @@ export function createTrainerMenu(options, api) {
     paint.value = s.paint;
     $('trainer-units').value = s.units;
     $('trainer-resist').value = s.resist;
+    $('trainer-style').value = s.style ?? 'mixed';
     $('trainer-resist-now').textContent = s.resist === 'erg' ? `The trainer holds ${s.ergWatts} W.` : `Gear ${s.shift > 0 ? '+' : ''}${s.shift}: ${s.shift === 0 ? 'the street as it is' : s.shift > 0 ? s.shift + ' % steeper than the street' : -s.shift + ' % flatter than the street'}.`;
     const { ride, lifetime } = api.totals(), km = s.units === 'km';
     const dist = (m) => (km ? (m / 1000).toFixed(1) + ' km' : miles(m).toFixed(1) + ' mi');
