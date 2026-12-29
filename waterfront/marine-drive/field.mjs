@@ -164,7 +164,10 @@ export function gradeField(tileId, field) {
   return refineStreetField(field, gradeAt);
 }
 
-/** Rebuild only the changed ground cells using the same lattice as drawn pavement. */
+/**
+ * Rebuild only the changed ground cells using the same lattice as drawn pavement. `grade(x, z, surveyed height, column, row)`
+ * gives { y }, the height a node of the finer lattice gets.
+ */
 export function refineStreetField(field, grade, spacing = FINE_M) {
   const subdivisions = field.cellSizeM / spacing;
   if (!Number.isInteger(subdivisions) || subdivisions < 1) throw new RangeError('Pavement spacing must divide the original terrain cell.');
@@ -173,18 +176,32 @@ export function refineStreetField(field, grade, spacing = FINE_M) {
   const changed = new Set();
   let moved = 0, maxCut = 0, maxFill = 0;
   const column = water && Array.from({ length: nx }, (_, i) => Math.min(field.nx - 1, Math.floor(i / subdivisions + 0.5)));
-  for (let k = 0; k < nz; k++) for (let i = 0, row = water && Math.min(field.nz - 1, Math.floor(k / subdivisions + 0.5)) * field.nx; i < nx; i++) {
-    const x = field.x0 + i * spacing, z = field.z0 + k * spacing;
-    const base = heightOnField(field, x, z);
-    const g = grade(x, z, base);
-    heights[k * nx + i] = g.y;
-    if (water) water[k * nx + i] = field.water[row + column[i]];
-    const delta = g.y - base;
-    if (Math.abs(delta) > 1e-6) {
+  // The surveyed height of every node as heightOnField gives it (src/sim/world.ts), but its column is looked up once and not for each row.
+  const from = field.heights, xs = new Float64Array(nx), cx = new Int32Array(nx), tx = new Float64Array(nx);
+  for (let i = 0; i < nx; i++) {
+    xs[i] = field.x0 + i * spacing;
+    const fx = (xs[i] - field.x0) / field.cellSizeM;
+    cx[i] = Math.min(Math.floor(fx), field.nx - 2);
+    tx[i] = fx - cx[i];
+  }
+  for (let k = 0; k < nz; k++) {
+    const z = field.z0 + k * spacing, fz = (z - field.z0) / field.cellSizeM, cz = Math.min(Math.floor(fz), field.nz - 2), tz = fz - cz;
+    const row = water && Math.min(field.nz - 1, Math.floor(k / subdivisions + 0.5)) * field.nx;
+    for (let i = 0; i < nx; i++) {
+      const at = cz * field.nx + cx[i], u = tx[i];
+      const h00 = from[at] ?? 0, h10 = from[at + 1] ?? 0, h01 = from[at + field.nx] ?? 0, h11 = from[at + field.nx + 1] ?? 0;
+      const base = u === 1 ? (tz === 1 ? h11 : h10 + (h11 - h10) * tz) : tz === 1 ? h01 + (h11 - h01) * u
+        : u + tz <= 1 ? h00 + (h10 - h00) * u + (h01 - h00) * tz : h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - tz);
+      const y = grade(xs[i], z, base, i, k).y;
+      heights[k * nx + i] = y;
+      if (water) water[k * nx + i] = field.water[row + column[i]];
+      const delta = y - base;
+      if (!(Math.abs(delta) > 1e-6)) continue;
       moved++;
       maxCut = Math.max(maxCut, -delta); maxFill = Math.max(maxFill, delta);
       // Every 10 m cell this lattice node touches (a node on a cell border touches up to 4).
-      for (const ci of [Math.floor((i - 1e-9) / subdivisions), Math.floor(i / subdivisions)]) for (const ck of [Math.floor((k - 1e-9) / subdivisions), Math.floor(k / subdivisions)]) {
+      const ci1 = Math.floor(i / subdivisions), ck1 = Math.floor(k / subdivisions);
+      for (let ci = Math.floor((i - 1e-9) / subdivisions); ci <= ci1; ci++) for (let ck = Math.floor((k - 1e-9) / subdivisions); ck <= ck1; ck++) {
         if (ci >= 0 && ck >= 0 && ci < field.nx - 1 && ck < field.nz - 1) changed.add(ck * (field.nx - 1) + ci);
       }
     }

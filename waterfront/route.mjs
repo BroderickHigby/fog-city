@@ -20,7 +20,7 @@ const preferred = new Set([
   'Marina Blvd',
   'Mason St',
 ]);
-function connect(adjacency, start, end) {
+function connect(adjacency, start, end, bounds) {
   const previous = new Map(),
     best = new Map([[start, 0]]),
     open = new Set([start]);
@@ -32,7 +32,7 @@ function connect(adjacency, start, end) {
     open.delete(id);
     for (const step of adjacency.get(id) ?? []) {
       const cost = best.get(id) + step.cost;
-      if (cost >= (best.get(step.to) ?? Infinity)) continue;
+      if (cost >= (best.get(step.to) ?? Infinity) || !inBounds(step, bounds)) continue;
       best.set(step.to, cost);
       previous.set(step.to, { from: id, step });
       open.add(step.to);
@@ -49,34 +49,55 @@ function connect(adjacency, start, end) {
 }
 
 const OFF_STREET = new Set(['stairs', 'path', 'freeway', 'ramp']);
-function inBounds(points, [minX, maxX, minZ, maxZ]) {
-  for (const p of points) if (p[0] > minX && p[0] < maxX && p[1] > minZ && p[1] < maxZ) return true;
+/** Has the step's street a point inside the bounds? */
+function inBounds({ edge, box: [x0, x1, z0, z1] }, [minX, maxX, minZ, maxZ]) {
+  if (!(x1 > minX && x0 < maxX && z1 > minZ && z0 < maxZ)) return false;
+  if (x0 > minX && x1 < maxX && z0 > minZ && z1 < maxZ) return true;
+  for (const p of edge.points) if (p[0] > minX && p[0] < maxX && p[1] > minZ && p[1] < maxZ) return true;
   return false;
 }
-export function buildItinerary(roads, waypoints = stops, bounds = [-6200,450,-1750,420]) {
-  // (every race course asks for this graph of all streets before the first picture: plain loops)
+/**
+ * Every street that a route may use, as steps from node to node, with its cost and the box of its points. Some forty
+ * courses and rounds ask for it before the first picture, each with bounds of its own, so it is worked out once for a
+ * list of streets (kept only as long as the browser has the memory: a new one is the same).
+ */
+let last = null;
+function streetSteps(edges) {
+  const known = last?.edges.deref() === edges && last.count === edges.length ? last.adjacency.deref() : null;
+  if (known) return known;
   const adjacency = new Map();
-  for (const edge of roads.edges) {
+  for (const edge of edges) {
     if (!edge.name || OFF_STREET.has(edge.kind)) continue;
-    const points = edge.points;
-    if (!inBounds(points, bounds)) continue;
+    const points = edge.points, box = [Infinity, -Infinity, Infinity, -Infinity];
     let length = 0;
-    for (let i = 1; i < points.length; i++) length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+    for (let i = 0; i < points.length; i++) {
+      const [x, z] = points[i];
+      if (x < box[0]) box[0] = x;
+      if (x > box[1]) box[1] = x;
+      if (z < box[2]) box[2] = z;
+      if (z > box[3]) box[3] = z;
+      if (i) length += Math.hypot(x - points[i - 1][0], z - points[i - 1][1]);
+    }
     if (length < 1) continue;
     const cost = length * (preferred.has(edge.name) ? 1 : 2.6);
     const add = (from, to, reverse) => {
       const steps = adjacency.get(from);
-      if (steps) steps.push({ edge, to, reverse, cost });
-      else adjacency.set(from, [{ edge, to, reverse, cost }]);
+      if (steps) steps.push({ edge, to, reverse, cost, box });
+      else adjacency.set(from, [{ edge, to, reverse, cost, box }]);
     };
     add(edge.a, edge.b, false);
     if (!edge.oneway) add(edge.b, edge.a, true);
   }
+  last = { edges: new WeakRef(edges), count: edges.length, adjacency: new WeakRef(adjacency) };
+  return adjacency;
+}
+export function buildItinerary(roads, waypoints = stops, bounds = [-6200,450,-1750,420]) {
+  const adjacency = streetSteps(roads.edges);
   const edges = [],
     districts = [{ s: 0, name: waypoints[0][1] }];
   let length = 0;
   for (let i = 1; i < waypoints.length; i++) {
-    const hops = connect(adjacency, waypoints[i - 1][0], waypoints[i][0]);
+    const hops = connect(adjacency, waypoints[i - 1][0], waypoints[i][0], bounds);
     for (const { edge, reverse } of hops) {
       const points = reverse ? edge.points.slice().reverse() : edge.points;
       edges.push({
