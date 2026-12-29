@@ -16,7 +16,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  *  not say. (body.city-ready comes with the first picture already, long before.) */
 export function watchStart() {
   const seen = window.__start = { photo: [], counted: null, ran: null, behind: [], pressed: null };
-  window.__complete = () => { const r = window.__airPerf?.info?.()?.ready; return r ? Boolean(r.cityReady || r.waitingFor === null) : null; };
+  window.__complete = () => {
+    let r = null;
+    try { r = window.__airPerf?.info?.()?.ready; } catch { /* the game's own parts are not made yet */ }
+    return r ? Boolean(r.cityReady || r.waitingFor === null) : null;
+  };
   let photo = null;
   const look = () => {
     const at = Math.round(performance.now()), now = ['loading-photo', 'loading-photo-out'].some((c) => document.documentElement.classList.contains(c));
