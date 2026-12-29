@@ -143,6 +143,6 @@ export function createExplosions(group, scene, random = Math.random) {
       }
     },
     clear() { live.length = 0; if (lamp) lamp.visible = false; },
-    dispose() { quad.dispose(); for (const l of layers) { l.g.dispose(); l.mesh.material.dispose(); } for (const t of sheets) t?.dispose(); lamp?.removeFromParent(); lamp?.dispose(); },
+    dispose() { quad.dispose(); for (const l of layers) { l.g.dispose(); l.mesh.material.dispose(); } for (const t of sheets) t?.dispose(); lamp?.target?.removeFromParent(); lamp?.removeFromParent(); lamp?.dispose(); },
   };
 }

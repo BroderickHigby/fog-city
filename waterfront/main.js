@@ -24,7 +24,7 @@ import { earlyGrid, earlySound, gridAudio } from './menu-starts/grid.js';
 import { bindStartMenu, fillControlGuide, gunControlsAvailable, keepControlGuide } from './start-menu.js';
 import { EASE_S, easeOff, followStreet } from './finish/look.mjs';
 import { deviceInHand, holding, inHand, withKey, withName } from './key-names.mjs';
-import { PAD, cardTakes, drivesOn, padBoost, padDrift, padHorn, padPedals, padY } from './pad-buttons.mjs';
+import { PAD, cardTakes, drivesOn, padBoost, padDrift, padDriftBrake, padHorn, padPedals, padY } from './pad-buttons.mjs';
 import { stepPickup } from './pickup-left.mjs';
 import { createDistrictName } from './district-name/index.js';
 import { makeMarinaFare } from './marina-fare.mjs';
@@ -2294,7 +2294,9 @@ async function start() {
   // (owner, 2026-12-23: rocket launchers on the player's car, real physics for the cars they blow up)
   rockets = createRockets({ race, scene, ground, world, small: Boolean(pageQuality.handheld), camera, renderer, enabled: params.get('rockets') !== '0', everywhere: params.get('rockets') === 'all',
     player: () => (walking.player || riding?.tram ? null : { car }), seed: 1,
-    people: peopleBy,
+    people: peopleBy, storage: store,
+    // (a blast near the player's car shakes the view, issue 713)
+    jolt: (a) => { chase.jolt = Math.max(chase.jolt ?? 0, a); },
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
   let robotSpot = null;
   if (crowdRobots && promenade) gunplay = createGunplay({ scene, camera, renderer, canvas: renderer.domElement, hud: $('hud'), settings: $('mute').parentElement, crowd: crowdRobots, storage: store, stick: rightStick,
@@ -2515,14 +2517,17 @@ async function start() {
   }
   /** The key E is down (holdToLeaveRace asks). */
   let riderKeyDown = false;
-  /** Out of a race without the menu (issue 491): X on the controller, or E, held down for a moment. One press of either is a habit
-   *  there, so it only brings the line up (loops/hold.mjs). The race ends as by the menu's "Leave race". */
-  function holdToLeaveRace(byKey) {
+  /** Out of a race without the menu (issue 491): the key E held down for a moment. One press is a habit there, so it only brings
+   *  the line up (loops/hold.mjs). The race ends as by the menu's "Leave race". The controller's X no longer does it (issue 709,
+   *  owner 2026-12-28: "you shouldn't be able to just leave the race"): in a race it fires the rockets. */
+  function holdToLeaveRace() {
     holdToStop(() => { race.stop(car); lastHud = -1; }, () => race.locked() && !walking.player,
-      { words: 'Hold ' + (byKey ? 'E' : 'X') + ' to leave the race', ...(byKey && { down: () => riderKeyDown }) });
+      { words: 'Hold E to leave the race', down: () => riderKeyDown });
   }
   function requestRider(byKey = false) {
-    if (race.locked()) { if (walking.player) race.refuse(); else holdToLeaveRace(byKey); return; }
+    // (issue 709, owner 2026-12-28: "you shouldn't be able to just leave the race" with X. On a controller X fires the rockets
+    // in a race instead (below, with Y); the race is left from the pause menu, or with the key E held)
+    if (race.locked()) { if (walking.player) race.refuse(); else if (byKey) holdToLeaveRace(); return; }
     if (dailyOn() && !walking.player) { globalThis.__daily.leave(); lastHud = -1; return; }
     // (the same key again lets the rider out; not in the first moment, when it is the key's second press)
     if (mode === 'driver' && !walking.player && !riding && fareTarget(fare)) { if (simTick - bookedAt > 90) letRiderOut(); return; }
@@ -2822,7 +2827,8 @@ async function start() {
     // (the race's key rates here too: the wheel answers the same in a race and after it, race/tune.mjs QUICK_ROAD)
     keySteer = keyboardSteering(keySteer, keyTurn, car.speed, DT, RACE_KEYS);
     const reverse = foot('arrowdown') || (foot('s') && (parkedTapAt === null || performance.now()-parkedTapAt >= tapWindow));
-    const pads=padPedals(pad), pedalTarget=reverse ? -1 : Number(foot('w','arrowup') || (race.nos().firing && pads>=0)); // (a controller's brake wins over a burst too)
+    // (B off the gas brakes as it drifts: pad-buttons.mjs padDriftBrake; a brake that is down already wins)
+    const pads=Math.min(padPedals(pad), -padDriftBrake(pad, { quiet: padInMenu, gas: pad?.buttons?.[PAD.rt]?.value ?? 0, speed: car.speed }) || 1), pedalTarget=reverse ? -1 : Number(foot('w','arrowup') || (race.nos().firing && pads>=0)); // (a controller's brake wins over a burst too)
     if(keyPedal*pedalTarget<0 || pedalTarget===0)keyPedal=0;
     keyPedal+=Math.sign(pedalTarget-keyPedal)*Math.min(Math.abs(pedalTarget-keyPedal),DT*(pedalTarget<0 && car.speed>1 ? RACE_KEYS.brakeRamp : 5.5));
     const easedSteer=keySteer*(.62+.38*Math.abs(keySteer));
@@ -2904,7 +2910,7 @@ async function start() {
     if (grabPad && !grabPadHeld) requestGrab();
     grabPadHeld = grabPad;
     const farePad = !!pad?.buttons[PAD.x]?.pressed;
-    if (farePad && !farePadHeld && !gunplay?.armed) requestRider(); // (with a gun out X is the gun's)
+    if (farePad && !farePadHeld && !gunplay?.armed && !gunplay?.wantsX) requestRider(); // (with a gun out, or by Robot night, X is the gun's)
     farePadHeld = farePad;
     if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
@@ -2914,8 +2920,8 @@ async function start() {
       curbDwell = hailDwell(curbDwell, { armed: pullOverArmed, close, speed: car.speed, waitingFor, menuOpen: !$('options').hidden }, DT);
       if (curbDwell > HAIL_DWELL) acceptHail(nearbyHail);
     }
-    // Rockets: X, the touch Rocket button or gamepad Y (elsewhere it is the door), in a race
-    const rocketNow = Boolean(rockets && race.racing() && !walking.player && rockets.armed() && (touch.has('rocket') || (!padInMenu && doorPad && yDoes === 'rocket')));
+    // Rockets: X, the touch Rocket button, gamepad Y (elsewhere it is the door) or gamepad X (elsewhere it calls a rider), in a race
+    const rocketNow = Boolean(rockets && race.racing() && !walking.player && rockets.armed() && (touch.has('rocket') || (!padInMenu && ((doorPad && yDoes === 'rocket') || farePad))));
     if (rocketNow && !rocketHeld) rockets.trigger();
     rocketHeld = rocketNow;
     { const show = Boolean(rockets && race.racing() && !walking.player && rockets.armed()); if (show !== rocketButtonShown) { rocketButtonShown = show; const b = document.querySelector('#touch [data-key="rocket"]'); if (b) b.hidden = !show; } }
