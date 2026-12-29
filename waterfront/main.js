@@ -310,6 +310,7 @@ import { createDriverTakeover, markOccupied, takeRate } from './driver-takeover/
 import { createEmbarcaderoMetro } from './metro/index.js';
 import startTransit from './load-time/start-transit.json' with { type: 'json' }; // (load-time/start-transit.mjs)
 import { createStreetcars } from './streetcar/index.js';
+import { createWharfStreetcars } from './wharf-streetcar/index.js';
 import { addStreetRow2 } from './street-row-2/index.js';
 import { addTrackBed } from './embarcadero/track-bed.js';
 import { MEDIAN_PALMS } from './embarcadero/median-palms.mjs';
@@ -799,6 +800,10 @@ async function start() {
     assetRoot: CITY_ASSET_ROOT, renderer,
     quality: low ? 'low' : 'high',
   });
+  // F-line cars on the Fisherman's Wharf loop (wharf-streetcar/): built when the camera comes near the Wharf.
+  const wharfCars = createWharfStreetcars(scene, { ground: terrainGround, quality: low ? 'low' : 'high' });
+  // (?perf&wharfAt=330,600: the cars stand still at these loop metres, for still captures)
+  if (params.has('perf') && params.has('wharfAt')) wharfCars.place(params.get('wharfAt').split(',').map(Number));
   addStreetRow2(scene, { streetcars, ground, low });
   // Their tracks go on north to Pier 35 (?trackBed=0 leaves them away).
   addTrackBed(scene, { streetcars, roads, ground, raised: (x, z) => curbTop(x, z) != null, palms: MEDIAN_PALMS, low });
@@ -1222,7 +1227,7 @@ async function start() {
     const shopLeaves = pier39.shopDoors.nearby(point);
     const level = onLevel(point, ground);
     const things = [...runClub.nearby(point), ...streetFurniture.nearby(point), ...shopLeaves, ...(neighborhoodWalkers?.nearby(point) ?? []).filter(notRobot), ...westBluff.nearby(point), ...lagoonWalk.nearby(point), ...turnaround.nearby(point), ...hydePier.nearby(point), ...bakeryCourt.nearby(point), ...wharfWheels.nearby(point), ...skyStarBoarding.nearby(point), ...pier41Plaza.nearby(point), ...littleEmbarcadero.nearby(point), ...street.nearby(point), ...presidio.nearby(point), ...(arguello?.nearby(point) ?? []), ...southWaterfront.nearby(point), ...ferryStallContacts(promenade?.state.tents, point, knocks), ...rincon.nearby(point),
-      ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { onFoot })];
+      ...publicArt.nearby(point), ...parked.nearby(point), ...traffic.nearby(point), ...streetcars.nearby(point), ...wharfCars.nearby(point), ...cablecars.nearby(point), ...metro.nearby(point), ...strayNearby(point), ...city.streetLife.nearby(point, { onFoot })];
     return [...(level ? things.filter(level) : things), ...(race?.obstacles(point) ?? []), ...(multiplayer?.obstacles(point) ?? [])];
   }
   /** False for a person who is a robot now: they are where their robot is, not on their own line (robot-uprising/). */
@@ -2319,7 +2324,7 @@ async function start() {
       // (the taxi the player left parked: Dax takes it when the player takes his car, and drives it)
       taxi: { get: () => taxiPark?.car ?? null, set: (c, springs) => { if (taxiPark) { taxiPark.car = c; if (springs) taxiPark.springs = springs; } }, view: cab },
       // (a race holds the streetcars and cable cars short of its course; null lets them go on)
-      rails: (held) => { streetcars.setHold?.(held); cablecars.setHold?.(held); },
+      rails: (held) => { streetcars.setHold?.(held); wharfCars.setHold(held); cablecars.setHold?.(held); },
       // (the sculptures on a course are away for its race; null puts them back)
       art: (on) => publicArt.setAside(on),
       // (the opening race keeps kerb-parked cars off its street; [] lets them back)
@@ -2713,6 +2718,7 @@ async function start() {
     street.reset();
     southWaterfront.resetLamps();
     streetcars.reset();
+    wharfCars.reset();
     cablecars.reset();
     metro.reset();
     transit.reset();
@@ -3068,6 +3074,7 @@ async function start() {
     if (walking.player && !walking.aboard) movingPeople.push(walking.player);
     // Traffic yields to a cable car on its rails as it yields to people crossing.
     for (const p of cablecars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);
+    for (const p of wharfCars.yieldPoints()) if (Math.abs(p.x - car.x) < 260 && Math.abs(p.z - car.z) < 260) movingPeople.push(p);
     const stop = stopping ?? passenger;
     // Pulled up at the waypoint: the wheel is the driver's again.
     if (autopilot && autopilotArrived(car, autopilot.stop)) { autopilotEnded = 'arrived'; chooseMode('driver'); }
@@ -3241,6 +3248,7 @@ async function start() {
     if (!aboard) addVehicle(car, CAR.halfLength, CAR.halfWidth);
     cablecars.update({ dt: DT, vehicles: cableVehicles, people: walking.player ? guests.concat(walking.player) : guests,
       aspect: (node, edge) => signalAspect(intersections.controls, node, edge, simTick), driven: cableDriven });
+    wharfCars.update({ dt: DT, vehicles: cableVehicles, people: walking.player ? guests.concat(walking.player) : guests });
     if (aboard) car = tramCar(riding.tram.id, car);
     walkOffs.step(DT);
     metro.step(DT, car, traffic.vehicles);
@@ -3599,6 +3607,7 @@ async function start() {
     }
     if (mode !== 'intro' && !race.launching() && !lineOnAir && (audioContext?.currentTime ?? 0) - lineEndedAt > 8) radio?.update({x:car.x, z:car.z, driving:mode !== 'flight' && !walking.player && !missionOn, weather});
     streetcars.view(car);
+    wharfCars.view(camera);
     streetcars.passengers(transitPeople, camera);
     const onCableNow = riding?.tram?.system === 'cable';
     cablecars.view(camera, dt, onCableNow ? { id: riding.tram.id, grip: riding.tram.gripman, figure: cameraMode === 'chase' } : null);
