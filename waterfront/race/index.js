@@ -26,11 +26,11 @@ import { mayBeSeen, staying, LOOK_TICKS } from './after-race.mjs';
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { coursesWith, openingDef } from './opening-race.mjs';
-import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
+import { prizeLine, prizeResult, prizeFor, dollars, raceLevel, ladderOf } from './ladder.mjs';
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
-import { nextCourseId } from './next-course.mjs';
+import { nextCourseId, followOnId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
 import { cardPad, drivesOn } from '../pad-buttons.mjs';
@@ -1277,6 +1277,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     openingOn: () => Boolean(course.opening) && locked(state),
     brakesHeld: () => brakesHeld(state) || story.brakesHeld(),
     racing: () => racing(state),
+    /** The race's phase now (state.mjs: idle, offered, grid, countdown, racing, banner, result). */
+    phase: () => state.phase,
     /** The words of the opening race that is on (sticky/opening-starts.mjs), or null. */
     openingActive: () => (course.opening && locked(state) ? OPENING_STARTS[course.openingAt ?? FERRY_START] : null),
     launching: () => Boolean(course.opening) && ((state.phase === 'grid' && state.staged) || state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
@@ -1317,6 +1319,18 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     /** The result card's Next button: this race ends and the next level's grid is set (records.mjs nextUp). True when it is. */
     nextRace(car = null) {
       const id = state.phase === 'result' ? fieldResult?.next?.id : null;
+      if (!id) return false;
+      this.stop(car);
+      if (car) lastCar = car;
+      return pickCourse(id);
+    },
+    /**
+     * Race to race for a trainer rider (main.js, on the result card while the legs keep going): this race ends and the
+     * next one's grid is set (next-course.mjs followOnId). True when it is.
+     */
+    continueRace(car = null) {
+      if (state.phase !== 'result' || wasLeft(state)) return false;
+      const id = followOnId({ next: fieldResult?.next?.id ?? null, current: course?.id ?? null, ladder: ladderOf(listed) });
       if (!id) return false;
       this.stop(car);
       if (car) lastCar = car;

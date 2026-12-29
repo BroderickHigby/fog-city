@@ -2427,6 +2427,29 @@ async function start() {
     return true;
   }
   /** "Drive there" on the map, after letGo(): the car drives itself to `target` { x, z, name }. Returns null, or why it can't: 'off-street' (it stands off the streets), 'no-street' or 'no-way'. */
+  // A trainer rider's way into races and from race to race (owner, 2026-12-29: "it should be extremely clear on how to race";
+  // "once they finish a race, have them go on to the next race ... keep going from race to race"). The ride card's yellow line
+  // says what to do now; on the result card the legs that keep going take the next race (race/index.js continueRace), with
+  // no card to answer: stopping pedalling, or any other choice on the card, stays.
+  let trainerNextIn = 0;
+  const TRAINER_NEXT_S = 7;
+  function trainerRaceHints(dt) {
+    if (!trainer.connected() || mode !== 'driver' || walking.player) { trainerNextIn = 0; trainer.hint(''); return; }
+    const phase = race.phase?.() ?? 'idle';
+    if (phase === 'result' && race.resultUp()) {
+      if (!trainer.pedalling()) { trainerNextIn = 0; trainer.hint('Keep pedalling for the next race'); return; }
+      trainerNextIn += dt;
+      const left = Math.max(0, Math.ceil(TRAINER_NEXT_S - trainerNextIn));
+      trainer.hint(`Next race in ${left} s · stop pedalling to stay here`);
+      if (trainerNextIn >= TRAINER_NEXT_S) { trainerNextIn = 0; race.continueRace(car); }
+      return;
+    }
+    trainerNextIn = 0;
+    if (phase === 'grid' || phase === 'countdown') trainer.hint(gamepadDriving ? 'Pedal hard at GO · you steer' : 'Pedal hard at GO · the race steers for you');
+    else if (phase === 'racing') trainer.hint(trainer.info().steering === 'auto' ? 'Auto steering · steer any time to take over' : '');
+    else if (phase === 'idle' && !race.locked()) trainer.hint(gamepadDriving ? 'Start a race: press View ⧉ (two squares)' : 'Start a race: press T, or View ⧉ on a controller');
+    else trainer.hint('');
+  }
   function startAutopilot(target) {
     let way = dispatch.routeTo(car, target);
     // (a point with no street that a car may take within reach, in a park or on a freeway: the nearest one)
@@ -3033,7 +3056,7 @@ async function start() {
         : raceAuto ? (pos.s > raceAuto.stopAt ? {throttle:0,steer:0,brake:1,actions:0} : raceAuto.drive?.(car, pos)
           ?? tourInput(navigation, car, pos, null, raceAuto.cruise, navigation.lane(pos.s) + (navigation.street(pos.s).oneway ? 1.8 : 0)))
           : mode === 'tour' ? tourInput(navigation, car, pos, stop, cruise, lane)
-            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car) });
+            : riding?.tram ? manual : trainer.drive(manual, car, DT, { allowed: !$('options').hidden ? false : true, race: trainerRace(car), nos: race.nos().firing });
     const tryingToDrive = mode === 'tour' && !walking.player && !handlingDoor && !standStill
       && !waitingFor && cruise > 1.5 && Math.abs(input.throttle) > .3 && input.brake < .05;
     // (a standoff with a traffic car that waits for the cab: neither moves again, so it is a stall too)
@@ -3457,6 +3480,7 @@ async function start() {
     if (trainer.onBike() && (walking.player || riding)) trainer.setBike(false);
     if (trainer.onBike()) cab.setVisible(false);
     trainer.frame(dt, rendered.car, cab.reflectionExclusions[0], { visible: crash.visible, hud: mode !== 'intro' && mode !== 'flight' });
+    trainerRaceHints(dt);
     // (pedalling on the start screen starts the free drive, as the Free drive button does)
     if (mode === 'intro' && trainer.pedalling() && !$('drive').disabled && !$('drive').hidden && $('options').hidden) $('drive').click();
     wrecks.blink((riding ? riding.view : cab).body, riding ? null : cab.reflectionExclusions[1]);

@@ -14,6 +14,7 @@
 // ?trainer=sim connects the simulated trainer at the start (tests and trying it out).
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
+import { createFtpAsk } from './ftp-ask.js';
 import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, chase, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
@@ -44,6 +45,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     ftp: Number.isFinite(kept.ftp) ? kept.ftp : 250,
     // (false until the rider sets an FTP: until then the game's speed is reckoned on EFFORT.defaultRef watts, and it asks once)
     ftpSet: kept.ftpSet === true,
+    ftpAsked: kept.ftpAsked === true,
     autoSteer: kept.autoSteer !== false,
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
     pedalToDrive: kept.pedalToDrive !== false,
@@ -132,9 +134,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    * `allowed`: false while something else holds the car (a menu, a card): the ride is not logged then.
    * `race` (main.js, while a race runs past Go): { pace (the course's), steer(cruise, { boost }) (the race driver's input
    * toward that top speed, race/autopilot.mjs, or null) }. In a race the legs set the car's top speed against the field
-   * (race-pace.mjs), and with nobody steering, the race driver steers.
+   * (race-pace.mjs), and with nobody steering, the race driver steers. `nos`: the player's NOS burst is firing now
+   * (race.nos().firing): the legs then never brake the car back during the burst.
    */
-  function drive(manual, car, dt, { allowed = true, race = null } = {}) {
+  function drive(manual, car, dt, { allowed = true, race = null, nos = false } = {}) {
     const w = pedalWatts(manual);
     const src = powerSource(), sensor = source();
     watts = w ?? 0;
@@ -175,6 +178,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (sensor === 'trainer') link.setGrade(grade);
     // the controller's brake and reverse still win; the gas adds to the legs
     if (braking) return manual;
+    // NOS on top of the legs: while a burst fires the car runs flat out and nothing brakes it back to the legs' speed;
+    // afterwards the speed it gained fades at the legs' coast (effortTarget), so a burst is a clear, lasting push.
+    if (nos && !bike) target = Math.max(target, carSpeed);
     // In a race with nobody steering (no controller, or hands off it for a moment), the race driver steers and plans the
     // bends; the legs' top speed is its cruise. The player's own steering takes the wheel back at once.
     ownSteerFor = Math.abs(manual.steer ?? 0) > 0.12 ? 0 : ownSteerFor + dt;
@@ -186,6 +192,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         return { ...manual, throttle: brake > 0 ? 0 : auto.throttle, brake, steer: auto.steer, drift: Boolean(auto.drift), boost: Boolean(auto.boost || manual.boost) };
       }
     }
+    if (nos && !bike) return { ...manual, throttle: 1, brake: 0, boost: manual.boost };
     const c = chase(carSpeed, target, dt, chaseHeld);
     chaseHeld = c.held;
     const throttle = c.brake > 0 && carSpeed > 1 ? -c.brake : Math.max(c.throttle, src && !bike ? Math.max(0, manual.throttle ?? 0) : 0);
@@ -198,6 +205,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     sim?.tick(dt);
     // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
     pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
+    askFtp(dt);
     hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, log, ftp: settings.ftp,
       units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: settings.gear === 'effort' ? 0 : bike ? 1 : CAR_GEARS[settings.gear], steering });
     if (!bike || !view || !car) return;
@@ -213,6 +221,27 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ the HUD and the menu
   const hud = createTrainerHud({ parent: document.body });
+  // The one question, once per browser, after a few seconds of real pedalling: the FTP, a 3-minute warm-up, or Skip.
+  // (the simulator is a test stand: it is never asked, unless ?ftpask=1 for a look at the card)
+  const answered = (ftp) => {
+    settings.ftpAsked = true;
+    if (ftp) { settings.ftp = ftp; settings.ftpSet = true; }
+    persist();
+  };
+  const ftpAsk = globalThis.document ? createFtpAsk({ parent: document.body, onFtp: (ftp) => answered(ftp), onSkip: () => answered(0) }) : null;
+  let warmSeconds = 0, warmJoules = 0, ownHintUntil = 0;
+  function askFtp(dt) {
+    if (!ftpAsk) return;
+    if (ftpAsk.warming()) {
+      if (watts > 0) { warmSeconds += dt; warmJoules += watts * dt; }
+      const left = Math.ceil(ftpAsk.left());
+      hud.hint(`Warm-up: ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left · ride easy`);
+      if (ftpAsk.warmUp(warmSeconds, warmSeconds > 0 ? warmJoules / warmSeconds : 0)) { hud.hint(`FTP set to ${settings.ftp} W · Menu → Trainer changes it`); ownHintUntil = now() + 5000; }
+      return;
+    }
+    if (settings.ftpAsked || settings.ftpSet || (sim && params.get('ftpask') !== '1') || !source() || pedalFor < 4) return;
+    if (ftpAsk.el.hidden) ftpAsk.show();
+  }
   const statusLine = () => {
     if (sim) return 'Simulated trainer: set its watts below';
     if (status.state === 'connected') return `Connected: ${status.name}${status.features?.resistance ? ' · hills on the trainer' : ''}${status.heartRateName ? ' · ' + status.heartRateName : ''}`;
@@ -297,6 +326,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     /** The rider has been pedalling for a second and a half. */
     pedalling: () => pedalFor > 1.5,
     watts: () => watts,
+    /** A trainer or the simulator is connected (not only the keys on the bike). */
+    connected: () => Boolean(powerSource()),
+    /** The ride card's what-to-do line (hud.js hint). */
+    hint: (text) => { if (!ftpAsk?.warming() && now() >= ownHintUntil) hud.hint(text); },
     setBike,
     toggleBike: () => setBike(!bike),
     setReflection(env) { envMap = env; view?.setReflection(env); },
