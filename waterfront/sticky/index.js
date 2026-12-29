@@ -609,7 +609,7 @@ export function attachSticky(ctx) {
     }
     // (the story: which big game comes next, also after months, one press from anywhere, story/)
     const chapter = !g.walking && nextChapter(globalThis.__fogMissions, onTouch());
-    if (chapter) return chapter;
+    if (chapter) return g.trainerPad && chapter.key === 'D-pad ↓' ? { ...chapter, key: null } : chapter; // (a riding trainer's D-pad ↓ is an easier gear)
     if (opening.grid) return { x: opening.grid.x, z: opening.grid.z, label: 'Race · ' + words.place, key: null, race: true };
     return fareTip({ walking: Boolean(g.walking), touch: onTouch() });
   }
