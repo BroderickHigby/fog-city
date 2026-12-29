@@ -311,6 +311,7 @@ import { createCashCounter } from './cash-counter.mjs';
 import { viewHeading } from './goal-arrow.mjs';
 import { playerCar } from './player-car.mjs';
 import { createTrainer, BIKE_RIG } from './trainer/index.js';
+import { feedbackSettings, mountFeedbackButton } from './feedback/button.mjs';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -2625,6 +2626,12 @@ async function start() {
   };
   $('mute').onclick = changeMute;
   $('menu').onclick = () => menu($('options').hidden);
+  // Players' requests (issue 721): the mic button beside Menu, off until the owner turns it on (?feedback=1 to try it).
+  const feedback = mountFeedbackButton($('menu').parentElement, feedbackSettings(params), {
+    opened: () => menu(false),
+    closed: () => { if (mode !== 'intro' && $('options').hidden) $('world').focus({ preventScroll: true }); },
+  });
+  if (feedback) $('menu').addEventListener('click', () => { if (!$('options').hidden) feedback.close(); });
   $('restart').onclick = () => {
     race.stop(car);
     knocks.reset();

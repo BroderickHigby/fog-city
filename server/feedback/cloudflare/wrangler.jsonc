@@ -1,0 +1,18 @@
+// Players' requests (issue 721). Not deployed yet. To deploy (owner's call):
+//   wrangler d1 create fog-city-feedback        (put its id below)
+//   wrangler d1 migrations apply fog-city-feedback --remote
+//   wrangler secret put SALT ; wrangler secret put ADMIN_TOKEN ; (optional) wrangler secret put GITHUB_TOKEN
+//   wrangler deploy
+{
+  "name": "fog-city-feedback",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [{ "binding": "DB", "database_name": "fog-city-feedback", "database_id": "SET-ME", "migrations_dir": "migrations" }],
+  // (uncomment to transcribe on the server with Workers AI Whisper instead of the browser)
+  // "ai": { "binding": "AI" },
+  "vars": {
+    "ALLOWED_ORIGINS": "https://fogcity.fun,https://www.fogcity.fun",
+    "GITHUB_REPO": "BroderickHigby/fog-city"
+  }
+}
