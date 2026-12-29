@@ -9,7 +9,7 @@ const STATE = `(() => { const body = document.body.classList, info = window.__wa
     links: window.__links ? { linked: window.__links.linked, readUnlinked: window.__links.readUnlinked.length, usedUnlinked: window.__links.usedUnlinked.length, blindDraws: window.__links.drew } : null, made: window.__fcReadyMade?.stats ? { early: window.__fcReadyMade.stats.early, met: window.__fcReadyMade.stats.met, other: window.__fcReadyMade.stats.other, drawn: window.__fcReadyMade.stats.drawn } : null,
     race: ((m) => (!m ? null : m[1] === '0:00.0' ? 'grid' : 'racing'))(info?.mode === 'driver' ? document.body.innerText.match(/(\\d+:\\d\\d\\.\\d) ·/) : null), bar: document.getElementById('load-bar')?.value ?? null, search: location.search, failed: Boolean(document.getElementById('game-recovery')?.open) }; })()`;
 export const scenario = {
-  id: 'tmp-visit', viewport: { width: 1280, height: 720 }, title: 'Temporary: the first page, the city behind the menu', query: {}, task: 'keep 16', minutes: 14,
+  id: 'tmp-visit', viewport: { width: 800, height: 450 }, title: 'Temporary: the first page, the city behind the menu', query: {}, task: 'keep 16', minutes: 22,
   async run(s) {
     await s.step(`First page, press after ${PRESS}, driving`, async () => {
       s.context = await s.browser.newContext({ viewport: s.o.viewport, deviceScaleFactor: 1 });
@@ -38,7 +38,7 @@ export const scenario = {
       const url = new URL(s.o.url); url.search = process.env.PT_QUERY ?? '';
       const t0 = Date.now(), at = () => +((Date.now() - t0) / 1000).toFixed(1);
       const look = () => s.page.evaluate((code) => (0, eval)(code), STATE);
-      const shot = async (name) => { try { await s.page.screenshot({ path: `${s.o.out}/visit-${name}.jpg`, type: 'jpeg', quality: 80, timeout: 60000 }); } catch (e) { s.log('no picture', name, String(e).slice(0, 120)); } };
+      const shot = async (name) => { try { await s.page.screenshot({ path: `${s.o.out}/visit-${name}.jpg`, type: 'jpeg', quality: 80, timeout: 170000 }); } catch (e) { s.log('no picture', name, String(e).slice(0, 120)); } };
       await s.page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
       let gap = 0, gapAt = 0, was = ''; const gaps = [], times = {};
       // (a real mouse press at the button's middle; the locator's own click waits for two still pictures, seconds each here)
