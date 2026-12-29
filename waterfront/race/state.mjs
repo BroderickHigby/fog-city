@@ -76,6 +76,11 @@ export const LINES = Object.freeze({
     'One thousand. I\'m wiring it. Allow three to five business years.',
   ],
   cancel: ['Race off. Nobody saw that.'],
+  // (at Go of the first opening race, once: who he is and what is at stake, race/dax-intro.mjs; with the $1,000 while the finish pays it)
+  intro: [
+    'I\'m Dax. My robots will drive every car in this city. Beat me to the line and I pay you a grand.',
+    'I\'m Dax. My robots will drive every car in this city. Beat me to the line, if a human still can.',
+  ],
 });
 /**
  * Dax's line at the end of a race run without the $1,000 stake (a ladder prize, a rematch): the card says
