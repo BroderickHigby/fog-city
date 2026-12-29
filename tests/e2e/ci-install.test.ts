@@ -131,7 +131,7 @@ describe.skipIf(process.platform !== "linux")("the packages of the Safari job", 
     const text = readFileSync(join(ROOT, ".github/workflows/waterfront-playthrough.yml"), "utf8");
     const found = text.split(/\n(?=\s+- (?:name|uses|run|if): )/).find((s) => s.includes("webkit2gtk-driver xvfb"));
     if (!found) throw new Error("waterfront-playthrough.yml no longer installs webkit2gtk-driver");
-    const [, indent, body] = /\n(\s+)run: \|\n([\s\S]*)$/.exec(found)!;
+    const [, indent = "", body = ""] = /\n(\s+)run: \|\n([\s\S]*)$/.exec(found) ?? [];
     return { found, script: body.replaceAll(`\n${indent}  `, "\n").replace(`${indent}  `, "") };
   };
 
@@ -187,7 +187,7 @@ exit "\${codes[$n]:-0}"
 
   it("the step's own time limit leaves room for the last try", () => {
     const { found, script } = step();
-    const tries = Number(/for try in ([\d ]+);/.exec(script)?.[1].trim().split(" ").length);
+    const tries = Number(/for try in ([\d ]+);/.exec(script)?.[1]?.trim().split(" ").length);
     const each = [...script.matchAll(/timeout (\d+) sudo/g)].reduce((sum, m) => sum + Number(m[1]), 0);
     const pause = Number(/sleep (\d+)/.exec(script)?.[1]);
     expect(tries).toBe(3);
