@@ -29,12 +29,12 @@ const hit = (id, speed, slope) => film(id, (w, car) => knockOver(w, car, 0), spe
 const leap = (id, reach = 2.2, left = .9) => film(id, (w) => leapAway(w, 1, .25, reach, left), 20);
 const first = (steps, ok) => steps.find(ok)?.t ?? null;
 
-/** The hips fall free: the second difference of their height, over each run of steps in the air. */
-function gravity(steps, airborne) {
+/** A point of the body falls free (the hips, unless `at` says another): the second difference of its height, over each run of steps in the air. */
+function gravity(steps, airborne, at = hips) {
   const out = [];
   for (let i = 6; i < steps.length; i++) {
     const part = steps.slice(i - 6, i + 1);
-    if (part.every(airborne)) out.push(-(hips(part[6].P)[1] - 2 * hips(part[3].P)[1] + hips(part[0].P)[1]) / (3 * DT) ** 2);
+    if (part.every(airborne)) out.push(-(at(part[6].P)[1] - 2 * at(part[3].P)[1] + at(part[0].P)[1]) / (3 * DT) ** 2);
   }
   return out;
 }
@@ -57,7 +57,8 @@ test('a fast hit: thrown, as gravity says, not on the ground before 0.7 s', () =
   for (const speed of [8, 11.5, 20, 36]) for (const id of IDS) {
     const { drawn } = hit(id, speed), tag = speed + ' ' + id, down = first(drawn, (s) => s.P[J.crown][1] < .35);
     assert.ok(down === null || down >= .7, 'head at the ground after ' + down?.toFixed(2) + ' ' + tag);
-    const g = gravity(drawn, (s) => s.phase === 'air' && lowest(s) > .16);
+    // (the middle of the body: in a somersault over the hood the hips circle it, issue 684)
+    const g = gravity(drawn, (s) => s.phase === 'air' && lowest(s) > .16, body);
     assert.ok(g.length > 6, 'in the air: ' + g.length + ' ' + tag);
     const mean = g.reduce((a, b) => a + b, 0) / g.length;
     assert.ok(Math.abs(mean - G) < G * .1, 'falls at ' + mean.toFixed(2) + ' ' + tag);
@@ -162,4 +163,32 @@ test('a slow car that meets somebody who falls already: no new steps on the grou
   assert.ok(w.fall.body && hips(w.fall.points)[1] > .6, 'still in the air');
   knockOver(w, { ...car, speed: 4 }, 0);
   assert.equal(w.fall.phase, 'air');
+});
+
+test('a fast hit goes over the hood: up above the roof while the car passes beneath, one somersault, down beside or behind it (issue 684)', () => {
+  for (const speed of [9, 12, 20]) for (const id of IDS) {
+    const w = { id, x: 0, z: 0, heading: (id % 11) * .57, v: 0 }, car = { x: .3, z: 2.4, heading: 0, speed }, env = { height: () => 0, wall: () => false, car, player: null, back: true, tick: 0 };
+    const tag = speed + ' ' + id, front = () => car.z - 2.3; // (heading 0: the car goes toward −z; its bumper is 2.3 m ahead of its middle)
+    knockOver(w, car, 0);
+    let top = 0, overIt = false, turned = 0, spun = 0, down = false, was = null, firstWay = 0, landed = null;
+    for (let t = 0; t < 5 && w.fall; t += DT) {
+      car.z -= car.speed * DT; stepTumble(w, env);
+      const P = w.fall?.points; if (!P) continue;
+      const H = hips(P), N = P[J.neck];
+      if (w.fall.phase === 'air') {
+        top = Math.max(top, H[1]);
+        if (H[1] > 1.1 && H[2] > front()) overIt = true; // (the hips are behind the front bumper, up in the air)
+        // The trunk's angle in the car's up and forward plane (forward is −z).
+        const a = Math.atan2(-(N[2] - H[2]), N[1] - H[1]);
+        if (was !== null && !down) { let d = a - was; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; spun += d; turned = Math.max(turned, Math.abs(spun)); if (!firstWay && Math.abs(spun) > .3) firstWay = Math.sign(spun); }
+        if (t > .3 && Math.min(...P.map((q) => q[1])) < .1) down = true; // (in flight until the first joint is on the street)
+        was = a;
+      } else if (landed === null && was !== null) landed = { H, front: front() };
+    }
+    assert.ok(top > 1.3, 'hips over the roof: ' + top.toFixed(2) + ' ' + tag);
+    assert.ok(overIt, 'the car passes beneath them: ' + tag);
+    assert.ok(turned >= 1.5 * Math.PI, 'a somersault in the air: ' + (turned * 180 / Math.PI).toFixed(0) + '° ' + tag);
+    assert.equal(firstWay, -1, 'head back toward the car first: ' + tag);
+    assert.ok(landed && landed.H[2] > landed.front, 'down beside or behind the car, not ahead of it: ' + tag);
+  }
 });

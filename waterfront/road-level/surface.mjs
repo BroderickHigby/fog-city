@@ -88,7 +88,7 @@ export function levelHeights(stations, tx, tz, old) {
  */
 const FLAT = .02;
 export const HALVES = (NODES - 1) / 2;
-function flatten(h, base) {
+export function flatten(h, base) {
   const sizes = new Uint8Array(HALVES * HALVES).fill(1);
   const plane = (i, k, s, p, q) => {
     const j = k * NODES + i, a = h[j], b = h[j + s], c = h[j + s * NODES], d = h[j + s * NODES + s], x = p / s, z = q / s;

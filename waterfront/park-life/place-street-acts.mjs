@@ -55,9 +55,11 @@ function lineGap(list, x, z) {
 }
 const P = (p) => (Array.isArray(p) ? (p.length === 2 ? [p[0], 0, p[1]] : p) : [p.x, 0, p.z]);
 const others = placeGroups(PLAN.filter((p) => (!p.act || p.town) && !p.silly)).filter((g) => !g.path);
+// (the silly groups stand in the city already: its acts keep clear of them; along the drive the acts choose first)
+const silly = placeGroups(PLAN.filter((p) => p.silly));
 const out = [], frames = { 1: makeFrame(route, 20, 6990, 1), '-1': makeFrame(route, 20, 6990, -1) };
 
-function open(x, z, r, apart = 2) {
+function open(x, z, r, apart = 2, clear = []) {
   const g = meshGroundHeight(world, x, z);
   if (onMedian(x, z, r)) return false;
   if (lineGap(lines, x, z) < r + 0.4 || lineGap(trails, x, z) < r) return false;
@@ -66,7 +68,7 @@ function open(x, z, r, apart = 2) {
     if (solidAt(world, px, pz, 0.4) || Math.abs(meshGroundHeight(world, px, pz) - g) > 0.3) return false;
   }
   return !propsNear(world, x, z, r + 1).some((q) => Math.hypot(q.x - x, q.z - z) < r + q.r)
-    && ![...others, ...out].some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + r + apart);
+    && ![...others, ...out, ...clear].some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + r + apart);
 }
 /** Finds a place for `act` from s0 on, on one of `sides`, and adds it. */
 function place(act, s0, every, sides, market = false) {
@@ -129,7 +131,7 @@ for (const { name, at: [hx, hz], acts } of TOWN) {
     let done = false;
     for (let i = 0; i < (row ? row.length : 2500) && !done; i++) {
       const a = i * 2.39996, rr = Math.sqrt(i) * 4.4, [x, z] = row ? row[i] : [hx + Math.cos(a) * rr, hz + Math.sin(a) * rr], gap = lineGap(near, x, z);
-      if (gap < r + 0.4 || gap > r + (row ? 9 : 7) || !open(x, z, r, stall ? 0.3 : 2)) continue;
+      if (gap < r + 0.4 || gap > r + (row ? 9 : 7) || !open(x, z, r, stall ? 0.3 : 2, silly)) continue;
       const to = toRoad(near, x, z);
       // (a stall's open side is its -z, the players look along +z: both toward the road)
       done = add(act, { x, z }, before ? before.heading : stall ? Math.atan2(to.x, -to.z) : Math.atan2(-to.x, to.z), null, 0);

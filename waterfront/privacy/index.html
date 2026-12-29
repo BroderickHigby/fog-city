@@ -63,7 +63,7 @@
     <p>We keep the account until you delete it. Sign in with Google is not offered now.</p>
 
     <h3>Leaderboard</h3>
-    <p>The game makes a leaderboard player only when you open the Leaderboard panel, or start a race or daily shift that counts on the leaderboard. The player has:</p>
+    <p>The game makes a leaderboard player only when you open the Leaderboard panel, save a driver name, or start a race or daily shift that counts on the leaderboard. The player has:</p>
     <ul>
       <li>a random player ID;</li>
       <li>your driver name: an automatic friendly name that you can change. Each name is unique, and names go through a filter for offensive words;</li>
@@ -73,6 +73,7 @@
       <li>when you joined, and when you set each best time, daily shift total and ghost.</li>
     </ul>
     <p>To prove that the player is yours, your device keeps a secret key. The server keeps only a scrambled (hashed) copy of it. To check finish times, the server also keeps a short record of when each race or shift starts, and deletes it within two hours.</p>
+    <p>When your device has a leaderboard player, the player also keeps your driver name and a few game settings (picture quality, radio and voice mix, captions, and the trainer's settings such as FTP, rider weight and units), so they come back in another browser. Only you can read them, and they are deleted with the player.</p>
     <p>Names, best times, daily totals and ghosts are public on the leaderboard. Update emails are not offered now, so the leaderboard keeps no email address. We keep the player until you delete it.</p>
 
     <h3>Reports</h3>
@@ -83,6 +84,9 @@
 
     <h3>Hidden drivers</h3>
     <p>To hide a driver, choose <strong>Hide</strong> beside their name. The game then stops showing their name and does not tell you what they do. The list of hidden drivers stays on your device. The game servers never learn whom you hid.</p>
+
+    <h2 id="strava">Strava (smart trainer rides)</h2>
+    <p>If you ride on a smart trainer, the game keeps each ride (time, watts, cadence, heart rate, speed and distance) in your browser. Only if you choose Connect Strava are your rides sent to your own Strava account. Strava's sign-in tokens stay in your browser; our Strava server (a Cloudflare Worker) only passes the sign-in and your rides on to Strava and keeps nothing. Disconnect Strava in Menu → Trainer, and revoke the game's access any time in Strava's settings under My Apps.</p>
 
     <h2 id="security">Security and hosting</h2>
     <p>To stop abuse, both game servers use your IP address to limit how many requests one address can send. The multiplayer server keeps these counts only in memory. The leaderboard server keeps some of them in its database and deletes each count within two hours.</p>

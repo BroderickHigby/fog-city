@@ -419,10 +419,14 @@ export function tierPace(tier, gone, { on, share, leader }) {
 /**
  * How a rival drives now on `course`: { pace, chase }. `leadM` its counted lead over the player (m), `speed` its own (m/s), `left`
  * metres to the line, `mean` the player's mean speed since Go (m/s), `base` a test's share of the pace,
- * `spread` spreadOn().
+ * `spread` spreadOn(), `honest` a trainer race (no waiting cars).
  */
-export function rivalDrive(course, it, { leadM, speed, left, mean = 0, base = 1, spread = null }) {
+export function rivalDrive(course, it, { leadM, speed, left, mean = 0, base = 1, spread = null, honest = false }) {
   const leadS = leadM / Math.max(8, speed), pace = base * FIELD_PACE * (course.pace ?? 1), first = it.rank !== undefined;
+  // `honest`: a rider on a trainer races by watts (trainer/race-pace.mjs). Nobody slows down to wait for him or to stand in the
+  // spread: a car he is faster than he passes, and a car faster than him passes him (owner, 2026-12-29: "the car shouldn't just
+  // slow to a halt if they're racing it. It should pass me"). Only the gentle band (rival-rail.mjs) and the chase stay.
+  if (honest) return { pace: bandPace(pace, leadS, left), chase: fieldChase(leadM, speed, left) };
   if (!first && spread?.on > 0) {
     const slow = tierPace(it.tier, it.d.progress.best - course.start, spread);
     return { pace: bandPace(pace, leadS, left) * slow, chase: fieldChase(leadM, speed, left) * (slow < 1 ? 1 - spread.on : 1) };

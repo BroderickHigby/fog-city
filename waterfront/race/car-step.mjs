@@ -26,8 +26,10 @@ const HEAVY = .3;
  *  ride       the sports car or street family car being driven (main.js riding.view), or null
  *             (`ride.drive.quick`: its own handling in place of QUICK_ROAD, waterfront/any-car)
  *  tune       a race tune (waterfront/race/tune.mjs) or null for today's handling
+ *  legsTop    m/s a trainer rider's watts ask for past the car's own top (trainer/ride.mjs effortSpeed), or 0: the top and
+ *             the pull's reach rise to it (owner, 2026-12-29: "600, 700 watts, they're going like 150 or 180 or 200")
  */
-export function carLimits(car, suspension, wheels, wetness, { manual = false, tour = false, handbrake = false, kickdown = false, nos = 0, ride = null, tune = null } = {}) {
+export function carLimits(car, suspension, wheels, wetness, { manual = false, tour = false, handbrake = false, kickdown = false, nos = 0, ride = null, tune = null, legsTop = 0 } = {}) {
   // A race car grips and brakes as the dry race tune in every weather (drive notes 2026-11-29,
   // item 4): the wet film keeps its spray, its sound and its tyre marks (tire-feedback.mjs reads the
   // weather's own wetness), not 12% of the tyres. Grass, sand and the wheel loads still count.
@@ -39,6 +41,7 @@ export function carLimits(car, suspension, wheels, wetness, { manual = false, to
   limits.quickReverse = manual;
   limits.arcadeCab = limits.quickReverse;
   if (manual && !tune) { limits.roadTyres = true; limits.quick = nos ? QUICK_NOS[nos - 1] : ride?.drive?.quick ?? QUICK_ROAD; }
+  if (manual && !tune && limits.quick && legsTop > limits.quick.top) limits.quick = { ...limits.quick, top: legsTop, kickdownTop: legsTop, full: Math.max(limits.quick.full ?? 0, QUICK_NOS[0].full) };
   else if (tour && !tune) limits.quick = BRISK_TOUR;
   if (kickdown) limits.kickdown = true;
   if (suspension.tumble && tune) tune = { ...tune, drift: null, thrust: 0, kick: 0 }; // (a car on its roof drifts and boosts nothing)
