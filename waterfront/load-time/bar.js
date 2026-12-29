@@ -16,6 +16,7 @@
 //                         the page fetches itself from the page's own count (plan.seen)
 //   the build stages      the marks main.js sets (./timings.js markLoad)
 //   the rest              what the picture still waits for after the first frame, counted by the game (./signals.mjs)
+//   the connection        those bytes over the time, and at least what the files show that are in, the first page's too (lineSeen)
 //   the device            the length of the task that builds the world, and from the second visit
 //                         on, how long each stage took on this device the last time (localStorage)
 // The fill moves by a compositor animation, so it keeps moving while the page builds the city and
@@ -31,9 +32,22 @@ const STREAM_FROM = 256e3;
 const TICK_MS = 200;
 /** One visit moves a remembered stage time this far towards the new one. */
 const LEARN = 0.5;
+/** Files of so many bytes tell how quick the connection is. */
+const SEEN_FROM = 150e3;
 
 const wire = (size) => (Array.isArray(size) ? size[0] : size);
 const whole = (size) => (Array.isArray(size) ? size[1] : size);
+
+/**
+ * Bytes a second that the connection gives at least: the files that came, over the time in which any of them was coming (0: too little to
+ * tell). files: [[first byte, last byte (ms), bytes], ...]. On a first visit Chrome's own guess (navigator.connection) is a fixed number of
+ * 1.4 to 3 Mbit/s, whatever the line is: the bar then stood still for its first seconds. Pure.
+ */
+export function lineSeen(files) {
+  let bytes = 0, ms = 0, until = 0;
+  for (const [start, end, size] of [...files].sort((a, b) => a[0] - b[0])) { bytes += size; ms += Math.max(0, end - Math.max(until, start)); until = Math.max(until, end); }
+  return bytes < SEEN_FROM ? 0 : bytes / Math.max(0.02, ms / 1000);
+}
 
 /** The stage times this device showed before: { first, streets, city, built, playable, shown } seconds, or null. */
 export function recall(text) {
@@ -130,10 +144,13 @@ function begin() {
   const first = packBytes + sum(plan?.first), late = sum(plan?.late);
   const scripts = [...sizes.keys()].filter((file) => /\.(js|css)$/.test(file) && file in (plan?.first ?? {}));
   const finished = new Set();
+  const came = new Map(); // what came over the line (not from the browser's store), for lineSeen
+  const note = (entry) => { if (entry.transferSize > 0 && entry.encodedBodySize > 0 && entry.responseStart > 0) came.set(entry.name + entry.startTime, [entry.responseStart, entry.responseEnd, entry.encodedBodySize]); };
+  try { for (const kind of ['navigation', 'resource']) performance.getEntriesByType(kind).forEach(note); } catch { /* the bar learns it from the first bytes */ }
   let watch = null;
   try {
     watch = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) { const file = fileOf(entry.name); if (file) finished.add(file); }
+      for (const entry of list.getEntries()) { const file = fileOf(entry.name); if (file) finished.add(file); note(entry); }
     });
     watch.observe({ type: 'resource', buffered: true });
   } catch { /* the bar then goes by the pack and the stages */ }
@@ -181,7 +198,7 @@ function begin() {
   // ---------------------------------------------------------------- drawing
   /** The bar's clock: seconds since the city was asked for. */
   const seconds = (at = performance.now()) => Math.max(0, at - origin) / 1000;
-  let running = null, shownPercent = -1, over = false, wasHidden = document.hidden;
+  let running = null, shownPercent = -1, over = false, wasHidden = document.hidden, noted = 0;
   /** path: [[seconds from t, share], ...] (progress.mjs aim). */
   function draw(path, t) {
     const total = path.at(-1)[0];
@@ -207,6 +224,7 @@ function begin() {
     if (document.hidden) { wasHidden = true; return; }
     const t = seconds();
     model.bytes(received(), t);
+    if (came.size !== noted) { noted = came.size; model.line(lineSeen(came.values())); }
     model.left(loadSignals.left(), t);
     try { model.making(globalThis.__fcMaking?.() ?? null, t); } catch { /* the bar goes by the rest */ } // (air-perf/ready-made.mjs)
     draw(model.aim(t), t);
