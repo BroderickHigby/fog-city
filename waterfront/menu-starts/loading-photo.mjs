@@ -10,7 +10,7 @@
 //     first script sets `html.loading-photo` and the poster (window.__fcPoster, written by waterfront/build.mjs), so the
 //     very first thing on screen is the poster.
 //   - A link with its own start (./online.js load runs as the page opens): as soon as the menu script runs.
-//   - A web visit that waits at the platform choice (./online.js): at Play Online.
+//   - A web visit, which loads the city behind the start menu (./online.js): at Start race, if the city is not ready yet.
 // It ends when the game shows (body.city-shown, main.js), or when the start fails (#game-recovery opens: the picture stays
 // behind the dialog, the menu comes back).
 //
