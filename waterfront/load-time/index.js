@@ -41,7 +41,7 @@ import { shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
 import { releaseParser } from './release-parser.mjs';
-import { smallDataMaps } from './data-maps.mjs';
+import { modelMaps, smallDataMaps } from './data-maps.mjs';
 
 const params = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 const PROD = Boolean(import.meta.env?.PROD);
@@ -67,7 +67,7 @@ if (typeof Worker !== 'undefined' && typeof navigator !== 'undefined' && params.
 const parse = GLTFLoader.prototype.parse;
 GLTFLoader.prototype.parse = function (data, path, onLoad, onError) {
   if (!this.meshoptDecoder) this.setMeshoptDecoder(MeshoptDecoder);
-  if (pageQuality.handheld && !this.__fcDataMaps) { this.__fcDataMaps = true; this.register(smallDataMaps); } // (a phone: smaller normal and roughness maps)
+  if (!this.__fcMaps) { this.__fcMaps = true; this.register(pageQuality.handheld ? smallDataMaps : modelMaps); } // (a phone: smaller normal and roughness maps. A computer: large ones at half their size at Low)
   // (air-perf 4: in play, one loaded model is handed to the game per frame: air-perf/deliveries.js; the file's bytes go then)
   return parse.call(this, data, path, onLoad && ((gltf) => paceDelivery(() => { onLoad(gltf); releaseParser(gltf); })), onError);
 };
