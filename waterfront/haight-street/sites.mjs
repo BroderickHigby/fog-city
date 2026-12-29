@@ -2,12 +2,34 @@
 // dressing that make the Upper Haight read as Haight-Ashbury. Data and plain geometry only (no
 // three.js), so the node tests can check every placement against the shipped city files.
 // Sources are in SOURCES.md. Real business names stay (the owner's standing rule, Dec 4 2026).
+import { houseAt, housesBoxes, housesPacked, housesReach } from '../../src/sim/pack.ts';
 
 /** The stretch this module dresses: Haight St from Masonic Ave (east) to Stanyan St (west). */
 export const STRETCH = Object.freeze({ east: -4548.7, west: -5270.2 });
 
 /** Where the queued build stands (main.js LATE_SITES uses the same point). */
 export const HAIGHT_SITE = Object.freeze([-4880, 2860]);
+
+/** The block that the build looks at: minX, minZ, maxX, maxZ. */
+export const NEAR = Object.freeze([-5330, 2700, -4480, 3000]);
+
+/** The houses whose first corner stands in that block, in the tiles' order. All others stay packed: to ask each tile
+ * for its `buildings` makes every house of the city at once (181,492 of them, 163 MB, where 527 are needed). */
+export function housesNear(tiles) {
+  const [minX, minZ, maxX, maxZ] = NEAR, near = [];
+  for (const tile of tiles) {
+    if (!housesPacked(tile) && !tile.buildings) continue;
+    const reach = housesReach(tile);
+    if (!reach || reach[0] > maxX || reach[1] > maxZ || reach[2] < minX || reach[3] < minZ) continue;
+    const boxes = housesBoxes(tile);
+    for (let i = 0, k = 0; k < boxes.length; i++, k += 4) {
+      if (boxes[k] > maxX || boxes[k + 1] > maxZ || boxes[k + 2] < minX || boxes[k + 3] < minZ) continue;
+      const house = houseAt(tile, i), [x, z] = house.footprint[0];
+      if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) near.push(house);
+    }
+  }
+  return near;
+}
 
 /** The hero shops: each one is authored on its own DataSF building footprint (the game's collider). */
 export const HERO_SHOPS = Object.freeze([
