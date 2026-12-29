@@ -140,6 +140,7 @@ test('a box in the start menu hands the arrows and Escape on, a list of choices 
   for (const key of ['ArrowUp', 'ArrowDown', 'Escape']) {
     assert.equal(menuKey({ key, target: input }), true, key);
     assert.equal(menuKey({ key, target: input, isComposing: true }), false, key + ' while an accent is being typed');
+    assert.equal(menuKey({ key, target: input, isComposing: false, keyCode: 229 }), false, key + ' that ends a word in Safari');
   }
   for (const key of ['ArrowLeft', 'ArrowRight']) {
     assert.equal(menuKey({ key, target: input }), false, key + ' moves in the text');

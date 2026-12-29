@@ -132,6 +132,8 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
   function caps(device) {
     for (const b of [buttons.retry, buttons.next]) if (b) b.replaceChildren(b.firstChild, ...(device === 'pad' ? [' ', buttonCap(document, b === buttons.main ? 'A' : 'Y', device)] : []));
   }
+  /** The button of the result that a key or the pad means: 'main' (the big one), 'second' (the other one), 'retry' or 'next'; null where there is none. */
+  const named = (what) => sheet.hidden ? null : (what === 'second' ? (buttons.main === buttons.retry ? buttons.next : buttons.retry) : buttons[what]) ?? null;
   /** The words in the middle: they slam in, stand and go, on the browser's own clock. */
   function say(text, seconds = 1.2, color = '#fff', end = false) {
     flash.getAnimations().forEach((a) => a.cancel());
@@ -229,12 +231,13 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
     },
     /** The key or the pad on the result: 'main' (the big button), 'second' (the other one, if there is one), 'retry', 'next' or 'close'. True when it was one. */
     press(what) {
-      if (sheet.hidden) return false;
-      if (what === 'close') { act.close(); return true; }
-      const { main, retry, next } = buttons, b = what === 'second' ? (main === retry ? next : retry) : buttons[what];
+      if (what === 'close' && !sheet.hidden) { act.close(); return true; }
+      const b = named(what);
       b?.click();
       return Boolean(b);
     },
+    /** Does the result have that button now? (A press that does not count yet, from a car that still drives, is the card's all the same.) */
+    has: (what) => Boolean(named(what)),
     up: () => ({ card: !card.hidden, box: !layer.hidden && !box.hidden, result: !sheet.hidden, offer: !offer.hidden }),
     nodes: { layer, card, sheet, offer },
   };

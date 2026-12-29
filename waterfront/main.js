@@ -1199,6 +1199,9 @@ async function start() {
     && !multiplayer?.racing() && !gunplay?.armed && !['mission-live', 'pg-live', 'mixer-held'].some((c) => document.body.classList.contains(c));
   /** With a controller X is the offer's that stands on the screen or waits for its turn (loops/hud.js): nobody is talked to then. */
   const offerHasX = () => { const loops = globalThis.__fogLoops; return holding() === 'pad' && Boolean(loops?.offering() || loops?.waiting?.() || loops?.here?.()); };
+  /** Does the controller's X do what the rider's button says? A gun that is out, the gun of Robot night, and an offer on the screen or at
+   *  the car have X first: then the button names no key. (The press asks the same, in the loop.) */
+  const xForRider = () => { const loops = globalThis.__fogLoops; return padXCallsRider({ gun: gunplay?.armed || gunplay?.wantsX, offer: loops?.offering?.() || canRequestRider() && loops?.here?.() }); };
   /** The talk key: true when it was used for a person (otherwise the key does what it always did). */
   const requestTalk = () => mayTalk() && Boolean(smallTalk?.press());
   let gunplay = null; // Guns and robots (waterfront/robot-uprising), made with the race
@@ -3804,12 +3807,8 @@ async function start() {
       const asked = Boolean(globalThis.__fogLoops?.offering?.());
       hailButton.hidden = !((canHail && (slow || !asked && (nearby || touchScreen.matches))) || (canLetOut && slow));
       hailButton.classList.toggle('let-out', canLetOut);
-      if (canLetOut) hailButton.textContent = withKey(dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup', 'E');
-      else {
-        // (the controller's X takes an offer that stands on the screen before a rider, and pulls the gun on Robot night: then the button names no key)
-        const ask = nearby ? 'Pick up rider' : 'Find a fare', taken = deviceInHand() === 'pad' && !padXCallsRider({ gun: gunplay?.wantsX, offer: globalThis.__fogLoops?.offering?.() });
-        hailButton.textContent = touchScreen.matches || taken ? ask : withKey(ask, 'E');
-      }
+      const does = canLetOut ? dailyOn() ? 'End shift' : fare.phase === 'drop' ? 'Let rider out' : 'Cancel pickup' : nearby ? 'Pick up rider' : 'Find a fare';
+      hailButton.textContent = touchScreen.matches && !canLetOut || deviceInHand() === 'pad' && !xForRider() ? does : withKey(does, 'E');
       const nearRide = nearbyRide();
       // The ride view of a sports car the walker stands beside loads ahead of the E key.
       // On foot within 30 m of a free sports car its ride view loads and warms up too, and beside

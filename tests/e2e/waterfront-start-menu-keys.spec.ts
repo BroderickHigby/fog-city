@@ -2,17 +2,24 @@
 // choice with the up and down arrows, also after typing a name, and what is typed in a box never leaves it.
 import { expect, test, type Page } from "@playwright/test";
 
-/** The shipping start menu without the city, as it stands once the city shows, with its Options open. The leaderboard answers at once. */
+/** The shipping start menu without the city, as it stands once the city shows, with its Options open. The leaderboard answers at once, or
+ *  while `__hold()` stands with `__release()`; `__sent` has every name that went to it. */
 async function startMenu(page: Page) {
   await page.route("**/waterfront/main.js*", route => route.fulfill({
     contentType: "text/javascript",
     body: `
       import { attachMenuClean } from '/waterfront/menu-clean/index.js';
+      import { nameKeeper } from '/waterfront/menu-clean/name.mjs';
       import { createProfilePanel } from '/waterfront/profile/panel.js';
       const player = { ok: true, data: { name: 'Quiet Otter' } };
+      let line = Promise.resolve();
+      window.__sent = [];
+      window.__hold = () => { line = new Promise((done) => { window.__release = done; }); };
       const client = { name: 'Quiet Otter', online: true, off: false, signIn: async () => player, ensurePlayer: async () => player,
-        top: async () => ({ ok: true, data: { entries: [] } }), rename: async (name) => ({ ok: true, data: { name } }) };
+        top: async () => ({ ok: true, data: { entries: [] } }),
+        rename: async (name) => { window.__sent.push(name); await line; client.name = name; return { ok: true, data: { name } }; } };
       createProfilePanel({ client, email: false, courses: [{ id: 'opening', name: 'Race to the Marina' }, { id: 'wharf', name: 'Wharf dash' }] });
+      nameKeeper().useClient(client); // (as menu-layers/index.js does)
       window.__menu = attachMenuClean();
       window.__game = []; // (the keys that reach the game behind the menu)
       addEventListener('keydown', (e) => window.__game.push(e.key));
@@ -24,6 +31,8 @@ async function startMenu(page: Page) {
   await page.locator("#start-options").click();
   await expect(page.locator("#start-name")).toBeVisible();
 }
+type Told = { __game: string[]; __sent: string[]; __hold(): void; __release(): void };
+const told = (page: Page, what: "__game" | "__sent") => page.evaluate((key) => (window as unknown as Told)[key], what);
 const focused = (page: Page) => page.evaluate(() => {
   const n = document.activeElement as HTMLElement | null;
   return !n || n === document.body ? "nothing" : n.id || n.textContent!.trim();
@@ -40,7 +49,40 @@ test("after typing a name the down arrow goes on to the next choice, and the nam
   await page.keyboard.press("ArrowUp");
   expect(await focused(page)).toBe("start-name");
   await expect(page.locator("#start-name")).toHaveValue("Ana");
-  expect(await page.evaluate(() => (window as unknown as { __game: string[] }).__game)).toEqual([]);
+  expect(await told(page, "__game")).toEqual([]);
+});
+
+test("a name on its way is sent once, and the arrows go on meanwhile", async ({ page }) => {
+  await startMenu(page);
+  await page.evaluate(() => (window as unknown as Told).__hold());
+  await page.locator("#start-name").click();
+  await page.keyboard.type("Ana");
+  await page.keyboard.press("ArrowDown"); // (leaving the box sends it)
+  expect(await focused(page)).toBe("Save");
+  await expect.poll(() => told(page, "__sent")).toEqual(["Ana"]);
+  await page.keyboard.press("Enter"); // (the same name once more, by the button)
+  await page.keyboard.press("ArrowDown");
+  const next = await focused(page);
+  expect(["Save", "start-name", "nothing"]).not.toContain(next);
+  await expect(page.locator(".mc-start-name .note")).toHaveText("");
+  await page.evaluate(() => (window as unknown as Told).__release());
+  await expect(page.locator(".mc-start-name .note")).toHaveText("Ana · saved");
+  expect(await focused(page), "the answer moves nothing").toBe(next);
+  expect(await told(page, "__sent")).toEqual(["Ana"]);
+  expect(await told(page, "__game")).toEqual([]);
+});
+
+test("a click on Save with the mouse gives the keys back to the car, as Enter in the box does", async ({ page }) => {
+  await startMenu(page);
+  for (const [name, save] of [["Ana", () => page.locator(".mc-start-name button").click()], ["Bea", () => page.keyboard.press("Enter")]] as const) {
+    await page.locator("#start-name").fill(name);
+    await save();
+    await expect(page.locator(".mc-start-name .note")).toHaveText(name + " · saved");
+    expect(await focused(page), name).toBe("nothing");
+    await page.keyboard.press("w");
+  }
+  expect(await told(page, "__sent")).toEqual(["Ana", "Bea"]);
+  expect((await told(page, "__game")).filter((key) => key === "w")).toEqual(["w", "w"]);
 });
 
 test("while a word is still being put together the arrows, Enter and Escape belong to the box", async ({ page }) => {
@@ -48,14 +90,18 @@ test("while a word is still being put together the arrows, Enter and Escape belo
   await page.locator("#start-name").click();
   await page.keyboard.type("Ana");
   // (an accent, or a language typed with more keys than letters: the browser marks these presses)
-  const kept = await page.evaluate(() => ["ArrowDown", "ArrowUp", "Enter", "Escape"].map((key) => {
-    const press = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, isComposing: true });
-    document.getElementById("start-name")!.dispatchEvent(press);
-    return [key, document.activeElement!.id, press.defaultPrevented];
-  }));
-  expect(kept).toEqual(["ArrowDown", "ArrowUp", "Enter", "Escape"].map((key) => [key, "start-name", false]));
+  // (Safari sends the last of them, the Enter that ends the word, as an ordinary press with the key code 229)
+  for (const mark of [{ isComposing: true }, { isComposing: false, keyCode: 229 }]) {
+    const kept = await page.evaluate((init) => ["ArrowDown", "ArrowUp", "Enter", "Escape"].map((key) => {
+      const press = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      document.getElementById("start-name")!.dispatchEvent(press);
+      return [key, document.activeElement!.id, press.defaultPrevented];
+    }), mark);
+    expect(kept).toEqual(["ArrowDown", "ArrowUp", "Enter", "Escape"].map((key) => [key, "start-name", false]));
+  }
+  expect(await told(page, "__sent")).toEqual([]);
   await expect(page.locator(".mc-start-name .note")).toHaveText("");
-  expect(await page.evaluate(() => (window as unknown as { __game: string[] }).__game)).toEqual([]);
+  expect(await told(page, "__game")).toEqual([]);
 });
 
 test("the arrow keys go through More, the leaderboard included, and round again", async ({ page }) => {
@@ -89,5 +135,5 @@ test("the arrow keys go through More, the leaderboard included, and round again"
   expect(await focused(page)).toBe("Rename");
   await page.keyboard.press("Escape");
   await expect(page.locator(".mc-more")).toBeHidden();
-  expect(await page.evaluate(() => (window as unknown as { __game: string[] }).__game)).toEqual([]);
+  expect(await told(page, "__game")).toEqual([]);
 });
