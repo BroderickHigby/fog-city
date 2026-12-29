@@ -21,6 +21,7 @@ const places = [
   ['real-halls/index.js', 'japanCenterSteps', (steps, scene) => steps(scene, world, { quality })],
   ['lombard/index.js', 'lombardSteps', (steps, scene) => steps(scene, world, { quality, ground })],
   ['chestnut-steps/index.js', 'chestnutStepsSteps', (steps, scene) => steps(scene, world, { quality, ground })],
+  ['presidio-heights/index.js', 'presidioTerraceSteps', (steps, scene) => steps(scene, { quality, ground })],
   ['soma-streets/museum-parc.js', 'museumParcSteps', (steps, scene) => steps(scene, world, { x: -3500, z: 3000 })],
   ['public-art/index.js', 'publicArtSteps', (steps, scene) => steps(scene, { world, quality, shadows, loopGround: ground })],
   ['marine-drive/west-bluff.js', 'westBluffSteps', (steps, scene) => steps(scene, ground)],
