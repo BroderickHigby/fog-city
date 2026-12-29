@@ -82,8 +82,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   globalThis.__fcTrainer = { connect: () => connectTrainer(), adopt };
   globalThis.addEventListener?.('fc-trainer-chosen', () => adopt(globalThis.__fcTrainerChosen));
   globalThis.addEventListener?.('fc-trainer-ftp', (e) => {
-    const watts = Number(e.detail?.watts);
-    if (!Number.isFinite(watts)) return;
+    const watts = Math.round(Number(e.detail?.watts ?? e.detail)); // ({ watts } from front.js; a bare number works too)
+    if (!(watts >= 50 && watts <= 600)) return;
     settings.ftp = watts; settings.ftpSet = true;
     persist(); menuView?.refresh();
   });
