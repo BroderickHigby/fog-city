@@ -35,7 +35,9 @@ test("Where to? lists the sights, gives Fisherman's Wharf its turns on the map a
   expect(rows.length).toBeGreaterThan(15);
   expect(rows[0]?.id).toBe("ferry-building");
   for (const id of ["fishermans-wharf", "golden-gate-park", "golden-gate-bridge"]) expect(rows.some((r) => r.id === id)).toBe(true);
-  expect(await page.locator("#pg-map .places h3").textContent()).toContain("Where to?");
+  expect(await page.locator("#pg-map .places summary").textContent()).toContain("Where to?");
+  // (opened by whereTo; a plain M opens the map with it folded, so the map keeps few words)
+  expect(await page.locator("#pg-map .places details").getAttribute("open")).not.toBeNull();
   // (the keys that move in it are named at the foot of the map)
   expect(await page.locator("#pg-map .hints").textContent()).toContain("Enter");
   // A click on Fisherman's Wharf: the goal is there and the card lists the turns.

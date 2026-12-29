@@ -108,7 +108,7 @@ export const MAP_CSS = `
 #pg-map .item.mission{padding:5px 8px;margin-bottom:4px;background:#18212a;font-size:14.5px;font-weight:700}#pg-map .item.mission:hover{background:#232f3a}#pg-map .item.mission .s{color:#ffd36b;font-weight:600}
 #pg-map .item .s{margin-left:auto;color:#9fb0bd;font-variant-numeric:tabular-nums;white-space:nowrap}
 #pg-map details{margin-top:8px;border-top:1px solid #26303a}
-#pg-map .places h3{display:flex;align-items:baseline;gap:8px}#pg-map .places h3 small{font-weight:500;color:#9fb0bd;text-transform:none;letter-spacing:0}
+#pg-map .places summary small{margin-left:8px;font-weight:500;color:#9fb0bd}
 #pg-map .item.place{padding:6px 8px;align-items:flex-start}#pg-map .item.place i{flex:none;font-style:normal;color:#ffe9a8;font-size:15px;line-height:1.2}
 #pg-map .item.place span:nth-child(2){flex:1;min-width:0}#pg-map .item.place em{display:block;font-style:normal;font-size:11.5px;color:#9fb0bd;margin-top:1px}
 #pg-map .item.place.at{background:#2a2140;box-shadow:inset 0 0 0 2px #a56bff}
@@ -170,6 +170,7 @@ export function createCityMap(opts) {
   let hover = null, selected = null, clock = 0;
   const finger = globalThis.matchMedia?.('(pointer: coarse)') ?? null; // (a touch screen)
   const unfolded = new Set(); // (the folded lists the player has opened: they stay open)
+  const PLACES_FOLD = 'Where to?';
 
   // ------------------------------------------------------------ layers from outside the Playground (addLayer)
   // The loops' map layer (waterfront/loops-map) draws its own things here. A layer, every part optional but id and label:
@@ -605,7 +606,10 @@ export function createCityMap(opts) {
       row.onclick = () => { placeAt = i; opts.directions?.(p.id); };
       return row;
     });
-    placeBox.replaceChildren(el('h3', {}, 'Where to?', el('small', { textContent: 'directions to the sights' })), ...rows);
+    // (folded, as "All places": the map opens with few words. The keys, the controller and the Menu's button open it)
+    const d = el('details', { open: placeAt >= 0 || unfolded.has(PLACES_FOLD) }, el('summary', {}, 'Where to?', el('small', { textContent: 'directions to the sights' })), ...rows);
+    d.ontoggle = () => { if (d.open) unfolded.add(PLACES_FOLD); else unfolded.delete(PLACES_FOLD); };
+    placeBox.replaceChildren(d);
     placeBox.querySelector('.at')?.scrollIntoView?.({ block: 'nearest' });
   }
   /** The things nearest to the player, of the kinds the map shows. */
