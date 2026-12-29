@@ -219,7 +219,7 @@ const STEPS = {
   /** Four black cars, and a driver who fights back. */
   async fight() {
     if ((await st()).id !== 'getaway') { await page.evaluate(() => window.__fogMissions.play('getaway')); await begins('getaway'); }
-    const s = await drives('getaway', 'fighting', { mph: 50 }, 170, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")', over: '(m) => m.phase === "over"' });
+    const s = await drives('getaway', 'fighting', { mph: 50 }, 200, { chased: '(m) => m.t > 7', beside: '(m) => m.info?.hits >= 1', out: '(m) => (m.info?.cars ?? []).includes("out")', 'cut-in': '(m) => m.info?.block === "cut"', spikes: '(m) => (m.info?.strips ?? []).length > 0', 'brake-check': '(m) => m.info?.block === "check"', flat: '(m) => m.info?.flat > 0', over: '(m) => m.phase === "over"' });
     check('a computer driver gets away', s.phase === 'result' && s.out?.won, JSON.stringify(s.out));
     await go(0.6); await picture('getaway-result');
     check('the result says the pay', /\$\d/.test(await words('#mission-result') ?? ''), (await words('#mission-result')) ?? 'no card');

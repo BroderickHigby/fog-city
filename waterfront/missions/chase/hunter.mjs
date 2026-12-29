@@ -4,8 +4,10 @@
 const G = 9.81, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** most: its top speed (112 mph); up, down: how it speeds up and brakes, m/s²; catchUp: so much faster than the player when it is far
- *  behind; upBeside: how it speeds up on its way beside the player, whose own car does 12; grip: m/s² in a bend; slide: what the street takes from a loose one. */
-export const HUNT = Object.freeze({ most: 50, up: 8.5, upBeside: 14, down: 12, catchUp: 11, grip: 11, slide: 6.5, across: 14, turn: 4.5 });
+ *  behind; upBeside: how it speeds up on its way beside the player, whose own car does 12; grip: m/s² in a bend; slide: what the street takes from a loose one;
+ *  side: how fast it moves across its own nose besides what it steers for (m/s); away: how fast it moves out, away from the player (m/s);
+ *  react: how late it sees the player turn (s). */
+export const HUNT = Object.freeze({ most: 50, up: 8.5, upBeside: 14, down: 12, catchUp: 11, grip: 11, slide: 6.5, across: 14, turn: 4.5, side: 2.5, away: 1.2, react: 0.35 });
 
 export const makeHunter = (o = {}) => ({ mode: 'drive', s: 0, d: 0, v: 0, vd: 0, x: 0, z: 0, y: 0, heading: 0, pitch: 0, roll: 0, steer: 0, vy: 0, air: false, airS: 0, hits: 0, t: 0, vx: 0, vz: 0, spin: 0, rollRate: 0, ...o });
 
@@ -33,7 +35,8 @@ function rest(h, ground, dt, along) {
 }
 
 /**
- * A tick at the wheel. want: { speed (the player's), gap (m behind the player), d, vd (the most across, m/s), catchUp, most, up }.
+ * A tick at the wheel. want: { speed (the player's), gap (m behind the player), d, vd (the most across, m/s), catchUp, most, up, real }.
+ * `real`: it drives as a car beside a player does (no sliding sideways, tires' yaw, sees a turn late, is not pushed away): the hunters.
  * hands: { ground }. Returns the seconds it was in the air when it lands in this tick, else 0.
  */
 export function drive(h, want, track, hands, dt) {
@@ -47,16 +50,38 @@ export function drive(h, want, track, hands, dt) {
   }
   wish = clamp(wish, 0, Math.min(HUNT.most, want.most ?? HUNT.most));
   if (!h.air) h.v += clamp(wish - h.v, -HUNT.down * dt, (want.up ?? HUNT.up) * dt);
-  const across = want.vd ?? 2.6, vd = clamp((want.d - h.d) * 3.2, -across, across) * Math.min(1, h.v / 6);
+  const across = want.vd ?? 2.6;
+  // (out, away from the player's line, only slowly while it is level with the player: one that the player comes at is met, not dodged)
+  let vd = clamp((want.d - h.d) * 3.2, -across, across);
+  if (want.real && h.d && Math.sign(vd) === Math.sign(h.d) && Math.abs(gap) < 6) vd = clamp(vd, -HUNT.away, HUNT.away);
+  vd *= Math.min(1, h.v / 6);
   h.vd += clamp(vd - h.vd, -HUNT.across * dt, HUNT.across * dt);
   h.s += h.v * dt; h.d += h.vd * dt;
   track.at(h.s, here);
   const c = Math.cos(here.heading), s = Math.sin(here.heading);
   // (the way beside a car that turns on the spot swings round it: whoever is there goes to its new place, it does not jump)
   const dx = here.x + c * h.d - h.x, dz = here.z + s * h.d - h.z, far = Math.hypot(dx, dz), most = (h.v * 1.3 + 3) * dt, k = far > most ? most / far : 1;
-  h.x += dx * k; h.z += dz * k;
-  const turn = angle(here.heading + Math.atan2(h.vd, Math.max(6, h.v)) * 0.8 - h.heading);
-  h.heading = angle(h.heading + clamp(turn, -HUNT.turn * dt, HUNT.turn * dt));
+  // A car does not slide sideways: what its place beside the player asks across its own nose it gets at most `HUNT.side` m/s. (The way ahead
+  // of the player turns with the player: one that followed it at once turned away the moment the player steered into it, and was never hit.)
+  const fs = Math.sin(h.heading), fc = Math.cos(h.heading);
+  let along = (dx * fs - dz * fc) * k, aside = (dx * fc + dz * fs) * k;
+  const side = (Math.abs(h.vd) + HUNT.side) * dt;
+  if (want.real) aside = clamp(aside, -side, side);
+  h.x += fs * along + fc * aside; h.z += -fc * along + fs * aside;
+  // (where it really is, beside the way: the player who swerves at it closes the gap)
+  const off = (h.x - here.x) * c + (h.z - here.z) * s;
+  if (want.real && Math.abs(off - h.d) > 0.05) h.d = clamp(off, -14, 14);
+  // (level with the player or ahead of it, where the way is the player's own nose, it sees a turn of the player's `HUNT.react` s late,
+  // as a driver does: it does not turn the moment the player turns. Behind, on the streets the player drove, it knows the way)
+  let aim = here.heading + Math.atan2(h.vd, Math.max(6, h.v)) * 0.8;
+  const late = (h.late ??= []);
+  late.push(aim);
+  if (late.length > Math.round(HUNT.react / dt)) late.shift();
+  if (want.real && gap < 8) aim = late[0];
+  const turn = angle(aim - h.heading);
+  // (and it turns no faster than its tires hold at its speed: one level with a player who swerves at it cannot swerve as fast)
+  const yaw = want.real ? Math.min(HUNT.turn, HUNT.grip / Math.max(4, h.v)) : HUNT.turn;
+  h.heading = angle(h.heading + clamp(turn, -yaw * dt, yaw * dt));
   h.steer = clamp(turn * 2, -0.5, 0.5);
   h.vx = s * h.v + c * h.vd; h.vz = -c * h.v + s * h.vd;
   return rest(h, hands.ground, dt, h.v);
@@ -96,13 +121,21 @@ export function slide(h, hands, dt) {
 export function resume(h, track) {
   const car = track.car(), at = track.nearest(h.x, h.z, car - 260, car);
   if (!at) return false;
-  Object.assign(h, { mode: 'drive', s: at.s, d: clamp(at.d, -9, 9), v: Math.max(0, h.vx * Math.sin(h.heading) - h.vz * Math.cos(h.heading)), vd: 0, spin: 0, rollRate: 0, t: 0 });
+  Object.assign(h, { mode: 'drive', late: [], s: at.s, d: clamp(at.d, -9, 9), v: Math.max(0, h.vx * Math.sin(h.heading) - h.vz * Math.cos(h.heading)), vd: 0, spin: 0, rollRate: 0, t: 0 });
   return true;
+}
+/** So high a car of half width `w` and height `tall` has to be lifted, rolled by `roll` about the middle of its lowest line, to stay over the
+ *  street (m). */
+export function lift(roll, w = 0.95, tall = 1.65) {
+  const sn = Math.sin(roll), cs = Math.cos(roll);
+  return Math.max(0, -Math.min(w * sn, -w * sn, w * sn + tall * cs, -w * sn + tall * cs));
 }
 /** What the game draws and what a car that meets it feels (a car's state of src/sim). */
 export function writeState(h, state) {
   const s = Math.sin(h.heading), c = Math.cos(h.heading);
-  state.x = h.x; state.z = h.z; state.y = h.y; state.heading = h.heading; state.pitch = h.pitch; state.roll = h.roll; state.steer = h.steer;
+  // (one that rolls over turns about its wheels' line on the street: lifted so that its roof and doors stay above the road)
+  h.lift = lift(h.roll);
+  state.x = h.x; state.z = h.z; state.y = h.y + h.lift; state.heading = h.heading; state.pitch = h.pitch; state.roll = h.roll; state.steer = h.steer;
   state.speed = s * h.vx - c * h.vz; state.lateral = c * h.vx + s * h.vz; state.yawRate = h.mode === 'loose' ? h.spin : 0; state.grounded = !h.air;
   return state;
 }
