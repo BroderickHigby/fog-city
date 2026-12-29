@@ -13,6 +13,12 @@ import { buildLoop, pathAt, nearest } from './route.mjs';
 import { initialState, stepService, carPose, HALF, HW } from './service.mjs';
 import { SPEC } from '../streetcar/layout.mjs';
 import { buildCarParts, signTexture, DOORS } from '../streetcar/model.js';
+import { wireLine, poleCircles } from '../streetcar/overhead.mjs';
+import { overheadGeometry } from '../streetcar/overhead-view.js';
+import OVERHEAD_POLES from './overhead.json' with { type: 'json' }; // (make-overhead.mjs)
+
+/** The overhead poles, baked by make-overhead.mjs: { s, x, z, u, hx, hz }. */
+export const POLES = OVERHEAD_POLES.poles.map(([s, x, z, u, hx, hz]) => ({ s, x, z, u, hx, hz }));
 
 // The drawn asphalt sits 0.15-0.2 m over the ground function: rails go just under the lane paint, as on Market St.
 export const RAIL_LIFT = 0.272;
@@ -58,6 +64,10 @@ export function createWharfStreetcars(scene, { ground, quality = 'high' } = {}) 
     const rails = new T.Mesh(railGeometry(path, ground), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     rails.name = 'wharf-streetcar-rails'; rails.receiveShadow = high; rails.matrixAutoUpdate = false;
     group.add(rails);
+    const track = { length: path.length, at: (s) => pathAt(path, s) };
+    const overhead = new T.Mesh(overheadGeometry(POLES, wireLine(track, { closed: true }), { base: ground, railTop }), new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.35 }));
+    overhead.name = 'wharf-streetcar-overhead'; overhead.castShadow = high; overhead.matrixAutoUpdate = false;
+    group.add(overhead);
     const parts = buildCarParts(), n = state.cars.length;
     const inst = (mesh, material, count, shadow) => {
       const m = new T.InstancedMesh(mesh.geometry(), material, count);
@@ -75,7 +85,7 @@ export function createWharfStreetcars(scene, { ground, quality = 'high' } = {}) 
     meshes.glass.renderOrder = 2;
     const sign = new T.InstancedMesh(new T.PlaneGeometry(...parts.signSize), new T.MeshBasicMaterial(typeof document === 'undefined' ? { color: 0x0d0d0c } : { map: signTexture('F', 'Fisherman\u2019s Wharf') }), n * 2);
     sign.frustumCulled = false; group.add(sign);
-    triangles = rails.geometry.getAttribute('position').count / 3 + n * ([parts.paint, parts.glass, parts.metal, parts.lights].reduce((s, m) => s + m.triangles, 0) + parts.door.triangles * DOORS.length * 2);
+    triangles = (rails.geometry.getAttribute('position').count + overhead.geometry.getAttribute('position').count) / 3 + n * ([parts.paint, parts.glass, parts.metal, parts.lights].reduce((s, m) => s + m.triangles, 0) + parts.door.triangles * DOORS.length * 2);
     built = { meshes, sign, parts };
   }
 
@@ -127,7 +137,7 @@ export function createWharfStreetcars(scene, { ground, quality = 'high' } = {}) 
     get state() { return state; },
     nearby(point) {
       if (boxDistance(point.x, point.z) > 60) return [];
-      const out = [];
+      const out = poleCircles(POLES, point);
       for (const { p, body } of bodies()) {
         if (Math.hypot(point.x - p.x, point.z - p.z) > 40) continue;
         const span = HALF - HW;

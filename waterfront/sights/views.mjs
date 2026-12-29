@@ -4,6 +4,7 @@ import facadeCatalog from '../city-facades/catalog.json' with { type: 'json' };
 import { PHOTO_FRONTAGE_VIEWS } from '../photo-frontages/views.mjs';
 import { RESTAURANT_VIEWS } from '../marina-restaurants/sites.mjs';
 import { LOOP_VIEWS } from '../public-art/loop-views.mjs';
+import { HAIGHT_VIEWS } from '../haight-street/sites.mjs';
 // Eye and target are in the city's east/south metre grid. Visitors can start driving
 // from the nearest route stop after viewing the waterfront from the promenade or shore.
 export const WATERFRONT_VIEWS = Object.freeze({
@@ -27,6 +28,7 @@ export const WATERFRONT_VIEWS = Object.freeze({
   'golden-gate-park':{name:'Golden Gate Park',place:'Over the park looking toward the Pacific',start:'golden-gate-park',streetEdge:'c7827201',station:117,streamFromEye:true,
     eye:[-5560,480,3000],target:[-8150,38,2910],fov:59},
   ...RESTAURANT_VIEWS,
+  ...HAIGHT_VIEWS,
   'coit-tower': {name:'Coit Tower',place:'Pioneer Park · Telegraph Hill',start:'north-beach',
     streamFromEye:true,sourcePhoto:54479482,eye:[-1076,93.6,-825],target:[-1074,117,-769],fov:63},
   'city-lights-booksellers': {

@@ -3,8 +3,11 @@ import { makeRoute } from './route.mjs';
 import { ODOUL_EDGES, onOdoulDeck } from './crossings/streets.mjs';
 import { wearPaint } from './city-surfaces/road-paint.js';
 import { paintRuns } from './paint-runs.mjs';
+import { ARGUELLO_EDGES, arguelloPaint } from './arguello/width.mjs';
 
 const white = new T.Color('#eceada'), gold = new T.Color('#e9b649');
+// The bike lanes' green (SFMTA's green-backed lanes), as faded as the white beside it.
+const green = new T.Color('#3f8f4e');
 /** `mouths`: how far from its two ends the street's stripes keep clear of the junction boxes.
  * `run`: only the stripes that start on this part of the street (paint-runs.mjs). */
 function paintStreet(buffer, road, street, length, ground, mouths = [0, 0], run = null) {
@@ -42,6 +45,9 @@ function paintStreet(buffer, road, street, length, ground, mouths = [0, 0], run 
     stripe(s,end,.55-street.width/2,.065,gold);
     stripe(s,end,street.width/2-1.9,.075,white);
   }
+  // Arguello Boulevard: a buffered bike lane each way, green, beside the parked cars (arguello/width.mjs).
+  if (ARGUELLO_EDGES.has(street.id)) for (let s=from;s<to;s+=10) for (const side of [-1,1]) for (const [a,b,kind] of arguelloPaint())
+    stripe(s,Math.min(s+10,to),side*(a+b)/2,(b-a)/2,kind==='green'?green:white);
   for (let s=from;s<to-1;s+=10) {
     if (!street.oneway) {
       for (const side of [-1,1]) stripe(s,Math.min(s+10,to),side*.14,.065,gold);
