@@ -91,7 +91,7 @@ export function lookLike(m) {
 export function createNearBodies(parent, max = NEAR_MAX, { shoeContact = false } = {}) {
   wardrobe ??= discoWardrobe(); dancers ??= discoWardrobe();
   const borrowed = new Map(); // member -> { url, seen }: the outfit worn while the own file loads
-  const standsIn = createStandIns();
+  const standsIn = createStandIns(undefined, { unseen: true });
   const pool = [];
   const group = new T.Group(); group.name = 'park-life near bodies'; parent.add(group);
   const q = new T.Quaternion(), q2 = new T.Quaternion(), pq = new T.Quaternion(), aq = new T.Quaternion(), aqi = new T.Quaternion();

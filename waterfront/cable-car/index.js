@@ -11,7 +11,7 @@ import { Builder, rgb } from '../marina-landmarks/geometry.js';
 import { buildCableRoute, poseAt, GAUGE, CABLE_SPEED } from './route.mjs';
 import { initialCableState, stepCableCars, cablePose, tableHeadings, carAt, cableInfo, spacings, SERVICE } from './service.mjs';
 import { lerpMetre } from '../cablecar-jump/run.mjs';
-import { createRealRiders, footOf, poleFor } from './real-riders.js';
+import { PUSHERS, createRealRiders, footOf, poleFor } from './real-riders.js';
 import { standingCrowd } from '../park-life/near-crowd.js';
 import { buildCablecarParts, boardTexture, personParts, CLOTHES, SKIN, UNIFORM, CAR } from './model.js';
 
@@ -289,19 +289,18 @@ export function createCablecars(scene, options) {
         local.makeRotationY(rider.grip ? 0 : -Math.PI / 2 + 0.55).setPosition(x, y, z);
         if (!(real && i === nearest)) addPerson('stand', m4.multiplyMatrices(carMatrices[i], local), '#c8553d', SKIN[0], idx);
       }
-      // Two crew push the car round at its ends while the table turns.
+      // Two crew push the car round at the last poles of its ends while the table turns.
       if (pushing) {
-        for (const end of [-1, 1]) {
-          const lz = end * 4.55, lx = end * 0.95, h = p.heading;
+        for (const [lx, lz] of PUSHERS) {
+          const end = Math.sign(lz), h = p.heading;
           const wx = p.x + Math.cos(h) * lx - Math.sin(h) * lz, wz = p.z + Math.sin(h) * lx + Math.cos(h) * lz;
-          // Tangent of the end's path as the car turns clockwise.
-          const rx = wx - p.x, rz = wz - p.z, tx = -rz, tz = rx, face = Math.atan2(tx, -tz);
+          const face = h - end * Math.PI / 2; // (at the side of the car, the way its end goes)
           const bob = Math.abs(Math.sin(time * 3.2 + end)) * 0.03;
           e.set(-0.32, -face, 0, 'YXZ');
           q4.setFromEuler(e);
           v3.set(wx, p.y + 0.0 + bob, wz);
           spot.set(wx, p.y, wz);
-          put(62 + (end > 0 ? 1 : 0), 'stand', 'pusher', face);
+          put(62 + (end > 0 ? 1 : 0), 'stand', 'pusher', face, [lx, 0, lz]);
           m4.compose(v3, q4, one);
           if (!(real && i === nearest)) addPerson('stand', m4, UNIFORM, SKIN[(c.id + end + 2) % SKIN.length], idx);
         }

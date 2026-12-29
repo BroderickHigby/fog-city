@@ -23,13 +23,21 @@ test('300 walkers: skin, hair, shirt, trousers and shoes have the colors of the 
   for (let id = 10_000_000; id < 10_000_300; id++) {
     const body = outfitLook(RIDER_FILES[characterFor(id, RIDER_FILES.length)]), look = farLook(vat, id, true), dye = dyes[dyeSlot(id)];
     close(color(look, 'skin'), body.skin, id + ' skin'); close(color(look, 'hair'), body.hair, id + ' hair'); close(color(look, 'shoes'), body.shoes, id + ' shoes');
-    close(color(look, 'top'), dyed(body.torso, dye), id + ' shirt'); if (!SKIRT.test(RIDER_FILES[characterFor(id, RIDER_FILES.length)])) close(color(look, 'bottom'), dyed(body.pants, dye), id + ' trousers');
-    else assert.ok(Math.max(...color(look, 'bottom')) < .025, id + ': both skirts are nearly black, not the brown of cloth and bare legs together');
+    close(color(look, 'top'), dyed(body.torso, dye), id + ' shirt'); close(color(look, 'bottom'), dyed(body.pants, dye), id + ' trousers');
+    if (SKIRT.test(RIDER_FILES[characterFor(id, RIDER_FILES.length)])) assert.ok(Math.max(...color(look, 'bottom')) < .025, id + ': both skirts are nearly black, not the brown of cloth and bare legs together');
   }
 });
 
 test('people who keep their painted clothes (fares, riders) keep them from far too', () => {
   for (let id = 0; id < 60; id++) close(color(farLook(vat, id, false), 'top'), outfitLook(RIDER_FILES[characterFor(id, RIDER_FILES.length)]).torso, id + ' shirt');
+});
+
+test('the figures of the parks and crowds have the same skirts and hair as those of the walkers', () => {
+  for (const file of RIDER_FILES) {
+    const body = outfitLook(file), { weights } = meta.variants.find((v) => v.id === 'as_' + file.split('/').pop().replace('.glb', ''));
+    assert.equal(body.skirt, SKIRT.test(file), file + ' skirt');
+    assert.equal(body.style, weights.hair_none ? 3 : weights.hair_bun ? 2 : weights.hair_long ? 1 : 0, file + ' hair');
+  }
 });
 
 test('a skirt, long hair and the height are those of the real body', () => {
