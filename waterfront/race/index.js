@@ -16,6 +16,7 @@
 // (swap.mjs, through main.js's body.taxi); the money settles at the line as the stake card says.
 import * as T from 'three';
 import cues from './start-cues.json' with { type: 'json' };
+import { createDaxIntro } from './dax-intro.mjs';
 import { lineAtTheEnd, createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, leaveLabel, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ, wasLeft } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
@@ -270,6 +271,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   const standingsHud = createStandingsHud();
   const records = createRaceRecords(storage); // (the player's best time and place per course: records.mjs)
   const openingPrize = createOpeningPrize(storage); // (the opening race's $1,000, once per player: opening-prize.mjs)
+  const daxIntro = createDaxIntro(storage); // (who Dax is, under his name the first times, and his word at Go of the first opening race: dax-intro.mjs)
   const menu = createCourseMenu({ onPick: (id) => pickCourse(id), records });
   let pendingPick = null, lastCar = null;
   // Presentation only. No clock, stake, achievements or traffic changes before the player commits.
@@ -529,6 +531,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           break;
         case 'go':
           signalStart(cues.go, HZ);
+          // (a new player hears who Dax is and what is at stake, once: issue 717)
+          if (state.openingRun && !rematch) {
+            const t = daxIntro.intro(openingPays && !openingPrize.paid());
+            // (the race's own lines wait their gap after it, so it can be read to the end: state.mjs raceLine)
+            if (t) { say('Dax', t); state = { ...state, lineAt: state.tick }; }
+          }
           track('race_start', { course: course.id, rematch: Boolean(rematch) }); break;
         case 'restart': count = null; launch = createLaunch(); break;
         case 'finish': {
@@ -1226,7 +1234,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
         box.classList.toggle('name-only', !caption.text); // (nothing to read: what waits for words does not wait for this, loops/hud.js)
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
+        // (Dax's first lines: who he is and what to do about him under his name, also when only the name shows: dax-intro.mjs)
+        const role = caption.who === 'Dax' ? daxIntro.role(key + '|' + caption.until, state.phase) : '';
+        box.classList.toggle('role', Boolean(role));
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }),
+          ...(role ? [Object.assign(document.createElement('span'), { className: 'dax-role', textContent: role })] : []), caption.text);
       }
     }
     story.hud();
