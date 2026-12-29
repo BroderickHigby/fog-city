@@ -88,6 +88,10 @@ export function smoothWindow(intervals) {
   return intervals.length >= 60 && intervals.reduce((sum, ms) => sum + ms, 0) <= SMOOTH_MEAN_MS * intervals.length;
 }
 
+/** Fast windows in a row, after one more (pure, for the spec). Only a drive says that a computer has time left: the city stands behind the start
+ *  menu since 2026-12-29, its picture there is an easy one, and a computer that went up for that would drop frames in the race. */
+export const fastInARow = (before, { fast, driving }) => (fast && driving ? before + 1 : 0);
+
 /** True when the watch should step a page up to High (pure, for the spec). */
 export function shouldRaise({ level, step, raised, wasRaised, lowered, fastWindows }) {
   return level === 'medium' && step === 0 && !raised && !wasRaised && !lowered && fastWindows >= FAST_WINDOWS;
@@ -354,12 +358,13 @@ export function installAirPerf({ renderer, look }) {
     state.lastMedian = +median(intervals).toFixed(1);
     const slow = state.lastMedian > SLOW_MEDIAN_MS, smooth = smoothWindow(intervals), ms = t - start;
     state.slowWindows = slow ? state.slowWindows + 1 : 0;
-    state.fastWindows = fastWindow(intervals) ? state.fastWindows + 1 : 0;
+    const driving = document.body.classList.contains('playing');
+    state.fastWindows = fastInARow(state.fastWindows, { fast: fastWindow(intervals), driving });
     intervals.length = 0; start = t;
     const now = programsMet(), programs = now - metBefore >= MANY_PROGRAMS; // (new in this window or in the one before: its first draws may come a little later)
     metBefore = met; met = now;
     // (a page that stepped up is slow at High's picture: it goes back to its own first, below)
-    const verdict = wayBack.window({ ms, slow: slow && !state.raised, smooth, driving: document.body.classList.contains('playing'), programs, step: state.step, low: state.level === 'low' });
+    const verdict = wayBack.window({ ms, slow: slow && !state.raised, smooth, driving, programs, step: state.step, low: state.level === 'low' });
     if (verdict.lower) lowerNextVisit();
     if (verdict.smooth) qualityTries.smooth(state.level);
     if (verdict.held) { had = 0; undoLower?.(); undoLower = null; }
