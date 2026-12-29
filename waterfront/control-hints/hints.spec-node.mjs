@@ -83,6 +83,12 @@ test('gas held against a wall for a second shows "back up"; backing up takes it 
   assert.deepEqual(b.used, ['reverse']);
 });
 
+test('a car at rest against a wall stops reporting contacts, and "back up" still shows', () => {
+  // (seen in the release build on 2026-12-29: nose to a wall on the keys, speed 0, the last contact 22 to 300 ticks old)
+  const a = run(createHints(), 1.5, (k) => ({ ...PUSHED_AT_WALL, car: car({ speed: 0, sinceContact: k }) }));
+  assert.equal(a.show, 'reverse');
+});
+
 test('no "back up" for a car that waits at a light, drives on, or creeps along a wall', () => {
   assert.equal(run(createHints(), 3, { ...PUSHED_AT_WALL, throttle: 0, brake: 1 }).seen.includes('reverse'), false);
   assert.equal(run(createHints(), 3, { ...PUSHED_AT_WALL, car: car({ speed: .2 }) }).seen.includes('reverse'), false); // (touches nothing)

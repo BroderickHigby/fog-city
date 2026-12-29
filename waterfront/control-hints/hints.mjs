@@ -112,7 +112,8 @@ export function stepHints(h, s) {
   const V = HINTS.reverse;
   const gas = (s.throttle ?? 0) > V.gas && (s.brake ?? 0) < .05;
   const touching = (car.sinceContact ?? Infinity) <= V.touched;
-  if (gas && speed < V.slow && touching) {
+  // (a car at rest against a wall stops reporting contacts: once a stand began with a touch, it lasts while the car stays put)
+  if (gas && speed < V.slow && (touching || h.stuckAt)) {
     if (!h.stuckAt) { next.stuckAt = { x: car.x, z: car.z }; next.stuckFor = 0; }
     else if (Math.hypot(car.x - h.stuckAt.x, car.z - h.stuckAt.z) > V.progress) { next.stuckAt = { x: car.x, z: car.z }; next.stuckFor = 0; }
     else next.stuckFor = h.stuckFor + dt;
