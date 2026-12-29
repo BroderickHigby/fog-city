@@ -9,7 +9,7 @@ test('only a computer with enough memory and the highest picture level begins th
   const begins = (quality, more) => { let begun = 0; const said = beginEarlyGame(() => { begun++; }, { quality, gb: LEAST_GB, locks: null, ...more }); assert.equal(begun, said ? 1 : 0); return said; };
   assert.equal(begins({ level: 'high' }, { gb: LEAST_GB / 2 }), false);
   assert.ok(begins({ level: 'high' }));
-  assert.ok(begins({ level: 'high' }, { gb: undefined }), 'Safari and Firefox do not tell');
+  assert.equal(begins({ level: 'high' }, { gb: undefined }), false, 'Safari and Firefox do not tell: the game begins at the press there');
   const medium = { level: 'medium' };
   for (const quality of [medium, { level: 'low' }, { level: 'high', cinema: true }]) assert.equal(begins(quality), false, `${quality.level}, ${quality.cinema}: its level goes into the address at the press`);
   assert.ok(!Object.isFrozen(medium), 'and may still change until then');

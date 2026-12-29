@@ -9,12 +9,13 @@
 // answered at once. From the press on, and on a page that asks for the game as it opens, a rest is nothing.
 // Only where the first page makes the map, and on a computer with enough memory whose graphics chip takes the highest level: the street takes about
 // 1 GB, perhaps nobody presses, and a lower level writes itself into the address as the visit begins (./quality.js).
+// Not in Safari and Firefox, which do not tell their memory: there nobody has played it yet, and Safari's engine is short of memory in the whole city.
 import { isSteps } from '../air-perf/steps.mjs';
 import { isAsked, whenAsked } from '../menu-starts/asked.mjs';
 import { idlePause } from './early-city.mjs';
 import { pageQuality } from './quality.js';
 
-/** GB that the computer has at least. (The browser tells 8 for all that is more; where it tells nothing, the computer has it.) */
+/** GB that the computer has at least. (The browser tells 8 for all that is more; one that tells nothing begins at the press, as before.) */
 export const LEAST_GB = 8;
 /** What the game's parts add to the first page (a button of the start menu) is not seen before the press: the page looks as it did, and nothing moves under the pointer. */
 export function hideAdded(page, { when = whenAsked, Watch = globalThis.MutationObserver } = {}) {
@@ -26,7 +27,7 @@ export function hideAdded(page, { when = whenAsked, Watch = globalThis.MutationO
 }
 
 /** The map is ready and nobody has pressed yet. begin(): the game's code runs (menu-starts/online.js). True when it has begun. */
-export function beginEarlyGame(begin, { quality = pageQuality, gb = globalThis.navigator?.deviceMemory ?? LEAST_GB, locks = globalThis.navigator?.locks, when = whenAsked, page = globalThis.document?.getElementById('intro') } = {}) {
+export function beginEarlyGame(begin, { quality = pageQuality, gb = globalThis.navigator?.deviceMemory, locks = globalThis.navigator?.locks, when = whenAsked, page = globalThis.document?.getElementById('intro') } = {}) {
   if (quality.level !== 'high' || quality.cinema || !(gb >= LEAST_GB)) return false;
   Object.freeze(quality); // (the game is built for this level)
   // Somebody who goes on to another page and has not played: the browser keeps this page for its Back button, but not one that holds a lock.

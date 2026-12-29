@@ -176,17 +176,19 @@ function pump() {
 }
 
 // --- files that come before their turn (./beforehand.mjs) ---
-const hand = ON && params.get('beforehand') !== '0' ? createBeforehand(fetchAgain(window.fetch.bind(window))) : null; // (?beforehand=0: diagnosis)
+// (not on a phone, not where the visitor saves data, and only where the browser tells of enough memory: Safari's engine, which tells
+// nothing, is short of it in the whole city; ?beforehand=0: diagnosis)
+const hand = ON && navigator.deviceMemory >= 4 && !pageQuality.handheld && !navigator.connection?.saveData && params.get('beforehand') !== '0' ? createBeforehand(fetchAgain(window.fetch.bind(window))) : null;
 const line = hand && watchLine();
 let looking = false;
 /**
  * The line rests while the page builds the street: the held files that have a turn come now, the near street's in front, until the
- * loading picture has gone. Not before it is known where the start looks (phase.way), and not on a phone, whose memory is small, or
- * where the visitor saves data.
+ * loading picture has gone. For a visitor who only looks at the first page the near street's alone come (2 MB of 32). Not before it
+ * is known where the start looks (phase.way).
  */
 function bringNext() {
-  if (!globalThis.__fcAirPhase?.way || pageQuality.handheld || navigator.connection?.saveData) return;
-  const turns = playable && !picture ? [] : inOrder().filter(({ h, first, next }) => h.address && (first || next));
+  if (!globalThis.__fcAirPhase?.way) return;
+  const asked = isAsked(), turns = playable && !picture ? [] : inOrder().filter(({ h, first, next }) => h.address && (first || (asked && next)));
   hand.plan(turns.map(({ h }) => h.address), roomFor(line.rate()), turns.filter(({ first }) => first).length);
 }
 /** A file was held: look at them all once, when the part of the game that asks has asked for all of its files. */
