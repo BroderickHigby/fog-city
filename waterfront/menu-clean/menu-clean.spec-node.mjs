@@ -157,3 +157,11 @@ test('every card of the taxi loop is one that a controller answers, with the way
   assert.deepEqual(shown.filter((kind) => !CHOICE_CARDS.includes(kind)), [], 'a new card: add it to CHOICE_CARDS');
   assert.match(source, /className: 'choices' \}, again, race0, done\)/, 'the shift: "Drive free" is last');
 });
+
+test('the time-and-weather row has a button for every weather choice, short names first', async () => {
+  const { skyChoices } = await import('./model.mjs');
+  const picker = [['morning', 'Early morning'], ['clear', 'Clear afternoon'], ['golden', 'Golden hour'], ['dusk', 'Wet dusk'], ['blue-hour', 'Blue hour'], ['night', 'Night'], ['fog', 'Marine fog'], ['snow', 'Snow']];
+  assert.deepEqual(skyChoices(picker).map(([, l]) => l), ['Morning', 'Day', 'Golden', 'Dusk', 'Blue hour', 'Night', 'Fog', 'Snow']);
+  assert.deepEqual(skyChoices(picker).map(([id]) => id), picker.map(([id]) => id));
+  assert.deepEqual(skyChoices([]), []);
+});

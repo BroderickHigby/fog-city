@@ -83,3 +83,14 @@ export function cardPress(e, { count, at, takes }) {
  * 2026-12-14: the down arrow stayed on "Save name").
  */
 export const PAUSE_NAME_PASS = Object.freeze(['Escape', 'ArrowUp', 'ArrowDown']);
+
+/** The pause menu's time-and-weather row: the short name of each of the game's weather choices (index.js attachPauseTidy). */
+export const PAUSE_TIMES = Object.freeze([['morning', 'Morning'], ['clear', 'Day'], ['golden', 'Golden'], ['dusk', 'Dusk'], ['blue-hour', 'Blue hour'], ['night', 'Night'], ['fog', 'Fog']]);
+/**
+ * The time-and-weather row's buttons from the Weather picker's choices ([[id, label]], in the picker's order): the short
+ * name of PAUSE_TIMES where there is one, the picker's own name for any other. Every choice the picker has gets a button.
+ */
+export function skyChoices(choices) {
+  const short = new Map(PAUSE_TIMES);
+  return choices.map(([id, label]) => [id, short.get(id) ?? label]);
+}
