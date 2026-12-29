@@ -72,6 +72,8 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 @media (pointer: coarse) { /* (a finger needs 44 px) */
   #intro :is(#start-options, button.mc-alt, .mc-shortcuts button, .mc-more .mc-more-head button, .mc-more-modes button, .mc-more-fields select), .mc-name input, #options .mc-pause-name input { min-height: 44px; }
 }
+/* The race grid keeps the road clear: the name box waits under Options there, with the other start fields. */
+#intro.grid-start:not(.grid-options) .mc-start-name { display: none; }
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
