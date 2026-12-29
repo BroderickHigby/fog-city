@@ -19,6 +19,11 @@ export function createTrainerMenu(options, api) {
     <label class="opt-field"><span>Car speed for the bike</span><select id="trainer-gear" aria-label="Car speed for the bike"></select></label>
     <label class="opt-field"><span>Hills on the trainer</span><select id="trainer-hills" aria-label="Hills on the trainer">
       <option value="0">Off (flat)</option><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 % (real grade)</option></select></label>
+    <label class="opt-field"><span>Resistance</span><select id="trainer-resist" aria-label="Resistance">
+      <option value="gears">Virtual gears (D-pad ↑ ↓)</option><option value="erg">ERG: hold the watts (D-pad ↑ ↓)</option></select></label>
+    <p class="opt-note" id="trainer-resist-now"></p>
+    <button id="trainer-easier" type="button">Easier</button>
+    <button id="trainer-harder" type="button">Harder</button>
     <label class="opt-field"><span>Rider weight (kg)</span><select id="trainer-mass" aria-label="Rider weight (kg)"></select></label>
     <label class="opt-field"><span>FTP (watts)</span><select id="trainer-ftp" aria-label="FTP (watts)"></select></label>
     <label class="opt-field"><span>Bike paint</span><select id="trainer-paint" aria-label="Bike paint"></select></label>
@@ -54,6 +59,9 @@ export function createTrainerMenu(options, api) {
   $('trainer-ftp').addEventListener('change', (e) => { const v = Number(e.target.value); if (v >= 80 && v <= 600) api.change('ftp', v); });
   paint.addEventListener('change', () => api.change('paint', paint.value));
   $('trainer-units').addEventListener('change', (e) => api.change('units', e.target.value));
+  $('trainer-resist').addEventListener('change', (e) => api.setResist(e.target.value));
+  $('trainer-easier').addEventListener('click', () => api.shift(-1));
+  $('trainer-harder').addEventListener('click', () => api.shift(1));
 
   function refresh() {
     const s = api.settings, connected = api.connected(), simulated = api.simulated();
@@ -73,6 +81,8 @@ export function createTrainerMenu(options, api) {
     if (simulated) pick($('trainer-sim-watts'), Math.round(api.simWatts() / 10) * 10);
     paint.value = s.paint;
     $('trainer-units').value = s.units;
+    $('trainer-resist').value = s.resist;
+    $('trainer-resist-now').textContent = s.resist === 'erg' ? `The trainer holds ${s.ergWatts} W.` : `Gear ${s.shift > 0 ? '+' : ''}${s.shift}: ${s.shift === 0 ? 'the street as it is' : s.shift > 0 ? s.shift + ' % steeper than the street' : -s.shift + ' % flatter than the street'}.`;
     const { ride, lifetime } = api.totals(), km = s.units === 'km';
     const dist = (m) => (km ? (m / 1000).toFixed(1) + ' km' : miles(m).toFixed(1) + ' mi');
     $('trainer-totals').textContent = `This ride ${dist(ride.meters)}, ${clock(ride.seconds)}, ${Math.round(kcal(ride))} kcal. All rides ${dist(lifetime.meters)}, ${clock(lifetime.seconds)}.`;

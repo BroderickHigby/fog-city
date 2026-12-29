@@ -2878,6 +2878,7 @@ async function start() {
     if (outAsked !== null && (walking.ready || simTick >= outAsked + OUT_WAIT)) { if (mode === 'driver' && !walking.player) useKey(); outAsked = null; }
     if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
     gunplay?.padButtons(pad, padInMenu || race.listOpen()); // (in the list of races the D-pad moves the mark)
+    trainer.padShift(pad, padInMenu || race.listOpen() || Boolean(gunplay?.armed || gunplay?.down) || Boolean(walking.player)); // (a trainer's D-pad ↑ ↓: harder, easier)
     if (doorWalk) stepDoorWalk(pad);
     else if (walking.player && (gunplay?.armed || gunplay?.down) && !touchDriving) {
       const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[PAD.r3]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);

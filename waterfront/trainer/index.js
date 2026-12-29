@@ -17,6 +17,7 @@ import { createSimTrainer } from './sim-trainer.mjs';
 import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, stepSpeed, chase, holdBack, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
+import { createResistance, keptResistance } from './resistance.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
 const STALE_MS = 3000;          // no reading for this long: the legs have stopped (or the trainer went to sleep)
@@ -40,6 +41,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
     pedalToDrive: kept.pedalToDrive !== false,
     units: kept.units === 'km' ? 'km' : 'mi',
+    ...keptResistance(kept), // (resistance.mjs: virtual gears or ERG, the D-pad's steps)
   };
   const readLifetime = (k) => ({ meters: Number(k.lifetime?.meters) || 0, seconds: Number(k.lifetime?.seconds) || 0, kj: Number(k.lifetime?.kj) || 0 });
   let lifetime = readLifetime(kept);
@@ -141,7 +143,6 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       unsaved = { meters: unsaved.meters + add.meters, seconds: unsaved.seconds + add.seconds, kj: unsaved.kj + add.kj };
       if ((sinceSave += dt) > 10) { sinceSave = 0; persist(); }
     }
-    if (sensor === 'trainer') link.setGrade(grade);
     // the controller's brake and reverse still win; the gas adds to the legs
     if (braking) return manual;
     const c = chase(carSpeed, bikeSpeed * gear, dt, chaseHeld);
@@ -150,14 +151,22 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     return { ...manual, throttle, boost: bike ? false : manual.boost };
   }
 
+  // ------------------------------------------------------------ resistance (resistance.mjs): the hill, gears or ERG
+  const resistance = createResistance({ settings, link, bikeKg: RIDER.bikeKg, now,
+    changed: (label) => { hud.status(label); persist(); menuView?.refresh(); },
+    onErg: (w) => sim?.set({ watts: w }) });
+  let felt = 0;
+
   // ------------------------------------------------------------ drawing
   let pedalFor = 0;
   function frame(dt, car, chassis, { visible = true, hud: hudOn = true } = {}) {
     sim?.tick(dt);
+    felt = resistance.frame(car, source() === 'trainer');
     // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
     pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
-    hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, log, ftp: settings.ftp,
-      units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: bike ? 1 : CAR_GEARS[settings.gear] });
+    hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade: felt, log, ftp: settings.ftp,
+      units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: bike ? 1 : CAR_GEARS[settings.gear],
+      resist: source() ? resistance.label() : '' });
     if (!bike || !view || !car) return;
     const speed = Math.hypot(car.speed ?? 0, car.lateral ?? 0) * Math.sign(car.speed ?? 0);
     roll += (speed * dt) / 0.3365;
@@ -196,12 +205,13 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
           settings[key] = value;
           if (key === 'paint') view?.setPaint(value);
           // (the new share of the hills goes to the trainer at once, e.g. Off sends flat now)
-          if (key === 'hills') { grade = Math.max(GRADE.min, Math.min(GRADE.max, street * value)); if (source() === 'trainer') link.setGrade(grade, { force: true }); }
+          if (key === 'hills') { grade = Math.max(GRADE.min, Math.min(GRADE.max, street * value)); resistance.resend(); }
           if (key === 'massKg') link.setWeight(value + RIDER.bikeKg);
           persist();
           menuView?.refresh();
         },
         resetRide: () => { log = emptyLog(); },
+        setResist: (m) => resistance.setResist(m), shift: (n) => resistance.shift(n), resistLabel: () => resistance.label(),
         totals: () => ({ ride: log, lifetime }),
       });
     }).catch((e) => console.warn('Trainer menu unavailable', e));
@@ -268,6 +278,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     watts: () => watts,
     setBike,
     toggleBike: () => setBike(!bike),
+    /** The controller's D-pad up and down: harder and easier (virtual gears or ERG). main.js, each tick. */
+    padShift: (pad, blocked = false) => resistance.pad(pad, Boolean(source()) && !blocked),
     setReflection(env) { envMap = env; view?.setReflection(env); },
     setWeather(weather) { view?.setWeather?.(weather); },
     info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
