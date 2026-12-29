@@ -45,9 +45,8 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       let best = null, least = Infinity;
       for (const s of p.spots) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < least) { least = d; best = s; } }
       if (best && least < S.nearM) out.near = best;
-      // (put down near one, or beside one when a game ends, or at night: it is used. A ring some car lengths ahead is not)
-      if (best && (!(Math.hypot(p.x - lx, p.z - lz) <= S.leapM) ? least <= S.rearmM : (ended || p.night) && least <= S.passM)) shut = best;
-      if (p.night && same(shut, p.goal)) shut = null;
+      // (put down near one, or beside one when a game ends, or at night when they do not go to it: it is used. One some car lengths ahead is not)
+      if (best && (!(Math.hypot(p.x - lx, p.z - lz) <= S.leapM) ? least <= S.rearmM : least <= S.passM && (ended || (p.night && !same(best, p.goal))))) shut = best;
       lx = p.x; lz = p.z; ended = false;
       if (shut && (!p.spots.some((s) => same(s, shut)) || Math.hypot(shut.x - p.x, shut.z - p.z) > S.rearmM)) shut = null;
       if (passed && Math.hypot(passed.x - p.x, passed.z - p.z) > S.rearmM) passed = null;
@@ -66,10 +65,11 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       out.offer = p.free ? offer : null;
       return out;
     },
-    /** A mission has begun, or ended at `spot`: the ring there is shut until the player has left it, and the calls wait. So is the ring
-     *  that the player stands in now, whichever it is: Robot night begins from afar, on the card of a mission that was lost in its own
-     *  ring, and that ring began it again at once, and so ended the night before a robot came (issue 573). */
-    used(spot) { shut = spot ?? null; ended = true; offer = passed = null; asked = false; inside = 0; wait = Math.max(wait, S.afterS); },
+    /** A mission has begun at `spot`, or is over (null): the ring there is shut until the player has left it, and the calls wait. So is the
+     *  ring that the player stands in now, whichever it is: Robot night begins from afar, on the card of a mission that was lost in its own
+     *  ring, and that ring began it again at once, and so ended the night before a robot came (issue 573). One that they have not left yet
+     *  stays shut. */
+    used(spot) { if (spot && Math.hypot(spot.x - lx, spot.z - lz) <= S.rearmM) shut = spot; ended = true; offer = passed = null; asked = false; inside = 0; wait = Math.max(wait, S.afterS); },
     /** Something has just ended well (a race): the next call comes in `seconds`, not after minutes, and not after the quiet one either. */
     soon(seconds = 0) { if (offer) { wanted = true; left = S.offerS; } else { asked = true; wait = Math.min(wait, seconds); } },
     /** The player waved the offer off, or took it. */

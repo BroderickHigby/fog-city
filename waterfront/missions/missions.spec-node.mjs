@@ -286,8 +286,21 @@ test('a ring some car lengths ahead stays open: when a game ends before it, and 
   over.used(null); assert.equal(on(over, 15), spot, 'the mission ends 15 m before the ring, and the player drives on into it');
   const dark = { night: true, rest: true }, map = createStarts(); for (let x = 60; x >= 15; x -= 5) map.step(there({ x, ...dark }));
   assert.equal(on(map, 15, { ...dark, goal: spot }), spot, 'picked on the map from 15 m away');
-  const beside = createStarts(); beside.used(spot); for (let i = 0; i < 9; i++) beside.step(there(dark));
-  for (let x = 0; x <= 15; x++) beside.step(there({ x, ...dark })); assert.equal(on(beside, 15, { ...dark, goal: spot }), spot, 'also after a fight beside it');
+});
+
+test('a ring that its mission began in stays shut until the player has left it by 22 m: also when the mission ends further on, when they picked it on the map, and at Robot night (issue 573)', () => {
+  const night = { id: 'night', spot: 0, x: 4000, z: 0 }, spots = [spot, night], dark = { night: true, rest: true };
+  const go = (s, from, to, o = {}) => { let out = null; for (let x = from; x !== to; x += Math.sign(to - x)) out = s.step(there({ x, spots, ...o })).start ?? out; return out; };
+  for (const goal of [null, spot]) for (const end of [0, 6, 12, 20]) for (const next of [null, night]) {
+    const s = createStarts(), say = `picked: ${Boolean(goal)}, over after ${end} m, then ${next ? 'Robot night' : 'nothing'}`, o = { goal, ...(next && dark) };
+    assert.equal(go(s, 60, -1, { goal }), spot, say); s.used(spot); go(s, 0, end, { goal, free: false }); s.used(null);
+    if (next) s.used(next);
+    for (let i = 0; i < 60; i++) assert.equal(s.step(there({ x: end, spots, ...o })).start, null, say);
+    assert.equal(go(s, end, -1, o), null, say + ': back in the ring');
+    go(s, 0, STARTS.rearmM + 2, o); assert.equal(go(s, STARTS.rearmM + 2, -1), spot, say + ': and open again for one who has left it');
+  }
+  const put = createStarts(); put.step(there({ x: 900, spots, ...dark, goal: spot }));
+  for (let i = 0; i < 60; i++) assert.equal(put.step(there({ spots, ...dark, goal: spot })).start, null, 'put down in it at night');
 });
 
 test('a mission that comes back to its own ring and ends there does not begin again by itself', () => {
