@@ -6,7 +6,7 @@ import { CARDS, NOTES, arrange, goesOn, handsOn, leads, offerDue, offersHere, pl
 /** Things of the column: 'id' or 'id.class', up; a leading '-' makes one that has nothing to say. */
 const column = (...names) => names.map((n) => {
   const [id, cls] = n.replace(/^-/, '').split('.');
-  return { id, up: !n.startsWith('-'), has: (c) => c === cls, behind: null };
+  return { id, there: !n.startsWith('-'), up: !n.startsWith('-'), has: (c) => c === cls, behind: null };
 });
 /** What shows of `names`, in their order. */
 const shown = (names, { note = null, quiet = false, talk = false } = {}) => { const all = column(...names); arrange(all, note, quiet, talk); return all.filter((t) => t.up && !t.behind).map((t) => t.id); };
@@ -190,6 +190,7 @@ test('an offer owns the key Y from its first moment, also while it waits for som
   assert.equal(arrange(all, null, false, true), null, 'Dax is talking: the challenge waits, and nothing is in front');
   assert.equal(all[0].behind, true); assert.equal(offerDue(all), true);
   assert.equal(offerDue(column('-pg-offer', NOTES)), false, 'no marker here');
+  assert.equal(offerDue(column('pg-offer', NOTES).map((t) => ({ ...t, up: false }))), true, 'a rider is booked: the calm screen does not show it, and the key is still its own');
   // (what is somewhere in the city, or is taken up, has no such key)
   assert.equal(offerDue(column('hap-card', 'lost-line', 'viewer-card.look', 'cold-card.run', NOTES)), false);
 });

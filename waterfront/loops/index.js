@@ -300,6 +300,8 @@ export function attachLoops(main) {
     onScreen: hud.onScreen,
     /** An offer with a button of its own stands on the screen: key Y and the controller's X are that button's (hud.js). */
     offering: hud.offering,
+    /** Such an offer is there, also while it waits for somebody who talks: the two are its button's then too, and do nothing yet. */
+    waiting: hud.waiting,
     /** main.js's menu pad: new presses of A, B and X. True when a module took them. */
     padCard: (press) => mods.some(({ m, off }) => !off && m.padCard?.(press) === true),
     modules: () => mods.map((x) => x.id),

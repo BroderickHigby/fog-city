@@ -199,7 +199,8 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
     if (hidden) { front = null; return; }
     let note = null;
     for (const t of placed) {
-      t.up = !t.node.hidden && (!calm || t.node.dataset.calm === 'now');
+      t.there = !t.node.hidden;
+      t.up = t.there && (!calm || t.node.dataset.calm === 'now');
       if (t.id === NOTES) note = t.node.querySelector('.note:not(.out)') ? 'up' : t.node.querySelector('.note') ? 'going' : null;
     }
     front = arrange(placed, note, rest, talking());
@@ -221,8 +222,8 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   /** Does an offer stand on the screen that key Y takes (a mission, a challenge, a delivery, a viewer, the mixer)? Then the key is
    *  that button's, and the story's next chapter waits (missions/index.js). Cheap: no layout is read. */
   const offering = () => Boolean(front && offersHere(front.id, front.has) && onScreen(front.node));
-  /** Is such an offer there, also while it waits for somebody who talks? (missions/index.js: the story's next chapter, which has the key Y
-   *  too, waits then.) Cheap: no layout is read. */
+  /** Is such an offer there, also while it waits for somebody who talks, or behind a fare's calm screen? The story's next chapter, which
+   *  has the key Y too, waits then (missions/index.js), and the controller's X calls no rider (main.js). Cheap: no layout is read. */
   const waiting = () => hidden === false && offerDue(placed);
   /** Is the card in front something the player took up (a delivery, a look, a slow zone), going on or just over? */
   const playing = () => Boolean(front && goesOn(front.id, front.has));
