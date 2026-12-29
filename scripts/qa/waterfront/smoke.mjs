@@ -95,11 +95,11 @@ function fail(state, what) {
 }
 
 /** Waits for `done(state)`, failing at once on the recovery dialog or a page error. */
-async function until(report, read, done, ms, what, measure = (fn) => fn(), readMs = () => STEP_MS) {
+async function until(report, read, done, ms, what, measure = (fn) => fn()) {
   const deadline = Date.now() + ms;
   let state = null, last = '';
   while (Date.now() < deadline) {
-    state = await measure(() => within(readMs(deadline), `Reading the page (${what})`, read()));
+    state = await measure(() => within(STEP_MS, `Reading the page (${what})`, read()));
     report.state = state;
     const now = `mode ${state?.mode} driveReady ${state?.driveReady}${state?.online ? " online menu" : ""}${state?.restPending ? ` rest of city pending ${JSON.stringify(state.rest)}` : ""}`;
     if (now !== last) { log(report.player, now); last = now; }
@@ -230,10 +230,7 @@ async function play(report, read, drive, online) {
       if (s.photo && !s.photo.gone) log(report.player, 'Poster at settlement ' + JSON.stringify(s.photo));
     }
     return visibleCity(s, Boolean(menu.photo || photo));
-  }, REST_MS, 'The rest of the city after the start area', restTiming(report.restTiming),
-  // One question may use what is left of this step's own time. On GitHub's machines, which draw in software, the page
-  // answered after up to 48 s in runs that passed (Dec 28). A page that hangs is still red when the step's time ends.
-  (deadline) => Math.max(STEP_MS, deadline - Date.now()));
+  }, REST_MS, 'The rest of the city after the start area', restTiming(report.restTiming));
   report.visibleCitySeconds = whole.elapsedMs / 1000;
   if (report.files?.waiting()) await until(report, read, () => !report.files.waiting(), GRACE_MS + 15000, 'A later try for a refused file');
   if (whole.photo) assert.ok(whole.photo.gone, 'The loading photo is still there over the game');
