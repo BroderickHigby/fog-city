@@ -86,6 +86,8 @@ export async function pickCourse(s, id) {
   return s.step(`Press T and pick "${COURSES[id]?.name ?? id}"`, async () => {
     await s.goal({ kind: 'brake' });
     await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .5, { sim: 15 });
+    // (the screen of the first moment after "Drive" still has the page's own words: a look then found no button)
+    await s.until('the Start race button', (v) => v.extra.raceUi?.button?.shown, { sim: 5, wall: 60 }).catch(() => {});
     const b = (await s.view()).extra.raceUi?.button;
     if (!b?.shown) throw new StepFailed('The Start race button is not shown', { button: b });
     if (b.disabled) throw new StepFailed(`The Start race button is disabled: "${b.label}"`, { button: b });
