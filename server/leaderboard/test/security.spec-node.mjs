@@ -271,13 +271,15 @@ describe('delete my data leaves no row', () => {
       // (and reports: one this player sent, one about them)
       assert.equal((await b.req('POST', '/reports', { token: p.token, body: { name: other.name, why: 'other' } })).status, 200);
       assert.equal((await b.req('POST', '/reports', { token: other.token, body: { name, why: 'name' } })).status, 200);
+      // (and the game's menu settings, with the name in them)
+      assert.equal((await b.req('PUT', '/players/me/settings', { token: p.token, body: { settings: { v: 1, keys: { 'fog-city-name.v1': { name } } } } })).status, 200);
 
       const look = new DatabaseSync(file, { readOnly: true });
       const tables = look.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
-      assert.deepEqual(tables.toSorted(), ['bests', 'daily_bests', 'emails', 'ghosts', 'meta', 'players', 'reports', 'runs']);
+      assert.deepEqual(tables.toSorted(), ['bests', 'daily_bests', 'emails', 'ghosts', 'meta', 'players', 'reports', 'runs', 'settings']);
       const rows = () => Object.fromEntries(tables.map((t) => [t, look.prepare(`SELECT * FROM ${t}`).all()]));
       const holding = (all) => tables.filter((t) => JSON.stringify(all[t]).includes(p.id));
-      assert.deepEqual(holding(rows()).toSorted(), ['bests', 'daily_bests', 'emails', 'ghosts', 'players', 'reports', 'runs'], 'before: a row in every table');
+      assert.deepEqual(holding(rows()).toSorted(), ['bests', 'daily_bests', 'emails', 'ghosts', 'players', 'reports', 'runs', 'settings'], 'before: a row in every table');
 
       assert.deepEqual((await b.req('DELETE', '/players/me', { token: p.token })).data, { deleted: true });
       const after = rows();

@@ -25,6 +25,7 @@ export function renameLocalRows(storage, from, to) {
  */
 export function createNameKeeper({ storage = null, profile = null, setLocal = null } = {}) {
   let mem = {}; // (private mode: the name lasts this page)
+  let board = null; // (the leaderboard client main.js hands over: useClient)
   const own = () => ({ ...mem, ...read(storage, NAME_KEY, {}) });
   const listeners = new Set();
   const keeper = {
@@ -51,16 +52,20 @@ export function createNameKeeper({ storage = null, profile = null, setLocal = nu
       try { setLocal?.(name); } catch { /* the sticky store is optional */ }
       if (before && before !== name) renameLocalRows(storage, before, name);
       let note = 'Saved on this device.';
-      const client = profile?.client;
+      const client = board ?? profile?.client;
       if (client && !client.off && client.name !== name) {
         try {
-          const r = await client.rename(name);
+          // (a name the player saves is their name on the board: the board's player is made for it, issue 724)
+          if (!client.name && client.ensurePlayer) { const made = await client.ensurePlayer(); if (made?.offline || made?.off) throw Error('offline'); }
+          const r = client.name === name ? { ok: true } : await client.rename(name);
           note = r?.ok ? 'Saved on the leaderboard.' : r?.offline ? 'Board offline. Saved on this device.' : (r?.message ?? note);
         } catch { note = 'Board offline. Saved on this device.'; }
       } else if (client && !client.off) note = 'Saved on the leaderboard.';
       for (const fn of listeners) { try { fn(name); } catch { /* a listener's error is its own */ } }
       return { ok: true, name, note };
     },
+    /** The leaderboard client (profile/index.js), so a saved name is saved online. */
+    useClient(client) { board = client ?? null; },
     /** Called with the new name after each save. Returns an unsubscribe function. */
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };

@@ -37,6 +37,7 @@ import { addressKey, createRateLimiter } from './rate-limit.mjs';
 import { randomId, readRun, sameText, sha256, signRun } from './tokens.mjs';
 
 const MAX_BODY = 4096;
+const SETTINGS_MAX = 3800; // (the JSON of the settings alone: with { "settings": } around it the body stays under MAX_BODY)
 const TOP = 20;
 const HISTORY_PAGE = 64; // rows per store call: more than HISTORY_DAYS, so one call covers the history
 const DAILY_RUN = dailyRunKey('');
@@ -200,6 +201,24 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
       try { await store.renamePlayer(player.id, name, nameKey(name)); }
       catch (e) { if (e.code === 'name_taken') fail(409, 'name_taken', 'That name is taken.'); throw e; }
       return profile({ ...player, name });
+    }
+    // The game's menu settings (waterfront/menu-layers/sync.mjs): one JSON object of at most 4 KB, kept as the
+    // player sent it and given back only to that player. The board reads nothing in it.
+    if (at('GET', 'players', 'me', 'settings')) {
+      const player = await auth(req);
+      const row = await store.getSettings(player.id);
+      return { settings: row ? JSON.parse(row.data) : null, at: row?.at ?? null };
+    }
+    if (at('PUT', 'players', 'me', 'settings')) {
+      const player = await auth(req);
+      await limit('settings', player.id);
+      const { settings } = await readBody(req);
+      if (!settings || typeof settings !== 'object' || Array.isArray(settings)) fail(422, 'bad_settings', 'Send { settings: { ... } }.');
+      const data = JSON.stringify(settings);
+      if (data.length > SETTINGS_MAX) fail(413, 'too_large', 'Settings are at most 4 KB.');
+      const stamp = now();
+      await store.saveSettings(player.id, data, stamp);
+      return { saved: true, at: stamp };
     }
     if (at('DELETE', 'players', 'me')) {
       const player = await auth(req);

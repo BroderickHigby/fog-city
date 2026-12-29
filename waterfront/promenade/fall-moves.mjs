@@ -119,7 +119,10 @@ export function turnActor(a, to, rate) { const d = turnTo(a.heading, to); a.head
 export function takeOff(a, V, vy, lead, height, both = false) {
   const ground = height(a.H[0], a.H[2]);
   // (they come down with bent knees)
-  const down = ground + STAND - (both ? .1 : .13), drop = a.H[1] - down, time = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * drop))) / GRAVITY;
+  const flight = (y) => (vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * (a.H[1] - y)))) / GRAVITY;
+  let down = ground + STAND - (both ? .1 : .13), time = flight(down);
+  // (on a slope they come down on the ground where they land)
+  for (let k = 0; k < 2; k++) { down = height(a.H[0] + V[0] * time, a.H[2] + V[1] * time) + STAND - (both ? .1 : .13); time = flight(down); }
   a.V = V; a.vy = vy; a.swing = null;
   const L = leftOf(a.heading), speed = Math.hypot(...V) || 1, dir = [V[0] / speed, 0, V[1] / speed], end = [a.H[0] + V[0] * time, 0, a.H[2] + V[1] * time];
   const land = [LEFT, RIGHT].map((i) => {

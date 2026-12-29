@@ -1,0 +1,11 @@
+// The Fog City Strava Worker: trades Strava sign-in codes for tokens with the app's secret and passes the game's
+// uploads on to Strava's API. Stateless: tokens stay in the player's browser. See README.md here.
+// Secrets (wrangler secret put, or the workflow from the repository's secrets): STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET.
+{
+  "$schema": "https://unpkg.com/wrangler@4.165.0/config-schema.json",
+  "name": "fog-city-strava",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false
+}
