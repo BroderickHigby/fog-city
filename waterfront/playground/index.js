@@ -21,6 +21,10 @@
 //   setWaypoint({ id } | { x, z }), clearWaypoint(), waypoint()   the map's waypoint, the player's own goal: a purple arrow points
 //                         straight at it. It ends a booked pickup and leads until a newer fare.
 //   goal()                that goal while it leads, for the card under the small map: { label, metres, bearing } or null.
+//   directionsTo(id)      Directions to a famous place (directions.mjs PLACES, issue 716): the waypoint goes there and the turns
+//                         are said in a line under the arrow. Only these places get turns; a fare and a clicked point keep the arrow.
+//   whereTo()             the city map, open on its "Where to?" list. padMap({ up, down, a }): the controller in that list.
+//   directions()          the turns while they lead: { place, next: { text, metres, glyph }, steps: [lines] } or null.
 //   jumpToWaypoint()      Jump there: the car is put on the waypoint's street, from any state, under a picture (hop.js).
 //   driveToWaypoint()     Drive there: the car drives itself to the waypoint (waterfront/autopilot.mjs).
 //   startFromMap(id)      Start now: the player is taken to the challenge (or the mission) and it begins.
@@ -38,6 +42,7 @@ import { clock } from './score.mjs';
 import { createPlaygroundView } from './view.js';
 import { createKindView } from './kinds/views.js';
 import { createCityMap, MAP_CSS, MAP_INK } from './map.js';
+import { PLACES, placeById, placesFrom, stepsOf, nextStep, stepLines } from './directions.mjs';
 import { createGoalColumn } from './guide.js';
 import { createNavigator, progressOn } from './waypoint.mjs';
 import { goalDirection, turnArrow } from '../goal-arrow.mjs';
@@ -135,6 +140,13 @@ body.pg-live:not(.pg-shoot) #album-photo-btn{display:none!important}
 /* (in a run nothing else is at the top; on a phone held upright the arrow goes under the run box) */
 body.pg-live #pg-arrow{top:max(16px,var(--pad-top,0px))}
 @media (pointer:coarse) and (max-width:460px) and (orientation:portrait){body.pg-live #pg-arrow{top:calc(var(--pad-top,10px) + 134px)}}
+/* The next turn of the directions to a famous place (issue 716): under the arrow's label, the corner's sign and the words. */
+#pg-turn{position:absolute;left:50%;top:238px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 32px));padding:8px 18px 8px 12px;border-radius:14px;background:rgba(22,16,36,.9);border:2px solid #a56bff;color:#fff;font:700 19px/1.2 system-ui;box-shadow:0 6px 18px rgba(0,0,0,.45)}
+#pg-turn[hidden]{display:none}
+#pg-turn i{flex:none;font:900 34px/1 system-ui;font-style:normal;color:#cbb0ff;width:36px;text-align:center}
+#pg-turn small{display:block;font:600 13px/1.2 system-ui;color:#cbb0ff;margin-top:2px}
+@media (pointer:coarse) and (max-height:480px) and (orientation:landscape){#pg-turn{top:110px;font-size:15px;padding:5px 12px 5px 8px}#pg-turn i{font-size:24px;width:26px}}
+@media (pointer:coarse) and (max-width:460px) and (orientation:portrait){#pg-turn{top:calc(var(--pad-top,10px) + 262px);font-size:15px}}
 #pg-count{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font:900 120px/1 system-ui;color:#f7c774;text-shadow:0 6px 24px rgba(0,0,0,.6)}
 /* (and what to do in this run, for the three seconds that the player waits) */
 #pg-count b{font:inherit}#pg-count small{position:absolute;left:50%;top:100%;transform:translateX(-50%);font:800 28px/1.15 system-ui;color:#fff;white-space:nowrap;text-shadow:0 2px 10px rgba(0,0,0,.8)}
@@ -215,6 +227,8 @@ export function attachPlayground(ctx) {
   const runBox = el('div', { id: 'pg-run', hidden: true }, box.clock, box.lines, box.gauge, el('div', { className: 'bar' }, box.bar), box.stop);
   const arrow = el('div', { id: 'pg-arrow', hidden: true });
   arrow.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 L54 46 L32 36 L10 46 Z" fill="#ffd36b" stroke="#16272b" stroke-width="3" stroke-linejoin="round"/></svg><div class="lab"><span></span></div>';
+  const turnSign = el('i'), turnText = el('span'), turnPlace = el('small');
+  const turnBox = el('div', { id: 'pg-turn', hidden: true, role: 'status', ariaLive: 'polite' }, turnSign, el('div', {}, turnText, turnPlace));
   const countNo = el('b'), countTask = el('small'), count = el('div', { id: 'pg-count', hidden: true }, countNo, countTask);
   const toastBox = el('div', { id: 'pg-toast', role: 'status' });
   // (the small map of the drive, and the card under it: the button lies over them; without them, on a test page, in the layer)
@@ -223,7 +237,7 @@ export function attachPlayground(ctx) {
   openBtn.innerHTML = '<span>' + MAP_SVG + '<kbd>M</kbd><b>Map</b></span>';
   const mini = el('canvas', { id: 'pg-mini' });
   const wayBtn = el('button', { id: 'pg-way', type: 'button', hidden: true, textContent: '\u00d7', title: 'Clear the waypoint', ariaLabel: 'Clear the waypoint' });
-  layer.append(offer, runBox, arrow, count, toastBox, mini);
+  layer.append(offer, runBox, arrow, turnBox, count, toastBox, mini);
   (navcard ?? layer).append(openBtn);
   (navcard?.querySelector('.navtext') ?? layer).append(wayBtn);
   let card = null, toastUntil = 0;
@@ -353,11 +367,16 @@ export function attachPlayground(ctx) {
     const me = playerPos(get());
     waypoint.route = me ? navigator.route(me, waypoint) : null;
     waypoint.s = 0; waypoint.i = 1; offSince = 0;
+    waypoint.steps = waypoint.place && waypoint.route ? stepsOf(waypoint.route, waypoint.label) : null;
     guide.set(waypoint);
   }
-  /** Set the waypoint: `{ id }` a thing to do, or `{ x, z }` anywhere (it lands on the nearest street). The newest choice leads: a booked pickup ends. */
+  /** Set the waypoint: `{ id }` a thing to do, `{ place }` a famous place with its turns (directions.mjs), or `{ x, z }` anywhere
+   * (it lands on the nearest street). The newest choice leads: a booked pickup ends. */
   function setWaypoint(target) {
     navigator ??= createNavigator(roads);
+    const famous = target.place ? placeById(target.place) : null;
+    if (target.place && !famous) return null;
+    if (famous) target = { x: famous.x, z: famous.z };
     const c = target.id ? thingOf(target.id) : null;
     if (target.id && !c) return null;
     const at = navigator.snap(c ? c.start.x : target.x, c ? c.start.z : target.z, SNAP_M);
@@ -369,9 +388,11 @@ export function attachPlayground(ctx) {
     overFare = get().fare?.tripId ?? null;
     // (label: the street alone, for the line on the road; the map says the district too)
     waypoint = { id: c?.id ?? null, x: c ? c.start.x : at.x, z: c ? c.start.z : at.z, name: c ? c.name : [at.edge.name || 'Unnamed street', place].filter(Boolean).join(', '), label: c ? c.name : at.edge.name || place || 'Waypoint' };
+    if (famous) Object.assign(waypoint, { place: famous.id, name: famous.name, label: famous.name, line: famous.line });
     plot();
     // (the card under the small map says where and how far, and so does the map while it is open: a toast only where neither shows)
-    if (!cityMap.isOpen && !wayFree(get())) toast(`Waypoint set: ${waypoint.label}` + (waypoint.route ? ` · ${distanceText(waypoint.route.length)}` : ''));
+    if (famous && !cityMap.isOpen) toast(`Directions to ${famous.name}` + (waypoint.route ? ` · ${distanceText(waypoint.route.length)}` : ''), 3);
+    else if (!cityMap.isOpen && !wayFree(get())) toast(`Waypoint set: ${waypoint.label}` + (waypoint.route ? ` · ${distanceText(waypoint.route.length)}` : ''));
     cityMap.refresh();
     emit({ type: 'waypoint', id: waypoint.id, x: waypoint.x, z: waypoint.z });
     return waypointInfo();
@@ -386,7 +407,17 @@ export function attachPlayground(ctx) {
   /** The waypoint leads: not in a run, a mission or a race (they have their own guides), nor against a fare that was taken after it. */
   const wayFree = (g) => phase !== 'count' && phase !== 'run' && (g.mode === 'driver' || Boolean(g.autopilot)) && !raceBusy() && !missions()?.live?.() && !fareLeads(g.fare, overFare);
   const wayLeft = () => (waypoint.route ? Math.max(0, waypoint.route.length - waypoint.s) : null);
-  const waypointInfo = () => (waypoint ? { id: waypoint.id, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: wayLeft(), off: waypoint.off ?? null } : null);
+  const waypointInfo = () => (waypoint ? { id: waypoint.id, place: waypoint.place ?? null, x: waypoint.x, z: waypoint.z, name: waypoint.name, length: waypoint.route?.length ?? null, left: wayLeft(), off: waypoint.off ?? null } : null);
+  /** The next turn of the directions while they lead, or null (a fare, a clicked point, a run: no turns). */
+  const turnNow = () => (waypoint?.steps && wayShown ? nextStep(waypoint.steps, waypoint.s) : null);
+  function showTurn() {
+    const next = phase === 'free' && !cityMap.isOpen && !hop.on ? turnNow() : null;
+    turnBox.hidden = !next;
+    if (!next) return;
+    put(turnSign, next.step.glyph);
+    put(turnText, next.text);
+    put(turnPlace, `${waypoint.label} · ${distanceText(wayLeft() ?? 0)}`);
+  }
   wayBtn.onclick = () => clearWaypoint();
 
   // ------------------------------------------------------------ the three buttons of a place on the map
@@ -491,6 +522,9 @@ export function attachPlayground(ctx) {
     jump: () => jumpToWaypoint(),
     drive: () => driveToWaypoint(),
     driveState: () => { const g = get(); return g.autopilot ? 'driving' : 'ready'; },
+    places: () => placesFrom(playerPos(get())),
+    directions: (id) => setWaypoint({ place: id }),
+    steps: () => (waypoint?.steps ? stepLines(waypoint.steps) : null),
     closed: () => act.city?.covered?.(false),
   });
   // (one page at a time: the race's course list and the Menu stood over the map's buttons and took their presses)
@@ -500,6 +534,12 @@ export function attachPlayground(ctx) {
   // ------------------------------------------------------------ keys
   // (Escape closes the map before the game's own Escape, which opens the drive menu, sees it)
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && cityMap.isOpen) { closeMap(); e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  // (the "Where to?" list from the keys: up and down move, Enter asks for directions there; the car under the map does not take them)
+  addEventListener('keydown', (e) => {
+    if (!cityMap.isOpen || !['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key) || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(e.target?.tagName ?? '')) return;
+    e.stopImmediatePropagation(); e.preventDefault();
+    if (e.key === 'Enter') { if (!e.repeat) api.padMap({ a: true }); } else api.padMap({ up: e.key === 'ArrowUp', down: e.key === 'ArrowDown' });
+  }, true);
   // (with a gun raised X fires: then the button in the run's box ends it)
   const gunOut = () => document.body.classList.contains('gun-out');
   stopKey(() => { quit(); return true; }, () => (phase === 'count' || phase === 'run') && !cityMap.isOpen && !gunOut());
@@ -718,6 +758,7 @@ export function attachPlayground(ctx) {
       put(arrow.querySelector('span'), `${waypoint.label} · ${distanceText(way.metres)}`);
     } else arrow.classList.remove('way');
     if (goalShown !== (goalShown = Boolean(waypoint && wayShown))) document.body.classList.toggle('pg-goal', goalShown);
+    showTurn();
     if (phase !== 'count' && phase !== 'run') count.hidden = true;
     if (part && run) { try { part.update(run.state, dt); } catch (error) { console.warn('playground view part', error); dropPart(); } }
     view.update(dt, camera.position, { active: phase === 'run' || phase === 'count' ? current?.id : null, hidden: hideMarkers, targetAt: phase === 'run' ? run?.state.hud.target : null,
@@ -738,6 +779,8 @@ export function attachPlayground(ctx) {
       return true;
     },
     on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    /** The kind of the run under way ('drift', 'trial', ...), or null: control-hints/ teaches its button while a drift zone runs. */
+    running: () => (phase === 'run' && current ? current.kind : null),
     /** main.js's menu pad: new presses of A, B and X (driving: pad-buttons.mjs drivesOn). True when they were for a challenge alone (pad.mjs). */
     padCard({ a = false, b = false, x = false, driving = false } = {}) {
       const press = cardPad({ a, b, driving }), what = current && cardPadAction(phase, { a: press.start, b: press.close, x });
@@ -759,6 +802,23 @@ export function attachPlayground(ctx) {
       if (!waypoint || !wayShown) return null;
       const me = playerPos(get());
       return { label: waypoint.label, ...goalDirection(waypoint, me) };
+    },
+    /** Directions to a famous place (directions.mjs PLACES): the waypoint and its turns. Returns the waypoint, or null. */
+    directionsTo: (id) => setWaypoint({ place: id }),
+    places: () => PLACES.map((p) => ({ id: p.id, name: p.name, x: p.x, z: p.z })),
+    /** The city map, open on its "Where to?" list, the nearest place chosen (the controller's way in: the Menu's "Directions to a sight"). */
+    whereTo() { if (!cityMap.isOpen) openMap(); cityMap.places(0); return cityMap.isOpen; },
+    /** The controller while the map is open: up and down move in the "Where to?" list, A asks for directions there and closes it. */
+    padMap({ up = false, down = false, a = false } = {}) {
+      if (!cityMap.isOpen) return false;
+      if (up || down) cityMap.places(down ? 1 : -1);
+      if (a) { const id = cityMap.placeChosen(); if (id) { setWaypoint({ place: id }); closeMap(); } }
+      return up || down || a;
+    },
+    directions() {
+      if (!waypoint?.steps) return null;
+      const next = turnNow();
+      return { place: waypoint.place, next: next && { text: next.text, metres: next.metres, glyph: next.step.glyph }, shown: !turnBox.hidden, s: waypoint.s, steps: stepLines(waypoint.steps) };
     },
     // The three buttons of a place on the map, from any state: each closes the map, ends what holds the player, and is true when it goes.
     jumpToWaypoint: () => jumpToWaypoint(),

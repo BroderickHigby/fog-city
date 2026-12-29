@@ -50,3 +50,16 @@ export function looseItem(loose, it) {
 
 /** The order's entry of a car: one that is out counts no metre more, and stands behind every running car. */
 export const isOut = (loose, key) => loose.get(key)?.state === 'out';
+
+/**
+ * Where a car a rocket flipped races on from (owner, 2026-12-28: someone you shoot "shouldn't respawn right
+ * there"). Not on the spot it was hit: REJOIN.back m behind it, and when the player is near, REJOIN.clear m behind
+ * him too, so it comes back out of sight behind him. A crash keeps its own place (where it was hit). Course metres.
+ */
+export const REJOIN = Object.freeze({ back: 40, clear: 50, near: 150, least: 24 });
+export function rejoinAt(best, playerBest, how = 'crash') {
+  if (how !== 'rocket') return Math.max(REJOIN.least, best);
+  let s = best - REJOIN.back;
+  if (Number.isFinite(playerBest) && Math.abs(best - playerBest) < REJOIN.near) s = Math.min(s, playerBest - REJOIN.clear);
+  return Math.max(REJOIN.least, Math.min(best, s));
+}

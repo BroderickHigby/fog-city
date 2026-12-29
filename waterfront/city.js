@@ -98,6 +98,7 @@ import { correctPresidioTile } from './presidio/pavement.js';
 import { correctStreetWidthTile } from './street-fixes/street-width-ribbons.js';
 import { wharfPlanePrototype, planeSprayTexture } from './pier45/skystar-planes.js';
 import { StreetDetailLayer } from '../src/render/street-detail.ts';
+import { TAKEN_OUT } from './street-fixes/poles-off-road.mjs';
 import { setArmLettering } from '../src/render/street-furniture.ts';
 import { magnoliaPrototype, magnoliaSprayTexture } from './soma-streets/magnolia.js';
 import { installStreetCrowns, nearestTrees } from './street-canopy/tree-crowns.js';
@@ -338,7 +339,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     paintForCell: (junctions, base) => wornJunctionPaint(crosswalkFinish.materialFor(junctions, base)),
     surfaces:options.footSurfaces, grassDetail,
     foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight, standing: options.standing,
-    materials:shared, roads:options.roads, signals:options.intersections.controls,
+    materials:shared, roads:options.roads, signals:options.intersections.controls, takenOut:TAKEN_OUT,
     // Boudin's street face supplies its own fascia and awnings.
     extraNames:arguelloStorefrontNames(),
     customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),

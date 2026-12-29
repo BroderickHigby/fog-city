@@ -3,6 +3,7 @@ import { sutroExterior } from './sutro-baths/site.mjs';
 import { canneryWorld } from './embarcadero/cannery-north-site.mjs';
 import { jeffersonDisplayWorld } from './embarcadero/jefferson-display-site.mjs';
 import { addBatteryRestaurant } from './embarcadero/battery-restaurant-site.mjs';
+import { addPresidioGate } from './presidio-gate/colliders.mjs';
 import { fitHarborOfficeCollider } from './embarcadero/harbor-office-site.mjs';
 import {correctHillstoneTile} from './businesses/hillstone/site.mjs';
 import {splitPowerhouse} from './businesses/pier-70/powerhouse-site.mjs';
@@ -28,6 +29,7 @@ import { restoreMarinaHouseTiles } from './marina-houses/parcels.mjs';
 import { correctEmbarcaderoRoads } from './embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './street-fixes/hillstone-kerb.mjs';
 import { correctStreetWidths, correctStreetWidthDetail } from './street-fixes/street-widths.mjs';
+import { clearPolesOffRoad } from './street-fixes/poles-off-road.mjs';
 import { correctEmbarcaderoStreetDetail } from './embarcadero/street-detail.mjs';
 import { registerMissionPalms } from './embarcadero/mission-palms.mjs';
 import { registerFerryPalms } from './embarcadero/ferry-palms.mjs';
@@ -203,7 +205,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
     return field ? heightOnField(field,x,z) : 0;
   });
   yield;
-  for (const change of [fitHarborOfficeCollider, addBatteryRestaurant]) tiles = yield* eachTile(tiles, tile => change(tile));
+  for (const change of [fitHarborOfficeCollider, addBatteryRestaurant, addPresidioGate]) tiles = yield* eachTile(tiles, tile => change(tile));
   const built = yield* buildWorldSteps(addHighwayWalls(addGateColliders(tiles, gates)));
   // (nobody else holds the new world yet: the sites may change its cells themselves)
   const world = inOneCopy(new WeakSet([built.cells, built.cellBoxes]), () => sutroExterior(canneryWorld(jeffersonDisplayWorld(built))));
@@ -456,11 +458,13 @@ function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns,
     trees.trees.push([id, x, z, parkForms[form - 1], height, width, undefined, width, 0]);
   }
   yield;
-  const { markings, furniture, signs } = prepareStreetDetail({
+  const detail = prepareStreetDetail({
     markings: rawMarkings,
     furniture: rawFurniture,
     signs: rawSigns,
   });
+  // (no signal pole or sign post on the asphalt: street-fixes/poles-off-road.mjs)
+  const { markings } = detail, { furniture, signs } = clearPolesOffRoad(detail, roads);
   // Filter after local additions and corrections, before both rendering and collision indexing.
   yield;
   const clearTreeSite = createTreeClearance(roads, markings, groundAt);
