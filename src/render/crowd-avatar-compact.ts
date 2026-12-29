@@ -36,13 +36,17 @@ const MAX_IMAGE_SIDE = 512;
 interface Rect { x: number; y: number; width: number; height: number }
 interface Atlas { texture: THREE.DataTexture; rects: Rect[] }
 
-/** Set on phones: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
+/** Set by the page: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
 let saving: { side: number; releaseBytes: boolean } = { side: Infinity, releaseBytes: false };
+let released = 0;
 /**
- * Phones only (waterfront/device-profile.mjs): iPhone Safari stops a page near 2 GB. The atlases of the promenade's 22
- * bodies are 8 MB each on the graphics chip and 6 MB each in the page; read at half the side they are a quarter of that.
+ * iPhone Safari stops a page near 2 GB (waterfront/device-profile.mjs). The atlases of the promenade's 22 bodies are 8 MB
+ * each on the graphics chip and 6 MB each in the page; read at half the side (phones only) they are a quarter of that.
+ * Computers let the page's bytes go too (2026-12-29): 210 MB, the largest single thing the page kept once the city was in.
  */
 export function saveCrowdMemory({ side = Infinity, releaseBytes = false }: { side?: number; releaseBytes?: boolean } = {}): void { saving = { side, releaseBytes }; }
+/** How many atlases are on the graphics chip only: with the chip's context gone they are gone too. */
+export const crowdAtlasesReleased = (): number => released;
 
 /** Data textures are also useful to offline callers; browser GLBs carry decoded image sources. */
 async function pixels(texture: THREE.Texture): Promise<AvatarPixels> {
@@ -66,6 +70,7 @@ function releaseAfterUpload(texture: THREE.DataTexture): void {
     source.data = { data: null, width, height };
     source.dataReady = false;
     texture.onUpdate = null;
+    released++;
   };
 }
 function checkImage(image: AvatarPixels, maxSide: number): void {

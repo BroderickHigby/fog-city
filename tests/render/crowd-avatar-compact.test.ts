@@ -31,7 +31,7 @@ describe("existing textured crowd characters in one draw", () => {
 });
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { compactCrowdAvatar, saveCrowdMemory, type AvatarPixels } from "../../src/render/crowd-avatar-compact.ts";
+import { compactCrowdAvatar, crowdAtlasesReleased, saveCrowdMemory, type AvatarPixels } from "../../src/render/crowd-avatar-compact.ts";
 
 function skins(root: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
@@ -227,7 +227,7 @@ it("releases compact atlas resources when its crowd owner was disposed before lo
   expect(crowd.loaded).toBe(0);expect(crowd.group.children).toHaveLength(0);
 });
 
-describe("a crowd body on a phone (saveCrowdMemory)", () => {
+describe("a crowd body with less memory (saveCrowdMemory)", () => {
   afterEach(() => saveCrowdMemory());
   /** The three parts with maps of 256 x 512 as a browser has them: a decoded picture, read through a canvas. */
   async function body(): Promise<{ map: THREE.DataTexture; normalMap: THREE.DataTexture; geometry: THREE.BufferGeometry; canvases: string[] }> {
@@ -273,7 +273,16 @@ describe("a crowd body on a phone (saveCrowdMemory)", () => {
     }
   });
 
-  it("keeps the full side and the bytes everywhere else", async () => {
+  it("on a computer keeps the full side, lets the bytes go, and counts what is on the chip only", async () => {
+    saveCrowdMemory({ releaseBytes: true });
+    const { map, canvases } = await body(), before = crowdAtlasesReleased();
+    expect(new Set(canvases)).toEqual(new Set(["256x512"]));
+    map.onUpdate!(map);
+    expect(map.image).toMatchObject({ width: 256 + 32, data: null });
+    expect(crowdAtlasesReleased()).toBe(before + 1);
+  });
+
+  it("keeps the full side and the bytes when nobody asks", async () => {
     const { map, canvases } = await body();
     expect(new Set(canvases)).toEqual(new Set(["256x512"]));
     expect(map.image.width).toBe(256 + 32);

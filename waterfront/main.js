@@ -417,7 +417,7 @@ async function start() {
     graphicsPaused = true;
     runRecord.note({ graphicsLost: true });
     if (needsReload) return;
-    // (a phone's page has let its shapes go once the chip held them (air-perf/geometry-release.js): it has to load again)
+    // (the page has let pictures go once the chip held them, a phone its shapes too (air-perf/governor.js, shapesLost): it has to load again)
     if (airPerf?.shapesLost()) { needsReload = true; return showRecovery('The graphics stopped. Press Try again to restart the game.'); }
     showRecovery('The graphics paused. The game goes on by itself in a moment, or press Try again to restart it.');
   });
