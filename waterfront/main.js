@@ -1184,8 +1184,10 @@ async function start() {
   let ghosts = null; // Ghost races (waterfront/ghost), made with the race
   let smallTalk = null, residents = []; // People to talk to (waterfront/small-talk), and the walkers of the other streets in the last step
   /** Only on foot with free hands: never in a race or its grid, a mission, a run of the menu, on the skateboard or with a gun up. */
-  const mayTalk = () => Boolean(walking.player) && mode === 'driver' && $('options').hidden && !walking.busy && !walking.riding && !doorWalk && !doorBusy() && !staged && !race.locked() && !race.racing()
+  const mayTalk = () => Boolean(walking.player) && !offerHasX() && mode === 'driver' && $('options').hidden && !walking.busy && !walking.riding && !doorWalk && !doorBusy() && !staged && !race.locked() && !race.racing()
     && !multiplayer?.racing() && !gunplay?.armed && !['mission-live', 'pg-live', 'mixer-held'].some((c) => document.body.classList.contains(c));
+  /** With a controller X is the offer's that stands on the screen or waits for its turn (loops/hud.js): nobody is talked to then. */
+  const offerHasX = () => { const loops = globalThis.__fogLoops; return holding() === 'pad' && Boolean(loops?.waiting?.() || loops?.here?.()); };
   /** The talk key: true when it was used for a person (otherwise the key does what it always did). */
   const requestTalk = () => mayTalk() && Boolean(smallTalk?.press());
   let gunplay = null; // Guns and robots (waterfront/robot-uprising), made with the race
