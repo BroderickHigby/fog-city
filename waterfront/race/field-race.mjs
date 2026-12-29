@@ -24,10 +24,11 @@ const HZ = 60;
 /**
  * One race of the field on `course` (courses.mjs). ctx: { world, course, cells (layoutPickups of the
  * course), ground, seed, paceBase, seconds, after (s after the first car is in), entries,
- * boost (whether the test driver spends earned NOS) }. Returns
+ * boost (whether the test driver spends earned NOS), cruise (the test driver's top speed, m/s, or ({ t, car, pos }) => m/s:
+ * a trainer rider's pedalled pace, trainer/race-pace.mjs) }. Returns
  * { order ([{ key, name, at (s) | null, best }]), player (its position 1..8), winner, hits, ... }.
  */
-export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = fieldOf(), boost = true, onTick = null, street = null }) {
+export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1, paceBase = 1, seconds = 420, after = 40, entries = fieldOf(), boost = true, onTick = null, street = null, cruise = 60, honest = false }) {
   const dt = 1 / HZ, route = course.route, finish = course.finish, gates = course.gates;
   const targetOffset = (s) => route.lane(s) - (route.street(s).oneway ? 1.8 : 2.4);
   const tireHeight = () => 0;
@@ -55,7 +56,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
     const player = youIn ? null : carView('player', car, near);
     // the rivals (index.js tick): the band from each one's lead over the player
     const spread = spreadOn(you.best - course.start, leaderGone(course, rivals));
-    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, t), base: paceBase, spread });
+    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, t), base: paceBase, spread, honest });
     const r = stepRivals(rivals, { route, world, dt, racing: true, finish, gates, people: [], targetOffset, ground, tireHeight, boostSpots, obstacles: street,
       done: (it) => at.has(it.key), viewer: { x: car.x, z: car.z },
       player, pace: (it) => drive(it).pace,
@@ -97,7 +98,7 @@ export function runFieldRace({ world, course, cells, ground = () => 0, seed = 1,
       rc = settleRaceCar(rc); moves = settleMoves(moves); kick = 0; help = createHelp(); graceUntil = tick + RESPAWN.graceTicks; respawns++;
     }
     const pos = route.nearest(car.x, car.z, you.s);
-    const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { ...PLAYER_DRIVE, cruise: 60, drift: true, boost,
+    const auto = youIn ? { throttle: 0, steer: 0, brake: .6, drift: false, boost: false } : raceAutopilot(route, car, pos, { ...PLAYER_DRIVE, cruise: typeof cruise === 'function' ? cruise({ t, car, pos }) : cruise, drift: true, boost,
       pips: pipsReady(rc.boost), firing: firing(rc.boost), drifting: rc.drift.phase === 'drift' });
     const stepped = stepRaceCar(rc, tune, { drift: Boolean(auto.drift), boost: Boolean(auto.boost), steer: auto.steer, throttle: auto.throttle, brake: auto.brake }, car, dt);
     rc = stepped.raceCar;

@@ -200,6 +200,18 @@ export function createBoardClient({ base = DEFAULT_BOARD_URL, storage = null, fe
       }
       return r;
     },
+    /** The game's menu settings kept with this player (menu-layers/sync.mjs): { settings, at }. Only for a device that has a player. */
+    async settings() {
+      if (!identity || isOff()) return { offline: !identity ? false : true, none: true };
+      return call('GET', '/players/me/settings');
+    },
+    /** Keeps the settings with this player. Makes no player: a device without one keeps them only here. */
+    async saveSettings(settings) {
+      if (!identity || isOff()) return { none: true };
+      return call('PUT', '/players/me/settings', { settings });
+    },
+    /** Does this device have a player on the board? */
+    get joined() { return Boolean(identity) && !isOff(); },
     top: (courseId) => call('GET', `/courses/${encodeURIComponent(courseId)}/top`, undefined, false),
     /** Sends the packed run of the player's best time on a course (waterfront/ghost). The board takes it only for the time it holds. */
     saveGhost: (courseId, timeMs, data) => call('PUT', `/courses/${encodeURIComponent(courseId)}/ghost`, { timeMs, data }),

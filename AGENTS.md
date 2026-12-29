@@ -112,7 +112,8 @@ SF data + authored assets + gameplay rules + audio
   [cleared names](content/cleared-names.json). Apply business aliases only in App Store exports. Never imply sponsorship. Record source, author, licence, redistribution scope and hashes
   for imported assets, music and voices. Keep held data out of releases.
 - Keep play nonviolent. Flowers and robot rust are slapstick. People dodge vehicles and never suffer
-  injury. Water on eligible adults causes annoyance and a penalty. Water must never reach animals,
+  injury. In the website game (`waterfront/`) a grown-up who is hit tumbles, gets up and shakes a fist or laughs
+  (`docs/design.md` decision log, 2026-12-24); never a child or an animal. Water on eligible adults causes annoyance and a penalty. Water must never reach animals,
   children, seated or lying people or anyone using a mobility aid.
 - Use the [licensed generic player](src/render/player-body.ts). Keep private reference photos out of
   the repository and run the [asset privacy checks](tests/assets/privacy.test.ts). Never depict real

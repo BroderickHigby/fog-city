@@ -319,3 +319,29 @@ test('no message any driver gets during a race carries an account id: the others
   assert.deepEqual(a.last('race').rows.map((r) => r.pid ?? null), ['pid-ben', 'pid-ana', null], 'the result rows too; Cy has no account');
   for (const who of [a, b, c, late]) assert.equal(JSON.stringify(who.c.got).includes('acct-'), false, JSON.stringify(who.c.got.filter((m) => m.t === 'race').at(-2)));
 });
+
+test('a near race: two drivers who met race at once, nobody else waited for; alone it is called off', () => {
+  const { join, say, advance } = setup();
+  const a = join('Ana'), b = join('Ben'), c = join('Cy');
+  say(a, { t: 'race', a: 'propose', course: 'wharf', near: [1, 1, 9, 0, 'x'] });
+  const gather = c.last('race');
+  assert.equal(gather.phase, 'gather');
+  assert.deepEqual(gather.near, [1]);
+  say(b, { t: 'race', a: 'in' });
+  // (Cy, far off, never answered: the grid goes anyway)
+  const grid = a.last('race');
+  assert.equal(grid.phase, 'grid');
+  assert.deepEqual(grid.entrants.sort(), [0, 1]);
+  advance(RACE.gridMs + RACE.countdownMs);
+  for (const p of [a, b]) say(p, { t: 'race', a: 'quit' });
+  assert.equal(a.last('race').phase, 'idle');
+  // (the driver who was near drove off without joining: no race with the proposer alone)
+  say(a, { t: 'race', a: 'propose', course: 'wharf', near: [1] });
+  advance(RACE.gatherMs);
+  assert.equal(a.last('race').phase, 'idle');
+  // (a near driver says no, with nobody else in: called off at once)
+  say(a, { t: 'race', a: 'propose', course: 'wharf', near: [1] });
+  say(b, { t: 'race', a: 'out' });
+  say(c, { t: 'race', a: 'out' });
+  assert.equal(a.last('race').phase, 'idle');
+});
