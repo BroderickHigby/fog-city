@@ -34,7 +34,7 @@ import { bestKey, playSecond, secondDone, wentOn } from './second-game.mjs';
 import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
-import { thumbHelp } from './thumb-help.mjs';
+import { withThumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 import { fareTip, riderNear, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
@@ -572,14 +572,7 @@ export function attachSticky(ctx) {
   }
 
   // ------------------------------------------------------------ S6 helpers
-  if (touch && params.get('thumbhelp') !== '0') {
-    const sample = touch.sample.bind(touch);
-    touch.sample = (speed, dt, racing = false, drift = false) => {
-      const input = sample(speed, dt, racing, drift), g = get();
-      const pedals = ['w', 's', 'brake', 'shift', 'drift'].some((k) => touch.has(k));
-      return thumbHelp(input, { speed, heading: g.car.heading, road: g.road, thumb: input.steer, pedals, held: touch.active, racing });
-    };
-  }
+  if (touch && params.get('thumbhelp') !== '0') withThumbHelp(touch, () => { const g = get(); return { heading: g.car.heading, road: g.road }; });
   takeBtn.onclick = () => act.chooseMode('driver');
   // A ride along that stands still in a fare with nothing holding it is put back on its lane further along
   // (ride-stall.mjs); the shift's give-up (fare-run.mjs) is the last stop.
