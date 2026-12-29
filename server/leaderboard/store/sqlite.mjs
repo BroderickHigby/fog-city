@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS reports (
 );
 CREATE INDEX IF NOT EXISTS reports_player ON reports(player_id, name);
 CREATE INDEX IF NOT EXISTS reports_at ON reports(at);
+CREATE TABLE IF NOT EXISTS settings (
+  player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE, data TEXT NOT NULL, at INTEGER NOT NULL
+);
 `;
 
 const taken = (error) => /UNIQUE constraint failed: players\.name_key/.test(error?.message ?? '');
@@ -110,6 +113,9 @@ export function openSqliteStore(file = ':memory:') {
     confirm: q(`UPDATE emails SET status = 'confirmed', confirmed_at = ? WHERE confirm_hash = ? AND status = 'pending'`),
     unsubscribe: q('DELETE FROM emails WHERE unsubscribe_hash = ?'),
     deleteEmail: q('DELETE FROM emails WHERE player_id = ?'),
+    putSettings: q(`INSERT INTO settings(player_id, data, at) VALUES (?, ?, ?)
+      ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, at = excluded.at`),
+    settings: q('SELECT data, at FROM settings WHERE player_id = ?'),
   };
   const plain = (row) => (row ? { ...row } : null);
   const daily = (row) => (row ? { ...row, parts: JSON.parse(row.parts) } : null);
@@ -141,6 +147,8 @@ export function openSqliteStore(file = ':memory:') {
     async getBest(playerId, courseId) { return plain(s.best.get(playerId, courseId)); },
     async rankOf(courseId, ms) { return { rank: Number(s.faster.get(courseId, ms).n) + 1, of: Number(s.count.get(courseId).n) }; },
     async top(courseId, limit) { return s.top.all(courseId, limit).map((r, i) => ({ rank: i + 1, ...r })); },
+    async saveSettings(playerId, data, at) { s.putSettings.run(playerId, data, at); },
+    async getSettings(playerId) { return plain(s.settings.get(playerId)); },
     async saveGhost(g) { s.putGhost.run(g.playerId, g.courseId, g.ms, g.data, g.at); },
     async getGhost(playerId, courseId) { return plain(s.ghost.get(playerId, courseId)); },
     async leaderGhost(courseId) { return plain(s.leaderGhost.get(courseId)); },
