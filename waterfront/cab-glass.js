@@ -3,6 +3,8 @@
 // Fresnel to specular light, but ordinary alpha blending attenuates that light a
 // second time. Recover part of it without an extra render pass or scene copy.
 export function finishGlass(material, convertible) {
+  if (material.userData.fcGlass) return; // (two meshes of one car can share it, and later patches stay)
+  material.userData.fcGlass = true;
   material.depthWrite = false;
   material.opacity = convertible ? 0.19 : 0.43;
   material.metalness = 0;
