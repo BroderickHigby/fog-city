@@ -143,6 +143,7 @@ export class Session {
     for (const [k, v] of Object.entries(query)) url.searchParams.set(k, String(v));
     this.address = url.href;
     await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    this.plain = true; // (no robot in this page: nothing of it is held for a picture)
     return page;
   }
 
@@ -151,6 +152,7 @@ export class Session {
     // (a second boot in one run: the profile before it closes first. Its page would play on beside the new one, with
     // its handlers still writing this run's errors, and close() closes only the last profile. CodeRabbit on PR 249)
     await this.context?.close().catch(() => {});
+    this.plain = false;
     this.context = await this.browser.newContext({ viewport: this.o.viewport, deviceScaleFactor: 1, ...(this.o.context ?? {}) });
     this.page = await this.context.newPage();
     const page = this.page, origin = new URL(this.o.url).origin, host = new URL(this.o.url).hostname;
@@ -436,15 +438,15 @@ export class Session {
     // game is let go in `finally` also when the hold itself timed out. When the page does not answer that either,
     // the game may still be held: the session stops, so the rest of the run fails at once and not at each wait)
     try {
-      // (a page without the robot in it, visit(), draws by itself)
-      await this.call(async () => { const pt = window.__pt; if (!pt) return; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
+      // (a page without the robot in it, visit(), draws by itself, and a long piece of work in it is no reason to end the run)
+      if (!this.plain) await this.call(async () => { const pt = window.__pt; if (!pt) return; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
       // (a machine that still loads the city may need more than 30 s for one: the run notes it in `errors` and plays on
       // without this picture. On 2026-12-24 one such picture failed the wait for green, and with it the whole loop)
       const late = await this.page.screenshot({ path: file, type, ...(type === 'jpeg' ? { quality: 70 } : {}), timeout: this.o.pictureWait }).then(() => null, (e) => e);
       if (late && !/Timeout \d+ms/.test(late.message)) throw late;
       if (late) { this.errors.push({ kind: 'picture', text: `No picture "${name}": ${late.message.split('\n')[0]}`, at: this.last?.t ?? null }); return null; }
     } finally {
-      const freed = await this.call(() => { const pt = window.__pt; if (!pt) return; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).then(() => true, () => false);
+      const freed = this.plain || await this.call(() => { const pt = window.__pt; if (!pt) return; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).then(() => true, () => false);
       if (!freed && !this.crashed) await this.stop('The game is still held after a picture: the page did not answer when the runner let it go (it hangs, or it is out of memory)');
     }
     this.pictures.push(path.basename(file));

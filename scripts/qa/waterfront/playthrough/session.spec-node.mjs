@@ -115,6 +115,13 @@ test('a picture whose release gets no answer stops the session: later calls fail
   assert.equal(page.calls.length, asked, 'the page is not asked again');
 });
 
+test('a page without the robot in it, visit(), is held for no picture: one that is busy for a minute does not end the run', async () => {
+  const page = fakePage(() => true), s = session(page); // (it answers nothing)
+  s.plain = true;
+  assert.equal(await s.picture('x'), 't-x.jpg');
+  assert.deepEqual([page.calls, s.stopped ?? null], [['screenshot'], null]);
+});
+
 test('the last look at close keeps the findings but takes no pictures', async () => {
   const page = fakePage(() => false);
   const s = session(page);
