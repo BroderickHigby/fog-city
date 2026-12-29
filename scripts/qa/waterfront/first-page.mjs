@@ -39,7 +39,11 @@ function watch(start) {
   const texts = new WeakMap(), parts = new WeakMap();
   gl.shaderSource = function (shader, text) { texts.set(shader, text); return shaderSource.call(this, shader, text); };
   gl.attachShader = function (program, shader) { (parts.get(program) ?? parts.set(program, []).get(program)).push(shader); return attachShader.call(this, program, shader); };
-  gl.linkProgram = function (program) { seen.linked.push(parts.get(program).map((shader) => texts.get(shader)).join('\0')); return linkProgram.call(this, program); };
+  // (programs that share both texts differ in their switches: waterfront/load-time/joined-pixels.mjs)
+  const { getUniformLocation, uniform1iv } = gl, switches = new WeakMap(), places = new WeakMap();
+  gl.linkProgram = function (program) { const on = {}; switches.set(program, on); seen.linked.push([parts.get(program).map((shader) => texts.get(shader)).join('\0'), on]); return linkProgram.call(this, program); };
+  gl.getUniformLocation = function (program, name) { const place = getUniformLocation.call(this, program, name); if (place && name.startsWith('fcOn')) places.set(place, [switches.get(program), name]); return place; };
+  gl.uniform1iv = function (place, numbers) { const [on, name] = places.get(place) ?? []; if (on) on[name] = numbers[0]; return uniform1iv.call(this, place, numbers); };
   addEventListener('webglcontextlost', () => { seen.lost++; }, true);
   // What is heard: a sound context that runs, or a media element that plays. What the page's own loops cost: their time in a frame (ms).
   const contexts = [], { AudioContext: Sound } = window, { play } = HTMLMediaElement.prototype, nextFrame = window.requestAnimationFrame;
@@ -136,7 +140,7 @@ async function visit(name, presses, long = false) {
       const ready = await page.waitForFunction(() => document.body.classList.contains('city-shown') || document.getElementById('game-recovery').open, null, { timeout: LIMIT_S * 1000, polling: 200 }).then(() => true, () => false);
       const { answer, lost, start, twice, made, linked, failed } = await page.evaluate(() => {
         const { pressed, answered, lost, linked } = window.__firstPage, times = new Map();
-        for (const text of linked) times.set(text, (times.get(text) ?? 0) + 1);
+        for (const [texts, on] of linked) { const key = texts + JSON.stringify(Object.entries(on).sort()); times.set(key, (times.get(key) ?? 0) + 1); }
         return { answer: answered - pressed, lost, start: window.__fcStart, twice: [...times.values()].filter((n) => n > 1).length, linked: linked.length,
           made: window.__airPerf?.info().shaderGate.made ?? null, failed: document.getElementById('game-recovery').open };
       });
