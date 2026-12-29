@@ -48,12 +48,19 @@ export function indexStations(streets) {
   return tiles;
 }
 
+// The working tables of one tile (1.5 MB), used again for the next: a game lays some two hundred tiles at its start, and
+// Safari's engine is slow to give back tables that are thrown away.
+let spare = null;
+const tables = n => ({ sum: new Float64Array(n), weight: new Float64Array(n), kept: new Float64Array(n), edge: new Float32Array(n), curb: new Float32Array(n), base: new Float32Array(n), ended: new Uint8Array(n), wider: new Uint8Array(n) });
+
 /** Heights of the 2.5 m lattice of tile (tx, tz), or null when no station reaches it. `old(x, z)`: the ground as surveyed.
  * `share`: 0 to 255, how much of each height a level street decides (the rest is the old ground's). */
 export function levelHeights(stations, tx, tz, old) {
   if (!stations) return null;
   const n = NODES * NODES, x0 = tx * TILE, z0 = tz * TILE;
-  const sum = new Float64Array(n), weight = new Float64Array(n), kept = new Float64Array(n), edge = new Float32Array(n).fill(1e9), curb = new Float32Array(n).fill(1e9), ended = new Uint8Array(n);
+  const work = spare ?? tables(n), { sum, weight, kept, edge, curb, base, ended, wider } = work;
+  spare = null; // (taken: `old` may lay another tile)
+  sum.fill(0); weight.fill(0); kept.fill(0); edge.fill(1e9); curb.fill(1e9); ended.fill(0); wider.fill(0);
   for (const s of stations) {
     const ex = Math.abs(s.dx) * CUT + Math.abs(s.dz) * s.wide, ez = Math.abs(s.dz) * CUT + Math.abs(s.dx) * s.wide;
     const i0 = Math.max(0, Math.ceil((s.x - ex - x0) / LEVEL_M)), i1 = Math.min(NODES - 1, Math.floor((s.x + ex - x0) / LEVEL_M));
@@ -69,7 +76,7 @@ export function levelHeights(stations, tx, tz, old) {
       else kept[j] += w;
     }
   }
-  const heights = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n), wider = new Uint8Array(n);
+  const heights = new Float32Array(n), share = new Uint8Array(n);
   for (let j = 0; j < n; j++) {
     const ground = base[j] = heights[j] = old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M);
     if (edge[j] > 1e8) continue;
@@ -85,7 +92,9 @@ export function levelHeights(stations, tx, tz, old) {
     }
     share[j] = Math.round(255 * near * (1 - kept[j] / weight[j]));
   }
-  return { heights, sizes: flatten(heights, base, wider), share };
+  const sizes = flatten(heights, base, wider);
+  spare = work;
+  return { heights, sizes, share };
 }
 
 /**
