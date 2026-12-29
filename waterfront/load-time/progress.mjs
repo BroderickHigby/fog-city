@@ -43,9 +43,9 @@ export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 
  * The graphics process may be behind. A program is asked for by the page, which has more to do: the list takes `slower` times the seconds
  * of its programs, and `after` seconds later the picture goes. What stands along the way of the first half mile is made behind it too,
  * until `by`, in seconds since the city was asked for (air-perf/first-stretch.mjs MADE_BY_MS).
- * (Fourteen played starts at Market Street and by the Ferry Building, 2026-12-29, with the speeds of an M5 Max.)
+ * (Eighteen played starts at Market Street and by the Ferry Building, 2026-12-29, with the speeds of an M5 Max.)
  */
-export const LISTED = Object.freeze({ streets: 1, city: 0.9, built: 0.4, playable: 0.3, frames: 1.4, work: 1, last: 1.2, slower: 1.3, after: 1.1, by: 9, tail: 0.1 });
+export const LISTED = Object.freeze({ streets: 1, city: 0.9, built: 0.4, playable: 0.3, frames: 2, work: 0.8, last: 1.1, slower: 1.05, after: 1, by: 9, tail: 0.1 });
 /**
  * The first page may have made the map of the city ready before the press (./early-city.mjs). This is then left of `first`, on the
  * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)
