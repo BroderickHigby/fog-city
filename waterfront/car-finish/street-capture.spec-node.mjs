@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from 'three';
+import { AGAIN, CAPTURE, SIDES, createStreetCapture, leftOut, sideDue } from './street-capture.js';
+import { live, liveMirror, streetShine } from './street-shine.js';
+
+const car = (over) => ({ x: 0, z: 0, seconds: 10, moving: false, light: 'clear', ...over });
+const all = (over) => SIDES.map(() => ({ x: 0, z: 0, at: 10, light: 'clear', ...over }));
+
+test('every side is drawn once, never the one that looks down, then a parked car costs nothing', () => {
+  assert.equal(new Set(SIDES).size, SIDES.length);
+  assert.ok(!SIDES.includes(3));
+  const drawn = SIDES.map(() => null);
+  for (let i = 0; i < SIDES.length; i++) { const n = sideDue(drawn, i, car()); assert.equal(n, i); drawn[n] = { x: 0, z: 0, at: 10, light: 'clear' }; }
+  assert.equal(sideDue(drawn, 0, car()), -1);
+  assert.equal(sideDue(drawn, 0, car({ seconds: 10 + AGAIN.standing - .1 })), -1);
+});
+
+test('a side is drawn again when the car moved, the light changed or time passed; the turn goes round', () => {
+  assert.equal(sideDue(all(), 2, car({ x: AGAIN.metres + .01 })), 2);
+  assert.equal(sideDue(all(), 4, car({ light: 'night' })), 4);
+  assert.equal(sideDue(all(), 1, car({ seconds: 10.3, moving: true })), 1);
+  assert.equal(sideDue(all(), 1, car({ seconds: 10 + AGAIN.standing + .1 })), 1);
+  const d = all(); d[1] = null;
+  assert.equal(sideDue(d, 3, car()), 1);
+});
+
+test('nothing with a light in it is left out: another count of lights makes every program anew', () => {
+  const scene = new T.Scene(), people = new T.Group(), lit = new T.Group(), own = new T.Group();
+  people.name = 'promenade'; lit.name = 'park life'; lit.add(new T.PointLight());
+  const door = new T.Mesh(), lamp = new T.Mesh(); lamp.add(new T.SpotLight()); own.add(door, lamp);
+  scene.add(people, lit, own);
+  assert.deepEqual(leftOut(scene, own), [people, door]);
+});
+
+/** Stands for the renderer: notes the state in which the scene is drawn. */
+function fake(fail = false) {
+  let target = null, alpha = 1; const color = new T.Color(0x123456), seen = [];
+  const r = {
+    coordinateSystem: T.WebGLCoordinateSystem, xr: { enabled: true }, shadowMap: { autoUpdate: true }, info: { render: { calls: 500, triangles: 9, frame: 1 } },
+    getRenderTarget: () => target, setRenderTarget: (t) => { target = t; }, getClearAlpha: () => alpha, getClearColor: (c) => c.copy(color),
+    setClearColor: (c, a) => { color.set(c); alpha = a; }, clear() {}, seen, state: () => [target, alpha, color.getHex(), r.xr.enabled, r.shadowMap.autoUpdate, r.info.render.calls],
+    render(scene) { seen.push([scene.background, scene.matrixWorldAutoUpdate, r.shadowMap.autoUpdate, scene.children[0].visible]); r.info.render.calls = 100; if (fail) throw new Error('lost'); },
+  };
+  return r;
+}
+const city = () => { const scene = new T.Scene(), people = new T.Group(); people.name = 'promenade'; scene.add(people); scene.background = new T.Color(0xabcdef); return scene; };
+
+test('drawing the mirror leaves the renderer and the scene as they were, also after a fault', () => {
+  for (const fail of [false, true]) {
+    const warn = console.warn; if (fail) console.warn = () => {};
+    const scene = city(), background = scene.background, r = fake(fail), mirror = createStreetCapture(scene, r, { level: 'high' });
+    const before = r.state();
+    for (let i = 0; i < 12; i++) mirror.update({ x: 0, y: 0, z: 0, speed: 0 }, { seconds: i / 60, light: 'clear' });
+    console.warn = warn;
+    assert.deepEqual(r.state(), before);
+    assert.equal(scene.background, background); assert.equal(scene.matrixWorldAutoUpdate, true); assert.equal(scene.children[0].visible, true);
+    assert.equal(r.seen.length, fail ? 1 : SIDES.length); // (one try after a fault, then the imagined street again)
+    for (const s of r.seen) assert.deepEqual(s, [null, false, false, false]);
+    assert.equal(live.fcLiveAt.value.w > 0, !fail);
+    mirror.dispose();
+    assert.equal(live.fcLive.value, null);
+  }
+});
+
+test('a driving car draws one side at most every few frames, and a jump over the map starts anew', () => {
+  const r = fake(), mirror = createStreetCapture(city(), r, { level: 'medium' });
+  let x = 0; const step = (n) => { for (let i = 0; i < n; i++) { x += .4; mirror.update({ x, y: 0, z: 0, speed: 24 }, { seconds: x / 24, light: 'clear' }); } };
+  step(SIDES.length); const start = r.seen.length;
+  step(CAPTURE.medium.every * 10);
+  assert.equal(r.seen.length - start, 10);
+  x += 500; step(1);
+  assert.equal(live.fcLiveAt.value.w, 0);
+  mirror.update(null, { seconds: 99 });
+  assert.equal(live.fcLiveAt.value.w, 0);
+  mirror.dispose();
+});
+
+test('paint, glass and wheels find their places in this three.js; other cars keep the paint they had', () => {
+  const shader = () => ({ uniforms: {}, vertexShader: T.ShaderLib.physical.vertexShader, fragmentShader: T.ShaderLib.physical.fragmentShader });
+  const mine = streetShine(new T.MeshPhysicalMaterial({ clearcoat: 1 }), null, null, true), other = streetShine(new T.MeshPhysicalMaterial({ clearcoat: 1 }));
+  const a = shader(), b = shader(); mine.onBeforeCompile(a, null); other.onBeforeCompile(b, null);
+  assert.ok(a.fragmentShader.includes('#define FC_LIVE\n') && a.fragmentShader.includes('uniform samplerCube fcLive'));
+  assert.ok(!b.fragmentShader.includes('#define FC_LIVE\n') && !b.fragmentShader.includes('samplerCube fcLive'));
+  assert.equal(a.uniforms.fcLive, live.fcLive);
+  assert.notEqual(mine.customProgramCacheKey(), other.customProgramCacheKey());
+  const glass = new T.MeshPhysicalMaterial(); let earlier = 0; glass.onBeforeCompile = () => { earlier++; }; glass.customProgramCacheKey = () => 'mine';
+  assert.equal(liveMirror(liveMirror(glass)), glass);
+  const g = shader(); glass.onBeforeCompile(g, null);
+  assert.equal(earlier, 1);
+  assert.ok(g.fragmentShader.includes('return fcLiveOver( envMapColor.rgb, reflectVec, roughness )'));
+  assert.equal(glass.customProgramCacheKey(), 'mine|live-mirror-1');
+});

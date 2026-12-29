@@ -11,7 +11,7 @@ import { wheelSteer, wheelRollSpeed } from './tire-feedback.mjs';
 import { placeCabShadow, thrownHeight, SHADOW_WIDTH, SHADOW_LENGTH } from './cab-shadow.mjs';
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
-import { SCUFFS, scuffUniforms, streetShine } from './car-finish/street-shine.js';
+import { SCUFFS, liveMirror, scuffUniforms, streetShine } from './car-finish/street-shine.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
 import { createDents } from './wrecks/dents.mjs';
 import { dentPaint, dentUniforms, setDents } from './wrecks/dent-shader.js';
@@ -69,7 +69,7 @@ export const SPORTS_RIDES = {
     chase: { boom: 0.9, rise: 0.7, aim: 1.0 }, eye: 1.08,
     shade: { width: 1.92, length: 4.5, ahead: .21 }, headTop: 1.45,
     // The road's light on the parts near it, which the scene's lights do not carry: without it the tail under the bumper is one black mass.
-    lift: { carbon: 5, tyre: 6, underbody: 2 },
+    lift: { carbon: 5, tyre: 6, underbody: 2, rim: 1.9 },
     // Only the clear coat mirrors the sky, and the high sky weakly: with the paint under it as a second mirror, a
     // milky white lay over the whole car and the deep orange looked pink. `street`: see car-finish/street-shine.js.
     paint: { finish: { specularIntensity: 0, metalness: .3, clearcoat: 1, clearcoatRoughness: .04 }, street: [4.6, .35, 1.7, .95] },
@@ -90,6 +90,8 @@ export const SPORTS_RIDES = {
 /** How much of the taxi's own sky picture its paint shows. That picture is as bright as by day, so in a low sun the
  *  side in the shade looked lit by a flat lamp while the cars around it were dark. */
 export const SKY_LEVEL = Object.freeze({ night: .16, 'blue-hour': .3, dusk: .28, golden: .6, morning: .8 });
+/** What else mirrors the real street round the player's car, and how bright by day and by night (car-finish/street-shine.js). */
+const MIRRORS = { glass: [1.8, 12], brightwork: [2, 14], rim: [2.4, 14], trim_gloss: [3, 6], carbon: [2.5, 5], brake_disc: [3, 6] };
 /** `size`: a sports car's own { width, length, ahead } (m; ahead: how far its middle is in front of the axles' middle). */
 function contactShadow(anisotropy, size = null) {
   if (skyShadeOn) {
@@ -191,9 +193,11 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
       if (ride?.paint) Object.assign(material, ride.paint.finish);
       body.userData.paintColor = () => (material.map ? (ride ? '#d9531c' : '#eceae4') : '#' + material.color.getHexString()); // (for the parts that fly off)
       dentPaint(material, dented);
-      streetShine(material, scuffed, ride?.paint?.street);
+      streetShine(material, scuffed, ride?.paint?.street, true);
     }
     if (material.name === 'glass') finishGlass(material, convertible);
+    if (ride?.lift?.rim && material.name === 'rim') material.roughness = .3; // (satin black: neither the sun nor a shop window showed in the spokes)
+    if (MIRRORS[material.name]) liveMirror(material, MIRRORS[material.name]);
     // (the lower bumper and the floor were so black that the tires beside them did not show)
     // (only the taxi draws this trim from a picture on a white base: the supercar's black is the color itself)
     if (material.name === 'trim_black') material.color.multiplyScalar(material.map ? 2.4 : 1.4);

@@ -1,0 +1,152 @@
+// The real street in the player's car paint, glass and wheels: the city round the car, drawn into a small cube
+// picture that the car's reflections read (street-shine.js). Before, all cars mirrored an imagined street, so the
+// Ferry Building, a row of painted houses or a lit shop never showed in the paint.
+//
+// Cheap on purpose:
+//  - one side of the cube at a time, and none while neither the car nor the light has changed (a parked car costs nothing);
+//  - only what stands within REACH: the haze and the skyline behind it come from the paint's own sky;
+//  - no shadow pass: the main picture's shadow map is read again;
+//  - the target has the main picture's colour space and tone mapping, so no material needs a second shader program.
+// The side that looks down is never drawn: under the car the paint shows plain road.
+//
+// The near plane stands just outside the car's body, so its lamps' glow and its driver are not in its own mirror.
+// Where nothing was drawn (the sky) the picture's alpha is 0. Not on Low (phones). ?carMirror=0 turns it off.
+import * as T from 'three';
+import { pageQuality } from '../load-time/quality.js';
+import { live, shineOn } from './street-shine.js';
+
+const flag = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('carMirror');
+export const captureOn = shineOn && flag !== '0';
+
+/** Side of the picture (pixels), how far it sees (m), frames from one side to the next, by quality. */
+export const CAPTURE = Object.freeze({
+  high: Object.freeze({ size: 256, reach: 120, every: 3 }),
+  medium: Object.freeze({ size: 128, reach: 80, every: 5 }),
+});
+/** Outside the car's corners when it stands across the axes (2.2 m long half, 1 m wide half), m. */
+export const NEAR = 2.35;
+/** Height of the eye over the car's wheels, m. */
+export const EYE = 0.85;
+/** A side is drawn again when the car went this far since (m), or after this time while it drives (s) or stands (s). */
+export const AGAIN = Object.freeze({ metres: 0.35, driving: 0.25, standing: 3 });
+
+/** The sides in the order in which they are drawn, as places in T.CubeCamera's children (+x -x +y -y +z -z). Not the one that looks down. */
+export const SIDES = Object.freeze([0, 5, 1, 4, 2]);
+
+/** Groups that a car's paint would hardly show and that cost much to draw: people, dogs, hills, boats, small things on the walks. */
+const LEFT_OUT = new Set(['promenade', 'park life', 'silly things', 'south-waterfront', 'waterfront-harbor', 'harbor-grade', 'Powell–Hyde cable car line']);
+const LEFT_OUT_INSIDE = ['atmosphere-sky', 'atmosphere-landforms', 'grass'];
+
+const hasLight = (o) => { let found = false; o.traverse((c) => { found ||= c.isLight === true; }); return found; };
+
+/**
+ * What the car's mirror leaves out: the groups above and the car's own meshes. Nothing with a light in it: when the count of the
+ * lights changes, three.js makes every material's program anew.
+ */
+export function leftOut(scene, own = null) {
+  const out = scene.children.filter((o) => LEFT_OUT.has(o.name) && !hasLight(o));
+  for (const name of LEFT_OUT_INSIDE) { const o = scene.getObjectByName(name); if (o && !hasLight(o)) out.push(o); }
+  own?.traverse((o) => { if (o.isMesh && !hasLight(o)) out.push(o); });
+  return out;
+}
+/** The city is read again for them this often, s (it grows while the car drives). */
+const LOOK_AGAIN = 6;
+
+/** Which side to draw now, or -1. `drawn`: per side { x, z, at, light } of its last picture (null: none yet). Pure, for the spec. */
+export function sideDue(drawn, from, { x, z, seconds, moving, light }) {
+  for (let i = 0; i < drawn.length; i++) {
+    const n = (from + i) % drawn.length, d = drawn[n];
+    if (!d || d.light !== light) return n;
+    if (Math.hypot(x - d.x, z - d.z) > AGAIN.metres || seconds < d.at || seconds - d.at > (moving ? AGAIN.driving : AGAIN.standing)) return n;
+  }
+  return -1;
+}
+
+/**
+ * The mirror of the player's car. update(car, { seconds, light }) once a frame, after the picture was drawn (its shadow map is
+ * there then); null leaves the paint with the imagined street. `light`: any value that changes with the weather. `own`: the car's body.
+ */
+export function createStreetCapture(scene, renderer, { level = pageQuality.level } = {}) {
+  const set = CAPTURE[level] ?? CAPTURE.high;
+  const stats = { on: captureOn, size: set.size, pictures: 0, draws: 0, triangles: 0, ms: 0 };
+  let target = null, eye = null, drawn = SIDES.map(() => null), next = 0, frame = 0, broken = false, hidden = [], hiddenFor, hiddenAt = -Infinity;
+  const showed = [];
+  const cleared = new T.Color();
+
+  function make() {
+    target = new T.WebGLCubeRenderTarget(set.size, { type: T.UnsignedByteType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter });
+    // (as look/post.js makes its picture: tone mapped, sRGB)
+    target.isXRRenderTarget = true;
+    target.texture.colorSpace = T.SRGBColorSpace;
+    target.texture.internalFormat = 'RGBA8';
+    eye = new T.CubeCamera(NEAR, set.reach, target);
+    eye.coordinateSystem = renderer.coordinateSystem;
+    eye.updateCoordinateSystem();
+  }
+
+  function draw(side, x, y, z) {
+    if (!target) make();
+    eye.position.set(x, y, z);
+    eye.updateMatrixWorld(true);
+    const old = renderer.getRenderTarget(), background = scene.background, shadows = renderer.shadowMap.autoUpdate, places = scene.matrixWorldAutoUpdate;
+    const alpha = renderer.getClearAlpha(), xr = renderer.xr.enabled, counts = { ...renderer.info.render };
+    showed.length = 0;
+    renderer.getClearColor(cleared);
+    try {
+      renderer.xr.enabled = false;
+      renderer.shadowMap.autoUpdate = false;
+      scene.matrixWorldAutoUpdate = false; // (every place in the city was worked out for the picture a moment ago)
+      scene.background = null;
+      // (the sky too: its deep blue in orange paint is pink, and the paint has its own pale sky)
+      for (const o of hidden) { showed.push(o.visible); o.visible = false; }
+      renderer.setClearColor(0x000000, 0);
+      renderer.setRenderTarget(target, SIDES[side]);
+      renderer.clear();
+      renderer.render(scene, eye.children[SIDES[side]]);
+      stats.draws = renderer.info.render.calls; stats.triangles = renderer.info.render.triangles;
+    } finally {
+      scene.background = background;
+      showed.forEach((visible, i) => { hidden[i].visible = visible; });
+      renderer.setRenderTarget(old);
+      renderer.setClearColor(cleared, alpha);
+      renderer.shadowMap.autoUpdate = shadows;
+      scene.matrixWorldAutoUpdate = places;
+      renderer.xr.enabled = xr;
+      const { frame: _, ...rest } = counts;
+      Object.assign(renderer.info.render, rest); // (the page's own counts stay those of the picture)
+    }
+  }
+
+  return {
+    info: () => ({ ...stats, live: live.fcLiveAt.value.w }),
+    get texture() { return target?.texture ?? null; },
+    /** The next pictures are all made new (the city round the car is another one: a jump over the map). */
+    forget() { drawn = SIDES.map(() => null); live.fcLiveAt.value.w = 0; },
+    update(car, { seconds, light = 0, own = null }) {
+      if (!captureOn || broken) return;
+      if (!car) { live.fcLiveAt.value.w = 0; return; }
+      const at = live.fcLiveAt.value;
+      if (drawn.some(Boolean) && Math.hypot(car.x - at.x, car.z - at.z) > 30) this.forget();
+      const whole = drawn.every(Boolean);
+      if (!whole || ++frame % set.every === 0) {
+        const side = sideDue(drawn, next, { x: car.x, z: car.z, seconds, moving: Math.abs(car.speed ?? 0) > .5, light });
+        if (side >= 0) {
+          const t0 = performance.now();
+          if (hiddenFor !== own || seconds < hiddenAt || seconds - hiddenAt > LOOK_AGAIN) { hidden = leftOut(scene, own); hiddenFor = own; hiddenAt = seconds; }
+          try { draw(side, car.x, car.y + EYE, car.z); } catch (error) { broken = true; at.w = 0; console.warn('[car mirror]', error); return; }
+          stats.ms = performance.now() - t0; stats.pictures++;
+          drawn[side] = { x: car.x, z: car.z, at: seconds, light };
+          next = (side + 1) % SIDES.length;
+          live.fcLive.value = target.texture;
+        }
+      }
+      // (the middle that the paint measures from: the mean of the sides' places, so that no side jumps when another is made)
+      if (drawn.every(Boolean)) {
+        let x = 0, z = 0;
+        for (const d of drawn) { x += d.x; z += d.z; }
+        at.set(x / drawn.length, car.y + EYE, z / drawn.length, Math.min(1, at.w + .08));
+      } else { at.x = car.x; at.z = car.z; }
+    },
+    dispose() { target?.dispose(); target = null; live.fcLive.value = null; live.fcLiveAt.value.w = 0; },
+  };
+}
