@@ -3,7 +3,7 @@
 // bonnet and lit windows along the doors. The environment picture alone (one blurred street) never moves, so
 // the paint read as plastic.
 //
-// No extra draw, texture or render pass: the paint's own environment lookup is finished in its shader. The
+// No extra draw, texture or render pass (but the player's car, which also shows the real street: street-capture.js): the paint's own environment lookup is finished in its shader. The
 // reflected ray meets an imagined street wall REACH metres away at a place fixed in the world, so the picture
 // slides as the car drives and turns. Only sharp layers show it (the clear coat; a rough base keeps the
 // environment picture). Not on Low (phones): the material is left as it was. ?shine=0 turns it off.
@@ -19,6 +19,22 @@ export const SCUFFS = 6;
 
 /** One set for every car: day brightness of the horizon, the high sky and the walls, and the share of the coat that shows the street. */
 export const shine = { value: new T.Vector4(5.5, 2.2, 4, .92) };
+
+/** The real street round the player's car (street-capture.js fills these): the cube picture; its middle, and how much of it shows; and where the car is now. */
+export const live = { fcLive: { value: null }, fcLiveAt: { value: new T.Vector4(0, 0, 0, 0) }, fcLiveCar: { value: new T.Vector3() } };
+
+/** The street that street-capture.js drew, as light: rgb, and in a how much stands there (0: open sky). `rough`: 0 to 1. */
+const LIVE_PARS = /* glsl */ `
+uniform samplerCube fcLive;
+uniform vec4 fcLiveAt;
+uniform vec3 fcLiveCar;
+vec4 fcLiveStreet(vec3 P, vec3 R, float rough) {
+  // (a ray from this panel, not from the car's middle: it meets the street some 14 m away. So a flat door shows the houses pass, and not one color.)
+  vec4 c = texture(fcLive, P + R * 14.0 - fcLiveAt.xyz, rough * 7.0);
+  vec3 lin = pow(c.rgb / max(c.a, 0.02), vec3(2.2));
+  return vec4(lin * 0.75 / (1.07 - min(lin, vec3(1.0))), c.a); // (the tone mapping undone, about: a lamp is a light again)
+}
+`;
 
 const PARS = /* glsl */ `
 uniform float fcNight;
@@ -50,7 +66,7 @@ vec3 fcStreet(vec3 env, vec3 R, float rough) {
   float row = 1.25 + 0.3 * sin(along * 1.2) * detail * fcHouses;
   wallDay = mix(vec3(0.03), wallDay, smoothstep(row - soft, row + soft, y));
   vec3 day = mix(mix(skyDay, wallDay, wall), vec3(0.075, 0.078, 0.082) * fcShine.z, road);
-  vec3 col = day;
+  vec3 col = day, lamps = vec3(0.0);
   if (fcNight > 0.01) {
     float lit = step(0.62, fract(sin(floor(along / 3.3) * 12.99 + floor(y / 3.2) * 78.23) * 43758.5));
     vec3 wallNight = vec3(0.07, 0.075, 0.1) + vec3(1.0, 0.62, 0.3) * lit * smoothstep(0.35, 0.9, bays) * smoothstep(0.3, 0.8, floors) * 4.5 * detail;
@@ -58,7 +74,8 @@ vec3 fcStreet(vec3 env, vec3 R, float rough) {
     // street lamps 7.5 m up, one each 19 m of world: a soft warm spot that runs along the car
     if (R.y > 0.06) {
       vec2 q = R.xz / R.y * 6.6, c = (fract((P.xz + q) / 19.0) - 0.5) * 19.0;
-      night += vec3(1.0, 0.72, 0.42) * 20.0 * exp(-dot(c, c) * 0.42) * (1.0 - smoothstep(18.0, 42.0, length(q)));
+      lamps = vec3(1.0, 0.72, 0.42) * 20.0 * exp(-dot(c, c) * 0.42) * (1.0 - smoothstep(18.0, 42.0, length(q)));
+      night += lamps;
     }
     // (the scene's reflections are halved again at full night: main.js reflectionIntensity)
     col = mix(day, night * (1.0 + smoothstep(0.7, 1.0, fcNight)), fcNight);
@@ -66,9 +83,52 @@ vec3 fcStreet(vec3 env, vec3 R, float rough) {
   // (at a grazing angle the coat reflects nearly all of it: held back, so the bonnet and deck keep their lettering)
   float facing = sqrt(max(0.0, 0.5 + 0.5 * dot(R, normalize(fcWorldFromView(vViewPosition)))));
   col *= mix(0.3, 1.0, smoothstep(0.1, 0.62, facing));
+#ifdef FC_LIVE
+  // the real street over the imagined one: what stands there, and the plain sky or road where nothing does (the sky
+  // held back: over an open shore a whole door is sky, and the orange turned to salmon)
+  float here = fcLiveAt.w * (1.0 - smoothstep(3.4, 6.0, distance(P, fcLiveCar)));
+  if (here > 0.0) {
+    vec4 real = fcLiveStreet(P, R, rough);
+    vec3 open_ = mix(mix(skyDay * 0.52, vec3(0.24, 0.28, 0.44), fcNight), mix(vec3(0.075, 0.078, 0.082) * fcShine.z, vec3(0.05, 0.048, 0.05), fcNight), road);
+    vec3 there = mix(open_, real.rgb * mix(FC_LIVE_DAY, FC_LIVE_NIGHT, fcNight), real.a) + lamps * fcNight;
+    // (a dark street without a lit window: the imagined one goes on under it, so the car does not go black)
+    there = max(there, col * 0.8 * fcNight);
+    col = mix(col, there * mix(0.45, 1.0, smoothstep(0.1, 0.62, facing)), here);
+  }
+#endif
   return mix(env, col, sharp * fcShine.w);
 }
 `;
+
+const LOOKUP = /(vec4 envMapColor = textureCubeUV\( envMap, envMapRotation \* reflectVec, roughness \);\s*)return envMapColor\.rgb \* envMapIntensity;/;
+
+/** The glass, wheels and trim of the player's car: the real street in place of the blurred picture of another one. `gain`: how
+ *  bright by day and by night. Idempotent; keeps a patch made before it. */
+export function liveMirror(material, gain = [1.6, 5]) {
+  if (!shineOn || material.userData.fcLive) return material;
+  material.userData.fcLive = true;
+  const own = Object.hasOwn(material, 'onBeforeCompile'), before = material.onBeforeCompile;
+  const oldKey = Object.hasOwn(material, 'customProgramCacheKey') ? material.customProgramCacheKey() : '';
+  const uGain = { value: new T.Vector2(...gain) };
+  material.onBeforeCompile = function (shader, renderer) {
+    if (own) before.call(this, shader, renderer);
+    Object.assign(shader.uniforms, live, { fcNight: fcUniforms.fcNight, fcGain: uGain });
+    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', LIVE_PARS + /* glsl */ `
+uniform float fcNight;
+uniform vec2 fcGain;
+vec3 fcLiveOver(vec3 env, vec3 R, float rough) {
+  vec3 P = cameraPosition - (vec4(vViewPosition, 0.0) * viewMatrix).xyz;
+  float here = fcLiveAt.w * (1.0 - smoothstep(3.4, 6.0, distance(P, fcLiveCar)));
+  if (here <= 0.0) return env;
+  vec4 real = fcLiveStreet(P, R, rough);
+  return mix(env, real.rgb * mix(fcGain.x, fcGain.y, fcNight), real.a * here * (1.0 - 0.6 * smoothstep(0.15, 0.6, rough)));
+}
+` + T.ShaderChunk.envmap_physical_pars_fragment.replace(LOOKUP, '$1return fcLiveOver( envMapColor.rgb, reflectVec, roughness ) * envMapIntensity;'));
+  };
+  material.customProgramCacheKey = () => oldKey + '|live-mirror-1';
+  return material;
+}
+
 
 const SCUFF_PARS = /* glsl */ `
 uniform mat4 fcToCar;
@@ -107,8 +167,8 @@ export function scuffUniforms() {
 
 /** Finish one car paint material in place. `scuffs`: scuffUniforms() for a car that can be marked. `look`: this car's
  *  own four numbers in place of `shine`, and straight rooflines: the supercar's bumper turns through the whole street,
- *  and a dozen houses in one panel looked like wet paint. Idempotent. */
-export function streetShine(material, scuffs = null, look = null) {
+ *  and a dozen houses in one panel looked like wet paint. `real`: the real street too (street-capture.js). Idempotent. */
+export function streetShine(material, scuffs = null, look = null, real = false) {
   if (!shineOn || material.userData.fcShine) return material;
   material.userData.fcShine = true;
   const before = material.onBeforeCompile, key = material.customProgramCacheKey.bind(material);
@@ -119,10 +179,9 @@ export function streetShine(material, scuffs = null, look = null) {
     shader.uniforms.fcNight = fcUniforms.fcNight;
     shader.uniforms.fcShine = look ? { value: new T.Vector4(...look) } : shine;
     shader.uniforms.fcHouses = { value: look ? 0 : 1 };
-    const lookup = T.ShaderChunk.envmap_physical_pars_fragment.replace(
-      /(vec4 envMapColor = textureCubeUV\( envMap, envMapRotation \* reflectVec, roughness \);\s*)return envMapColor\.rgb \* envMapIntensity;/,
-      '$1return fcStreet( envMapColor.rgb, reflectVec, roughness ) * envMapIntensity;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', PARS + (scuffs ? SCUFF_PARS : '') + lookup);
+    if (real) Object.assign(shader.uniforms, live);
+    const lookup = T.ShaderChunk.envmap_physical_pars_fragment.replace(LOOKUP, '$1return fcStreet( envMapColor.rgb, reflectVec, roughness ) * envMapIntensity;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>', (real ? '#define FC_LIVE\n#define FC_LIVE_DAY 3.4\n#define FC_LIVE_NIGHT 17.0\n' + LIVE_PARS : '') + PARS + (scuffs ? SCUFF_PARS : '') + lookup);
     if (scuffs) {
       Object.assign(shader.uniforms, scuffs);
       shader.fragmentShader = shader.fragmentShader
@@ -131,6 +190,6 @@ export function streetShine(material, scuffs = null, look = null) {
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - 0.85 * fcScuffAt;\n#endif');
     }
   };
-  material.customProgramCacheKey = () => oldKey + '|street-shine-3' + (scuffs ? '-scuffs' : '');
+  material.customProgramCacheKey = () => oldKey + '|street-shine-3' + (scuffs ? '-scuffs' : '') + (real ? '-live-1' : '');
   return material;
 }
