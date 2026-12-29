@@ -224,6 +224,21 @@ function parkLife(...args) {
   parkLifeLoad ??= import('./park-life/index.js').then((m) => { parkLifeCode = m; }, (error) => console.warn('Park life unavailable', error));
   return null;
 }
+// The Mission's awnings, taco signs and papel picado (mission/, issue #725): code loads at the first frame like park
+// life's, and nothing is built until the camera comes within 700 m of the Mission.
+let missionCode = null, missionLoad = null;
+function missionLife(...args) {
+  if (missionCode) return missionCode.missionLife(...args);
+  missionLoad ??= import('./mission/index.js').then((m) => { missionCode = m; }, (error) => console.warn('Mission colour unavailable', error));
+  return null;
+}
+// The Presidio's Lombard Gate (presidio-gate/, issue #725): built when the camera comes within 650 m of it.
+let gateCode = null, gateLoad = null;
+function presidioGate(...args) {
+  if (gateCode) return gateCode.presidioGate(...args);
+  gateLoad ??= import('./presidio-gate/index.js').then((m) => { gateCode = m; }, (error) => console.warn('Presidio gate unavailable', error));
+  return null;
+}
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
 import {
@@ -3610,6 +3625,8 @@ async function start() {
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk });
+    missionLife(scene, camera);
+    presidioGate(scene, camera);
     alamoSquare?.update();
     spill.update();
     wrecks.frame();

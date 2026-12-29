@@ -39,7 +39,7 @@ const SHADOW_M = 100;
 const LAZY_M = 62, LAZY_EVERY = 3, FARTHER_M = 110, FARTHER_EVERY = 5;
 /** Things a hand closes around. */
 const HELD_UPRIGHT = new Set(['cup', 'cone', 'bottle']);
-const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset']);
+const SMALL_PROPS = new Set(['cup', 'phone', 'sandwich', 'bottle', 'bowl', 'plate', 'watermelon', 'cone', 'ball', 'tennis', 'camera', 'headphones', 'headset', 'taco']);
 /** The park ground images and the Panhandle lawn are drawn 7.5 to 9.5 cm over the terrain. */
 const LIFT = 0.085;
 let instance = null;
