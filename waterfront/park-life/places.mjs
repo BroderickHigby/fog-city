@@ -8,15 +8,24 @@
 import venues from './venues.json' with { type: 'json' };
 import { ACTIVITIES } from './activities.mjs';
 import { hash32 } from './rig.mjs';
+import coast from '../landscape/surfaces.json' with { type: 'json' };
 import { DATA as PANHANDLE, COURTS, inPark as inPanhandle, plantTrees, stripXZ, insidePolygon, polylineDistance, pathClearance } from '../panhandle/site.mjs';
 // Read-only layouts of the neighbours: the Music Concourse (ggp-concourse) and Alamo Square (alamo-square).
 import { toWorld, toConcourse, benchRows, concourseTrees, lamps as concourseLamps, FOUNTAINS, AXIS_ROTATION } from '../ggp-concourse/layout.mjs';
 import { plantTrees as alamoTrees } from '../alamo-square/park.js';
 import { onFeature as alamoFeature, POSTCARD } from '../alamo-square/park-plan.mjs';
 import { parkRing as alamoRing } from '../alamo-square/site.mjs';
+import townActs from './town-acts.json' with { type: 'json' }; // (place-town-acts.mjs)
+import sillyActs from './silly-acts.json' with { type: 'json' }; // (place-silly-acts.mjs)
+import { SILLY_RUNS, SILLY_SPOTS } from './silly.mjs';
+import streetActs from './street-acts.json' with { type: 'json' }; // (place-street-acts.mjs)
 import { QUEUE_AT, QUEUE_HEADING } from '../ice-cream-truck/site.mjs';
+import { ARSICAULT_LINE } from '../arguello/site.mjs';
 
-export const VENUES = venues;
+// The coast's lawns are the photographed meadows of the ground (landscape/surfaces.json).
+const meadow = (site, at) => coast.find((s) => s.id === site).areas.filter((a) => a.kind === 'meadow')[at].ring;
+const COAST = { airfield: meadow('west', 0), 'east-beach': meadow('west', 1), roadside: meadow('west', 2), 'marina-east': meadow('marina', 2) };
+export const VENUES = { ...venues, areas: { ...venues.areas, ...COAST } };
 const toLocal = (lat, lon) => [(lon + 122.3937) * 88075.7734, -(lat - 37.7955) * 110992.5853];
 
 // JFK Drive is car-free through the park east of the Music Concourse: the run club, the skaters
@@ -96,6 +105,8 @@ export const PLAN = [
   { venue: 'alamo', activity: 'picnic', at: [-3664, 2122] },
   // park-polish: the queue at the ice cream truck on Hayes Street, on the park sidewalk (waterfront/ice-cream-truck/)
   { venue: 'street', activity: 'icecream-queue', fixed: true, at: QUEUE_AT, heading: QUEUE_HEADING },
+  // arguello: the line out the door of Arsicault Bakery, 397 Arguello Blvd at Clement (waterfront/arguello/site.mjs)
+  { venue: 'street', activity: 'bakery-queue', fixed: true, at: ARSICAULT_LINE.at, heading: ARSICAULT_LINE.heading, lift: ARSICAULT_LINE.lift },
   // Marina Green, east of the lawn the Marina visitors already use
   { venue: 'marina', activity: 'standup', at: [-4100, -1215] },
   { venue: 'marina', activity: 'frisbee', at: [-4020, -1231] },
@@ -108,6 +119,47 @@ export const PLAN = [
   { venue: 'marina', activity: 'dog-circles', at: [-3900, -1262] },
   { venue: 'marina', activity: 'picnic', at: [-4200, -1215] },
   { venue: 'marina', activity: 'family-photo', at: [-3810, -1258], backdrop: [-7380, -1698] }, // the family has its back to the Golden Gate Bridge
+  // The drive from the Marina to Fort Point. `route` groups are left out in low quality mode: phones have no memory
+  // left on this drive, and these groups would load the park people there.
+  // The start: the plaza across The Embarcadero from the Ferry Building (its clock tower stands at 0, 0)
+  { venue: 'plaza', activity: 'tourist-photo', at: [-116, 14], backdrop: [0, 0], fixed: true, route: true },
+  { venue: 'plaza', activity: 'juggler', at: [-124, -8], fixed: true, route: true },
+  { venue: 'plaza', activity: 'standup', at: [-112, 32], fixed: true, route: true },
+  { venue: 'plaza', activity: 'phone-pacer', at: [-132, 24], fixed: true, route: true },
+  // The drop at Fort Point: the open yard in front of the fort
+  { venue: 'fort', activity: 'tourist-photo', at: [-7319, -1646], backdrop: [-7380, -1698], fixed: true, route: true },
+  { venue: 'fort', activity: 'phone-pacer', at: [-7333, -1645], fixed: true, route: true },
+  // The first pickup, on the lawn by Marina Boulevard
+  { venue: 'marina-east', activity: 'lawn-sitters', at: [-3640, -1190], heading: 0, route: true },
+  { venue: 'marina-east', activity: 'family-photo', at: [-3625, -1172], backdrop: [-7380, -1698], route: true },
+  { venue: 'marina-east', activity: 'dog-circles', at: [-3652, -1202], route: true },
+  { venue: 'marina-east', activity: 'picnic', at: [-3612, -1190], route: true },
+  // Crissy Field: East Beach, the grass beside Mason Street and the old airfield
+  { venue: 'east-beach', activity: 'picnic-family', at: [-5265, -1056], route: true },
+  { venue: 'east-beach', activity: 'tourist-photo', at: [-5240, -1050], backdrop: [-7380, -1698], route: true },
+  { venue: 'east-beach', activity: 'dog-circles', at: [-5290, -1060], route: true },
+  { venue: 'roadside', activity: 'phone-pacer', at: [-5420, -965], route: true },
+  { venue: 'roadside', activity: 'picnic', at: [-5520, -952], route: true },
+  { venue: 'roadside', activity: 'lawn-sitters', at: [-5650, -928], heading: 0, route: true },
+  { venue: 'airfield', activity: 'frisbee', at: [-5900, -880], route: true },
+  { venue: 'airfield', activity: 'kite', at: [-5950, -925], heading: -1.2, route: true },
+  { venue: 'airfield', activity: 'picnic', at: [-5985, -865], route: true },
+  { venue: 'airfield', activity: 'dog-circles', at: [-6040, -880], route: true },
+  { venue: 'airfield', activity: 'tai-chi', at: [-6100, -900], heading: -0.6, route: true },
+  { venue: 'airfield', activity: 'picnic-family', at: [-6160, -885], route: true },
+  { venue: 'airfield', activity: 'kite', at: [-6240, -940], heading: -1.2, route: true },
+  { venue: 'airfield', activity: 'hula-hoops', at: [-6300, -905], route: true },
+  { venue: 'airfield', activity: 'family-photo', at: [-6400, -930], backdrop: [-7380, -1698], route: true },
+  // The acts beside the sidewalks of the whole drive (street-acts.mjs): only near ones are live, see `liveM`
+  ...streetActs.map(({ activity, x, z, heading }) => ({ venue: 'street', activity, at: [x, z], heading, fixed: true, route: true, act: true, liveM: 190 })),
+  // John F. Kennedy Drive has no cars east of the Music Concourse: people walk, skate and ride on it (not on phones: `route`)
+  { venue: 'road', activity: 'park-road', path: [[-5440, 2729], [-5480, 2732], [-5533, 2725], [-5561, 2720], [-5659, 2705], [-5681, 2700], [-5749, 2688], [-5762, 2685]], route: true },
+  { venue: 'road', activity: 'park-road', path: [[-5780, 2681], [-5840, 2669], [-5944, 2650], [-6020, 2633], [-6107, 2606], [-6128, 2599]], route: true },
+  { venue: 'road', activity: 'park-road', path: [[-6290, 2549], [-6321, 2542], [-6361, 2541], [-6417, 2544], [-6435, 2546], [-6545, 2550]], route: true },
+  // Small groups on the sidewalks of the main streets all over the city (town-acts.mjs; not on phones)
+  ...townActs.map(({ activity, x, z, heading }) => ({ venue: 'street', activity, at: [x, z], heading, fixed: true, route: true, act: true, town: true, liveM: 150 })),
+  // People who fool around, all over the city and along the drive (silly.mjs; not on phones)
+  ...sillyActs.map(([kind, x, z, heading]) => ({ venue: 'street', activity: [...SILLY_RUNS, ...SILLY_SPOTS][kind], at: [x, z], heading, fixed: true, route: true, act: true, town: true, silly: true, liveM: 140 })),
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);
@@ -162,7 +214,7 @@ export function pickBenches(targets) {
 /** The bandshell stage (the Spreckels Temple of Music landmark): a first guess on the axis, refined by the renderer. */
 export const BANDSHELL = (() => { const lat = 37.76984662, lon = -122.468610611, heading = 48.16 * Math.PI / 180; const [x, z] = toLocal(lat, lon); return { x, z, heading }; })();
 /** Live group cap and skinned near bodies: halved in low quality mode (?quality=low). */
-export function liveCaps(low = false) { return low ? { groups: 10, near: 5 } : { groups: 20, near: 10 }; }
+export function liveCaps(low = false) { return low ? { groups: 10, near: 5 } : { groups: 20, near: 14 }; }
 /**
  * The stage of the bandshell model (public/models/spreckels-temple-of-music.glb, mesh temple_stage_boards: a quad
  * from x -7.4 to 7.4 and z -11.49 (front) to 3.14 in the model frame, 1.316 m over the model origin). The act stands
@@ -185,7 +237,7 @@ export function spotProblem(venue, x, z, r, spec = {}) {
     const road = venues.roads.find((q) => q.name === 'John F Kennedy Dr' && polylineDistance(x, z, q.points) < q.half);
     if (!road) return 'not on the park road';
   } else {
-    const area = venues.areas[venue];
+    const area = VENUES.areas[venue];
     if (!area || !insidePolygon(x, z, area)) return 'outside the venue';
     // the circle may reach to the venue's edge, not far beyond it
     const edge = polylineDistance(x, z, [...area, area[0]]);
@@ -218,9 +270,10 @@ function namedPath(name) {
   return pts.slice(first, last + 1);
 }
 /** Resolve the plan into groups: { id, venue, activity, seed, x, z, heading, radius, path?, length? }. */
-export function placeGroups(plan = PLAN) {
+export function placeGroups(plan = PLAN, { low = false } = {}) {
   const groups = [];
   plan.forEach((p, id) => {
+    if (low && p.route) return;
     const spec = ACTIVITIES[p.activity];
     const seed = hash32('park-life', id, p.activity, p.venue);
     let g;
@@ -243,7 +296,8 @@ export function placeGroups(plan = PLAN) {
       g = { x: x - STAGE.act * Math.sin(heading), z: z + STAGE.act * Math.cos(heading), heading: heading + Math.PI, stage: true };
     } else if (p.fixed) {
       // placed exactly (the ice cream queue stands on a sidewalk, outside every lawn venue)
-      g = { x: p.at[0], z: p.at[1], heading: p.heading, fixed: true };
+      const away = p.backdrop && Math.atan2(p.backdrop[0] - p.at[0], -(p.backdrop[1] - p.at[1]));
+      g = { x: p.at[0], z: p.at[1], heading: p.heading ?? away ?? (hash32(seed, 9) % 628) / 100, fixed: true, ...(p.lift != null ? { lift: p.lift } : {}) };
     } else if (p.court) {
       g = { x: COURT.x, z: COURT.z, heading: COURT.heading, length: COURT.length, width: COURT.width };
     } else if (p.path) {
@@ -264,7 +318,7 @@ export function placeGroups(plan = PLAN) {
       const heading = p.heading ?? (p.backdrop ? Math.atan2(p.backdrop[0] - found[0], -(p.backdrop[1] - found[1])) : ((hash32(seed, 9) % 628) / 100));
       g = { x: Math.round(found[0] * 100) / 100, z: Math.round(found[1] * 100) / 100, heading };
     }
-    groups.push({ id, venue: p.venue, activity: p.activity, seed, radius: spec.radius, ...g });
+    groups.push({ id, venue: p.venue, ...(p.act && { act: true }), ...(p.town && { town: true }), ...(p.silly && { silly: true }), ...(p.liveM && { liveM: p.liveM }), activity: p.activity, seed, radius: spec.radius, ...g });
   });
   return groups;
 }

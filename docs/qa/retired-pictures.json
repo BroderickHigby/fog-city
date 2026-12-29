@@ -1,0 +1,23 @@
+{
+  "about": "Pictures that show an older look and must not be taken for the game of today: not in art searches, review sheets, films or builds. They stay in the history of the repository. scripts/qa/waterfront/retired-pictures.mjs looks for them by name and by content.",
+  "pictures": [
+    {
+      "path": "docs/qa/evidence/robot-rust.png",
+      "sha256": "a706c90f239636444c166d6b8ab845af42f5f135becf1b985f1eb53db6dd5abb",
+      "from": "https://github.com/BroderickHigby/fog-city/commit/d777dbab2",
+      "madeOn": "2026-10-26",
+      "purpose": "A small software-drawn capture of the first game (WebGPU version), taken to check that a robot hit by the water blaster rusts. A check of mechanics, never of looks.",
+      "retiredOn": "2026-12-25",
+      "nowIn": "waterfront/robot-uprising/README.md"
+    },
+    {
+      "path": "assets/blender/lookdev/03-street-robots-dusk.png",
+      "sha256": "f12681d1bc53f6979757d7baa58234d4b716da47f9b8724a6265be83192e76ff",
+      "from": "https://github.com/BroderickHigby/fog-city/commit/6375657b4",
+      "madeOn": "2026-10-20",
+      "purpose": "A Blender study of a street with a robotaxi, two errand robots and a sidewalk bot, for the approval of those models. Its script, 03_street_robots_dusk.py, stays, because it also checks the joints of models that are still in use.",
+      "retiredOn": "2026-12-25",
+      "nowIn": "waterfront/robot-uprising/README.md"
+    }
+  ]
+}

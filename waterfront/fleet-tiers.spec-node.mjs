@@ -57,10 +57,10 @@ test('the views load tiers through family-models.js and keep instancing and tint
   assert.match(family, /export function vehicleFamilyTiers\(id\)/);
   assert.match(family, /near: near \?\? mid, mid, far: far \?\? mid/);
   // The start waits only for the far tier file; the three tiers come after the menu is playable.
-  assert.match(family, /export function vehicleFamilyFar\(id\)/);
-  assert.match(parked, /vehicleFamilyFar\(cars\[0\]\.model\.id\)/);
+  assert.match(family, /export const vehicleFamilyStarter = \(id\) => vehicleFamilyFar\(starterFamily\(id\)\)/);
+  assert.match(parked, /vehicleFamilyStarter\(cars\[0\]\.model\.id\)/);
   assert.match(parked, /vehicleFamilyTiers\(first\.cars\[0\]\.model\.id\)/);
-  assert.match(traffic, /vehicleFamilyFar\(v\.model\.id\)/);
+  assert.match(traffic, /vehicleFamilyStarter\(v\.model\.id\)/);
   assert.match(parked, /new T\.InstancedMesh\(o\.geometry, mat, size\)/);
   // The tint is written per car into the view-culled instance list (src/render/pass-cull.ts CulledSet).
   assert.match(parked, /own\.setColor\(k, set\.count, color\)/);

@@ -16,7 +16,7 @@ const STAND = { ref: 'stand' };
 const mix = (a, b, k) => ({ u: a.u + (b.u - a.u) * k, z: a.z + (b.z - a.z) * k });
 
 /** The helpers that turn side-frame numbers into car-frame keys for layout `lay`. */
-function side(lay) {
+export function side(lay) {
   const sx = lay.sx, O = sx < 0 ? 'L' : 'R', I = sx < 0 ? 'R' : 'L';
   return {
     O, I,
@@ -37,7 +37,7 @@ function side(lay) {
   };
 }
 /** The two shoes of a stance centred on `p` facing `out`, 20 cm apart, as side-frame points {O, I}. */
-function stanceOf(lay, p, out, spread = 0.2) {
+export function stanceOf(lay, p, out, spread = 0.2) {
   // compass yaw = sx * out; the right-hand vector in the car frame is (cos, sin) of it
   const psi = lay.sx * out, rx = Math.cos(psi), rz = Math.sin(psi), h = spread / 2;
   const L = { u: lay.sx * (lay.sx * p.u - rx * h), z: p.z - rz * h }, R = { u: lay.sx * (lay.sx * p.u + rx * h), z: p.z + rz * h };
@@ -165,18 +165,24 @@ export function keysOf(kind, lay, start) {
  * - topSlide: the same hand sliding back along the top as the door closes and the driver backs
  *   away: it stays within an arm of the driver and ends at the rear corner.
  * - pullOpen: the rear edge at belt height, from outside, the fingers round it.
+ * - topEnd: the top edge at the rear corner (the fare, who is already past the door).
+ * - cushion: the seat beside the hip, not on the door (needs lay.seatY).
+ * - handle: the outer skin near the rear edge, from outside (the fare: boarding/door-move.mjs).
  */
 export function gripAt(lay, name, fraction) {
+  if (name === 'cushion') return { p: [lay.sx * (lay.seatU + 0.07), lay.seatY - 0.065, lay.zs - 0.1], x: [-0.75 * lay.sx, 0, -0.66], y: [0, -1, 0] };
   const sx = lay.sx, L = lay.length, top = lay.beltY - lay.hinge[1], inner = -sx * (lay.thickness + 0.016);
   let p, x, y;
   if (name === 'pushOpen' || name === 'pullShut') { p = [inner, top * 0.5, L * (name === 'pushOpen' ? 0.56 : 0.34)]; x = [0, 0.3, -0.954]; y = [sx, 0, 0]; }
   else if (name === 'top') { p = [-sx * 0.07, top + 0.012, L * 0.45]; x = [sx, 0, 0]; y = [0, -1, 0]; }
   else if (name === 'topSlide') { p = [-sx * 0.07, top + 0.012, L * (0.45 + 0.52 * smooth((1 - fraction / (lay.swing || 1)) / 0.6))]; x = [sx * 0.8, 0, -0.6]; y = [0, -1, 0]; }
+  else if (name === 'topEnd') { p = [-sx * 0.07, top + 0.012, L * 0.95]; x = [sx * 0.8, 0, -0.6]; y = [0, -1, 0]; }
   else if (name === 'pullOpen') { p = [-sx * 0.05, top - 0.1, L + 0.005]; x = [-sx, 0, 0]; y = [0, 0, -1]; }
+  else if (name === 'handle') { p = [sx * 0.02, top * 0.88, L * 0.8]; x = [0, -0.1, -0.995]; y = [-sx, 0, 0]; }
   else return null;
   // A hand that sets the door going follows it for the first part of its swing only, then stays
   // where it let go: the door swings on faster than an arm should.
-  const led = name === 'pushOpen' ? Math.min(fraction, 0.2) : name === 'pullOpen' ? Math.min(fraction, 0.24) : fraction;
+  const led = name === 'pushOpen' ? Math.min(fraction, 0.2) : name === 'pullOpen' ? Math.min(fraction, 0.24) : name === 'handle' ? Math.min(fraction, 0.16) : fraction;
   const a = Math.sign(sx) * lay.angle * led, c = Math.cos(a), s = Math.sin(a);
   // three.js rotation.y: (x, z) -> (x cos + z sin, -x sin + z cos)
   const turn = (v) => [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
@@ -209,8 +215,9 @@ export function footOf(k, s, m, ground = FLAT) {
   const f = k.feet[s];
   if (f.ref === 'ground') return ground(f.x, m.ankleH, f.z);
   if (f.ref === 'stand') {
-    const c = Math.cos(k.yaw), sn = Math.sin(k.yaw), a = m.standFeet[s];
-    return ground(k.hips.x + c * a[0] - sn * a[2], a[1], k.hips.z + sn * a[0] + c * a[2]);
+    // (at: the shoes stay where the body stood, while the hips move)
+    const from = f.at ?? { x: k.hips.x, z: k.hips.z, yaw: k.yaw }, c = Math.cos(from.yaw), sn = Math.sin(from.yaw), a = m.standFeet[s];
+    return ground(from.x + c * a[0] - sn * a[2], a[1], from.z + sn * a[0] + c * a[2]);
   }
   if (f.ref === 'seat') return [m.seatFeet[s][0] + (f.dx ?? 0), m.seatFeet[s][1], m.seatFeet[s][2] + (f.dz ?? 0)];
   return [f.x, f.y, f.z];

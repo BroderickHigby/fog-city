@@ -11,6 +11,7 @@ import {
   FRAME, OUTLINE, FLOOR_Y, LEVELS, PARADE, GORGE_V, GALLERY_V, STAIR_TOWERS, SALLY_PORT_U, LIGHTHOUSE,
   FLAGPOLE, edgeTops, deckAt, insetRing, clipRingV, detourOnCut, signedArea, pointInRing, ringDistance,
 } from './site.mjs';
+import { spendLists } from '../spent-lists.mjs';
 import { brickTextures, graniteTexture, ashlarTexture, concreteTexture, railTexture } from './textures.js';
 
 const [U0, U1] = FRAME.u, [V0, V1] = FRAME.v;
@@ -853,6 +854,7 @@ export function createFortPointModel({ materials = fortPointMaterials() } = {}) 
     mesh.updateMatrix();
     group.add(mesh);
     triangles += b.p.length / 9;
+    spendLists(b, 'p', 'n', 'uv', 'c');
   }
   group.userData = { id: 'fort-point', name: 'Fort Point National Historic Site', stats: { ...stats, triangles, meshes: group.children.length } };
   return group;

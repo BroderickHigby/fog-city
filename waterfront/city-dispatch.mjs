@@ -3,12 +3,14 @@
 import { makePath, pathPoint, projectOnPath } from '../src/sim/roads.ts';
 import { boxBlocked } from '../src/sim/collide.ts';
 import { ODOUL_EDGES, onOdoulDeck, roadGround } from './crossings/streets.mjs';
+import { FOURTH_EDGES, onFourthDeck } from './crossings/fourth-street.mjs';
 import { groundWater } from '../src/sim/world.ts';
 import { CAR } from '../src/sim/car.ts';
 import { makeRoute } from './route.mjs';
 import { guidedCurb, startFare } from './journey.mjs';
 import { kerbFree, LANE_SIDE_M } from './fare-kerb.mjs';
 import { firstFareMetres } from './sticky/first-fare.mjs'; // (a new player's first fare is short: waterfront/sticky)
+import { LONGEST_M, PICKUP_AHEAD_M, PICKUP_FAR_M, rideFits, rideMetres, rideSeconds } from './short-rides.mjs';
 
 // DataSF block IDs put the cab on a legal travel lane near each neighborhood's main street.
 import districtStarts from './businesses/district-starts.json' with {type:'json'};
@@ -51,7 +53,7 @@ export function isDispatchStreet(edge) {
     !surfaceKinds.has(edge.kind) ||
     edge.pedestrian ||
     edge.gradeSeparated ||
-    (edge.bridge && !ODOUL_EDGES.includes(edge.id)) ||
+    (edge.bridge && !ODOUL_EDGES.includes(edge.id) && !FOURTH_EDGES.includes(edge.id)) ||
     /\b(tunl|tunnel)\b/i.test(edge.name) ||
     (!edge.oneway && edge.lanes < 2) ||
     russianHillSteps.has(edge.id) ||
@@ -74,7 +76,7 @@ function heading(a, b) {
 export function createCityDispatch(roads, world, parked, kerb = null) {
   function cabFits(p, includeParked = false) {
     if (!world) return true;
-    if (groundWater(world, p.x, p.z) && !onOdoulDeck(p.x,p.z)) return false;
+    if (groundWater(world, p.x, p.z) && !onOdoulDeck(p.x,p.z) && !onFourthDeck(p.x,p.z)) return false;
     const y = roadGround(world, p.x, p.z);
     const box = { x: p.x, z: p.z, heading: p.heading, hl: CAR.halfLength, hw: CAR.halfWidth + 0.12 };
     const obstacles = includeParked && parked ? parked.nearby({ ...p, y }) : [];
@@ -157,7 +159,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   // Regular and destination-specific fares need the same standing room and approach.
   function loadingAt(route, car, canStop, manual) {
     return (p) => {
-      if (onOdoulDeck(p.x,p.z) || !guidedCurb(route, p) || !canStop(p)) return false;
+      if (onOdoulDeck(p.x,p.z) || onFourthDeck(p.x,p.z) || !guidedCurb(route, p) || !canStop(p)) return false;
       if (kerb && !kerbFree(route, p, kerb.standing, kerb.settled ? (box) => kerb.settled(box, car) : null)) return false;
       // Reserve a short length of unobstructed curb for the turn in and pull-out.
       const sin = Math.sin(p.heading),
@@ -175,10 +177,27 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       return true;
     };
   }
-  function booking(car, sequence, canStop, hail, manual, previousNames = []) {
+  /** `row`: the rides in a row behind the player (short-rides.mjs: a ride the player drives is short). */
+  function booking(car, sequence, canStop, hail, manual, previousNames = [], row = 0) {
     const origin = locate(car);
     if (!origin) return null;
-    const desired = firstFareMetres(sequence) ?? 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
+    const ahead = bookFrom(origin, car, sequence, canStop, hail, manual, previousNames, row);
+    if (ahead || (!manual && canContinue(origin.dir))) return ahead;
+    // A cab that faces a dead end (Fort Point, at the end of Marine Dr) has no fare ahead of it: the fare is
+    // booked the other way along its street, and the arrows turn it round (playthrough bots, starts, Dec 14).
+    // The player who drives gets one on every street: the other way, or a longer ride where the streets are long
+    // and few (the park roads, the Great Highway; whole-game robot, Dec 25: 90 s without a word).
+    const back = origin.dir.forward ? origin.dir.street.reverse : origin.dir.street.forward;
+    const round = back && { dir: back, s: origin.dir.street.path.len - origin.s };
+    for (const far of manual ? [false, true] : [false]) for (const from of far ? [origin, round] : [round]) {
+      const trip = from && bookFrom(from, car, sequence, canStop, hail, manual, previousNames, row, far);
+      if (trip) return trip;
+    }
+    return null;
+  }
+  function bookFrom(origin, car, sequence, canStop, hail, manual, previousNames, row, far = false) {
+    const ride = manual ? (far ? LONGEST_M : rideMetres(row)) : null;
+    const desired = ride ? PICKUP_AHEAD_M + ride : firstFareMetres(sequence) ?? 650 + lottery(origin.dir.street.edge.id, sequence) * 950;
     const first = { dir: origin.dir, prev: null, cost: 0, metres: origin.dir.street.path.len - origin.s };
     const open = [first],
       best = new Map(),
@@ -201,8 +220,10 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         open.push(node);
         if (length < 50 || metres - length * 0.5 < 320) continue;
         const name = dir.street.edge.name;
+        // (a short ride: how far the wanted drop-off lies from this block, and less weight on the draw)
+        const off = ride ? Math.max(0, metres - length + 20 - desired, desired - metres + 20) * 3 : Math.abs(metres - length * 0.5 - desired) * 0.45;
         const score =
-          Math.abs(metres - length * 0.5 - desired) * 0.45 +
+          off +
           lottery(dir.street.edge.id, sequence) * 420 +
           (name === origin.dir.street.edge.name ? 260 : 0) +
           (previousNames.includes(name) ? 450 : 0);
@@ -210,6 +231,10 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       }
     }
     candidates.sort((a, b) => a.score - b.score);
+    // (a block of two miles without a crossing, the Great Highway: the ride stays on it when no other block is within reach)
+    if (ride && first.metres > desired + 40) candidates.push({ node: first });
+    let spare = null; // (the best ride of another length, for a place whose streets give no better one)
+    let spareRank = -1;
     for (const { node } of candidates.slice(0, 48)) {
       if (!canContinue(node.dir)) continue;
       const segments = [];
@@ -226,6 +251,9 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         });
       }
       segments.reverse();
+      // (no block twice, one way or the other: the cab's place on the route is its nearest point, so on the second
+      // pass the cab is put back on the first, and the arrows and the guided driver go round again)
+      if (new Set(segments.map((g) => g.id)).size < segments.length) continue;
       const route = makeRoute({ edges: segments, districts: [{ s: 0, name: node.dir.street.edge.name }] });
       const pos = route.nearest(car.x, car.z);
       // Check the travel lane against the rendered city's collision geometry before assigning it.
@@ -258,11 +286,18 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
         }
         rider = { ...hail, stop: { ...stop, s: p.s, side: 1 } };
       }
-      const destination = route.streets.at(-1).s + node.dir.street.path.len * 0.55;
+      const last = route.streets.at(-1).s, length = node.dir.street.path.len;
+      const destination = ride ? Math.min(Math.max(pos.s + desired, last + Math.min(20, length * 0.3)), last + length - 20) : last + length * 0.55;
       const fare = startFare(route, pos.s, loading, rider, manual, sequence, destination, !!kerb);
-      if (fare && route.street(fare.drop.s).id === node.dir.street.edge.id) return { route, fare };
+      if (!fare || route.street(fare.drop.s).id !== node.dir.street.edge.id) continue;
+      if (!ride) return { route, fare };
+      const metres = fare.drop.s - fare.pickup.s, trip = { route, fare: { ...fare, allowance: Math.max(fare.allowance, rideSeconds(metres)) } };
+      const near = fare.pickup.s - pos.s <= PICKUP_FAR_M, fits = rideFits(metres, ride);
+      if (near && fits) return trip;
+      const rank = (fits ? 2 : 0) + (near ? 1 : 0);
+      if ((rideFits(metres, ride, true) || (far && metres >= 240)) && rank > spareRank) [spare, spareRank] = [trip, rank];
     }
-    return null;
+    return spare;
   }
   /** The streets the cab can drive itself along to `target` {x, z} (the map's waypoint, owner 2026-12-04: "clicking
    * the map could make the car drive itself there"): the shortest legal way over the same street graph the fares use,

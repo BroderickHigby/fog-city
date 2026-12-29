@@ -89,13 +89,29 @@ function nodeCnn(v: string | undefined): string | null {
   return `n${Math.round(n)}`;
 }
 
-/** "THE EMBARCADERO" -> "The Embarcadero", "03RD ST" -> "3rd St" (DataSF zero-pads numbered streets). */
+/** Names with a capital or an apostrophe inside: the city's data is all capitals and has "OFARRELL ST". */
+const NAMES: Readonly<Record<string, string>> = {
+  ofarrell: "O'Farrell",
+  oreilly: "O'Reilly",
+  oshaughnessy: "O'Shaughnessy",
+  macarthur: "MacArthur",
+  "lapu-lapu": "Lapu-Lapu",
+};
+
+/**
+ * A street's name as its sign has it: "THE EMBARCADERO" -> "The Embarcadero", "MCALLISTER ST" -> "McAllister St",
+ * "LEGION OF HONOR DR" -> "Legion of Honor Dr", "03RD ST" -> "3rd St" (DataSF zero-pads numbered streets).
+ */
 export function titleCase(s: string): string {
   return s
     .toLowerCase()
     .split(/\s+/)
     .filter(Boolean)
-    .map((w) => (/^[0-9]/.test(w) ? w.replace(/^0+(?=\d)/, "") : w[0]!.toUpperCase() + w.slice(1)))
+    .map((w, i) => {
+      if (/^[0-9]/.test(w)) return w.replace(/^0+(?=\d)/, "");
+      if (i > 0 && (w === "of" || w === "the")) return w;
+      return NAMES[w] ?? w.replace(/^(mc|o')?([a-z])/, (_, before: string = "", c: string) => before.replace(/^./, (b) => b.toUpperCase()) + c.toUpperCase());
+    })
     .join(" ");
 }
 

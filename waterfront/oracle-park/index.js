@@ -7,6 +7,7 @@
 //  - past 2,200 m shows the far tier (public/models/oracle-park_far.glb, under 3,000 triangles) in place
 //    of the code-built ballpark and the landmark model, and follows the night with its lights.
 // One call from main.js each frame, after ballpark.update(camera): oraclePark(scene, eye, ballpark).
+import { findLandmark } from '../city/find-landmark.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
@@ -65,7 +66,7 @@ export function oraclePark(scene, eye, ballpark) {
   if (!s.root) {
     if (now < s.nextLook) return;
     s.nextLook = now + 500;
-    const root = scene.getObjectByName(LANDMARK_NAME);
+    const root = findLandmark(scene, LANDMARK_NAME);
     if (!root) return;
     s.root = root;
     const model = root.children.find((c) => c.userData?.oraclePark) ?? root;

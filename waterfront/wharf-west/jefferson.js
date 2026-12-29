@@ -5,6 +5,9 @@ import {Builder, rgb} from '../marina-landmarks/geometry.js';
 import {Labels} from './labels.js';
 import {streetPoint, CRAB_STANDS, PYLONS, PLANTERS, PLANTER_R, BOLLARDS, BANNERS} from './jefferson-site.mjs';
 import {addCrowd} from './crowd.js';
+import {createPieceView} from '../knockables/piece-view.js';
+import {drawRuns} from '../knockables/runs.js';
+import {footprint, weightOf} from '../knockables/weights.mjs';
 
 const C = {};
 for (const [k, v] of Object.entries({
@@ -57,7 +60,11 @@ function crabStand(kit, labels, s, ground, near) {
     const a0 = -L / 2 - .1 + (i * (L + .2)) / n, a1 = -L / 2 - .1 + ((i + 1) * (L + .2)) / n;
     kit.panel(f.at(a0, 2.25, D / 2), f.at(a1, 2.25, D / 2), f.at(a1, 1.95, -D / 2 - .2), f.at(a0, 1.95, -D / 2 - .2), i % 2 ? C.white : C.red);
   }
-  return {x: f.x, z: f.z, r: Math.max(L, D) / 2 + .1};
+}
+/** A crab stand as an object a car moves (knockables/knocks.mjs): its place, turn and size. */
+function crabItem(s, i, ground) {
+  const [x, z, h] = streetPoint(s.x, s.off), [, height, depth] = weightOf('crab-stand').size;
+  return {key: 'crab-stand:' + i, kind: 'crab-stand', x, z, y: ground(x, z), yaw: Math.PI / 2 - h, size: [s.len, height, depth]};
 }
 function boxAt(kit, f, a, c, len, wid, y, h, col) {
   const p = f.at(a, y, c);
@@ -114,11 +121,18 @@ export function addJefferson(parent, ground) {
   let triangles = 0;
   const glowMat = new T.MeshStandardMaterial({vertexColors: true, roughness: .5, emissive: 0xfff0d0, emissiveIntensity: 0});
   const labelMats = [];
+  const stands = CRAB_STANDS.map((s, i) => crabItem(s, i, ground));
+  const parts = []; // the near meshes the stands are part of: {mesh, material, runs}
   for (const near of [true, false]) {
     const kit = new Builder(), labels = new Labels(), layer = new T.Group();
     if (near) kit.glow = new Builder();
     layer.position.set(-cx, 0, -cz);
-    for (const s of CRAB_STANDS) { const o = crabStand(kit, labels, s, ground, near); if (near) obstacles.push(o); }
+    const lists = near ? [kit.p, labels.pos, kit.glow.p] : [], runs = lists.map(() => []);
+    CRAB_STANDS.forEach((s, i) => {
+      const from = lists.map((l) => l.length / 3);
+      crabStand(kit, labels, s, ground, near);
+      lists.forEach((l, k) => runs[k].push({key: stands[i].key, start: from[k], count: l.length / 3 - from[k]}));
+    });
     for (const s of PYLONS) { const o = pylon(kit, labels, s, ground); if (near) obstacles.push(o); }
     for (const s of PLANTERS) { const o = planter(kit, s, ground, near); if (near) obstacles.push(o); }
     if (near) for (const s of BANNERS) obstacles.push(banner(kit, labels, s, ground));
@@ -131,21 +145,64 @@ export function addJefferson(parent, ground) {
     mesh.name = near ? 'Jefferson Street crab stands, pylons, planters and banners' : 'Jefferson Street props, far';
     mesh.castShadow = near; mesh.receiveShadow = true;
     layer.add(mesh);
-    if (labels.pos.length) { const m = labels.mesh(near ? 'Jefferson Street signs' : 'Jefferson Street signs, far'); labelMats.push(m.material); layer.add(m); }
-    if (kit.glow?.triangles) { const g = new T.Mesh(kit.glow.geometry(), glowMat); g.name = 'Jefferson Street stand lamps'; layer.add(g); }
+    if (near) parts.push({mesh, material, runs: runs[0]});
+    if (labels.pos.length) { const m = labels.mesh(near ? 'Jefferson Street signs' : 'Jefferson Street signs, far'); labelMats.push(m.material); layer.add(m); if (near) parts.push({mesh: m, material: m.material, runs: runs[1]}); }
+    if (kit.glow?.triangles) { const g = new T.Mesh(kit.glow.geometry(), glowMat); g.name = 'Jefferson Street stand lamps'; layer.add(g); parts.push({mesh: g, material: glowMat, runs: runs[2]}); }
     triangles += near ? kit.triangles : 0;
     lod.addLevel(layer, near ? 0 : 260);
   }
   group.add(lod);
   const crowd = addCrowd(group, ground);
   const all = obstacles.map((o) => ({...o, person: false}));
+  let knocks = null, seen = 0, pieces = null;
+  const gone = new Set();
+  /** One stand modeled around its own base, in the materials it is drawn with now. */
+  function looseStand(i) {
+    const kit = new Builder(), labels = new Labels(), it = stands[i];
+    kit.glow = new Builder();
+    crabStand(kit, labels, CRAB_STANDS[i], ground, true);
+    const signs = new T.BufferGeometry();
+    signs.setAttribute('position', new T.Float32BufferAttribute(labels.pos, 3));
+    signs.setAttribute('uv', new T.Float32BufferAttribute(labels.uv, 2));
+    signs.computeVertexNormals();
+    return [kit.geometry(), signs, kit.glow.geometry()].map((g, k) => {
+      g.translate(-it.x, -it.y, -it.z).rotateY(-it.yaw).computeBoundingSphere();
+      const m = new T.Mesh(g, parts[k].material);
+      m.castShadow = k === 0; m.receiveShadow = k < 2;
+      return m;
+    });
+  }
+  /** The stands that were struck leave the street's meshes and are drawn where they lie. */
+  function moveStands() {
+    if (!knocks) return;
+    if (seen !== knocks.changes()) {
+      seen = knocks.changes();
+      let changed = false;
+      if (gone.size && ![...gone].some((key) => knocks.knocked(key))) { pieces.clear(); gone.clear(); changed = true; }
+      stands.forEach((it, i) => {
+        if (gone.has(it.key) || !knocks.knocked(it.key)) return;
+        gone.add(it.key); changed = true;
+        pieces ??= createPieceView(lod.levels[0].object, 'Jefferson Street loose stands');
+        pieces.add(it.key, looseStand(i), it);
+      });
+      if (changed) for (const {mesh, material: own, runs} of parts) drawRuns(mesh, own, runs, (key) => gone.has(key));
+    }
+    pieces?.update(knocks);
+  }
   return {
     group, triangles, crowd,
     nearby(p) {
       if (p.x < -2400 || p.x > -1640 || p.z < -1480 || p.z > -1320) return [];
-      return all.filter((o) => Math.abs(p.x - o.x) < 6 && Math.abs(p.z - o.z) < 6);
+      const close = (o) => Math.abs(p.x - o.x) < 6 && Math.abs(p.z - o.z) < 6;
+      return [...all.filter(close), ...stands.filter((it) => close(it) && !knocks?.knocked(it.key))
+        .flatMap((it) => footprint(it.x, it.z, it.yaw, it.size).map((c) => ({...c, person: false, ...(knocks ? {knock: it.key} : {})})))];
     },
-    update() {},
+    /** From here on a car moves the stands (knockables/knocks.mjs); update() each frame. */
+    loosen(k) {
+      knocks = k; seen = k.changes();
+      k.add({near: (p, reach) => stands.filter((it) => Math.abs(it.x - p.x) < reach + 2 && Math.abs(it.z - p.z) < reach + 2)});
+    },
+    update: moveStands,
     setNight(n) {
       glowMat.emissiveIntensity = 1.6 * n;
       for (const m of labelMats) m.emissiveIntensity = .55 * n;

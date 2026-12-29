@@ -4,6 +4,7 @@ import test from 'node:test';
 import * as T from 'three';
 import {createTileLoader} from '../../src/render/gltf-loader.ts';
 import {drapePavement} from '../../src/render/pavement-drape.ts';
+import { levelTile } from '../road-level/index.mjs';
 import {gradeTelegraphTile} from '../city-surfaces/telegraph.mjs';
 import {prepareTelegraphMesh} from '../city-surfaces/telegraph-render.js';
 import {roadGround} from '../crossings/streets.mjs';
@@ -36,7 +37,7 @@ test('both Coit car tiers sit on the drawn Telegraph Hill road at the same four 
 
   // TileStreamer splits coarse road triangles at the terrain lattice on admission.
   const root = await parse(tile('t-3_-2.glb'));
-  const {ground: field} = gradeTelegraphTile(json('t-3_-2.collider.json'));
+  const {ground: field} = (raw => levelTile(gradeTelegraphTile(raw), raw.ground))(json('t-3_-2.collider.json'));
   prepareTelegraphMesh(root, field);
   const road = root.getObjectByName('roads');
   road.geometry = drapePavement(road.geometry, road.matrixWorld, [field]) ?? road.geometry;
@@ -119,11 +120,14 @@ test('the kerb planner leaves the perpendicular bays clear and keeps the opposit
   const hydrants = pointGrid(json('hydrants.json').hydrants.map(h => [h.x, h.z]));
   const noPark = pointGrid(json('street-signs.json').curb
     .filter(c => c.kind === 'noParking' || c.kind === 'tow').map(c => [c.x, c.z]));
-  const plan = occupied => planKerb([-1230, -881, -985, -660], {roads, degree, ground, rules, hydrants, noPark, occupied}).cars;
+  const plan = occupied => planKerb([-1230, -881, -985, -660], {roads, degree, ground, rules, hydrants, noPark, occupied, packed: true}).cars;
   const before = plan(), after = plan(occupied);
-  assert.equal(before.length - after.length, 20);
   const inBay = c => bays.some(b => Math.hypot(c.x - b.x, c.z - b.z) < 4);
-  assert.deepEqual(after, before.filter(c => !inBay(c)));
+  // (a car beside an emptied place may be of another type now, so lengths and places move a little)
+  const kept = before.filter(c => !inBay(c));
+  assert.ok(before.length - kept.length > 10, 'the planner would fill the bays');
+  assert.ok(after.every(c => !inBay(c)), 'no car in a bay');
+  assert.ok(Math.abs(after.length - kept.length) <= 4, `${after.length} of ${kept.length} other cars stay`);
   assert.ok(after.some(c => c.id.startsWith('c12479001L:')));
   assert.ok(after.some(c => c.id.startsWith('c12479002R:') && c.y < 70));
 });

@@ -1,0 +1,208 @@
+[
+ {
+  "id": "golden-gate-full-dusk",
+  "move": "push",
+  "amount": 0.04
+ },
+ {
+  "id": "ferry-front",
+  "move": "push",
+  "amount": 0.06,
+  "weather": "dusk"
+ },
+ {
+  "id": "sutro-hill",
+  "move": "orbit-right",
+  "amount": 0.08
+ },
+ {
+  "id": "golden-gate-fort-point",
+  "move": "rise",
+  "amount": 0.04
+ },
+ {
+  "id": "alamo-postcard",
+  "move": "push",
+  "amount": 0.05
+ },
+ {
+  "id": "lombard",
+  "move": "orbit-left",
+  "amount": 0.06
+ },
+ {
+  "id": "palace-fine-arts",
+  "move": "slide-right",
+  "amount": 0.05
+ },
+ {
+  "id": "golden-gate-air-800",
+  "move": "orbit-right",
+  "amount": 0.05
+ },
+ {
+  "id": "coit-north-beach",
+  "move": "orbit-left",
+  "amount": 0.06
+ },
+ {
+  "id": "city-hall",
+  "move": "push",
+  "amount": 0.06
+ },
+ {
+  "id": "cable-car-hill",
+  "move": "push",
+  "amount": 0.05
+ },
+ {
+  "id": "crissy-to-bridge",
+  "move": "slide-left",
+  "amount": 0.03
+ },
+ {
+  "id": "downtown-air-800",
+  "move": "orbit-right",
+  "amount": 0.05
+ },
+ {
+  "id": "embarcadero-north-fog",
+  "move": "push",
+  "amount": 0.06
+ },
+ {
+  "id": "bay-bridge-under",
+  "move": "slide-right",
+  "amount": 0.04
+ },
+ {
+  "id": "alcatraz-close",
+  "move": "push",
+  "amount": 0.05
+ },
+ {
+  "id": "alcatraz-headlands",
+  "move": "orbit-right",
+  "amount": 0.05
+ },
+ {
+  "id": "marina-blvd-west-dusk",
+  "move": "slide-left",
+  "amount": 0.04
+ },
+ {
+  "id": "yacht-harbor-air",
+  "move": "orbit-left",
+  "amount": 0.05
+ },
+ {
+  "id": "ggp-de-young",
+  "move": "orbit-right",
+  "amount": 0.06
+ },
+ {
+  "id": "ggp-conservatory",
+  "move": "push",
+  "amount": 0.05
+ },
+ {
+  "id": "ggp-bandshell",
+  "move": "orbit-left",
+  "amount": 0.05
+ },
+ {
+  "id": "ggp-academy-100",
+  "move": "orbit-right",
+  "amount": 0.05
+ },
+ {
+  "id": "ggp-concourse-air",
+  "move": "orbit-left",
+  "amount": 0.05
+ },
+ {
+  "id": "alamo-air-300",
+  "move": "orbit-right",
+  "amount": 0.05
+ },
+ {
+  "id": "panhandle-fell",
+  "move": "push",
+  "amount": 0.05
+ },
+ {
+  "id": "residential-dusk",
+  "move": "slide-right",
+  "amount": 0.04
+ },
+ {
+  "id": "jefferson-street",
+  "move": "push",
+  "amount": 0.06
+ },
+ {
+  "id": "aquatic-park-fog",
+  "move": "slide-left",
+  "amount": 0.04
+ },
+ {
+  "id": "hyde-turnaround",
+  "move": "push",
+  "amount": 0.05
+ },
+ {
+  "id": "lombard-bottom",
+  "move": "rise",
+  "amount": 0.04
+ },
+ {
+  "id": "ferry-arcade-north",
+  "move": "push",
+  "amount": 0.06
+ },
+ {
+  "id": "marina-blvd-houses",
+  "move": "slide-right",
+  "amount": 0.04
+ },
+ {
+  "id": "marina-blvd-day",
+  "move": "slide-left",
+  "amount": 0.04
+ },
+ {
+  "id": "oracle-park",
+  "move": "push",
+  "amount": 0.05
+ },
+ {
+  "id": "oracle-park-air",
+  "move": "orbit-left",
+  "amount": 0.04
+ },
+ {
+  "id": "golden-gate-fort-point-dusk",
+  "move": "push",
+  "amount": 0.04
+ },
+ {
+  "id": "golden-gate-full",
+  "move": "slide-right",
+  "amount": 0.03
+ },
+ {
+  "id": "ferry-front-night",
+  "move": "push",
+  "amount": 0.05
+ },
+ {
+  "id": "coit-night",
+  "move": "push",
+  "amount": 0.04
+ },
+ {
+  "id": "alamo-postcard-night",
+  "move": "pull",
+  "amount": 0.05
+ }
+]

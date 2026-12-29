@@ -6,14 +6,16 @@ import { groundWater, circleBlockedBand } from '../src/sim/world.ts';
 // Find a ground-level lane with space for the body and a short departure.
 // The nearest point on each lane bounds its distance so the search stays local
 // when possible, even when a stranded car is a long way from a driveable street.
+// On a two-way street it is the lane that goes the car's own way: whoever resets drives on, and does not have to turn round first.
 export function recoveryPose(car, roads, world, height, nearby) {
   const lanes = [];
   for (const edge of roads.edges) {
     if (!isDispatchStreet(edge)) continue;
     for (let i = 1; i < edge.points.length; i++) {
-      const [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i];
+      let [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i];
       const length = Math.hypot(bx - ax, bz - az);
       if (length < 8) continue;
+      if (!edge.oneway && Number.isFinite(car.heading) && (bx - ax) * Math.sin(car.heading) < (bz - az) * Math.cos(car.heading)) [ax, az, bx, bz] = [bx, bz, ax, az];
       const dx = (bx - ax) / length, dz = (bz - az) / length;
       const x = ax - 1.6 * dz, z = az + 1.6 * dx;
       const s = Math.max(3, Math.min(length - 3, (car.x - x) * dx + (car.z - z) * dz));
@@ -65,6 +67,32 @@ export function createTourStallMonitor() {
       return true;
     },
   };
+}
+
+/**
+ * Ride Along: the cab waits for a traffic car that in turn waits for the cab (it gives way to the cab and
+ * cannot back off: a queue stands close behind it). Neither moves again. After `limit` seconds of that the
+ * game rescues its own driver as it does from a stall (clearTourLane). Scott St at Beach St, 2026-12-15:
+ * the first Ride Along fares from Marina Green stood there with a rider aboard until the shift ran out.
+ */
+export const STANDOFF_RESCUE_SECONDS = 20;
+export function createStandoffMonitor(limit = STANDOFF_RESCUE_SECONDS) {
+  let elapsed = 0;
+  return {
+    reset() { elapsed = 0; },
+    /** `waiting`: what the cab waits for (null when it does not, or is not the game's driver); `faced`: a car near it waits for it. */
+    step(car, waiting, faced, dt) {
+      if (waiting !== 'traffic' || !faced || Math.abs(car.speed) > 0.3) { elapsed = 0; return false; }
+      elapsed += dt;
+      if (elapsed < limit) return false;
+      elapsed = 0;
+      return true;
+    },
+  };
+}
+/** Is a traffic car within `reach` metres of the cab waiting for it (traffic.mjs: wait 'player')? */
+export function facedByTraffic(car, vehicles, reach = 12) {
+  return vehicles.some((v) => v.active && !v.taken && v.wait === 'player' && Math.hypot(v.state.x - car.x, v.state.z - car.z) < reach);
 }
 
 export function clearTourLane(route, station, stop, world, height, nearby) {

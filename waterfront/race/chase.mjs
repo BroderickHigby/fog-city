@@ -1,3 +1,4 @@
+import { distanceText } from '../units.mjs';
 // Race Dax M6, the Presidio chase (race plan 1, leg 2; owner's spec: "Ferry Building to Marina race,
 // Presidio chase"). After the line at Marina Green the loser of the stake runs into the Presidio and
 // the winner hunts him to Fort Point:
@@ -98,7 +99,7 @@ export function stepChase(chase, input = {}) {
  * Dax's pace when he runs (race plan 2.3: 0.90 to 1.02, a band that keeps it close): he eases toward a
  * gap of `want` m, so a hunter who drives well closes on him; never over `most`.
  */
-export const CHASE_PACE = Object.freeze({ want: 4, base: .96, slope: .008, least: .9, most: 1, hunt: Object.freeze({ base: .95, slope: .003, at: 30, least: .9, most: .99 }) });
+export const CHASE_PACE = Object.freeze({ want: 4, base: .96, slope: .008, least: .9, most: 1, hunt: Object.freeze({ base: .88, slope: .003, at: 30, least: .83, most: .92 }) });
 export function chasePace(chase, gapM, base = CHASE_PACE.base) {
   const P = CHASE_PACE;
   return Math.min(P.most, Math.max(P.least, base - P.slope * (gapM - P.want)));
@@ -114,6 +115,6 @@ export function hunterPace(gapM, base = CHASE_PACE.hunt.base) {
 export function chaseText(c) {
   const left = Math.max(0, CHASE.limitS - (c.phase === 'on' ? c.t : 0));
   const clock = Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0');
-  const gap = Math.max(0, Math.round(c.gapM)) + ' m';
+  const gap = distanceText(c.gapM);
   return c.role === 'hunt' ? 'Catch Dax · ' + gap + ' ahead · ' + clock : 'Lose Dax · ' + gap + ' back · ' + clock;
 }

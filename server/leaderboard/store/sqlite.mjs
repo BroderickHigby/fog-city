@@ -40,6 +40,16 @@ CREATE TABLE IF NOT EXISTS emails (
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', '1');
+CREATE TABLE IF NOT EXISTS reports (
+  id INTEGER PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, reporter TEXT NOT NULL, why TEXT NOT NULL, place TEXT NOT NULL, at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_player ON reports(player_id, name);
+CREATE INDEX IF NOT EXISTS reports_at ON reports(at);
+CREATE TABLE IF NOT EXISTS settings (
+  player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE, data TEXT NOT NULL, at INTEGER NOT NULL
+);
 `;
 
 const taken = (error) => /UNIQUE constraint failed: players\.name_key/.test(error?.message ?? '');
@@ -53,6 +63,13 @@ export function openSqliteStore(file = ':memory:') {
   const s = {
     insertPlayer: q('INSERT INTO players(id, name, name_key, secret_hash, created_at) VALUES (?, ?, ?, ?, ?)'),
     player: q('SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE id = ?'),
+    playerByName: q('SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE name_key = ?'),
+    addReport: q('INSERT INTO reports(player_id, name, reporter, why, place, at) VALUES (?, ?, ?, ?, ?, ?)'),
+    reporters: q('SELECT COUNT(DISTINCT r.reporter) AS n FROM reports r JOIN players p ON p.id = r.reporter WHERE r.player_id = ? AND r.name = ? AND r.why = ? AND r.at - p.created_at >= ?'),
+    reports: q(`SELECT r.player_id AS playerId, p.name AS name, r.name AS reported, r.why AS why, r.place AS place, r.at AS at
+      FROM reports r LEFT JOIN players p ON p.id = r.player_id ORDER BY r.at DESC, r.id DESC LIMIT ?`),
+    dismissReports: q('DELETE FROM reports WHERE player_id = ?'),
+    deleteReportsBy: q('DELETE FROM reports WHERE reporter = ?'),
     rename: q('UPDATE players SET name = ?, name_key = ? WHERE id = ?'),
     deletePlayer: q('DELETE FROM players WHERE id = ?'),
     insertRun: q('INSERT INTO runs(id, player_id, course_id, issued_at, used_at) VALUES (?, ?, ?, ?, NULL)'),
@@ -96,6 +113,9 @@ export function openSqliteStore(file = ':memory:') {
     confirm: q(`UPDATE emails SET status = 'confirmed', confirmed_at = ? WHERE confirm_hash = ? AND status = 'pending'`),
     unsubscribe: q('DELETE FROM emails WHERE unsubscribe_hash = ?'),
     deleteEmail: q('DELETE FROM emails WHERE player_id = ?'),
+    putSettings: q(`INSERT INTO settings(player_id, data, at) VALUES (?, ?, ?)
+      ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, at = excluded.at`),
+    settings: q('SELECT data, at FROM settings WHERE player_id = ?'),
   };
   const plain = (row) => (row ? { ...row } : null);
   const daily = (row) => (row ? { ...row, parts: JSON.parse(row.parts) } : null);
@@ -107,7 +127,13 @@ export function openSqliteStore(file = ':memory:') {
     async renamePlayer(id, name, key) {
       try { s.rename.run(name, key, id); } catch (e) { if (taken(e)) throw nameTaken(); throw e; }
     },
-    async deletePlayer(id) { return s.deletePlayer.run(id).changes > 0; },
+    // (the reports this player sent go too: no row is left that names them)
+    async deletePlayer(id) { s.deleteReportsBy.run(id); return s.deletePlayer.run(id).changes > 0; },
+    async playerByName(key) { return plain(s.playerByName.get(key)); },
+    async addReport(r) { s.addReport.run(r.playerId, r.name, r.reporter, r.why, r.place, r.at); },
+    async reportersOf(playerId, name, why, minAgeMs) { return Number(s.reporters.get(playerId, name, why, minAgeMs).n); },
+    async reports(limit) { return s.reports.all(limit).map((r) => ({ ...r })); },
+    async dismissReports(playerId) { return Number(s.dismissReports.run(playerId).changes); },
     async issueRun(r) { s.insertRun.run(r.id, r.playerId, r.courseId, r.issuedAt); },
     async claimRun(id, usedAt) {
       if (s.useRun.run(usedAt, id).changes === 0) return null;
@@ -121,6 +147,8 @@ export function openSqliteStore(file = ':memory:') {
     async getBest(playerId, courseId) { return plain(s.best.get(playerId, courseId)); },
     async rankOf(courseId, ms) { return { rank: Number(s.faster.get(courseId, ms).n) + 1, of: Number(s.count.get(courseId).n) }; },
     async top(courseId, limit) { return s.top.all(courseId, limit).map((r, i) => ({ rank: i + 1, ...r })); },
+    async saveSettings(playerId, data, at) { s.putSettings.run(playerId, data, at); },
+    async getSettings(playerId) { return plain(s.settings.get(playerId)); },
     async saveGhost(g) { s.putGhost.run(g.playerId, g.courseId, g.ms, g.data, g.at); },
     async getGhost(playerId, courseId) { return plain(s.ghost.get(playerId, courseId)); },
     async leaderGhost(courseId) { return plain(s.leaderGhost.get(courseId)); },

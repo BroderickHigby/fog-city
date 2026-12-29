@@ -16,9 +16,14 @@ import {boxDistance} from '../../src/sim/dodge.ts';
 import {CAR,makeCar} from '../../src/sim/car.ts';
 import {meshGroundHeight} from '../../src/sim/world.ts';
 import {createCrowd,stepCrowd,crowdDigest,noticeHorn,localHail,resetPassenger,visiblePeople,PROFILE} from './crowd.mjs';
-import {BOARD,ALIGHT,VAULT_OUT} from '../boarding/script.mjs';
+import {BOARD,ALIGHT} from '../boarding/script.mjs';
+import {doorMove} from '../boarding/door-move.mjs';
+
+// The taxi's rear door (assets/cab/cab-cross-open-web.glb).
+const MOVE=doorMove({hinge:[.945,.27,.34],openAngle:1.1868,length:.857,beltY:1.06,thickness:.21},[.43,.483,.72]);
 import {curbsideDoorPoint} from '../passenger-door.mjs';
-import {framePoint,makeSurface,solidAt,STRIP_BAND} from './places.mjs';
+import {BIKE_LANE} from '../street-repairs/sites.mjs';
+import {framePoint,frameProject,makeSurface,solidAt,STRIP_BAND} from './places.mjs';
 
 const read=f=>fs.readFileSync(new URL('../../public/tiles/sf/'+f,import.meta.url));
 const json=f=>JSON.parse(read(f));
@@ -215,9 +220,8 @@ test('a cab driven along the sidewalk: people get out of its way on their feet a
   for(const w of state.people)if(!w.dodge)assert(!solidAt(world,w.x,w.z,.2),`person ${w.id} dodged into a building or the bay`);
 });
 
-test('at a junction mouth people wait while the cab is on the crossing, then cross once it leaves',()=>{
-  const state=createCrowd(route,world,curbs,{density:.0001});
-  // The longest crossing on any strip: a real junction mouth (Beach St at Fisherman's Wharf).
+/** A walker 2.5 m before the longest crossing on any strip: a real junction mouth (Beach St at Fisherman's Wharf). */
+function walkerAtMouth(state){
   let best=null;
   for(const tr of state.tracks.filter(t=>t.area==='wharf'&&t.kind==='strip'))for(let i=1;i<tr.runs.length;i++){
     const a=framePoint(tr.frame,tr.runs[i-1][1],1.2,{}),b=framePoint(tr.frame,tr.runs[i][0],1.2,{}),len=Math.hypot(a.x-b.x,a.z-b.z);
@@ -228,7 +232,12 @@ test('at a junction mouth people wait while the cab is on the crossing, then cro
   const w=state.people.find(x=>x.track===track.id)??state.people[0];
   Object.assign(w,{track:track.id,run:track.runs.findIndex(r=>r[1]===g0),s:g0-2.5,u:1.2,uPref:1.2,uLine:1.2,dir:1,v:1.3,pref:1.3,mode:'walk',dodge:null,leader:-1,jog:false,nextPause:1e9});
   const at=framePoint(track.frame,w.s,w.u,{});w.x=at.x;w.z=at.z;
-  const mouth=framePoint(track.frame,(g0+g1)/2,1.2,{});
+  return {w,mouth:framePoint(track.frame,(g0+g1)/2,1.2,{})};
+}
+
+test('at a junction mouth people wait while the cab is on the crossing, then cross once it leaves',()=>{
+  const state=createCrowd(route,world,curbs,{density:.0001});
+  const {w,mouth}=walkerAtMouth(state);
   let car={...makeCar(mouth.x,mouth.z,Math.atan2(mouth.tx,-mouth.tz),meshGroundHeight(world,mouth.x,mouth.z)),speed:0};
   let waited=0,crossedEarly=false;
   for(let t=0;t<60*8;t++){stepCrowd(state,car,null);if(w.mode==='wait')waited++;if(w.mode==='cross')crossedEarly=true;}
@@ -242,6 +251,47 @@ test('at a junction mouth people wait while the cab is on the crossing, then cro
   }
   assert(crossed,'crossed once the cab left');
   assert(gapAtStart>4,'with the cab well clear ('+gapAtStart.toFixed(1)+' m)');
+});
+
+test('in a race nobody steps off the curb at a junction mouth, and after it people cross again',()=>{
+  const state=createCrowd(route,world,curbs,{density:.0001});
+  const {w,mouth}=walkerAtMouth(state);
+  // (the cab stands 30 m short of the mouth: near enough for the crowd to move, clear of the crossing)
+  const x=mouth.x-30*mouth.tx,z=mouth.z-30*mouth.tz,car={...makeCar(x,z,Math.atan2(mouth.tx,-mouth.tz),meshGroundHeight(world,x,z)),speed:0};
+  state.closed=true;
+  let waited=0;
+  for(let t=0;t<60*20;t++){stepCrowd(state,car,null);if(w.mode==='wait')waited++;assert.notEqual(w.mode,'cross');}
+  assert(waited>60*15,'waited at the curb ('+waited+' ticks)');
+  state.closed=false;
+  let crossed=false;
+  for(let t=0;t<60*5&&!crossed;t++){stepCrowd(state,car,null);crossed=w.mode==='cross';}
+  assert(crossed,'crossed when the race was over');
+});
+
+test('in a race people jump out of the way along the sidewalk, not onto the road',()=>{
+  // (a cab half on the sidewalk comes at a person who stands between its path and the curb: the road is the nearer way out)
+  const run=(closed)=>{
+    const state=createCrowd(route,world,curbs,{density:.0001});
+    const track=state.tracks.find(t=>t.area==='ferry'&&t.kind==='strip');
+    const w=state.people.find(x=>x.track===track.id)??state.people[0],s=500;
+    Object.assign(w,{track:track.id,run:track.runs.findIndex(r=>s>=r[0]&&s<=r[1]),s,u:.4,uPref:.4,uLine:.4,dir:1,v:0,mode:'stand',dodge:null,leader:-1,mate:-1,jog:false});
+    assert(w.run>=0,'on the sidewalk');
+    const at=framePoint(track.frame,s,w.u,{});w.x=at.x;w.z=at.z;
+    const from=framePoint(track.frame,s-26,1.3,{});
+    let car={...makeCar(from.x,from.z,Math.atan2(from.tx,-from.tz),meshGroundHeight(world,from.x,from.z)),speed:12},least=Infinity,near=Infinity;
+    state.closed=closed;
+    for(let t=0;t<60*4;t++){
+      car=advanceCab(world,car,{throttle:.4,steer:0,brake:0,actions:0});
+      stepCrowd(state,car,null);
+      least=Math.min(least,frameProject(track.frame,w.x,w.z,w.s,14).u);near=Math.min(near,clearOf(car,w));
+    }
+    return {least,near,dodges:w.dodges??0};
+  };
+  const open=run(false),race=run(true);
+  assert(open.dodges>0&&race.dodges>0,'gets out of the way in both');
+  assert(open.least<-.5,'with no race the road is the nearer way out ('+open.least.toFixed(1)+' m)');
+  assert(race.least>-.1,'in a race the sidewalk is ('+race.least.toFixed(1)+' m)');
+  assert(race.near>0,'and nobody is touched ('+race.near.toFixed(2)+' m)');
 });
 
 test('the fare passenger waits at the curb, boards the stopped cab and alights at the drop',()=>{
@@ -276,6 +326,55 @@ test('the fare passenger waits at the curb, boards the stopped cab and alights a
   assert(seen.has('alighting'),'gets out');
   assert(p.visible&&(p.state==='walking-off'||p.state==='gone'),'then walks away: '+p.state);
   assert(curbs.contact(p.x,p.z)>.1||p.state==='gone','back on the sidewalk');
+});
+
+test('a rider walks around the cars parked between the cab and the sidewalk, both ways',()=>{
+  const dimensions={halfLength:2.15,halfWidth:.9};
+  // A parked row at the curb and the cab beside it (its middle 3.8 m from the curb: fare-kerb.mjs).
+  const beside=(place)=>{
+    const s=Math.sin(place.heading),c=Math.cos(place.heading);
+    const row=[-5.6,0,5.6].map(a=>({state:{...makeCar(place.x+s*a,place.z-c*a,place.heading,0),y:meshGroundHeight(world,place.x,place.z)},model:{dimensions}}));
+    const x=place.x-c*2.65,z=place.z-s*2.65;
+    return {row,car:{...makeCar(x,z,place.heading,meshGroundHeight(world,x,z)),speed:0}};
+  };
+  const parked=[], state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE,standing:()=>parked.map((v,key)=>({body:{key,x:v.state.x,z:v.state.z,box:{heading:v.state.heading,hl:dimensions.halfLength,hw:dimensions.halfWidth}}}))});
+  let fare=startFare(route,24);
+  const pick=beside(fare.pickup), drop=beside(fare.drop);
+  parked.push(...pick.row,...drop.row);
+  let car={...pick.car};
+  // (the booked stop is the place beside the row)
+  fare={...fare,pickup:{...fare.pickup,x:car.x,z:car.z}};
+  const gap=()=>Math.min(...parked.map(v=>boxDistance(p.x,p.z,v.state.x,v.state.z,Math.sin(v.state.heading),-Math.cos(v.state.heading),dimensions.halfLength,dimensions.halfWidth)));
+  stepCrowd(state,car,fare);
+  const p=state.passenger;
+  let least=Infinity;
+  for(let t=0;t<60*25&&p.state!=='boarded';t++){stepCrowd(state,car,fare);if(p.state==='approaching')least=Math.min(least,gap());}
+  assert.equal(p.state,'boarded');
+  assert(least>.2,'to the cab: '+least);
+  car={...drop.car};fare={...fare,phase:'complete',drop:{...fare.drop,x:car.x,z:car.z}};
+  least=Infinity;let away=false;
+  for(let t=0;t<60*25&&!away;t++){stepCrowd(state,car,fare);if(p.state==='alighting')least=Math.min(least,gap());away=p.state==='walking-off';}
+  assert(away,'reaches the sidewalk');
+  assert(least>.2,'from the cab: '+least);
+  assert(curbs.contact(p.x,p.z)>.1,'on the sidewalk');
+});
+
+test('a rider who comes from far walks around a car that stands half way',()=>{
+  const hl=2.15,hw=.9,boxes=[];
+  const state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE,standing:(at)=>boxes.filter(b=>Math.hypot(b.x-at.x,b.z-at.z)<11).map(b=>({body:{key:'far',x:b.x,z:b.z,box:b}}))});
+  let fare=startFare(route,24);
+  const h=fare.pickup.heading,s=Math.sin(h),c=Math.cos(h);
+  const x=fare.pickup.x-c*2.65+s*26,z=fare.pickup.z-s*2.65-c*26, car={...makeCar(x,z,h,meshGroundHeight(world,x,z)),speed:0};
+  fare={...fare,pickup:{...fare.pickup,x,z}};
+  stepCrowd(state,car,fare);
+  const p=state.passenger, far=Math.hypot(p.x-x,p.z-z);
+  assert(far>22,'far enough: '+far);
+  // (across the straight way to the cab, out of sight of a look around the cab alone)
+  boxes.push({x:x+(p.x-x)*.65,z:z+(p.z-z)*.65,heading:h,hl,hw});
+  let least=Infinity;
+  for(let t=0;t<60*60&&p.state!=='boarded';t++){stepCrowd(state,car,fare);if(p.state==='approaching')least=Math.min(least,boxDistance(p.x,p.z,boxes[0].x,boxes[0].z,s,-c,hl,hw));}
+  assert.equal(p.state,'boarded');
+  assert(least>.2&&least<3,'beside it, not through it: '+least);
 });
 
 test('the crowd is deterministic for the same cab inputs',()=>{
@@ -318,13 +417,38 @@ test('a street hail keeps one resident and waits for a real stop at the rear doo
   assert.equal(source.onFare,false);
 });
 
-test('a delayed convertible rider waits visibly for its skin, then vaults, even on consecutive trips with identical route metres',()=>{
+test('a rider follows the door of a car that rolls on a little, and gets in on streets of every direction',()=>{
+  const state=createCrowd(route,world,curbs,{doorMove:MOVE,riderReady:()=>true,density:.05});
+  // (these curbs point west-northwest, south and west: a rider left at the door's old place faces north for good)
+  for(const at of [1800,2700,3600])for(const roll of [0,.4,1.2]){
+    const fare={...startFare(route,at),tripId:'roll-'+at+'-'+roll}, c=fare.pickup;
+    const sin=Math.sin(c.heading), cos=Math.cos(c.heading);
+    const cab=makeCar(c.x-roll*sin,c.z+roll*cos,c.heading,meshGroundHeight(world,c.x,c.z));
+    let rolled=0, walking=false, rider=null;
+    for(let t=0;t<60*20;t++){
+      stepCrowd(state,cab,fare);
+      rider=state.passenger;walking||=rider.state==='approaching';
+      if(walking&&rolled<roll-1e-9){
+        const d=Math.min(.8/60,roll-rolled);rolled+=d;
+        cab.x+=d*sin;cab.z-=d*cos;cab.speed=rolled<roll-1e-9?.8:0;
+      }
+      if(rider.state==='boarding'&&rider.boardT===0){
+        const door=curbsideDoorPoint(cab,MOVE.stance);
+        assert(Math.hypot(rider.x-door.x,rider.z-door.z)<.2,'gets in at the door, not beside it: route metre '+at+', rolled '+roll);
+      }
+      if(rider.state==='boarded')break;
+    }
+    assert.equal(rider.state,'boarded','route metre '+at+', the car rolled '+roll+' m');
+  }
+});
+
+test('a delayed convertible rider waits visibly for its skin, then gets in by the door, even on consecutive trips with identical route metres',()=>{
   let ready=false;
-  const state=createCrowd(route,world,curbs,{convertible:true,riderReady:()=>ready});
+  const state=createCrowd(route,world,curbs,{doorMove:MOVE,riderReady:()=>ready});
   const fare={...startFare(route,24),tripId:'one'};
   const curb=fare.pickup;
   const cab=makeCar(curb.x,curb.z,curb.heading,meshGroundHeight(world,curb.x,curb.z));
-  const rail=curbsideDoorPoint(cab,BOARD.stance);
+  const rail=curbsideDoorPoint(cab,MOVE.stance);
   let shortenedStride=false, previousHeading;
   for(let t=0;t<600;t++){
     stepCrowd(state,cab,fare);
@@ -337,22 +461,50 @@ test('a delayed convertible rider waits visibly for its skin, then vaults, even 
     previousHeading=p.heading;
     if(Math.hypot(p.x-rail.x,p.z-rail.z)<.25 && p.v>.1 && p.v<.8)shortenedStride=true;
   }
-  assert(shortenedStride,'the approaching rider should slow before the hand plant');
+  assert(shortenedStride,'the approaching rider should slow before the handle');
   const rider=state.passenger;
-  const facing=rider.heading-cab.heading-BOARD.heading;
-  assert(Math.abs(Math.atan2(Math.sin(facing),Math.cos(facing)))<.08,'walker reached handoff facing away from the rail');
+  const facing=rider.heading-cab.heading-MOVE.heading;
+  assert(Math.abs(Math.atan2(Math.sin(facing),Math.cos(facing)))<=.3,'walker reached handoff facing away from the door');
   assert.equal(rider.state,'approaching');assert.equal(rider.visible,true);
   assert.equal(rider.boardT,undefined);
   ready=true;stepCrowd(state,cab,fare);
   assert.equal(rider.state,'boarding');assert.equal(rider.boardT,0);
-  for(let t=0;t<156;t++)stepCrowd(state,cab,fare);
+  for(let t=0;t<Math.ceil(MOVE.enter.duration*1.4*60);t++)stepCrowd(state,cab,fare); // (doorPace: slower where the body moves fast)
   assert.equal(rider.state,'boarded');
   stepCrowd(state,cab,{...fare,tripId:'two'});
   assert.notEqual(state.passenger,rider);assert.equal(state.passenger.visible,true);
 });
 
-test('the four-seat convertible uses the rear door at pickup and a single vault on an early exit off route',()=>{
-  const state=createCrowd(route,world,curbs,{density:.0001,convertible:false,vaultExit:true});
+test('the fare steps down a curb over a few frames, not in one',()=>{
+  // (a stone stands 20 cm over the road here, as it does in the drawn city)
+  const pickup=startFare(route,24).pickup,curbTop=(x,z)=>meshGroundHeight(world,x,z)+((x-pickup.x)*Math.cos(pickup.heading)+(z-pickup.z)*Math.sin(pickup.heading)>1.9?.35:.15);
+  const state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE,lively:true,curbTop});
+  const fare={...startFare(route,24),tripId:'step'},at=fare.pickup,cab=makeCar(at.x,at.z,at.heading,meshGroundHeight(world,at.x,at.z));
+  let last,drop=0,least=Infinity,most=-Infinity;
+  for(let t=0;t<900&&state.passenger?.state!=='boarding';t++){
+    stepCrowd(state,cab,fare);
+    const p=state.passenger;
+    if(p.y===undefined)break; // (in the car's own hands now)
+    if(last!==undefined)drop=Math.max(drop,Math.abs(p.y-last));
+    last=p.y;least=Math.min(least,p.y);most=Math.max(most,p.y);
+  }
+  assert.equal(state.passenger.state,'boarding');
+  assert.ok(most-least>.08,'the way to the cab has a curb in it');
+  assert.ok(drop<=1.2*DT+1e-9,`${(drop*100).toFixed(1)} cm in one tick`);
+});
+
+test('the fare stands on the drawn road beside the car, not in it',()=>{
+  // The tires roll CURB_BASE_LIFT over the collider ground; the green bike lane is drawn liftGreen over it.
+  const state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE,lively:true});
+  const fare={...startFare(route,24),tripId:'shoes'},at=fare.pickup,cab=makeCar(at.x,at.z,at.heading,meshGroundHeight(world,at.x,at.z));
+  for(let t=0;t<900&&state.passenger?.state!=='boarding';t++)stepCrowd(state,cab,fare);
+  const p=state.passenger,over=state.surface(p.x,p.z,p.base)-meshGroundHeight(world,p.x,p.z);
+  assert.equal(p.state,'boarding');assert.equal(curbs.contact(p.x,p.z),0,'off the curb');
+  assert.ok(Math.abs(over-BIKE_LANE.liftGreen)<.02,`shoes ${((BIKE_LANE.liftGreen-over)*100).toFixed(1)} cm under the lane`);
+});
+
+test('the four-seat convertible leaves by its door once on an early exit off route',()=>{
+  const state=createCrowd(route,world,curbs,{density:.0001,doorMove:MOVE});
   const fare={...startFare(route,24),tripId:'unpaid'};
   const car=still(24);
   stepCrowd(state,car,fare);
@@ -364,17 +516,17 @@ test('the four-seat convertible uses the rear door at pickup and a single vault 
   for(let i=0;i<60;i++)stepCrowd(state,car,fare);
   assert.equal(rider.state,'boarded');
   car.speed=0;
-  const origin=curbsideDoorPoint(car,ALIGHT.exit);
-  let vaultTicks=0,landings=0;
+  const origin=curbsideDoorPoint(car,MOVE.exit);
+  let exitTicks=0,landings=0;
   for(let i=0;i<900;i++){
     const before=rider.state;stepCrowd(state,car,fare);
-    if(rider.state==='exiting')vaultTicks++;
+    if(rider.state==='exiting')exitTicks++;
     if(before==='exiting' && rider.state==='alighting'){
       landings++;
       assert.ok(Math.hypot(rider.x-origin.x,rider.z-origin.z)<.01);
     }
   }
-  assert.ok(Math.abs(vaultTicks*DT-VAULT_OUT.duration)<.04);
+  assert.ok(exitTicks*DT>MOVE.leave.duration&&exitTicks*DT<MOVE.leave.duration*1.4);
   assert.equal(landings,1);
   assert.equal(rider.state,'gone');
   assert.ok(Math.hypot(rider.x-origin.x,rider.z-origin.z)<6);

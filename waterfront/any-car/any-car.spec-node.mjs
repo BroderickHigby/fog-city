@@ -24,27 +24,26 @@ test('F uses the nearest vehicle in reach', () => {
 });
 
 test('the prompt always says what F does now', () => {
-  assert.equal(promptFor({ onFoot: true, target: { kind: 'taxi' } }).label, 'F · Get in taxi');
+  assert.equal(promptFor({ onFoot: true, target: { kind: 'taxi' } }).label, 'F · Get in');
   assert.equal(promptFor({ onFoot: true, target: { kind: 'family', name: 'sedan' } }).label, 'F · Drive the sedan');
   assert.equal(promptFor({ onFoot: true, target: { kind: 'traffic', name: 'sedan' } }).label, 'F · Take this car');
   assert.equal(promptFor({ onFoot: true, target: { kind: 'sports', occupied: true, name: 'X' } }).label, 'F · Take this car');
   assert.equal(promptFor({ onFoot: true, target: { kind: 'tram' } }).label, 'F · Board the streetcar');
   assert.equal(promptFor({ onFoot: true }).action, null);
   assert.equal(promptFor({ onFoot: false, vehicle: 'car', speed: 0.1 }).label, 'F · Get out');
-  assert.equal(promptFor({ onFoot: false, vehicle: 'car', speed: 5 }).label, 'Stop to get out');
+  assert.deepEqual(promptFor({ onFoot: false, vehicle: 'car', speed: 5 }), { label: 'F · Jump out', action: 'jump' });
   assert.equal(promptFor({ onFoot: false, vehicle: 'tram', speed: TAKE_SPEED - 0.1 }).label, 'F · Get off');
   assert.equal(promptFor({ onFoot: false, vehicle: 'tram', speed: 6 }).action, null);
   assert.equal(promptFor({ onFoot: false, busy: true }).action, null);
 });
 
 test('on foot with nothing in reach, the guide only names things that work', () => {
-  const guide = footGuide({ taxi: 35.2 });
+  const guide = footGuide({ taxi: 35.2, drivable: { name: 'sedan', d: 18.4 } });
   assert.equal(promptFor({ onFoot: true, guide }).label, guide);
   assert.equal(promptFor({ onFoot: true, guide }).action, null);
-  assert.match(guide, /^Taxi 35 m away/);
-  assert.match(guide, /L Playground/);
-  assert.equal(footGuide({ taxi: 35, drivable: { name: 'sedan', d: 18.4 } }), 'Gold ring: a sedan you can drive · 18 m');
-  assert.match(footGuide({ taxi: 35, fare: true, drivable: { name: 'sedan', d: 5 } }), /^Your fare is waiting · walk back to the taxi · 35 m/);
+  assert.equal(footGuide({ taxi: 35.2 }), '', 'the street card says how far the car is');
+  assert.equal(footGuide({ taxi: 35, drivable: { name: 'sedan', d: 18.4 } }), 'Gold ring: a sedan you can drive · 60 ft');
+  assert.match(footGuide({ taxi: 35, fare: true, drivable: { name: 'sedan', d: 5 } }), /^Your fare is waiting · walk back to your car · 100 ft/);
   assert.equal(footGuide({ taxi: 35, racing: true }), '');
   assert.equal(footGuide({}), '');
   for (const label of [guide, footGuide({ drivable: { name: 'sedan', d: 9 } }), footGuide({ taxi: 4, fare: true })])

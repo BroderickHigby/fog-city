@@ -1,15 +1,22 @@
 import * as T from 'three';
 import { parkedFinish, parkingShade } from './parked-detail.mjs';
 import { placeVehicle } from './vehicle-ground.mjs';
-import { vehicleFamilyFar, vehicleFamilyTiers } from './family-models.js';
-import { fleetTier, tierSlots } from './fleet-tiers.mjs';
+import { vehicleFamilyStarter, vehicleFamilyTiers } from './family-models.js';
+import { carPixels, fleetTier, tierSlots } from './fleet-tiers.mjs';
 import { STREET_COLORS } from './fleet-colors.mjs';
 import { parkedTint } from './sports-cars.mjs';
 import { CulledSet, passCullFor } from '../src/render/pass-cull.ts';
 import { warm } from './load-time/warm.js';
+import { pageQuality } from './load-time/quality.js';
+import { bodySize, createDistanceCars, distanceBodies, distanceCarsOn } from './car-finish/distance-cars.js';
 
 export { STREET_COLORS as PARKED_COLORS };
+/** Cars in their distance body are drawn to PARKED_END_M from the eye and dissolve before it (distance-cars.js FADE_M), as the
+ *  street-life kerb cars beside them do; without that file, to PLAIN_END_M. What is drawn is chosen again every STEP_M. */
+export const PARKED_END_M = 380, PLAIN_END_M = 175;
+const STEP_M = 8;
 export async function createParkedView(scene, parked, vehicleSurface) {
+  if (!parked.cars.length) return () => {}; // (no parked cars: nothing to load or draw)
   const shade = parkingShade(scene, parked.cars.length);
   const models = new Map(),
     pose = new T.Object3D(),
@@ -66,7 +73,7 @@ export async function createParkedView(scene, parked, vehicleSurface) {
   // Parked cars share the same starter meshes as traffic and the race grid.
   // The near and middle files come after the menu is playable; the family's sets are then rebuilt
   // with all three tiers (the look of before) and drawn from the next render.
-  const firstRoots = await Promise.all([...models.values()].map((cars) => vehicleFamilyFar(cars[0].model.id)));
+  const firstRoots = await Promise.all([...models.values()].map((cars) => vehicleFamilyStarter(cars[0].model.id)));
   const batches = [...models.values()].map((cars, k) => batchFor(cars, { near: firstRoots[k], mid: firstRoots[k], far: firstRoots[k] }));
   let seenX = Infinity,
     seenZ = Infinity;
@@ -82,20 +89,32 @@ export async function createParkedView(scene, parked, vehicleSurface) {
       seenX = Infinity; // draw the new sets at the next call
     }).catch((error) => console.warn('[parked] fleet tiers', first.cars[0].model.id, error));
   });
+  // Far cars wear their family's distance body, all in one draw; on Low, and until the file is here, the far mesh.
+  let bodies = null;
+  const sizeOf = new Map();
+  if (distanceCarsOn && !pageQuality.handheld) void distanceBodies().then((shapes) => {
+    if (!shapes) return;
+    const layer = createDistanceCars(scene, shapes, { families: [...models.keys()], capacity: parked.cars.length, end: PARKED_END_M, name: 'parked:distance' });
+    layer.mesh.visible = false;
+    return warm(layer.mesh).then(() => { bodies = layer; seenX = Infinity; });
+  });
   if (passCull) passCull.add({ flush: (views) => { for (const set of culled) set.flush(views); } });
   return function render(car, force = false) {
-    if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < 8 && !parked.cars.some((v) => v.awake))
+    if (!force && Math.hypot(car.x - seenX, car.z - seenZ) < STEP_M && !parked.cars.some((v) => v.awake))
       return;
     seenX = car.x;
     seenZ = car.z;
     let shaded = 0;
+    bodies?.begin();
     for (const { cars, sets, tiers, tierOf } of batches) {
       for (const set of sets) set.count = 0;
       for (const v of cars) {
         const c = v.state;
         if (v.taken) { tierOf.delete(v); continue; }
         const d2 = (c.x - car.x) ** 2 + (c.z - car.z) ** 2;
-        if (d2 > (v.drawRange ?? 175) ** 2) {
+        // (measured from the player's car: the eye is up to some 8 m from it)
+        const range = bodies?.has(v.model.id) ? PARKED_END_M + 2 * STEP_M : v.drawRange ?? PLAIN_END_M;
+        if (d2 > range ** 2) {
           tierOf.delete(v);
           continue;
         }
@@ -106,6 +125,12 @@ export async function createParkedView(scene, parked, vehicleSurface) {
         pose.updateMatrix();
         if (d2 < 65 ** 2) shade.place(shaded++, pose.matrix, v.model.bodyWidthM, v.model.lengthM);
         color.set(parkedTint(v, STREET_COLORS));
+        if (tier === 2 && bodies?.has(v.model.id)) {
+          const size = bodySize(carPixels(Math.sqrt(d2)), sizeOf.get(v));
+          sizeOf.set(v, size);
+          bodies.put(v.model.id, size, pose.matrix, color);
+          continue;
+        }
         for (const { local, paint, set: own, k } of set.parts) {
           transform.multiplyMatrices(pose.matrix, local);
           own.setMatrix(k, set.count, transform);
@@ -123,5 +148,6 @@ export async function createParkedView(scene, parked, vehicleSurface) {
       }
     }
     shade.finish(shaded);
+    bodies?.finish();
   };
 }

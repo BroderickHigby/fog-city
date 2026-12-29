@@ -6,23 +6,67 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 export interface AvatarPixels { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
 export type AvatarPixelReader = (texture: THREE.Texture) => Promise<AvatarPixels>;
 /** `maxImageSide`: the largest map side allowed (default 512, the crowd's cap; Dax's body has 1024 px colour maps). */
-export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number }
+export interface CompactAvatarOptions { readPixels?: AvatarPixelReader; alphaTest?: number; maxImageSide?: number; side?: THREE.Side }
+
+// One graphics program for everybody (2026-12-25): dyed or as painted, with hair cards or without, with colors at the vertices or without.
+// People came with fourteen, each made when the first such person stood at the street, and each stopped a first visit for some 50 ms.
+const AS_PAINTED = new THREE.Vector3(-1, -1, -1), dyes = new WeakMap<THREE.Material, THREE.Vector3>();
+function cloth(this: THREE.Material, shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.uniforms.fabricDye = { value: dyes.get(this) ?? AS_PAINTED };
+  shader.fragmentShader = "uniform vec3 fabricDye;\n" + shader.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+    // The compact avatar's first roughness texel is the body. Face and
+    // hair use the other texels. Isolate the saturated red, magenta and
+    // blue textiles from warm hands, necks and arms on the body map.
+    if (fabricDye.x >= 0. && vRoughnessMapUv.x < .33) {
+      vec3 c = diffuseColor.rgb;
+      float cool = smoothstep(.012, .042, c.b - c.g);
+      float red = smoothstep(.01, .08, c.r - 5. * c.g) * smoothstep(-.005, .002, c.b - c.g);
+      float light = dot(c, vec3(.30, .55, .15));
+      diffuseColor.rgb = mix(c, light * fabricDye, max(cool, red));
+    }`);
+}
+/** The same body in clothes of another color (promenade/wardrobe.mjs): its own material, the same program. */
+export function dyedBody<M extends THREE.Material>(source: M, dye: THREE.Vector3): M {
+  const material = source.clone();
+  material.onBeforeCompile = cloth; dyes.set(material, dye);
+  return material;
+}
 const GUTTER = 16;
 const MAX_IMAGE_SIDE = 512;
 interface Rect { x: number; y: number; width: number; height: number }
 interface Atlas { texture: THREE.DataTexture; rects: Rect[] }
+
+/** Set on phones: the side a body's maps are read at, at most, and whether an atlas's bytes go once it is uploaded. */
+let saving: { side: number; releaseBytes: boolean } = { side: Infinity, releaseBytes: false };
+/**
+ * Phones only (waterfront/device-profile.mjs): iPhone Safari stops a page near 2 GB. The atlases of the promenade's 22
+ * bodies are 8 MB each on the graphics chip and 6 MB each in the page; read at half the side they are a quarter of that.
+ */
+export function saveCrowdMemory({ side = Infinity, releaseBytes = false }: { side?: number; releaseBytes?: boolean } = {}): void { saving = { side, releaseBytes }; }
 
 /** Data textures are also useful to offline callers; browser GLBs carry decoded image sources. */
 async function pixels(texture: THREE.Texture): Promise<AvatarPixels> {
   const image = texture.image as { width?: number; height?: number; data?: unknown } | undefined;
   if (!image?.width || !image.height) throw new Error("Crowd atlas needs a decoded texture image");
   if (image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray) return { width: image.width, height: image.height, data: image.data };
-  const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(image.width, image.height)
-    : typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width: image.width, height: image.height }) : null;
+  const scale = Math.min(1, saving.side / Math.max(image.width, image.height));
+  const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale));
+  const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(width, height)
+    : typeof document !== "undefined" ? Object.assign(document.createElement("canvas"), { width, height }) : null;
   const context = canvas?.getContext("2d", { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
   if (!context) throw new Error("Crowd atlas requires a readable 2D image surface");
-  context.drawImage(image as CanvasImageSource, 0, 0);
-  return { width: image.width, height: image.height, data: context.getImageData(0, 0, image.width, image.height).data };
+  if (scale < 1) { context.imageSmoothingQuality = "high"; context.drawImage(image as CanvasImageSource, 0, 0, width, height); }
+  else context.drawImage(image as CanvasImageSource, 0, 0);
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
+}
+/** Once three has uploaded it, an atlas keeps its size and lets its bytes go (a later update keeps what the chip has). */
+function releaseAfterUpload(texture: THREE.DataTexture): void {
+  texture.onUpdate = () => {
+    const { source } = texture, { width, height } = source.data as { width: number; height: number };
+    source.data = { data: null, width, height };
+    source.dataReady = false;
+    texture.onUpdate = null;
+  };
 }
 function checkImage(image: AvatarPixels, maxSide: number): void {
   if (!Number.isInteger(image.width) || !Number.isInteger(image.height) || image.width < 1 || image.height < 1
@@ -59,7 +103,24 @@ function atlas(images: readonly AvatarPixels[], colorSpace: THREE.ColorSpace, na
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.magFilter = THREE.LinearFilter; texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true; texture.needsUpdate = true;
+  if (saving.releaseBytes) releaseAfterUpload(texture);
   return { texture, rects };
+}
+/**
+ * Black cloth and hair in daylight send back 2 to 4 % of the light. In the bodies' pictures they are pure black, and in
+ * the shade or the evening whole people were black shapes. Done once in the atlas, so a frame costs nothing more.
+ */
+const BLACK_CLOTH = 0.03;
+const LIFTED = Uint8Array.from({ length: 256 }, (_, i) => {
+  const s = i / 255, l = (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+  const v = l + BLACK_CLOTH * (1 - l) ** 8; // (light cloth and skin stay as they are)
+  return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+});
+/** What a color byte of a body's picture becomes. */
+export const liftedByte = (byte: number): number => LIFTED[byte]!;
+function liftBlacks(texture: THREE.DataTexture): void {
+  const data = texture.image.data as Uint8Array;
+  for (let i = 0; i < data.length; i += 4) { data[i] = LIFTED[data[i]!]!; data[i + 1] = LIFTED[data[i + 1]!]!; data[i + 2] = LIFTED[data[i + 2]!]!; }
 }
 function uv(source: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, rect: Rect, width: number, height: number, constant = false): THREE.BufferAttribute {
   const array = new Float32Array(source.count * 2);
@@ -107,6 +168,17 @@ function interleavePrototype(geometry: THREE.BufferGeometry): void {
   }
 }
 
+// All bodies keep the primary RGBA channel used by the shared fabric shader. Some also
+// carry a second, all-white RGBA16 channel (8 bytes per vertex). Keep any authored tint.
+function dropWhiteSecondary(geometry: THREE.BufferGeometry): void {
+  const color = geometry.getAttribute("color_1");
+  if (!color) return;
+  for (let i = 0; i < color.count; i++) {
+    for (let k = 0; k < color.itemSize; k++) if (color.getComponent(i, k) !== 1) return;
+  }
+  geometry.deleteAttribute("color_1");
+}
+
 /** Mutates only this owned prototype, atomically after every image and new resource is ready. */
 export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly<CompactAvatarOptions> = {}): Promise<THREE.SkinnedMesh> {
   const meshes: THREE.SkinnedMesh[] = [];
@@ -141,6 +213,7 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
   try {
     const maxSide = Math.max(MAX_IMAGE_SIDE, options.maxImageSide ?? MAX_IMAGE_SIDE);
     colorAtlas = atlas(colors, THREE.SRGBColorSpace, "crowd:color-atlas", maxSide);
+    liftBlacks(colorAtlas.texture);
     normalAtlas = atlas(normals, THREE.NoColorSpace, "crowd:normal-atlas", maxSide);
     const rough = new Float32Array(materials.length * 4);
     materials.forEach((m, i) => rough.set([1, m.roughness, 1, 1], i * 4));
@@ -155,16 +228,19 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
       const roughUV = new Float32Array(oldUV.count * 2);
       for (let k = 0; k < oldUV.count; k++) roughUV.set([(i + .5) / materials.length, .5], k * 2);
       geometry.setAttribute("uv2", new THREE.BufferAttribute(roughUV, 2));
+      // (a body without colors at its vertices gets white ones: one program for everybody)
+      if (!materials[i]!.vertexColors) geometry.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(oldUV.count * 4).fill(255), 4, true));
       geometry.clearGroups();
     }
     merged = mergeGeometries(copies, false);
     if (!merged) throw new Error("Crowd primitive vertex layouts cannot be merged");
+    dropWhiteSecondary(merged);
     interleavePrototype(merged);
     merged.computeBoundingBox(); merged.computeBoundingSphere();
     material = new THREE.MeshStandardMaterial({ name: "crowd:compact", map: colorAtlas.texture, normalMap: normalAtlas.texture,
-      roughnessMap: roughness, color: materials[0]!.color.clone(), roughness: 1, metalness: 0, side: THREE.DoubleSide,
-      alphaTest: materials.some(m => m.transparent || m.alphaTest > 0) ? options.alphaTest ?? .45 : 0,
-      vertexColors: materials[0]!.vertexColors });
+      roughnessMap: roughness, color: materials[0]!.color.clone(), roughness: 1, metalness: 0, side: options.side ?? THREE.DoubleSide,
+      alphaTest: options.alphaTest ?? .45, vertexColors: true });
+    material.onBeforeCompile = cloth;
     const compact = new THREE.SkinnedMesh(merged, material);
     compact.name = first.name; compact.userData = { ...first.userData, crowdCompact: true, sourcePrimitives: meshes.length };
     compact.position.copy(first.position); compact.quaternion.copy(first.quaternion); compact.scale.copy(first.scale);

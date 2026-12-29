@@ -3,7 +3,10 @@
 // material gets a role from where it sits and what colour it is, then a truer finish.
 // Pure three.js, no DOM: fleet.spec-node.mjs runs it in Node.
 import * as T from 'three';
+import { streetShine } from '../car-finish/street-shine.js';
 
+/** Cast wheels: bright metal, darker in the gaps. The files' near-white, half-metal finish read as flat plastic. */
+export const ALLOY = Object.freeze({ color: Object.freeze([.8, .81, .83]), metalness: .7, roughness: .3 });
 export const PLAIN_FINISH = Object.freeze({ roughness: .22, metalness: .36 });
 
 // All views of a street car should reflect the same light when the driver gets in.
@@ -18,7 +21,7 @@ export function fleetPaint(source) {
     paint.ior = 1.56;
     paint.clearcoatRoughness = .08;
   }
-  return paint;
+  return streetShine(paint); // (the street sliding over the clear coat; not on Low)
 }
 
 const done = new WeakSet();
@@ -89,6 +92,12 @@ export function refineMaterial(mat, role, env) {
       desaturate(mat.color, 0.85).multiplyScalar(0.95);
       mat.metalness = 0.85;
       mat.roughness = 0.3;
+      reflect(0.8);
+      break;
+    case 'alloy':
+      mat.color.setRGB(...ALLOY.color);
+      mat.metalness = ALLOY.metalness;
+      mat.roughness = ALLOY.roughness;
       reflect(0.8);
       break;
     case 'tyre':

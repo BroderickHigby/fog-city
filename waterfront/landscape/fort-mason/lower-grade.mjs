@@ -24,7 +24,8 @@ export function buildingAChannel(x, z) {
   const along = dx * ux + dz * uz, across = -dx * uz + dz * ux;
   // Keep the entrance tiles at the south end at the level of the paved lot.
   const approach = fade((along + 2 - 9 * fade((across + 3) / 4)) / 5);
-  return approach * fade((length + 7 - along) / 7)
+  // The quay runs on past the building's north end, along its lean-to and to the first bents of Pier 1.
+  return approach * fade((length + 52 - along) / 10)
     * fade((across + 16) / 6) * fade((6 - across) / 4);
 }
 
@@ -32,7 +33,7 @@ export function lowerFortGrade(x, z, original) {
   const inlet=fuelDockInlet(x,z);
   if(inlet>0)original+=inlet*(Math.min(original,-2.8)-original);
 
-  if (x < -3424 || x > -3348 || z < -1304 || z > -1138) return original;
+  if (x < -3424 || x > -3348 || z < -1332 || z > -1138) return original;
   const dx = x - A.sw[0], dz = z - A.sw[1];
   const along = dx * ux + dz * uz, across = -dx * uz + dz * ux;
   const apron = fade((along + 18) / 13) * fade((length + 20 - along) / 15) * fade((across + 7) / 9) * fade((31 - across) / 11);

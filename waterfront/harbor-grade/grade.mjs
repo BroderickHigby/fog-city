@@ -13,7 +13,7 @@
 //  - in front of a wall the drawn bank is pushed down to WATER_FLOOR, so the water meets the wall.
 import {pierCut,pierFloor} from './scott-pier.mjs';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
-import { meshGroundHeight, pointInPolygon, heightOnField, groundWater, cellKey as worldCellKey } from '../../src/sim/world.ts';
+import { meshGroundHeight, meshGroundReader, pointInPolygon, heightOnField, groundWater, cellKey as worldCellKey } from '../../src/sim/world.ts';
 import { TILE_SIZE_M } from '../../src/geo/project.ts';
 import { CURB_HEIGHT, CURB_BASE_LIFT, CURB_WIDTH } from '../curbs.mjs';
 import { GANGWAYS } from '../harbor/layout.mjs';
@@ -71,8 +71,8 @@ function segHit(ox, oz, dx, dz, ax, az, bx, bz) {
 
 /** The kerb lines (curb strip's road edge) of roads.json edges on one side, as polylines. */
 export function kerbLines(roads, ids, side) {
-  const byId = new Map(roads.edges.map((e) => [e.id, e]));
-  const lines = [];
+  const byId = new Map(), wanted = new Set(ids), lines = [];
+  for (const e of roads.edges) if (wanted.has(e.id)) byId.set(e.id, e);
   for (const id of ids) {
     const e = byId.get(id);
     if (!e) continue;
@@ -187,7 +187,7 @@ function buildSite(site, roads, ground, lots = []) {
     }
     gates.push(gate);
   }
-  return { id: site.id, basin: site.basin, label: site.label, ends: site.ends, length, stations, ring, bbox, gates, area: Math.abs(ringArea(ring)) };
+  return { id: site.id, basin: site.basin, label: site.label, ends: site.ends, endRail: site.endRail, length, stations, ring, bbox, gates, area: Math.abs(ringArea(ring)) };
 }
 
 /** A lot's plateau: the 70th percentile of the ground on a 2 m grid inside its outline. */
@@ -252,23 +252,25 @@ export function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
     return lastP;
   }
   function projectOnce(x, z) {
-    let best = null, bd = Infinity;
+    // (air-perf 2026-12-03: the nearest segment kept in scalars, not a new object per candidate;
+    // the car and the crowd ask the ground here thousands of times a frame near the Marina harbor)
+    let bd = Infinity, bsi = -1, bi = 0, bf = 0, bpx = 0, bpz = 0;
     for (const [si, i] of segs.get(segKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NO_SEGS) {
       const st = S[si].stations, a = st[i - 1], b = st[i];
       const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
       const f = clamp(((x - a.x) * ex + (z - a.z) * ez) / l2, 0, 1);
       const px = a.x + ex * f, pz = a.z + ez * f, dist = Math.hypot(x - px, z - pz);
-      if (dist < bd) { bd = dist; best = { si, i, f, px, pz, dist }; }
+      if (dist < bd) { bd = dist; bsi = si; bi = i; bf = f; bpx = px; bpz = pz; }
     }
-    if (!best) return null;
-    const site = S[best.si], a = site.stations[best.i - 1], b = site.stations[best.i], f = best.f;
+    if (bsi < 0) return null;
+    const site = S[bsi], a = site.stations[bi - 1], b = site.stations[bi], f = bf;
     const nx = a.nx + (b.nx - a.nx) * f, nz = a.nz + (b.nz - a.nz) * f;
-    const d = (x - best.px) * nx + (z - best.pz) * nz;
+    const d = (x - bpx) * nx + (z - bpz) * nz;
     const sideSign = d >= 0 ? 1 : -1;
     return {
-      site, i: best.i, f, t: a.t + (b.t - a.t) * f, d: sideSign * best.dist,
+      site, i: bi, f, t: a.t + (b.t - a.t) * f, d: sideSign * bd,
       level: a.level + (b.level - a.level) * f, width: a.width + (b.width - a.width) * f,
-      atEnd: (best.i === 1 && f === 0) || (best.i === site.stations.length - 1 && f === 1),
+      atEnd: (bi === 1 && f === 0) || (bi === site.stations.length - 1 && f === 1),
     };
   }
   const inBox = (b, x, z, pad = 0) => x >= b[0] - pad && x <= b[2] + pad && z >= b[1] - pad && z <= b[3] + pad;
@@ -306,24 +308,36 @@ export function buildGradeModel({ roads, ground, sites = SITES, lots = LOTS }) {
   return { sites: S, lots: L, landings, project, deckAt, lotAt, bankAt };
 }
 
-/** Is (x, z) on any street's pavement (within the half width less 0.3 m of a roads.json edge)? */
-export function streetTest(roads) {
+/** The model's ground with a margin past every deck, bank and lattice cell that is asked about: [x0, z0, x1, z1]. */
+export function harborBox(model, margin = 60) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { bbox } of [...model.sites, ...model.lots]) { b[0] = Math.min(b[0], bbox[0]); b[1] = Math.min(b[1], bbox[1]); b[2] = Math.max(b[2], bbox[2]); b[3] = Math.max(b[3], bbox[3]); }
+  return [b[0] - margin, b[1] - margin, b[2] + margin, b[3] + margin];
+}
+
+/**
+ * Is (x, z) on any street's pavement (within the half width less 0.3 m of a roads.json edge)? With a box
+ * [x0, z0, x1, z1] only for points inside it: the index then holds the few streets there, not the whole city's.
+ */
+export function streetTest(roads, box = null) {
   // Flat storage: 5 floats per segment (ax, az, dx, dz, hw) and a dense 20 m cell grid in CSR form
   // (start offsets per cell into one Int32Array of segment indices). Same answers as one object per
   // segment in string-keyed arrays, which held about 55 MB for the whole city; this holds about 6 MB.
-  let n = 0;
-  for (const e of roads.edges) n += Math.max(0, e.points.length - 1);
-  const seg = new Float64Array(n * 5);
-  let i = 0, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  const c0 = box ? [Math.floor(box[0] / CELL), Math.floor(box[1] / CELL), Math.floor(box[2] / CELL), Math.floor(box[3] / CELL)] : null;
+  const rows = [];
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (const e of roads.edges) {
     const pts = e.points, hw = (e.widthM ?? 8) / 2;
-    for (let j = 1; j < pts.length; j++, i++) {
-      const [ax, az] = pts[j - 1], [bx, bz] = pts[j];
-      seg[i * 5] = ax; seg[i * 5 + 1] = az; seg[i * 5 + 2] = bx - ax; seg[i * 5 + 3] = bz - az; seg[i * 5 + 4] = hw;
-      x0 = Math.min(x0, Math.floor((Math.min(ax, bx) - hw) / CELL)); x1 = Math.max(x1, Math.floor((Math.max(ax, bx) + hw) / CELL));
-      z0 = Math.min(z0, Math.floor((Math.min(az, bz) - hw) / CELL)); z1 = Math.max(z1, Math.floor((Math.max(az, bz) + hw) / CELL));
+    for (let j = 1; j < pts.length; j++) {
+      const a = pts[j - 1], b = pts[j], ax = a[0], az = a[1], bx = b[0], bz = b[1];
+      const sx0 = Math.floor((Math.min(ax, bx) - hw) / CELL), sx1 = Math.floor((Math.max(ax, bx) + hw) / CELL);
+      const sz0 = Math.floor((Math.min(az, bz) - hw) / CELL), sz1 = Math.floor((Math.max(az, bz) + hw) / CELL);
+      if (c0 && (sx1 < c0[0] || sx0 > c0[2] || sz1 < c0[1] || sz0 > c0[3])) continue;
+      rows.push(ax, az, bx - ax, bz - az, hw);
+      x0 = Math.min(x0, sx0); x1 = Math.max(x1, sx1); z0 = Math.min(z0, sz0); z1 = Math.max(z1, sz1);
     }
   }
+  const seg = Float64Array.from(rows), n = seg.length / 5;
   const W = n ? x1 - x0 + 1 : 0, H = n ? z1 - z0 + 1 : 0;
   const start = new Int32Array(W * H + 1);
   const visit = (k, fn) => {
@@ -372,10 +386,11 @@ function rectTouchesRing(x0, z0, x1, z1, ring) {
  * stay flat on the promenade right up to the railing. Call once, right after buildWorld, before
  * any curbs, props or harbor are built from the ground. Returns {model, changed, maxRaise, maxDrop}.
  */
+const SURVEY_M = 10; // the cells of the surveyed ground
 export function gradeHarborWorld(world, roads, options = {}) {
-  const original = (x, z) => meshGroundHeight(world, x, z);
+  const original = meshGroundReader(world); // (the heights are written after the last question)
   const model = options.model ?? buildGradeModel({ roads, ground: original, ...options });
-  const onStreet = streetTest(roads);
+  const onStreet = streetTest(roads, harborBox(model));
   const decide = (x, z, c) => {
     if (onStreet(x, z)) return null;
     const p = model.project(x, z);
@@ -388,7 +403,23 @@ export function gradeHarborWorld(world, roads, options = {}) {
     return null;
   };
   const edits = [];
-  const seen = new Map();
+  const seen = new Map(); // by z, then x
+  // The decks are laid on the survey's 10 m cells. A tile with a finer lattice (road-level/) takes its height
+  // from the corners of the 10 m cell around the sample, so its road plane is the same plane.
+  const corners = new Map();
+  const corner = (x, z) => {
+    const key = x + ',' + z;
+    if (!corners.has(key)) corners.set(key, decide(x, z, SURVEY_M));
+    return corners.get(key);
+  };
+  const decideFine = (x, z) => {
+    if (onStreet(x, z)) return null;
+    const x0 = Math.floor(x / SURVEY_M) * SURVEY_M, z0 = Math.floor(z / SURVEY_M) * SURVEY_M, u = (x - x0) / SURVEY_M, v = (z - z0) / SURVEY_M;
+    const near = u + v <= 1, p = near ? u : 1 - u, q = near ? v : 1 - v, a = near ? 0 : SURVEY_M, b = SURVEY_M - a;
+    const on = [[x0 + a, z0 + a, 1 - p - q], [x0 + b, z0 + a, p], [x0 + a, z0 + b, q]].filter(c => c[2] > 1e-9);
+    if (on.every(c => corner(c[0], c[1]) === null)) return null;
+    return Math.max(original(x, z), on.reduce((y, c) => y + c[2] * (corner(c[0], c[1]) ?? original(c[0], c[1])), 0));
+  };
   const boxes = [...model.sites.map((s) => s.bbox), ...model.lots.map((l) => l.bbox)];
   // Decide every sample first (on the ungraded ground), then write: neighbouring tiles repeat
   // their border samples, and both copies must get the same value.
@@ -396,16 +427,21 @@ export function gradeHarborWorld(world, roads, options = {}) {
   for (const tile of world.tiles) {
     const g = tile.ground;
     if (!g) continue;
-    const c = g.cellSizeM, gx1 = g.x0 + (g.nx - 1) * c, gz1 = g.z0 + (g.nz - 1) * c;
+    const step = g.cellSizeM, c = Math.max(step, SURVEY_M), gx1 = g.x0 + (g.nx - 1) * step, gz1 = g.z0 + (g.nz - 1) * step;
     for (const b of boxes) {
       if (b[2] + c < g.x0 || b[0] - c > gx1 || b[3] + c < g.z0 || b[1] - c > gz1) continue;
-      const ix0 = Math.max(0, Math.floor((b[0] - c - g.x0) / c)), ix1 = Math.min(g.nx - 1, Math.ceil((b[2] + c - g.x0) / c));
-      const iz0 = Math.max(0, Math.floor((b[1] - c - g.z0) / c)), iz1 = Math.min(g.nz - 1, Math.ceil((b[3] + c - g.z0) / c));
-      for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-        const x = g.x0 + ix * c, z = g.z0 + iz * c, key = x + ',' + z;
-        if (!seen.has(key)) seen.set(key, decide(x, z, c));
-        const value = seen.get(key);
-        if (value !== null) writes.push([g, iz * g.nx + ix, value]);
+      const ix0 = Math.max(0, Math.floor((b[0] - c - g.x0) / step)), ix1 = Math.min(g.nx - 1, Math.ceil((b[2] + c - g.x0) / step));
+      const iz0 = Math.max(0, Math.floor((b[1] - c - g.z0) / step)), iz1 = Math.min(g.nz - 1, Math.ceil((b[3] + c - g.z0) / step));
+      for (let iz = iz0; iz <= iz1; iz++) {
+        const z = g.z0 + iz * step;
+        if (!seen.has(z)) seen.set(z, new Map());
+        const row = seen.get(z);
+        for (let ix = ix0; ix <= ix1; ix++) {
+          const x = g.x0 + ix * step;
+          let value = row.get(x);
+          if (value === undefined) row.set(x, value = step < SURVEY_M ? decideFine(x, z) : decide(x, z, step));
+          if (value !== null) writes.push([g, iz * g.nx + ix, value]);
+        }
       }
     }
   }
@@ -508,6 +544,9 @@ export function stationAt(site, t) {
   return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, nx: a.nx + (b.nx - a.nx) * f, nz: a.nz + (b.nz - a.nz) * f, tx: a.tx + (b.tx - a.tx) * f, tz: a.tz + (b.tz - a.tz) * f, level: a.level + (b.level - a.level) * f, width: a.width + (b.width - a.width) * f };
 }
 
+/** How far from the wall the railing across an end return reaches (m). */
+export const endRailReach = (site, end) => Math.min(site.stations.at(end === 'start' ? 0 : -1).width - 0.3, site.endRail?.[end] ?? Infinity);
+
 /** Railing collision circles along every wall (and the end returns), skipping gangway gates. */
 export function railingCircles(model) {
   const out = [];
@@ -524,7 +563,7 @@ export function railingCircles(model) {
     for (const [end, s] of [['start', st[0]], ['end', st.at(-1)]]) {
       if (site.ends?.[end] !== 'return') continue;
       const sx = end === 'start' ? s.tx : -s.tx, sz = end === 'start' ? s.tz : -s.tz;
-      for (let d = RAIL.inset; d <= s.width - 0.3; d += RAIL.circleSpacing)
+      for (let d = RAIL.inset; d <= endRailReach(site, end); d += RAIL.circleSpacing)
         out.push({ x: s.x + s.nx * d + sx * RAIL.inset, z: s.z + s.nz * d + sz * RAIL.inset, r: RAIL.radius, person: false, harbor: site.id });
     }
   }

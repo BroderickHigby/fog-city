@@ -12,6 +12,7 @@
 
 import * as THREE from "three";
 import { WINDOW_PROFILE_GLSL } from "./building-window-profile.ts";
+import { SHOP_DAY_LEVEL, SHOP_INTERIOR_GLSL } from "./shop-interior.ts";
 
 export interface FogSettings {
   /** Base density at ground level (1/m). */
@@ -136,11 +137,14 @@ attribute vec4 _facade;
 // room hash by one ULP, producing speckled light/blind colors and relief normals.
 attribute highp vec4 _building;
 attribute vec4 _frontage;
+// Ground height over the building's base at this wall vertex (building-character.ts); absent reads 0.
+attribute vec4 _ground;
 flat varying highp vec4 vFcBuilding;
 flat varying highp vec4 vFcFrontage;
 varying vec2 vFcUv;
 varying vec4 vFcFacade;
 varying vec3 vFcBuildingWorld;
+varying float vFcGround;
 `;
 
 const BUILDING_FRAGMENT_PARS = /* glsl */ `
@@ -149,6 +153,7 @@ flat varying highp vec4 vFcFrontage;
 varying vec2 vFcUv;
 varying vec4 vFcFacade;
 varying vec3 vFcBuildingWorld;
+varying float vFcGround;
 uniform float fcNight;
 float fcHash( vec2 p ) {
   p = fract( p * vec2( 123.34, 456.21 ) );
@@ -180,12 +185,14 @@ float fcOpening( vec2 f, vec4 win, vec2 filterWidth, vec2 cell, float arch ) {
                * ( 1.0 - smoothstep( top - filterWidth.y, top + filterWidth.y, f.y ) );
 }
 ${WINDOW_PROFILE_GLSL}
+${SHOP_INTERIOR_GLSL}
 // x colW, y floorH, z lit fraction, w shop band height; win = window rect in the cell.
 vec4 fcGrid( float storeyM, float g, out vec4 win ) {
   float floorH = clamp( storeyM, 2.6, 8.0 );
+  floorH /= g < 0.35 ? ( floorH >= 7.8 ? 3.0 : ( floorH >= 5.2 ? 2.0 : 1.0 ) ) : ( floorH >= 6.6 ? 2.0 : 1.0 ); // storeyRow()
   float colW = g < 0.2 ? 6.0 : mix( 3.2, 1.7, smoothstep( 0.2, 0.9, g ) );
   float ww = mix( 0.42, 0.9, g );
-  float wh = mix( 0.42, 0.82, g );
+  float wh = min( mix( 0.42, 0.82, g ), g < 0.8 ? ( g < 0.35 ? 1.9 : 2.5 ) / floorH : 1.0 );
   float y0 = 0.08 + 0.2 * ( 1.0 - g );
   win = vec4( 0.5 - ww * 0.5, 0.5 + ww * 0.5, y0, min( 0.96, y0 + wh ) );
   float shopH = g >= 0.8 ? 5.0 : ( g >= 0.35 ? max( floorH, 3.8 ) : 0.0 );
@@ -210,6 +217,9 @@ const BUILDING_FRAGMENT = /* glsl */ `
   float fcHome = fcCharacter * step( 2.5, fcFamily ) * ( 1.0 - step( 3.5, fcFamily ) );
   float fcModern = fcCharacter * step( 3.5, fcFamily );
   float fcPixelM = max( length( dFdx( vFcUv ) ), length( dFdy( vFcUv ) ) );
+  // Meters the ground climbs per meter along the wall. Both are linear in screen space together.
+  vec2 fcAlongPx = vec2( dFdx( vFcUv.x ), dFdy( vFcUv.x ) );
+  float fcRiseSlope = clamp( dot( vec2( dFdx( vFcGround ), dFdy( vFcGround ) ), fcAlongPx ) / max( dot( fcAlongPx, fcAlongPx ), 1e-9 ), -0.6, 0.6 );
   float fcArchitectureDetail = 1.0 - smoothstep( 0.08, 0.32, fcPixelM );
   float fcHasFinish = step( 0.001, dot( vFcFrontage.rgb, vec3( 1.0 ) ) ) * fcCharacter;
   if ( fcHasFinish > 0.5 && vFcFacade.w < 0.5 ) diffuseColor.rgb = vFcFrontage.rgb;
@@ -259,7 +269,16 @@ const BUILDING_FRAGMENT = /* glsl */ `
     vec2 g = vFcUv / cell;
     vec2 f = fract( g );
     vec2 id = floor( g );
-    vec2 fw = max( fwidth( g ), vec2( 0.0001 ) );
+    // (from the wall's own coordinate: g jumps where the shop band meets the rows above it)
+    vec2 fw = max( fwidth( vFcUv ) / cell, vec2( 0.0001 ) );
+    // The rows are laid out from the building's lowest corner, so a hill would bury the first ones.
+    // Each opening starts above the ground at its own uphill edge and steps up the street with it.
+    float cellRise = vFcGround + fcRiseSlope * ( ( id.x + 0.5 ) * cell.x - vFcUv.x ) + abs( fcRiseSlope ) * cell.x * 0.5 * ( win.y - win.x );
+    if ( cellRise > 0.15 ) {
+      win.z = max( win.z, ( cellRise + ( shop ? 0.45 : 0.8 ) ) / cell.y - id.y );
+      // Too little left for a window: plain wall.
+      if ( ( win.w - win.z ) * cell.y < 0.7 ) win = vec4( 0.0, 0.0, 2.0, 2.0 );
+    }
     float arch = ( fcStone * step( 0.35, fcSeed ) + fcHome * step( 0.72, fcSeed ) ) * ( shop ? 0.0 : 1.0 );
     float w = fcOpening( f, win, fw * 0.75, cell, arch );
     float rx = ( win.y - win.x ) * 0.5;
@@ -267,6 +286,11 @@ const BUILDING_FRAGMENT = /* glsl */ `
     float avg = ( win.y - win.x ) * ( win.w - win.z ) - arch * 0.429204 * rx * ry;
     float far = smoothstep( 0.3, 0.75, max( fw.x, fw.y ) );
     w = mix( w, avg, far );
+    // From some 500 ft on a tower's panes are only a few pixels wide. A room, a blind and a tone for each
+    // of them makes a gray quilt there. Real towers settle into whole floors and bays: so do these, well
+    // before the panes themselves melt into an average.
+    float tower = ( shop ? 0.0 : 1.0 ) * fcCharacter * smoothstep( 24.0, 45.0, vFcBuilding.z );
+    float settled = tower * smoothstep( 0.07, 0.20, max( fw.x, fw.y ) );
     float floorMask = ( !shop && vFcUv.y < max( grid.w, 0.8 ) ) || vFcUv.y < 0.0 ? 0.0 : 1.0;
     w *= floorMask;
     fcWin = w;
@@ -281,6 +305,11 @@ const BUILDING_FRAGMENT = /* glsl */ `
     float litLevel = step( 1.0 - litFrac, h ) * mix( 0.4, 1.0, fract( h * 13.7 ) ) * ( office ? 0.47 : 1.0 );
     fcLit = mix( litLevel, ( shop ? 0.6 : grid.z ) * 0.14, far ) * w;
     float tone = fcHash( id * 1.7 + 3.1 + fcSeed * 29.0 );
+    // One value for a run of floors and bays: tenants, plant floors, blinds drawn on the sunny side.
+    float runs = 2.0 + floor( fcSeed * 5.0 );
+    float shared = 0.5 + ( fcHash( vec2( floor( id.y / runs ), fcSeed * 61.0 + 2.0 ) ) - 0.5 ) * 0.7
+                       + ( fcHash( vec2( floor( id.x / 6.0 ) + 9.0, fcSeed * 83.0 + 5.0 ) ) - 0.5 ) * 0.25;
+    tone = mix( tone, shared, settled );
     fcGlassVariation = tone;
     fcLightCol = tone > 0.82 ? vec3( 0.75, 0.86, 1.0 ) : ( tone > 0.55 ? vec3( 1.0, 0.85, 0.6 ) : vec3( 1.0, 0.7, 0.4 ) );
     if ( shop ) fcLightCol = vec3( 1.0, 0.82, 0.55 );
@@ -293,23 +322,34 @@ const BUILDING_FRAGMENT = /* glsl */ `
                * fcBand( win.z - reveal.y * 2.4, win.z - reveal.y * 0.5, f.y, fw.y )
                * ( 1.0 - far ) * floorMask * ( 1.0 - smoothstep( 0.7, 0.95, fcGlaze ) );
     vec3 frameColor = mix( diffuseColor.rgb * 0.54, fcTrimColor, fcCharacter );
+    // Between the panes: about half of the newer towers run their piers up the wall with dark panels under the
+    // windows, a third run their floors around it, and the rest keep a plain grid.
+    float rhythm = fcDeco > 0.5 ? 0.0 : fract( fcSeed * 7.31 + 0.13 );   // the stone towers of the twenties: piers
+    float between = rhythm < 0.52 ? fcBand( win.x, win.y, f.x, fw.x ) : ( rhythm < 0.84 ? fcBand( win.z, win.w, f.y, fw.y ) : 0.0 );
+    float betweenShare = rhythm < 0.52 ? win.y - win.x : ( rhythm < 0.84 ? win.w - win.z : 0.0 );
+    between = mix( between, betweenShare, far ) * tower * floorMask * ( fcModern * 0.52 + fcDeco * 0.2 );
+    diffuseColor.rgb *= 1.0 - between;
+    frameColor = mix( frameColor, diffuseColor.rgb * 0.82, settled );
     diffuseColor.rgb = mix( diffuseColor.rgb, frameColor, frame );
     diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb * 1.13, fcTrimColor * 1.08, fcCharacter ), sill );
 
     // View-dependent room depth from the existing facade UV frame. No new textures or meshes.
-    vec3 px = dFdx( vFcBuildingWorld ), py = dFdy( vFcBuildingWorld );
+    // In view space: kilometres from the origin, a world position has too few digits left for a pixel's
+    // difference, and every edge inside the rooms came out dotted.
+    vec3 px = dFdx( -vViewPosition ), py = dFdy( -vViewPosition );
     vec2 ux = dFdx( vFcUv ), uy = dFdy( vFcUv );
     float uvDet = ux.x * uy.y - ux.y * uy.x;
     vec3 tangent = abs( uvDet ) > 1e-9 ? normalize( ( px * uy.y - py * ux.y ) / uvDet ) : vec3( 1.0, 0.0, 0.0 );
-    vec3 wallNormal = normalize( cross( px, py ) );
-    vec3 eye = normalize( cameraPosition - vFcBuildingWorld );
-    float facing = max( abs( dot( eye, wallNormal ) ), 0.28 );
-    vec2 shift = clamp( vec2( dot( eye, tangent ), eye.y ) / facing, vec2( -1.5 ), vec2( 1.5 ) );
+    vec3 wallView = normalize( cross( px, py ) ), eyeView = normalize( vViewPosition );
+    vec3 wallNormal = inverseTransformDirection( wallView, viewMatrix );
+    vec3 eye = inverseTransformDirection( eyeView, viewMatrix );
+    float facing = max( abs( dot( eyeView, wallView ) ), 0.28 );
+    vec2 shift = clamp( vec2( dot( eyeView, tangent ), eye.y ) / facing, vec2( -1.5 ), vec2( 1.5 ) );
     vec2 roomUv = ( f - win.xz ) / max( win.yw - win.xz, vec2( 0.05 ) );
     roomUv -= shift * vec2( 0.09, 0.065 ) * ( 1.0 - far );
     float roomBack = smoothstep( 0.02, 0.18, roomUv.x ) * ( 1.0 - smoothstep( 0.82, 0.98, roomUv.x ) );
     float blindLevel = mix( 0.12, 0.9, h );
-    float blind = smoothstep( blindLevel - 0.025, blindLevel + 0.025, roomUv.y ) * step( 0.62, tone );
+    float blind = smoothstep( blindLevel - 0.025, blindLevel + 0.025, roomUv.y ) * step( 0.62, tone ) * ( 1.0 - settled );
     float blindLines = 0.92 + 0.08 * cos( roomUv.y * 95.0 );
     blindLines = mix( blindLines, 0.96, smoothstep( 0.02, 0.055, fw.y ) );
     vec3 glass = mix( vec3( 0.038, 0.052, 0.065 ), vec3( 0.074, 0.087, 0.092 ), tone );
@@ -331,8 +371,8 @@ const BUILDING_FRAGMENT = /* glsl */ `
     // night emission from the matching night cell. Shop bands keep the procedural display glass.
     vec2 fcRoomOpen = max( win.yw - win.xz, vec2( 0.05 ) );
     vec2 fcRoomScale = ( 1.0 - 2.0 * FC_ROOM_INSET ) / ( fcRoomGrid * fcRoomOpen );
-    vec2 fcRoomDx = dFdx( g ) * fcRoomScale, fcRoomDy = dFdy( g ) * fcRoomScale;
-    if ( !shop && far < 0.99 && w > 0.001 ) {
+    vec2 fcRoomDx = dFdx( vFcUv ) / cell * fcRoomScale, fcRoomDy = dFdy( vFcUv ) / cell * fcRoomScale;
+    if ( !shop && far < 0.99 && settled < 0.99 && w > 0.001 ) {
       float rh = fcHash( id * 2.31 + vec2( fcSeed * 53.0 + 11.7, floor( fcGlaze * 31.0 ) * 5.0 ) );
       float cellIx = floor( rh * fcRoomGrid * fcRoomGrid * 0.9999 );
       float depthM = mix( 0.4, 1.0, fract( rh * 31.7 ) );
@@ -346,13 +386,19 @@ const BUILDING_FRAGMENT = /* glsl */ `
       vec3 room = textureGrad( fcRoomDay, auv, fcRoomDx, fcRoomDy ).rgb * sideShade;
       // Indoor light is about a fifth of daylight; the parcel's glass stock tints it.
       vec3 stock = glass / max( max( glass.r, glass.g ), max( glass.b, 0.001 ) );
-      glass = mix( glass, room * 0.2 * mix( vec3( 1.0 ), stock, 0.45 ), 0.92 * ( 1.0 - far ) );
+      glass = mix( glass, room * 0.2 * mix( vec3( 1.0 ), stock, 0.45 ), 0.92 * ( 1.0 - far ) * ( 1.0 - settled ) );
       if ( fcNight > 0.001 && fcLit > 0.001 ) {
         vec3 lamp = textureGrad( fcRoomNight, auv, fcRoomDx, fcRoomDy ).rgb / fcRoomNightMean;
         fcLightCol = lamp * sideShade * mix( vec3( 1.0 ), fcLightCol, 0.35 );
       }
     }
 #endif
+    if ( shop && far < 0.99 ) {
+      vec2 shopSize = ( win.yw - win.xz ) * cell;
+      vec3 shopRoom = fcShopRoom( ( f - win.xz ) * cell, shopSize, shift, fract( fcSeed * 7.77 + fcHash( id + 3.7 ) ), max( fw.x * cell.x, fw.y * cell.y ), vFcBuilding.z > 26.0 && fcSeed < 0.7 ? 0.0 : 0.7 );
+      glass = mix( glass, shopRoom * ${SHOP_DAY_LEVEL.toFixed(2)}, 1.0 - far );
+      fcLightCol = mix( fcLightCol, shopRoom * vec3( 2.1, 1.85, 1.5 ), 1.0 - far );
+    }
     // Inner top/side reveals stay dark behind the pane.
     vec2 paneEdge = min( roomUv, 1.0 - roomUv );
     float revealShade = 1.0 - smoothstep( 0.0, 0.08, min( paneEdge.x, paneEdge.y ) );
@@ -370,11 +416,14 @@ const BUILDING_FRAGMENT = /* glsl */ `
     float oblique = 1.0 - clamp( abs( dot( eye, wallNormal ) ), 0.0, 1.0 );
     float coating = fcModern * ( shop ? 0.35 : 1.0 );
     float veil = ( 0.053 + 0.16 * coating + 0.24 * oblique * oblique * oblique ) * ( 1.0 - fcNight );
+    // High floors look over the roofs across the street and mirror more of the sky than low ones.
+    float above = clamp( ( vFcBuildingWorld.y - vFcBuilding.y ) / 150.0, 0.0, 1.0 );
+    veil += tower * ( 0.05 + 0.17 * above + 0.20 * oblique * oblique ) * ( 1.0 - fcNight );
     vec3 stockTint = mix( vec3( 1.0 ), glassTint * 10.0, 0.48 * coating );
     // Broad patches of sky stay coherent across floors. Small variations between
     // panes fade with the grid before they can sparkle at a distance.
     float skyLight = 0.72 + 0.49 * fcNoise( reflected.xz * 8.0 + reflected.y * 3.0 );
-    float transmission = 1.0 + ( tone - 0.5 ) * ( 1.0 - far ) * 0.16;
+    float transmission = 1.0 + ( tone - 0.5 ) * mix( ( 1.0 - far ) * 0.16, 0.42, settled );
     fcDayReflection = sky * stockTint * mix( 0.22, skyLight, skyline ) * transmission * veil;
     glass *= 1.0 - min( 0.82, veil * 2.35 );
     // Steel warehouse lights, painted double-hung sash, slender deco transoms and
@@ -425,7 +474,7 @@ const BUILDING_FRAGMENT = /* glsl */ `
       diffuseColor.rgb *= 1.0 - plinth * fcArchitectureDetail * ( 0.10 + fcBrick * 0.1 );
       // Some low residential facades are clapboard; others retain smooth painted stucco.
 #ifndef FC_FACADE_KIT
-      if ( fcHome > 0.5 && fcSeed > 0.55 ) {
+      if ( fcHome > 0.5 && fcSeed > 0.55 && vFcBuilding.z / fcBaseGrid.y < 3.9 ) {
         float lap = fcBand( 0.0, 0.014, mod( max( localY, 0.0 ), 0.20 ), fcPixelM );
         diffuseColor.rgb *= 1.0 - lap * fcArchitectureDetail * ( 1.0 - fcWin ) * 0.09;
         fcRelief -= lap * fcArchitectureDetail * ( 1.0 - fcWin ) * 0.002;
@@ -449,7 +498,7 @@ const BUILDING_FRAGMENT = /* glsl */ `
 #ifdef FC_FACADE_KIT
   // Tileable wall set chosen by parcel family, in wall metres (u along the wall, v above the
   // base). Albedo / its mean keeps the parcel palette; two fetches, skipped on glass and far away.
-  int fcKitIx = fcKitLayerFor( fcFamily, fcSeed );
+  int fcKitIx = fcKitLayerFor( fcFamily, fcSeed, vFcBuilding.z / fcBaseGrid.y );
   vec4 fcKitSpec = fcKitLayer[ fcKitIx ];
   vec2 fcKitUv = vFcUv / fcKitSpec.w + vec2( fract( fcSeed * 7.13 ), 0.0 );
   vec2 fcKitDx = dFdx( fcKitUv ), fcKitDy = dFdy( fcKitUv );
@@ -518,7 +567,7 @@ function patchBuildingShader(shader: THREE.WebGLProgramParametersWithUniforms): 
   injectUniforms(shader);
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", `#include <common>\n${BUILDING_VERTEX_PARS}`)
-    .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vFcUv = uv;\n  vFcFacade = _facade;\n  vFcBuilding = _building;\n  vFcFrontage = _frontage;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vFcUv = uv;\n  vFcFacade = _facade;\n  vFcBuilding = _building;\n  vFcFrontage = _frontage;\n  vFcGround = _ground.x * 25.5;")
     .replace("#include <project_vertex>", "#include <project_vertex>\n  vFcBuildingWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <common>", `#include <common>\n${BUILDING_FRAGMENT_PARS}\n${RELIEF_NORMAL_PARS}`)
@@ -563,7 +612,7 @@ function patchGrainShader(amount: number, scale: number, road = false) {
   // Aggregate, old repairs and sparse hairline cracks; painted lines remain clean and legible.
   float fcAsphalt = 1.0 - smoothstep( 0.22, 0.5, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) );
   vec2 warped = ( fcP + vec2( fcN( fcP * 0.21 ), fcN( fcP * 0.21 + 31.7 ) ) * 1.7 ) * 0.19;
-  vec2 wf = fract( warped ), wa = max( fwidth( warped ), vec2( 0.0001 ) );
+  vec2 wf = fract( warped ), wa = vec2( max( 0.25 * fcPixelM, 0.0001 ) );
   vec2 we = min( wf, 1.0 - wf );
   float crack = ( 1.0 - smoothstep( 0.001, 0.0025 + max( wa.x, wa.y ), min( we.x, we.y ) ) )
               * step( 0.7, fcRand( floor( warped ) ) ) * smoothstep( 0.28, 0.65, fcN( fcP * 0.7 ) );
@@ -572,6 +621,11 @@ function patchGrainShader(amount: number, scale: number, road = false) {
   fcRelief += fcAsphalt * ( fcFine * 0.0012 * fcFineVisible - crack * 0.002 );
   fcSurfaceRoughness = mix( 0.78, 0.92, fcN( fcP * 0.32 ) );
   ` : /* glsl */ `
+  // The tiles store city land between the sidewalk and the walls as one dark olive grey (0.29, 0.298,
+  // 0.231). Beside the pale sidewalk that read as mint-green paving: show it as weathered concrete.
+  float fcLot = 1.0 - smoothstep( 0.02, 0.06, length( diffuseColor.rgb / max( diffuseColor.g, 0.001 ) * 0.298 - vec3( 0.29, 0.298, 0.231 ) ) );
+  fcLot *= smoothstep( 0.2, 0.25, diffuseColor.g ) * ( 1.0 - smoothstep( 0.35, 0.4, diffuseColor.g ) );
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.47, 1.36, 1.55 ), fcLot );
   // Paving joints only on neutral pavement. Park and dirt vertex colours keep their own surface.
   float fcRange = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) );
   float fcPaved = 1.0 - smoothstep( 0.035, 0.12, fcRange );
@@ -601,7 +655,7 @@ function patchGrainShader(amount: number, scale: number, road = false) {
       .replace("#include <common>", `#include <common>\n${GRAIN_PARS}\n${RELIEF_NORMAL_PARS}`)
       .replace("#include <color_fragment>", `#include <color_fragment>
   vec2 fcP = vFcWorld.xz;
-  float fcPixelM = max( length( dFdx( fcP ) ), length( dFdy( fcP ) ) );
+  float fcPixelM = max( length( dFdx( vViewPosition ) ), length( dFdy( vViewPosition ) ) );
   float fcFineVisible = 1.0 - smoothstep( 0.012, 0.055, fcPixelM );
   float fcFine = fcN( fcP * 48.0 ) - 0.5;
   float fcG = fcN( fcP * ${scale.toFixed(3)} ) * 0.6 + fcN( fcP * ${(scale * 7.3).toFixed(3)} ) * 0.4;
@@ -623,8 +677,10 @@ const ROAD_UV_FRAGMENT = (freeway: boolean): string => /* glsl */ `
     vec2 ruv = vFcRoadUv;
     // Metres per unit of u (the ribbon's width) from screen-space derivatives: solve
     // dP = P_u du + P_v dv for P_u. Clamped, since it is noisy at grazing angles.
-    vec3 dpx = dFdx( vFcWorld );
-    vec3 dpy = dFdy( vFcWorld );
+    // (from the camera: at 5 km from the origin a world position has steps of half a millimetre, and the
+    // width came out so noisy that every line drawn from it had a torn edge)
+    vec3 dpx = dFdx( vViewPosition );
+    vec3 dpy = dFdy( vViewPosition );
     vec2 dux = dFdx( ruv );
     vec2 duy = dFdy( ruv );
     float det = dux.x * duy.y - duy.x * dux.y;
@@ -693,15 +749,15 @@ export function createSharedMaterials(): SharedMaterials {
   const building = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, name: "fc:building" });
   Object.assign(building, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   building.onBeforeCompile = patchBuildingShader;
-  building.customProgramCacheKey = () => "fc:building:v8";
+  building.customProgramCacheKey = () => "fc:building:v12";
   const buildingFlat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.0, flatShading: true, name: "fc:building-flat" });
   Object.assign(buildingFlat, { defaultAttributeValues: { _facade: [0, 0, 0, 1], _building: [-1, 0, 0, -1], _frontage: [0, 0, 0, 0] } });
   buildingFlat.onBeforeCompile = patchBuildingShader;
-  buildingFlat.customProgramCacheKey = () => "fc:building:v8";
+  buildingFlat.customProgramCacheKey = () => "fc:building:v12";
 
   const ground = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, name: "fc:ground" });
   ground.onBeforeCompile = patchGrainShader(0.12, 0.16);
-  ground.customProgramCacheKey = () => "fc:ground:v2";
+  ground.customProgramCacheKey = () => "fc:ground:v3";
 
   const road = roadMaterial("fc:road", patchGrainShader(0.10, 0.35, true));
   const roadUv = roadMaterial("fc:road-uv", patchRoadUvShader(false));

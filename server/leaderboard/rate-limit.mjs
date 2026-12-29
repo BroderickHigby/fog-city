@@ -10,6 +10,8 @@ export const DEFAULT_RATES = Object.freeze({
   emailLink: { limit: 20, windowMs: 60 * 60_000 }, // confirm and unsubscribe links, per IP
   dailyRun: { limit: 60, windowMs: 10 * 60_000 }, // daily shift starts, per player
   ghost: { limit: 20, windowMs: 10 * 60_000 },    // ghost run uploads, per player
+  report: { limit: 20, windowMs: 60 * 60_000 },   // reports of another player's name, per player
+  settings: { limit: 30, windowMs: 10 * 60_000 }, // saves of the driver's menu settings, per player (the game waits 3 s after a change)
 });
 
 export function createRateLimiter(rules, now = Date.now) {

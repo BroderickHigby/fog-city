@@ -23,6 +23,10 @@
 //   POST   /email/confirm              so a mail scanner that opens links cannot opt someone in)
 //   GET    /email/unsubscribe?token=   HTML: one click unsubscribes
 //   POST   /email/unsubscribe?token=   RFC 8058 one-click (List-Unsubscribe-Post)
+//   POST   /reports                    auth: { name, why, courseId? } report another player's name on a list
+// The owner's review, only when the board has an admin token (config.adminToken; Authorization: Bearer <it>):
+//   GET    /admin/reports?limit=100    the latest reports
+//   POST   /admin/moderate             { id | name, action: reset-name | delete | dismiss }
 import { COURSES, MAX_TIME_MS } from './courses.mjs';
 import { CONSENT_TEXTS } from './consent.mjs';
 import { DAILY_DATA_VERSION, DAILY_GRACE_MS, DAILY_MIN_SHIFT_MS, DAILY_TOP, HISTORY_DAYS, addDays, cleanParts, countStreak,
@@ -33,12 +37,19 @@ import { addressKey, createRateLimiter } from './rate-limit.mjs';
 import { randomId, readRun, sameText, sha256, signRun } from './tokens.mjs';
 
 const MAX_BODY = 4096;
+const SETTINGS_MAX = 3800; // (the JSON of the settings alone: with { "settings": } around it the body stays under MAX_BODY)
 const TOP = 20;
 const HISTORY_PAGE = 64; // rows per store call: more than HISTORY_DAYS, so one call covers the history
 const DAILY_RUN = dailyRunKey('');
 const EMAIL_IN_TEXT = /[^\s@<>()",;:]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const EMAIL = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$/;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+/** Why a player reports another player's name on a list: the name is offensive, the time is a cheat, anything else. */
+export const REPORT_WHY = Object.freeze(['name', 'cheating', 'other']);
+/** A name this many different players report as offensive goes back to a friendly one at once. */
+export const REPORTS_TO_RESET = 3;
+/** Only reports from players at least this old count toward that, so new players made to gang up on a name do nothing. */
+export const REPORTER_AGE_MS = 24 * 60 * 60_000;
 
 class HttpError extends Error {
   constructor(status, code, message, extra = {}) { super(message); this.status = status; this.code = code; this.extra = extra; }
@@ -144,6 +155,22 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
     return fail(503, 'busy', 'Could not pick a free name. Try again.');
   }
 
+  /** A reported name goes back to a friendly one (the owner, or enough reports). Returns the new name. */
+  async function resetName(player) {
+    for (let i = 0; i < 20; i++) {
+      const name = friendlyName();
+      try { await store.renamePlayer(player.id, name, nameKey(name)); return name; }
+      catch (e) { if (e.code !== 'name_taken') throw e; }
+    }
+    return null;
+  }
+
+  /** Whether the request carries the owner's admin token (compared as hashes, in constant time). */
+  function isAdmin(req) {
+    const token = /^Bearer (\S{24,200})$/.exec(String(req.headers.authorization ?? ''))?.[1];
+    return Boolean(token && typeof config.adminToken === 'string' && config.adminToken.length >= 24 && sameText(sha256(token), sha256(config.adminToken)));
+  }
+
   async function profile(player) {
     const e = await store.getEmail(player.id);
     return { id: player.id, name: player.name,
@@ -175,10 +202,58 @@ export function createApp({ store, mailer, config, now = Date.now, log = console
       catch (e) { if (e.code === 'name_taken') fail(409, 'name_taken', 'That name is taken.'); throw e; }
       return profile({ ...player, name });
     }
+    // The game's menu settings (waterfront/menu-layers/sync.mjs): one JSON object of at most 4 KB, kept as the
+    // player sent it and given back only to that player. The board reads nothing in it.
+    if (at('GET', 'players', 'me', 'settings')) {
+      const player = await auth(req);
+      const row = await store.getSettings(player.id);
+      return { settings: row ? JSON.parse(row.data) : null, at: row?.at ?? null };
+    }
+    if (at('PUT', 'players', 'me', 'settings')) {
+      const player = await auth(req);
+      await limit('settings', player.id);
+      const { settings } = await readBody(req);
+      if (!settings || typeof settings !== 'object' || Array.isArray(settings)) fail(422, 'bad_settings', 'Send { settings: { ... } }.');
+      const data = JSON.stringify(settings);
+      if (data.length > SETTINGS_MAX) fail(413, 'too_large', 'Settings are at most 4 KB.');
+      const stamp = now();
+      await store.saveSettings(player.id, data, stamp);
+      return { saved: true, at: stamp };
+    }
     if (at('DELETE', 'players', 'me')) {
       const player = await auth(req);
       await store.deletePlayer(player.id);
       return { deleted: true };
+    }
+
+    if (at('POST', 'reports')) {
+      const player = await auth(req);
+      await limit('report', player.id);
+      const { name, why, courseId } = await readBody(req);
+      if (typeof name !== 'string' || !name || name.length > 40) fail(422, 'bad_name', 'Say which name: { name }.');
+      const target = await store.playerByName(nameKey(name));
+      if (!target) fail(404, 'unknown_player', 'No player has that name now.');
+      if (target.id === player.id) fail(422, 'own_name', 'That is your own name.');
+      const reason = REPORT_WHY.includes(why) ? why : 'other';
+      const place = courseId === 'daily' ? 'daily' : typeof courseId === 'string' && Object.hasOwn(COURSES, courseId) ? 'course:' + courseId : 'board';
+      await store.addReport({ playerId: target.id, name: target.name, reporter: player.id, why: reason, place, at: now() });
+      // (a name several players find offensive goes back to a friendly one at once; the owner still sees the reports)
+      if (reason === 'name' && await store.reportersOf(target.id, target.name, 'name', REPORTER_AGE_MS) >= REPORTS_TO_RESET) await resetName(target);
+      return { reported: true };
+    }
+    if (parts[0] === 'admin') {
+      if (!isAdmin(req)) fail(404, 'not_found', 'No such route.');
+      if (at('GET', 'admin', 'reports')) return { reports: await store.reports(Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 100))) };
+      if (at('POST', 'admin', 'moderate')) {
+        const { id, name, action } = await readBody(req);
+        const target = typeof id === 'string' ? await store.getPlayer(id) : typeof name === 'string' ? await store.playerByName(nameKey(name)) : null;
+        if (!target) fail(404, 'unknown_player', 'No such player.');
+        if (action === 'reset-name') return { id: target.id, name: await resetName(target) };
+        if (action === 'delete') { await store.deletePlayer(target.id); return { id: target.id, deleted: true }; }
+        if (action === 'dismiss') return { id: target.id, dismissed: await store.dismissReports(target.id) };
+        fail(422, 'bad_action', 'Use reset-name, delete or dismiss.');
+      }
+      fail(404, 'not_found', 'No such route.');
     }
     if (at('GET', 'players', 'me', 'history')) {
       const player = await auth(req);

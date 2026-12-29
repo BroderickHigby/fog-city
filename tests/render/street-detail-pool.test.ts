@@ -6,8 +6,9 @@ import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { createSharedMaterials } from "../../src/render/materials.ts";
 import { FRAME_WORK_MAX_MS, frameWorkBudgetMs } from "../../src/render/frame-budget.ts";
-import { STREET_DETAIL_BUDGET_MS, StreetDetailLayer } from "../../src/render/street-detail.ts";
+import { STREET_DETAIL_BUDGET_MS, StreetDetailLayer, type StreetDetailOptions } from "../../src/render/street-detail.ts";
 import { BladeAtlas, MAX_PAGES, PAGE_ROWS, SignCell } from "../../src/render/street-signs.ts";
+import { setPalmModels, type PalmModel } from "../../src/render/street-trees.ts";
 
 /** Six cells in a row along x (200 m cells), each with signals, stop signs, signs, shops and a palm. */
 function docs(): Record<string, unknown> {
@@ -27,9 +28,9 @@ function docs(): Record<string, unknown> {
   };
 }
 
-function layer(): StreetDetailLayer {
+function layer(extra: Partial<StreetDetailOptions> = {}): StreetDetailLayer {
   const files = docs();
-  return new StreetDetailLayer({ base: "w/", json: async <T>(path: string) => { if (!(path in files)) throw new Error(`absent ${path}`); return files[path] as T; }, ground: () => 2, materials: createSharedMaterials() });
+  return new StreetDetailLayer({ base: "w/", json: async <T>(path: string) => { if (!(path in files)) throw new Error(`absent ${path}`); return files[path] as T; }, ground: () => 2, materials: createSharedMaterials(), ...extra });
 }
 function settle(l: StreetDetailLayer, x: number, tick = 0): void { for (let i = 0; i < 200; i++) { l.update(x, 100, tick, 0); if (i > 1 && l.settled()) return; } throw new Error("street detail did not settle"); }
 function instanced(root: THREE.Object3D): Set<THREE.InstancedMesh> {
@@ -39,6 +40,28 @@ function instanced(root: THREE.Object3D): Set<THREE.InstancedMesh> {
 }
 
 describe("street detail shared draws", () => {
+  it("puts signs, signals and trees on the sidewalk, and the paint on the ground", async () => {
+    const asked: number[] = [], trees: number[][] = [];
+    const l = layer({
+      standing: (x) => { asked.push(x); return 2.385; },
+      foliage: { setPlacements: (_key, list) => { trees.push(list.map(t => t.y)); }, removePlacements() {} },
+    });
+    await l.load();
+    // Before its cell is built a tree stands on the ground: far off, nothing is worked out for it.
+    l.update(-900, 100, 0, 0);
+    expect(asked).toEqual([]);
+    settle(l, 100);
+    expect(asked.length).toBeGreaterThan(0);
+    const heights = (name: RegExp): Set<string> => {
+      const out = new Set<string>(), m = new THREE.Matrix4();
+      for (const mesh of instanced(l.group)) if (name.test(mesh.name)) for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); out.add(m.elements[13]!.toFixed(3)); }
+      return out;
+    };
+    expect([...heights(/^sign posts/)]).toEqual(["2.385"]);
+    expect(trees.length).toBeGreaterThan(0);
+    l.dispose();
+  });
+
   it("suppresses only the modeled Ferry Building arcades and south-facing passage", async () => {
     const record = { heading: 4.0792, category: "cafe", buildingId: "201006.0000058" };
     const modeled = [
@@ -145,6 +168,34 @@ describe("street detail shared draws", () => {
     settle(l, 1500);
     expect(l.info()).toMatchObject({ cellsBuilt: 0, palms: 1 });
     l.dispose();
+  });
+
+  it("keeps the palms that stand there until their better version is drawn, and never a palm that was knocked down", async () => {
+    const files = docs(), waits: { roots: THREE.Object3D[]; leave: () => void }[] = [];
+    const l = new StreetDetailLayer({ base: "w/", json: async <T>(path: string) => files[path] as T, ground: () => 2, materials: createSharedMaterials(),
+      whenDrawn: (roots, leave) => { waits.push({ roots, leave }); } });
+    const palms = (name: string): number => [...instanced(l.group)].reduce((n, m) => n + (m.name.startsWith(name) ? m.count : 0), 0);
+    const part = new THREE.BoxGeometry(1, 1.5, 1), mat = (): THREE.Material => new THREE.MeshStandardMaterial();
+    const model = (): PalmModel => ({ crown: part, crownMat: mat(), base: part, seg: part, trunkMat: mat(), segHeight: 1.5, baseHeight: 1, taper: .98, crownMaxY: 2.4, crownSpan: 7, segYawSteps: 0 });
+    const set = [0, 1, 2].map(() => [0, 1, 2].map(model));
+    await l.load();
+    settle(l, 500);
+    const plain = palms("palm crowns");
+    expect(plain).toBe(6);
+    expect(waits).toHaveLength(0);
+    try {
+      setPalmModels({ feather: set, fan: set });
+      l.update(500, 100, 0, 0);
+      expect(waits).toHaveLength(6);
+      expect(waits.every(w => w.roots.length > 0 && w.roots.every(o => o.name.startsWith("palm ") && o.parent !== null))).toBe(true);
+      expect([palms("palm crowns"), palms("palm crown f")]).toEqual([6, 6]);
+      expect(l.topple({ id: "tree:0", x: 160, z: 100 }, 1, 0)).toBe(true);
+      settle(l, 500);
+      expect([palms("palm crowns"), palms("palm crown f")]).toEqual([5, 6]); // (the sixth lies on the ground)
+      for (const w of waits) w.leave();
+      l.update(500, 100, 0, 0);
+      expect([palms("palm crowns"), palms("palm crown f")]).toEqual([0, 6]);
+    } finally { setPalmModels(null); l.dispose(); }
   });
 
   it("builds a cell a part per step under a spent budget, and a drop mid-build frees what was made", async () => {
@@ -260,5 +311,58 @@ describe("street detail frame budget", () => {
     expect(budget(60)).toBe(FRAME_WORK_MAX_MS);
     expect(budget(0)).toBe(STREET_DETAIL_BUDGET_MS);
     expect(budget(Number.NaN)).toBe(STREET_DETAIL_BUDGET_MS);
+  });
+});
+
+describe("street detail reload", () => {
+  it("reads the citywide records after the start-area ones and keeps the unchanged built cells", async () => {
+    const full = docs();
+    const start = structuredClone(full) as Record<string, Record<string, unknown[]>>;
+    // The start-area tables (waterfront/load-time/start-area.mjs): only the first three cells' records.
+    for (const [file, key] of [["w/f.json", "signals"], ["w/f.json", "stopSigns"], ["w/s.json", "corners"], ["w/s.json", "curb"]] as const)
+      start[file]![key] = start[file]![key]!.filter(r => (r as { x: number }).x < 600);
+    start["w/t.json"]!.trees = start["w/t.json"]!.trees!.filter(t => (t as number[])[1]! < 600);
+    let files: Record<string, unknown> = start;
+    const json = async <T>(path: string) => files[path] as T;
+    const l = new StreetDetailLayer({ base: "w/", json, ground: () => 2, materials: createSharedMaterials() });
+    await l.load();
+    settle(l, 100);
+    const kept = [...l.group.children];
+    files = full;
+    await l.reload();
+    settle(l, 100);
+    for (const o of kept) expect(l.group.children).toContain(o); // built near cells stayed
+    settle(l, 1100);
+    const fresh = layer();
+    await fresh.load();
+    settle(fresh, 100);
+    settle(fresh, 1100);
+    expect(l.info()).toEqual(fresh.info());
+  });
+
+  it("is settled only when nothing near is missing (the loading picture waits for it), and stays so while it reads again", async () => {
+    const files = docs(), signs = structuredClone(files["w/s.json"]) as { corners: { x: number }[] };
+    let arrive: Array<() => void> = [];
+    const json = <T>(path: string) => new Promise<T>(done => arrive.push(() => done(files[path] as T)));
+    /** Every file asked for arrives, one after the other. */
+    const all = async (work: Promise<void>) => { let over = false; void work.then(() => { over = true; }); while (!over) { arrive.splice(0).forEach(go => go()); await Promise.resolve(); } };
+    const l = new StreetDetailLayer({ base: "w/", json, ground: () => 2, materials: createSharedMaterials() });
+    const loading = l.load();
+    l.update(100, 100);
+    expect(l.settled()).toBe(false); // the records are still on the way
+    await all(loading);
+    expect(l.settled()).toBe(false); // they are here, but no cell of them is looked for yet
+    settle(l, 100);
+    const posts = l.info().signPosts;
+    // The citywide tables: one post more in the first cell.
+    signs.corners.push({ ...signs.corners[0]!, x: 135 });
+    files["w/s.json"] = signs;
+    const again = l.reload();
+    l.update(100, 100);
+    expect(l.settled()).toBe(true); // what stood still stands
+    await all(again);
+    expect(l.settled()).toBe(false); // the changed cell is taken down
+    settle(l, 100);
+    expect(l.info().signPosts).toBe(posts + 1);
   });
 });

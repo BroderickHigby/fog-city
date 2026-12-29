@@ -51,7 +51,8 @@ When no door has room, `plan()` returns `null` and the caller keeps the old inst
 |---|---|---|
 | `script.mjs` | Times, the door's angle path, stances, `choosePlan`, the springs' kick, the camera subject, the walk to the door | no |
 | `choreography.mjs` | The key poses for one door (`exitKeys`, `enterKeys`), the grips on the door, the sampler | no |
-| `index.js` | `readDoors(model)` and `createDriverDoor({occupants, model, cabin})` | yes |
+| `frame.mjs` | The body's frame beside the car and a key pose set on the body; the fare uses it too (`boarding/`) | yes |
+| `index.js` | `readDoors(model, nodes)` and `createDriverDoor({occupants, model, cabin})` | yes |
 | `driver-door.spec-node.mjs` | The test: `node --test waterfront/driver-door/driver-door.spec-node.mjs` | yes |
 
 The key format, the monotone interpolation and the skeleton solver are the fare's

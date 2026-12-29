@@ -15,6 +15,7 @@
   "triggers": { "crons": ["17 * * * *"] },
   "vars": {
     // The pages that may use the board. Loopback pages (local development) are always allowed.
-    "ALLOWED_ORIGINS": "https://fogcity.fun,https://fog-city-preview.broderickhigby.workers.dev"
+    // fogcity-game://local is the game inside the Mac, iPhone and iPad apps (macos/Sources/GameSite.swift).
+    "ALLOWED_ORIGINS": "https://fogcity.fun,https://fog-city-preview.broderickhigby.workers.dev,fogcity-game://local"
   }
 }

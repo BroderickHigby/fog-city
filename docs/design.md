@@ -409,7 +409,8 @@ ACQUI-HIRED.
     never step out in front of a vehicle whose stopping distance exceeds the gap. Dodging comes
     before the override. The `?bench=` summary reports override activations per minute; the target
     is at most 1 per minute of normal driving.
-  - If contact ever happens, it is a gentle push that stops the car dead.
+  - If contact ever happens, it is a gentle push that stops the car dead. (Not in the website game: there people leap
+    aside or tumble and get up, and never stop the car; decision log, 2026-12-24.)
   - Drops, cones, sprinklers and props spawn only on spots with no people.
   - A no-brakes contract fails the moment the override fires, instead of hitting anyone.
   - **Jumps.** An airborne car cannot brake, so the crest detector stores each crest's landing
@@ -628,8 +629,8 @@ event forces its window with `event.force{id}`.
 | Fleet Week Pitch Window | Marina Green | During air-show rehearsals: fit talking points into the gaps between jet passes ("Was that revenue or reverence?") | 4 |
 | Coit Tower Recon | Telegraph Hill | A quarter buys 30 s in the coin-op viewer: tag bad robots by behaviour seen from above (a temporary fidelity anchor at the aim point, yaw limited to built sectors); the AI audio guide confidently names the wrong landmarks; flag its hallucination within 5 s ("You're absolutely right!") | 4 |
 | Vibe-coded tuning | Pier 70 | See Progression | 4 |
-| Mother Dough Run | Fisherman's Wharf → Dogpatch | Carry a sourdough starter "older than the bridge", bought at an unnamed bakery-icon counter, to an $18-toast startup; keep it in the right temperature band across microclimates; the price per slice rises $1 per minute late | 4 |
-| Tensor Brick Run | Piers → Pier 70 | A pallet of Tensor Bricks lands on a pier; drive it to the Pier 70 rack before it throttles above 90 °C; fog routes cool it | 4 |
+| Mother Dough Run | Fisherman's Wharf → South Park | Carry a sourdough starter "older than the bridge", bought at an unnamed bakery-icon counter, to an $18-toast startup; keep it in the right temperature band across microclimates; the price per slice rises $1 per minute late | 4 |
+| Compute Brick Run | Piers → Pier 70 | A pallet of compute bricks lands on a pier; drive it to the Pier 70 rack before it throttles above 90 °C; fog routes cool it | 4 |
 | Term Sheet Jumps | Hill crests | Crests found in the road profiles, graded Pre-seed to Series D by airtime; landing envelopes kept clear | 4 |
 | Muni driver shift | Bus routes | Keep the schedule; robots and people board | 4 |
 | Human in the Loop | California St line | You are the human safety gripman on a startup's "autonomous" cable car; override its AI at the let-go points with the grip, three brakes and the bell | 4 |
@@ -1069,7 +1070,7 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   them.
 - **Sim CPU.** See Simulation scale: step p95 ≤ 0.7 ms per tick for 4 anchors, measured in CI.
 
-## Legal and taste (also in CLAUDE.md)
+## Legal and taste (also in AGENTS.md)
 - Owner update, 26 October 2026: use recognizable real SF landmark names and accurate marks
   where supported by source and asset rights. This supersedes blanket name substitution.
   Original fictional companies remain fictional; do not invent affiliations or scatter unrelated
@@ -1280,13 +1281,11 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
 - 2026-10-21 · **Hosting and the live-AI budget are written up** (relay rooms and per-feature model spend at three
   audience sizes). The write-up lands as its own doc later; until the user decides, the defaults in the roadmap's
   "Decisions the user makes" hold.
-- 2026-10-21 · **The player looks like the owner** (user request, with the owner's own reference photos and
-  consent). `founder-default` in `player.glb` is a stylised likeness of the project owner in the house art style:
-  the swept-up dark-brown quiff, colouring and build, black bomber jacket, black tee, jeans and black sneakers. It is
-  the one consented exception to "never real private people" in `CLAUDE.md`, and it covers the owner only. The photos
-  never enter the repository (`tests/assets/privacy.test.ts`). It is the single-player default and the owner's own
-  profile look; when online play lands (wave 4), other players start from a neutral look in the customizer, so no one
-  else appears as the owner by default.
+- 2026-10-21 · **Owner likeness (superseded on 2026-10-23).** The owner withdrew the request for
+  the `founder-default` avatar in [the handoff](FOG_CITY_HANDOFF.md#1-goal-and-current-truth).
+  Use the [licensed generic human](../assets/imports/rocketbox/README.md) selected by the
+  [player renderer](../src/render/player-body.ts). Keep the earlier likeness out of runtime builds
+  and private reference photos out of the repository. See the [privacy tests](../tests/assets/privacy.test.ts).
 - 2026-10-21 · **Sky and air traffic in the final wave** (user request). Wave 8 gives the sky its final look: a warmer
   blue, clouds, and blimps and banner-towing planes trailing ads for invented startups (never real companies; the
   content lint applies). The aircraft are ambient scenery on a seeded schedule, not sim entities, so they cost no
@@ -1350,3 +1349,81 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   roof (no corner sensor housings: that is the best-known real pod's signature). It keeps the Meander's own marks (warm white, the dark sensor band with the teal status line, one
   sliding kerb-side door, a different street side) and copies no real pod's shape, logo, name or livery
   (`tests/assets/trade-dress.json`). Render only: the sim's footprint, its 1.6 m height and SIM_VERSION are unchanged.
+- 2026-12-23 · **Rockets in races, and real wreck physics** (owner: "add rocket launchers to the user's car, and then
+  add real physics so it can blow up other cars and make them explode ... make everything flip, and use real physics
+  engines"). In a race the player's car carries a roof launcher (3 rockets, one back every 9 s; X, gamepad Y or the
+  touch Rocket button) and rivals carry one too and fire now and then at the car just ahead. A rocket bursts on a car,
+  a wall or the road; the car it strikes and any within 1.2 m explode and are out of the race, cars within 8.5 m flip
+  and rejoin. Thrown cars are rigid bodies in Rapier (rapier.rs, Apache-2.0), loaded only when a race starts, with the
+  real ground and the walls of nearby buildings. The non-violence rules still hold and set the limits: a blast moves
+  cars only, never people; a rocket that would burst within 7 m of a person turns into confetti; the driver of an
+  exploding car ejects on a parachute and lands safe; the player's own car is never out (it flips and is put back).
+  This keeps the App Store 13+ rating (cartoon violence; no person shown hurt). Code: `waterfront/race/rockets/`,
+  `waterfront/physics/`; `?rockets=0` turns it off. The opening race (Ferry Building to Marina Boulevard) has no
+  rockets, so a new player's first ten minutes teach driving first (asked by the first-loop thread, 2026-12-24);
+  `?rockets=all` arms them there too.
+- 2026-12-24: **Out of the car while it moves** (user: "I should be able to get out of the car ... in the middle of the car
+  moving"). F works at any speed outside a race: a step out below 10 mph, above it over the side (or out of
+  the door of a car with a roof) with hands and feet, a push, a roll with the speed of the car, and up by hands and knees
+  (user, 2026-12-25: "jumping out of the car isn't realistic yet"). On a controller Y does what F does. While the car is
+  in the air F is a leap, and a very hard crash throws the driver out without a
+  key (user, 2026-12-25: "when the car jumps, you can have the guy come out of the car"); in a race the race puts driver
+  and car back on the course within 4 seconds. The empty car rolls on by its own physics and is parked at rest. Slapstick: no injury, and
+  nobody on foot is touched. Code: `waterfront/bail/`.
+- 2026-12-24 · **The Tensor Brick Run becomes the Compute Brick Run** (the live game's cold chain runs,
+  `waterfront/cold-chain/`). Tensor is a chip brand and TENSOR trademarks exist, so the pallet carries "compute
+  bricks" from Pier 30-32 to Cauldron Mind's rack at Pier 70 (an invented chip startup); the rules are unchanged
+  (under 194 °F, 90 °C; throttling above it). The streak reward "Tensor Brick Drop" (`content/streaks.json`, the older
+  campaign) and the Accelerator contract above keep the old name until their owners rename them.
+- 2026-12-24 · **People can be knocked over in the website game** (owner: "can you make it so I can actually knock people
+  over?", "people should be able to jump out of the way", "I can't run past this passenger", "I should be able to hit
+  the people"). Nobody on foot is solid for the player any more, in the car or on foot. From a slow car and from the
+  player on foot they step aside and go back; from a fast car (over 8 m/s) they leap clear with their whole body; a car
+  over 3 m/s that reaches them throws them a few metres, they roll, get up, shake a fist or laugh and go on. Slapstick
+  only: no blood, no injury, nobody stays down. Cyclists fall off and get back on. Children and animals are never
+  touched: they step clear, as before. This replaces "contact is a gentle push" for `waterfront/` only; the sim in
+  `src/sim/` and the phone race keep their rules. Code: `waterfront/promenade/tumble.mjs`; `?tumble=0` turns the leaps
+  and falls off.
+- 2026-12-29 · **Fast hits go over the hood** (owner, 2026-12-28: a person hit should bounce "off the hood of the car ... in a
+  very funny or very realistic manner"). From 14 mph (6.2 m/s) the bumper takes their legs: they go up, slower than the
+  car, which passes beneath them, turn one somersault about its side axis, head back over the hood first, and come down
+  beside or behind it; then lie, get up and go on as before. Slower hits, leaps, dives and cyclists are unchanged. Code:
+  `knockOver` in `waterfront/promenade/tumble.mjs`; issue 684.
+- 2026-12-24 · **Guns, and people who turn into robots** (owner: "add in shooting, add some guns, make it more fun ...
+  press 1 to pull a gun ... if they pull a gun, then have everyone turn into a zombie robot, and then attack them",
+  with "a morphing animation"). In the Waterfront game on the website, outside a race, the player can pull a pistol, a
+  shotgun or a ray gun. The ray gun fires separate blue tracers. The finishing hit blows apart only the robot it struck.
+  Every attack is announced (they stop, stare at him, eyes and picture edges red), and too many robots bring the player
+  down: he falls, unhurt, and gets up; the third fall in a wave ends the fight (owner, 2026-12-25: "needs to fall down if
+  too many robots come get him", "clearly apparent that the robots are going to start attacking").
+  The people nearby change into robots, plate by plate, and attack. This is the owner's exception
+  to the lexicon's ban on "gun" and "shoot" in ids and UI, for this feature only. The non-violence rules set the limits:
+  a shot meets robots only, never a person or an animal; children, seated people and riders do not change; a broken robot
+  puts itself together again, and when the gun goes away everyone turns back and walks on. The guns and the robots are our
+  own designs, no real maker's gun and no film's robot. It stays out of the Apple apps (age rating) and off touch
+  screens. Code: `waterfront/robot-uprising/`; `?guns=0` turns it off.
+- 2026-12-25 · **Robot night looks real** (the owner: "the explosions could be a lot cooler and more extreme and fun, just
+  like the photo", "we had a whole transformation from human to robot, we need to bring that back", "running at you full
+  speed, and then you need to reload"). The first people change close by and in view, one after another, before anyone
+  attacks. The robots sprint at 19 to 22 mph. The drum runs empty and is changed in 1.4 s (`R`, X on a controller, or by
+  itself). A robot that is beaten goes up in a fireball two to three times its height, drawn from our own simulation; only
+  that robot is hurt by it, and the person walks on whole.
+- 2026-12-25 · **The robots can win, and whoever he shoots at was a robot** (the owner: "when they die, I should fall down ... I
+  should respawn"; "I should be able to shoot the people that should explode"). With no health left he goes down like a rag
+  doll, unhurt, under one big word of our own, and stands beside his car three seconds later, whole; it costs no cash. A shot
+  at somebody on the street harms no person: the skin tears off, there is metal under it, and that robot blows up. Never a
+  child, an animal, or anyone seated or with a walking aid. Three hits break a robot, its parts fly far and bang off cars, up
+  to four robots shoot at a time. On a controller the D-pad pulls and changes the gun, X reloads, RT half pressed raises it and
+  helps the aim (a switch in the menu turns the help off). This replaces the falls of earlier the same day.
+- 2026-12-25 · **A fair time to shoot the robots.** While they stare, the robots step back to 65 ft; then each gets its turn to run, at full sprint, so that they do not all arrive together. From a robot's first sight to its first blow a player has at least 3 s, the first blow of a wave comes 3 s or more after the attack begins, and at most three strike in one second. The wave number and the robots beaten stay at the top right for the whole fight. `waterfront/robot-uprising/fair-time.spec-node.mjs` holds the times.
+- 2026-12-25 · **Robot night comes by itself and pays** (the owner: "maybe it gets dark like every 30 minutes ... the robot
+  zombies come out, and then they start attacking my car"; "we need to have some narration at the start"). Every 30 minutes
+  of play it gets dark for three minutes and robots come; the map starts it too. It never begins in a race, in a mission or
+  with a rider in the car. Each beaten robot pays $50. A recorded radio voice says the first time what to do, one short line
+  at a time, only what is still to be done; later only that they come. Never the tones of a real emergency alert.
+- 2026-12-24: on foot in the Waterfront game (the owner: "I'm just walking too slow unless I press shift", "a full out
+  sprint", "my feet are still going through the ground", "it's not very easy to run upstairs"). Forward runs at once with
+  no key (16 mph), Shift sprints (25 mph, reached in half a second). Stairs and hills do not slow him. The sprint opens the
+  clip's own stride by 42 percent, so the feet are faster over the ground without whirling. Each foot takes the height of
+  its own ground (a step, a curb, a slope); the body goes along the mean of the ground under a stride. He is drawn between
+  two ticks of the sim, as the car is: before, a screen that is not at exactly 60 Hz showed the same place twice, a stutter.

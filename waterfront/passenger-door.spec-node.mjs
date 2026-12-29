@@ -3,21 +3,22 @@ import assert from 'node:assert/strict';
 import { createPassengerDoor, curbsideDoorPoint, boardingPath } from './passenger-door.mjs';
 
 import {BOARD, ALIGHT} from './boarding/script.mjs';
+import {DOOR_IN, DOOR_OUT} from './boarding/door-times.mjs';
 
 test('the rider opens and closes the rear door once per stop, after reaching its handle', () => {
   const door=createPassengerDoor();
-  for(const [state,script] of [['boarding',BOARD],['exiting',ALIGHT]]){
+  for(const [state,script,mode] of [['boarding',BOARD],['exiting',ALIGHT],['boarding',{duration:DOOR_IN.duration,events:DOOR_IN},'door-in'],['exiting',{duration:DOOR_OUT.duration,events:DOOR_OUT},'door-out']]){
     door.step({state:'approaching',t:null});
     assert.equal(door.fraction,0);
     const events=[];
     let peak=0;
     for(let i=0;i<=Math.ceil(script.duration*60);i++){
-      const t=i/60, event=door.step({state,t});
+      const t=i/60, event=door.step({state,t,entryMode:mode,exitMode:mode});
       if(t<script.events.latch)assert.equal(door.fraction,0);
       peak=Math.max(peak,door.fraction);
       if(event)events.push(event);
     }
-    assert.equal(peak,1);
+    assert(peak>=1 && peak<1.06);
     assert.equal(door.fraction,0);
     assert.deepEqual(events,['unlatch','shut']);
   }

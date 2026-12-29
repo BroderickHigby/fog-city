@@ -14,14 +14,15 @@ import { CODE_RULE, MP } from '../../waterfront/multiplayer/protocol.mjs';
 export const TICK_MS = 250;
 
 export function startServer({ port = Number(process.env.MP_PORT ?? 8790), host = '127.0.0.1', origins = (process.env.MP_ORIGINS ?? '').split(',').filter(Boolean),
-  googleClientId = process.env.GOOGLE_CLIENT_ID ?? '', googleKeys = undefined, now = Date.now } = {}) {
+  googleClientId = process.env.GOOGLE_CLIENT_ID ?? '', googleKeys = undefined, now = Date.now, adminToken = process.env.MP_ADMIN_TOKEN ?? '' } = {}) {
   const directory = createDirectory({ kv: memoryKv(), now, googleClientId, ...(googleKeys ? { googleKeys } : {}) });
-  const app = createApp({ directory, origins, clientIp: (request) => request.headers.get('x-test-ip') ?? 'local' });
+  const app = createApp({ directory, origins, clientIp: (request) => request.headers.get('x-test-ip') ?? 'local', adminToken });
   const rooms = new Map();
   function roomOf(code) {
     let room = rooms.get(code);
     if (!room) {
-      room = createRoom({ code, now, onChange: (count) => { directory.report(code, count); if (process.env.MP_LOG) console.log(new Date().toISOString().slice(11, 19), code, count + ' in the room'); }, onResult: (result) => { directory.record(result).catch(console.error); } });
+      room = createRoom({ code, now, onChange: (count) => { directory.report(code, count); if (process.env.MP_LOG) console.log(new Date().toISOString().slice(11, 19), code, count + ' in the room'); }, onResult: (result) => { directory.record(result).catch(console.error); },
+        onReport: (report) => directory.flag(report) });
       // (sockets: connections open to this room, seated or still saying hello; the room is kept while there are any)
       room.sockets = 0;
       rooms.set(code, room);

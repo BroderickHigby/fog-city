@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
+import { RATES } from '../app.mjs';
 import { startServer } from '../main.mjs';
 
 function client(base, code, { origin } = {}) {
@@ -100,12 +101,34 @@ test('the door: a page on another site is refused, a bad code is refused, a sile
   old.send({ t: 'hello', v: 0 });
   assert.equal((await old.next((m) => m.t === 'err')).code, 'version');
   assert.equal(await old.closed, 4004);
-  // (no session: a visitor still gets a seat and a friendly name)
+  // (no session: a visitor still gets a seat, under a friendly name and not the one its hello asks for)
   const visitor = client(running.ws, 'QUAKE');
   await visitor.opened;
   visitor.send({ t: 'hello', v: 1, name: 'Karl-the-Fog' });
-  assert.equal((await visitor.next((m) => m.t === 'welcome')).players[0].name, 'Karl-the-Fog');
+  assert.match((await visitor.next((m) => m.t === 'welcome')).players[0].name, /^[A-Za-z]+-\d{4}$/);
   visitor.ws.close();
+});
+
+test('the game inside the apps: its origin opens room and online sockets when the server lists it; another origin is refused', async (t) => {
+  const APP = 'fogcity-game://local';
+  const running = await startServer({ port: 0, origins: [APP] });
+  t.after(() => running.close());
+  const opens = (url, origin) => new Promise((resolve) => {
+    const ws = new WebSocket(url, { headers: { origin } });
+    ws.once('open', () => { ws.close(); resolve(true); });
+    ws.once('error', () => resolve(false));
+  });
+  const room = client(running.ws, 'QUAKE', { origin: APP });
+  await room.opened;
+  room.send({ t: 'hello', v: 1 });
+  assert.equal((await room.next((m) => m.t === 'welcome')).code, 'QUAKE');
+  room.ws.close();
+  assert.equal(await opens(running.ws + '/mp/online', APP), true);
+  for (const path of ['/mp/room/QUAKE', '/mp/online']) assert.equal(await opens(running.ws + path, 'https://evil.example'), false, path);
+  // (a server that does not list the apps' origin refuses it)
+  const plain = await startServer({ port: 0 });
+  t.after(() => plain.close());
+  for (const path of ['/mp/room/QUAKE', '/mp/online']) assert.equal(await opens(plain.ws + path, APP), false, path);
 });
 
 test('open rooms: the directory sends the next driver where the others are', async (t) => {
@@ -174,4 +197,17 @@ test('who is online: two open games see each other on the map without a room, an
   const refused = await new Promise((resolve) => { stranger.once('error', () => resolve(true)); stranger.once('open', () => resolve(false)); });
   assert.ok(refused);
   a.ws.close();
+});
+
+test('many players behind one address: only new accounts count against its limit', async (t) => {
+  const running = await startServer({ port: 0 });
+  t.after(() => running.close());
+  const post = (body) => fetch(running.url + '/mp/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const first = await (await post({})).json();
+  for (let i = 1; i < RATES.session.limit; i++) assert.equal((await post({})).status, 200);
+  assert.equal((await post({})).status, 429, 'one new account too many');
+  assert.equal((await post({ token: 'made-up', guest: { id: 'x', secret: 'y' } })).status, 429, 'a made-up key is a new account');
+  // (a device that has played before comes back, by its token or by its guest key)
+  assert.equal((await post({ token: first.token })).status, 200);
+  assert.equal((await (await post({ guest: first.guest })).json()).account.id, first.account.id);
 });

@@ -1,11 +1,13 @@
 // Cable car sounds: the gripman's bell, the hum of the cable running in its slot and the
-// clatter of the wheels over each street crossing. Synthesised (no files). Everything goes
+// clatter of the wheels over each street crossing. Synth fallback until decoded. Everything goes
 // through the game's sound bus, so the mute key silences it; each sound has an earshot and is
 // silent beyond it, on foot or in a car.
+import { playEffect, rollingEffect } from '../sound-bank.mjs';
 import { earshotGain } from './audio-rules.mjs';
 
 export function createCableAudio(ctx, bus) {
   // The cable hum: low partials and filtered noise, one looped voice for the whole line.
+  const cable = rollingEffect(ctx, bus, 'cable');
   const hum = ctx.createGain();
   hum.gain.value = 0;
   hum.connect(bus);
@@ -35,6 +37,7 @@ export function createCableAudio(ctx, bus) {
   let bells = 0, clacks = 0;
 
   function strike(at, volume) {
+    if (playEffect(ctx, bus, 'bell', volume * 1.3, 1, at)) return;
     const now = ctx.currentTime + at;
     for (const [f, g, d] of [[1318, 1, 1.5], [3020, 0.38, 0.6], [1975, 0.32, 1.0], [659, 0.2, 1.8]]) {
       const o = ctx.createOscillator(), k = ctx.createGain();
@@ -49,6 +52,7 @@ export function createCableAudio(ctx, bus) {
     }
   }
   function clack(at, volume) {
+    if (playEffect(ctx, bus, 'track', volume, 1, at)) return;
     const now = ctx.currentTime + at, src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), k = ctx.createGain();
     src.buffer = noise;
     f.type = 'bandpass';
@@ -68,7 +72,7 @@ export function createCableAudio(ctx, bus) {
     frame({ listener, events = [], track = Infinity, aboard = false, muted = false }) {
       if (ctx.state !== 'running') return;
       const target = muted ? 0 : earshotGain('hum', aboard ? 0 : track) * (aboard ? 1.3 : 1);
-      hum.gain.setTargetAtTime(target * 0.09, ctx.currentTime, 0.25);
+      hum.gain.setTargetAtTime(cable(target * .13) ? 0 : target * 0.09, ctx.currentTime, 0.25);
       if (muted) return;
       for (const ev of events) {
         const d = Math.hypot(ev.x - listener.x, (ev.y ?? 0) - (listener.y ?? 0), ev.z - listener.z);
@@ -87,6 +91,6 @@ export function createCableAudio(ctx, bus) {
       }
     },
     info() { return { hum: +hum.gain.value.toFixed(4), bells, clacks }; },
-    dispose() { try { hiss.stop(); tones.forEach((o) => o.stop()); } catch { /* stopped */ } hum.disconnect(); },
+    dispose() { cable(0); try { hiss.stop(); tones.forEach((o) => o.stop()); } catch { /* stopped */ } hum.disconnect(); },
   };
 }

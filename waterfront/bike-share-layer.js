@@ -13,14 +13,17 @@
 //          ?bikeshare=0 turns it off.
 import * as T from 'three';
 import { createGltfLoader } from '../src/render/gltf-loader.ts';
-import { planBikeStations, STATION_LENGTH_M } from './bike-share-placements.mjs';
+import { createStandIns } from './air-perf/hand-over.js';
+import { knockedMatrix } from './knockables/pose.js';
+import { usedAt } from './load-time/used-at.mjs';
+import { planBikeStations, stationSize, STATION_FILES, STATION_LENGTH_M } from './bike-share-placements.mjs';
 
 export const BIKE_SHARE_LOD1_M = 45;
 export const BIKE_SHARE_DRAW_M = 180;
 const PLAN_M = 260;
 const LAMPS = { light_dock: [1.2, 4], light_kiosk: [0.35, 1.1] };   // [day, night] emissive intensity
 
-export function createBikeShareLayer(scene, { routeSegments = [], stream, assetRoot = '', shadows = true } = {}) {
+export function createBikeShareLayer(scene, { routeSegments = [], stream, assetRoot = '', shadows = true, knocks = null } = {}) {
   const group = new T.Group();
   group.name = 'bike-share';
   scene.add(group);
@@ -30,9 +33,21 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
   let night = false, stations = [], lengths = STATION_LENGTH_M, planKey = '', frame = 0, disposed = false, skipped = {};
   const placed = new Map();      // station id -> {plan, root, lod0, lod1}
   const last = new T.Vector3(Infinity, 0, Infinity);
+  // (the far model stays beside the near one until that is drawn whole)
+  const standsIn = createStandIns(() => last.set(Infinity, 0, Infinity));
 
   fetch(new URL('stations.json', base)).then((r) => (r.ok ? r.json() : { stations: [] })).catch(() => ({ stations: [] }))
-    .then((doc) => { stations = doc.stations ?? []; planKey = ''; if (stations.length) for (const n of ['08', '12', '19']) template('bike-station-' + n + '_lod1.glb'); });
+    .then((doc) => {
+      stations = doc.stations ?? []; planKey = '';
+      if (!stations.length) return;
+      // (each file with the places it stands in, so that those in the start's street come first: load-time/used-at.mjs)
+      for (const [size, file] of Object.entries(STATION_FILES)) {
+        const at = stations.filter((st) => stationSize(st.capacity ?? st.size ?? 12) === Number(size)).map((st) => [st.x, st.z]);
+        usedAt([`models/bike-share/${file}_lod1.glb`], at, { reach: BIKE_SHARE_DRAW_M });
+        usedAt([`models/bike-share/${file}.glb`], at, { reach: BIKE_SHARE_LOD1_M, light: true });
+      }
+      for (const file of Object.values(STATION_FILES)) template(file + '_lod1.glb');
+    });
   fetch(new URL('bike-share.json', base)).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((doc) => {
     const m = doc?.stations;
     if (m) lengths = { 8: m['bike-station-08']?.lengthM ?? 7.52, 12: m['bike-station-12']?.lengthM ?? 10.72, 19: m['bike-station-19']?.lengthM ?? 16.32 };
@@ -62,6 +77,7 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
       if (!src || disposed || !entry.root.parent) return;
       entry[key] = src.clone();
       entry[key].visible = false;
+      if (!lod) entry.bikes = entry[key].children.flatMap(function find(o) { return /^bike_\d+$/.test(o.name) ? [o] : o.children.flatMap(find); });
       entry.root.add(entry[key]);
       last.set(Infinity, 0, Infinity);
     });
@@ -98,15 +114,57 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
     last.set(Infinity, 0, Infinity);
   }
 
+  // A car scatters the bikes and shoves the row of docks (knockables/knocks.mjs): each bike is its own object, and one still
+  // in its dock when the row is struck comes off with it. They stand where the near model has them.
+  const spot = new T.Vector3(), inverse = new T.Matrix4();
+  function items(entry) {
+    const { plan: st, root, bikes, lod0 } = entry;
+    if (!bikes?.length || !lod0) return [];
+    root.updateMatrixWorld();
+    const out = entry.items ??= bikes.map((bike) => {
+      bike.parent.localToWorld(spot.copy(bike.position));
+      return { key: 'bike-share/' + st.id + '/' + bike.name, kind: 'share-bike', x: spot.x, y: spot.y, z: spot.z, yaw: st.yaw };
+    });
+    entry.row ??= { key: 'bike-share/' + st.id, kind: 'bike-dock-row', x: st.x, y: st.y, z: st.z, yaw: st.yaw, size: [st.len, 1.05, .5], parts: out };
+    return [entry.row, ...out];
+  }
+  knocks?.add({
+    near(point, reach) {
+      const out = [];
+      for (const entry of placed.values()) if (Math.abs(entry.plan.x - point.x) < reach + 9 && Math.abs(entry.plan.z - point.z) < reach + 9)
+        for (const it of items(entry)) if (Math.hypot(it.x - point.x, it.z - point.z) < reach + (it.parts ? 9 : 1.2)) out.push(it);
+      return out;
+    },
+  });
+  /** The bikes and docks a car has struck, drawn where they fly and lie. */
+  let changes = 0;
+  function drawLoose() {
+    if (!knocks || (knocks.changes() === changes && !knocks.moving())) return;
+    changes = knocks.changes();
+    for (const entry of placed.values()) if (entry.items) {
+      inverse.copy(entry.lod0.matrixWorld).invert();
+      let any = false;
+      const show = (node, it) => {
+        const pose = node && knocks.pose(it.key);
+        if (pose) { any = true; node.matrixAutoUpdate = false; knockedMatrix(pose, node.matrix).premultiply(inverse); node.matrixWorldNeedsUpdate = true; }
+        else if (node && !node.matrixAutoUpdate) { node.matrixAutoUpdate = true; node.matrixWorldNeedsUpdate = true; }
+      };
+      entry.bikes.forEach((bike, i) => show(bike, entry.items[i]));
+      show(entry.lod0.getObjectByName(entry.plan.file + '_base'), entry.row);
+      if (any !== Boolean(entry.loose)) { entry.loose = any; last.set(Infinity, 0, Infinity); }
+    }
+  }
+
   function write(position) {
     for (const entry of placed.values()) {
       const d2 = (entry.plan.x - position.x) ** 2 + (entry.plan.z - position.z) ** 2;
-      const lod = d2 > BIKE_SHARE_DRAW_M ** 2 ? -1 : d2 > BIKE_SHARE_LOD1_M ** 2 ? 1 : 0;
+      const lod = d2 > BIKE_SHARE_DRAW_M ** 2 ? -1 : d2 > BIKE_SHARE_LOD1_M ** 2 && !entry.loose ? 1 : 0;
       if (lod >= 0) ensure(entry, lod);
-      // Keep the far model up until the near one has loaded, so a station never blinks out.
+      if (lod === 0 && !entry.lod0) ensure(entry, 1); // (one that is met at close range first, too)
+      // Keep the far model up until the near one can be drawn, so a station never blinks out.
       const near0 = lod === 0 && entry.lod0;
       if (entry.lod0) entry.lod0.visible = lod === 0;
-      if (entry.lod1) entry.lod1.visible = lod === 1 || (lod === 0 && !near0);
+      if (entry.lod1) entry.lod1.visible = lod === 1 || (lod === 0 && (!near0 || standsIn(entry.lod0)));
       entry.root.visible = lod >= 0;
     }
     last.copy(position);
@@ -117,6 +175,7 @@ export function createBikeShareLayer(scene, { routeSegments = [], stream, assetR
     update(position) {
       if (disposed) return;
       if (frame++ % 15 === 0) replan(position);
+      drawLoose();
       if ((position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 4) write(position);
     },
     setWeather(weather) {

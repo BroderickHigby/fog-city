@@ -12,11 +12,17 @@ function raisedDeck({ x, z, heading }, streetY, deckAt) {
   return onTop(w, l) && onTop(-w, l) && onTop(w, -l) && onTop(-w, -l) ? top : null;
 }
 
-export function placeCabShadow(shadow, chassis, car, crossingDrop, landingPlane, deckAt, drawLift) {
+/** How high over the road a crash has the body, m: 0 on its wheels (suspension.mjs tumble). */
+export const thrownHeight = (springs) => (springs?.tumble ? Math.max(0, springs.offset ?? 0) : 0);
+
+/** `thrown`: how high over the road a crash has the body, m (vehicle.js): the shade under it goes wide and faint. */
+export function placeCabShadow(shadow, chassis, car, crossingDrop, landingPlane, deckAt, drawLift, thrown = 0) {
   const gap = landingPlane ? Math.max(0, car.y - landingPlane.h) : 0;
   shadow.visible = car.grounded !== false || Boolean(landingPlane);
-  shadow.material.opacity = 1 / (1 + .55 * gap);
-  shadow.scale.setScalar(1 + Math.min(4, gap) * .09);
+  const up = gap + thrown;
+  shadow.material.opacity = 1 / (1 + .55 * up);
+  if (shadow.material.userData?.lift) shadow.material.userData.lift.value = up;
+  shadow.scale.setScalar(1 + Math.min(4, up) * .09);
   const onLot = !landingPlane && shadow.visible && drawLift?.(car.x, car.z) != null;
   const y = onLot ? chassis.position.y + .015 : (landingPlane?.h ?? car.y) + .262 - crossingDrop;
   const deck = !landingPlane && shadow.visible && deckAt ? raisedDeck(car, y, deckAt) : null;

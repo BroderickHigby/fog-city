@@ -10,7 +10,7 @@ import { loadRaceCity } from '../../race/field-table.mjs';
 import { CAL_CREST } from '../../california-jump/crest.mjs';
 import { californiaLine } from '../../california-jump/line.mjs';
 import { fieldPlan, FIELD } from '../../california-jump/field.mjs';
-import { simulateStunt, stuntField, stuntAt, stuntPose, cameraShake, STUNT_FIELD, STUNT_LAYER } from './stunt.mjs';
+import { crestFlight, simulateStunt, stuntField, stuntAt, stuntPose, cameraShake, STUNT_FIELD, STUNT_LAYER } from './stunt.mjs';
 import { stuntParticles, STUNT_FX } from './stunt-fx.js';
 import { simulateWreck, STUNT_WRECK, WRECK } from '../wreck.mjs';
 import { wreckDustEvents, glassGoesAt } from './wreck-stunt.js';
@@ -23,7 +23,7 @@ const { route, marks } = californiaLine(city.roads);
 const lip = marks.powell - CAL_CREST.table[0];
 const plan = fieldPlan({ route, ground: city.ground, lip, release: 2.5, until: 10, field: stuntField(FIELD) });
 const sims = new Map(plan.map((r) => [r.key, simulateStunt(r, city.ground, r.field.stunt)]));
-const flightOf = (key) => sims.get(key).flights.find((f) => f.t1 - f.t0 > 0.4);
+const flightOf = (key) => crestFlight(sims.get(key).flights, plan.find((r) => r.key === key).tLip);
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 test('scope: trailer takes only, behind &stunt=1; without it the field and the wreck are as before', () => {
@@ -94,7 +94,8 @@ test('landing: front wheels first, the springs to the stops, one or two bounces 
 });
 
 test('one car hits the road with its floor (sparks); one lands at an angle and corrects; dust at every landing', () => {
-  const scrapers = plan.filter((r) => sims.get(r.key).events.some((e) => e.kind === 'scrape' && e.t > r.tLip && e.speed >= STUNT_FX.sparks.least));
+  // (at the crest: the small hop at Mason St, 4 to 5 s on, is behind the lens)
+  const scrapers = plan.filter((r) => sims.get(r.key).events.some((e) => e.kind === 'scrape' && e.t > r.tLip && e.t < r.tLip + 4 && e.speed >= STUNT_FX.sparks.least));
   assert.deepEqual(scrapers.map((r) => r.key), ['moss']);
   const wes = flightOf('wes'), sw = sims.get('wes');
   assert.ok(Math.abs(wes.landRoll) >= 6, 'wes roll ' + wes.landRoll);

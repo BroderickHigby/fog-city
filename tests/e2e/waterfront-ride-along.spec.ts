@@ -19,15 +19,16 @@ import { expect, test, type Page } from "@playwright/test";
 type Info = {
   mode: string; simTick: number; phase?: string; tripId?: string;
   fareQuote?: number; fareValue?: number; fareAllowance?: number; remaining?: number;
-  car: { x: number; z: number; hits: number; personBumps: number };
+  target: { x: number; z: number; s: number } | null;
+  car: { x: number; z: number; heading: number; hits: number; personBumps: number };
   earnings: { cents: number; rides: number; recent: Record<string, number> };
-  lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean } | null;
+  lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean; damage: number; late: number } | null;
   booking: { pickup: string; drop: string } | null;
   routeMetres: number;
   lastContact: { key?: string; x: number; z: number; speed: number; tick: number } | null;
 };
 type Hooks = { info(): Info; advance(n: number): number };
-type KerbCar = { id: string; x: number; z: number; there?: boolean };
+type KerbCar = { id: string; key?: string; angle?: number; x: number; z: number; there?: boolean };
 type StreetLife = { standingCars(box: number[]): KerbCar[]; kerbCarsNear(point: { x: number; z: number }, r: number): { planId: string }[] };
 type Ride = {
   met: string[]; parked: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[];
@@ -37,7 +38,8 @@ type Ride = {
 
 test("Ride Along's first fare from the Marina start touches nothing on the way and pays its quote", async ({ page }: { page: Page }) => {
   test.setTimeout(900_000);
-  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1", { waitUntil: "domcontentloaded" });
+  // (?parked=1: the city has no parked cars, waterfront/parked-share.mjs; a ride among rows of them is the harder one)
+  await page.goto("/waterfront/?view=marina&weather=clear&quality=low&perf=1&parked=1&events=off", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => (window as unknown as { __waterfront?: Hooks }).__waterfront?.info().mode === "intro", null, { timeout: 600_000 });
   // The kerb cars standing near the cab before Ride Along books its first fare: the booking must not take
   // any of them away either (the first watch below compares against these).
@@ -96,7 +98,15 @@ test("Ride Along's first fare from the Marina start touches nothing on the way a
       if (c && c.tick !== seen.last) {
         seen.last = c.tick;
         if (/^(kerb|parked)/.test(c.key ?? "")) seen.parked++;
-        if (seen.met.length < 40) seen.met.push(`${c.key ?? "a wall or a prop"} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${c.speed.toFixed(1)} m/s, ${f.phase ?? "no fare"}, ${(f.routeMetres ?? 0).toFixed(0)} m along)`);
+        if (seen.met.length < 40) {
+          // Runtime collision keys change when tiles stream. Keep the plan IDs and poses with the active stop.
+          const { x, z, heading } = f.car;
+          const nearby = w.__fcStreetLife?.standingCars([x - 10, z - 10, x + 10, z + 10])
+            .filter(k => Math.hypot(k.x - x, k.z - z) < 10)
+            .map(({ id, key, x, z, angle }) => ({ id, key, x, z, angle }));
+          const context = JSON.stringify({ tick: c.tick, stop: f.target, cab: { x, z, heading }, nearby });
+          seen.met.push(`${c.key ?? "a wall or a prop"} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${c.speed.toFixed(1)} m/s, ${f.phase ?? "no fare"}, ${(f.routeMetres ?? 0).toFixed(0)} m along) ${context}`);
+        }
       }
       if (f.phase === "drop") { seen.seconds += 0.05; seen.least = Math.min(seen.least, f.remaining!); }
       if (i === 19) watch(f);
@@ -117,7 +127,7 @@ test("Ride Along's first fare from the Marina start touches nothing on the way a
   expect(ride.receipt!.quote).toBe(ride.quote);
   expect(ride.receipt!.metres).toBeGreaterThan(200);
   expect(ride.least, `${ride.streets}: ${ride.seconds.toFixed(1)} s against ${ride.allowance} s`).toBeGreaterThan(0);
-  expect(ride.receipt).toEqual({ amount: ride.quote, quote: ride.quote, metres: expect.any(Number), depleted: false });
+  expect(ride.receipt).toEqual({ amount: ride.quote, quote: ride.quote, metres: expect.any(Number), depleted: false, damage: 0, late: 0 });
   // The fare is in the wallet under its booking.
   await expect.poll(() => page.evaluate((id) => (window as unknown as { __waterfront: Hooks }).__waterfront.info().earnings.recent[id], ride.tripId), { timeout: 60_000 }).toBe(ride.quote);
 });

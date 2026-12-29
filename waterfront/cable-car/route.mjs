@@ -29,7 +29,7 @@ export const NODES = Object.freeze({
 });
 /** Named stops (longer dwell) by the cross street of the node the car stops before. */
 export const NAMED_STOPS = Object.freeze({
-  'Powell St': ['Ofarrell St', 'Geary St', 'Post St', 'Sutter St', 'California St', 'Clay St'],
+  'Powell St': ["O'Farrell St", 'Geary St', 'Post St', 'Sutter St', 'California St', 'Clay St'],
   'Hyde St': ['Pacific Ave', 'Broadway', 'Vallejo St', 'Green St', 'Union St', 'Filbert St', 'Greenwich St', 'Lombard St', 'Chestnut St', 'North Point St', 'Washington St', 'Jackson St'],
   'Jackson St': ['Mason St', 'Taylor St', 'Jones St', 'Leavenworth St'],
   'Washington St': ['Leavenworth St', 'Jones St', 'Taylor St', 'Mason St'],

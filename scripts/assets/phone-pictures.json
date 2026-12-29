@@ -1,0 +1,1065 @@
+{
+ "made_by": "scripts/assets/phone-pictures.py",
+ "pictures": {
+  "asset:brick-color.webp": {
+   "source": "waterfront/ballpark/textures/brick-color.webp",
+   "made_from": "c639bf30d3e9c99d85ad228d3537939e910ecc47b8055d62763932886285f7d6",
+   "copy": "a51aabacfa804ba4a66b5cec00f44d7a855c1908c5d270be39d4fd979e919e0c",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:brick-normal.webp": {
+   "source": "waterfront/ballpark/textures/brick-normal.webp",
+   "made_from": "0ed429df77b0a1b56b3976744df41d63820b9e2965aab3def2bef6e177b5f74a",
+   "copy": "729d01dbad92482c892b06d6f64ad6f0e1521875a094fad504faa3407935bfef",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:canvas-plain_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/canvas-plain_albedo.webp",
+   "made_from": "e50ae4d913677b2cdf9e426c47d5477e793002b4bf34126e8259fa5423dbe4b1",
+   "copy": "15f54f382d86ed977e2e71da2d0def2ac9aa9999b5197f522013736f09ce3a23",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:canvas-plain_normal.webp": {
+   "source": "waterfront/marina-houses/textures/canvas-plain_normal.webp",
+   "made_from": "7874aba0f7c33e4c799d5474189e29ff690ed52f55eb9f3dbcff71c97c9dd1ff",
+   "copy": "9a6b60e88ed6a3bdc58dd4b13ae2663a97aa24b7c2c855f8f1b016833e20b0aa",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:cast-stone_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/cast-stone_albedo.webp",
+   "made_from": "2203019cc1c5f70f7ecf81441b616110679366f9fbb5ac5fd7605242fda7fa6b",
+   "copy": "88308b8c6fa4ad8cc8f6d6517b9ee63676b5ad49056b4f6e82e69bd2a877a045",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:cast-stone_normal.webp": {
+   "source": "waterfront/marina-houses/textures/cast-stone_normal.webp",
+   "made_from": "0c8e45749e1127314c55fe72a5a5a2ee5747f933398af18b2780ead1c99fe993",
+   "copy": "1ffde977a46d57e27bcded724118438dc15b503eb675bfe3645ef9b19b0b2e07",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:garage-plank_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/garage-plank_albedo.webp",
+   "made_from": "242b30af10fea6083dfa7083a8b3ea855d4850014aeb07af306d10d2d4861bc8",
+   "copy": "f254fb0999d440f6df0368c6a3ff0793ccaaf87e97bb6d7fd67fcc863ec35eb6",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:garage-plank_normal.webp": {
+   "source": "waterfront/marina-houses/textures/garage-plank_normal.webp",
+   "made_from": "212b14941958e7aaabedbe9fd9d0d5a31d2a180716225f013ed98442410deb07",
+   "copy": "40046bad8614177ddd2c1d256e4107e0321210d585032cd06ee50e99bf1eb22e",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:garage-plank_orm.webp": {
+   "source": "waterfront/marina-houses/textures/garage-plank_orm.webp",
+   "made_from": "d3b1a1365cabfd1137b0f7b2f8edd427d229c19f8afd94b0f930e9c98b536862",
+   "copy": "c986190285a167a94a8841a63a1589fa1f487cb7269a573a83dcd9799cff2f06",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:garage-sectional-glazed_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/garage-sectional-glazed_albedo.webp",
+   "made_from": "935ca921fc05c35577c0320731e99cf29257a31040422c373a4005dcb27013b2",
+   "copy": "8aa81c1406c017713d573e06e69e0cf4a45d174181cffd1fb3c1fc8acfa1e18e",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:garage-sectional-glazed_normal.webp": {
+   "source": "waterfront/marina-houses/textures/garage-sectional-glazed_normal.webp",
+   "made_from": "b9e82016aad01860bcaabe1566391fb6d96f5064305028b768e0f8c401c650ce",
+   "copy": "d5a3bc0b97c3290aad37c82ea76ac74c169a517d6511b31b6e85a7797e7cca37",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:garage-sectional-glazed_orm.webp": {
+   "source": "waterfront/marina-houses/textures/garage-sectional-glazed_orm.webp",
+   "made_from": "1edb2b4c4c9596adcf7c76e4a188a818ef9ce0f6b962de456914b302dc534a40",
+   "copy": "01d4afc154ce294139b57a459261c6f399b74208d26d52c6be740909d61cc725",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:garage-sectional-raised_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/garage-sectional-raised_albedo.webp",
+   "made_from": "f00e84b2104d2710d647224f6ce60f39e20a05da722ee9117c14e939aab5885f",
+   "copy": "6f50ce7ae5b4f70906cab9a454170af98fcaf382902482c873c25b4d54337a30",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:garage-sectional-raised_normal.webp": {
+   "source": "waterfront/marina-houses/textures/garage-sectional-raised_normal.webp",
+   "made_from": "f422f82dee644048731d442541f819b1369364112e103c165a90c9d9d1d5206f",
+   "copy": "54d803e52a5e06373e62e780999bacedbc697031d9df3be67445528e32955114",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:garage-sectional-raised_orm.webp": {
+   "source": "waterfront/marina-houses/textures/garage-sectional-raised_orm.webp",
+   "made_from": "14d456a79c0ce4f6fa125e073610b79e0ab034562c9985cbe6daa88fb5320036",
+   "copy": "cc67f5408ea4607361b0d9b5efc7b9eb09ab02007c9c624124af1aa4fe14140b",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:garage-wood_albedo-tint.webp": {
+   "source": "waterfront/marina-houses/textures/garage-wood_albedo-tint.webp",
+   "made_from": "5a3364cfd1da23ffd3b5c862340b2956cdc260ad6d614a61194dd2cc54425564",
+   "copy": "bc3fb8fceed4171cb3f273586e7aa1eca52e72aa2c750dc440031e81fe00b286",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:garage-wood_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/garage-wood_albedo.webp",
+   "made_from": "1296c73bfaa2cc4f49945fe78594f51c6564cf3fa644a77906ef9b8db39ede56",
+   "copy": "ada913eeb04bfbb4c148c1cda36940c6dbb79cc17a71c5eda29b630742a87a49",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:garage-wood_normal.webp": {
+   "source": "waterfront/marina-houses/textures/garage-wood_normal.webp",
+   "made_from": "794d3e0ba633dfff5e693d87ae888995bec3f5aad5b3d0a31e357d9d4f21f605",
+   "copy": "d15060e104aba88c8b2eec4a42cb273a6985d7efeb93393d79925a2ebcd777cc",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:marine-concrete_albedo.webp": {
+   "source": "waterfront/deck-surfaces/marine-concrete_albedo.webp",
+   "made_from": "8441b219d297c7075c038b40d8106a6fd1c52758cc29c3537d0e3909bd1d0d9d",
+   "copy": "d1ee0a1bb24246478ae54a2a0e0b0965bc7b2c85f1e00e55f9acb269560f9cfb",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:marine-concrete_normal.webp": {
+   "source": "waterfront/deck-surfaces/marine-concrete_normal.webp",
+   "made_from": "c31266e3f37bf97e6c03b6906fa75979de4fbdf05ce006973a608d46d680a2db",
+   "copy": "e1c4c708a8ffd81f11c9f2566aae9ada1819f1ffc4ad2698cf752a4fa5801e86",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:marine-concrete_orm.webp": {
+   "source": "waterfront/deck-surfaces/marine-concrete_orm.webp",
+   "made_from": "cd41479a2bb7bb9c7be639a1c4d299be1e794a27cac179878c6b2a39202562f1",
+   "copy": "05f98994ff772679f72319fa6118562a48fdd5ccc1f3e5e22fe58a299337ffa7",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:painted-timber.webp": {
+   "source": "waterfront/fishermans-wharf/painted-timber.webp",
+   "made_from": "cd72dce778d972e3fefb178b943d0b49f37de74036052d50083c4441379f8cb9",
+   "copy": "8ddae1d886a4859d324615f63f94df23e1ca286b7e45e5d98a2f6a71e05018c9",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:pier-asphalt_albedo.webp": {
+   "source": "waterfront/deck-surfaces/pier-asphalt_albedo.webp",
+   "made_from": "789d2b7e23cd1bc13da80ecc88ac407796371690c9f4f65d4770cb1395c14ae8",
+   "copy": "4c756bbea5e37eb63637c64afcd72a0d145a7c420877c6986ee97a666b90f8ca",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:pier-asphalt_normal.webp": {
+   "source": "waterfront/deck-surfaces/pier-asphalt_normal.webp",
+   "made_from": "dafa77973f0264786d2effb1a97d98eacd8151b0893d5361d7c9bce76cc0bfb7",
+   "copy": "fac28a182bcdb3b77efc4481dc6b28dd88cfe8232bd6be0431da98b0a7716c30",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:pier-asphalt_orm.webp": {
+   "source": "waterfront/deck-surfaces/pier-asphalt_orm.webp",
+   "made_from": "40689a341d7879a6e33f30696ee9107bb8cc5b902bd57bc85ee173e923930eaa",
+   "copy": "c78ec214cda1a081776492870cf830da6f440150c13f448bf277d7a76cf14823",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:plaster-ornament_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/plaster-ornament_albedo.webp",
+   "made_from": "865dc24113fcc733033ff926567987de7e042bac2bf49367d0bccfd83e75e3d6",
+   "copy": "d6e40235d1b5e8f5508850e2208d24875460107008f3ef0b2c5d7c6e3f6c66ef",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:plaster-ornament_normal.webp": {
+   "source": "waterfront/marina-houses/textures/plaster-ornament_normal.webp",
+   "made_from": "b428cde1fe99b47e1c447491c816ea6138fa2ad0e3c514c388d0872d8b7432b8",
+   "copy": "fda46422b607e2dbc8af5465cf685163a1702f6357fecd062e6d6360827051f9",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:plaster-ornament_orm.webp": {
+   "source": "waterfront/marina-houses/textures/plaster-ornament_orm.webp",
+   "made_from": "f6823949fb19eb5f9585f871cfcd1d53426067fa737fe2bd68d6296d9eec6d9d",
+   "copy": "e15569a103a15a31b2b8a840fbac62e397def8d0d58e99321f76d5ca1d8147da",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:plaza-pavers-normal.webp": {
+   "source": "waterfront/pier39/plaza-pavers-normal.webp",
+   "made_from": "9f24ef76820787dc0faca356492d54e7777a4d63ef872d79553b34bbd46c7e86",
+   "copy": "71df957bd9bbae9f359739c437d55895d38cbf64bf43b376b2be933cc7bf0678",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:plaza-pavers.webp": {
+   "source": "waterfront/pier39/plaza-pavers.webp",
+   "made_from": "9405389666bd03f3be0e2add92a9759323395860cae6f229aa57a6e0859f72b8",
+   "copy": "e271f597537670cfbfddfbf68efb2b876b3ec93bfce27e0f1855bb74c65b6685",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:precast-color.webp": {
+   "source": "waterfront/soma-streets/precast-color.webp",
+   "made_from": "74e3d50e86f47e7127e4800d91605a2a567062fa8395a8d360d0f82f4604e2b0",
+   "copy": "8a8f5e0d4415181085b8f8e95ec1db793f0f9f6e1f4bf52dccbb36bb42dfe4d6",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:precast-normal.webp": {
+   "source": "waterfront/soma-streets/precast-normal.webp",
+   "made_from": "614544e11aeb49b9518f95d5178d5e997e09e57dabfa00fc0ebcbe6cf6c77313",
+   "copy": "55640234b40f79e199f26e6192bc94d6bc87295997dbee348bfe2fd46d11a12c",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:precast-rough.webp": {
+   "source": "waterfront/soma-streets/precast-rough.webp",
+   "made_from": "13b1aa58d1a091eb6bbb6a8362d22d9669cd3dab7f6c1614f55d3424b7114f38",
+   "copy": "11d94328f9f69bf437da77e959c150e91554a8dfd07b6a1c36d3172ef044271e",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:roof-asphalt-shingle_albedo-tint.webp": {
+   "source": "waterfront/marina-houses/textures/roof-asphalt-shingle_albedo-tint.webp",
+   "made_from": "d480348590684f12ad93ae3caec9e39a357f9038ee72b6b58b0c54d25e3c4e88",
+   "copy": "64d9349b6d817f21277b91bd2684110f38931075c422761822552580c15734a3",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:roof-asphalt-shingle_normal.webp": {
+   "source": "waterfront/marina-houses/textures/roof-asphalt-shingle_normal.webp",
+   "made_from": "8b96b1979eb560de324e334f9acf440de6bbf54d41291762770867572935609e",
+   "copy": "72e2a7d87fc3f5a82ce4ab2fb5e78c8393e4d06c9c24c0b0e1770e0d1672be91",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:roof-clay-barrel_albedo-tint.webp": {
+   "source": "waterfront/marina-houses/textures/roof-clay-barrel_albedo-tint.webp",
+   "made_from": "161a3e66bff7f26874100ef674d748f1e64fb324d12eba7f40d3a2af8dabed91",
+   "copy": "8512c76bbf6345be5c1df6304c76013ea8848a3dc0bf7be60ae1a067a625d634",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:roof-clay-barrel_normal.webp": {
+   "source": "waterfront/marina-houses/textures/roof-clay-barrel_normal.webp",
+   "made_from": "2976891878555b09425e6cf72a36b64a766a3a5517f2bebd46ed707ad5021289",
+   "copy": "d61127016b1c0ff739e3476bab6dae47cc03af58e13c3bf14ce809a1a159066d",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:roof-clay-barrel_orm.webp": {
+   "source": "waterfront/marina-houses/textures/roof-clay-barrel_orm.webp",
+   "made_from": "8fe077a624d7e0f58a0ed8f01f7e879002f8f2cbd00be0795c658b3a7f23a498",
+   "copy": "82117dfe01695513d5ddf5d268d0961df34d77f102e02c776fcb40b5eb4ec606",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:roof-slate_albedo-tint.webp": {
+   "source": "waterfront/marina-houses/textures/roof-slate_albedo-tint.webp",
+   "made_from": "e6f28a680e7bcaf4bea1c3c53ff21ee38807ffd0176e105b8511eecaf88002f4",
+   "copy": "98793f8c29048ce702cfef6bd3adde1298edcbe9cd9cad542f2e705bf6af7481",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:roof-slate_normal.webp": {
+   "source": "waterfront/marina-houses/textures/roof-slate_normal.webp",
+   "made_from": "1d0accf5b6e14132b9228036e3c2677e9bb4ff1e33ed5376fcf63c7365c83582",
+   "copy": "87c98666242231c21ec8931d901ae22765023184f6639d07a43191dafb0911ba",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:roof-slate_orm.webp": {
+   "source": "waterfront/marina-houses/textures/roof-slate_orm.webp",
+   "made_from": "eb57b9066cb0d0883bca580a2ef4985c75fdb8ac1cc04b3cf333af3827b1c13a",
+   "copy": "c14983ef86347f58f8b61c253b3c6c31fc5c4fde55bbddcfda0bc077256821bd",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:siding-cedar_albedo-tint.webp": {
+   "source": "waterfront/marina-houses/textures/siding-cedar_albedo-tint.webp",
+   "made_from": "9939a10d59f5dc2496d8fdb61b0f8c12449fc0df897e94dca9fe493a517e3c4b",
+   "copy": "0b13085003f9d6be52b73cef3e900133dcf88331cb0eca0d35a1c45e50070196",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:siding-cedar_normal.webp": {
+   "source": "waterfront/marina-houses/textures/siding-cedar_normal.webp",
+   "made_from": "22e86ae39f8e5b50bb647775e2ad265fda814588802b0197fe7aabf044e6681e",
+   "copy": "46b17978b4449662194e429aa99d4a3c694e75018e46ce64ecfeb2c3a6ec1316",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:steel-painted_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/steel-painted_albedo.webp",
+   "made_from": "7da8875fd8079a1e0e39dfc29920d308987e2d13beda5f8388e662fbd9980919",
+   "copy": "8f380708c1327de04f74d3f0f92872b5e3f159db4e8e6a8f4291322f61f24c8b",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:steel-painted_normal.webp": {
+   "source": "waterfront/marina-houses/textures/steel-painted_normal.webp",
+   "made_from": "cfe7bfe87b4fdf30208fc0f854ddaad5166a71a6de91f1ca59e6447ee481e56a",
+   "copy": "15e5cb8e45eb81c463e9bc2c3f5c5ee636f36af407b00dc468200cc1b4139286",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:steel-painted_orm.webp": {
+   "source": "waterfront/marina-houses/textures/steel-painted_orm.webp",
+   "made_from": "3f5b6ea05d610cc3d5484203bed197a14367c61936d6cda90ef6582b60dae452",
+   "copy": "9529d7c1d2c4030fd65e6ad7255fbdd5db02aebf59e22685ec9e56565eacb58a",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:stucco-detail.webp": {
+   "source": "waterfront/marina-houses/kit/textures/stucco-detail.webp",
+   "made_from": "3019e0182bd58d8fa4dae19adf4297ac681081183420d4ac8911aa97cec70d71",
+   "copy": "16a6ba735f722580fcda7a5afd4260a597d5865205f0d04e233e46dae2fdfbbb",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:timber-deck_albedo.webp": {
+   "source": "waterfront/deck-surfaces/timber-deck_albedo.webp",
+   "made_from": "555ae5b867485d2be369d5b1cb9318bbce109b1553e886e79b1c467f6356b9d1",
+   "copy": "a6710ddc5615ee6ec1d05f804e91895926c1f2ddd980a87c687283e95f96c084",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:timber-deck_normal.webp": {
+   "source": "waterfront/deck-surfaces/timber-deck_normal.webp",
+   "made_from": "61a24daa78f2a4ae1e0a20ace5282af251e67bd2c308f1bacde58dd5ccca0fd5",
+   "copy": "eb5a245730e089184f2b56bb487471cb66683101ca67cfaf0cb932b1fcfb317a",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:timber-deck_orm.webp": {
+   "source": "waterfront/deck-surfaces/timber-deck_orm.webp",
+   "made_from": "3e95d14c3b3b0cc0d607c381a768c420e6b6d7b723a67e9d77e876088819032b",
+   "copy": "712e3c45daefaae7070e52fa33e07fcade199a1552c3df4d2c66c12d358e7fcb",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:timber-normal.webp": {
+   "source": "waterfront/pier39/timber-normal.webp",
+   "made_from": "3c8220d950666f315db048bc162be87e60d9028b71d0e1c0294413ac50f03424",
+   "copy": "37aa00f82ae24a3972feac6cef89aa627f19d7184971835e833f4a8ad0d6fef9",
+   "kind": "data",
+   "size": [
+    128,
+    256
+   ]
+  },
+  "asset:timber-orm.webp": {
+   "source": "waterfront/pier39/timber-orm.webp",
+   "made_from": "7536e371ed26789f9da4d8e474ba7d2289554a7de0ea2a13694066e1deeb7c85",
+   "copy": "23a7e4a506f39c9fd188b6fa7f66ec1f46ebe5baaefc3f84aa6e7cae8d926b1e",
+   "kind": "data",
+   "size": [
+    128,
+    256
+   ]
+  },
+  "asset:timber.webp": {
+   "source": "waterfront/pier39/timber.webp",
+   "made_from": "04332ec251633ee8dca46fe5a37f107b0f46d5ce0d1a61897e4b4fd4469f4970",
+   "copy": "1661bd9c12c23cf5fae53c25fdfb15c39b53a94c46f49ad3e497d1a2b79cd842",
+   "kind": "color",
+   "size": [
+    256,
+    512
+   ]
+  },
+  "asset:trim-painted-wood_albedo.webp": {
+   "source": "waterfront/marina-houses/textures/trim-painted-wood_albedo.webp",
+   "made_from": "268623daf5fc740d5a13462b8ae9c3491393c3cbf9f466da6bbb7543333ede5f",
+   "copy": "dd71a79776262bbb3346753010aa32713185e0a7cbe9580acf1510a451e56f8b",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "asset:trim-painted-wood_normal.webp": {
+   "source": "waterfront/marina-houses/textures/trim-painted-wood_normal.webp",
+   "made_from": "c1f8572d98e4e1d5d13d8fdfff8a267246fff680b54b1af58587ed651a2493c9",
+   "copy": "14b4b6ad1af76ae28fe8e7025d69faba25d98f30e9a6fba280871c35c61376ae",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "asset:trim-painted-wood_orm.webp": {
+   "source": "waterfront/marina-houses/textures/trim-painted-wood_orm.webp",
+   "made_from": "a205f33fd4051e2ae265f3e4313f1980cd2ddec83af193af27bbe82cc1a3ffc1",
+   "copy": "76fafa55d4202637311cfe0e745c8a3f1659b8cb7f5d990246900bdddb427af0",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/surfaces/asphalt_albedo.webp": {
+   "source": "public/textures/surfaces/asphalt_albedo.webp",
+   "made_from": "47dd1a07480ab74354cf7ff940920889fe97fc2701384230d5b36c7496e7acd3",
+   "copy": "1ca5f69b2aa0f1b540055379f519114819bb60c3d2fb904d20c015d59177c91e",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/surfaces/asphalt_normal.webp": {
+   "source": "public/textures/surfaces/asphalt_normal.webp",
+   "made_from": "9a748439dce9aecdbfd7dca2081074122d7fec3ae76d4d330cd3ad8460f584b2",
+   "copy": "8ce388c60034eabfbae883ec071707efcd340a68c91c853360036e12b7a065ea",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/surfaces/asphalt_orm.webp": {
+   "source": "public/textures/surfaces/asphalt_orm.webp",
+   "made_from": "29e4feb190e3868003cb6b555376e64b11ad3be170f3afd71b2c252169b676d7",
+   "copy": "f8121f280cbd5c3a9dd6c20f0093f00e97365690f4bd40dcb5717736dee6159d",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/surfaces/bus-lane_albedo.webp": {
+   "source": "public/textures/surfaces/bus-lane_albedo.webp",
+   "made_from": "1723b5f5f6c125e2aff366848f47693241581b8d21dd9365939579e64f3faad9",
+   "copy": "64e9da1d12cfd91bc5c64fc1d80f85a0997c6cc47639bb18a2ac18da7ef733b0",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/surfaces/concrete_albedo.webp": {
+   "source": "public/textures/surfaces/concrete_albedo.webp",
+   "made_from": "b01c18f46f60031d391e18a63a27f70ff8ef85c181379b919942dcc1e288e51e",
+   "copy": "ce018a45553b2d3e834e86c40f5a766b0ec433eaae1e6a2110f76a9f24224e41",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/surfaces/concrete_normal.webp": {
+   "source": "public/textures/surfaces/concrete_normal.webp",
+   "made_from": "a12cfdd76efbfcb262c809cac3af508bce5872ef6a8d19e43adcc2cc22563a59",
+   "copy": "2a8e45c3813a909b7688763ef7b68e2ced505473d8faf2d7dc61656da678b038",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/surfaces/concrete_orm.webp": {
+   "source": "public/textures/surfaces/concrete_orm.webp",
+   "made_from": "8138efb32fd8f46032a850e687eeb91fd853c5021a5d8190a58c777123a163ea",
+   "copy": "e21e8f8db0e3be9f0a156dd812dfbb2224b55959d59082c0d18415ef2e7720da",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/surfaces/road-paint_albedo.webp": {
+   "source": "public/textures/surfaces/road-paint_albedo.webp",
+   "made_from": "190b8f47549c80798876c51e397b0a95c5ec3eb29c1df4f91247ddb0fef0bbc9",
+   "copy": "251e5006748302ccbff1b0a76debf35b3d09fd7304f1d3d833f02cf8f8256a70",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/surfaces/road-paint_normal.webp": {
+   "source": "public/textures/surfaces/road-paint_normal.webp",
+   "made_from": "cbfedd23a26f34817b87a9a760124ea07bdebe926acc77257b3a941474ace880",
+   "copy": "e4c20b0da186c259ecf886e7c6264e6f57c3dbe24ed18c144cca94fe02d54b80",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/surfaces/road-paint_orm.webp": {
+   "source": "public/textures/surfaces/road-paint_orm.webp",
+   "made_from": "e6940bc5979684a964a868d0d8e3d690a95100d85ee3bd8fd955b4c699eb6ced",
+   "copy": "6ec4c6d454e4aecbcace71e75245347d0502c6293d68f0f5004d805a5494a131",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/bark-fibrous-normal.webp": {
+   "source": "public/textures/vegetation/bark-fibrous-normal.webp",
+   "made_from": "a40de4c1f2de1e353286a2893dd29a9dfab1638ec2626c530508cac2ef979198",
+   "copy": "bf1a3b4ea87a788d24666d70ab32aa216f001ec7ada9dce9ec7fccf93d4f9ec2",
+   "kind": "data",
+   "size": [
+    128,
+    256
+   ]
+  },
+  "textures/vegetation/bark-fibrous.webp": {
+   "source": "public/textures/vegetation/bark-fibrous.webp",
+   "made_from": "e5aa7ac46dec6934aa93395688c9f897c3e8ebf8ec5ef5967c99372fea3c7e68",
+   "copy": "973751b3d5314712864e50aafc42918c4b74ba4263be07b268a5958190f0a44f",
+   "kind": "color",
+   "size": [
+    256,
+    512
+   ]
+  },
+  "textures/vegetation/bark-furrow-normal.webp": {
+   "source": "public/textures/vegetation/bark-furrow-normal.webp",
+   "made_from": "d13cbdd55584cc5e94cb5e6c6e4722223c40dd3f5856e4b298a5b337b62e0645",
+   "copy": "a9809ea964101db1640fc5b8ecbf7816478d4cd5071d4f3f0236d85eedbfbde5",
+   "kind": "data",
+   "size": [
+    128,
+    256
+   ]
+  },
+  "textures/vegetation/bark-furrow.webp": {
+   "source": "public/textures/vegetation/bark-furrow.webp",
+   "made_from": "a8a816e841190b89a3d25c231c18c7b48a0123bc602552a10b0cf0f225d763f3",
+   "copy": "4e6775f30bcae6aca8ca23ef09cdc9624d315bc0cf3624cb4c67825bd53e5078",
+   "kind": "color",
+   "size": [
+    256,
+    512
+   ]
+  },
+  "textures/vegetation/bark-lenticel-normal.webp": {
+   "source": "public/textures/vegetation/bark-lenticel-normal.webp",
+   "made_from": "f1fac0c5417c9a39a479794b638d48c6fa25e62a2cb7b88f2726629ac9ddb782",
+   "copy": "fe012db74a646b2f05ffbc13e6ff02146e8b0ddf1375a5eae07593dd8f10eb8d",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/bark-lenticel.webp": {
+   "source": "public/textures/vegetation/bark-lenticel.webp",
+   "made_from": "88458d7ea5c3a0a41d835c6befcf0129061bdb4dc50b923341124857e71768a8",
+   "copy": "9f94eddc5450bb4386ced625c8e259e3b078bb7eeef97ebe6ad50ef78a58d262",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/bark-plane-normal.webp": {
+   "source": "public/textures/vegetation/bark-plane-normal.webp",
+   "made_from": "be6e2eb9623d5d994257dfca91c57e3b99a9ed657a4c7d7332f23552a5dd8b7c",
+   "copy": "4a560c09c1bf02688296a5c6e03df11ce6dfee5bdfc1b6bb9f425fe9003a21f7",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/bark-plane.webp": {
+   "source": "public/textures/vegetation/bark-plane.webp",
+   "made_from": "2447ba4d64acdc6391b04c6c4f72ce487f6654237b861829acbd895fa9ecd246",
+   "copy": "e8a680f604c5cda40df7208b396b4c5c45ebd661fbcaafecb57e2eb3958f8c46",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/bark-plated-normal.webp": {
+   "source": "public/textures/vegetation/bark-plated-normal.webp",
+   "made_from": "79383b2a7f471d6b75f1d14c1c35b886d143ec910894dd7ac0b2cb026615ea78",
+   "copy": "5d4e5d19d3a21f85e8904fb9bb51236226b18a20e08c6da38eacae62793a7802",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/bark-plated.webp": {
+   "source": "public/textures/vegetation/bark-plated.webp",
+   "made_from": "9b37de0ba084eb5d5de6d8d1bd24d570ea95ec415c37e9833af892706465ea3f",
+   "copy": "e680a731f6fccd7446c68630c9088e9637ee2a856671d4c4f46472edf80962b6",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/bark-smooth-normal.webp": {
+   "source": "public/textures/vegetation/bark-smooth-normal.webp",
+   "made_from": "b3c9104db96ca3e4e4a48b337b6ec0b9b695505b8079b642e2d856abef54aee3",
+   "copy": "a23dc44d4dcb7ce22bb8fb1b1d65a587a2d4678884ef711732752b60f8c45eff",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/bark-smooth.webp": {
+   "source": "public/textures/vegetation/bark-smooth.webp",
+   "made_from": "3818596015778b65c0f155e5a39b229cfb07a96f3ca2514dc840b1f4f32dd7c1",
+   "copy": "a13e6b1c57fd122e8dde2e44373b40df49bca31b8a216b1c015d53e42b5715c9",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/leaf-atlas-broadleaf-normal.webp": {
+   "source": "public/textures/vegetation/leaf-atlas-broadleaf-normal.webp",
+   "made_from": "b46d36b376e06deb1ac6b783bc2491d513f28090b4b86f23cf7aec142d9c0096",
+   "copy": "c3f477cb4b7260e68b369f8adafb186c0f83d02b45249c6ee9b6ee708e2d08fc",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/leaf-atlas-broadleaf.webp": {
+   "source": "public/textures/vegetation/leaf-atlas-broadleaf.webp",
+   "made_from": "5165cc6c2777fb357940ccab7f096aa209b4d14653a9e4e5e45e81693a5f3b99",
+   "copy": "6da78bba4a418031052fec50b12ad7912bfa71e4a47cf4925512f0729ef65292",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/leaf-atlas-conifer-normal.webp": {
+   "source": "public/textures/vegetation/leaf-atlas-conifer-normal.webp",
+   "made_from": "778abb9e7589a9d61376105d219805211d7670b70cf1fd421e8d524c7e1449cf",
+   "copy": "f2e2b8065b7503c9ea668933503d574173c8827df6c830535a38e3c2f4b14805",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/leaf-atlas-conifer.webp": {
+   "source": "public/textures/vegetation/leaf-atlas-conifer.webp",
+   "made_from": "5885a91065a3671d95dc361b7b37712308827d8be965a62acf00b4dd3df58592",
+   "copy": "bf55bd86000ec77f5887296e8ed5bbd8b9957858379f555a7384d85399aef3a5",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-fan-bark_albedo.webp": {
+   "source": "public/textures/vegetation/palm-fan-bark_albedo.webp",
+   "made_from": "721d44ce7e644e4c8faf0a21c0f412cefba83c3cc77d8bc29f15de8d30fd925e",
+   "copy": "3dd6f543579576bfd09f63b596bda08e275e76d1480e73f1db97daad2be35dc6",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-fan-bark_normal.webp": {
+   "source": "public/textures/vegetation/palm-fan-bark_normal.webp",
+   "made_from": "20da7bbf18f714b477133829e49c143d29d7215dafb6c8bc8610313537c7c22d",
+   "copy": "d19377f632976fa6179f24c11b3d9e045079a6a000ef573532d0c5f3e9c359d4",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-fan-bark_normal_lod1.webp": {
+   "source": "public/textures/vegetation/palm-fan-bark_normal_lod1.webp",
+   "made_from": "93e2077de8f001dff16a762c93a59dc1d9984d77b1436ddd10830c24601a2927",
+   "copy": "2665d45dc8dfd38608f8fe04cd51ba828d97a37849fd018df05c67198c6c2e2e",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-fan-bark_orm.webp": {
+   "source": "public/textures/vegetation/palm-fan-bark_orm.webp",
+   "made_from": "1a39db7fbec170af7220732a1cf73a1af116a1251c7372cc8483771fba4bd260",
+   "copy": "17b2978f16a7594aacab110655ffb91236072524dfd6072af704154cdacb067a",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-fan-bark_orm_lod1.webp": {
+   "source": "public/textures/vegetation/palm-fan-bark_orm_lod1.webp",
+   "made_from": "78bd711797a8613af6d6336b44f2f6ee1d1caedd7af49b571a83a125a9389784",
+   "copy": "cd15b461ed18e1c471bfe0248ae15685533697a61fb058363a5d28f2d556e542",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-fan-far_albedo.webp": {
+   "source": "public/textures/vegetation/palm-fan-far_albedo.webp",
+   "made_from": "2155db640619c853c0ab0fd938a078bee2ccd5e11567104e15c521ee16bf5613",
+   "copy": "7d12b06c3b86a98d7ab75b43a4f9b47219451dbf3c708ffba9c10ade6608c458",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-fan-leaf_albedo.webp": {
+   "source": "public/textures/vegetation/palm-fan-leaf_albedo.webp",
+   "made_from": "9992deee5d7d1f2ef5976210669435b247fd392258fe8f6b2ef08979ed294377",
+   "copy": "25bd47a36b6d4b96819d5dcb47844953933ff5d443e235355674348860483606",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-fan-leaf_albedo_lod1.webp": {
+   "source": "public/textures/vegetation/palm-fan-leaf_albedo_lod1.webp",
+   "made_from": "1c7ad666066e4e14cb0249c8971fa491e5f6379b10577934a481fb236a3809aa",
+   "copy": "58aa52ba8996ca33955ac77672c4535aaaaba0bc9a546361f329f1abf0858d9c",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-fan-leaf_normal.webp": {
+   "source": "public/textures/vegetation/palm-fan-leaf_normal.webp",
+   "made_from": "5c666d93a9ea9d6bdc02e256855939ed32f05cfcfb1d32080cd1218df115ed34",
+   "copy": "275e9593ed0ae5289eea5c9e59e9bff5296bb76a1db8f605543b5b40fc944399",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-fan-leaf_normal_lod1.webp": {
+   "source": "public/textures/vegetation/palm-fan-leaf_normal_lod1.webp",
+   "made_from": "97038a0765d39509a5e5147edde427539427070a7bd4196c23ce2ce0fe57a721",
+   "copy": "91ae5ff81c9199bc0bc3840a872003f92407aa563e997286da3f5e8162d69723",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-fan-leaf_orm.webp": {
+   "source": "public/textures/vegetation/palm-fan-leaf_orm.webp",
+   "made_from": "f3466ea8505f32fc2d88253748ab852a5b57f59b5dc2f40be27dff7fb220a374",
+   "copy": "d845131dbcf3feeaa05c22634466949b187726619a458f8151df703499d3ca00",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-fan-leaf_orm_lod1.webp": {
+   "source": "public/textures/vegetation/palm-fan-leaf_orm_lod1.webp",
+   "made_from": "15eaad6ff2223fbfb4ff488626959e799e3cb6342fdf1b9962f49e0ebf3da831",
+   "copy": "bbb432b35bb870abdcc03da6373ef98f004b8a238cb9ef3970af11d2549e0116",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-feather-bark_albedo.webp": {
+   "source": "public/textures/vegetation/palm-feather-bark_albedo.webp",
+   "made_from": "456af76abf61ce7652a31897eacdc32f8d22db4c86475c28017922cd1b421e1c",
+   "copy": "3a2010606ea5d380cdcdbc1705afbb9787fd20b7055f79846e65534909c845ac",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-feather-bark_normal.webp": {
+   "source": "public/textures/vegetation/palm-feather-bark_normal.webp",
+   "made_from": "5bbd6cd1fa70343563aa78d2f3395312185345bd6ca86e4739070d3fc72c1c5a",
+   "copy": "7326d3670722fd9410937b3601a097770b512202b5a1c4d01825482803b6c0ea",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-feather-bark_normal_lod1.webp": {
+   "source": "public/textures/vegetation/palm-feather-bark_normal_lod1.webp",
+   "made_from": "450c9a8cf9bd207cbb2ff1ff34f158bc17d853041a39a7439ba69c107a5ed736",
+   "copy": "899211d48620d965d9442b15de3fcf16116dd46de72812fa4a66d9b263db1df2",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-feather-bark_orm.webp": {
+   "source": "public/textures/vegetation/palm-feather-bark_orm.webp",
+   "made_from": "c3ed3ea3a9e7a7d52b01823053ddb66e7cbfe8379c6f9505caed381cc1af0c99",
+   "copy": "8faf1afe3f4ccb0e9d36ff616dde67b3e37b01e84f72d81abe67247f61120968",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-feather-bark_orm_lod1.webp": {
+   "source": "public/textures/vegetation/palm-feather-bark_orm_lod1.webp",
+   "made_from": "81ff9f2ad983752df4be3a9c41ca15415d85fae4f26866f1abc17573508a1de8",
+   "copy": "5b2c5e6ce7202e18440a38b743d34923568e9ad119e141d802908bb6f70444b3",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-feather-far_albedo.webp": {
+   "source": "public/textures/vegetation/palm-feather-far_albedo.webp",
+   "made_from": "0ad9e05cc2da7b0606839d07ea4c3e844d12c3272e04de5639f863273a374f7d",
+   "copy": "4edaa19de56f8ac0c16728a1a7e6cfd654577c9a7a9dff6d6fed381cd5f03564",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-feather-leaf_albedo.webp": {
+   "source": "public/textures/vegetation/palm-feather-leaf_albedo.webp",
+   "made_from": "60fc5bbb51e6960dd434b7b0cb1de2082d8835200bbf625a0044fe1f82b25e2e",
+   "copy": "39fae4a3c85ef2ff473ef9cafac79a902328e3efbca95e1e360e9e646bba8bf9",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-feather-leaf_albedo_lod1.webp": {
+   "source": "public/textures/vegetation/palm-feather-leaf_albedo_lod1.webp",
+   "made_from": "aef1db9a3b13215c2a1b76ee6d2d93bcae1ec49ea2a44d295de8c266da18aebd",
+   "copy": "3f3e1bbb271421fb417f1d4555cc7c6634ac3c0323deda39ebd9a7e9da6e50c5",
+   "kind": "color",
+   "size": [
+    512,
+    512
+   ]
+  },
+  "textures/vegetation/palm-feather-leaf_normal.webp": {
+   "source": "public/textures/vegetation/palm-feather-leaf_normal.webp",
+   "made_from": "16b12345219004e3e5274fedfd3a37e0c8d0748d6c239985cf7c2ae896901b87",
+   "copy": "0e61e430a95cbf14d577bfc0dca064b03e13b7740ec99a69495aa32ae7b7ae11",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-feather-leaf_normal_lod1.webp": {
+   "source": "public/textures/vegetation/palm-feather-leaf_normal_lod1.webp",
+   "made_from": "e3cb001747aabbacb1ea264d5aae9fca01986acad46c22eee458172c397a88ae",
+   "copy": "e641e742fc22d815d6052c94df9460528892500830e78208a2acf6f4c9fe6c31",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-feather-leaf_orm.webp": {
+   "source": "public/textures/vegetation/palm-feather-leaf_orm.webp",
+   "made_from": "52aa2c5cda25bfd52298288e62d65f1d1b1f9e51ae40c095a075356c7b21071d",
+   "copy": "df8dbead5e2e41888bf3826bea758b3ac8667df1ba1acf544b4ff86ae604e1d6",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  },
+  "textures/vegetation/palm-feather-leaf_orm_lod1.webp": {
+   "source": "public/textures/vegetation/palm-feather-leaf_orm_lod1.webp",
+   "made_from": "61dcec0462dffb71f236d62ab5501fc0423ced33c6881ea6012f6835ab300c71",
+   "copy": "acaa559311b928c457476217f202a9dbda2feebbf99d9ca8427234c1d7e51f45",
+   "kind": "data",
+   "size": [
+    256,
+    256
+   ]
+  }
+ }
+}

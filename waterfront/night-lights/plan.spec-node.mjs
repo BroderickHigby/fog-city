@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { lampProps } from '../../src/sim/props.ts';
+import { nodeClearance } from '../../src/render/roads.ts';
 import { FLOODLIT, LAMP_CELL, SPACING, cellKey, lampPlan, nightLevel } from './plan.mjs';
 
 const roads = {
@@ -12,19 +14,22 @@ const roads = {
   ],
 };
 
-test('lamps run along lit streets only, one every SPACING metres, alternate sides at the kerb', () => {
-  const lamps = lampPlan(roads);
-  assert.equal(lamps.length, Math.floor((360 - SPACING / 2) / SPACING) + 1);
-  for (const l of lamps) assert.equal(Math.abs(l.x), 5.6);
+test('the lamps are the sim\'s lamp props: the same posts, on lit streets only, alternate sides at the curb', () => {
+  const lamps = lampPlan(roads), props = lampProps(roads.edges, nodeClearance(roads));
+  assert.deepEqual(lamps.map((l) => `lamp:${roads.edges[l.edge].id}:${l.i}`), props.map((p) => p.id));
+  lamps.forEach((l, k) => assert.ok(Math.hypot(l.x - props[k].x, l.z - props[k].z) < 0.01));
+  assert.ok(lamps.length > 8 && lamps.every((l) => l.edge === 0 && Math.abs(l.x) === 5.7));
   for (let i = 1; i < lamps.length; i++) {
     assert.equal(Math.sign(lamps[i].x), -Math.sign(lamps[i - 1].x));
-    assert.ok(Math.abs(lamps[i].z - lamps[i - 1].z - -SPACING) < 1e-6);
+    const gap = lamps[i - 1].z - lamps[i].z;
+    assert.ok(gap >= SPACING && gap < SPACING * 1.2, 'gap ' + gap);
   }
+  assert.equal(lampPlan(roads), lamps, 'one list for every reader');
 });
 
 test('a lamp takes the street height from its end nodes, with the grade along the street', () => {
   const [first] = lampPlan(roads);
-  assert.ok(Math.abs(first.y - (10 + 36 * (SPACING / 2) / 360)) < 0.01);
+  assert.ok(Math.abs(first.y - (10 + 36 * -first.z / 360)) < 0.01);
   assert.ok(Math.abs(first.gz - -0.1) < 1e-4 && first.gx === 0);
   assert.equal(first.cell, cellKey(first.x, first.z));
 });

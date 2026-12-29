@@ -27,6 +27,20 @@ export function overBudget(lit, budget) {
   return lit.slice().sort((a, b) => a.score - b.score).slice(budget).map((e) => e.light);
 }
 
+// Three r186 traverses the warm-up root for materials and separately visits
+// visible lights in both the root and the target scene. Registered headlights
+// already have slots in the city's budget, even before the car joins the scene.
+function warmRoot(root) {
+  return {
+    traverse: (visit) => root.traverse(visit),
+    traverseVisible(visit) {
+      root.traverseVisible((object) => {
+        if (!spots.has(object)) visit(object);
+      });
+    },
+  };
+}
+
 export function lightBalanceAllowed(params) {
   return !pageQuality.cinema && !params.has('trailer') && params.get('lightBalance') !== '0';
 }
@@ -78,7 +92,10 @@ export function installLightBalance({ renderer, scene, enabled = true, budget = 
     if ((target ?? sc) !== scene || depth > 0) return compile.apply(this, arguments);
     depth++;
     apply(camera);
-    try { return compile.apply(this, arguments); } finally { restore(); depth--; }
+    try {
+      if (sc !== scene) return compile.call(this, warmRoot(sc), camera, scene);
+      return compile.apply(this, arguments);
+    } finally { restore(); depth--; }
   };
   return stats;
 }

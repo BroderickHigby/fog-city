@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createWaterCrash,waterEntry,respawnNearWater} from './water-crash.mjs';
+import {createWaterCrash,crashSpawn,waterEntry,respawnNearWater,RESPAWN_DISTANCE} from './water-crash.mjs';
 
 test('the forward or reversing bumper enters water while a high jumper clears it',()=>{
   const wet=(x,z)=>z < 0 ? 0 : null;
@@ -25,4 +25,17 @@ test('a crash returns one spawn and flashes the cab three times, then rearms',()
   }
   assert.equal(returns,1);assert.equal(lit,3);assert.equal(state.info().phase,'driving');assert(state.info().visible);
   assert(state.begin(hit,spawn));state.reset();assert.equal(state.advance(4),null);
+});
+test('with a fare on, the cab comes back on a street lane; without one, on the first clear pose inland',()=>{
+  // (2026-12-15, the on-foot crew at Marina Green: a crash with a rider put the cab on the lawn behind the cars
+  // parked along Marina Green Dr, and the drive back to the street touched one: the fare ended at $0)
+  const hit={x:0,z:-10,heading:0,direction:1},inland=(x,z,heading)=>({x,z,heading,y:0}),lane={x:30,z:5,heading:1.57,y:0};
+  let asked=0;const street=()=>(asked++,lane);
+  assert.deepEqual(crashSpawn(hit,inland,street,true),lane);
+  const shore=crashSpawn(hit,inland,street,false);
+  assert(Math.abs(Math.hypot(shore.x-hit.x,shore.z-hit.z)-RESPAWN_DISTANCE)<1e-9);assert.equal(asked,1,'the street is not looked for without a fare');
+  // (no clear street lane: the shore pose; no clear shore pose: the street; neither: no spawn, asked once)
+  assert(Math.abs(Math.hypot(...['x','z'].map(k=>crashSpawn(hit,inland,()=>null,true)[k]-hit[k]))-RESPAWN_DISTANCE)<1e-9);
+  assert.deepEqual(crashSpawn(hit,()=>null,street,false),lane);
+  asked=0;assert.equal(crashSpawn(hit,()=>null,()=>(asked++,null),true),null);assert.equal(asked,1);
 });

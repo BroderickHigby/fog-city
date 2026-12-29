@@ -12,6 +12,13 @@ const nameTaken = () => Object.assign(Error('Name taken'), { code: 'name_taken' 
 const SQL = {
   insertPlayer: 'INSERT INTO players(id, name, name_key, secret_hash, created_at) VALUES (?, ?, ?, ?, ?)',
   player: 'SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE id = ?',
+  playerByName: 'SELECT id, name, name_key AS nameKey, secret_hash AS secretHash, created_at AS createdAt FROM players WHERE name_key = ?',
+  addReport: 'INSERT INTO reports(player_id, name, reporter, why, place, at) VALUES (?, ?, ?, ?, ?, ?)',
+  reporters: 'SELECT COUNT(DISTINCT r.reporter) AS n FROM reports r JOIN players p ON p.id = r.reporter WHERE r.player_id = ? AND r.name = ? AND r.why = ? AND r.at - p.created_at >= ?',
+  reports: `SELECT r.player_id AS playerId, p.name AS name, r.name AS reported, r.why AS why, r.place AS place, r.at AS at
+    FROM reports r LEFT JOIN players p ON p.id = r.player_id ORDER BY r.at DESC, r.id DESC LIMIT ?`,
+  dismissReports: 'DELETE FROM reports WHERE player_id = ?',
+  deleteReportsBy: 'DELETE FROM reports WHERE reporter = ?',
   rename: 'UPDATE players SET name = ?, name_key = ? WHERE id = ?',
   deletePlayer: 'DELETE FROM players WHERE id = ?',
   insertRun: 'INSERT INTO runs(id, player_id, course_id, issued_at, used_at) VALUES (?, ?, ?, ?, NULL)',
@@ -26,6 +33,9 @@ const SQL = {
   count: 'SELECT COUNT(*) AS n FROM bests WHERE course_id = ?',
   top: `SELECT p.name AS name, b.ms AS ms, b.at AS at FROM bests b JOIN players p ON p.id = b.player_id
     WHERE b.course_id = ? ORDER BY b.ms ASC, b.at ASC LIMIT ?`,
+  putSettings: `INSERT INTO settings(player_id, data, at) VALUES (?, ?, ?)
+    ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, at = excluded.at`,
+  settings: 'SELECT data, at FROM settings WHERE player_id = ?',
   putGhost: `INSERT INTO ghosts(player_id, course_id, ms, data, at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(player_id, course_id) DO UPDATE SET ms = excluded.ms, data = excluded.data, at = excluded.at`,
   ghost: `SELECT g.player_id AS playerId, p.name AS name, g.ms AS ms, g.data AS data FROM ghosts g JOIN players p ON p.id = g.player_id
@@ -78,7 +88,13 @@ export function openD1Store(db) {
     async renamePlayer(id, name, key) {
       try { await q('rename', name, key, id).run(); } catch (e) { if (taken(e)) throw nameTaken(); throw e; }
     },
-    deletePlayer: (id) => changed('deletePlayer', id),
+    // (the reports this player sent go too: no row is left that names them)
+    async deletePlayer(id) { await q('deleteReportsBy', id).run(); return changed('deletePlayer', id); },
+    playerByName: (key) => first('playerByName', key),
+    async addReport(r) { await q('addReport', r.playerId, r.name, r.reporter, r.why, r.place, r.at).run(); },
+    async reportersOf(playerId, name, why, minAgeMs) { return Number((await first('reporters', playerId, name, why, minAgeMs)).n); },
+    reports: (limit) => all('reports', limit),
+    async dismissReports(playerId) { return Number((await q('dismissReports', playerId).run()).meta.changes); },
     async issueRun(r) { await q('insertRun', r.id, r.playerId, r.courseId, r.issuedAt).run(); },
     claimRun: (id, usedAt) => first('useRun', usedAt, id),
     async pruneRuns(before) { return Number((await q('prune', before).run()).meta.changes); },
@@ -92,6 +108,8 @@ export function openD1Store(db) {
       return { rank: Number(faster.results[0].n) + 1, of: Number(count.results[0].n) };
     },
     async top(courseId, limit) { return (await all('top', courseId, limit)).map((r, i) => ({ rank: i + 1, ...r })); },
+    async saveSettings(playerId, data, at) { await q('putSettings', playerId, data, at).run(); },
+    getSettings: (playerId) => first('settings', playerId),
     async saveGhost(g) { await q('putGhost', g.playerId, g.courseId, g.ms, g.data, g.at).run(); },
     getGhost: (playerId, courseId) => first('ghost', playerId, courseId),
     leaderGhost: (courseId) => first('leaderGhost', courseId),

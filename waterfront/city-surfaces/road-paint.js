@@ -1,5 +1,7 @@
 import * as T from 'three';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
+import { addHeadLight } from '../night-lights/head-light.js';
+import { waitForSurfaceMaps } from '../air-perf/texture-gate.js';
 
 // Worn road paint: lane stripes (markings.js), crosswalk bars and stop bars (fc:road-paint via
 // city.js paintForCell) and the Third Street red transit lane (soma-streets/transit-lane.js).
@@ -19,20 +21,23 @@ const FILES = [
 ];
 let shared = null;
 
-/** The shared texture uniforms ({value}), loaded once. `ready.value` turns 1 when all four load. */
+/**
+ * The shared texture uniforms ({value}), loaded once. `ready.value` turns 1 when all four can be drawn. (Loaded is
+ * too early: a picture that the texture gate still holds reads as black, and the stripes on the road turned black.)
+ */
 export function roadPaintTextures() {
   if (shared) return shared;
   shared = { film: { value: null }, normal: { value: null }, orm: { value: null }, busLane: { value: null }, ready: { value: 0 } };
   if (typeof document === 'undefined') return shared;
   const loader = new T.TextureLoader();
-  let left = FILES.length;
+  const loaded = [];
   for (const [key, file, colorSpace] of FILES) {
     loader.load(`${CITY_ASSET_ROOT}textures/surfaces/${file}`, (texture) => {
       texture.colorSpace = colorSpace;
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
       texture.anisotropy = 8;
       shared[key].value = texture;
-      if (--left === 0) shared.ready.value = 1;
+      if (loaded.push(texture) === FILES.length) Promise.resolve(waitForSurfaceMaps(loaded)).then((drawable) => { if (drawable) shared.ready.value = 1; });
     }, undefined, () => console.warn(`[road-paint] ${file} did not load; paint stays plain`));
   }
   return shared;
@@ -91,17 +96,33 @@ ${NOISE}`)
       .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
 vec2 paintUv = vPaintWorld.xz / PAINT_FILM_M;
 vec4 paintTex = texture2D(paintFilm, paintUv);
+// Mostly small chips: the film's own blots are a hand wide, too large for a crosswalk beside a car.
+// A lane line is only four inches wide, so its chips are smaller again: with the bar's chips it looked like torn paper.
+#ifdef PAINT_CENTRED
+float paintChips = texture2D(paintFilm, paintUv.yx * 6.7 + .37).a;
+paintTex.a = clamp((mix(paintTex.a, paintChips, .78) - .5) * 1.36 + .5, 0., 1.);
+#else
+float paintChips = texture2D(paintFilm, paintUv.yx * 2.9 + .37).a;
+paintTex.a = clamp((mix(paintTex.a, paintChips, .62) - .5) * 1.36 + .5, 0., 1.);
+#endif
 vec3 paintOrmTex = texture2D(paintOrm, paintUv).rgb;
 // Slow world variation: a bar in a wheel path wears more than its neighbour.
 float paintVar = .65 * paintNoise(vPaintWorld.xz / 2.3) + .35 * paintNoise(vPaintWorld.xz / 9.1 + 7.);
 float paintWorn = clamp(paintWear + (paintVar - .5) * 2. * paintSpread, .02, .93);
+#ifdef PAINT_CENTRED
+paintWorn *= .42; // (a line is wiped less than a crosswalk: wheels run beside it)
+#endif
 #ifdef PAINT_CENTRED
 vec2 paintEdgeM = vPaintHalf - abs(vPaintEdge);
 #else
 vec2 paintEdgeM = vPaintEdge;
 #endif
 float paintEdgeD = min(paintEdgeM.x, paintEdgeM.y);
+#ifdef PAINT_CENTRED
+float paintBite = .002 + (1. - paintTex.a) * .010;
+#else
 float paintBite = .004 + (1. - paintTex.a) * .03;
+#endif
 float paintEaa = max(fwidth(paintEdgeD), 1e-4);
 float paintAaa = max(fwidth(paintTex.a), .03);
 float paintKeep = smoothstep(paintWorn - paintAaa, paintWorn + paintAaa, paintTex.a);
@@ -119,8 +140,12 @@ vec3 paintN = texture2D(paintNormal, paintUv).xyz * 2. - 1.;
 normal = normalize(normal + paintReady * paintNormalK * (mat3(viewMatrix) * vec3(paintN.x, 0., paintN.y)));`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 reflectedLight.indirectDiffuse *= mix(1., paintOrmTex.r, paintReady);`);
+    // (after the edits above, which leave the light chunk in place; the road under the paint gets the same light)
+    addHeadLight(shader, 'vPaintWorld');
   };
-  material.customProgramCacheKey = () => `${baseKey}|worn-paint-${centred ? 'stripe' : 'quad'}`;
+  material.customProgramCacheKey = () => `${baseKey}|worn-paint-v4-${centred ? 'stripe' : 'quad'}`;
+  // (paint lies flat: without this three draws a double-sided see-through material twice, its backs and then its fronts, with a program for each)
+  material.forceSinglePass = true;
   material.needsUpdate = true;
   return material;
 }

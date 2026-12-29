@@ -2,6 +2,7 @@
 // UVs, and small 2D polygon tools. Pure JavaScript; `toGeometry()` makes the three.js buffers.
 // World frame: metres, +x east, +y up, +z south (src/geo/project.ts).
 import * as T from 'three';
+import { spendLists } from '../spent-lists.mjs';
 
 export const rgb = (hex) => { const c = new T.Color(hex); return [c.r, c.g, c.b]; };
 
@@ -105,6 +106,7 @@ export class Builder {
     g.setIndex(this.vertices > 65535 ? new T.Uint32BufferAttribute(this.i, 1) : new T.Uint16BufferAttribute(this.i, 1));
     g.computeBoundingBox(); g.computeBoundingSphere();
     g.name = this.name;
+    spendLists(this, 'p', 'n', 'c', 'uv', 'i');
     return g;
   }
 }

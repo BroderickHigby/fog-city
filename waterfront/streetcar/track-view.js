@@ -8,8 +8,9 @@
 import * as T from 'three';
 import {LAYOUT,SPEC} from './layout.mjs';
 import {pathAt} from './alignment.mjs';
+import {spendLists} from '../spent-lists.mjs';
 
-const COLORS={slab:'#7c7a73',slabSide:'#67655f',groove:'#252422',rail:'#c4c2bb',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#3d4a45',wire:'#222423'};
+const COLORS={slab:'#80796b',slabSide:'#67655f',groove:'#252422',rail:'#c4c2bb',bumper:'#4a4c4b',stripe:'#d8b23a',island:'#aaa69b',edge:'#e0c25a',pole:'#356787',wire:'#222423'};
 const lin=hex=>{const c=new T.Color(hex);return [c.r,c.g,c.b];};
 const RGB=Object.fromEntries(Object.entries(COLORS).map(([k,v])=>[k,lin(v)]));
 /** Linear vertex colours, exported so tests can find the drawn rail heads. */
@@ -25,7 +26,8 @@ class Buffer{
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.Float32BufferAttribute(this.p,3));
     g.setAttribute('color',new T.Float32BufferAttribute(this.c,3));
-    g.computeVertexNormals();g.computeBoundingSphere();return g;
+    if(this.lane)g.setAttribute('uv',new T.BufferAttribute(this.lane,2));
+    g.computeVertexNormals();g.computeBoundingSphere();spendLists(this,'p','c');return g;
   }
 }
 
@@ -56,6 +58,7 @@ export function buildTrackGeometry(al,ground){
   const east=SPEC.slabEast,west=LAYOUT.sb-1.62;
   const eastLine=frameLine(al,south,north,east,top),westLine=frameLine(al,south,north,west,top);
   b.strip(westLine,eastLine,RGB.slab);
+  const paved=b.p.length/3;
   // Slab sides and ends down to the drawn ground.
   const down=pts=>pts.map(([x,,z])=>[x,ground(x,z)-.06,z]);
   b.strip(down(eastLine),eastLine,RGB.slabSide);
@@ -98,6 +101,13 @@ export function buildTrackGeometry(al,ground){
   for(const [i,flip] of [[0,false],[iEdge.length-1,true]]){
     const e=iEdge[i],o=iOuter[i],[ed]=slabBase([e]),[od]=down([o]);
     if(flip)b.quad(ed,od,o,e,RGB.slabSide);else b.quad(od,ed,e,o,RGB.slabSide);
+  }
+  // Where the paving stones lie: meters across and along the trackway, zero on every other part.
+  b.lane=new Float32Array(b.p.length/3*2);
+  const run=(north-south)/(westLine.length-1);
+  for(let v=0;v<paved;v++){
+    const step=Math.floor(v/6),[d,i]=[[west,0],[east,0],[east,1],[west,0],[east,1],[west,1]][v%6];
+    b.lane[v*2]=d;b.lane[v*2+1]=south+(step+i)*run;
   }
   return b;
 }

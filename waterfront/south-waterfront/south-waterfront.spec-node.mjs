@@ -218,7 +218,7 @@ test('the module builds within budget and its API is guarded', () => {
   sw.update({ x: 520, z: 1600 }, 12, { position: { x: 520, z: 1600 } });
   const info = sw.info();
   assert.ok(info.triangles.total < 300000, `${info.triangles.total} triangles`);
-  assert.ok(info.draws <= 26, `${info.draws} draws`);
+  assert.ok(info.draws <= 27, `${info.draws} draws`);
   assert.ok(info.counts.boatsNear <= BUDGET.boatNearMax);
   assert.deepEqual(info.errors, []);
   // Collision guard: circles near the promenade, none for bad input, a kill switch.

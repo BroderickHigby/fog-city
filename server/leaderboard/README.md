@@ -48,6 +48,8 @@ the server stores only a SHA-256 of the secret).
 | `POST /players` | | New player with a friendly name: `{ id, name, token }` |
 | `GET /players/me` | yes | Name and email status (address masked) |
 | `PATCH /players/me` `{ name }` | yes | Rename: 3 to 20 of `A-Z a-z 0-9 _ -`, profanity filter, unique ignoring case and `_ -` |
+| `GET /players/me/settings` | yes | The game's driver name and menu settings kept with this player: `{ settings, at }` (`settings` null when none) |
+| `PUT /players/me/settings` `{ settings }` | yes | Replaces them: one JSON object, at most about 4 KB; only this player reads it; deleted with the player |
 | `DELETE /players/me` | yes | Deletes the player, their times, daily totals, run tokens and email |
 | `PUT /players/me/email` `{ email, consent: true, consentVersion, consentText }` | yes | Stores the address as pending with the consent time and text version, mails a confirm link |
 | `DELETE /players/me/email` | yes | Withdraws the email |
@@ -262,6 +264,7 @@ Left open, because each is more than a small fix:
 | `LEADERBOARD_PUBLIC_URL` | `http://HOST:PORT` | The base of the links in mail. |
 | `ALLOWED_ORIGINS` | (none) | Comma-separated game page origins. Loopback pages are always allowed; other origins get `403`. |
 | `CLIENT_IP_HEADER` | (none) | Trusted proxy header for the client IP (last entry is used). Set it only behind a proxy that overwrites the header. |
+| `LEADERBOARD_ADMIN_TOKEN` | (none) | The owner's review routes (`/admin/…`), 24+ characters. Without it they answer 404. The Worker reads the secret `ADMIN_TOKEN` instead: see [Reports and the owner's review](#reports-and-the-owners-review). |
 
 ## Storage
 
@@ -296,3 +299,37 @@ The list below is what a Node host would need; on Cloudflare, items 1 to 3 and 7
 7. **Backups** of the database, and a check that deletes also reach the backups within the
    retention period.
 8. **Course floors**: tune `courses.mjs` from real fastest runs before the board is public.
+
+## Reports and the owner's review
+
+A player can report another player's name on a list (`POST /reports` `{ name, why, courseId? }`, auth)
+and say why: `name` (the name is offensive), `cheating` (the time) or `other`. Each report is kept as one
+row: the reported player, the name reported, the reporter's player id, the reason, the place (a course's
+list, the daily list or the board) and the time. A player may send 20 reports an hour. Deleting a player
+deletes the reports about them and the ones they sent.
+
+A name that three different players report as offensive goes back to a friendly name at once
+(`REPORTS_TO_RESET` in `app.mjs`). Only reports sent by players at least a day old count
+(`REPORTER_AGE_MS`), so new players made to gang up on a name do nothing. The reports stay on the owner's list until he closes them. Apple asks
+for a timely response to reports (App Review Guideline 1.2), so look at the list often.
+
+The review routes (`GET /admin/reports?limit=`, and `POST /admin/moderate` `{ id | name, action }` with
+`reset-name`, `delete` or `dismiss`) are on only when the Worker has the secret `ADMIN_TOKEN`. The owner
+sets it himself, once, signed in to Cloudflare (`npx wrangler login`):
+
+    npx wrangler secret put ADMIN_TOKEN --config server/leaderboard/cloudflare/wrangler.jsonc
+
+Wrangler asks for the value: a long random string (24 characters or more; `openssl rand -hex 32` makes
+one; not the multiplayer one) that he keeps in his password manager or Doppler. The secret stays set
+across deploys. Without it, or with any other token, the routes answer 404 like an unknown address. The
+local server reads `LEADERBOARD_ADMIN_TOKEN`.
+
+The review tool, `scripts/moderation/reports.mjs`, reads the token from `BOARD_ADMIN_TOKEN` (and the
+multiplayer one from `MP_ADMIN_TOKEN`), never prints it, and groups the board's reports by player:
+
+    pnpm moderation                                # open reports on both servers, newest first, in Pacific time
+    pnpm moderation board reset-name <player id>   # also: delete, dismiss (closes the reports); or --name <name>
+
+Put `doppler run --` in front to take the tokens from Doppler. `BOARD_URL` points the tool at another
+board, such as the local one (`http://127.0.0.1:8788`). More in
+[the multiplayer README](../multiplayer/README.md#reports-and-the-owners-review).

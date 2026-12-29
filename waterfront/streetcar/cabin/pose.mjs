@@ -13,6 +13,7 @@
 import * as T from 'three';
 import {rocketboxBones,eachVertex} from '../../occupants/seat-pose.mjs';
 import {SEAT,cushionTopAt,seatBackZ} from './layout.mjs';
+import { runSteps } from '../../air-perf/steps.mjs';
 
 export {eachVertex};
 
@@ -157,11 +158,12 @@ function frontBelow(root,y=1.0){let f=Infinity;eachVertex(root,v=>{if(v.y<y&&v.z
  * Seat `root` (a Rocketbox glTF scene at its idle frame 0, facing -z, feet at its origin) on the
  * seat in its parent's frame, which is the seat frame. Returns {rig, measures}.
  */
-export function seatRocketbox(root){
+export function* seatSteps(root){
   const b=rocketboxBones(root);
   const parent=detach(root);
   root.position.set(0,0,0);root.quaternion.identity();root.updateMatrixWorld(true);
   const feet=standingFeet(root,b);
+  yield;
   const rest=new Map(Object.values(b).map(o=>[o,o.quaternion.clone()]));
   // A tall sitter slouches a little more (at most 1.8 x the recline) toward HEAD_MAX; the tallest
   // builds (1.82 to 1.87 m standing) still sit a few centimetres over it, well under HEAD_LIMIT.
@@ -169,17 +171,20 @@ export function seatRocketbox(root){
   for(const slouch of [1,1.4,1.8]){
     for(const [o,q] of rest)o.quaternion.copy(q);
     root.position.set(0,0,0);root.quaternion.identity();root.updateMatrixWorld(true);
-    out=solveSeat(root,b,feet,slouch);
+    out=yield* solveSeat(root,b,feet,slouch);
+    yield;
     if(out.measures.headTop<=HEAD_MAX)break;
   }
   parent?.add(root);
   return out;
 }
+/** seatRocketbox, all its steps at once. */
+export function seatRocketbox(...args) { return runSteps(seatSteps(...args)); }
 /** The hair's top the slouch aims under (the window head is 1.39 m over the floor). */
 export const HEAD_MAX=1.40;
 /** The hard limit for the hair's top over the floor: the ceiling (car frame 2.48, the floor 0.85) less 10 cm. */
 export const HEAD_LIMIT=1.53;
-function solveSeat(root,b,feet,slouch){
+function* solveSeat(root,b,feet,slouch){
   // Spine reclined like the seat back, neck and head upright; thighs forward; arms down.
   // The idle's own spine curve is kept (aiming each segment straight would stretch it): the
   // whole upper body turns back about the hips to SIT.recline, the head keeps its idle bearing.
@@ -198,6 +203,7 @@ function solveSeat(root,b,feet,slouch){
   root.position.z+=SEAT.depth*.55-hip.z;
   root.updateMatrixWorld(true);
   centrePelvis(root,b);placeBack(root);
+  yield;
   let ankleZ=SIT.ankleZ;
   for(let pass=0;pass<6;pass++){
     for(let i=0;i<6;i++){
@@ -209,6 +215,7 @@ function solveSeat(root,b,feet,slouch){
       const dy=gap===Infinity?0:-SIT.sink-gap;
       root.position.y+=dy;root.updateMatrixWorld(true);
       placeBack(root);centrePelvis(root,b);
+      yield;
       if(Math.abs(dy)<.0007)break;
     }
     feetOnFloor(b,feet,ankleZ);root.updateMatrixWorld(true);
@@ -216,6 +223,7 @@ function solveSeat(root,b,feet,slouch){
     if(frontBelow(root)>=SIT.kneeFront||ankleZ>=.06)break;
     ankleZ+=.025;
   }
+  yield;
   layLap(b);
   for(const s of ['L','R'])curlFingers(b,s,.45);
   root.updateMatrixWorld(true);

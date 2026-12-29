@@ -10,11 +10,13 @@
 // One call from main.js each frame: pier39Garage(scene, eye). It looks for the landmark at most
 // every 0.5 s until it has loaded, and then only measures a distance.
 import * as T from 'three';
+import { findLandmark } from '../city/find-landmark.mjs';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { createTileLoader } from '../../src/render/gltf-loader.ts';
 import { fcUniforms } from '../../src/render/materials.ts';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { LIGHT_NIGHT_INTENSITY } from '../../src/render/lights.ts';
+import { parkedLevel } from '../parked-share.mjs';
 import { CARS_M, FAR_FROM_M, FAR_TO_M, LANDMARK_NAME, parkedPlacements, standInCar } from './parked.mjs';
 
 let state = null;
@@ -24,7 +26,7 @@ const NO_SHADOW = new Set(['light_tower_flood.001', 'pier39_garage_concrete_inne
 
 function carMeshes(scene, root, model) {
   const extras = model.userData ?? {};
-  const cars = parkedPlacements(extras);
+  const cars = parkedLevel() > 0 ? parkedPlacements(extras) : []; // (no parked cars today: parked-share.mjs)
   if (!cars.length) return [];
   const source = standInCar();
   const geometry = new T.BufferGeometry();
@@ -103,7 +105,7 @@ export function pier39Garage(scene, eye) {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     if (now < s.nextLook) return;
     s.nextLook = now + 500;
-    const root = scene.getObjectByName(LANDMARK_NAME);
+    const root = findLandmark(scene, LANDMARK_NAME);
     if (!root) return;
     s.root = root;
     root.traverse((o) => { if (o.isMesh && NO_SHADOW.has(o.name)) o.castShadow = false; });

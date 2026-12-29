@@ -33,12 +33,19 @@ export {SEATS,CABIN,STEERING_WHEEL,WHEEL,GRIP,HANDS_PER_STEER,rimTurn,gripAngles
 /** The rider's character file for a passenger id (crowd.mjs state.passenger.id). */
 export function riderFileFor(id){return RIDER_FILES[characterFor(id,RIDER_FILES.length)];}
 
+/**
+ * GLTFLoader plugin: this body's pictures are decoded before the city's (air-perf/texture-gate.js reads fcUrgent, the
+ * browser ignores it). The rider waits at the cab's door until the body is built; behind the pictures of a district
+ * that streams in, that took a minute at 2 frames a second.
+ */
+export const waitedFor=parser=>({name:'FC_waited_for',beforeRoot(){const l=parser.textureLoader;if(l?.isImageBitmapLoader)l.setOptions({...l.options,fcUrgent:true});}});
+
 /** Load and seat one character. Resolves to {root, mesh, rig, file, cost, ms}. */
 async function loadSeated(bytes,file,seat,renderer,compact){
   const t0=performance.now();
   const data=await bytes(file);
   const fetched=performance.now();
-  const gltf=await createGltfLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  const gltf=await createGltfLoader().register(waitedFor).parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
   const root=gltf.scene;
   const mesh=await compact(root);
   // The character's own standing idle (frame 0) is the start of the seated solve.
@@ -47,7 +54,7 @@ async function loadSeated(bytes,file,seat,renderer,compact){
   // The standing one is the idle's first frame, taken before the mixer stops (stopping an action
   // puts the bones back in their bind pose, which is what the seated solve starts from).
   let stand=null;
-  if(idle){const mixer=new T.AnimationMixer(root);mixer.clipAction(idle).play();mixer.update(0);stand=snapshotPose(root);mixer.stopAllAction();mixer.uncacheRoot(root);}
+  if(idle){const mixer=new T.AnimationMixer(root);mixer.clipAction(idle).play();mixer.update(0);stand=snapshotPose(root);mixer.stopAllAction();}
   stand??=snapshotPose(root);
   const rig=seatCharacter(root,seat);
   const poses={stand,seated:snapshotPose(root)};
@@ -72,11 +79,13 @@ function disposeSeated(c){
 /**
  * Options: assetRoot ('/' in dev, '/city-assets/' standalone, as CITY_ASSET_ROOT); renderer
  * (optional: textures are uploaded when a body loads, not on the frame it first shows);
- * driver (a Rocketbox crowd file, default DRIVER_FILE); bytes (optional loader, path ->
+ * headTop (the height of the driver's hair in the cab frame, m: higher in a car with no roof);
+ * driver (a Rocketbox crowd file, default DRIVER_FILE); still (a figure without bones, in the car's frame: it sits at the wheel
+ * until the driver is in); bytes (optional loader, path ->
  * Promise<Uint8Array>, default fetch from assetRoot); compact (optional, for tests without a
  * DOM: root -> Promise<the one SkinnedMesh to draw>, default the promenade's compaction).
  */
-export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,bytes=null,cabin=null,
+export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,still=null,bytes=null,cabin=null,headTop=SEATS.driver.headTop,
   compact=root=>compactCrowdAvatar(root,{alphaTest:HAIR_ALPHA_CUT,maxImageSide:CLOSE_UP_MAP_SIDE})}={}){
   const load=bytes??(async p=>{const r=await fetch(assetRoot+p);if(!r.ok)throw Error(p+' '+r.status);return new Uint8Array(await r.arrayBuffer());});
   const group=new T.Group();group.name='cab:occupants';
@@ -94,10 +103,17 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
   if(cabin?.driverOffset){driverFrame.position.fromArray(cabin.driverOffset);group.add(driverFrame);}
   // (the driver lifted in his seat in big air: cablecar-jump/air-lift.mjs, set by setDriverLift; 0 at rest)
   let driverLift=0;
+  if(still){still.name='occupant:still';still.traverse(o=>{o.receiveShadow=true;});group.add(still);}
+  function dropStill(){
+    if(!still)return;
+    still.removeFromParent();
+    still.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.map?.dispose();o.material.dispose();}});
+    still=null;
+  }
   const passengerSeat=passengerSeatFor(cabin);
-  const ready=loadSeated(load,driver,SEATS.driver,renderer,compact).then(c=>{
+  const ready=loadSeated(load,driver,{...SEATS.driver,headTop},renderer,compact).then(c=>{
     if(disposed){disposeSeated(c);return false;}
-    driverBody=c;driverFrame.add(c.root);return true;
+    driverBody=c;driverFrame.add(c.root);dropStill();return true;
   }).catch(error=>{console.warn('Cab driver unavailable',error);return false;});
 
   function prepareFile(file){
@@ -212,6 +228,7 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
     update(dt,{steer=0,riderId:id=null,riderSeated=false,driverSeated=true}={}){
       if(disposed)return;
       if(driverBody&&!driverClaim)driverBody.root.visible=driverSeated;
+      if(still)still.visible=driverSeated;
       if(id!==riderId&&!claimed){riderId=id;riderFile=id==null?null:riderFileFor(id);if(riderFile)prepareFile(riderFile);}
       seated=!!riderSeated&&riderFile!==null;
       // While waterfront/boarding has the rider (getting in or out), it shows and poses the body.
@@ -240,7 +257,7 @@ export function createOccupants({assetRoot='/',renderer=null,driver=DRIVER_FILE,
         drawCalls:drawn.reduce((n,c)=>n+c.cost.drawCalls,0),triangles:drawn.reduce((n,c)=>n+c.cost.triangles,0)};
     },
     dispose(){
-      if(disposed)return;disposed=true;
+      if(disposed)return;disposed=true;dropStill();
       disposeSeated(driverBody);driverBody=null;
       for(const e of riders.values())disposeSeated(e.body);riders.clear();shown=null;
       group.removeFromParent();

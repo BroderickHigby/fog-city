@@ -6,9 +6,11 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, LABELS, padEdges, stepIndex } from './model.mjs';
+import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
+import { openingHintNow } from '../race/opening-prize.mjs';
+import { onTouch } from '../key-names.mjs';
 
 const CSS = `
 #intro .mc-front { display: grid; gap: 12px; }
@@ -60,20 +62,26 @@ body.sticky-finish #act-hint { display: none; } /* (the one-time F hint never co
 #options .mc-pause-name .row > button { flex: 0 0 auto; width: auto; padding: 0 14px; }
 #options .mc-pause-name input { flex: 1 1 auto; width: auto; min-width: 0; height: 42px; padding: 0 10px; color: #f8f1df; background: #233337; border: 1px solid #85928c77; border-radius: 4px; font: inherit; font-size: 15px; font-weight: 600; }
 #options .mc-pause-name .opt-note { margin: 0; min-height: 1em; }
-#options .mc-time-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#options .mc-time-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 #options .mc-time-row button { justify-content: center; padding: 0 4px; font-size: 13px; }
 #options .mc-time-row button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--gold, #f7c774); }
 #options .mc-fold { gap: 6px; }
 #options .mc-fold[open] > summary { margin-bottom: 6px; }
 #options .mc-fold > :not(summary) { margin-bottom: 6px; }
 #options .opt-group.mc-empty { display: none; }
+@media (pointer: coarse) { /* (a finger needs 44 px) */
+  #intro :is(#start-options, button.mc-alt, .mc-shortcuts button, .mc-more .mc-more-head button, .mc-more-modes button, .mc-more-fields select), .mc-name input, #options .mc-pause-name input { min-height: 44px; }
+}
+/* The race grid keeps the road clear: the name box waits under Options there, with the other start fields. */
+#intro.grid-start:not(.grid-options) .mc-start-name { display: none; }
 `;
 
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 // (typing a name never reaches the game's key handlers)
-const quietKeys = (node) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (e.key !== 'Escape') e.stopPropagation(); }); };
-const STATIC = new Set(['load-status']);
-const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry'];
+// (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
+const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
+const STATIC = new Set(['load-status', 'load-bar']);
+const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry', 'trainer-start', 'mc-start-name']; // (trainer-start: the smart trainer's connect row, trainer/index.js; mc-start-name: attachStartName)
 
 /** The items now in the start menu, keyed as model.mjs names them. */
 function collect(panel) {
@@ -150,7 +158,10 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
       const p = items.get(plan.primary);
       p.classList.add('mc-go'); p.classList.remove('quiet');
       primaryBox.replaceChildren(p);
-      hint.textContent = plan.primary === 'sticky-intro-race' ? '4.8 km · 8 cars · Earn $1,000' : 'Drive anywhere. Pick up fares with E.';
+      const touchHint = globalThis.matchMedia?.('(pointer: coarse)').matches;
+      hint.textContent = plan.primary === 'sticky-intro-race' ? openingHintNow()
+        // (a touch screen has no E key; its button by the map says what it does: "Pick up rider" beside one, else "Find a fare")
+        : touchHint ? 'Drive anywhere.' : 'Drive anywhere. Pick up fares with E.';
       primaryBox.append(hint);
       if (plan.alt) { const a = items.get(plan.alt); a.classList.add('mc-alt'); a.classList.remove('quiet'); primaryBox.append(a); }
     }
@@ -209,6 +220,10 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     else if (e.key === 'Escape' && intro.classList.contains('grid-options')) { e.preventDefault(); openOptions(false); }
   });
   const held = {};
+  let quiet = null, quietCard = null;
+  // (a live list: a search of the page in every frame took 3 ms of each second)
+  const cards = document.getElementsByClassName('sticky-card');
+  const choiceCard = () => { for (const card of cards) if (CHOICE_CARDS.includes(card.dataset.kind)) return card; return null; };
   function padLoop() {
     requestAnimationFrame(padLoop);
     const pad = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
@@ -216,10 +231,23 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const e = padEdges(pad, held);
     const active = document.activeElement;
     // (the race result card with the name row: the d-pad moves, A chooses)
-    const card = active?.closest?.('.sticky-card');
+    const card = active?.closest?.('.sticky-card'), choice = choiceCard();
+    if ((choice ?? card ?? null) !== quietCard) { quietCard = choice ?? card ?? null; quiet = null; }
+    const { since, takes } = quietCard ? cardQuiet(quiet, performance.now(), e.a || e.b) : { since: null, takes: true };
+    quiet = since;
     if (card && card.querySelector('.mc-name')) {
       if (e.up || e.down || e.left || e.right) step(e.down || e.right ? 1 : -1, card);
-      if (e.a && !(active instanceof HTMLInputElement)) active.click();
+      if (e.a && takes && !(active instanceof HTMLInputElement)) active.click();
+      return;
+    }
+    // (the run's results, sticky/presidio-run.mjs, and the shift's total: the d-pad moves, A chooses, B is "Keep driving" or "Drive free".
+    // The card holds the focus even when the player clicked the road, so a pad can always leave it)
+    if (choice) {
+      const buttons = [...choice.querySelectorAll('button')];
+      if (!choice.contains(active)) buttons[0]?.focus({ preventScroll: true });
+      const press = cardPress(e, { count: buttons.length, at: Math.max(0, buttons.indexOf(document.activeElement)), takes });
+      buttons[press?.focus ?? -1]?.focus({ preventScroll: true });
+      buttons[press?.click ?? -1]?.click();
       return;
     }
     if (intro.hidden) return;
@@ -239,19 +267,32 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
     const button = $('early-race') ?? primaryBox.querySelector('button');
     button?.focus({ preventScroll: true });
   };
-  // Do not steal focus if the player already moved to another control.
-  const firstFocus = () => {
+  const nobody = (n) => !n || n === document.body || n.id === 'world';
+  // Do not steal focus if the player already moved to another control. The loading photo hides the menu until body.city-shown
+  // (menu-starts/loading-photo.mjs), and a hidden button takes no focus: then the next frames try again. (It began at the first
+  // frame, body.city-ready, until 2026-12-25: the photo then stayed longer than the tries, and A and Enter did nothing after it.)
+  const firstFocus = (tries = 90) => {
     const a = document.activeElement;
-    if (a && a !== document.body && a.id !== 'world' && a.id !== 'fly-start') return;
+    if (!nobody(a) && a.id !== 'fly-start') return;
     focusPrimary();
+    if (nobody(document.activeElement) && !intro.hidden && tries > 0) requestAnimationFrame(() => firstFocus(tries - 1));
   };
-  const ready = new MutationObserver(() => { if (document.body.classList.contains('city-ready')) { ready.disconnect(); firstFocus(); } });
+  // Nothing has the focus, for example after a click on the picture: the down arrow gives it to the first choice. The up arrow
+  // stays the gas, which starts the race (main.js).
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' || intro.hidden || !nobody(e.target) || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    if (intro.classList.contains('grid-options') || !more.hidden) step(1);
+    else focusPrimary();
+  });
+  const ready = new MutationObserver(() => { if (document.body.classList.contains('city-shown')) { ready.disconnect(); firstFocus(); } });
   ready.observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   // (re-arrange only when a build adds an item to the menu, not on every text update such as a clock)
   const added = (n) => n.nodeType === 1 && n.parentElement && (n.parentElement === panel || front.contains(n)
     || n.parentElement.classList.contains('entry') || n.parentElement.classList.contains('start-fields'));
   observer = new MutationObserver((records) => { if (records.some((r) => [...r.addedNodes].some(added))) arrange(); });
+  attachStartName(panel);
   const plan = arrange();
   attachPauseName($);
   attachPauseTidy($);
@@ -288,6 +329,38 @@ export function nameRow({ keeper = nameKeeper(), after = null, onSaved = () => {
   return box;
 }
 
+// ------------------------------------------------------------ the name on the start screen
+/**
+ * "Your name", on the start screen above the trainer and keys rows: optional, the drive starts without it (owner,
+ * 2026-12-29: "we should allow them to put their names in"). The one name of the game (name.mjs): over the car and on
+ * the map online, and on the boards. Typing in it never drives the car.
+ */
+export function attachStartName(panel, keeper = nameKeeper()) {
+  if (!panel || panel.querySelector('.mc-start-name')) return null;
+  const input = el('input', { type: 'text', maxLength: 20, autocomplete: 'nickname', spellcheck: false, id: 'start-name', placeholder: 'Optional', enterKeyHint: 'done' });
+  input.value = keeper.asked() ? keeper.get() ?? '' : '';
+  const save = el('button', { type: 'button', textContent: 'Save' });
+  const note = el('p', { className: 'note', role: 'status' });
+  const box = el('div', { className: 'mc-name mc-start-name' }, el('label', { htmlFor: 'start-name' }, 'Your name · shown over your car online', el('div', { className: 'row' }, input, save)), note);
+  quietKeys(box);
+  async function go() {
+    if (!input.value.trim()) { note.textContent = ''; return; }
+    save.disabled = true;
+    const r = await keeper.set(input.value);
+    save.disabled = false;
+    note.textContent = r.ok ? r.name + ' · saved' : r.note;
+    if (r.ok) input.blur();
+  }
+  save.onclick = go;
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); void go(); } });
+  // (leaving the box keeps what was typed: nobody has to find the button)
+  input.addEventListener('change', () => { if (input.value.trim() && input.value.trim() !== keeper.get()) void go(); });
+  keeper.on((name) => { if (document.activeElement !== input) input.value = name; });
+  const before = panel.querySelector('.trainer-start') ?? panel.querySelector('.quick-keys');
+  if (before) before.before(box); else panel.append(box);
+  return box;
+}
+
 // ------------------------------------------------------------ the name in the pause menu
 function attachPauseName($) {
   const settings = $('opt-settings')?.parentElement;
@@ -298,7 +371,7 @@ function attachPauseName($) {
   const save = el('button', { type: 'button', textContent: 'Save name' });
   const note = el('p', { className: 'opt-note', role: 'status' });
   const box = el('div', { className: 'mc-pause-name' }, el('label', { className: 'opt-field', htmlFor: 'driver-name' }, el('span', { textContent: 'Driver name' })), el('div', { className: 'row' }, input, save), note);
-  quietKeys(box);
+  quietKeys(box, PAUSE_NAME_PASS);
   const fill = () => { if (document.activeElement !== input) input.value = keeper.get() ?? ''; };
   // (the name shows fresh each time the menu opens)
   new MutationObserver(fill).observe($('options'), { attributes: true, attributeFilter: ['hidden'] });
@@ -313,12 +386,12 @@ function attachPauseName($) {
 // ------------------------------------------------------------ the short pause menu
 /**
  * The pause menu, short (owner, 2026-12-03: "there's too many buttons", "I want it to be daytime"): the time
- * of day is one tap at the top (Morning, Day, Dusk, Night: the game's own Weather choice, which stays under
+ * of day is one tap at the top (Morning, Day, Golden, Dusk, Night: the game's own Weather choice, which stays under
  * Settings with the rest), Drive keeps the four things a driver reaches for, and everything else folds into
  * "More", "Radio host" and "Controls". Nothing is deleted and every node keeps its listeners: this only moves
  * nodes, again each time the menu opens, so a button another module adds later is folded too.
  */
-export const PAUSE_TIMES = Object.freeze([['morning', 'Morning'], ['clear', 'Day'], ['dusk', 'Dusk'], ['night', 'Night']]);
+export const PAUSE_TIMES = Object.freeze([['morning', 'Morning'], ['clear', 'Day'], ['golden', 'Golden'], ['dusk', 'Dusk'], ['night', 'Night']]);
 /** Stays on the front of the pause menu, by id; MORE folds away in this order. */
 export const PAUSE_MORE = Object.freeze(['ride', 'recover', 'restart', 'waterfront-route', 'fly-drive', 'album-menu', 'album-menu-photo', 'qa-ride-menu', 'street-view']);
 export const PAUSE_RADIO_FOLD = Object.freeze(['host-voice', 'radio-host']);
@@ -342,7 +415,7 @@ function attachPauseTidy($) {
   const mark = () => { for (const b of buttons) { b.setAttribute('aria-pressed', String(weather?.value === b.dataset.weather)); b.disabled = Boolean(weather?.disabled); } };
   const time = el('section', { className: 'opt-group mc-time' }, el('h2', { textContent: 'Time of day' }), row);
   options.prepend(time);
-  const more = fold('More', 'mc-pause-more'), host = fold('Radio host', 'mc-pause-host'), keys = fold('Controls', 'mc-pause-keys');
+  const more = fold('More', 'mc-pause-more'), host = fold('Radio host', 'mc-pause-host'), keys = fold(onTouch() ? 'Controller' : 'Controls', 'mc-pause-keys');
   const whole = (n) => (n?.parentElement?.tagName === 'LABEL' ? n.parentElement : n);
   function tidy() {
     const drive = $('opt-drive')?.parentElement, radio = $('opt-radio')?.parentElement, controls = $('opt-controls')?.parentElement;
@@ -353,6 +426,8 @@ function attachPauseTidy($) {
     for (const id of PAUSE_RADIO_FOLD) { const n = whole($(id)); if (n && n.parentElement !== host) host.append(n); }
     // (a group left with only its heading is not shown)
     for (const g of options.querySelectorAll('section.opt-group')) g.classList.toggle('mc-empty', ![...g.children].some((c) => c.tagName !== 'H2' && !(c.id === 'pause-keys')) || g === controls);
+    // (a touch screen with no controller has no guide)
+    keys.hidden = !$('pause-keys')?.childElementCount;
     mark();
   }
   new MutationObserver(tidy).observe(options, { attributes: true, attributeFilter: ['hidden'] });

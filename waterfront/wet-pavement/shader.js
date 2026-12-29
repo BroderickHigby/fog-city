@@ -28,7 +28,7 @@ import {
 } from '../../src/render/road-water.ts';
 
 /** Cache key suffix: bump when the GLSL changes. */
-export const SHADER_KEY = 'wf:wet-pavement:v2';
+export const SHADER_KEY = 'wf:wet-pavement:v3';
 /** Water's reflectance at normal incidence (road-water.ts waterFresnel at cos 1). */
 export const WATER_F0 = waterFresnel(1);
 
@@ -52,6 +52,7 @@ export const ANCHORS = Object.freeze({
   masks: '#include <emissivemap_fragment>',
   material: '#include <lights_fragment_begin>',
   radiance: '#include <lights_fragment_maps>',
+  lit: '#include <lights_fragment_end>',
 });
 
 const f = (x) => { const s = Number(x).toPrecision(7); return /[.e]/.test(s) ? s : `${s}.0`; };
@@ -160,6 +161,14 @@ export const RADIANCE = /* glsl */ `
 #endif
 `;
 
+// A low sun on wet asphalt outshines everything: held back, so the paint and the stone still show in it.
+export const GLARE = /* glsl */ `
+  if ( fcWpState.x > 0.0 ) {
+    float fcWpShine = max( reflectedLight.directSpecular.r, max( reflectedLight.directSpecular.g, reflectedLight.directSpecular.b ) );
+    reflectedLight.directSpecular /= 1.0 + 1.6 * fcWpShine;
+  }
+`;
+
 /** Insert the patch into a fragment shader that already went through the city's chain. Throws if an anchor is missing. */
 export function patchFragment(source) {
   let out = source;
@@ -173,6 +182,7 @@ export function patchFragment(source) {
   once(ANCHORS.masks, `${MASKS}\n${ANCHORS.masks}`);
   once(ANCHORS.material, `${MATERIAL}\n${ANCHORS.material}`);
   once(ANCHORS.radiance, `${ANCHORS.radiance}\n${RADIANCE}`);
+  once(ANCHORS.lit, `${ANCHORS.lit}\n${GLARE}`);
   return out;
 }
 

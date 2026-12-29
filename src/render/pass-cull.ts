@@ -32,6 +32,7 @@
 // userData.passCullSafe: a hook that only matters when the mesh is drawn), are never touched.
 
 import * as THREE from "three";
+import { lookAround } from "./look-around.ts";
 import { fcUniforms } from "./materials.ts";
 import { WATER_SKIP_BELOW } from "./road-water.ts";
 
@@ -102,7 +103,7 @@ export const INSTANCE_GLOW_PX = 0.25;
 /** A sphere's diameter on screen in pixels (Infinity with the eye inside it, or with the registry off). */
 export function screenPx(views: PassViews, x: number, y: number, z: number, r: number): number {
   if (views.all) return Infinity;
-  const e = views.eye, d = Math.hypot(x - e.x, y - e.y, z - e.z);
+  const e = views.eye, dx = x - e.x, dy = y - e.y, dz = z - e.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
   return d <= r ? Infinity : (2 * r / d) * views.pxk;
 }
 
@@ -121,7 +122,7 @@ export function shadowPx(views: PassViews, x: number, y: number, z: number, r: n
   // Nearest point of the segment from (x, y, z) along -sun, length len, to the eye.
   const e = views.eye, ex = e.x - x, ey = e.y - y, ez = e.z - z;
   const t = Math.min(len, Math.max(0, -(ex * sun.x + ey * sun.y + ez * sun.z)));
-  const d = Math.hypot(ex + sun.x * t, ey + sun.y * t, ez + sun.z * t) - rs;
+  const px = ex + sun.x * t, py = ey + sun.y * t, pz = ez + sun.z * t, d = Math.sqrt(px * px + py * py + pz * pz) - rs;
   return d <= 0 ? Infinity : (2 * rs / d) * views.pxk;
 }
 const _sa = new THREE.Vector3();
@@ -172,16 +173,30 @@ export interface MeshCells {
   boxes: Float32Array; count: number;
   /** Groups of up to 4 x 4 cells: their box (6 numbers), then the first cell and the cell count (8 numbers each). */
   groups: Float32Array; groupCount: number;
-  matrix: Float64Array; version: number; changes: number;
+  matrix: Float64Array; shape: Shape; changes: number;
 }
 const cellCache = new WeakMap<THREE.Object3D, MeshCells | null>();
 
-/** The mesh's cells if they are built and still match its world matrix and vertices; null if it is left to its sphere. */
+/**
+ * What a mesh's cells were made from: the ids and versions of its positions and its triangles. A mesh can get
+ * a whole new geometry (the lawns around the player are made anew as they move on), and every new one starts
+ * at version 0: by the version alone the new lawn would be tested by the cells of the place before.
+ */
+interface Shape { position: number; version: number; index: number; indexVersion: number }
+const shapeOf = (geometry: THREE.BufferGeometry): Shape => {
+  const position = geometry.getAttribute("position") as Counted | undefined, index = geometry.getIndex() as Counted | null;
+  return { position: position?.id ?? -1, version: position?.version ?? 0, index: index?.id ?? -1, indexVersion: index?.version ?? 0 };
+};
+/** (three numbers every attribute; its types do not say so) */
+type Counted = THREE.BufferAttribute & { readonly id: number };
+
+/** The mesh's cells if they are built and still match its world matrix and its shape; null if it is left to its sphere. */
 function knownCells(mesh: THREE.Mesh): MeshCells | null | undefined {
   const known = cellCache.get(mesh);
   if (!known) return known;
-  const e = mesh.matrixWorld.elements, version = (mesh.geometry.getAttribute("position") as THREE.BufferAttribute).version ?? 0;
-  if (known.version !== version) return undefined;
+  const position = mesh.geometry.getAttribute("position") as Counted | undefined, index = mesh.geometry.getIndex() as Counted | null, made = known.shape;
+  if (made.position !== (position?.id ?? -1) || made.version !== (position?.version ?? 0) || made.index !== (index?.id ?? -1) || made.indexVersion !== (index?.version ?? 0)) return undefined;
+  const e = mesh.matrixWorld.elements;
   const m = known.matrix;
   for (let i = 0; i < 16; i++) if (m[i] !== e[i]) return undefined;
   return known;
@@ -190,14 +205,14 @@ function knownCells(mesh: THREE.Mesh): MeshCells | null | undefined {
 /**
  * Build a mesh's cells, yielding now and then so the work can be spread over frames. Each triangle
  * marks every cell its footprint (x, z box) overlaps, with its height range, clipped to the cell.
- * A mesh rebuilt more than three times (it moves, or its vertices change) is left to its sphere.
+ * A mesh rebuilt more than three times (it moves, or its shape changes) is left to its sphere.
  */
 function* buildCells(mesh: THREE.Mesh): Generator<void, MeshCells | null> {
   const geometry = mesh.geometry, position = geometry?.getAttribute("position");
   if (!position || (mesh as THREE.SkinnedMesh).isSkinnedMesh || geometry.morphAttributes.position) { cellCache.set(mesh, null); return null; }
   const changes = (cellCache.get(mesh)?.changes ?? -1) + 1;
   if (changes > 3) { cellCache.set(mesh, null); return null; }
-  const e = Float64Array.from(mesh.matrixWorld.elements), version = (position as THREE.BufferAttribute).version ?? 0;
+  const e = Float64Array.from(mesh.matrixWorld.elements), shape = shapeOf(geometry);
   const matrix = new THREE.Matrix4().fromArray(e);
   const n = position.count, world = new Float32Array(n * 3), p = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
@@ -246,7 +261,7 @@ function* buildCells(mesh: THREE.Mesh): Generator<void, MeshCells | null> {
     }
     k++;
   }
-  const made: MeshCells = { boxes: sorted, count: placed, groups, groupCount: k, matrix: e, version, changes };
+  const made: MeshCells = { boxes: sorted, count: placed, groups, groupCount: k, matrix: e, shape, changes };
   cellCache.set(mesh, made);
   return made;
 }
@@ -310,6 +325,13 @@ export function cellsMeet(cells: MeshCells, planes: readonly THREE.Plane[], marg
   return false;
 }
 
+/**
+ * How many canvas pixels stand for one pixel of the object choices here (small objects left out, near or far models).
+ * 1 on a computer. A phone draws up to two pixels for one of the page's and keeps the objects of one
+ * (waterfront/air-perf/handheld-frame.js).
+ */
+export const lookPixels = { perPixel: 1 };
+
 /** Sub-pixel and shadow-reach culling for one screen render at a time (see the header). */
 export class DetailCull {
   /** A multiplier on the sub-pixel sizes for every detail cull (2: meshes under 2 px leave; air-perf's Medium level). */
@@ -361,7 +383,7 @@ export class DetailCull {
     const list = this.candidates;
     for (let i = 0; i < list.length; i++) {
       const c = list[i]!, mesh = c.mesh;
-      if (!mesh.visible || !mesh.parent) continue;
+      if (!mesh.visible || !mesh.parent || (lookAround.size > 0 && lookAround.has(mesh))) continue;
       // An instanced mesh's own sphere; a geometry's, looked up again only when the mesh's geometry changes.
       let s: THREE.Sphere | null;
       if ((mesh as THREE.InstancedMesh).isInstancedMesh) s = (mesh as THREE.InstancedMesh).boundingSphere;
@@ -453,10 +475,10 @@ export class PassCullRegistry {
     v.all = this.disabled;
     v.reflection = fcUniforms.fcWet.value >= WATER_SKIP_BELOW;
     camera.getWorldPosition(v.eye);
-    const lens = camera as THREE.PerspectiveCamera;
-    v.pxk = lens.isPerspectiveCamera ? (renderer?.domElement?.height ?? 1080) / 2 / Math.tan((lens.fov * Math.PI) / 360) / (lens.zoom || 1) : 1e6;
+    const lens = camera as THREE.PerspectiveCamera, heightPx = (renderer?.domElement?.height ?? 1080) / lookPixels.perPixel;
+    v.pxk = lens.isPerspectiveCamera ? heightPx / 2 / Math.tan((lens.fov * Math.PI) / 360) / (lens.zoom || 1) : 1e6;
     for (const entry of this.entries) entry.flush(v);
-    if (this.detail && !this.disabled) this.detail.run(scene, v, renderer?.domElement?.height ?? 1080);
+    if (this.detail && !this.disabled) this.detail.run(scene, v, heightPx);
     this.last = v;
     return v;
   }
@@ -544,6 +566,8 @@ export class CulledSet implements PassCulled {
    * material). 0 turns the size rule off: for parts that only read together (a figure's hands and shoes).
    */
   minPx: number | null = null;
+  /** Only instances whose center stands this far from the eye on the ground (metres, live values): a level that fades (tree-fade.ts). */
+  band: { readonly from: number; readonly to: number } | null = null;
   private split = false;
   private stale = true;
   private held: Int32Array;
@@ -612,9 +636,15 @@ export class CulledSet implements PassCulled {
       if (w) _sw.set(sp[q]!, sp[q + 1]!, sp[q + 2]!).applyMatrix4(w); else _sw.set(sp[q]!, sp[q + 1]!, sp[q + 2]!);
       return sp[q + 3]! * ws;
     };
+    const band = views && !views.all ? this.band : null, eye = views?.eye;
+    const inBand = (r: number): boolean => {
+      if (!band) return true;
+      const d = Math.hypot(_sw.x - eye!.x, _sw.z - eye!.z);
+      return d + BAND_SLACK_M >= band.from && d - BAND_SLACK_M <= band.to && r > 0;
+    };
     // In view and at least `px` pixels on screen; in the light box and its shadow at least `px` pixels.
-    const seen = (v: PassViews, r: number): boolean => colorInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && screenPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
-    const shades = (v: PassViews, r: number): boolean => shadows && shadowInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && shadowPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
+    const seen = (v: PassViews, r: number): boolean => inBand(r) && colorInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && screenPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
+    const shades = (v: PassViews, r: number): boolean => shadows && inBand(r) && shadowInside(v, _sw.x, _sw.y, _sw.z, r) > 0 && shadowPx(v, _sw.x, _sw.y, _sw.z, r) >= px;
     if (!views) {
       for (let i = 0; i < n0; i++) next[n++] = i;
       shadowCount = n;
@@ -677,6 +707,8 @@ export class CulledSet implements PassCulled {
   }
 }
 
+/** A crown's center can stand this far from its trunk, which the shader measures. */
+const BAND_SLACK_M = 1.5;
 const _box = new THREE.Box3(), _v = new THREE.Vector3(), _sw = new THREE.Vector3();
 const isIdentity = (m: THREE.Matrix4): boolean => { const e = m.elements; for (let i = 0; i < 16; i++) if (e[i] !== (i % 5 === 0 ? 1 : 0)) return false; return true; };
 

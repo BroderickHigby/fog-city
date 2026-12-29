@@ -12,6 +12,8 @@
 //                                                               only while `ms` is still that player's best on the course
 //   DailyBest  { playerId, day, totalCents, parts, at }         the best shift total per player and day;
 //                                                               parts is a small plain object of whole cents
+//   Settings   { playerId, data, at }                         the game's driver name and menu settings, one small JSON text
+//                                                               per player (app.mjs caps it at 4 KB); deleted with the player
 //   Email      { playerId, email, status: 'pending' | 'confirmed', consentAt, consentVersion,
 //                confirmHash, unsubscribeHash, confirmedAt }    hashes of the mailed tokens only
 //
@@ -23,7 +25,7 @@
 //   createPlayer(player)                     throws { code: 'name_taken' } on a name clash
 //   getPlayer(id) -> Player | null
 //   renamePlayer(id, name, nameKey)          throws { code: 'name_taken' }
-//   deletePlayer(id) -> boolean              removes the player, runs, bests, ghosts, daily bests and email
+//   deletePlayer(id) -> boolean              removes the player, runs, bests, ghosts, daily bests, email, and the reports about and by them
 //   issueRun(run)
 //   claimRun(id, usedAt) -> Run | null       marks the run used; null if unknown or already used
 //   pruneRuns(issuedBefore) -> number
@@ -35,6 +37,8 @@
 //   getGhost(playerId, courseId) -> { playerId, name, ms, data } | null
 //   leaderGhost(courseId) -> the same        the fastest time that has a ghost
 //   ghostAhead(courseId, ms, playerId) -> the same   the slowest ghost faster than `ms`, not this player's
+//   saveSettings(playerId, data, at)         replaces the player's settings (data: JSON text)
+//   getSettings(playerId) -> { data, at } | null
 //   saveDailyBest(best) -> { improved, best } keeps the higher total; an equal total keeps the earlier one
 //   getDailyBest(playerId, day) -> DailyBest | null
 //   dailyRankOf(best) -> { rank, players }   the place of a stored DailyBest; players = players that day
@@ -45,10 +49,17 @@
 //   confirmEmail(confirmHash, at) -> boolean
 //   unsubscribe(unsubscribeHash) -> boolean  deletes the address and its consent record
 //   deleteEmail(playerId) -> boolean
+//   playerByName(nameKey) -> Player | null   names are unique by their key (names.mjs nameKey)
+//   addReport({ playerId, name, reporter, why, place, at })   a player reported this player's name
+//   reportersOf(playerId, name, why, minAgeMs) -> number   the different players who reported that name of that
+//                                            player for that reason, each at least minAgeMs after it was made
+//   reports(limit) -> [{ playerId, name, reported, why, place, at }]   the latest first (name: the name now)
+//   dismissReports(playerId) -> number       the owner closed the reports about that player
 //   close()
 export const STORE_METHODS = Object.freeze(['createPlayer', 'getPlayer', 'renamePlayer', 'deletePlayer', 'issueRun',
-  'claimRun', 'pruneRuns', 'saveBest', 'getBest', 'rankOf', 'top', 'saveGhost', 'getGhost', 'leaderGhost', 'ghostAhead', 'saveDailyBest', 'getDailyBest', 'dailyRankOf',
-  'dailyTop', 'dailyHistory', 'putEmail', 'getEmail', 'confirmEmail', 'unsubscribe', 'deleteEmail', 'close']);
+  'claimRun', 'pruneRuns', 'saveBest', 'getBest', 'rankOf', 'top', 'saveGhost', 'getGhost', 'leaderGhost', 'ghostAhead', 'saveSettings', 'getSettings', 'saveDailyBest', 'getDailyBest', 'dailyRankOf',
+  'dailyTop', 'dailyHistory', 'putEmail', 'getEmail', 'confirmEmail', 'unsubscribe', 'deleteEmail',
+  'playerByName', 'addReport', 'reportersOf', 'reports', 'dismissReports', 'close']);
 
 export function assertStore(store) {
   const missing = STORE_METHODS.filter((m) => typeof store?.[m] !== 'function');

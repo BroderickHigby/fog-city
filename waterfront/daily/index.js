@@ -1,19 +1,21 @@
 // S3, the daily shift in the game. main.js makes one call, attachDaily(ctx), after attachSticky:
 //   ctx = { $, scene, race, meter, roads, ground, params, get(): { mode, car, walking, menuOpen, vehicles },
 //           act: { chooseMode(mode), place(pose) } }
-// "Today's shift" starts from the start menu (a card in #intro) and from the fare run's end card.
+// "Today's shift" starts from the start menu (a card in #intro).
 // Every player gets the same 3 fares and race today (daily.mjs). The shift runs its own fares: an
 // arrow and a beacon to the pick-up, a stop there boards the passenger, the fare clock runs to the
-// drop-off; the combo is the fare run's. Then the day's race (race.test({ course })). The end card
+// drop-off; the combo is the fare run's. Then the day's race (race.test({ course, stake: 'dax' })). The end card
 // shows the daily total, today's best, the streak, and with ?board=1 the rank and the top 10.
 // With no board (or no ?board=1) everything but the shared board works, and no request is made.
 import * as THREE from 'three';
 import { dailyShift, sfDay, addDays, dayEnds, untilText, DAY_RULES, DATA_VERSION } from './daily.mjs';
-import { startRun, pickUp, tickRun, styleRun, dropOff, raceDone, dailyTotal, runParts, payWallet } from './run.mjs';
+import { startRun, pickUp, tickRun, styleRun, dropOff, raceDone, dailyTotal, runParts, payWallet, leaveRun } from './run.mjs';
 import { DAILY_KEY, UNLOCKS_KEY, parseDaily, streakOn, nextAttempt, recordFinish, setRank, historyRow, appendUnlock, mergeServerHistory } from './streak.mjs';
 import { createStyle, stepStyle, multiplier, LABELS } from '../sticky/combo.mjs';
 import { MOODS } from '../sticky/fare-run.mjs';
 import { createDailyView, money, moneyCents } from './daily-view.js';
+import { settledStake } from './stake.mjs';
+import { emitGameEvent } from '../game-events.mjs';
 
 const REACH = 13; // a stop this close to the spot boards or drops the passenger (m)
 const STOPPED = 2.5; // and this slow (m/s)
@@ -106,7 +108,7 @@ export function attachDaily(ctx) {
   function startRace() {
     const ph = race.info().phase;
     if (ph !== 'idle' && ph !== 'offered') return false;
-    const ok = race.test({ course: shift.race.course });
+    const ok = race.test({ course: shift.race.course, stake: 'dax' });
     if (ok) raceStartedId = race.info().raceId;
     return ok;
   }
@@ -116,8 +118,11 @@ export function attachDaily(ctx) {
     run = raceDone(run, result?.position ?? 8, { forfeit: info?.how === 'forfeit' });
     const total = dailyTotal(run), parts = runParts(run), done = run;
     const finishDay = run.day;
+    // (the race's $1,000 stake against Dax, settled by the race itself: shown on the end card, not in the total)
+    const stake = settledStake(race.info());
     const rec = recordFinish(record, finishDay, total);
     record = rec.daily;
+    emitGameEvent('daily', { day: finishDay, total, streak: rec.daily.streak ?? null, position: result?.position ?? null });
     // (the fares go to the wallet once per day and attempt; the race paid its own purse)
     payWallet(done, meter, paid).then(() => { record = { ...record, paid: [...paid].slice(-50) }; save(); }).catch(() => {});
     record = { ...record, paid: [...paid].slice(-50) }; save();
@@ -132,7 +137,7 @@ export function attachDaily(ctx) {
     document.body.classList.add('daily-end');
     if (weatherBefore && DAY_RULES[done.rule].weather) setWeather(weatherBefore);
     lastResult = { day: finishDay, total, best: rec.best, isBest: rec.isBest, fares: parts.fares, purse: parts.purse, position: parts.position, streak: rec.streak,
-      you: client?.name ?? null, boardOn, history: historyRow(record, finishDay), rule: done.rule, rank: null, players: null, top: null };
+      you: client?.name ?? null, boardOn, history: historyRow(record, finishDay), rule: done.rule, stake, rank: null, players: null, top: null };
     endView = view.endCard(lastResult, { again: () => { leaveRace(); begin(); }, free: () => { leaveRace(); closeEnd(); } });
     // the board: the finish, then the live top every 3 seconds while the card is open
     if (client) {
@@ -148,6 +153,21 @@ export function attachDaily(ctx) {
       }
       startPoll();
     }
+  }
+  /** The player is done with the shift (E, the Menu, or out of its race): it ends where the car is. No card and nothing lost:
+   *  the fares driven are paid, the day's best stays, and the shift can be started again. */
+  function leave() {
+    if (!run) return false;
+    const left = leaveRun(run), rule = DAY_RULES[run.rule];
+    payWallet(left, meter, paid).then(() => { record = { ...record, paid: [...paid].slice(-50) }; save(); }).catch(() => {});
+    record = { ...record, paid: [...paid].slice(-50) }; save();
+    run = null; moveNote = null; raceStartedId = null;
+    beacon.visible = false;
+    view.hud(null);
+    document.body.classList.remove('daily-on');
+    if (weatherBefore && rule?.weather) setWeather(weatherBefore);
+    refreshMenu();
+    return true;
   }
   function leaveRace() { const ph = race.info().phase; if (ph === 'result' || ph === 'banner') race.stop(get().car); }
   function closeEnd() { view.closeSheet(); endView = null; stopPoll(); document.body.classList.remove('daily-end'); refreshMenu(); }
@@ -185,17 +205,6 @@ export function attachDaily(ctx) {
     { start: () => (run ? act.chooseMode('driver') : begin()), board: openBoard });
   }
   refreshMenu();
-  // (the fare run's end card, waterfront/sticky: one more choice, "Today's shift")
-  const stickyLayer = document.getElementById('sticky-layer');
-  if (stickyLayer) new MutationObserver(() => {
-    const card = stickyLayer.querySelector('.sticky-card[data-kind="sticky-shift-card"] .choices');
-    if (card && !card.querySelector('.daily-entry')) {
-      const b = Object.assign(document.createElement('button'), { className: 'daily-entry', textContent: "Today's shift" });
-      b.onclick = () => { card.closest('.sticky-card')?.querySelector('button:last-child')?.click(); begin(); };
-      card.append(b);
-    }
-  }).observe(stickyLayer, { childList: true });
-
   // the board's day and history (online only)
   // (a board busy or slow while the city loads is asked again: 5 tries, 6 s apart)
   if (client) (async () => {
@@ -261,7 +270,7 @@ export function attachDaily(ctx) {
           const p = r.pay;
           const tips = [p.speedTip && 'speed tip ' + moneyCents(p.speedTip), p.styleTip && 'style tip ' + moneyCents(p.styleTip), p.calm && 'smooth ride ' + moneyCents(p.calm)].filter(Boolean).join(' · ');
           view.toast('+' + moneyCents(p.total) + (p.multiplier > 1 ? '  ×' + p.multiplier : ''), p.late ? 'Late · no tip · combo lost' : tips || 'Fare paid', run.phase === 'race' ? 'Fare 3 paid · now the race' : 'Fare ' + run.step + ' paid', 3.5);
-          if (run.phase === 'race') setTimeout(startRace, 1500);
+          if (run.phase === 'race') setTimeout(() => { if (run?.phase === 'race' && raceStartedId === null) startRace(); }, 1500);
         }
       }
       const tg2 = target();
@@ -272,7 +281,7 @@ export function attachDaily(ctx) {
     if (run.phase === 'race') {
       if (raceStartedId === null && t - raceAsked > 2500) { raceAsked = t; startRace(); }
       if (raceStartedId !== null && info.phase === 'result' && info.field?.result && info.raceId === raceStartedId) { finish(info).catch((e) => console.warn('Daily finish', e)); return; }
-      if (raceStartedId !== null && info.phase === 'idle' && info.raceId === raceStartedId) { finish({ field: { result: null }, how: 'forfeit' }).catch(() => {}); return; }
+      if (raceStartedId !== null && info.phase === 'idle' && info.raceId === raceStartedId) { leave(); return; }
     }
     // the HUD
     const tg = target(), car = g.walking ?? g.car;
@@ -292,7 +301,7 @@ export function attachDaily(ctx) {
     info: () => ({ day, rule: shift?.rule ?? null, shift, error: shiftError ? String(shiftError) : null, online, boardOn, board: Boolean(client),
       run: run && { phase: run.phase, step: run.step, attempt: run.attempt, chain: run.chain, fares: run.fares.length, current: run.current && { ...run.current } },
       sheet: view.sheet, result: lastResult, beacon: { visible: beacon.visible, x: +beacon.position.x.toFixed(1), y: +beacon.position.y.toFixed(1), z: +beacon.position.z.toFixed(1), inScene: Boolean(beacon.parent) }, streak: streakOn(record, today()), record: structuredClone(record), polling: Boolean(pollTimer) }),
-    begin, openBoard, closeEnd,
+    begin, openBoard, closeEnd, leave, on: () => Boolean(run),
   };
   // (?perf test hooks: finish the fares at once, or set the whole result, for the board timing test)
   if (params.has('perf')) api.test = {

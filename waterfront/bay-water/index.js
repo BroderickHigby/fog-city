@@ -24,9 +24,11 @@ function shoreTexture() {
   if (typeof document === 'undefined') { // Node specs: open water everywhere
     const t = new T.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     t.needsUpdate = true;
+    t.userData.ready = true;
     return t;
   }
   const t = new T.TextureLoader().load(shoreUrl);
+  t.onUpdate = () => { t.userData.ready = true; };
   t.flipY = false; // the bake puts row 0 at the north edge; the shader reads v = (z - z0) / size
   t.colorSpace = T.NoColorSpace;
   t.wrapS = t.wrapT = T.ClampToEdgeWrapping;
@@ -38,13 +40,14 @@ function shoreTexture() {
 
 /** The uniforms the water shader's bay code reads (shared objects). */
 export function bayWaterUniforms() {
-  const on = bayEnabled();
+  const on = bayEnabled(), shore = shoreTexture();
   return {
-    tShore: { value: shoreTexture() },
+    tShore: { value: shore },
     uShoreField: { value: new T.Vector4(SHORE_FIELD.x0, SHORE_FIELD.z0, SHORE_FIELD.size, SHORE_FIELD.dmax) },
     uBayDrift: { value: new T.Vector4() },
     uBayTime: { value: new T.Vector2() },
-    uBayMix: { value: on ? 1 : 0 },
+    // (an empty shore picture reads as "0 m from land" everywhere: until it is on the GPU the whole Bay was white surf)
+    uBayMix: { value: on && shore.userData.ready ? 1 : 0 },
     uBoatA: { value: Array.from({ length: BAY_BOATS }, () => new T.Vector4()) },
     uBoatB: { value: Array.from({ length: BAY_BOATS }, () => new T.Vector4()) },
   };
@@ -106,6 +109,7 @@ export function attachBayWater(mesh, uniforms) {
     if (Math.abs(t - last) < 1e-4) return; // reflection and main passes in the same frame
     const dt = last < 0 ? 0 : Math.min(0.5, Math.max(0, t - last));
     last = t;
+    if (uniforms.uBayMix.value < 1 && uniforms.tShore.value.userData.ready) uniforms.uBayMix.value = Math.min(1, uniforms.uBayMix.value + dt);
     uniforms.uBayTime.value.set(t, 0);
     // macro fields drift east-south-east with the westerly (m/s over the tile size)
     uniforms.uBayDrift.value.set(mod1(-t * 0.9 / 1730), mod1(-t * 0.25 / 1730), mod1(-t * 1.4 / 610), mod1(-t * 0.5 / 610));

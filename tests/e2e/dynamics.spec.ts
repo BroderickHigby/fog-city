@@ -37,12 +37,12 @@ test.describe("vehicle dynamics through real controls", () => {
     const moving = await waitFor(page, (s) => car(s).speed > 0);
     const fast = await waitFor(page, (s) => car(s).speed >= 12);
     await page.keyboard.up("KeyW");
-    // (The first tick it moved had already pulled one tick's worth.)
-    const ticks = fast.tick - moving.tick + 1;
-    const pull = car(fast).speed / (ticks / 60);
-    // 4.26 in Node, tick by tick. Here both states are polled, each up to one slow frame (at most
-    // 15 ticks, MAX_FRAME_S) late: 4.2 to 4.7. Below the v15 EV's 5.7 and above a car that drags.
-    expect(pull, `0 to ${car(fast).speed.toFixed(1)} m/s in ${ticks} ticks`).toBeGreaterThan(3.8);
+    // Both states are polled, so either can come many ticks late on a busy machine. The speed gained
+    // between the two ticks does not depend on that (the speed from zero did: 5.3 on a slow CI machine).
+    const ticks = fast.tick - moving.tick;
+    const pull = (car(fast).speed - car(moving).speed) / (ticks / 60);
+    // 4.26 in Node, tick by tick. Below the v15 EV's 5.7 and above a car that drags.
+    expect(pull, `${car(moving).speed.toFixed(1)} to ${car(fast).speed.toFixed(1)} m/s in ${ticks} ticks`).toBeGreaterThan(3.8);
     expect(pull).toBeLessThan(5);
 
     // Brake with S (reverse throttle brakes first) until it stops: about 1 g.

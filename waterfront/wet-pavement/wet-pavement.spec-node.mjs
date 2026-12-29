@@ -2,6 +2,7 @@
 // No GPU: the mirror math, the road shader chain as three would assemble it, and the pass protocol
 // against a recording renderer. The browser harness checks the image and the frame cost.
 import test from 'node:test';
+import { createGovernor } from './governor.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as T from 'three';
@@ -226,14 +227,14 @@ test('clear weather and an aerial camera skip the pass; quality off installs not
   assert.equal(typeof fcUniforms.fcWet.value, 'number');
 });
 
-test('the governor steps down on slow frames, then turns everything off', () => {
+test('the governor steps down on slow frames, then rests', () => {
   const { renderer, calls } = recorder();
   const { s } = scene();
   const view = camera([0, 4.2, 8], [0, 2.5, -12]);
   let t = 0;
   const wet = createWetPavement({ renderer, scene: s, camera: view, heightAt: () => 2, wetness: () => 0.72, now: () => (t += 40) });
   const steps = [];
-  for (let i = 0; i < 400 && wet.info().state === 'on'; i++) { s.onBeforeRender(renderer, s, view, null); steps.push(wet.info().step); }
+  for (let i = 0; i < 600 && wet.info().state === 'on'; i++) { s.onBeforeRender(renderer, s, view, null); steps.push(wet.info().step); }
   const info = wet.info();
   assert.equal(info.state, 'off');
   assert.match(info.reason, /frame p75/);
@@ -276,4 +277,51 @@ test('wheel water samples require pooled asphalt at the contact height and an en
   assert.equal(water.puddleAt(pool, 0, 0), 0);
   assert.equal(createWetPavement({ quality: 'off' }).puddleAt(pool, 0, 0), 0);
   water.dispose();
+});
+
+const GOVERN = { steps: 3, frameBudgetMs: 20, budgetMs: 6 };
+/** Runs the governor on frames of `ms(t)` until `end` seconds; returns [seconds, step or 'rest'] at each change. */
+function play(governor, ms, from, end) {
+  const log = [];
+  let was = governor.resting ? 'rest' : governor.step;
+  for (let t = from * 1000; t < end * 1000;) {
+    const dt = ms(t / 1000);
+    t += dt; governor.frame(dt); governor.tick(t);
+    const is = governor.resting ? 'rest' : governor.step;
+    if (is !== was) log.push([Math.round(t / 1000), is]);
+    was = is;
+  }
+  return log;
+}
+
+test('a slow start does not decide the session: the first ten seconds are not judged', () => {
+  const g = createGovernor(GOVERN);
+  assert.deepEqual(play(g, t => (t < 8 ? 34 : 16.7), 0, 120), []);
+  assert.equal(g.resting, false);
+});
+
+test('a long first load rests the mirror, and smooth driving brings it back to full size', () => {
+  const g = createGovernor(GOVERN);
+  const log = play(g, t => (t < 42 ? 34 : 16.7), 0, 120);
+  assert.deepEqual(log.map(([, step]) => step), [1, 2, 'rest', 2, 1, 0]);
+  assert.ok(log[3][0] >= 48 && log.at(-1)[0] <= 80);
+  assert.equal(g.info().reason, null);
+});
+
+test('a machine that is only smooth without the mirror stops trying after three failures', () => {
+  const g = createGovernor(GOVERN);
+  const log = play(g, () => (g.resting ? 16.7 : 30), 0, 900);
+  assert.equal(g.resting, true);
+  assert.equal(g.info().failures, 3);
+  assert.equal(log.filter(([, step]) => step === 'rest').length, 4);
+  assert.match(g.info().reason, /frame p75/);
+});
+
+test('middling frames neither step down nor climb', () => {
+  const g = createGovernor(GOVERN);
+  play(g, () => 30, 0, 14.5);
+  const step = g.step;
+  assert.ok(step > 0);
+  assert.deepEqual(play(g, () => 19, 14.5, 120), []);
+  assert.equal(g.step, step);
 });

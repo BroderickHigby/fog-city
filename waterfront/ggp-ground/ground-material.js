@@ -9,12 +9,15 @@
 // the areas that keep the aerial) and the game's turf grain. The colours are read from
 // photographs of the park's lawns (SOURCES.md): a mown lawn in sun about sRGB (90, 125, 48).
 import * as T from 'three';
+import { LAWN_OLIVE_GLSL } from '../landscape/lawn-olive.mjs';
 import { grassNoiseGLSL } from '../../src/render/grass-noise.ts';
-import turfDetail from '../landscape/turf-detail.webp?url';
-import overviewUrl from '../golden-gate-park/overview.webp?url';
-import maskUrl from './mask.png?url';
+import { lawnBlades, LAWN_BLADES_GLSL } from '../landscape/lawn-blades.js';
 import { CITY_ASSET_ROOT } from '../asset-root.mjs';
 import { MASK, DIST_SCALE, KEEP_BELOW, SHADE_BASE, SHADE_SPAN } from './mask-codec.mjs';
+
+const turfDetail = new URL('../landscape/turf-detail.webp', import.meta.url).href;
+const overviewUrl = new URL('../golden-gate-park/overview.webp', import.meta.url).href;
+const maskUrl = new URL('./mask.png', import.meta.url).href;
 
 /** Distance (m) over which the aerial gives way to the drawn lawn: [all lawn, all aerial]. */
 export const NEAR_LAWN = Object.freeze([170, 520]);
@@ -62,7 +65,7 @@ float ggVegetation(vec3 a){
 vec3 ggGrade(vec3 a){
   float veg = ggVegetation(a), l = ggLum(a);
   float grass = veg * smoothstep(0.035, 0.09, l);
-  vec3 lawn = vec3(0.074, 0.19, 0.035);
+  vec3 lawn = vec3(0.158, 0.19, 0.062);
   vec3 toward = lawn * clamp(l / ggLum(lawn), 0.55, 1.5);
   vec3 c = mix(a, toward, 0.82 * grass);
   // the dark crowns and the woodland shade: a little more green, a little less grey
@@ -76,7 +79,7 @@ vec3 ggGrade(vec3 a){
  * the ground is close enough for grain (0 far). Returns rgb and, in .a, the share that is path.
  */
 export const LAWN_GLSL = /* glsl */ `
-vec4 ggLawn(vec2 xz, vec3 low, vec4 m, float fine, vec3 aer){
+${LAWN_BLADES_GLSL}${LAWN_OLIVE_GLSL}vec4 ggLawn(vec2 xz, vec3 low, vec4 m, float fine, vec3 aer){
   float n1 = ggFbm(xz * 0.045), n2 = ggFbm(xz * 0.21 + 3.1), n3 = ggNoise(xz * 1.3 + 7.0);
   float grain = texture2D(ggTurf, xz * 0.87).b, coarse = texture2D(ggTurf, mat2(.8,.6,-.6,.8) * xz * 0.093).b;
   // Sunlit lawn, darker clover and moss patches.
@@ -117,9 +120,11 @@ vec4 ggLawn(vec2 xz, vec3 low, vec4 m, float fine, vec3 aer){
   // (the footprint across the view, the shorter axis, as anisotropic filtering does: grass keeps its grain at a low angle)
   float foot = min(length(dFdx(xz)), length(dFdy(xz))) * 1.6;
   float bladeFine = 1.0 - smoothstep(0.004, 0.03, foot), tuftFine = 1.0 - smoothstep(0.02, 0.22, foot), patchFine = 1.0 - smoothstep(0.08, 0.6, foot);
-  float b1 = ggNoise(xz * 41.0), b2 = ggNoise(vec2(xz.x * 63.0, xz.y * 29.0) + 3.0), tuft = ggNoise(xz * 5.3 + 4.0);
-  lawn *= 1.0 + bladeFine * (b1 * 0.6 + b2 * 0.4 - 0.5) * mix(0.5, 0.7, rough) + tuftFine * (tuft - 0.5) * 0.32 + patchFine * (ggNoise(xz * 1.9 + 8.0) - 0.5) * 0.2;
-  lawn = mix(lawn, lawn * vec3(1.3, 1.12, 0.7), bladeFine * smoothstep(0.72, 0.95, b2) * mix(0.3, 0.6, rough));
+  float b1 = lawnBlades(xz) + 0.5, tuft = ggNoise(xz * 5.3 + 4.0);
+  lawn *= 1.0 + (b1 - 0.5) * mix(1.15, 1.4, rough) + tuftFine * (tuft - 0.5) * 0.32 + patchFine * (ggNoise(xz * 1.9 + 8.0) - 0.5) * 0.2;
+  lawn = mix(lawn, lawn * vec3(1.3, 1.12, 0.7), bladeFine * smoothstep(0.6, 0.85, b1) * mix(0.3, 0.6, rough));
+  // San Francisco's lawns are olive, not green: 130 136 80 in sun on JFK Drive, 128 123 79 where they are dry
+  lawn = lawnOlive(lawn, 0.6 * patchy);
   // paths: weathered asphalt, then decomposed granite and dirt, crisp edges at any distance
   // a ragged path edge: grass creeping over the asphalt, crumbs of granite into the grass
   m.x += (ggNoise(xz * 3.7) - 0.5) * 0.12 * tuftFine + (b1 - 0.5) * 0.05 * bladeFine;
@@ -154,6 +159,7 @@ export function createParkGroundMaterial(renderer, { map = null, alphaTest = 0.1
     Object.assign(s.uniforms, {
       ggMask: { value: tex.mask }, ggOverview: { value: tex.overview }, ggTurf: { value: tex.turf }, ggAsphalt: { value: tex.asphalt },
       ggFrame: { value: new T.Vector4(MASK.x0, MASK.z0, MASK.x1 - MASK.x0, MASK.z1 - MASK.z0) },
+      lawnBladesMap: lawnBlades(renderer),
       ggNear: { value: new T.Vector2(...NEAR_LAWN) },
     });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 ggXZ;')
@@ -189,6 +195,6 @@ export function createParkGroundMaterial(renderer, { map = null, alphaTest = 0.1
         diffuseColor.rgb = mix(far, drawn, near);
       }`);
   };
-  mat.customProgramCacheKey = () => 'ggp-ground-v3' + (map ? '-map' : '-nomap');
+  mat.customProgramCacheKey = () => 'ggp-ground-v5' + (map ? '-map' : '-nomap');
   return mat;
 }

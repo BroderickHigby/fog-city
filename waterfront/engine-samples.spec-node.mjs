@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loopGains, loadBlend, loopRate, mapRpm, worstPitchCents } from '../src/audio/sample-engine.ts';
+import { loopGains, loadBlend, loopRate, mapRpm, v8PlaybackRpm, worstPitchCents } from '../src/audio/sample-engine.ts';
 import { ENGINES, RECORDED, chosenEngine, engineFor, powertrainFor, stepPowertrain, TAXI_FOUR } from './car-sound.mjs';
 import { referenceDriveSpeed } from '../src/sim/reference-driving.ts';
 
@@ -112,4 +112,18 @@ test('the petrol taxi: a six-speed four that shifts under 7,000 rpm; boost pulls
   assert(drifting.rpm > plain.rpm, 'a drift spins the wheels up');
   assert.equal(plain.params.rpm, plain.rpm);
   assert.equal(plain.params.redlineRpm, TAXI_FOUR.redlineRpm);
+});
+
+test('V8 playback climbs beyond the dashboard stop, with headroom for boost and no pitch reversal', () => {
+  const set = manifest.sets.v8;
+  const top = set.maxRpm;
+  assert.equal(v8PlaybackRpm(2700, 12, set), 2700);
+  assert.equal(v8PlaybackRpm(top, NaN, set), v8PlaybackRpm(top, 0, set));
+  for (const speed of [0, 48, 65, 85, 120]) {
+    for (let r = set.idleRpm; r < top; r++)
+      assert.ok(v8PlaybackRpm(r + 1, speed, set) > v8PlaybackRpm(r, speed, set));
+  }
+  assert.ok(v8PlaybackRpm(top, 75, set) > 1.06 * v8PlaybackRpm(top, 55, set));
+  assert.ok(v8PlaybackRpm(top, 100, set) < top);
+  assert.equal(v8PlaybackRpm(top, 120, set), v8PlaybackRpm(top, 85, set));
 });

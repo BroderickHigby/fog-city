@@ -3,7 +3,7 @@ import { makeCar, stepCar } from '../src/sim/car.ts';
 import { roadGround } from './crossings/streets.mjs';
 import { DT, SIM_VERSION } from '../src/sim/contract.ts';
 import { circleBlockedBand, meshGroundHeight, groundWater } from '../src/sim/world.ts';
-import { KERB_SIDE_M, LANE_SIDE_M } from './fare-kerb.mjs';
+import { CLEARWAY_BEFORE_M, KERB_SIDE_M, LANE_SIDE_M } from './fare-kerb.mjs';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const angle = (v) => Math.atan2(Math.sin(v), Math.cos(v));
@@ -72,7 +72,9 @@ export function clearFareStop(world, curbs, parked, place) {
 export function guidedCurb(route, target) {
   const pos = route.nearest(target.x, target.z);
   if (pos.d < .45 || pos.dist > route.street(pos.s).width / 2 + .6) return false;
-  return [-10, 0, 12].every(offset => Math.cos(route.at(pos.s + offset).heading - target.heading) > .88);
+  // (the run-in is the cab's whole slant from its lane, CLEARWAY_BEFORE_M: a stop just past a turn made every
+  // driver cut the corner into the parked row, Taylor St north of Broadway, playthrough bots 2026-12-14)
+  return [-CLEARWAY_BEFORE_M, -10, 0, 12].every(offset => Math.cos(route.at(pos.s + offset).heading - target.heading) > .88);
 }
 
 // A stop is in the parking strip, KERB_SIDE_M from the kerb. With `laneSide` (a caller whose canStop
@@ -160,20 +162,40 @@ export function updateFare(fare, car, dt, waitingAtControl = false, pickupReady 
   return { ...fare, hold, left, metres, seconds, overdue };
 }
 
+/**
+ * Is the guided car's lane at route metre `s` beside the row of cars parked at the curb, with less than 1 m to spare?
+ * (fare-kerb.mjs LANE_SIDE_M: the middle of a cab that is beside the row is 3.8 m from the curb. At its free cruise
+ * the guided cab runs up to 0.7 m wide in a bend under 0.2 rad.) True on a residential or collector street (11 m,
+ * 0 m to spare) and in the curb lane of an arterial; false in the middle lane of a 14.7 m arterial (3.5 m to spare).
+ * A route that does not give its street's width counts as beside the row.
+ */
+export function besideParkedRow(route, s, laneOffset) {
+  const width = route.street?.(s)?.width;
+  if (!(width > 0)) return true;
+  return width / 2 - LANE_SIDE_M - Math.abs(laneOffset ?? route.lane(s)) < 1;
+}
+
 // A passenger ride exercises exactly the same controls and contacts as keyboard
 // driving. The lookahead shrinks on tight corners, with braking before the bend.
+/** The braking Ride along's driver plans with, m/s^2: a bend or a light (2.1 before: it slowed from half a block away), and
+ * the curb, gently, beside people on the sidewalk. */
+const TOUR_BRAKE = 3.2, CURB_BRAKE = 2.1;
 export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOffset) {
   const s = projection.s,
     velocity = Math.max(0, car.speed);
   const look = clamp(4 + velocity * 0.62, 4, 16);
   let speedLimit = cruiseSpeed;
-  for (const distance of [4, 10, 18, 30, 45]) {
+  for (const distance of [4, 10, 18, 30, 45, 60]) {
     const turn = Math.abs(
       angle(route.at(s + distance + 3).heading - route.at(s + Math.max(0, distance - 8)).heading),
     );
-    if (turn > 0.2) {
-      const cornerSpeed = clamp(7 / Math.sqrt(turn + 0.12), 3.5, 15);
-      speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 4.2 * Math.max(0, distance - 11)));
+    // (a slight bend slows the cab too, on the same curve, where its lane is beside the parked row: before, a bend
+    // under 0.2 rad set no limit, the guided cab took it at its free cruise of 23.8 m/s, ran wide and struck the first
+    // parked car past it. 0.2 rad gives 12.4 m/s as before, 0.1 rad 14.9 m/s, 0.04 rad 17.5 m/s. A lane with room
+    // beside it, as the middle lane of the Embarcadero, keeps its speed through a slight bend.)
+    if (turn > 0.2 || (turn > 0.04 && besideParkedRow(route, s + distance, laneOffset))) {
+      const cornerSpeed = clamp(7 / Math.sqrt(turn + 0.12), 3.5, 17.5);
+      speedLimit = Math.min(speedLimit, Math.sqrt(cornerSpeed ** 2 + 2 * TOUR_BRAKE * Math.max(0, distance - 11)));
     }
   }
   const destination = stop ?? route.at(route.length - 4, 1.6);
@@ -196,7 +218,7 @@ export function tourInput(route, car, projection, stop, cruiseSpeed = 17, laneOf
   const error = angle(bearing - car.heading);
   const steer = clamp(error * (2.1 + velocity * 0.18) - car.yawRate * 0.36, -1, 1);
   const distance = Math.hypot(destination.x - car.x, destination.z - car.z);
-  if (remaining < 50) speedLimit = Math.min(speedLimit, Math.sqrt(4.2 * Math.max(0, distance - 1)));
+  if (remaining < 75) speedLimit = Math.min(speedLimit, Math.sqrt(2 * (stop?.kind ? TOUR_BRAKE : CURB_BRAKE) * Math.max(0, distance - 1)));
   // A guided cab can drift past its pull-over point on a bend. Back into reach of
   // the fare at walking speed, while traffic and signal holds take precedence.
   if (stop && !stop.kind && cruiseSpeed > 0 && remaining < -.8 && distance > 2.9 &&

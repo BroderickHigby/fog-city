@@ -1,3 +1,4 @@
+import { forestProps } from '../presidio/forest.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -101,7 +102,7 @@ test('the corrected city excludes known road trees from drawing, collisions, str
     new Response(readFileSync(new URL(url.split('/').at(-1), tiles))));
   const { trees } = await streetJson('street-trees.json');
   const props = propIndex(world);
-  assert.equal(props.list.filter(p => p.kind === 'tree').length, trees.length);
+  assert.equal(props.list.filter(p => p.kind === 'tree').length, trees.length + forestProps().length, 'street trees and the Presidio forest');
   for (const id of [832000013, 6610810]) {
     assert.ok(!trees.some(t => t[0] === id), 'McDowell Ave and Jefferson St');
     assert.ok(!props.byId.has('tree:' + id));

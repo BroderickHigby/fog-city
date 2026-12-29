@@ -3,6 +3,9 @@
 //  - the street's cars stay, thinned by half (a fixed half, by the car's id, so a replay is the same);
 //  - none in the one-lane pinch before Beach St (north course metres 1,950 to 2,300): one slow car
 //    there must not decide a $1,000 race;
+//  - none on a course's own keep-clear blocks (`keepClear` in courses.mjs, route metres): the wharf course's
+//    Hyde St block, where the street's cars queue by the cable car turn and a stopped car's respawn lands
+//    behind the same queue (playthrough races F3, 2026-12-15);
 //  - none on the grid and the first 150 m after the line, so the start is clean;
 //  - traffic gives way to every racing car as it does to the player (traffic.mjs update `others`),
 //    and the rivals go round it (rival-driver.mjs: the path checks the street's cars).
@@ -11,6 +14,7 @@
 //    back of a traffic car on Mason St); trafficAhead() gives the cars from 13 m out to `see` m.
 // Pure: no three.js, no DOM.
 import { vehicleCircles, vehicleBody } from '../street-vehicles.mjs';
+import { ACTIVE_RANGE } from '../traffic.mjs';
 
 export const RACE_TRAFFIC = Object.freeze({
   /** A traffic car this near the course's centre line (m) counts as on it. */
@@ -27,7 +31,8 @@ const hash = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.i
 
 /**
  * Does this traffic car leave the street for the race? `v`: the traffic car ({ id }); `near`: the
- * course route's nearest point to it ({ s, dist }); course: { start, finish, north, clear }.
+ * course route's nearest point to it ({ s, dist }); course: { start, finish, north, clear, keep }
+ * (`keep`: the course's keep-clear blocks, [from, to] route metres).
  */
 export function leavesForRace(v, near, course) {
   const R = RACE_TRAFFIC;
@@ -36,7 +41,30 @@ export function leavesForRace(v, near, course) {
   if (course.clear) return true;
   if (near.s >= course.start - R.gridBack && near.s <= course.start + R.clearAfter) return true;
   if (course.north && near.s >= R.pinch[0] && near.s <= R.pinch[1]) return true;
+  if (course.keep?.some(([from, to]) => near.s >= from && near.s <= to)) return true;
   return hash(v.id) % R.thin !== 0;
+}
+
+/**
+ * Take the street's cars off the course round `car`: each goes 100 km off the map, and `hidden` (Map: car, its state) keeps
+ * where it was. Before the race (`all`) at once: the player is on the way to the grid, and a closed course (`opening`)
+ * is closed to every car that would come later (traffic.mjs close). In the race only cars the player can not see go
+ * (owner, 2026-12-24: "the cars just disappear"): they join the course further off than they are drawn, and leave it there.
+ */
+export function clearCourse(traffic, hidden, car, course, { route = course.route, finish = course.finish, all = false } = {}) {
+  const clear = Boolean(course.opening), rule = { start: course.start, finish, north: course.north, clear, keep: course.keepClear };
+  for (const v of traffic?.vehicles ?? []) {
+    if (v.taken || hidden.has(v)) continue;
+    const c = v.state;
+    if (Math.hypot(c.x - car.x, c.z - car.z) > (all ? 320 : ACTIVE_RANGE) || (!all && traffic.seenAt?.(c))) continue;
+    if (!leavesForRace(v, route.nearest(c.x, c.z), rule)) continue;
+    hidden.set(v, c);
+    v.state = { ...c, x: c.x + 1e5, z: c.z + 1e5, speed: 0, lateral: 0, yawRate: 0 };
+    v.active = false;
+  }
+  if (!all) return;
+  if (clear) traffic?.close?.((x, z) => leavesForRace({}, route.nearest(x, z), rule));
+  else traffic?.open?.();
 }
 
 /**
@@ -78,11 +106,44 @@ export function trafficAhead(vehicles, point) {
  * (sticky/first-race.spec-node.mjs checks the real city's plan).
  */
 export const COURSE_KEEP_OUT = Object.freeze({ back: 70, after: 120, step: 4, margin: 3, min: 7 });
+
+/** Is a point in the roadway of the course, from the grid to the run-out? (public-art: a sculpture on it is away for the race) */
+export function onCourse(course, x, z) {
+  const n = course.route.nearest(x, z);
+  return n.s > course.start - 60 && n.s < course.finish + (course.runOut ?? 180) && n.dist < (course.route.street?.(n.s)?.width ?? 10) / 2 + 1;
+}
+
 export function courseKeepOut(course, K = COURSE_KEEP_OUT) {
   const zones = [], route = course.route, to = Math.min(route.length ?? course.finish + K.after, course.finish + K.after);
   for (let s = Math.max(0, course.start - K.back); s <= to; s += K.step) {
     const p = route.at(s, 0), w = route.street?.(s)?.width ?? 2 * K.min;
     zones.push({ x: p.x, z: p.z, r: Math.max(K.min, w / 2 + K.margin) });
+  }
+  return zones;
+}
+/** The same on the stretches a course keeps free of standing cars (courses.mjs `clear`: metres past the line, [from, to]). */
+export const clearKeepOut = (course, { step = 8, margin = 1 } = {}) => (course.clear ?? []).flatMap(([from, to]) => {
+  const zones = [];
+  for (let s = course.start + from; s <= course.start + to; s += step) {
+    const p = course.route.at(s, 0);
+    zones.push({ x: p.x, z: p.z, r: course.route.street(s).width / 2 + margin });
+  }
+  return zones;
+});
+/**
+ * The parked cars a race takes off its street. The opening race and a big field: every one on the course. (24 cars came
+ * off a grid as wide as the street and met two rows of parked cars 40 m on: they stood there in a heap, and behind each
+ * wreck again. Simulated from 3 to 20 s after green on the ten courses with parked cars, the field's cars stood 16 to 45
+ * car-seconds between the rows, 0 to 20 without them.) A field of eight or fewer: those round its grid and on the
+ * stretches the course names.
+ */
+export const raceKeepOut = (course, slots, big = false) => (course.opening || big ? courseKeepOut(course) : [...gridKeepOut(course, slots), ...clearKeepOut(course)]);
+/** The same round a grid (field.mjs gridSlots): its rows, and the metres in front of them where the field pulls away. */
+export function gridKeepOut(course, slots, { ahead = 40, step = 8, margin = 2.5 } = {}) {
+  const at = slots.map((p) => p.s), zones = [];
+  for (let s = Math.max(0, Math.min(...at) - step); s <= Math.max(...at) + ahead; s += step) {
+    const p = course.route.at(s, 0);
+    zones.push({ x: p.x, z: p.z, r: course.route.street(s).width / 2 + margin });
   }
   return zones;
 }

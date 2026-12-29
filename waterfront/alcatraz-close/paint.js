@@ -22,8 +22,8 @@ const PAINT_RED = '#a3221c';
 /** Draw at x and at x +- size, so the tile repeats without a seam. */
 function wrap(size, x, y, draw) { for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) draw(x + dx, y + dy); }
 
-/** 1024 px for 8 m of wall: weathered cream concrete that tiles. Also returns a bump picture. */
-export function paintConcrete(seed = 3) {
+/** 1024 px for 8 m of wall: weathered cream concrete that tiles. Also returns a bump picture. In steps (air-perf/steps.mjs). */
+export function* concreteSteps(seed = 3) {
   const N = 1024, r = rng(seed), [c, g] = canvas(N, N), [b, bg] = canvas(N, N);
   g.fillStyle = '#c9bfa7'; g.fillRect(0, 0, N, N);
   bg.fillStyle = '#808080'; bg.fillRect(0, 0, N, N);
@@ -37,6 +37,7 @@ export function paintConcrete(seed = 3) {
       gr.addColorStop(0, tone + a + ')'); gr.addColorStop(1, tone + '0)');
       g.fillStyle = gr; g.fillRect(px - rad, py - rad, rad * 2, rad * 2);
     });
+    if (k % 20 === 19) yield;
   }
   // Rain streaks: thin dark runs down the wall, heavier near the top.
   for (let k = 0; k < 420; k++) {
@@ -46,6 +47,7 @@ export function paintConcrete(seed = 3) {
       gr.addColorStop(0, `rgba(70,64,55,${a})`); gr.addColorStop(1, 'rgba(70,64,55,0)');
       g.fillStyle = gr; g.fillRect(px, py, wd, len);
     });
+    if (k % 140 === 139) yield;
   }
   // Peeling paint: pale flakes with a dark rim, and the bump picture takes them as low ridges.
   for (let k = 0; k < 90; k++) {
@@ -59,6 +61,7 @@ export function paintConcrete(seed = 3) {
       bg.fillStyle = 'rgba(70,70,70,.6)'; bg.beginPath(); bg.arc(px, py, rad * .8, 0, Math.PI * 2); bg.fill();
     });
   }
+  yield;
   // Grain and pitting.
   for (let k = 0; k < 26000; k++) {
     const x = r() * N, y = r() * N, v = r();
@@ -66,6 +69,7 @@ export function paintConcrete(seed = 3) {
     g.fillRect(x, y, 1 + 2 * r(), 1 + 2 * r());
     bg.fillStyle = v < .5 ? 'rgba(40,40,40,.35)' : 'rgba(200,200,200,.25)';
     bg.fillRect(x, y, 1 + 2 * r(), 1 + 2 * r());
+    if (k % 6500 === 6499) yield;
   }
   // Hairline cracks.
   g.strokeStyle = 'rgba(60,54,46,.55)'; bg.strokeStyle = 'rgba(20,20,20,.8)';

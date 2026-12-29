@@ -1,0 +1,140 @@
+// The texture gate and the small copies that come with the start (load-time/small-pictures.mjs): each is worn at once, asks
+// once for its whole file, and changes for it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
+import { phase } from './ready.js';
+import { imageSizeFromBytes, installTextureGate, uploadKey } from './texture-gate.js';
+
+/** The first bytes of a PNG of this size: the stand-in decoder reads its size from them. */
+const png = (side) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, side); new DataView(b.buffer).setUint32(20, side); return new Blob([b], { type: 'image/png' }); };
+
+function openStreet(t, { playable = true, halve = false } = {}) {
+  for (const [obj, names] of [
+    [globalThis, ['window', 'document', 'HTMLImageElement', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', '__fcBlobImages', '__fcTexSmall', '__fcFullLater']],
+    [Texture.prototype, ['needsUpdate', '__fcTextureGate']],
+  ]) for (const key of names) {
+    const old = Object.getOwnPropertyDescriptor(obj, key);
+    t.after(() => { if (old) Object.defineProperty(obj, key, old); else delete obj[key]; });
+  }
+  const frames = [], asked = [], broken = new Set(), known = new WeakMap(), sizes = new Map(); // (sizes: texture -> every size that went up)
+  let clock = 0;
+  t.mock.method(performance, 'now', () => clock);
+  const Bitmap = class { constructor(w, h) { this.width = w; this.height = h; } close() { this.width = this.height = 0; } };
+  Object.assign(globalThis, {
+    window: globalThis,
+    document: { body: { classList: { contains: (key) => playable && key === 'city-ready' } }, createElementNS() {}, createElement() {} },
+    HTMLImageElement: class { constructor(side, blob) { this.complete = true; this.naturalWidth = this.naturalHeight = this.width = this.height = side; this.__fcBlob = blob; } },
+    ImageBitmap: Bitmap,
+    createImageBitmap: async (blob, o = {}) => {
+      if (broken.has(blob)) throw new Error('the browser cannot decode it');
+      const [w, h] = imageSizeFromBytes(new Uint8Array(await blob.arrayBuffer()));
+      return new Bitmap(o.resizeWidth ?? w, o.resizeHeight ?? h);
+    },
+    requestAnimationFrame: (callback) => frames.push(callback),
+  });
+  const initTexture = (texture) => { // (as three does it: one upload for each version and set of settings, then onUpdate)
+    const key = `${uploadKey(texture)}|${texture.version}`;
+    if (texture.version === 0 || known.get(texture.source) === key || texture.source.dataReady === false) return;
+    known.set(texture.source, key);
+    sizes.set(texture, [...(sizes.get(texture) ?? []), texture.image.width]);
+    texture.onUpdate?.(texture);
+  };
+  const scene = new Scene(), camera = new PerspectiveCamera(60, 2, 0.1, 9000);
+  phase.view = { scene, camera };
+  t.after(() => { delete phase.view; });
+  const stats = installTextureGate({ renderer: { renderBufferDirect() {}, initTexture }, evict: true, far: true, halve });
+  for (const callback of frames.splice(0)) callback(clock);
+  return {
+    scene, camera, stats, asked, broken,
+    /** Every size of this texture that went to the graphics chip. */
+    sizes: (texture) => sizes.get(texture) ?? [],
+    /** A small copy. Its whole file comes `ms` after it was asked for. */
+    copy(name, side, wholeSide, ms = 1000) {
+      const blob = png(side);
+      let coming = null;
+      blob.full = () => (coming ??= new Promise((done) => { asked.push(name); const at = clock + ms; frames.push(function wait() { if (clock >= at) done(png(wholeSide)); else frames.push(wait); }); }));
+      return blob;
+    },
+    /** As TextureLoader makes it: an <img> that keeps its file's bytes. */
+    picture(blob, side) { const texture = new Texture(new HTMLImageElement(side, blob)); texture.needsUpdate = true; return texture; },
+    /** The first draw of a texture that a shader reads through its own uniform. */
+    draw: initTexture,
+    async run(seconds) {
+      for (let i = 0; i < seconds * 20; i++) {
+        clock += 50;
+        scene.updateMatrixWorld(); camera.updateMatrixWorld();
+        for (const callback of frames.splice(0)) callback(clock);
+        await new Promise((done) => setImmediate(done));
+      }
+    },
+  };
+}
+/** (three knows an object's bounds from its first draw on) */
+const boxAt = (map, x) => { const mesh = new Mesh(new BoxGeometry(2, 2, 2), new MeshStandardMaterial({ map })); mesh.position.x = x; mesh.geometry.computeBoundingSphere(); return mesh; };
+
+test('the road is built with the copy, behind the loading picture, and takes its whole picture when that is in', async (t) => {
+  const { copy, sizes, asked, draw, run, stats } = openStreet(t, { playable: false });
+  assert.equal(globalThis.__fcFullLater, true, 'the load gate may use copies');
+  const road = new Texture(await createImageBitmap(copy('asphalt', 512, 1024), { imageOrientation: 'flipY' }));
+  road.needsUpdate = true;
+  assert.equal(road.version, 1, 'no wait: the first frame has a road');
+  draw(road);
+  assert.deepEqual([sizes(road), asked], [[512], ['asphalt']]);
+  await run(3);
+  assert.deepEqual(sizes(road), [512], 'nothing changes before the first frame');
+  document.body.classList.contains = () => true;
+  await run(1);
+  assert.deepEqual([sizes(road), asked, stats.copies], [[512, 1024], ['asphalt'], 0]);
+});
+
+test('house fronts that share a picture share one request for the whole file', async (t) => {
+  const { scene, copy, picture, sizes, asked, run } = openStreet(t);
+  const first = picture(copy('stone', 256, 1024), 256);
+  const fronts = [first, ...[1, 2].map(() => { const map = new Texture(first.image); map.needsUpdate = true; return map; })];
+  scene.add(...fronts.map((map, i) => boxAt(map, 20 + i)));
+  await run(12);
+  assert.deepEqual(asked, ['stone']);
+  assert.deepEqual(fronts.map((map) => map.source.data.width), [1024, 1024, 1024]);
+  assert.deepEqual(fronts.flatMap(sizes), [256, 1024], 'and one place on the graphics chip');
+});
+
+test('a hill two miles away keeps its copy until the player comes near', async (t) => {
+  const { scene, camera, copy, picture, sizes, run, stats } = openStreet(t);
+  const hill = picture(copy('hill', 512, 2048), 512);
+  scene.add(boxAt(hill, 3200));
+  await run(12);
+  assert.deepEqual(sizes(hill), [512]);
+  assert.equal(stats.copies, 0, 'its file is in, and the copy counts as its far picture');
+  camera.position.x = 3000;
+  await run(4);
+  assert.deepEqual(sizes(hill), [512, 2048]);
+});
+
+test('a copy that the browser cannot decode off the main thread is drawn as it is, and still changes', async (t) => {
+  const { scene, copy, picture, sizes, broken, run } = openStreet(t);
+  const blob = copy('leaves', 512, 1024);
+  broken.add(blob);
+  const leaves = picture(blob, 512);
+  scene.add(boxAt(leaves, 30));
+  await run(12);
+  assert.deepEqual(sizes(leaves), [512, 1024]);
+});
+
+test('at Low the whole picture comes at half its size when it is a very large one', async (t) => {
+  const { scene, copy, picture, sizes, run } = openStreet(t, { halve: true });
+  const wall = picture(copy('wall', 512, 2048), 512), floor = picture(copy('floor', 512, 1024), 512);
+  scene.add(boxAt(wall, 30), boxAt(floor, 40));
+  await run(12);
+  assert.deepEqual([sizes(wall), sizes(floor)], [[512, 1024], [512, 1024]]);
+});
+
+test('a file that never comes leaves the copy on the wall', async (t) => {
+  const { scene, picture, sizes, run, stats } = openStreet(t);
+  const blob = png(256);
+  blob.full = () => Promise.reject(new Error('offline'));
+  const wall = picture(blob, 256);
+  scene.add(boxAt(wall, 30));
+  await run(8);
+  assert.deepEqual([sizes(wall), stats.copies], [[256], 1]);
+});

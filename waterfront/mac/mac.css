@@ -1,14 +1,22 @@
-:root { color-scheme: dark; font: 500 17px/1.5 'Avenir Next', system-ui, sans-serif; color: #f8f1df; background: #172326; }
-* { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; align-items: end;
-  background: linear-gradient(90deg,rgba(10,20,24,.96),rgba(10,20,24,.75) 48%,rgba(10,20,24,.18)), url('../art/marina-menu.webp') center/cover; }
-main { max-width: 39rem; padding: clamp(1.5rem,5vw,5rem); }
-h1 { margin: 0; font: 500 clamp(4rem,10vw,7.2rem)/1.05 Georgia, serif; letter-spacing: -.07em; }
-h1 span, a { color: #f7c774; }
-h2 { font-size: 1.6rem; margin: .55rem 0; }
-h3 { margin: 1.75rem 0 .35rem; font-size: 1.15rem; }
-p { margin: .4rem 0 1rem; }
-.button { display: inline-flex; align-items: center; min-height: 46px; padding: .65rem 1.3rem; border-radius: .35rem;
-  background: #f7c774; color: #142326; font-weight: 700; text-decoration: none; }
-#mac-release:not([hidden]) ~ .button { background: transparent; color: #f7c774; border: 1px solid; }
-a:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+:root { color-scheme: dark; font: 500 17px/1.55 'Avenir Next',system-ui,sans-serif; color:#fff7e7; background:#101e2a }
+* { box-sizing:border-box }
+body { margin:0; min-height:100vh; min-height:100svh; display:grid; align-items:center;
+  background:linear-gradient(90deg, #08161ff7, #08161fd6 26rem, #08161f18 78%),url('../art/marina-menu.webp') center/cover }
+main { padding:clamp(1.25rem,6vw,6rem); width:min(100%,43rem) }
+img { display:block; margin-left:-.55rem }
+h1 { margin: .12em 0 0; font:500 clamp(3.7rem,8vw,6.2rem)/1 Georgia,serif; letter-spacing:-.065em }
+h1 span,a { color:#ffd288 }
+p { margin:.4rem 0 }
+.lead { margin-bottom:1.4rem; font-size:1.25rem }
+.button { display:inline-flex; align-items:center; gap:10px; padding:.8rem 1.35rem; border-radius:12px; background:#ffcc71; color:#102331; font-weight:750; text-decoration:none }
+.button:hover { background:#ffe29c }
+.spec, details { color:#d1dfe7; font-size:.86rem }
+ol { padding-left:1.4rem; margin-block:1.6rem }
+li { padding:.15rem 0 .15rem .3rem }
+li::marker { color:#ffcc71; font-weight:bold }
+nav { display:flex; flex-wrap:wrap; gap:1.3rem; font-size:.95rem }
+details { max-width:24rem; margin-top:.85rem }
+summary { cursor:pointer }
+a:focus-visible,summary:focus-visible { outline:3px solid white; outline-offset:4px }
+@media(max-width:850px){body{background:linear-gradient(#08161fc9,#08161fef),url('../art/marina-menu.webp') center/cover}}
+@media(max-height:600px){img{width:72px;height:72px}main{padding-block:1rem}ol{margin-block:.85rem}}

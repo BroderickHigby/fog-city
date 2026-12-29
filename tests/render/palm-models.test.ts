@@ -83,7 +83,7 @@ describe("palm leaf shading", () => {
     // Coverage lift runs before the alpha test; sheen cut and back light run after the lights.
     expect(f.indexOf("fcMip")).toBeGreaterThan(-1);
     expect(f.indexOf("fcMip")).toBeLessThan(f.indexOf("#include <alphatest_fragment>"));
-    expect(f.indexOf("fcLeaf * fcBack")).toBeGreaterThan(f.indexOf("#include <lights_fragment_end>"));
+    expect(f.indexOf("fcThrough")).toBeGreaterThan(f.indexOf("#include <lights_fragment_end>"));
     expect(f).toContain("reflectedLight.indirectSpecular *= mix( 1.0, 0.25, fcLeaf )");
     // Pineapple, stalks, rachis, boots and thatch sit at x >= 1792 of 2048 in both leaf atlases.
     expect(PALM_LEAF_U_MAX).toBe(0.875);

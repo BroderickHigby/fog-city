@@ -19,7 +19,41 @@ const roof = [.41,.405,.38], door = [.17,.115,.075], gold = [.47,.275,.08];
 const line = [.49,.455,.385];
 const wingHeight = 10.15;
 
-function buildFront(b, record, i0, i1, grade, labels, lighting, glazing, wingFinishes) {
+/** The sides of Pier 1's bulkhead that stand open toward the Ferry Building. */
+const OPEN_SIDES = [8, 10];
+/**
+ * A side wall in the front's own order: a plinth, tall sashes between shallow piers, a belt and small sashes above.
+ * `panes`: the pier sheds' SashGlass (sash-glass.mjs), or null at Low, which gets flat glass.
+ */
+function sideWall(b, a, end, ground, panes) {
+  const length = Math.hypot(end[0]-a[0],end[1]-a[1]), dx = (end[0]-a[0])/length, dz = (end[1]-a[1])/length;
+  const p = (u,y,d) => [a[0]+dx*u-dz*d,ground+y,a[1]+dz*u+dx*d];
+  const panel = (x0,x1,y0,y1,d,color) => b.quad(p(x0,y0,d),p(x1,y0,d),p(x1,y1,d),p(x0,y1,d),color);
+  const ledge = (x0,x1,y0,y1,d,color) => {
+    panel(x0,x1,y0,y1,d,color);
+    b.quad(p(x0,y1,0),p(x0,y1,d),p(x1,y1,d),p(x1,y1,0),color);
+  };
+  ledge(0,length,-.1,.78,.12,base);
+  ledge(0,length,5.72,5.98,.16,trim);
+  const bays = Math.round(length/4.1), bay = length/bays;
+  for (let i=0;i<=bays;i++) {
+    const x0 = Math.max(0,i*bay-.34), x1 = Math.min(length,i*bay+.34);
+    for (const [y0,y1] of [[.78,5.72],[5.98,wingHeight-.45]]) {
+      panel(x0,x1,y0,y1,.10,trim);
+      for (const x of [x0,x1]) b.quad(p(x,y0,0),p(x,y0,.10),p(x,y1,.10),p(x,y1,0),trim);
+    }
+    if (i===bays) break;
+    const mid = (i+.5)*bay;
+    for (const [half,y0,y1,cols,rows] of [[1.02,1.55,5.05,3,6],[.92,6.75,8.75,3,3]]) {
+      panel(mid-half-.13,mid+half+.13,y0-.1,y1+.13,.03,reveal);
+      if (panes) panes.window([p(mid-half,y0,.05),p(mid+half,y0,.05),p(mid+half,y1,.05),p(mid-half,y1,.05)],half*2,y1-y0,cols,rows,.03,sash,(i*.37+y0*.21+length*.13)%1);
+      else panel(mid-half,mid+half,y0,y1,.05,glass);
+      ledge(mid-half-.18,mid+half+.18,y0-.22,y0-.08,.17,trim);
+    }
+  }
+}
+
+function buildFront(b, record, i0, i1, grade, labels, lighting, glazing, wingFinishes, panes) {
   const ring = record.footprint, a = ring[i0], end = ring[i1];
   const length = Math.hypot(end[0]-a[0],end[1]-a[1]);
   const dx = (end[0]-a[0])/length, dz = (end[1]-a[1])/length;
@@ -64,6 +98,7 @@ function buildFront(b, record, i0, i1, grade, labels, lighting, glazing, wingFin
     const cut=i0===0 && i===26 && addPierHalfRearOpening(b,[x,z],[ex,ez],
       point=>(point[0]-a[0])*dx+(point[1]-a[1])*dz,ground,stucco);
     if(!cut)b.quad([x,ground,z],[ex,ground,ez],[ex,ground+wingHeight,ez],[x,ground+wingHeight,z],stucco);
+    if(i0===0 && OPEN_SIDES.includes(i))sideWall(b,[x,z],[ex,ez],ground,panes);
     b.beam([x,ground+wingHeight-.29,z],[ex,ground+wingHeight-.29,ez],.37,.29,trim);
   }
 
@@ -413,11 +448,11 @@ function buildFront(b, record, i0, i1, grade, labels, lighting, glazing, wingFin
   }
 }
 
-export function addCentralBulkheads(builder,records,grade,lighting,glazing=builder,wingFinishes) {
+export function addCentralBulkheads(builder,records,grade,lighting,glazing=builder,wingFinishes,panes=null) {
   const labels=[];
   for (const [index,id] of CENTRAL_BULKHEADS.entries()) {
     const record=records.get(id);
-    if (record) buildFront(builder,record,index===0?0:2,index===0?8:10,grade,labels,lighting,glazing,wingFinishes);
+    if (record) buildFront(builder,record,index===0?0:2,index===0?8:10,grade,labels,lighting,glazing,wingFinishes,panes);
   }
   return labels;
 }

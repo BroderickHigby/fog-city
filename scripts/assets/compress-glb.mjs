@@ -85,7 +85,7 @@ function textureRoles(doc) {
   return roles;
 }
 
-function sameAccessors(a, b) {
+export function sameAccessors(a, b) {
   const la = a.getRoot().listAccessors(), lb = b.getRoot().listAccessors();
   if (la.length !== lb.length) return 'accessor count';
   for (let i = 0; i < la.length; i++) {

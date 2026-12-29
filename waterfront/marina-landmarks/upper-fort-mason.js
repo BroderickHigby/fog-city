@@ -66,7 +66,7 @@ function headquarters(kit,near,ground){
   porch(kit,near,center.sides.south,1.1,9.7,ground,floor,{reach:2.8,posts:5});
   wallRect(near.metal,center.sides.south,4.05,6.94,floor,floor+2.6,door,.085);
   kit.b.parkTurf.drape([at(33,24.4),at(54.8,22),at(64,20.9),at(64.6,27.6),at(34,29.2)],ground,.09,turf,2.2);
-  kit.ground.drape([at(33,21.9),at(34,21.8),at(35.6,29.4),at(34.3,29.5)],ground,.155,walk,1.4);
+  kit.matte.drape([at(33,21.9),at(34,21.8),at(35.6,29.4),at(34.3,29.5)],ground,.155,walk,1.4);
   for(const s of [42,59]){
     const attic=rect(at,s-1.8,s+1.8,9.5,13.2);
     const atticFloor=floor+8.08;

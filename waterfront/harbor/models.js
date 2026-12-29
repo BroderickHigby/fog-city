@@ -12,6 +12,7 @@
 // the boat's hull colour), 2 canvas (takes its canvas colour), 3 the optional flybridge (dropped
 // below the water unless the boat has one).
 import * as T from 'three';
+import { spendLists } from '../spent-lists.mjs';
 
 export const REF = Object.freeze({ sail: { length: 10, beam: 3.3 }, motor: { length: 11, beam: 3.9 } });
 
@@ -94,6 +95,7 @@ class Builder {
     g.setIndex(this.count > 65535 ? new T.Uint32BufferAttribute(this.i, 1) : new T.Uint16BufferAttribute(this.i, 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
+    spendLists(this, 'p', 'n', 'c', 'k', 'i');
     return g;
   }
 }

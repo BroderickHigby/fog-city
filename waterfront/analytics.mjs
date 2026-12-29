@@ -6,9 +6,12 @@
 // Nothing here identifies a player: no names, no driver name, no leaderboard id. PostHog keeps an
 // anonymous random id in localStorage (no cookies) to count unique visitors and sessions.
 
+import { createPlayClock } from './play-clock.mjs';
+
 const MAX_QUEUED = 40;
 const IDLE_TIMEOUT_MS = 4000;
 const LOAD_DELAY_MS = 1500;
+const PLAY_TICK_MS = 5000;
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '0.0.0.0', '']);
 
 let state = 'waiting'; // waiting | off | loading | on
@@ -47,11 +50,27 @@ export function deviceProperties({ search = '', userAgent = '', coarse = false, 
   };
 }
 
+/** The time played (play-clock.mjs), from the first game_start on. */
+let playClock = null;
+function startPlayClock() {
+  if (playClock || typeof document === 'undefined') return;
+  const clock = playClock = createPlayClock({
+    now: () => performance.now(),
+    send: (seconds, leaving) => track('time_played', { seconds }, leaving ? { transport: 'sendBeacon', send_instantly: true } : undefined),
+  });
+  clock.start(!document.hidden);
+  setInterval(clock.tick, PLAY_TICK_MS);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clock.hide(); else clock.show(); });
+  addEventListener('pagehide', clock.hide);
+  addEventListener('pageshow', () => { if (!document.hidden) clock.show(); }); // (back from the browser's page cache)
+}
+
 /** Record one game event. Cheap and safe to call from the frame loop's event paths. */
-export function track(event, properties) {
+export function track(event, properties, options) {
   if (state === 'off') return;
+  if (event === 'game_start') startPlayClock();
   try {
-    if (client) client.capture(event, properties);
+    if (client) client.capture(event, properties, options);
     else if (queue.length < MAX_QUEUED) queue.push([event, properties]);
   } catch { /* analytics never breaks the game */ }
 }

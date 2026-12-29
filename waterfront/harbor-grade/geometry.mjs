@@ -7,7 +7,7 @@
 // its joints, coping, wall staining and lot tint. Heights come from the grade's own surfaces, so the
 // drawn deck, the tyre contact and the walkers stand on one surface.
 import { pointInPolygon } from '../../src/sim/world.ts';
-import { DECK_LIFT, LOT_LIFT, WALL_FOOT, COPING, RAIL, LANDING, STALL, stationAt } from './grade.mjs';
+import { DECK_LIFT, LOT_LIFT, WALL_FOOT, COPING, RAIL, LANDING, STALL, stationAt, endRailReach } from './grade.mjs';
 
 /** Visual lift of the concrete over the surfaces it meets (the route's curb strip top). */
 export const OVERLAY_LIFT = 0.008;
@@ -314,7 +314,7 @@ export function railingGeometry(model, surfaces, ground) {
     for (const [end, s] of [['start', st[0]], ['end', st.at(-1)]]) {
       if (site.ends?.[end] !== 'return') continue;
       const sx = end === 'start' ? s.tx : -s.tx, sz = end === 'start' ? s.tz : -s.tz, pts = [];
-      const len = s.width - RAIL.inset - 0.3, n = Math.max(1, Math.ceil(len / RAIL.postSpacing));
+      const len = endRailReach(site, end) - RAIL.inset, n = Math.max(1, Math.ceil(len / RAIL.postSpacing));
       for (let k = 0; k <= n; k++) { const d = RAIL.inset + (len * k) / n; pts.push({ x: s.x + s.nx * d + sx * RAIL.inset, z: s.z + s.nz * d + sz * RAIL.inset }); }
       run(pts);
     }
