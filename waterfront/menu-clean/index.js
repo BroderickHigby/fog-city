@@ -89,7 +89,7 @@ function collect(panel) {
   const add = (key, node) => { if (node && !items.has(key)) items.set(key, node); };
   for (const b of panel.querySelectorAll('.entry > button, .sight-links > button:not(#next-sight), .mc-primary > button, .mc-shortcuts > button:not(.mc-more-btn), .mc-more-modes > button')) add(b.id || 'button-' + b.textContent.trim(), b);
   for (const s of panel.querySelectorAll('select')) {
-    if (s.closest('.daily-card, .board-panel, #help, .mc-more-other')) continue;
+    if (s.closest('.daily-card, .board-panel, #help, .mc-more-other, .trainer-start')) continue; // (the trainer row keeps its Pedal feel beside its buttons)
     add(s.id || 'select-' + items.size, s.closest('label') ?? s);
   }
   add('daily-card', panel.querySelector('.daily-card'));

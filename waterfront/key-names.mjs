@@ -34,16 +34,16 @@ export function padPlugged(env = globalThis) {
 }
 
 /** The controller's button for a key (main.js, start-menu.js fillControlGuide). A key that is not here has none: then the words stand alone. */
-const PAD = Object.freeze({ E: 'X', F: 'Y', T: 'View', R: 'D-pad ↑', 'R now': 'D-pad ↑ now', Space: 'A', G: 'LB', Esc: 'Start' }); // (issue 518; Space: the jump on foot)
+export const KEY_PAD = Object.freeze({ E: 'X', F: 'Y', T: 'View', R: 'D-pad ↑', 'R now': 'D-pad ↑ now', Space: 'A', G: 'LB', Esc: 'Start' }); // (issue 518; Space: the jump on foot)
 
 /** `text` with the key or the controller's button that does the same, or on a touch screen `text` alone. */
 export const withKey = (text, key, touch = onTouch(), pad = !touch && deviceInHand() === 'pad') => {
-  const name = touch ? null : pad ? PAD[key] : key;
+  const name = touch ? null : pad ? KEY_PAD[key] : key;
   return name ? text + ' · ' + name : text;
 };
 /** A prompt that begins with its key ("F · Get in"), with what the player holds: "Y · Get in". */
 export const inHand = (label, pad = !onTouch() && deviceInHand() === 'pad') =>
-  (pad ? label.replace(/(^|   )(E|F|G|R|T|C|Space) · /g, (_, before, key) => before + (PAD[key] ? PAD[key] + ' · ' : '')) : label);
+  (pad ? label.replace(/(^|   )(E|F|G|R|T|C|Space) · /g, (_, before, key) => before + (KEY_PAD[key] ? KEY_PAD[key] + ' · ' : '')) : label);
 
 // (what the player holds, for a label that is up: looked at four times a second, however often it is asked)
 const HOLD_MS = 250;
@@ -51,7 +51,7 @@ let held = null, heldAt = -Infinity;
 /** deviceInHand() for what asks every frame. */
 export const holding = (now = performance.now()) => { if (!(now - heldAt < HOLD_MS)) { heldAt = now; held = deviceInHand(globalThis, now); } return held; };
 /** What does a thing, by the name on what the player holds: the key, the controller's button (`button`, where it is another one than
- *  PAD has for that key), or '' on a touch screen: there the player presses the label itself. */
-export const nameOf = (key, button = PAD[key], device = holding()) => (device === 'touch' ? '' : (device === 'pad' ? button : key) ?? '');
+ *  KEY_PAD has for that key), or '' on a touch screen: there the player presses the label itself. */
+export const nameOf = (key, button = KEY_PAD[key], device = holding()) => (device === 'touch' ? '' : (device === 'pad' ? button : key) ?? '');
 /** `text` with that name: "Go · Y", "Go · A", "Go". */
 export const withName = (text, key, button, device) => { const name = nameOf(key, button, device); return name ? text + ' · ' + name : text; };
