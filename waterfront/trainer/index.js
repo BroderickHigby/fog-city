@@ -267,6 +267,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (missing) { say(missing); return; }
     await link.connectHeartRate();
     say(status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'No heart rate strap yet. Wear it (damp the pads so it wakes) and try again.');
+    if (status.heartRateName && status.state === 'connected') startNote = ''; // (the trainer's line names the strap too)
     menuView?.refresh(); showStart();
   }
   function showStart() {
@@ -276,7 +277,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow.querySelector('#trainer-start-hr').textContent = status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'Connect heart rate';
     const z = zwift.info();
     startRow.querySelector('#trainer-start-zwift').textContent = z.connected ? 'Zwift: ' + z.names.join(' + ') : 'Connect Zwift controller';
-    startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? startNote : statusLine();
+    startRow.querySelector('span').textContent = startNote || (on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine()); // (a connect's own note first, e.g. a cancelled strap while the trainer rides)
   }
 
   function startSim() {
