@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { familyDrive, pickTarget, promptFor, footGuide, tramSetting, familyName, TAKE_SPEED } from './rules.mjs';
+import { familyDrive, pickTarget, promptFor, footGuide, tramLever, tramSetting, familyName, TAKE_SPEED } from './rules.mjs';
 import { streetVehicles } from '../street-vehicles.mjs';
 
 test('every street family gets handling from its mass and size', () => {
@@ -56,4 +56,15 @@ test('W and S set the streetcar speed between 0 and line speed', () => {
   assert.equal(v, 11.2);
   for (let i = 0; i < 600; i++) v = tramSetting(v, false, true, 1 / 60, 11.2);
   assert.equal(v, 0);
+});
+
+test('the streetcar stays at a platform it reaches, until W is let go and pressed again', () => {
+  const dt = 1 / 60, up = { up: true, down: false };
+  let lever = tramLever({ setting: 11.2 }, { ...up, arrived: true }, dt, 11.2);
+  assert.equal(lever.setting, 0);
+  for (let i = 0; i < 120; i++) lever = tramLever(lever, up, dt, 11.2);
+  assert.equal(lever.setting, 0, 'W still held down does not drive off again');
+  lever = tramLever(lever, { up: false, down: false }, dt, 11.2);
+  for (let i = 0; i < 60; i++) lever = tramLever(lever, up, dt, 11.2);
+  assert.ok(lever.setting > 2);
 });

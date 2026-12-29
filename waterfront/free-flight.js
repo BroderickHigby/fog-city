@@ -1,9 +1,13 @@
-import { pointInPolygon, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
+import { circleBlockedBand, pointInPolygon, meshGroundHeight, surfaceHeight } from '../src/sim/world.ts';
 import { TILE_SIZE_M, tileId, tileIndexOf } from '../src/geo/project.ts';
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 /** Streaming look-ahead in flight (the city's driving default is 70 m); at 220 m/s this is about 1.8 s ahead. */
 export const FLIGHT_LEAD_MAX_M = 400;
+/** Clear air kept around the aircraft (m): beside walls, and over roofs and the ground. */
+export const FLIGHT_CLEAR_M = 3, FLIGHT_FLOOR_M = 2;
+/** The longest step between two looks for a wall (m), and the turns tried to go along it (radians). */
+const STEP_M = 2, SLIDES = [.2, .45, .75, 1.05, 1.35].flatMap(a => [a, -a]);
 const flightKeys = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowleft', 'arrowdown', 'arrowright', 'e', 'q', 'shift']);
 
 export function createFreeFlight({ camera, canvas, panel, world, districts, roads }) {
@@ -82,6 +86,34 @@ export function createFreeFlight({ camera, canvas, panel, world, districts, road
     const release = event => pressed.delete(event.pointerId);
     for (const name of ['pointerup','pointercancel','lostpointercapture']) button.addEventListener(name,release);
   }
+  const solid = (x, y, z) => circleBlockedBand(world, x, z, FLIGHT_CLEAR_M, y - FLIGHT_FLOOR_M, y + FLIGHT_FLOOR_M);
+  /**
+   * Moves the aircraft by (dx, dy, dz) through the air only: along a wall that is in the way, and up over it while
+   * the pilot still pushes on. An aircraft that starts inside a building may always leave it.
+   */
+  function fly(dx, dy, dz) {
+    const across = Math.hypot(dx, dz), steps = Math.max(1, Math.ceil(Math.max(across, Math.abs(dy)) / STEP_M));
+    const sx = dx / steps, sy = dy / steps, sz = dz / steps, len = across / steps;
+    for (let i = 0; i < steps; i++) {
+      const inside = solid(pose.x, pose.y, pose.z);
+      const go = (x, z) => {
+        const nx = clamp(pose.x + x, minX, maxX), nz = clamp(pose.z + z, minZ, maxZ);
+        if (!inside && solid(nx, pose.y, nz)) return false;
+        pose.x = nx; pose.z = nz;
+        return true;
+      };
+      let part = len ? 0 : 1;
+      if (len && go(sx, sz)) part = 1;
+      else if (len) for (const a of SLIDES) {
+        const c = Math.cos(a), s = Math.sin(a);
+        if (go((sx * c - sz * s) * c, (sx * s + sz * c) * c)) { part = c; break; }
+      }
+      const climb = sy + len * (1 - part);
+      const floor = Math.max(0, meshGroundHeight(world, pose.x, pose.z)) + FLIGHT_FLOOR_M;
+      const y = clamp(pose.y + climb, floor, 1800);
+      if (inside || y <= floor || !solid(pose.x, y, pose.z)) pose.y = y;
+    }
+  }
   function key(k, down) {
     if (!flightKeys.has(k)) return false;
     if (down) held.add(k);
@@ -96,11 +128,9 @@ export function createFreeFlight({ camera, canvas, panel, world, districts, road
     const scale = dt * (down('shift') ? 220 : 45) / Math.max(1, Math.hypot(forward,right,up));
     const sin = Math.sin(pose.heading), cos = Math.cos(pose.heading);
     const x0 = pose.x, z0 = pose.z;
-    pose.x = clamp(pose.x + scale*(sin*forward+cos*right), minX, maxX);
-    pose.z = clamp(pose.z + scale*(-cos*forward+sin*right), minZ, maxZ);
+    fly(scale*(sin*forward+cos*right), scale*up, scale*(-cos*forward+sin*right));
     // Ground speed along the heading, from the move actually made (the bounds clamp included).
     pose.speed = dt > 0 ? ((pose.x-x0)*sin - (pose.z-z0)*cos) / dt : 0;
-    pose.y = clamp(pose.y + scale*up, Math.max(0,meshGroundHeight(world,pose.x,pose.z)) + 2, 1800);
     camera.position.set(pose.x, pose.y, pose.z);
     camera.up.set(0,1,0);
     camera.lookAt(pose.x+sin*Math.cos(pitch),pose.y+Math.sin(pitch),pose.z-cos*Math.cos(pitch));
