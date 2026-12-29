@@ -11,9 +11,12 @@ export const LEVEL_M = 2.5;
 const TILE = 500, NODES = TILE / LEVEL_M + 1;
 const ALONG = 3, CUT = 7.5; // how far a station's plane counts along the street (m: spread, end)
 const CREST_ALONG = .9, CREST_WINS = 12; // ... on a crest that throws a car, with stations twice as close (keeps.mjs); the street it crosses gives way
-export const WALK = 3.4;   // level past the curb: the sidewalk
+export const WALK = 5;     // level past the curb: the sidewalk (2.35 m) and one square of the lattice, or the bank begins inside it
+const ROAD = 3.4;          // ... of which this much is laid with the road; what lies past it never changes how the road is cut into triangles
+// Here the widened sidewalk would cut a step into stairs or a jump that crosses it: the Vallejo Street jump at Montgomery Street, and the stairs of Pemberton Place. (x, z, radius)
+const NARROW = [[-918, -407, 16], [-4657, 4090, 32], [-4686, 4127, 28], [-4710, 4159, 28]];
 const BANK = .9;           // steepest cut or fill behind it
-const REACH = [9, 16];     // metres past the sidewalk where the bank has met the old ground
+const REACH = [9, 14.4];   // metres past the sidewalk where the bank has met the old ground (WALK + this is also how far a street counts: a change moves the roads beside it)
 const KEEP = 5;            // a street that is not changed keeps its own ground this far past its curb
 
 const [FADE, CREST_FADE] = [ALONG, CREST_ALONG].map(a => Float64Array.from({ length: CUT * 20 + 1 }, (_, i) => Math.exp(-((i / 20) ** 2) / (2 * a * a))));
@@ -50,7 +53,7 @@ export function indexStations(streets) {
 export function levelHeights(stations, tx, tz, old) {
   if (!stations) return null;
   const n = NODES * NODES, x0 = tx * TILE, z0 = tz * TILE;
-  const sum = new Float64Array(n), weight = new Float64Array(n), kept = new Float64Array(n), edge = new Float32Array(n).fill(1e9);
+  const sum = new Float64Array(n), weight = new Float64Array(n), kept = new Float64Array(n), edge = new Float32Array(n).fill(1e9), curb = new Float32Array(n).fill(1e9), ended = new Uint8Array(n);
   for (const s of stations) {
     const ex = Math.abs(s.dx) * CUT + Math.abs(s.dz) * s.wide, ez = Math.abs(s.dz) * CUT + Math.abs(s.dx) * s.wide;
     const i0 = Math.max(0, Math.ceil((s.x - ex - x0) / LEVEL_M)), i1 = Math.min(NODES - 1, Math.floor((s.x + ex - x0) / LEVEL_M));
@@ -61,22 +64,28 @@ export function levelHeights(stations, tx, tz, old) {
       if (along > CUT || side > s.wide) continue;
       const over = Math.max(0, along - LEVEL_M), off = Math.max(Math.sqrt(over * over + side * side) - s.half, s.stop ? ahead * s.stop - 1 : -1e9), j = k * NODES + i;
       const far = .4 + Math.max(0, off + .5), w = (s.sharp ? CREST_WINS * CREST_FADE[Math.round(along * 20)] : FADE[Math.round(along * 20)]) / (far * far * far);
-      weight[j] += w;
-      if (s.own) { sum[j] += w * (s.y + s.gx * px + s.gz * pz); if (off < edge[j]) edge[j] = off; }
+      weight[j] += w; if (off < curb[j]) curb[j] = off; // (of any street, level or not)
+      if (s.own) { sum[j] += w * (s.y + s.gx * px + s.gz * pz); if (off < edge[j]) { edge[j] = off; ended[j] = s.stop && ahead * s.stop > 1 ? 1 : 0; } }
       else kept[j] += w;
     }
   }
-  const heights = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n);
+  const heights = new Float32Array(n), base = new Float32Array(n), share = new Uint8Array(n), wider = new Uint8Array(n);
   for (let j = 0; j < n; j++) {
     const ground = base[j] = heights[j] = old(x0 + j % NODES * LEVEL_M, z0 + Math.floor(j / NODES) * LEVEL_M);
     if (edge[j] > 1e8) continue;
-    const road = (sum[j] + kept[j] * ground) / weight[j], past = Math.max(0, edge[j] - WALK), limit = BANK * past;
-    const y = road + Math.max(-limit, Math.min(limit, ground - road));
-    const near = 1 - smooth(REACH[0], REACH[1], past);
-    heights[j] = ground + near * (y - ground);
+    const road = (sum[j] + kept[j] * ground) / weight[j], near = 1 - smooth(REACH[0], REACH[1], Math.max(0, edge[j] - WALK));
+    const lay = (level, near) => { const limit = BANK * Math.max(0, edge[j] - level); return ground + near * (road + Math.max(-limit, Math.min(limit, ground - road)) - ground); };
+    heights[j] = lay(WALK, near);
+    const x = x0 + j % NODES * LEVEL_M, z = z0 + Math.floor(j / NODES) * LEVEL_M;
+    const beside = curb[j] < LEVEL_M * Math.SQRT2; // (one square of the lattice, corner to corner)
+    if (beside) wider[j] = BESIDE_ROAD;
+    if (edge[j] > ROAD) { // (past a dead end there is no sidewalk to widen: the hill or the stairs begin there)
+      const narrow = lay(ROAD, 1 - smooth(REACH[0], REACH[1] + WALK - ROAD, edge[j] - ROAD));
+      if (beside || ended[j] || NARROW.some(([a, b, r]) => (x - a) ** 2 + (z - b) ** 2 < r * r) || Math.abs(narrow - heights[j]) < FLAT) heights[j] = narrow; else wider[j] = WIDENED;
+    }
     share[j] = Math.round(255 * near * (1 - kept[j] / weight[j]));
   }
-  return { heights, sizes: flatten(heights, base), share };
+  return { heights, sizes: flatten(heights, base, wider), share };
 }
 
 /**
@@ -84,18 +93,20 @@ export function levelHeights(stations, tx, tz, old) {
  * else two of 5 m) are put exactly on them, and those that hardly moved go back to the old ground, so
  * that the drawn mesh and the driven ground stay the same with a third of the triangles. Returns the
  * side of each 5 m cell's triangles in lattice steps: 4, 2 or 1. The rim of a tile stays as it is: the next
- * tile has the same heights there.
+ * tile has the same heights there. `wider`: a cell with both the road and a widened sidewalk in it stays fine, or the road would move.
  */
-const FLAT = .02;
+const FLAT = .02, BESIDE_ROAD = 1, WIDENED = 2;
 export const HALVES = (NODES - 1) / 2;
-export function flatten(h, base) {
+export function flatten(h, base, wider = null) {
   const sizes = new Uint8Array(HALVES * HALVES).fill(1);
   const plane = (i, k, s, p, q) => {
     const j = k * NODES + i, a = h[j], b = h[j + s], c = h[j + s * NODES], d = h[j + s * NODES + s], x = p / s, z = q / s;
     return x + z <= 1 ? a + (b - a) * x + (c - a) * z : d + (c - d) * (1 - x) + (b - d) * (1 - z);
   };
   const every = (s, f) => { for (let q = 0; q <= s; q++) for (let p = 0; p <= s; p++) if (f(p, q) === false) return false; return true; };
+  const both = (i, k, s) => { let v = 0; if (wider) for (let q = 0; q <= s; q++) for (let p = 0; p <= s; p++) v |= wider[(k + q) * NODES + i + p]; return v === (BESIDE_ROAD | WIDENED); };
   const lay = (i, k, s) => {
+    if (both(i, k, s)) return false;
     if (!every(s, (p, q) => Math.abs(plane(i, k, s, p, q) - h[(k + q) * NODES + i + p]) < FLAT)) return false;
     every(s, (p, q) => { h[(k + q) * NODES + i + p] = plane(i, k, s, p, q); });
     return true;
@@ -103,7 +114,8 @@ export function flatten(h, base) {
   const cells = f => { for (let k = 4; k < NODES - 5; k += 4) for (let i = 4; i < NODES - 5; i += 4) f(i, k); };
   cells((i, k) => {
     const at = (p, q) => (k + q) * NODES + i + p;
-    if (every(4, (p, q) => Math.abs(h[at(p, q)] - base[at(p, q)]) < FLAT)) every(4, (p, q) => { h[at(p, q)] = base[at(p, q)]; });
+    const same = (p, q) => Math.abs(h[at(p, q)] - base[at(p, q)]) < FLAT, wide = (p, q) => wider?.[at(p, q)] === WIDENED;
+    if (every(4, (p, q) => wide(p, q) || same(p, q))) every(4, (p, q) => { if (!wide(p, q)) h[at(p, q)] = base[at(p, q)]; });
   });
   cells((i, k) => { if (lay(i, k, 4)) for (const [p, q] of [[0, 0], [1, 0], [0, 1], [1, 1]]) sizes[(k / 2 + q) * HALVES + i / 2 + p] = 4; });
   cells((i, k) => { for (const [p, q] of [[0, 0], [2, 0], [0, 2], [2, 2]]) { const c = (k + q) / 2 * HALVES + (i + p) / 2; if (sizes[c] === 1 && lay(i + p, k + q, 2)) sizes[c] = 2; } });
