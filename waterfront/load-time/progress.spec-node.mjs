@@ -8,7 +8,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createLoadProgress, HOLD_AT, LISTED, mapReference, REFERENCE, REFERENCE_MAP_S, REFERENCE_NEAR_MAP_S, STAGES, WEBKIT } from './progress.mjs';
-import { lineSeen, recall, remember, sameRelease } from './bar.js';
+import { recall, remember, sameRelease } from './bar.js';
+import { lineSeen } from './line-seen.mjs';
 import { MADE_BY_MS } from '../air-perf/first-stretch.mjs';
 
 const LOADS = JSON.parse(readFileSync(new URL('./progress.loads.json', import.meta.url), 'utf8'));

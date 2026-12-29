@@ -22,6 +22,7 @@
 // The fill moves by a compositor animation, so it keeps moving while the page builds the city and
 // the main thread is busy. ?loadBar=0 turns the bar off.
 import { createLoadProgress, DEFAULT_RATE, mapReference, STAGES, WEBKIT } from './progress.mjs';
+import { lineSeen } from './line-seen.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
 import { onlineStartMs } from '../menu-starts/online.js';
 import { inLoadingPhoto } from '../menu-starts/loading-photo.mjs';
@@ -32,22 +33,9 @@ const STREAM_FROM = 256e3;
 const TICK_MS = 200;
 /** One visit moves a remembered stage time this far towards the new one. */
 const LEARN = 0.5;
-/** Files of so many bytes tell how quick the connection is. */
-const SEEN_FROM = 150e3;
 
 const wire = (size) => (Array.isArray(size) ? size[0] : size);
 const whole = (size) => (Array.isArray(size) ? size[1] : size);
-
-/**
- * Bytes a second that the connection gives at least: the files that came, over the time in which any of them was coming (0: too little to
- * tell). files: [[first byte, last byte (ms), bytes], ...]. On a first visit Chrome's own guess (navigator.connection) is a fixed number of
- * 1.4 to 3 Mbit/s, whatever the line is: the bar then stood still for its first seconds. Pure.
- */
-export function lineSeen(files) {
-  let bytes = 0, ms = 0, until = 0;
-  for (const [start, end, size] of [...files].sort((a, b) => a[0] - b[0])) { bytes += size; ms += Math.max(0, end - Math.max(until, start)); until = Math.max(until, end); }
-  return bytes < SEEN_FROM ? 0 : bytes / Math.max(0.02, ms / 1000);
-}
 
 /** The stage times this device showed before: { first, streets, city, built, playable, shown } seconds, or null. */
 export function recall(text) {

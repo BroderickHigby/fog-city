@@ -11,6 +11,7 @@
 //           used, a few at a time.
 //   near    held until the viewer comes within its radius of a place it is used (district loading:
 //           a Marina house is fetched when the camera nears the Marina, from the street or the air).
+// While the line rests, the bytes of a held file that has its turn soon come already (./beforehand.mjs).
 // The held files of the near street itself (./near-first.mjs) go first: the loading picture waits for
 // those, and for no others. Their turn comes as soon as the files of the first frame are in
 // (firstFrameFilesIn), at the latest with that frame.
@@ -39,9 +40,11 @@ import { paceDelivery } from '../air-perf/deliveries.js';
 import { isAsked } from '../menu-starts/asked.mjs';
 import { countBody } from './signals.mjs';
 import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
-import { shareFetch, shareLoad } from './shared-fetch.mjs';
+import { plainGet, shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
+import { createBeforehand, roomFor } from './beforehand.mjs';
+import { watchLine } from './line-seen.mjs';
 import { releaseParser } from './release-parser.mjs';
 import { smallDataMaps } from './data-maps.mjs';
 
@@ -85,7 +88,7 @@ const SHUFFLED = typeof __FOGCITY_SHUFFLED__ !== 'undefined' && __FOGCITY_SHUFFL
 const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? undefined : location.href);
 
 // --- the gate -----------------------------------------------------------------------------------
-const held = []; // { key, kind, place, release }
+const held = []; // { key, kind, place, address: where its bytes may come from before its turn, release }
 let playable = false, ahead = false, inflight = 0, lastMove = 0, viewer = null;
 const stalled = [], log = { started: 0, held: 0, released: 0, done: 0 };
 // The pictures of the start view come as small copies first (./small-pictures.mjs; not on a phone, whose pictures are small
@@ -142,6 +145,7 @@ function turnOf(h) {
   const v = viewer?.(), next = street.aheadOf(h.key);
   return h.kind === 'near' && !inReach(h.place, v) && !next ? null : { h, first: street.is(h.key), next, metres: distanceTo(h.place, v) };
 }
+const inOrder = () => held.map(turnOf).filter(Boolean).sort((a, b) => b.first - a.first || b.next - a.next || a.metres - b.metres);
 function letGo({ h, first, metres }) {
   held.splice(held.indexOf(h), 1);
   h.release(first || metres <= NEAR_FIRST_M, first);
@@ -162,7 +166,7 @@ function pump() {
   const now = performance.now();
   if (!street.room && now - lookedAt < LOOK_MS) return;
   lookedAt = now;
-  const turns = held.map(turnOf).filter(Boolean).sort((a, b) => b.first - a.first || b.next - a.next || a.metres - b.metres);
+  const turns = inOrder();
   // (behind the picture the full models of the start's view only, for the first half minute all that has a turn, then the rest too)
   const least = globalThis.__fcAirPhase?.ahead ? 1 : picture > 0 && now - picture < NEAR_ALONE_MS ? 3 : 0;
   for (const turn of turns) {
@@ -171,18 +175,40 @@ function pump() {
   }
 }
 
+// --- files that come before their turn (./beforehand.mjs) ---
+const hand = ON && params.get('beforehand') !== '0' ? createBeforehand(fetchAgain(window.fetch.bind(window))) : null; // (?beforehand=0: diagnosis)
+const line = hand && watchLine();
+let looking = false;
+/**
+ * The line rests while the page builds the street: the held files that have a turn come now, the near street's in front, until the
+ * loading picture has gone. Not before it is known where the start looks (phase.way), and not on a phone, whose memory is small, or
+ * where the visitor saves data.
+ */
+function bringNext() {
+  if (!globalThis.__fcAirPhase?.way || pageQuality.handheld || navigator.connection?.saveData) return;
+  const turns = playable && !picture ? [] : inOrder().filter(({ h, first, next }) => h.address && (first || next));
+  hand.plan(turns.map(({ h }) => h.address), roomFor(line.rate()), turns.filter(({ first }) => first).length);
+}
+/** A file was held: look at them all once, when the part of the game that asks has asked for all of its files. */
+function lookSoon() {
+  if (!hand || looking) return;
+  looking = true;
+  queueMicrotask(() => { looking = false; bringNext(); });
+}
+
 /** The file's turn: { near: used near the viewer?, first: one of the near street's (near-first.mjs)?, until(p): on the line until `p` ends }. */
-function waitTurn(url, kind) {
+function waitTurn(url, kind, address = url) {
   return new Promise((release) => {
     const key = assetKey(url);
     log.held++;
-    const h = { key, kind, place: placesFor(key), release(near, first) {
+    const h = { key, kind, place: placesFor(key), address, release(near, first) {
       log.released++;
       let end;
-      street.track(new Promise((r) => { end = r; }), first, key); // (counted from now on: the next one looks for room before this one is asked for)
+      street.track(new Promise((r) => { end = r; }), first, key).then(pump); // (counted from now on: the next one looks for room before this one is asked for)
       release({ near, first, until: (p) => { p.then(end, end); return p; } });
     } };
     held.push(h);
+    lookSoon();
     if (!ahead) return;
     const turn = turnOf(h);
     if (turn?.first) letGo(turn); else pump();
@@ -203,14 +229,15 @@ const whole = (promise) => promise.then(async (r) => (r.status === 200
 
 const learnUrls = new Map(); // ArrayBuffer -> url (learn mode)
 if (ON || LEARN) {
-  const fetch0 = fetchAgain(window.fetch.bind(window)); // (a file the server refuses is asked for again: second-try.mjs)
+  const fetch0 = hand?.fetch ?? fetchAgain(window.fetch.bind(window)); // (a file the server refuses is asked for again: second-try.mjs)
   if (!params.has('noFetch')) window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : input?.url ?? String(input);
     const kind = ON ? classify(url) : 'start';
+    // A file the build also wrote byte-shuffled (<file>.s4: gzips smaller): fetch that, hand back the bytes as they were.
+    const shuffled = ON && !params.has('noShuffle') && SHUFFLED.has(assetKey(url)) && typeof input === 'string';
     const go = (turn) => {
       if (turn) init = { ...init, priority: turn.near ? 'high' : 'low' };
-      // A file the build also wrote byte-shuffled (<file>.s4: gzips smaller): fetch that, hand back the bytes as they were.
-      if (ON && !params.has('noShuffle') && SHUFFLED.has(assetKey(url)) && typeof input === 'string') {
+      if (shuffled) {
         return track(fetch0(url + '.s4', init).then(async (r) => {
           if (!r.ok || r.headers.get('content-type')?.includes('text/html')) return fetch0(input, init);
           const bytes = unshuffleBytes(new Uint8Array(await r.arrayBuffer()), 4);
@@ -226,7 +253,7 @@ if (ON || LEARN) {
     if (kind === 'start') return go();
     // Held files go through the queue: the near street's, then nearest first.
     // (a file of the near street counts until all of it is here: stats().firstFlying)
-    return waitTurn(url, kind).then((turn) => turn.until(whole(go(turn))));
+    return waitTurn(url, kind, shuffled ? url + '.s4' : plainGet(input, init) ? url : null).then((turn) => turn.until(whole(go(turn))));
   };
   // Several parts of the game ask for the same crowd body at once: one download each (shared-fetch.mjs).
   if (ON && !params.has('noShare')) window.fetch = shareFetch(window.fetch);
@@ -273,7 +300,7 @@ if (ON || LEARN) {
     if (kind === 'start') return go();
     // Held: the caller gets its image through onLoad, as TextureLoader expects; the element itself
     // is returned only for a load that starts at once.
-    const key = assetKey(full), wait = () => { waitTurn(full, kind).then(go); };
+    const key = assetKey(full), wait = () => { waitTurn(full, kind, globalThis.__fcBlobImages ? full : null).then(go); };
     if (small.has(key)) copyOf(full, key, this.manager).then((img) => onLoad?.(img), wait);
     else wait();
     return undefined;
@@ -315,6 +342,7 @@ if (ON || LEARN) {
         lastMove = now;
       }
       pump();
+      if (hand) bringNext();
     };
     setInterval(tick, 100);
     // The moment the menu is playable (not at the next tick, which a long task can delay): the held files start.
@@ -432,7 +460,7 @@ if (typeof window !== 'undefined') {
     pending: () => held.length + inflight,
     held: () => held.map(({ key, kind }) => ({ key, kind })),
     stalled: () => [...stalled],
-    stats: () => ({ ...log, held: held.length, inflight, firstLeft: street.left, firstFlying: street.flying, restLeft: street.rest, nearFirst: !street.open, playable }),
+    stats: () => ({ ...log, beforehand: hand?.count ?? 0, held: held.length, inflight, firstLeft: street.left, firstFlying: street.flying, restLeft: street.rest, nearFirst: !street.open, playable }),
     /** Files that are here; those that the picture may wait for (the near street's and the full models), on the line or held. */
     done: () => log.done,
     left: () => street.left + street.leftAhead(held.map((h) => h.key), 3),
