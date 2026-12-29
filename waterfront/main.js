@@ -439,9 +439,7 @@ async function start() {
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first programsTurn() on.
-  // Only behind the loading photo, where the shader gate follows them. Behind the start menu nobody did (2026-12-29): three.js asked programs
-  // what they read before the browser had linked them, and drew with others that the list then drew once more. The road stayed invisible.
-  const readyMade = airPhase.readyMade = madeAhead(pageQuality) && (early || inLoadingPhoto())
+  const readyMade = airPhase.readyMade = madeAhead(pageQuality)
     ? openReadyMade({ renderer, early, list: window.__fcProgramList?.(), msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
   await readyMade?.here;
   const programsTurn = () => { readyMade?.turn(); }; // (between two long pieces of the start)

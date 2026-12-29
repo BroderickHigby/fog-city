@@ -305,7 +305,7 @@ test('somebody comes by all the time from the first turn on until the game shows
   const stage = chip(), wait = () => new Promise((go) => { setTimeout(go, 40); }), goes = [];
   const renderer = { getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
   const list = { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 1 };
-  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams() });
+  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(), photo: true });
   await made.here; await wait();
   assert.deepEqual(stage.log, []);
   made.turn(); stage.link('a', 'b'); stage.done(); await wait();
@@ -325,7 +325,7 @@ test('nobody follows the list: it ends, and what three.js has got from it is lin
   const stage = chip(), { gl, log } = stage, sent = (name) => of(log, 'link').includes(name), texts = ['v', 'a', 'b', 'c'];
   const renderer = { getContext: () => gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
   const list = { ...packTexts(texts), states: [state()], programs: [1, 2, 3].map((i) => [0, i, 'position', 0]), photo: 3 };
-  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams() });
+  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams(), photo: true });
   await made.here;
   // (a browser says of a program that it was never asked to link that it is done with it: three.js reads its inputs then, finds none, and never asks again)
   const { program: its } = globalThis.__fcReadyMade.take('v', 'b', 'position'), b = { program: its, isReady: () => !sent('b') || gl.getProgramParameter(its, DONE), getUniforms: () => (sent('b') ? 'uniforms' : 'nothing') };
@@ -342,7 +342,7 @@ test('nobody follows the list: it ends, and what three.js has got from it is lin
 test('when the graphics stop and come back, three.js gets no program from before', async () => {
   const stage = chip(), canvas = new EventTarget();
   const renderer = { domElement: canvas, getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
-  const made = openReadyMade({ renderer, list: { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 2 }, msaa: 4, options: new URLSearchParams() });
+  const made = openReadyMade({ renderer, list: { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 2 }, msaa: 4, options: new URLSearchParams(), photo: true });
   await made.here;
   made.turn(); stage.link('a', 'b'); stage.done();
   assert.ok(globalThis.__fcReadyMade.take('v', 'a', 'position').program, 'three.js asks here');
