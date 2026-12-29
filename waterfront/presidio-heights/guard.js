@@ -57,9 +57,10 @@ export function createGuard(scene, { ground }) {
     /** Each frame: dt seconds, the player { x, z, speed? } (car or walker), the camera position. */
     update(dt, player, viewer) {
       near.begin();
-      const far = !viewer || Math.hypot(viewer.x - plan.feet.x, viewer.z - plan.feet.z) > DRAW_M;
+      const dist = viewer ? Math.hypot(viewer.x - plan.feet.x, viewer.z - plan.feet.z) : Infinity, far = dist > DRAW_M;
       drawn = false;
       if (!far) {
+        e.dist = dist; // (near-bodies lends another outfit only close up, by this distance)
         state = stepGuard(state, plan, player, dt);
         if (near.choose([e]).has(e)) {
           e.wh = state.heading; e.pose = state.pose;

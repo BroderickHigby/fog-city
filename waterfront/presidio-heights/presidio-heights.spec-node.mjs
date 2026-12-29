@@ -101,6 +101,7 @@ test('the guard watches the road, turns to a car within 35 m and waves to a slow
   assert.ok(slow.wave > 0.9, 'waves to a slow car 3 m off');
   // fast past him: no wave
   assert.ok(run(at(13, -1.5, 12), 1.5).wave < 0.05, 'no wave to a fast car');
+  assert.ok(run({ ...at(13, -1.5, 0.5), lateral: 10 }, 1.5).wave < 0.05, 'no wave to a car sliding sideways fast');
   // the wave lasts at least WAVE_HOLD after a car comes and goes, then rests
   let s = run(at(13, -1.5, 2), 0.2);
   s = run(at(-60, -2, 0), WAVE_HOLD * 0.6, s);

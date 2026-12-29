@@ -34,7 +34,7 @@ export function stepGuard(state, plan, player, dt) {
       const body = Math.max(-TURN_MAX, Math.min(TURN_MAX, toward));
       want = plan.rest + body;
       look = Math.max(-HEAD_MAX, Math.min(HEAD_MAX, toward - body));
-      close = d < WAVE_M && Math.abs(player.speed ?? 0) < WAVE_SPEED;
+      close = d < WAVE_M && Math.hypot(player.speed ?? 0, player.lateral ?? 0) < WAVE_SPEED; // (ground speed: a sideways slide is not slow)
     }
   }
   const turn = wrap(want - s.heading), step = TURN_RATE * dt;
