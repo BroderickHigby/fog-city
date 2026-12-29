@@ -144,6 +144,8 @@ export interface StreetDetailOptions {
   roads?: RoadGraph | null;
   signals?: TrafficSignalControls;
   colliders?: ReadonlyMap<string, TileCollider>;
+  /** Signal poles taken out of the road: no head is filled in for them (signal-placement.ts `takenOut`). */
+  takenOut?: ReadonlySet<string>;
   foliage?: {
     setOverride?(pose: ((x: number, z: number, matrix: THREE.Matrix4) => THREE.Matrix4 | null) | null): void;
     setPlacements(key: string, list: readonly TreePlacement[]): void;
@@ -403,7 +405,7 @@ export class StreetDetailLayer {
   private addMissingSignals(): void {
     const existing = [...this.cells.values()].flatMap(cell => cell.signals);
     const result = supplementalSignals(existing, { roads: this.opts.roads, controls: this.opts.signals,
-      ground: this.opts.ground, colliders: this.opts.colliders });
+      ground: this.opts.ground, colliders: this.opts.colliders, takenOut: this.opts.takenOut });
     for (const signal of result.signals) this.cellAt(signal.x, signal.z).signals.push(signal);
     if (result.signals.length && !this.layers.includes("furniture")) this.layers.push("furniture");
     if (result.unplaced.length) console.warn(`[fog-city] ${result.unplaced.length} signal approaches have no safe supplemental pole: ` +
