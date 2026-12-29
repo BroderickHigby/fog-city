@@ -325,7 +325,8 @@ const VISITS = JSON.parse(readFileSync(new URL('./progress.visits.json', import.
 function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
   const model = createLoadProgress({ first: visit.first, late: visit.late }, { cpu, rate: 1.4 * 125e3, firstVisit: true, mapDone: visit.mapDone }); // (Chrome took the line for 1.4 Mbit/s)
   if (visit.mapDone === 1) model.prepared(visit.speed, 1);
-  const moments = [0, ...visit.ticks.map(([t]) => t), ...Object.values(visit.marks)].sort((a, b) => a - b);
+  // (what the first page had begun before the press is told at the press)
+  const moments = [0, ...visit.ticks.map(([t]) => t), ...Object.values(visit.marks).filter((t) => t > 0)].sort((a, b) => a - b);
   let worst = 0, worstAt = 0, before = 0;
   for (let t = 0; t <= visit.end; t += .05) {
     while (moments[0] <= t) {
@@ -348,11 +349,11 @@ function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
 test('on recorded first visits the bar stays near the share of the wait that is over', () => {
   for (const visit of VISITS) {
     const { worst, worstAt } = relive(visit);
-    assert.ok(Math.abs(worst) <= .14, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`); // (10, 7, 9 and 6 points)
+    assert.ok(Math.abs(worst) <= .11, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`); // (7, 6, 10, 4, 4 and 3 points)
     // (another guess of the device, until the work on the map has measured it)
     for (const cpu of [.8, 2.5]) {
       const guess = relive(visit, { cpu });
-      assert.ok(Math.abs(guess.worst) <= .16, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
+      assert.ok(Math.abs(guess.worst) <= .13, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
     }
   }
 });

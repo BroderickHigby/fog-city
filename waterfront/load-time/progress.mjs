@@ -43,7 +43,7 @@ export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 
  * for (air-perf/first-stretch.mjs MADE_BY_MS). When the near city is there, the hand-over and the last frames take `last` seconds more.
  * (Played starts at Market Street and by the Ferry Building, 2026-12-29, with the speeds of an M5 Max.)
  */
-export const LISTED = Object.freeze({ streets: 1, city: 0.9, built: 0.4, playable: 0.2, least: 2, most: 3.3, by: 9, last: 1.1, tail: 0.3 });
+export const LISTED = Object.freeze({ streets: 1, city: 0.9, built: 0.4, playable: 0.2, least: 2, most: 2.8, by: 9, last: 1.4, tail: 0.1 });
 /**
  * The first page may have made the map of the city ready before the press (./early-city.mjs). This is then left of `first`, on the
  * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)
