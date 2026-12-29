@@ -87,4 +87,6 @@ test('a job that runs a second time replaces its files, and the report is made o
   assert.deepEqual(names, ['playthrough-3', 'safari-3', 'keep-list', 'playthrough-report']);
   const taken = [...workflow.matchAll(/\n +pattern: (\S+)/g)].map(([, glob]) => names.filter((name) => new RegExp(`^${glob.replaceAll('*', '.*')}$`).test(name)));
   assert.deepEqual(taken, [['playthrough-3'], ['safari-3']]);
+  // (run.mjs finds the machines' folders in the download's folder, also when one machine was alone: run.spec-node.mjs)
+  for (const parts of ['parts', 'safari-parts']) assert.ok(workflow.includes(`--merge "$RUNNER_TEMP/${parts}"`) && workflow.includes(`path: \${{ runner.temp }}/${parts}\n`), parts);
 });

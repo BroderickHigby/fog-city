@@ -253,16 +253,14 @@ jobs:
           path: ${{ runner.temp }}/safari-parts
       - name: Gather the runs into one report
         run: |
-          dirs=$(ls -d "$RUNNER_TEMP"/parts/*/ 2>/dev/null | paste -sd, -)
-          if [ -z "$dirs" ]; then echo "No runs came back." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$(ls -A "$RUNNER_TEMP/parts" 2>/dev/null)" ]; then echo "No runs came back." >> "$GITHUB_STEP_SUMMARY"
           else
-            node scripts/qa/waterfront/playthrough/run.mjs --merge "$dirs" --out "$RUNNER_TEMP/report" || [ $? -eq 1 ]
+            node scripts/qa/waterfront/playthrough/run.mjs --merge "$RUNNER_TEMP/parts" --out "$RUNNER_TEMP/report" || [ $? -eq 1 ]
             cat "$RUNNER_TEMP/report/REPORT.md" >> "$GITHUB_STEP_SUMMARY"
           fi
-          dirs=$(ls -d "$RUNNER_TEMP"/safari-parts/*/ 2>/dev/null | paste -sd, -)
-          if [ -z "$dirs" ]; then echo "No runs came back from Safari's engine." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$(ls -A "$RUNNER_TEMP/safari-parts" 2>/dev/null)" ]; then echo "No runs came back from Safari's engine." >> "$GITHUB_STEP_SUMMARY"
           else
-            node scripts/qa/waterfront/playthrough/run.mjs --merge "$dirs" --out "$RUNNER_TEMP/report/safari" || [ $? -eq 1 ]
+            node scripts/qa/waterfront/playthrough/run.mjs --merge "$RUNNER_TEMP/safari-parts" --out "$RUNNER_TEMP/report/safari" || [ $? -eq 1 ]
             (echo; echo "# In Safari's engine"; cat "$RUNNER_TEMP/report/safari/REPORT.md") >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@v6
