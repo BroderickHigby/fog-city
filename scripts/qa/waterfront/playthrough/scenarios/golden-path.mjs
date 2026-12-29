@@ -2,6 +2,7 @@
 // Building to Marina Boulevard, the $1,000, the pickup on Marina Boulevard that the race books, the
 // drive through the Presidio to Fort Point, the fare on the meter, and the next fare after it.
 import { StepFailed } from '../session.mjs';
+import { askOnce, keepDriving } from './fares.mjs';
 
 const dollars = (cents) => '$' + (cents / 100).toFixed(2);
 
@@ -87,8 +88,9 @@ export const scenario = {
       await s.goal({ kind: 'idle' });
       await s.until('the rider to walk off', (v) => v.fare.phase !== 'drop' && v.fare.passenger !== 'boarded' && v.fare.passenger !== 'exiting' && v.fare.passenger !== 'alighting', { sim: 60 });
       const before = s.last.fare.tripId;
+      await keepDriving(s);
       // (X on the pad asks for a rider, as E does on the keyboard)
-      await s.tap(2, 10);
+      await askOnce(s);
       const v = await s.until('a new booking', (v) => v.fare.phase === 'pickup' && v.fare.tripId !== before, { sim: 30 });
       return { pickup: v.fare.booking.pickup, drop: v.fare.booking.drop, quote: v.fare.quote };
     });

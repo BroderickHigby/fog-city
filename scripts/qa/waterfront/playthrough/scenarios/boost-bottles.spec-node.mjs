@@ -1,22 +1,41 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { press } from './boost-bottles.mjs';
+import { afterBrake, lostToBrake, press, stopWrong } from './boost-bottles.mjs';
 
 const MPH = 2.236936;
-/** Notes of straight.page.js, one a step: 40 steps at `v` m/s, the button down for 5, and `add(k)` m/s on top in the k-th step after the press. */
-const notes = (n, add, fired) => Array.from({ length: n }, (_, k) => {
+/** Notes of straight.page.js, one a step: 40 steps at `v` m/s, the button down for 5, and `add(k)` m/s on top in the k-th step after the
+ *  press. The flame burns from the second step after the press on for `burns` steps; `brakes`: the step after the press with the brake down. */
+const notes = (n, add, fired, { burns = 120, brakes = Infinity } = {}) => Array.from({ length: n }, (_, k) => {
   const after = k - 40, down = after >= 0 && after < 5;
-  return [100 + k, 67 + (after >= 0 ? add(after) : 0), k, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, Number(down), Number(fired && after > 1 && after < 60)];
+  return [100 + k, 67 + (after >= 0 ? add(after) : 0), k, 0, 0, 0, 0, 1, Number(after >= brakes), 0, 0, 0, 0, 0, Number(down), Number(fired && after > 1 && after < 2 + burns)];
 });
 
-test('one press of the boost: the speed before it, what came on top, and its flame', () => {
-  const full = press(notes(140, (k) => Math.min(12, k * .4), true));
-  assert.deepEqual(full, { from: +(67 * MPH).toFixed(1), gain: +(12 * MPH).toFixed(1), flame: true });
-  assert.deepEqual(press(notes(140, () => 0, false)), { from: full.from, gain: 0, flame: false });
-  assert.equal(press(notes(120, (k) => k, true)), null, 'the try is still running');
+test('one press of the boost: the speed before it, what came on top, and how long its flame burnt', () => {
+  const full = press(notes(170, (k) => Math.min(12, k * .4), true));
+  assert.deepEqual(full, { from: +(67 * MPH).toFixed(1), gain: +(12 * MPH).toFixed(1), flame: true, seconds: 2 });
+  assert.equal(press(notes(170, () => 9, true, { burns: 60 })).seconds, 1, 'the bottle of one second that he found too short');
+  assert.deepEqual(press(notes(170, () => 0, false)), { from: full.from, gain: 0, flame: false, seconds: 0 });
+  assert.equal(press(notes(160, (k) => k, true)), null, 'the try is still running');
   assert.equal(press(notes(39, () => 0, true)), null, 'the button was not down yet');
 });
 
 test('what comes long after the press is not the bottle\'s', () => {
-  assert.equal(press(notes(260, (k) => (k > 95 ? 20 : 3), true)).gain, +(3 * MPH).toFixed(1));
+  assert.equal(press(notes(260, (k) => (k > 126 ? 20 : 3), true)).gain, +(3 * MPH).toFixed(1));
+});
+
+test('the brake stops a boost: the flame goes out with it, and most of the bottle stays', () => {
+  assert.equal(afterBrake(notes(170, () => 5, true, { burns: 30, brakes: 31 })), .02, 'one step, and it is out');
+  assert.equal(afterBrake(notes(170, () => 5, true, { burns: 120, brakes: 32 })), 1.5, 'it burns on under the brake');
+  assert.equal(afterBrake(notes(170, () => 5, true)), null, 'nobody braked');
+  assert.equal(stopWrong({ after: .12, lost: 15, spent: .25 }), '', 'the picture after the pedal shows no flame any more');
+  assert.equal(stopWrong({ after: .02, lost: 15, spent: null }), '', 'a build that does not tell what is in the meter');
+  assert.match(stopWrong({ after: 1.02, lost: -10, spent: .7 }), /burnt on for 1.02 s/, 'a controller on the street, 2026-12-25: the burst held the gas down');
+  assert.match(stopWrong({ after: .1, lost: 1.2, spent: .25 }), /took only 1.2 mph/);
+  assert.match(stopWrong({ after: 0, lost: 15, spent: 1 }), /took 1 of a bottle/);
+});
+
+test('the brake is measured from its first step to its last', () => {
+  const line = Array.from({ length: 40 }, (_, k) => { const q = Array(16).fill(0); q[1] = k < 20 ? 70 : Math.max(62, 70 - (k - 20) * .5); q[8] = k >= 20 && k < 35 ? 1 : 0; return q; });
+  assert.equal(lostToBrake(line), +(7 * MPH).toFixed(1));
+  assert.equal(lostToBrake(line.slice(0, 20)), null, 'nobody braked');
 });

@@ -469,7 +469,8 @@ const guns = {
         }
         if (v.broken === a.broken) return false;
         const now = await state();
-        Object.assign(out, { robot: now.effects.lastBlast, blasts: now.effects.blasts, harmed: hurt(now), shots: v.shots - a.shots, burst: await s.picture('robot-bursts') });
+        // (since PR 603 a burst is the explosion sheets' boom, effects.js broke(); the ray's own blast is only its stand-in while they load)
+        Object.assign(out, { robot: now.effects.lastBlast ?? out.first?.[0] ?? null, blasts: now.effects.blasts + (now.effects.booms?.length ?? 0), harmed: hurt(now), shots: v.shots - a.shots, burst: await s.picture('robot-bursts') });
         return true;
       }, 40);
       if (!v?.gun) throw new StepFailed('No robot was beaten', { ...out, look: await gunLook(s) });

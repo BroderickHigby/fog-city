@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { readFileSync } from 'node:fs';
-import { FIRST_M, NEAR_ALONE_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture } from './near-first.mjs';
+import { FIRST_M, FULL_LOOK_MS, FULL_MS, NEAR_ALONE_MS, NEAR_STUCK_MS, REST_AT_ONCE, createNearFirst, inPicture } from './near-first.mjs';
 import { distanceTo, makeClassifier } from './policy.mjs';
 import { usedAt } from './used-at.mjs';
 import { OPENING } from './opening-plan.mjs';
@@ -25,7 +25,8 @@ test('the trees, the lamps and the parked cars down the street go first, the det
   }
   for (const key of ['models/waterfront-fleet/sedan.lod0.glb', 'textures/surfaces/road-paint_albedo.webp', 'models/not-in-the-policy.glb']) assert.equal(street.is(key), false, key);
   const files = fs.readdirSync(new URL('../../public/models/', import.meta.url), { recursive: true }).map((name) => `models/${name}`);
-  for (const pattern of [...policy.first, ...policy.standIn]) assert.ok(files.some((key) => new RegExp(pattern).test(key)), pattern + ' names no file');
+  const parts = ['waterfront/cloud-strip/cumulus.webp'].filter((key) => fs.existsSync(new URL('../../' + key, import.meta.url)));
+  for (const pattern of [...policy.first, ...policy.standIn]) assert.ok([...files, ...parts].some((key) => new RegExp(pattern).test(key)), pattern + ' names no file');
 });
 
 test('a file that is used right here goes first, unless something stands in for it', () => {
@@ -173,4 +174,90 @@ test('the picture waits for the files that are still on the line', async () => {
   assert.equal(street.flying, 1);
   lose(new Error('gone')); await turn();
   assert.equal(street.flying, 0, 'a file that does not come does not hold it');
+});
+
+/** A start whose first half minute goes north; the camera behind the car looks that way. */
+function wayBench() {
+  const way = Array.from({ length: 37 }, (_, i) => ({ x: FERRY.x, z: FERRY.z - 25 * i, heading: 0 })), clock = { ms: 0 }, now = { way };
+  const eye = { x: FERRY.x, y: 6, z: FERRY.z + 7, dx: 0, dz: -1, side: 1 };
+  return { way, clock, now, eye, street: createNearFirst({ policy, rules, viewer: () => eye, way: () => now.way, now: () => clock.ms }) };
+}
+const SEDAN = 'models/waterfront-fleet/sedan.lod0.glb', WALKER = 'models/crowd/Male_Adult_04.glb';
+
+test('the full models of the start come before what stands along the way of the first half minute, and people after it', () => {
+  const { street, now, eye } = wayBench();
+  const near = 'models/street/test-near-bench.glb', behind = 'models/street/test-behind-bench.glb', beside = 'models/street/test-way-bench.glb', off = 'models/street/test-off-bench.glb', seen = 'models/test-way-tower.glb';
+  usedAt([near], [[FERRY.x + 10, FERRY.z - 20]], { reach: 32, light: true });
+  usedAt([behind], [[FERRY.x, FERRY.z + 140]], { reach: 150, light: true });
+  usedAt([beside], [[FERRY.x + 20, FERRY.z - 700]], { reach: 32 });
+  usedAt([off], [[FERRY.x + 300, FERRY.z - 700]], { reach: 32 });
+  usedAt([seen], [[FERRY.x, FERRY.z - 25]], { ahead: true });
+  const turns = () => [SEDAN, near, beside, seen, behind, WALKER, off, null].map((key) => street.aheadOf(key));
+  assert.deepEqual(turns(), [3, 3, 2, 2, 2, 1, 0, 0]);
+  // (once the picture is gone the car drives away from what the start showed)
+  street.shown();
+  eye.z -= 300;
+  assert.deepEqual(turns(), [3, 3, 2, 2, 2, 1, 0, 0]);
+  now.way = null;
+  assert.deepEqual(turns(), [0, 0, 0, 0, 0, 0, 0, 0], 'where nobody knows the way, nothing has a turn');
+});
+
+test('the picture waits for the full models of the start while they come quickly', async () => {
+  const { street, clock } = wayBench(), beside = 'models/street/test-way-bench.glb', land = [];
+  const ask = (key) => street.track(new Promise((r) => land.push(r)), false, key);
+  for (let i = 0; i < 4; i++) ask(SEDAN);
+  ask(beside); ask(WALKER);
+  assert.deepEqual([street.waitsFull(), street.waitsFull([SEDAN, beside, WALKER]), street.leftAhead([SEDAN, beside])], [4, 5, 8]);
+  clock.ms = FULL_LOOK_MS;
+  land.shift()(); land.shift()(); await turn();
+  assert.equal(street.waitsFull(), 2, 'two of four in a quarter of the time: the others will be in');
+  land.shift()(); land.shift()(); await turn();
+  assert.deepEqual([street.waitsFull(), street.leftAhead()], [0, 2], 'the way and the people are not waited for');
+});
+
+test('a slow line keeps nobody waiting for a full model', async () => {
+  const slow = wayBench();
+  slow.street.track(new Promise(() => {}), false, SEDAN);
+  assert.equal(slow.street.waitsFull(), 1);
+  slow.clock.ms = FULL_LOOK_MS;
+  assert.equal(slow.street.waitsFull(), 0, 'nothing came at all');
+  // one that hangs ends the wait too
+  const hangs = wayBench(), land = [];
+  for (let i = 0; i < 9; i++) hangs.street.track(new Promise((r) => { if (i) land.push(r); }), false, SEDAN);
+  assert.equal(hangs.street.waitsFull(), 9);
+  for (const come of land) come();
+  await turn();
+  hangs.clock.ms = .8 * FULL_MS;
+  assert.equal(hangs.street.waitsFull(), 1);
+  hangs.clock.ms = FULL_MS;
+  assert.equal(hangs.street.waitsFull(), 0);
+  hangs.clock.ms = 0;
+  assert.equal(hangs.street.waitsFull(), 0, 'it is over for this start');
+  hangs.now.way = hangs.way.slice();
+  assert.equal(hangs.street.waitsFull(), 1, 'another race, another start');
+});
+
+test('the policy names files that exist for the bodies that come before the drive', () => {
+  const files = fs.readdirSync(new URL('../../public/models/', import.meta.url), { recursive: true }).map((name) => `models/${name}`);
+  for (const pattern of [...policy.bodies, ...policy.ahead]) assert.ok([...files, 'waterfront/bay-water/shore-distance.png'].some((key) => new RegExp(pattern).test(key)), pattern + ' names no file');
+});
+
+test('what is asked for when the near city is built is for something farther away: the picture does not wait for it', async () => {
+  const { street } = bench(), wall = 'waterfront/marina-houses/textures/cast-stone_albedo.webp';
+  street.finish();
+  assert.equal(street.is(wall), true, 'this stone stands next to the start and on the piers half a mile up the street');
+  let land;
+  street.track(new Promise((r) => { land = r; }), true, wall);
+  assert.equal(street.left, 1, 'a house of the near city asks for it');
+  street.built = true;
+  street.track(new Promise(() => {}), true, wall);
+  assert.deepEqual([street.left, street.flying], [1, 2], 'a pier asks for it after the near city is built');
+  land(); await turn();
+  assert.deepEqual([street.left, street.flying, street.room], [0, 1, false], 'the rest of the city still lets it go first');
+  street.built = true;
+  assert.equal(street.left, 0);
+  street.built = false; // (a race in another part of the city: what was far away may stand next to the player now)
+  assert.equal(street.left, 1);
+  street.track(new Promise(() => {}), true, wall);
+  assert.equal(street.left, 2);
 });

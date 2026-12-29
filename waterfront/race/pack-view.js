@@ -98,7 +98,8 @@ export function createPackView({ scene, vehicleSurface, light = false, prepareBo
     const failed = (error) => { console.warn('Pack car unavailable', model, error); files.delete(model); };
     // (a phone leaves the full model alone: 2 MB a file for a car seen for a moment)
     if (light) { families.mid(model).then(got('mid')).catch(failed); families.far(model).then(got('far')).catch(failed); }
-    else families.tiers(model).then((t) => Object.assign(set, t)).catch(failed);
+    // (the draw lists of both close tiers at once: their programs are made behind the loading picture, not when a car comes near)
+    else families.tiers(model).then((t) => { Object.assign(set, t); if (files.get(model) === set) for (const k of ['mid', 'near']) if (t[k]) batchOf(t[k], true); }).catch(failed);
   }
   function batchOf(source, shadows) {
     if (batches.has(source)) return batches.get(source);

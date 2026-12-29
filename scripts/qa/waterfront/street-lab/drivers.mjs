@@ -3,7 +3,7 @@
 //   const drive = bold({ mph: 75 });
 //   const wish = drive(car, m)      each frame: null (brake), or a function that gives { throttle, steer, brake, actions }
 //
-// `m`: { hud: { target }, places (street-events/places.js), chases, lab: { traffic, ctx: { traffic } } }.
+// `m`: { hud: { target }, places (street-events/places.js), chases, lab: { traffic, ctx: { traffic } }, blocked(x, z, r): a wall there? }.
 import { DT } from '../../../../waterfront/journey.mjs';
 import { makeRoute } from '../../../../waterfront/route.mjs';
 
@@ -37,7 +37,8 @@ export function bold({ mph = 75, grip = 6.5, brake = 8, gates = true } = {}) {
     }
     const end = route.length - 1, own = route.lane(s0), wide = route.street(s0).width / 2 - 1.6;
     // (the line of a wide street jumps sideways at each crossing, and back again after it. Nobody drives that: he goes from the last
-    // of the street before it to the first of the street after it, and only as wide as makes his way straighter)
+    // of the street before it to the first of the street after it, and only as wide as makes his way straighter. Never through the corner
+    // of a house: at South Van Ness Ave and Howard St, where the street bends to and fro, that ended his ride at 77 mph)
     const over = (j) => {
       const key = joints.length + ':' + j.node + ':' + route.length.toFixed(0);
       if (cuts.has(key)) return cuts.get(key);
@@ -45,7 +46,7 @@ export function bold({ mph = 75, grip = 6.5, brake = 8, gates = true } = {}) {
       for (const w of [8, 14, 20, 27, 34, 42, 50]) {
         const from = Math.max(0, j.s - w), to = Math.min(end, j.s + w), a = route.at(from), b = route.at(to), way = to2([a.x, a.z], [b.x, b.z]);
         const turn = Math.abs(angle(way - a.heading)) + Math.abs(angle(b.heading - way));
-        if (turn < least - 0.12) { least = turn; by = w; }
+        if (turn < least - 0.12 && !walls(a, b, m.blocked)) { least = turn; by = w; }
       }
       cuts.set(key, by);
       return by;
@@ -116,6 +117,12 @@ export function fighting({ mph = 50 } = {}) {
     if (askew * side > 0 && Math.abs(askew) > 0.24) return drive;
     return () => ({ ...drive(), steer: Math.sign(side) });
   };
+}
+/** Does a car that goes straight from `a` to `b` meet a wall? (its half width, and as much again) */
+function walls(a, b, blocked) {
+  const far = Math.hypot(b.x - a.x, b.z - a.z);
+  if (blocked) for (let s = 0; s < far; s += 2) if (blocked(a.x + ((b.x - a.x) * s) / far, a.z + ((b.z - a.z) * s) / far, 2)) return true;
+  return false;
 }
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a)), to2 = ([ax, az], [bx, bz]) => Math.atan2(bx - ax, -(bz - az));
 

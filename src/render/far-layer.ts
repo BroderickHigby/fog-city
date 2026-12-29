@@ -558,9 +558,11 @@ export class FarLayer {
     // air-perf/ready.js sets the flag), several cells are built in a frame, so the wait is short.
     // In play a few milliseconds of a cell's steps a frame, more where frames are slow (stretch over 1: the
     // waterfront's ready.js measures it): there the same share of the frame builds more.
-    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void } }).__fcAirPhase;
-    const settling = airPhase?.settling === true;
-    const budget = settling ? 30 * (airPhase?.scale ?? 1) : (this.next ? 6 : 3) * (airPhase?.stretch ?? 1);
+    // And only as far as the frame has time left for them (`room`).
+    const airPhase = (globalThis as { __fcAirPhase?: { settling?: boolean; scale?: number; stretch?: number; spend?: (ms: number) => void; room?: (kind: string, ms: number) => number } }).__fcAirPhase;
+    const settling = airPhase?.settling === true, share = (this.next ? 6 : 3) * (airPhase?.stretch ?? 1);
+    const budget = settling ? 30 * (airPhase?.scale ?? 1) : airPhase?.room?.("far cells", share) ?? share;
+    if (!(budget > 0)) { requestAnimationFrame(this.buildArrived); return; }
     const t0 = performance.now();
     do {
       let done: boolean | undefined = true;
@@ -577,9 +579,9 @@ export class FarLayer {
     const within = this.opts.within?.() ?? Infinity, wanted = this.wanted();
     const queue = (within < Infinity ? selectFarCells(wanted, this.focusX, this.focusZ, within) : wanted)
       .filter(cell => !this.roots.has(cell.id) && !this.loading.has(cell.id) && !this.failedIds.has(cell.id));
-    // (three times as many behind the menu or the loading picture, as the tile streamer does)
+    // (three times as many behind the menu, the loading picture or the open map, as the tile streamer does)
     const settling = (globalThis as { __fcAirPhase?: { settling?: boolean } }).__fcAirPhase?.settling === true;
-    const most = (this.opts.maxConcurrent ?? 4) * (settling ? 3 : 1);
+    const most = (this.opts.maxConcurrent ?? 4) * (settling || this.next ? 3 : 1);
     for (const cell of queue) {
       if (this.loading.size >= most) break;
       this.loading.add(cell.id);

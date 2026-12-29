@@ -15,7 +15,8 @@
 //    leaves. `sky` raises the ambient part, blue most.
 //  - Copies: `vary` gives each tree its own hue and brightness (from its position) and each crown lighter
 //    and darker boughs. Worked out per vertex, so it costs phones almost nothing.
-// Pure shader strings and typed arrays; no textures, no extra draws.
+// Pure shader strings and typed arrays; no textures, no extra draws. The strengths are uniforms, not numbers in the text: the
+// trees of a street then share one graphics program (each one more costs a first visit 0.1 s).
 import * as THREE from "three";
 
 export interface LeafLookOptions {
@@ -98,9 +99,21 @@ export const LEAF_COMB = `#if defined( USE_MAP ) && ( defined( FC_NEEDLES ) || d
 const DEFAULTS = { through: 1.25, wrap: 0.6, throughTint: [1.12, 1.22, 0.5] as const, specular: 0.22, sky: 1, vary: 1, volume: true, light: true, comb: "" as const, grade: [1, 1, 1, 1] as const };
 const f = (v: number): string => v.toFixed(3);
 
-function directTerm(kind: "Physical" | "Lambert", o: Required<LeafLookOptions>): string {
+/** The strengths of a leaf look: fcLookLight (wrap, through, specular, the sky's light through the crown), fcLookTint (light through the leaf; the sky's
+ *  light on it), fcLookGrade (saturation, factor for red, green and blue), fcLookVary. */
+const LEAF_PARS = "uniform vec4 fcLookLight, fcLookTint, fcLookGrade; uniform float fcLookVary;";
+const strengths = (o: Required<LeafLookOptions>): Record<string, THREE.IUniform> => {
+  const n = (v: number): number => Number(f(v)), [r, g, b] = o.throughTint;
+  return {
+    fcLookLight: { value: new THREE.Vector4(n(o.wrap), n(o.through), n(o.specular), n(0.3 * o.sky)) },
+    fcLookTint: { value: new THREE.Vector4(n(r), n(g), n(b), n(Math.min(o.sky, 1))) },
+    fcLookGrade: { value: new THREE.Vector4(...o.grade.map(n)) },
+    fcLookVary: { value: n(o.vary) },
+  };
+};
+
+function directTerm(kind: "Physical" | "Lambert"): string {
   const struct = kind === "Physical" ? "PhysicalMaterial" : "LambertMaterial";
-  const [r, g, b] = o.throughTint;
   return `
 void fcLeafLookDirect( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in ${struct} material, inout ReflectedLight reflectedLight ) {
   RE_Direct_${kind}( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
@@ -108,7 +121,7 @@ void fcLeafLookDirect( const in IncidentLight directLight, const in vec3 geometr
   float fcWrap = max( pow2( 0.5 * fcNL + 0.5 ) - saturate( fcNL ), 0.0 );
   float fcBack = saturate( dot( -geometryViewDir, directLight.direction ) );
   float fcThrough = 0.5 * saturate( -fcNL ) + 0.6 * pow4( fcBack );
-  reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * material.diffuseColor * ( ${f(o.wrap)} * fcWrap + ${f(o.through)} * fcThrough * vec3( ${f(r)}, ${f(g)}, ${f(b)} ) );
+  reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * material.diffuseColor * ( fcLookLight.x * fcWrap + fcLookLight.y * fcThrough * fcLookTint.xyz );
 }
 #undef RE_Direct
 #define RE_Direct fcLeafLookDirect`;
@@ -136,17 +149,19 @@ export function leafLook<M extends THREE.Material>(material: M, options: LeafLoo
   const before = material.onBeforeCompile, ownKey = material.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey;
   const previousKey = ownKey ? material.customProgramCacheKey.bind(material) : (): string => before.toString();
   if (o.comb) m.defines = { ...m.defines, [o.comb === "needles" ? "FC_NEEDLES" : "FC_LEAVES"]: "" };
-  const signature = `leaf-look-v4:${o.comb}:${kind}:${f(o.through)}:${f(o.wrap)}:${o.throughTint.map(f).join(",")}:${f(o.specular)}:${f(o.sky)}:${f(o.vary)}:${o.volume ? 1 : 0}:${o.light ? 1 : 0}:${o.grade.map(f).join(",")}`;
+  const signature = `leaf-look-v5:${o.comb}:${kind}:${o.vary > 0 ? 1 : 0}:${o.volume ? 1 : 0}:${o.light ? 1 : 0}`;
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     const pars = kind === "Physical" ? "#include <lights_physical_pars_fragment>" : "#include <lights_lambert_pars_fragment>";
-    let fs = o.light ? shader.fragmentShader.replace(pars, pars + directTerm(kind, o)) : shader.fragmentShader;
+    Object.assign(shader.uniforms, strengths(o));
+    let fs = o.light ? shader.fragmentShader.replace(pars, pars + directTerm(kind)) : shader.fragmentShader;
+    fs = fs.replace("#include <common>", "#include <common>\n" + LEAF_PARS);
     if (o.volume) fs = fs.replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n#ifdef DOUBLE_SIDED\n  normal *= faceDirection;\n#endif");
-    fs = fs.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n  reflectedLight.directSpecular *= ${f(o.specular)};\n  reflectedLight.indirectSpecular *= ${f(o.specular)};
-  reflectedLight.indirectDiffuse *= 1.0 + ${f(Math.min(o.sky, 1))} * vec3( 0.42, 0.5, 0.68 );
+    fs = fs.replace("#include <lights_fragment_end>", `#include <lights_fragment_end>\n  reflectedLight.directSpecular *= fcLookLight.z;\n  reflectedLight.indirectSpecular *= fcLookLight.z;
+  reflectedLight.indirectDiffuse *= 1.0 + fcLookTint.w * vec3( 0.42, 0.5, 0.68 );
   #if NUM_HEMI_LIGHTS > 0
     // Sky light that reaches a leaf through the crown, whichever way the leaf faces.
-    reflectedLight.indirectDiffuse += ${f(0.3 * o.sky)} * RECIPROCAL_PI * hemisphereLights[ 0 ].skyColor * diffuseColor.rgb;
+    reflectedLight.indirectDiffuse += fcLookLight.w * RECIPROCAL_PI * hemisphereLights[ 0 ].skyColor * diffuseColor.rgb;
   #endif`);
     // The core of a crown keeps some light: the models' own dark core, this look's and the shadow together made it black.
     fs = fs.replace("#include <color_fragment>", `#include <color_fragment>
@@ -156,12 +171,11 @@ export function leafLook<M extends THREE.Material>(material: M, options: LeafLoo
   #endif`);
     if (o.vary > 0) {
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vFcLeafTone;").replace("#include <begin_vertex>", "#include <begin_vertex>" + VARY_VERTEX);
-      fs = fs.replace("#include <common>", "#include <common>\nvarying vec3 vFcLeafTone;").replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb *= mix( vec3( 1.0 ), vFcLeafTone, ${f(o.vary)} );`);
+      fs = fs.replace("#include <common>", "#include <common>\nvarying vec3 vFcLeafTone;").replace("#include <color_fragment>", `#include <color_fragment>\n  diffuseColor.rgb *= mix( vec3( 1.0 ), vFcLeafTone, fcLookVary );`);
     }
     if (o.comb) fs = LEAF_COMB_PARS + fs.replace("#include <alphatest_fragment>", LEAF_COMB + "\n#include <alphatest_fragment>");
-    const [saturation, ...factor] = o.grade;
-    if (o.grade.some((v) => v !== 1)) fs = fs.replace("#include <map_fragment>", `#include <map_fragment>
-  diffuseColor.rgb = max( mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, ${f(saturation)} ), 0.0 ) * vec3( ${factor.map(f).join(", ")} );`);
+    fs = fs.replace("#include <map_fragment>", `#include <map_fragment>
+  diffuseColor.rgb = max( mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, fcLookGrade.x ), 0.0 ) * fcLookGrade.yzw;`);
     shader.fragmentShader = fs;
   };
   material.customProgramCacheKey = () => previousKey() + "|" + signature;

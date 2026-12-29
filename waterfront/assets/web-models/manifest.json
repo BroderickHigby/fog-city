@@ -144,6 +144,39 @@
      "frame"
     ]
    }
+  },
+  "models/bike-share/bike-station-08.glb": {
+   "source": "d91ee9ec519530f1332bf25d5cb3b23e62f730a5bfa1ca54f316d75f4d8800ed",
+   "web": "4aed10004317b40a1b3f2d31c8f43ed5d85fc3b4978c2ad5494ce44adee90e41",
+   "bytes": 1508920
+  },
+  "models/bike-share/bike-station-12.glb": {
+   "source": "163bd9c2b316ea1e3711b868045df85228f2096a56c348df9d32eec1b5bbb15e",
+   "web": "9073085f675ece8aa99c620eeb2727d2000055446d98314db75d4cecde2c29b0",
+   "bytes": 1603580
+  },
+  "models/bike-share/bike-station-19.glb": {
+   "source": "403a4320caf3dc20c8cc753934c7dd945b1d01f45a668f4faf50907a3af70416",
+   "web": "2c7ede9ea8646013dbedaca223c8d0671523d08874d599141fb2261357138d52",
+   "bytes": 1769872
+  },
+  "models/bike-share/bike-station-08_lod1.glb": {
+   "source": "82a14d4004b3885541d34ee7c349eb8268c79902213299370878e06ac8fe39e7",
+   "web": "325e291213e5a54e9ddb702af48e80113693c239b2b3c7566ca1ff29cb205a1b",
+   "bytes": 978300,
+   "most": 512
+  },
+  "models/bike-share/bike-station-12_lod1.glb": {
+   "source": "6cc464f9cbb9711df17b48a73bf59d2ba0cd90fcd611818743a085950a489842",
+   "web": "3ec64f26e405ffff65fb0ee6f617493e319fa50b5c1f5e336a3de408c2c89937",
+   "bytes": 1098696,
+   "most": 512
+  },
+  "models/bike-share/bike-station-19_lod1.glb": {
+   "source": "0fa303e1a822c8d799e0b62c577db7f267e37386973213e3b339d12576df1c78",
+   "web": "602b313efc739de7c6e66b361be0b8d9405d8fad86e8440b0b33a0ef5ae10c65",
+   "bytes": 1336248,
+   "most": 512
   }
  }
 }

@@ -27,6 +27,7 @@
 //    closes 2.5 degrees and opens again in 0.25 s: cue.kick goes a little under 0, which chase.js reads).
 //    No sound: the street audio has no pickup sound to call.
 import * as T from 'three';
+import { soonDrawn } from '../air-perf/first-stretch.mjs';
 import { cullStaticInstances, passCullFor } from '../../src/render/pass-cull.ts';
 import { TYRE_SMOKE, createSmoke, emitTyres, push, stopTyres, stepSmoke } from './tyre-smoke.mjs';
 import { createSmokeView } from './tyre-smoke-view.js';
@@ -170,12 +171,13 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
   const driftCam = createDriftCamera();
   // Sparks: thin additive streaks.
   const sparkGeo = new T.PlaneGeometry(1, 1);
-  const sparks = pool(scene, registry, sparkGeo, new T.MeshBasicMaterial({ color: '#ffd38a', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide }), K.count, 'race:sparks');
+  const sparks = pool(scene, registry, sparkGeo, new T.MeshBasicMaterial({ color: '#ffd38a', transparent: true, opacity: 1, blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, side: T.DoubleSide, forceSinglePass: true }), K.count, 'race:sparks');
   const thumpTint = new T.Color('#b7ae9f'); // (road dust)
   const dust = createDust(), dustTint = Object.fromEntries(Object.entries(DUST.ground).map(([k, g]) => [k, new T.Color(g.colour)]));
   const bits = FULL ? createBits(scene) : null; // (small pieces off a hard hit)
   const flames = { player: flameGroup('#5ad1ff'), dax: flameGroup('#ff5fb4') };
   scene.add(flames.player, flames.dax);
+  soonDrawn(flames.player, sparks); // (their programs are made behind the loading picture: the first boost and the first bump cost no frame)
   const lines = createSpeedLinesView(); // (moving streaks: speed-lines.mjs)
   const grit = scene?.isScene ? createRoadRushView(scene, ground) : null; // (the grit on the road at speed: road-rush.mjs)
   // NOS bottle flashes: a few additive sprites at the bottles taken; and the screen's edge glow.
@@ -208,6 +210,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     blending: T.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }));
   burst.name = 'race:nos-sparks'; burst.frustumCulled = false; burst.renderOrder = 9;
   scene.add(burst);
+  soonDrawn(burst, flashes[0]);
   // The vapour puff: a few soft sprites that swell and thin.
   const puffs = Array.from({ length: U.puffs }, () => {
     const sp = new T.Sprite(new T.SpriteMaterial({ map: flashTex, color: '#e4f2ff', transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
@@ -215,6 +218,7 @@ export function createRaceFx(scene, camera = null, ground = null, options = {}) 
     scene.add(sp);
     return sp;
   });
+  soonDrawn(puffs[0]);
   let pushAge = Infinity, boostKick = 0, punch = 0, lit = false, burstCount = 0;
   const carVel = new T.Vector3();
   const proj = new T.Vector3();

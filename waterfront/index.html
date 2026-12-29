@@ -39,8 +39,10 @@
     <img id="loading-view" alt="" fetchpriority="high" />
     <script>
       (() => {
-        const poster = window.__fcPoster, ua = navigator.userAgent, root = document.documentElement;
-        if (!poster) return;
+        const posters = window.__fcPoster, ua = navigator.userAgent, root = document.documentElement;
+        if (!posters) return;
+        // (the place where this visit starts, drawn in the page's head: menu-starts/first-start.mjs)
+        const poster = posters.starts?.[window.__fcStart] ?? posters;
         // (the menu's words wait for the menu script, menu-starts/grid.js, which puts them in place; without it, 4 s)
         root.classList.add('menu-coming');
         setTimeout(() => root.classList.remove('menu-coming'), 4000);

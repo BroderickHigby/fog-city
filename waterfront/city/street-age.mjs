@@ -78,6 +78,13 @@ const SIDEWALK = /* glsl */ `
   if (vHgPart > 2.5 && vHgPart < 3.5) {
     // Tires rub the curb face in long black arcs.
     dirt = 0.55 * ageMid * smoothstep(0.35, 0.75, hgNoise(vec2(vHgSlab.x * 0.7, 3.0)));
+  } else if (vHgSlab.y < 0.0) {
+    // The gutter: old gray concrete, black where water and dust stand at the curb, tires and oil toward the asphalt.
+    float from = -vHgSlab.y, lap = 0.6 - from + 0.05 * (hgNoise(vHgSlab * vec2(1.3, 9.0)) - 0.5);
+    hgC.rgb *= vec3(0.62, 0.63, 0.64) * (0.86 + 0.28 * hgNoise(vec2(vHgSlab.x * 0.33, 11.0)));
+    dirt = 0.62 * ageMid * exp(-from / 0.09) * (0.45 + 0.55 * hgNoise(ageP * 2.3));
+    dirt += 0.30 * smoothstep(0.35, 0.8, hgNoise(ageP * 0.9 + 3.0)) * (0.5 + 0.5 * hgNoise(ageP * 6.1));
+    dirt += 0.5 * ageMid * (1.0 - smoothstep(0.0, 0.05, lap));
   } else if (vHgPart < 0.5 && vHgPart > -4.5) {
     float across = vHgSlab.y;
     // Decades of feet and rain take a new pour down to a mid grey.
@@ -168,7 +175,7 @@ export function installSidewalkAge(material) {
     shader.fragmentShader = replaceOnce(shader.fragmentShader, 'hgHeight = hgC.a;', `hgHeight = hgC.a;${surface}`)
       .replace('#include <common>', '#include <common>\nvarying vec2 vCurbZone;');
   };
-  material.customProgramCacheKey = () => `${key.call(material)}|wf:sidewalk-age-v3`;
+  material.customProgramCacheKey = () => `${key.call(material)}|wf:sidewalk-age-v4`;
 }
 
 /** Age the paved city land of the tiles' ground material. */
