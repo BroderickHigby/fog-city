@@ -4,13 +4,23 @@
 // the city's graphics memory, and closes the page's copy. No draw of the city ever asked for this car: it stood on the turntable black,
 // and a car that is also in the streets found its pictures closed. Now the gate leaves these pictures alone, the page's copy goes when
 // the turntable has it, and the rest goes when the car leaves.
+import { ImageBitmapLoader } from 'three';
 
-/** GLTFLoader plugin for the turntable: the gate leaves the pictures alone, and decodes them before the city's, for somebody waits. */
+/**
+ * GLTFLoader plugin for the turntable: the gate leaves the pictures alone, and decodes them before the city's, for somebody waits.
+ * (three reads pictures as <img> in Safari 16 and in the other browsers of an iPhone. The gate makes bitmaps of those too, but only
+ * once a draw of the city asks. So this car's pictures are bitmaps from the start there as well.)
+ */
 export const forTurntable = (parser) => ({
   name: 'FC_turntable',
   beforeRoot() {
+    if (!parser.textureLoader.isImageBitmapLoader) {
+      if (typeof createImageBitmap !== 'function') return; // (a browser without bitmaps has no gate)
+      const { manager, crossOrigin, requestHeader } = parser.options;
+      parser.textureLoader = new ImageBitmapLoader(manager).setCrossOrigin(crossOrigin).setRequestHeader(requestHeader);
+    }
     const pictures = parser.textureLoader;
-    if (pictures?.isImageBitmapLoader) pictures.setOptions({ ...pictures.options, fcUrgent: true, fcElsewhere: true });
+    pictures.setOptions({ ...pictures.options, fcUrgent: true, fcElsewhere: true });
   },
 });
 
@@ -53,36 +63,45 @@ export function ownCar(root) {
 
 /**
  * Which car stands on the turntable: the one chosen last, in the paint chosen last, in whatever order the files come.
- * load(id) reads a car (ownCar), put(root) sets it on the turntable, coatOf(id) is the paint on view, paint(root, id, coat) puts it on,
- * busy(on) says that a car is on its way.
+ * load(id) reads a car (ownCar), put(root) sets it on the turntable (null: nothing), coatOf(id) is the paint on view, paint(root, id, coat)
+ * puts it on, say('loading' | 'failed' | '') tells the player.
  */
-export function createTurntableCar({ load, put, coatOf, paint, busy }) {
+export function createTurntableCar({ load, put, coatOf, paint, say }) {
   let here = null, coming = null;
+  /** This car stands there now, or none: its name is on view already, so another car would stand under a wrong name. */
+  function stand(car) {
+    const before = here;
+    here = car;
+    coming = null;
+    put(car?.root ?? null);
+    say(car ? '' : 'failed');
+    before?.free();
+  }
   return {
     async show(id) {
       if (here?.id === id) {
         coming = null; // (a car chosen in between does not come any more)
-        busy(false);
+        say('');
         const coat = coatOf(id);
         if (coat !== here.coat) paint(here.root, id, (here.coat = coat));
         return;
       }
       if (coming?.id === id) return;
       const mine = coming = { id };
-      busy(true);
+      say('loading');
       try {
         const car = await load(id);
         if (coming !== mine) { car.free(); return; }
-        const coat = coatOf(id), before = here;
+        const coat = coatOf(id);
         paint(car.root, id, coat);
-        put(car.root);
-        here = { ...car, id, coat };
-        before?.free();
-      } catch (error) { console.warn('[garage] car model', error); }
-      finally { if (coming === mine) { coming = null; busy(false); } }
+        stand({ ...car, id, coat });
+      } catch (error) {
+        console.warn('[garage] car model', error);
+        if (coming === mine) stand(null); // (it can be chosen again)
+      }
     },
     /** The garage closes. */
-    empty() { coming = null; busy(false); here?.free(); here = null; },
+    empty() { coming = null; say(''); here?.free(); here = null; },
     /** `id|paint` of the car that stands there. */
     shown: () => here && here.id + '|' + here.coat,
   };

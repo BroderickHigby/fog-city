@@ -1,7 +1,11 @@
 // The texture gate on a phone (capPx): which pictures go to the graphics chip small, which grow, and how many are open at once.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { BoxGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { smallDataMaps } from '../load-time/data-maps.mjs';
+import { forTurntable, texturesOf } from '../progress/turntable-car.mjs';
 import { phase } from './ready.js';
 import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVICT_AFTER_MS, PHONE_OPEN_MB, PHONE_WAIT_MS } from './texture-gate.js';
 
@@ -173,6 +177,32 @@ test('pictures for a renderer of its own are decoded before the city’s, and at
     await Promise.all(walls);
   });
 });
+
+// (three reads pictures as <img> in the browsers of the second and third line, and the gate used to hold those as well)
+const BROWSERS = {
+  'Safari on an iPhone': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1',
+  'another browser on an iPhone': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.0.0 Mobile/15E148 Safari/604.1',
+  'an older Safari on a computer': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Safari/605.1.15',
+};
+for (const [browser, userAgent] of Object.entries(BROWSERS)) {
+  test(`a car that the garage reads from its file can be drawn at once in ${browser}`, async (t) => {
+    for (const key of ['navigator', 'self']) { const old = Object.getOwnPropertyDescriptor(globalThis, key); t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else delete globalThis[key]; }); }
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent } });
+    globalThis.self = globalThis;
+    const phone = /iPhone/.test(userAgent), { run, scene, uploads, stats } = openPhone(t, { settings: phone ? PHONE : { evict: true, far: true } });
+    const loader = new GLTFLoader().register(forTurntable);
+    if (phone) loader.register(smallDataMaps);
+    const file = await readFile(new URL('../../public/models/waterfront-fleet/sedan.lod0.glb', import.meta.url));
+    const { scene: car } = await loader.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
+    const pictures = texturesOf(car);
+    assert.equal(pictures.length, 3);
+    for (const texture of pictures) assert.ok(texture.image instanceof ImageBitmap && texture.version === 1 && texture.flipY === false);
+    scene.add(boxAt(new MeshStandardMaterial().map, 5));
+    await run(12);
+    assert.deepEqual([uploads, stats.held], [[], 0]);
+    assert.ok(pictures.every((texture) => texture.image.width > 0));
+  });
+}
 
 test('small files are decoded side by side', async (t) => {
   const { map, held } = openPhone(t, { hold: true });

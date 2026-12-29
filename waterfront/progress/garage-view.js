@@ -509,7 +509,7 @@ export function createGarage(ctx0) {
     put: (model) => table.setModel(model),
     coatOf: (id) => (own(id) ? (preview ?? chosenOf('paint')) : null),
     paint: (model, id, coat) => { if (own(id)) applyPaint(model, coat); else applyPaint(model, null, itemOf('car', id).paint); },
-    busy: (on) => { loading.hidden = !on; },
+    say: (what) => { loading.hidden = !what; loading.textContent = what === 'failed' ? 'This car did not load. Choose it again.' : 'Loading car…'; },
   });
   function showCar() { if (table) standing.show(viewCar); }
 
