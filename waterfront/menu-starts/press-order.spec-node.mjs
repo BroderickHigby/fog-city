@@ -98,3 +98,10 @@ test('a start that has waited its 25 seconds in the menu begins then, without th
   new Function('chooseMode', 'kept', line)(page.chooseMode, kept);
   assert.deepEqual([page.now.mode, page.photoUp(), page.gameSeen()], ['driver', false, true]);
 });
+
+test('the first picture after the press has little to do: the small map is painted behind the menu, and the race\'s clock begins with that picture', () => {
+  // (test 23 of issue 421: a press answers within 0.15 second. The work of the press itself counted as the race's time: five steps at once)
+  const frame = cut('  function frame(ms) {', '  document.addEventListener(\'visibilitychange\'');
+  assert.match(frame, /\} else if \(mode === 'intro'\) instruments\.prepare\(car\);/);
+  assert.match(frame, /if \(!sticky\.startGrid\(\)\) return false;\n\s+previous = performance\.now\(\);/);
+});

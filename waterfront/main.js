@@ -3602,7 +3602,6 @@ async function start() {
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
   let filmClock = null, filmCam = null;
-  let rehearsed = false; // (the game's first frame has run)
   /** While the city settles: is it time for a picture? */
   function pictureDue() {
     // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
@@ -3611,6 +3610,17 @@ async function start() {
     const { waits } = curtain, brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(waits) || (brings === null && (airPhase.programs || waits === 'view'));
     const everyFrame = forIt || !settleDraws || !introMenu.ready || warmViews.length > 0 || (hopHeld && worldReady.waitingFor !== 'city');
     return !(airPhase.settling || mapCovers) || everyFrame || performance.now() - lastSettleDraw >= (brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS);
+  }
+  let rehearsed = false; // (the game's first frame has run)
+  /**
+   * Behind the start menu a frame draws a picture or builds the city, never both: the menu answers between two frames. The first one goes
+   * without its picture (true): what each part works out once, and what a picture costs the first time, are two turns of the page.
+   */
+  function drawOrBuild() {
+    const rehearsal = !rehearsed && !isAsked();
+    rehearsed = true;
+    airPhase.draws = !isAsked() && !rehearsal && pictureDue();
+    return rehearsal;
   }
   function nextFrame(ms) {
     if (needsReload) return;
@@ -3628,11 +3638,7 @@ async function start() {
   function frame(ms) {
     const raw = Math.max(0, (ms - previous) / 1000);
     previous = ms;
-    // (behind the start menu a frame draws a picture or builds the city, never both: the menu answers between two frames)
-    // (and the first frame goes without its picture: what each part works out once, and what a picture costs the first time, are two turns of the page)
-    const rehearsal = !rehearsed && !isAsked();
-    rehearsed = true;
-    airPhase.draws = !isAsked() && !rehearsal && pictureDue();
+    const rehearsal = drawOrBuild();
     let dt = Math.min(raw, 0.16);
     if (gunplay && !multiplayer?.racing()) dt *= gunplay.pace(dt); // (a moment of slow motion as a robot blows up)
     if (filmClock) { dt = filmClock.pending; filmClock.pending = 0; }
@@ -3949,7 +3955,7 @@ async function start() {
       districtName.frame({ name: instruments.districtAt(walking.player ?? car), at: walking.player ?? car, t: seconds,
         quiet: race.locked() || Boolean(multiplayer?.racing()) || !$('options').hidden || Boolean(document.querySelector('.sticky-card, #sticky-finish-note, .pg-card, #mission-result:not([hidden]), #race-caption:not([hidden], .name-only)')) });
       lastHud = seconds;
-    }
+    } else if (mode === 'intro') instruments.prepare(car); // (the small map's first sheet: the first picture after the press does not wait for it)
     $('hud').classList.toggle('launching', race.launching());
     if (mode !== 'intro' && mode !== 'flight') race.hud({ car, inCar: !walking.player && !riding?.tram, driving: mode === 'driver', blocked: raceStartBlocked() });
     else $('race-start').hidden = true;
@@ -3983,6 +3989,7 @@ async function start() {
       // (the race takes its grid behind the picture, and counts when it is gone)
       earlyGrid?.finish((tapped, held) => {
         if (!sticky.startGrid()) return false;
+        previous = performance.now(); // (the work of the press is not the race's time: its first picture has one step to do, not five)
         if (tapped && touchScreen.matches) engageTouch(true);
         for (const key of held) keys.add(key);
         return true;

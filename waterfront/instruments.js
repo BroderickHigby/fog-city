@@ -167,5 +167,5 @@ export function createInstruments(outbound, geography) {
     el('notice').textContent = canEnter ? withKey('Get back in', 'F') : 'Your car · ' + formatDistance(distance);
     drawMap(player, route.nearest(player.x, player.z), cab, here, Boolean(goal));
   }
-  return { paint, walking, setRoute, placeAt: map.placeAt, districtAt: map.districtAt, refreshWorld: map.refresh, info: map.info };
+  return { paint, walking, prepare: map.prepare, setRoute, placeAt: map.placeAt, districtAt: map.districtAt, refreshWorld: map.refresh, info: map.info };
 }
