@@ -2,14 +2,9 @@
 // posed shoe ask this, so plain decks are binned finely; most of a 32 m cell's decks are nowhere near.
 const COARSE = 32, FINE = 8;
 const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
-// (Plain index reads: taking a corner apart as `const [x, z] = corner` makes throwaway objects at every edge, and the
-// wheels ask thousands of times a second: some 2.3 GB of them in 3.5 minutes of play, 2026-12-29.)
 const inPoly = (x, z, poly) => {
   let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i], b = poly[j], zi = a[1], zj = b[1];
-    if (zi > z !== zj > z && x < ((b[0] - a[0]) * (z - zi)) / (zj - zi) + a[0]) inside = !inside;
-  }
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside; }
   return inside;
 };
 
@@ -32,15 +27,14 @@ export function deckTops(surfaces, lawnHeight) {
   return (x, z) => {
     let best = null;
     const near = plain.get(key(Math.floor(x / FINE), Math.floor(z / FINE)));
-    if (near) for (let i = 0; i < near.length; i++) {
-      const e = near[i];
+    if (near) for (const e of near) {
       if (x < e.x0 || x > e.x1 || z < e.z0 || z > e.z1 || !inPoly(x, z, e.s.poly)) continue;
       const top = e.s.bed ? lawnHeight(e.s.bed, x, z) : e.s.top;
       if (top != null && (best === null || top > best)) best = top;
     }
     const analytic = own.get(key(Math.floor(x / COARSE), Math.floor(z / COARSE)));
-    if (analytic) for (let i = 0; i < analytic.length; i++) {
-      const e = analytic[i], top = e.s.heightAt(x, z);
+    if (analytic) for (const e of analytic) {
+      const top = e.s.heightAt(x, z);
       if (top != null && (best === null || top > best)) best = top;
     }
     return best;
