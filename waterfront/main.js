@@ -237,7 +237,7 @@ import { openReadyMade } from './air-perf/open-ready-made.mjs';
 import { madeAhead, takeEarly } from './load-time/early-programs.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
-import { AHEAD_MS, MADE_BY_MS, SEEN_SOON_MS, wayOf } from './air-perf/first-stretch.mjs';
+import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
 import { createCurtain, CURTAIN, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
@@ -2088,7 +2088,7 @@ async function start() {
   // too: until then the work behind it has the menu's wide budgets. (?photoLimit=<seconds>: for a test on a slow computer)
   const photoLimit = 1000 * params.get('photoLimit') || 0;
   // (?madeBy=<seconds>: scripts/qa/waterfront/program-list.mjs, on a slow computer too, sees all that the first stretch draws)
-  const madeBy = 1000 * params.get('madeBy') || MADE_BY_MS;
+  const asked = Math.max(onlineStartMs, 1000 * params.get('madeBy') - MADE_BY_MS);
   const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs, lastMs: Math.max(CURTAIN.lastMs, 1.5 * photoLimit) } });
   const FAR_MOVE_M = 200;
   let afterCurtain = null; // (a start that only begins when the game shows: Ride along, the flight)
@@ -3790,10 +3790,9 @@ async function start() {
     const full = calm && airPhase.way && performance.now() - fullSince < FULL_WAIT_MS ? airPerf?.busyFull?.() ?? null : null;
     // On a first visit the browser still makes the programs of the drive then. Nobody sees its stops behind the picture, so the way
     // of the first half minute has its turn there as long as the start is young; what is left is made while the race counts.
-    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < madeBy;
-    if (young && calm && !full && !airPhase.ahead && !wayMade) goAhead(madeBy);
-    const seenSoon = makes && performance.now() < madeBy + SEEN_SOON_MS && airPerf.madeLeft() > 0;
-    const along = seenSoon || (young && (airPhase.ahead || airPerf.madeLeft(true) > 0)) ? 'first stretch' : null;
+    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < asked + MADE_BY_MS;
+    if (young && calm && !full && !airPhase.ahead && !wayMade) goAhead(asked + MADE_BY_MS);
+    const along = makes && staysForPrograms({ now: performance.now(), asked, awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
     if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null)) showGame();
     if (curtain.closed && !curtain.building) airPerf?.madeStops?.(); // (it goes after a few smooth frames)
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));

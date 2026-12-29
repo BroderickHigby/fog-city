@@ -358,17 +358,17 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   /** Once a frame: the next programs go to the browser, `most` at a time. Those of the start's list first: the others are for things that it
    *  did not draw. While the photo waits for the list, only those of them go that a picture lacks. */
   function linkMore(idle, most) {
-    if (made?.left && !photo) made.step({ most: Math.max(0, most - links.flying), draws: 0 });
+    if (made?.left && !photo) made.step({ most: Math.max(0, most - links.flying), ahead: 0 });
     links.frame(idle, made?.left ? Math.min(most, OTHERS) : most, listed() && made.awaited ? 2 : undefined);
   }
   // (Does this start have such a list? Then the pictures behind the photo may bring as many new programs as are ready: they are few.)
   let elsewhere = false; // (the player was put in another part of the city: the list is not about that)
   const listed = () => Boolean(made?.fits) && !elsewhere;
-  /** Behind the photo the next programs of the list go between two pictures too: as soon as the graphics process has made the last ones.
-   *  The game's own are read then: that is the moment when a question is answered at once. */
+  /** Behind the photo the next programs of the list go between two pictures too. The game's own are read in a moment when nothing is on its
+   *  way to the graphics process: a question is answered at once then. */
   function makeMore(guess) {
     if (!photo || !photoUp()) return;
-    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), draws: BESIDE.draws, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); } });
+    made.step({ most: Math.max(0, (made.awaited ? BESIDE.atOnce : BESIDE.after) - links.flying), ahead: BESIDE.ahead, used: (p) => drawn.has(p), guess, idle: () => { photo.readAhead(PHOTO_READ_MS, made.sees); }, asks: () => photo.asks(made.sees) });
   }
   if (photo) {
     stats.photo = photo.stats; stats.links = links.stats;

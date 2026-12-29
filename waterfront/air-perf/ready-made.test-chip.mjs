@@ -44,3 +44,31 @@ export function chip() {
 export const state = (more = {}) => ({ kind: 4, blend: null, mask: 15, cover: false, into: { at: { 0x8ce0: ['RGBA16F', 4], 0x8d00: ['DEPTH24', 4] }, colors: [true, false] }, shape: [['position', 0, 3, 5126, false, false, 0, 0, 0], ['gone', 0, 3, 5126, false, false, 0, 0, 0], ['normal', 0, 3, 5120, true, false, 4, 0, 1]], ...more });
 export const program = (pixel, states = [state()], first = 'position') => ({ vertex: 'v', pixel, first, states });
 export const of = (log, what) => log.filter(([kind]) => kind === what).map(([, text]) => text);
+
+/**
+ * The same chip with a clock (ms): a graphics process that does one thing after the other, and linkers beside it, with the times of a Mac. Who asks it
+ * something waits for all before. drawMs: a number, or one for each program in the order of their draws. A fence answers anew in the next task only.
+ */
+export function timedChip({ linkers = 8, linkMs = 110, sendMs = 0.5, drawMs = 34, againMs = 0.9 } = {}) {
+  const stage = chip(), workers = new Array(linkers).fill(0), drawn = new Set(), draws = [];
+  let t = 0, free = 0, task = 0, waited = 0;
+  const does = (ms) => { const from = Math.max(free, t); free = from + ms; return from; }, asks = () => { if (free > t) { waited += free - t; t = free; } };
+  const own = {
+    linkProgram(p) { stage.gl.linkProgram(p); const at = does(sendMs) + sendMs, w = workers.indexOf(Math.min(...workers)); p.linkedAt = workers[w] = Math.max(at, workers[w]) + linkMs; },
+    getProgramParameter(p, what) { if (what === DONE) return p.linkedAt <= t; if (!p.known) asks(); return stage.gl.getProgramParameter(p, what); },
+    checkFramebufferStatus() { asks(); return stage.gl.checkFramebufferStatus(); },
+    drawArraysInstanced(...how) {
+      const p = stage.state.program, ms = drawn.has(p) ? againMs : typeof drawMs === 'function' ? drawMs(drawn.size) : drawMs;
+      stage.gl.drawArraysInstanced(...how); drawn.add(p); draws.push([does(ms), ms]);
+    },
+    fenceSync: () => ({ at: free }), getSyncParameter: (f) => (f.at <= task ? 'SIGNALED' : 'UNSIGNALED'),
+  };
+  return {
+    gl: new Proxy(stage.gl, { get: (o, name) => own[name] ?? o[name] }), log: stage.log, draws, now: () => t,
+    /** The page does something else for so long: in the same task, or a new one begins then. */
+    pass(ms) { t += ms; }, newTask(ms = 0) { t += ms; task = t; },
+    get onItsWay() { return Math.max(0, free - t); }, get waited() { return waited; },
+    /** The part of the time from the first draw to the last in which the process had one to do. */
+    get busy() { const last = draws.at(-1); return draws.reduce((ms, d) => ms + d[1], 0) / (last[0] + last[1] - draws[0][0]); },
+  };
+}

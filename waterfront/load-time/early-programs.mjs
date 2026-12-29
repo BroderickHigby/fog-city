@@ -9,15 +9,16 @@
 // Where a start makes its programs in another way (Safari, phones, low quality), or where the graphics chip wants easier settings
 // than the usual ones, nothing begins here.
 
-import { createReadyMade, EVERY_MS } from '../air-perf/ready-made.mjs';
+import { AT_ONCE, BESIDE, createReadyMade, EVERY_MS } from '../air-perf/ready-made.mjs';
 import { findContext } from '../graphics-check/check.mjs';
 import { lookLevelFromParams, lookSettings } from '../look/settings.js';
 import { readPrograms } from './program-list.mjs';
 import { pageQuality } from './quality.js';
 
-/** So many programs are with the browser at once, and so many are drawn in one go, some 35 ms each on a Mac. It stays so until the
- *  game has them: its first question to the graphics process waits for those on their way, too. */
-export const LOOKING = { most: 24, draws: 2 };
+/** So many programs are with the browser at once, and so much work for the graphics process is on its way (ms): two first draws on a Mac. */
+export const LOOKING = { most: 24, ahead: 70 };
+/** From the press on, while the game's code comes and runs. Its first question to the graphics process waits for what is on its way. */
+export const PRESSED = { most: AT_ONCE, ahead: BESIDE.ahead };
 /** The page is in the background: somebody looks again after (ms). */
 const AWAY_MS = 500;
 
@@ -35,8 +36,8 @@ const EXTENSIONS = ['KHR_parallel_shader_compile', 'WEBGL_multi_draw', 'EXT_colo
 export function createEarly() {
   let its = null, over = false;
   return {
-    /** menu-starts/grid.js, once the first page stands. Resolves to true when it has begun. */
-    async begin({ list, quality = pageQuality, params = new URLSearchParams(location.search), doc = document, makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
+    /** menu-starts/grid.js, once the first page stands. Resolves to true when it has begun. pressed(): the visitor wants the game (menu-starts/online.js). */
+    async begin({ list, quality = pageQuality, params = new URLSearchParams(location.search), doc = document, pressed = () => !doc.getElementById('play-assets'), makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
       if (over || its || !madeAhead(quality) || params.get('programList') === '0') return false;
       const programs = await list;
       if (!programs || over) return false;
@@ -52,7 +53,7 @@ export function createEarly() {
       const mine = its;
       (function turn() {
         if (its !== mine || gl.isContextLost() || !maker.left) return;
-        if (!doc.hidden) maker.step(LOOKING);
+        if (!doc.hidden) maker.step(pressed() ? PRESSED : LOOKING);
         later(turn, doc.hidden ? AWAY_MS : EVERY_MS);
       })();
       return true;

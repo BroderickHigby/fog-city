@@ -4,16 +4,16 @@ import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, Norma
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
 import { openReadyMade, threeAgain } from './open-ready-made.mjs';
-import { createReadyMade, ENOUGH } from './ready-made.mjs';
-import { DONE, chip, of, program, state } from './ready-made.test-chip.mjs';
+import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH } from './ready-made.mjs';
+import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
 
 test('the browser gets them in the order of the list, so many at once', () => {
   const { gl, log, link } = chip(), made = createReadyMade({ gl, programs: ['a', 'b', 'c', 'd'].map((n) => program(n)) });
-  made.step({ most: 3, draws: 0 });
+  made.step({ most: 3, ahead: 0 });
   assert.deepEqual(of(log, 'link'), ['a', 'b', 'c']);
-  made.step({ most: 3, draws: 0 });
+  made.step({ most: 3, ahead: 0 });
   assert.equal(of(log, 'link').length, 3);
-  link('a'); made.step({ most: 3, draws: 0 });
+  link('a'); made.step({ most: 3, ahead: 0 });
   assert.deepEqual(of(log, 'link'), ['a', 'b', 'c', 'd']);
   assert.equal(made.left, 4); // (linked, and not drawn)
 });
@@ -48,36 +48,71 @@ test('depth and stencil are one picture, and a program that no picture here fits
   assert.equal(made.sees(b), false, 'the game reads and draws it itself');
 });
 
-test('nothing is asked and nothing drawn while the graphics process works on the last ones', () => {
-  const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd'], made = createReadyMade({ gl, programs: names.map((n) => program(n)) });
-  made.step(); stage.link(...names);
-  assert.equal(made.step({ draws: 3 }), 0); // (it takes in the texts)
+const many = (n, photo = n) => ({ programs: Array.from({ length: n }, (_, i) => program(`p${i}`)), photo });
+
+test('nothing is asked while the graphics process works; what was asked before is drawn meanwhile, as long as it has less than so much to do', () => {
+  let t = 0;
+  const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd', 'e'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), now: () => t }), step = () => made.step({ ahead: 80 });
+  step(); stage.link('a', 'b', 'c', 'd');
+  assert.equal(step(), 0, 'it takes in the texts');
   stage.done();
-  assert.equal(made.step({ draws: 3 }), 3);
-  assert.equal(made.step({ draws: 3 }), 0);
-  assert.deepEqual(of(log, 'draw'), ['a', 'b', 'c']);
-  stage.done(); made.step({ draws: 3 });
+  assert.equal(step(), 3, 'some 30 ms each');
+  assert.equal(step(), 0);
+  stage.link('e'); t += 40;
+  assert.equal(step(), 1, 'one is done by now, as far as one can tell');
+  t += 400;
+  assert.equal(step(), 0, 'nobody has asked the last one what it reads');
+  stage.done(); t += 8;
+  assert.equal(step(), 1);
   assert.deepEqual(of(log, 'draw'), names);
   assert.deepEqual(stage.problems, []);
 });
 
-test('in the middle of a long task the fence says nothing new: a guess has to do, and it learns from an answer that came late', () => {
-  let ms = 0;
-  const stage = chip(), { gl, log } = stage, names = Array.from({ length: 12 }, (_, i) => `p${i}`), made = createReadyMade({ gl, programs: names.map((n) => program(n)), now: () => ms });
-  made.step(); stage.link(...names); stage.done();
-  made.step({ draws: 4 }); // (with the last of a task)
-  assert.equal(made.step({ draws: 4, guess: true }), 0);
-  ms += 1000; stage.rest(); // (done, but the page's fence does not know)
-  assert.equal(made.step({ draws: 4 }), 0);
-  const ask = gl.getProgramParameter;
-  gl.getProgramParameter = (p, what) => { if (what !== DONE) ms += 50; return ask(p, what); }; // (a slower chip than the guess)
-  assert.equal(made.step({ draws: 4, guess: true }), 4);
-  gl.getProgramParameter = ask;
-  stage.rest(); ms += 4 * 55 * 1.5; // (more than the first guess, less than it says now)
-  assert.equal(made.step({ draws: 4, guess: true }), 0);
-  ms += 4 * 55 * 4;
-  assert.equal(made.step({ draws: 4, guess: true }), 4);
-  assert.deepEqual(of(log, 'draw'), names);
+test('the graphics process always has the next one at hand, and never much more than it was meant to have', () => {
+  for (const [drawMs, ahead] of [[34, 70], [34, 350], [(i) => (i < 16 ? 74 : 15 + (i * 7) % 40), 350], [90, 350], [6, 70]]) {
+    const chip = timedChip({ drawMs, ...(drawMs < 10 && { linkMs: 20 }) }), made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now }), most = [];
+    for (let i = 0; made.left && i < 5000; i++) { made.step({ ahead }); most.push([chip.draws.length, chip.onItsWay]); chip.newTask(8); }
+    const what = `${drawMs}, ${ahead} ms`;
+    assert.equal(made.stats.drawn, 150, what);
+    assert.ok(chip.busy > 0.93, `${what}: at work ${Math.round(100 * chip.busy)} % of the time`);
+    assert.ok(chip.waited < 30, `${what}: the page waited ${chip.waited} ms`);
+    const over = Math.max(...most.filter(([n]) => n > 40).map(([, ms]) => ms));
+    assert.ok(over < 1.4 * ahead + (drawMs > 60 ? 90 : 40), `${what}: ${Math.round(over)} ms on the way`);
+  }
+});
+
+test('in long tasks of the page too, where a fence says nothing new and a guess has to do', () => {
+  for (const drawMs of [34, 25, 60]) {
+    const chip = timedChip({ drawMs }), made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now });
+    // (tasks of 1.2 s, and somebody comes by in them every 0.3 s)
+    for (let i = 0; made.left && i < 400; i++) { made.step({ guess: i % 4 !== 0 }); if (i % 4 === 3) chip.newTask(300); else chip.pass(300); }
+    assert.equal(made.stats.drawn, 150);
+    assert.ok(chip.busy > 0.88, `${drawMs} ms: at work ${Math.round(100 * chip.busy)} % of the time`);
+    assert.ok(chip.waited < 400, `${drawMs} ms: the page waited ${Math.round(chip.waited)} ms`); // (once, for a guess that was too low)
+  }
+  assert.ok(AHEAD_MS > 2 * 300);
+});
+
+test('the game has a question: nothing more goes out until it had its turn, and that is soon', () => {
+  const chip = timedChip(), made = createReadyMade({ ...many(150), gl: chip.gl, now: chip.now }), turns = [];
+  let since = null;
+  const idle = () => { turns.push([chip.now(), chip.onItsWay]); since = null; };
+  for (let i = 0; made.left && i < 5000; i++) {
+    if (i % 100 === 50) since ??= chip.now();
+    made.step({ ahead: 350, idle, asks: () => since !== null });
+    if (since !== null) assert.ok(chip.now() - since < ASK_EVERY_MS + 350 + 3 * 34, 'it waits too long');
+    chip.newTask(8);
+  }
+  assert.ok(turns.length > 3 && turns.every(([, ms]) => ms === 0), 'answered at once');
+  assert.ok(chip.busy > 0.9, `at work ${Math.round(100 * chip.busy)} % of the time`);
+});
+
+test('what the photo waits for goes first', () => {
+  const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: ['a', 'b', 'c', 'd'].map((n) => program(n)), photo: 2 });
+  made.step({ ahead: 1 }); stage.link('c', 'd'); stage.done(); made.step({ ahead: 1 });
+  stage.link('a', 'b'); stage.done();
+  for (let i = 0; i < 4; i++) { made.step({ ahead: 1 }); stage.done(); }
+  assert.deepEqual(of(log, 'draw'), ['c', 'a', 'b', 'd']);
 });
 
 test('with a batch come first its questions, then the texts of the next programs, then its draws', () => {
@@ -90,13 +125,13 @@ test('with a batch come first its questions, then the texts of the next programs
 
 test('three.js gets the program of the same texts, once, and hears whether it was drawn', () => {
   const stage = chip(), { gl } = stage, heard = [], made = createReadyMade({ gl, programs: ['a', 'b', 'c'].map((n) => program(n)), onDrawn: (p) => heard.push(p.name) });
-  made.step({ most: 2 }); stage.link('a', 'b'); stage.done(); made.step({ most: 2, draws: 1 });
+  made.step({ most: 2 }); stage.link('a', 'b'); stage.done(); made.step({ most: 2, ahead: 1 });
   assert.equal(made.take('v', 'a', 'uv'), undefined); // (another name at place 0)
   const a = made.take('v', 'a', 'position'), b = made.take('v', 'b', 'position'), pa = { name: 'a', program: a.program }, pb = { name: 'b', program: b.program };
   assert.equal(a.shaders.length, 2);
   assert.equal(made.take('v', 'a', 'position'), undefined);
   assert.equal(made.adopt(pa), true); assert.equal(made.adopt(pb), false); assert.equal(made.adopt({ program: { kind: 'of the game' } }), undefined);
-  stage.done(); made.step({ draws: 1 });
+  stage.done(); made.step({ ahead: 1 });
   assert.deepEqual(heard, ['b']);
 });
 
@@ -171,7 +206,7 @@ test('three.js then has the blending and the mask of its own notes on the chip, 
 test('the photo waits for the first ones only, and once the game shows, nothing is drawn here any more', () => {
   const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c', 'd'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), photo: 2 });
   assert.equal(made.awaited, 2);
-  made.step(); stage.link('a', 'b', 'c'); stage.done(); made.step({ draws: 2 });
+  made.step(); stage.link('a', 'b', 'c'); stage.done(); made.step({ ahead: 60 });
   assert.deepEqual(of(log, 'draw'), ['a', 'b']);
   assert.equal(made.awaited, 0);
   assert.equal(made.left, 2);
@@ -187,24 +222,24 @@ test('the photo waits for the first ones only, and once the game shows, nothing 
 test('it says when the photo had what it waits for, and how fast the others went', () => {
   let t = 0;
   const stage = chip(), names = Array.from({ length: 30 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), photo: 10, now: () => t });
-  const next = (...linked) => { t += 100; stage.link(...linked); stage.done(); made.step({ draws: 20 }); };
+  const next = (...linked) => { t += 100; stage.link(...linked); stage.done(); made.step(); };
   next(); next(...names.slice(0, 5)); next(...names.slice(5, 10));
   assert.deepEqual([made.stats.photoLinked, made.stats.photoDrawn], [300, 300]);
   next(...names.slice(10)); next(); next();
-  assert.deepEqual(made.stats.went, [[500, 30, 30]]); // (twelve questions in one go)
+  assert.deepEqual(made.stats.went, [[400, 30, 30]]);
   assert.equal(made.stats.photo, 10);
 });
 
 test('its draws tell whether an earlier visit left the versions of the chip, but not when the page was in a long task meanwhile', () => {
-  // (ten are drawn at a time, `each` ms for one, and somebody comes by every `gap` ms)
+  // (one is drawn at a time, in `each` ms, and somebody comes by every `gap` ms)
   const afterVisit = (each, gap) => {
-    let t = 0, doneAt = 0, batches = 0;
+    let t = 0, doneAt = 0;
     const stage = chip(), names = Array.from({ length: 60 }, (_, i) => `p${i}`), made = createReadyMade({ gl: stage.gl, programs: names.map((n) => program(n)), now: () => t });
     made.step(); stage.link(...names);
-    for (; batches < 4; t += gap) {
+    for (; made.left; t += gap) {
       if (t >= doneAt) stage.done();
-      const drawn = made.step({ draws: 10 });
-      if (drawn) { batches++; doneAt = t + drawn * each; }
+      const drawn = made.step({ ahead: 1 });
+      if (drawn) doneAt = t + drawn * each;
     }
     return made.stored;
   };
@@ -213,8 +248,8 @@ test('its draws tell whether an earlier visit left the versions of the chip, but
 
 test('the first draws of the game itself count too, and what it asks has its turn when nothing is on its way, before the next draws', () => {
   const stage = chip(), { gl, log } = stage, names = ['a', 'b', 'c'], made = createReadyMade({ gl, programs: names.map((n) => program(n)) }), idle = () => { log.push(['ask', '']); };
-  const next = (how) => { log.length = 0; made.step({ draws: 1, idle, ...how }); return log.map(([what, text]) => `${what} ${text}`.trim()); };
-  made.step({ draws: 0 }); stage.link(...names); stage.done(); made.step({ draws: 0 });
+  const next = (how) => { log.length = 0; made.step({ ahead: 1, idle, ...how }); return log.map(([what, text]) => `${what} ${text}`.trim()); };
+  made.step({ ahead: 0 }); stage.link(...names); stage.done(); made.step({ ahead: 0 });
   made.after(2);
   assert.deepEqual(next(), []);
   stage.done();

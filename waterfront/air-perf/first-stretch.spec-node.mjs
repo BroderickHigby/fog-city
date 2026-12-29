@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { STEP_M, WAY_M, createWayDistance, soonDrawn, toWay, wayOf } from './first-stretch.mjs';
+import { MADE_BY_MS, SEEN_SOON_MS, STEP_M, WAY_M, createWayDistance, soonDrawn, staysForPrograms, toWay, wayOf } from './first-stretch.mjs';
 import { phase } from './ready.js';
 import { standInFor, threePoints, unseenPaints } from './soon-programs.mjs';
 
@@ -88,4 +88,14 @@ test('things that a drive shows soon are told to the graphics programs', () => {
   soonDrawn(group, null, sprite);
   assert.deepEqual([...phase.soon], [mesh, sprite]);
   phase.soon = undefined;
+});
+
+test('the poster stays for the programs of the first seconds, for the others only while the start is young, and both count from the press', () => {
+  const at = (sincePress, more, asked = 0) => staysForPrograms({ now: asked + sincePress, asked, awaited: 0, left: 0, ...more });
+  for (const asked of [0, 4000, 60000]) {
+    assert.equal(at(1000, {}, asked), false, 'all are made: a quick start waits for nothing');
+    assert.deepEqual([at(MADE_BY_MS - 1, { left: 9 }, asked), at(MADE_BY_MS, { left: 9 }, asked)], [true, false]);
+    assert.deepEqual([at(MADE_BY_MS - 1, { ahead: true }, asked), at(MADE_BY_MS, { ahead: true }, asked)], [true, false]);
+    assert.deepEqual([at(MADE_BY_MS, { awaited: 1, left: 9 }, asked), at(SEEN_SOON_MS, { awaited: 1, left: 9 }, asked)], [true, false]);
+  }
 });
