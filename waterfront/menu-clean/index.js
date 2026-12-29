@@ -6,7 +6,7 @@
 // and every element keeps its own listeners: this file only moves nodes (see model.mjs for the plan).
 // Also here: the driver-name row for the race result card, the name field in the pause menu, and
 // arrow-key and gamepad focus in the start menu.
-import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, LABELS, PAUSE_NAME_PASS, padEdges, stepIndex } from './model.mjs';
+import { arrangeMenu, cardPress, cardQuiet, CHOICE_CARDS, LABELS, PAUSE_NAME_PASS, padEdges, staysInField, stepIndex } from './model.mjs';
 import { nameKeeper } from './name.mjs';
 import { flightAvailable } from '../flight-access.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
@@ -212,7 +212,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   }
   intro.addEventListener('keydown', (e) => {
     const t = e.target;
-    if (t instanceof HTMLInputElement && t.type !== 'checkbox') return;
+    if (t instanceof HTMLInputElement && staysInField(e.key, t.type)) return;
     if (e.key === 'ArrowUp' && t.id === 'sticky-intro-race' && !intro.classList.contains('grid-options')) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); step(e.key === 'ArrowDown' ? 1 : -1); }
     else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && t instanceof HTMLSelectElement) { e.preventDefault(); e.stopPropagation(); turnSelect(t, e.key === 'ArrowRight' ? 1 : -1); }
@@ -342,7 +342,7 @@ export function attachStartName(panel, keeper = nameKeeper()) {
   const save = el('button', { type: 'button', textContent: 'Save' });
   const note = el('p', { className: 'note', role: 'status' });
   const box = el('div', { className: 'mc-name mc-start-name' }, el('label', { htmlFor: 'start-name' }, 'Your name · shown over your car online', el('div', { className: 'row' }, input, save)), note);
-  quietKeys(box);
+  quietKeys(box, PAUSE_NAME_PASS);
   async function go() {
     if (!input.value.trim()) { note.textContent = ''; return; }
     save.disabled = true;

@@ -285,6 +285,16 @@ export class Session {
     return done === 'ok';
   }
 
+  /** The pause menu's tab that holds a control (waterfront/menu-layers), opened when another one is up. Returns the tab's name, or null when the control shows already. */
+  async showTab(selector) {
+    return this.call((sel) => {
+      const off = document.querySelector(sel)?.closest('.ml-off[data-ml-tab]');
+      if (!off) return null;
+      document.querySelector(`.ml-tabs button[data-tab="${off.dataset.mlTab}"]`)?.click();
+      return off.dataset.mlTab;
+    }, selector);
+  }
+
   /** A key that acts once (f, e, r, t, l, Escape), pressed as a player presses it. */
   async key(key) { return this.call((k) => window.__pt.key(k), key); }
   async tap(button, polls = 8) { return this.call(([b, n]) => window.__pt.tap(b, n), [button, polls]); }

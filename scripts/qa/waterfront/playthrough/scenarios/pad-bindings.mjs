@@ -199,6 +199,7 @@ export const scenario = {
       await press(s, up); const c = await look(s);
       if (b.focus === a.focus || c.focus !== a.focus) throw new StepFailed(`The d-pad moved the focus from ${a.focus} down to ${b.focus} and up to ${c.focus}`);
       // (the sound button shows by its own words that it was pressed)
+      await s.showTab('#mute');
       await s.eval(() => { const m = document.getElementById('mute'), f = m.closest('details'); if (f) f.open = true; m.focus(); });
       await press(s, choose); const d = await look(s);
       await press(s, choose); const e = await look(s);
