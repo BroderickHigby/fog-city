@@ -13,6 +13,8 @@ export const MEET = Object.freeze({
 
 /** The point behind a car ({ x, z, heading }: compass radians, north is -z) to look for a street from. */
 export const meetPoint = (pose) => ({ x: pose.x - Math.sin(pose.heading) * MEET.behind, z: pose.z + Math.cos(pose.heading) * MEET.behind });
+/** May the room take the player somewhere by itself? stuck: why no race can start, or null; tag: in a game of tag; engaged: in a mission, a challenge or Robot night. */
+export const mayTake = ({ stuck = null, tag = false, engaged = false }) => !stuck && !tag && !engaged;
 export const metres = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /**

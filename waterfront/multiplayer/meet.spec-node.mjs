@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MP_KEYS } from './protocol.mjs';
-import { MEET, createArrival, meetPoint, metres } from './meet.mjs';
+import { MEET, createArrival, mayTake, meetPoint, metres } from './meet.mjs';
 
 const ana = { slot: 0, name: 'Ana', metres: 3000 }, ben = { slot: 2, name: 'Ben', metres: 900 };
 
@@ -52,4 +52,17 @@ test('the multiplayer keys are nobody else\'s while driving (P opened photo mode
     assert.ok(taken.length, file + ' answers to keys');
     for (const key of Object.values(MP_KEYS)) assert.ok(!taken.includes(key), key + ' is taken in ' + file);
   }
+});
+
+// (2026-12-29, on the live site: six seconds into the Alcatraz heist the player was put a mile away beside another driver, and then into a race with them)
+test('a mission, a challenge or Robot night is not interrupted: the room takes a player only when nothing has them', () => {
+  assert.equal(mayTake({ stuck: null, tag: false, engaged: false }), true);
+  assert.equal(mayTake({ stuck: null, tag: false, engaged: true }), false);
+  assert.equal(mayTake({ stuck: 'Finish your fare first.', tag: false, engaged: false }), false);
+  assert.equal(mayTake({ stuck: null, tag: true, engaged: false }), false);
+  const online = readFileSync(new URL('./index.js', import.meta.url), 'utf8'), game = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(online, /mayTake\(\{ stuck: stuck\(\), tag: playing\(tag, room\?\.me\), engaged: engaged\(\) \}\)/);
+  // the arrival beside a driver, the race with a driver nearby, and the "in" to such a race
+  assert.equal(online.match(/leftAlone\(\)/g).length, 4, 'one rule, asked in three places');
+  assert.match(game, /engaged: \(\) => Boolean\(outing \|\| missions\(\)\?\.live\?\.\(\)/);
 });
