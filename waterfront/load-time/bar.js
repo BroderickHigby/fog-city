@@ -202,6 +202,7 @@ function begin() {
     const t = seconds();
     model.bytes(received(), t);
     model.left(loadSignals.left(), t);
+    try { model.making(globalThis.__fcMaking?.() ?? null, t); } catch { /* the bar goes by the rest */ } // (air-perf/ready-made.mjs)
     draw(model.aim(t), t);
     label(model.shown(t));
   }

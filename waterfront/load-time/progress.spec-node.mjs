@@ -255,10 +255,12 @@ test('a stored value that is not the bar\'s own is ignored', () => {
 });
 
 /** A visit whose picture stays until `end`, for so many files and programs after the first frame. Returns the bar every 0.2 s. */
-function longPicture({ rate, first = 9.8e6, late = 1.9e6, marks, end, files, programs, ahead = .6, firstVisit = true, learned = null }) {
+function longPicture({ rate, first = 9.8e6, late = 1.9e6, marks, end, files, programs, ahead = .6, firstVisit = true, learned = null, makes = null, prepare = 0 }) {
   const model = createLoadProgress({ first, late }, { cpu: 1.3, firstVisit, learned }), line = [], from = marks.playable;
   for (let t = 0; t <= end + 1e-9; t += .2) {
+    if (prepare && marks.world - .1 <= t && marks.world - .1 > t - .2) model.prepared(prepare);
     for (const [name, at] of Object.entries(marks)) if (at <= t) model.mark(name, at);
+    if (makes) { const i = makes.findIndex(([at]) => at > t); model.making(i < 0 ? makes.at(-1)[1] : i === 0 ? null : makes[i - 1][1], t); }
     model.bytes(Math.min(first + late, rate * t), t);
     if (t >= from) {
       const share = (t - from) / (end - from), whole = share >= ahead; // (while the city is still being built, not all of it is counted)
@@ -285,6 +287,25 @@ test('a first visit: behind the first frame the bar goes by what is still to com
     for (let i = 15; i < line.length; i++) assert.ok(line[i][1] - line[i - 15][1] > .004 || line[i][1] > .96, `${name}: still for 3 s at ${line[i][0].toFixed(1)} s, at ${line[i][1].toFixed(3)}`);
     const off = Math.max(...line.map(([t, share]) => Math.abs(share - t / visit.end)));
     assert.ok(off < .22, `${name}: ${(100 * off).toFixed(0)} points beside the share of the wait that is over`);
+    assert.ok(line.at(-1)[1] > .85, `${name}: at ${(100 * line.at(-1)[1]).toFixed(0)} percent when the game shows`);
+  }
+});
+
+test('a first visit that makes its programs ahead: the bar goes by the page, or by the graphics process if that is behind', () => {
+  // (seconds of work that the graphics process still has, from recorded starts by the Ferry Building and at Market Street)
+  const visits = {
+    'pressed at once': { rate: 12e6, prepare: 1.1, marks: { world: 1.9, streets: 3.6, city: 5, built: 5.6, playable: 6.2 }, end: 10.5, files: 75, programs: 90, makes: [[.4, 8.1], [1.9, 6.6], [3.6, 5], [5, 3.6], [6.3, 2.8], [7.1, 2.2], [8.1, 1.6], [9, .9], [9.8, .5], [10.3, 0]] },
+    'four seconds on the first page': { rate: 12e6, prepare: 1.1, marks: { world: 1.6, streets: 2.8, city: 3.8, built: 4.4, playable: 4.8 }, end: 8.8, files: 75, programs: 90, makes: [[0, 3.8], [1.6, 2.2], [3.8, .6], [4.6, 0]] },
+    'half as quick': { rate: 6e6, prepare: 2.2, marks: { world: 3.7, streets: 7.2, city: 9.9, built: 11.2, playable: 12.3 }, end: 20.5, files: 75, programs: 90, makes: [[.4, 16], [3.8, 13], [7.2, 10], [10, 7.2], [12.6, 5.6], [14, 4.4], [16, 3.2], [18, 1.8], [19.6, 1], [20.4, 0]] },
+    'a slow graphics chip': { rate: 12e6, prepare: 1.1, marks: { world: 1.9, streets: 3.6, city: 5, built: 5.6, playable: 6.2 }, end: 25, files: 75, programs: 90, makes: Array.from({ length: 50 }, (_, i) => [.4 + i / 2, 24 - i / 2]) },
+    'the usual line': { rate: 1.5e6, prepare: 1.1, marks: { world: 7, streets: 8.7, city: 10, built: 10.6, playable: 11.2 }, end: 16.2, files: 75, programs: 90, makes: [[.4, 8.1], [4, 4], [8, 0]] },
+  };
+  for (const [name, visit] of Object.entries(visits)) {
+    const line = longPicture(visit);
+    for (let i = 1; i < line.length; i++) assert.ok(line[i][1] >= line[i - 1][1] - 1e-9, `${name}: the bar never goes back`);
+    for (let i = 10; i < line.length; i++) assert.ok(line[i][1] - line[i - 10][1] > .02 || line[i][1] > .96, `${name}: still for 2 s at ${line[i][0].toFixed(1)} s, at ${line[i][1].toFixed(3)}`);
+    const [off, when] = line.map(([t, share]) => [Math.abs(share - t / visit.end), t]).reduce((a, b) => (b[0] > a[0] ? b : a));
+    assert.ok(off < .15, `${name}: ${(100 * off).toFixed(0)} points beside the share of the wait that is over, at ${when.toFixed(1)} s`);
     assert.ok(line.at(-1)[1] > .85, `${name}: at ${(100 * line.at(-1)[1]).toFixed(0)} percent when the game shows`);
   }
 });

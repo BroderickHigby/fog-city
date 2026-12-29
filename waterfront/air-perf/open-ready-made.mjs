@@ -33,7 +33,7 @@ export function threeAgain({ state }) {
 export function openReadyMade({ renderer, list, msaa, early = null, options = new URLSearchParams(location.search) }) {
   const gl = renderer.getContext();
   // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
-  if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !askFirst(gl)) return null;
+  if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !askFirst(gl)) { delete globalThis.__fcMaking; return null; }
   let maker = null, begun = false, shown = false, open = true, go = (guess) => { maker.step({ guess }); };
   const made = {
     onDrawn: () => {}, stats: early?.stats ?? { at: null },
@@ -54,7 +54,7 @@ export function openReadyMade({ renderer, list, msaa, early = null, options = ne
       tick();
     },
     follow(run) { go = run; },
-    clear() { maker?.clear(); maker = null; open = false; delete globalThis.__fcReadyMade; },
+    clear() { maker?.clear(); maker = null; open = false; delete globalThis.__fcReadyMade; delete globalThis.__fcMaking; },
   };
   function tick() { if (shown || !begun || !maker) return; go(false); setTimeout(tick, EVERY_MS); }
   const its = { onDrawn: (p) => made.onDrawn(p), putBack: threeAgain(renderer) };
@@ -70,6 +70,7 @@ export function openReadyMade({ renderer, list, msaa, early = null, options = ne
     if (!list || !open || gl.isContextLost()) { open = false; return; }
     maker = createReadyMade({ gl, msaa, photo: list.photo, stats: made.stats, programs: readPrograms(list), ...its });
     globalThis.__fcReadyMade = maker;
+    globalThis.__fcMaking = () => maker?.secondsLeft ?? null; // (the loading bar asks: load-time/bar.js)
     tick();
   }).catch(() => { open = false; }); // (no list: each program is made when the scene asks for it)
   made.here = Promise.race([read, new Promise((go) => { setTimeout(go, LIST_MS); })]);

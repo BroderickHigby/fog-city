@@ -343,6 +343,8 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     /** Programs of the list that are not made yet, and those that the photo waits for. */
     get left() { return waiting.length + sent.length + linked.length + ready.length; },
     get awaited() { return [waiting, sent, linked, ready].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
+    /** What the photo waits for keeps the graphics process busy for so long (s), as far as one can tell; null: this browser's texts are others (load-time/bar.js). */
+    get secondsLeft() { return over ? null : (this.awaited * price + onItsWay(true)) / 1000; },
     /** The game shows in a moment. A draw here would be a stop there: the rest is only linked, and drawn when the scene needs it. */
     shown() { draws = false; linked = []; ready = []; },
     /** What nobody asked for goes. */

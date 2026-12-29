@@ -8,9 +8,9 @@
 //   - its graphics programs and pictures: each thing is drawn once out of view (look-around.js, shader-gate.js soonOut).
 // That time is the three seconds in which the race counts, right after the poster: the player stands and sees a still street, so
 // a frame may take a little longer than in a drive. Behind the poster it would keep him waiting for it (4 s on a second visit).
-// Only a first visit that is quicker than MADE_BY_MS begins with it there.
+// Only on a first visit it begins behind the poster, beside the graphics programs that this waits for in any case (until MADE_BY_MS).
 //   phase.way    the points of that way, one every STEP_M, or null: nobody knows it (free driving, a walk)
-//   phase.ahead  true from the moment the poster goes (or a little earlier, see MADE_BY_MS) until all of it is ready, AHEAD_MS at most (main.js)
+//   phase.ahead  true from the moment the poster goes (on a first visit earlier) until all of it is ready, AHEAD_MS at most (main.js)
 //   phase.soon   what every drive shows for the first time in its first minute, and nobody sees yet: the flame of the boost,
 //                the sparks of a bump, the clothes of people round the corner (soonDrawn)
 import { phase } from './ready.js';

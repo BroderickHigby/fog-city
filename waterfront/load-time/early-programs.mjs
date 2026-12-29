@@ -49,6 +49,7 @@ export function createEarly() {
       const stats = {}, maker = createReadyMade({ gl, msaa: lookSettings(lookLevelFromParams(params)).msaa, photo: programs.photo, programs: readPrograms(programs), stats, now, putBack: plain });
       Object.assign(stats, { at });
       its = { canvas, graphics, maker, stats, gl };
+      globalThis.__fcMaking = () => maker.secondsLeft; // (the loading bar asks: ./bar.js)
       const mine = its;
       (function turn() {
         if (its !== mine || gl.isContextLost() || !maker.left) return;
@@ -61,7 +62,9 @@ export function createEarly() {
     take() {
       const has = its;
       its = null; over = true;
-      return has && !has.gl.isContextLost() ? has : null;
+      if (has && !has.gl.isContextLost()) return has;
+      delete globalThis.__fcMaking;
+      return null;
     },
   };
 }
