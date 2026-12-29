@@ -4,6 +4,7 @@
 // - The hills that throw a car: the jumps of the playground, the cable car jump on Hyde Street, the California
 //   Street jump, the hill course, the crest of the north course on Bay Street. These streets become level from curb
 //   to curb and keep their crest.
+import { ARGUELLO_EDGES } from '../arguello/width.mjs';
 import { heightOnField } from '../../src/sim/world.ts';
 import { californiaRoute, lipMetre as californiaLip } from '../california-jump/crest.mjs';
 import { hydeRoute, lipMetre as hydeLip } from '../cablecar-jump/crest.mjs';
@@ -64,8 +65,11 @@ export const inWest = ({ id, points }) => !HELD.has(id) && points.every(([x, z])
 // streets it meets (Ord, Hattie, Grand View, Short, Copper Alley, Glendale) got new steps and folds where they join it.
 const MARKET_FROM_X = -2745, MARKET_TO_X = -4027;
 export const onUpperMarket = ({ name, points }) => name === 'Market St' && points.every(([x]) => x < MARKET_FROM_X && x > MARKET_TO_X);
+// Arguello Boulevard from Pacific Avenue to Fulton Street (issue 690): 16 m wide since arguello/width.mjs, its outer lanes lay on
+// the survey's ridges. Only Arguello itself: the streets that cross it stay on the survey and run into it.
+export const onArguello = ({ id }) => ARGUELLO_EDGES.has(id);
 /** The streets that are laid level (bake.mjs). */
-export const inLevel = e => inWest(e) || onUpperMarket(e);
+export const inLevel = e => inWest(e) || onUpperMarket(e) || onArguello(e);
 
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();
