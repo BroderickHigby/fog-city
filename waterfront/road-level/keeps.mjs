@@ -58,6 +58,14 @@ export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flat
 const HELD = new Set(['c2180101', 'c2180202', 'c4542000', 'c5423000', 'c12609000', 'c19643000', 'c4528000', 'c4733000', 'c9801000', 'c6000102', 'c6000103', 'c6000202',
   'c10620101', 'c10620201', 'c11500000', 'c11501000', 'c6419000', 'c6420000', 'c2180203', 'c7534000']);
 export const inWest = ({ id, points }) => !HELD.has(id) && points.every(([x, z]) => x < -5786 || x < -4637 + .122 * (z - 402) && z < 396 - .19 * (x + 4633));
+// Upper Market Street, from Guerrero Street to Douglass Street (issue 733): on the survey it tilted and humped, worst past Castro
+// Street. Only Market itself: the streets that cross it stay on the survey and the solver lets Market run into them.
+// West of Douglass, up the Twin Peaks grade to Portola Drive, Market keeps the survey for now: laid level there, the steep side
+// streets it meets (Ord, Hattie, Grand View, Short, Copper Alley, Glendale) got new steps and folds where they join it.
+const MARKET_FROM_X = -2745, MARKET_TO_X = -4027;
+export const onUpperMarket = ({ name, points }) => name === 'Market St' && points.every(([x]) => x < MARKET_FROM_X && x > MARKET_TO_X);
+/** The streets that are laid level (bake.mjs). */
+export const inLevel = e => inWest(e) || onUpperMarket(e);
 
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();

@@ -82,7 +82,10 @@ try {
     page.on('requestfailed', request => {
       open.delete(request);
       const failure = request.failure()?.errorText ?? 'request failed';
-      if (new URL(request.url()).origin === url.origin && !failure.includes('ERR_ABORTED')) errors.push(failure + ' ' + request.url());
+      const address = new URL(request.url());
+      if (address.origin !== url.origin || failure.includes('ERR_ABORTED')) return;
+      const final = files.lost(failure, address.pathname);
+      if (final) errors.push(final);
     });
     page.on('response', response => {
       const address = new URL(response.url());

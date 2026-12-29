@@ -25,6 +25,8 @@ export interface SignalPlacementOptions {
   controls?: TrafficSignalControls;
   ground: GroundFn;
   colliders?: ReadonlyMap<string, TileCollider>;
+  /** Signal ids ('sig:node:edge') whose pole was taken out because it stood in the road (waterfront/street-fixes/poles-off-road.mjs): no head is filled in for them. */
+  takenOut?: ReadonlySet<string>;
 }
 export interface MissingSignal {
   node: string;
@@ -58,7 +60,7 @@ export function supplementalSignals(existing: readonly SignalRecord[], opts: Sig
   const graph = opts.roads, nodes = new Map(graph.nodes.map(n => [n.id, n])), edges = new Map(graph.edges.map(e => [e.id, e]));
   const ids = new Set(existing.map(s => s.id));
   const missing = [...opts.controls.values()].sort((a, b) => compare(a.node, b.node)).flatMap(control =>
-    [...control.approaches.entries()].sort(([a], [b]) => compare(a, b)).filter(([edge]) => !ids.has(`sig:${control.node}:${edge}`))
+    [...control.approaches.entries()].sort(([a], [b]) => compare(a, b)).filter(([edge]) => !ids.has(`sig:${control.node}:${edge}`) && !opts.takenOut?.has(`sig:${control.node}:${edge}`))
       .map(([edge, group]) => ({ node: control.node, edge, group })));
   if (!missing.length) return result;
   // Only index neighbourhoods with absent heads; most city furniture is already authored.
