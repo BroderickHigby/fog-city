@@ -125,6 +125,12 @@ export function earlyStartFaults({ pressed, photo, behind, counted, ran }) {
   return bad;
 }
 
+/** What is wrong with a start that was pressed when the city was `complete`; false: the machine was too slow for that, and the photo may come. */
+export function lateStartFaults({ complete, photo, behind }) {
+  return [...(complete && photo.some(([, on]) => on) ? ['the loading photo came although the city was complete'] : []),
+    ...(behind.length ? [`the race was at "${behind[0][1]}" while the loading photo still stood in front of it`] : [])];
+}
+
 /** What is wrong with the graphics programs of a visit, `programs` as slowPrograms counts them. */
 export function programFaults({ sent, readEarly, blindDraws }) {
   const bad = [];
@@ -160,41 +166,51 @@ async function waitFor(s, what, done, seconds, { must = true } = {}) {
 }
 const ownErrors = (s, from) => s.errors.slice(from).filter((e) => e.kind === 'page-error').map((e) => 'an error in the page: ' + e.text);
 
+/** A visit that presses Start race at the menu's first picture of the city, until the race runs. { start, programs, count: the file with the picture of the countdown } */
+async function pressedAtOnce(s, scripts, name) {
+  await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [...scripts, [watchStart], [pressAtFirstPicture, START_RACE]] });
+  await waitFor(s, 'the start menu', (v) => v.menu || v.start?.pressed, 60);
+  await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 400);
+  const count = await s.picture(`${name}-count`);
+  const { start, programs } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);
+  await s.picture(`${name}-race`);
+  return { start, programs, count };
+}
+
 export const scenario = {
-  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, and Chrome at High', viewport: { width: 1280, height: 720 }, minutes: 25, pictureWait: 90_000, task: '#421',
+  id: 'first-visit', title: 'The first page as a player gets it: Start race at once, the same in Chrome at High, and Start race when the city is complete', viewport: { width: 1280, height: 720 }, minutes: 30, pictureWait: 90_000, task: '#421',
   async run(s) {
     let whole = null; // the picture of the countdown in a browser that makes each graphics program when it is asked for: nothing can be missing in it
     await s.step('Start race at the first picture of the city: the loading photo stands until that is complete, and only then the race counts', async () => {
-      const from = s.errors.length;
-      await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [[watchStart], [pressAtFirstPicture, START_RACE]] });
-      await waitFor(s, 'the start menu', (v) => v.menu || v.start?.pressed, 60);
-      await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 400);
-      const count = await s.picture('early-start-count');
-      const { start } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);
-      await s.picture('early-start-race');
+      const from = s.errors.length, { start, count } = await pressedAtOnce(s, [], 'early-start');
+      whole = count;
       const bad = [...earlyStartFaults(start), ...ownErrors(s, from)];
       if (bad.length) throw new StepFailed(bad.join('; '), start);
-      whole = count;
       return start;
     });
-    await s.step('Chrome at High makes its graphics programs beside the game: none is used before it is there, and nothing is missing when the race counts', async () => {
+    // (the press must come early here too: once the whole city stands behind the menu its programs are all there, also in a game with the fault)
+    await s.step('The same in Chrome at High, which makes its graphics programs beside the game: none is used before it is there, and nothing is missing when the race counts', async () => {
+      const from = s.errors.length, { start, programs, count } = await pressedAtOnce(s, [[slowPrograms, 30]], 'high');
+      const apart = whole && count ? await sceneryApart(path.join(s.o.out, whole), path.join(s.o.out, count)) : null;
+      const bad = [...programFaults(programs), ...pictureFaults(apart), ...earlyStartFaults(start), ...ownErrors(s, from)];
+      if (bad.length) throw new StepFailed(bad.join('; '), { programs, apart, start });
+      return { programs, apart, start };
+    });
+    // (at the lowest picture quality, where the city is complete soonest)
+    await s.step('A player who looks at the menu until the city is complete: Start race brings no loading photo, and the race counts', async () => {
       const from = s.errors.length;
-      await s.visit({ ...QUIET_VISIT, quality: 'high' }, { scripts: [[slowPrograms, 30], [watchStart]] });
+      await s.visit({ ...QUIET_VISIT, quality: 'low' }, { scripts: [[watchStart]] });
       await waitFor(s, 'the first picture behind the start menu', (v) => v.shown, 300);
-      // (a player who looks at the menu first: he presses when the city is complete, and then no photo may come. A slow machine is not waited for longer)
-      const complete = Boolean(await waitFor(s, 'the whole city behind the start menu', (v) => v.complete, 240, { must: false }));
-      await s.picture('high-menu');
+      const complete = Boolean(await waitFor(s, 'the whole city behind the start menu', (v) => v.complete, 300, { must: false }));
       // (a page that is busy for a minute gets the press all the same, only no answer comes: the countdown tells)
       await s.click(START_RACE).catch((error) => { if (!error.detail?.hang || s.stopped) throw error; s.log('the page was busy for a minute at the press'); });
       await waitFor(s, 'the countdown', (v) => v.start.counted !== null, 260);
-      const count = await s.picture('high-count');
-      const { programs, start } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);
-      await s.picture('high-race');
-      const apart = whole && count ? await sceneryApart(path.join(s.o.out, whole), path.join(s.o.out, count)) : null;
-      const bad = [...programFaults(programs), ...pictureFaults(apart), ...(start.behind.length ? [`the race was at "${start.behind[0][1]}" while the loading photo still stood in front of it`] : []),
-        ...(complete && start.photo.some(([, on]) => on) ? ['the loading photo came although the city was complete'] : []), ...ownErrors(s, from)];
-      if (bad.length) throw new StepFailed(bad.join('; '), { programs, apart, complete, start });
-      return { programs, apart, complete, start };
+      const { start } = await waitFor(s, 'the race', (v) => v.start.ran !== null, 180);
+      await s.picture('complete-race');
+      // (a machine that needs more than five minutes for the city is not waited for: then this visit says nothing about the photo)
+      const bad = [...lateStartFaults({ ...start, complete }), ...ownErrors(s, from)];
+      if (bad.length) throw new StepFailed(bad.join('; '), { complete, start });
+      return { complete, start };
     });
   },
 };

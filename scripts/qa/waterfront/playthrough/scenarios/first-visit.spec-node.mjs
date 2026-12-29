@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { browserOr } from '../spec-browser.mjs';
-import { earlyStartFaults, pictureFaults, pressAtFirstPicture, programFaults, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
+import { earlyStartFaults, lateStartFaults, pictureFaults, pressAtFirstPicture, programFaults, sceneryApart, slowPrograms, watchStart } from './first-visit.mjs';
 
 const pressed = { at: 100, button: 'Start race', complete: false, photo: true }, good = { pressed, photo: [[1, false], [100, true], [900, false]], behind: [], counted: 950, ran: 4000 };
 
@@ -18,6 +18,14 @@ test('a start before the city is complete: the photo comes, and the race counts 
   assert.match(earlyStartFaults({ ...good, pressed: { ...pressed, photo: false, complete: null } }).join(), /did not say whether the city was complete/, 'a check that knows nothing does not pass');
   assert.match(earlyStartFaults({ ...good, behind: [[300, '3']], counted: 300 }).join(), /"3" while the loading photo still stood.*0\.6 s before the photo was gone/);
   assert.match(earlyStartFaults({ ...good, counted: null, ran: null }).join(), /never counted down; ?|never ran/);
+});
+
+test('a start in a complete city: no photo comes, and none stands before a race that counts', () => {
+  const none = { photo: [[1, false]], behind: [] }, came = { photo: [[1, false], [200, true], [900, false]], behind: [] };
+  assert.deepEqual(lateStartFaults({ ...none, complete: true }), []);
+  assert.match(lateStartFaults({ ...came, complete: true }).join(), /photo came although the city was complete/);
+  assert.deepEqual(lateStartFaults({ ...came, complete: false }), [], 'a machine that is too slow for a complete city: the photo is right');
+  assert.match(lateStartFaults({ ...came, complete: false, behind: [[300, '3']] }).join(), /"3" while the loading photo still stood/);
 });
 
 test('graphics programs that are read or drawn before they were sent are faults, and so is a visit that made none', () => {
