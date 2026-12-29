@@ -63,8 +63,9 @@ const bytesOf = (geometry) => {
 const PLAY = { open: MAX_OPEN, each: NEW_PER_FRAME, bytes: SHAPE_BYTES, read: READ_PER_FRAME, restMs: REST_MS };
 /** While a race counts, the picture stands still: a little more a frame, for all that stands along the way (first-stretch.mjs). */
 export const COUNT = { open: 2 * MAX_OPEN, each: 2 * NEW_PER_FRAME, bytes: 2 * SHAPE_BYTES, read: 3 * READ_PER_FRAME, restMs: REST_MS / 3 };
-/** Behind the loading photo nobody sees how long a picture takes, and few are drawn (main.js): each brings much more. */
-export const BEHIND = { open: 8 * MAX_OPEN, each: 12 * NEW_PER_FRAME, bytes: 10 * SHAPE_BYTES, read: 20 * READ_PER_FRAME, restMs: 0 };
+/** Behind the loading photo nobody sees how long a picture takes, and few are drawn (main.js): each brings much more.
+ *  (The way of the first 900 m went up in 4 to 6 pictures with these numbers, in 17 to 22 with a quarter of them.) */
+export const BEHIND = { open: 32 * MAX_OPEN, each: 48 * NEW_PER_FRAME, bytes: 40 * SHAPE_BYTES, read: 20 * READ_PER_FRAME, restMs: 0 };
 /** A large thing is seen from farther off: it counts within RADIUS_M and this many times its own size of the way. */
 export const LARGE = 6;
 

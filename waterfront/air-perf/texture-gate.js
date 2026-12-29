@@ -546,23 +546,23 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       return;
     } while (phase.settling || elapsed(t0) < budget);
   }
+  /** Another texture with the same settings brought this picture to the graphics chip already. A mark for upload counts on the
+   *  picture, not on its texture, so three would send it again for each of them: ten walls of one stone sent it ten times. */
+  const shared = (texture) => { const rec = strip && records.get(texture.source); return Boolean(rec) && !rec.gone && rec.keys.has(uploadKey(texture)); };
   /** A texture's turn to upload. False when its picture goes up over the next frames. */
   function upload(texture) {
     const source = texture.source;
-    if (strip?.fits(texture)) {
-      // (another texture with the same settings brought this picture already: nothing to send)
-      if (records.get(source)?.keys.has(uploadKey(texture))) { strip.give(texture, release); stats.sharedUploads++; stats.uploaded++; return true; }
-      if (!phase.settling) {
-        const pixels = source.data.width * source.data.height;
-        startJob(source, [texture], (keys) => {
-          wanted.delete(texture);
-          if (!usable(texture)) return;
-          if (texture.source === source && keys.has(uploadKey(texture))) strip.give(texture, release);
-          else { release(texture); try { renderer.initTexture(texture); } catch { /* uploaded by its next draw */ } }
-          stats.uploaded++;
-        }, () => { if (usable(texture)) ready.push({ texture, pixels, at: performance.now() }); });
-        return false;
-      }
+    if (shared(texture)) { strip.give(texture, release); stats.sharedUploads++; stats.uploaded++; return true; }
+    if (strip?.fits(texture) && !phase.settling) {
+      const pixels = source.data.width * source.data.height;
+      startJob(source, [texture], (keys) => {
+        wanted.delete(texture);
+        if (!usable(texture)) return;
+        if (texture.source === source && keys.has(uploadKey(texture))) strip.give(texture, release);
+        else { release(texture); try { renderer.initTexture(texture); } catch { /* uploaded by its next draw */ } }
+        stats.uploaded++;
+      }, () => { if (usable(texture)) ready.push({ texture, pixels, at: performance.now() }); });
+      return false;
     }
     if (texture.image) charge(texture, texture.image.width * texture.image.height);
     release(texture);
@@ -609,6 +609,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       t.source = to;
       const mark = () => { owe(t); plainSet.call(t, true); };
       if (sent?.has(uploadKey(t))) { strip.give(t, mark); continue; }
+      if (shared(t)) { strip.give(t, mark); stats.sharedUploads++; continue; }
       mark();
       if (renderer) try { renderer.initTexture(t); } catch { /* uploaded by its next draw */ }
     }
