@@ -385,6 +385,11 @@ function think(i, w) {
     bot.backing = 0; bot.stuck = createStuck();
     return { throttle: 0, brake: 1, steer: 0, hold: true, arrived: true, limit: 0, offset: bot.offset, why: 'the rider gets in' };
   }
+  // A mission holds the car while its first card stands, while its guest gets in and at its result: a player waits, and is not stuck.
+  if (globalThis.__fogMissions?.holds?.()) {
+    bot.backing = 0; bot.stuck = createStuck();
+    return { throttle: 0, brake: 1, steer: 0, hold: true, limit: 0, offset: bot.offset, why: 'a mission holds the car' };
+  }
   const path = pathFor(i, w);
   if (!path) { bot.error = 'no path for goal ' + g.kind; return { throttle: 0, brake: 1, steer: 0 }; }
   const racing = g.kind === 'race';

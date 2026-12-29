@@ -273,6 +273,9 @@ export class Session {
       const el = document.querySelector(sel);
       if (!el) return 'missing';
       if (el.disabled) return 'disabled';
+      // (a part of the pause menu that is in another tab of it, waterfront/menu-layers: a player presses that tab first)
+      const off = el.closest('.ml-off[data-ml-tab]');
+      if (off) document.querySelector(`.ml-tabs button[data-tab="${off.dataset.mlTab}"]`)?.click();
       const box = el.getBoundingClientRect();
       if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') return 'hidden';
       el.click();

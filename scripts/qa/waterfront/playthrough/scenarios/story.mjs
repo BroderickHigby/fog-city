@@ -104,17 +104,19 @@ const voices = {
       await s.goal({ kind: 'route' });
       const from = (await s.view()).t, ten = WANT.minutes * 60;
       let notes = [], free = 0, riding = 0, seen = from;
-      // (a car that is slow in a mission's ring begins that mission, or Robot night: such a stretch is driven on top)
+      // (a car that is slow in a mission's ring begins that mission, or Robot night: he leaves the mission, and drives such a stretch on top)
+      let left = 0;
       while (free < ten && s.last.t - from < 2 * ten) {
-        const until = s.last.t + ten - free + .5;
-        await s.until('ten minutes of driving', (v) => { if (v.fare.phase === 'drop') riding += v.t - seen; seen = v.t; return v.t > until; }, { sim: ten + 60, wall: 2100 });
+        const until = s.last.t + Math.min(15, ten - free + .5);
+        await s.until('ten minutes of driving', (v) => { if (v.fare.phase === 'drop') riding += v.t - seen; seen = v.t; return v.t > until; }, { sim: 60, wall: 400 });
+        if ((await tell(s))?.live) { left++; await HANDS.pad.leave(s); await wait(s, (v) => v.live === null, 4); await s.goal({ kind: 'route' }); }
         notes = await held(s);
         free = freeSeconds(notes, from, s.last.t);
       }
       const all = await said(s), found = voicesOf(all, from, s.last.t, notes), list = all.map((l) => `${round(l.t - from)} s, ${l.speaker}: ${l.text}`), bad = voiceFaults(found, { rider: riding > 60 });
       const why = notes.filter((h) => h.why !== 'nothing').map((h) => `${round(h.from - from)} to ${round(h.to - from)} s: ${h.why}`);
-      if (bad.length) throw new StepFailed(bad.join('; '), { ...found, why, list });
-      return { ...found, why, list };
+      if (bad.length) throw new StepFailed(bad.join('; '), { ...found, left, why, list });
+      return { ...found, left, why, list };
     });
   },
 };
@@ -207,7 +209,7 @@ async function backToTheCar(s, hands) {
   await hands.door(s); await s.pass(1.5);
   const seat = await tell(s), still = await night(s);
   if (seat.live) throw new StepFailed(`Back in the seat, "${seat.live}" begins, and the night is over`, { ring, night: still });
-  return { ring, onFootAgain: !seat.onFoot, night: still?.phase ?? null };
+  return { ring, seated: !seat.onFoot, night: still?.phase ?? null };
 }
 
 function chapterPlay(hand) {
