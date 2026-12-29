@@ -79,12 +79,19 @@ export function attachTrainerFront({ after, doc = globalThis.document, nav = glo
   async function connect() {
     // the game is there: its own connect (its failures show in its words, here and in Options)
     const game = win.__fcTrainer;
-    if (game?.connect) { say('Choose your trainer in the Bluetooth list…'); await game.connect(); return; }
+    const NONE = 'No trainer chosen. Pedal to wake it, close Zwift or the Wahoo app, then try again.';
     say('Choose your trainer in the Bluetooth list…');
+    if (game?.connect) {
+      await game.connect();
+      // (the game's own row is hidden on the front: what it said comes here by 'fc-trainer-status'; a cancelled chooser
+      //  may say nothing at all, so this row says it)
+      if (status.textContent.startsWith('Choose')) say(NONE);
+      return;
+    }
     let device;
     try { device = await nav.bluetooth.requestDevice(TRAINER_REQUEST); }
     catch (e) {
-      say(e?.name === 'NotFoundError' ? 'No trainer chosen. Pedal to wake it, close Zwift or the Wahoo app, then try again.' : String(e?.message ?? e));
+      say(e?.name === 'NotFoundError' ? NONE : String(e?.message ?? e));
       return;
     }
     // (the game may have started while the chooser was open: it takes the trainer now)
