@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { CHAPTERS } from '../../../../waterfront/story/story.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
+const { chromium } = createRequire(import.meta.url)('@playwright/test');
 const arg = (name, def = null) => { const i = process.argv.indexOf('--' + name); return i < 0 ? def : process.argv[i + 1]; }, has = (name) => process.argv.includes('--' + name);
 const touch = has('touch'), sound = has('sound'), [width, height] = arg('size', touch ? '844x390' : '1280x720').split('x').map(Number), out = arg('out', '/tmp/missions');
 mkdirSync(out, { recursive: true });

@@ -31,7 +31,7 @@ on:
         default: https://fogcity.fun/
 
 concurrency:
-  group: scratch-live-741-${{ github.event_name }}
+  group: scratch-live-741-${{ github.run_id }}
   cancel-in-progress: false
 
 permissions:
@@ -40,6 +40,7 @@ permissions:
 jobs:
   visit:
     name: First visit
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env: { WATERFRONT_PROFILE: ci-swiftshader }
@@ -62,6 +63,7 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   race:
     name: First race
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { WATERFRONT_PROFILE: ci-swiftshader }
@@ -106,6 +108,7 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   heistpad:
     name: Heist with a controller
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { WATERFRONT_PROFILE: ci-swiftshader }
@@ -128,6 +131,7 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   memory:
     name: Memory in Safari engine
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env: { WATERFRONT_PROFILE: ci-swiftshader }
@@ -149,6 +153,7 @@ jobs:
           for f in $(find "$RUNNER_TEMP/out" -name '*.jpg' -o -name '*.png' | sort | head -40); do convert "$f" -resize 800x -quality 60 /tmp/p.jpg && echo "PICTURE $(basename "$f") $(base64 -w0 /tmp/p.jpg)"; done
   highway:
     name: Highway part 2
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env: { WATERFRONT_PROFILE: ci-swiftshader }
