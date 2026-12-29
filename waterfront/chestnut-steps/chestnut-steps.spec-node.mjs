@@ -8,6 +8,7 @@ import { prepareWorld } from '../world.mjs';
 import { roadGround } from '../crossings/streets.mjs';
 import { LATE_SITES } from '../air-perf/start-queue.js';
 import * as site from './site.mjs';
+import * as cottages from './cottages.mjs';
 import { stairPlan, chestnutStepsSteps } from './index.js';
 import { runSteps } from '../air-perf/steps.mjs';
 
@@ -122,10 +123,48 @@ test('budget: under 60,000 triangles, Lombard\'s materials, built late when the 
   assert.ok(info.triangles > 2000 && info.triangles < 60000, 'triangles ' + info.triangles);
   const names = new Set();
   added.traverse((o) => { if (o.material) names.add(o.material.name); });
-  for (const n of names) assert.match(n, /^lombard:/, 'material ' + n);
+  for (const n of names) assert.match(n, /^lombard:|^chestnut-steps:far$/, 'material ' + n);
   assert.ok(Math.hypot(LATE_SITES.chestnutSteps[0] - site.FOOT[0], LATE_SITES.chestnutSteps[1] - site.FOOT[1]) < 60, 'its late site is the stairway');
   const main = fs.readFileSync(new URL('../main.js', import.meta.url), 'utf8');
   assert.match(main, /startQueue\.later\('chestnut-steps', LATE_SITES\.chestnutSteps/);
   assert.match(main, /'chestnut-steps': \[LATE_SITES\.chestnutSteps, \(\) => import\('\.\/chestnut-steps\/index\.js'\)\]/);
+  r.dispose();
+});
+
+// Culebra Terrace's houses (issue 692, the alley): cottage fronts and pitched roofs on the city's own footprints.
+const area = (ring) => { let a = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]); return Math.abs(a / 2); };
+const laneDist = (b) => Math.min(...b.footprint.map(([x, z]) => cottages.nearestOnLane(x, z).d));
+
+test('the lane is Culebra Terrace as the road records have it', () => {
+  assert.deepEqual(cottages.LANE[0], edge('c4545000').points.map(([x, z]) => [x, z]));
+  assert.deepEqual(cottages.LANE[1], edge('c4546000').points.map(([x, z]) => [x, z]));
+});
+
+test('every house that fronts the lane becomes a cottage, and nothing else does', () => {
+  const byId = new Map(world.tiles.flatMap((t) => t.buildings).map((b) => [b.id, b]));
+  const fronting = [...byId.values()].filter((b) => laneDist(b) <= 6 && area(b.footprint) >= 60).map((b) => b.id).sort();
+  assert.deepEqual([...cottages.COTTAGE_IDS].sort(), fronting);
+  const r = runSteps(chestnutStepsSteps({ add() {} }, world, { quality: 'high', ground }));
+  assert.deepEqual([...r.replacedIds].sort(), fronting, 'the city blocks it replaces');
+  assert.equal(r.info().cottages, fronting.length);
+  assert.ok(r.info().farTriangles > 0, 'a far shape stands in for them from afar');
+  r.dispose();
+});
+
+test('each cottage faces the lane and keeps the survey roof height', () => {
+  const recs = new Map(world.tiles.flatMap((t) => t.buildings).map((b) => [b.id, b]));
+  let added = null;
+  const r = runSteps(chestnutStepsSteps({ add(o) { added = o; } }, world, { quality: 'high', ground }));
+  cottages.COTTAGE_IDS.forEach((id, i) => {
+    const rec = recs.get(id), spec = cottages.cottageSpec(id, rec.footprint, i);
+    const cx = rec.footprint.reduce((s, p) => s + p[0], 0) / rec.footprint.length, cz = rec.footprint.reduce((s, p) => s + p[1], 0) / rec.footprint.length;
+    const { p } = cottages.nearestOnLane(cx, cz);
+    assert.ok(spec.street[0] * (p[0] - cx) + spec.street[1] * (p[1] - cz) > 0, id + ' faces the lane');
+    assert.ok(['slate', 'tile'].includes(spec.roof), id + ' has a pitched roof');
+  });
+  const roof = added.getObjectByName('chestnut-steps:roof'); // (in world coordinates: the near group undoes the LOD's offset)
+  roof.geometry.computeBoundingBox();
+  const highest = Math.max(...cottages.COTTAGE_IDS.map((id) => recs.get(id).topY)) + 0.225;
+  assert.ok(roof.geometry.boundingBox.max.y <= highest + 0.6, 'no roof over the survey: ' + (roof.geometry.boundingBox.max.y - highest).toFixed(2));
   r.dispose();
 });
