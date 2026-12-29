@@ -23,7 +23,7 @@ const marks = [];
 /** A named moment of the start (main.js: after the world, the city, the last part), ms since the page opened. */
 export function markLoad(name) {
   if (typeof performance === 'undefined') return;
-  if (marks.length < 40) marks.push([name, Math.round(performance.now())]);
+  if (marks.length < 40) { marks.push([name, Math.round(performance.now())]); performance.mark?.('fc:' + name); } // (in the browser's own list too: tests ask it)
   signalMark(name); // (the loading bar: ./bar.js)
 }
 /** The last start-up moment reached ('start', 'got-world', 'built', ...), or null before the first. */

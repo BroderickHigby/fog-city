@@ -16,12 +16,22 @@ import { pageQuality } from './quality.js';
 
 /** GB that the computer has at least. (The browser tells 8 for all that is more; where it tells nothing, the computer has it.) */
 export const LEAST_GB = 8;
+/** What the game's parts add to the first page (a button of the start menu) is not seen before the press: the page looks as it did, and nothing moves under the pointer. */
+export function hideAdded(page, { when = whenAsked, Watch = globalThis.MutationObserver } = {}) {
+  const own = new Set(page.querySelectorAll('*')), added = new Set();
+  const hide = (list) => { for (const { addedNodes } of list) for (const node of addedNodes) if (node.nodeType === 1 && !own.has(node)) { added.add(node); node.setAttribute('data-behind', ''); } }; // (style.css)
+  const watch = new Watch(hide);
+  watch.observe(page, { childList: true, subtree: true });
+  when(() => { hide(watch.takeRecords()); watch.disconnect(); for (const node of added) node.removeAttribute('data-behind'); });
+}
+
 /** The map is ready and nobody has pressed yet. begin(): the game's code runs (menu-starts/online.js). True when it has begun. */
-export function beginEarlyGame(begin, { quality = pageQuality, gb = globalThis.navigator?.deviceMemory ?? LEAST_GB, locks = globalThis.navigator?.locks, when = whenAsked } = {}) {
+export function beginEarlyGame(begin, { quality = pageQuality, gb = globalThis.navigator?.deviceMemory ?? LEAST_GB, locks = globalThis.navigator?.locks, when = whenAsked, page = globalThis.document?.getElementById('intro') } = {}) {
   if (quality.level !== 'high' || quality.cinema || !(gb >= LEAST_GB)) return false;
   Object.freeze(quality); // (the game is built for this level)
   // Somebody who goes on to another page and has not played: the browser keeps this page for its Back button, but not one that holds a lock.
   Promise.resolve(locks?.request('fog-city-first-page', { mode: 'shared' }, () => new Promise((free) => when(free)))).catch(() => { /* (refused: it is kept) */ });
+  if (page) hideAdded(page, { when });
   begin();
   return true;
 }

@@ -1,7 +1,7 @@
 // The first page begins the game itself while somebody still looks at it (early-game.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { beginEarlyGame, createRest, LEAST_GB, PART_MS, pressed } from './early-game.mjs';
+import { beginEarlyGame, createRest, hideAdded, LEAST_GB, PART_MS, pressed } from './early-game.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -32,6 +32,19 @@ test('a game that begins before the press keeps its picture level, and its page 
   assert.ok(beginEarlyGame(() => { begun = true; }, { quality: { level: 'high' }, gb: LEAST_GB, locks: { request: () => Promise.reject(new Error('refused')) } }));
   await settle();
   assert.ok(begun, 'a browser that refuses the lock plays all the same');
+});
+
+test('what the game adds to the first page is not seen before the press, and what was there stays', () => {
+  const element = (name) => { const has = new Set(); return { name, nodeType: 1, has, setAttribute: (key) => has.add(key), removeAttribute: (key) => has.delete(key) }; };
+  const button = element('Play Online'), row = element('Connect smart trainer'), late = element('Garage'), press = [], records = [];
+  let tell = null, on = false;
+  class Watch { constructor(run) { tell = run; } observe() { on = true; } takeRecords() { return records.splice(0); } disconnect() { on = false; } }
+  hideAdded({ querySelectorAll: () => [button] }, { when: (run) => press.push(run), Watch });
+  tell([{ addedNodes: [row, { nodeType: 3 }] }, { addedNodes: [button] }]); // (the menu puts its own button into another place)
+  assert.deepEqual([...row.has, ...button.has], ['data-behind']);
+  records.push({ addedNodes: [late] });
+  press[0]();
+  assert.deepEqual([row.has.size, late.has.size, on], [0, 0, false], 'the press shows all of it');
 });
 
 test('while nobody has pressed, the next part of the start waits for a pause that the browser has', async () => {

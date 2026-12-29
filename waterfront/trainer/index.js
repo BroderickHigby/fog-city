@@ -19,6 +19,7 @@ import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
 import { createStrava, AUTH_KEY } from './strava.mjs';
+import { whenAsked } from '../menu-starts/asked.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
 // (2: the game's speed by effort became the default, 2026-12-29: a stored 'quick', the old default, moves to it once)
@@ -307,9 +308,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     globalThis.addEventListener?.('message', (e) => { if (e.origin === location.origin && e.data?.fogcityStrava) strava.completeAuth(); });
     // (what the totals held before rides were recorded one by one can go to Strava as one entry, Menu → Trainer; noted
     //  once the trainer is built, since noting it refreshes the menu)
-    queueMicrotask(() => { strava.noteEarlier(lifetime); strava.checkIdle(); strava.completeAuth().then((done) => { if (!done) strava.sendWaiting(); }); });
-    // (a ride ends five minutes after the legs stop, driving or not)
-    setInterval(() => strava.checkIdle(), 15_000);
+    // (and nothing goes to Strava while somebody only looks at the first page, which may have begun the game)
+    whenAsked(() => {
+      queueMicrotask(() => { strava.noteEarlier(lifetime); strava.checkIdle(); strava.completeAuth().then((done) => { if (!done) strava.sendWaiting(); }); });
+      // (a ride ends five minutes after the legs stop, driving or not)
+      setInterval(() => strava.checkIdle(), 15_000);
+    });
   }
 
   async function connectTrainer() { stopSim(); hud.status('Choose your trainer in the Bluetooth list…'); await link.connect(); menuView?.refresh(); showStart(); }

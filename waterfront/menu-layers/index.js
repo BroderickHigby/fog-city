@@ -8,6 +8,7 @@ import { TABS, tabFor, stepTab, keyLabel, quitLabel, quitPlan, savedLine, padAct
 import { createSettingsSync } from './sync.mjs';
 import { holding } from '../key-names.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
+import { whenAsked } from '../menu-starts/asked.mjs';
 
 const CSS = `
 #options.ml { top: 64px; left: 50%; right: auto; transform: translateX(-50%); width: min(760px, calc(100vw - 24px));
@@ -211,8 +212,10 @@ export function attachMenuLayers({ $ = (id) => document.getElementById(id), trai
 
   // ------------------------------------------------------------ the settings, online
   const sync = createSettingsSync({ client: board, storage: (() => { try { return localStorage; } catch { return null; } })() });
-  board?.signIn?.().then(() => sync.start()).catch(() => {});
-  setInterval(() => { if (!document.hidden) sync.poll().catch(() => {}); }, 5000);
+  whenAsked(() => { // (the first page may have begun the game: no server hears of somebody who only looks)
+    board?.signIn?.().then(() => sync.start()).catch(() => {});
+    setInterval(() => { if (!document.hidden) sync.poll().catch(() => {}); }, 5000);
+  });
   try {
     const keeper = nameKeeper();
     keeper.useClient?.(board);
