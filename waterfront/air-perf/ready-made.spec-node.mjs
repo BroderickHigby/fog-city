@@ -321,6 +321,18 @@ test('somebody comes by all the time from the first turn on until the game shows
   made.clear();
 });
 
+test('when the graphics stop and come back, three.js gets no program from before', async () => {
+  const stage = chip(), canvas = new EventTarget();
+  const renderer = { domElement: canvas, getContext: () => stage.gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
+  const made = openReadyMade({ renderer, list: { ...packTexts(['v', 'a', 'b']), states: [state()], programs: [[0, 1, 'position', 0], [0, 2, 'position', 0]], photo: 2 }, msaa: 4, options: new URLSearchParams() });
+  await made.here;
+  made.turn(); stage.link('a', 'b'); stage.done();
+  assert.ok(globalThis.__fcReadyMade.take('v', 'a', 'position').program, 'three.js asks here');
+  canvas.dispatchEvent(new Event('webglcontextlost'));
+  assert.equal(globalThis.__fcReadyMade, undefined, 'and from now on it makes its own');
+  assert.deepEqual([made.left, made.awaited], [0, 0], 'the loading photo waits for none of them');
+});
+
 test('a program that three has let go is never touched again', () => {
   const { gl, state: now, link, done } = chip(), maker = createReadyMade({ gl, programs: [program('a')] }), old = gl.createProgram();
   gl.useProgram(old);

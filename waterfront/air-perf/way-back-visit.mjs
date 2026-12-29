@@ -3,9 +3,9 @@
 // not end by itself: the spec ends it when it has the answer.
 import { parentPort, workerData } from 'node:worker_threads';
 
-const { stored, gpu, search = '', state = null, visit } = workerData;
+const { stored, gpu, search = '', state = null, visit, firstPage = false } = workerData;
 const storage = new Map(stored), classes = new Set(), pages = {}, seen = {}, frames = [];
-let now = 0, focus = true, hidden = false;
+let now = 0, focus = true, hidden = false, looks = firstPage; // (looks: somebody has the first page before them, and did not press yet)
 const url = new URL(`https://game.test/${search ? `?${search}&` : '?'}gpu=${encodeURIComponent(gpu)}&thrift=0&lookAround=0&shaderGate=0&texGate=0&hiddenSkip=0&sameWrites=0&shadowProxy=0`);
 const set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
 set('window', globalThis); set('location', url); set('innerWidth', 1200); set('innerHeight', 800); set('devicePixelRatio', 2);
@@ -16,10 +16,16 @@ set('history', { state, replaceState(s, _, path) { this.state = s; if (path) url
 set('HTMLCanvasElement', class { getContext() { return null; } });
 set('addEventListener', (type, run) => { (pages[type] ??= []).push(run); });
 set('requestAnimationFrame', (run) => { frames.push(run); });
-set('document', { get hidden() { return hidden; }, hasFocus: () => focus, addEventListener(type, run) { (seen[type] ??= []).push(run); }, getElementById: () => null, createElement: () => new HTMLCanvasElement(), body: { classList: { contains: (c) => classes.has(c), add: (c) => classes.add(c) } } });
+set('document', { get hidden() { return hidden; }, hasFocus: () => focus, addEventListener(type, run) { (seen[type] ??= []).push(run); }, getElementById: (id) => (id === 'play-assets' && looks ? {} : null), createElement: () => new HTMLCanvasElement(), body: { classList: { contains: (c) => classes.has(c), add: (c) => classes.add(c) } } });
 if (visit[0]?.hidden) hidden = true; // (a tab that opens behind another one)
 
-const { pageQuality } = await import('../load-time/quality.js');
+const { pageQuality, gameParams } = await import('../load-time/quality.js');
+const page = firstPage && { search: url.search, state: history.state, stored: [...storage], level: pageQuality.level, game: gameParams().get('quality') };
+if (firstPage) {
+  for (const [k, v] of firstPage.writes ?? []) storage.set(k, v); // (another tab of the game, meanwhile)
+  looks = false;
+  for (const press of pages['fc-play'] ?? []) press();
+}
 const { installAirPerf } = await import('./governor.js');
 const { lookSettings } = await import('../look/settings.js');
 let ratio = 1.5, programs = [{ id: 200 }];
@@ -67,4 +73,4 @@ for (const part of visit) {
   if (part.note) log.push({ note: part.note, ratio, msaa: look.settings.msaa, ao: look.settings.ao.on, steps: [...watch.steps], level: storage.get('fogcity.quality.auto') ?? null, tries: storage.get('fogcity.quality.auto.tries') ?? null });
   if (part.ends) for (const leave of pages.pagehide ?? []) leave();
 }
-parentPort.postMessage({ level: pageQuality.level, source: pageQuality.source, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });
+parentPort.postMessage({ page, level: pageQuality.level, source: pageQuality.source, search: url.search, state: history.state, began, log, story, fits, stored: [...storage] });

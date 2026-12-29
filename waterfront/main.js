@@ -493,6 +493,7 @@ async function start() {
   const openingPack = window.__fcOpeningPack;
   // Give the small grid and game modules first use of the connection.
   const extras = ahead?.extras ?? window.__fcOpeningExtras?.();
+  if (ahead) ahead.extras = null; // (the loading bar keeps what the first page made for the whole drive: 10 MB of street records)
   delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
   const stagedStart = nearFirst(extras, params); // (the near streets first, the rest of the city after the first frame)

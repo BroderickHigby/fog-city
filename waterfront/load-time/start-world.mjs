@@ -34,9 +34,10 @@ const later = (load, name) => {
 };
 
 /**
- * loadWorld's promise. openingPack, extras: what the page's first script gave (window.__fcOpeningPack, __fcOpeningExtras()).
+ * loadWorld's promise. openingPack, extras: what the page's first script gave (window.__fcOpeningPack, __fcOpeningExtras()). params: the
+ * address as the game has it, with its level (quality.js gameParams).
  * run(steps): how the rest of the city is made ready while the game runs. pace(steps): how this map is (at once, if not given).
  */
 export const openWorld = ({ openingPack = null, extras = null, params, run, pace }) => loadWorld(fetch, openingPack, extras?.tables, extras?.rest ? {
   rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !nearFirst(extras, params), run,
-} : null, pace);
+} : null, pace, params);

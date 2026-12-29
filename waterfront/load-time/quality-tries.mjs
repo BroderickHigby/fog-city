@@ -48,6 +48,8 @@ export function createTries(storage, levelKey) {
       if (mine) write({ failed: 0, smooth: 0, ...t, try: 'open' }, t === null ? 'medium' : undefined);
       else if (running(t)) failed(t); // (the try before had no normal end)
     },
+    /** The level that begin() will leave. (The first page works ahead for it, before anybody has asked for the game.) */
+    next() { const t = read(), level = get(levelKey); return running(t) ? 'low' : t === null && level === 'low' ? 'medium' : level; },
     trying: () => mine,
     /** The graphics of the page stopped. */
     stopped() { const t = read(); if (mine && running(t)) failed(t); },
