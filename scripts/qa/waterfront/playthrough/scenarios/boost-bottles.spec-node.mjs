@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { afterBrake, lostToBrake, press, stopWrong, weak } from './boost-bottles.mjs';
+import { afterBrake, brief, lostToBrake, press, stopWrong, weak } from './boost-bottles.mjs';
 
 const MPH = 2.236936;
 /** Notes of straight.page.js, one a step: 40 steps at `v` m/s, the button down for 5, and `add(k)` m/s on top in the k-th step after the
@@ -44,4 +44,11 @@ test('a weak bottle is one that added too little, not one whose boost ended in a
   const good = { from: 148.2, gain: 26.1, flame: true }, poor = { from: 148.2, gain: 9.4, flame: true }, none = { from: 148.2, gain: 1.2, flame: false };
   assert.deepEqual(weak([good, poor, none]), ['9.4 mph from 148.2', '1.2 mph from 148.2'], 'a press that did nothing on a free road is a fault');
   assert.deepEqual(weak([good, { ...none, hit: { key: 'traffic-43', wreck: true } }, { ...poor, from: 120, disturbed: true }]), []);
+});
+
+test('a bottle that burnt too short is one on a free road: a wreck puts the flame out, and that is not the bottle', () => {
+  const good = { from: 148.2, gain: 26.1, flame: true, seconds: 1.9 }, short = { ...good, seconds: 1 };
+  assert.deepEqual(brief([good, short]), ['1 s']);
+  // (seen on 2026-12-29: a litter bin on the road before the press, 104 mph at the press, and a flame of 1.4 s)
+  assert.deepEqual(brief([good, { from: 104.3, gain: 44.9, flame: true, seconds: 1.4, disturbed: true }, { ...short, hit: { key: 'traffic-43', wreck: true } }]), []);
 });
