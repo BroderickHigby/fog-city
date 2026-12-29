@@ -45,16 +45,18 @@ const hasLight = (o) => { let found = false; o.traverse((c) => { found ||= c.isL
 
 /**
  * What the car's mirror leaves out: the groups above and the car's own meshes. Nothing with a light in it: when the count of the
- * lights changes, three.js makes every material's program anew.
+ * lights changes, three.js makes every material's program anew. `ready`: has this mesh been drawn before? The others stay out too:
+ * the first drawing of what stands behind the camera made programs and sent pictures, and one frame waited 171 ms for it.
  */
-export function leftOut(scene, own = null) {
+export function leftOut(scene, own = null, ready = null) {
   const out = scene.children.filter((o) => LEFT_OUT.has(o.name) && !hasLight(o));
   for (const name of LEFT_OUT_INSIDE) { const o = scene.getObjectByName(name); if (o && !hasLight(o)) out.push(o); }
   own?.traverse((o) => { if (o.isMesh && !hasLight(o)) out.push(o); });
+  if (ready) scene.traverseVisible((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && !ready(o) && !hasLight(o)) out.push(o); });
   return out;
 }
 /** The city is read again for them this often, s (it grows while the car drives). */
-const LOOK_AGAIN = 6;
+const LOOK_AGAIN = 1.5;
 
 /** Which side to draw now, or -1. `drawn`: per side { x, z, at, light } of its last picture (null: none yet). Pure, for the spec. */
 export function sideDue(drawn, from, { x, z, seconds, moving, light }) {
@@ -74,6 +76,11 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
   const set = CAPTURE[level] ?? CAPTURE.high;
   const stats = { on: captureOn, size: set.size, pictures: 0, draws: 0, triangles: 0, ms: 0 };
   let target = null, eye = null, drawn = SIDES.map(() => null), next = 0, frame = 0, broken = false, hidden = [], hiddenFor, hiddenAt = -Infinity, last = null;
+  /** Every material of the mesh has a finished program. */
+  const ready = (o) => (Array.isArray(o.material) ? o.material : [o.material]).every((m) => {
+    if (!m || !renderer.properties?.has(m)) return !m || !renderer.properties;
+    return renderer.properties.get(m).currentProgram?.isReady?.() ?? false;
+  });
   const showed = [];
   const cleared = new T.Color();
 
@@ -112,15 +119,15 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
       stats.draws = renderer.info.render.calls; stats.triangles = renderer.info.render.triangles;
     } finally {
       scene.background = background;
-      showed.forEach((visible, i) => { hidden[i].visible = visible; });
+      for (let i = showed.length - 1; i >= 0; i--) hidden[i].visible = showed[i]; // (from the end: one can be in the list twice)
       renderer.setRenderTarget(old, side0);
       live.fcLive.value = mirrored;
       renderer.setClearColor(cleared, alpha);
       renderer.shadowMap.autoUpdate = shadows;
       scene.matrixWorldAutoUpdate = places;
       renderer.xr.enabled = xr;
-      const { frame: _, ...rest } = counts;
-      Object.assign(renderer.info.render, rest); // (the page's own counts stay those of the picture)
+      // (the page's own counts are the picture and this one)
+      for (const k of ['calls', 'triangles', 'points', 'lines']) renderer.info.render[k] += counts[k] ?? 0;
     }
   }
 
@@ -143,7 +150,7 @@ export function createStreetCapture(scene, renderer, { level = pageQuality.level
         const side = sideDue(drawn, next, { x: car.x, z: car.z, seconds, moving: Math.abs(car.speed ?? 0) > .5, light });
         if (side >= 0) {
           const t0 = performance.now();
-          if (hiddenFor !== own || seconds < hiddenAt || seconds - hiddenAt > LOOK_AGAIN) { hidden = leftOut(scene, own); hiddenFor = own; hiddenAt = seconds; }
+          if (hiddenFor !== own || seconds < hiddenAt || seconds - hiddenAt > LOOK_AGAIN) { hidden = leftOut(scene, own, ready); hiddenFor = own; hiddenAt = seconds; }
           const way = Math.hypot(vx, vz), lead = way > 0 ? Math.min(AHEAD, way * set.every * SIDES.length / 2) / way : 0;
           const x = car.x + vx * lead, z = car.z + vz * lead;
           try { draw(side, x, car.y + EYE, z); } catch (error) { broken = true; at.w = 0; console.warn('[car mirror]', error); return; }

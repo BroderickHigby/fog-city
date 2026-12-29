@@ -39,12 +39,19 @@ function fake(fail = false) {
   const r = {
     coordinateSystem: T.WebGLCoordinateSystem, xr: { enabled: true }, shadowMap: { autoUpdate: true }, info: { render: { calls: 500, triangles: 9, frame: 1 } },
     getRenderTarget: () => target, setRenderTarget: (t) => { target = t; }, getClearAlpha: () => alpha, getClearColor: (c) => c.copy(color),
-    setClearColor: (c, a) => { color.set(c); alpha = a; }, clear() {}, seen, state: () => [target, alpha, color.getHex(), r.xr.enabled, r.shadowMap.autoUpdate, r.info.render.calls],
+    setClearColor: (c, a) => { color.set(c); alpha = a; }, clear() {}, seen, state: () => [target, alpha, color.getHex(), r.xr.enabled, r.shadowMap.autoUpdate],
     render(scene) { seen.push([scene.background, scene.matrixWorldAutoUpdate, r.shadowMap.autoUpdate, scene.children[0].visible, live.fcLive.value]); r.info.render.calls = 100; if (fail) throw new Error('lost'); },
   };
   return r;
 }
 const city = () => { const scene = new T.Scene(), people = new T.Group(); people.name = 'promenade'; scene.add(people); scene.background = new T.Color(0xabcdef); return scene; };
+
+test('what was never drawn stays out, and what stands in the list twice comes back', () => {
+  const scene = new T.Scene(), seen = new T.Mesh(), fresh = new T.Mesh(), people = new T.Group(); people.name = 'promenade'; people.add(fresh);
+  scene.add(seen, people);
+  assert.deepEqual(leftOut(scene, null, (o) => o !== fresh), [people, fresh]);
+  assert.deepEqual(leftOut(scene, fresh, (o) => o !== fresh), [people, fresh, fresh]);
+});
 
 test('drawing the mirror leaves the renderer and the scene as they were, also after a fault', () => {
   for (const fail of [false, true]) {
