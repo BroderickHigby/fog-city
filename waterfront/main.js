@@ -2073,7 +2073,7 @@ async function start() {
     rightStick.here(Boolean(pad)); // (its setting is in this menu)
     if (!pad) return false;
     const edge = (i) => { const p = !!pad.buttons[i]?.pressed, was = menuPadHeld.get(i); menuPadHeld.set(i, p); return p && !was; };
-    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1), x = edge(PAD.x);
+    const start = edge(9), up = edge(12), down = edge(13), left = edge(14), right = edge(15), a = edge(0), b = edge(1), x = edge(PAD.x), y = edge(PAD.y);
     const open = !$('options').hidden;
     if (start && mode !== 'intro' && mode !== 'flight') { menu(!open); menuPadLatched = true; return true; }
     if (open) {
@@ -2099,9 +2099,9 @@ async function start() {
     if (sheet) { menuPadLatched = true; return cardTakes(sheet.dataset.kind, (i) => Boolean(pad.buttons[i]?.pressed)); }
     // (what stands on the screen comes first: a mission, a challenge, a delivery, a race's result card or its list. A starts, but only from a
     // slow car, and B closes; the buttons stay latched, so that press does not boost or drift. X takes an offer in the street at any speed, and
-    // held down ends what is on; with a gun out it is the gun's)
-    if (a || b || x) {
-      const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0), press = { a, b, x: x && !gunplay?.armed, driving };
+    // held down ends what is on; with a gun out it is the gun's. Y is the other button of a mission's result, and else the door)
+    if (a || b || x || y) {
+      const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0), press = { a, b, x: x && !gunplay?.armed, y, driving };
       if ((mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.(press))) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
     }
     // ("Next: ..." at the map names this button; with a gun out it puts the gun away)

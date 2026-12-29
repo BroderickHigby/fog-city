@@ -304,7 +304,7 @@ export function rocketTarget(c, rivals, { near = 24, far = 60, cone = .1 } = {})
  * The controller's button for what a player wants (standard mapping; the game's own table: waterfront/pad-buttons.mjs, the owner's
  * buttons of 2026-12-25). Every robot presses these, so a new layout is one change here. `pad-bindings` reads the help screen instead.
  */
-export const HAND = Object.freeze({ boost: 0, jump: 0, choose: 0, drift: 1, close: 1, fare: 2, door: 3, rocket: 3, fireCar: 4, handbrake: 5,
+export const HAND = Object.freeze({ boost: 0, jump: 0, choose: 0, drift: 1, close: 1, fare: 2, door: 3, rocket: 3, other: 3, fireCar: 4, handbrake: 5,
   brake: 6, gas: 7, fireFoot: 7, race: 8, menu: 9, lookBack: 10, horn: 11, run: 11, route: 12, gunKind: 12, gunAway: 13, chapter: 13, gunBefore: 14, gun: 15 });
 
 /**
