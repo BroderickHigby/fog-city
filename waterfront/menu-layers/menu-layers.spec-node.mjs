@@ -185,3 +185,19 @@ test('Resume, Quit and the quit step name the buttons of the shared list (contro
   assert.equal(plan.stay, `Keep driving · ${row('menu-close').pad}`);
   assert.equal(withButton('Resume', 'no-such-row', 'pad'), 'Resume');
 });
+
+test('a setting that is on or off is a switch named without its state', async () => {
+  const { switchLabel, onOffPicker } = await import('./model.mjs');
+  assert.equal(switchLabel('Sound on'), 'Sound');
+  assert.equal(switchLabel('Captions off'), 'Captions');
+  assert.equal(switchLabel('  Aim help   on '), 'Aim help');
+  assert.equal(switchLabel('Host voice on'), 'Host voice');
+  assert.equal(switchLabel('Bay FM off'), 'Bay FM');
+  assert.equal(switchLabel('Bay FM on · B'), 'Bay FM');
+  assert.equal(switchLabel('Sound off\u00a0· 0'), 'Sound');
+  assert.equal(switchLabel('Morning'), 'Morning');
+  assert.equal(switchLabel('On'), 'On'); // (nothing left: the text stays)
+  assert.deepEqual(onOffPicker([['on', 'On'], ['off', 'Off']]), { on: 'on', off: 'off' });
+  assert.equal(onOffPicker([['auto', 'Auto'], ['low', 'Low']]), null);
+  assert.equal(onOffPicker([['on', 'On'], ['off', 'Off'], ['x', 'Maybe']]), null);
+});
