@@ -165,6 +165,7 @@ import { placeLandmark } from '../src/render/landmarks.ts';
 import { LIGHT_LANDMARKS, splitLandmarks, takeNearbyLandmarks } from './city/landmarks.js';
 import { createFirstLandmarks } from './city/first-landmarks.js';
 import { createCityAir } from './city-air/index.js';
+import { oneWayIndex, markOneWay } from './city-air/center-line.mjs';
 import { createStreetLife } from './street-life/index.js';
 import { parkedLevel } from './parked-share.mjs';
 import { createFarCity } from './far-city/index.js';
@@ -386,6 +387,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   };
   const conformed = { tiles: 0, vertices: 0 };
   const isSurface = (m) => m === shared.ground || m === shared.road || m === shared.roadUv || m === shared.freewayUv;
+  const oneWay = oneWayIndex(options.roads?.edges ?? []);
   // Steps: the streamer runs them inside its frame budget, before the tile is drawn.
   const prepareTile = function* (group) {
     const fields=Array.from(terrain.map.values(),tile=>tile.ground).filter(Boolean);
@@ -405,6 +407,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
         const drop = groundRoad ? crossingRibbonDrop(x, z, y + delta, terrain.height) : 0;
         return delta + drop + (groundRoad ? lombardRibbonDrop(x, z) : 0) + (pavement ? deckLift(x, z, terrain.height) : 0);
       });
+      if (o.material === shared.roadUv) markOneWay(o.geometry, o.matrixWorld, oneWay);
       if (group.name === 'tile:t0_1' && o.material === shared.ground) openCoffeeFloor(o.geometry,o.matrixWorld);
       yield;
     }
