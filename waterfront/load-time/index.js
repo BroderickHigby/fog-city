@@ -188,7 +188,8 @@ let looking = false;
  */
 function bringNext() {
   if (!globalThis.__fcAirPhase?.way) return;
-  const rate = line.rate(), all = isAsked() || rate >= QUICK, turns = playable && !picture ? [] : inOrder().filter(({ h, first, next }) => h.address && (first || (all && next)));
+  if (playable && !picture) { hand.plan([], 0); return; } // (the picture has gone)
+  const rate = line.rate(), all = isAsked() || rate >= QUICK, turns = inOrder().filter(({ h, first, next }) => h.address && (first || (all && next)));
   hand.plan(turns.map(({ h }) => h.address), roomFor(rate), turns.filter(({ first }) => first).length);
 }
 /** A file was held: look at them all once, when the part of the game that asks has asked for all of its files. */
