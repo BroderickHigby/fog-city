@@ -10,6 +10,7 @@ test('a normal browser or shared campaign link gets a choice, a deep link or app
   assert.ok(here('analytics=off&mp=0&board=0&mute=1&quality=high', '', 'http:'));
   assert.ok(here('utm_source=friend&fbclid=1', 'iPhone AppleWebKit Mobile Safari'));
   assert.ok(here('ref=launch', 'Macintosh AppleWebKit Chrome Safari'));
+  assert.ok(here('bgLoad=0'), 'the menu waits for a press there, as for somebody who saves data');
   for (const q of ['sight=sutro-baths', 'view=marina', 'photo=1', 'room=1', 'opening=1',
     'enter=car', 'perf=1', 'reviewCamera=1', 'trailer=1', 'fly=1']) assert.equal(here(q), false, q);
   assert.equal(here('analytics=off', '', 'fogcity-game:'), false);
