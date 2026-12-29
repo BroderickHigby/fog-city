@@ -72,13 +72,13 @@ export function createResetHintView({ parent = globalThis.document?.body, storag
     /**
      * Once a sim tick. s: { car, tumble, resetIn, throttle, driving, held, race, racing, menuOpen, dt }
      * (reset-hint.mjs stepResetHint; racing: a race runs, so the reset rejoins it; menuOpen: no pad reset; kinds: the gun in
-     * hand has the d-pad's up, until the prompt here asks for it).
+     * hand has the d-pad's up, until the prompt here asks for it; onFoot: the player walks, with no gun in his hands).
      */
     update(s = {}) {
       const dt = s.dt ?? 0;
       lookedAt += dt;
       if (lookedAt > 1) { lookedAt = 0; device = hintDevice(env); }
-      // The gamepad's d-pad up: the same as R, while the player drives and the menu is closed.
+      // The gamepad's d-pad up: the same as R, at the wheel and on foot (it brings him back to a car that rolled away), while the menu is closed.
       let pad = null;
       try { pad = [...(env.navigator?.getGamepads?.() ?? [])].find((p) => p?.connected) ?? null; } catch { pad = null; }
       const down = Boolean(pad?.buttons?.[RESET_HINT.padButton]?.pressed);
@@ -89,7 +89,7 @@ export function createResetHintView({ parent = globalThis.document?.body, storag
       if (r.save) writeResetHint(storage, r.save);
       shown = r.show;
       draw(r.reason, r.countdown, Boolean(s.racing), r.tip);
-      if (edge && s.driving && !s.menuOpen && padUp({ kinds: s.kinds, asked: shown }) === 'reset' && onReset) { padResets++; onReset(); }
+      if (edge && (s.driving || s.onFoot) && !s.menuOpen && padUp({ kinds: s.kinds, asked: shown }) === 'reset' && onReset) { padResets++; onReset(); }
     },
     /** The prompt is on the screen. */
     get shown() { return shown; },
