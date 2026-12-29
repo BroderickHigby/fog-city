@@ -1,4 +1,4 @@
-// Only the west, the south, the islands and upper Market Street have level streets so far (road-level/keeps.mjs inLevel). Where they meet the surveyed ground there is no step,
+// Every street is laid level now (road-level/keeps.mjs inLevel); were some left on the survey again, this holds for them. Where level streets meet the surveyed ground there is no step,
 // no crack and no bump: neither in the ground at the edge of a tile nor on a street, along or across.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -47,14 +47,15 @@ const border = roads.edges.filter(e => onGround(e) && !inLevel(e) && e.points.so
 // (what may be added where a street was uneven before: half a percent of tilt, 5 cm in its shape across, 1 cm of bump)
 const MORE = { tilt: .005, ridge: .05, bump: .01 };
 test('a street at the border tilts, folds and bumps nowhere more than on the ground of the survey', () => {
-  assert.ok(border.length > 30, 'streets ' + border.length);
+  // (no border at all once every street is laid level)
+  assert.ok(border.length > 30 || roads.edges.every(inLevel), 'streets ' + border.length);
   const only = new Set(border.map(e => e.id)), before = new Map(findUneven(roads, survey, { only, raised }).streets.map(f => [f.id, f])), worse = [];
   for (const f of findUneven(roads, ground, { only, raised }).streets) for (const k of ['tilt', 'ridge', 'bump']) {
     const was = before.get(f.id)?.worst[k] ?? 0;
     if (f.worst[k] > Math.max(was + MORE[k], { tilt: .04, ridge: .12, bump: .03 }[k])) worse.push([f.name, f.id, f.x, f.z, k, was, f.worst[k]]);
   }
   assert.deepEqual(worse, []);
-  assert.deepEqual(findSteeper(border.length ? { edges: border } : roads, ground, survey), []);
+  assert.deepEqual(findSteeper({ edges: border }, ground, survey), []);
 });
 
 // (2.5 cm: road-level.mjs takes a bump of 3 cm for a fault; West Pacific Avenue at Presidio Boulevard has 2.2)

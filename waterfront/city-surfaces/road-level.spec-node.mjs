@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { loadRaceCity } from '../race/field-table.mjs';
-import { inSouth, inWest, racedStreets } from '../road-level/keeps.mjs';
+import { racedStreets } from '../road-level/keeps.mjs';
 import { useStations } from '../road-level/index.mjs';
 import { driveStreet } from './road-drive.mjs';
 import { findSteeper, findUneven, isRaised, notChecked, raisedPlaces } from './road-level.mjs';
@@ -19,12 +19,8 @@ test('every street is level from curb to curb, but for the listed places, and th
   }
   assert.deepEqual(worse, []);
   assert.ok(found.places > 357000, 'places checked ' + found.places);
-  // (level so far: the west, the south and the islands, road-level/keeps.mjs; the rest of the city has the ground of the survey)
-  const west = findUneven(roads, ground, { only: new Set(roads.edges.filter(inWest).map(e => e.id)) });
-  assert.ok(west.places > 100000 && west.faulty <= 250, `uneven places in the west ${west.faulty} of ${west.places}`);
-  const south = findUneven(roads, ground, { only: new Set(roads.edges.filter(inSouth).map(e => e.id)) });
-  assert.ok(south.places > 100000 && south.faulty <= 650, `uneven places in the south ${south.faulty} of ${south.places}`);
-  assert.ok(found.faulty <= 9200, 'uneven places ' + found.faulty);
+  // (every street is laid level, road-level/keeps.mjs; before that the west had a limit of its own, 250, and the south 650)
+  assert.ok(found.faulty <= 1000, 'uneven places ' + found.faulty);
 });
 
 test('the check leaves out only the jumps that a race adds, and at 40 mph a car passes them as it passes any street', () => {
@@ -63,9 +59,8 @@ test('the check leaves out only the roads with a reason, and never more of them'
 });
 
 test('the streets that players named stay whole: a car holds 20 and 40 mph over them, both ways', () => {
-  // (Hoffman Avenue lies in the part of the city that is not level yet)
   const NAMED = /^(Long Ave|Kobbe Ave|Patten Rd|Patton St|Crissy Field Ave|Hoffman Ave|Point Lobos Ave)$/;
-  const streets = roads.edges.filter(e => NAMED.test(e.name) && !notChecked(e) && inWest(e));
+  const streets = roads.edges.filter(e => NAMED.test(e.name) && !notChecked(e));
   assert.ok(streets.length > 20);
   const bad = [];
   for (const e of streets) for (const back of e.oneway ? [false] : [false, true]) for (const mph of [20, 40]) {

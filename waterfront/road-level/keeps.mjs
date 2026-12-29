@@ -8,7 +8,7 @@ import { heightOnField } from '../../src/sim/world.ts';
 import { californiaRoute, lipMetre as californiaLip } from '../california-jump/crest.mjs';
 import { hydeRoute, lipMetre as hydeLip } from '../cablecar-jump/crest.mjs';
 import { GRADE } from '../city-surfaces/course-grade.mjs';
-import { EDGE_EAST, EDGE_WEST } from '../lombard/site.mjs';
+import { EDGE_EAST, EDGE_WEST, LENGTH as LOMBARD_M, fromUV as lombardAt } from '../lombard/site.mjs';
 import { ALL_CHALLENGES, resolveChallenge } from '../playground/challenges.mjs';
 import { COURSES, START_COURSES, buildCourse } from '../race/courses.mjs';
 import { HILLS_GRADE } from '../race/hills.mjs';
@@ -22,7 +22,7 @@ import { LOTS, SITES } from '../harbor-grade/sites.mjs';
 
 const AUTHORED = .02, NEAR = 7.5; // metres the place moved the ground, and how near that must be
 const PAST = 60, ASIDE = 5; // metres of street past a crest, and beside its line
-const SHARPER = { california: 1, franklin: 3, hyde: .8, 'jump-steiner': .5, raised: .8 }; // (a car only just clears these)
+const SHARPER = { california: 1, franklin: 3, hyde: .8, 'jump-steiner': .5, raised: 2 }; // (a car only just clears these)
 const HILL_RACES = ['california', 'fillmore', 'divisadero'], FRANKLIN = 887; // (California St's race metre at Franklin St)
 const FILLMORE = 640;            // (its race metre past Geary Boulevard, which runs in a trench there: the two share one height before it)
 const LIP = 12;                  // metres on each side of it
@@ -45,6 +45,8 @@ const SHORE_END = [-2476.6, -1327.1, 16];
 // Where a street ends at the foot (or the head) of steep stairs, the hill begins before the last house: the Filbert Steps, Vallejo and Baker Streets. A
 // street cut level into it would leave a wall in front of the first step.
 const STAIR_ENDS = [[-854.2, -733.9, 12], [-1684.8, -286, 12], [-4516.8, 199, 12]];
+// The crossings at both ends of Lombard's crooked block, which lie nearly level on the survey: its posts, hedges and bricks are set to that ground.
+const LOMBARD_ENDS = [-5, LOMBARD_M + 5].map(u => [...lombardAt(u, 0), 18]);
 
 /** The streets that a race runs over. */
 export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flatMap(c => {
@@ -53,28 +55,11 @@ export const racedStreets = roads => new Set([...COURSES, ...START_COURSES].flat
   return ids;
 }));
 
-// The Presidio up to Lyon Street and Pacific Avenue, and everything from Arguello Boulevard to the ocean: few streets cross that line.
-// (HELD: level streets that would press on one outside that touches or runs beside them)
-const HELD = new Set(['c2180101', 'c2180202', 'c4542000', 'c5423000', 'c12609000', 'c19643000', 'c4528000', 'c4733000', 'c9801000', 'c6000102', 'c6000103', 'c6000202',
-  'c10620101', 'c10620201', 'c11500000', 'c11501000', 'c6419000', 'c6420000', 'c2180203', 'c7534000']);
-export const inWest = ({ id, points }) => !HELD.has(id) && points.every(([x, z]) => x < -5786 || x < -4637 + .122 * (z - 402) && z < 396 - .19 * (x + 4633));
-// Upper Market Street, from Guerrero Street to Douglass Street (issue 733): on the survey it tilted and humped, worst past Castro
-// Street. Only Market itself: the streets that cross it stay on the survey and the solver lets Market run into them.
-// West of Douglass, up the Twin Peaks grade to Portola Drive, Market keeps the survey for now: laid level there, the steep side
-// streets it meets (Ord, Hattie, Grand View, Short, Copper Alley, Glendale) got new steps and folds where they join it.
+// Upper Market Street, from Guerrero Street to Douglass Street (issue 733): on the survey it tilted and humped, worst past Castro Street.
 const MARKET_FROM_X = -2745, MARKET_TO_X = -4027;
 export const onUpperMarket = ({ name, points }) => name === 'Market St' && points.every(([x]) => x < MARKET_FROM_X && x > MARKET_TO_X);
-// Everything south of a line that follows the street grid from Mission Creek past the Civic Center to Lone Mountain and the park,
-// and the two islands. The ground along that line is nearly flat, so the streets that cross it meet the survey without a step.
-// The hills north of it wait: Nob, Russian and Telegraph Hill carry the race jumps, and downtown has the most to draw.
-// (East of Mission Creek it runs along the row of tiles at z 2000: the streets by the Bay Bridge lie on the finer ground of their own places.)
-export const SOUTH_FROM = x => x > -1000 ? 2030 : 1600 - .1635 * (Math.min(x, -2130) + 2130);
-const onIslands = (x, z) => x > 1200 && z < -1000;
-// Stanyan Street between Fulton and Grove Streets crosses the line: it is laid level with the block that it leads into.
-const JOINS = new Set(['c12081000']);
-export const inSouth = ({ id, points }) => JOINS.has(id) || points.every(([x, z]) => z > SOUTH_FROM(x)) || points.every(([x, z]) => onIslands(x, z));
-/** The streets that are laid level (bake.mjs). */
-export const inLevel = e => inWest(e) || onUpperMarket(e) || inSouth(e);
+/** The streets that are laid level (bake.mjs): every one that lies on the ground. A street left out here keeps the ground of the survey, and the level ones run into it. */
+export const inLevel = () => true;
 
 export function keeps(world, roads) {
   const fields = new Map(world.tiles.map(t => [t.tileId, t.ground])), shipped = new Map();
@@ -119,7 +104,7 @@ export function keeps(world, roads) {
     return Math.hypot(ax + dx * t - x, az + dz * t - z) < ASIDE;
   }));
   return (id, x, z, dx, dz) => {
-    if ([SHORE_END, ...STAIR_ENDS].some(p => Math.hypot(x - p[0], z - p[1]) < p[2])) return GROUND;
+    if ([SHORE_END, ...STAIR_ENDS, ...LOMBARD_ENDS].some(p => Math.hypot(x - p[0], z - p[1]) < p[2])) return GROUND;
     if (id === EDGE_WEST || id === EDGE_EAST || TELEGRAPH.has(id)) return GROUND;
     for (const [a, b] of [[0, 0], [NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR]]) if (authored(x + a, z + b)) return GROUND;
     if (harbor.some(p => Math.hypot(p[0] - x, p[1] - z) < HARBOR)) return GROUND;
