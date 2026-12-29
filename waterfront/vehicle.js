@@ -12,6 +12,7 @@ import { placeCabShadow, thrownHeight, SHADOW_WIDTH, SHADOW_LENGTH } from './cab
 import { wheelTravel } from './driving-pose.mjs';
 import { finishGlass } from './cab-glass.js';
 import { SCUFFS, liveMirror, scuffUniforms, streetShine } from './car-finish/street-shine.js';
+import { SHADED, bodyShade, bodyShadeOn, shadeCar } from './car-finish/body-shade.js';
 import { createScuffs } from './car-finish/scuffs.mjs';
 import { createDents } from './wrecks/dents.mjs';
 import { dentPaint, dentUniforms, setDents } from './wrecks/dent-shader.js';
@@ -173,6 +174,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
   // Sharp textures at the grazing angles the chase camera sees the sides and deck from.
   const anisotropy = renderer?.capabilities?.getMaxAnisotropy?.() ?? 1;
   const lifted = new Set();
+  if (bodyShadeOn) shadeCar(model);
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = true;
@@ -198,6 +200,7 @@ export async function createCab(scene, renderer, convertible = true, rideId = nu
     if (material.name === 'glass') finishGlass(material, convertible);
     if (ride?.lift?.rim && material.name === 'rim') material.roughness = .3; // (satin black: neither the sun nor a shop window showed in the spokes)
     if (MIRRORS[material.name]) liveMirror(material, MIRRORS[material.name]);
+    if (SHADED.has(material.name)) bodyShade(material);
     // (the lower bumper and the floor were so black that the tires beside them did not show)
     // (only the taxi draws this trim from a picture on a white base: the supercar's black is the color itself)
     if (material.name === 'trim_black') material.color.multiplyScalar(material.map ? 2.4 : 1.4);

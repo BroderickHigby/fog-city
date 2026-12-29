@@ -59,3 +59,15 @@ test('he does not stand in front of a wall for ever: after seven seconds he goes
   assert.ok(crossed > 0 && crossed < 7.5, 'crossing for ' + crossed);
   assert.equal(b.state.mode, 'vanish');
 });
+
+test('his call is low and warm, never a high wail (the old howl scared people)', async () => {
+  const { VOICES, samplesOf } = await import('./sounds.mjs');
+  assert.equal(VOICES['big-howl'], undefined);
+  const a = samplesOf('big-hoot', 22050);
+  // the share of its sound above about 560 Hz: the old sliding howl had 0.245 of it
+  let low = 0, high = 0, all = 0;
+  for (const v of a) { low += (v - low) * 0.16; high += (v - low) ** 2; all += v * v; }
+  assert.ok(high / all < 0.1, 'high share ' + (high / all).toFixed(3));
+  const src = (await import('node:fs')).readFileSync(new URL('./bigfoot.js', import.meta.url), 'utf8');
+  for (const [, rate] of src.matchAll(/'big-hoot',[^)]*rate: ([\d.]+)/g)) assert.ok(Number(rate) <= 1.1, 'played sped up at ' + rate);
+});
