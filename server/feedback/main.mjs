@@ -12,9 +12,10 @@ const app = createFeedbackApp({
   store: memoryStore(),
   config: { origins, adminToken: process.env.FEEDBACK_ADMIN_TOKEN ?? '', salt: 'local' },
   transcribe: process.env.FEEDBACK_FAKE_SPEECH === '1' ? async (bytes) => `(a ${bytes.byteLength} byte recording)` : null,
-  // FEEDBACK_FAKE_SCREEN=1 accepts what the rules let through (no Claude call), FIXER_ON=1 shows the time estimate
-  screen: process.env.FEEDBACK_FAKE_SCREEN === '1' ? async () => ({ verdict: 'work_on_it', summary: '(local, not screened)', reason: 'local' }) : null,
-  fixer: { on: process.env.FIXER_ON === '1', minutesPerFix: 60 },
+  // the owner's Allow email is printed here instead of sent
+  notify: async ({ subject, text }) => console.log(`\n--- email: ${subject}\n${text}\n---`),
+  publicUrl: `http://localhost:${port}`,
+  fixer: { minutesPerFix: 60 },
 });
 
 createServer(async (req, res) => {

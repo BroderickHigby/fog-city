@@ -5,24 +5,34 @@
 //   POST /feedback/transcribe   audio body              speech to text, only when a transcriber is set
 //   GET  /admin/feedback        ?status=open            the queue, grouped, newest first  (Bearer ADMIN_TOKEN)
 //   POST /admin/feedback        { group, action }       approve | reject | reopen          (Bearer ADMIN_TOKEN)
-//   POST /admin/feedback/work   {}                      the Mac fixer takes the next accepted request (Bearer ADMIN_TOKEN)
-//   POST /admin/feedback/done   { id, outcome, pr }     and says how it went: fixed | not_real | failed
+//   POST /admin/feedback/work   {}                      the owner's Mac takes the next step (Bearer ADMIN_TOKEN):
+//                                                       publish (allowed + built) > eval (new) > fix (accepted)
+//   POST /admin/feedback/done   { id, step, ... }       and reports it (see finishWork)
+//   GET/POST /allow             ?r=&a=allow|reject&s=   the owner's Allow / Reject buttons from the email (signed links)
+//
+// No AI runs on this server and nothing here costs money per request: the owner's Mac evaluates and
+// fixes with Claude Code on the owner's own Claude plan. A request goes: new -> (Mac eval) accepted ->
+// email to the owner with Allow / Reject -> (Mac builds locally meanwhile) built -> after Allow, the Mac
+// pushes a draft pull request -> fixed. Nothing goes public before the owner presses Allow.
 //
 // What a player sends is untrusted. The server checks it again (the game can be bypassed), strips
 // personal details, keeps no audio, no IP address (only a salted hash for the limits) and no
-// player identity. Nothing goes to GitHub until the owner approves a group.
+// player identity.
 import { checkRequest, LIMITS, pickGroup, scrubPersonal, tidy, topicWords } from '../../waterfront/feedback/text.mjs';
 import { issueBody, issueTitle, moreComment } from './github.mjs';
 import { quickScreen } from './screen.mjs';
 
 export const KINDS = Object.freeze(['bug', 'feature', 'question']);
-const FIX_LEASE_MS = 2 * 60 * 60_000; // a fix the Mac took and never reported goes back in the queue after this
+const LEASE_MS = { eval: 20 * 60_000, fix: 2 * 60 * 60_000, publish: 20 * 60_000 }; // a step the Mac took and never reported comes back after this
+const FIXER_SEEN_MS = 15 * 60_000; // the Mac asked for work this recently: it is running, so players are told a time
 
 export const RATES = Object.freeze({
   hour: { limit: 5, windowMs: 60 * 60_000 },        // requests per address
   day: { limit: 20, windowMs: 24 * 60 * 60_000 },   // requests per address
   all: { limit: 500, windowMs: 24 * 60 * 60_000 },  // requests from everyone
   listen: { limit: 12, windowMs: 60 * 60_000 },     // transcriptions per address
+  evals: { limit: 30, windowMs: 24 * 60 * 60_000 }, // evaluations on the owner's plan per day
+  fixes: { limit: 6, windowMs: 24 * 60 * 60_000 },  // fixes on the owner's plan per day
 });
 const MAX_BODY = 4_000;
 const MAX_AUDIO = 1_500_000; // 30 s of compressed speech is far below this
@@ -34,11 +44,12 @@ const GROUP_LOOKBACK = 1_000;
  * @param {object} o.config     { origins: string[], adminToken: string, salt: string }
  * @param {object} [o.github]   { createIssue(title, body) -> {number,url}, comment(number, body) } or null
  * @param {Function} [o.transcribe]  async (bytes, type) -> text, or null
- * @param {Function} [o.screen]  async (text, kind) -> verdict (screen.mjs claudeScreen), or null: the owner reviews by hand
- * @param {object} [o.fixer]     { on: boolean, minutesPerFix: number }: whether a Mac fixer works the queue, for the time shown to players
+ * @param {Function} [o.notify]  async ({ subject, text }) -> void: tells the owner (the Worker emails them), or null
+ * @param {object} [o.fixer]     { minutesPerFix: number }: for the time shown to players while the Mac is running
+ * @param {string} [o.publicUrl] this server's address, for the links in the owner's email
  * @param {Function} [o.now]
  */
-export function createFeedbackApp({ store, config, github = null, transcribe = null, screen = null, fixer = { on: false, minutesPerFix: 60 }, now = Date.now }) {
+export function createFeedbackApp({ store, config, github = null, transcribe = null, notify = null, fixer = { minutesPerFix: 60 }, publicUrl = '', now = Date.now }) {
   const origins = new Set(config.origins ?? []);
 
   function cors(request) {
@@ -100,56 +111,137 @@ export function createFeedbackApp({ store, config, github = null, transcribe = n
     const limited = await limit(request, who, ['hour', 'day', 'all']);
     if (limited) return limited;
     const kind = KINDS.includes(body.kind) ? body.kind : 'feature';
-    // Screening: the rules first, then Claude (no tools) when it is set up. A failed screen leaves it for the owner.
-    let state = 'new', verdict = null;
+    // The rules here; the owner's Mac evaluates the rest (state 'new') with Claude Code.
     const blocked = quickScreen(text);
-    if (blocked) { state = 'rejected'; verdict = { verdict: 'reject', reason: blocked }; }
-    else if (screen) {
-      try {
-        verdict = await screen(text, kind);
-        state = verdict.verdict === 'work_on_it' ? 'accepted' : verdict.verdict === 'answer_only' ? 'answer' : 'rejected';
-      } catch (error) { console.error('feedback screen', error?.message ?? error); }
-    }
+    const state = blocked ? 'rejected' : 'new';
     const group = pickGroup(words, await store.recentGroups(GROUP_LOOKBACK)) ?? await store.newGroup({ words, at: now() });
     await store.addRequest({ group: group.id, text, words, spoken: body.spoken === true, removed, who, at: now(), kind, state,
-      summary: verdict?.summary ?? '', reason: verdict?.reason ?? '' });
+      summary: '', reason: blocked ?? '' });
     // (a new request in a group already on GitHub opens it again for a "+N more" comment; a rejected group stays rejected)
     if (group.status === 'posted') await store.setGroup(group.id, { status: 'open' });
     return json(request, 201, { ok: true, removed, kind, reply: await playerReply(kind, state) });
   }
 
   /**
-   * What the card types out to the player. A time is promised only when a fixer works the queue and
-   * the request was accepted; it counts the accepted requests ahead of this one. A turned-away request
-   * gets the same thanks as any other (the rules are not shown to someone probing them).
+   * What the card types out to the player. A time is told only while the owner's Mac is running (it asked
+   * for work in the last 15 minutes); it counts the requests ahead of this one. A request the rules turned
+   * away gets the same plain thanks as any other (the rules are not shown to someone probing them).
    */
   async function playerReply(kind, state) {
-    if (state === 'accepted' && fixer.on) {
-      const ahead = await store.countState(['accepted', 'fixing']);
+    const macOn = await store.windowCount('fixer', FIXER_SEEN_MS, now()) > 0;
+    if (state === 'new' && macOn && kind !== 'question') {
+      const ahead = await store.countState(['new', 'evaluating', 'accepted', 'fixing']);
       const minutes = Math.max(1, ahead) * (fixer.minutesPerFix || 60);
       const when = minutes < 90 ? 'about an hour' : minutes < 60 * 20 ? `about ${Math.round(minutes / 60)} hours` : 'a day or two';
       const what = kind === 'bug' ? 'this bug' : 'your idea';
-      return { text: `We're on it! We're looking at ${what} now. If it checks out, expect it in the game in ${when}.`, eta: when };
+      return { text: `We're on it! We're checking ${what} right now. If it's a good fit for Fog City, a fix could be ready in ${when}.`, eta: when };
     }
     if (kind === 'question') return { text: 'Thanks for asking! We read every question.', eta: null };
-    return { text: kind === 'bug' ? 'Thanks for the report! We read every one.' : 'Thanks for the idea! We read every one, and popular ones get built.', eta: null };
+    return { text: kind === 'bug' ? 'Thanks for the report! We check every one, and real bugs get fixed.' : 'Thanks for the idea! We check every one, and good ones get built.', eta: null };
   }
 
+  /** The owner's Mac asks for its next step: publish an allowed fix, evaluate a new request, or build an accepted one. */
   async function takeWork(request) {
-    const job = await store.nextWork(now(), FIX_LEASE_MS);
+    const t = now();
+    await store.windowHit('fixer', FIXER_SEEN_MS, t);
+    let job = await store.claim('publish', t, LEASE_MS.publish);
+    if (!job && await store.windowCount('evals', RATES.evals.windowMs, t) < RATES.evals.limit) {
+      job = await store.claim('eval', t, LEASE_MS.eval);
+      if (job) await store.windowHit('evals', RATES.evals.windowMs, t);
+    }
+    if (!job && await store.windowCount('fixes', RATES.fixes.windowMs, t) < RATES.fixes.limit) {
+      job = await store.claim('fix', t, LEASE_MS.fix);
+      if (job) await store.windowHit('fixes', RATES.fixes.windowMs, t);
+    }
     if (!job) return json(request, 200, { job: null });
     const group = await store.group(job.group);
-    return json(request, 200, { job: { id: job.id, kind: job.kind, text: job.text, summary: job.summary, asked: group?.count ?? 1, issue: group?.issue ?? null } });
+    return json(request, 200, { job: { id: job.id, step: job.step, kind: job.kind, text: job.text, summary: job.summary, branch: job.branch ?? null,
+      asked: group?.count ?? 1, issue: group?.issue ?? null } });
   }
 
+  /**
+   * The Mac reports a step:
+   *   eval     { verdict: work_on_it | answer_only | reject, summary, reason }  (accepted ones email the owner)
+   *   fix      { outcome: built | not_real | failed, branch, reason }
+   *   publish  { outcome: fixed | failed, pr }
+   */
   async function finishWork(request) {
     let body;
     try { body = JSON.parse(new TextDecoder().decode(await readBody(request, MAX_BODY) ?? new Uint8Array())); } catch { body = null; }
-    const states = { fixed: 'fixed', not_real: 'rejected', failed: 'accepted' };
-    if (!body || !states[body.outcome] || !Number.isInteger(body.id)) return refuse(request, 400, 'bad', 'id and outcome (fixed, not_real, failed)');
-    const pr = typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr) ? body.pr : null;
-    await store.setRequest(body.id, { state: states[body.outcome], pr, reason: String(body.reason ?? '').slice(0, 300), leaseUntil: 0 });
-    return json(request, 200, { ok: true });
+    const r = Number.isInteger(body?.id) ? await store.request(body.id) : null;
+    if (!r) return refuse(request, 404, 'no_request', 'No such request.');
+    const reason = String(body.reason ?? '').slice(0, 300);
+    if (body.step === 'eval') {
+      const states = { work_on_it: 'accepted', answer_only: 'answer', reject: 'rejected' };
+      if (r.state !== 'evaluating' || !states[body.verdict]) return refuse(request, 400, 'bad', 'verdict: work_on_it, answer_only or reject');
+      await store.setRequest(r.id, { state: states[body.verdict], summary: String(body.summary ?? '').slice(0, 300), reason, leaseUntil: 0 });
+      if (states[body.verdict] === 'accepted') await tellOwner({ ...r, summary: String(body.summary ?? ''), reason });
+      return json(request, 200, { ok: true });
+    }
+    if (body.step === 'fix') {
+      const states = { built: 'built', not_real: 'rejected', failed: 'accepted' };
+      if (r.state !== 'fixing' || !states[body.outcome]) return refuse(request, 400, 'bad', 'outcome: built, not_real or failed');
+      const branch = typeof body.branch === 'string' && /^[\w./-]{1,80}$/.test(body.branch) ? body.branch : null;
+      await store.setRequest(r.id, { state: states[body.outcome], branch, reason, leaseUntil: 0 });
+      return json(request, 200, { ok: true });
+    }
+    if (body.step === 'publish') {
+      if (r.state !== 'publishing' || !['fixed', 'failed'].includes(body.outcome)) return refuse(request, 400, 'bad', 'outcome: fixed or failed');
+      const pr = typeof body.pr === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(body.pr) ? body.pr : null;
+      // (a failed publish, such as a lost local copy, goes back to be built again; it stays allowed)
+      await store.setRequest(r.id, body.outcome === 'fixed' && pr ? { state: 'fixed', pr, leaseUntil: 0 } : { state: 'accepted', reason, leaseUntil: 0 });
+      return json(request, 200, { ok: true });
+    }
+    return refuse(request, 400, 'bad', 'step: eval, fix or publish');
+  }
+
+  // ---- the owner's Allow / Reject buttons: signed links in the email, a page with one button (a POST, so
+  // a mail app that opens links to preview them cannot press it).
+  async function sign(id, action) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode('allow|' + config.adminToken), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${id}|${action}`)));
+    return [...mac.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  const sameText = (a, b) => a.length === b.length && [...a].reduce((d, c, i) => d | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
+  const link = async (id, action) => `${publicUrl.replace(/\/$/, '')}/allow?r=${id}&a=${action}&s=${await sign(id, action)}`;
+
+  async function tellOwner(r) {
+    if (!notify || String(config.adminToken ?? '').length < 24) return;
+    const what = { bug: 'Bug', feature: 'Idea', question: 'Question' }[r.kind] ?? 'Request';
+    const text = [`A player sent a ${r.kind} request and your Mac's check passed it.`, '',
+      `What they said (personal details removed): ${r.text}`, `Summary: ${r.summary || '(none)'}`, `Why it passed: ${r.reason || '(none)'}`, '',
+      'Your Mac may start building it now, on your Mac only. Nothing is pushed or posted until you press Allow.', '',
+      `Allow: ${await link(r.id, 'allow')}`, `Reject: ${await link(r.id, 'reject')}`].join('\n');
+    try { await notify({ subject: `Fog City player request #${r.id} (${what}): Allow?`, text }); }
+    catch (error) { console.error('feedback notify', error?.message ?? error); }
+  }
+
+  const page = (status, title, body) => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
+<body style="font:16px/1.5 system-ui;max-width:36rem;margin:2rem auto;padding:0 1rem"><h1 style="font-size:1.3rem">${title}</h1>${body}</body>`,
+  { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer' } });
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+  async function decide(request, url) {
+    let q = url.searchParams;
+    if (request.method === 'POST') q = new URLSearchParams(new TextDecoder().decode(await readBody(request, MAX_BODY) ?? new Uint8Array()));
+    const id = Number(q.get('r')), action = q.get('a'), s = String(q.get('s') ?? '');
+    if (!Number.isInteger(id) || !['allow', 'reject'].includes(action) || String(config.adminToken ?? '').length < 24 || !sameText(s, await sign(id, action)))
+      return page(403, 'That link does not work', '<p>It may have been changed or cut off.</p>');
+    const r = await store.request(id);
+    if (!r) return page(404, 'No such request', '');
+    const verb = action === 'allow' ? 'Allow' : 'Reject';
+    if (request.method !== 'POST') return page(200, `${verb} player request #${id}?`, `<p><b>${esc(r.kind)}</b>: ${esc(r.text)}</p><p>${esc(r.summary)}</p>
+<form method="post"><input type="hidden" name="r" value="${id}"><input type="hidden" name="a" value="${action}"><input type="hidden" name="s" value="${esc(s)}">
+<button style="font-size:1.1rem;padding:.6rem 1.4rem">${verb}</button></form>`);
+    if (action === 'reject') { await store.setRequest(id, { state: 'rejected', allowed: 0 }); return page(200, `Rejected #${id}`, '<p>Your Mac will not build it.</p>'); }
+    if (['rejected', 'answer'].includes(r.state)) await store.setRequest(id, { state: 'accepted' });
+    await store.setRequest(id, { allowed: 1 });
+    let note = '';
+    if (github) {
+      try { const g = await store.group(r.group); if (g && g.status !== 'posted') await approveGroup(g); note = ' Its public issue is posted.'; }
+      catch (error) { console.error('feedback issue', error?.message ?? error); note = ' (The public issue could not be posted.)'; }
+    }
+    return page(200, `Allowed #${id}`, `<p>Your Mac will open a draft pull request for it as soon as the fix is built.${note}</p>`);
   }
 
   async function listen(request) {
@@ -189,15 +281,21 @@ export function createFeedbackApp({ store, config, github = null, transcribe = n
     if (body.action === 'reopen') { await store.setGroup(group.id, { status: 'open' }); return json(request, 200, { ok: true }); }
     if (body.action !== 'approve') return refuse(request, 400, 'action', 'approve, reject or reopen');
     if (!github) return refuse(request, 503, 'no_github', 'No GitHub token is set, so nothing can be posted.');
-    const requests = await store.requests(group.id);
-    const unposted = requests.filter((r) => !r.posted);
-    if (!unposted.length) return refuse(request, 409, 'nothing_new', 'Every request in this group is already on its issue.');
+    const issue = await approveGroup(group);
+    if (!issue) return refuse(request, 409, 'nothing_new', 'Every request in this group is already on its issue.');
+    return json(request, 200, { ok: true, issue });
+  }
+
+  /** Posts a group's unposted requests: a new issue, or a "+N more" comment on its issue. null when nothing is new. */
+  async function approveGroup(group) {
+    const unposted = (await store.requests(group.id)).filter((r) => !r.posted && !['rejected', 'answer'].includes(r.state ?? 'new'));
+    if (!unposted.length) return null;
     let issue = group.issue ? { number: group.issue, url: group.issueUrl } : null;
     if (issue) await github.comment(issue.number, moreComment(unposted));
     else issue = await github.createIssue(issueTitle(unposted), issueBody(unposted));
     await store.markPosted(unposted.map((r) => r.id));
     await store.setGroup(group.id, { status: 'posted', issue: issue.number, issueUrl: issue.url });
-    return json(request, 200, { ok: true, issue });
+    return issue;
   }
 
   return async function handle(request) {
@@ -206,6 +304,7 @@ export function createFeedbackApp({ store, config, github = null, transcribe = n
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
       if (url.pathname === '/feedback' && request.method === 'POST') return await submit(request);
       if (url.pathname === '/feedback/transcribe' && request.method === 'POST') return await listen(request);
+      if (url.pathname === '/allow' && (request.method === 'GET' || request.method === 'POST')) return await decide(request, url);
       if (url.pathname === '/admin/feedback') {
         const no = admin(request);
         if (no) return no;

@@ -31,7 +31,6 @@
     "test:multiplayer": "node --test 'server/multiplayer/test/*.spec-node.mjs'"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.21.0",
     "@dimforge/rapier3d-compat": "0.21.0",
     "posthog-js": "1.451.2",
     "three": "0.186.1",

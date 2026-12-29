@@ -1,5 +1,8 @@
 // The review queue in memory: for tests and the local server. store-d1.mjs keeps the same shape in
 // Cloudflare D1. Requests hold the cleaned text and a salted address hash, never audio or an IP.
+/** step -> [the state it starts from, the state while the Mac works on it] (publish also needs the owner's Allow) */
+export const STEPS = Object.freeze({ eval: ['new', 'evaluating'], fix: ['accepted', 'fixing'], publish: ['built', 'publishing'] });
+
 export function memoryStore() {
   const windows = new Map(); // key -> [times]
   const groups = new Map();  // id -> { id, words, status, at, issue, issueUrl }
@@ -16,15 +19,17 @@ export function memoryStore() {
     async isRepeat(who, lower, since) { return requests.some((r) => r.who === who && r.at >= since && r.text.toLowerCase() === lower); },
     async recentGroups(n) { return [...groups.values()].sort((a, b) => b.at - a.at).slice(0, n); },
     async newGroup({ words, at }) { const g = { id: nextGroup++, words, status: 'open', at, issue: null, issueUrl: null }; groups.set(g.id, g); return g; },
-    async addRequest(r) { requests.push({ state: 'new', kind: 'feature', summary: '', reason: '', ...r, id: nextRequest++, posted: false, pr: null, leaseUntil: 0 }); },
+    async addRequest(r) { requests.push({ state: 'new', kind: 'feature', summary: '', reason: '', ...r, id: nextRequest++, posted: false, pr: null, leaseUntil: 0, allowed: 0, branch: null }); },
+    async request(id) { const r = requests.find((x) => x.id === id); return r ? { ...r } : null; },
     async setRequest(id, change) { Object.assign(requests.find((r) => r.id === id) ?? {}, change); },
     async countState(states) { return requests.filter((r) => states.includes(r.state)).length; },
-    /** The next accepted request (oldest first), leased to the fixer; a fix never reported comes back after the lease. */
-    async nextWork(t, leaseMs) {
-      const job = requests.filter((r) => r.state === 'accepted' || (r.state === 'fixing' && r.leaseUntil < t)).sort((a, b) => a.at - b.at)[0];
+    /** The oldest request ready for a step, leased to the Mac; a step never reported comes back after its lease. */
+    async claim(step, t, leaseMs) {
+      const [from, busy] = STEPS[step];
+      const job = requests.filter((r) => (r.state === from && (step !== 'publish' || r.allowed)) || (r.state === busy && r.leaseUntil < t)).sort((a, b) => a.at - b.at)[0];
       if (!job) return null;
-      Object.assign(job, { state: 'fixing', leaseUntil: t + leaseMs });
-      return { ...job };
+      Object.assign(job, { state: busy, leaseUntil: t + leaseMs });
+      return { ...job, step };
     },
     async group(id) { const g = groups.get(id); return g ? view(g) : null; },
     async groups(status, n) { return [...groups.values()].filter((g) => status === 'all' || g.status === status).map(view).sort((a, b) => b.count - a.count || b.last - a.last).slice(0, n); },

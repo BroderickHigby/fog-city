@@ -31,3 +31,7 @@ ALTER TABLE requests ADD COLUMN reason TEXT NOT NULL DEFAULT '';
 ALTER TABLE requests ADD COLUMN pr TEXT;
 ALTER TABLE requests ADD COLUMN lease_until INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS requests_state ON requests (state, at);
+-- (the owner's Allow from the email, and the Mac's local branch while it waits: states now also
+-- evaluating | built | publishing)
+ALTER TABLE requests ADD COLUMN allowed INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE requests ADD COLUMN branch TEXT;

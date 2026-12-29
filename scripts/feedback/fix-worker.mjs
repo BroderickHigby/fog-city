@@ -1,34 +1,44 @@
-// The Mac fixer for players' requests (issue 721). It takes one accepted request at a time from the
-// feedback server, has Claude Code (Claude Opus 5.6) first judge whether it is a real bug or a fitting
-// idea and then fix it in a FRESH copy of the public repository, and opens a draft pull request.
+// The owner's Mac works players' requests (issue 721), on the owner's own Claude plan: Claude Code
+// signed in with the owner's Claude account, never an API key, so it spends no extra money. Each step
+// it asks the feedback server for:
+//   eval     judge a new request with `claude -p` and NO tools: real, harmless, only about Fog City, not
+//            after anyone's private information. Passing it emails the owner Allow / Reject buttons.
+//   fix      build an accepted request in a fresh copy of the public repo and commit it on a LOCAL branch
+//            (kept under ~/fog-fixer). Nothing is pushed yet.
+//   publish  once the owner pressed Allow: check the diff for keys, push the branch, open a DRAFT pull
+//            request for the owner to review.
+// The server caps it at 30 evaluations and 6 fixes a day, so it stays ordinary use of the plan.
 //
 //   node scripts/feedback/fix-worker.mjs            work the queue until stopped (checks every 5 minutes)
-//   node scripts/feedback/fix-worker.mjs --once     take one request and stop
+//   node scripts/feedback/fix-worker.mjs --once     do one step and stop
 //   node scripts/feedback/fix-worker.mjs --dry-run  do everything but push or open a pull request
 //
 // Players are strangers, and their words reach an agent that runs code. So:
 // - Run it as its own macOS user (for example "fogfixer") that holds none of the owner's files, keys or
-//   sign-ins. The script refuses to start where it finds ~/.ssh keys, a gh sign-in or cloud credentials,
-//   unless --allow-home is given.
-// - The agent gets the request inside tags marked untrusted, a key-free environment, no web tools, and
-//   only file tools plus the repository's test commands. It works in a temporary clone of the public repo.
-// - Only this script, after the agent stops, pushes a branch and opens a DRAFT pull request, with
-//   FIXER_GITHUB_TOKEN: a fine-grained token for this one repository (contents and pull requests). Main is
-//   protected; nothing merges from here.
+//   sign-ins, with Claude Code signed in there (`claude`, then /login with the owner's Claude account).
+//   The script refuses to start where it finds ~/.ssh keys, a gh sign-in or cloud credentials, unless
+//   --allow-home is given.
+// - The agent gets the request inside tags marked untrusted, a key-free environment (no ANTHROPIC_API_KEY,
+//   so Claude Code uses the plan sign-in), no web tools, and only file tools plus the repository's test
+//   commands. It works in a temporary clone of the public repo.
+// - Only this script pushes, after the owner's Allow, with FIXER_GITHUB_TOKEN: a fine-grained token for
+//   this one repository (contents and pull requests). Main is protected; nothing merges from here.
 //
 // Environment: FEEDBACK_URL, FEEDBACK_ADMIN_TOKEN (the server's ADMIN_TOKEN), FIXER_GITHUB_TOKEN,
-// FIXER_REPO (default BroderickHigby/fog-city), FIXER_MODEL (default claude-opus-5-6), and Claude Code
-// signed in for this macOS user (`claude` on PATH).
+// FIXER_REPO (default BroderickHigby/fog-city), FIXER_MODEL (default claude-opus-5-6), FIXER_HOME
+// (default ~/fog-fixer, the built copies waiting for Allow).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { EVAL_SYSTEM, evalPrompt, readVerdict, SCREEN_SCHEMA } from '../../server/feedback/screen.mjs';
 
 const args = new Set(process.argv.slice(2));
 const URL_BASE = (process.env.FEEDBACK_URL ?? 'https://fog-city-feedback.broderickhigby.workers.dev').replace(/\/$/, '');
 const ADMIN = process.env.FEEDBACK_ADMIN_TOKEN ?? '';
 const REPO = process.env.FIXER_REPO ?? 'BroderickHigby/fog-city';
 const MODEL = process.env.FIXER_MODEL ?? 'claude-opus-5-6';
+const WORK = process.env.FIXER_HOME ?? join(homedir(), 'fog-fixer');
 const WAIT_MS = 5 * 60_000;
 const AGENT_TIMEOUT_MS = 50 * 60_000;
 
@@ -60,10 +70,26 @@ tests that cover what you changed (node --test on the spec files, or pnpm test:w
 a test. Leave the changes uncommitted; the person running you reviews and commits them.`;
 }
 
-/** The environment the agent runs in: enough to work, no keys. */
+/** The environment Claude Code runs in: enough to work, no keys (so it signs in with the owner's plan, not an API key). */
 export function agentEnv(base = process.env) {
   const keep = ['PATH', 'HOME', 'USER', 'LANG', 'TERM', 'SHELL', 'TMPDIR'];
   return Object.fromEntries(keep.filter((k) => base[k]).map((k) => [k, base[k]]));
+}
+
+/** Arguments for the evaluation: no tools at all, no settings or MCP servers, the verdict in a fixed JSON shape. */
+export function evalArgs(job, model = MODEL) {
+  return ['-p', evalPrompt(job.text, job.kind), '--model', model, '--tools', '', '--system-prompt', EVAL_SYSTEM,
+    '--json-schema', JSON.stringify(SCREEN_SCHEMA), '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config'];
+}
+
+/** Things that must never be pushed: keys and tokens, including this machine's own. */
+export function secretsIn(diff, own = [process.env.FEEDBACK_ADMIN_TOKEN, process.env.FIXER_GITHUB_TOKEN]) {
+  const found = [];
+  for (const [re, what] of [[/sk-ant-[\w-]{10,}/, 'an Anthropic key'], [/gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}/, 'a GitHub token'],
+    [/AKIA[0-9A-Z]{16}/, 'an AWS key'], [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'a private key'], [/xox[baprs]-[\w-]{10,}/, 'a Slack token']])
+    if (re.test(diff)) found.push(what);
+  for (const value of own) if (value && value.length >= 12 && diff.includes(value)) found.push("this machine's own token");
+  return found;
 }
 
 /** Reasons not to run as this macOS user. */
@@ -87,30 +113,40 @@ function run(cmd, argv, opts = {}) {
   return r;
 }
 
-async function openPullRequest(dir, job, verdict) {
+async function pushAndOpen(dir, job) {
   const token = process.env.FIXER_GITHUB_TOKEN;
-  const branch = `player-request/${job.id}`;
-  run('git', ['checkout', '-b', branch], { cwd: dir });
-  run('git', ['add', '-A', ':!.player-request'], { cwd: dir });
-  run('git', ['-c', 'user.name=Fog City fixer', '-c', 'user.email=fixer@users.noreply.github.com', 'commit', '-m',
-    `${verdict.title}\n\nPlayer request ${job.id} (issue 721). Made by Claude Code (${MODEL}) on the Mac fixer; needs review.`], { cwd: dir });
+  const diff = run('git', ['diff', 'origin/main...HEAD'], { cwd: dir }).stdout;
+  const secrets = secretsIn(diff);
+  if (secrets.length) throw Error(`not pushed: the diff holds ${secrets.join(', ')}`);
+  const verdict = JSON.parse(readFileSync(join(dir, '.player-request', 'verdict.json'), 'utf8'));
   if (args.has('--dry-run')) return null;
-  run('git', ['push', `https://x-access-token:${token}@github.com/${REPO}.git`, `HEAD:refs/heads/${branch}`], { cwd: dir });
+  run('git', ['push', `https://x-access-token:${token}@github.com/${REPO}.git`, `HEAD:refs/heads/${job.branch}`], { cwd: dir });
   const body = [`Player request (${job.kind}, asked by ${job.asked}). ${job.issue ? `Part of #${job.issue}. ` : ''}Part of #721.`, '',
-    `Screened summary: ${job.summary || '(none)'}`, '', `Fixer's verdict: ${verdict.reason}`, '',
-    'Made automatically from an untrusted request. Review the whole diff before merging; do not merge on green checks alone.'].join('\n');
+    `Summary from the check: ${job.summary || '(none)'}`, '', `Fixer's verdict: ${verdict.reason}`, '',
+    'The owner allowed this request. It was made automatically from an untrusted request: review the whole diff before merging; do not merge on green checks alone.'].join('\n');
   const res = await fetch(`https://api.github.com/repos/${REPO}/pulls`, { method: 'POST',
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'fog-city-fixer' },
-    body: JSON.stringify({ title: verdict.title.slice(0, 100), head: branch, base: 'main', body, draft: true }) });
+    body: JSON.stringify({ title: String(verdict.title || 'Player request ' + job.id).slice(0, 100), head: job.branch, base: 'main', body, draft: true }) });
   if (!res.ok) throw Error('pull request: ' + res.status);
   return (await res.json()).html_url;
 }
 
-async function workOne() {
-  const { job } = await call('/admin/feedback/work');
-  if (!job) return false;
-  console.log(`request ${job.id} (${job.kind}): ${job.summary || job.text.slice(0, 80)}`);
-  const dir = mkdtempSync(join(tmpdir(), 'fog-fix-'));
+async function evaluate(job) {
+  const dir = mkdtempSync(join(tmpdir(), 'fog-eval-')); // an empty folder: nothing to read even if it tried
+  try {
+    const r = run('claude', evalArgs(job), { cwd: dir, env: agentEnv(), timeout: 5 * 60_000, allowFail: true });
+    const v = readVerdict(r.stdout); // (throws when there is none: the request comes back after its lease)
+    await call('/admin/feedback/done', { id: job.id, step: 'eval', verdict: v.verdict, summary: v.summary, reason: v.reason });
+    console.log(`  ${v.verdict}: ${v.reason}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+async function build(job) {
+  const dir = join(WORK, String(job.id));
+  const branch = `player-request/${job.id}`;
+  const done = (outcome, reason, more = {}) => call('/admin/feedback/done', { id: job.id, step: 'fix', outcome, reason, ...more });
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(WORK, { recursive: true });
   try {
     run('git', ['clone', '--depth', '20', `https://github.com/${REPO}.git`, dir]);
     mkdirSync(join(dir, '.player-request'), { recursive: true });
@@ -121,21 +157,41 @@ async function workOne() {
     { cwd: dir, env: agentEnv(), timeout: AGENT_TIMEOUT_MS, allowFail: true });
     const file = join(dir, '.player-request', 'verdict.json');
     const verdict = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
-    if (!verdict) { await call('/admin/feedback/done', { id: job.id, outcome: 'failed', reason: 'no verdict' }); return true; }
-    if (!verdict.real) { await call('/admin/feedback/done', { id: job.id, outcome: 'not_real', reason: verdict.reason }); return true; }
-    const changed = run('git', ['status', '--porcelain', '--', '.', ':!.player-request'], { cwd: dir }).stdout.trim();
-    if (!changed) { await call('/admin/feedback/done', { id: job.id, outcome: 'failed', reason: 'real but no change' }); return true; }
-    const pr = await openPullRequest(dir, job, { title: String(verdict.title || 'Player request ' + job.id), reason: String(verdict.reason ?? '') });
-    await call('/admin/feedback/done', { id: job.id, outcome: 'fixed', pr, reason: verdict.reason });
-    console.log(pr ? `  draft pull request: ${pr}` : `  (dry run) committed in ${dir}`);
-    return true;
+    if (!verdict) throw Error('no verdict');
+    if (!verdict.real) { rmSync(dir, { recursive: true, force: true }); await done('not_real', String(verdict.reason ?? '')); return; }
+    if (!run('git', ['status', '--porcelain', '--', '.', ':!.player-request'], { cwd: dir }).stdout.trim()) throw Error('real but no change');
+    run('git', ['checkout', '-b', branch], { cwd: dir });
+    run('git', ['add', '-A', ':!.player-request'], { cwd: dir });
+    run('git', ['-c', 'user.name=Fog City fixer', '-c', 'user.email=fixer@users.noreply.github.com', 'commit', '-m',
+      `${verdict.title || 'Player request ' + job.id}\n\nPlayer request ${job.id} (issue 721). Made by Claude Code (${MODEL}) on the owner's Mac; needs review.`], { cwd: dir });
+    await done('built', String(verdict.reason ?? ''), { branch });
+    console.log(`  built locally in ${dir}; waits for Allow`);
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function publish(job) {
+  const dir = join(WORK, String(job.id));
+  if (!existsSync(join(dir, '.git'))) throw Error('the built copy is gone; it will be built again');
+  const pr = await pushAndOpen(dir, job);
+  await call('/admin/feedback/done', { id: job.id, step: 'publish', outcome: 'fixed', pr });
+  console.log(pr ? `  draft pull request: ${pr}` : '  (dry run) not pushed');
+  if (pr) rmSync(dir, { recursive: true, force: true });
+}
+
+async function workOne() {
+  const { job } = await call('/admin/feedback/work');
+  if (!job) return false;
+  console.log(`request ${job.id}, ${job.step} (${job.kind}): ${job.summary || job.text.slice(0, 80)}`);
+  try {
+    await ({ eval: evaluate, fix: build, publish })[job.step](job);
   } catch (error) {
     console.error('  failed:', error.message);
-    await call('/admin/feedback/done', { id: job.id, outcome: 'failed', reason: error.message.slice(0, 200) }).catch(() => {});
-    return true;
-  } finally {
-    if (!args.has('--dry-run')) rmSync(dir, { recursive: true, force: true });
+    if (job.step !== 'eval') await call('/admin/feedback/done', { id: job.id, step: job.step, outcome: 'failed', reason: error.message.slice(0, 200) }).catch(() => {});
   }
+  return true;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

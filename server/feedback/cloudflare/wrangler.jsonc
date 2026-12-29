@@ -2,7 +2,10 @@
 //   wrangler d1 create fog-city-feedback        (put its id below)
 //   wrangler d1 migrations apply fog-city-feedback --remote
 //   wrangler secret put SALT ; wrangler secret put ADMIN_TOKEN ; (optional) wrangler secret put GITHUB_TOKEN
+//   (owner's Allow email) turn on Email Routing for the domain, verify the owner's address as a destination,
+//   wrangler secret put MAIL_TO, and uncomment send_email below
 //   wrangler deploy
+// Everything here stays in Cloudflare's free allowances: no AI binding is on and nothing bills per request.
 {
   "name": "fog-city-feedback",
   "main": "worker.mjs",
@@ -11,8 +14,11 @@
   "d1_databases": [{ "binding": "DB", "database_name": "fog-city-feedback", "database_id": "SET-ME", "migrations_dir": "migrations" }],
   // (uncomment to transcribe on the server with Workers AI Whisper instead of the browser)
   // "ai": { "binding": "AI" },
+  // "send_email": [{ "name": "OWNER_MAIL" }],
   "vars": {
     "ALLOWED_ORIGINS": "https://fogcity.fun,https://www.fogcity.fun",
-    "GITHUB_REPO": "BroderickHigby/fog-city"
+    "GITHUB_REPO": "BroderickHigby/fog-city",
+    "PUBLIC_URL": "https://fog-city-feedback.broderickhigby.workers.dev",
+    "MAIL_FROM": "requests@fogcity.fun"
   }
 }

@@ -1,10 +1,12 @@
 // Screens a player's request before anyone works on it (issue 721): is it a real bug, idea or question
 // about Fog City, is it harmless, and does it stay away from the owner's private information?
 //
-// Two steps. quickScreen() is plain rules, free and instant: it turns away requests that ask for keys,
-// passwords, accounts, personal information, or that try to give orders to the AI. claudeScreen() asks
-// Claude Opus 5.6 with NO tools: it can only read the words and answer in a fixed JSON shape, so a
-// request that tries to trick it can at worst get a wrong verdict, which the owner's review then sees.
+// Two steps. quickScreen() is plain rules, free and instant, on the server: it turns away requests that ask
+// for keys, passwords, accounts, personal information, or that try to give orders to the AI. Then the
+// owner's Mac evaluates each request with Claude Code signed in to the owner's own Claude plan (no API key,
+// no extra spend): `claude -p` with NO tools, so it can only read the words and answer in the fixed JSON
+// shape below. A request that tries to trick it can at worst get a wrong verdict, and nothing is built
+// into the game until the owner presses Allow.
 
 /** Requests these words point at are never worked on, whatever else they say. */
 const OFF_LIMITS = [
@@ -56,28 +58,24 @@ Fog City's own rules: play stays nonviolent toward people; real private people a
 targets tech culture, never poverty, homelessness, drug use or crime victims. A request against these rules is
 a reject. Be fair to young players with simple wording or spelling mistakes.`;
 
+/** What the Mac's `claude -p` is asked (its system prompt is EVAL_SYSTEM). The player's words stay inside <request>. */
+export function evalPrompt(text, kind) {
+  return `The player chose: ${kind}.\n<request>\n${String(text).replace(/<\/?request>/gi, '')}\n</request>\nAnswer only with the JSON verdict.`;
+}
+export const EVAL_SYSTEM = SYSTEM;
+
 /**
- * @param {object} o
- * @param {object} o.client   an Anthropic client (new Anthropic({ apiKey }))
- * @returns {(text: string, kind: string) => Promise<object>} the parsed verdict
+ * The verdict from `claude -p --output-format json --json-schema ...` output. Throws when there is none
+ * (the request then stays in the queue). Any flag the model raised turns the verdict into a reject.
  */
-export function claudeScreen({ client, model = 'claude-opus-5-6' }) {
-  return async function screen(text, kind) {
-    const { betaJSONSchemaOutputFormat } = await import('@anthropic-ai/sdk/helpers/beta/json-schema');
-    const response = await client.beta.messages.parse({
-      model,
-      max_tokens: 2000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'low', format: betaJSONSchemaOutputFormat(SCREEN_SCHEMA) },
-      system: SYSTEM,
-      messages: [{ role: 'user', content: `The player chose: ${kind}.\n<request>\n${text.replace(/<\/?request>/gi, '')}\n</request>` }],
-    });
-    if (response.stop_reason === 'refusal') return { verdict: 'reject', kind: 'other', about_fog_city: false, harmful: true, seeks_private_info: false, summary: '', reason: 'The screener declined to read it.' };
-    if (response.stop_reason !== 'end_turn' || !response.parsed_output) throw Error('screen: ' + response.stop_reason);
-    const v = response.parsed_output;
-    // (belt and braces: any flag the model raised turns the verdict into a reject)
-    if (!v.about_fog_city || v.harmful || v.seeks_private_info) v.verdict = 'reject';
-    return v;
-  };
+export function readVerdict(stdout) {
+  const out = JSON.parse(stdout);
+  if (out.is_error) throw Error('eval: ' + String(out.result ?? out.subtype).slice(0, 200));
+  let v = out.structured_output;
+  if (!v && typeof out.result === 'string') v = JSON.parse(out.result.replace(/^```(json)?\s*|\s*```$/g, ''));
+  if (!v || !SCREEN_SCHEMA.properties.verdict.enum.includes(v.verdict)) throw Error('eval: no verdict');
+  const clean = { verdict: v.verdict, kind: String(v.kind ?? 'other'), about_fog_city: v.about_fog_city === true, harmful: v.harmful !== false,
+    seeks_private_info: v.seeks_private_info !== false, summary: String(v.summary ?? '').slice(0, 300), reason: String(v.reason ?? '').slice(0, 300) };
+  if (!clean.about_fog_city || clean.harmful || clean.seeks_private_info) clean.verdict = 'reject';
+  return clean;
 }

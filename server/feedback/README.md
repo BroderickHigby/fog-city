@@ -15,16 +15,26 @@ the limits. Not kept: audio, IP address, any player name or id.
 
 Limits: 5 an hour and 20 a day per address, 500 a day in all, the same words twice refused, junk refused.
 
-## Screening and the Mac fixer
+## Evaluation, the owner's Allow, and the Mac fixer
 
-Each request is screened as it arrives: plain rules first (`screen.mjs` quickScreen: keys, passwords, the
-owner's details, orders to the AI, harm), then Claude Opus 5.6 with no tools when `ANTHROPIC_API_KEY` is set.
-Verdicts: work on it, answer only, reject. A turned-away request gets the same thanks as any other.
+No money is spent per request: the owner chose to use their own Claude plan, not an API key. So no AI runs
+on the server. The server only applies plain rules (`screen.mjs` quickScreen: keys, passwords, the owner's
+details, orders to the AI, harm) and replies at once. A turned-away request gets the same thanks as any other.
 
-`scripts/feedback/fix-worker.mjs` runs on a Mac as its own macOS user (no keys, no sign-ins). It takes one
-accepted request at a time, clones the public repo fresh, has Claude Code judge it first and then fix it with a
-test, and opens a **draft** pull request. Players are told a time only when `FIXER_ON=1` and their request was
-accepted (60 minutes per accepted request ahead of theirs).
+`scripts/feedback/fix-worker.mjs` runs on the owner's Mac as its own macOS user (no keys, no sign-ins except
+Claude Code, signed in with the owner's Claude account). It asks the server for one step at a time:
+
+1. **Evaluate** a new request: `claude -p` with no tools answers in a fixed JSON shape whether it is real,
+   harmless, only about Fog City and not after anyone's private information. Any raised flag rejects.
+2. A passed request **emails the owner** Allow and Reject links (Cloudflare Email Routing, free). Opening a link
+   only shows a button, so a mail app that previews links cannot press it.
+3. **Build** it meanwhile in a fresh clone of the public repo, test first, and commit on a local branch. Nothing
+   is pushed.
+4. After **Allow**: check the diff for keys and tokens, push the branch and open a **draft** pull request for the
+   owner to review. With a GitHub token set, Allow also posts the request's public issue.
+
+The server caps the Mac at 30 evaluations and 6 fixes a day. Players are told a time only while the Mac is
+running (it asked for work in the last 15 minutes): 60 minutes per request ahead of theirs.
 
 ## Status
 
