@@ -18,7 +18,7 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | Boost | Shift | A |
 | Drift (B off the gas also brakes) | Space + steer | B / RB + steer |
 | Sound horn | H | R3 |
-| Return to route | R | D-pad ↑ |
+| Return to route (D-pad ↑ is a gear while a trainer rides) | R | D-pad ↑ |
 | Start a race | T | View |
 | Find a fare, or let the rider out | E | X |
 | Challenge Dax | H twice when Dax calls | R3 twice when Dax calls |
@@ -39,7 +39,7 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | Boost | Shift | A / LB |
 | Drift (B off the gas also brakes) | Space + steer | B / RB + steer |
 | Sound horn | H | R3 |
-| Return to route | R | D-pad ↑ |
+| Return to route (D-pad ↑ is a gear while a trainer rides) | R | D-pad ↑ |
 | Fire a rocket in a race | X | X / Y |
 | Leave the race (on a controller: from the menu) | Hold E | — |
 | Look back | Hold Q | Hold L3 |
@@ -81,8 +81,9 @@ the start screen's and the hints at the bottom of the screen read the same list.
 | --- | --- | --- |
 | Steer | — | Left stick |
 | Pedal to go: the trainer is the gas | — | — |
+| Harder: one gear up, or 10 W more in ERG | — | D-pad ↑ |
+| Easier: one gear down, or 10 W less in ERG | — | D-pad ↓ |
 | Ride the bike | K | — |
-| Harder or easier gear | — | D-pad ↑ / ↓ |
 
 ## In a street challenge
 
