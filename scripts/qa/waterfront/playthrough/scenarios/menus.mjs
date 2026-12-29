@@ -478,13 +478,16 @@ function startScenario(kind) {
         const moreId = await s.eval(() => { const b = document.querySelector('.mc-more-btn'); b.id ||= 'mc-more-btn'; return b.id; });
         await focusOn(moreId);
         await input.choose(s); await wait(500);
-        const a = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, items: [...document.querySelectorAll('.mc-more button, .mc-more select')].filter((e) => e.getClientRects().length && !e.disabled).map((e) => e.id || e.textContent.trim().slice(0, 20)) }));
-        // (More opens with Back in focus. The leaderboard's row kept the arrows for itself until 2026-12-29)
-        const at = () => s.eval(() => { const n = document.activeElement; const all = [...document.querySelectorAll('.mc-more button, .mc-more select, .mc-more input, .mc-more summary, .mc-more a[href]')]; return { n: all.indexOf(n), name: n === document.body ? 'nothing' : n.id || n.textContent.trim().slice(0, 24) }; });
+        const a = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, items: [...document.querySelectorAll('.mc-more button, .mc-more select')].filter((e) => e.getClientRects().length && !e.disabled).map((e) => e.id || e.textContent.trim().slice(0, 24)) }));
+        // (More opens with Back in focus. The name and the trainer's row stand under it too. The leaderboard's row and the card of today's
+        // shift kept the arrows for themselves until 2026-12-29)
+        const at = () => s.eval(() => { const n = document.activeElement; const all = [...document.querySelectorAll('#intro button, #intro select, #intro input, #intro summary, #intro a[href]')]; return { n: all.indexOf(n), name: n === document.body ? 'nothing' : n.id || n.textContent.trim().slice(0, 24) }; });
         const walk = [await at()];
         for (let n = 0; n < 60; n++) { await input.down(s); await wait(kind === 'pad' ? undefined : 120); const v = await at(); if (v.n === walk[0].n) break; walk.push(v); }
         const names = walk.map((v) => v.name), stuck = walk.findIndex((v, i) => v.n < 0 || i && v.n === walk[i - 1].n);
         if (a.more && (stuck >= 0 || walk.length > 60)) throw new StepFailed(`In More the arrows stop at ${names[Math.max(0, stuck)]}`, { names: names.slice(0, 40) });
+        const missed = a.items.filter((name) => !names.includes(name));
+        if (missed.length) throw new StepFailed(`In More the focus never reached: ${missed.join(', ')}`, { names });
         await input.back(s); await wait(500);
         const b = await s.eval(() => ({ more: !document.querySelector('.mc-more').hidden, focus: document.activeElement?.className || document.activeElement?.id }));
         if (!a.more) throw new StepFailed('More did not open');
