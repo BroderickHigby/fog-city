@@ -69,8 +69,9 @@
 // Elsewhere at Low a model's large picture (HALVE_FROM_PX and more a side) is opened once, at half its size (2026-12-29, issue 799). Before, it
 // was opened at its full size, the half one was made from it, and neither was closed: a first visit held up to 899 MB of open
 // pictures while the city loaded, and Safari's engine stopped the page. Now load-time/data-maps.mjs names a model's pictures
-// (fcModel), a worker makes the half one from the file's bytes, and it is closed after its upload as every other picture. While
-// more than MANY_OPEN_MB are open, each is closed as soon as on a phone.
+// (fcModel), a worker makes the half one from the file's bytes, and it is closed after its upload as every other picture. (One that
+// was opened before the menu was playable is halved as before, and then closed.)
+// On every computer: while more than MANY_OPEN_MB are open, one that an object wears is closed as soon as on a phone.
 // A decode that comes back after its wait is closed: it is not used, and its pixels would wait for the garbage collector.
 // Any failure (no createImageBitmap, an SVG, a fetch error) releases the texture as it was. Off with
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
@@ -132,8 +133,8 @@ export const DECODE_LANES = 24;
 export const EVICT_MIN_PIXELS = 512 * 512;
 /** How long after its last upload a picture is kept (copies of the texture with other settings upload in that time). */
 export const EVICT_AFTER_MS = 4000;
-/** While the open pictures weigh more than this, one is closed as soon as on a phone (PHONE_EVICT_AFTER_MS): a city that loads opens
- *  hundreds of them in a few long frames. */
+/** While the open pictures of EVICT_MIN_PIXELS or more weigh more than this, one that something wears is closed as soon as on a phone
+ *  (PHONE_EVICT_AFTER_MS): a city that loads opens hundreds of them in a few long frames. */
 export const MANY_OPEN_MB = 128;
 /** A picture whose nearest wearer is beyond this is uploaded small; within NEAR_M it is full again. */
 export const FAR_M = 900;
@@ -307,17 +308,17 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   let decoding = 0;
   // The weight of the pictures that are open, decoded and not closed or collected yet. And of those being decoded, at their
   // files' full size (a phone; elsewhere the gate does not read it).
-  let openBytes = 0, decodingBytes = 0;
+  let openBytes = 0, largeBytes = 0, decodingBytes = 0; // (large: those that the gate can close)
   const weigh = () => {
     stats.openMB = Math.round(openBytes / 1e6); stats.decodingMB = Math.round(decodingBytes / 1e6);
     stats.openPeakMB = Math.max(stats.openPeakMB, Math.round((openBytes + decodingBytes) / 1e6));
   };
   const opened = typeof FinalizationRegistry === 'function' ? new FinalizationRegistry((shut) => shut()) : null;
   const countOpen = (bmp) => {
-    const bytes = bmp.width * bmp.height * 4, close = bmp.close;
+    const bytes = bmp.width * bmp.height * 4, large = bmp.width * bmp.height >= minPixels ? bytes : 0, close = bmp.close;
     let open = true;
-    const shut = () => { if (open) { open = false; openBytes -= bytes; stats.open--; weigh(); pumpDecodes(); } };
-    openBytes += bytes; stats.open++; weigh();
+    const shut = () => { if (open) { open = false; openBytes -= bytes; largeBytes -= large; stats.open--; weigh(); pumpDecodes(); } };
+    openBytes += bytes; largeBytes += large; stats.open++; weigh();
     bmp.close = function () { shut(); return close.call(this); };
     opened.register(bmp, shut);
   };
@@ -408,11 +409,12 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     texture.addEventListener('dispose', () => { const r = records.get(texture.source); if (r) { r.keys.delete(uploadKey(texture)); r.owed.delete(refOf(texture)); } });
   };
   function evictOld(now) {
-    const keep = openBytes > MANY_OPEN_MB * 1e6 ? Math.min(keepMs, PHONE_EVICT_AFTER_MS) : keepMs;
+    // (a picture that nothing wears yet keeps its time: the game may still read it, as a person's model in its queue)
+    const many = largeBytes > MANY_OPEN_MB * 1e6, soon = Math.min(keepMs, PHONE_EVICT_AFTER_MS);
     for (const source of kept) {
       const rec = records.get(source);
       if (!rec || rec.gone || !isBitmap(source.data)) { kept.delete(source); continue; }
-      if (rec.restoring || job?.source === source || now - rec.at < keep) continue;
+      if (rec.restoring || job?.source === source || now - rec.at < (many && (placed.has(source) || drawn.has(source)) ? soon : keepMs)) continue;
       for (const ref of rec.owed) { const t = ref.deref(); if (!t || t.source !== source) rec.owed.delete(ref); }
       if (rec.owed.size) continue;
       closePicture(source, rec);
@@ -427,6 +429,15 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     rec.gone = true;
     kept.delete(source);
     try { bitmap.close(); } catch { /* already closed */ }
+  }
+  /** A picture at its file's size once a texture has taken its half-size copy: when no other one waits for it, it is closed as after an
+   *  upload. A texture that asks for it later gets the half too. */
+  function letWholeGo(source, half) {
+    const rec = evict ? again(source) : null;
+    if (!rec || rec.gone || rec.keys.size) return;
+    rec.half = half;
+    for (const t of waiting) if (t.source === source) return;
+    closePicture(source, rec);
   }
   /** A texture needs pixels the page no longer holds: decode the file's bytes again, then let it upload. */
   function restore(texture, rec) {
@@ -744,19 +755,21 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   const HALF_OPTS = { imageOrientation: 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
   let halfWorker = null, halfSeq = 0;
   const halfJobs = new Map();
+  /** It broke or does not answer: the page makes these pictures from now on, those that wait for it first. */
+  const noWorker = () => { halfWorker = null; for (const end of [...halfJobs.values()]) end(null); };
   try {
     const src = `onmessage = async (e) => { const { id, source, opts } = e.data; try { const out = await createImageBitmap(source, opts); postMessage({ id, out }, [out]); } catch (err) { postMessage({ id, out: null }); } };`;
     const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     halfWorker = new Worker(url);
     halfWorker.onmessage = (e) => { const job = halfJobs.get(e.data.id); if (job) job(e.data.out); else e.data.out?.close?.(); };
-    halfWorker.onerror = () => { halfWorker = null; for (const job of [...halfJobs.values()]) job(null); };
+    halfWorker.onerror = () => noWorker();
   } catch { halfWorker = null; }
-  /** The picture, made by the worker. Null: there is no worker, it could not, or it has not answered in WORKER_WAIT_MS. */
+  /** The picture, made by the worker. Null: there is no worker, it could not, or it has not answered in WORKER_WAIT_MS (then it is not asked again). */
   const inWorker = (source, opts) => new Promise((resolve) => {
     if (!halfWorker) return resolve(null);
     const id = ++halfSeq;
     const end = (out) => { endWait(); halfJobs.delete(id); if (out) stats.workerHalves++; resolve(out); };
-    const endWait = afterAwake(WORKER_WAIT_MS, () => { stats.workerLate = (stats.workerLate ?? 0) + 1; end(null); });
+    const endWait = afterAwake(WORKER_WAIT_MS, () => { stats.workerLate = (stats.workerLate ?? 0) + 1; noWorker(); });
     halfJobs.set(id, end);
     try { halfWorker.postMessage({ id, source, opts }); } catch { end(null); }
   });
@@ -795,7 +808,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
         halfBitmap(img, half).then((source) => {
           inflight--;
           if (!waiting.has(texture)) return;
-          if (source && texture.image === img) texture.source = source;
+          if (source && texture.image === img) { const whole = texture.source; texture.source = source; letWholeGo(whole, source); }
           ready.push({ texture, pixels: half[0] * half[1], at: performance.now() });
         });
         continue;
@@ -965,7 +978,8 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     get: desc.get,
     set(value) {
       if (value === true && stats.on && !elsewhere.has(this.image)) {
-        const rec = evict && this.source ? records.get(this.source) : null;
+        let rec = evict && this.source ? records.get(this.source) : null;
+        if (rec?.gone && rec.half) { this.source = rec.half; rec = records.get(rec.half); }
         if (rec && (rec.gone || rec.restoring)) {
           if (waiting.has(this)) return;
           // (the GPU has this picture with these settings: nothing to upload; else the bytes are decoded again)

@@ -6,14 +6,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Texture } from 'three';
 import { phase } from './ready.js';
-import { EVICT_AFTER_MS, FAR_M, LAZY_AFTER_MS, MANY_OPEN_MB, WORKER_WAIT_MS, imageSizeFromBytes, installTextureGate, uploadKey } from './texture-gate.js';
+import { EVICT_AFTER_MS, FAR_M, LAZY_AFTER_MS, MANY_OPEN_MB, PHONE_EVICT_AFTER_MS, WORKER_WAIT_MS, imageSizeFromBytes, installTextureGate, uploadKey } from './texture-gate.js';
 
 /** The first bytes of a PNG of this size: all that the gate and the stand-in decoder read. */
 const png = (side) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, side); new DataView(b.buffer).setUint32(20, side); return new Blob([b], { type: 'image/png' }); };
 /** How GLTFLoader asks for a picture of a model (load-time/data-maps.mjs modelMaps names it). */
 const MODEL = { premultiplyAlpha: 'none', colorSpaceConversion: 'none', fcModel: true };
 
-/** worker: 'works', 'fails' (it answers without a picture), 'late' (only when the test says answer()) or 'none' (the browser has no Worker). */
+/** worker: 'works', 'fails' (it answers without a picture), 'breaks' (its error event), 'late' (only when the test says answer()) or 'none'
+ *  (the browser has no Worker). asked: how often the worker was asked. */
 function openStreet(t, { settings = {}, worker = 'works', playable = true } = {}) {
   for (const [obj, names] of [
     [globalThis, ['window', 'document', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', 'Worker']],
@@ -22,7 +23,7 @@ function openStreet(t, { settings = {}, worker = 'works', playable = true } = {}
     const old = Object.getOwnPropertyDescriptor(obj, key);
     t.after(() => { if (old) Object.defineProperty(obj, key, old); else delete obj[key]; });
   }
-  const frames = [], uploads = [], known = new WeakMap(), onChip = new Map(), here = [], there = [], open = new Set(), unsent = [];
+  const frames = [], uploads = [], known = new WeakMap(), onChip = new Map(), here = [], there = [], open = new Set(), unsent = [], asked = [];
   const Bitmap = class { constructor(w, h) { this.width = w; this.height = h; open.add(this); } close() { this.width = this.height = 0; open.delete(this); } };
   let clock = 0, ready = playable;
   t.mock.method(performance, 'now', () => clock);
@@ -41,6 +42,8 @@ function openStreet(t, { settings = {}, worker = 'works', playable = true } = {}
     requestAnimationFrame: (callback) => frames.push(callback),
     Worker: worker === 'none' ? undefined : class {
       postMessage({ id, source, opts }) {
+        asked.push(id);
+        if (worker === 'breaks') return void setImmediate(() => this.onerror({}));
         if (worker === 'fails') return void setImmediate(() => this.onmessage({ data: { id, out: null } }));
         const send = () => decode(there)(source, opts).then((out) => this.onmessage({ data: { id, out } }));
         if (worker === 'late') unsent.push(send); else send();
@@ -66,7 +69,7 @@ function openStreet(t, { settings = {}, worker = 'works', playable = true } = {}
   const stats = installTextureGate({ renderer, evict: true, far: true, halve: true, ...settings });
   for (const callback of frames.splice(0)) callback(clock);
   return {
-    scene, camera, stats, uploads, here, there, open,
+    scene, camera, stats, uploads, here, there, open, asked,
     size: (texture) => onChip.get(texture) ?? 0,
     begin() { ready = true; },
     answer: () => Promise.all(unsent.splice(0).map((send) => send())),
@@ -100,8 +103,8 @@ test('a large picture of a model is decoded once, at half its size, by the worke
   assert.deepEqual(there.map((d) => [d.made, d.file]), [[1024, true]], 'the wall, from its file');
   assert.deepEqual(here.map((d) => d.made), [1024], 'the sign is under 2048 px: as it is. Nothing opened the wall at its full size');
   assert.deepEqual([size(wall), size(sign)], [1024, 1024]);
-  const { premultiplyAlpha, colorSpaceConversion } = there[0].options;
-  assert.deepEqual([premultiplyAlpha, colorSpaceConversion], ['none', 'none'], 'with the options of the loader: the same pixels as before');
+  const { premultiplyAlpha, colorSpaceConversion, resizeQuality } = there[0].options;
+  assert.deepEqual([premultiplyAlpha, colorSpaceConversion, resizeQuality], ['none', 'none', 'medium'], 'with the options of the loader, and scaled as before: the same pixels');
 });
 
 test('it is closed when the graphics chip has it, and comes back at that size when a texture needs it again', async (t) => {
@@ -161,7 +164,32 @@ test('the pictures of the start keep their size; from the first drive on the nex
   assert.equal(here.length, 1);
 });
 
-for (const worker of ['fails', 'none']) test(`the page makes it, at half its size too, when the worker ${worker === 'none' ? 'is not there' : 'cannot'}`, async (t) => {
+test('a picture that was opened at its full size before the first drive: its half goes up, and the full one is closed at once', async (t) => {
+  const { here, there, scene, run, begin, size, open } = openStreet(t, { playable: false });
+  const early = new Texture(await window.createImageBitmap(png(2048), MODEL)); // (its model is read to the end only after the first drive has begun)
+  const whole = early.source;
+  early.name = 'early';
+  begin();
+  await run(1);
+  early.needsUpdate = true;
+  const twin = early.clone(); // (the same picture, read in another way)
+  twin.name = 'twin'; twin.wrapS = 1000; twin.needsUpdate = true;
+  scene.add(boxAt(early, 20), boxAt(twin, 25));
+  await run(1);
+  assert.deepEqual([here.map((d) => d.made), there.map((d) => d.made)], [[2048], [1024]], 'one half for both');
+  assert.deepEqual([...open].map((bitmap) => bitmap.width), [1024]);
+  await run(UP);
+  assert.deepEqual([size(early), size(twin)], [1024, 1024]);
+  await run(CLOSED);
+  assert.equal(open.size, 0);
+  const later = new Texture(); // (the loader's own copy of the picture, marked only now: the full one is closed)
+  later.source = whole; later.name = 'later'; later.wrapS = 1002; later.needsUpdate = true;
+  scene.add(boxAt(later, 30));
+  await run(UP);
+  assert.deepEqual([size(later), here.length, there.length], [1024, 1, 2], 'from its file again, at half its size');
+});
+
+for (const worker of ['fails', 'breaks', 'none']) test(`the page makes it, at half its size too, when the worker ${{ fails: 'cannot', breaks: 'breaks', none: 'is not there' }[worker]}`, async (t) => {
   const { map, here, there, scene, run, open, size } = openStreet(t, { worker });
   const wall = await map('wall');
   scene.add(boxAt(wall, 20));
@@ -174,7 +202,7 @@ for (const worker of ['fails', 'none']) test(`the page makes it, at half its siz
 
 test('a worker that does not answer: the page makes the picture after a while, and a late answer is closed', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { map, here, there, scene, run, open, size, answer } = openStreet(t, { worker: 'late' });
+  const { map, here, there, scene, run, open, size, answer, asked: asked2 } = openStreet(t, { worker: 'late' });
   const asked = map('wall');
   await run(1);
   assert.equal(here.length, 0);
@@ -186,6 +214,10 @@ test('a worker that does not answer: the page makes the picture after a while, a
   await answer();
   await run(CLOSED);
   assert.deepEqual([there.length, open.size], [1, 0]);
+  const before = asked2.length, next = await map('next');
+  scene.add(boxAt(next, 25));
+  await run(UP);
+  assert.deepEqual([size(next), asked2.length], [1024, before], 'it is not asked again: each picture would wait as long as the first');
 });
 
 test('above Low it keeps its full size, and only its small far copy is made by the worker', async (t) => {
@@ -198,7 +230,7 @@ test('above Low it keeps its full size, and only its small far copy is made by t
   assert.deepEqual([here.map((d) => d.made), there.map((d) => [d.made, d.options.resizeQuality])], [[2048, 2048], [[512, 'high']]]);
 });
 
-test('while many pictures are open, one is closed as soon as the graphics chip has it', async (t) => {
+test('while many pictures are open, one that something wears is closed as soon as the graphics chip has it', async (t) => {
   const { map, scene, run, open, stats } = openStreet(t, { settings: { halve: false } });
   const alone = await map('alone', 1024);
   scene.add(boxAt(alone, 20));
@@ -215,4 +247,27 @@ test('while many pictures are open, one is closed as soon as the graphics chip h
   scene.add(boxAt(await map('sign', 1024), 20));
   await run(UP);
   assert.equal(open.size, 1, 'and now one stays open again');
+});
+
+test('one that nothing wears yet stays open as long as ever: a model in its queue is read later (a person, src/render/crowd-avatar-compact.ts)', async (t) => {
+  const { map, scene, run, open, size, stats } = openStreet(t, { settings: { halve: false } });
+  const model = await Promise.all(Array.from({ length: 40 }, () => window.createImageBitmap(png(1024), MODEL)));
+  const shirt = await map('shirt', 1024), wall = await map('wall', 1024);
+  scene.add(boxAt(wall, 20));
+  await run(UP + PHONE_EVICT_AFTER_MS / 1000);
+  assert.ok(stats.openMB > MANY_OPEN_MB);
+  assert.deepEqual([size(shirt), open.has(shirt.image)], [1024, true]);
+  assert.deepEqual([size(wall), open.has(wall.image)], [1024, false]);
+  await run(CLOSED);
+  assert.equal(open.size, model.length);
+});
+
+test('pictures that are too small to be closed do not count as many', async (t) => {
+  const { map, scene, run, open, stats } = openStreet(t, { settings: { halve: false } });
+  const signs = await Promise.all(Array.from({ length: 140 }, () => window.createImageBitmap(png(500), MODEL)));
+  assert.ok(stats.openMB > MANY_OPEN_MB, `${stats.openMB} MB`);
+  const wall = await map('wall', 1024);
+  scene.add(boxAt(wall, 20));
+  await run(UP);
+  assert.equal(open.size, signs.length + 1);
 });
