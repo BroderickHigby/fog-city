@@ -5,7 +5,14 @@ import assert from 'node:assert/strict';
 const [base, origin] = process.argv.slice(2);
 const post = (path, type, body, from = origin) => fetch(base + path, { method: 'POST', headers: { origin: from, 'content-type': type }, body });
 
-assert.equal(await (await fetch(base + '/health')).text(), 'ok');
+// A new address shows Cloudflare's "nothing here yet" page for a while after its first deploy, and not everywhere for equally
+// long (2026-12-29: over 25 s). So: wait until it answers three times in a row, for three minutes at most.
+for (let good = 0, end = Date.now() + 180_000; good < 3;) {
+  const said = await fetch(base + '/health', { signal: AbortSignal.timeout(10_000) }).then((r) => r.text(), (error) => String(error));
+  good = said === 'ok' ? good + 1 : 0;
+  assert.ok(good || Date.now() < end, 'no answer from the server: ' + said.slice(0, 200));
+  await new Promise((resolve) => setTimeout(resolve, good ? 1000 : 5000));
+}
 assert.equal((await post('/requests', 'application/json', '{"words":"More fog"}', 'https://other.example')).status, 403);
 // (refused for its words, so the tables and the rules work and nothing is stored)
 const refused = await post('/requests', 'application/json', '{"words":"uh"}');

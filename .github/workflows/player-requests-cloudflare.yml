@@ -93,9 +93,6 @@ jobs:
           echo "Player requests: $url" >> "$GITHUB_STEP_SUMMARY"
       - name: Check the deployed server
         if: steps.secrets.outputs.present == 'true'
+        # (it waits until a new address answers)
         run: |
-          for try in 1 2 3 4 5; do
-            if curl --fail --silent --max-time 10 "${{ steps.deploy.outputs.url }}/health" > /dev/null; then break; fi
-            sleep 5
-          done
           node server/player-requests/smoke.mjs "${{ steps.deploy.outputs.url }}" https://fogcity.fun --speech
