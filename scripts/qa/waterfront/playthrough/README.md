@@ -58,9 +58,10 @@ The bot is a player with a gamepad. The game does not know it is there.
   `softlock`.
 - **Watch** ([page.js](page.js)). Every look at the game is a sample. A jump across the map, water, a
   roll, 6 s in the air, a fare that ends without pay, a fare that pays $0, the shift's card coming up over
-  a fare (`card-over-fare`), 75 s at one traffic control, 60 s behind traffic that does not move and a rocket
-  button held for a second that fired nothing (`rocket-lost`) are findings, each with the place, the step of
-  the scenario and (for the worst ones) a picture.
+  a fare (`card-over-fare`), 75 s at one traffic control, 60 s behind traffic that does not move, a rocket
+  button held for a second that fired nothing (`rocket-lost`) and a race that counts while the loading photo
+  still stands in front of the game (`race-behind-photo`: this one fails the run) are findings, each with the
+  place, the step of the scenario and (for the worst ones) a picture.
   The watch also keeps the last shift total that came as a short note (`s.view().sticky.total`).
 - **Covered words** ([screen.page.js](screen.page.js)). Once a second of game time the page says which
   words another panel lies on, so that a player cannot read them. The report lists each pair of panels
@@ -164,6 +165,8 @@ export const scenario = {
 - `s.step(name, fn)`: one named step. A step that throws is a failed step with a picture; the scenario
   decides whether to go on.
 - `s.boot(query)`: a new browser profile (a first visit) on the game with these URL parameters.
+- `s.visit(query, { scripts })`: the plain address as a player opens it, without the robot in the page. The scenario looks at the page
+  itself (`s.call`, `s.picture`, `s.click`); `s.view()` and all that waits by it need `s.boot`.
 - `s.view()`: the game now (`page.js` `pt.view`): mode, car, route, fare, earnings, race, shift, memory.
 - `s.goal(goal)`: what the bot does: `{ kind: 'idle' | 'brake' | 'race' | 'route' | 'points' | 'walk' }`.
   `route` follows the game's current route (`{ stop }` pulls up there); `race` follows the course.
@@ -209,6 +212,7 @@ Now there are:
 | `guns-keys`, `guns-pad` | The guns, and the people who turn into robots, at the Ferry Building: by keys and mouse, and by controller. The screen offers a gun; each gun comes with its key, and the ray gun shoots each of its ways; the people nearby change and come, and the screen counts the robots and the wave; the whole first wave is beaten from the driver's seat, the gun goes away in the pause after it, and everyone is a person again; three robots are beaten on foot with the ray gun, with the sight moved by the mouse or the right stick; then the player only stands there until the robots win: each fall, the card with the count and the best, no money lost, and the drive goes on. |
 | `guns-waves` | Robot night on foot, five waves one after the other with the ray gun, measured picture by picture: the gun is in the player's hands a second after he gets out, and a short hint names its key; each wave has more robots than the one before it, and the screen counts every one; the pause between two waves; how long the robots stand and stare before they run, and that nobody hits him before that; how near to him a robot puts itself together; how long a wave is announced; three battery packs within 300 feet, and one that fills the gun. Then he only stands there, and each fall is measured. He never moves, so from the second wave on he gets help when he needs it (well again, the robots 30 metres back); the record says how often. |
 | `openings-first-look`, `opening-from-<start>` | The first race of a visit from every start that the page may draw (`waterfront/sticky/opening-starts.mjs`; a page that a test tool drives opens at the Ferry Building, so no other robot sees them; a game without that list has no such plays). `openings-first-look`: each start for its first twelve seconds: the menu names the place, the car stands on its wheels, the race starts and the car drives away. `opening-from-<start>`: the whole race to the line, the $1,000 and the drive after it, with the share of the first minute over 40 mph and the longest time held under 25 mph. `PT_QUALITY=high` takes their pictures as a good computer shows them (that page plays alone). |
+| `first-visit` | The first page as a player gets it: the plain address, with no robot in the page and without `?perf=1`, which skips all of it. Enter on Start race at the first picture of the city: the loading photo stands until the city is complete, and only then the race counts. Then a visit at High in a browser that makes its graphics programs beside the game, as Chrome does on a real computer: none may be read or drawn before it was sent to the browser, or a wall, a road or a car stays invisible for the whole visit. |
 | `flow-first-visit` | What the screen tells a new player in the first ten minutes: the play of `keys-golden-path`, and every text that comes and goes with its time (`words.page.js`), the most words at one time, and the texts that go before they can be read. |
 | `story-chapters`, `keys-story-chapters` | The story from its first chapter to its end, by controller and by keyboard, with only the one button that is offered each time: the first chapter is left twice, the second lost twice, Robot night is walked through, the others end as won, then the last race against Dax is driven to its end and the end card gives his car. `PT_CHAPTER=last-race` begins at that chapter, with all before it counted as won. |
 | `story-voices` | Ten minutes of free driving with every spoken line of the story and its time: at least nine lines, never two at once, none twice, quiet between them. |

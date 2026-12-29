@@ -6,6 +6,7 @@ export const TASKS = Object.freeze({
   '#416': { task: 'Controller, landscape and engine sound checked by hand and robot', thread: 'Automate full playthroughs of the game' },
   '#417': { task: 'Robots play the whole game in Chrome and Safari', thread: 'Automate full playthroughs of the game' },
   '#418': { task: 'Cars flip or get boxed in at known street corners', thread: 'Stop cars flipping at street corners' },
+  '#421': { task: 'Faster start of the website game', thread: 'Load the web game in under ten seconds' },
   '#435': { task: 'Sound: music over engine, strong top end, real boost bang', thread: 'Improve the game\'s sound and voices' },
   '#444': { task: 'Traffic lights that hang over the road', thread: 'Improve how streets and buildings look' },
   '#453': { task: 'Big wrecks crumple for real, then the car blinks back', thread: 'Make jumps and crashes feel fun' },
