@@ -25,6 +25,7 @@ import {
   housesReach,
   openColliderPack,
   tileWith,
+  tileWithMore,
   type Heightfield,
   type TileCollider,
   type World,
@@ -196,6 +197,35 @@ describe("collider pack reader: synthetic packs", () => {
     // A copy with houses of its own is a plain tile.
     const other = { ...tile!, buildings: [] };
     expect([housesPacked(other), housesCount(other), housesReach(other)]).toEqual([false, 0, null]);
+  });
+
+  it("gives a tile more houses without asking for its own: the same answers as a plain tile with them", () => {
+    const [tile] = openColliderPack(bytes).tiles;
+    const plain = decodeColliderPack(bytes).tiles[0]!;
+    // (corners finer than a centimetre, one of them outside of the tile's own houses)
+    const more = [
+      { id: "new-1", footprint: [[900.123, 3.337], [910.5, 3.337], [910.5, 12.0004]] as [number, number][], baseY: 3, topY: 41.1 },
+      { id: "new-2", footprint: [[1, 1], [2, 1], [2, 2.5]] as [number, number][], baseY: 2.5, topY: 9 },
+    ];
+    const packed = tileWithMore(tile!, more);
+    const listedAll = tileWithMore(plain, more);
+    expect(listedAll).toEqual({ ...plain, buildings: [...plain.buildings, ...more] });
+    expect([housesPacked(packed), housesCount(packed), housesMade(packed), housesMade(tile!)]).toEqual([true, 4, 2, 0]);
+    expect([...housesBoxes(packed)]).toEqual([...housesBoxes(listedAll)]);
+    expect(housesReach(packed)).toEqual(housesReach(listedAll));
+    const ids = new Set(["new-2", "201006.0000001-2"]);
+    expect(housesIn(packed, ids)).toEqual(housesIn(listedAll, ids));
+    expect(housesIn(packed, ids).map((b) => b.id)).toEqual(["201006.0000001-2", "new-2"]);
+    expect([housesMade(packed), housesMade(tile!)]).toEqual([3, 1]);
+    expect([houseAt(packed, 3), houseAt(packed, 1)]).toEqual([more[1], plain.buildings[1]]);
+    // Another ground, and houses once more: the first ones are still the same objects.
+    const ground = { ...tile!.ground };
+    const again = tileWithMore(tileWith(packed, { ground }), [{ ...more[0]!, id: "new-3" }]);
+    expect([again.ground === ground, housesPacked(again), housesCount(again), housesMade(again)]).toEqual([true, true, 5, 4]);
+    expect(again.buildings.map((b) => b.id)).toEqual([...listedAll.buildings.map((b) => b.id), "new-3"]);
+    expect(again.buildings[1]).toBe(tile!.buildings[1]);
+    expect(packed.buildings).toBe(packed.buildings);
+    expect({ ...packed, ground: plain.ground }).toEqual(listedAll); // (an opened tile keeps its water mask as bytes)
   });
 
   it("refuses the same broken files when it opens them, not when somebody asks for a house", () => {

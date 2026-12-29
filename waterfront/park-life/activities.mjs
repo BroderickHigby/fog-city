@@ -654,7 +654,8 @@ function touristPose(d, kind, p, s) {
   }
 }
 // Five friends as friends stand for a picture: three behind, two low in front, nobody level with the next. [x, z]
-const TOURIST_SPOTS = [[-0.88, -0.12], [-0.42, 0.62], [-0.06, -0.3], [0.5, 0.5], [0.86, 0.02]];
+// (the outer two walk past the low ones on the way to the picture and back: half a meter apart, whatever their seed)
+const TOURIST_SPOTS = [[-0.98, -0.12], [-0.5, 0.62], [-0.02, -0.3], [0.5, 0.5], [0.98, 0.02]];
 def('tourist-photo', {
   label: 'Friends who have their photograph taken, each with a pose of their own', radius: 6, stare: 'stop',
   cast: () => [...Array.from({ length: 5 }, (_, i) => adult('tourist', { slot: i })), adult('photographer')],
@@ -672,7 +673,7 @@ def('tourist-photo', {
       }
       const i = m.slot, r = rand(m.seed, 'late'), s = i < 2 ? -1 : i > 2 ? 1 : n % 2 ? 1 : -1;
       const jig = (k) => 0.12 * (rand(m.seed, k) - 0.5), [sx, sz] = TOURIST_SPOTS[i], home = [sx + jig('x'), sz + jig('z')];
-      const huddle = [phX + [-0.75, -0.42, 0.02, 0.44, 0.78][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
+      const huddle = [phX + [-1, -0.5, 0, 0.5, 1][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
       // everybody picks a pose; no two next to each other take the same
       const kind = leap && i !== 3 ? 'jump' : TOURIST_POSES[(n * 4 + i * 2 + (g.seed % 9)) % TOURIST_POSES.length], low = i === 1 || i === 3;
       const settle = 0.5 + 1.1 * r, away = shot + 0.5 + 0.9 * rand(m.seed, 'away');
@@ -1042,6 +1043,62 @@ def('icecream-queue', {
       }
       out.push({ x, z, heading, lift, pose });
       if (cone) props.push({ type: 'cone', attach: { m: i, joint: 'wrR', offset: [0, 0.06, 0] } });
+      if (m.phone && p > 0 && p < N - 1) props.push({ type: 'phone', attach: { m: i, joint: 'wrL', offset: [0.06, 0.03, 0] }, pitch: -1.0 });
+    });
+    return { members: out, props };
+  },
+});
+
+// arguello (2026-12-29): the line out the door of Arsicault Bakery, 397 Arguello Blvd (waterfront/arguello/site.mjs).
+// The group faces down the line toward the door (-z) and the door is a step to its right (+x); the line runs back
+// along the shop fronts (+z). Every 14 s the one at the head steps in at the door; a little later the one who went
+// in the cycle before comes out with a paper bag, strolls back along the kerb side of the sidewalk past the line
+// and takes the last place again; everyone steps up one place. g.lift: the sidewalk over the ground support.
+export const BAKERY_LINE = Object.freeze({ people: 12, gap: 0.82, per: 14, door: [1.05, -0.35], inside: [2.3, -0.35] }); // door and inside: group frame, metres
+def('bakery-queue', {
+  label: 'The line out the door of Arsicault Bakery', radius: 6, stare: 'look', fixed: true,
+  cast: () => Array.from({ length: BAKERY_LINE.people }, (_, i) => (i === 7 ? child('customer', { slot: i }) : adult('customer', { slot: i, phone: i % 4 === 2, coffee: i === 5 }))),
+  frame(g, t, ms) {
+    const { gap, per, door, inside } = BAKERY_LINE, n = Math.floor(t / per), u = t - n * per, N = ms.length, out = [], props = [], lift = g.lift ?? 0;
+    // a place in the line: a little wobble off the line, never into the walkers' half of the sidewalk
+    const spot = (p) => [p === 0 ? 0.15 : 0.12 * Math.sin(p * 2.3), p * gap];
+    const AWAY = [-1.15, 0.6];
+    ms.forEach((m, i) => {
+      const d = m.d, p = (((i - n) % N) + N) % N;
+      let x, z, heading = 0, pose = stand(d), bag = false;
+      if (p === 0) {
+        // steps up to the door and goes in
+        const w = u < 1.4 ? stroll(d, u, 0.2, 1.4, spot(1), spot(0)) : stroll(d, u, 1.6, 3.0, spot(0), door);
+        ({ x, z, pose } = w); heading = w.moving ? w.heading : 0;
+        if (u >= 3.0) { const w2 = stroll(d, u, 3.0, 3.8, door, inside, { linear: true }); ({ x, z, pose } = w2); heading = w2.heading; }
+      } else if (p === N - 1) {
+        // inside: steps along the counter (B) out of the way of the next one in, then out of the door with a bag,
+        // back along the kerb side of the sidewalk past the line, and into the last place
+        const B = [inside[0] + 0.3, inside[1] - 1.05], end = spot(N - 1), back = [AWAY[0], end[1] + 0.6];
+        let w;
+        if (u < 4.6) w = stroll(d, u, 0.5, 2.5, inside, B, { linear: true });
+        else if (u < 5.6) w = stroll(d, u, 4.6, 5.6, B, door, { linear: true });
+        else if (u < 6.4) w = stroll(d, u, 5.6, 6.4, door, AWAY);
+        else if (u < per - 1.3) w = stroll(d, u, 6.4, per - 1.3, AWAY, back, { linear: true });
+        else w = stroll(d, u, per - 1.3, per - 0.1, back, end);
+        ({ x, z, pose } = w); heading = w.moving ? w.heading : 0;
+        bag = u >= 4.6;
+      } else {
+        // waiting: step up one place, then shift weight, look at the window or the phone
+        const w = stroll(d, u, 0.3 + p * 0.18, 1.3 + p * 0.18, spot(p + 1), spot(p));
+        ({ x, z, pose } = w);
+        heading = w.moving ? w.heading : 0.25 * Math.sin(t * 0.27 + i * 1.7);
+        if (!w.moving) {
+          pose = { ...stand(d), hTurn: 0.45 * Math.sin(t * 0.19 + i * 1.3), cLean: 0.04 * Math.sin(t * 0.5 + i) };
+          if (m.phone) pose = { ...pose, cBend: 0.12, hNod: 0.55, hTurn: 0, handL: side(-1, -0.12, 0.12, -0.32), handR: side(1, -0.12, 0.14, -0.32) };
+          if (m.coffee) pose = { ...pose, handR: side(1, 0.02, 0.36, -0.28) };
+          if (m.kind === 'child') pose = { ...pose, hTurn: 0.8 * Math.sin(t * 0.6), hNod: -0.2 };
+        }
+      }
+      // inside the shop: 1.25 m behind the wall, hidden by the building, so the member never leaves the list
+      out.push({ x, z, heading, lift, pose });
+      if (bag) props.push({ type: 'bag', attach: { m: i, joint: 'wrR', offset: [0, -0.04, 0] } });
+      if (m.coffee && p > 0 && p < N - 1) props.push({ type: 'cup', attach: { m: i, joint: 'wrR', offset: [0, 0.05, 0] } });
       if (m.phone && p > 0 && p < N - 1) props.push({ type: 'phone', attach: { m: i, joint: 'wrL', offset: [0.06, 0.03, 0] }, pitch: -1.0 });
     });
     return { members: out, props };

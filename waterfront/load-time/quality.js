@@ -29,7 +29,7 @@ import { createTries } from './quality-tries.mjs';
 export const LEVELS = Object.freeze(['low', 'medium', 'high']);
 const KEY = 'fogcity.quality';
 /** The frame-rate watch's lowered level for a machine with no saved choice (air-perf/governor.js). */
-export const AUTO_KEY = 'fogcity.quality.auto';
+const AUTO_KEY = 'fogcity.quality.auto';
 const LABELS = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High', cinema: 'Cinematic' };
 // Cinematic (?quality=cinema) is the trailer finish of the shared look (waterfront/look/cinema.js): High here,
 // plus bloom, motion blur, depth of field and a film grade there. It is offered in the menu but never saved,
@@ -45,6 +45,10 @@ function storedAuto() {
   if (typeof window === 'undefined') return null;
   try { return localStorage.getItem(AUTO_KEY); } catch { return null; }
 }
+
+/** The chip's name, asked once for each address: every question makes a context. */
+const names = new Map();
+const chip = (search) => { if (!names.has(search)) names.set(search, gpuName(search)); return names.get(search); };
 
 /**
  * The level a GPU gets with no flag and no saved choice, from WebGL's renderer string:
@@ -88,8 +92,8 @@ export function qualitySource(search = typeof location === 'undefined' ? '' : lo
 }
 
 /** The level for this page: the URL flag, else the saved menu choice, else Low on a phone or tablet, else the GPU class's level
- * (lowered by the frame-rate watch's saved step); High when nothing is known (node, tests). */
-export function qualityLevel(search = typeof location === 'undefined' ? '' : location.search, gpu = null, handheld = browserHandheld()) {
+ * (lowered by the frame-rate watch's saved step, `auto`); High when nothing is known (node, tests). */
+export function qualityLevel(search = typeof location === 'undefined' ? '' : location.search, gpu = null, handheld = browserHandheld(), auto = storedAuto()) {
   const flag = new URLSearchParams(search).get('quality');
   if (LEVELS.includes(flag)) return flag;
   if (flag === 'cinema') return 'high';
@@ -97,55 +101,85 @@ export function qualityLevel(search = typeof location === 'undefined' ? '' : loc
   if (LEVELS.includes(saved)) return saved;
   // A phone or tablet starts Low: iOS Safari stops a tab that uses too much memory (device-profile.mjs).
   if (handheld) return 'low';
-  const byGpu = gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : gpuName(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
-  const auto = storedAuto();
+  const byGpu = gpuClassLevel(gpu ?? (typeof window === 'undefined' ? '' : chip(search)), typeof navigator === 'undefined' ? 0 : navigator.hardwareConcurrency);
   // (the watch's saved level: a lower one after slow frames, or High for a Medium machine whose frames were healthy)
   return LEVELS.includes(auto) && (LEVELS.indexOf(auto) < LEVELS.indexOf(byGpu) || (auto === 'high' && byGpu === 'medium')) ? auto : byGpu;
 }
 
 /** This computer's way back from Low (the watch reports to it: air-perf/governor.js). */
-export const qualityTries = createTries({ getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value) }, AUTO_KEY);
+export const qualityTries = createTries({ getItem: (key) => localStorage.getItem(key), setItem: (key, value) => localStorage.setItem(key, value), removeItem: (key) => localStorage.removeItem(key) }, AUTO_KEY);
+
+/** Nobody chose the level of this page, and the frame-rate watch may move it. */
+const automatic = () => qualitySource() === 'auto' && !browserHandheld();
 
 /** Before this page's level is chosen. A page that loads again still has our own flag in its address: it goes out, so that the
  *  level is chosen anew. (A page that the system stopped comes back this way, and must not start at the same level.) */
-function beginVisit() {
+function ownFlagOut() {
   const params = new URLSearchParams(location.search), own = globalThis.history?.state?.fcAutoQuality;
-  if (qualitySource() !== 'auto' || browserHandheld()) return;
-  if (own && params.get('quality') === own) {
-    const state = { ...history.state };
-    delete state.fcAutoQuality;
-    params.delete('quality');
-    const search = params.toString();
-    history.replaceState(state, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
-  }
-  qualityTries.begin();
-  globalThis.addEventListener?.('pagehide', () => qualityTries.end());
+  if (!own || params.get('quality') !== own || !automatic()) return;
+  const state = { ...history.state };
+  delete state.fcAutoQuality;
+  params.delete('quality');
+  const search = params.toString();
+  history.replaceState(state, '', `${location.pathname}${search ? `?${search}` : ''}${location.hash}`);
 }
-if (typeof window !== 'undefined') beginVisit();
+if (typeof window !== 'undefined') ownFlagOut();
 
-const source = typeof window === 'undefined' ? 'flag' : qualitySource();
-const level = typeof window === 'undefined' ? 'high' : qualityLevel();
 const cinemaFlag = typeof location !== 'undefined' && new URLSearchParams(location.search).get('quality') === 'cinema';
+/** What the address, the saved choice and this computer say now. auto: the watch's saved level. */
+function read(auto) {
+  const level = qualityLevel(undefined, null, undefined, auto);
+  return { level, source: qualitySource(), cinema: cinemaFlag, handheld: level === 'low' && browserHandheld() };
+}
 /** This page's level and how it was chosen (air-perf/governor.js). handheld: a phone or tablet at Low
  * (no near car meshes, far districts only on approach: device-profile.mjs). */
-export const pageQuality = Object.freeze({ level, source, cinema: cinemaFlag, handheld: level === 'low' && browserHandheld() });
+export const pageQuality = typeof window === 'undefined' ? { level: 'high', source: 'flag', cinema: cinemaFlag, handheld: false } : read(qualityTries.next());
 
-if (typeof window !== 'undefined') {
-  // A saved choice with no flag: write the flag before main.js reads its parameters (main.js
-  // evaluates after its imports), so ?quality=low takes main.js's Low path.
+/** The address as the game will have it. (The first page works ahead before the level stands there: beginVisit.) */
+export function gameParams() {
   const params = new URLSearchParams(location.search);
-  if (!params.has('quality') && level !== 'high') {
-    params.set('quality', level);
-    const state = source === 'auto' ? { ...history.state, fcAutoQuality: level } : history.state;
-    history.replaceState(state, '', `${location.pathname}?${params}${location.hash}`);
+  if (!params.has('quality') && pageQuality.level !== 'high') params.set('quality', pageQuality.level);
+  return params;
+}
+
+let plainCanvas = false;
+/** Medium: a canvas has no anti-aliasing of its own, on the first page too, where the game's canvas may be made. */
+function mediumCanvas() {
+  if (plainCanvas || pageQuality.level !== 'medium') return;
+  plainCanvas = true;
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, attributes) {
+    if (pageQuality.level === 'medium' && (type === 'webgl2' || type === 'webgl') && attributes?.antialias) attributes = { ...attributes, antialias: false };
+    return getContext.call(this, type, attributes);
+  };
+}
+
+/** The game begins: the visit counts for the way back up, and the level is fixed. */
+function beginVisit() {
+  if (automatic()) {
+    qualityTries.begin();
+    globalThis.addEventListener?.('pagehide', () => qualityTries.end());
+    const seen = () => { if (document.hidden) qualityTries.end(); else qualityTries.again(); };
+    globalThis.document?.addEventListener?.('visibilitychange', seen);
+    if (globalThis.document?.hidden) seen(); // (it opened behind another window)
   }
-  if (level === 'medium') {
-    const getContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function (type, attributes) {
-      if ((type === 'webgl2' || type === 'webgl') && attributes?.antialias) attributes = { ...attributes, antialias: false };
-      return getContext.call(this, type, attributes);
-    };
-  }
+  // (another page of the game may have written since the first page read it. A game that the first page has begun is built for the
+  // level that it had then: ./early-game.mjs)
+  if (!Object.isFrozen(pageQuality)) Object.freeze(Object.assign(pageQuality, read(storedAuto())));
+  mediumCanvas();
+  // A saved choice with no flag: write the flag before main.js reads its parameters, so ?quality=low takes main.js's Low path.
+  const params = gameParams();
+  if (new URLSearchParams(location.search).has('quality') || !params.has('quality')) return;
+  const state = pageQuality.source === 'auto' ? { ...history.state, fcAutoQuality: pageQuality.level } : history.state;
+  history.replaceState(state, '', `${location.pathname}?${params}${location.hash}`);
+}
+if (typeof window !== 'undefined') {
+  mediumCanvas();
+  // The first page reads the level too, for what it makes ahead (early-programs.mjs, early-city.mjs). Until "Play Online" its
+  // address stays as it came, for somebody may copy it for a friend with another computer, and it uses up no try: another tab
+  // may have the game. (menu-starts/online.js says when, before the game's own code runs.)
+  if (globalThis.document?.getElementById?.('play-assets')) addEventListener('fc-play', beginVisit, { once: true });
+  else beginVisit();
 }
 
 /**
@@ -196,7 +230,7 @@ export function installQualityMenu() {
       select.id = selectId;
       select.setAttribute('aria-label', 'Graphics quality');
       select.title = 'Graphics quality (the page reloads)';
-      const shown = source === 'auto' ? 'auto' : cinemaFlag ? 'cinema' : level;
+      const shown = pageQuality.source === 'auto' ? 'auto' : cinemaFlag ? 'cinema' : pageQuality.level;
       for (const l of MENU) select.append(new Option(LABELS[l], l, false, l === shown));
       select.addEventListener('change', () => chooseQuality(select.value));
       if (cls) { const span = document.createElement('span'); span.textContent = 'Quality'; label.append(span, select); }

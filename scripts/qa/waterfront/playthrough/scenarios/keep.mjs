@@ -6,7 +6,7 @@ import { StepFailed } from '../session.mjs';
 import { FEET, MPH, OPEN, hold, lineOf, place } from './car-numbers.mjs';
 import { jumped, start, watch } from './car-turns.mjs';
 import { aloneAtCurb } from './curb-cars.mjs';
-import { RAY, fight, gunLook, keyHands, wait } from './guns.mjs';
+import { RAY, fight, gunLook, harmed, keyHands, wait } from './guns.mjs';
 import { getOut, open } from './on-foot.mjs';
 import { pickCourse } from './races.mjs';
 import { densify, loadRoads, planRoute, streetGraph } from './street-plan.mjs';
@@ -457,8 +457,8 @@ const guns = {
     await s.step('The robot that is hit burns and bursts, and it is the only one', async () => {
       if (!await wait(s, (v) => v.ready >= 3 && v.nearest.metres < 22, 30)) throw new StepFailed('Fewer than three robots came', await gunLook(s));
       const state = () => s.eval(() => ({ robots: window.__waterfront.guns.robots(), effects: window.__waterfront.guns.info().effects }));
-      const a = await gunLook(s), full = Math.max(...(await state()).robots.map((r) => r.hp)), out = { burning: 0 };
-      const hurt = (now) => now.robots.filter((r) => r.hp < full).map((r) => r.id);
+      const a = await gunLook(s), before = (await state()).robots, full = Math.max(...before.map((r) => r.hp)), out = { burning: 0 };
+      const hurt = (now) => harmed(before, now.robots, full);
       // (it burns from its third hit to its last, for a second at most: the pictures are of the first look that shows flames)
       const v = await fight(s, hand, async (v) => {
         if (v.burning && !out.burning) {
@@ -473,7 +473,7 @@ const guns = {
         // (since PR 603 a burst is the explosion sheets' boom, effects.js broke(); the ray's own blast is only its stand-in while they load)
         Object.assign(out, { robot: now.effects.lastBlast ?? out.first?.[0] ?? null, blasts: now.effects.blasts + (now.effects.booms?.length ?? 0), harmed: hurt(now), shots: v.shots - a.shots, burst: await s.picture('robot-bursts') });
         return true;
-      }, 40);
+      }, 40, false, true);
       if (!v?.gun) throw new StepFailed('No robot was beaten', { ...out, look: await gunLook(s) });
       if (!out.burning) throw new StepFailed('The robot does not burn before it bursts', out);
       if (!out.blasts) throw new StepFailed('The robot does not burst', out);

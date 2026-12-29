@@ -1,14 +1,37 @@
 // The first page begins the game itself while somebody still looks at it (early-game.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRest, LEAST_GB, mayBeginGame, PART_MS, pressed } from './early-game.mjs';
+import { beginEarlyGame, createRest, LEAST_GB, PART_MS, pressed } from './early-game.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test('only a computer with enough memory begins the game before the press', () => {
-  assert.equal(mayBeginGame({ gb: LEAST_GB / 2 }), false);
-  assert.ok(mayBeginGame({ gb: LEAST_GB }));
-  assert.ok(mayBeginGame({ gb: undefined }), 'Safari and Firefox do not tell');
+test('only a computer with enough memory and the highest picture level begins the game before the press', async () => {
+  const begins = (quality, more) => { let begun = 0; const said = beginEarlyGame(() => { begun++; }, { quality, gb: LEAST_GB, locks: null, ...more }); assert.equal(begun, said ? 1 : 0); return said; };
+  assert.equal(begins({ level: 'high' }, { gb: LEAST_GB / 2 }), false);
+  assert.ok(begins({ level: 'high' }));
+  assert.ok(begins({ level: 'high' }, { gb: undefined }), 'Safari and Firefox do not tell');
+  const medium = { level: 'medium' };
+  for (const quality of [medium, { level: 'low' }, { level: 'high', cinema: true }]) assert.equal(begins(quality), false, `${quality.level}, ${quality.cinema}: its level goes into the address at the press`);
+  assert.ok(!Object.isFrozen(medium), 'and may still change until then');
+});
+
+test('a game that begins before the press keeps its picture level, and its page is not kept in memory for the Back button until somebody plays', async () => {
+  const quality = { level: 'high', source: 'auto' }, asked = [], locks = [];
+  beginEarlyGame(() => {}, { quality, gb: LEAST_GB, when: (run) => asked.push(run), locks: { request(name, how, hold) { const held = hold(); locks.push([how.mode, held]); return held; } } });
+  assert.ok(Object.isFrozen(quality));
+  assert.equal(locks.length, 1);
+  assert.equal(locks[0][0], 'shared', 'two tabs may both have the first page');
+  let free = false;
+  locks[0][1].then(() => { free = true; });
+  await settle();
+  assert.equal(free, false);
+  asked[0]();
+  await settle();
+  assert.ok(free, 'the press lets it go');
+  let begun = false;
+  assert.ok(beginEarlyGame(() => { begun = true; }, { quality: { level: 'high' }, gb: LEAST_GB, locks: { request: () => Promise.reject(new Error('refused')) } }));
+  await settle();
+  assert.ok(begun, 'a browser that refuses the lock plays all the same');
 });
 
 test('while nobody has pressed, the next part of the start waits for a pause that the browser has', async () => {

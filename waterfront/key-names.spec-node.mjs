@@ -64,6 +64,7 @@ const ASKS = Object.freeze({
   'race/index.js': 'the Race button: "Race again" and "Race" (startHint.device(), the touch branch beside it)',
   'race/field-game.js': 'the course list: its keys line is for a keyboard (hidden on touch)',
   'index.html': 'the Race button before the game has started: hidden until race/index.js writes it',
+  'menu-layers/model.mjs': 'the pause menu\'s Quit and its step: each label takes the device (keyLabel, quitLabel, quitPlan), and on touch names no key',
   'loops/sandbox.js': 'a test page', 'qa-ride/index.js': 'the owner\'s test ride, at a computer',
 });
 /** Its line already asks what the player holds, or the key stands in a <kbd> of its own (their styles hide those on touch). */

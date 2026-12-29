@@ -140,14 +140,32 @@ export function mark(near, before) {
   const same = near.find((r) => r.id === before);
   return same && same.metres < near[0].metres + 3 ? same : near[0] ?? null;
 }
-/** Shoots at one robot after the other until `done(look)`: the look then, or null after `seconds`. In the car the gun finds whoever is in front; with `turn` the hand turns the sight to the others too. */
-export async function fight(s, hands, done, seconds, turn = false) {
-  let last = null, at = null;
+/**
+ * Who was harmed between two looks at `guns.robots()`: whoever lost health or went down since `before`. Whoever comes in later
+ * starts whole, with `full`. (Harm from before does not count: whoever stands in the line of an earlier shot turns out to be a
+ * robot too, and on a busy street the pictures of the gun, fired, hit one or two.)
+ */
+export function harmed(before, now, full) {
+  const was = new Map(before.map((r) => [r.id, r]));
+  return now.filter((r) => { const b = was.get(r.id); return r.hp < (b?.hp ?? full) || (r.phase === 'down' && b?.phase !== 'down'); }).map((r) => r.id);
+}
+/** The robot that a careful hand stays with for as long as it stands, however near another one comes. */
+export const only = (near, before) => near.find((r) => r.id === before) ?? near[0] ?? null;
+/** A careful finger: only while the sight is on that robot, and not before the last shot has landed (a bolt flies for a twelfth of a second). `shotAt`: when the last one went. */
+export const taps = (v, id, shotAt) => id !== undefined && v.target === id && v.t - shotAt > .15;
+/**
+ * Shoots at one robot after the other until `done(look)`: the look then, or null after `seconds`. In the car the gun finds whoever is in
+ * front; with `turn` the hand turns the sight to the others too. With `careful` (on foot) it is one robot at a time, shot by shot: a hasty finger
+ * shoots at whomever the sight passes on its way, and at whoever stands behind a robot that has just burst.
+ */
+export async function fight(s, hands, done, seconds, turn = false, careful = false) {
+  let last = null, at = null, shotAt = -9;
   try {
     return await wait(s, async (v) => await done(v) || !v.gun, seconds, async (v) => {
-      at = mark(v.near, at?.id);
+      at = (careful ? only : mark)(v.near, at?.id);
       if (at && (v.onFoot || turn)) await hands.aim(v.onFoot ? toRobot(v.eye, v.aim, at) : fromSeat(v.car, v.aim, at));
-      const press = finger(v, last);
+      if (last && v.shots > last.shots) shotAt = v.t;
+      const press = careful ? taps(v, at?.id, shotAt) : finger(v, last);
       last = { press, broken: v.broken, shots: v.shots, since: press && last?.press && v.shots === last.shots ? last.since : v.t };
       await (v.onFoot ? hands.footFire : hands.carFire)(press);
     });

@@ -50,7 +50,7 @@ import { holdToStop, stopKey } from '../loops/hold-stop.js';
 import { cardPad } from '../pad-buttons.mjs';
 import { whyEnded } from './brief.mjs';
 import { pointInPolygon } from '../../src/sim/world.ts';
-import { ONLINE_INK, onlineDrivers } from '../multiplayer/online-store.mjs';
+import { ONLINE_INK, onlineDrivers, edgeHold, farLabel } from '../multiplayer/online-store.mjs';
 import { whenThrough } from '../menu-starts/asked.mjs';
 
 const MAP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3zM9 4v13M15 7v13"/></svg>';
@@ -565,11 +565,25 @@ export function attachPlayground(ctx) {
       }
       pin(waypoint.x, waypoint.z, MAP_INK.route, '');
     }
-    // other drivers online (multiplayer/online-store.mjs) within the small map's reach: a blue arrow each
-    for (const o of onlineDrivers()) {
-      const dx = o.x - me.x, dz = o.z - me.z;
-      if (Math.hypot(dx, dz) > reach * 0.45) continue;
-      c.save(); c.translate(dx, dz); c.rotate(o.heading ?? 0);
+    // other drivers online (multiplayer/online-store.mjs): a blue arrow each. One beyond the small map's reach is held at
+    // its edge, pointing the way, with the name and how far (owner, 2026-12-29: "I also should still be able to see Natalie")
+    const others = onlineDrivers();
+    for (const o of others) {
+      // (held inside the map's box, below its "M Map" sign, so the arrow is never cut off)
+      const dx = o.x - me.x, dz = o.z - me.z, cs = Math.cos(heading), sn = Math.sin(heading);
+      const sx = 1.12 * (dx * cs + dz * sn), sy = 1.12 * (-dx * sn + dz * cs), cx = w * 0.5, cy = h * 0.7, m = 14, mx = 46; // (mx: room for the name beside the edge)
+      const room = Math.min(sx > 0 ? (w - mx - cx) / sx : sx < 0 ? (mx - cx) / sx : Infinity, sy > 0 ? (h - m - cy) / sy : sy < 0 ? (h * 0.4 - cy) / sy : Infinity);
+      const at = edgeHold(dx, dz, Math.min(reach * 0.42, Math.hypot(dx, dz) * Math.min(1, room)));
+      c.save(); c.translate(at.x, at.z);
+      if (at.held) {
+        c.rotate(heading);
+        if (others.length <= 6 && o.name) {
+          const label = o.name + ' · ' + farLabel(at.d);
+          c.font = '700 10px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.lineWidth = 3; c.strokeStyle = 'rgba(10,16,22,.9)'; c.strokeText(label, 0, 17); c.fillStyle = '#c9ecff'; c.fillText(label, 0, 17);
+        }
+        c.rotate(at.bearing - heading);
+      } else c.rotate(o.heading ?? 0);
       c.beginPath(); c.moveTo(0, -8); c.lineTo(5.5, 6); c.lineTo(0, 3); c.lineTo(-5.5, 6); c.closePath();
       c.fillStyle = ONLINE_INK; c.strokeStyle = '#0d1a22'; c.lineWidth = 1.5; c.stroke(); c.fill();
       c.restore();

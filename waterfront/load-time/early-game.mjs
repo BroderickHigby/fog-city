@@ -7,14 +7,24 @@
 //
 // Between two parts of the start stands a rest: on the first page the next part begins in a pause that the browser has, so that a press is
 // answered at once. From the press on, and on a page that asks for the game as it opens, a rest is nothing.
-// Only where the first page makes the map, and on a computer with enough memory: the street takes about 1 GB, and perhaps nobody presses.
+// Only where the first page makes the map, and on a computer with enough memory whose graphics chip takes the highest level: the street takes about
+// 1 GB, perhaps nobody presses, and a lower level writes itself into the address as the visit begins (./quality.js).
 import { isSteps } from '../air-perf/steps.mjs';
 import { isAsked, whenAsked } from '../menu-starts/asked.mjs';
 import { idlePause } from './early-city.mjs';
+import { pageQuality } from './quality.js';
 
 /** GB that the computer has at least. (The browser tells 8 for all that is more; where it tells nothing, the computer has it.) */
 export const LEAST_GB = 8;
-export const mayBeginGame = ({ gb = navigator.deviceMemory ?? LEAST_GB } = {}) => gb >= LEAST_GB;
+/** The map is ready and nobody has pressed yet. begin(): the game's code runs (menu-starts/online.js). True when it has begun. */
+export function beginEarlyGame(begin, { quality = pageQuality, gb = globalThis.navigator?.deviceMemory ?? LEAST_GB, locks = globalThis.navigator?.locks, when = whenAsked } = {}) {
+  if (quality.level !== 'high' || quality.cinema || !(gb >= LEAST_GB)) return false;
+  Object.freeze(quality); // (the game is built for this level)
+  // Somebody who goes on to another page and has not played: the browser keeps this page for its Back button, but not one that holds a lock.
+  Promise.resolve(locks?.request('fog-city-first-page', { mode: 'shared' }, () => new Promise((free) => when(free)))).catch(() => { /* (refused: it is kept) */ });
+  begin();
+  return true;
+}
 
 /** Parts of the start that took less than this together (ms) need no rest between them. */
 export const PART_MS = 8;

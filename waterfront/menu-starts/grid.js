@@ -49,7 +49,7 @@ if (online && !navigator.connection?.saveData) {
   const begin = () => (window.requestIdleCallback ?? setTimeout)(() => {
     const list = $('play-assets') && window.__fcProgramList?.('low'); // (null from Play Online on: the game does it then)
     if (list) import('../load-time/early-programs.mjs').then(({ beginEarly }) => beginEarly({ list })).catch(() => { /* the game makes them */ });
-    const next = () => import('../load-time/early-game.mjs').then(({ mayBeginGame }) => { if (mayBeginGame()) online.begin(); }).catch(() => { /* it begins at the press */ });
+    const next = () => import('../load-time/early-game.mjs').then(({ beginEarlyGame }) => beginEarlyGame(online.begin)).catch(() => { /* it begins at the press */ });
     looked.then(() => import('../load-time/early-city.mjs')).then(({ beginEarlyCity }) => beginEarlyCity({ next })).catch(() => { /* the game makes it */ });
   }, { timeout: 1000 });
   if (document.readyState === 'complete') begin(); else addEventListener('load', begin, { once: true });

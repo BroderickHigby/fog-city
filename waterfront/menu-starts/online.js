@@ -49,6 +49,7 @@ export function prepareOnline($, eligible, cancel) {
     if (!assets.isConnected) return;
     assets.remove();
     if (eligible) onlineStartMs = performance.now();
+    window.dispatchEvent(new Event('fc-play')); // (the visit of the game begins: load-time/quality.js)
     // (before the packs: the bar then goes under the picture, load-time/bar.js)
     startLoadingPhoto();
     window.__fcStartPacks();

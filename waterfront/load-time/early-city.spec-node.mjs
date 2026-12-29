@@ -18,7 +18,7 @@ function aPage() {
   };
   return page;
 }
-const paceOf = (page, spent) => createPace({ pressed: () => page.pressed, now: page.now, idle: page.idle, soon: page.soon, spent });
+const paceOf = (page, spent) => createPace({ pressed: () => page.pressed, hidden: () => Boolean(page.hidden), now: page.now, idle: page.idle, soon: page.soon, spent });
 function* steps(page, n, ms) { for (let i = 0; i < n; i++) { page.work(ms); yield; } return n; }
 
 test('beside the first page a long build runs in short pieces, inside the pauses that the browser has', async () => {
@@ -44,6 +44,19 @@ test('from the press on it does not wait for pauses, and still lets the page dra
   assert.equal(await result, 100);
 });
 
+test('pressed, and then another tab in front: the rest comes in one piece, for a timer runs there once a second', async () => {
+  const page = aPage(), result = paceOf(page)(steps(page, 100, 3));
+  page.run(); page.pressed = true; page.run(); page.hidden = true;
+  page.run();
+  assert.equal(page.turns.length, 0);
+  assert.equal(await result, 100);
+  // (somebody who only looks, and goes to another tab, asked for nothing)
+  const looks = aPage();
+  paceOf(looks)(steps(looks, 100, 3));
+  looks.hidden = true;
+  assert.ok(looks.run()[1] <= LOOKING_MS + 3);
+});
+
 test('a build that fails says so, and a finished value comes back as it is', async () => {
   const page = aPage(), pace = paceOf(page);
   const failed = pace((function* () { yield; throw Error('a bad pack'); })());
@@ -52,8 +65,8 @@ test('a build that fails says so, and a finished value comes back as it is', asy
   assert.equal(pace(7), 7);
 });
 
-const packs = () => { const page = { asked: 0, __fcAskPacks() { page.asked++; page.__fcOpeningPack = 'pack'; page.__fcOpeningExtras = () => ({ tables: 'tables', rest: () => 'rest' }); } }; return page; };
-const parts = (page, more = {}) => ({ doc: {}, page, params: new URLSearchParams(), pressed: () => false, may: () => true, code() { page.code = (page.code ?? 0) + 1; }, pace: () => 'pace', ...more });
+const packs = () => { const page = Object.assign(new EventTarget(), { asked: 0, __fcAskPacks() { page.asked++; page.__fcOpeningPack = 'pack'; page.__fcOpeningExtras = () => ({ tables: 'tables', rest: () => 'rest' }); } }); return page; };
+const parts = (page, more = {}) => ({ doc: {}, page, params: new URLSearchParams(), quality: { level: 'high' }, pressed: () => false, may: () => true, code() { page.code = (page.code ?? 0) + 1; }, pace: () => 'pace', ...more });
 
 test('the first page asks for the packs and the code once, and the game goes on with the map', async () => {
   const early = createEarlyCity(), page = packs(), asked = [];
@@ -75,6 +88,37 @@ test('the first page asks for the packs and the code once, and the game goes on 
   assert.deepEqual(asked[0].run('the rest'), ['run', 'the rest']);
   assert.equal(early.take(), null);
   assert.equal(early.begin(parts(page, { load })), false, 'after the game has begun, the first page begins nothing');
+  delete globalThis.__fcMap;
+});
+
+test('who goes on to another page leaves no map behind in this one, and back on it the game makes its own from the same packs', async () => {
+  const early = createEarlyCity(), page = packs();
+  early.begin(parts(page, { load: async () => ({ openWorld: () => Promise.resolve('the map') }) }));
+  await settle();
+  page.dispatchEvent(new Event('pagehide'));
+  assert.equal(globalThis.__fcMap, undefined, 'the loading bar counts no map');
+  assert.equal(early.take(), null);
+  assert.deepEqual([page.__fcOpeningPack, page.__fcOpeningExtras().tables], ['pack', 'tables']);
+  // (in the game the map is the game's)
+  const played = createEarlyCity(), its = packs();
+  played.begin(parts(its, { load: async () => ({ openWorld: () => Promise.resolve('the map') }) }));
+  const has = played.take();
+  its.dispatchEvent(new Event('pagehide'));
+  assert.deepEqual([await has.world, its.__fcOpeningExtras], ['the map', undefined]);
+  delete globalThis.__fcMap;
+});
+
+test('Low has no forest in the Presidio: the map is made for the level of the game, and for another level it is made again', async () => {
+  const asked = [], load = async () => ({ openWorld: (with_) => { asked.push(with_); return Promise.resolve('the map'); } });
+  const low = createEarlyCity(), page = packs(), params = new URLSearchParams('quality=low');
+  low.begin(parts(page, { load, params, quality: { level: 'low' } }));
+  await settle();
+  assert.equal(asked[0].params, params);
+  assert.ok(low.take({ level: 'low' }));
+  const other = createEarlyCity(), its = packs();
+  other.begin(parts(its, { load, params, quality: { level: 'low' } }));
+  assert.equal(other.take({ level: 'high' }), null);
+  assert.equal(its.__fcOpeningExtras().tables, 'tables');
   delete globalThis.__fcMap;
 });
 

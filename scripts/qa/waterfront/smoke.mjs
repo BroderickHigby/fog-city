@@ -146,7 +146,10 @@ async function playwright(report, n) {
   page.on('console', (message) => { if (message.type() === 'warning' || message.type() === 'warn') log(n, 'page warning: ' + message.text().slice(0, 300)); });
   page.on('requestfailed', (request) => {
     const failure = request.failure()?.errorText ?? 'failed';
-    if (new URL(request.url()).origin === url.origin && !/ERR_ABORTED|cancelled|NS_BINDING_ABORTED/i.test(failure)) report.errors.push(failure + ' ' + request.url());
+    const address = new URL(request.url());
+    if (address.origin !== url.origin || /ERR_ABORTED|cancelled|NS_BINDING_ABORTED/i.test(failure)) return;
+    const final = files.lost(failure, address.pathname);
+    if (final) report.errors.push(final);
   });
   page.on('response', (response) => {
     const address = new URL(response.url());

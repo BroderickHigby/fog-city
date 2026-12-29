@@ -58,6 +58,8 @@ export function openReadyMade({ renderer, list, msaa, early = null, options = ne
     follow(run) { go = run; },
     clear() { maker?.clear(); maker = null; open = false; delete globalThis.__fcReadyMade; delete globalThis.__fcMaking; },
   };
+  // (the graphics stopped, and may come back: three.js makes its programs again then, and these are of the canvas's old life)
+  renderer.domElement?.addEventListener('webglcontextlost', () => made.clear(), { once: true });
   function tick() { if (shown || !begun || !maker) return; go(false); setTimeout(tick, EVERY_MS); }
   const its = { onDrawn: (p) => made.onDrawn(p), putBack: threeAgain(renderer) };
   if (early) {

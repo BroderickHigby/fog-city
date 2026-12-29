@@ -271,6 +271,8 @@ const SHAPES = {
   djembe: () => djembe(),
   speaker: () => merge([box(0.36, 0.24, 0.2, 0, 0.12, 0, 0x222222), cyl(0.07, 0.07, 0.01, -0.09, 0.12, -0.1, 0x555555).rotateX(Math.PI / 2), box(0.2, 0.02, 0.02, 0, 0.25, 0, 0x111111)]),
   blanket, basket, plate,
+  // arguello (2026-12-29): a bakery's paper bag, folded over at the top, for the line at Arsicault
+  bag: () => merge([box(0.16, 0.2, 0.09, 0, -0.1, 0, 0xc9a274), box(0.16, 0.03, 0.05, 0, 0.015, 0, 0xb48a5c)]),
   cup: () => merge([cyl(0.04, 0.032, 0.11, 0, 0.0, 0, 0xffffff), cyl(0.043, 0.043, 0.012, 0, 0.058, 0, 0x6a4a30)]),
   frisbee: () => merge([paint(new T.CylinderGeometry(0.135, 0.12, 0.025, 20), WHITE)]),
   ball: () => merge([paint(new T.IcosahedronGeometry(0.036, 1), WHITE)]),

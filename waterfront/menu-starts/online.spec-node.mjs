@@ -56,6 +56,7 @@ test('Play and Options start one download, exclude chooser time and silence audi
     head: { append() { events.push('modules'); } },
   };
   globalThis.window = {
+    dispatchEvent(e) { events.push(e.type); },
     __fcStartPacks() { events.push('streets'); },
     __fcShowFailure() { events.push('reload'); },
   };
@@ -75,7 +76,7 @@ test('Play and Options start one download, exclude chooser time and silence audi
   online.choose(false);
   assert.equal(cityLoadMs(), 2000, 'a second gesture cannot reset the warm-up budget');
   script.dispatchEvent(new Event('error'));
-  assert.deepEqual(events, ['streets', 'modules', 'cancel', 'reload']);
+  assert.deepEqual(events, ['fc-play', 'streets', 'modules', 'cancel', 'reload'], 'the visit begins with the press, and only once');
 });
 
 // The iPhone app in TestFlight is still the full city, which asks a phone for more memory than it has. The link comes back

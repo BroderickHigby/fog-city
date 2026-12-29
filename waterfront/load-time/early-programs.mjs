@@ -14,7 +14,7 @@ import { AT_ONCE, BESIDE, createReadyMade, EVERY_MS } from '../air-perf/ready-ma
 import { findContext } from '../graphics-check/check.mjs';
 import { lookLevelFromParams, lookSettings } from '../look/settings.js';
 import { readPrograms } from './program-list.mjs';
-import { pageQuality } from './quality.js';
+import { gameParams, pageQuality } from './quality.js';
 
 /** So many programs are with the browser at once, and so much work for the graphics process is on its way (ms): two first draws on a Mac. */
 export const LOOKING = { most: 24, ahead: 70 };
@@ -33,9 +33,13 @@ export const asThree = ({ depth = true, stencil = false, antialias = false, prem
 /** One for the page (below); the tests make their own. */
 export function createEarly() {
   let its = null, over = false;
+  /** Nobody goes on with it: the browser gets the canvas and its programs back. */
+  const letGo = () => { its?.gl.getExtension('WEBGL_lose_context')?.loseContext(); its = null; delete globalThis.__fcMaking; };
+  /** The visitor goes on to another page. The browser may keep this one for its Back button. */
+  const leaves = () => { if (its) letGo(); };
   return {
     /** menu-starts/grid.js, once the first page stands. Resolves to true when it has begun. pressed(): the visitor wants the game (menu-starts/online.js). */
-    async begin({ list, quality = pageQuality, params = new URLSearchParams(location.search), doc = document, pressed = () => !doc.getElementById('play-assets'), makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
+    async begin({ list, quality = pageQuality, params = gameParams(), page = globalThis, doc = document, pressed = () => !doc.getElementById('play-assets'), makeCanvas = () => doc.createElement('canvas'), find = findContext, later = setTimeout, now = () => performance.now() }) {
       if (over || its || !madeAhead(quality) || params.get('programList') === '0') return false;
       const programs = await list;
       if (!programs || over) return false;
@@ -48,7 +52,8 @@ export function createEarly() {
       const plain = () => { gl.disable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ZERO); gl.blendEquation(gl.FUNC_ADD); gl.colorMask(true, true, true, true); };
       const stats = {}, maker = createReadyMade({ gl, msaa: lookSettings(lookLevelFromParams(params)).msaa, photo: programs.photo, programs: readPrograms(programs), stats, now, putBack: plain });
       Object.assign(stats, { at });
-      its = { canvas, graphics, maker, stats, gl };
+      its = { canvas, graphics, maker, stats, gl, level: quality.level };
+      page.addEventListener?.('pagehide', leaves, { once: true });
       globalThis.__fcMaking = () => maker.secondsLeft; // (the loading bar asks: ./bar.js)
       const mine = its;
       (function turn() {
@@ -58,13 +63,14 @@ export function createEarly() {
       })();
       return true;
     },
-    /** main.js, before it makes its renderer: { canvas, graphics (findContext's answer), maker, stats } to go on with, or null. The first page begins nothing more. */
-    take() {
+    /** main.js, before it makes its renderer: { canvas, graphics (findContext's answer), maker, stats } to go on with, or null. The first page begins
+     *  nothing more. (Another tab may have changed the level since: the settings of the canvas are then not the game's.) */
+    take(quality = pageQuality) {
+      over = true;
+      if (!its || its.gl.isContextLost() || its.level !== quality.level) { letGo(); return null; }
       const has = its;
-      its = null; over = true;
-      if (has && !has.gl.isContextLost()) return has;
-      delete globalThis.__fcMaking;
-      return null;
+      its = null;
+      return has;
     },
   };
 }

@@ -12,12 +12,13 @@ const listOf = (...names) => ({ ...packTexts(['v', ...names]), states: [state()]
 function page({ list = listOf('a', 'b', 'c', 'd', 'e'), quality = HIGH, params = new URLSearchParams(), step = 0, manualShadows = false } = {}) {
   const stage = chip(), made = [], turns = [], doc = { hidden: false };
   let lost = false, pressed = false, t = 0;
-  const gl = new Proxy(stage.gl, { get: (o, name) => (name === 'isContextLost' ? () => lost : o[name]) });
+  const own = { isContextLost: () => lost, getExtension: (name) => (name === 'WEBGL_lose_context' ? { loseContext() { lost = true; } } : stage.gl.getExtension(name)) };
+  const gl = new Proxy(stage.gl, { get: (o, name) => own[name] ?? o[name] }), tab = new EventTarget();
   const makeCanvas = () => { const canvas = { style: {}, asked: null, getContext(kind, how) { canvas.asked = [kind, how]; return gl; } }; made.push(canvas); return canvas; };
   const early = createEarly();
   const find = () => ({ ok: true, attributes: CONTEXT_LADDER[step], step, manualShadows });
-  const begin = () => early.begin({ list, quality, params, doc, makeCanvas, find, pressed: () => pressed, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
-  return { ...stage, gl, made, turns, doc, early, begin, lose() { lost = true; }, press() { pressed = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
+  const begin = () => early.begin({ list, quality, params, doc, page: tab, makeCanvas, find, pressed: () => pressed, later: (run, ms) => { turns.push([run, ms]); }, now: () => t });
+  return { ...stage, gl, made, turns, doc, tab, early, begin, lose() { lost = true; }, press() { pressed = true; }, next(after = 8) { t += after; const [run, ms] = turns.shift() ?? assert.fail('nobody comes by any more'); run(); return ms; } };
 }
 
 test('the first page begins with the programs of its start, a few at a time, so that its own pictures come in between', async () => {
@@ -107,6 +108,34 @@ test('a canvas that has lost its graphics is not handed over', async () => {
   p.lose(); p.next();
   assert.equal(p.turns.length, 0);
   assert.equal(p.early.take(), null);
+});
+
+test('who goes on to another page leaves no canvas and no programs behind in this one', async () => {
+  const p = page();
+  await p.begin();
+  assert.equal(typeof globalThis.__fcMaking, 'function', 'the loading bar can ask');
+  p.tab.dispatchEvent(new Event('pagehide'));
+  assert.equal(p.gl.isContextLost(), true, 'the browser has its canvas back');
+  assert.equal(globalThis.__fcMaking, undefined);
+  p.next();
+  assert.equal(p.turns.length, 0, 'nobody works on');
+  assert.equal(p.early.take(), null, 'back on this page the game makes its own');
+  // (in the game the canvas is the game\'s)
+  const played = page();
+  await played.begin();
+  assert.ok(played.early.take());
+  played.tab.dispatchEvent(new Event('pagehide'));
+  assert.equal(played.gl.isContextLost(), false);
+});
+
+test('a canvas for another picture level is not the game\'s: another tab may have changed the level since', async () => {
+  const p = page();
+  await p.begin();
+  assert.equal(p.early.take({ ...HIGH, level: 'medium' }), null);
+  assert.equal(p.gl.isContextLost(), true);
+  const same = page({ quality: { ...HIGH, level: 'medium' } });
+  await same.begin();
+  assert.ok(same.early.take({ ...HIGH, level: 'medium' }));
 });
 
 test('nothing begins where the start makes its programs in another way', async () => {

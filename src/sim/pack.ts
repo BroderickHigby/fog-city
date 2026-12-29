@@ -14,9 +14,9 @@
 // somebody first asks for it. As objects the city's houses take some 125 MB in Safari's engine,
 // packed 13 MB, and a drive asks for those near the car. `tile.buildings` makes all of a tile.
 // These functions make only what they give back, and take plain tiles too: houseAt, housesIn and
-// eachHouseIn (by id), housesBoxes, housesCount, housesReach (how far the houses stand), and
-// tileWith (a copy of the tile with another ground). housesMade tells how many houses of a tile
-// somebody asked for.
+// eachHouseIn (by id), housesBoxes, housesCount, housesReach (how far the houses stand),
+// tileWith (a copy of the tile with another ground) and tileWithMore (a copy with houses after
+// its own). housesMade tells how many houses of a tile somebody asked for.
 
 import type { BuildingCollider, Heightfield, TileCollider } from "./world.ts";
 
@@ -172,8 +172,20 @@ function numbersOf(ids: ReadonlySet<string>): ReadonlyArray<readonly [number, st
   return list;
 }
 
+/** What the functions below ask of the houses of a tile that makes them later. */
+interface Houses {
+  readonly count: number;
+  readonly made: number;
+  readonly reach: HousesReach | null;
+  /** The box round each house, four numbers a house, metres. */
+  metres(): Float64Array;
+  house(i: number): BuildingCollider;
+  list(): BuildingCollider[];
+  places(ids: ReadonlySet<string>): number[];
+}
+
 /** The houses of one tile of an opened pack. Each is made when somebody first asks for it, and it is the same object for everybody. */
-class PackedHouses {
+class PackedHouses implements Houses {
   readonly count: number;
   readonly reach: HousesReach | null;
   /** Four numbers a house, centimetres: minX, minZ, maxX, maxZ. */
@@ -211,6 +223,12 @@ class PackedHouses {
 
   get made(): number {
     return this.houses?.reduce((n, house) => n + (house ? 1 : 0), 0) ?? 0;
+  }
+
+  metres(): Float64Array {
+    const boxes = new Float64Array(this.boxes.length);
+    for (let i = 0; i < boxes.length; i++) boxes[i] = this.boxes[i]! / 100;
+    return boxes;
   }
 
   house(i: number): BuildingCollider {
@@ -256,7 +274,53 @@ class PackedHouses {
   }
 }
 
-const packedTiles = new WeakMap<TileCollider, PackedHouses>();
+/** Packed houses, and plain ones after them (tileWithMore). */
+class MoreHouses implements Houses {
+  readonly count: number;
+  readonly reach: HousesReach | null;
+  private readonly own: Houses;
+  private readonly more: readonly BuildingCollider[];
+  private all: BuildingCollider[] | null = null;
+
+  constructor(own: Houses, more: readonly BuildingCollider[]) {
+    this.own = own;
+    this.more = more;
+    this.count = own.count + more.length;
+    this.reach = reachOf(this.metres());
+  }
+
+  get made(): number {
+    return this.own.made + this.more.length;
+  }
+
+  metres(): Float64Array {
+    const own = this.own.metres();
+    const more = boxesOf(this.more);
+    const boxes = new Float64Array(own.length + more.length);
+    boxes.set(own);
+    boxes.set(more, own.length);
+    return boxes;
+  }
+
+  house(i: number): BuildingCollider {
+    return i < this.own.count ? this.own.house(i) : this.more[i - this.own.count]!;
+  }
+
+  /** The same list for everybody who asks. */
+  list(): BuildingCollider[] {
+    return (this.all ??= [...this.own.list(), ...this.more]);
+  }
+
+  places(ids: ReadonlySet<string>): number[] {
+    const found = this.own.places(ids);
+    this.more.forEach((b, i) => {
+      if (ids.has(b.id)) found.push(this.own.count + i);
+    });
+    return found;
+  }
+}
+
+const packedTiles = new WeakMap<TileCollider, Houses>();
 
 /** A tile whose houses are made when somebody asks. (Its getter stands here because one that is written in packSteps holds the whole pack.) */
 function packedTile(tileId: string, ix: number, iz: number, houses: PackedHouses, ground: PackedTile["ground"]): PackedTile {
@@ -296,15 +360,13 @@ export function houseAt(tile: TileCollider, i: number): BuildingCollider {
 
 /** The boxes round the houses of a tile, four numbers a house: minX, minZ, maxX, maxZ. A packed tile stays packed. */
 export function housesBoxes(tile: TileCollider): Float64Array {
-  const packed = packedTiles.get(tile)?.boxes;
-  if (packed) {
-    const boxes = new Float64Array(packed.length);
-    for (let i = 0; i < packed.length; i++) boxes[i] = packed[i]! / 100;
-    return boxes;
-  }
-  const boxes = new Float64Array(tile.buildings.length * 4);
+  return packedTiles.get(tile)?.metres() ?? boxesOf(tile.buildings);
+}
+
+function boxesOf(buildings: readonly BuildingCollider[]): Float64Array {
+  const boxes = new Float64Array(buildings.length * 4);
   let k = 0;
-  for (const b of tile.buildings) {
+  for (const b of buildings) {
     let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
     for (const [x, z] of b.footprint) {
       if (x < minX) minX = x;
@@ -333,8 +395,10 @@ export function housesMade(tile: TileCollider): number {
 /** The box round the houses of a tile, null when it has none. A packed tile stays packed. */
 export function housesReach(tile: TileCollider): HousesReach | null {
   const houses = packedTiles.get(tile);
-  if (houses) return houses.reach;
-  const boxes = housesBoxes(tile);
+  return houses ? houses.reach : reachOf(boxesOf(tile.buildings));
+}
+
+function reachOf(boxes: Float64Array): HousesReach | null {
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   for (let k = 0; k < boxes.length; k += 4) {
     minX = Math.min(minX, boxes[k]!);
@@ -353,6 +417,18 @@ export function tileWith<T extends TileCollider>(tile: T, change: Partial<Omit<T
   packedTiles.set(copy, houses);
   return copy;
 }
+
+/** A copy of a tile with these houses after its own: `{ ...tile, buildings: [...tile.buildings, ...more] }` would ask for all of them. */
+export function tileWithMore<T extends TileCollider>(tile: T, more: readonly BuildingCollider[]): T {
+  const own = packedTiles.get(tile);
+  if (!own) return { ...tile, buildings: [...tile.buildings, ...more] };
+  const houses = new MoreHouses(own, more);
+  const copy = Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(tile), buildings: listOf(houses) }) as T;
+  packedTiles.set(copy, houses);
+  return copy;
+}
+
+const listOf = (houses: Houses): PropertyDescriptor => ({ enumerable: true, configurable: true, get: () => houses.list() });
 
 function whole<T>(steps: Generator<void, T, void>): T {
   for (;;) {
