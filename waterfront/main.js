@@ -17,7 +17,7 @@ import { benchSites, LAYER_KINDS } from './street-furniture-kit/placements.mjs';
 import { createTrailLife } from './marina-trail/view.js';
 import { makeBikeLane } from './marina-trail/lane.mjs';
 import * as T from 'three';
-import { afterNearStreet, firstFrameFilesIn, nearCityBuilt, pictureStands, trackLoads } from './load-time/index.js';
+import { afterNearStreet, firstFrameFilesIn, nearCityBuilt, pictureStands, trackLoads, withoutShaderLogs } from './load-time/index.js';
 import { NEAR_ALONE_MS } from './load-time/near-first.mjs';
 import { signalLeft } from './load-time/signals.mjs';
 import { markLoad, lastLoadMark } from './load-time/timings.js'; // (what the wait before the menu is made of, measured in the player's browser)
@@ -46,7 +46,7 @@ import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from
 import { createWaterCrashView } from './water-crash-view.js';
 import { recoveryPose, clearTourLane, createTourStallMonitor, createStandoffMonitor, facedByTraffic } from './recovery.mjs';
 import { carSoundSteps, createCarSound, powertrainFor, stepPowertrain, stepPull } from './car-sound.mjs';
-import { loadWorld, waterfrontCurbs, routeCurbsOf } from './world.mjs';
+import { waterfrontCurbs, routeCurbsOf } from './world.mjs';
 import {
   advanceCab,
   spawnCab, randomStart,
@@ -237,10 +237,13 @@ import { createLook } from './look/index.js';
 import { installAirPerf, airWetPavement } from './air-perf/governor.js';
 import { createFrameOnce } from './air-perf/frame-once.mjs';
 import { warmTreePictures } from './landscape/tree-cards.js';
-import { openReadyMade } from './air-perf/ready-made.mjs';
+import { openReadyMade } from './air-perf/open-ready-made.mjs';
+import { madeAhead, takeEarly } from './load-time/early-programs.mjs';
+import { takeEarlyCity } from './load-time/early-city.mjs';
+import { nearFirst, openWorld } from './load-time/start-world.mjs';
 import { openShaderGate } from './air-perf/shader-gate.js'; // (Air frame-rate watch, Medium wet mirror)
 import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, readyHoldAllowed } from './air-perf/ready.js'; // (air-perf 4: a start waits for the city)
-import { AHEAD_MS, MADE_BY_MS, SEEN_SOON_MS, wayOf } from './air-perf/first-stretch.mjs';
+import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
 import { createCurtain, CURTAIN, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
@@ -400,18 +403,21 @@ async function start() {
   // (a stencil buffer: the race's tyre smoke is kept off the player's own car with it, race/tyre-smoke-view.js)
   // (no WebGL 2 at all, e.g. graphics acceleration turned off: say so plainly, before anything loads)
   // (graphics-check/: the usual settings first, then easier ones a reluctant GPU accepts; none at all -> the help screen)
-  const graphics = findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
+  // (the first page may have begun with the programs of this start, in the canvas that the game draws into: load-time/early-programs.mjs)
+  const early = takeEarly();
+  const graphics = early?.graphics ?? findContext(() => document.createElement('canvas'), undefined, { shadows: !low });
   if (!graphics.ok) throw Object.assign(Error('This browser has no WebGL 2 context (' + graphics.reason + ')'), { name: 'NoWebGL', reason: graphics.reason });
   if (graphics.step > 0) track('graphics_fallback', { step: graphics.step });
-  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low });
-  // (asked for now, while the graphics process has nothing to do: at the first batched mesh, where three asks, the answer
-  // waits behind every program and picture sent until then, 0.8 s on a slow computer)
-  renderer.extensions.has('WEBGL_multi_draw');
+  const renderer = new T.WebGLRenderer({ ...graphics.attributes, antialias: graphics.attributes.antialias && !low, ...(early && { canvas: early.canvas }) });
+  withoutShaderLogs(renderer);
+  // (asked for now, while the graphics process has nothing to do or the first page knows the answer: where three asks, at the first
+  // batched mesh and the first sharp ground, it waits behind every program and picture sent until then, 0.8 s on a slow computer)
+  renderer.extensions.has('WEBGL_multi_draw'); renderer.capabilities.getMaxAnisotropy();
   const glContext = renderer.getContext(), glDebug = glContext.getExtension?.('WEBGL_debug_renderer_info');
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first programsTurn() on.
-  const readyMade = airPhase.readyMade = pageQuality.level !== 'low' && !pageQuality.cinema && !pageQuality.handheld
-    ? openReadyMade({ renderer, list: window.__fcPrograms, msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
+  const readyMade = airPhase.readyMade = madeAhead(pageQuality)
+    ? openReadyMade({ renderer, early, list: window.__fcProgramList?.(), msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
   await readyMade?.here;
   const programsTurn = () => { readyMade?.turn(); }; // (between two long pieces of the start)
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
@@ -482,35 +488,19 @@ async function start() {
   };
   const loadCab = (convertible, rideId, pack) => createCab(scene, renderer, convertible, rideId, vehicleSurface, pack);
   const openingCab = startPick?.opening && openTop && !ownRide && typeof __OPENING_CAB__ !== 'undefined' ? __OPENING_CAB__ : null;
+  // (the first page may have begun with the map of the city: load-time/early-city.mjs)
+  const ahead = takeEarlyCity();
   const openingPack = window.__fcOpeningPack;
   // Give the small grid and game modules first use of the connection.
-  const extras = window.__fcOpeningExtras?.();
+  const extras = ahead?.extras ?? window.__fcOpeningExtras?.();
   delete window.__fcOpeningExtras;
   delete window.__fcOpeningPack; // let the original bytes go after decoding
-  // The default Ferry Building start builds its world from the start-area street tiles and gets the rest
-  // after the first frame (load-time/start-area.mjs). Every other start waits for the whole city first.
-  // Not on a phone or tablet for now (2026-12-23): there the upgrade to the whole city raised the page's memory
-  // peak by about 0.4 GB over a whole-city start (heap 1.0 GB against 0.67 GB, measured as an iPhone in
-  // Chromium), and an iPhone stops a page at 2 GB. `?startArea=1` asks for it there all the same.
-  const handheldStart = Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches) && params.get('startArea') !== '1';
-  const stagedStart = Boolean(extras?.rest) && startPick?.opening !== false && !OPENING_STARTS[startPick?.race]?.wholeCity && openingWanted(params) &&
-    deferStartAllowed(params) && params.get('startArea') !== '0' && !handheldStart;
-  // The rest of the street tiles and records: asked for once, at the 'city' mark on the staged start and at
-  // once otherwise; asked again after a failure.
-  const later = (load, name) => {
-    let asked = null;
-    return (priority) => asked ??= (() => {
-      const request = Promise.resolve(load(priority));
-      request.then(bytes => { markLoad(bytes ? name + '-in' : name + '-failed'); if (!bytes && asked === request) asked = null; },
-        () => { if (asked === request) asked = null; });
-      return request;
-    })();
-  };
-  const startArea = extras?.rest ? { rest: later(extras.rest, 'rest'), restTables: extras.restTables ? later(extras.restTables, 'rest-tables') : () => null, now: !stagedStart,
-    run: steps => startQueue.job('the whole city', steps) } : null; // (a few milliseconds of it after each frame)
+  const stagedStart = nearFirst(extras, params); // (the near streets first, the rest of the city after the first frame)
+  const wholeCity = steps => startQueue.job('the whole city', steps); // (a few milliseconds of it after each frame)
+  if (ahead) ahead.run = wholeCity;
   markLoad('start');
   const skyLoad = low ? null : import('./atmosphere.js').then(r => (markLoad('got-sky'), r));
-  const worldLoad = loadWorld(fetch, openingPack, extras?.tables, startArea).then(r => (markLoad('got-world'), r));
+  const worldLoad = (ahead?.world.catch(() => openWorld({ params })) ?? openWorld({ openingPack, extras, params, run: wholeCity })).then(r => (markLoad('got-world'), r));
   const cabLoad = loadCab(openTop, ownRide, openingCab).then(r => (markLoad('got-cab'), r));
   const skyMirror = !low && params.get('skyMirror') !== '0';
   const reflectionLoad = addReflection(renderer, skyMirror).catch(e => console.warn('Cab reflection', e.message)).then(r => (markLoad('got-reflection'), r));
@@ -2091,8 +2081,8 @@ async function start() {
   // (air-perf 4, air-perf/ready.js) A start pressed before the city round the cab is complete is kept: the
   // button says so, and the drive begins when the city is ready (or on a second press).
   const readyHold = readyHoldAllowed(params);
-  const DRAWS_ON = new Set(['view', 'hand-over', 'first stretch', QUIET]);
-  const SETTLE_DRAW_MS = 250, settleDraws = params.get('settleDraw') !== '1';
+  const DRAWS_ON = new Set(['hand-over', QUIET]);
+  const SETTLE_DRAW_MS = 250, MAKING_DRAW_MS = 100, settleDraws = params.get('settleDraw') !== '1';
   let lastSettleDraw = 0, photoFades = false; // (photoFades: a photo closed over a place, and no picture was drawn since)
   let restBy = 0; // (from the first frame until the rest of the city is begun: when it begins at the latest)
   let cityReady = false;
@@ -2123,7 +2113,7 @@ async function start() {
   // too: until then the work behind it has the menu's wide budgets. (?photoLimit=<seconds>: for a test on a slow computer)
   const photoLimit = 1000 * params.get('photoLimit') || 0;
   // (?madeBy=<seconds>: scripts/qa/waterfront/program-list.mjs, on a slow computer too, sees all that the first stretch draws)
-  const madeBy = 1000 * params.get('madeBy') || MADE_BY_MS;
+  const asked = Math.max(onlineStartMs, 1000 * params.get('madeBy') - MADE_BY_MS);
   const curtain = createCurtain({ rule: { ...CURTAIN, mostMs: photoLimit || CURTAIN.mostMs, lastMs: Math.max(CURTAIN.lastMs, 1.5 * photoLimit) } });
   const FAR_MOVE_M = 200;
   let afterCurtain = null; // (a start that only begins when the game shows: Ride along, the flight)
@@ -3801,11 +3791,11 @@ async function start() {
     // screen) or the city map covers it, the picture is drawn 4 times a second, not every frame: the frame's time goes to the build.
     const settleNow = performance.now();
     // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
-    // smooth frames, the first draw of each new program. Behind the loading photo a picture comes at once when it brings new
-    // programs, and none while those are made: air-perf/behind-photo.mjs)
-    const brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(curtain.waits) && (brings === null || curtain.waits !== 'view');
-    const everyFrame = (brings ?? airPhase.programs) || forIt || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
-    if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= SETTLE_DRAW_MS) {
+    // smooth frames, the first draw of each new program. Behind the photo of a first visit the graphics process makes those by itself:
+    // a picture comes soon when some are ready (air-perf/behind-photo.mjs), or for the things along the way (look-around.js))
+    const { waits } = curtain, brings = airPhase.picture?.() ?? null, forIt = DRAWS_ON.has(waits) || (brings === null && (airPhase.programs || waits === 'view'));
+    const everyFrame = forIt || !settleDraws || !introMenu.ready || warming || (hopHeld && worldReady.waitingFor !== 'city');
+    if (!(airPhase.settling || mapCovers) || everyFrame || settleNow - lastSettleDraw >= (brings || airPhase.ahead ? MAKING_DRAW_MS : SETTLE_DRAW_MS)) {
       lastSettleDraw = settleNow;
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
@@ -3841,17 +3831,18 @@ async function start() {
     if (mode === 'intro' && (cityReady || curtain.waits === QUIET) && !document.hidden) readySound();
     if (race.movesPlayer()) closeCurtain();
     const busyAhead = airPhase.ahead ? airPerf?.busyAhead?.() ?? null : null;
-    if (airPhase.ahead && (!busyAhead || performance.now() > aheadUntil)) { airPhase.ahead = false; wayMade = curtain.closed; }
+    // (behind the picture its time is over only when that waits for no program either)
+    const making = curtain.closed && airPhase.way && airPerf?.makesPrograms?.() ? airPerf.madeLeft() : 0;
+    if (airPhase.ahead && (!busyAhead || (performance.now() > aheadUntil && !making))) { airPhase.ahead = false; wayMade = curtain.closed; }
     // (the city waits a moment to see whether something else comes: the full models come in that time already)
     const calm = cityReady || worldReady.waitingFor === null;
     if (!curtain.closed) fullSince = 0; else if (calm) fullSince ||= performance.now();
     const full = calm && airPhase.way && performance.now() - fullSince < FULL_WAIT_MS ? airPerf?.busyFull?.() ?? null : null;
     // On a first visit the browser still makes the programs of the drive then. Nobody sees its stops behind the picture, so the way
     // of the first half minute has its turn there as long as the start is young; what is left is made while the race counts.
-    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < madeBy;
-    if (young && calm && !full && !airPhase.ahead && !wayMade) goAhead(madeBy);
-    const seenSoon = makes && performance.now() < madeBy + SEEN_SOON_MS && airPerf.madeLeft() > 0;
-    const along = seenSoon || (young && (airPhase.ahead || airPerf.madeLeft(true) > 0)) ? 'first stretch' : null;
+    const makes = curtain.closed && airPhase.way && airPerf?.makesPrograms?.(), young = makes && performance.now() < asked + MADE_BY_MS;
+    if (young && (calm || worldReady.here) && !full && !airPhase.ahead && !wayMade) goAhead(asked + MADE_BY_MS);
+    const along = makes && staysForPrograms({ now: performance.now(), asked, awaited: airPerf.madeLeft(), left: airPerf.madeLeft(true), ahead: airPhase.ahead }) ? 'first stretch' : null;
     if (curtain.step(race.gridWaits() ?? (photoFades ? 'photo' : full ?? along ?? (cityReady ? null : worldReady.waitingFor ?? QUIET)), raw * 1000, curtain.closed && airPhase.leftOut?.lacks(camera) ? 'view' : null, curtain.closed ? arrived() : null)) showGame();
     if (curtain.closed && !curtain.building) airPerf?.madeStops?.(); // (it goes after a few smooth frames)
     airPhase.settling = readyHold && (curtain.building || (!cityReady && (mode === 'intro' || hopHeld)));

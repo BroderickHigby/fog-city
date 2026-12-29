@@ -1,0 +1,78 @@
+// main.js opens the programs of the start that are made ahead of time (ready-made.mjs), from the list of this release or from what the
+// first page has begun (load-time/early-programs.mjs), and hands three.js over to them.
+
+import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, SubtractEquation, ZeroFactor } from 'three';
+import { readPrograms } from '../load-time/program-list.mjs';
+import { askFirst, forgetAnswers } from './known-answers.mjs';
+import { createReadyMade, EVERY_MS } from './ready-made.mjs';
+
+/** The start waits so long for the list at most (ms): it was asked for together with the game's code. */
+const LIST_MS = 100;
+
+/** three.js keeps its own notes of the chip's state, and sets only what changes. Now it sets the program, the blending and the mask itself, so that both are the same again. */
+export function threeAgain({ state }) {
+  const none = new Color(0, 0, 0);
+  return () => {
+    state.useProgram(null);
+    state.buffers.color.reset(); state.buffers.color.setMask(true);
+    // (two that have nothing in common: whatever the notes said, the second one is set for real, function and equation)
+    state.setBlending(CustomBlending, SubtractEquation, ZeroFactor, ZeroFactor, SubtractEquation, ZeroFactor, ZeroFactor, none, 0);
+    state.setBlending(AdditiveBlending, AddEquation);
+    state.setBlending(NoBlending);
+  };
+}
+
+/**
+ * main.js, as soon as the renderer is there. `list`: the list of this release or its promise, or nothing. msaa: the samples of the game's own
+ * picture at this quality (the list was written with High's). early: what the first page has begun in this canvas (takeEarly()).
+ * Returns null, or what the shader gate goes on with:
+ *   here      a promise: the list is in, or does not come in time. From then on three.js finds the programs that are made
+ *   turn()    the first one goes out with the first turn. Another turn between two long pieces of the start: the next ones go
+ *   follow(go)  the gate has its programs from now on, and go(guess) runs where the maker's own step ran: it calls step() (createReadyMade)
+ */
+export function openReadyMade({ renderer, list, msaa, early = null, options = new URLSearchParams(location.search) }) {
+  const gl = renderer.getContext();
+  // (Safari's engine makes one program after the other in its graphics process, and each question waits for all of them)
+  if (!(list || early) || options.get('programList') === '0' || navigator.vendor?.startsWith('Apple') || !askFirst(gl)) { delete globalThis.__fcMaking; return null; }
+  let maker = null, begun = false, shown = false, open = true, go = (guess) => { maker.step({ guess }); };
+  const made = {
+    onDrawn: () => {}, stats: early?.stats ?? { at: null },
+    adopt: (p) => maker?.adopt(p),
+    waits: (p) => maker?.waits(p) ?? false,
+    want(p) { maker?.want(p); },
+    sees: (p) => maker?.sees(p) ?? false,
+    after(drawn) { maker?.after(drawn); },
+    step: (how) => maker?.step(how) ?? 0,
+    get fits() { return maker?.fits ?? false; },
+    get stored() { return maker?.stored ?? false; },
+    get left() { return maker ? maker.left : open ? 1 : 0; },
+    get awaited() { return maker ? maker.awaited : open ? 1 : 0; },
+    shown() { shown = true; maker?.shown(); },
+    turn() {
+      if (begun) { if (maker && !shown) go(true); return; }
+      begun = true;
+      tick();
+    },
+    follow(run) { go = run; },
+    clear() { maker?.clear(); maker = null; open = false; delete globalThis.__fcReadyMade; delete globalThis.__fcMaking; },
+  };
+  function tick() { if (shown || !begun || !maker) return; go(false); setTimeout(tick, EVERY_MS); }
+  const its = { onDrawn: (p) => made.onDrawn(p), putBack: threeAgain(renderer) };
+  if (early) {
+    forgetAnswers(gl);
+    globalThis.__fcReadyMade = maker = early.maker;
+    maker.goOn(its);
+    made.here = Promise.resolve();
+    return made;
+  }
+  const read = Promise.resolve(list).then((list) => {
+    made.stats.at = Math.round(performance.now());
+    if (!list || !open || gl.isContextLost()) { open = false; return; }
+    maker = createReadyMade({ gl, msaa, photo: list.photo, stats: made.stats, programs: readPrograms(list), ...its });
+    globalThis.__fcReadyMade = maker;
+    globalThis.__fcMaking = () => maker?.secondsLeft ?? null; // (the loading bar asks: load-time/bar.js)
+    tick();
+  }).catch(() => { open = false; }); // (no list: each program is made when the scene asks for it)
+  made.here = Promise.race([read, new Promise((go) => { setTimeout(go, LIST_MS); })]);
+  return made;
+}

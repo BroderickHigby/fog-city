@@ -17,6 +17,17 @@ export const appsHelp = (ua = '') => !/Android/.test(ua);
 export let onlineStartMs = 0;
 export const cityLoadMs = (now = performance.now()) => now - onlineStartMs;
 
+const SIGNS = ['pointermove', 'pointerdown', 'wheel', 'keydown', 'gamepadconnected'], LISTEN = { capture: true, passive: true };
+/** begin(), once, at the first thing that somebody does on the page. (A pointer that only lies there tells of a move of nothing.) */
+export function atFirstSign(begin, page = window) {
+  const sign = (e) => {
+    if (e.type === 'pointermove' && !e.movementX && !e.movementY) return;
+    for (const name of SIGNS) page.removeEventListener(name, sign, LISTEN);
+    begin();
+  };
+  for (const name of SIGNS) page.addEventListener(name, sign, LISTEN);
+}
+
 export function prepareOnline($, eligible, cancel) {
   const assets = $('play-assets');
   if (!assets) return null; // Unbundled Vite serves main.js directly.

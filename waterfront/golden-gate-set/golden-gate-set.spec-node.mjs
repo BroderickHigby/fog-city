@@ -8,8 +8,9 @@ import * as THREE from 'three';
 import { NodeIO } from '@gltf-transform/core';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
-import { addFarTier, finishBridgeConcrete, createSutroForest, finishGoldenGateSet } from './index.js';
-import { TIERS, CELL_M } from './planting.js';
+import { addFarTier, finishBridgeConcrete, createSutroForest, finishGoldenGateSet, hillForest } from './index.js';
+import { createHillForest } from './hill-forest.mjs';
+import { TIERS, CELL_M, growPlantings, plantingsStand } from './planting.js';
 import { SUTRO_GROUND_GLSL } from './ground.js';
 import { createRiprap, fortPointArmour } from './riprap.js';
 import { FOREST_OUTLINE, TWIN_PEAKS_OUTLINE, HILLSIDE_OUTLINE, FLANK_GROVE, PLANT_CENTRE, PLANT_RADIUS, TOWER, REGION, MASK_M, inside, scrubDrift } from './make-sutro-forest.mjs';
@@ -182,27 +183,106 @@ test('ground mask: a PNG of the region at 2 m a pixel; the shader reads it befor
   assert.equal(cover.match(/fcGroundCover\( fcSutroGround\(/g).length, 2, 'near and far ground both pass through the hill ground');
 });
 
-test('finishGoldenGateSet leaves other landmarks alone and adds the planting under Sutro Tower once', async () => {
+test('finishGoldenGateSet leaves other landmarks alone, and the forest stands once in the world, whoever asks for it first', async () => {
+  const world = new THREE.Group(), hill = hillForest(world);
   const other = new THREE.Group(); other.name = 'landmark:coit-tower';
-  assert.equal(finishGoldenGateSet(other), null);
+  assert.equal(finishGoldenGateSet(other, hill), null);
   const sutro = new THREE.Group(); sutro.name = 'landmark:sutro-tower'; sutro.position.set(-5210.21, 255.22, 4468.51);
-  // (the planting's data loads with the landmark: load-time T2)
-  const once = finishGoldenGateSet(sutro), twice = finishGoldenGateSet(sutro);
+  // (the planting's data loads with the landmark, or before it: load-time T2, hill-forest.mjs)
+  hill.look({ x: -4497, z: 4070 });
+  const once = finishGoldenGateSet(sutro, hill), twice = finishGoldenGateSet(sutro, hill);
   await Promise.all([once.ready, twice.ready]);
-  assert.equal(sutro.children.filter((c) => c.name === 'Mount Sutro forest').length, 1);
-  sutro.updateMatrixWorld(true);
-  const cell = sutro.getObjectByName('Mount Sutro forest').children[0], p = new THREE.Vector3().setFromMatrixPosition(cell.matrixWorld);
+  assert.equal(once.forest, true);
+  assert.equal(world.children.filter((c) => c.name === 'Mount Sutro forest').length, 1);
+  world.updateMatrixWorld(true);
+  const cell = world.getObjectByName('Mount Sutro forest').children[0], p = new THREE.Vector3().setFromMatrixPosition(cell.matrixWorld);
   assert.ok(Math.abs(p.x / CELL_M - Math.floor(p.x / CELL_M) - 0.5) < 1e-6 && Math.abs(p.z / CELL_M - Math.floor(p.z / CELL_M) - 0.5) < 1e-6, 'cells stand on the world grid');
   const mesh = cell.build(2), q = new THREE.Vector3().fromBufferAttribute(mesh.geometry.attributes.position, 0).applyMatrix4(mesh.matrixWorld);
   const first = cell.items.gum[0] ?? cell.items.conifer[0] ?? cell.items.garden[0];
   assert.ok(Math.hypot(q.x - first[0], q.z - first[2]) < 3, 'world position kept');
+  hill.dispose();
+  assert.equal(world.children.length, 0);
+});
+
+/** The camera behind the car on the grid of Market Street: 134 m from the nearest trees, and 15 cells of them are in its view. */
+function marketStreet() {
+  const camera = new THREE.PerspectiveCamera(56, 1.6, 0.15, 60000);
+  camera.position.set(-4497.6, 107.5, 4070.3); camera.lookAt(-4497.6 - 47.5, 107.5 - 3, 4070.3 - 87.8); camera.updateMatrixWorld();
+  return camera;
+}
+const inScene = () => { const scene = new THREE.Scene(), root = new THREE.Group(); scene.add(root); return root; };
+
+test('a start among the trees asks for them at once and waits for what its camera sees; anywhere else nobody waits', async () => {
+  let asked = 0, give;
+  const data = new Promise((resolve) => { give = resolve; });
+  const root = inScene(), hill = createHillForest({ parent: root, plant: createSutroForest, load: () => { asked++; return data; } });
+  const camera = marketStreet(), ferry = new THREE.PerspectiveCamera(56, 1.6, 0.15, 60000);
+  ferry.position.set(106, 5, 192); ferry.updateMatrixWorld();
+  assert.equal(hill.stands(null), true);
+  hill.look(ferry.position); hill.look(null);
+  assert.equal(asked, 0, 'the forest of a far hill comes with its tower');
+  assert.equal(hill.stands(ferry), true);
+  assert.equal(hill.stands(camera), false, 'the photo waits before the data is here, too');
+  hill.look({ x: camera.position.x, z: camera.position.z }); hill.look(camera.position);
+  assert.equal(asked, 1);
+  give(forest); await hill.bring();
+  assert.equal(hill.stands(camera), false, 'the data is here, but no tree has grown');
+  for (let i = 0; i < 1000 && !hill.stands(camera); i++) growPlantings(camera, () => 40);
+  assert.equal(hill.stands(camera), true);
+  assert.equal(hill.stands(ferry), true);
+  hill.dispose();
+  const broken = createHillForest({ parent: root, plant: createSutroForest, load: () => Promise.reject(new Error('no such file')) });
+  const warn = console.warn; console.warn = () => {};
+  try { broken.look(camera.position); assert.equal(broken.stands(camera), false); await broken.bring(); } finally { console.warn = warn; }
+  assert.equal(broken.stands(camera), true, 'nobody waits for a file that cannot be had');
+});
+
+test('the trees that the camera sees grow first, the nearest first, and no frame gives them more than its time', (t) => {
+  // (a clock of its own: each look at it takes 0.05 ms, so a tree does)
+  let clock = 0;
+  t.mock.method(performance, 'now', () => (clock += 0.05));
+  const root = inScene(), group = createSutroForest(forest), camera = marketStreet();
+  root.add(group);
+  const cells = group.children.filter((c) => c.name === 'planting cell'), seen = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const away = (cell) => cell.position.distanceTo(camera.position), inView = (cell) => seen.intersectsSphere(new THREE.Sphere(cell.position, CELL_M * Math.SQRT1_2 + 50));
+  const order = []; // (the cells in the order in which something of them stands there)
+  for (const cell of cells) t.mock.method(cell, 'grow', function (...how) {
+    const done = Object.getPrototypeOf(cell).grow.apply(this, how);
+    if (done && !order.includes(cell)) order.push(cell);
+    return done;
+  });
+  assert.equal(growPlantings(camera, () => 0), 0, 'no time, no tree');
+  assert.equal(group.userData.stats.built, 0);
+  let frames = 0, stood = -1;
+  for (; frames < 5000; frames++) {
+    let asked = 0;
+    const took = growPlantings(camera, () => { asked++; return 2; });
+    if (!asked) break; // (nothing is left to grow: nobody asks for time)
+    assert.ok(took <= 2.5, `frame ${frames} took ${took} ms`);
+    if (stood < 0 && plantingsStand(camera)) stood = order.length;
+  }
+  const near = order.filter(inView), rest = order.filter((cell) => !inView(cell)), sorted = (list) => list.every((cell, i) => i === 0 || away(list[i - 1]) <= away(cell));
+  assert.ok(near.length > 10 && rest.length > 10, `${near.length} in the view, ${rest.length} not`);
+  assert.ok(near.every((cell, i) => cell === order[i]), 'first what the camera sees');
+  assert.ok(sorted(near) && sorted(rest), 'and of that the nearest first');
+  assert.ok(stood > 0 && stood <= near.length, `the photo may go after ${stood} cells`);
+  assert.ok(cells.filter((c) => inView(c) && away(c) < TIERS.mid).every((c) => c.lacks(away(c)) === null));
+  // a cell that the city grows is not built inside the drawing of a picture as well
+  const far = marketStreet(); far.position.x += TIERS.near + 400; far.updateMatrixWorld();
+  const built = group.userData.stats.built;
+  for (const cell of cells) cell.update(far);
+  assert.equal(group.userData.stats.built, built);
+  group.userData.dispose();
+  assert.equal(growPlantings(far, () => 100), 0, 'a forest that is gone does not grow');
 });
 
 test('the planting data loads through a script module: a dynamic import of a JSON file fails on the dev server', async () => {
   // Vite's dev server answers a JSON import with a script. With `with { type: 'json' }` (which Node
   // needs) the browser then refuses it as a JSON module, and the forest never appears with `pnpm dev`.
-  const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
-  assert.equal(/\bimport\(\s*['"`][^'"`]*\.json['"`]/.test(source), false, 'index.js imports a JSON file dynamically');
+  for (const file of ['./index.js', './hill-forest.mjs']) {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.equal(/\bimport\(\s*['"`][^'"`]*\.json['"`]/.test(source), false, `${file} imports a JSON file dynamically`);
+  }
   const data = (await import('./sutro-forest-data.mjs')).default;
   assert.equal(data, forest, 'the same data as the JSON file');
 });
