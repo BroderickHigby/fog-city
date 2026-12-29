@@ -47,7 +47,7 @@ jobs:
     name: ${{ matrix.build }} (${{ matrix.n }})
     strategy:
       fail-fast: false
-      matrix: { build: [a4e131bba2c2aafd4e42302fcf7ce00da0fde92b], n: [4, 5, 6] }
+      matrix: { build: [ee554fea2c95edd1fbea3d0fb7648dd5fc1639cc], n: [1, 2] }
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env: { WATERFRONT_PROFILE: ci-swiftshader }
