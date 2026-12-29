@@ -181,7 +181,8 @@ test('the pass hides the road and the cab body, keeps lamps and shadows, then re
   const wet = createWetPavement({ renderer, scene: s, camera: view, heightAt: () => 2, exclude: [cab], wetness: () => 0.72 });
   assert.equal(wet.info().materials[0], 'fc:road-uv');
   for (let i = 0; i < 30; i++) s.onBeforeRender(renderer, s, view, null);
-  assert.equal(calls.length, 30);
+  assert.equal(calls.length, 15, 'one frame in two draws the mirror (every: 2)');
+  assert.equal(wet.info().reused, 15);
   const c = calls.at(-1);
   assert.notEqual(c.cam, view); assert.ok(c.target?.isWebGLRenderTarget);
   assert.equal(c.target.isXRRenderTarget, true); assert.equal(c.target.texture.colorSpace, T.SRGBColorSpace);
@@ -198,7 +199,7 @@ test('the pass hides the road and the cab body, keeps lamps and shadows, then re
   // A nested render for the mirror itself, or into another target, never recurses.
   s.onBeforeRender(renderer, s, calls[0].cam, null);
   s.onBeforeRender(renderer, s, view, c.target);
-  assert.equal(calls.length, 30);
+  assert.equal(calls.length, 15);
   wet.dispose();
   assert.equal(s.onBeforeRender, T.Object3D.prototype.onBeforeRender);
 });
@@ -324,4 +325,37 @@ test('middling frames neither step down nor climb', () => {
   assert.ok(step > 0);
   assert.deepEqual(play(g, () => 19, 14.5, 120), []);
   assert.equal(g.step, step);
+});
+
+test('cheaper mirror (issue 722): small far things are left out, lamps stay; between drawn mirrors and after a slow frame it reuses the last', () => {
+  const { renderer, calls } = recorder();
+  const { s } = scene();
+  const seen = [];
+  const add = (name, material, size, z) => { const m = new T.Mesh(new T.SphereGeometry(size), new T.MeshStandardMaterial({ name: material })); m.name = name; m.position.set(0, 3, z); s.add(m); return m; };
+  add('pebble', 'stone', 0.4, -80); add('street-lamp', 'lamp head', 0.4, -80); add('hall', 'stone', 12, -80);
+  s.updateMatrixWorld(true); // (the screen render does this in the game)
+  const render = renderer.render.bind(renderer);
+  renderer.render = (scene, cam) => { seen.push(['pebble', 'street-lamp', 'hall'].map((n) => scene.getObjectByName(n).visible)); render(scene, cam); };
+  let now = 0;
+  const view = camera([0, 4.2, 8], [0, 2.5, -12]);
+  const wet = createWetPavement({ renderer, scene: s, camera: view, heightAt: () => 2, wetness: () => 0.72, now: () => now });
+  const step = (ms) => { now += ms; s.onBeforeRender(renderer, s, view, null); };
+  for (let i = 0; i < 4; i++) step(16);
+  assert.deepEqual(seen.at(-1), [false, true, true], 'the pebble is a pixel in the mirror; the lamp and the hall stay');
+  assert.ok(wet.info().small >= 1);
+  assert.deepEqual(['pebble', 'street-lamp', 'hall'].map((n) => s.getObjectByName(n).visible), [true, true, true], 'restored after the pass');
+  const drawn = calls.length;
+  step(16); step(16); // (one drawn, one reused)
+  assert.equal(calls.length, drawn + 1);
+  step(16); step(40); // (the next due frame comes after a slow one: it waits)
+  const after = calls.length;
+  step(16);
+  assert.equal(calls.length, after + 1, 'and draws on the frame after');
+  const every = createWetPavement({ renderer, scene: s, camera: view, heightAt: () => 2, wetness: () => 0.72, now: () => now, every: 1, smallAngle: 0 });
+  wet.dispose();
+  const before = calls.length;
+  for (let i = 0; i < 6; i++) step(16);
+  assert.equal(calls.length, before + 6, 'every: 1 draws each frame');
+  assert.deepEqual(seen.at(-1), [true, true, true], 'smallAngle: 0 keeps everything');
+  every.dispose();
 });

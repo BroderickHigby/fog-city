@@ -76,6 +76,16 @@ export const DEFAULTS = Object.freeze({
   /** Height off the plane (m) and distance from the camera (m) over which the local image fades out. */
   heightFade: Object.freeze([0.06, 0.25]),
   distanceFade: Object.freeze([150, 360]),
+  /**
+   * Things that would be smaller than this in the mirror (radius over distance, radians) are left out of the pass:
+   * at a third of the canvas and with the blur, they are a pixel or two. Lights, lamps and glows stay (their streaks
+   * are the point). 0 keeps everything.
+   */
+  smallAngle: 0.012,
+  /** The mirror is drawn on one frame in this many (the road reads the last one between: it is soft and moves little). */
+  every: 2,
+  /** A frame after one longer than this (ms) does not draw the mirror: the slow moment is not made longer. */
+  slowFrameMs: 25,
   /** Seconds: plane smoothing, and the pass's fade in and out. */
   planeLag: 0.2,
   fadeLag: 0.35,
@@ -176,7 +186,7 @@ export function createWetPavement(options = {}) {
   const stats = {
     state: 'on', reason: null, frames: 0, passes: 0, skipped: 0, draws: 0, triangles: 0, cpuMs: 0, gpuMs: null,
     gpuP90: null, frameP75: null, step: 0, gate: 0, weight: 0, wet: 0, plane: null, offRoad: null, excluded: excluded.length,
-    ribbonSamples: 0,
+    ribbonSamples: 0, reused: 0, small: 0,
   };
   let enabled = opt.enabled !== false, weight = 0, last = null, disposed = false, busy = false, failed = false;
   // Shadow-casting lights, refreshed now and then: a light whose shadow map the screen pass has not
@@ -193,10 +203,11 @@ export function createWetPavement(options = {}) {
   // Distance culling for the pass: meshes the frustum test keeps (it ignores the far plane here).
   let cullable = [];
   const skip = new Set(excluded), center = new T.Vector3(), far = [];
+  const shines = (o) => [o.material].flat().some((m) => m && (/light|lamp|glow|window|sign|neon/i.test(m.name ?? '') || (m.emissive && m.emissiveIntensity > 0 && (m.emissive.r + m.emissive.g + m.emissive.b > 0 || m.emissiveMap))));
   function collectCullable() {
     cullable = [];
     scene.traverse((o) => {
-      if ((o.isMesh || o.isPoints || o.isLine) && o.frustumCulled && !skip.has(o) && !roadMaterials.includes(o.material)) cullable.push(o);
+      if ((o.isMesh || o.isPoints || o.isLine) && o.frustumCulled && !skip.has(o) && !roadMaterials.includes(o.material)) { o.userData.fcWpShines = shines(o); cullable.push(o); }
     });
     stats.cullable = cullable.length;
   }
@@ -213,7 +224,9 @@ export function createWetPavement(options = {}) {
       }
       if (!sphere) continue;
       center.copy(sphere.center).applyMatrix4(o.matrixWorld);
-      if (center.distanceTo(eye) - sphere.radius * o.matrixWorld.getMaxScaleOnAxis() > steps[stats.step].far) far.push(o);
+      const radius = sphere.radius * o.matrixWorld.getMaxScaleOnAxis(), d = center.distanceTo(eye);
+      if (d - radius > steps[stats.step].far) far.push(o);
+      else if (opt.smallAngle > 0 && d > radius && radius < d * opt.smallAngle && !o.userData.fcWpShines) { far.push(o); stats.small++; }
     }
     return far;
   }
@@ -299,8 +312,10 @@ export function createWetPavement(options = {}) {
   // (resting over a dry road says nothing about the wet one)
   const resting = () => governor.resting && uniforms.fcWpWet.value > WATER_SKIP_BELOW;
   const state0 = () => uniforms.fcWpState.value.y > 0;
+  let drawnAt = -Infinity;
   function frame(view) {
     const now = clock();
+    const interval = last === null ? 0 : now - last;
     const dt = last === null ? 1 / 60 : Math.min(0.25, Math.max(0, (now - last) / 1000));
     // Frame intervals while the pass runs or rests (a pause or a hidden tab is not a slow frame).
     if (last !== null && enabled && (state0() || resting()) && now - last < 250) governor.frame(now - last);
@@ -329,10 +344,18 @@ export function createWetPavement(options = {}) {
     if (weight < 0.002 && gate === 0) weight = 0;
     stats.gate = gate; stats.weight = weight;
     stats.plane = plane.ready ? { height: +plane.height.toFixed(3), grade: +plane.grade.toFixed(4), lift: +surfaceOffset.toFixed(3) } : null;
-    if (weight > 0 && shadowsReady() && renderMirror(view, w)) {
+    // (between two drawn mirrors the road keeps the last one, with the plane and matrix it was drawn with)
+    // (a run of slow frames still draws it one frame in four: the governor, not this, takes it away)
+    const since = stats.frames - drawnAt;
+    const fresh = since < Math.max(1, opt.every) || (since < 4 && interval > opt.slowFrameMs && interval < 250);
+    if (weight > 0 && drawnAt > -Infinity && state.y > 0 && fresh) {
+      state.y = weight;
+      stats.reused++;
+    } else if (weight > 0 && shadowsReady() && (stats.small = 0, renderMirror(view, w))) {
       uniforms.fcWpPlane.value.set(normal.x, normal.y, normal.z, w);
       state.y = weight;
       stats.passes++;
+      drawnAt = stats.frames;
     } else {
       state.y = 0;
       stats.skipped++;
