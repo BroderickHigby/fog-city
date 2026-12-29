@@ -18,7 +18,7 @@ const standIn = `
   requestAnimationFrame(frame);
   window.__screen = { hud, rows: MISSIONS, pressed };
 `;
-const COMPUTERS = [[1280, 720, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0]] as unknown as readonly PhoneScreen[], MINE = ["getaway", "robotaxi", "bomb"];
+const COMPUTERS = [[1280, 720, 0, 0, 0, 0], [1000, 620, 0, 0, 0, 0]] as unknown as readonly PhoneScreen[], MINE = ["getaway", "robotaxi", "bomb", "heist"];
 /** Tablets on their side and upright, with the app's whole screen: the status line above, the home line below. */
 const TABLETS = [[1180, 820, 24, 0, 20, 0], [1366, 1024, 24, 0, 20, 0], [1024, 768, 20, 0, 0, 0], [820, 1180, 24, 0, 20, 0], [744, 1133, 24, 0, 20, 0]] as unknown as readonly PhoneScreen[];
 /** What a thumb needs. (On a phone held upright the start card stands over the small map, for the three seconds that it is up.) */
@@ -89,7 +89,7 @@ async function look(page: Page, screens: readonly PhoneScreen[], hold: (s: Phone
 test("a mission's cards on a computer: nothing cut off, nothing on a button, eight words at most", async ({ page }) => {
   const errors = await open(page);
   const goals = await page.evaluate((mine) => (window as any).__screen.rows.filter((r: any) => mine.includes(r.id)).map((r: any) => r.goal), MINE);
-  expect(goals).toHaveLength(3);
+  expect(goals).toHaveLength(MINE.length);
   for (const goal of goals) expect(goal.split(/\s+/).length, goal).toBeLessThanOrEqual(8);
   const hold = (s: PhoneScreen) => page.setViewportSize({ width: s[0], height: s[1] });
   await look(page, COMPUTERS, hold);

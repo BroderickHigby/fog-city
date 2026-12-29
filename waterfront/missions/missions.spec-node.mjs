@@ -56,7 +56,7 @@ test('small talk comes a moment after what it is about, and what matters comes a
 });
 
 test('nobody hears the same words twice within a minute of a play, and what matters is always heard', () => {
-  const ONCE = new Set(['call', 'in', 'won', 'lost', 'near', 'sixty', 'seventy', 'out']); // (four cars are out in a play: four lines)
+  const ONCE = new Set(['call', 'in', 'won', 'lost', 'near', 'sixty', 'seventy', 'out', 'boat', 'gold', 'hunted']); // (four cars are out in a play: four lines)
   assert.ok(LINES.getaway.out.length - 1 >= 4);
   for (const [id, moments] of Object.entries(LINES)) for (const [moment, [, ...texts]] of Object.entries(moments)) assert.ok(ONCE.has(moment) || texts.length * REST[moment] >= 60, id + ' ' + moment);
   /** So many lines at most: one in five seconds, and the robotaxi's answers one in four. */
