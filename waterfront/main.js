@@ -240,6 +240,7 @@ function presidioGate(...args) {
   return null;
 }
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
+import { createPierFifteenSlip } from './embarcadero/pier-fifteen-slip.js';
 import { createCoastalGround } from './landscape/ground.js';
 import {
   createDrivingSurface,
@@ -993,6 +994,7 @@ async function start() {
   cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
   startQueue.later('highway', LATE_SITES.highway, (m) => m.highwaySteps(scene, world, { asphalt: city.freewayAsphalt, shadows: !low }), r => { highway = r; }); // US 101 and Highway 1 in the Presidio
   let ballpark = null;
+  createPierFifteenSlip(scene, { ground, shadows: !low }); // the water between Piers 15 and 17, its quay rail and footbridges
   startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.ballparkSteps(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
   const ferries = createFerries(scene);
   const sculptureGround = (x,z) => southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z) ?? ground(x,z);
