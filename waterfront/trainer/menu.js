@@ -16,7 +16,7 @@ export function createTrainerMenu(options, api) {
     <label class="opt-field" id="trainer-sim-row" hidden><span>Simulated watts</span><select id="trainer-sim-watts" aria-label="Simulated watts"></select></label>
     <button id="trainer-bike" type="button" aria-pressed="false" aria-keyshortcuts="K">Ride the bike<span class="key-name">&nbsp;· K</span></button>
     <button id="trainer-pedal" type="button" aria-pressed="true">Pedal to drive the car: on</button>
-    <label class="opt-field"><span>Car speed for the bike</span><select id="trainer-gear" aria-label="Car speed for the bike"></select></label>
+    <label class="opt-field"><span>Game speed</span><select id="trainer-gear" aria-label="Game speed"></select></label>
     <label class="opt-field"><span>Hills on the trainer</span><select id="trainer-hills" aria-label="Hills on the trainer">
       <option value="0">Off (flat)</option><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="0.75">75 %</option><option value="1">100 % (real grade)</option></select></label>
     <label class="opt-field"><span>Rider weight (kg)</span><select id="trainer-mass" aria-label="Rider weight (kg)"></select></label>
@@ -46,7 +46,8 @@ export function createTrainerMenu(options, api) {
   options.insertBefore(section, settingsGroup ?? null);
   const $ = (id) => section.querySelector('#' + id);
   const gear = $('trainer-gear');
-  for (const [key, x] of Object.entries(api.gears)) gear.add(new Option(`${key[0].toUpperCase() + key.slice(1)} (${x}× the bike)`, key));
+  // (Effort: the game's speed by how hard you push for you, ride.mjs effortSpeed; the others: the bike's own speed times the number)
+  for (const [key, x] of Object.entries(api.gears)) gear.add(new Option(x ? `${key[0].toUpperCase() + key.slice(1)} (${x}× the bike)` : 'Effort (100 mph at your hard watts)', key));
   // (lists, not typed fields: the controller's d-pad reaches them and left and right change them, menu-nav.mjs)
   const range = (el, from, to, step, label) => { for (let v = from; v <= to; v += step) el.add(new Option(label(v), String(v))); };
   range($('trainer-sim-watts'), 0, 900, 10, (v) => v + ' W');

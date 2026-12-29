@@ -1,6 +1,7 @@
 # Adding game features
 
-Start by reading `CLAUDE.md`, `AGENTS.local.md` when present, and `docs/design.md`.
+Start with the [shared agent guide](../AGENTS.md) and [game design](design.md).
+Check for local instructions specific to the checkout when present.
 Fetch the active base and record its SHA. Keep source assets and import tooling
 under `assets/imports/`; only optimized runtime outputs belong in `public/`.
 Never replace authored humans, reset the city, silently import held OSM data,
@@ -95,5 +96,6 @@ same source, route, resolution and capacity for before/after resource measures.
 Keep JS heap, backing allocations, GPU counters and physical resident memory
 separate. Inspect the final packed artifact through actual controls and capture
 negative cases as well as success. Broad local verification and independent
-Standards/Spec review follow integration. Preserve any unresolved holds, reuse
-the consolidated draft PR, and follow the owner's current hosted-CI exclusion.
+Standards/Spec review follow integration. Preserve unresolved holds
+and check current ownership, CI status and release authority for the specific change.
+Use the [PR checklist](../.github/pull_request_template.md) to record evidence and gaps.
