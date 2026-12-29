@@ -30,6 +30,7 @@ export function useDayWalls(shared) {
   const m = shared.buildingFlat, before = m.onBeforeCompile, name = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = function (shader, renderer) {
     before.call(this, shader, renderer);
+    if (!shader.uniforms.fcWindowDay) return; // Without the new atlas the city still draws its original rooms.
     shader.fragmentShader = dayWalls(shader.fragmentShader);
     for (const name of LEFT_OUT) { shader.uniforms[name]?.value?.image?.close?.(); delete shader.uniforms[name]; }
   };

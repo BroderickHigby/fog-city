@@ -48,7 +48,7 @@ export function pagesOf(views, perPage = 8) {
 
 /** Wait until the city is settled: streamed tiles and far cells in, no request in flight, and the
  * triangle and draw counts unchanged over `stable` checks in a row with frames drawn between them. */
-async function settle(page, pending, { timeout = 60000, stable = 3, every = 250 } = {}) {
+export async function settle(page, pending, { timeout = 60000, stable = 3, every = 250 } = {}) {
   const start = Date.now();
   let last = null, same = 0, info = null, frame = -1;
   while (Date.now() - start < timeout) {
