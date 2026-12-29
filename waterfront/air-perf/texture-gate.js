@@ -71,6 +71,7 @@
 // ?quality=cinema, ?trailer=, ?texGate=0. window.__airPerf.info().textureGate has its counts.
 import * as T from 'three';
 import { phase, settleShare } from './ready.js';
+import { isAsked } from '../menu-starts/asked.mjs';
 import { isMissed } from './look-around.js';
 import { createStripUploader, uploadCostMs } from './strip-upload.mjs';
 
@@ -524,8 +525,9 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
   };
   // A frame's uploads are counted by the GPU process's work as well as by the time on this thread (strip-upload.mjs).
   let sentMs = 0;
-  // (not while the game waits for the city: its screen is dark or still, and the wait must be short)
-  const charge = (texture, pixels) => { noteSent(); if (strip && !phase.settling) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace); };
+  // (not while the photo stands in front and the game waits for the city: its screen is still, and the wait must be short. Behind the start menu each
+  // ms counts for two: that process draws the menu too, and a question of the game waited there for 0.1 s behind a row of pictures)
+  const charge = (texture, pixels) => { noteSent(); if (strip && !(phase.settling && isAsked())) sentMs += uploadCostMs(pixels, texture.colorSpace === T.SRGBColorSpace) * (phase.settling ? 2 : 1); };
   // (so many pieces of pictures have gone to the graphics process: who asks that one something waits for them, ready-made.mjs)
   const noteSent = () => { phase.sends = (phase.sends ?? 0) + 1; };
   const init = (texture) => { noteSent(); renderer.initTexture(texture); };
@@ -613,6 +615,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       const mark = () => { owe(t); plainSet.call(t, true); };
       if (sent?.has(uploadKey(t))) { strip.give(t, mark); continue; }
       if (shared(t)) { strip.give(t, mark); stats.sharedUploads++; continue; }
+      charge(t, to.data.width * to.data.height);
       mark();
       if (renderer) try { init(t); } catch { /* uploaded by its next draw */ }
     }
@@ -909,7 +912,7 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
     if (evict && kept.size) evictOld(t0);
     if (farOn && playable) {
       // (one picture a frame takes its other size; while the game waits for the city, as many as the budget allows)
-      for (let n = 0; swaps.length && (n < 1 || (phase.settling && performance.now() - t0 < SETTLE_FRAME_MS)); n++) {
+      for (let n = 0; swaps.length && (n < 1 || (phase.settling && elapsed(t0) < SETTLE_FRAME_MS * (phase.share ?? 1))); n++) {
         const large = (w) => strip !== null && !phase.settling && w.textures.length > 0 && strip.fits(w.textures[0], w.to);
         let k = swaps.findIndex((w) => !w.small && !(job && large(w)));
         if (k < 0) k = swaps.findIndex((w) => !(job && large(w)));

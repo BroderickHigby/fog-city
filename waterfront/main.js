@@ -199,7 +199,7 @@ import { createPresidioForest } from './presidio/forest.js';
 let parkLifeCode = null, parkLifeLoad = null;
 function parkLife(...args) {
   if (parkLifeCode) return parkLifeCode.parkLife(...args);
-  parkLifeLoad ??= import('./park-life/index.js').then((m) => { parkLifeCode = m; }, (error) => console.warn('Park life unavailable', error));
+  parkLifeLoad ??= import('./park-life/index.js').then((m) => { m.findPlaces(); parkLifeCode = m; }).catch((error) => console.warn('Park life unavailable', error));
   return null;
 }
 // The Mission's awnings, taco signs and papel picado (mission/, issue #725): code loads at the first frame like park
@@ -1016,7 +1016,8 @@ async function start() {
   await pause();
   createStreetCrossings(scene, ground, !low);
   createFourthStreetBridge(scene, ground, !low);
-  cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
+  const nightLights = attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing });
+  cityLamps?.lights(nightLights);
   startQueue.later('highway', LATE_SITES.highway, (m) => m.highwaySteps(scene, world, { asphalt: city.freewayAsphalt, shadows: !low, low }), r => { highway = r; }, r => r.setWeather(weather)); // US 101 and Highway 1 in the Presidio
   let ballpark = null;
   startQueue.later('ballpark', LATE_SITES.ballpark, (m) => m.ballparkSteps(scene, { ground, quality, shadows: !low }), r => { ballpark = r; });
@@ -3587,6 +3588,7 @@ async function start() {
   // ?perf test hooks (window.__waterfront.film): a script-driven clock (each frame runs only the
   // time the script hands it) and a fixed side camera on the walker, for frame-by-frame film.
   let filmClock = null, filmCam = null;
+  let rehearsed = false; // (the game's first frame has run)
   /** While the city settles: is it time for a picture? */
   function pictureDue() {
     // (not while the poster only waits for what the pictures themselves bring: a full model that takes the place of its light one,
@@ -3613,7 +3615,10 @@ async function start() {
     const raw = Math.max(0, (ms - previous) / 1000);
     previous = ms;
     // (behind the start menu a frame draws a picture or builds the city, never both: the menu answers between two frames)
-    airPhase.draws = !isAsked() && pictureDue();
+    // (and the first frame goes without its picture: what each part works out once, and what a picture costs the first time, are two turns of the page)
+    const rehearsal = !rehearsed && !isAsked();
+    rehearsed = true;
+    airPhase.draws = !isAsked() && !rehearsal && pictureDue();
     let dt = Math.min(raw, 0.16);
     if (gunplay && !multiplayer?.racing()) dt *= gunplay.pace(dt); // (a moment of slow motion as a robot blows up)
     if (filmClock) { dt = filmClock.pending; filmClock.pending = 0; }
@@ -3948,7 +3953,7 @@ async function start() {
       airPhase.sends = (airPhase.sends ?? 0) + 1; // (a question to the graphics process waits for a picture: air-perf/ready-made.mjs)
       airPhase.leftOut?.picture();
     }
-    if (!introMenu.ready) {
+    if (!introMenu.ready && !rehearsal) {
       const walkIn=atBaths && !reviewCamera && !params.has('enter');
       if (readyHold && photoHides()) { curtain.close(); pictureStands(true); race.previewAll(); }
       markLoad('playable');
@@ -4378,7 +4383,7 @@ async function start() {
   // What parts of the first picture work out once and keep (the heights under the parks' trees, the fans of the race): behind the start menu each of
   // them has a turn of its own before it. All together held the menu for a quarter of a second.
   if (!isAsked()) for (const first of [() => groundCover.update(camera.position, camera.position.y), () => goldenGatePark.update(camera.position),
-    () => presidioForest.update(camera.position), () => furniture?.update(camera.position), () => race.drawFans(0, rendered.car, furniture?.items())]) { first(); await pause(); }
+    () => presidioForest.update(camera.position), () => furniture?.update(camera.position), () => race.drawFans(0, rendered.car, furniture?.items()), () => nightLights.look()]) { first(); await pause(); }
   await startIsThrough(); // (the parts' own loops begin, each before the game's first frame as they were made)
   openShaderGate(); // (the first frame draws what the GPU has linked: air-perf/shader-gate.js)
   startDone = true;

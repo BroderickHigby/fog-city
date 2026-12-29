@@ -17,7 +17,7 @@ import { readTreeGlb } from '../street-canopy/tree-crowns.js';
 import { createTreeCard, treeCardCamera, usesCard } from '../landscape/tree-cards.js';
 import { leafLook, leafGrade, bendLeafNormals } from '../../src/render/leaf-look.ts';
 import { knockedMatrix } from '../knockables/pose.js';
-import { DATA, plantTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, curbClearance, facePath } from './site.mjs';
+import { DATA, standingTrees, pathRibbons, stripXZ, benches, lamps as lampSites, bins as binSites, bounds, COURTS, PLAYGROUND, TOILETS, MONUMENT, FOUNTAINS, siteHash, curbClearance, facePath } from './site.mjs';
 import { eucalyptus } from './eucalyptus.mjs';
 import { monument, hoop, playground, restroom, fountain } from './features.js';
 
@@ -498,7 +498,7 @@ export function createPanhandle(scene, ground, { low = false } = {}) {
 
   // --- steps -------------------------------------------------------------------------------------
   const steps = [
-    () => { trees = plantTrees(); },
+    () => { trees = standingTrees(); },
     () => lawn(),
     () => paths(),
     () => courts(),

@@ -500,6 +500,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     onReady: (group) => { life.ready(group); },
     // Steps: the streamer runs them inside its frame budget while a tile's glb is being built.
     *prepareBuildingGeometry(id, geometry, matrix, group, detailSources) {
+      yield* terrain.fitSteps(geometry, matrix);
       yield* lowerFootings(geometry, matrix, terrain.map.get(id)?.ground, terrain.height);
       cutPierHalfConnector(id, geometry, matrix);
       agriculture.prepare(id, geometry, matrix, group, detailSources);

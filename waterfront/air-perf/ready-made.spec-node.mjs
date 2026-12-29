@@ -137,6 +137,17 @@ test('pictures all the time: the question has its turn all the same', () => {
   assert.ok(turns.length >= 2 && turns.every((t, i) => t - (turns[i - 1] ?? 0) < HELD_MS + 200), turns.join());
 });
 
+test('somebody waits behind the photo: the question goes at once, whatever pictures are on their way', () => {
+  for (const waits of [false, true]) {
+    const chip = timedChip(), turns = [];
+    let sent = 0;
+    const made = createReadyMade({ ...many(3), gl: chip.gl, now: chip.now, sends: () => sent });
+    made.goOn({ onDrawn: () => {}, putBack: () => {}, hurry: () => waits }); // (the game takes over what the first page began)
+    for (let i = 0; i < 5; i++) { sent++; chip.send(60); made.step({ idle: () => { turns.push(i); }, asks: () => true }); chip.newTask(8); }
+    assert.deepEqual(turns, waits ? [0] : [], waits ? 'the graphics process does not rest for it' : 'before the press the page answers, and the question waits');
+  }
+});
+
 test('what the photo waits for goes first', () => {
   const stage = chip(), { gl, log } = stage, made = createReadyMade({ gl, programs: ['a', 'b', 'c', 'd'].map((n) => program(n)), photo: 2 });
   made.step({ ahead: 1 }); stage.link('c', 'd'); stage.done(); made.step({ ahead: 1 });

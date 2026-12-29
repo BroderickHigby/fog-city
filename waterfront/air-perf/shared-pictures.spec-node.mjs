@@ -3,8 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BoxGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, RepeatWrapping, Scene, Texture } from 'three';
-import { phase } from './ready.js';
+import { MENU_SHARE, phase } from './ready.js';
+import { askForGame, offerGame } from '../menu-starts/asked.mjs';
 import { imageSizeFromBytes, installTextureGate, uploadKey } from './texture-gate.js';
+import { uploadCostMs } from './strip-upload.mjs';
 
 /** The first bytes of a PNG of this size: the stand-in decoder reads its size from them. */
 const png = (side) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, side); new DataView(b.buffer).setUint32(20, side); return new Blob([b], { type: 'image/png' }); };
@@ -120,4 +122,21 @@ test('a picture that the page has let go is never taken for one with pixels', as
   assert.deepEqual(street.sent, [512, 512], 'decoded again for the new settings, and only for them');
   await street.run(4);
   assert.equal(first.source.dataReady, false, 'and let go again');
+});
+
+test('behind the start menu a few pictures go to the graphics chip in a frame; from the press on all that are there', async (t) => {
+  const was = { settling: phase.settling, share: phase.share };
+  t.after(() => { askForGame(); Object.assign(phase, was); });
+  const street = openStreet(t), wall = async (i) => { const [map] = await street.walls(1, png(512)); street.scene.add(boxAt(map, 20 + i)); street.draw(map); };
+  /** Pictures in each of the next `frames` frames. */
+  const next = async (frames) => { const counts = []; for (let i = 0; i < frames; i++) { const before = street.sent.length; await street.run(0.05); counts.push(street.sent.length - before); } return counts; };
+  offerGame(); Object.assign(phase, { settling: true, share: MENU_SHARE });
+  for (let i = 0; i < 60; i++) await wall(i);
+  const menu = await next(40), most = Math.max(...menu);
+  assert.equal(street.sent.length, 60, 'all of them come');
+  assert.ok(most * uploadCostMs(512 * 512, false) <= 11, `${most} in one frame: more than 10 ms of the graphics process`);
+  askForGame(); Object.assign(phase, { share: 1 });
+  for (let i = 60; i < 120; i++) await wall(i);
+  assert.ok(Math.max(...await next(40)) > 2 * most, 'the photo stands in front: the wait must be short');
+  assert.equal(street.sent.length, 120);
 });

@@ -78,14 +78,24 @@ export function parkLife(scene, ground, dt, camera, state = {}) {
 export const eventVisitors = () => instance?.visitors() ?? [];
 export const parkFolks = () => instance?.folks() ?? [];
 
-export function createParkLife(scene, ground) {
-  const root = new T.Group(); root.name = 'park life'; scene.add(root);
+/** What this visit has of the park people. */
+function visit() {
   const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   // low quality mode (?quality=low, as main.js decides it) halves the live groups and the skinned bodies
-  const low = params.get('quality') === 'low', caps = liveCaps(low);
+  const low = params.get('quality') === 'low';
   // The street acts (?busy=0: without them) share their streets with the sidewalk crowd's own skinned bodies: only the nearest few are skinned.
-  const acts = !low && params.get('busy') !== '0';
-  const groups = placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low }).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
+  return { params, low, acts: !low && params.get('busy') !== '0' };
+}
+let places = null;
+const placesFor = ({ acts, low }) => placeGroups(acts ? PLAN : PLAN.filter((p) => !p.act), { low });
+/** main.js, when this code has come: the places are looked for in a task of their own (40 ms), not in the frame that shows the first of them. */
+export function findPlaces() { places = placesFor(visit()); }
+
+export function createParkLife(scene, ground) {
+  const root = new T.Group(); root.name = 'park life'; scene.add(root);
+  const { params, low, acts } = visit(), caps = liveCaps(low);
+  const groups = (places ?? placesFor({ acts, low })).map((g) => ({ ...g, t: 40 + rand(g.seed, 'clock') * 300, stare: 0, members: null, live: false }));
+  places = null;
   let figures = null, props = null, shadows = null, near = null, awake = false, frame = 0;
   let standing = [], visitors = [], folks = [], clock = 0, louds = [], promenade = null, sidewalk = null;
   const scan = { age: SCAN, size: -1, x: 0, z: 0, list: [], was: [], nearest: Infinity };

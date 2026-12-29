@@ -51,7 +51,7 @@ export function asksLimited(params, vendor = globalThis.navigator?.vendor ?? '')
 import { Group, Sphere, Vector3, Vector4 } from 'three';
 import { phase, settleShare } from './ready.js';
 import { COST_MS, MENU_COST_MS, PHOTO_COST_MS, PHOTO_PRICE, SETTLE_COST_MS, STORED_PRICE, STORED_READS, createStoredWatch, installFirstDrawPace } from './first-draw-pace.mjs';
-import { createPhotoPrograms } from './behind-photo.mjs';
+import { createFirstLooks, createPhotoPrograms } from './behind-photo.mjs';
 import { createLinkQueue, MOST, MOST_AHEAD, MOST_IN_PLAY } from './link-queue.mjs';
 import { BESIDE, KEEP_MADE_MS, OTHERS } from './ready-made.mjs';
 import { endUnfollowed } from './open-ready-made.mjs';
@@ -571,7 +571,9 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   function drawBehindPhoto(cam, sc, geometry, material, object, group) {
     const view = sc !== null, firsts = photo.stats.drawn;
     if (view) { if (sc !== scene || cam !== camera) { scene = sc; camera = cam; } pictures++; }
-    if (!photo.draw(view ? 'view' : 'shadow', () => links.making(() => direct.call(renderer, cam, sc, geometry, material, object, group)))) {
+    if (view && !looks.may(object)) { stats.skipped++; return; }
+    const draw = () => photo.draw(view ? 'view' : 'shadow', () => links.making(() => direct.call(renderer, cam, sc, geometry, material, object, group)));
+    if (!(view ? looks.draw(object, draw) : draw())) {
       stats.skipped++; pace.hold();
       const program = props.get(material).currentProgram;
       // (the photo waits for the shadows too, and for every part of a landmark that takes the place of its light version)
@@ -583,10 +585,10 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     // (the first few tell what one costs here: nothing on a later visit. This is the only question that waits. The list's own draws tell it too)
     if (!listed() && probes.length < PROBES) { const t0 = performance.now(); gl.getError(); probes.push(performance.now() - t0); if (probes.length === PROBES) pace.guess(Math.max(0.1, probes.sort((a, b) => a - b)[PROBES >> 1])); }
   }
-  const probes = [];
+  const probes = [], looks = createFirstLooks({ off: isAsked });
   /** Once a frame while the photo is up. When it goes, the programs answer for themselves again, and the gate goes on as in a drive. */
   function photoFrame() {
-    if (pictures !== photoPictures) { photoPictures = pictures; photo.picture(); }
+    if (pictures !== photoPictures) { photoPictures = pictures; photo.picture(); looks.picture(); }
     if (photoUp()) {
       const idle = pace.made();
       if (listed()) { if (photo.stats.drawn > photoDrawn) made.after(photo.stats.drawn - photoDrawn); photoDrawn = photo.stats.drawn; } else if (idle) photo.readAhead(PHOTO_READ_MS);
@@ -607,7 +609,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     return left <= 0 || (!settling && !(phase.room('programs', left) > 0));
   };
   /** main.js: would a picture bring something that the last one left out? (null: nothing is left out behind a photo now) */
-  phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0) : null;
+  phase.picture = () => photo && live ? (listed() || pace.made()) && (photo.ready() || sent.size > 0 || looks.left) : null;
   // In a drive, what is never culled waits for a new program like the rest: the trees of the Panhandle and the things in the
   // parks are such sets, and all their programs came in the one frame that reached them (his Mac, Oak St into the park, 658 ms).
   // The player's car and separate passes draw immediately. ?freePass=1 disables this drive pacing.
@@ -620,7 +622,8 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
     return false;
   };
   const waitsToo = (sc, material, object) => {
-    if (!driving || sc !== scene) return false;
+    // (behind the start menu too, before the press: the bushes of the parks came in one picture there, and it took 0.25 s)
+    if (!(driving || (pacedDrive && !isAsked())) || sc !== scene) return false;
     const program = props.get(material).currentProgram;
     return (program === undefined || !drawn.has(program)) && !isMine(object);
   };

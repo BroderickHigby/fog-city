@@ -74,7 +74,7 @@ const FRESH = { program: null, sent: false, linked: false, tried: false, drawn: 
  * msaa: the samples of the game's own picture here. putBack(): three.js sets the blending and the color mask of the chip again, as it has them in its own notes,
  * and notes that no program is in use.
  */
-export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, sends = () => 0, stats = {}, now = () => performance.now() }) {
+export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, sends = () => 0, hurry = () => false, stats = {}, now = () => performance.now() }) {
   const rows = programs.map((p, i) => ({ cost: 1, ...p, awaited: i < photo, shaders: [], ...FRESH }));
   const known = new Map(); // vertex text -> pixel text -> the row
   for (const row of rows) (known.get(row.vertex) ?? known.set(row.vertex, new Map()).get(row.vertex)).set(row.pixel, row);
@@ -239,11 +239,13 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
   }
   // The game sends pictures there too, and a question waits for these like for everything else: 0.15 s of the page after a few large ones. So when
   // some have gone out since the last fence that is back, a fence of its own goes behind them, and the question waits for that one, not the page.
+  // (hurry(): somebody waits for the game behind the photo. Then the page may stand still, and the graphics process may not rest: at the Ferry
+  // Building that was a second.)
   let told = 0, behind = null, since = 0; // (told: so many had gone out before the last fence that is back)
   function nothingElse() {
     const t = now(), all = sends();
     if (behind && (gl.isContextLost() || gl.getSyncParameter(behind.sign, gl.SYNC_STATUS) === gl.SIGNALED)) { gl.deleteSync(behind.sign); told = Math.max(told, behind.sends); behind = null; }
-    if (told === all || (since && t - since > HELD_MS)) { since = 0; return true; }
+    if (told === all || hurry() || (since && t - since > HELD_MS)) { since = 0; return true; }
     since ||= t;
     if (!behind) { behind = { sign: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), sends: all }; gl.flush(); }
     return false;
@@ -378,7 +380,7 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
     /** The chip's versions are there from an earlier visit: the draws so far cost nothing. */
     get stored() { return counted >= STORED_READS && spent / counted < STORED_PRICE; },
     /** The game goes on with what the first page began: its own onDrawn() and putBack() from now on. */
-    goOn(how) { ({ onDrawn, putBack, sends = sends } = how); stats.before = [stats.sent, stats.linked, stats.drawn]; },
+    goOn(how) { ({ onDrawn, putBack, sends = sends, hurry = hurry } = how); stats.before = [stats.sent, stats.linked, stats.drawn]; },
     /** Programs of the list that are not made yet, and those that the photo waits for. */
     get left() { return waiting.length + sent.length + linked.length + ready.length; },
     get awaited() { return [waiting, sent, linked, ready].reduce((sum, list) => sum + list.filter((row) => row.awaited).length, 0); },
