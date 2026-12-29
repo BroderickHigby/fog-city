@@ -25,7 +25,8 @@ const CSS = `
 #race-rockets-tip { position: absolute; right: 196px; bottom: 66px; max-width: 330px; padding: 10px 13px; border-radius: 8px; pointer-events: none;
   background: rgba(20, 14, 10, .9); color: #fff; font: 600 15px/1.3 'Avenir Next', 'Helvetica Neue', sans-serif; box-shadow: 0 0 0 2px #ff7a3c; }
 #race-rockets-tip kbd { font: 700 14px/1 Menlo, monospace; padding: 2px 6px; border-radius: 4px; background: #ff7a3c; color: #1b1310; }
-#race-rockets-tip[hidden], #race-rockets-line[hidden], #race-rockets-lock[hidden], #race-rockets-incoming[hidden] { display: none; }
+#race-rockets-tip[hidden], #race-rockets-line[hidden], #race-rockets-lock[hidden], #race-rockets-incoming[hidden], #race-rockets-flash[hidden] { display: none; }
+#race-rockets-flash { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at 50% 45%, #fff3d6 0%, #ffb35c 55%, #ff6a2a 100%); mix-blend-mode: screen; opacity: 0; }
 #race-rockets-line { position: absolute; left: 50%; top: 104px; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; pointer-events: none;
   font: 800 24px/1.1 'Avenir Next', 'Helvetica Neue', sans-serif; letter-spacing: .03em; color: #fff; background: rgba(15, 20, 24, .82); white-space: nowrap; }
 #race-rockets-line.out { color: #ffd27a; text-shadow: 0 0 14px #ff5a1f; box-shadow: 0 0 0 2px #ff7a3c; font-size: 30px; }
@@ -52,7 +53,7 @@ const CSS = `
 
 export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   const doc = parent?.ownerDocument;
-  if (!doc) return { show() {}, update() {}, health() {}, line() {}, tip() {}, lock() {}, incoming() {}, dispose() {} };
+  if (!doc) return { show() {}, update() {}, health() {}, line() {}, tip() {}, lock() {}, incoming() {}, flash() {}, dispose() {} };
   if (!doc.getElementById('race-rockets-css')) {
     const style = Object.assign(doc.createElement('style'), { id: 'race-rockets-css', textContent: CSS });
     doc.head.append(style);
@@ -67,7 +68,8 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
   const count = el.querySelector('.count'), of = el.querySelector('.of'), bar = el.querySelector('.bar b'), cap = el.querySelector('kbd');
   const healthBox = el.querySelector('.health'), healthBar = el.querySelector('.health i b');
   const made = (id) => { const n = doc.createElement('div'); n.id = id; n.hidden = true; parent.append(n); return n; };
-  const tipEl = made('race-rockets-tip'), lineEl = made('race-rockets-line'), lockEl = made('race-rockets-lock'), warnEl = made('race-rockets-incoming');
+  const tipEl = made('race-rockets-tip'), lineEl = made('race-rockets-line'), lockEl = made('race-rockets-lock'), warnEl = made('race-rockets-incoming'), flashEl = made('race-rockets-flash');
+  let flashNow = 0;
   lineEl.setAttribute?.('role', 'status');
   warnEl.setAttribute?.('role', 'alert');
   // (the touch button shows the rounds too)
@@ -142,6 +144,12 @@ export function createRocketHud({ parent = globalThis.document?.body } = {}) {
       const arrow = behind ? (side < -.3 ? '↙' : side > .3 ? '↘' : '↓') : (side < -.3 ? '↖' : side > .3 ? '↗' : '↑');
       warnEl.textContent = arrow + '  ' + words;
     },
-    dispose() { el.remove(); tipEl.remove(); lineEl.remove(); lockEl.remove(); warnEl.remove(); },
+    /** The warm flash of a blast near the player (blast-fx.mjs flashAt), 0..1. */
+    flash(v) {
+      const k = Math.round(Math.max(0, Math.min(1, v)) * 50) / 50;
+      if (k === flashNow) return;
+      flashNow = k; flashEl.hidden = k <= 0; flashEl.style.opacity = String(k);
+    },
+    dispose() { el.remove(); tipEl.remove(); lineEl.remove(); lockEl.remove(); warnEl.remove(); flashEl.remove(); },
   };
 }
