@@ -23,3 +23,5 @@ export const heist = ({ mph = 90, bend = 34 } = {}) => {
     return () => ({ throttle: car.speed < most ? 1 : 0, steer, brake: car.speed > most + 5 ? 1 : 0 });
   };
 };
+/** All the gas, and the wheel hard over: into the rail (play.mjs, step heist-rail). */
+export const rail = () => () => () => ({ throttle: 1, steer: 1, brake: 0 });
