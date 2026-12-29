@@ -21,15 +21,19 @@ export async function facing(s) {
   }
   throw new StepFailed('The game drew no picture of the city');
 }
-/** One push of the stick, and `rest` s without it: how many degrees the view turned to the right and up. */
+/**
+ * One push of the stick, and `rest` s without it: how many degrees the view turned to the right and up. The page adds them up from picture to
+ * picture: on a quick machine the view goes more than half way round before the robot looks again.
+ */
 export async function push(s, [x, y], rest) {
-  const a = await facing(s);
+  await facing(s);
+  await s.eval(() => window.__pt.keep.turned(true));
   await s.goal({ kind: 'pad', axes: [0, 0, x, y] });
   await s.pass(PUSH);
-  const b = await facing(s);
+  const seen = await s.eval(() => window.__pt.keep.turned());
   await s.goal({ kind: 'idle' });
   await s.pass(rest);
-  return { right: Math.round(turn(b.bearing, a.bearing)), up: +(b.tilt - a.tilt).toFixed(1) };
+  return { right: Math.round(seen.right), up: +seen.up.toFixed(1) };
 }
 /** What four pushes did, in words; what is wrong with them, or null. */
 export function verdict({ right, left, up, down }) {

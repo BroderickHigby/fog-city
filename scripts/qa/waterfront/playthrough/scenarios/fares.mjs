@@ -44,6 +44,18 @@ export async function raceOver(s) {
   if (await s.eval(() => Boolean(document.getElementById('race-back')?.getClientRects().length))) await s.click('#race-back');
   return s.until('free driving', (v) => v.race.phase === 'idle' && !v.race.locked, { sim: 20 });
 }
+/**
+ * A challenge's line stands as long as the car stands at its marker, and X takes that before a rider. Two starts of the menu are beside
+ * one (Clement Street, Filbert Street): a driver who wants a rider rolls on. True when the car rolled.
+ */
+export async function rollOn(s) {
+  const up = () => s.eval(() => Boolean(document.getElementById('pg-offer')?.getClientRects().length));
+  if (!(await up())) return false;
+  await s.goal({ kind: 'route', top: 8 });
+  for (let i = 0; i < 40 && await up(); i++) await s.pass(.5);
+  await s.goal({ kind: 'brake' });
+  return true;
+}
 /** One press of X, as soon as no offer stands on the screen. */
 export async function askOnce(s) { for (let i = 0; i < 20 && !(await askRider(s)); i++) await s.pass(1); }
 /**
@@ -59,6 +71,8 @@ export function bookFare(s, n, { ask = () => askRider(s) } = {}) {
     // damage-fares-fort and damage-fares-pacific-heights, run 49401693033)
     const card = (v) => v.sticky?.card === 'sticky-shift-card';
     let asked = -100;
+    await s.pass(1);
+    if (!booked(s.last) && !card(s.last)) await rollOn(s);
     const v = await s.until('a booking', (v) => booked(v) || card(v), { sim: 45, every: 300,
       fail: (v) => { if (!v.fare.target && !card(v) && v.t - asked > 8) { asked = v.t; Promise.resolve(ask()).catch(() => {}); } return null; } });
     if (!booked(v)) return { card: true, shiftSeconds: v.sticky.shift.t };
