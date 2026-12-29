@@ -107,6 +107,13 @@ export const MAP_CSS = `
 #pg-map .item.mission{padding:5px 8px;margin-bottom:4px;background:#18212a;font-size:14.5px;font-weight:700}#pg-map .item.mission:hover{background:#232f3a}#pg-map .item.mission .s{color:#ffd36b;font-weight:600}
 #pg-map .item .s{margin-left:auto;color:#9fb0bd;font-variant-numeric:tabular-nums;white-space:nowrap}
 #pg-map details{margin-top:8px;border-top:1px solid #26303a}
+#pg-map .places h3{display:flex;align-items:baseline;gap:8px}#pg-map .places h3 small{font-weight:500;color:#9fb0bd;text-transform:none;letter-spacing:0}
+#pg-map .item.place{padding:6px 8px;align-items:flex-start}#pg-map .item.place i{flex:none;font-style:normal;color:#ffe9a8;font-size:15px;line-height:1.2}
+#pg-map .item.place span:nth-child(2){flex:1;min-width:0}#pg-map .item.place em{display:block;font-style:normal;font-size:11.5px;color:#9fb0bd;margin-top:1px}
+#pg-map .item.place.at{background:#2a2140;box-shadow:inset 0 0 0 2px #a56bff}
+#pg-map .sel ol.turns{margin:10px 0 0;padding:0;list-style:none;font-size:13px;color:#dfe6ec;max-height:40vh;overflow:auto}
+#pg-map .sel ol.turns li{display:flex;gap:8px;padding:4px 0;border-top:1px solid #26303a}#pg-map .sel ol.turns b{flex:none;width:20px;text-align:center;color:#cbb0ff}
+#pg-map .sel ol.turns span{flex:1}#pg-map .sel ol.turns small{color:#9fb0bd;white-space:nowrap}
 #pg-map summary{padding:11px 4px 9px;font-weight:700;font-size:13px;color:#c8d2da;cursor:pointer}#pg-map summary:hover{color:#fff}
 #pg-map .hints{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 20px;padding:8px 18px;background:#10161c;border-top:1px solid #26303a;color:#9fb0bd;font-size:12.5px}
 #pg-map .hints b{color:#eef2f5;font-weight:700;margin-right:5px}
@@ -143,13 +150,15 @@ const SIGNS = {
  * kinds, districts (the playground's, with their sights), landmarks [{ name, x, z }], bests,
  * player() -> { x, z, heading } | null, waypoint() -> { x, z, name, id, route, s } | null,
  * describe(challenge) -> the goal line, pick({ id } | { x, z }) (set the waypoint), clear(), and the picked place's buttons: start(id) (Start now),
- * jump() (Jump there), drive() (Drive there); closed().
+ * jump() (Jump there), drive() (Drive there); closed(). The "Where to?" list (issue 716): places() -> [{ id, name, line, x, z, metres }]
+ * nearest first, directions(id) (the waypoint there, with its turns), steps() -> [{ glyph, text, after }] | null (the turns, for the card).
  */
 export function createCityMap(opts) {
   const { host, geography, list, kinds, landmarks, bests } = opts;
   const more = () => opts.more?.() ?? [], lookOf = (c) => c.look ?? kinds[c.kind], find = (id) => list.find((o) => o.id === id) ?? more().find((o) => o.id === id) ?? null;
   const roads = geography.roads;
-  let atlas = null, atlasStart = false, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, missionBox = null, nearBox = null, raf = 0;
+  let atlas = null, atlasStart = false, panel = null, canvas = null, g = null, side = null, tip = null, selBox = null, missionBox = null, nearBox = null, placeBox = null, raf = 0;
+  let placeAt = -1; // (the row of the "Where to?" list the keys or the controller are on; -1: none)
   let W = 0, H = 0, dpr = 1;
   // the view: the world point at the middle of the canvas and the pixels per metre
   const view = { x: 0, z: 0, k: 0.1 };
@@ -563,6 +572,7 @@ export function createCityMap(opts) {
     const wp = opts.waypoint();
     selBox.replaceChildren();
     selBox.hidden = !wp;
+    fillPlaces();
     if (!wp) return;
     const c = wp.id ? find(wp.id) : null, best = c && bests.get(c.id);
     selBox.style.setProperty('--k', c ? lookOf(c).colour : MAP_INK.route);
@@ -578,7 +588,24 @@ export function createCityMap(opts) {
     const clear = el('button', { className: 'clear', textContent: '×', title: 'Clear the waypoint', ariaLabel: 'Clear the waypoint' }); clear.onclick = () => opts.clear();
     selBox.append(el('div', { className: 'kick', textContent: c ? lookOf(c).label : 'Your goal' }), el('div', { className: 'name', textContent: c ? c.name : wp.name }));
     if (c) selBox.append(el('p', { textContent: c.line }));
+    else if (wp.line) selBox.append(el('p', { textContent: wp.line }));
     selBox.append(meta, row, clear);
+    // (directions to a famous place: every turn, in order)
+    const turns = opts.steps?.();
+    if (turns?.length) selBox.append(el('ol', { className: 'turns', ariaLabel: 'Directions' }, ...turns.map((t) => el('li', {}, el('b', { textContent: t.glyph }), el('span', { textContent: t.text }), el('small', { textContent: t.after })))));
+  }
+  /** "Where to?": the famous places, nearest first, each with how far it is; a click asks for directions there (issue 716). */
+  function fillPlaces() {
+    if (!placeBox || !opts.places) return;
+    const rows = opts.places().map((p, i) => {
+      const row = el('div', { className: 'item place' + (i === placeAt ? ' at' : ''), title: 'Directions to ' + p.name, role: 'button', tabIndex: -1 },
+        el('i', { textContent: '★' }), el('span', {}, p.name, el('em', { textContent: p.line })), el('span', { className: 's', textContent: p.metres === null ? '' : distanceText(p.metres) }));
+      row.dataset.place = p.id;
+      row.onclick = () => { placeAt = i; opts.directions?.(p.id); };
+      return row;
+    });
+    placeBox.replaceChildren(el('h3', {}, 'Where to?', el('small', { textContent: 'directions to the sights' })), ...rows);
+    placeBox.querySelector('.at')?.scrollIntoView?.({ block: 'nearest' });
   }
   /** The things nearest to the player, of the kinds the map shows. */
   function fillNear() {
@@ -623,7 +650,7 @@ export function createCityMap(opts) {
 
     side = el('div', { className: 'side' });
     selBox = el('div', { className: 'sel', hidden: true });
-    missionBox = el('div', { className: 'missions' }); nearBox = el('div', { className: 'near' });
+    missionBox = el('div', { className: 'missions' }); nearBox = el('div', { className: 'near' }); placeBox = el('div', { className: 'places' });
     // (what the layers from outside have for the side: what is on now stands in sight, the rest goes in the folded list)
     const now = [], rest = [];
     for (const l of layers) { const part = layerCall(l, 'side', sideApi); if (part) (layerCall(l, 'now') ? now : rest).push(part); }
@@ -631,7 +658,7 @@ export function createCityMap(opts) {
       const items = list.filter((c) => c.district === d.id);
       return items.length ? [el('h3', { textContent: d.name }), ...items.map((c) => thing(c, score(bests.get(c.id))))] : [];
     });
-    side.append(selBox, missionBox, ...now, nearBox, fold('All places', ...rest, ...districts), fold('Show on the map', legendBox()));
+    side.append(selBox, placeBox, missionBox, ...now, nearBox, fold('All places', ...rest, ...districts), fold('Show on the map', legendBox()));
     const hints = el('div', { className: 'hints' });
     for (const [k2, text] of [['Click', 'set your goal'], ['Double-click', 'jump there'], ['Right-click', 'clear']])
       hints.append(el('span', {}, el('b', { textContent: k2 }), text));
@@ -794,12 +821,24 @@ export function createCityMap(opts) {
     close() {
       if (!panel) return;
       cancelAnimationFrame(raf);
-      panel.remove(); panel = canvas = g = side = tip = selBox = missionBox = nearBox = null; base = null; hover = null;
+      panel.remove(); panel = canvas = g = side = tip = selBox = missionBox = nearBox = placeBox = null; base = null; hover = null; placeAt = -1;
       opts.closed?.();
     },
     /** The waypoint changed (set, cleared, rerouted): the side card follows. */
     refresh() { selected = opts.waypoint()?.id ?? null; refreshSide(); },
     zoom(factor) { if (panel) zoomAt(W / 2, H / 2, factor); },
+    /** Move in the "Where to?" list by `step` rows (0: to the first, the nearest); the map shows the place. */
+    places(step) {
+      const n = opts.places?.().length ?? 0;
+      if (!panel || !n) return null;
+      placeAt = step === 0 || placeAt < 0 ? 0 : Math.max(0, Math.min(n - 1, placeAt + step));
+      fillPlaces();
+      const p = opts.places()[placeAt];
+      focusAt = { x: p.x, z: p.z, k: Math.max(view.k, 0.25) }; if (W) takeFocus();
+      return p.id;
+    },
+    /** The place the keys or the controller are on, or null. */
+    placeChosen() { return placeAt >= 0 ? opts.places?.()[placeAt]?.id ?? null : null; },
     /** A layer from outside the Playground (see `layers` above), from the next open on. Returns a function that takes it off. */
     addLayer(layer) {
       if (!layer?.id || !layer.label || kinds[layer.id] || layers.some((l) => l.id === layer.id)) return () => false;

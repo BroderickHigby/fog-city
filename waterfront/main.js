@@ -2032,7 +2032,8 @@ async function start() {
       return true;
     }
     // (the city map covers the road: B closes it, and no button drives under it)
-    if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); menuPadLatched = true; return true; }
+    // (its "Where to?" list: the d-pad moves and A asks for directions there, issue 716)
+    if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); else globalThis.__fogPlayground.padMap?.({ up, down, a }); menuPadLatched = true; return true; }
     // (a card that has the focus reads the pad itself: the run's results, the shift's total, the day's sheet. cardTakes says which
     // buttons are the card's and not the car's)
     const sheet = mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet');
@@ -2597,6 +2598,8 @@ async function start() {
   }
   $('fly-start').onclick = () => introMenu.enter('flight', startSelectedMode);
   $('fly-drive').onclick = () => startFlight();
+  // Directions to the sights (issue 716): the city map, open on its "Where to?" list; the controller's way in.
+  $('where-to').onclick = () => { menu(false); globalThis.__fogPlayground?.whereTo?.(); };
   $('flight-return').onclick = leaveFlight;
   if (atBaths && !startRide) $('drive').textContent = cliffVisit ? 'Walk to Cliff House' : 'Walk inside';
   $('drive').onclick = () => introMenu.enter('driver', () => {
