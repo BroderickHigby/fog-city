@@ -13,7 +13,7 @@
 export const LIMITS = Object.freeze({ name: 18, goal: 28, words: 8, go: 10, place: 18, line: 24, title: 18 });
 export const MISSIONS = Object.freeze([
   // (its first ring stands where the ten-minute loop's race ends; its story, somebody out of an office, fits the others)
-  { id: 'getaway', name: 'Getaway driver', goal: 'Lose the 4 black cars!', go: 'Drive!', card: [3.4, 2.4], color: '#ff4f8b', icon: 'getaway', pay: 500,
+  { id: 'getaway', name: 'Getaway driver', goal: 'Lose 4 black cars!', go: 'Drive!', card: [3.4, 2.4], color: '#ff4f8b', icon: 'getaway', pay: 500,
     spots: [{ x: -3590.4, z: -1112, heading: -0.898, place: 'Marina' }, { x: -300.3, z: 865, heading: -2.354, place: 'SoMa' }, { x: -1822.9, z: 3342.6, heading: -1.647, place: 'Mission District' }],
     load: () => import('../getaway/mission.js') },
   // (its first ring is near where the game begins, its second on the ten-minute loop's way)

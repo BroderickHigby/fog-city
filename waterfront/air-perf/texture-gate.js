@@ -842,11 +842,14 @@ export function installTextureGate({ renderer = null, enabled = true, halve = fa
       while (ready.length) { const { texture } = ready.shift(); if (usable(texture)) release(texture); }
     } else {
       // asked-for maps: uploaded here, not in the middle of a draw
-      const budget = playBudgetMs(phase.settling, wanted.size, interval, phase.scale ?? 1, phase.stretch ?? 1);
-      const stripBudget = stripBudgetMs(budget, interval);
+      // (in play: as far as the frame has time left for pictures, ready.js createPurse; none: they wait for one of the next frames)
+      const own = playBudgetMs(phase.settling, wanted.size, interval, phase.scale ?? 1, phase.stretch ?? 1);
+      const wide = stripBudgetMs(own, interval);
+      const strips = phase.settling || !(job || ready.length) ? wide : phase.room('pictures', wide);
+      const none = !(strips > 0), budget = Math.min(own, strips), stripBudget = strips;
       sentMs = 0;
-      if (job) workJob(t0, stripBudget);
-      let spent = job !== null || elapsed(t0) > budget;
+      if (job && !none) workJob(t0, stripBudget);
+      let spent = none || job !== null || elapsed(t0) > budget;
       for (let i = 0; !spent && i < ready.length && wanted.size; i++) {
         const { texture } = ready[i];
         if (!wanted.has(texture)) continue;

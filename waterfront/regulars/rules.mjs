@@ -189,9 +189,11 @@ export function createRide({ id, step, round = 0, answers = [], tripId = null, n
     id, step, round, n, tripId, prior: answers.slice(0, step - 1),
     phase: 'wait', // wait, board, open, pause, ask, reply, rest, hook, idle, done
     t: 0, since: 0, text: null, parts: [], part: 0, partT: 0, max: TUNE.wide,
-    answer: null, quiet: false, waited: 0, rev: 0, heard: 0,
+    answer: null, quiet: false, waited: 0, rev: 0, heard: 0, over: false, // over: the cab is at the drop (arriveRide)
   };
 }
+/** The phases in which a line of the rider is up. */
+const LINES = new Set(['open', 'reply', 'hook']);
 const scriptOf = (x) => regularOf(x.id).rides[x.step - 1];
 function enter(x, phase) { x.phase = phase; x.since = 0; x.rev++; }
 function say(x, phase, text) {
@@ -231,7 +233,7 @@ export function stepRide(x, { p = 0, live = true, max = 0 } = {}, ticks = 0) {
       x.partT += ticks;
       if (x.partT >= pieceTicks(x.parts[x.part])) {
         if (x.part < x.parts.length - 1) { x.part++; x.partT = 0; x.rev++; }
-        else enter(x, x.phase === 'open' ? 'pause' : x.phase === 'reply' ? 'rest' : 'idle');
+        else enter(x, x.over ? 'idle' : x.phase === 'open' ? 'pause' : x.phase === 'reply' ? 'rest' : 'idle');
       }
       break;
     case 'pause': {
@@ -253,6 +255,14 @@ export function stepRide(x, { p = 0, live = true, max = 0 } = {}, ticks = 0) {
     default: break;
   }
   return x.rev !== rev;
+}
+
+/** The cab is at the drop: the rider gets out. A question nobody answered goes at once, and nothing new is said; a line that is up stays. */
+export function arriveRide(x) {
+  if (!x || x.over || x.phase === 'done' || x.phase === 'wait') return false;
+  x.over = true;
+  if (!LINES.has(x.phase)) enter(x, 'idle');
+  return true;
 }
 
 /** The player answers (index 0 or 1) while the choice is up. `quiet`: no answer came (the time ran out). */
@@ -294,7 +304,7 @@ export function finishRide(x) {
  */
 export function cardOf(x) {
   const r = x && regularOf(x.id);
-  if (!r) return null;
+  if (!r || (x.over && !LINES.has(x.phase))) return null;
   const base = { name: r.name, tone: r.tone, shape: r.shape, glyph: r.glyph, answers: null, share: 1, question: false };
   const rideNo = 'Ride ' + x.step + ' of ' + RIDES;
   switch (x.phase) {

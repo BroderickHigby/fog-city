@@ -36,7 +36,7 @@ import { applyQuality, installQualityMenu, pageQuality } from './quality.js';
 import { setWarmTarget } from './warm.js';
 import { paceDelivery } from '../air-perf/deliveries.js';
 import { countBody } from './signals.mjs';
-import { createNearFirst } from './near-first.mjs';
+import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
 import { shareFetch, shareLoad } from './shared-fetch.mjs';
 import { createSmallPictures } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
@@ -85,7 +85,7 @@ const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? unde
 // --- the gate -----------------------------------------------------------------------------------
 const held = []; // { key, kind, place, release }
 let playable = false, ahead = false, inflight = 0, lastMove = 0, viewer = null;
-const stalled = [], log = { started: 0, held: 0, released: 0 };
+const stalled = [], log = { started: 0, held: 0, released: 0, done: 0 };
 // The pictures of the start view come as small copies first (./small-pictures.mjs; not on a phone, whose pictures are small
 // anyway, nor where the texture gate cannot change a picture later).
 const SMALL = typeof __SMALL_PICTURES__ === 'undefined' ? null : __SMALL_PICTURES__; // { file, keys } (waterfront/build.mjs)
@@ -101,9 +101,11 @@ const small = createSmallPictures({
 /** A small copy of a picture (a Blob), or null when there is none or its full picture is in. `full()` gets the file's bytes. */
 export const smallPicture = (key, full) => (small.has(key)
   ? small.get(key, async () => new Blob([await full()])).catch(full) : null);
-const street = createNearFirst({ policy: POLICY, rules, viewer: () => viewer?.(), standIn: small.has });
+const street = createNearFirst({ policy: POLICY, rules, viewer: () => viewer?.(), way: () => globalThis.__fcAirPhase?.way ?? null, standIn: small.has });
 /** The near city is in (city.js settledNear): the files that waited for it go. */
 export const nearStreetIn = () => { street.finish(); };
+/** Is the city round the player built, at this moment (main.js, once per frame)? The loading picture waits for no file that is asked for then. */
+export const nearCityBuilt = (is) => { street.built = is; };
 /** Has the near street the line to itself (until it is in)? What is far away then waits (city.js). */
 export const nearStreetAlone = () => ON && !street.open;
 /** Resolves when the near street is in. Null where nothing is held: then nothing waits for it either. */
@@ -118,13 +120,25 @@ function becomePlayable() {
   street.begin(pump);
 }
 
+let picture = 0; // (since when a picture stands in front of the game; 0: none)
+/**
+ * main.js: the loading picture stands in front of the game, or it has gone. While it stands, only what it waits for goes, and
+ * while the race counts after it (phase.ahead) the way of the first half minute. The rest of the city, 44 MB, is no small matter
+ * for a quick line either: its models are unpacked on the same thread that builds the street, and the picture stood a second and
+ * a half longer for it (a second visit, 2026-12-25). NEAR_ALONE_MS after the picture came the rest goes in any case.
+ */
+export function pictureStands(on) {
+  picture = on ? performance.now() : 0;
+  if (!on) { street.shown(); pump(); }
+}
+
 /** While the line has no room for the rest, the held files are looked through this often: the viewer may have come near one. */
 const LOOK_MS = 500;
 let lookedAt = 0;
-/** May this held file go at all, and is it one of the near street's? */
+/** May this held file go at all, is it one of the near street's (first), and which turn has it in the first half minute (next: near-first.mjs aheadOf)? */
 function turnOf(h) {
-  const v = viewer?.();
-  return h.kind === 'near' && !inReach(h.place, v) ? null : { h, first: street.is(h.key), metres: distanceTo(h.place, v) };
+  const v = viewer?.(), next = street.aheadOf(h.key);
+  return h.kind === 'near' && !inReach(h.place, v) && !next ? null : { h, first: street.is(h.key), next, metres: distanceTo(h.place, v) };
 }
 function letGo({ h, first, metres }) {
   held.splice(held.indexOf(h), 1);
@@ -146,9 +160,11 @@ function pump() {
   const now = performance.now();
   if (!street.room && now - lookedAt < LOOK_MS) return;
   lookedAt = now;
-  const turns = held.map(turnOf).filter(Boolean).sort((a, b) => b.first - a.first || a.metres - b.metres);
+  const turns = held.map(turnOf).filter(Boolean).sort((a, b) => b.first - a.first || b.next - a.next || a.metres - b.metres);
+  // (behind the picture the full models of the start's view only, for the first half minute all that has a turn, then the rest too)
+  const least = globalThis.__fcAirPhase?.ahead ? 1 : picture > 0 && now - picture < NEAR_ALONE_MS ? 3 : 0;
   for (const turn of turns) {
-    if (!turn.first && !street.room) break;
+    if (!turn.first && (!street.room || turn.next < least)) break;
     letGo(turn);
   }
 }
@@ -173,7 +189,7 @@ function waitTurn(url, kind) {
 
 function track(promise) {
   inflight++; lastMove = performance.now(); log.started++;
-  const done = () => { inflight--; lastMove = performance.now(); pump(); };
+  const done = () => { inflight--; log.done++; lastMove = performance.now(); pump(); };
   promise.then(done, done);
   return promise;
 }
@@ -414,6 +430,12 @@ if (typeof window !== 'undefined') {
     held: () => held.map(({ key, kind }) => ({ key, kind })),
     stalled: () => [...stalled],
     stats: () => ({ ...log, held: held.length, inflight, firstLeft: street.left, firstFlying: street.flying, restLeft: street.rest, nearFirst: !street.open, playable }),
+    /** Files that are here; those that the picture may wait for (the near street's and the full models), on the line or held. */
+    done: () => log.done,
+    left: () => street.left + street.leftAhead(held.map((h) => h.key), 3),
+    /** The full models of the start's own view that the picture still waits for, and all files of the first half minute (near-first.mjs). */
+    fullLeft: () => street.waitsFull(held.map((h) => h.key)),
+    aheadLeft: () => street.leftAhead(held.map((h) => h.key)),
     learn: () => (tracked ? learn(tracked.scene) : null),
     // diagnosis: what the camera sees at a screen point (-1..1): object names and materials, nearest first
     pick: (nx, ny) => {

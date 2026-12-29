@@ -7,7 +7,7 @@ import { circleBlocked } from '../../src/sim/world.ts';
 import { COURSE, finishMetre } from './course.mjs';
 import { PICKUPS, layoutPickups, crosswalksNear, crosswalkDistance, createPickups, stepPickups, available } from './pickups.mjs';
 import { DAX_BOOST, DAX_TUNE, buildProfile, createRail, stepRail, createDaxBoost, stepDaxBoost, profileSpeed } from './rival-rail.mjs';
-import { gainBoost } from './boost.mjs';
+import { BOOST, gainBoost } from './boost.mjs';
 
 const load = (f) => fs.readFileSync(new URL('../../public/tiles/sf/' + f, import.meta.url));
 const city = prepareWorld(load('world.colliders.bin'), JSON.parse(load('roads.json')), JSON.parse(load('boundary.json')));
@@ -71,9 +71,9 @@ test('Dax\'s bursts: one press at each burst metre when he holds a pip; thrust l
   d = { ...createDaxBoost(), boost: gainBoost(createDaxBoost().boost, 50, 'cell') };
   let fired = 0, s = DAX_BOOST.at[0] - 1;
   const thrusts = [];
-  for (let i = 0; i < 120; i++) { const r = stepDaxBoost(d, s, 1 / 60); d = r.dax; thrusts.push(r.thrust); if (r.fired) fired++; s += .4; }
+  for (let i = 0; i < 180; i++) { const r = stepDaxBoost(d, s, 1 / 60); d = r.dax; thrusts.push(r.thrust); if (r.fired) fired++; s += .4; }
   assert.equal(fired, 1);
-  assert.equal(thrusts.filter((t) => t > 0).length, 60, 'one 1.0 s burst');
+  assert.equal(thrusts.filter((t) => t > 0).length, Math.round(BOOST.rivalSeconds * 60), 'one 1.4 s burst');
   assert.ok(Math.abs(d.boost.units - 25) < 1e-9);
   // He fills through his drift corners.
   let g = createDaxBoost();

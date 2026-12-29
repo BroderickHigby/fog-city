@@ -22,7 +22,7 @@ import { LOTS, SITES } from '../harbor-grade/sites.mjs';
 
 const AUTHORED = .02, NEAR = 7.5; // metres the place moved the ground, and how near that must be
 const PAST = 60, ASIDE = 5; // metres of street past a crest, and beside its line
-const SHARPER = { california: 1, franklin: 3, hyde: .8, 'jump-steiner': .5 }; // (a car only just clears these)
+const SHARPER = { california: 1, franklin: 3, hyde: .8, 'jump-steiner': .5, raised: .8 }; // (a car only just clears these)
 const HILL_RACES = ['california', 'fillmore', 'divisadero'], FRANKLIN = 887; // (California St's race metre at Franklin St)
 const FILLMORE = 640;            // (its race metre past Geary Boulevard, which runs in a trench there: the two share one height before it)
 const LIP = 12;                  // metres on each side of it
@@ -79,6 +79,10 @@ export function keeps(world, roads) {
     const route = c.route.lap ?? c.route;
     if (c.id === 'california') along(route, FRANKLIN - ENTRY, FRANKLIN + LIP, CREST_KEPT + SHARPER.franklin);
     along(route, c.id === 'fillmore' ? FILLMORE : c.grade?.from ?? 0, c.grade?.to ?? c.route.length);
+  }
+  // (a road that falls too gently to throw a car: its race stands level places a little proud of it, race/twin-peaks.mjs)
+  for (const c of [...COURSES, ...START_COURSES]) for (const [s, half, ramp, lift] of c.grade?.tables ?? []) {
+    if (lift) along(buildCourse(roads, c).route, s - half - ramp, s + half + ramp, CREST_KEPT + SHARPER.raised);
   }
   // (sharper only at the lip itself: elsewhere the street's own bumps would grow with it)
   for (const [{ route, marks }, lipOf, more] of [[californiaRoute(roads), californiaLip, SHARPER.california], [hydeRoute(roads), hydeLip, SHARPER.hyde]]) {

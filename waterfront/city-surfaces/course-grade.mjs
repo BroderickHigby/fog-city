@@ -107,10 +107,11 @@ export function courseProfile(route, ground, { from = GRADE.from, to = GRADE.to,
   }
   // (a cross street the course keeps level, race/hills.mjs: [s, half, ramp], level at its height at s for
   // `half` metres either side, joined to the street's grade by straight ramps `ramp` metres long: a street
-  // falling away past it throws a car, as the flat crossings of the real hills do)
-  for (const [sc, half, ramp] of tables) {
+  // falling away past it throws a car, as the flat crossings of the real hills do. `lift`: the level part that much higher,
+  // metres, for a street too gentle to throw a car by itself)
+  for (const [sc, half, ramp, lift = 0] of tables) {
     const at = (s) => c[Math.max(0, Math.min(n - 1, Math.round(s - s0)))];
-    const h0 = at(sc), a = sc - half - ramp, b = sc + half + ramp, ha = at(a), hb = at(b);
+    const h0 = at(sc) + lift, a = sc - half - ramp, b = sc + half + ramp, ha = at(a), hb = at(b);
     for (let i = 0; i < n; i++) {
       const s = s0 + i;
       if (s <= a || s >= b) continue;

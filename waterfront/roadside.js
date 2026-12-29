@@ -14,7 +14,7 @@ import { weightOf } from './knockables/weights.mjs';
 import { createConcreteMaterial } from './harbor-grade/concrete.js';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { usedAt } from './load-time/used-at.mjs';
-import { MARINA_WALK_WIDTH, curbGeometry, withEndRamps } from './curbs.mjs';
+import { MARINA_WALK_WIDTH, curbGeometry, gutterGeometry, withEndRamps } from './curbs.mjs';
 import { bankCurb, finishFerryCurb, footCurb } from './street-fixes/forecourt.mjs';
 import { createHydrantSpot } from './street-fixes/hydrant-spots.mjs';
 import { createSidewalkBacks, openGround } from './street-fixes/sidewalk-back.mjs';
@@ -45,12 +45,18 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
   function add(geometry, segments) {
     const back = backs.add(segments);
     let index = 0;
-    const { positions, indices } = geometry;
+    const { indices } = geometry;
+    // Curbs along a street have a concrete gutter; medians, the ferry plaza and the ramps at the ends have none.
+    const gutter = gutterGeometry(aged ? segments.filter((s) => !s.drop && !ferry.has(s) && !isHowardMedianPaving(s)) : [], segments.length * 12);
+    const vertices = segments.length * 12 + gutter.count;
+    const positions = new Float32Array(vertices * 3);
+    positions.set(geometry.positions); positions.set(gutter.positions, segments.length * 36);
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(positions, 3));
     // Each sidewalk has its own along-street and across-street metre axes.
-    const slab = new Float32Array(segments.length * 24), part = new Float32Array(segments.length * 12);
-    const zones = curbZone && new Float32Array(segments.length * 24);
+    const slab = new Float32Array(vertices * 2), part = new Float32Array(vertices);
+    slab.set(gutter.slab, segments.length * 24);
+    const zones = curbZone && new Float32Array(vertices * 2).fill(99, segments.length * 24);
     let vertex = 0;
     for (const segment of segments) {
       const behind = back.backs[index++];
@@ -71,7 +77,9 @@ export function createCurbView(scene, route, routeCurbs, world, roads, markings,
     g.setAttribute('slab', new T.BufferAttribute(slab, 2));
     if (zones) g.setAttribute('curbZone', new T.BufferAttribute(zones, 2));
     g.setAttribute('part', new T.BufferAttribute(part, 1));
-    g.setIndex(new T.BufferAttribute(indices, 1));
+    const all = vertices > 65535 ? new Uint32Array(indices.length + gutter.indices.length) : new Uint16Array(indices.length + gutter.indices.length);
+    all.set(indices); all.set(gutter.indices, indices.length);
+    g.setIndex(new T.BufferAttribute(all, 1));
     g.computeVertexNormals();
     const mesh = new T.Mesh(g, stone);
     mesh.receiveShadow = true;

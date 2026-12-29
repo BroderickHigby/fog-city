@@ -21,6 +21,7 @@ import { sunriseFromParams, applySunrise, lowFogFromParams, installLowFog } from
 import { installAir } from './air.js';
 import { trailerLightFromParams, trailerSettings, trailerSunrise, installSoftShadow } from './trailer-light.js';
 import { createPost } from './post.js';
+import { installLampLoop } from './lamp-loop.mjs';
 import { nearGate } from './gate-fog.js';
 import { createFarShadow, farCastUniform } from './far-shadow.js';
 import { roofMask, veilColors } from './open-air.js';
@@ -72,6 +73,7 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
   const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() ?? 1;
   T.Texture.DEFAULT_ANISOTROPY = Math.max(1, Math.min(maxAniso, s.anisotropy));
   installSoftShadow(s.shadowTaps);
+  if (query?.get('lampLoop') !== '0') installLampLoop(); // (?lampLoop=0: three's own text, to compare)
   patchChunks(s.mipBias, s.shadow.edge, manualShadows);
   if (renderer.shadowMap) renderer.shadowMap.type = manualShadows ? T.BasicShadowMap : T.PCFShadowMap;
 
@@ -307,6 +309,8 @@ export function createLook(renderer, { level, settings: given, manualShadows = f
 
   const api = {
     attach, render, setLevel,
+    /** The programs of the last steps are asked for now, before the city's (post.js warm). */
+    warm() { if (s.post && !s.cinema?.on) { renderer.getDrawingBufferSize(size); post.warm(size.x, size.y); } },
     get settings() { return s; },
     info: () => ({ ...stats, day, trailerLight: s.trailerLight ?? null, lowFog, cinema: cinema && s.cinema?.on ? { ...cinema.info(), lights: lights?.info() ?? null } : null, air: air?.info() ?? null, ao: s.post && s.ao.on, msaa: s.post ? s.msaa : 0, shadowMap: sun?.shadow?.mapSize.x ?? 0 }),
     /** Objects for pictures and tests: the scene, the sun and hemisphere lights, the renderer. */

@@ -4,6 +4,8 @@
 // textures. The draw calls are counted and then left out, because a machine without a graphics chip needs seconds
 // for each picture; everything else (streaming, culling, uploads, compiles) runs as it does for a player.
 (() => {
+  // (the built game leaves the names of the materials out of its programs: waterfront/load-time/three-thrift.mjs)
+  globalThis.fcShaderNames = true;
   const P = WebGL2RenderingContext.prototype;
   const work = (window.__frameWork = { draws: 0, triangles: 0, programs: 0, textureBytes: 0, frames: [], late: [], on: false, scriptMs: 0 });
   const wrap = (name, make) => { const native = P[name]; if (native) P[name] = make(native); };

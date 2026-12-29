@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { CAST, RIDES, KEYS, regularOf, lineText, textsOf } from './cast.mjs';
 import {
   TUNE, chooseRegular, openCast, endedCount, hasJoined, endingOf, tipOf, xpOf, titleOf, chunks, pieceTicks, progressOf,
-  createRide, boardRide, stepRide, answerRide, finishRide, cardOf, roll,
+  createRide, boardRide, arriveRide, stepRide, answerRide, finishRide, cardOf, roll,
 } from './rules.mjs';
 import { XP } from '../career/xp.mjs';
 
@@ -185,6 +185,33 @@ test('the beats come along the fare: the first line after the toast, the choice 
   while (y.phase === 'open') stepRide(y, { p: 0.5, live: true }, 1);
   stepRide(y, { p: 0.5, live: true }, TUNE.pause);
   assert.equal(y.phase, 'ask');
+});
+
+test('at the drop an open question goes at once, nothing new is said, and a line that is up is said to its end', () => {
+  const asks = createRide({ id: 'skip', step: 1 });
+  assert.equal(arriveRide(asks), false, 'still on the way to the rider');
+  boardRide(asks);
+  for (let i = 0; i < 400 && asks.phase !== 'ask'; i++) stepRide(asks, { p: 0.5, live: true }, 10);
+  const rev = asks.rev;
+  assert.equal(arriveRide(asks), true);
+  assert.equal(cardOf(asks), null, 'no question beside a rider who gets out');
+  assert.ok(asks.rev > rev, 'the card is told');
+  assert.equal(answerRide(asks, 0), false);
+  assert.equal(arriveRide(asks), false, 'once');
+  const out = finishRide(asks);
+  assert.deepEqual([out.quiet, out.cents], [true, TUNE.quietTip[0]], 'the quiet answer, as before');
+
+  for (const phase of ['board', 'open', 'pause', 'reply', 'rest', 'hook']) {
+    const x = createRide({ id: 'skip', step: 1 });
+    boardRide(x);
+    for (let i = 0; i < 4000 && x.phase !== phase; i++) { if (x.phase === 'ask') answerRide(x, 0); stepRide(x, { p: 0.5, live: true }, 1); }
+    assert.equal(x.phase, phase);
+    const line = phase === 'open' || phase === 'reply' || phase === 'hook';
+    arriveRide(x);
+    assert.equal(cardOf(x)?.mode ?? null, line ? 'line' : null, phase);
+    for (let i = 0; i < 4000; i++) { stepRide(x, { p: 1, live: true }, 1); assert.ok(x.phase === phase || x.phase === 'idle', phase + ' then ' + x.phase); }
+    assert.equal(cardOf(x), null, phase + ': gone');
+  }
 });
 
 test('no answer in 20 seconds picks the quiet one; an answer comes only while the choice is up', () => {

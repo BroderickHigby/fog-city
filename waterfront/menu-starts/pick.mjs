@@ -1,9 +1,9 @@
 // Pick the street before the game loads, so the menu and the first playable frame agree. The default race starts at the
-// Ferry Building. Without the opening race, use Marina Green. One poster stands in front of every start while it loads.
+// Ferry Building. Without the opening race, use Marina Green. A poster stands in front of every start while it loads.
 // See ./index.js for the page binding and ./loading-photo.mjs for the loading screen.
 
 import { openingWanted } from '../sticky/opening-course.mjs';
-import { FERRY_START, OPENING_STARTS } from '../sticky/opening-starts.mjs';
+import { FERRY_START, OPENING_STARTS, openingStartFor } from '../sticky/opening-starts.mjs';
 
 /** The waterfront starts of the menu: id -> name (start-menu.js lists them from here). */
 export const WATERFRONT_STARTS = Object.freeze({
@@ -55,9 +55,16 @@ export function pickStart(params, race = () => FERRY_START) {
   return openingWanted(params) ? { id: OPENING_START, chosen: false, opening: true, race: race() } : { id: DEFAULT_START, chosen: false };
 }
 
+/** The opening race this page load begins with (its id in sticky/opening-starts.mjs), or null: the page starts somewhere else. */
+export function firstRace(params, options) {
+  if (OWN_START.some((key) => params.has(key)) || params.get('view')) return null;
+  return openingWanted(params) ? openingStartFor(params, options) : null;
+}
+
 /**
  * The poster in front of every start while it loads (./loading-photo.mjs): poster.webp, poster.phone.webp and
- * poster.preview.webp, made by scripts/qa/waterfront/poster.mjs. [width, height] in pixels. It is as wide as a phone held
+ * poster.preview.webp, made by scripts/qa/waterfront/poster.mjs. An opening race has one of its own place, with the same three
+ * files in posters/ (./index.js). [width, height] in pixels. It is as wide as a phone held
  * sideways (about 2.2 : 1), so a screen cuts its sides and never its height. A phone holds no more pixels of it than of a
  * 1280 x 720 picture. The preview, a soft first view of 0.4 kB, stands in the page itself (../build.mjs).
  */

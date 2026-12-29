@@ -8,7 +8,7 @@ import { CAR } from '../../src/sim/car.ts';
 import { createRig, startAt, speedOf, HZ, MPH, FT, mph } from '../physics-eval/rig.mjs';
 import { raceRig } from './feel.mjs';
 import { PLAYER_TUNES } from './tune.mjs';
-import { BOOST, createBoost, gainBoost, pipsReady } from './boost.mjs';
+import { BOOST, createBoost, firing, gainBoost, pipsReady } from './boost.mjs';
 import { createStreetNos, stepStreetNos } from './street-nos.mjs';
 import { buildWorld } from '../../src/sim/world.ts';
 import { UPGRADE_EFFECT, upgradedTune } from '../progress/upgrades.mjs';
@@ -154,7 +154,7 @@ test('the car is out of a drift within a second of letting go', () => {
 });
 
 /** A burst in a race: the speed after one second of it, from `v` (m/s). */
-function burstRun(v, bottles, presses, gap = 1.1) {
+function burstRun(v, bottles, presses, gap = BOOST.burstSeconds + .1) {
   const rig = raceRig(TAXI, startAt(v)); rig.gain(bottles * BOOST.pip, 'cell');
   const gained = [];
   for (let n = 0; n < presses; n++) {
@@ -172,6 +172,14 @@ test('8 bottles fit the meter, 8 separate boosts add at least 15 mph each, and t
     assert.ok(run.gained.slice(0, 8).every((g) => g >= 15), `${(v * MPH).toFixed(0)} mph: ${run.gained.map((g) => g.toFixed(0))}`);
     assert.ok(run.gained[8] <= 0 && run.left === 0, `the ninth: ${run.gained[8].toFixed(1)} mph`);
   }
+});
+test('one bottle lasts at least 1.8 seconds, on the street and in a race (it was 1.0 in the live game of 2026-12-25)', () => {
+  let nos = createStreetNos(), street = 0; const rig = raceRig(TAXI, startAt(mph(60))); rig.gain(BOOST.pip, 'cell'); let race = 0;
+  for (let i = 0; i < 4 * HZ; i++) {
+    const r = stepStreetNos(nos, i < 6, 0, DT); nos = r.nos; street += r.phase > 0 ? DT : 0;
+    rig.step({ throttle: 1, steer: 0, brake: 0, drift: false, boost: i < 6 }); race += firing(rig.rc.boost) ? DT : 0;
+  }
+  assert.ok(street >= 1.8 && race >= 1.8, `${street.toFixed(2)} s on the street, ${race.toFixed(2)} s in a race`);
 });
 test('outside a race an empty meter gives no burst at all', () => {
   let nos = { ...createStreetNos(), units: 0 };

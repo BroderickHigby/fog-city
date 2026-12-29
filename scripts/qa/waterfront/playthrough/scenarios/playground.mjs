@@ -5,7 +5,7 @@
 // a fare. The ramp trucks are started from the start menu (?view=stunt-lot | stunt-beach, the menu's own
 // choice) and jumped flat out, at a middle speed and too slow; a car on its roof must come back on its wheels.
 import { StepFailed } from '../session.mjs';
-import { driveFare } from './fares.mjs';
+import { askRider, driveFare } from './fares.mjs';
 
 const page = new URL('../playground.page.js', import.meta.url);
 const viewport = { width: 1024, height: 640 }; // (the map's side list needs the room)
@@ -268,7 +268,7 @@ const fare = {
     const book = () => {
       let asked = -100;
       return s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target, { sim: 60,
-        fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; s.tap(2, 10).catch(() => {}); } return null; } });
+        fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; askRider(s).catch(() => {}); } return null; } });
     };
     // (from PR 380 on a point on the map is the player's own goal at once)
     if (await s.eval(() => typeof globalThis.__fogPlayground.goal === 'function')) await s.step('A point on the map is the goal: the booked pickup ends, none comes while it stands, its × puts it away', async () => {

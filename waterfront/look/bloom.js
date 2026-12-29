@@ -114,5 +114,10 @@ export function createBloom(renderer) {
     }
     return last.texture;
   }
-  return { render, dispose() { release(); for (const m of [bright, down, up]) m.dispose(); geometry.dispose(); } };
+  /** post.js warm(). */
+  function warm(w, h) {
+    resize(w, h);
+    for (const m of [bright, down, up]) { mesh.material = m; renderer.setRenderTarget(downs[0]); renderer.compile(scene, ortho); }
+  }
+  return { render, warm, dispose() { release(); for (const m of [bright, down, up]) m.dispose(); geometry.dispose(); } };
 }

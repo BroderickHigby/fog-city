@@ -352,6 +352,20 @@ export function createPost(renderer, settings) {
     renderer.render(composite.scene, ortho);
   }
 
+  /**
+   * The programs of these passes, asked for before the city's: the graphics process links programs two at a time and in the order of
+   * asking, and the first picture of a first visit stood still for 4 s (Mac) at its last step, behind 230 others. No wait here.
+   */
+  function warm(w, h) {
+    const s = settings(), before = renderer.getRenderTarget();
+    resize(w, h);
+    const ask = (scene, target) => { renderer.setRenderTarget(target); renderer.compile(scene, ortho); };
+    ask(composite.scene, null);
+    if (s.ao.on && s.ao.samples > 0) { ensureAoPass(Math.round(s.ao.samples)); ask(aoPass.scene, aoA); ask(blurPass.scene, aoA); }
+    bloom.warm(w, h);
+    renderer.setRenderTarget(before);
+  }
+
   function dispose() {
     picture?.depthTexture?.dispose(); picture?.dispose(); aoA?.dispose(); aoB?.dispose();
     bloom.dispose();
@@ -359,5 +373,5 @@ export function createPost(renderer, settings) {
     for (const p of [aoPass, blurPass, composite]) if (p) { p.material.dispose(); p.mesh.geometry.dispose(); }
   }
 
-  return { resize, finish, dispose, speedBlur, get picture() { return picture; } };
+  return { resize, finish, warm, dispose, speedBlur, get picture() { return picture; } };
 }

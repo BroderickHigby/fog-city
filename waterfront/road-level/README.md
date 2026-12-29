@@ -7,7 +7,7 @@ street tilts, folds and bumps. Here a street gets a height every 5 m along its m
 - `surface.mjs` lays a tile's ground on the stations, on a 2.5 m lattice; `index.mjs` does that when a tile is first asked for.
   The driven ground (`../world.mjs`) and the drawn ground (`../city.js`) use the same heights.
 - `keeps.mjs` holds what must stay as it is: the hill jumps, Lombard's crooked block, places that lay their own ground. A new
-  jump or hill race belongs there.
+  jump or hill race belongs there. The raised places of a race (`tables` with a `lift`) are kept by themselves, after a new bake.
 
 ## Only the west, so far
 

@@ -19,7 +19,8 @@ import { expect, test, type Page } from "@playwright/test";
 type Info = {
   mode: string; simTick: number; phase?: string; tripId?: string;
   fareQuote?: number; fareValue?: number; fareAllowance?: number; remaining?: number;
-  car: { x: number; z: number; hits: number; personBumps: number };
+  target: { x: number; z: number; s: number } | null;
+  car: { x: number; z: number; heading: number; hits: number; personBumps: number };
   earnings: { cents: number; rides: number; recent: Record<string, number> };
   lastReceipt: { amount: number; quote: number; metres: number; depleted: boolean; damage: number; late: number } | null;
   booking: { pickup: string; drop: string } | null;
@@ -27,7 +28,7 @@ type Info = {
   lastContact: { key?: string; x: number; z: number; speed: number; tick: number } | null;
 };
 type Hooks = { info(): Info; advance(n: number): number };
-type KerbCar = { id: string; x: number; z: number; there?: boolean };
+type KerbCar = { id: string; key?: string; angle?: number; x: number; z: number; there?: boolean };
 type StreetLife = { standingCars(box: number[]): KerbCar[]; kerbCarsNear(point: { x: number; z: number }, r: number): { planId: string }[] };
 type Ride = {
   met: string[]; parked: number; people: number; seconds: number; quote: number; allowance: number; tripId: string; streets: string; least: number; phases: string[];
@@ -97,7 +98,15 @@ test("Ride Along's first fare from the Marina start touches nothing on the way a
       if (c && c.tick !== seen.last) {
         seen.last = c.tick;
         if (/^(kerb|parked)/.test(c.key ?? "")) seen.parked++;
-        if (seen.met.length < 40) seen.met.push(`${c.key ?? "a wall or a prop"} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${c.speed.toFixed(1)} m/s, ${f.phase ?? "no fare"}, ${(f.routeMetres ?? 0).toFixed(0)} m along)`);
+        if (seen.met.length < 40) {
+          // Runtime collision keys change when tiles stream. Keep the plan IDs and poses with the active stop.
+          const { x, z, heading } = f.car;
+          const nearby = w.__fcStreetLife?.standingCars([x - 10, z - 10, x + 10, z + 10])
+            .filter(k => Math.hypot(k.x - x, k.z - z) < 10)
+            .map(({ id, key, x, z, angle }) => ({ id, key, x, z, angle }));
+          const context = JSON.stringify({ tick: c.tick, stop: f.target, cab: { x, z, heading }, nearby });
+          seen.met.push(`${c.key ?? "a wall or a prop"} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)} (${c.speed.toFixed(1)} m/s, ${f.phase ?? "no fare"}, ${(f.routeMetres ?? 0).toFixed(0)} m along) ${context}`);
+        }
       }
       if (f.phase === "drop") { seen.seconds += 0.05; seen.least = Math.min(seen.least, f.remaining!); }
       if (i === 19) watch(f);

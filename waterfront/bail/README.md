@@ -19,9 +19,11 @@ body loaded (on a computer it loads during the first drive).
 shoe on the seat and one on the door, the back turning to the way ahead, and a push off the door. A car with a roof is left
 through its door, which the driver throws open and the wind shuts again. The street's own cars have no
 doors that swing: there the picture begins with the driver outside the door, about to push off (`shut`). Then the body falls by its own weight
-(`ragdoll.mjs`) with muscles that never add speed or spin of their own (`pull`): arms out in the air, then the fists
-under the chin, the elbows in and the legs together, down on the back of the shoulder, and over and over like a log at the
-pace of the street. As it slows, the arms and legs go out and stop it on the chest. Up by hands and knees, one foot, and
+(`ragdoll.mjs`) with muscles that never add speed or spin of their own (`pull`): the knees up and the arms ahead while it falls, the
+legs running (`running`), down on the shoulder, and over and over at the pace of the street: small, with the back round
+(`curlOf`), while one arm or leg after the other is thrown out and drawn in again (`rolling`). The muscles are slack, so the
+street bends the body too. It is never straight: a spec counts how much the hips and knees bend in every half second. As it
+slows, it stops on the chest, one knee drawn up, the arms limp. Up by hands and knees, one foot, and
 standing (`riseKeys`, 1.25 s). Something in the way of the jump: the driver waits up to 0.35 s for a gap (`BAIL.wait`).
 
 It moves the walker (`../on-foot.js` `mount`), so streaming, people and traffic go on as for a walk. Nobody on foot is

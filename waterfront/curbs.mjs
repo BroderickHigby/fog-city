@@ -118,6 +118,28 @@ export function curbGeometry(segments){
   return {positions,colors,indices,vertexCount:n*12,byteLength:positions.byteLength+colors.byteLength+indices.byteLength};
 }
 
+/** The concrete gutter between the asphalt and the curb, two feet wide as in the city's streets, meters. */
+export const GUTTER_M=.6;
+/**
+ * The gutter as one flat quad a segment, 1.5 cm above the asphalt: { positions, slab, indices, count } to draw
+ * after `first` vertices of the same mesh. slab: meters along the street, and from the curb (negative: on the road).
+ */
+export function gutterGeometry(segments,first=0){
+  const n=segments.length,positions=new Float32Array(n*12),slab=new Float32Array(n*8),indices=new Uint32Array(n*6);
+  segments.forEach((seg,i)=>{
+    let v=i*4;
+    for(const p of [seg.a,seg.b]){
+      const along=p.s??p.x*seg.dx/seg.len+p.z*seg.dz/seg.len,fall=(p.outerY-p.y)*GUTTER_M/seg.width;
+      for(const out of [-GUTTER_M,.01]){
+        positions.set([p.x+out*p.nx,p.y-.01-(out<0?fall:0),p.z+out*p.nz],v*3);
+        slab.set([along,Math.min(-.001,out)],v*2);v++;
+      }
+    }
+    const o=first+i*4;indices.set([o,o+2,o+1,o+1,o+2,o+3],i*6);
+  });
+  return {positions,slab,indices,count:n*4};
+}
+
 /** Length of the ramp that closes an open sidewalk end, metres. */
 export const RAMP_M=.9;
 /**
