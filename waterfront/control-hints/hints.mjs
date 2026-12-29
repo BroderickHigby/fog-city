@@ -17,8 +17,11 @@
 //             stands against something (a contact within HINTS.reverse.touched ticks), as a car does nose to a wall or a car.
 //             It goes once the player brakes or backs up, the car is HINTS.reverse.away m from where it stood, or the gas is let
 //             go for HINTS.linger s.
+//  - drift-how: in a drift zone (Playground, owner 2026-12-28: "it should be very clear, like how to drift ... North Beach
+//             drift"): "Hold RB and steer to drift" from the start of the run, gone while the car drifts, back after
+//             HINTS.teachIdle s without a drift. The other drift hint does not show there.
 // A hint is never shown while the player does not drive by hand (on foot, a menu, a tram, the race's auto steering, a
-// tumble, the car in the air). Each kind waits HINTS.again s before it shows again, HINTS.afterUse s after the player did
+// tumble, the car in the air for HINTS.air s). Each kind waits HINTS.again s before it shows again, HINTS.afterUse s after the player did
 // what it said (they know it now; it still comes back when it is needed again).
 
 export const HINTS = Object.freeze({
@@ -33,12 +36,15 @@ export const HINTS = Object.freeze({
   linger: 1.2, // s a hint stays after its reason is gone
   least: 1.5, // s a hint stays up at the least
   again: 6, afterUse: 20, // s before the same kind shows again
+  air: .5, // s in the air before a hint goes
+  teachIdle: 2.5, // s without a drift in a drift zone before its hint comes back
 });
 
 /** What the hint says on each device: the button, and the words after it. `pad` names an Xbox controller's buttons. */
 export const HINT_TEXT = Object.freeze({
   drift: Object.freeze({ pad: 'RB', keys: 'Space', touch: 'Drift', words: 'to drift' }),
   reverse: Object.freeze({ pad: 'LT', keys: 'S', touch: 'Brake', words: 'to back up' }),
+  'drift-how': Object.freeze({ pad: 'RB', keys: 'Space', touch: 'Drift', words: 'and steer to drift' }),
 });
 
 /** The hint as it reads: { verb, key, words }, "Hold RB to drift". On a touch screen the key is the name of the button there. */
@@ -57,7 +63,7 @@ export function cornerSpeed(angle, G = HINTS.cornerG) {
 }
 
 export function createHints() {
-  return { show: null, up: 0, gone: 0, driftFor: 0, pushFor: 0, wait: { drift: 0, reverse: 0 },
+  return { show: null, up: 0, gone: 0, driftFor: 0, pushFor: 0, wait: { drift: 0, reverse: 0 }, teachIdle: Infinity,
     stuckFor: 0, stuckAt: null, gasOff: 0, stoodAt: null };
 }
 
@@ -68,16 +74,30 @@ export const cornerG = (car) => Math.abs((car.speed ?? 0) * (car.yawRate ?? 0)) 
  * One tick. `h`: the state; `s`: {
  *   driving (the player drives the car by hand now), car ({ x, z, speed, yawRate, grounded, sinceContact }),
  *   steer (the player's steering, -1 to 1), throttle (-1 to 1), brake (0 to 1), drifting (the drift button is down),
- *   corner ({ metres, angle } of the route's next real corner, or null), onRoute (the car is on that route), dt }.
- * Returns { h, show: 'drift' | 'reverse' | null, used: the kind the player just did what it said, or null }.
+ *   corner ({ metres, angle } of the route's next real corner, or null), onRoute (the car is on that route),
+ *   teach ('drift' in a drift zone, or null), dt }.
+ * Returns { h, show: 'drift' | 'drift-how' | 'reverse' | null, used: the kind the player just did what it said, or null }.
  */
 export function stepHints(h, s) {
   const dt = s.dt ?? 1 / 60, car = s.car ?? {}, speed = Math.abs(car.speed ?? 0);
   const next = { ...h, wait: { drift: Math.max(0, h.wait.drift - dt), reverse: Math.max(0, h.wait.reverse - dt) } };
   let used = null;
+  // (a wheel off the ground over a kerb or a bump is no reason to put a hint away: only a flight of HINTS.air s is)
+  next.airFor = car.grounded === false ? (h.airFor ?? 0) + dt : 0;
+  if (s.driving && car.grounded === false && next.airFor < HINTS.air) {
+    if (h.show) next.up = h.up + dt;
+    return { h: next, show: next.show, used };
+  }
   if (!s.driving || car.grounded === false) {
     Object.assign(next, { show: null, up: 0, gone: 0, driftFor: 0, pushFor: 0, stuckFor: 0, stuckAt: null, gasOff: 0, stoodAt: null });
     return { h: next, show: null, used };
+  }
+  // drift-how: in a drift zone, until the car drifts, and again after a while without one
+  next.teachIdle = s.teach !== 'drift' ? Infinity : s.drifting ? 0 : h.teachIdle + dt;
+  const teaching = s.teach === 'drift' && !s.drifting && next.teachIdle >= HINTS.teachIdle;
+  if (h.show === 'drift-how' && !teaching) {
+    Object.assign(next, { show: null, up: 0, gone: 0 });
+    if (s.drifting) used = 'drift';
   }
 
   // drift: too fast into a curve, the drift button not down
@@ -86,7 +106,7 @@ export function stepHints(h, s) {
   const pushing = speed >= R.speed && Math.abs(s.steer ?? 0) >= HINTS.steer && cornerG(car) >= HINTS.pushG;
   next.driftFor = !s.drifting && ahead ? h.driftFor + dt : 0;
   next.pushFor = !s.drifting && pushing ? h.pushFor + dt : 0;
-  const driftWanted = next.driftFor >= R.show || next.pushFor >= R.pushFor;
+  const driftWanted = s.teach !== 'drift' && (next.driftFor >= R.show || next.pushFor >= R.pushFor);
 
   // reverse: gas on, nowhere to go, against something
   const V = HINTS.reverse;
@@ -99,7 +119,12 @@ export function stepHints(h, s) {
   } else if (!gas || speed >= V.slow) { next.stuckAt = null; next.stuckFor = 0; }
   const reverseWanted = next.stuckFor >= V.after;
 
-  if (h.show) {
+  if (next.show === 'drift-how') {
+    next.up = h.up + dt;
+    if (reverseWanted && !next.wait.reverse) Object.assign(next, { show: 'reverse', up: 0, gone: 0, gasOff: 0, stoodAt: { x: car.x, z: car.z } });
+    return { h: next, show: next.show, used };
+  }
+  if (h.show && next.show) {
     next.up = h.up + dt;
     let done = false;
     if (h.show === 'drift') {
@@ -123,7 +148,7 @@ export function stepHints(h, s) {
     if (next.show) return { h: next, show: next.show, used };
   }
   // (the reverse hint first: a car that cannot move needs it more than one that can)
-  const kind = reverseWanted && !next.wait.reverse ? 'reverse' : driftWanted && !next.wait.drift ? 'drift' : null;
+  const kind = reverseWanted && !next.wait.reverse ? 'reverse' : teaching ? 'drift-how' : driftWanted && !next.wait.drift ? 'drift' : null;
   if (kind && !used) Object.assign(next, { show: kind, up: 0, gone: 0, gasOff: 0, stoodAt: kind === 'reverse' ? { x: car.x, z: car.z } : null });
   return { h: next, show: next.show, used };
 }

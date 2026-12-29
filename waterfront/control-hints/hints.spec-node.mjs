@@ -100,7 +100,7 @@ test('nothing shows while the player does not drive by hand, and a shown hint go
   assert.equal(run(createHints(), 2, { ...FAST_FULL_LOCK, driving: false }).seen.some(Boolean), false);
   const a = run(createHints(), .6, FAST_FULL_LOCK);
   assert.equal(stepHints(a.h, { ...FAST_FULL_LOCK, driving: false, dt: DT }).show, null);
-  assert.equal(stepHints(a.h, { ...FAST_FULL_LOCK, car: car({ speed: 26.8, yawRate: .9, grounded: false }), driving: true, dt: DT }).show, null);
+  assert.equal(run(a.h, HINTS.air + .05, { ...FAST_FULL_LOCK, car: car({ speed: 26.8, yawRate: .9, grounded: false }) }).show, null);
 });
 
 test('the next corner past the car, and whether the car is on the route', () => {
@@ -112,4 +112,33 @@ test('the next corner past the car, and whether the car is on the route', () => 
   assert.equal(onRouteAt(route, { s: 10, d: 2 }, .1), true);
   assert.equal(onRouteAt(route, { s: 10, d: 9 }, 0), false);
   assert.equal(onRouteAt(route, { s: 10, d: 2 }, Math.PI), false);
+});
+
+test('in a drift zone "Hold RB and steer to drift" shows from the start, goes while drifting, and comes back after a while', () => {
+  const zone = { car: car({ speed: 12 }), steer: 0, throttle: 1, brake: 0, drifting: false, teach: 'drift' };
+  assert.deepEqual(hintText('drift-how', 'pad'), { verb: 'Hold', key: 'RB', words: 'and steer to drift' });
+  const a = run(createHints(), .1, zone);
+  assert.equal(a.show, 'drift-how');
+  const b = run(a.h, .5, { ...zone, drifting: true });
+  assert.equal(b.show, null);
+  assert.deepEqual(b.used, ['drift']);
+  const c = run(b.h, HINTS.teachIdle - .2, zone);
+  assert.equal(c.seen.includes('drift-how'), false);
+  assert.equal(run(c.h, .4, zone).show, 'drift-how');
+  // (the other drift hint stays away there; "back up" still comes when the car is stuck)
+  assert.equal(run(createHints(), 2, { ...FAST_FULL_LOCK, teach: 'drift' }).seen.includes('drift'), false);
+  assert.equal(run(createHints(), 1, { ...PUSHED_AT_WALL, teach: 'drift' }).show, 'reverse');
+  // (out of the zone it goes)
+  assert.equal(run(a.h, .1, { ...zone, teach: null }).show, null);
+});
+
+test('a hint stays up while a wheel leaves the ground over a kerb for a moment, and goes in a real flight', () => {
+  const a = run(createHints(), .6, FAST_FULL_LOCK);
+  const air = { ...FAST_FULL_LOCK, car: car({ speed: 26.8, yawRate: .9, grounded: false }) };
+  assert.equal(run(a.h, .2, air).show, 'drift');
+  assert.equal(run(a.h, .2, air).seen.every((k) => k === 'drift'), true);
+  assert.equal(run(a.h, HINTS.air + .1, air).show, null);
+  // (and pressing drift right after the bump still counts as done)
+  const b = run(run(a.h, .1, air).h, .1, { ...FAST_FULL_LOCK, drifting: true });
+  assert.deepEqual(b.used, ['drift']);
 });
