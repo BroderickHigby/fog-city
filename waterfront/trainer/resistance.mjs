@@ -16,12 +16,21 @@ const clampGrade = (g) => Math.max(GRADE.min, Math.min(GRADE.max, g));
 // steepest block (Dec 28: Arguello into the Presidio was "extremely disproportionate"), and a descent still pushes back
 // a little. The D-pad's gears go on top, within SENT.
 export const STREET = Object.freeze({ min: -0.04, max: 0.08 });
-export const SENT = Object.freeze({ min: -0.08, max: 0.12 });
+// The rider's own pedal feel (Menu → Trainer and the start screen; kept per browser, so each computer has its rider's):
+// spin is light for a fast cadence (hills a third as steep, at most 3 %, flat roads a touch downhill); hills is training
+// (the whole grade up to 12 %, flat roads a touch uphill). Mixed is the street as STREET keeps it.
+export const STYLES = Object.freeze({
+  spin: Object.freeze({ label: 'Spin: easy, fast cadence', share: 2 / 3, min: -0.03, max: 0.03, offset: -0.01 }),
+  mixed: Object.freeze({ label: 'Mixed', share: 1, min: STREET.min, max: STREET.max, offset: 0 }),
+  climb: Object.freeze({ label: 'Hill training: real climbs', share: 2, min: STREET.min, max: 0.12, offset: 0.01 }),
+});
+export const SENT = Object.freeze({ min: -0.08, max: 0.15 });
 
 /** The saved resistance settings, made safe. */
 export function keptResistance(kept = {}) {
   return {
     resist: kept.resist === 'erg' ? 'erg' : 'gears',
+    style: STYLES[kept.style] ? kept.style : 'mixed',
     shift: Number.isInteger(kept.shift) ? Math.max(-SHIFTS, Math.min(SHIFTS, kept.shift)) : 0,
     ergWatts: Number.isFinite(kept.ergWatts) ? Math.max(ERG.min, Math.min(ERG.max, Math.round(kept.ergWatts))) : 150,
   };
@@ -40,7 +49,8 @@ export function createResistance({ settings, link, bikeKg = 0, now = () => perfo
 
   /** The grade the trainer is asked for now (gears), from the felt street grade. */
   const target = () => {
-    const street = Math.max(STREET.min, Math.min(STREET.max, felt * settings.hills));
+    const st = STYLES[settings.style] ?? STYLES.mixed;
+    const street = Math.max(st.min, Math.min(st.max, felt * settings.hills * st.share + st.offset));
     return Math.max(SENT.min, Math.min(SENT.max, street + settings.shift * SHIFT_GRADE));
   };
 
@@ -77,6 +87,11 @@ export function createResistance({ settings, link, bikeKg = 0, now = () => perfo
       if (settings.resist === 'erg') onErg(settings.ergWatts);
       force = true;
       changed(resistLabel(settings));
+    },
+    setStyle(style) {
+      settings.style = STYLES[style] ? style : 'mixed';
+      force = true;
+      changed(STYLES[settings.style].label);
     },
     /** The Hills share changed: the new grade goes at once. */
     resend() { force = true; },
