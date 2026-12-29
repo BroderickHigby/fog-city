@@ -4,6 +4,8 @@
 // the street, the field is there, and the car drives away. `opening-from-<start>`: the whole race to the line, the $1,000, and the
 // drive that goes on after it.
 import { StepFailed } from '../session.mjs';
+import { SKILLS } from '../bot-core.mjs';
+import { densify, loadRoads, streetGraph, wayOn } from './street-plan.mjs';
 
 /** The game's own list. A game without it has no such starts, and then there are no such plays. */
 const game = await import('../../../../../waterfront/sticky/opening-starts.mjs').catch(() => null);
@@ -35,6 +37,12 @@ export function flow(minute) {
   const all = minute.length > 1 ? minute.at(-1)[0] - minute[0][0] : 0;
   return { over40: all ? Math.round(100 * fast / all) + ' percent of the first minute' : null, longestUnder25: +slowest.toFixed(1) };
 }
+
+/**
+ * How far (m) a driver is down the course twelve seconds after the green light, at least: 120 m for most players. Somebody careful takes
+ * the hairpins of Twin Peaks slower, with the square root of the sideways pull they dare: 96 m for a first-time player.
+ */
+export const awayM = (skill) => Math.round(120 * Math.min(1, Math.sqrt((SKILLS[skill] ?? SKILLS.average).lat / SKILLS.average.lat)));
 
 /** The menu of a page that opened at `id`, then its race up to the green light. */
 const toGreen = (s, id, label) => s.step(label + ': the menu names the place, and its race button brings the green light', async () => {
@@ -82,8 +90,8 @@ const firstLook = {
         await s.until('twelve seconds of racing', (v) => { top = Math.max(top, v.car.speed); return v.t - s.greenAt > 12; }, { sim: 20, wall: 180 });
         const to = await place(s);
         await s.picture('go-' + id);
-        const mph = Math.round(top * 2.23694), metres = to.at - from.at;
-        if (to.phase !== 'racing' || metres < 120) throw new StepFailed('After twelve seconds the car is ' + metres + ' m down the course, at a top speed of ' + mph + ' mph', { from, to });
+        const mph = Math.round(top * 2.23694), metres = to.at - from.at, least = awayM(s.o.skill);
+        if (to.phase !== 'racing' || metres < least) throw new StepFailed('After twelve seconds the car is ' + metres + ' m down the course, at a top speed of ' + mph + ' mph', { from, to });
         return { metres, mph, street: to.street, respawns: to.respawns };
       });
     }
@@ -115,8 +123,11 @@ const whole = (id) => ({
       return { cents: v.earnings.cents };
     });
     await s.step('The drive goes on: the car is on its wheels, and it drives', async () => {
-      await s.goal({ kind: 'route' });
       const from = await place(s);
+      // (after a race the game has no line for the car. The one of the start, which the robot followed here, can be a kilometre away)
+      const way = wayOn(streetGraph(await loadRoads()), { x: from.x, z: from.z, heading: s.last.car.heading }, 400);
+      if (!way) throw new StepFailed('The race left the car off the streets', { from });
+      await s.goal({ kind: 'points', points: densify(way.points) });
       await s.pass(12);
       const to = await place(s);
       await s.picture('after-' + id);

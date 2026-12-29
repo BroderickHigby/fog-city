@@ -61,6 +61,15 @@ export async function jumpThere(s, id) {
 /** The marker's line stands on the screen (in the game of today it can wait up to a voice line's length): now its keys are its own. */
 const lineUp = (s) => s.until('the line at the marker', (v) => pg(v).phase === 'intro' && pg(v).offered, { sim: 25, wall: 90 });
 
+/** Whoever stands at a marker and wants a rider puts its line away first (X on the keys): while it stands, the controller's X is its own. */
+const putAway = async (s) => {
+  await s.until('the marker', (v) => pg(v).phase === 'intro', { sim: 4, wall: 20 }).catch(() => null);
+  if (pg(s.last).phase !== 'intro') return;
+  await lineUp(s);
+  await s.key('x');
+  await s.until('the line to go (X)', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
+};
+
 /** The thing's own start, read from the playground's list (for the line the bot drives). */
 const TRUCK_JUMPS = new Set(['jump-stunt-lot', 'jump-stunt-beach']); // (the ramp trucks: list() does not say so)
 const challenge = async (s, id) => {
@@ -208,8 +217,9 @@ const jumps = {
         return r;
       });
       void slow;
-      await s.step(`${c.name}: Drive on (X), the car drives`, async () => {
-        if (pg(s.last).phase === 'result') await s.key('x');
+      const byPad = done.length % 2 === 1; // (one after the other, so that both ways are pressed)
+      await s.step(`${c.name}: Drive on (${byPad ? 'pad B' : 'X'}), the car drives`, async () => {
+        if (pg(s.last).phase === 'result') { if (byPad) await s.tap(HAND.close, 8); else await s.key('x'); }
         await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
         await driveOn(s, 10);
       });
@@ -269,11 +279,10 @@ const fare = {
       await s.tap(HAND.fare, 8);
       const started = await s.until('the count', (v) => ['count', 'run'].includes(pg(v).phase), { sim: 3, wall: 20 }).catch(() => null);
       if (!started) throw new StepFailed(`Pad X at the marker did not start the run (playground "${pg(s.last).phase}")`);
-      await s.key('x'); // (Stop)
-      await s.until('the result card', (v) => pg(v).phase === 'result', { sim: 5, wall: 20 });
-      await s.tap(1, 8);
-      await s.until('the result card to close (pad B)', (v) => pg(v).phase === 'free', { sim: 3, wall: 20 });
-      return { closedBy: 'B on the result', startedBy: 'X' };
+      // (Stop: it is over at once and leaves no card, issue 491. Pad B on a result: playground-jumps)
+      await s.key('x');
+      await s.until('the run to be over (X)', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
+      return { startedBy: 'pad X', stoppedBy: 'X' };
     });
     const book = () => {
       let asked = -100;
@@ -312,6 +321,7 @@ const fare = {
     const booked = await s.step('Book a fare, then L and "Jump there": refused, or the pickup ends and the cab goes', async () => {
       await jumpThere(s, 'jump-chestnut').catch(() => null);
       await s.goal({ kind: 'brake' });
+      await putAway(s);
       const at = await book(), before = s.last.car, cents = at.earnings?.cents;
       await s.key('l');
       await s.until('the map (L)', (v) => pg(v).mapOpen, { sim: 5, wall: 30 });
@@ -332,6 +342,7 @@ const fare = {
       if (w.fare.phase === 'pickup') throw new StepFailed(`"Jump there" moved the cab ${round(far(w))} m with the rider still booked`);
       if (w.earnings?.cents !== cents) throw new StepFailed(`"Jump there" in a pickup changed the money from ${cents} to ${w.earnings?.cents} cents`);
       await s.goal({ kind: 'brake' });
+      await putAway(s);
       await book();
       return { jumped: round(far(w)), fare: w.fare.phase ?? null };
     }, { task: '#493' });

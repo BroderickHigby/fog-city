@@ -312,7 +312,10 @@ const farePickup = {
       trip = v.fare.tripId;
       const target = v.fare.target, short = Math.max(v.route.s + 2, target.s - 25);
       const stop = await s.eval((at) => window.__waterfront.routeAt(at), short);
-      const w = await s.drive('25 m short of the pickup', { kind: 'route', stop: { x: stop.x, z: stop.z, heading: stop.heading, s: short } },
+      let w;
+      // (the rider of a short ride can wait 23 m ahead of a car that stands: there is no room to drive and stop, so the car stays where it is)
+      if (target.s - v.route.s < 45) { await s.goal({ kind: 'brake' }); w = await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 10 }); }
+      else w = await s.drive('25 m short of the pickup', { kind: 'route', stop: { x: stop.x, z: stop.z, heading: stop.heading, s: short } },
         (v) => (Math.abs(v.car.speed) < .3 && v.bot.input?.arrived) || v.fare.phase !== 'pickup', { sim: 300, stall: 75, progress: (v) => v.route.s });
       return { pickup: v.fare.booking.pickup, toPickup: Math.round(target.s - w.route.s), passenger: w.fare.passenger, phase: w.fare.phase };
     });

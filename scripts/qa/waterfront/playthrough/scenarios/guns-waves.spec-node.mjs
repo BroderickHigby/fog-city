@@ -24,9 +24,11 @@ test('a hit while people still change comes before every warning', () => {
   assert.deepEqual([w.hit, w.warning, w.announced], [0, 3.5, 0]);
 });
 
-test('a wave that he lost has no number of robots, and one without a warning says so', () => {
+test('a wave that he lost has no number of robots, one without a warning says 0, and one in which no robot ran says nothing', () => {
   const [w] = wavesOf({ looks: [look(0), look(1, { rush: 6 }), look(2, { health: 50 }), look(9, { broken: 4, packs: 3 }), look(10, { phase: 'off', broken: 4, packs: 0 })], seen: [] });
-  assert.deepEqual([w.robots, w.warning, w.hit, w.pause, w.feet, w.packs], [null, null, 0, null, null, 3]); // (the packs go away with the fight)
+  assert.deepEqual([w.robots, w.warning, w.hit, w.pause, w.feet, w.packs], [null, 0, 0, null, null, 3]); // (the packs go away with the fight)
+  const [still] = wavesOf({ looks: [look(0), look(1, { stare: .1 }), look(3, { stare: .6, broken: 6 }), look(3.5, { broken: 11, phase: 'rest' })], seen: [] });
+  assert.deepEqual([still.robots, still.warning, still.hit], [11, null, null]);
 });
 
 test('the robot asks for what the tasks ask for', () => {
