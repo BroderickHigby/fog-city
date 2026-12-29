@@ -254,7 +254,7 @@ import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, 
 import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
-import { createCurtain, CURTAIN, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
+import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, inView, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
@@ -2153,13 +2153,14 @@ async function start() {
     afterCurtain = null;
     begin?.();
   }
-  /** `covered`: another picture stands in front of the game already (a jump on the map: playground/hop.js). */
-  function closeCurtain(covered = false) {
+  /** `covered`: another picture stands in front of the game already (a jump on the map: playground/hop.js).
+   *  `here`: the player stays where the start put them, so what is known about the place and its way still counts. */
+  function closeCurtain({ covered = false, here = false } = {}) {
     if (!readyHold || (!covered && (curtain.closed || !document.body.classList.contains('city-shown') || !coverGame()))) return;
     curtain.close();
     pictureStands(true);
-    airPhase.place++;
-    airPhase.way = race.movesPlayer() ? race.wayAhead() : null; // (nobody knows where somebody goes who jumped there)
+    if (!here) airPhase.place++;
+    if (!here) airPhase.way = race.movesPlayer() ? race.wayAhead() : null; // (nobody knows where somebody goes who jumped there)
     // (no picture is drawn until the photo has faded in: what the player sees under it is the place they leave. style.css photo-in)
     airPhase.ahead = wayMade = false;
     airPhase.settling = photoFades = true;
@@ -2563,7 +2564,7 @@ async function start() {
     built: () => !curtain.closed && city.viewStands(),
     stands: () => city.standsNear(),
     hold(on) {
-      if (on) { cityReady = false; closeCurtain(true); worldReady.reset(HOP_QUIET_MS); }
+      if (on) { cityReady = false; closeCurtain({ covered: true }); worldReady.reset(HOP_QUIET_MS); }
       else if (curtain.closed) showGame();
       hopHeld = on;
       airPhase.scale = on ? HOP_SCALE * settleScale : settleScale;
@@ -3884,6 +3885,8 @@ async function start() {
       // (the race takes its grid behind the picture, and counts when it is gone)
       earlyGrid?.finish((tapped, held) => {
         if (!sticky.startGrid()) return false;
+        // (pressed after the menu's first picture, before the city behind it is complete: the loading photo stands in front until it is)
+        if (photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
         if (tapped && touchScreen.matches) engageTouch(true);
         for (const key of held) keys.add(key);
         return true;

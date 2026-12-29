@@ -34,6 +34,11 @@ export const QUIET = 'quiet';
  *  still comes goes on without words: only a start that waits for it (`choice`) says so. `ready`: the city round the player is complete. */
 export const saysLoading = ({ choice, ready, shown }) => choice !== null || !(ready || shown);
 
+/** Start race is pressed after the menu's first picture (early-race.mjs): does the loading photo come back? The city behind the menu is still
+ *  being built then, for 5 to 15 s, and nobody shall race through it. `waits`: what it waits for (air-perf/ready.js waitingFor); null: it is
+ *  complete, and only the moment runs in which something else could come. */
+export const photoForStart = ({ ready, waits }) => !ready && waits !== null;
+
 /** One curtain for the page. `now`: the page's clock (ms). */
 export function createCurtain({ now = () => performance.now(), rule = CURTAIN } = {}) {
   let phase = 'open', since = 0, spent = 0, good = 0, waits = null; // (spent: ms of waiting for smooth frames)

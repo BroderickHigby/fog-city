@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createCurtain, CURTAIN, QUIET, saysLoading } from './curtain.mjs';
+import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './curtain.mjs';
 
 /** A curtain with a clock of its own: run(ms, missing) steps 60 frames a second and returns the ms at which it opened, or null. */
 function rig() {
@@ -156,4 +156,10 @@ test('the menu says that streets are loading behind the photo only, or when a st
   assert.equal(saysLoading({ choice: null, ready: false, shown: false }), true);
   assert.equal(saysLoading({ choice: null, ready: true, shown: false }), false);
   for (const shown of [false, true]) assert.equal(saysLoading({ choice: 'driver', ready: false, shown }), true);
+});
+
+test('Start race between the first picture of the menu and a complete city: the loading photo comes back', () => {
+  for (const waits of ['start', 'city', 'files', 'textures', 'shaders']) assert.equal(photoForStart({ ready: false, waits }), true, waits);
+  assert.equal(photoForStart({ ready: false, waits: null }), false, 'complete: the photo would only flash up');
+  assert.equal(photoForStart({ ready: true, waits: null }), false);
 });
