@@ -199,7 +199,9 @@ test('the raw words of the menu stay out of sight until the menu script has plac
   const { root, timers } = firstScript();
   assert.equal(root.classList.contains('menu-coming'), true);
   assert.match(read('../style.css'), /html\.menu-coming #intro \{ visibility: hidden; \}/);
-  assert.match(read('./grid.js'), /documentElement\.classList\.remove\('menu-coming'\)/);
+  // It lets them out before Start race asks for the focus: a hidden button takes none, and A on a controller would do nothing.
+  const grid = read('./grid.js'), out = grid.indexOf("documentElement.classList.remove('menu-coming')"), focus = grid.indexOf('? earlyRace({');
+  assert.ok(out > grid.indexOf('attachMenuClean({ $ })') && out < focus, `placed, let out, in focus: ${out}, ${focus}`);
   // Without that script the words come by themselves, and an unbundled page never hides them.
   assert.deepEqual(timers.map((t) => t.ms), [4000]);
   timers[0].fn();

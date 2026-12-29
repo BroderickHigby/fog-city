@@ -34,6 +34,9 @@ export function gridAudio(opening, muted) {
 const opening = startPick?.opening && !params.has('enter') && !params.has('trailer');
 const online = prepareOnline($, opening && offerPlatforms(location.protocol, params, navigator.userAgent),
   () => earlyGrid?.cancel(), { ahead: behindTheMenu });
+// The menu has its first look, painted when this script ends: index.html's first script kept the page's raw words out of sight until now.
+// (Before Start race asks for the focus: a hidden button takes none, and then A on a controller did nothing until the city showed.)
+document.documentElement.classList.remove('menu-coming');
 export const earlyGrid = opening
   ? earlyRace({
       $, online,
@@ -43,8 +46,6 @@ export const earlyGrid = opening
   : null;
 // Under Start race: Connect your trainer, then the FTP question (trainer/front.js; Chrome and Edge only).
 if (earlyGrid) attachTrainerFront({ after: document.querySelector('#intro .grid-early') });
-// The menu has its first look: index.html's first script kept the page's raw words out of sight until now.
-document.documentElement.classList.remove('menu-coming');
 /**
  * The whole game loads behind the menu (online.js), and the menu stays quick: the browser makes the graphics programs of this start beside the
  * page (../load-time/early-programs.mjs), and the page the map of the city, a few milliseconds at a time (../load-time/early-city.mjs). Then
