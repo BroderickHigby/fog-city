@@ -23,7 +23,7 @@ export const captureOn = shineOn && flag !== '0';
 /** Side of the picture (pixels), how far it sees (m), frames from one side to the next, by quality. */
 export const CAPTURE = Object.freeze({
   high: Object.freeze({ size: 256, reach: 90, every: 5 }),
-  medium: Object.freeze({ size: 128, reach: 70, every: 6 }),
+  medium: Object.freeze({ size: 128, reach: 70, every: 9 }),
 });
 /** Outside the car's corners when it stands across the axes (2.2 m long half, 1 m wide half), m. */
 export const NEAR = 2.35;
