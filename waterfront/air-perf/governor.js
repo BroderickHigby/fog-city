@@ -32,7 +32,7 @@ import { installLookAroundDraws } from './look-around.js';
 import { phase } from './ready.js';
 import { Vector2 } from 'three';
 import { HANDHELD_CROWD_PX, HANDHELD_FAR_M, HANDHELD_RATIO_SLOW, handheldDataPx, handheldTexturePx } from '../device-profile.mjs';
-import { saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
+import { crowdAtlasesReleased, saveCrowdMemory } from '../../src/render/crowd-avatar-compact.ts';
 import { installShadowProxies } from './shadow-proxy.js';
 import { AIR_LITE } from './lite.js';
 import { installHiddenMatrixSkip } from './hidden-matrix.js';
@@ -186,12 +186,14 @@ export function installAirPerf({ renderer, look }) {
     keepMs: numberFrom(params, 'texKeep'), openMB: numberFrom(params, 'texOpen') }); // (for measurements: how long a picture stays open after its upload, and the MB of open pictures where decodes wait)
   around.install();
   phase.leftOut = around.leftOut;
-  if (pageQuality.handheld) saveCrowdMemory({ side: HANDHELD_CROWD_PX, releaseBytes: true });
+  // (the page lets the people's pictures go once the graphics chip holds them, on every device: ?crowdFree=0 keeps them)
+  if (params.get('crowdFree') !== '0') saveCrowdMemory({ side: pageQuality.handheld ? HANDHELD_CROWD_PX : undefined, releaseBytes: true });
   // (a phone or tablet at Low: the page lets a shape's numbers go once the graphics chip holds them: geometry-release.js)
   const shapes = (params.get('geomFree') ?? (pageQuality.handheld ? '1' : '0')) !== '0' ? createGeometryRelease(renderer.getContext()) : null;
   if (shapes) setInterval(() => shapes.beat(), BEAT_MS);
-  // After a lost graphics context: whether the page has to load again, because its shapes were on the chip only.
-  state.shapesLost = () => shapes?.lost() ?? false;
+  // After a lost graphics context: whether the page has to load again, because shapes or pictures were on the chip only.
+  // (Pictures too since 2026-12-29: the texture gate closes them on a computer as well, and a game that "went on by itself" was black.)
+  state.shapesLost = () => (shapes?.lost() ?? false) || crowdAtlasesReleased() > 0 || (textureGate.evicted ?? 0) > 0;
   const shadowProxies = installShadowProxies({ renderer, enabled: AIR_LITE && params.get('shadowProxy') !== '0' });
   installFastSkinnedSphere();
   const hiddenSkip = installHiddenMatrixSkip({ enabled: AIR_LITE && params.get('hiddenSkip') !== '0' }); // air-perf 3
