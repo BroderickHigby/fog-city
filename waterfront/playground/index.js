@@ -305,6 +305,8 @@ export function attachPlayground(ctx) {
     phase = 'count'; countLeft = RULES.countdown; runT = 0; lastResult = null; gone = createGone();
     const { task, snaps } = KINDS[c.kind];
     put(countTask, snaps ? withName(task(c), 'K', null) : task(c)); countTask.hidden = false;
+    // (the 3 shows with the press itself, not a frame later: the phase and the screen agree from the start)
+    put(countNo, String(Math.ceil(countLeft))); count.hidden = false;
     runBox.style.setProperty('--k', KINDS[c.kind].colour);
     document.body.classList.toggle('pg-shoot', Boolean(KINDS[c.kind].snaps));
     emit({ type: 'start', id: c.id, kind: c.kind });
