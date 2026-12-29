@@ -38,7 +38,7 @@ export function createTrainerHud({ parent = document.body } = {}) {
   el.hidden = true;
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', 'Ride');
-  el.innerHTML = `<div class="th-top"><span class="th-watts" data-k="watts">0</span><span class="th-unit">W</span><span class="th-zone" data-k="zone">Z1</span></div>
+  el.innerHTML = `<div class="th-top"><span class="th-watts" data-k="watts">0</span><span class="th-unit">W</span><span class="th-zone" data-k="zone">Z1</span><span class="th-resist" data-k="resist" style="margin-left:8px;font-size:12px;font-weight:700;letter-spacing:.04em;opacity:.9"></span></div>
     <div class="th-bar"><i data-k="bar"></i></div>
     <div class="th-grid">
       <div><b data-k="cadence">0</b><small>RPM</small></div>
@@ -74,13 +74,14 @@ export function createTrainerHud({ parent = document.body } = {}) {
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => { notice.hidden = true; }, 8000);
     },
-    update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear, steering = 'you' }) {
+    update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear, resist = '', steering = 'you' }) {
       // (written only when it changes: rewriting the attribute every frame makes the page restyle every frame)
       if (el.hidden !== !active) el.hidden = !active;
       if (!active) return;
       const z = zone(watts, ftp), color = ZONE_COLORS[z - 1];
       set('watts', String(Math.round(watts)));
       set('zone', 'Z' + z);
+      set('resist', resist);
       if (last.color !== color) { last.color = color; k.zone.style.background = color; k.bar.style.background = color; }
       const share = Math.min(1, watts / (ftp * 1.5));
       if (Math.abs((last.share ?? -1) - share) > 0.01) { last.share = share; k.bar.style.width = (share * 100).toFixed(1) + '%'; }
