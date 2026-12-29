@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { MeshBuilder, addBuilding } from '../../src/render/tile-geometry.ts';
 import { geometryFromMeshData } from '../../src/render/props.ts';
 import { Builder, rgb, ringArea, triangulate } from '../marina-landmarks/geometry.js';
-import { CHASE_CENTER_ID, missionBayBuildings } from './site.mjs';
+import { housesIn } from '../../src/sim/pack.ts';
+import { CHASE_CENTER_ID, missionBayIds } from './site.mjs';
 
 // The blocks built since the survey (site.mjs). The generic ones are drawn with the city's own
 // building shader (the same windows, frames and night lights as the survey's buildings); Chase
@@ -136,9 +137,9 @@ export function createMissionBay(scene, { world, material = null, shadows = fals
     built = true;
   }
   function records() {
-    const w = typeof world === 'function' ? world() : world, wanted = new Set(missionBayBuildings.map(b => b.id)), out = [];
-    for (const tile of w?.tiles ?? []) for (const b of tile.buildings) if (wanted.has(b.id)) out.push(b);
-    return out;
+    // (asked by id: the houses of the rest of the city stay packed, src/sim/pack.ts)
+    const w = typeof world === 'function' ? world() : world;
+    return (w?.tiles ?? []).flatMap(tile => housesIn(tile, missionBayIds));
   }
   return {
     group,

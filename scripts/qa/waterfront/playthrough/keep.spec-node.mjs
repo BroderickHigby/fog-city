@@ -9,7 +9,7 @@ import { taskLine } from './tasks.mjs';
 
 const run = (scenario, steps) => ({ scenario, seed: 1, steps: Object.entries(steps).map(([name, result]) => (typeof result === 'string' ? { name, ok: false, error: result } : { name, ok: true, result })) });
 const turns = (g, drift = { '45 mph': { rearFeet: 24.7, frontFeet: 3.4, times: 7.2 } }, more = {}) => run('car-turns', {
-  'Open the game, take the wheel, and turn on the Great Highway': { g }, 'Under 25 mph no drift starts': {}, 'In a drift the rear slides at least three times as far as the front': drift,
+  'Open the game, take the wheel, and turn on a wide street': { g }, 'Under 25 mph no drift starts': {}, 'In a drift the rear slides at least three times as far as the front': drift,
   'The car leaves a drift within a second after letting go': { '45 mph': .15 }, 'The same turns in a race': { g }, 'The same turn after a crash at 50 mph': { right: { mph: 70, g: g['40 mph right'] } }, ...more });
 
 test('the seventeen lines: each has a robot with these very steps and pictures, or a unit test, and a thread that repairs it', async () => {

@@ -57,6 +57,8 @@ export const ROWS = Object.freeze([
   { id: 'grab', modes: ['foot'], action: 'Grab or release', keys: 'G', pad: 'LB', padSection: null, section: 'On foot' },
   { id: 'get-in', modes: ['foot'], action: 'Get in a car', keys: 'F', pad: null, section: 'On foot' },
   { id: 'take-car', modes: ['foot'], action: 'Drive a nearby car', keys: 'E', pad: null, section: 'On foot' },
+  // (the same press as 'reset' in the car, main.js recover: the player sits at the wheel again. With a gun out R reloads, and with the ray gun D-pad ↑ changes the shot)
+  { id: 'back-to-wheel', modes: ['foot'], action: 'Back to the wheel', keys: 'R', pad: 'D-pad ↑', padSection: null, section: null },
   // Robot night: the ray gun (owner, 2026-12-28: "press X to pull out a gun and left bumper to shoot")
   { id: 'night-pull', modes: ['robot-night'], action: 'Robot night: pull the ray gun', keys: '3', pad: 'X', guns: true, section: 'Guns' },
   { id: 'night-fire', modes: ['robot-night'], action: 'Robot night: fire', keys: 'Click', pad: 'LB in the car / RT on foot', guns: true, section: 'Guns' },

@@ -6,7 +6,8 @@
 // at: { speed, then }: the pedals `then` from the step on in which the car has that speed, m/s;
 // keep: this speed, m/s, with as much gas as it needs; free: nobody keeps the car on its line, the stick stands at `steer`;
 // lanes: places right of the line, metres, that the car may drive on too: it goes to another one before it meets a street car).
-// A list of such inputs is a plan: one after the other, each for its `steps` simulation steps, the last one until the next hold.
+// A list of such inputs is a plan: one after the other, each for its `steps` simulation steps or until the car is `to` metres along the
+// line, the last one until the next hold.
 // pt.straight.take(): the notes since the last call, [[step, speed, along, across, height, slide, turned, gas, brake, knocked,
 // yaw, wheel, stick, drifting, boost, flame], ...]:
 // metres a second, metres along the line and right of it (of the lane that the car is on, with `lanes`), metres, metres a second sideways, radians off the line, the pedals that
@@ -56,7 +57,7 @@
     const along = dx * Math.sin(line.heading) - dz * Math.cos(line.heading), across = dx * Math.cos(line.heading) + dz * Math.sin(line.heading) - lane;
     const turned = wrap(c.heading - line.heading), hits = i.knocks?.knocked ?? 0;
     // (the first step of a try is the one after the car was put there: `last` is -1)
-    if (plan.length > 1 && i.simTick !== last && (plan[0].steps -= last < 0 ? 0 : i.simTick - last) <= 0) { plan.shift(); held = plan[0]; }
+    if (plan.length > 1 && i.simTick !== last && (plan[0].to === undefined ? (plan[0].steps -= last < 0 ? 0 : i.simTick - last) <= 0 : along >= plan[0].to)) { plan.shift(); held = plan[0]; }
     if (hits > knocked && held.onHit) held = held.onHit;
     if (held.at && c.speed >= held.at.speed) held = held.at.then;
     const gas = held.keep ? clamp((held.keep - c.speed) * 2.5, 0, 1) : held.gas ?? 0;

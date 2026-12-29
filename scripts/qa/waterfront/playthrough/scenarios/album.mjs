@@ -30,7 +30,7 @@ async function driveTo(s, to, what) {
   if (!r) throw new StepFailed(`No street route from ${Math.round(v0.car.x)}, ${Math.round(v0.car.z)} to ${Math.round(to.x)}, ${Math.round(to.z)}`);
   const pts = densify([[v0.car.x, v0.car.z], ...r.points]), end = pts.at(-1), prev = pts.at(-2);
   const stop = { x: end[0], z: end[1], heading: Math.atan2(end[0] - prev[0], -(end[1] - prev[1])) };
-  const v = await s.drive(what, { kind: 'points', points: pts, stop }, (v) => Math.hypot(v.car.x - stop.x, v.car.z - stop.z) < 6 && Math.abs(v.car.speed) < .6,
+  const v = await s.drive(what, { kind: 'points', points: pts, stop }, (v) => Math.hypot(v.car.x - stop.x, v.car.z - stop.z) < 8 && Math.abs(v.car.speed) < .6, // (a careful driver stands 6 m short of the point)
     { sim: 60 + r.metres / 4, stall: 90, progress: (v) => -Math.hypot(v.car.x - stop.x, v.car.z - stop.z) });
   await s.goal({ kind: 'brake' });
   return { metres: r.metres, at: { x: Math.round(v.car.x), z: Math.round(v.car.z) } };

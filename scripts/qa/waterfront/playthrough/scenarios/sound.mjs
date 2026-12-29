@@ -4,7 +4,7 @@
 // the car has a sound of its own when the radio is off, and the Menu's sound button makes the game silent and brings the
 // sound back. It plays on the real clock, because sound does. It plays in Chrome and in Safari (../webdriver.mjs).
 // It does not judge the sound: whether a song is too loud beside the engine is for scripts/qa/waterfront/sound-mix.mjs.
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { keysOn } from './keys.mjs';
 
 const PAGES = [new URL('../keys.page.js', import.meta.url), new URL('../sound.page.js', import.meta.url)];
@@ -64,8 +64,11 @@ const plays = (a, notes) => a.state === 'running' && Boolean(a.radio?.playing) &
 
 /** A real click on the middle of a control, as a player's mouse makes it. Fails when something else lies there. */
 async function click(s, selector) {
+  // (a control in another tab of the Menu, waterfront/menu-layers: the mouse takes that tab first)
+  const tab = await s.eval((sel) => document.querySelector(sel)?.closest('.ml-off[data-ml-tab]')?.dataset.mlTab ?? null, selector);
+  if (tab) await click(s, `.ml-tabs button[data-tab="${tab}"]`);
   const at = await s.eval((sel) => {
-    const el = document.querySelector(sel);
+    const all = [...document.querySelectorAll(sel)], el = all.find((e) => e.getBoundingClientRect().width) ?? all[0];
     if (!el) return { why: 'it is not on the page' };
     el.scrollIntoView({ block: 'nearest' });
     const b = el.getBoundingClientRect(), x = b.x + b.width / 2, y = b.y + b.height / 2, top = document.elementFromPoint(x, y);
@@ -108,7 +111,7 @@ export const scenario = {
     if (!start.ok) return;
 
     const song = await s.step('A click on the race button brings the song', async () => {
-      await click(s, '#sticky-intro-race');
+      await click(s, START_RACE);
       // (and the car goes at the green light, as a player's does: the meter listens meanwhile)
       await keysOn(s);
       await s.goal({ kind: 'race', launch: true });

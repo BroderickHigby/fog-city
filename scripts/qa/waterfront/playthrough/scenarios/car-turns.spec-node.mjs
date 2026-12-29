@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
-import { apart, axles, jumped, lock, outOfDrift, slip, turnG } from './car-turns.mjs';
+import { roadGround } from '../../../../../waterfront/crossings/streets.mjs';
+import { prepareWorld } from '../../../../../waterfront/world.mjs';
+import { OPEN, ROAD, WIDE, lineOf } from './car-numbers.mjs';
+import { LEVEL, PLACES, apart, axles, jumped, lock, outOfDrift, slip, turnG } from './car-turns.mjs';
 
 const STEP = 1 / 60;
 /** A note of straight.page.js: [step, speed, along, across, height, slide, turned, gas, brake, knocked, yaw, wheel, stick, drifting]. */
@@ -42,4 +46,32 @@ test('out of a drift: from the stick let go to a car that goes where it points',
 test('the worst difference between the turns, in percent of the first run', () => {
   assert.deepEqual(apart({ a: { x: 100, y: 50 }, b: { x: 101, y: 50 }, c: { x: 100, y: 48 } }), { percent: 4, run: 'c', turn: 'y' });
   assert.deepEqual(apart({ a: { x: 100 }, b: { x: 100 } }), { percent: 0 });
+});
+
+// (the robots' numbers are the car's only while these streets stay as they are: a change of the roads shows here, not at night in a robot)
+test('the test streets are what the tries need: straight, level, and as wide as the car goes', () => {
+  const read = (f) => fs.readFileSync(new URL('../../../../../public/tiles/sf/' + f, import.meta.url));
+  const { world, roads } = prepareWorld(read('world.colliders.bin'), JSON.parse(read('roads.json')), JSON.parse(read('boundary.json')));
+  /** The street `road` beside a point of its line: how far its middle is from there, and its width (m). */
+  const middle = (road, p) => roads.edges.filter((e) => e.name === road.name).flatMap((e) => e.points.slice(1).map((b, k) => {
+    const [ax, az] = e.points[k], dx = b[0] - ax, dz = b[1] - az, t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / (dx * dx + dz * dz || 1)));
+    return { off: Math.hypot(ax + dx * t - p.x, az + dz * t - p.z), width: e.widthM };
+  })).sort((p, q) => p.off - q.off)[0];
+  const rise = (road, from, to, across) => { const ys = []; for (let a = from; a <= to; a += 2) { const p = lineOf(road, a, across); ys.push(roadGround(world, p.x, p.z)); } return Math.max(...ys) - Math.min(...ys); };
+  for (const a of new Set([...PLACES, ...LEVEL])) {
+    const { off, width } = middle(WIDE, lineOf(WIDE, a + 15));
+    assert.ok(off < .8 && width >= 18, `${WIDE.name} at ${a} m: its middle is ${off.toFixed(1)} m beside the line, and it is ${width} m wide`);
+    for (const across of [-5.4, 0, 5.4]) assert.ok(rise(WIDE, a, a + 24, across) < .15, `${WIDE.name} at ${a} m rises ${rise(WIDE, a, a + 24, across).toFixed(2)} m, ${across} m from its middle`);
+  }
+  for (let a = 40; a <= 280; a += 20) {
+    const { off, width } = middle(OPEN, lineOf(OPEN, a));
+    assert.ok(off < 3 && width >= 14, `${OPEN.name} in the south at ${a} m: its middle is ${off.toFixed(1)} m beside the line, and it is ${width} m wide`);
+    assert.ok(rise(OPEN, a, a + 24, 4) < .4, `${OPEN.name} in the south at ${a} m rises ${rise(OPEN, a, a + 24, 4).toFixed(2)} m in 24 m`);
+  }
+  const length = Math.hypot(ROAD.to[0] - ROAD.from[0], ROAD.to[1] - ROAD.from[1]);
+  for (let a = 0; a < length - 150; a += 50) {
+    const { off, width } = middle(ROAD, lineOf(ROAD, a));
+    assert.ok(off < .5 && width >= 8, `${ROAD.name} at ${a} m: its middle is ${off.toFixed(1)} m beside the line, and it is ${width} m wide`);
+    assert.ok(rise(ROAD, a, a + 50, 0) < 1, `${ROAD.name} at ${a} m rises ${rise(ROAD, a, a + 50, 0).toFixed(2)} m in 50 m`);
+  }
 });

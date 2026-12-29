@@ -201,6 +201,8 @@ export function createReadiness({ busy, quietMs = QUIET_MS, now = () => performa
     },
     /** What the city was waiting for at the last check (null: nothing). */
     get waitingFor() { return last; },
+    /** All that it needs is here: if something is still missing, the pictures and the graphics process bring it, not the page. */
+    get here() { return last === null || OWN.has(last); },
     /** The reasons in the order they came, each with its start time (ms). */
     log: () => log.slice(),
     /** The wait begins again; `ms`: how long nothing may arrive this time (a jump on the map: shorter). */

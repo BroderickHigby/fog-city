@@ -11,8 +11,10 @@ pt.views.pg = (i) => {
   const card = document.querySelector('#pg-layer .pg-card');
   const sel = document.querySelector('#pg-map .sel');
   const t = i.suspension?.tumble ?? null;
-  const toast = document.getElementById('pg-toast');
+  const toast = document.getElementById('pg-toast'), line = document.getElementById('pg-offer');
   return {
+    // (the line at a marker, as the player sees it: it waits while somebody talks, and till then its keys are not its own)
+    offered: Boolean(line && !line.hidden && globalThis.__fogLoops?.onScreen?.(line) !== false),
     hooked: Boolean(p),
     phase: s?.phase ?? null, id: s?.id ?? null, t: s?.t ?? null,
     hud: s?.hud ? { clock: s.hud.clock, progress: s.hud.progress, lines: s.hud.lines } : null,

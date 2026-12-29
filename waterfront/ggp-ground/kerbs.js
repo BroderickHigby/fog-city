@@ -204,10 +204,12 @@ function planShoulders() {
   });
   return tiles;
 }
-function buildShoulderTile(list) {
+function* shoulderTileSteps(list) {
   const { ground, lawn } = ctx.materials();
   const B = { pos: [], idx: [] };
+  let n = 0;
   for (const { a, b, drive } of list) {
+    if (++n % 8 === 0) yield;
     if (!inGoldenGatePark(a.x + a.nx * 1.5, a.z + a.nz * 1.5) && !inGoldenGatePark(b.x + b.nx * 1.5, b.z + b.nz * 1.5)) continue;
     const ra = shoulderRows(a, ground, (x, z) => otherRoadBelow(walks.drives, drive, x, z)), rb = shoulderRows(b, ground, (x, z) => otherRoadBelow(walks.drives, drive, x, z));
     for (let r = 1; r < ra.length; r++) quad(B, ra[r - 1], rb[r - 1], ra[r], rb[r]);
@@ -219,15 +221,22 @@ function buildShoulderTile(list) {
   ctx.scene.add(m);
   return m;
 }
-/** Build the shoulder tiles near the eye (one a call), show them within SHOULDER.show metres. */
+/** Build the shoulder tiles near the eye (BUILD_MS a call, one after the other), show them within SHOULDER.show metres. */
+const BUILD_MS = 2;
+let building = null; // { k, steps }
 function updateShoulders(eye) {
   if (!ctx) return;
   shoulderPlan ??= planShoulders();
-  let built = 0;
+  if (building) {
+    const t0 = performance.now();
+    do { const r = building.steps.next(); if (r.done) { ctx.tiles.set(building.k, r.value); building = null; } } while (building && performance.now() - t0 < BUILD_MS);
+  }
+  let next = null, nearest = SHOULDER.build;
   for (const [k, list] of shoulderPlan) {
     const [cx, cz] = k.split(',').map(Number), d = Math.hypot(Math.max(0, Math.abs(eye.x - (cx + 0.5) * TILE) - TILE / 2), Math.max(0, Math.abs(eye.z - (cz + 0.5) * TILE) - TILE / 2), Math.max(0, eye.y - 120));
-    let tile = ctx.tiles.get(k);
-    if (tile === undefined && d < SHOULDER.build && built < 2) { tile = buildShoulderTile(list); ctx.tiles.set(k, tile); built++; }
+    const tile = ctx.tiles.get(k);
+    if (tile === undefined && d < nearest) { nearest = d; next = { k, list }; }
     if (tile) tile.visible = d < SHOULDER.show;
   }
+  if (!building && next) building = { k: next.k, steps: shoulderTileSteps(next.list) };
 }

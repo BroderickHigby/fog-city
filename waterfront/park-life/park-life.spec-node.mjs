@@ -479,6 +479,16 @@ test('friends in a photograph: no two take the same pose, stand level or move to
   }
 });
 
+test('friends in a photograph walk past each other with room, whatever their group\'s seed', () => {
+  const g = groups.find((q) => q.activity === 'tourist-photo');
+  let least = Infinity;
+  for (let seed = 1; seed <= 200; seed++) sample({ ...g, seed: seed * 7919 }, (fr) => {
+    const five = fr.members.slice(0, 5);
+    for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) least = Math.min(least, Math.hypot(five[a].x - five[b].x, five[a].z - five[b].z));
+  }, 44, 0.05);
+  assert.ok(least > 0.3, `two of them come as near as ${least.toFixed(2)} m`);
+});
+
 test('a car on the lawn: people back away until it has its room, and come back when it is gone', () => {
   const m = castGroup(groups.find((q) => q.activity === 'tourist-photo'))[0], pose = { hipY: m.d.hipY };
   const dt = 1 / 60, car = { x: 0, z: 0 };

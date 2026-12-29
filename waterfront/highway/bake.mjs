@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { meshGroundHeight } from '../../src/sim/world.ts';
 import { PLAN, CROSSINGS, DIPS, DECK_M } from './plan.mjs';
 import { heading, joined, lengths, nearest, profileAt, resample, rounded, smooth, STEP } from './geometry.mjs';
+import { openEdges } from './check.mjs';
 import { useLines } from './index.mjs';
 
 useLines([]);
@@ -83,6 +84,18 @@ for (const A of done.values()) {
   // Short bits of ground between two decks are deck too.
   for (let i = 0; i < A.kind.length;) { let j = i; while (j < A.kind.length && A.kind[j] === A.kind[i]) j++; if (A.kind[i] === 0 && i > 0 && j < A.kind.length && A.kind[i - 1] === 1 && A.kind[j] === 1 && j - i < 6) A.kind.fill(1, i, j); i = j; }
 }
+// A ramp that ends on a larger road, a little off its middle: the larger road is as wide there as the two together.
+for (const B of done.values()) for (const e of [0, B.points.length - 1]) {
+  if (B.ground || (B.street || B.join) && e === ((B.street ?? B.join) === 'end' ? B.points.length - 1 : 0)) continue;
+  for (const A of done.values()) if (A !== B) {
+    const n = nearest(A.points, ...B.points[e]), [dx, dz] = heading(B.points, e), [ax, az] = heading(A.points, n.i);
+    if (n.end || n.d > 2 || Math.abs(at(A, n.i, n.t, 'y') - B.y[e]) > 1 || dx * ax + dz * az < .9) continue;
+    for (const [side, width] of [[-1, 'left'], [1, 'right']]) {
+      const more = B[width][e] + n.d * (n.side > 0 === side > 0 ? 1 : -1) - at(A, n.i, n.t, width);
+      if (more > .3) A[width] = A[width].map((w, i) => w + more * smooth(1.4 - Math.abs(A.s[i] - at(A, n.i, n.t, 's')) / 25));
+    }
+  }
+}
 // Where one line lies on another, the smaller one is drawn only beside it, and no barrier stands between them.
 const order = PLAN.map(l => l.id);
 for (const A of done.values()) A.points.forEach((p, i) => {
@@ -93,7 +106,7 @@ for (const A of done.values()) A.points.forEach((p, i) => {
       const n = nearest(B.points, ...p); if (n.end && n.d > 1.5 && (n.i === 0 ? n.t === 0 : true) && Math.abs((p[0] - B.points[n.i + Math.round(n.t)][0]) * heading(B.points, n.i)[0] + (p[1] - B.points[n.i + Math.round(n.t)][1]) * heading(B.points, n.i)[1]) > 1.5) continue;
       if (Math.abs(at(B, n.i, n.t, 'y') - A.y[i]) > 1.6) continue;
       const q = [p[0] - dz * side * mine, p[1] + dx * side * mine], e = nearest(B.points, ...q), theirs = e.side > 0 ? B.right[e.i] : B.left[e.i];
-      if (e.d < theirs + (A.main && B.main || /^one-(south|north)$/.test(A.id) && /^one-(south|north)$/.test(B.id) ? -9 : .3)) wall = 0;
+      if (e.d < theirs + (A.main && B.main || /^one-(south|north)$/.test(A.id) && /^one-(south|north)$/.test(B.id) ? -9 : order.indexOf(A.id) < order.indexOf(B.id) && !B.ground ? -.3 : n.d < theirs ? 0 : .3)) wall = 0; // (where both outer edges are one, the larger road keeps the barrier)
       if (order.indexOf(B.id) < order.indexOf(A.id)) {
         // room on this side up to the other line's edge
         const toward = n.side > 0 ? -1 : 1; // A lies to the right of B: B is on A's left (same direction of travel)
@@ -114,9 +127,20 @@ for (const A of done.values()) if (A.street) { const e = A.street === 'end' ? A.
 
 for (const A of done.values()) if (A.join) { const e = A.join === 'end' ? A.points.length - 1 : 0; for (const w of [A.wallLeft, A.wallRight]) for (let k = 0; k < 9; k++) w[e ? e - k : k] = 0; }
 
+// No barrier on the short ramps at the toll plaza, and none shorter than 20 m.
+for (const A of done.values()) for (const w of [A.wallLeft, A.wallRight]) for (let i = 0, j; i < w.length; i = j) {
+  for (j = i + 1; j < w.length && w[j] === w[i];) j++;
+  if (w[i] && (A.ground || j - i < 4)) w.fill(0, i, j);
+}
 const r = (v, d = 2) => +v.toFixed(d);
 const out = [...done.values()].map(A => ({ id: A.id, name: A.name, main: A.main ? 1 : 0,
   at: A.points.map((p, i) => [r(p[0]), r(p[1]), r(A.y[i]), r(A.left[i], 1), r(A.right[i], 1), r(A.drawLeft[i], 1), r(A.drawRight[i], 1), A.lanes[i], A.kind[i], A.wallLeft[i] + 2 * A.wallRight[i]]) }));
+// A piece of edge that is still open (where one road's barrier takes over from the other's, or a ramp's end crosses the
+// larger road a little) gets the ramp's barrier: it is the outer one.
+for (let k = 0, open; k < 40 && (open = openEdges(out, new Map(PLAN.map(l => [l.id, l])))).length; k++) {
+  const { line, i, side } = open.sort((a, b) => order.indexOf(b.line) - order.indexOf(a.line))[0], at = out.find(l => l.id === line).at;
+  for (const n of [i, i + 1]) at[n][9] |= side < 0 ? 1 : 2;
+}
 const dips = DIPS.map(([id, y, from, to]) => { const e = edges.get(id), pts = resample(e.points), s = lengths(pts); return { id, half: e.widthM / 2, at: pts.map((p, i) => [r(p[0]), r(p[1]), r(old(...p) + (Math.min(y, old(...p)) - old(...p)) * smooth((s[i] - from + 30) / 30) * smooth((to + 30 - s[i]) / 30))]).filter((_, i) => s[i] > from - 34 && s[i] < to + 34) }; });
 // Columns: every 30 m under a deck that stands clear of the ground, never in a road below.
 const posts = [];

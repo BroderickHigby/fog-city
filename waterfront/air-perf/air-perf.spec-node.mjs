@@ -1,7 +1,7 @@
 // air-perf: the GPU class and the frame-rate watch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mayJudge, nextStep, median, shadowEveryFor, fastWindow, shouldRaise } from './governor.js';
+import { mayJudge, nextStep, median, shadowEveryFor, fastInARow, fastWindow, shouldRaise } from './governor.js';
 import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
 
 test('GPU class: an Air-class Apple chip gets Medium, Pro/Max/Ultra High, integrated and software Low', () => {
@@ -199,10 +199,12 @@ test('readiness (air-perf 4): ready once nothing arrives for the quiet time; a k
   now = 450; assert.equal(ready.check(), true);
   why = 'textures'; now = 500; assert.equal(ready.check(), false, 'busy again');
   assert.equal(ready.waitingFor, 'textures');
+  assert.equal(ready.here, false, 'it is not all here yet');
   assert.deepEqual(ready.log().map(([, w]) => w), ['city', null, 'textures']);
   // (what the pictures themselves bring to an end, a part that waits for its program, is no arrival: the quiet time goes on)
   why = null; now = 520; assert.equal(ready.check(), false);
   why = 'view'; now = 900; assert.equal(ready.check(), false);
+  assert.equal(ready.here, true, 'only the pictures and the graphics process still have work');
   why = null; now = 910; assert.equal(ready.check(), true);
   let isReady = false;
   const hold = createStartHold({ ready: () => isReady, maxMs: 1000, now: () => now });
@@ -244,6 +246,11 @@ test('step up: five healthy windows raise a Medium page once; a hitchy or short 
   assert.equal(fastWindow(steady.map((v, i) => (i % 10 === 0 ? 40 : v))), false, 'one frame in ten over 25 ms');
   assert.equal(fastWindow(steady.map(() => 20)), false, 'median over 18 ms');
   assert.equal(fastWindow(steady.slice(0, 30)), false, 'too few frames');
+  // (the still picture behind the start menu is no drive: five fast windows there raise nothing, five of a drive do)
+  const windows = (list) => list.reduce((n, [fast, driving]) => fastInARow(n, { fast, driving }), 0);
+  assert.equal(windows(Array(9).fill([true, false])), 0);
+  assert.equal(windows([...Array(9).fill([true, false]), ...Array(5).fill([true, true])]), 5);
+  assert.equal(windows([[true, true], [true, true], [false, true], [true, true]]), 1, 'a slow window begins the row again');
   const base = { level: 'medium', step: 0, raised: false, wasRaised: false, fastWindows: 5 };
   assert.equal(shouldRaise(base), true);
   assert.equal(shouldRaise({ ...base, fastWindows: 4 }), false);

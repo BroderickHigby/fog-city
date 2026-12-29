@@ -70,6 +70,11 @@ export function createPhotoPrograms({ may, note = () => {}, now = () => performa
         }
       } finally { reading = false; }
     },
+    /** Is there a linked one that nobody has read yet? */
+    asks(skip = () => false) {
+      for (const program of own.keys()) if (!read.has(program) && !gone(program) && !skip(program) && program.isReady()) return true;
+      return false;
+    },
     isRead: (program) => !own.has(program) || read.has(program),
     /** It was drawn elsewhere (ready-made.mjs): no draw has to ask for it any more. */
     known(program) { if (own.has(program)) { program.getUniforms = own.get(program); own.delete(program); read.delete(program); } },

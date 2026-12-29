@@ -3,10 +3,10 @@
 // step belongs to which line, and what may change between two copies of the game.
 import { HAND } from '../bot-core.mjs';
 import { StepFailed } from '../session.mjs';
-import { FEET, MPH, ROAD, hold, lineOf, place } from './car-numbers.mjs';
+import { FEET, MPH, OPEN, hold, lineOf, place } from './car-numbers.mjs';
 import { jumped, start, watch } from './car-turns.mjs';
 import { aloneAtCurb } from './curb-cars.mjs';
-import { RAY, fight, gunLook, keyHands, wait } from './guns.mjs';
+import { RAY, fight, gunLook, harmed, keyHands, wait } from './guns.mjs';
 import { getOut, open } from './on-foot.mjs';
 import { pickCourse } from './races.mjs';
 import { densify, loadRoads, planRoute, streetGraph } from './street-plan.mjs';
@@ -134,24 +134,25 @@ async function take(s, v) {
   }
 }
 
-/** Where the car `id` stands now, up to 160 metres north of `along` on the test road (a hard hit throws it far); null when it is not there. */
+/** Where the car `id` stands now, up to 160 metres beyond `along` on the test street (a hard hit throws it far); null when it is not there. */
 const carAt = (s, id, along) => s.eval(({ id, points }) => {
   for (const { x, z } of points) {
     const all = window.__waterfront.vehiclesNear(x, z, 30), v = [...all.kerb, ...all.parked].find((v) => v.id === id);
     if (v) return { x: v.x, z: v.z };
   }
   return null;
-}, { id, points: [0, 1, 2, 3, 4, 5, 6].map((k) => lineOf(ROAD, along + k * 25)) });
+}, { id, points: [0, 1, 2, 3, 4, 5, 6].map((k) => lineOf(OPEN, along + k * 25)) });
 
 /** The run-up to a car at the curb (m). */
 const RUN_UP = 20;
 /**
  * Into a car at the curb at `mph`, `overlap` metres of the player's width on it, and on, as a player does: round what is in the way, on the
- * gas. How far that car went, and how the player's car drives on.
+ * gas. How far that car went, and how the player's car drives on. (Half of its width: with less the two cars only slide along each other,
+ * PLOW_SIN in src/sim/car.ts, since everything that the player hits gives way.)
  */
-export async function knock(s, [along, across, id, model, half], { mph = 30, overlap = .5 } = {}) {
-  const v = mph / MPH, side = -Math.sign(across), lane = across + side * (half + HALF - overlap), a = lineOf(ROAD).heading;
-  await place(s, along - RUN_UP, v, lane);
+export async function knock(s, [along, across, id, model, half], { mph = 30, overlap = 1 } = {}) {
+  const v = mph / MPH, side = -Math.sign(across), lane = across + side * (half + HALF - overlap), a = lineOf(OPEN).heading;
+  await place(s, along - RUN_UP, v, lane, 0, OPEN);
   // (the hit comes after about 95 steps; then three metres to the middle of the road)
   await hold(s, [{ steps: 115, keep: v }, { steps: 80, keep: v, steer: .3 * side }, { keep: v, steer: .09 * side }]);
   const was = await carAt(s, id, along), notes = await watch(s, (q) => q.length > 60 * 9, 12), now = await carAt(s, id, along);
@@ -232,8 +233,8 @@ const cars = {
     }, { task: '#417' });
     await s.step('Push a car at the curb aside at 30 mph and drive on', async () => {
       await s.goal({ kind: 'idle' });
-      const alone = (await aloneAtCurb(s)).slice(0, 3), cars = [];
-      if (!alone.length) throw new StepFailed('No car stands alone at the curb of the test road');
+      const alone = (await aloneAtCurb(s, { road: OPEN, stretches: [140] })).slice(0, 3), cars = [];
+      if (!alone.length) throw new StepFailed('No car stands alone at the curb of the test street');
       for (const car of alone) cars.push(await knock(s, car));
       const out = { movedFeet: middle(cars.map((c) => c.movedFeet)), mph: middle(cars.map((c) => c.mph)), cars };
       const list = cars.map((c) => `${c.model} ${c.movedFeet} feet, then the player at ${c.mph} mph`).join('; ');
@@ -456,8 +457,8 @@ const guns = {
     await s.step('The robot that is hit burns and bursts, and it is the only one', async () => {
       if (!await wait(s, (v) => v.ready >= 3 && v.nearest.metres < 22, 30)) throw new StepFailed('Fewer than three robots came', await gunLook(s));
       const state = () => s.eval(() => ({ robots: window.__waterfront.guns.robots(), effects: window.__waterfront.guns.info().effects }));
-      const a = await gunLook(s), full = Math.max(...(await state()).robots.map((r) => r.hp)), out = { burning: 0 };
-      const hurt = (now) => now.robots.filter((r) => r.hp < full).map((r) => r.id);
+      const a = await gunLook(s), before = (await state()).robots, full = Math.max(...before.map((r) => r.hp)), out = { burning: 0 };
+      const hurt = (now) => harmed(before, now.robots, full);
       // (it burns from its third hit to its last, for a second at most: the pictures are of the first look that shows flames)
       const v = await fight(s, hand, async (v) => {
         if (v.burning && !out.burning) {
@@ -472,7 +473,7 @@ const guns = {
         // (since PR 603 a burst is the explosion sheets' boom, effects.js broke(); the ray's own blast is only its stand-in while they load)
         Object.assign(out, { robot: now.effects.lastBlast ?? out.first?.[0] ?? null, blasts: now.effects.blasts + (now.effects.booms?.length ?? 0), harmed: hurt(now), shots: v.shots - a.shots, burst: await s.picture('robot-bursts') });
         return true;
-      }, 40);
+      }, 40, false, true);
       if (!v?.gun) throw new StepFailed('No robot was beaten', { ...out, look: await gunLook(s) });
       if (!out.burning) throw new StepFailed('The robot does not burn before it bursts', out);
       if (!out.blasts) throw new StepFailed('The robot does not burst', out);

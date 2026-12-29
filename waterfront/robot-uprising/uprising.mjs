@@ -67,9 +67,10 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (v, to, rate, dt) => v + (to - v) * -Math.expm1(-rate * dt);
 
 export function createUprising(seed = 7) {
-  return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
+  return { on: false, wave: 0, t: 0, rng: seed | 0, robots: new Map(), broken: 0, shows: 0, health: TUNE.health, hurtAt: -99, overrun: false, spread: true, bolts: [], spared: new Map(),
     // (waves.mjs: how many more people may turn; how many did, and how many robots were left behind, since it last looked; the wave's strength)
     taking: Infinity, takes: 0, strays: 0, grade: null, events: [],
+    // (shows: how many of the beaten were people on the street whom a shot showed to be robots, show(): they are not of the wave)
     // (apart: s between two people who change, one after the other; 0: all whom the wave reaches)
     apart: 0, nextTake: 0,
     // beaten: {t, x, z (the way he goes over), car} from when the robots have won until comeBack(); until when they stand and stare
@@ -104,7 +105,7 @@ function pickPerson(s, ctx, may) {
 }
 export function rise(s) {
   if (s.on) { s.spread = true; return; }
-  s.on = s.spread = true; s.spared.clear(); s.wave = 0; s.broken = 0; s.health = TUNE.health; s.hurtAt = -99; s.overrun = false; s.taking = Infinity; s.takes = s.strays = 0; s.grade = null; s.beaten = null; s.quietTo = -99; s.warning = false;
+  s.on = s.spread = true; s.spared.clear(); s.wave = 0; s.broken = s.shows = 0; s.health = TUNE.health; s.hurtAt = -99; s.overrun = false; s.taking = Infinity; s.takes = s.strays = 0; s.grade = null; s.beaten = null; s.quietTo = -99; s.warning = false;
 }
 /** An attack is coming: for `seconds` all of them stand and stare at the player. Then they come. */
 export function warn(s, seconds) { s.warning = s.paced = true; s.quietTo = s.t + seconds; s.events.push({ type: 'warn', seconds }); }
@@ -157,6 +158,7 @@ export const canShow = (s, p) => !(s.beaten || !(s.robots.has(p.id) ? asPerson(s
  * turn out to be a robot, the skin flies off it at once, and that robot blows up. A little later they are that person again. */
 export function show(s, p, push, ground) {
   if (!canShow(s, p)) return null;
+  if (s.robots.get(p.id)?.phase !== 'turn') s.shows++; // (one who turns already is of the wave)
   if (!s.robots.has(p.id)) take(s, p, ground);
   const r = s.robots.get(p.id); r.phase = 'turn'; r.t = 0; r.v = r.vx = r.vz = 0; r.mending = false; r.lost = 0;
   r.shown = push; r.jerked = true; s.events.push({ type: 'jerk', robot: r }); return r;
@@ -170,13 +172,14 @@ export function carGap(car, x, z) {
 }
 
 function crumble(s, r, vx, vz, how) {
-  r.phase = 'down'; r.t = 0; r.v = 0; r.vx = r.vz = 0;
+  r.phase = 'down'; r.t = 0; r.v = 0; r.vx = r.vz = 0; r.shown = null;
   if (r.raid) r.gone = true;
   if (how === 'calm') { s.events.push({ type: 'broke', robot: r, vx, vz, how }); return; }
   s.broken++;
   s.events.push({ type: 'broke', robot: r, vx, vz, how });
   for (const o of s.robots.values()) {
-    if (o === r || o.phase === 'down' || o.phase === 'back' || o.phase === 'home' || o.morph < 1) continue;
+    // (one who met a shot as well does not stagger: he blows up in the same moment)
+    if (o === r || o.shown || o.phase === 'down' || o.phase === 'back' || o.phase === 'home' || o.morph < 1) continue;
     const dx = o.x - r.x, dz = o.z - r.z, d = Math.hypot(dx, dz), k = TUNE.shove * (1 - d / TUNE.near) / (d || 1);
     if (d < TUNE.near) { o.vx += dx * k; o.vz += dz * k; o.phase = 'stagger'; o.t = 0; }
   }
@@ -409,7 +412,7 @@ export function step(s, dt, ctx) {
       const across = -ox * fz + oz * fx, out = Math.sign(across) || r.side, metal = r.morph >= 1 && r.phase !== 'back' && r.phase !== 'home';
       if (carGap(car, r.x, r.z) < .32) {
         if (metal && Math.abs(car.speed) >= (car.speed < 0 ? TUNE.carBreakBack : TUNE.carBreak)) crumble(s, r, fx * car.speed * .8 - fz * out * 2, fz * car.speed * .8 + fx * out * 2, 'car');
-        else { const m = car.hw + .36 - Math.abs(across); if (metal && Math.abs(car.speed) > 1.2 && r.phase !== 'stagger') { r.phase = 'stagger'; r.t = 0; } if (m > 0) { r.x += -fz * out * m; r.z += fx * out * m; } }
+        else { const m = car.hw + .36 - Math.abs(across); if (metal && !r.shown && Math.abs(car.speed) > 1.2 && r.phase !== 'stagger') { r.phase = 'stagger'; r.t = 0; } if (m > 0) { r.x += -fz * out * m; r.z += fx * out * m; } }
       } else if (!metal && Math.abs(car.speed) > 1) {
         // (seen coming: they step off its line before it is there)
         const along = (ox * fx + oz * fz) * Math.sign(car.speed);
