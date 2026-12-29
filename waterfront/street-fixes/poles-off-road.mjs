@@ -5,7 +5,9 @@
 //   lines than a sidewalk takes. Where two streets meet at a narrow angle (Duboce Avenue into Market Street
 //   by Dolores) the game paves that strip: it has no curb and no sidewalk, and the pole stands on asphalt.
 // Such a pole is drawn and stops a car (src/sim/props.ts), so it is left out of both.
+import { medianBlocks } from '../marina-boulevard/median.mjs';
 import { groundStreets } from './road-depth.mjs';
+import { medianIslands } from './great-highway-median.mjs';
 
 const CELL = 50;
 /** Metres of room between the two curb lines that a pole needs to stand on its own sidewalk. */
@@ -48,18 +50,24 @@ export function createPoleCheck(roads) {
 /** Every pole id taken out so far: the renderer fills in no signal head for these (src/render/signal-placement.ts `takenOut`). */
 export const TAKEN_OUT = new Set();
 
-/** The streets cleared so far (issue 733): the rest of the city keeps its poles until each street is seen in the game. */
-export const CLEARED_STREETS = Object.freeze(['Market St']);
+/** (x, z) => true on an island the game builds between two carriageways (Marina Boulevard, the Great Highway): a pole there keeps its place. */
+export function createIslandCheck(blocks = medianBlocks(), islands = medianIslands()) {
+  const marina = blocks.filter((b) => b.island);
+  return (x, z) => marina.some((b) => {
+    const dx = x - b.origin[0], dz = z - b.origin[1], s = dx * b.along[0] + dz * b.along[1], t = dx * b.across[0] + dz * b.across[1];
+    return s > -1 && s < b.length + 1 && Math.abs(t) < b.free / 2 + .5;
+  }) || islands.some((i) => i.sections.some((q) => Math.hypot(x - q.x, z - q.z) < 6 && Math.abs((x - q.x) * q.nx + (z - q.z) * q.nz) < q.half + .5));
+}
 
-/** The street detail without the poles that stand in the road of the `streets` named: { furniture, signs, removed: [{ id, why, streets }] }. */
-export function clearPolesOffRoad({ furniture, signs }, roads, streets = CLEARED_STREETS) {
-  const inRoad = createPoleCheck(roads), removed = [], named = new Set(streets);
+/** The street detail without the poles that stand in the road: { furniture, signs, removed: [{ id, why, streets }] }. Every street in the city
+ * since issue 753 (Market Street alone in issue 733); `streets` limits it to the streets named. A pole on a built island stays. */
+export function clearPolesOffRoad({ furniture, signs }, roads, streets = null) {
+  const inRoad = createPoleCheck(roads), onIsland = createIslandCheck(), removed = [], named = streets && new Set(streets);
   const keep = (list) => list?.filter((p) => {
-    const found = inRoad(p.x, p.z), out = found && found.streets.some((n) => named.has(n));
+    const found = inRoad(p.x, p.z), out = found && (!named || found.streets.some((n) => named.has(n))) && !onIsland(p.x, p.z);
     if (out) { removed.push({ id: p.id, ...found }); TAKEN_OUT.add(p.id); }
     return !out;
   });
   const out = { furniture: furniture && { ...furniture, signals: keep(furniture.signals), stopSigns: keep(furniture.stopSigns) }, signs: signs?.corners ? { ...signs, corners: keep(signs.corners) } : signs };
   return { ...out, removed };
 }
-

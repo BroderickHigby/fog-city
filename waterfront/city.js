@@ -155,6 +155,7 @@ import { courseGradeAt } from './city-surfaces/course-grade.mjs';
 import { TerrainCache, conformSteps } from './city/terrain.js';
 import { deckLift, streetTerrainGrade } from './crossings/streets.mjs';
 import { northWaterfrontGrade } from './landscape/north-grades.mjs';
+import { openSlipTile } from './embarcadero/pier-fifteen-slip.mjs';
 import { correctBayBridge } from './bay-bridge/bridge.js';
 import { stabilizeTower } from './city/tower-detail.js';
 import { dressBasilica } from './city/dolores-basilica.mjs';
@@ -316,7 +317,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     routeHeight: typeof groundHeight === 'function' ? (x,z)=>palaceBasinGrade(x,z,groundHeight(x,z)) : null,
     // (the race course grade last: its samples are drawn where the car drives, however far they moved)
     authoredHeight: (x, z, h) => courseGradeAt(x, z, palaceBasinGrade(x,z,roadGrade(x,z,streetTerrainGrade(x, z, northWaterfrontGrade(x, z, h))))),
-    transform: collider => drawnTile(replaceRecords(collider)),
+    transform: collider => openSlipTile(drawnTile(replaceRecords(collider)), { heights: false }),
   });
   const shared = materials.shared;
   // Roofs, wall palette, far windows, dark streets and trees as seen from the air (city-air/).

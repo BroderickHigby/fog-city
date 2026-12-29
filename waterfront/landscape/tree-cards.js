@@ -103,7 +103,7 @@ function photograph(renderer, card, size) {
     return t;
   };
   const h = box.high - box.low, far = box.half * 4 + 1, camera = new T.OrthographicCamera(-box.half, box.half, h / 2, -h / 2, 0, far * 2);
-  const before = { target: renderer.getRenderTarget(), clear: renderer.getClearColor(new T.Color()), alpha: renderer.getClearAlpha(), auto: renderer.autoClear, shadow: renderer.shadowMap.autoUpdate };
+  const before = { target: renderer.getRenderTarget(), side: renderer.getActiveCubeFace?.() ?? 0, clear: renderer.getClearColor(new T.Color()), alpha: renderer.getClearAlpha(), auto: renderer.autoClear, shadow: renderer.shadowMap.autoUpdate };
   renderer.shadowMap.autoUpdate = false; renderer.autoClear = false;
   const shoot = (px, normals) => {
     const t = target(px);
@@ -123,7 +123,7 @@ function photograph(renderer, card, size) {
   };
   try { card.color = shoot(size, 0); card.normal = shoot(size / 2, 1); } finally {
     renderer.shadowMap.autoUpdate = before.shadow; renderer.autoClear = before.auto;
-    renderer.setClearColor(before.clear, before.alpha); renderer.setRenderTarget(before.target);
+    renderer.setClearColor(before.clear, before.alpha); renderer.setRenderTarget(before.target, before.side);
     kept ??= made.shift()?.material;
     for (const m of made) m.material.dispose();
   }

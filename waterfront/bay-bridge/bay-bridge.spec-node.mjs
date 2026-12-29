@@ -187,7 +187,7 @@ test('both historic restaurant masses use their shipped footprints and have one 
 });
 
 import { approachFrames, approachTraces } from './approach.mjs';
-import { trimBayApproachTile } from './approach-render.js';
+import { islandTunnel, trimBayApproachTile } from './approach-render.js';
 import { heightOnField } from '../../src/sim/world.ts';
 import { roadMeshes } from '../../pipeline/lib/mesh.ts';
 
@@ -273,6 +273,28 @@ test('only elevated I-80 mainline triangles are removed from mixed GLB batches',
     }
     assert.equal(trimBayApproachTile(id,tile),0);
   }
+});
+
+test('I-80 is not drawn over the hill of Yerba Buena Island, and its ramps stay',async()=>{
+  const {edges}=JSON.parse(await fs.readFile(publicFile('tiles/sf/roads.json')));
+  for(const [cnn,points] of islandTunnel)assert.deepEqual(edges.find(e=>e.id==='c'+cnn).points,points,cnn+' has moved');
+  const flat={waterAt:()=>false,meshHeightAt:()=>0},cut=new Map(islandTunnel.map(([cnn,points,from])=>['c'+cnn,points.slice(from)]));
+  const middles=(p,idx,m)=>{const v=new T.Vector3(),out=[];for(let j=0;j<idx.length;j+=3){let x=0,z=0;for(let k=0;k<3;k++){v.fromArray(p,idx[j+k]*3);if(m)v.applyMatrix4(m);x+=v.x/3;z+=v.z/3;}out.push([x,z]);}return out;};
+  const overWater=new Set(['c14248000','c14249000']); // (the west span: the map draws no road on the water)
+  let removed=0;
+  for(const [ix,iz] of [[4,-3],[4,-4],[5,-4]]){
+    const id='t'+ix+'_'+iz,tile=await glb('tiles/sf/'+id+'.glb'),mesh=tile.getObjectByName('freeways');
+    tile.updateMatrixWorld(true);
+    removed+=trimBayApproachTile(id,tile);
+    const pos=mesh.geometry.getAttribute('position'),p=Array.from({length:pos.count},(_,i)=>[pos.getX(i),pos.getY(i),pos.getZ(i)]).flat();
+    const left=middles(p,[...mesh.geometry.index.array],mesh.matrixWorld);
+    const bbox=[ix*500,iz*500,(ix+1)*500,(iz+1)*500];
+    const ramps=roadMeshes(edges.filter(e=>(e.kind==='freeway'||e.kind==='ramp')&&!cut.has(e.id)&&!overWater.has(e.id)),{bbox},flat).freeways;
+    for(const [x,z] of middles(ramps.positions,ramps.indices))assert.ok(left.some(([a,b])=>Math.hypot(a-x,b-z)<.08),id+' lost a ramp at '+[x,z]);
+    const gone=roadMeshes([...cut].map(([k,points])=>({...edges.find(e=>e.id===k),points})),{bbox},flat).freeways;
+    for(const [x,z] of middles(gone.positions,gone.indices))assert.ok(!left.some(([a,b])=>Math.hypot(a-x,b-z)<.02),id+' still draws I-80 at '+[x,z]);
+  }
+  assert.ok(removed>40,'triangles taken out: '+removed);
 });
 
 test('ferry-bridge-look: the X members are laced (two flanges, V lacing, tie plates), cheap and inside the old bar', () => {

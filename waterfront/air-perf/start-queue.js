@@ -39,9 +39,10 @@ export const NEAR_M = 1500;
 /** Where the queued parts stand (metres, the game's frame), for "near the start" and "nearest first". */
 export const LATE_SITES = {
   harbor: [-3990, -1221], fortMason: [-3329, -1165], chestnut: [-3902, -533], marina: [-4078, -999],
-  alamo: [-3602, 2120], lombard: [-2202, -733], ballpark: [388, 1876],
+  alamo: [-3602, 2120], lombard: [-2202, -733], chestnutSteps: [-2490, -775], ballpark: [388, 1876],
   greatHighway: [-10180, 4600], highway: [-6000, -700],
   crissy: [-6330, -900], pier70: [800, 3930], japantown: [-3180, 1140],
+  presidioTerrace: [-5808, 800],
   arguello: [-5790, 900], // the Presidio's Arguello Gate and Temple Emanu-El's dome (waterfront/arguello)
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */

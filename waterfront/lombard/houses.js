@@ -114,7 +114,8 @@ export function buildHouse(m, spec, rec, ground, others = []) {
   const c = paint(spec.paint), ring = rec.footprint, n = ring.length;
   const seedBase = Number(spec.addr);
   const g = (x, z) => ground(x, z) + ROAD_LIFT;
-  const streetward = [-spec.side * NORTH[0], -spec.side * NORTH[1]];
+  // (spec.street: a unit vector [x, z] from the house to its street, for a house off this block: Culebra Terrace)
+  const streetward = spec.street ?? [-spec.side * NORTH[0], -spec.side * NORTH[1]];
   // the storeys are level through the house: the first floor is half a metre over the highest ground at the front
   let frontHigh = -Infinity, low = Infinity;
   const edges = ring.map((a, i) => {
@@ -124,12 +125,13 @@ export function buildHouse(m, spec, rec, ground, others = []) {
     const facing = nx * streetward[0] + nz * streetward[1];
     const [mu] = toUV((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
     // a corner house also fronts the cross street
-    const cross = (mu < 12 && nx * ALONG[0] + nz * ALONG[1] < -0.8) || (mu > 132 && nx * ALONG[0] + nz * ALONG[1] > 0.8);
+    const cross = !spec.street && ((mu < 12 && nx * ALONG[0] + nz * ALONG[1] < -0.8) || (mu > 132 && nx * ALONG[0] + nz * ALONG[1] > 0.8));
     const mx = (a[0] + b[0]) / 2 + nx * 0.9, mz = (a[1] + b[1]) / 2 + nz * 0.9;
     const party = others.some((o) => inRing(mx, mz, o.footprint));
     const gs = [0, 0.25, 0.5, 0.75, 1].map((t) => g(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t));
     low = Math.min(low, ...gs);
-    return { a, b, L, tx, tz, nx, nz, front: facing > 0.75 || cross, party, gs, gMin: Math.min(...gs), gMax: Math.max(...gs) };
+    const corner = (spec.alsoFront ?? []).some(([vx, vz]) => nx * vx + nz * vz > 0.75);   // (a Culebra Terrace house at a cross street)
+    return { a, b, L, tx, tz, nx, nz, front: facing > 0.75 || cross || corner, party, gs, gMin: Math.min(...gs), gMax: Math.max(...gs) };
   });
   for (const e of edges) if (e.front && e.nx * streetward[0] + e.nz * streetward[1] > 0.75) frontHigh = Math.max(frontHigh, e.gMax);
   if (!Number.isFinite(frontHigh)) frontHigh = Math.max(...edges.map((e) => e.gMax));
@@ -206,7 +208,7 @@ export function buildHouse(m, spec, rec, ground, others = []) {
       for (let ci = 0; ci < cols; ci++) for (let fl = 0; fl < nF; fl++) {
         if (hash(seedBase, ei, ci, fl) < 0.3) continue;
         const ca = cw * (ci + 0.5), y0 = F0 + fl * fh + 0.9, y1 = F0 + fl * fh + fh - 0.5;
-        holes.push([ca - 0.6, ca + 0.6, y0, y1]); units.push([ca - 0.6, ca + 0.6, y0, y1, 'plain']);
+        holes.push([ca - 0.6, ca + 0.6, y0, y1]); units.push([ca - 0.6, ca + 0.6, y0, y1, spec.street ? 'sash' : 'plain']);   // (seen up close from Culebra Terrace: framed)
       }
     }
     f.wall(0, e.L, yb, wallTop, holes, c.wall, spec.pat);
