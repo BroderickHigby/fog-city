@@ -1,0 +1,116 @@
+// F-line streetcars on the Fisherman's Wharf loop: on the real streets in the right-hand lane, stopping at the
+// real stops, keeping their spacing, braking for anything on the rails, solid to the cab, and cheap.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { buildLoop, pathAt, nearest } from './route.mjs';
+import { initialState, stepService, carPose, HALF } from './service.mjs';
+import { SERVICE, STOPS, LANE, WAKE_M } from './site.mjs';
+import { createWharfStreetcars, boxDistance } from './index.js';
+
+const roads = JSON.parse(fs.readFileSync(new URL('../../public/tiles/sf/roads.json', import.meta.url)));
+const path = buildLoop();
+const segDist = (x, z, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], L = dx * dx + dz * dz, t = L ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / L)) : 0; return Math.hypot(x - a[0] - t * dx, z - a[1] - t * dz); };
+const streets = (names) => roads.edges.filter((e) => names.includes(e.name) && e.points.every(([x, z]) => x < -1600 && x > -2120 && z < -1240 && z > -1480));
+const loopStreets = streets(['Jefferson St', 'Jones St', 'Beach St', 'Powell St']);
+const run = (st, seconds, input = {}) => { for (let k = 0; k < seconds * 60; k++) st = stepService(path, st, { dt: 1 / 60, ...input }); return st; };
+
+test('the loop runs Jefferson west, Jones south and Beach east, in the right-hand lane of each', () => {
+  assert.ok(path.length > 1000 && path.length < 1200, `${path.length.toFixed(0)} m`);
+  for (let s = 0; s < path.length; s += 5) {
+    const p = pathAt(path, s);
+    const d = Math.min(...loopStreets.flatMap((e) => e.points.slice(1).map((b, i) => segDist(p.x, p.z, e.points[i], b))));
+    // on the street, in the right half: away from the centre line by about LANE, never past the kerb (5.5 m)
+    assert.ok(d < 5.5 - 1.4, `track at ${s} m is ${d.toFixed(2)} m from a centre line`);
+  }
+  // westbound on Jefferson the track lies north of the centre line (the right-hand side), eastbound on Beach south
+  const west = pathAt(path, path.stops[0].s), east = pathAt(path, path.stops[2].s);
+  assert.ok(west.tx < -0.9 && east.tx > 0.9);
+  const jeff = roads.edges.find((e) => e.id === 'c7457000'), beach = roads.edges.find((e) => e.id === 'c2841000');
+  const zAt = (e, x) => { const [a, b] = e.points; return a[1] + ((x - a[0]) * (b[1] - a[1])) / (b[0] - a[0]); };
+  assert.ok(west.z < zAt(jeff, west.x) - LANE + 0.3, 'Jefferson: north of the centre line');
+  assert.ok(east.z > zAt(beach, east.x) + LANE - 0.3, 'Beach: south of the centre line');
+});
+
+test('the cars stop at the three real stops and lay over at Jones & Beach', () => {
+  assert.deepEqual(path.stops.map((s) => s.id), STOPS.map((s) => s.id));
+  let st = initialState(path, 2);
+  const seen = new Map();
+  for (let k = 0; k < 60 * 900; k++) {
+    st = stepService(path, st, { dt: 1 / 60 });
+    for (const c of st.cars) if (c.mode === 'dwell') seen.set(path.stops[c.last].id, Math.max(seen.get(path.stops[c.last].id) ?? 0, c.t));
+  }
+  for (const s of STOPS) assert.ok(seen.has(s.id), `no car stopped at ${s.id}`);
+  assert.ok(seen.get('jones-beach') > SERVICE.dwell + 10, 'the layover at the terminal is longer');
+});
+
+test('cars keep their spacing and never exceed the top speed or the curve speed', () => {
+  let st = initialState(path, 2);
+  for (let k = 0; k < 60 * 900; k++) {
+    st = stepService(path, st, { dt: 1 / 60 });
+    const [a, b] = st.cars, gap = Math.min(((b.s - a.s) % path.length + path.length) % path.length, ((a.s - b.s) % path.length + path.length) % path.length);
+    assert.ok(gap > SERVICE.gap - 3, `gap ${gap.toFixed(1)} m`);
+    for (const c of st.cars) assert.ok(c.v <= SERVICE.top + 1e-9);
+  }
+});
+
+test('a car stops short of a car, the cab or a person on its rails, and goes on when it leaves', () => {
+  let st = { tick: 0, cars: [{ id: 'a', s: 120, v: SERVICE.top, mode: 'run', t: 0, door: 0, last: -1 }] };
+  const block = pathAt(path, 120 + HALF + 30);
+  st = run(st, 20, { obstacles: [{ x: block.x, z: block.z, r: 1 }] });
+  const nose = st.cars[0].s + HALF, gapLeft = 120 + HALF + 30 - nose;
+  assert.ok(st.cars[0].v < 0.05 && gapLeft > 1 && gapLeft < SERVICE.short + 3, `stopped ${gapLeft.toFixed(2)} m short`);
+  st = run(st, 10, { obstacles: [] });
+  assert.ok(st.cars[0].v > 2, 'goes on');
+  // something beside the track, on the sidewalk, does not stop it
+  const side = pathAt(path, 400), off = { x: side.x - side.tz * 4.5, z: side.z + side.tx * 4.5 };
+  let free = { tick: 0, cars: [{ id: 'b', s: 380 - HALF, v: SERVICE.top, mode: 'run', t: 0, door: 0, last: -1 }] };
+  free = run(free, 3, { obstacles: [{ ...off, r: 0.35 }] });
+  assert.ok(free.cars[0].s > 380 - HALF + 12);
+});
+
+test('a race holds the cars short of its course', () => {
+  const at = pathAt(path, 300);
+  const held = (x, z) => Math.hypot(x - at.x, z - at.z) < 12;
+  let st = { tick: 0, cars: [{ id: 'a', s: 200, v: SERVICE.top, mode: 'run', t: 0, door: 0, last: 0 }] };
+  st = run(st, 40, { held });
+  const nose = pathAt(path, st.cars[0].s + HALF);
+  assert.ok(!held(nose.x, nose.z) && st.cars[0].v < 0.05);
+});
+
+test('the cab meets the cars as solid bodies, and traffic gives way to them', () => {
+  const cars = createWharfStreetcars({ add() {} }, { ground: () => 3 });
+  const p = carPose(path, cars.state.cars[0], () => 3);
+  const circles = cars.nearby({ x: p.x, z: p.z });
+  assert.ok(circles.length >= 10 && circles.every((c) => c.body && c.body.kind === 'streetcar' && c.body.mass >= 15000));
+  assert.ok(cars.yieldPoints().length >= 10);
+  assert.equal(cars.nearby({ x: 0, z: 0 }).length, 0, 'nothing at the Ferry Building');
+});
+
+test('budget: nothing built at the Ferry Building; near the Wharf a few draws and under 40,000 triangles', () => {
+  const scene = { children: [], add(o) { this.children.push(o); } };
+  const cars = createWharfStreetcars(scene, { ground: () => 3 });
+  cars.view({ position: { x: 0, y: 20, z: 0 } });
+  assert.equal(cars.info().built, false);
+  assert.ok(boxDistance(0, 0) > WAKE_M);
+  cars.view({ position: { x: -1900, y: 20, z: -1380 } });
+  const info = cars.info();
+  assert.ok(info.built && info.visible);
+  let draws = 0; scene.children[0].traverse((o) => { if (o.isMesh) draws++; });
+  assert.ok(draws <= 7, `${draws} draws`);
+  assert.ok(info.triangles < 40000, `${info.triangles} triangles`);
+  assert.ok(nearest(path, -1975, -1404).dist < 7);
+});
+
+test('the rails run clear of every building, pier shed and street sign along the loop', async () => {
+  const { prepareWorld } = await import('../world.mjs');
+  const tile = (n) => fs.readFileSync(new URL('../../public/tiles/sf/' + n, import.meta.url)), file = (n) => JSON.parse(tile(n + '.json'));
+  const { world } = prepareWorld(tile('world.colliders.bin'), file('roads'), file('boundary'));
+  const inPoly = (x, z, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+  const solids = world.tiles.flatMap((t) => t.buildings).filter((b) => b.footprint.some(([x, z]) => x > -2150 && x < -1580 && z > -1520 && z < -1220));
+  for (let s = 0; s < path.length; s += 1) {
+    const q = pathAt(path, s);
+    for (const u of [-1.5, 0, 1.5]) { const x = q.x - q.tz * u, z = q.z + q.tx * u; for (const b of solids) assert.ok(!inPoly(x, z, b.footprint), `${b.id} on the rails at ${s} m`); }
+  }
+  for (const o of Object.values(file('street-furniture')).flat()) if (o && typeof o.x === 'number') assert.ok(nearest(path, o.x, o.z).dist > 1.6, `${o.id} on the rails`);
+});
