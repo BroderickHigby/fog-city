@@ -172,6 +172,7 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { deferStartAssets, nearStreetAlone, nearStreetIn, smallPicture, smallWallsFirst } from './load-time/index.js';
 import { FIRST_M } from './load-time/near-first.mjs';
 import { usedAt } from './load-time/used-at.mjs';
+import { storefrontNames as arguelloStorefrontNames } from './arguello/site.mjs';
 export { CITY_ASSET_ROOT };
 const WORLD = 'sf';
 const TILE_DIR = `tiles/${WORLD}/`;
@@ -338,6 +339,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     foliage, base: TILE_DIR, json: options.streetJson, ground: groundHeight, standing: options.standing,
     materials:shared, roads:options.roads, signals:options.intersections.controls,
     // Boudin's street face supplies its own fascia and awnings.
+    extraNames:arguelloStorefrontNames(),
     customShopIds:new Set(["sf-ae62b91fc41c","sf-424e4dcb1f47",...photoShopIds,hillstoneShop,cafeId,boulevardRegistration,anglerRegistration,...BUSINESS_SHOPS,...haslettShopIds,...clubShopIds,"sf-ecae05beb27c","sf-08131d3fc07f","sf-34ec7502007b","sf-5dac04633f60","sf-1b5705ef3b24","sf-f1917c7fe94d","sf-f0731b08ff54"]),
     colliders:terrain.map,
     passCull:passCull ?? undefined,

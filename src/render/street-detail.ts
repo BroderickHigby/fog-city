@@ -135,6 +135,8 @@ export interface StreetDetailOptions {
   paintForCell?: (junctions: readonly MarkingJunction[], base: THREE.MeshStandardMaterial) => THREE.Material;
   base: string;
   customShopIds?: ReadonlySet<string>;
+  /** Names for storefront records the storefrontNames layer leaves unnamed, merged over it (waterfront/arguello/site.mjs). */
+  extraNames?: Readonly<Record<string, { name: string }>>;
   /** Reads a JSON file under the site root (the asset layer), rejecting when it is absent. */
   json: <T>(path: string) => Promise<T>;
   ground: GroundFn;
@@ -388,6 +390,7 @@ export class StreetDetailLayer {
     });
     let names: Record<string, { name: string }> = {};
     await layer("storefrontNames", (doc) => { names = (doc.names ?? {}) as typeof names; });
+    if (this.opts.extraNames) names = { ...names, ...this.opts.extraNames };
     await layer("storefronts", (doc) => {
       for (const r of (doc.storefronts as unknown[] | undefined) ?? []) {
         if (!isPlaced(r) || typeof (r as StorefrontRecord).heading !== "number" || this.opts.customShopIds?.has(r.id)) continue;
