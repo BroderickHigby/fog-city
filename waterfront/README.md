@@ -80,6 +80,17 @@ Crossings, traffic control locations, street names, buildings, ground and trees 
 
 The [Marina cycling path](./marina-trail/README.md) follows SFMTA’s alignment along Marina Boulevard and Mason Street. The [harbor](./harbor/README.md) follows dock traces from public aerial imagery. Use `?sight=gashouse-dock` for a close view of the pedestrian gangway and fuel dock beside Lower Fort Mason. The [coastal ground source notes](./landscape/SOURCES.md) describe the grass, sand and canopy data. The [Presidio source notes](./presidio/README.md) document Mason Street. Other existing data and asset sources are listed in the [project source notes](../docs/data-sources.md).
 
+## How the game starts
+
+The menu paints first. Then the whole game loads behind it, and the photo of the start stands there until the city is complete ([curtain.mjs](./menu-starts/curtain.mjs)). **Start race** before that brings the same photo with its bar to the front, and the race begins by itself. So the menu must answer while the city is built behind it. For a new part of the game:
+
+- **Long work goes in steps.** A part that takes more than 8 ms is a generator, `export function* thingSteps(...)` ([steps.mjs](./air-perf/steps.mjs)), and `main.js` runs it with `await pieces(thingSteps(...))`. After a `yield`, take a new shape builder: the lists of the old one are gone.
+- **A place far from the ten starts comes after the photo.** Give it a site in `LATE_SITES` and hand it to `startQueue.later(...)` ([start-queue.js](./air-perf/start-queue.js)).
+- **Before the press the game is silent.** It plays no sound, answers no key and asks no server. `whenAsked`, `whenThrough` and `whenStands` ([asked.mjs](./menu-starts/asked.mjs)) say when a part may begin.
+- **Many new shaders?** Record the lists of graphics programs again with `node scripts/qa/waterfront/program-list.mjs <built site>`. An old list makes the start slower, not wrong.
+
+Check it on a built site with `scripts/qa/waterfront/first-page.mjs` (the menu) and `scripts/qa/waterfront/reveal.mjs` (nothing unfinished shows).
+
 ## Usage analytics
 
 The hosted game can count unique visitors, sessions and a few game events in [PostHog](https://posthog.com/docs/libraries/js). The PostHog project API key (`phc_…`, public by design) is in the `fog-city-analytics` meta tag in [index.html](./index.html). Requests go through the [analytics relay](../server/analytics-relay/README.md), a Cloudflare Worker that forwards them to PostHog, so ad blockers that block posthog.com still let the counts through. [analytics.mjs](./analytics.mjs) loads the client as a separate chunk only after the start menu is usable and the browser is idle, so it does not delay the city load. Nothing is sent from this machine, automated browsers, visitors with Do Not Track or Global Privacy Control, or `?analytics=off`. The id is anonymous and kept in localStorage (no cookies). Autocapture, session recording, surveys and feature flags are off.
