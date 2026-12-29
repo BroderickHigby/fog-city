@@ -66,8 +66,20 @@ export const VOICES = Object.freeze({
     const n = hiss(41), f1 = band(500, 600), f2 = band(1900, 1600), f3 = band(110, 90);
     return (t) => { const x = n(); return Math.tanh((f1(x) * 2.2 * Math.exp(-t * 2.8) + f2(x) * 1.8 * Math.exp(-t * 2) * Math.min(1, t * 9) + f3(x) * 3 * Math.exp(-t * 5)) * 1.5) * swell(t, 0.012, 1.9, 0.6); };
   } },
-  // Bigfoot in the woods: a long hollow call that slides up and away
-  'big-howl': { s: 2.4, make() { const n = hiss(71), f1 = band(420, 90), f2 = band(980, 200), f3 = band(240, 80); let p = 0, j = 0; return (t) => { j += (n() - j) * 0.008; p += (150 + 210 * Math.sin(Math.min(1, t / 1.5) * Math.PI * 0.62) - 60 * Math.max(0, t - 1.5) + 50 * j) / RATE; const x = Math.sin(TAU * p) + 0.45 * Math.sin(TAU * 2 * p) + 0.3 * (2 * (p % 1) - 1) + n() * 0.12; return Math.tanh((f1(x) * 2.2 + f2(x) * 0.9 + f3(x) * 1.6) * 1.9) * swell(t, 0.18, 2.4, 0.9); }; } },
+  // Bigfoot in the woods: three deep, warm hoots, the last one a little higher and longer ("hoo, hoo, hoo-oo"). Low and
+  // round on purpose: the long call that slid up to a high wail before scared people (Broderick, Dec 28 2026).
+  'big-hoot': { s: 1.55, make() {
+    const n = hiss(71), f1 = band(330, 140), f2 = band(700, 240);
+    const HOOTS = [[0, 0.3, 98], [0.38, 0.3, 104], [0.76, 0.7, 112]];
+    let p = 0;
+    return (t) => {
+      let open = 0, hz = 98;
+      for (const [at, len, base] of HOOTS) { const u = (t - at) / len; if (u >= 0 && u < 1) { open = Math.sin(Math.PI * u) ** 1.4; hz = base * (1 + 0.1 * Math.sin(Math.PI * Math.min(1, u * 1.6)) - 0.06 * u); } }
+      p += hz / RATE;
+      const x = Math.sin(TAU * p) + 0.3 * Math.sin(TAU * 2 * p) + 0.08 * Math.sin(TAU * 3 * p) + n() * 0.03;
+      return Math.tanh((x * 0.7 + f1(x) * 1.2 + f2(x) * 0.3) * 1.1) * open * 0.9;
+    };
+  } },
   // his hands on the back of the car
   'big-drum': { s: 0.42, make() { const n = hiss(73), f = band(700, 500); return (t) => { let x = 0; for (const at of [0, 0.2, 0.3]) { const u = t - at; if (u > 0) x += Math.sin(TAU * (128 * u - 60 * u * u)) * Math.exp(-u * 16) + f(n()) * 0.9 * Math.exp(-u * 60); } return Math.tanh(x * 1.5) * swell(t, 0.002, 0.42, 0.06); }; } },
   // a camera's shutter

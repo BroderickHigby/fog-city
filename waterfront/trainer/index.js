@@ -14,13 +14,17 @@
 // ?trainer=sim connects the simulated trainer at the start (tests and trying it out).
 import { createTrainerLink, bluetoothMissing } from './bluetooth.mjs';
 import { createSimTrainer } from './sim-trainer.mjs';
-import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, stepSpeed, chase, holdBack, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
+import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, EFFORT, refWatts, stepSpeed, chase, holdBack, effortSpeed, effortTarget, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
+import { raceTop, RACE_PACE } from './race-pace.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
 import { createResistance, keptResistance } from './resistance.mjs';
 import { createZwiftPad } from './zwift-pad.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
+// (2: the game's speed by effort became the default, 2026-12-29: a stored 'quick', the old default, moves to it once)
+const SPEED_VERSION = 2;
+const AUTO_STEER_AFTER = 1.5; // s after the player's own steering lets go, the race steering takes the wheel again
 const STALE_MS = 3000;          // no reading for this long: the legs have stopped (or the trainer went to sleep)
 const KEY_WATTS = 300, BOOST_WATTS = 700;
 export const BIKE_RIG = Object.freeze({ boom: 0.68, rise: 0.95, aim: 1.15, fast: false });
@@ -35,10 +39,14 @@ function save(state) {
 export function createTrainer({ scene, onBikeChange = () => {}, params = new URLSearchParams(location.search), menu = null, now = () => performance.now() } = {}) {
   const kept = load();
   const settings = {
-    gear: CAR_GEARS[kept.gear] ? kept.gear : DEFAULT_GEAR,
+    gear: CAR_GEARS[kept.gear] !== undefined && !(kept.gear === 'quick' && (kept.speedVersion ?? 1) < SPEED_VERSION) ? kept.gear : DEFAULT_GEAR,
+    speedVersion: SPEED_VERSION,
     hills: Number.isFinite(kept.hills) ? kept.hills : DEFAULT_HILLS,
     massKg: Number.isFinite(kept.massKg) ? kept.massKg : RIDER.massKg,
     ftp: Number.isFinite(kept.ftp) ? kept.ftp : 250,
+    // (false until the rider sets an FTP: until then the game's speed is reckoned on EFFORT.defaultRef watts, and it asks once)
+    ftpSet: kept.ftpSet === true,
+    autoSteer: kept.autoSteer !== false,
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
     pedalToDrive: kept.pedalToDrive !== false,
     units: kept.units === 'km' ? 'km' : 'mi',
@@ -83,6 +91,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ the ride
   let street = 0, bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, blocked = 0, ridden = 0, grade = 0, watts = 0, cadence = 0;
+  // the game's speed by effort: the smoothed watts, the speed asked for (m/s), the race steering and the player's own
+  let smoothWatts = 0, target = 0, steering = 'you', ownSteerFor = Infinity, racePace = null;
+  /** The hard watts the game's speed is reckoned against (ride.mjs refWatts): from the rider's FTP once set. */
+  const refNow = () => refWatts(settings.ftpSet ? settings.ftp : 0);
   let view = null, viewLoading = null, crank = 0, roll = 0, lean = 0, steerShown = 0;
   const rider = () => ({ ...RIDER, massKg: settings.massKg });
 
@@ -121,8 +133,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   /**
    * One tick: takes the player's input and gives back the car's. `car` is the driven car (speed m/s, pitch rad).
    * `allowed`: false while something else holds the car (a menu, a card): the ride is not logged then.
+   * `race` (main.js, while a race runs past Go): { pace (the course's), steer(cruise, { boost }) (the race driver's input
+   * toward that top speed, race/autopilot.mjs, or null) }. In a race the legs set the car's top speed against the field
+   * (race-pace.mjs), and with nobody steering, the race driver steers.
    */
-  function drive(manual, car, dt, { allowed = true } = {}) {
+  function drive(manual, car, dt, { allowed = true, race = null } = {}) {
     const w = pedalWatts(manual);
     const src = powerSource(), sensor = source();
     watts = w ?? 0;
@@ -130,13 +145,29 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     // the grade under the wheels, as much of it as the hills setting lets the legs feel
     street = Math.tan(car.pitch ?? 0);
     grade = Math.max(GRADE.min, Math.min(GRADE.max, street * settings.hills));
-    if (w === null || (!bike && (!settings.pedalToDrive || !src))) return manual;
-    const gear = bike ? 1 : CAR_GEARS[settings.gear];
-    // the bike's own speed; a car held back (braking, a wall, the kerb) holds the bike back too
+    racePace = null; steering = 'you';
+    if (w === null || (!bike && (!settings.pedalToDrive || !src))) { smoothWatts = 0; target = 0; return manual; }
+    const effort = settings.gear === 'effort' || Boolean(race);
+    const gear = effort ? 1 : bike ? 1 : CAR_GEARS[settings.gear];
+    // the bike's own speed (the ride card, the log); a car held back (braking, a wall, the kerb) holds the bike back too
     bikeSpeed = stepSpeed(bikeSpeed, w, grade, dt, rider());
     const carSpeed = Math.max(0, car.speed ?? 0);
     const braking = (manual.throttle ?? 0) < -0.05;
-    ({ bikeSpeed, blocked, ridden } = holdBack(bikeSpeed, carSpeed, { gear, braking, dt, blocked }));
+    smoothWatts += (w - smoothWatts) * Math.min(1, dt / EFFORT.smooth);
+    let want;
+    if (effort) {
+      // the game's speed by effort; the bike's own speed stays the bike's (only a car pinned in place rides no miles)
+      const ref = refNow();
+      want = race ? raceTop(smoothWatts, ref, { grade, pace: race.pace ?? 1, rider: rider() }) : effortSpeed(smoothWatts, ref, grade, rider());
+      if (race) racePace = want;
+      target = braking ? Math.min(target, carSpeed) : effortTarget(target, want, dt);
+      blocked = carSpeed < 0.5 && target > 1.5 ? blocked + dt : 0;
+      ridden = blocked > 1 ? 0 : braking ? Math.min(bikeSpeed, carSpeed) : bikeSpeed;
+      if (blocked > 1) target = Math.min(target, 1.2); // (the legs still ask for a creep, so steering away frees it)
+    } else {
+      ({ bikeSpeed, blocked, ridden } = holdBack(bikeSpeed, carSpeed, { gear, braking, dt, blocked }));
+      target = bikeSpeed * gear;
+    }
     if (allowed) {
       log = logRide(log, { watts: w, speed: ridden, grade, dt });
       const add = { meters: ridden * dt, seconds: dt, kj: (w * dt) / 1000 };
@@ -146,7 +177,18 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     }
     // the controller's brake and reverse still win; the gas adds to the legs
     if (braking) return manual;
-    const c = chase(carSpeed, bikeSpeed * gear, dt, chaseHeld);
+    // In a race with nobody steering (no controller, or hands off it for a moment), the race driver steers and plans the
+    // bends; the legs' top speed is its cruise. The player's own steering takes the wheel back at once.
+    ownSteerFor = Math.abs(manual.steer ?? 0) > 0.12 ? 0 : ownSteerFor + dt;
+    if (race?.steer && settings.autoSteer && !bike && ownSteerFor > AUTO_STEER_AFTER) {
+      const auto = race.steer(target, { boost: smoothWatts >= refNow() * RACE_PACE.push });
+      if (auto) {
+        steering = 'auto';
+        const brake = auto.brake ?? 0;
+        return { ...manual, throttle: brake > 0 ? 0 : auto.throttle, brake, steer: auto.steer, drift: Boolean(auto.drift), boost: Boolean(auto.boost || manual.boost) };
+      }
+    }
+    const c = chase(carSpeed, target, dt, chaseHeld);
     chaseHeld = c.held;
     const throttle = c.brake > 0 && carSpeed > 1 ? -c.brake : Math.max(c.throttle, src && !bike ? Math.max(0, manual.throttle ?? 0) : 0);
     return { ...manual, throttle, boost: bike ? false : manual.boost };
@@ -178,7 +220,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
     pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
     hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade: felt, log, ftp: settings.ftp,
-      units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: bike ? 1 : CAR_GEARS[settings.gear],
+      units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: settings.gear === 'effort' ? 0 : bike ? 1 : CAR_GEARS[settings.gear], steering,
       resist: source() ? resistance.label() : '' });
     if (!bike || !view || !car) return;
     const speed = Math.hypot(car.speed ?? 0, car.lateral ?? 0) * Math.sign(car.speed ?? 0);
@@ -216,6 +258,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         toggleBike: () => setBike(!bike),
         change: (key, value) => {
           settings[key] = value;
+          if (key === 'ftp') settings.ftpSet = true; // (the game's speed is reckoned on it from now on, ride.mjs refWatts)
           if (key === 'paint') view?.setPaint(value);
           // (the new share of the hills goes to the trainer at once, e.g. Off sends flat now)
           if (key === 'hills') { grade = Math.max(GRADE.min, Math.min(GRADE.max, street * value)); resistance.resend(); }
@@ -311,7 +354,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     dpad: () => Boolean(source()),
     setReflection(env) { envMap = env; view?.setReflection(env); },
     setWeather(weather) { view?.setWeather?.(weather); },
-    info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
+    info: () => ({ source: source(), status: status.state, name: status.name, bike, watts, steering, racePace, smoothWatts, target, ref: refNow(), cadence, bikeSpeed, ridden, blocked, grade, settings: { ...settings },
       ride: { meters: log.meters, seconds: log.seconds, kcal: kcal(log), averageWatts: averageWatts(log), best: log.best }, lifetime: { ...lifetime }, viewReady: Boolean(view) }),
     /** Tests: the simulated trainer's watts and cadence. */
     simulate(next = {}) { startSim(); sim.set(next); },

@@ -69,7 +69,7 @@ export function createTrainerHud({ parent = document.body } = {}) {
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => { notice.hidden = true; }, 8000);
     },
-    update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear, resist = '' }) {
+    update({ watts, cadence, heartRate, speed, grade, log, ftp, units, active, carSpeed, gear, resist = '', steering = 'you' }) {
       // (written only when it changes: rewriting the attribute every frame makes the page restyle every frame)
       if (el.hidden !== !active) el.hidden = !active;
       if (!active) return;
@@ -91,8 +91,9 @@ export function createTrainerHud({ parent = document.body } = {}) {
       set('kcal', String(Math.round(kcal(log))));
       set('avg', String(Math.round(averageWatts(log))));
       set('grade', (grade * 100).toFixed(1) + '%');
-      set('car', bike ? '—' : String(Math.round(carSpeed * (km ? 3.6 : 2.23694))));
-      set('carUnit', bike ? 'ON THE BIKE' : (km ? 'CAR KM/H ' : 'CAR MPH ') + gear + '×');
+      set('car', String(Math.round(carSpeed * (km ? 3.6 : 2.23694))));
+      // (gear 0: the game's speed by effort, ride.mjs; AUTO: the race steers for the rider)
+      set('carUnit', (bike ? (km ? 'GAME KM/H' : 'GAME MPH') : km ? 'CAR KM/H' : 'CAR MPH') + (gear ? ' ' + gear + '×' : '') + (steering === 'auto' ? ' · AUTO' : ''));
       set('status', performance.now() < statusUntil ? statusText : '');
     },
   };
