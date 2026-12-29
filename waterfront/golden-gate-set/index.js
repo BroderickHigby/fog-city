@@ -7,12 +7,14 @@
 //   lifts), mottling and rain streaks, warm in colour, in the shader (no texture, no UVs needed).
 // - Sutro Tower: the planting of Mount Sutro, the tower's hill and Twin Peaks (sutro-forest.json,
 //   baked by make-sutro-forest.mjs; grown by planting.js): blue gum, cypress and pine, yard trees
-//   and coyote brush, in 250 m cells of three tiers. The ground under them is ground.js, hooked
+//   and coyote brush, in 250 m cells of three tiers. It stands in the world by itself, because some
+//   starts need it before the tower (hill-forest.mjs). The ground under them is ground.js, hooked
 //   into city/ground-cover.js.
 //
-// city.js calls finishGoldenGateSet(model) once per landmark model, after correctMarineDriveLandmark.
+// city.js calls finishGoldenGateSet(model, forest) once per landmark model, after correctMarineDriveLandmark.
 import * as THREE from 'three';
 import { createPlanting } from './planting.js';
+import { createHillForest } from './hill-forest.mjs';
 
 const NEAR_NODES = {
   'landmark:golden-gate-bridge': ['towers', 'deck', 'cables', 'anchorages', 'roadway_standards'],
@@ -86,15 +88,14 @@ export function createSutroForest(data) {
   stats.forest = group.userData.stats;
   return group;
 }
-// The baked planting (sutro-forest.json, about 0.1 MB gzip) and the bridge's air dressing (gg-air,
-// with the Presidio canopy) load with their landmark, not with the start's script (load-time T2,
-// 2026-12-14): both models arrive after the first frame at the usual starts, as far landmarks.
-// (through sutro-forest-data.mjs: a dynamic import of the JSON file itself fails on the Vite dev server)
-const loadForest = () => import('./sutro-forest-data.mjs').then((m) => m.default);
+/** That forest in the world (`parent`: a group in the world's own frame). It comes with its tower, or before it at a start among its trees: hill-forest.mjs. */
+export const hillForest = (parent) => createHillForest({ parent, plant: createSutroForest });
+// The bridge's air dressing (gg-air, with the Presidio canopy) loads with the bridge, not with the start's script (load-time
+// T2, 2026-12-14): it arrives after the first frame at the usual starts, as a far landmark.
 const loadAir = () => import('../gg-air/index.js');
 
-/** Finish a landmark model as it loads. Returns what it changed, or null for other landmarks. */
-export function finishGoldenGateSet(model) {
+/** Finish a landmark model as it loads. `forest`: what stands round Sutro Tower (hillForest). Returns what it changed, or null for other landmarks. */
+export function finishGoldenGateSet(model, forest = null) {
   const names = NEAR_NODES[model?.name];
   if (!names) return null;
   const out = { far: addFarTier(model, names), concrete: 0, forest: false, ready: Promise.resolve() };
@@ -107,19 +108,8 @@ export function finishGoldenGateSet(model) {
       for (const m of Array.isArray(o.material) ? o.material : [o.material]) if (/^concrete/.test(m?.name ?? '') && finishBridgeConcrete(m)) out.concrete++;
     });
   }
-  if (model.name === 'landmark:sutro-tower' && !model.userData.sutroForest) {
-    model.userData.sutroForest = true;
-    out.ready = loadForest().then((forest) => {
-      if (model.getObjectByName('Mount Sutro forest')) return;
-      // Forest positions are world metres and the landmark layer sits in the world frame: undo the
-      // model's own placement so the trees stand where they were baked.
-      const lod = createSutroForest(forest);
-      model.updateMatrix();
-      lod.applyMatrix4(model.matrix.clone().invert());
-      model.add(lod);
-      out.forest = true;
-    }).catch((error) => console.warn('[golden-gate-set] Sutro forest', error));
-  }
+  // (the forest stands in the world by itself, once, whoever asks for it first)
+  if (model.name === 'landmark:sutro-tower' && forest) out.ready = forest.bring().then(() => { out.forest = true; });
   stats.far[model.name] = out.far;
   stats.concrete += out.concrete;
   return out;

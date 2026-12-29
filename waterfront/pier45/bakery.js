@@ -3,10 +3,11 @@
 import * as T from 'three';
 import {Builder,rgb} from '../marina-landmarks/geometry.js';
 import {addNorthEntrance} from './bakery-rear.js';
+import {housesIn} from '../../src/sim/pack.ts';
 
-const id='201006.0001962';
+const sourceIds=new Set(['201006.0001962']);
 export function addWharfBakery(scene,world) {
-  const source=world.tiles.flatMap(t=>t.buildings).find(b=>b.id===id);
+  const [source]=world.tiles.flatMap(t=>housesIn(t,sourceIds));
   if(!source)return {replacedBuildings:[]};
   const group=new T.Group();group.name='Boudin Bakery at the Wharf';
   group.position.set(-1899.53,source.baseY,-1430.09);group.rotation.y=.1648;scene.add(group);

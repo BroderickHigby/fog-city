@@ -1,4 +1,5 @@
 // The level streets (surface.mjs) in the game: a tile's ground in, the same tile with its streets laid out.
+import { tileWith } from '../../src/sim/pack.ts';
 import { heightOnField } from '../../src/sim/world.ts';
 import { telegraphSource } from '../city-surfaces/telegraph.mjs';
 import { benchSource } from '../city-surfaces/road-bench.mjs';
@@ -40,8 +41,11 @@ function laidBefore(list, ground) {
   return one;
 }
 function keepLaid(list, ground, heights, sizes, share) {
-  if (laid.size >= LAID) laid.delete(laid.keys().next().value);
-  laid.set(laidKey(ground), { list, ground: { nx: ground.nx, cellSizeM: ground.cellSizeM }, from: ground.heights.slice(), heights: heights.slice(), sizes: sizes.slice(), share });
+  let old = null;
+  if (laid.size >= LAID) { const first = laid.keys().next().value; old = laid.get(first); laid.delete(first); }
+  // (the oldest one's tables are used again: nobody else holds them)
+  const copy = (of, into) => { if (into?.length !== of.length || into.constructor !== of.constructor) return of.slice(); into.set(of); return into; };
+  laid.set(laidKey(ground), { list, ground: { nx: ground.nx, cellSizeM: ground.cellSizeM }, from: Array.isArray(ground.heights) ? ground.heights.slice() : copy(ground.heights, old?.from), heights: copy(heights, old?.heights), sizes: copy(sizes, old?.sizes), share });
 }
 
 /**
@@ -102,7 +106,7 @@ export function levelTile(tile, shipped = null) {
     return changed;
   });
   sources.set(field, source);
-  return { ...tile, ground: field };
+  return tileWith(tile, { ground: field });
 }
 
 /** (true when this was the field's first time, which lays its ground.) Small triangles wherever a later grade (`more(x, z, h)`: a race course, the wharf) moves the surface again. */

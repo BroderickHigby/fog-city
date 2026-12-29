@@ -6,7 +6,8 @@ import * as T from 'three';
 import { Builder, rgb, ringArea, triangulate } from '../marina-landmarks/geometry.js';
 import shapes from './entrance-footprints.json' with {type:'json'};
 
-import { AQUARIUM, SHOP, giftColumns, portalPoint } from './entrance-colliders.mjs';
+import { AQUARIUM, ENTRANCE_SOURCES, SHOP, giftColumns, portalPoint } from './entrance-colliders.mjs';
+import { housesIn } from '../../src/sim/pack.ts';
 import {addGiftShopRoom} from './shop-view.js';
 const C = Object.fromEntries(Object.entries({
   timber:'#725444', shadow:'#372f33', redwood:'#765144', siding:'#957e68', trim:'#e4ddd0',
@@ -290,9 +291,7 @@ function distantBuildings(records) {
 
 export function addEntranceBuildings(scene,world) {
   const records=new Map();
-  for(const tile of world.tiles) for(const b of tile.pier39EntranceSources ?? tile.buildings){
-    if(b.id===SHOP || b.id===AQUARIUM)records.set(b.id,b);
-  }
+  for(const tile of world.tiles) for(const b of tile.pier39EntranceSources ?? housesIn(tile,ENTRANCE_SOURCES))records.set(b.id,b);
   const group=new T.Group();group.name='Pier 39 entrance buildings';
   const detailed=new T.Group();detailed.name='Entrance architecture at street level';
   const kit=new Builder(),roofs=texturedGeometry(),signs=texturedGeometry(),finishes=texturedGeometry();
@@ -321,7 +320,7 @@ export function addEntranceBuildings(scene,world) {
     if(roofMesh){roofMesh.name='Mapped Pier 39 roofs';detailed.add(roofMesh);}
     const nameboards=mappedMesh(signs,signURL,0xffffff,true);
     if(nameboards){nameboards.name='Pier 39 entrance nameboards';detailed.add(nameboards);}
-    const sideboards=mappedMesh(fascia,new URL('./shop-fascia.webp',import.meta.url).href,0xcdba9a);
+    const sideboards=mappedMesh(fascia,new URL('./shop-fascia.webp',import.meta.url).href,0xcdba9a,true); // (as the other boards: one program for all three)
     if(sideboards){sideboards.name='Sportswear and souvenirs fascia';detailed.add(sideboards);}
     const windows=mappedMesh(finishes,finishURL,0x798788,true);
     if(windows){windows.name='Interior displays and aquarium mural';detailed.add(windows);}

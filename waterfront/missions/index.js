@@ -35,6 +35,7 @@ import { STARTS, createStarts } from './starts.mjs';
 import { MISSIONS } from './table.mjs';
 import { createStory, LAST } from '../story/story.mjs';
 import { lastRace } from '../story/last-race.mjs';
+import { storyTold } from '../sticky/mission-offer.mjs';
 import { robotNight, survived } from '../story/robot-night.mjs';
 import { createEnding } from '../story/ending.js';
 import { CALL } from './sounds.mjs';
@@ -86,7 +87,8 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       cast: { people(list) { cast.owner = me; cast.people = list ?? []; }, rider(who) { cast.owner = me; cast.rider = who ?? null; }, door: () => ctx.act.door?.() ?? null, ready: () => ctx.act.riderReady?.(cast.rider?.id) !== false } }),
     along: hands.along,
     drop(me) { hands.drop(me); if (cast.owner === me) { if (cast.shot) ctx.act.shot?.(null); cast.owner = null; cast.people = []; cast.rider = null; cast.shot = false; } },
-    chase: (options, env) => createChase(env, options),
+    // (`street`: other hands for a road of the mission's own, { ground, blocked, hides, people }: heist/)
+    chase: ({ street: own, ...options }, env) => createChase(own ? { ...env, ...own } : env, options),
     say: (id, moment) => speaker.say(id, moment),
   };
   // (a line is heard when it has been recorded; the host of Bay FM is the one that the player picked, radio.js)
@@ -171,10 +173,11 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   }
 
   // ---------------------------------------------------------------- each frame
-  const ask = { dt: 0, free: false, rest: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = pick(at); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
+  const ask = { dt: 0, free: false, rest: false, night: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = pick(at); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
   const view = { x: 0, y: 0, z: 0 };
   let nightDue = 0; // (so long Robot night still tries to begin, s)
   let shown = 0; // (how long the result has been up, s)
+  let wasLive = false; // (was a mission on in the frame before?)
   /** Does the player see the offer now? (loops/hud.js: one thing at a time) */
   const offerSeen = () => hud.offered() && ctx.hud?.onScreen?.(hud.nodes.offer) !== false;
   /** The ring that the player's own point on the map stands at, or stood at until they came near it (playground/ takes it away there). */
@@ -199,9 +202,12 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     for (const fn of after) { let done = true; try { done = fn(f.dt); } catch (error) { console.warn('[missions] after', error); } if (done) after.delete(fn); }
     if (nightDue > 0) nightDue = run.live() || s.racing || ctx.night.begin() ? 0 : nightDue - f.dt;
     const live = run.live(), at = g.walking ?? now;
+    // (it is over, however it ended: the ring that the player stands in now, its own or another one, waits until they have left it)
+    if (wasLive && !live) starts.used(null);
+    wasLive = Boolean(live);
     shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;
-    ask.rest = Boolean(s.rest) || ctx.night?.on() === true || nightDue > 0; ask.seen = !hud.offered() || offerSeen();
+    ask.night = ctx.night?.on() === true || nightDue > 0; ask.rest = Boolean(s.rest) || ask.night; ask.seen = !hud.offered() || offerSeen();
     // (a delivery against the clock has the street, cold-chain/: no ring stops it, and no call covers its card)
     const taken = Boolean(ctx.claimed?.('street'));
     ask.free = !live && !taken && !ending.on() && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
@@ -237,11 +243,12 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     // (the key that ends it, whatever it is at)
     if (!up.result && run.live() && key === (run.on().row.guns ? 'e' : 'x')) { event.preventDefault(); event.stopImmediatePropagation(); run.leave(); return; }
     if (key !== 'y') return;
-    // (an offer on the screen, whoever makes it, comes before the story: one thing at a time has this key)
-    if (takeOffer() || nextNow()) event.stopImmediatePropagation();
+    // (an offer on the screen, whoever makes it, comes before the story: one thing at a time has this key, and nothing that the screen does not say)
+    if (takeOffer() || (storyTold(document.getElementById('sticky-next')) && nextNow())) event.stopImmediatePropagation();
   }, true);
-  /** The story's next chapter by its key: Y, or the controller's D-pad down. Not while an offer stands on the screen, and not on foot. */
-  function nextNow() { return ask.free && !ask.foot && !offerSeen() && !ctx.hud?.offering?.() && playChapter(); }
+  /** The story's next chapter by its key: Y, or the controller's D-pad down. Not on foot, and not while there is an offer, also one that
+   *  waits for somebody who talks: Y at the marker of a jump began a mission at the other end of the city (issue 573). */
+  function nextNow() { return ask.free && !ask.foot && !offerSeen() && !ctx.hud?.waiting?.() && playChapter(); }
 
   /** Key Y and the controller's X take the offer that stands on the screen. */
   function takeOffer() { if (!ask.free || !offerSeen()) return false; hud.nodes.offer.click(); return true; }
@@ -330,7 +337,7 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
       const row = run.live() || ctx.night?.on() ? null : chapter(), at = row && me();
       if (!at) return null;
       const n = nearestSpot(row, at);
-      return { id: row.id, name: row.name, brief: row.brief ?? row.name, color: row.color, icon: row.icon, x: n.x, z: n.z, offered: hud.offered() || ctx.hud?.offering?.() === true };
+      return { id: row.id, name: row.name, brief: row.brief ?? row.name, color: row.color, icon: row.icon, x: n.x, z: n.z, offered: hud.offered() || ctx.hud?.waiting?.() === true };
     },
     /** The id of the story's next chapter, or null (story/voices.js asks). */
     nextChapter: () => (ctx.night?.on() ? null : chapter()?.id ?? null),

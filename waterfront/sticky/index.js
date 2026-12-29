@@ -30,11 +30,11 @@ import { cardMission, takeMission, missionLive, nextChapter, secondWanted } from
 import { createCoach, stepCoach, readSeen, writeSeen } from './coach.mjs';
 import { hintDevice } from '../race/nos-hint-view.js';
 import { loopHud, driveHud, LOOP_HUD_CSS } from './loop-hud.mjs';
-import { bestKey, playSecond, secondDone } from './second-game.mjs';
+import { bestKey, playSecond, secondDone, wentOn } from './second-game.mjs';
 import { AGAIN_S, AGAIN_NOTE_S, againText, RUN, createRun, startRun, raceDone, runOff, fareDone, readRecord, saveRun, clock as runClock, resultRows } from './presidio-run.mjs';
 import { nameKeeper } from '../menu-clean/name.mjs';
 import { bindRaceStart } from '../touch-driving.mjs';
-import { thumbHelp } from './thumb-help.mjs';
+import { withThumbHelp } from './thumb-help.mjs';
 import { createStall, stepStall } from './ride-stall.mjs';
 import { fareTip, riderNear, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
@@ -252,7 +252,8 @@ export function attachSticky(ctx) {
     // for the board: its answer only adds the best time to the notice, when it comes while the notice shows.)
     leaveRace();
     await new Promise((done) => setTimeout(done, SHOW_S * 1000)); // (the place has the screen first: finish/)
-    if (get().fare || ['grid', 'countdown', 'racing'].includes(race.info().phase)) { run = runOff(run); return; } // (the player went on already)
+    const send = async () => board.submit({ course: record.id, name, seconds, place });
+    if (wentOn(get().fare, race.info().phase)) { run = runOff(run); send().catch(() => {}); return; } // (the player went on already: no note, and the time still counts)
     const placeText = ordinal(place) + ' of ' + of;
     // (no rider is given to a player who asked for none, owner, 2026-12-24: "dropping off a passenger as the second game isn't
     // very fun": the getaway starts right here, second-game.mjs. ?loopFare=1 books the loop's old fare to Fort Point. The $1,000 pays once per player, race/opening-prize.mjs, and a
@@ -267,7 +268,7 @@ export function attachSticky(ctx) {
       booked ? 'Brake · Marina Blvd pickup' : second ? 'Next: a getaway' : '', '');
     let rows = [];
     try {
-      rows = await board.submit({ course: record.id, name, seconds, place });
+      rows = await send();
       rows = (await board.top(record.id, 5)) ?? rows;
     } catch { rows = []; }
     opening.result = { place, of, seconds, rows: rows.length };
@@ -575,14 +576,7 @@ export function attachSticky(ctx) {
   }
 
   // ------------------------------------------------------------ S6 helpers
-  if (touch && params.get('thumbhelp') !== '0') {
-    const sample = touch.sample.bind(touch);
-    touch.sample = (speed, dt, racing = false, drift = false) => {
-      const input = sample(speed, dt, racing, drift), g = get();
-      const pedals = ['w', 's', 'brake', 'shift', 'drift'].some((k) => touch.has(k));
-      return thumbHelp(input, { speed, heading: g.car.heading, road: g.road, thumb: input.steer, pedals, held: touch.active, racing });
-    };
-  }
+  if (touch && params.get('thumbhelp') !== '0') withThumbHelp(touch, () => { const g = get(); return { heading: g.car.heading, road: g.road }; });
   takeBtn.onclick = () => act.chooseMode('driver');
   // A ride along that stands still in a fare with nothing holding it is put back on its lane further along
   // (ride-stall.mjs); the shift's give-up (fare-run.mjs) is the last stop.
@@ -696,6 +690,7 @@ export function attachSticky(ctx) {
     // The race is a pin on the map, on foot too, and never a tip.
     next.hidden = !thing || thing.offered || mission || run.phase === 'fare' || tipHidden({ race: Boolean(thing.race), shift: shift.on, walking: Boolean(g.walking), touch: onTouch(), rider: riderNear(g.hail) });
     if (!next.hidden) {
+      next.dataset.story = thing.story ?? ''; // (key Y begins a chapter only while this line names one: storyTold)
       // (a phone has the words of its pedals on the screen too: there a small arrow says "Next")
       // (a bare button, "Y" or "D-pad ↓", is drawn as the button itself: control-hints/button-cap.js; words stay words)
       const lead = onTouch() ? '▸ ' : 'Next: ', bare = BARE_KEY.test(thing.key ?? ''), device = bare ? holding() : '', text = lead + thing.label + (thing.key ? ' · ' + thing.key : '') + device;

@@ -1,0 +1,12 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const page = await b.newPage({ viewport: { width: 800, height: 500 } }); const bad = []; page.on('pageerror', e => bad.push(e.message));
+await page.addInitScript(() => { window.__f = true; document.hasFocus = () => window.__f; });
+await page.goto('http://127.0.0.1:4191/?view=ferry&perf=1&quality=low');
+await page.waitForFunction(() => window.__waterfront?.info().mode === 'intro', null, { timeout: 300000 });
+await page.waitForFunction(() => !document.getElementById('tour').disabled, null, { timeout: 200000 });
+await page.evaluate(() => document.getElementById('tour').click());
+await page.waitForFunction(() => window.__waterfront.info().mode !== 'intro', null, { timeout: 200000 });
+await page.evaluate(() => { window.__f = false; dispatchEvent(new Event('blur')); }); await page.waitForTimeout(6000);
+console.log('shown', await page.evaluate(() => { const e = document.getElementById('keys-away'); return e && !e.hidden; })); await page.screenshot({ path: '/tmp/w/blur.png', timeout: 200000 });
+await page.evaluate(() => { window.__f = true; dispatchEvent(new Event('focus')); }); console.log('after focus', await page.evaluate(() => document.getElementById('keys-away').hidden), bad); await b.close();

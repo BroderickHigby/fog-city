@@ -692,7 +692,8 @@ function touristPose(d, kind, p, s) {
   }
 }
 // Five friends as friends stand for a picture: three behind, two low in front, nobody level with the next. [x, z]
-const TOURIST_SPOTS = [[-0.88, -0.12], [-0.42, 0.62], [-0.06, -0.3], [0.4, 0.5], [0.86, 0.02]];
+// (the outer two walk past the low ones on the way to the picture and back: half a meter apart, whatever their seed)
+const TOURIST_SPOTS = [[-0.98, -0.12], [-0.5, 0.62], [-0.02, -0.3], [0.5, 0.5], [0.98, 0.02]];
 def('tourist-photo', {
   label: 'Friends who have their photograph taken, each with a pose of their own', radius: 6, stare: 'stop',
   cast: () => [...Array.from({ length: 5 }, (_, i) => adult('tourist', { slot: i })), adult('photographer')],
@@ -710,7 +711,7 @@ def('tourist-photo', {
       }
       const i = m.slot, r = rand(m.seed, 'late'), s = i < 2 ? -1 : i > 2 ? 1 : n % 2 ? 1 : -1;
       const jig = (k) => 0.12 * (rand(m.seed, k) - 0.5), [sx, sz] = TOURIST_SPOTS[i], home = [sx + jig('x'), sz + jig('z')];
-      const huddle = [phX + [-0.75, -0.42, 0.02, 0.44, 0.78][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
+      const huddle = [phX + [-1, -0.5, 0, 0.5, 1][i], phZ - [0.35, 0.8, 0.95, 0.78, 0.3][i]];
       // everybody picks a pose; no two next to each other take the same
       const kind = leap && i !== 3 ? 'jump' : TOURIST_POSES[(n * 4 + i * 2 + (g.seed % 9)) % TOURIST_POSES.length], low = i === 1 || i === 3;
       const settle = 0.5 + 1.1 * r, away = shot + 0.5 + 0.9 * rand(m.seed, 'away');

@@ -51,15 +51,22 @@ export function stripXZ(u, v) {
   return [AXIS.ox + AXIS.ux * u - AXIS.nx * v, AXIS.oz + AXIS.uz * u - AXIS.nz * v];
 }
 
+const boxOf = (points) => points.reduce((b, [x, z]) => [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)], [Infinity, Infinity, -Infinity, -Infinity]);
+/** A line in this box is at least so far from (x, z): one that cannot be nearer than the best so far is not measured. */
+function atLeast(x, z, [x0, z0, x1, z1]) {
+  const dx = Math.max(x0 - x, 0, x - x1), dz = Math.max(z0 - z, 0, z - z1);
+  return Math.sqrt(dx * dx + dz * dz) - 1e-6; // (a micrometre for the rounding)
+}
+const roadBoxes = data.roads.map((r) => boxOf(r.points)), pathBoxes = data.paths.map((p) => boxOf(p.points));
 /** Distance from (x, z) beyond the paved edge (back of sidewalk) of the nearest road; negative on pavement. */
 export function curbClearance(x, z) {
   let best = Infinity;
-  for (const r of data.roads) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+  data.roads.forEach((r, i) => { if (atLeast(x, z, roadBoxes[i]) - r.half - r.walk < best) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk); });
   return best;
 }
 export function pathClearance(x, z) {
   let best = Infinity;
-  for (const p of data.paths) best = Math.min(best, polylineDistance(x, z, p.points) - PATH_WIDTH[p.kind] / 2);
+  data.paths.forEach((p, i) => { if (atLeast(x, z, pathBoxes[i]) - PATH_WIDTH[p.kind] / 2 < best) best = Math.min(best, polylineDistance(x, z, p.points) - PATH_WIDTH[p.kind] / 2); });
   return best;
 }
 /** True on the park's ground: inside the park outline and off every road and its sidewalks. */
@@ -101,28 +108,29 @@ export const SPECIES = ['eucalyptus', 'cypress', 'pine', 'broadleaf'];
  * features, at least TRUNK_SPACING apart. Each tree: [x, z, species index, height, crown scale, seed].
  */
 export function plantTrees() {
-  const cell = 4.2, trees = [], grid = new Map();
+  const cell = 4.2, THICK = 0.92, trees = [], grid = new Map();
   const key = (x, z) => Math.floor(x / TRUNK_SPACING) + ',' + Math.floor(z / TRUNK_SPACING);
   const crowded = (x, z) => {
     const ix = Math.floor(x / TRUNK_SPACING), iz = Math.floor(z / TRUNK_SPACING);
     for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (const t of grid.get(ix + i + ',' + (iz + k)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < TRUNK_SPACING * (0.85 + 0.3 * hash(t[5], 7))) return true;
     return false;
   };
+  const across = data.outline.map(([x, z]) => stripUV(x, z)[1]), v0 = Math.min(...across) - 0.01, v1 = Math.max(...across) + 0.01;
   for (let u = -40; u < 1260; u += cell) {
     for (let v = -10; v < 300; v += cell) {
-      const iu = Math.round(u / cell), iv = Math.round(v / cell);
-      const [x, z] = stripXZ(u + (hash(iu, iv, 1) - 0.5) * cell, v + (hash(iu, iv, 2) - 0.5) * cell);
+      const iu = Math.round(u / cell), iv = Math.round(v / cell), chance = hash(iu, iv, 3), at = v + (hash(iu, iv, 2) - 0.5) * cell;
+      if (chance > THICK || at < v0 || at > v1) continue; // (no place keeps this one, or it is beside the park: nothing to measure)
+      const [x, z] = stripXZ(u + (hash(iu, iv, 1) - 0.5) * cell, at);
       if (!insidePolygon(x, z, data.outline)) continue;
-      const curb = curbClearance(x, z);
-      if (curb < TRUNK_FROM_CURB) continue;
+      if (curbClearance(x, z) < TRUNK_FROM_CURB) continue;
       // Distance to the nearer long edge of the park.
       const [, vv] = stripUV(x, z);
       const north = curbFromSide(x, z, 'Fell St'), south = curbFromSide(x, z, 'Oak St');
       const edge = Math.min(north, south);
       const band = edge < 23 ? 1 : 0;
       const patch = 0.5 + 0.5 * Math.sin(u * 0.021 + 1.3) * Math.cos(u * 0.047 + vv * 0.09) + 0.25 * Math.sin(u * 0.11);
-      const keep = band ? 0.92 : patch > 0.62 ? 0.55 : 0.04;
-      if (hash(iu, iv, 3) > keep) continue;
+      const keep = band ? THICK : patch > 0.62 ? 0.55 : 0.04;
+      if (chance > keep) continue;
       if (pathClearance(x, z) < TRUNK_FROM_PATH || !clearOfFeatures(x, z, 2)) continue;
       if (crowded(x, z)) continue;
       const r = hash(iu, iv, 4);
@@ -141,7 +149,7 @@ export function plantTrees() {
 }
 function curbFromSide(x, z, name) {
   let best = Infinity;
-  for (const r of data.roads) if (r.name === name) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk);
+  data.roads.forEach((r, i) => { if (r.name === name && atLeast(x, z, roadBoxes[i]) - r.half - r.walk < best) best = Math.min(best, polylineDistance(x, z, r.points) - r.half - r.walk); });
   return best;
 }
 

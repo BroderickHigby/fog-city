@@ -3,9 +3,11 @@
 // splitStreetSpans has separated the garage and the Embarcadero bridge.
 import shapes from './entrance-footprints.json' with {type:'json'};
 import {giftShopWalls} from './shop-entrance.mjs';
+import {housesIn} from '../../src/sim/pack.ts';
 
 export const SHOP = '201006.0000037';
 export const AQUARIUM = '201006.0001095';
+export const ENTRANCE_SOURCES = new Set([SHOP,AQUARIUM]);
 
 const PORTAL_DIRECTION = [.713,.701];
 export function portalPoint(s, y, outward=0) {
@@ -48,7 +50,7 @@ function piecesFor(source) {
 }
 
 export function replacePier39EntranceTile(tile) {
-  const sources=tile.buildings.filter(b=>b.id===SHOP||b.id===AQUARIUM);
+  const sources=housesIn(tile,ENTRANCE_SOURCES);
   if(!sources.length)return tile;
   // Keep the original IDs and full survey outlines for city near- and far-LOD
   // mesh suppression. Only the simulation uses the distinct collision records.

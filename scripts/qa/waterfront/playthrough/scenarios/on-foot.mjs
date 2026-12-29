@@ -305,14 +305,31 @@ const farePickup = {
     if (!(await open(s, 'marina')).ok) return;
     let trip = null;
     const booked = await s.step('Book a rider and stop 25 m short of the pickup', async () => {
-      const before = s.last.fare.tripId;
-      let asked = -100;
-      const v = await s.until('a booking', (v) => v.fare.phase === 'pickup' && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
-        fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; askRider(s).catch(() => {}); } return null; } });
+      let v = null;
+      for (let n = 0; ; n++) {
+        // (after a paid ride the next rider can be booked already, before the car has driven on)
+        const before = s.last.fare.phase === 'pickup' ? null : s.last.fare.tripId;
+        let asked = -100;
+        v = await s.until('a booking', (v) => ['pickup', 'drop'].includes(v.fare.phase) && v.fare.target && v.fare.tripId !== before, { sim: 45, every: 300,
+          fail: (v) => { if (!v.fare.target && v.t - asked > 8) { asked = v.t; askRider(s).catch(() => {}); } return null; } });
+        // (a rider who waits right where the car stands gets in at once, before the next look: this test needs one further on)
+        if (n === 3 || (v.fare.phase === 'pickup' && v.fare.target.s - v.route.s >= 12)) break;
+        if (v.fare.phase === 'pickup') { // (Cancel pickup; the rider can be quicker than the press)
+          await s.tap(HAND.fare, 10);
+          await s.until('the pickup to be called off (X)', (v) => v.fare.phase !== 'pickup', { sim: 8 });
+        }
+        if (s.last.fare.phase === 'drop') { await finishFare(s, s.last.fare.tripId); await s.tap(HAND.close, 8); } // (a short ride first; B closes the card that it may bring)
+        const over = s.last.fare.tripId;
+        await s.until('the ride to be over', (v) => v.fare.tripId !== over || !['pickup', 'drop'].includes(v.fare.phase), { sim: 8 });
+        await driveOff(s, 60, { sim: 40 });
+      }
       trip = v.fare.tripId;
       const target = v.fare.target, short = Math.max(v.route.s + 2, target.s - 25);
       const stop = await s.eval((at) => window.__waterfront.routeAt(at), short);
-      const w = await s.drive('25 m short of the pickup', { kind: 'route', stop: { x: stop.x, z: stop.z, heading: stop.heading, s: short } },
+      let w;
+      // (the rider of a short ride can wait 23 m ahead of a car that stands: there is no room to drive and stop, so the car stays where it is)
+      if (target.s - v.route.s < 45) { await s.goal({ kind: 'brake' }); w = await s.until('the car to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 10 }); }
+      else w = await s.drive('25 m short of the pickup', { kind: 'route', stop: { x: stop.x, z: stop.z, heading: stop.heading, s: short } },
         (v) => (Math.abs(v.car.speed) < .3 && v.bot.input?.arrived) || v.fare.phase !== 'pickup', { sim: 300, stall: 75, progress: (v) => v.route.s });
       return { pickup: v.fare.booking.pickup, toPickup: Math.round(target.s - w.route.s), passenger: w.fare.passenger, phase: w.fare.phase };
     });

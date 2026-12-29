@@ -14,6 +14,7 @@ import { LONGEST_M, PICKUP_AHEAD_M, PICKUP_FAR_M, rideFits, rideMetres, rideSeco
 
 // DataSF block IDs put the cab on a legal travel lane near each neighborhood's main street.
 import districtStarts from './businesses/district-starts.json' with {type:'json'};
+import houseInLane from './house-in-lane.json' with {type:'json'};
 export const cityStarts = {
   ...Object.fromEntries(districtStarts.map(d=>['district-'+d.id,[d.name+' · '+d.street,d.edge,d.station]])),
   'chestnut-shops': ['Marina · Chestnut Street restaurants', 'c3980000'],
@@ -47,7 +48,13 @@ function lottery(id, sequence) {
   n = Math.imul(n ^ (n >>> 16), 2246822507);
   return ((n ^ (n >>> 13)) >>> 0) / 4294967296;
 }
-export function isDispatchStreet(edge) {
+// Streets where a car that keeps to its lane meets a house (house-in-lane.mjs measures them): narrow alleys that the street data
+// gives a width of 11 m, and a few lines that run through a building. Today's shift keeps out of them (issue 681). A ride may use one
+// as far as its lane is free, which bookFrom looks at, and so may a car that drives itself (firstBlocked).
+const houses = new Set(houseInLane);
+export const isDispatchStreet = (edge) => isSurfaceStreet(edge) && !houses.has(edge.id);
+/** A named street on the ground that cars use, also one where a house stands in the lane. */
+export function isSurfaceStreet(edge) {
   return !(
     !edge.name ||
     !surfaceKinds.has(edge.kind) ||
@@ -85,14 +92,14 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   const cells = new Map(),
     exits = new Map();
   for (const edge of roads.edges) {
-    if (!isDispatchStreet(edge)) continue;
+    if (!isSurfaceStreet(edge)) continue;
     const points = edge.points;
     const path = makePath(
       points.map((p) => p[0]),
       points.map((p) => p[1])
     );
     if (path.len < 2) continue;
-    const street = { edge, path };
+    const street = { edge, path, alley: !isDispatchStreet(edge) };
     for (const forward of edge.oneway ? [true] : [true, false]) {
       const start = forward ? edge.a : edge.b,
         end = forward ? edge.b : edge.a;
@@ -121,7 +128,8 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       cells.get(slot).push(street);
     }
   }
-  function locate(car) {
+  /** The street that the car stands on, its direction and how far along. `open`: only one without a house in the lane. */
+  function locate(car, open = false) {
     let best = null,
       score = Infinity;
     const candidates = new Set();
@@ -129,6 +137,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       for (const dz of [-200, 0, 200])
         for (const street of cells.get(key(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
     for (const street of candidates) {
+      if (open && street.alley) continue;
       const p = projectOnPath(street.path, car.x, car.z);
       if (p.dist > 46) continue;
       const t = pathPoint(street.path, p.s),
@@ -179,8 +188,13 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   }
   /** `row`: the rides in a row behind the player (short-rides.mjs: a ride the player drives is short). */
   function booking(car, sequence, canStop, hail, manual, previousNames = [], row = 0) {
-    const origin = locate(car);
-    if (!origin) return null;
+    const origin = locate(car), trip = origin && bookOn(origin, car, sequence, canStop, hail, manual, previousNames, row);
+    if (trip || !manual || !origin?.dir.street.alley) return trip;
+    // (a house stands in the lane, and no ride begins here: the player finds the way out, and the ride begins in the street beside it)
+    const beside = locate(car, true);
+    return beside && bookOn(beside, car, sequence, canStop, hail, manual, previousNames, row);
+  }
+  function bookOn(origin, car, sequence, canStop, hail, manual, previousNames, row) {
     const ahead = bookFrom(origin, car, sequence, canStop, hail, manual, previousNames, row);
     if (ahead || (!manual && canContinue(origin.dir))) return ahead;
     // A cab that faces a dead end (Fort Point, at the end of Marine Dr) has no fare ahead of it: the fare is
