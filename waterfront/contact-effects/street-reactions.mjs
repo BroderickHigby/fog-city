@@ -1,4 +1,5 @@
 import { OPEN_BUDGET } from '../voice-budget.mjs';
+import { voicesOn } from '../voices/switch.mjs';
 
 // Spoken when a person steps out of the moving cab's way. The shared voice budget
 // (voice-budget.mjs) decides when a shout may play; this file only picks the line and the voice.
@@ -20,7 +21,7 @@ export function createStreetReactions(speech, Utterance, budget = OPEN_BUDGET, {
       if (previous === undefined || person.dodges <= previous || !person.dodge || person.visible === false) continue;
       closest = Math.min(closest, Math.hypot(person.x - car.x, person.z - car.z));
     }
-    if (closest >= 10 || !enabled || Math.abs(car.speed) < 3 || seconds - lastTime < 9 || busy() || !budget.may('street')) return;
+    if (closest >= 10 || !enabled || !voicesOn() || Math.abs(car.speed) < 3 || seconds - lastTime < 9 || busy() || !budget.may('street')) return;
     const text = STREET_LINES[nextLine % STREET_LINES.length];
     const volume = (inCab ? .39 : .68) * (1 - .055 * closest);
     const voice = STREET_VOICE_IDS[nextLine % STREET_VOICE_IDS.length];
