@@ -64,7 +64,7 @@ import { settleFinish } from './settle.mjs';
 import { createOpeningPrize } from './opening-prize.mjs';
 import { createMoves, stepMoves, settleMoves, moveText, photoFinish } from './moves.mjs';
 import { orderWindow, resultCardRows } from './result-rows.mjs';
-import { BODY, createLoose, letGo, place as placeCar, poseOf, looseItem, isOut } from './loose-cars.mjs';
+import { BODY, createLoose, letGo, place as placeCar, poseOf, looseItem, isOut, rejoinAt } from './loose-cars.mjs';
 import { carCircles, makeCar } from '../../src/sim/car.ts';
 // (the race's story: Dax's voice, the Presidio chase, traffic on the course: story.js)
 import { createStory } from './story.js';
@@ -1250,7 +1250,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     // A tap can start the countdown before the first physics tick reads the controls.
     const touchKeys = touch || Boolean(globalThis.matchMedia?.('(pointer: coarse)').matches), onPad = !touch && startHint.device() === 'pad';
     if (countInDigit(pause)) return 'Get ready';
-    if (state.tick < refused) return touchKeys ? 'To leave the race: Menu, Leave race' : 'Hold ' + (onPad ? 'X' : 'E') + ' to leave the race'; // (main.js holdToLeaveRace)
+    // (main.js holdToLeaveRace: the key E; a controller leaves from the menu, its X fires the rockets, issue 709)
+    if (state.tick < refused) return touchKeys || onPad ? 'To leave the race: Menu, Leave race' : 'Hold E to leave the race';
     // (off the course or stuck: the reset prompt says so, waterfront/reset-hint/, from resetHelp())
     if (state.phase === 'racing' && wrongWay(you)) return 'Wrong way';
     if (state.phase === 'grid' && arrival && !arrival.done) return (levelNow() && !rematch ? prizeLine(levelNow()) : 'Race Dax for ' + START.stake) + ' · here he comes';
@@ -1646,8 +1647,13 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       loose.delete(key);
       // (every other car where it stands now, wrecks and the player too: never put back into one)
       const there = this.raceCars().filter((c) => c.key !== key).concat(lastDrawn ? [lastDrawn] : []);
-      const again = (d) => putBack(d, Math.max(24, d.progress.best), { route, targetOffset, ground, tireHeight: body?.tireHeight,
-        cars: there.map((c) => route.nearest(c.x, c.z, d.progress.best)) }, 'flip', 0);
+      // (a rocket's flip: back behind where it was hit, and behind the player when he is near: issue 712)
+      const again = (d) => {
+        const s0 = rejoinAt(d.progress.best, you.best, l.how);
+        const n = putBack(d, s0, { route, targetOffset, ground, tireHeight: body?.tireHeight,
+          cars: there.map((c) => route.nearest(c.x, c.z, s0)) }, 'flip', 0);
+        return l.how === 'rocket' ? { ...n, progress: { ...n.progress, best: Math.min(n.progress.best, n.progress.s) } } : n;
+      };
       if (key === 'race:dax') { dax = again(dax); record.state = dax.car; }
       else others = others.map((it) => (it.key === key ? { ...it, d: again(it.d) } : it));
       return true;

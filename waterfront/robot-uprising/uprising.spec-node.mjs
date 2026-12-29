@@ -147,6 +147,18 @@ test('a car at 20 mph blows robots up, a slow one shoves them aside, and people 
   assert.equal(slow.broken, 0); assert.ok(carGap(c2, r.x, r.z) >= .2, 'out of the car body');
 });
 
+test('a car backing up into robots mows them down too (owner, 2026-12-28: "you are not able to mow them down in reverse")', () => {
+  const s = createUprising(), car = parked({ speed: -3 }), ctx = world([{ id: 1, x: 0, z: 20, y: 0 }], { car, player: car });
+  rise(s); s.wave = 30; step(s, DT, ctx);
+  // (the robot stands just behind the car's tail: car at z 0 facing north, its back toward +z)
+  metal(s, 1, 0, 2.4); s.events.length = 0; step(s, DT, ctx);
+  assert.equal(s.broken, 1, 'backing up at 7 mph breaks it');
+  assert.equal(s.events.find((e) => e.type === 'broke').how, 'car');
+  const slow = createUprising(), c2 = parked({ speed: -1 }), x2 = world([{ id: 1, x: 0, z: 20, y: 0 }], { car: c2, player: c2 });
+  rise(slow); slow.wave = 30; step(slow, DT, x2); metal(slow, 1, 0, 2.4); step(slow, DT, x2);
+  assert.equal(slow.broken, 0, 'a crawl backwards only shoves');
+});
+
 test('bolts burn a car less than a person, and each is told so the game can show it', () => {
   const at = (car) => { const p = car ?? { x: 0, y: 0, z: 0 }, s = createUprising(), ctx = world([], { car, player: p }); rise(s); s.bolts.push({ x: 6, y: 1.1, z: 0, vx: -20, vy: 0, vz: 0, t: 0, id: 1 }); run(s, ctx, 1); assert.equal(s.bolts.length, 0); assert.equal(s.events.filter((e) => e.type === 'burned').length, 1); return 100 - s.health; };
   const foot = at(null), car = at(parked()); assert.ok(foot > car && car > 0, `${foot} ${car}`);

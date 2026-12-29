@@ -47,11 +47,12 @@ test('what is over takes the line away with it', () => {
   assert.equal(hold.step(DT, true), false);
 });
 
-test('a race is left like that too, with X or with the key E: one press only says how, and the notice names the same (issue 491)', () => {
+test('a race is left like that too with the key E, never with the controller\'s X: one press only says how, and the notice names the same (issues 491, 709)', () => {
   const src = (file) => readFileSync(new URL(file, import.meta.url), 'utf8'), main = src('../main.js'), race = src('../race/index.js');
   const part = (from, to) => main.slice(main.indexOf(from), main.indexOf(to));
-  assert.match(part('function holdToLeaveRace(', 'function requestRider('), /holdToStop\(\(\) => \{ race\.stop\(car\);[^]*'Hold ' \+ \(byKey \? 'E' : 'X'\) \+ ' to leave the race'/);
-  assert.match(race, /'Hold ' \+ \(onPad \? 'X' : 'E'\) \+ ' to leave the race'/);
+  assert.match(part('function holdToLeaveRace(', 'function requestRider('), /holdToStop\(\(\) => \{ race\.stop\(car\);[^]*'Hold E to leave the race'/);
+  assert.match(part('function requestRider(', 'function toggleFare('), /else if \(byKey\) holdToLeaveRace\(\)/, 'only the key E brings the line up in a race');
+  assert.match(race, /touchKeys \|\| onPad \? 'To leave the race: Menu, Leave race' : 'Hold E to leave the race'/);
   assert.doesNotMatch(part('function requestRider(', 'function toggleFare('), /race\.stop/, 'a press by habit ends no race');
   assert.equal(main.match(/riderKeyDown = false;/g).length, 4, 'at the start, when the key comes up, and wherever all keys are let go');
 });

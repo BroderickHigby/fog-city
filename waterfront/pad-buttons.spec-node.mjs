@@ -95,3 +95,23 @@ test('on the street the brake wins over a gas that is still down, as in a race',
   assert.deepEqual([pedals(0, 1), pedals(1, 1), pedals(1, .6)], [-1, -1, -.6], 'one foot each: he slows down');
   assert.equal(padPedals(null), 0);
 });
+
+test('B brakes as well as drifts off the gas at speed, never on the gas, at a crawl, going backwards or under a card (issue 709)', async () => {
+  const { padDriftBrake, B_BRAKE } = await import('./pad-buttons.mjs');
+  const pad = (b, rt = 0) => ({ buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: i === 1 ? b : i === 7 && rt > 0, value: i === 1 ? Number(b) : i === 7 ? rt : 0 })) });
+  assert.equal(padDriftBrake(pad(true), { speed: 20 }), B_BRAKE.amount, 'off the gas at 45 mph');
+  assert.equal(padDriftBrake(pad(true, .8), { gas: .8, speed: 20 }), 0, 'on the gas it only drifts');
+  assert.equal(padDriftBrake(pad(true), { speed: 1 }), 0, 'never a reverse at a crawl');
+  assert.equal(padDriftBrake(pad(true), { speed: -8 }), 0, 'never a push while backing up');
+  assert.equal(padDriftBrake(pad(true), { speed: 20, quiet: true }), 0, 'a card has B');
+  assert.equal(padDriftBrake(pad(false), { speed: 20 }), 0);
+});
+
+test('in a race B slows the car while it drifts: race input gives a brake with the drift (issue 709)', async () => {
+  const { raceKeys } = await import('./race/input.mjs');
+  const pad = { axes: [0, 0], buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: i === 1, value: i === 1 ? 1 : 0 })) };
+  const st = { steer: 0, gas: 0, brake: 0, still: 0, reversing: false };
+  const fast = raceKeys(st, {}, pad, 25, 1 / 60).input, slow = raceKeys(st, {}, pad, .5, 1 / 60).input;
+  assert.ok(fast.drift && fast.brake >= .5 && fast.throttle >= 0, JSON.stringify(fast));
+  assert.ok(slow.drift && slow.brake === 0 && slow.throttle === 0, 'no reverse from B: ' + JSON.stringify(slow));
+});
