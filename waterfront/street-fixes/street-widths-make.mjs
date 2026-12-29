@@ -15,11 +15,12 @@ import { correctEmbarcaderoRoads } from '../embarcadero/junctions.mjs';
 import { correctHillstoneKerb } from './hillstone-kerb.mjs';
 import { HIGHWAY_NODES } from './great-highway.mjs';
 import { POLE_MOVES, TWO_LEVEL_NODES } from './two-level.mjs';
+import { ARGUELLO } from '../arguello/width.mjs';
 import { BAY_NODES, BAY_STREET, MARINE_BEND, correctStreetWidths } from './street-widths.mjs';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const json = (f) => JSON.parse(fs.readFileSync(new URL(f, dir)));
-export const NODES = Object.freeze([...BAY_STREET.nodes, ...BAY_STREET.ends, ...MARINE_BEND.nodes, ...HIGHWAY_NODES, ...TWO_LEVEL_NODES]);
+export const NODES = Object.freeze([...BAY_STREET.nodes, ...BAY_STREET.ends, ...MARINE_BEND.nodes, ...HIGHWAY_NODES, ...TWO_LEVEL_NODES, ...ARGUELLO.nodes]);
 const r2 = (v) => Math.round(v * 100) / 100;
 
 /** The pipeline's junction and signal records at NODES on this road graph. */

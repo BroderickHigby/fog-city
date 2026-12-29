@@ -27,7 +27,7 @@ export function grow(ring, d) {
 
 export function chaseCenterModel(footprint, baseY, height) {
   const white = rgb('#e9e8e2'), shade = rgb('#c9c9c3'), groove = rgb('#a9aaa6'), roof = rgb('#9b9c98');
-  const glass = rgb('#3f4d55'), lobby = rgb('#56656b'), mullion = rgb('#2c3236');
+  const glass = rgb('#4a5c66'), lobby = rgb('#8fa7b2'), mullion = rgb('#2c3236');
   const solid = new Builder(), glazing = new Builder();
   const ring = ringArea(footprint) > 0 ? footprint : [...footprint].reverse();
   const top = baseY + height;
@@ -46,9 +46,14 @@ export function chaseCenterModel(footprint, baseY, height) {
       b.quadFacing([a[0], y, a[1]], [c[0], y, c[1]], [d[0], y, d[1]], [e[0], y, e[1]], col, [0, up, 0]);
     }
   }
-  // Glass ground floor under the first band, set back under its overhang, with mullions.
-  const foot = grow(ring, -1.6);
+  // Glass ground floor under the first band, set back under its overhang, with mullions; behind it
+  // the lit concourse: a warm back wall six metres in and the pale soffit over it.
+  const foot = grow(ring, -1.6), back = grow(ring, -7.6);
   wall(glazing, foot, baseY - 2.6, baseY + 7.2, lobby);
+  wall(solid, back, baseY - 2.6, baseY + 7.2, rgb('#c2ae8c'));
+  for (let y = baseY + 1.6; y < baseY + 6.4; y += 2.4) wall(solid, grow(ring, -7.5), y, y + .12, rgb('#8a7a63'));
+  ledge(solid, back, foot, baseY + 7.1, rgb('#efe9dc'), -1);
+  ledge(solid, back, foot, baseY + .02, rgb('#b9b4aa'), 1);
   for (let i = 0; i < foot.length; i++) {
     const [ax, az] = foot[i], [bx, bz] = foot[(i + 1) % foot.length], len = Math.hypot(bx - ax, bz - az);
     for (let u = 0; u < len; u += 3) {
@@ -84,6 +89,28 @@ export function chaseCenterModel(footprint, baseY, height) {
   return { solid, glazing };
 }
 
+/** The name in dark blue capitals on the second band, facing Warriors Way (north). */
+function chaseSign(chase) {
+  const w = 2048, h = 256, has = typeof OffscreenCanvas !== 'undefined' || typeof document !== 'undefined';
+  let map;
+  if (has) {
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const g = canvas.getContext('2d');
+    g.clearRect(0, 0, w, h); g.font = '700 190px "Helvetica Neue", Helvetica, Arial, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#123a6b'; g.fillText('CHASE CENTER', w / 2, h / 2 + 8);
+    map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  } else map = new THREE.DataTexture(new Uint8Array([18, 58, 107, 255]), 1, 1);
+  const face = grow(ringArea(chase.footprint) > 0 ? chase.footprint : [...chase.footprint].reverse(), .62);
+  const north = face.reduce((m, p) => p[1] < m[1] ? p : m, face[0]);
+  const near = face.filter(p => Math.abs(p[0] - north[0]) < 25);
+  const cz = Math.min(...near.map(p => p[1]));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(22, 2.75), new THREE.MeshStandardMaterial({ map, transparent: true, alphaTest: .05, roughness: .5 }));
+  sign.position.set(north[0], chase.baseY + 17.9, cz - .25);
+  sign.rotation.y = Math.PI; // (faces -z, north)
+  sign.name = 'Chase Center · name on the north band';
+  return sign;
+}
+
 export function createMissionBay(scene, { world, material = null, shadows = false }) {
   const group = new THREE.Group();
   group.name = 'Mission Bay · blocks built since 2010';
@@ -102,9 +129,9 @@ export function createMissionBay(scene, { world, material = null, shadows = fals
       const skin = new THREE.Mesh(solid.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .55, metalness: .15 }));
       skin.name = 'Chase Center · white aluminium bands';
       skin.castShadow = shadows; skin.receiveShadow = true;
-      const glass = new THREE.Mesh(glazing.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .12, metalness: .6, envMapIntensity: 1.2 }));
+      const glass = new THREE.Mesh(glazing.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .08, metalness: .35, envMapIntensity: 1.2, transparent: true, opacity: .5, depthWrite: false }));
       glass.name = 'Chase Center · glazing';
-      group.add(skin, glass);
+      group.add(skin, glass, chaseSign(chase));
     }
     scene.add(group);
     built = true;

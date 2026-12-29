@@ -60,11 +60,13 @@ import upperFortTrees from './landscape/fort-mason/upper-trees.json' with {type:
 import {replacePier45ShedsTile} from './pier45/sheds-site.mjs';
 import {registerStreetCrowns} from './street-canopy/inventory.mjs';
 import { createTreeClearance } from './street-canopy/clearance.mjs';
+import { correctArguelloDetail, correctArguelloTrees } from './arguello/width.mjs';
 import { clearStreetTree } from './street-canopy/trunks.mjs';
 import {registerSkyStarTrees} from './pier45/skystar-trees.mjs';
 import {PIER45_PLAZA_TREES, correctPier45PlazaStreetDetail} from './pier45/plaza-site.mjs';
 import {replaceFranciscanTile} from './pier45/franciscan-site.mjs';
 import {surveyPier41WaterTile} from './pier41/water.mjs';
+import { slipShore } from './embarcadero/pier-fifteen-slip.mjs';
 import {replacePier41BuildingTile} from './pier41/building-records.mjs';
 import { replaceFerryArchTile } from './fishermans-wharf/ferry-arch-site.mjs';
 import { replacePier39EntranceTile } from './pier39/entrance-colliders.mjs';
@@ -118,7 +120,7 @@ export function removeStalePierBuildings(tile, sources) {
 }
 
 export function prepareStreetDetail(source) {
-  const detail = correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctStreetWidthDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))})))));
+  const detail = correctArguelloDetail(correctPier45PlazaStreetDetail(correctEastBeachStreetDetail(correctStreetWidthDetail(correctEmbarcaderoStreetDetail(correctPresidioStreetDetail({...source, markings: correctLombardMarkings(surveyedThirdCrossing(source.markings))}))))));
   // The northbound Drumm approach has a second working head and a suspended
   // Sacramento street name on the far curb. KartaView frames 4413433 and 4570115
   // bracket its position; the near-side signal retains the surveyed stop line.
@@ -210,7 +212,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null, grades =
   yield;
   // The drive needs static ground, buildings and shore. Traffic routing over
   // every SF lane is much more expensive and isn't used by this entry point.
-  const shore = again ? again.boundary : westBluffBoundary(beachBoundary(correctStreetBoundary(boundary)));
+  const shore = again ? again.boundary : slipShore(westBluffBoundary(beachBoundary(correctStreetBoundary(boundary))));
   tiles = yield* eachTile(tiles, tile => {
     const changed = districtLandmarkTile(replaceCoitStair(tile), replacedPortBuildings);
     return changed.tileId === 't-7_2' ? { ...changed, buildings: [...changed.buildings, ...plazaRecords()] } : changed;
@@ -458,7 +460,8 @@ const STEP_TREES = 4000;
 function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns, rawLawns, signals }, roads, groundAt, params) {
   const lawns = addPlazaLawns(rawLawns);
   // The ballpark plazas use tall fan palms. Keep their surveyed location and the same tree IDs for collisions.
-  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(registerFerryPalms(streetTrees)))));
+  // (Arguello's kerb trees behind its real kerb: arguello/width.mjs)
+  const wharfTrees = registerSkyStarTrees(registerHillstoneTrees(registerMedianPalms(registerMissionPalms(registerFerryPalms({ ...streetTrees, trees: correctArguelloTrees(streetTrees.trees, streetTrees.classes) })))));
   const fanClass = wharfTrees.classes.length;
   const ballparkPalms = BALLPARK_TREES.map(([id, x, z, , height]) => [id, x, z, fanClass, height]);
   // Rincon Park by Harrison: crown widths from SF's 2025 8 cm orthophoto.

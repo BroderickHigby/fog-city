@@ -40,7 +40,8 @@ export const outfitOf = (m) => CROWD_FILES[(m.seed >>> 3) % CROWD_FILES.length];
 
 export function parkPrint(m) {
   if (m.kind !== 'adult' || m.sport || m.vest || m.skates || m.role === 'runner' || m.role === 'skater') return null;
-  return discoLook(m.seed, outfitOf(m), m.role === 'dancer');
+  // the Haight's drummers and dancers always wear the 1970s prints
+  return discoLook(m.seed, outfitOf(m), m.role === 'dancer' || m.hippie === true);
 }
 
 // One set of outfits for every place in the city: url -> { state, tries, at, gltf, height }.
