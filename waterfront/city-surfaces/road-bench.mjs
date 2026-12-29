@@ -9,6 +9,7 @@
 // add the same numbers to the shipped survey.
 import table from './road-bench.json' with { type: 'json' };
 import { heightOnField } from '../../src/sim/world.ts';
+import { tileWith } from '../../src/sim/pack.ts';
 import { refineStreetField } from '../marine-drive/field.mjs';
 import { flatten } from '../road-level/surface.mjs';
 
@@ -53,7 +54,7 @@ export function gradeBenchTile(tile) {
     field.sizes = flatten(field.heights, base);
   }
   sources.set(field, { original: ground, changed });
-  return { ...tile, ground: field };
+  return tileWith(tile, { ground: field });
 }
 
 /** Is this tile, or one beside it, corrected? (a neighbour's road ribbon can reach over the border) */
