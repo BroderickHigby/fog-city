@@ -22,6 +22,8 @@ test('a car counts when it comes from the street of the light into the middle, w
   // (10 m a second north, from 60 m south; one from the east that never counts; one that waits)
   const looks = Array.from({ length: 30 }, (_, t) => ({ t, cars: [['early', 3, 40 - t * 10, 0, 10], ['late', 6, 170 - t * 10, 0, 10], ['east', 60 - t * 10, -3, -Math.PI / 2, 10], ['waits', 3, Math.max(16, 60 - t * 10), 0, 0]] }));
   assert.deepEqual(comesIn(looks, middle, north, list), [{ id: 'early', t: 4, lit: 'yellow', since: 0 }, { id: 'late', t: 17, lit: 'red', since: 11 }]);
+  // (the traffic was laid again when the robot went to the other side: a car that is in the middle then did not drive there)
+  assert.deepEqual(comesIn(looks.map((l) => ({ ...l, laid: true })), middle, north, list), []);
 });
 
 test('the robot parks at the right curb of the street that comes in, and a light over the lanes is told from one beside them', () => {

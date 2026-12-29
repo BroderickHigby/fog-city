@@ -118,6 +118,22 @@ test('the up and down arrows leave the pause menu\'s name row; letters stay in i
   const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(src, /quietKeys\(box, PAUSE_NAME_PASS\)/);
 });
+test('the up and down arrows go through the start menu\'s name box as well; every other key is the box\'s', async () => {
+  // (the box of 2026-12-29 kept both: with the keyboard the focus went into "Your name" and never out of it, neither to the car nor to Start)
+  const { staysInField } = await import('./model.mjs');
+  for (const key of ['ArrowUp', 'ArrowDown']) {
+    assert.equal(staysInField(key, 'text'), false, key + ' in a line of text goes to the next choice');
+    assert.equal(staysInField(key, 'checkbox'), false, key + ' on a checkbox goes to the next choice');
+    assert.equal(staysInField(key, 'range'), true, key + ' moves a slider');
+    assert.equal(staysInField(key, 'number'), true, key + ' counts in a number field');
+  }
+  for (const key of ['e', 'r', ' ', 'ArrowLeft', 'ArrowRight', 'Escape', 'Enter']) assert.equal(staysInField(key, 'text'), true, key + ' stays in the field');
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  const startBox = src.slice(src.indexOf('export function attachStartName'));
+  assert.match(startBox.slice(0, startBox.indexOf('\n}\n')), /quietKeys\(box, PAUSE_NAME_PASS\)/, 'the box lets them out');
+  assert.match(src, /t instanceof HTMLInputElement && staysInField\(e\.key, t\.type\)\) return;/, 'the menu takes them');
+});
 test('a panel that scrolls over the running game is never quite solid', async () => {
   // Behind a solid one Chrome 158 leaves a piece of the 3D picture out, upside down: a dark box stood above the open Menu.
   const { readFile } = await import('node:fs/promises');

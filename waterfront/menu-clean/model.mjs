@@ -94,3 +94,8 @@ export function skyChoices(choices) {
   const short = new Map(PAUSE_TIMES);
   return choices.map(([id, label]) => [id, short.get(id) ?? label]);
 }
+/**
+ * The start menu's keys in a field: up and down leave a line of text and a checkbox for the next choice; every other key, and a field in
+ * which the arrows count or slide, keeps its own.
+ */
+export const staysInField = (key, type) => type !== 'checkbox' && !(type === 'text' && (key === 'ArrowUp' || key === 'ArrowDown'));

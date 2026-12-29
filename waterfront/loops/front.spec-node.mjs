@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { CARDS, NOTES, arrange, goesOn, handsOn, leads, offersHere, placeOf } from './front.mjs';
+import { CARDS, NOTES, arrange, goesOn, handsOn, leads, offerDue, standsHere, offersHere, placeOf } from './front.mjs';
 
 /** Things of the column: 'id' or 'id.class', up; a leading '-' makes one that has nothing to say. */
 const column = (...names) => names.map((n) => {
   const [id, cls] = n.replace(/^-/, '').split('.');
-  return { id, up: !n.startsWith('-'), has: (c) => c === cls, behind: null };
+  return { id, there: !n.startsWith('-'), up: !n.startsWith('-'), has: (c) => c === cls, behind: null };
 });
 /** What shows of `names`, in their order. */
 const shown = (names, { note = null, quiet = false, talk = false } = {}) => { const all = column(...names); arrange(all, note, quiet, talk); return all.filter((t) => t.up && !t.behind).map((t) => t.id); };
@@ -185,6 +185,26 @@ test('an offer right here has the key Y: which cards are such offers', () => {
   assert.deepEqual(['hap-card', 'lost-line', 'relic-radar', 'regular-card', NOTES].filter((id) => offersHere(id, none)), []);
 });
 
+test('an offer owns the key Y from its first moment, also while it waits for somebody who talks (issue 573)', () => {
+  const all = column('pg-offer', NOTES);
+  assert.equal(arrange(all, null, false, true), null, 'Dax is talking: the challenge waits, and nothing is in front');
+  assert.equal(all[0].behind, true); assert.equal(offerDue(all), true);
+  assert.equal(offerDue(column('-pg-offer', NOTES)), false, 'no marker here');
+  assert.equal(offerDue(column('mission-offer', NOTES).map((t) => ({ ...t, up: false }))), true, 'a rider is aboard: the calm screen does not show it, and the key is still its own');
+  // (what is somewhere in the city, or is taken up, has no such key)
+  assert.equal(offerDue(column('hap-card', 'lost-line', 'viewer-card.look', 'cold-card.run', NOTES)), false);
+});
+
+test('what stands where the player is has the controller\'s X too, seen or not; a mission is called out anywhere, and while it waits X calls a rider (issue 518)', () => {
+  for (const id of ['pg-offer', 'cold-card', 'viewer-card', 'mixer-card']) {
+    const all = column(id, NOTES); arrange(all, null, false, true);
+    assert.equal(all[0].behind, true, id + ' waits for the voice'); assert.equal(standsHere(all), true, id);
+  }
+  assert.equal(standsHere(column('mission-offer', NOTES)), false); assert.equal(standsHere(column('-pg-offer', 'hap-card', NOTES)), false);
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /!\(canRequestRider\(\) && globalThis\.__fogLoops\?\.here\?\.\(\)\)\) requestRider\(\);/, 'main.js asks for it');
+  assert.match(readFileSync(new URL('./index.js', import.meta.url), 'utf8'), /\n {4}here: hud\.here,/);
+});
+
 test('whatever a part asks of the column is there', () => {
   // (`ctx.hud?.offering?.()` is quiet when there is no such thing: at a delivery and at a challenge key Y began a mission instead)
   const root = new URL('../', import.meta.url), given = new Set(readFileSync(new URL('index.js', import.meta.url), 'utf8').match(/ hud: \{ ([^}]*) \}/)[1].split(',').map((x) => x.split(':')[0].trim()));
@@ -193,6 +213,6 @@ test('whatever a part asks of the column is there', () => {
     if (!/\.m?js$/.test(f) || /spec-node|node_modules/.test(f)) continue;
     for (const [, name] of readFileSync(new URL(String(f), root), 'utf8').matchAll(/\bctx\.hud\??\.(\w+)/g)) if (!asked.has(name)) asked.set(name, f);
   }
-  assert.ok(asked.has('offering') && asked.has('onScreen'), 'the search finds them');
+  assert.ok(asked.has('waiting') && asked.has('onScreen'), 'the search finds them');
   for (const [name, f] of asked) assert.ok(given.has(name), 'ctx.hud.' + name + ' (' + f + ')');
 });
