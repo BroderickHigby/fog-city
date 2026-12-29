@@ -10,8 +10,9 @@ const STEP = 1000;
 
 /** The records of street n (its place in the city's list) are rows[items[k]], k from starts[n] to starts[n + 1]. */
 function* read(markings, streets) {
-  // (the table fills its own list again when the whole city is in, so the index holds the rows it was made of)
-  const rows = [...markings.junctions ?? NONE], starts = new Uint32Array(streets.edges.length + 2);
+  // (the table fills its own list again when the whole city is in, so the index holds the rows it was made of. What is set after a
+  // wait is a field of the index, not a variable: functions in here would see its old value in Safari, scripts/qa/waterfront/late-values.mjs)
+  const rows = [...markings.junctions ?? NONE], starts = new Uint32Array(streets.edges.length + 2), index = { rows, starts, items: null };
   function* each(visit) {
     for (let r = 0; r < rows.length; r++) {
       eachLegStreet(rows[r], (id) => { const n = streets.number(id); if (n !== undefined) visit(n, r); });
@@ -21,9 +22,14 @@ function* read(markings, streets) {
   // (counted two places on, then summed: starts[n + 1] is where street n begins, and it moves on to its end while the rows are written)
   yield* each((n) => starts[n + 2]++);
   for (let n = 1; n < starts.length; n++) starts[n] += starts[n - 1];
-  const items = rows.length > 65536 ? new Uint32Array(starts.at(-1)) : new Uint16Array(starts.at(-1));
-  yield* each((n, r) => { items[starts[n + 1]++] = r; });
-  return { rows, starts, items };
+  index.items = rows.length > 65536 ? new Uint32Array(starts.at(-1)) : new Uint16Array(starts.at(-1));
+  yield* each((n, r) => { index.items[starts[n + 1]++] = r; });
+  return index;
+}
+/** The ids of the streets that have more records in `after` than in `before`. */
+function moreRecords(streets, before, after) {
+  const count = ({ starts }, n) => starts[n + 1] - starts[n];
+  return new Set(streets.edges.filter((_, n) => count(after, n) > count(before, n)).map((e) => e.id));
 }
 
 /**
@@ -35,7 +41,7 @@ function* read(markings, streets) {
 export function junctionLegs(markings, streets) {
   if (!markings) return { of: () => NONE, now: () => NONE };
   if (!indexes.has(markings)) {
-    const held = { index: runSteps(read(markings, streets)) }, count = (i, n) => i.starts[n + 1] - i.starts[n];
+    const held = { index: runSteps(read(markings, streets)) };
     indexes.set(markings, {
       of(id) {
         const n = streets.number(id), { rows, starts, items } = held.index, out = [];
@@ -44,10 +50,9 @@ export function junctionLegs(markings, streets) {
       },
       now: () => held.index,
       * refresh() {
-        const before = held.index, after = yield* read(markings, streets), grown = new Set();
-        streets.edges.forEach((e, n) => { if (count(after, n) > count(before, n)) grown.add(e.id); });
-        held.index = after;
-        return grown;
+        const before = held.index;
+        held.index = yield* read(markings, streets);
+        return moreRecords(streets, before, held.index);
       },
     });
   }

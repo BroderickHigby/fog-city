@@ -481,6 +481,7 @@ class OpenGround {
       return this.#list;
     },
     set(heights: number[]) {
+      this.#list = null;
       Object.defineProperty(this, "heights", { value: heights, writable: true, enumerable: true, configurable: true });
     },
   };
@@ -494,10 +495,12 @@ class OpenGround {
 
   /** Lets the list go, when it still holds what the pack says. One that a grade wrote into stays for good. */
   letGo(): boolean {
-    const list = this.#list!;
-    if (this.#packed.same(list, this.#row)) this.#list = null;
+    const list = this.#list;
+    if (!list) return false; // (somebody has given the ground other heights)
+    const same = this.#packed.same(list, this.#row);
+    if (same) this.#list = null;
     else (this as unknown as Heightfield).heights = list;
-    return this.#list === null;
+    return same;
   }
 }
 

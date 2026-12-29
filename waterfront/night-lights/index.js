@@ -17,7 +17,8 @@ import { SHOREFRONT_Y } from '../aquatic-park/site.mjs';
 import { AIR_LITE } from '../air-perf/lite.js';
 
 const POOL_RANGE = 1100, HEAD_RANGE = 7000;
-/** New light on the road takes this long of a frame (ms, at least one cell of lamps), and what is this much out of range (m) goes again. */
+// New light on the road takes about this long of a frame (ms), and what is this much out of range (m) goes again. The clock is asked between two
+// steps, and the longest step is one cell of lamps: after a jump at night a slow computer took 10 to 31 ms in one frame, all cells at once 260.
 const LAY_MS = 3, LEAVE_M = 400;
 /** The pool on the road (radius, m) and the cone of light under each lamp head (width at the head and at the road, m). */
 // POOL_LIFT: how far over the fitted road the pool lies. It was 0.3 m everywhere, so the light was drawn over the

@@ -55,7 +55,7 @@ export function unpackStations(text) {
   return { starts: Uint32Array.from(starts), half: Float64Array.from(half), kind: Uint8Array.from(kind), columns };
 }
 
-/** The same, a list of points for each street: [{half, own, sharp, points: [[x, z, y, tilt], ...]}] (surface.mjs). */
+/** The same, a list of points for each street, as tests and tools read them: [{half, own, sharp, points: [[x, z, y, tilt], ...]}] (surface.mjs). */
 export function unpackStreets(text) {
   const { starts, half, kind, columns } = unpackStations(text);
   return Array.from(half, (wide, e) => ({ half: wide, own: kind[e] > 0, sharp: kind[e] === 2,

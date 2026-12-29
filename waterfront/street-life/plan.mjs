@@ -555,7 +555,7 @@ function junctionNodes(roads) {
     if (!Array.isArray(e.points) || e.points.length < 2 || e.kind === 'freeway' || e.kind === 'ramp' || e.kind === 'stairs' || e.kind === 'path') continue;
     for (const [n, p] of [[e.a, e.points[0]], [e.b, e.points.at(-1)]]) { count.set(n, (count.get(n) ?? 0) + 1); at.set(n, p); }
   }
-  grid = pointGrid([...at].filter(([n]) => count.get(n) >= 3).map(([, p]) => [p[0], p[1]]));
+  grid = pointGrid([...at].filter(([n]) => count.get(n) >= 3).map(([, p]) => [p[0], p[1]]), 100); // (few points in the whole city)
   nodeCache.set(roads, grid);
   return grid;
 }

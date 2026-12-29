@@ -92,6 +92,15 @@ class Direction {
     const { points } = this.street.edge;
     return this.forward ? points : points.slice().reverse();
   }
+  /** The junctions it comes from and goes to. */
+  get start() {
+    const { a, b } = this.street.edge;
+    return this.forward ? a : b;
+  }
+  get end() {
+    const { a, b } = this.street.edge;
+    return this.forward ? b : a;
+  }
 }
 /** A street that a cab may be sent along, with its one or two directions. */
 class Street {
@@ -107,7 +116,7 @@ class Street {
     return (this.#path ??= pathOf(this.edge));
   }
 }
-/** So many streets stay made between two questions to the dispatch. */
+/** So many streets stay made after a question to the dispatch. */
 const KEEP_STREETS = 2000;
 /**
  * The streets of the dispatch. The city has 11,000, and a drive asks for some hundreds: so all of them are numbers
@@ -124,7 +133,7 @@ class DispatchStreets {
   #leaving;
   #made; // (the streets made so far, by number, and the directions that follow a direction)
   #ways;
-  #many = Infinity;
+  #many;
   constructor(edges) {
     const lens = [], headings = [], from = [], junctions = new Map();
     const junction = (id) => junctions.get(id) ?? (junctions.set(id, junctions.size), junctions.size - 1);
@@ -159,13 +168,19 @@ class DispatchStreets {
     const next = this.#starts.slice();
     this.#leaving = new Uint32Array(next[junctions.size]);
     for (let d = 0; d < from.length; d++) if (legal(d)) this.#leaving[next[from[d]]++] = d;
+    this.#forget();
   }
-  /** Before a question: few streets stay made after a search through the whole city. */
-  begin() {
-    if (this.#many <= KEEP_STREETS) return;
+  #forget() {
     this.#made = new Array(this.#lens.length).fill(null);
     this.#ways = new Array(this.#ends.length).fill(null);
     this.#many = 0;
+  }
+  /** After a question: of a search through the whole city nothing stays made. */
+  rest() {
+    if (this.#many > KEEP_STREETS) this.#forget();
+  }
+  get made() {
+    return this.#many;
   }
   #street(number) {
     const made = this.#made[number];
@@ -272,7 +287,6 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   }
   /** `row`: the rides in a row behind the player (short-rides.mjs: a ride the player drives is short). */
   function booking(car, sequence, canStop, hail, manual, previousNames = [], row = 0) {
-    streets.begin();
     const origin = locate(car), trip = origin && bookOn(origin, car, sequence, canStop, hail, manual, previousNames, row);
     if (trip || !manual || !origin?.dir.street.alley) return trip;
     // (a house stands in the lane, and no ride begins here: the player finds the way out, and the ride begins in the street beside it)
@@ -403,7 +417,6 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
    * from the block the cab is on, one-way streets the right way, no U-turn at a junction. Returns { route, stop, metres }
    * (`stop`: the point in the travel lane where the cab stops, with its route metre `s`), or { error } when there is none. */
   function routeTo(car, target, avoid = null) {
-    streets.begin();
     const located = locate(car);
     if (!located) return { error: 'off-street' };
     const origin = { ...located, car };
@@ -492,5 +505,6 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
       if (!cabFits(route.at(at, route.lane(at)))) return { dir: route.dirs[route.streets.indexOf(route.street(at))] };
     return null;
   }
-  return { booking, routeTo, loadingAt };
+  const question = (ask) => (...about) => { try { return ask(...about); } finally { streets.rest(); } };
+  return { booking: question(booking), routeTo: question(routeTo), loadingAt, streetsMade: () => streets.made };
 }

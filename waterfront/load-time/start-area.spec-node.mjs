@@ -175,6 +175,7 @@ test('the start world answers like the full world inside the start area, and bec
     assert.equal(digest(heldTables[f]), digest(await today.streetJson(f)), f);
   }
   assert.equal(propIndex(world), heldIndex);
+  assert.equal(world.props, heldIndex.rows, 'the city holds the rows of its 118,000 props once');
   assert.equal(digest(heldIndex), digest(propIndex(today.world)));
   assert.equal(digest(staged.lawns), digest(today.lawns));
   assert.equal(digest(staged.intersections.forRoute(staged.route)), digest(today.intersections.forRoute(today.route)));

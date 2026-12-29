@@ -1,5 +1,6 @@
 // The streets of the city cut into their straight pieces, as numbers. Many parts of the game ask which street is near a point, and each of
 // them had its own list of 33,000 small objects for it. They share these numbers now, and each has only its own squares of the ground.
+// (One set of numbers for each list of streets: the curbs' list has 18 streets of its own, presidio-frontages/site.mjs curbRoads, and so a second one.)
 import { numberGrid } from '../src/sim/number-grid.ts';
 
 const kept = new WeakMap();

@@ -202,6 +202,14 @@ describe("collider pack reader: synthetic packs", () => {
     expect(c!.heights).toBe(graded);
     expect(c!.heights[7]).toBe(12.345678);
     expect({ ...tiles[3]!.ground }.heights).toEqual(plain[3]!.ground.heights);
+    // Heights that somebody puts in the place of a list stay too, also when the list was written into before.
+    const other = b!.heights.map((h) => h + 1);
+    setHeight(b!, 7, 12.345678);
+    b!.heights = other;
+    restGrounds();
+    restGrounds();
+    expect(b!.heights).toBe(other);
+    b!.heights = [...plain[1]!.ground.heights];
     expect(Object.keys(a!).sort()).toEqual(Object.keys(plain[0]!.ground).sort());
     expect(heightOnField(b!, 123.4, -77.7)).toBe(heightOnField(plain[1]!.ground, 123.4, -77.7));
   });

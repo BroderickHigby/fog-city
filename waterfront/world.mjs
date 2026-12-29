@@ -338,8 +338,9 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
           const rest = await restNow;
           tiles = rest && mergeTiles(tiles, await openPack(...rest));
         }
+        if (tiles && startArea && !startArea.now) startTiles = tiles;
+        else startArea = null; // (the whole city is in)
         if (!tiles) return new Uint8Array(await read('world.colliders.bin', 'arrayBuffer')); // (it holds every tile)
-        if (startArea && !startArea.now) startTiles = tiles;
         keepOpened(startTiles ? tiles.filter(tile => inStartPack(tile.ix, tile.iz)) : tiles);
         return tiles;
       }),
@@ -354,7 +355,6 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     streetJson('street-grass.json'),
     streetJson('districts.json'),
   ]);
-  if (!startTiles) startArea = null; // (the whole city is in)
   if (partTables && !startArea) {
     // The street pack came whole after all: so do the tables, before the start.
     const rest = await restTables();
@@ -404,6 +404,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       rawFurniture: all['street-furniture.json'], rawSigns: all['street-signs.json'], rawLawns: all['street-grass.json'], signals }, result.roads, (x, z) => meshGroundHeight(grounds, x, z), params));
     // The props index is kept per world object: build the citywide one and move it into the kept one.
     const index = next && (yield* propIndexSteps(Object.assign(whole.world, { props: next.props })));
+    if (next) result.world.props = next.props; // (as it is: nobody holds the list itself, and a copy would stand beside the index's)
     yield* adoptSteps(result.world, whole.world);
     grounds = result.world;
     adopt(result.gates, whole.gates);
@@ -488,8 +489,10 @@ function* prepareTablesSteps({ streetTrees, rawMarkings, rawFurniture, rawSigns,
     furniture: rawFurniture,
     signs: rawSigns,
   });
+  yield;
   // (no signal pole or sign post on the asphalt: street-fixes/poles-off-road.mjs)
   const { markings: corrected } = detail, { furniture, signs } = clearPolesOffRoad(detail, roads);
+  yield;
   // (after the last correction: from here on the street corners are read, not changed)
   const markings = { ...corrected, junctions: packJunctions(corrected.junctions, roads.edges) };
   // Filter after local additions and corrections, before both rendering and collision indexing.
