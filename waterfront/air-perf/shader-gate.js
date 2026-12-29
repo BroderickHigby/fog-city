@@ -54,6 +54,7 @@ import { COST_MS, MENU_COST_MS, PHOTO_COST_MS, PHOTO_PRICE, SETTLE_COST_MS, STOR
 import { createPhotoPrograms } from './behind-photo.mjs';
 import { createLinkQueue, MOST, MOST_AHEAD, MOST_IN_PLAY } from './link-queue.mjs';
 import { BESIDE, KEEP_MADE_MS, OTHERS } from './ready-made.mjs';
+import { endUnfollowed } from './open-ready-made.mjs';
 import { createDrawPicker, withStandIns } from './menu-draws.mjs';
 import { createChanges } from './changed-materials.mjs';
 import { createMirrorGate } from './mirror-first-draws.mjs';
@@ -354,6 +355,7 @@ export function installShaderGate({ renderer, enabled = true, lookAround: drawsO
   const links = photo ? createLinkQueue({ gl }) : null;
   // Programs of the start that were made while the page built the street (ready-made.mjs), and those that still come.
   const made = photo ? phase.readyMade ?? null : null;
+  if (!photo) endUnfollowed(phase.readyMade, renderer.info.programs);
   const isMade = (p) => { drawn.add(p); read.add(p); linked.add(p); photo?.known(p); };
   /** Somebody needs this program: the level (link-queue.mjs). One of the start's list has its place there already: only what is missed goes before it. */
   const waits = (p) => made?.waits(p) || links.waits(p);

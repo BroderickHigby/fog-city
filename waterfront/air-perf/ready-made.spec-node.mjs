@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AddEquation, AdditiveBlending, Color, CustomBlending, NoBlending, NormalBlending, OneFactor, SubtractEquation, ZeroFactor } from 'three';
 import { WebGLState } from 'three/src/renderers/webgl/WebGLState.js';
 import { packTexts } from '../load-time/program-list.mjs';
-import { openReadyMade, threeAgain } from './open-ready-made.mjs';
+import { endUnfollowed, openReadyMade, threeAgain } from './open-ready-made.mjs';
 import { AHEAD_MS, ASK_EVERY_MS, createReadyMade, ENOUGH } from './ready-made.mjs';
 import { DONE, chip, of, program, state, timedChip } from './ready-made.test-chip.mjs';
 
@@ -319,6 +319,24 @@ test('somebody comes by all the time from the first turn on until the game shows
   made.turn(); await wait();
   assert.equal(goes.length, so);
   made.clear();
+});
+
+test('nobody follows the list: it ends, and what three.js has got from it is linked before three.js asks for it', async () => {
+  const stage = chip(), { gl, log } = stage, sent = (name) => of(log, 'link').includes(name), texts = ['v', 'a', 'b', 'c'];
+  const renderer = { getContext: () => gl, state: { buffers: { color: { reset() {}, setMask() {} } }, setBlending() {}, useProgram() {} } };
+  const list = { ...packTexts(texts), states: [state()], programs: [1, 2, 3].map((i) => [0, i, 'position', 0]), photo: 3 };
+  const made = openReadyMade({ renderer, list, msaa: 4, options: new URLSearchParams() });
+  await made.here;
+  // (a browser says of a program that it was never asked to link that it is done with it: three.js reads its inputs then, finds none, and never asks again)
+  const { program: its } = globalThis.__fcReadyMade.take('v', 'b', 'position'), b = { program: its, isReady: () => !sent('b') || gl.getProgramParameter(its, DONE), getUniforms: () => (sent('b') ? 'uniforms' : 'nothing') };
+  assert.deepEqual([b.isReady(), b.getUniforms()], [true, 'nothing'], 'this is the fault');
+  endUnfollowed(made, [b, { program: { kind: 'of the game' } }]);
+  assert.deepEqual([of(log, 'link'), b.isReady(), b.getUniforms()], [['b'], false, 'uniforms']);
+  assert.equal(globalThis.__fcReadyMade, undefined, 'three.js makes the others itself');
+  made.turn(); await new Promise((go) => { setTimeout(go, 40); });
+  assert.deepEqual(log.map(([what, text]) => `${what} ${text}`), ['link b'], 'nothing more is sent, drawn or thrown away');
+  assert.deepEqual([made.left, made.awaited], [0, 0]);
+  endUnfollowed(null, undefined); // (Safari, a phone, Low, or a city that loads behind the start menu: there is no list)
 });
 
 test('when the graphics stop and come back, three.js gets no program from before', async () => {

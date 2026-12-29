@@ -78,3 +78,15 @@ export function openReadyMade({ renderer, list, msaa, early = null, options = ne
   made.here = Promise.race([read, new Promise((go) => { setTimeout(go, LIST_MS); })]);
   return made;
 }
+
+/**
+ * The shader gate begins, and it does not follow the list (no loading photo is in front). The list ends here: what three.js has got from it goes to
+ * the browser now, and three.js makes the others itself. Otherwise things would stay invisible for the whole visit: of a program that it was never
+ * asked to link the browser says that it is done with it, and three.js then notes once and for all that this one reads nothing. And a draw of the
+ * list changes the pictures that a program reads, which three.js does not hear of when it has used that program already.
+ */
+export function endUnfollowed(made, programs) {
+  if (!made) return;
+  for (const p of programs ?? []) made.adopt(p);
+  made.clear();
+}
