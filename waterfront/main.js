@@ -226,6 +226,21 @@ function parkLife(...args) {
   parkLifeLoad ??= import('./park-life/index.js').then((m) => { parkLifeCode = m; }, (error) => console.warn('Park life unavailable', error));
   return null;
 }
+// The Mission's awnings, taco signs and papel picado (mission/, issue #725): code loads at the first frame like park
+// life's, and nothing is built until the camera comes within 700 m of the Mission.
+let missionCode = null, missionLoad = null;
+function missionLife(...args) {
+  if (missionCode) return missionCode.missionLife(...args);
+  missionLoad ??= import('./mission/index.js').then((m) => { missionCode = m; }, (error) => console.warn('Mission colour unavailable', error));
+  return null;
+}
+// The Presidio's Lombard Gate (presidio-gate/, issue #725): built when the camera comes within 650 m of it.
+let gateCode = null, gateLoad = null;
+function presidioGate(...args) {
+  if (gateCode) return gateCode.presidioGate(...args);
+  gateLoad ??= import('./presidio-gate/index.js').then((m) => { gateCode = m; }, (error) => console.warn('Presidio gate unavailable', error));
+  return null;
+}
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
 import {
@@ -255,7 +270,7 @@ import { phase as airPhase, canDriveFromGrid, createReadiness, createStartHold, 
 import { AHEAD_MS, MADE_BY_MS, staysForPrograms, wayOf } from './air-perf/first-stretch.mjs';
 import { landmarksInView } from './city/landmark-sight.mjs';
 import { createSight } from './air-perf/in-sight.mjs';
-import { createCurtain, CURTAIN, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
+import { createCurtain, CURTAIN, photoForStart, QUIET, saysLoading } from './menu-starts/curtain.mjs'; // (the picture in front of the game goes when the game is ready to be seen)
 import { coverGame, inLoadingPhoto, photoGone } from './menu-starts/loading-photo.mjs';
 import { installLightBalance, lightBalanceAllowed } from './air-perf/light-balance.js'; // (air-perf 4: a fixed count of spot lights)
 import { createStartQueue, inView, warmPrograms, deferStartAllowed, LATE_SITES } from './air-perf/start-queue.js'; // (air-perf 3: far districts after the first frame)
@@ -428,7 +443,7 @@ async function start() {
   const rendererName = String(glContext.getParameter(glDebug ? glDebug.UNMASKED_RENDERER_WEBGL : glContext.RENDERER) ?? '');
   // The graphics programs of the start are made while the street is built (air-perf/ready-made.mjs): from the first programsTurn() on.
   const readyMade = airPhase.readyMade = madeAhead(pageQuality)
-    ? openReadyMade({ renderer, early, list: window.__fcProgramList?.(), msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
+    ? openReadyMade({ renderer, early, list: inLoadingPhoto() ? window.__fcProgramList?.() : null, msaa: lookSettings(lookLevelFromParams(params)).msaa }) : null;
   await readyMade?.here;
   const programsTurn = () => { readyMade?.turn(); }; // (between two long pieces of the start)
   // (a phone or tablet at Low: three scales any larger picture down to this on upload; the texture gate already decodes
@@ -2112,8 +2127,8 @@ async function start() {
       const driving = drivesOn(Math.hypot(car.speed, car.lateral), pad.buttons[PAD.rt]?.value ?? 0), press = { a, b, x: x && !gunplay?.armed, y, driving };
       if ((mode === 'driver' && [missions(), globalThis.__fogPlayground, globalThis.__fogLoops].some((part) => part?.padCard?.(press))) || race?.padCard({ a, b, driving, car })) { menuPadLatched = true; return true; }
     }
-    // ("Next: ..." at the map names this button; with a gun out it puts the gun away)
-    if (down && mode === 'driver' && !gunplay?.armed && !race?.listOpen() && missions()?.padNext?.()) { menuPadLatched = true; return true; }
+    // ("Next: ..." at the map names this button; with a gun out it puts the gun away; with a smart trainer it is easier, trainer/resistance.mjs)
+    if (down && mode === 'driver' && !gunplay?.armed && !race?.listOpen() && !trainer.dpad() && missions()?.padNext?.()) { menuPadLatched = true; return true; }
     if (menuPadLatched && [0, 1, 2, 3, 9].some(i => pad.buttons[i]?.pressed)) return true;
     menuPadLatched = false;
     return false;
@@ -2167,13 +2182,14 @@ async function start() {
     afterCurtain = null;
     begin?.();
   }
-  /** `covered`: another picture stands in front of the game already (a jump on the map: playground/hop.js). */
-  function closeCurtain(covered = false) {
+  /** `covered`: another picture stands in front of the game already (a jump on the map: playground/hop.js).
+   *  `here`: the player stays where the start put them, so what is known about the place and its way still counts. */
+  function closeCurtain({ covered = false, here = false } = {}) {
     if (!readyHold || (!covered && (curtain.closed || !document.body.classList.contains('city-shown') || !coverGame()))) return;
     curtain.close();
     pictureStands(true);
-    airPhase.place++;
-    airPhase.way = race.movesPlayer() ? race.wayAhead() : null; // (nobody knows where somebody goes who jumped there)
+    if (!here) airPhase.place++;
+    if (!here) airPhase.way = race.movesPlayer() ? race.wayAhead() : null; // (nobody knows where somebody goes who jumped there)
     // (no picture is drawn until the photo has faded in: what the player sees under it is the place they leave. style.css photo-in)
     airPhase.ahead = wayMade = false;
     airPhase.settling = photoFades = true;
@@ -2198,6 +2214,9 @@ async function start() {
     tourPlaced = false;
     const entering = mode === 'intro';
     if (entering) menuPadLatched = true; // (the A that chose is still held: it does not boost)
+    // (a start after the menu's first picture, before the city behind it is complete: the loading photo stands in front until it is. It comes
+    // before the race takes its grid, which counts at once when the player sees the game. Who presses twice "to start now" goes without it.)
+    if (entering && startNow && photoForStart({ ready: cityReady, waits: worldReady.waitingFor })) closeCurtain({ here: true });
     if (next === 'tour') {
       touch.clear(); touchDriving = false;
       // The stunt start faces down a parking aisle. A guided fare starts on its mapped street.
@@ -2586,7 +2605,7 @@ async function start() {
     built: () => !curtain.closed && city.viewStands(),
     stands: () => city.standsNear(),
     hold(on) {
-      if (on) { cityReady = false; closeCurtain(true); worldReady.reset(HOP_QUIET_MS); }
+      if (on) { cityReady = false; closeCurtain({ covered: true }); worldReady.reset(HOP_QUIET_MS); }
       else if (curtain.closed) showGame();
       hopHeld = on;
       airPhase.scale = on ? HOP_SCALE * settleScale : settleScale;
@@ -3010,6 +3029,7 @@ async function start() {
     if (outAsked !== null && (walking.ready || simTick >= outAsked + OUT_WAIT)) { if (mode === 'driver' && !walking.player) useKey(); outAsked = null; }
     if (!bodyAsked && mode === 'driver' && simTick > 1200 && !touchScreen.matches && !race.locked()) { bodyAsked = true; walking.preload(); }
     gunplay?.padButtons(pad, padInMenu || race.listOpen()); // (in the list of races the D-pad moves the mark)
+    trainer.padShift(pad, padInMenu || race.listOpen() || Boolean(gunplay?.armed || gunplay?.down) || Boolean(walking.player) || resetHint.shown); // (while the reset prompt shows, D-pad ↑ is the reset) // (a trainer's D-pad ↑ ↓: harder, easier)
     if (doorWalk) stepDoorWalk(pad);
     else if (walking.player && (gunplay?.armed || gunplay?.down) && !touchDriving) {
       const { input } = gunplay.footInput({ x: Number(foot('d','arrowright')) - Number(foot('a','arrowleft')), y: Number(foot('w','arrowup')) - Number(foot('s','arrowdown')) }, foot('shift') || Boolean(pad?.buttons[PAD.r3]?.pressed) || (pad?.buttons[6]?.value ?? 0) > .5);
@@ -3223,7 +3243,7 @@ async function start() {
     suspension = collisionJolt(suspension, before, advanced, contacts, DT);
     // (Spotlight or another window over the game can take the keys with no blur event: a held key must not stay down)
     if (focusHint.update({ driving: mode === 'driver' && !walking.player && $('options').hidden, touch: touchDriving || touchScreen.matches, pad: gamepadDriving, dt: DT }) && keys.size) releaseDrivingKeys();
-    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, onFoot: Boolean(walking.player) && !aboard && !handlingDoor && !gunplay?.armed, dt: DT });
+    resetHint.update({ car, tumble: suspension.tumble ?? null, resetIn: resetIn(suspension) ?? race.rejoinIn?.() ?? null, throttle: input.throttle, driving: !walking.player && !aboard && !wrecks.busy() && !handlingDoor && (mode === 'driver' || Boolean(suspension.tumble)), held: race.brakesHeld(), race: race.resetHelp?.() ?? null, racing: race.racing(), menuOpen: !$('options').hidden || race.listOpen(), kinds: gunplay?.kinds, gears: trainer.dpad() && !walking.player && !(gunplay?.armed || gunplay?.down), onFoot: Boolean(walking.player) && !aboard && !handlingDoor && !gunplay?.armed, dt: DT });
     // ("Hold RB to drift" into a curve too fast, "Hold LT to back up" against a wall: control-hints/. Not while the race's auto
     // steering drives a trainer rider: trainer.info().steering, 'auto' or 'you'.)
     const byHandNow = mode === 'driver' && !walking.player && !aboard && !wrecks.busy() && !handlingDoor && !raceAuto && !scripted && !empty && !suspension.tumble && $('options').hidden;
@@ -3685,6 +3705,8 @@ async function start() {
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
     const life = parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk, talk: smallTalk?.hold });
+    missionLife(scene, camera);
+    presidioGate(scene, camera);
     // (live music from the street acts as the player passes, and Bay FM steps back for it: street-music/)
     streetMusic?.frame({ listener: streetViewer, mover: walking.player ? null : car, life, on: mode !== 'intro' && mode !== 'flight' && !racePaused, line: lineOnAir, dt });
     alamoSquare?.update();
@@ -4193,7 +4215,7 @@ async function start() {
     });
   // The sticky loop (waterfront/sticky): the opening race, the fare run, ride along help.
   programsTurn();
-  const sticky = attachSticky({ $, race, openingAt, meter, roads, params, touch, touchScreen, board: profile?.client ?? null, get: () => ({ mode, car, view: viewHeading(camera.matrixWorld.elements), fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
+  const sticky = attachSticky({ $, race, openingAt, meter, roads, params, touch, touchScreen, board: profile?.client ?? null, get: () => ({ mode, car, view: viewHeading(camera.matrixWorld.elements), fare, target: fareTarget(fare), receipt: lastReceipt, walking: walking.player, trainerPad: trainer.dpad(), touringBaths: touringBaths(walking.player), hail: nearbyHail, waiting: waitingFor, rider: promenade?.passenger()?.state,
     road: { heading: navigation.at(pos.s).heading, d: pos.d, lane: navigation.lane(pos.s) }, vehicles: traffic.vehicles, menuOpen: !$('options').hidden }),
     act: { chooseMode, closeMenu: () => menu(false), launchByTouch: () => engageTouch(true), requestRider, nextRider: () => { if (canRequestRider() && !dailyOn()) acceptHail(null); }, reserveParkRide, startParkRide, place: (p) => recoverCab({ ...p, y: ground(p.x, p.z) }), along: (d) => navigation.at(Math.min(navigation.length - 5, pos.s + d), navigation.lane(Math.min(navigation.length - 5, pos.s + d))) } });
   // Lively fares (waterfront/lively-fares): the rider's line, the meter's flourish, the tip, the rating, the next arrow.

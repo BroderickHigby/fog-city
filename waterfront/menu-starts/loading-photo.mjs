@@ -3,7 +3,8 @@
 // no words. Then it fades into the live street and lets go of its pixels. `?loadingPhoto=0` keeps the menu over the poster
 // while the city loads, as before.
 // It comes back when the game puts the player in another part of the city: a race that starts there, a jump on the map
-// (coverGame, main.js). ./curtain.mjs says when it may go.
+// (coverGame, main.js). And at a start from the menu, when the city behind that is not complete yet (./curtain.mjs photoForStart).
+// ./curtain.mjs says when it may go.
 //
 // When it starts:
 //   - In the iPhone and Mac apps, which ask for the city as the page opens: before the first paint. index.html's own
@@ -69,6 +70,7 @@ export function attachLoadingPhoto({ doc = globalThis.document, view = doc?.getE
     view.hidden = false;
     root.classList.remove('loading-photo-out');
     root.classList.add('loading-photo', 'loading-photo-again');
+    dock(); // (none yet where the city loaded behind the start menu: the light that runs along its line is all that moves here)
     return true;
   }
   function free() {

@@ -11,7 +11,7 @@
 //    touch player has in place of the R key.
 //  touch-layout-<device>: the thumb rules (in the screen and its safe area, 44 px, not covered, no overlap,
 //    no cut text) in the start menu, the race, a fare, a card and the Menu, then the device turned.
-import { StepFailed, sleep } from '../session.mjs';
+import { START_RACE, StepFailed, sleep } from '../session.mjs';
 import { TouchPlayer } from '../touch.mjs';
 import { DEVICES, contextFor } from '../touch-core.mjs';
 import { driveFare, firstPay, shiftEnd, shiftEnded } from './fares.mjs';
@@ -140,7 +140,7 @@ function goldenPath(name) {
       if (!start.ok) return;
 
       const grid = await s.step('Tap "Start race"', async () => {
-        await s.hands.tap('#sticky-intro-race');
+        await s.hands.tap(START_RACE);
         const v = await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
         if (v.race.course !== 'opening') throw new StepFailed(`The race is on course "${v.race.course}", not the opening course`);
         await s.hands.look('race grid');
@@ -484,7 +484,7 @@ function layout(name) {
       });
       if (!opened.ok) return;
       await s.step('Race grid and racing', async () => {
-        await s.hands.tap('#sticky-intro-race');
+        await s.hands.tap(START_RACE);
         await s.until('the race', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
         const a = await s.hands.look('race grid');
         await s.until('the green light', (v) => v.race.phase === 'racing', { sim: 90, wall: 300 });

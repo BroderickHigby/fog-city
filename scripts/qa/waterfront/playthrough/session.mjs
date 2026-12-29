@@ -66,7 +66,10 @@ export function hostGuard(url) {
 }
 
 /** The findings a picture is taken of when they happen. */
-const PICTURED = new Set(['softlock', 'reset-pressed', 'not-a-number', 'fare-ended-unpaid', 'fare-paid-nothing', 'card-over-fare', 'in-the-air', 'rolled', 'water', 'long-wait', 'traffic-jam']);
+const PICTURED = new Set(['softlock', 'reset-pressed', 'not-a-number', 'race-behind-photo', 'fare-ended-unpaid', 'fare-paid-nothing', 'card-over-fare', 'in-the-air', 'rolled', 'water', 'long-wait', 'traffic-jam']);
+
+/** "Start race" on the start menu: the button that stands there from the page's first moment (menu-starts/early-race.mjs), or where there is none the menu's own one behind it. */
+export const START_RACE = '#early-race, #sticky-intro-race';
 
 export class StepFailed extends Error {
   constructor(message, detail = {}) { super(message); this.name = 'StepFailed'; this.detail = detail; }
@@ -119,22 +122,42 @@ export class Session {
 
   /** Open the game (a first visit: an empty profile) and wait for its start menu. `query`: the address's parameters. */
   async boot(query = {}, { storage = null, timeout = 420000, clockAt = null } = {}) {
+    const page = await this.newVisit();
+    this.clockAt = clockAt;
+    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed, turn: TUNE.PLAYER_DRIVE?.turn, clockAt: Number.isFinite(clockAt) ? clockAt : undefined }));
+    // (a scenario's own page files, after the bot: each is one closure with `pt` in it)
+    for (const file of [this.o.pageFiles ?? []].flat()) await page.addInitScript(addonScript(file));
+    // (once: a reload() keeps what the game stored since)
+    if (storage) await page.addInitScript((items) => { try { if (sessionStorage.getItem('pt-seeded')) return; sessionStorage.setItem('pt-seeded', '1'); for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); } catch { /* no storage */ } }, storage);
+    return this.open(query, timeout);
+  }
+
+  /**
+   * The plain address, as a player opens it: without the robot in the page and without ?perf=1, which skips the first page with its
+   * start menu that stands while the city loads (scenarios/first-visit.mjs). Nothing is waited for here, and view(), until() and drive()
+   * need boot(): the scenario looks at the page itself, with call(). `scripts`: [[function, its argument], ...], run in the page before its own.
+   */
+  async visit(query = {}, { scripts = [] } = {}) {
+    const page = await this.newVisit(), url = new URL(this.o.url);
+    for (const [fn, arg] of scripts) await page.addInitScript(fn, arg);
+    for (const [k, v] of Object.entries(query)) url.searchParams.set(k, String(v));
+    this.address = url.href;
+    await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 120000 });
+    return page;
+  }
+
+  /** A page in a new browser profile, whose faults go into this run's record. */
+  async newVisit() {
     // (a second boot in one run: the profile before it closes first. Its page would play on beside the new one, with
     // its handlers still writing this run's errors, and close() closes only the last profile. CodeRabbit on PR 249)
     await this.context?.close().catch(() => {});
     this.context = await this.browser.newContext({ viewport: this.o.viewport, deviceScaleFactor: 1, ...(this.o.context ?? {}) });
     this.page = await this.context.newPage();
     const page = this.page, origin = new URL(this.o.url).origin, host = new URL(this.o.url).hostname;
-    this.clockAt = clockAt;
     // (the hosts the game asked for that are not its own: launchBrowser's guard lets none of them be found)
     const other = (address) => { try { const u = new URL(address); if (u.hostname && u.hostname !== host && !/^(data|blob|about):$/.test(u.protocol)) this.blocked.add(u.host); } catch { /* not an address */ } };
     page.on('request', (r) => other(r.url()));
     page.on('websocket', (ws) => other(ws.url()));
-    await page.addInitScript(pageScript({ noDraw: !this.o.draw, slice: this.o.slice, maxSpeed: this.o.maxSpeed, turn: TUNE.PLAYER_DRIVE?.turn, clockAt: Number.isFinite(clockAt) ? clockAt : undefined }));
-    // (a scenario's own page files, after the bot: each is one closure with `pt` in it)
-    for (const file of [this.o.pageFiles ?? []].flat()) await page.addInitScript(addonScript(file));
-    // (once: a reload() keeps what the game stored since)
-    if (storage) await page.addInitScript((items) => { try { if (sessionStorage.getItem('pt-seeded')) return; sessionStorage.setItem('pt-seeded', '1'); for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); } catch { /* no storage */ } }, storage);
     // (a page that died, most often for lack of memory: every wait ends at once with that reason)
     this.gone = new Promise((_, no) => {
       page.on('crash', () => { this.crashed = true; no(new StepFailed('The browser tab crashed (out of memory is the usual cause)', { crash: true, memory: this.memory.at(-1) ?? null })); });
@@ -156,7 +179,7 @@ export class Session {
       const a = new URL(r.url());
       if (a.origin === origin && r.status() >= 400) this.errors.push({ kind: 'http-' + r.status(), text: a.pathname.slice(0, 300), at: this.last?.t ?? null });
     });
-    return this.open(query, timeout);
+    return page;
   }
 
   /**
@@ -267,17 +290,17 @@ export class Session {
   /** What the bot does now: { kind: 'idle' | 'brake' | 'race' | 'route' | 'points' | 'walk', ... } (page.js). */
   async goal(goal) { return this.call((g) => window.__pt.setGoal(g), goal); }
 
-  /** A click on a control, made in the page (a pointer click can wait many seconds on a software-drawn frame). */
+  /** A click on a control, made in the page (a pointer click can wait many seconds on a software-drawn frame). Of several it takes the first that shows. */
   async click(selector, { must = true } = {}) {
     const done = await this.call((sel) => {
-      const el = document.querySelector(sel);
+      const shows = (e) => { const b = e.getBoundingClientRect(); return b.width && b.height && getComputedStyle(e).visibility !== 'hidden'; };
+      const all = [...document.querySelectorAll(sel)], el = all.find(shows) ?? all[0];
       if (!el) return 'missing';
       if (el.disabled) return 'disabled';
       // (a part of the pause menu that is in another tab of it, waterfront/menu-layers: a player presses that tab first)
       const off = el.closest('.ml-off[data-ml-tab]');
       if (off) document.querySelector(`.ml-tabs button[data-tab="${off.dataset.mlTab}"]`)?.click();
-      const box = el.getBoundingClientRect();
-      if (!box.width || !box.height || getComputedStyle(el).visibility === 'hidden') return 'hidden';
+      if (!shows(el)) return 'hidden';
       el.click();
       return 'ok';
     }, selector);
@@ -413,14 +436,15 @@ export class Session {
     // game is let go in `finally` also when the hold itself timed out. When the page does not answer that either,
     // the game may still be held: the session stops, so the rest of the run fails at once and not at each wait)
     try {
-      await this.call(async () => { const pt = window.__pt; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
+      // (a page without the robot in it, visit(), draws by itself)
+      await this.call(async () => { const pt = window.__pt; if (!pt) return; pt.wasDrawing = pt.drawing(); pt.hold(true); pt.draw(true); await pt.frames(3); });
       // (a machine that still loads the city may need more than 30 s for one: the run notes it in `errors` and plays on
       // without this picture. On 2026-12-24 one such picture failed the wait for green, and with it the whole loop)
       const late = await this.page.screenshot({ path: file, type, ...(type === 'jpeg' ? { quality: 70 } : {}), timeout: this.o.pictureWait }).then(() => null, (e) => e);
       if (late && !/Timeout \d+ms/.test(late.message)) throw late;
       if (late) { this.errors.push({ kind: 'picture', text: `No picture "${name}": ${late.message.split('\n')[0]}`, at: this.last?.t ?? null }); return null; }
     } finally {
-      const freed = await this.call(() => { const pt = window.__pt; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).then(() => true, () => false);
+      const freed = await this.call(() => { const pt = window.__pt; if (!pt) return; if (pt.wasDrawing !== undefined) pt.draw(pt.wasDrawing); delete pt.wasDrawing; pt.hold(false); }).then(() => true, () => false);
       if (!freed && !this.crashed) await this.stop('The game is still held after a picture: the page did not answer when the runner let it go (it hangs, or it is out of memory)');
     }
     this.pictures.push(path.basename(file));
@@ -438,6 +462,9 @@ export class Session {
     // (the game goes on when the car loses a number, main.js wholeCar: that is a fault of the game all the same)
     const lost = this.findings.find((f) => f.type === 'not-a-number');
     if (lost && steps.every((s) => s.ok)) steps.push({ name: 'The car keeps its numbers', ok: false, error: `A number of the car got lost at ${lost.t} s (${lost.step ?? 'between two steps'})`, detail: lost });
+    // (a race that counts while the loading photo still stands takes its start away from the player: main.js gameSeen)
+    const unseen = this.findings.find((f) => f.type === 'race-behind-photo');
+    if (unseen) steps.push({ name: 'A race counts when the player sees the game', ok: false, error: `The race was at "${unseen.racePhase}" behind the loading photo at ${unseen.t} s (${unseen.step ?? 'between two steps'})`, detail: unseen });
     const failed = steps.filter((s) => !s.ok);
     return {
       name: this.o.name, scenario: this.o.scenario ?? null, seed: this.o.seed, skill: this.o.skill, slice: this.o.slice, draw: Boolean(this.o.draw), address: this.address ?? null, revision: this.revision ?? null, browser: this.o.browserName ?? null,

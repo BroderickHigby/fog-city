@@ -127,6 +127,14 @@ test('on the street the brake wins over a gas that is still down, as in a race',
   assert.equal(padPedals(null), 0);
 });
 
+test('padUp: a riding trainer has D-pad up as a harder gear, unless the reset prompt asks for it', () => {
+  assert.equal(padUp({ gears: true }), 'gear');
+  assert.equal(padUp({ gears: true, asked: true }), 'reset');
+  assert.equal(padUp({ gears: true, kinds: true }), 'shot');
+  assert.equal(padUp({ kinds: true, asked: true }), 'reset');
+  assert.equal(padUp(), 'reset');
+});
+
 test('B brakes as well as drifts off the gas at speed, never on the gas, at a crawl, going backwards or under a card (issue 709)', async () => {
   const { padDriftBrake, B_BRAKE } = await import('./pad-buttons.mjs');
   const pad = (b, rt = 0) => ({ buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: i === 1 ? b : i === 7 && rt > 0, value: i === 1 ? Number(b) : i === 7 ? rt : 0 })) });

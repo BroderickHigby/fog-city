@@ -17,7 +17,7 @@
 //    input that the notice names (View, T, a tap on Race) starts the loop again.
 //  touch-presidio-run-phone-landscape-twice: after "Race again" the whole loop once more, with the Fort Point
 //    fare again and a second results card, which keeps the better loop of the two.
-import { StepFailed } from '../session.mjs';
+import { START_RACE, StepFailed } from '../session.mjs';
 import { putAtSpeed } from './car-numbers.mjs';
 import { KEYS_PAGE, keyOf, keysOn, press } from './keys.mjs';
 import { atWall } from './wall-crash.mjs';
@@ -52,8 +52,8 @@ const loopNow = () => ({
 const secondsOf = (text) => { const m = /(\d+):(\d\d\.\d)/.exec(text ?? ''); return m ? +(Number(m[1]) * 60 + Number(m[2])).toFixed(1) : NaN; };
 
 /** What lies on the start menu's button: null when a player can press it (the loading photo is gone, no other panel is over it). */
-const overStart = () => {
-  const button = document.querySelector('#sticky-intro-race'), r = button?.getBoundingClientRect();
+const overStart = (sel) => {
+  const button = [...document.querySelectorAll(sel)].find((b) => b.getBoundingClientRect().width), r = button?.getBoundingClientRect();
   if (!r?.width) return 'the button is not on the screen';
   const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return button.contains(top) ? null : (top?.id || top?.className || top?.tagName || 'nothing');
@@ -127,7 +127,7 @@ const touch = (name) => ({
   async open(s, query) { return (await openByTouch(s, name, query)).v; },
   startLabel: 'a tap on Start race',
   async start(s) {
-    await s.hands.tap('#sticky-intro-race');
+    await s.hands.tap(START_RACE);
     await s.until('the race to leave the menu', (v) => v.mode === 'driver' && v.race.phase !== 'idle', { sim: 20, wall: 90 });
     // (no thumb on the screen: the race's auto gas starts the taxi at the green light)
     return {};
@@ -180,7 +180,7 @@ function presidioRun(input, { crash = false, twice = false } = {}) {
       const v = await input.open(s, { ...input.query, board: '1', boardUrl: s.board.base });
       if (v.mode !== 'intro') throw new StepFailed(`The game opened in "${v.mode}", not on its start menu`);
       await s.picture('menu');
-      const over = await s.eval(overStart);
+      const over = await s.eval(overStart, START_RACE);
       if (over) throw new StepFailed(`The start menu is up, but a player cannot press "Start race": ${over}`);
       savedBefore = (await s.eval(loopNow)).saved;
       return { bootSeconds: s.bootSeconds, layoutProblems: await look('start menu') };

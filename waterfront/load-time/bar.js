@@ -24,7 +24,7 @@
 import { createLoadProgress, DEFAULT_RATE, mapReference, STAGES, WEBKIT } from './progress.mjs';
 import { countStreams, loadSignals } from './signals.mjs';
 import { onlineStartMs } from '../menu-starts/online.js';
-import { inLoadingPhoto } from '../menu-starts/loading-photo.mjs';
+import { inLoadingPhoto, photoGone } from '../menu-starts/loading-photo.mjs';
 
 const STORE = 'fogCityLoadBar';
 /** Bodies of the plan's files of this size or more are counted as they arrive. */
@@ -81,6 +81,10 @@ export function remember(result, before, firstVisit = !before) {
   }
   return out;
 }
+
+/** Is the end of this load a measure for the next one? Not on a first visit (above). And not without the loading photo: behind the start menu the
+ *  city shows with its first picture, and nothing waits for the rest of it. Pure. */
+export const endCounts = ({ firstVisit, photo }) => !firstVisit && photo;
 
 function install() {
   if (new URLSearchParams(location.search).get('loadBar') === '0') return;
@@ -273,7 +277,7 @@ function begin() {
     bar.classList.add('done');
     setTimeout(() => bar.remove(), 900);
     if (!wasHidden) {
-      try { const keep = remember(model.result(), saved, firstVisit); if (keep) localStorage.setItem(STORE, JSON.stringify({ ...keep, release })); } catch { /* no memory */ }
+      try { const keep = remember(model.result(), saved, !endCounts({ firstVisit, photo: !photoGone() })); if (keep) localStorage.setItem(STORE, JSON.stringify({ ...keep, release })); } catch { /* no memory */ }
     }
   }
   const recovery = document.getElementById('game-recovery');
