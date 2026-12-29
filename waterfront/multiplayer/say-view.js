@@ -10,18 +10,29 @@ const STYLE = `
 #mp-say[hidden] { display: none; }
 #mp-say button { min-height: 32px; padding: 0 10px; color: #f7efde; background: #1c2b2f; border: 1px solid #d9d9c45c; border-radius: 6px; font: inherit; font-size: 13px; cursor: pointer; }
 #mp-say b { margin-right: 6px; color: var(--gold, #f7c774); font-weight: 700; }
+.mp-say .mp-say-who { flex-basis: 100%; margin: 0 0 2px; color: #c9ecff; font-size: 12px; text-align: center; }
 `;
 const OPEN_MS = 7_000;
 const lines = Object.entries(SAY);
 
-/** The strip in the hud. onSay(id). Returns { buttons(after) for the panel, toggle(), key(k) -> true when it was the strip's, close(), isOpen() }. */
-export function createSay({ hud, onSay }) {
+/** Who hears a line, for the strip's top line: everyone else in the room ([names]). */
+export function audienceLine(names) {
+  if (!names.length) return 'Nobody else is in your room yet.';
+  const list = names.length <= 3 ? names.join(', ') : names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more';
+  return 'Everyone in your room hears it: ' + list;
+}
+
+/** The strip in the hud. onSay(id). audience(): the names of the others in the room. Returns { buttons(after) for the panel, toggle(), key(k) -> true when it was the strip's, close(), isOpen() }. */
+export function createSay({ hud, onSay, audience = () => [] }) {
   const doc = document;
   const style = doc.createElement('style');
   style.textContent = STYLE;
   doc.head.append(style);
   function row(numbered, after) {
     const box = doc.createElement('div');
+    const who = doc.createElement('p');
+    who.className = 'mp-say-who';
+    box.append(who);
     box.className = 'mp-say';
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', 'Say to the room');
@@ -43,6 +54,7 @@ export function createSay({ hud, onSay }) {
   function close() { strip.hidden = true; clearTimeout(timer); }
   function toggle() {
     if (!strip.hidden) { close(); return; }
+    strip.querySelector('.mp-say-who').textContent = audienceLine(audience());
     strip.hidden = false;
     clearTimeout(timer);
     timer = setTimeout(close, OPEN_MS);

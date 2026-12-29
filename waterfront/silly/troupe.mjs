@@ -26,6 +26,29 @@ export function comesIn(car, x, z, side = 2.4) {
   if (Math.abs(v) < 1.5 || f < -HALF.l || Math.abs(q.r) > side + Math.max(0, f) * 0.06) return Infinity;
   return Math.max(0, f - HALF.l) / Math.abs(v);
 }
+/** How many gnomes each kind of place has: what the city's count of gnomes adds up (index.js, issue 723). */
+export const GNOMES_IN = Object.freeze({ march: 6, crossing: 6, tower: 6, ring: 7, bunch: 1, arch: 0, rope: 1 });
+/**
+ * What of each shape may touch the ground (shapes.js, at size 1, feet at 0): rings [r, y] around its upright axis, and
+ * points [x, y, z]. A thing on its side lies on these, never through the road (owner, 2026-12-29: "the mushroom
+ * shouldn't go through the ground").
+ */
+const HULL = Object.freeze({
+  // (rings by heights of 8 cm, each as wide as the widest point in it, at the bottom and the top of its band; the arms a box)
+  gnome: [[0.23, -0.01], [0.23, 0.08], [0.22, 0.09], [0.22, 0.16], [0.21, 0.18], [0.21, 0.21], [0.29, 0.25], [0.29, 0.38], [0.22, 0.43], [0.22, 0.48], [0.28, 0.48], [0.28, 0.56], [0.25, 0.56], [0.25, 0.64],
+    [0.23, 0.64], [0.23, 0.72], [0.22, 0.72], [0.22, 0.8], [0.14, 0.8], [0.14, 0.86], [0.11, 0.95], [0.1, 1.04], [0.1, 1.08], ...[-1, 1].flatMap((s) => [0.28, 0.44].flatMap((x) => [0.36, 0.62].flatMap((y) => [-0.1, 0.03].map((z) => [s * x, y, z]))))],
+  stool: [[0.21, 0], [0.18, 0.11], [0.14, 0.34], [0.63, 0.52], [0.64, 0.56], [0.64, 0.72], [0.62, 0.73], [0.62, 0.8], [0.58, 0.8], [0.58, 0.88], [0.52, 0.88], [0.52, 0.96], [0.29, 0.96], [0.29, 0.99]],
+});
+/** How high above the ground its feet must be so that, tipped and rolled as the stage draws it, none of it is under (m). */
+export function rest(kind, tip = 0, roll = 0, size = 1) {
+  const h = HULL[kind];
+  if (!h || (!tip && !roll)) return 0;
+  // (the stage turns it by Euler(-tip, -yaw, roll, 'YXZ'): its height is (x sin roll + y cos roll) cos tip + z sin tip)
+  const ct = Math.cos(tip), st = Math.sin(tip), cr = Math.cos(roll), sr = Math.sin(roll), w = Math.hypot(sr * ct, st);
+  let low = 0;
+  for (const p of h) low = Math.min(low, p.length === 2 ? p[1] * cr * ct - p[0] * w : (p[0] * sr + p[1] * cr) * ct + p[2] * st);
+  return -low * size;
+}
 const touches = (car, o, r) => { if (Math.abs(o.y - car.y) > 1.7) return null; const q = seenFrom(car, o.x, o.z); return Math.abs(q.r) < HALF.w + r && Math.abs(q.f) < HALF.l + r ? q : null; };
 
 /**
@@ -83,7 +106,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
     const v = car.speed, sin = Math.sin(car.heading), cos = Math.cos(car.heading), side = (q.r >= 0 ? 1 : -1) * (0.6 + rand() * (1.2 + Math.abs(v) * 0.14)), f = v * (0.85 + 0.4 * rand());
     throwIt(g, sin * f + cos * side, 2.6 + Math.abs(v) * (0.2 + 0.16 * rand()), -cos * f + sin * side);
     // (out of the bumper at once)
-    if (car.mine) s.hits++;
+    if (car.mine) { s.hits++; knocked(g); }
     say('bonk', g, { mine: car.mine, v: Math.abs(v), of: g.kind });
   }
   /** The leap out of the way: to the side the car is not on. */
@@ -91,6 +114,8 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
     const q = seenFrom(car, g.x, g.z), wrong = car.mine && rand() < 0.35, side = (q.r >= 0 ? 1 : -1) * (wrong ? -1 : 1), v = far ? 4.6 : GNOME.run * (0.7 + 0.6 * rand());
     g.mode = 'flee'; g.t = 0; g.vx = Math.cos(car.heading) * side * v; g.vz = Math.sin(car.heading) * side * v; g.vy = far ? 3.6 : GNOME.hop + rand(); g.y += 0.02; g.long = far ? 0.8 : 1.1 + rand() * 0.8;
   }
+  /** The first time the player knocks this gnome: one more for the count. */
+  function knocked(g) { if (g.kind !== 'gnome' || g.knocked) return; g.knocked = true; say('gnome', g, { n: gnomes.indexOf(g) }); }
   function pop(b) { if (b.hide) return; b.hide = true; s.popped++; say('pop', b, { tone: b.tone }); }
   const loose = (b, vx = 0, vz = 0) => { b.mode = 'loose'; b.vx = vx * (0.2 + 0.25 * rand()) + (rand() - 0.5) * 2; b.vz = vz * (0.2 + 0.25 * rand()) + (rand() - 0.5) * 2; b.vy = 1.4 + rand() * 1.8; };
 
@@ -102,19 +127,22 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
       let x = g.x + g.vx * dt, z = g.z + g.vz * dt;
       if (blocked(x, z)) { g.vx *= -0.45; g.vz *= -0.45; x = g.x; z = g.z; say('clink', g, { v: 3 }); }
       g.x = x; g.z = z; g.y += g.vy * dt; g.tip += g.vb * dt; g.roll += g.va * dt;
-      const y = floor(g.x, g.z);
+      const y = floor(g.x, g.z) + rest(g.kind, g.tip, g.roll, g.size);
+      if (g.y < y) g.y = y;
       if (g.y <= y && g.vy < 0) {
-        g.y = y; g.bounces++;
+        g.bounces++;
         if (g.vy < -1.6 && g.bounces < 6) { say('clink', g, { v: -g.vy }); g.vy *= -GNOME.bounce; g.vx *= 0.68; g.vz *= 0.68; g.va *= 0.7; g.vb = Math.hypot(g.vx, g.vz) * 1.4 + 1; }
         else { g.mode = 'lie'; g.t = 0; g.vx = g.vy = g.vz = 0; g.tip = wrap(g.tip); g.roll = wrap(g.roll); }
       }
     } else if (g.mode === 'lie') {
       // (settles on its side)
-      const want = g.tip >= 0 ? 1.45 : -1.45; g.tip += (want - g.tip) * Math.min(1, dt * 10); g.roll += (0 - g.roll) * Math.min(1, dt * 10);
+      // (a gnome flat on its side; the toadstool on the rim of its cap and its foot, the stalk up in the air)
+      const side = g.kind === 'stool' ? 0.89 : 1.45, want = g.tip >= 0 ? side : -side; g.tip += (want - g.tip) * Math.min(1, dt * 10); g.roll += (0 - g.roll) * Math.min(1, dt * 10);
+      g.y = floor(g.x, g.z) + rest(g.kind, g.tip, g.roll, g.size);
       if (g.t > GNOME.lie + g.nerve && g.kind === 'gnome') { g.mode = 'rise'; g.t = 0; g.vy = 3.4; say('grumble', g); }
     } else if (g.mode === 'rise') {
       g.vy -= GNOME.fall * dt; g.y += g.vy * dt; g.tip += (0 - g.tip) * Math.min(1, dt * 9); g.roll += (0 - g.roll) * Math.min(1, dt * 9);
-      const y = floor(g.x, g.z); if (g.y <= y && g.vy < 0) { g.y = y; g.mode = 'cross'; g.t = 0; g.tip = g.roll = 0; }
+      const y = floor(g.x, g.z) + rest(g.kind, g.tip, g.roll, g.size); if (g.y < y) g.y = y; if (g.y <= y && g.vy < 0) { g.y = y; g.mode = 'cross'; g.t = 0; g.tip = g.roll = 0; }
     } else if (g.mode === 'cross') { // three angry jumps at whoever did it
       g.y = floor(g.x, g.z) + Math.abs(Math.sin(g.t * 9)) * 0.32; g.roll = Math.sin(g.t * 18) * 0.12;
       if (g.t > 1.4) { g.mode = 'back'; g.t = 0; g.roll = 0; }
@@ -184,7 +212,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
         g.t += dt; g.vy -= GNOME.fall * dt;
         const x = g.x + g.vx * dt, z = g.z + g.vz * dt; if (!blocked(x, z)) { g.x = x; g.z = z; }
         g.y += g.vy * dt; g.yaw += wrap(Math.atan2(g.vx, -g.vz) - g.yaw) * Math.min(1, dt * 14); g.roll = Math.sin(g.t * 22) * 0.2;
-        const y = floor(g.x, g.z); if (g.y <= y) { g.y = y; g.vy = GNOME.hop; if (g.t > g.long) { g.mode = 'cross'; g.t = 0.5; } }
+        const y = floor(g.x, g.z) + rest(g.kind, g.tip, g.roll, g.size); if (g.y <= y) { g.y = y; g.vy = GNOME.hop; if (g.t > g.long) { g.mode = 'cross'; g.t = 0.5; } }
         return;
       }
       const p = part(g, i, dt);
@@ -199,7 +227,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
     if (s.kind === 'tower' && !s.fell && gnomes.some((g) => g.row === 0 && g.mode !== 'play')) {
       s.fell = true; say('crash', { x: mid.x, y: floor(mid.x, mid.z) + 1, z: mid.z });
       const v = mine ? mine.speed * 0.35 : 0, hx = mine ? Math.sin(mine.heading) : 0, hz = mine ? -Math.cos(mine.heading) : 0;
-      for (const g of gnomes) if (g.mode === 'play') { throwIt(g, hx * v + (rand() - 0.5) * 3, 2 + rand() * 2.5, hz * v + (rand() - 0.5) * 3); if (mine) s.hits++; }
+      for (const g of gnomes) if (g.mode === 'play') { throwIt(g, hx * v + (rand() - 0.5) * 3, 2 + rand() * 2.5, hz * v + (rand() - 0.5) * 3); if (mine) { s.hits++; knocked(g); } }
     }
     if (stool) { if (stool.mode === 'play') { stool.tip = 0; const q = mine && Math.abs(mine.speed) > 1.2 ? touches(mine, stool, 0.42) : null; if (q) struck(stool, mine, q); } else if (stool.mode === 'fly' || stool.mode === 'lie') tumble(stool, dt); }
     if (s.kind === 'bunch') bunch(dt); else if (s.kind === 'arch') arch(dt, mine); else if (ship) fly(dt, mine);
@@ -210,7 +238,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
   // --- the one with too many balloons: a push, and they carry it off
   function sail(car) {
     const g = holder; g.mode = 'sail'; g.t = 0; g.vx = Math.sin(car.heading) * car.speed * 0.45; g.vz = -Math.cos(car.heading) * car.speed * 0.45; g.vy = 3.4;
-    s.hits++; for (let i = 0; i < 3; i++) pop(balloons[i * 3]);
+    s.hits++; knocked(g); for (let i = 0; i < 3; i++) pop(balloons[i * 3]);
     say('bonk', g, { mine: true, v: Math.abs(car.speed), of: 'gnome' }); say('sail', g);
     if (!s.paid) { s.paid = true; say('score', g, { dollars: 10 }); }
   }
@@ -258,7 +286,7 @@ export function createTroupe(spot, { at = 0, floor = () => 0, blocked = () => fa
       if (s.alarm > 0.5 && !ship.scared) { ship.scared = true; ship.flame = 0.9; say('burn', ship); }
       if (s.alarm < 0.1) ship.scared = false;
       const q = mine && Math.abs(mine.speed) > 1.2 ? touches(mine, { x: g.x, y: g.y, z: g.z }, 0.7) : null;
-      if (q) { ship.mode = 'tow'; ship.t = 0; ship.flame = 1.6; s.hits++; say('grab', g, { mine: true }); say('burn', ship); if (!s.paid) { s.paid = true; say('score', g, { dollars: 20 }); } }
+      if (q) { ship.mode = 'tow'; ship.t = 0; ship.flame = 1.6; s.hits++; knocked(g); say('grab', g, { mine: true }); say('burn', ship); if (!s.paid) { s.paid = true; say('score', g, { dollars: 20 }); } }
     }
     if (ship.mode === 'tow') {
       if (!mine || ship.t > 2.6) { ship.mode = 'free'; ship.t = 0; ship.flame = 1.4; ship.vy = 5; say('burn', ship); say('eek', g); }

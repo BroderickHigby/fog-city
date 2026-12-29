@@ -33,6 +33,9 @@ const SQL = {
   count: 'SELECT COUNT(*) AS n FROM bests WHERE course_id = ?',
   top: `SELECT p.name AS name, b.ms AS ms, b.at AS at FROM bests b JOIN players p ON p.id = b.player_id
     WHERE b.course_id = ? ORDER BY b.ms ASC, b.at ASC LIMIT ?`,
+  putSettings: `INSERT INTO settings(player_id, data, at) VALUES (?, ?, ?)
+    ON CONFLICT(player_id) DO UPDATE SET data = excluded.data, at = excluded.at`,
+  settings: 'SELECT data, at FROM settings WHERE player_id = ?',
   putGhost: `INSERT INTO ghosts(player_id, course_id, ms, data, at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(player_id, course_id) DO UPDATE SET ms = excluded.ms, data = excluded.data, at = excluded.at`,
   ghost: `SELECT g.player_id AS playerId, p.name AS name, g.ms AS ms, g.data AS data FROM ghosts g JOIN players p ON p.id = g.player_id
@@ -105,6 +108,8 @@ export function openD1Store(db) {
       return { rank: Number(faster.results[0].n) + 1, of: Number(count.results[0].n) };
     },
     async top(courseId, limit) { return (await all('top', courseId, limit)).map((r, i) => ({ rank: i + 1, ...r })); },
+    async saveSettings(playerId, data, at) { await q('putSettings', playerId, data, at).run(); },
+    getSettings: (playerId) => first('settings', playerId),
     async saveGhost(g) { await q('putGhost', g.playerId, g.courseId, g.ms, g.data, g.at).run(); },
     getGhost: (playerId, courseId) => first('ghost', playerId, courseId),
     leaderGhost: (courseId) => first('leaderGhost', courseId),
