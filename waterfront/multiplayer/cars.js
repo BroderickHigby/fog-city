@@ -2,18 +2,24 @@
 // cars (the taxi, a sports car, a street car) with a driver in the seat near the camera and a name
 // tag in the driver's colour. index.js says who is in the room and, each frame, where each car is.
 import * as T from 'three';
+import { farLabel } from './online-store.mjs';
 
 /** A colour per place in the room (the name tag, the map dot, the standings). */
 export const SLOT_COLOURS = Object.freeze(['#ffd23a', '#58c7ff', '#ff7a59', '#8de36b', '#d18bff', '#ff8fc7', '#5fe0c4', '#f4f1e8']);
 export const slotColour = (slot) => SLOT_COLOURS[((slot % SLOT_COLOURS.length) + SLOT_COLOURS.length) % SLOT_COLOURS.length];
 
-/** Beyond `hide` m from the camera a car is not drawn; a driver sits in it within `seat` m; the tag shows between `tagFrom` and `tagTo` m. */
-export const CAR_VIEW = Object.freeze({ hide: 450, seat: 30, tagFrom: 2, tagNear: 7, tagTo: 320, tagGrow: 30, tagMost: 7, saySeconds: 5 });
+/**
+ * Beyond `hide` m from the camera a car is not drawn; a driver sits in it within `seat` m; the tag shows between `tagFrom` and `tagTo` m,
+ * through the buildings, so another player is found from across the city (owner, 2026-12-29: "be able to see other players"). Beyond
+ * `farFrom` m it says how far.
+ */
+export const CAR_VIEW = Object.freeze({ hide: 450, seat: 30, tagFrom: 2, tagNear: 7, tagTo: 6000, tagGrow: 30, tagMost: 400, farFrom: 150, saySeconds: 5 });
 /**
  * How large the tag is at `d` m. Nearer than `tagNear` it shrinks and so keeps its size on the screen: two players who start at the same
  * place stand beside each other, and must read each other's name there. Beyond `tagGrow` it grows, to stay readable.
  */
-export const tagScale = (d) => Math.min(CAR_VIEW.tagMost, Math.max(Math.min(1, d / CAR_VIEW.tagNear), d / CAR_VIEW.tagGrow));
+// (past 320 m it grows faster, to twice the size on the screen by about 1 km: a driver across the city is easy to spot)
+export const tagScale = (d) => Math.min(CAR_VIEW.tagMost, Math.max(Math.min(1, d / CAR_VIEW.tagNear), d / CAR_VIEW.tagGrow, (d - 160) / 15));
 
 function drawTag(canvas, text, colour) {
   const g = canvas.getContext('2d');
@@ -27,7 +33,7 @@ function drawTag(canvas, text, colour) {
 }
 
 /** What a driver's tag shows: their name, and who is "it" in a game of tag. */
-function nameTag(c) { drawTag(c.canvas, (c.it ? 'IT · ' : '') + c.name, c.it ? '#ff7a59' : c.colour); c.texture.needsUpdate = true; }
+function nameTag(c) { drawTag(c.canvas, (c.it ? 'IT · ' : '') + c.name + (c.far ? ' · ' + c.far : ''), c.it ? '#ff7a59' : c.colour); c.texture.needsUpdate = true; }
 
 /**
  * createView(model) -> Promise of a ride view ({ update(car, springs, dt, braking, door), setVisible,
@@ -65,7 +71,7 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         canvas.width = 384; canvas.height = 64;
         const texture = new T.CanvasTexture(canvas);
         texture.colorSpace = T.SRGBColorSpace;
-        const tag = new T.Sprite(new T.SpriteMaterial({ map: texture, depthWrite: false, depthTest: false, transparent: true }));
+        const tag = new T.Sprite(new T.SpriteMaterial({ map: texture, depthWrite: false, depthTest: false, transparent: true, fog: false }));
         tag.renderOrder = 5; tag.visible = false; tag.name = 'mp:tag:' + slot;
         scene.add(tag);
         c = { slot, name: null, car: null, colour: slotColour(slot), tag, canvas, texture, views: new Map(), shown: false, tagOn: true };
@@ -129,6 +135,9 @@ export function createCarViews({ scene, createView, takeover = null, springs }) 
         }
         c.shown = on;
         c.tag.visible = c.tagOn && d > CAR_VIEW.tagFrom && d < CAR_VIEW.tagTo;
+        // (how far, on the tag of a driver far off: drawn again only when the shown distance changes)
+        const far = c.tag.visible && d > CAR_VIEW.farFrom ? farLabel(d) : '';
+        if (far !== (c.far ?? '') && !(c.sayFor > 0)) { c.far = far; nameTag(c); }
         if (c.tag.visible) {
           const k = tagScale(d);
           c.tag.scale.set(3.9 * k, .65 * k, 1);
