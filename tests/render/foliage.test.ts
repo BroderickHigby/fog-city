@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { leafLook } from "../../src/render/leaf-look.ts";
 import { createFoliagePrototype, createLeafTexture, FoliageLayer, foliageMipmaps, FOLIAGE_NEAR_LIMIT } from "../../src/render/foliage.ts";
 
 function tile(count = 1): { group: THREE.Group; trees: THREE.InstancedMesh } {
@@ -12,6 +13,15 @@ function tile(count = 1): { group: THREE.Group; trees: THREE.InstancedMesh } {
 }
 
 describe("SF foliage", () => {
+  it("shares the leaf program across light strengths but keeps pregraded leaves separate", () => {
+    const live = leafLook(new THREE.MeshStandardMaterial());
+    const shaded = leafLook(new THREE.MeshStandardMaterial(), { sky: 0.6, wrap: 0.3 });
+    const baked = leafLook(new THREE.MeshStandardMaterial(), { olive: false });
+    expect(live.customProgramCacheKey()).toBe(shaded.customProgramCacheKey());
+    expect(live.customProgramCacheKey()).not.toBe(baked.customProgramCacheKey());
+    live.dispose(); shaded.dispose(); baked.dispose();
+  });
+
   it("uses leafy alpha-tested geometry with a complete mip chain and bounded geometry", () => {
     const texture = createLeafTexture();
     expect(texture.mipmaps.map(mip => mip.width)).toEqual([256, 128, 64, 32, 16, 8, 4, 2, 1]);
