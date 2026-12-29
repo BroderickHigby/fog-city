@@ -63,6 +63,7 @@ import {registerSkyStarTrees} from './pier45/skystar-trees.mjs';
 import {PIER45_PLAZA_TREES, correctPier45PlazaStreetDetail} from './pier45/plaza-site.mjs';
 import {replaceFranciscanTile} from './pier45/franciscan-site.mjs';
 import {surveyPier41WaterTile} from './pier41/water.mjs';
+import { slipShore } from './embarcadero/pier-fifteen-slip.mjs';
 import {replacePier41BuildingTile} from './pier41/building-records.mjs';
 import { replaceFerryArchTile } from './fishermans-wharf/ferry-arch-site.mjs';
 import { replacePier39EntranceTile } from './pier39/entrance-colliders.mjs';
@@ -178,7 +179,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   yield;
   // The drive needs static ground, buildings and shore. Traffic routing over
   // every SF lane is much more expensive and isn't used by this entry point.
-  const shore = again ? again.boundary : westBluffBoundary(beachBoundary(correctStreetBoundary(boundary)));
+  const shore = again ? again.boundary : slipShore(westBluffBoundary(beachBoundary(correctStreetBoundary(boundary))));
   tiles = yield* eachTile(tiles, tile => {
     const changed = districtLandmarkTile(replaceCoitStair(tile), replacedPortBuildings);
     return changed.tileId === 't-7_2' ? { ...changed, buildings: [...changed.buildings, ...plazaRecords()] } : changed;

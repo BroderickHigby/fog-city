@@ -3,8 +3,10 @@ import {clubShoreGrade} from '../hyde-pier/clubs-shore.mjs';
 import { municipalGround } from '../aquatic-park/municipal-site.mjs';
 import { aquaticGrade } from '../aquatic-park/site.mjs';
 import { buildingAChannel, fuelDockInlet, lowerFortGrade } from './fort-mason/lower-grade.mjs';
+import { SLIP_TILE, openSlipTile, slipGrade } from '../embarcadero/pier-fifteen-slip.mjs';
 
 export function northWaterfrontGrade(x, z, height) {
+  height=slipGrade(x,z,height); // the water between Piers 15 and 17
   if(x<=-4316 && pierCut(x,z))return Math.min(height,-2.2);
   return municipalGround(x,z,clubShoreGrade(x,z,aquaticGrade(x, z, lowerFortGrade(x, z, height))));
 }
@@ -13,6 +15,7 @@ export function northWaterfrontGrade(x, z, height) {
 export function gradeNorthWaterfrontTiles(tiles) {
   return tiles.map(tile => {
     const field = tile.ground;
+    if (tile.tileId===SLIP_TILE) return openSlipTile(tile);
     if (field && tile.tileId==='t-9_-3'){
       // Harbor grading owns the adjacent street and promenade contact elevations.
       return {...tile,ground:{...field,surveyedWater:(x,z)=>pierWater(x,z)??field.surveyedWater?.(x,z)??null}};
