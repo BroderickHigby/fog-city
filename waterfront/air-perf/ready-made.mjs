@@ -61,7 +61,7 @@ const BINDING = { TEXTURE_2D: 'TEXTURE_BINDING_2D', TEXTURE_3D: 'TEXTURE_BINDING
  * and notes that no program is in use.
  */
 export function createReadyMade({ gl, programs, photo = programs.length, msaa = 4, onDrawn = () => {}, putBack = () => {}, stats = {}, now = () => performance.now() }) {
-  const rows = programs.map((p, i) => ({ ...p, awaited: i < photo, program: null, shaders: [], sent: false, linked: false, tried: false, drawn: false, user: null }));
+  const rows = programs.map((p, i) => ({ ...p, awaited: i < photo, program: null, shaders: [], sent: false, linked: false, tried: false, drawn: false, missed: false, user: null }));
   const known = new Map(); // vertex text -> pixel text -> the row
   for (const row of rows) (known.get(row.vertex) ?? known.set(row.vertex, new Map()).get(row.vertex)).set(row.pixel, row);
   // (their way: waiting for the browser, sent to it, linked, read: ready to be drawn)
@@ -247,9 +247,9 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       if (way.length) { const t = now(); done(way.length, t - from > 1 ? t : Math.min(t, Math.max(seen, way[0].at)), t); }
     }
   }
-  /** The next ones, what the photo waits for first. */
+  /** The next ones: what somebody misses first, then what the photo waits for. */
   function drawSome(most) {
-    const rows = [...ready.filter((row) => row.awaited), ...ready.filter((row) => !row.awaited)].slice(0, most);
+    const turn = (row) => (row.missed ? 0 : row.awaited ? 1 : 2), rows = [0, 1, 2].flatMap((t) => ready.filter((row) => turn(row) === t)).slice(0, most);
     let drawn = 0;
     ready = ready.filter((row) => !rows.includes(row));
     for (const row of rows) {
@@ -294,10 +294,10 @@ export function createReadyMade({ gl, programs, photo = programs.length, msaa = 
       }
       return false;
     },
-    /** Is this one of the list whose turn has not come? */
-    waits: (p) => byProgram.get(p.program)?.sent === false,
-    /** Somebody misses it: it goes now. */
-    want(p) { const row = byProgram.get(p.program); if (row && !row.sent) sendNow(row); },
+    /** Is this one of the list whose turn has not come? (To be linked, and as long as the photo stands, to be drawn.) */
+    waits(p) { const row = byProgram.get(p.program); return row !== undefined && (!row.sent || (draws && !row.tried)); },
+    /** Somebody misses it: it goes to the browser now, and is drawn before the others. */
+    want(p) { const row = byProgram.get(p.program); if (!row || row.tried) return; row.missed = true; if (!row.sent) sendNow(row); },
     /**
      * Once in a while. most: so many programs may be with the browser. ahead: so much work for the graphics process may be on its way, ms (0: it
      * has something else to do). used(p): three's program p was drawn by the game itself. guess: in the middle of a long task. idle(): runs

@@ -146,7 +146,7 @@ test('one whose turn has not come keeps its place: for three.js it is not linked
   link('c', 'd', 'e'); // (a browser says of a program that nobody has asked it to link that it is done with it)
   assert.deepEqual([c, d, e].map((p) => [made.waits(p), p.isReady()]), [[true, false], [true, false], [true, false]]);
   made.want(d);
-  assert.deepEqual([of(log, 'link'), made.waits(d), d.isReady()], [['a', 'd'], false, true]);
+  assert.deepEqual([of(log, 'link'), made.waits(d), d.isReady()], [['a', 'd'], true, true]); // (it is not drawn yet)
   assert.equal(e.getUniforms(), 'uniforms'); // (somebody uses it)
   assert.deepEqual(of(log, 'link'), ['a', 'd', 'e']);
   link('a'); made.step({ most: 9 });
@@ -154,6 +154,23 @@ test('one whose turn has not come keeps its place: for three.js it is not linked
   assert.equal(c.isReady(), true);
   assert.deepEqual([made.stats.early, made.stats.wanted, made.stats.met], [3, 2, 3]);
   assert.equal(made.adopt({ program: { kind: 'of the game' } }), undefined);
+});
+
+test('what a picture misses is drawn before all others, then what the photo waits for', () => {
+  const stage = chip(), { gl, log, link, done } = stage, names = ['a', 'b', 'c', 'd', 'e'], made = createReadyMade({ gl, programs: names.map((n) => program(n)), photo: 2 });
+  made.step(); link(...names); done();
+  const [d, e] = ['d', 'e'].map((n) => threes(gl, made.take('v', n, 'position')));
+  made.adopt(d); made.adopt(e);
+  assert.deepEqual([d, e].map(made.waits), [true, true]);
+  made.want(e);
+  for (let i = 0; i < 5; i++) { made.step({ ahead: 1 }); done(); }
+  assert.deepEqual(of(log, 'draw'), ['e', 'a', 'b', 'c', 'd']);
+  assert.deepEqual([made.waits(e), made.stats.wanted], [false, 0]);
+  const late = chip(), after = createReadyMade({ gl: late.gl, programs: [program('a')] });
+  after.step(); late.link('a');
+  const a = threes(late.gl, after.take('v', 'a', 'position'));
+  after.adopt(a); after.shown();
+  assert.equal(after.waits(a), false, 'the photo is gone: the game draws it');
 });
 
 test('one that the game has drawn, or let go, is not drawn again', () => {

@@ -3784,7 +3784,9 @@ async function start() {
     if (mode === 'intro' && (cityReady || curtain.waits === QUIET) && !document.hidden) readySound();
     if (race.movesPlayer()) closeCurtain();
     const busyAhead = airPhase.ahead ? airPerf?.busyAhead?.() ?? null : null;
-    if (airPhase.ahead && (!busyAhead || performance.now() > aheadUntil)) { airPhase.ahead = false; wayMade = curtain.closed; }
+    // (behind the picture its time is over only when that waits for no program either)
+    const making = curtain.closed && airPhase.way && airPerf?.makesPrograms?.() ? airPerf.madeLeft() : 0;
+    if (airPhase.ahead && (!busyAhead || (performance.now() > aheadUntil && !making))) { airPhase.ahead = false; wayMade = curtain.closed; }
     // (the city waits a moment to see whether something else comes: the full models come in that time already)
     const calm = cityReady || worldReady.waitingFor === null;
     if (!curtain.closed) fullSince = 0; else if (calm) fullSince ||= performance.now();
