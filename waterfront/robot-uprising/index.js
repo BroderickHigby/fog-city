@@ -64,6 +64,8 @@ export function createGunplay(o) {
   const voice = () => { if (!sound) { const s = o.sound?.(); if (s) sound = createUprisingSound(s); } return sound; };
   const far = (x, z) => Math.hypot(x - camera.position.x, z - camera.position.z);
   const offered = () => !gun && o.allowed();
+  /** X pulls a gun now: Robot night or robots out, no gun in hand, and guns allowed here. */
+  const nightX = () => !gun && !state.beaten && (isNight(night) || state.on) && o.allowed();
   // alarm: {t, of} s of the warning before an attack
   let alarm = null, changing = false; // (changing: a new drum goes in)
   const strides = new Map();
@@ -306,15 +308,17 @@ export function createGunplay(o) {
     waves.events.length = 0;
   }
 
-  /** The controller's cross: its sides pull the gun and change it, down puts it away, up changes the kind of shot. (Y is the car's door: pad-buttons.mjs.) X changes the drum. */
+  /** The controller's cross: its sides pull the gun and change it, down puts it away, up changes the kind of shot. (Y is the car's door: pad-buttons.mjs.) X changes the drum;
+   *  by Robot night, or with robots out, X with no gun out pulls one (owner, 2026-12-28: "press X to pull out a gun and left bumper to shoot"). */
   function padButtons(p, menu) {
     pad = p; const b = (i) => Boolean(p?.buttons[i]?.pressed), pressed = (i) => { const now = b(i), edge = now && !padHeld[i]; padHeld[i] = now; return edge && !menu; };
-    const left = pressed(14), right = pressed(15), up = pressed(12), down = pressed(13);
+    const left = pressed(14), right = pressed(15), up = pressed(12), down = pressed(13), x = pressed(2);
     if (state.beaten) return;
     if (gun && down) toggle(gun);
     else if (!gun && !rest && (left || right) && o.allowed()) return toggle(last);
+    else if (!gun && !rest && x && nightX()) return toggle(last);
     if (up && gun?.shots && padUp({ kinds: true, asked: o.resetAsked?.() }) === 'shot') turnKind();
-    if (gun?.cell && !menu && pressed(2)) reload();
+    if (gun?.cell && !menu && x) reload();
     if (gun && (left || right)) pull(GUNS[(GUNS.indexOf(gun) + (right ? 1 : GUNS.length - 1)) % GUNS.length]);
   }
 
@@ -503,7 +507,9 @@ export function createGunplay(o) {
     footsteps(dt);
     packView.frame(packs.list, time);
     effects.frame(dt, camera.position);
-    hud.frame(dt, { tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
+    // (Robot night, or robots out, and no gun: the large line says how to pull one, however often he did; issue 712)
+    const nightNow = isNight(night) || state.on;
+    hud.frame(dt, { night: nightNow && !state.beaten, tip: low ? (learned[RAISED] ? null : 'raise') : gun ? (wantsReload() ? 'reload' : learned[AWAY] || waves.phase === 'fight' ? null : 'away') : offered() && nightNow && !state.beaten ? 'night' : offered() && (w || !learned[PULLED]) ? 'pull' : null, gun: gun?.id ?? null, kind: gun?.shots ? kind : null, sight: !o.busy() && playing && !state.beaten, pad: Boolean(pad) && holding() === 'pad', health: state.health / TUNE.health, broken: state.broken, wave: waves.n, fight: state.on, charge: gun?.cell || low ? battery.charge : null, target, hurt, x, y });
     warm();
   }
   /** Every program this will need, made ready while nothing happens: one a frame, from a second after the drive begins. */
@@ -528,6 +534,8 @@ export function createGunplay(o) {
     /** The radio says what the robots do (calls.mjs): the music and the engine step back. */
     get calling() { return Boolean(calls.now); },
     get armed() { return Boolean(gun); },
+    /** The controller's X is the gun's now (it pulls one by night): main.js then calls no rider with it. */
+    get wantsX() { return Boolean(gun) || nightX(); },
     /** How fast time runs for `real` s of the wall's clock: slower for a moment as a robot blows up near him. */
     pace(real) { if (state.beaten) return paceOf(defeat); if (slow <= 0) return 1; slow -= real; return .28; },
     /** First person: his body is drawn too, because his arms hold this gun. */
