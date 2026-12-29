@@ -7,7 +7,7 @@ import { prepareWorld } from '../world.mjs';
 import { meshGroundHeight, circleBlocked } from '../../src/sim/world.ts';
 import { onWater } from '../../src/sim/boundary.ts';
 import { makeCar } from '../../src/sim/car.ts';
-import { stepCarBody, carLimits } from '../race/car-step.mjs';
+import { stepCarBody, standStill, carLimits } from '../race/car-step.mjs';
 import { restingSuspension, wheelSupports } from '../suspension.mjs';
 import { inBridgeWay } from '../presidio/bridge-way.mjs';
 import { LANES, SIZE, boatState, laneTrack } from '../bay-water/lanes.mjs';
@@ -121,6 +121,20 @@ test('a car drives from Merchant Rd over the bridge, and the rails hold it', () 
     const back = deck.back(car);
     assert.ok(deck.on(back.x, back.z, back.y));
   }
+});
+
+test('a car that is put back on the bridge stands on the deck, and does not fall through it into the sea', () => {
+  const deck = createDeck(ground), rails = deck.world(world), level = () => 0;
+  for (const [t, c] of [[DECK.south + 5, 0], [-300, 9], [0, -9], [640, 12], [FINISH + 60, 0]]) {
+    const at = fromBridge(t, c), p = deck.back({ x: at.x, z: at.z, y: modelHeight(t) }), put = makeCar(p.x, p.z, p.heading, p.y);
+    const { car } = standStill({ world: rails, car: put, suspension: restingSuspension(wheelSupports(put, level)), tireHeight: level, rideSurface: deck.rideSurface(put), dt: 1 / 60 });
+    assert.ok(Math.abs(car.y - p.y) < .1, `at ${t} m it stands at ${car.y.toFixed(1)} m, the deck is at ${p.y.toFixed(1)} m`);
+    assert.ok(deck.on(car.x, car.z, car.y) && car.grounded);
+  }
+  // (main.js puts every car to rest before it shows: on the road of the outing, when there is one)
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8'), put = main.slice(main.indexOf('function recoverCab('), main.indexOf('curbs.stream.reset(car);', main.indexOf('function recoverCab(')));
+  assert.match(put, /outing\?\.deck\?\.\(put\)/);
+  assert.match(put, /restingCar\(\{ world: road\?\.world \?\? world, car: put, [^\n]*rideSurface: road\?\.rideSurface/);
 });
 
 test('the stages: a clock to the pier, a meter for the chasers, a retry from the stage that failed', () => {

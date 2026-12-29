@@ -2232,9 +2232,10 @@ async function start() {
     if (walking.player) { walking.enter(); syncWalkingControls(); }
     tourStall.reset();
     passing.reset();
-    // (at rest on its springs: it neither drops nor rolls into place when it shows)
-    const put = makeCar(p.x,p.z,p.heading,p.y);
-    ({ car, suspension } = restingCar({ world, car: put, suspension: restingSuspension(wheelSupports(put,tireHeight)), tireHeight, dt: DT }));
+    // (at rest on its springs: it neither drops nor rolls into place when it shows. An outing has a road of its own: on the ground of
+    // the city under it the car would fall off the Golden Gate Bridge into the sea, heist/deck.mjs)
+    const put = makeCar(p.x,p.z,p.heading,p.y), road = outing?.deck?.(put), under = road ? levelRoad : tireHeight;
+    ({ car, suspension } = restingCar({ world: road?.world ?? world, car: put, suspension: restingSuspension(wheelSupports(put,under)), tireHeight: under, rideSurface: road?.rideSurface, dt: DT }));
     curbs.stream.reset(car);
     pos = navigation.nearest(car.x, car.z);
     bodyFilter.reset(); touchdown.clear();
