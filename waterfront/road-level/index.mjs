@@ -116,7 +116,7 @@ export function keepSmallWhere(field, more) {
     const h = heights[j], y = authored[j] = more(x0 + j % nx * LEVEL_M, z0 + Math.floor(j / nx) * LEVEL_M, h);
     if (Math.abs(y - h) >= 1e-4) nodes[j] = 1;
   }
-  Object.defineProperty(field, 'authored', { value: { by: more, heights: authored } }); // (city/terrain.js conformField needs them next)
+  Object.defineProperty(field, 'authored', { value: { by: more, heights: authored }, writable: true }); // (city/terrain.js conformField needs them next)
   keepSmallNodes(nodes, nx, sizes);
   return true;
 }
