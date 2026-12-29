@@ -81,6 +81,7 @@ import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack, decodeColliderPackSteps } from '../src/sim/pack.ts';
 import { buildWalls, CORRIDOR_MARGIN_M } from '../src/sim/boundary.ts';
 import { FOURTH_EDGES, FOURTH_HALF_WIDTH } from './crossings/fourth-street.mjs';
+import { addMissionBayTile, correctMissionBayRoads } from './mission-bay/site.mjs';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
 import { buildWorldSteps, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
@@ -133,7 +134,7 @@ export function prepareStreetDetail(source) {
 }
 
 /** roads.json as the game uses it. */
-export const correctRoads = sourceRoads => correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads)))));
+export const correctRoads = sourceRoads => correctMissionBayRoads(correctLombardRoads(correctStreetWidths(correctHillstoneKerb(correctEmbarcaderoRoads(correctPresidioRoads(sourceRoads))))));
 
 // bytes: an FCWC pack, or its decoded tiles (start-area merge). `again` passes
 // the roads, shore and route of an earlier pass, so the full world built after a
@@ -191,7 +192,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   tiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(tiles));
   yield;
   for (const change of [tile => LATER.has(tile.tileId) ? tile : levelTile(tile), splitPowerhouse, replaceMiraSite, correctBryantCollider, correctSomaCollider, tile => LATER.has(tile.tileId) ? levelTile(tile) : tile]) tiles = yield* eachTile(tiles, tile => change(tile));
-  tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings));
+  tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings)).map(addMissionBayTile); // (the blocks built since the survey: mission-bay/site.mjs)
   yield;
   for (const change of [replacePier39EntranceTile, replaceFerryArchTile, replacePier41BuildingTile, surveyPier41WaterTile, replaceFranciscanTile, replacePier45ShedsTile, replaceHydePierTile, replaceHydeClubsTile,
     replaceHaslettTile, replaceTurnaroundTile, addMunicipalGate, tile => replaceHutTile(tile, replacedPortBuildings), tile => removeTreeTowers(tile, replacedPortBuildings)]) tiles = yield* eachTile(tiles, tile => change(tile));

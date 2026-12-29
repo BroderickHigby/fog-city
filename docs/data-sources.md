@@ -52,6 +52,9 @@ that hold OpenStreetMap data (credits audit, 2026-11-30):
 - the Golden Gate Park park and building masks (`waterfront/golden-gate-park/`, see its `SOURCES.md`);
 - the Mira tower rings (`waterfront/city-facades/mira/site.mjs`, OSM ways 693630796 and 693630795);
 - the Oracle Park palm rows (`waterfront/ballpark/site.mjs`);
+- the Mission Bay and China Basin blocks built since the 2010 survey, Chase Center among them: footprints,
+  heights and storeys (`waterfront/mission-bay/buildings.json`, written by `scripts/data/mission-bay-osm.mjs`
+  from an Overpass API answer of 2026-12-28; heights marked `guess` are not mapped);
 - the Pier 39 entry sculpture position (`waterfront/pier39/entrance-sign.js`, artwork node 5455625122);
 - the storefront names (`public/tiles/sf/storefront-names.json`, written by
   `pipeline/build-storefront-names.py`, joined with DataSF Registered Business Locations).
