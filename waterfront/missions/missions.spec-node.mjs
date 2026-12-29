@@ -269,6 +269,31 @@ test('a mission that ends in a ring, and another that begins there from afar (Ro
   assert.equal(out, spot, 'and open again for one who comes back');
 });
 
+test('at Robot night no ring starts anything: who fights on foot comes back to the car, and that stands in the ring of the mission before (issue 573)', () => {
+  const dark = { night: true, rest: true }, walk = (s, from, to, o) => { let out = null; for (let x = from; x !== to; x += Math.sign(to - x)) out = s.step(there({ x, foot: true, speed: 0, ...o })).start ?? out; return out; };
+  const s = createStarts(), far = STARTS.rearmM + 10; s.used(spot);
+  assert.equal(walk(s, 0, far, dark), null); assert.equal(walk(s, far, 0, dark), null, 'on the way back to the car');
+  for (let i = 0; i < 100; i++) assert.equal(s.step(there(dark)).start, null, 'at the wheel again, in the fight');
+  for (let i = 0; i < 100; i++) assert.equal(s.step(there()).start, null, 'the light is back: it does not begin by itself');
+  walk(s, 0, far); assert.equal(walk(s, far, 0), spot, 'and open again for one who comes back');
+  const to = createStarts(); let out = null; for (let x = 40; x >= 0; x -= 2) out = to.step(there({ x, ...dark, goal: spot })).start ?? out;
+  assert.equal(out, spot, 'the ring that the player goes to by the map is open at night, too');
+});
+
+test('a mission that comes back to its own ring and ends there does not begin again by itself', () => {
+  const s = createStarts(); s.used(spot);
+  for (let x = 0; x <= 60; x += 5) s.step(there({ x, free: false })); for (let x = 60; x >= 0; x -= 5) s.step(there({ x, free: false }));
+  s.used(null); for (let i = 0; i < 100; i++) assert.equal(s.step(there()).start, null);
+});
+
+// (what index.js asks of the parts above; it needs a page, so its lines are read)
+test('the story\'s key waits for every offer that is there, and each end of a mission shuts the ring', () => {
+  const code = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(code, /function nextNow\(\) \{ return [^\n]*!ctx\.hud\?\.waiting\?\.\(\) && playChapter\(\); \}/, 'not only for the one that shows');
+  assert.match(code, /if \(wasLive && !live\) starts\.used\(null\);\n\s*wasLive = Boolean\(live\);/);
+  assert.match(code, /ask\.night = ctx\.night\?\.on\(\) === true \|\| nightDue > 0;/);
+});
+
 test('the radio calls one out to a player who drives about, now and then, and an offer goes by itself', () => {
   const s = createStarts(), far = there({ x: 500, dt: 1, pick: () => ({ ...spot, meters: 500 }) }); let calls = [], offered = 0;
   for (let t = 1; t <= 400; t++) { const o = s.step(far); if (o.call) calls.push(t); if (o.offer) offered++; }

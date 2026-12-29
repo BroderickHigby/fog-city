@@ -2,7 +2,8 @@
 //
 //   The ring: slow (under 20 mph) or on foot in a glowing ring, and its mission starts. One that has just ended there does not start
 //   again before the player has left the ring, and neither does one that the player was put down in (a jump on the city map, a reset):
-//   they come to a ring, it does not come to them. Whoever drives through one too fast, or stops just past it, gets it as an offer.
+//   they come to a ring, it does not come to them. At Robot night the rings start nothing (`night`): who fights on foot comes back to
+//   the car, and that stands in the ring of the mission before. Only the one that the player goes to (`goal`) is open then. Whoever drives through one too fast, or stops just past it, gets it as an offer.
 //   The call: a player who drives about freely hears of one nearby: the first after 20 seconds, then one now and then. It stands on the
 //   screen as an offer for a few seconds and goes by itself. Whoever drives on has missed nothing. An offer that cannot be taken now
 //   (a passenger has got in, the city map is open) is not on the screen.
@@ -25,7 +26,7 @@ export const STARTS = Object.freeze({
 });
 
 /**
- * step(p) once a frame. p: { dt (s of the game), free (nothing else is on), rest (the quiet minute), seen (false: the offer is behind
+ * step(p) once a frame. p: { dt (s of the game), free (nothing else is on), rest (the quiet minute), night (robots are about), seen (false: the offer is behind
  * something), foot, x, z, speed, spots: [{ id, spot, x, z }] (all that are open), goal (the one of them that the player's own point
  * stands at, or null), pick() (the mission to call out now: { id, spot, x, z, meters } or null) }.
  * Returns { near: the spot whose file to fetch, or null; start: the spot whose mission starts now, or null; call: the one to call out
@@ -43,7 +44,7 @@ export function createStarts({ rules = {}, called = 0 } = {}) {
       let best = null, least = Infinity;
       for (const s of p.spots) { const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < least) { least = d; best = s; } }
       if (best && least < S.nearM) out.near = best;
-      if (best && least <= S.rearmM && !(Math.hypot(p.x - lx, p.z - lz) <= S.leapM)) shut = best;
+      if (best && least <= S.rearmM && (!(Math.hypot(p.x - lx, p.z - lz) <= S.leapM) || (p.night && !same(best, p.goal)))) shut = best;
       lx = p.x; lz = p.z;
       if (shut && (!p.spots.some((s) => same(s, shut)) || Math.hypot(shut.x - p.x, shut.z - p.z) > S.rearmM)) shut = null;
       if (passed && Math.hypot(passed.x - p.x, passed.z - p.z) > S.rearmM) passed = null;

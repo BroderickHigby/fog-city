@@ -171,10 +171,11 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
   }
 
   // ---------------------------------------------------------------- each frame
-  const ask = { dt: 0, free: false, rest: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = pick(at); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
+  const ask = { dt: 0, free: false, rest: false, night: false, seen: true, foot: false, x: 0, z: 0, speed: 0, spots: open, goal: null, pick: () => { const at = me(), o = pick(at); return o ? { ...placeOf(o.row, o.spot), meters: o.meters } : null; } };
   const view = { x: 0, y: 0, z: 0 };
   let nightDue = 0; // (so long Robot night still tries to begin, s)
   let shown = 0; // (how long the result has been up, s)
+  let wasLive = false; // (was a mission on in the frame before?)
   /** Does the player see the offer now? (loops/hud.js: one thing at a time) */
   const offerSeen = () => hud.offered() && ctx.hud?.onScreen?.(hud.nodes.offer) !== false;
   /** The ring that the player's own point on the map stands at, or stood at until they came near it (playground/ takes it away there). */
@@ -199,9 +200,12 @@ export function attachMissions(ctx, { missions = MISSIONS } = {}) {
     for (const fn of after) { let done = true; try { done = fn(f.dt); } catch (error) { console.warn('[missions] after', error); } if (done) after.delete(fn); }
     if (nightDue > 0) nightDue = run.live() || s.racing || ctx.night.begin() ? 0 : nightDue - f.dt;
     const live = run.live(), at = g.walking ?? now;
+    // (it is over, however it ended: the ring that the player stands in now, its own or another one, waits until they have left it)
+    if (wasLive && !live) starts.used(null);
+    wasLive = Boolean(live);
     shown = run.phase() === 'result' ? shown + f.dt : 0;
     ask.dt = f.ticks / 60; ask.foot = Boolean(g.walking); ask.x = at.x; ask.z = at.z; ask.speed = g.walking ? 0 : now.speed; ask.spots = open;
-    ask.rest = Boolean(s.rest) || ctx.night?.on() === true || nightDue > 0; ask.seen = !hud.offered() || offerSeen();
+    ask.night = ctx.night?.on() === true || nightDue > 0; ask.rest = Boolean(s.rest) || ask.night; ask.seen = !hud.offered() || offerSeen();
     // (a delivery against the clock has the street, cold-chain/: no ring stops it, and no call covers its card)
     const taken = Boolean(ctx.claimed?.('street'));
     ask.free = !live && !taken && !ending.on() && !hands.online() && !s.map && !s.card && !s.menu && !s.quiet && !pg()?.hopping?.() && (s.loose || (s.onFoot && g.mode === 'driver' && !s.racing && !s.run && !s.intro && g.riding !== 'tram' && !ctx.held?.()));
