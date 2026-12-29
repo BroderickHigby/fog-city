@@ -128,3 +128,20 @@ export function padAction(e, { confirming }) {
   if (e.x) return { quit: 'open' };
   return null;
 }
+
+/**
+ * A setting's name for its switch row: the button's text without its state ("Sound on" → "Sound", "Captions off" →
+ * "Captions"). The switch itself shows on or off (review, 2026-12-29: settings drawn as buttons that read "on").
+ */
+export function switchLabel(text) {
+  const t = String(text ?? '').replace(/[\s\u00a0]+/g, ' ').trim();
+  // (a module that writes its key into the text, "Sound off · 0": the key goes too, the row is named by its setting)
+  return t.replace(/\s*·\s*\S+$/, '').replace(/\s+(on|off)$/i, '').trim() || t;
+}
+
+/** A picker that is only On and Off (Speed blur) is a switch: its option values for on and off, or null. */
+export function onOffPicker(options) {
+  if (!Array.isArray(options) || options.length !== 2) return null;
+  const on = options.find(([, label]) => /^on$/i.test(String(label).trim())), off = options.find(([, label]) => /^off$/i.test(String(label).trim()));
+  return on && off ? { on: on[0], off: off[0] } : null;
+}
