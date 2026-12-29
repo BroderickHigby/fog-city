@@ -16,6 +16,7 @@ import { plantTrees as alamoTrees } from '../alamo-square/park.js';
 import { onFeature as alamoFeature, POSTCARD } from '../alamo-square/park-plan.mjs';
 import { parkRing as alamoRing } from '../alamo-square/site.mjs';
 import { QUEUE_AT, QUEUE_HEADING } from '../ice-cream-truck/site.mjs';
+import { SALSA, TACO_CARTS } from '../mission/site.mjs';
 
 // The coast's lawns are the photographed meadows of the ground (landscape/surfaces.json).
 const meadow = (site, at) => coast.find((s) => s.id === site).areas.filter((a) => a.kind === 'meadow')[at].ring;
@@ -143,6 +144,10 @@ export const PLAN = [
   { venue: 'airfield', activity: 'kite', at: [-6240, -940], heading: -1.2, route: true },
   { venue: 'airfield', activity: 'hula-hoops', at: [-6300, -905], route: true },
   { venue: 'airfield', activity: 'family-photo', at: [-6400, -930], backdrop: [-7380, -1698], route: true },
+  // The Mission (issue #725, waterfront/mission/site.mjs): salsa on the BART plazas and taco carts on the sidewalks.
+  // Placed exactly, like the ice cream queue; appended last so the groups above keep their seeds.
+  ...SALSA.map((p) => ({ venue: 'street', activity: 'salsa', fixed: true, at: p.at, heading: p.heading })),
+  ...TACO_CARTS.map((p) => ({ venue: 'street', activity: 'taco-cart', fixed: true, at: p.at, heading: p.heading })),
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);

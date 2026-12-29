@@ -20,6 +20,10 @@ import { STREET_COLORS } from '../fleet-colors.mjs';
 import { POSTCARD_CAMERAS } from './postcard-cameras.mjs';
 import { createTreeClearance } from '../street-canopy/clearance.mjs';
 import { clearStreetTree } from '../street-canopy/trunks.mjs';
+import tacoShopIds from '../mission/taco-shop-ids.json' with { type: 'json' };
+
+/** The Mission's taco shops hang their own striped awning (mission/, issue #725): no second one here. */
+const TACO_SHOPS = new Set(tacoShopIds);
 
 // ------------------------------------------------------------------ roads
 /** A 40 m grid of road segments: [ax, az, bx, bz, halfWidth, edgeIndex]. */
@@ -253,7 +257,7 @@ export function planBuilding(b, ctx) {
     const wx = s.x - fx * 0.3, wz = s.z - fz * 0.3, g = ctx.ground(s.x, s.z);
     const angle = Math.atan2(fx, fz);
     if (!s.name) P('shopfront', wx, g, wz, angle, 1, 1, 1, pick(PALETTE.commercial, rand(s.id, 1)));
-    if (rand(s.id, 2) < 0.7) {
+    if (rand(s.id, 2) < 0.7 && !TACO_SHOPS.has(s.id)) {
       // Beside the blade sign (0.9 m along the wall on its side): the awning keeps to the door's other side.
       const along = -0.72, w = 2.6 / AWNING.width;
       P('awning', wx + rx * along, g + 2.75, wz + rz * along, angle, w, 1, 1, pick(district === 'Chinatown' ? DEEP_AWNING.cloth : CLOTH, rand(s.id, 3)));

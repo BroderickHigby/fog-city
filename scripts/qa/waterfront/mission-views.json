@@ -1,0 +1,7 @@
+[
+  { "id": "mission-24th-plaza", "start": "mission", "pose": [-2184, 25.6, 4846, -2160, 23.5, 4782, 62], "weather": "clear", "regions": {} },
+  { "id": "mission-24th-north", "start": "mission", "pose": [-2181, 25.2, 4700, -2176, 23.8, 4790, 62], "weather": "clear", "regions": {} },
+  { "id": "mission-24th-street", "start": "mission", "pose": [-1990, 22.6, 4792, -1880, 21, 4776, 62], "weather": "clear", "regions": {} },
+  { "id": "mission-16th-plaza", "start": "mission", "pose": [-2280, 13.2, 3420, -2266, 11, 3364, 62], "weather": "clear", "regions": {} },
+  { "id": "mission-24th-dusk", "start": "mission", "pose": [-2184, 25.6, 4846, -2160, 23.5, 4782, 62], "weather": "dusk", "regions": {} }
+]
