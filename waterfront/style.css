@@ -1466,6 +1466,9 @@ body.pad-in-hand :is(.key-name, #pg-open kbd) { display: none; }
   border-radius: 6px; border: 1px solid #f8f1df59; background: #101f25db;
 }
 #intro.grid-options #start-options { margin-bottom: 12px; }
+/* The itinerary line that spaced the title is hidden here, and the title's line box (line-height .97) is shorter
+   than its descenders: without this the g and y of "Fog City." sit on Back to grid (Mac Chrome, 1670x1032). */
+#intro.grid-options h1 { margin-bottom: .26em; }
 #intro.grid-options .itinerary, #intro.mc-in-more #start-options { display: none; }
 /* A phone held sideways: the options themselves stand first, and the panel does not scroll. */
 @media (pointer: coarse) and (max-height: 480px) {
