@@ -692,7 +692,7 @@ function touristPose(d, kind, p, s) {
   }
 }
 // Five friends as friends stand for a picture: three behind, two low in front, nobody level with the next. [x, z]
-const TOURIST_SPOTS = [[-0.88, -0.12], [-0.42, 0.62], [-0.06, -0.3], [0.5, 0.5], [0.86, 0.02]];
+const TOURIST_SPOTS = [[-0.88, -0.12], [-0.42, 0.62], [-0.06, -0.3], [0.4, 0.5], [0.86, 0.02]];
 def('tourist-photo', {
   label: 'Friends who have their photograph taken, each with a pose of their own', radius: 6, stare: 'stop',
   cast: () => [...Array.from({ length: 5 }, (_, i) => adult('tourist', { slot: i })), adult('photographer')],
