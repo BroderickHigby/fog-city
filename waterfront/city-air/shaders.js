@@ -6,8 +6,10 @@
 //    palette nearer North Beach's whites and creams, and window rows that stay visible far
 //    away (box-filtered openings instead of the flat average).
 //  - road: asphalt darkens with distance as aerial photographs show it, and two-way
-//    arterials carry a filtered double yellow centre line where the stripe meshes stop.
+//    collectors carry a filtered double yellow center line where the stripe meshes get too thin.
 //  - far: the far skyline's roofs get the same finish variety by world cell.
+
+import { COLLECTOR_RED } from './center-line.mjs';
 
 /** Exact lines of src/render/materials.ts this module edits. */
 export const AIR_ANCHORS = Object.freeze({
@@ -105,7 +107,7 @@ const ROAD_AIR = /* glsl */ `
     float lum = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
     float asphalt = 1.0 - smoothstep( 0.2, 0.45, lum );
     diffuseColor.rgb *= 1.0 - 0.24 * airK * asphalt;
-    // Double yellow on two-way arterials (8.5 to 12.6 m ribbons), only where the stripe meshes
+    // Double yellow on two-way collectors (11.4 m ribbons), only where the stripe meshes
     // (markings.js, near the car) no longer reach: filtered coverage, no shimmer.
     vec2 ruv = vFcRoadUv;
     vec3 dpx = dFdx( vFcWorld ), dpy = dFdy( vFcWorld );
@@ -114,8 +116,12 @@ const ROAD_AIR = /* glsl */ `
     float widthM = abs( det ) > 1e-9 ? clamp( length( ( dpx * duy.y - dpy * dux.y ) / det ), 4.0, 60.0 ) : 12.0;
     float acrossM = ( ruv.x - 0.5 ) * widthM;
     float fm = max( fwidth( acrossM ), 0.02 );
-    // (13.8 and 14.7 m ribbons are all one-way: they get no center line)
+    // (13.8 and 14.7 m ribbons are all one-way: they get no center line. Nor do residential streets, by their
+    // gray, and one-way collectors, by their alpha: center-line.mjs)
     float lane = step( 8.5, widthM ) * ( 1.0 - step( 12.6, widthM ) ) * step( 9.0, ruv.y );
+    #ifdef USE_COLOR_ALPHA
+      lane *= step( vColor.r, ${((COLLECTOR_RED + 0.5) / 255).toFixed(5)} ) * step( 0.99, vColor.a );
+    #endif
     float yellow = 0.0;
     yellow += clamp( ( min( -0.04, acrossM + 0.5 * fm ) - max( -0.15, acrossM - 0.5 * fm ) ) / fm, 0.0, 1.0 );
     yellow += clamp( ( min( 0.15, acrossM + 0.5 * fm ) - max( 0.04, acrossM - 0.5 * fm ) ) / fm, 0.0, 1.0 );
@@ -156,7 +162,7 @@ export function patchFarAir(src) {
 export function installCityAir(shared) {
   const done = [];
   for (const m of [shared?.building, shared?.buildingFlat]) if (wrap(m, 'wf:air-building:v1', patchBuildingAir)) done.push(m.name);
-  for (const m of [shared?.roadUv]) if (wrap(m, 'wf:air-road:v1', patchRoadAir)) done.push(m.name);
+  for (const m of [shared?.roadUv]) if (wrap(m, 'wf:air-road:v2', patchRoadAir)) done.push(m.name);
   return done;
 }
 /** Install on the far skyline material (a MeshStandardMaterial; the GPU node path is left alone). */
