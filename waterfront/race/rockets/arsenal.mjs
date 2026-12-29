@@ -23,8 +23,10 @@ export const ROCKET = Object.freeze({
   // (14 m turned 9 of 12 bursts on the Embarcadero to confetti: the crowd lines the course. The thrown car is kept off people by index.js)
   peopleClear: 7,
   /** The player's launcher: rounds, the most rounds, seconds to regain one, seconds between launches. */
-  // (Mac runs, 2026-12-24: a rocket every 3 s blew up 8 to 11 of 23 rivals in 45 s; one back every 9 s keeps a full field longer)
-  player: Object.freeze({ rounds: 3, most: 3, reload: 9, gap: .45 }),
+  // (Mac runs, 2026-12-24: a rocket every 3 s blew up 8 to 11 of 23 rivals in 45 s; one back every 9 s kept a full field longer.
+  // Owner, 2026-12-28 (issue 712): "it should be more than three rounds to shoot". Eight now, one back every 5 s: OUT below still
+  // keeps two thirds of the field in the race, so more rockets mean more hits and flips, not an empty course)
+  player: Object.freeze({ rounds: 8, most: 8, reload: 5, gap: .35 }),
   /** A rival's launcher (it fires only at the car ahead, now and then). */
   // (a 24-car field: .35 a second each blew up 14 cars in the first 20 s of the opening race, 2026-12-23)
   rival: Object.freeze({ rounds: 1, most: 1, reload: 30, gap: 10, range: [14, 75], cone: .1, chance: .05, after: 10 }),

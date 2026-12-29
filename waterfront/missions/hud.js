@@ -12,7 +12,8 @@
 // Everything else of the game's screen is away while it runs (the body's class mission-live). A box is built once; from then on only its
 // text and its numbers change (a frame that changes nothing writes nothing).
 import { addStyle, el, money } from '../loops/ui.js';
-import { holding, withName } from '../key-names.mjs';
+import { holding, nameOf, withName } from '../key-names.mjs';
+import { buttonCap } from '../control-hints/button-cap.js';
 import { countdownText } from '../units.mjs';
 import { iconSvg } from './icons.mjs';
 
@@ -205,7 +206,8 @@ export function createHud({ act, slot = null, doc = globalThis.document }) {
         }
         offered = key; offer.hidden = !o;
       }
-      if (o) write(play, withName('Play', 'Y', 'X')); // (the player may take up the controller while it stands there)
+      // (the player may take up the controller while it stands there. "Play [X]": the button drawn as itself, an oval, owner 2026-12-28)
+      if (o) { const device = holding(), name = nameOf('Y', 'X', device); if (play.dataset.cap !== device + name) { play.dataset.cap = device + name; play.replaceChildren('Play', ...(name ? [' ', buttonCap(document, name, device)] : [])); } }
     },
     offered: () => !offer.hidden,
     /** Each frame: the arrow turns to the target. `me`: { x, z }, `look`: the way the camera looks (radians clockwise from north). */

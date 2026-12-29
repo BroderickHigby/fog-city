@@ -155,7 +155,7 @@ export function createCars(env, { unseen = null } = {}) {
     e.set(h.pitch + (v.rock?.pitch ?? 0), -h.heading, -h.roll + (v.rock?.roll ?? 0), 'YXZ'); q.setFromEuler(e);
     v3.set(x, heightOf(v) + y, z).applyQuaternion(q);
     if (spin || tilt) { e.set(0, spin, tilt); turn.setFromEuler(e); q.multiply(turn); }
-    pool.put(i, h.x + v3.x, h.y + 0.155 + v3.y, h.z + v3.z, [q.x, q.y, q.z, q.w], size);
+    pool.put(i, h.x + v3.x, h.y + (h.lift ?? 0) + 0.155 + v3.y, h.z + v3.z, [q.x, q.y, q.z, q.w], size);
     if (color) pool.tint(i, color);
   }
   const turn = new T.Quaternion();
