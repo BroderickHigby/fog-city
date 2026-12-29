@@ -111,11 +111,14 @@ test('a row stands by the curb of a sidewalk that is laid again, without a wait 
   assert.ok(Math.abs(rows()[0].z - before - 1) < 1e-6);
 });
 
+/** The squares of street that can matter to the station at x 100, z 12. */
+const AROUND = ['0,-1', '1,-1', '2,-1', '0,0', '1,0', '2,0'].map((key) => [key]);
+
 test('a row for which the new sidewalk has no room goes, also when its street is drawn again only later', async (t) => {
   const { draw, laidAgain, rows } = await layer(t);
   draw(['1,0', street()]);
   assert.equal(rows().length, 1);
-  draw(['1,0']);
+  draw(...AROUND);
   laidAgain();
   assert.equal(rows().length, 0, 'at once where one looks');
   draw(['1,0', street()]);
@@ -127,60 +130,50 @@ test('a row for which the new sidewalk has no room goes, also when its street is
   assert.equal(rows().length, 1, 'nobody knows yet what the new sidewalk looks like');
   draw(['9,8']);
   assert.equal(rows().length, 1);
-  draw(['1,0']);
+  draw(...AROUND);
   assert.equal(rows().length, 0, 'the car has turned round');
 });
 
-test('a row stays until all the street it reaches into is drawn, and one planned on the new sidewalk stays while it is near', async (t) => {
-  const { draw, laidAgain, rows } = await layer(t, 126); // (its docks reach over the border at x = 128)
-  draw(['1,0', street()], ['2,0']);
-  assert.equal(rows().length, 1);
-  laidAgain();
-  assert.equal(rows().length, 1);
-  draw(['1,0'], ['2,0'], ['9,9']);
-  assert.equal(rows().length, 1, 'planned since: only its curb is not among those drawn');
-  laidAgain();
-  draw(['1,0']);
-  assert.equal(rows().length, 1, 'the other half may have the room');
-  draw(['2,0']);
-  assert.equal(rows().length, 1);
-  draw(['1,0'], ['2,0']);
-  assert.equal(rows().length, 0);
-});
-
-test('a row waits for the squares that hold its curb too: the curb is in front of the docks and goes on past their ends', async (t) => {
-  const there = await layer(t, 100, 64.6), sidewalk = strips('e', [0, 70.6], [200, 70.6], { side: -1 }); // (the curb at z = 64.6, the docks at 63.43)
-  there.draw(['1,0'], ['1,1', sidewalk]);
-  assert.ok(there.rows()[0].z < 64);
-  there.draw(['9,9']); there.laidAgain(); there.draw(['1,0']);
-  assert.equal(there.rows().length, 1, 'the square across the border has its curb');
-  there.draw(['1,0'], ['1,1', sidewalk]);
-  assert.equal(there.rows().length, 1);
-  there.laidAgain(); there.draw(['1,0'], ['1,1']);
-  assert.equal(there.rows().length, 0);
-  for (const x of [119, 128 + 9]) { // (docks from 113.6 to 124.4: the last piece of curb that the row needs lies over the border at x = 128)
-    const { draw, laidAgain, rows } = await layer(t, x), [here, next] = x < 128 ? ['1,0', '2,0'] : ['2,0', '1,0'];
-    draw([here, street()], [next]);
+test('a row stays until every square that can give it room is drawn, and one planned on the new sidewalk stays while it is near', async (t) => {
+  // (41.2 m to each side of the station: -16.2 to 66.2 across the street, 63.8 to 146.2 along it)
+  const around = [0, 1, 2].flatMap((cx) => [-1, 0, 1].map((cz) => [cx + ',' + cz])), old = ['1,0', strips('e1', [0, 13], [200, 13])];
+  for (const missing of around) {
+    const { draw, laidAgain, rows } = await layer(t, 105, 25);
+    draw(old);
     assert.equal(rows().length, 1);
-    laidAgain(); draw([here]);
-    assert.equal(rows().length, 1, 'the piece next door may give it the room');
-    draw([here], [next]);
+    laidAgain();
+    assert.equal(rows().length, 1);
+    draw(...around);
+    assert.equal(rows().length, 1, 'planned since: only its curb is not among those drawn');
+    laidAgain();
+    draw(...around.filter((square) => square !== missing));
+    assert.equal(rows().length, 1, missing + ' may give it the room');
+    draw(...around);
     assert.equal(rows().length, 0);
   }
 });
 
-test('a row on a street that runs across the squares asks for those its curb runs through', async (t) => {
-  // Docks from (121.7, 121.7) to (129.3, 129.3): squares 1,1 and 2,2. The curb in front of them cuts the corner of 2,1, and never 1,2.
-  const { draw, laidAgain, rows } = await layer(t, 125.5, 125.5), u = Math.SQRT1_2, back = 6 + R.kerbGapM + R.depthM / 2;
-  const from = [125.5 + u * back - u * 100, 125.5 - u * back - u * 100];
-  draw(['1,1', strips('d', from, [from[0] + u * 200, from[1] + u * 200])]);
-  const [row] = rows();
-  assert.ok(Math.hypot(row.x - 125.5, row.z - 125.5) < 1e-6);
-  draw(['1,1'], ['1,2'], ['2,1']);
+test('those squares are counted from the station’s own place: its row can stand far to one side of that', async (t) => {
+  const { draw, laidAgain, rows } = await layer(t, 90);
+  draw(['1,0', strips('e1', [0, 0], [200, 0], { s0: 106 })]);
+  assert.ok(Math.abs(rows()[0].x - 113.36) < 1e-6, 'the station is 16 m before the first piece of the sidewalk');
   laidAgain();
-  assert.equal(rows().length, 1);
-  draw(['1,1'], ['1,2'], ['2,2']);
-  assert.equal(rows().length, 1);
-  draw(['1,1'], ['2,1'], ['2,2']);
+  draw(...AROUND.filter(([key]) => !key.startsWith('0')));
+  assert.equal(rows().length, 1, 'the new sidewalk can lie on the other side');
+  draw(...AROUND);
   assert.equal(rows().length, 0);
+});
+
+test('a row whose sidewalk begins farther on now moves there once the next square is drawn, and is not gone for a moment', async (t) => {
+  const { draw, laidAgain, rows } = await layer(t, 110), begins = (s0) => strips('e1', [0, 0], [300, 0], { s0 });
+  const squares = (pieces) => ['0', '1', '2', '3', '4'].map((cx) => [cx + ',0', pieces.filter(({ a, b }) => Math.floor((a.x + b.x) / 128) === Number(cx))]);
+  draw(...squares(begins(108.7)));
+  const before = rows()[0].x, next = squares(begins(114.7));
+  laidAgain();
+  draw(next[1]); // (13.3 m of it in this square, and the row needs 14.7)
+  assert.deepEqual(rows().map((row) => row.x), [before]);
+  draw(next[0], ['0,-1'], next[1], ['1,-1']);
+  assert.deepEqual(rows().map((row) => row.x), [before]);
+  draw(...next);
+  assert.ok(Math.abs(rows()[0].x - before - 6) < 1e-6);
 });

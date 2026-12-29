@@ -34,17 +34,10 @@ export const STATION_LENGTH_M = Object.freeze({ 8: 7.52, 12: 10.72, 19: 16.32 })
 export const stationSize = (docks) => (docks <= 10 ? 8 : docks <= 15 ? 12 : 19);
 
 /**
- * Points along the curb that a planned row stands by, a meter apart. The plan knows whether the row has room when the squares of all of
- * them are drawn: the row needs endClearM of curb past its docks, a piece of curb belongs to the square that its middle lies in, and on a
- * sidewalk that is laid again the pieces begin elsewhere. So this goes on for one piece more.
+ * How far from a station's own place its plan depends on the sidewalks: it takes the nearest curb within snapM, the row needs its length with
+ * endClearM at both ends from there, and a piece of curb belongs to the square of street that its middle lies in.
  */
-export function curbOf({ x, z, yaw, len }, rules = BIKE_SHARE_RULES) {
-  const sin = Math.sin(yaw), cos = Math.cos(yaw), front = rules.kerbGapM + rules.depthM / 2, end = len / 2 + rules.endClearM + PIECE_M, steps = Math.ceil(2 * end);
-  return Array.from({ length: steps + 1 }, (_, n) => {
-    const along = 2 * end * n / steps - end;
-    return { x: x + sin * front + cos * along, z: z + cos * front - sin * along };
-  });
-}
+export const planReach = (len, rules = BIKE_SHARE_RULES) => rules.snapM + len + 2 * rules.endClearM + PIECE_M;
 
 export function planBikeStations(segments, stations, { rules = BIKE_SHARE_RULES, lengths = STATION_LENGTH_M, near = null } = {}) {
   const runs = sidewalkRuns(segments, FURNITURE_RULES).filter((run) => run.width >= rules.minWidthM);
@@ -84,7 +77,7 @@ export function planBikeStations(segments, stations, { rules = BIKE_SHARE_RULES,
     // Local +X in the world is (cos yaw, -sin yaw); tilt raises the +X end when the kerb climbs that way.
     const sign = Math.sign((e1.x - e0.x) * Math.cos(yaw) - (e1.z - e0.z) * Math.sin(yaw)) || 1;
     const tilt = sign * Math.atan2(e1.y - e0.y, len);
-    placed.push({ id: String(st.id), file: STATION_FILES[size], size, len, x: p.x, y: (e0.y + e1.y) / 2, z: p.z, yaw, tilt, run, s, edge: run.edge });
+    placed.push({ id: String(st.id), station: { x: st.x, z: st.z }, file: STATION_FILES[size], size, len, x: p.x, y: (e0.y + e1.y) / 2, z: p.z, yaw, tilt, run, s, edge: run.edge });
   }
   return { stations: placed.map(({ run, ...rest }) => rest), skipped };
 }
