@@ -122,6 +122,23 @@ async function until(report, read, done, ms, what, measure = (fn) => fn()) {
   throw Error(`${what} did not happen within ${Math.round(ms / 1000)} s (last state ${JSON.stringify(state)})`);
 }
 
+/** Somebody opens the page and presses nothing: the menu stands, and the city begins to load by itself (#744, test 2: within 3 s on a
+ *  player's computer; a machine of GitHub gets more). A page of its own: the visit after it presses at once, as before. */
+async function untouched(report, browser, viewport) {
+  const context = await browser.newContext({ viewport });
+  try {
+    const page = await context.newPage();
+    await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    const read = () => page.evaluate(STATE);
+    const menu = await until(report, read, (s) => s?.online || (s?.mode === 'intro' && s.driveReady), MENU_MS, 'The start menu');
+    if (!menu.online) return;
+    assert.equal(menuFault(menu, true), null);
+    const loading = await until(report, read, (s) => s?.eagerGame, BEHIND_MS, 'The city behind the start menu');
+    assert.equal(menuFault(loading, true), null);
+    log(report.player, `with no press, the city was asked for ${Math.round(loading.gameAskedMs)} ms after the page opened`);
+  } finally { await within(30000, 'Closing the first page', context.close()).catch((error) => log(report.player, error.message)); }
+}
+
 async function playwright(report, n) {
   const pw = await import('@playwright/test');
   const chromiumFamily = ['chromium', 'chrome', 'brave'].includes(browserName);
@@ -137,7 +154,9 @@ async function playwright(report, n) {
     firefoxUserPrefs: browserName === 'firefox' ? { 'webgl.force-enabled': true, 'webgl.disabled': false } : undefined,
   }));
   log(n, `browser started (${browser.version()})`);
-  const context = await browser.newContext({ viewport: { width: viewWidth, height: viewHeight } });
+  const viewport = { width: viewWidth, height: viewHeight };
+  if (n === 1 && loadsBehindMenu(url.href)) await untouched(report, browser, viewport);
+  const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   // A browser that stops by itself says only "has been closed" at the next question. Say which part stopped,
   // and how much memory the machine had left.
@@ -217,8 +236,6 @@ async function play(report, read, drive, online) {
   report.menuSeconds = menu.elapsedMs / 1000;
   report.revision = menu.revision;
   log(report.player, `start menu in ${report.menuSeconds} s; ${menu.online ? 'choosing Play Online' : 'taking the wheel'}`);
-  // The city has to load by itself, with no press (#744, test 2: within 3 s on a player's computer; a machine of GitHub gets more).
-  if (menu.online && behind) await until(report, read, (s) => s?.eagerGame, BEHIND_MS, 'The city behind the start menu');
   if (menu.online) await within(STEP_MS, 'Choosing Play Online', online());
   else await within(STEP_MS, 'Pressing Take the wheel', drive());
   let photo = null; // [first, last] time the loading photo was seen, ms
