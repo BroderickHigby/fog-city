@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ARGUELLO, ARGUELLO_LANES, ARGUELLO_EDGES, arguelloPaint, besideArguello, POST_BACK_M, TREE_BACK_M } from './width.mjs';
+import { ARGUELLO, ARGUELLO_LANES, ARGUELLO_EDGES, arguelloPaint, besideArguello, onPatch, POST_BACK_M, TREE_BACK_M } from './width.mjs';
 import { GATE_EDGE } from './site.mjs';
 import { correctRoads, prepareStreetDetail } from '../world.mjs';
 import { clearPolesOffRoad } from '../street-fixes/poles-off-road.mjs';
@@ -73,6 +73,8 @@ test('no stop sign, signal pole, street-name post or kerb sign stands on the new
   }
   assert.ok(count({ furniture: kept.furniture, signs: { ...kept.signs, curb: detail.signs.curb } }) >= before.length - 0, 'every post beside the blocks is still there');
   const ours = new Set(ARGUELLO.nodes);
+  const patches = new Map(json('street-markings.json').junctions.length && prepareStreetDetail({ markings: json('street-markings.json') }).markings.junctions.filter((j) => ours.has(j.id)).map((j) => [j.id, j]));
+  for (const p of kept.signs.corners.filter((c) => ours.has(c.node))) assert.ok(!onPatch(patches.get(p.node), p.x, p.z), `${p.id} stands on its junction's asphalt`);
   assert.deepEqual(kept.removed.filter((r) => ours.has(r.id.split(':')[1])).map((r) => r.id), [], 'no post at Arguello\'s corners was taken out');
 });
 

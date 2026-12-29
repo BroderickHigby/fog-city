@@ -18,6 +18,7 @@
 // (correctArguelloDetail, correctArguelloTrees). The paint is markings.js (arguelloPaint).
 
 import { streetTrunkRadius } from '../street-canopy/trunks.mjs';
+import widthDetail from '../street-fixes/street-widths.json' with { type: 'json' };
 
 /** [edge id, from node, to node, points as roads.json has them]. North to south. */
 const EDGES = [
@@ -103,10 +104,34 @@ export function stepOut(x, z, back, corner = false) {
   return [r2(x + at.nx * (to - at.d)), r2(z + at.nz * (to - at.d))];
 }
 
+/** The asphalt patch of each of Arguello's junctions, as street-widths.json lays it: { x, z, ring: [dx, dz, ...] } by node. */
+const PATCHES = new Map(widthDetail.junctions.filter((j) => ARGUELLO.nodes.includes(j.id)).map((j) => [j.id, j]));
+/** Whether a point stands on a junction's patch (its ring, relative to the node). */
+export function onPatch(j, x, z) {
+  const px = x - j.x, pz = z - j.z, r = j.ring;
+  let inside = false;
+  for (let i = 0, k = r.length - 2; i < r.length; k = i, i += 2) {
+    const [ax, az, bx, bz] = [r[i], r[i + 1], r[k], r[k + 1]];
+    if ((az > pz) !== (bz > pz) && px < (bx - ax) * (pz - az) / (bz - az) + ax) inside = !inside;
+  }
+  return inside;
+}
+/** A corner post moved on, away from its node, until it stands POST_BACK_M clear of the junction's patch. */
+function offPatch(node, x, z) {
+  const j = PATCHES.get(node);
+  if (!j) return null;
+  const clear = (a, b) => !onPatch(j, a, b) && [0, 1, 2, 3, 4, 5, 6, 7].every((i) => !onPatch(j, a + POST_BACK_M * Math.cos(i * Math.PI / 4), b + POST_BACK_M * Math.sin(i * Math.PI / 4)));
+  if (clear(x, z)) return null;
+  const d = Math.hypot(x - j.x, z - j.z) || 1, ux = (x - j.x) / d, uz = (z - j.z) / d;
+  for (let s = 0.1; s < 6; s += 0.1) if (clear(x + ux * s, z + uz * s)) return [Math.round((x + ux * s) * 100) / 100, Math.round((z + uz * s) * 100) / 100];
+  return null;
+}
+
 const movePosts = (list, corner = false) => list?.map((r) => {
   // (a corner post of a cross street's own junction away from Arguello is not one of these: its node is not Arguello's)
   if (corner && !ARGUELLO.nodes.includes(r.node)) return r;
-  const p = stepOut(r.x, r.z, POST_BACK_M, corner);
+  let p = stepOut(r.x, r.z, POST_BACK_M, corner);
+  if (corner) p = offPatch(r.node, ...(p ?? [r.x, r.z])) ?? p;
   return p ? { ...r, x: p[0], z: p[1] } : r;
 });
 

@@ -46,7 +46,7 @@ function paintStreet(buffer, road, street, length, ground, mouths = [0, 0], run 
     stripe(s,end,street.width/2-1.9,.075,white);
   }
   // Arguello Boulevard: a buffered bike lane each way, green, beside the parked cars (arguello/width.mjs).
-  if (ARGUELLO_EDGES.has(street.id)) for (let s=from;s<to-1;s+=10) for (const side of [-1,1]) for (const [a,b,kind] of arguelloPaint())
+  if (ARGUELLO_EDGES.has(street.id)) for (let s=from;s<to;s+=10) for (const side of [-1,1]) for (const [a,b,kind] of arguelloPaint())
     stripe(s,Math.min(s+10,to),side*(a+b)/2,(b-a)/2,kind==='green'?green:white);
   for (let s=from;s<to-1;s+=10) {
     if (!street.oneway) {
