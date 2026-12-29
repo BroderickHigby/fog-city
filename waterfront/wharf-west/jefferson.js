@@ -8,6 +8,7 @@ import {addCrowd} from './crowd.js';
 import {createPieceView} from '../knockables/piece-view.js';
 import {drawRuns} from '../knockables/runs.js';
 import {footprint, weightOf} from '../knockables/weights.mjs';
+import {runSteps} from '../air-perf/steps.mjs';
 
 const C = {};
 for (const [k, v] of Object.entries({
@@ -108,7 +109,9 @@ function banner(kit, labels, s, ground) {
   return {x: px, z: pz, r: .12};
 }
 
-export function addJefferson(parent, ground) {
+export const addJefferson = (parent, ground) => runSteps(jeffersonSteps(parent, ground));
+/** The same in steps (air-perf/steps.mjs). */
+export function* jeffersonSteps(parent, ground) {
   const group = new T.Group();
   group.name = 'Jefferson Street props';
   parent.add(group);
@@ -133,6 +136,7 @@ export function addJefferson(parent, ground) {
       crabStand(kit, labels, s, ground, near);
       lists.forEach((l, k) => runs[k].push({key: stands[i].key, start: from[k], count: l.length / 3 - from[k]}));
     });
+    yield;
     for (const s of PYLONS) { const o = pylon(kit, labels, s, ground); if (near) obstacles.push(o); }
     for (const s of PLANTERS) { const o = planter(kit, s, ground, near); if (near) obstacles.push(o); }
     if (near) for (const s of BANNERS) obstacles.push(banner(kit, labels, s, ground));
@@ -150,6 +154,7 @@ export function addJefferson(parent, ground) {
     if (kit.glow?.triangles) { const g = new T.Mesh(kit.glow.geometry(), glowMat); g.name = 'Jefferson Street stand lamps'; layer.add(g); parts.push({mesh: g, material: glowMat, runs: runs[2]}); }
     triangles += near ? kit.triangles : 0;
     lod.addLevel(layer, near ? 0 : 260);
+    yield;
   }
   group.add(lod);
   const crowd = addCrowd(group, ground);

@@ -3,6 +3,7 @@
 // The four pole positions and heights are estimates from the curb line and June 2022 street view.
 import * as T from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
+import { runSteps } from '../air-perf/steps.mjs';
 
 const CRAB = [-1453.43, -1443.81];
 // x, z, shaft height, finial-to-upper-flag gap, spacing between flag hoists.
@@ -22,7 +23,7 @@ const wood = rgb(0x694534),
 const leaves = [0x496036, 0x6d6b46, 0x3d5631, 0x5a6739, 0x5c5339].map(rgb);
 const bloom = [0xe4c9bf, 0xbc5368, 0xd88650, 0xefdb93].map(rgb);
 
-function buildTopiary(b, ground, finish, detailed = true) {
+function* buildTopiary(b, ground, finish, detailed = true) {
   const [cx, cz] = CRAB;
   const base = ground(cx, cz);
   const point = (x, y, z) => [cx + x, base + y, cz + z];
@@ -71,6 +72,7 @@ function buildTopiary(b, ground, finish, detailed = true) {
   }
 
   finish(3);
+  yield;
 
   // The sculpture's folded plate legs and claws are broad at the joints and taper to a point.
   // Profiles are in the frontal elevation; each leg also bends in depth.
@@ -205,6 +207,7 @@ function buildTopiary(b, ground, finish, detailed = true) {
   }
 
   finish(2);
+  yield;
 
   // Layer a tight evergreen crown with a few trailing plants. Their uneven edge silhouettes the
   // planted carapace against the railing in both the Embarcadero and reverse boardwalk views.
@@ -315,19 +318,25 @@ function addMasts(b, ground) {
 }
 
 /** Add both batches to a shared, distance-culled site group. Ground must be the finished plaza height. */
-export function addEntranceSign(group, ground) {
+export const addEntranceSign = (...given) => runSteps(entranceSignSteps(...given));
+/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+export function* entranceSignSteps(group, ground) {
   const solid = new Builder(),
     proxy = new Builder(),
     posts = new Builder(),
     ranges = [];
-  buildTopiary(solid, ground, (kind) => ranges.push([solid.p.length / 3, kind]));
-  buildTopiary(proxy, ground, () => {}, false);
+  yield* buildTopiary(solid, ground, (kind) => ranges.push([solid.p.length / 3, kind]));
+  yield;
+  yield* buildTopiary(proxy, ground, () => {}, false);
+  yield;
   const cloth = addMasts(posts, ground);
   for (const kit of [solid, proxy]) {
     kit.p.push(...posts.p);
     kit.c.push(...posts.c);
   }
+  yield;
   const geometry = solid.geometry();
+  yield;
   const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.84 });
   const detail =
     typeof document === 'undefined'

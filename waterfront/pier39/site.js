@@ -1,11 +1,12 @@
 import * as T from 'three';
 import { Builder, createMaterials, pointInRing, rgb } from '../marina-landmarks/geometry.js';
-import { addEntranceBuildings } from './entrance-buildings.js';
-import { addEntranceSign } from './entrance-sign.js';
+import { entranceBuildingsSteps } from './entrance-buildings.js';
+import { entranceSignSteps } from './entrance-sign.js';
 import grounds from './grounds.json' with {type:'json'};
 import trimmedBeds from './beds.json' with {type:'json'};
 import { TRIM_BEDS_TO_LANES, ISLAND_KERB } from './beds.mjs';
-import {createShopDoors,shopFloor} from './shop-entrance.mjs';
+import {createShopDoors} from './shop-entrance.mjs';
+import {runSteps} from '../air-perf/steps.mjs';
 
 const ramp = [[-1470.42,-1427.55],[-1461.47,-1426.04],[-1461.10,-1428.90],[-1470.10,-1430.06]];
 const [landing,lowEnd] = ramp;
@@ -74,10 +75,12 @@ function islandKerbs(group,ground){
 }
 
 const LAWN=rgb('#667548');
-function lawns(group,ground,groundCover){
+function* lawns(group,ground,groundCover){
   const kit=new Builder();
   for(const ring of plantedBeds)kit.drape(ring,ground,BED_LIFT,LAWN,5);
+  yield;
   islandKerbs(group,ground);
+  yield;
   const g=kit.geometry();
   // The same grass as the lawns beside it: the aerial photo, 4 KB for the whole park, was one flat olive.
   const mat=createMaterials().parkTurf;
@@ -90,7 +93,7 @@ function lawns(group,ground,groundCover){
   mesh.name='Pier 39 West Park planted beds';mesh.receiveShadow=true;group.add(mesh);
 }
 
-function streetcarStop(group,ground){
+function* streetcarStop(group,ground){
   const roadTop=(x,z)=>ground(x,z)+.225;
   const kit=new Builder(),granite=rgb('#ada99f'),iron=rgb('#273f38'),edge=rgb('#d9b450');
   const bed=new Builder();
@@ -108,6 +111,7 @@ function streetcarStop(group,ground){
   });
   const strip=new T.Mesh(geom,paving);
   strip.name='Setts between streetcar rails';strip.receiveShadow=true;group.add(strip);
+  yield;
   for(const {ring,lift,height} of platforms){
     const top=(x,z)=>roadTop(x,z)+lift(x,z);
     if(height!==.864){
@@ -145,6 +149,7 @@ function streetcarStop(group,ground){
   for(const level of [1.03,6.9,7.32])kit.cylinder(x,y+level,z,.13,.12,iron,10);
   kit.ball(x,y+7.71,z,.25,rgb('#d4ded3'),1.42,1);
   kit.ball(x,y+8.02,z,.18,iron,.44);
+  yield;
   // The F-line contact wire follows the mapped running track through the stop.
   // Keep the crossing wire below the pedestrian bridge.
   const trunk=grounds.tracks.reduce((a,b)=>a.length>b.length?a:b);
@@ -166,23 +171,31 @@ function streetcarStop(group,ground){
   mesh.receiveShadow=true;mesh.name='Pier 39 streetcar boarding island and rails';group.add(mesh);
 }
 
-export function createPier39(scene,world,ground,groundCover){
-  const architecture=addEntranceBuildings(scene,world);
+/** (x, z) => the top of the streetcar's platform or of its ramp there, or null: the ground of tires and feet, before the plaza is built, too. */
+export const platformTop=(ground)=>(x,z)=>{
+  if(x< -1474||x> -1435||z< -1431||z> -1422)return null;
+  for(const {ring,lift} of platforms)if(pointInRing(x,z,ring))return ground(x,z)+.225+lift(x,z);
+  return null;
+};
+
+export const createPier39=(...given)=>runSteps(pier39Steps(...given));
+/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+export function* pier39Steps(scene,world,ground,groundCover){
+  const architecture=yield* entranceBuildingsSteps(scene,world);
   const shopDoors=createShopDoors(architecture.setShopDoor);
   const details=new T.Group();details.name='Pier 39 Embarcadero plaza';
   scene.add(details);
+  yield;
   entrancePaving(details,ground);
-  lawns(details,ground,groundCover);
-  streetcarStop(details,ground);
-  addEntranceSign(details,ground);
+  yield;
+  yield* lawns(details,ground,groundCover);
+  yield;
+  yield* streetcarStop(details,ground);
+  yield;
+  yield* entranceSignSteps(details,ground);
   return {
     replacedBuildings:architecture.replacedBuildings,
-    shopDoors,shopFloor,
-    platformHeight(x,z){
-      if(x< -1474||x> -1435||z< -1431||z> -1422)return null;
-      for(const {ring,lift} of platforms)if(pointInRing(x,z,ring))return ground(x,z)+.225+lift(x,z);
-      return null;
-    },
+    shopDoors,
     update(eye){
       const distanceSquared=(eye.x+1450)**2+(eye.z+1450)**2+eye.y**2;
       details.visible=distanceSquared<(details.visible?1250:1150)**2;
