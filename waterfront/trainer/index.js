@@ -91,7 +91,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   const powerSource = () => { const src = source(); return src === 'trainer' && !link.info().features.power ? null : src; };
 
   // ------------------------------------------------------------ the ride
-  let street = 0, bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, blocked = 0, ridden = 0, grade = 0, watts = 0, cadence = 0;
+  let street = 0, bike = false, bikeSpeed = 0, log = emptyLog(), sinceSave = 0, chaseHeld = 0, nosFloor = 0, blocked = 0, ridden = 0, grade = 0, watts = 0, cadence = 0;
   // the game's speed by effort: the smoothed watts, the speed asked for (m/s), the race steering and the player's own
   let smoothWatts = 0, target = 0, steering = 'you', ownSteerFor = Infinity, racePace = null;
   /** The hard watts the game's speed is reckoned against (ride.mjs refWatts): from the rider's FTP once set. */
@@ -136,9 +136,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
    * `allowed`: false while something else holds the car (a menu, a card): the ride is not logged then.
    * `race` (main.js, while a race runs past Go): { pace (the course's), steer(cruise, { boost }) (the race driver's input
    * toward that top speed, race/autopilot.mjs, or null) }. In a race the legs set the car's top speed against the field
-   * (race-pace.mjs), and with nobody steering, the race driver steers.
+   * (race-pace.mjs), and with nobody steering, the race driver steers. `nos`: the player's NOS burst is firing now
+   * (race.nos().firing): the legs then never brake the car back during the burst.
    */
-  function drive(manual, car, dt, { allowed = true, race = null } = {}) {
+  function drive(manual, car, dt, { allowed = true, race = null, nos = false } = {}) {
     const w = pedalWatts(manual);
     const src = powerSource(), sensor = source();
     watts = w ?? 0;
@@ -167,7 +168,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       if (blocked > 1) target = Math.min(target, 1.2); // (the legs still ask for a creep, so steering away frees it)
     } else {
       ({ bikeSpeed, blocked, ridden } = holdBack(bikeSpeed, carSpeed, { gear, braking, dt, blocked }));
-      target = bikeSpeed * gear;
+      target = Math.max(bikeSpeed * gear, nosFloor);
     }
     if (allowed) {
       log = logRide(log, { watts: w, speed: ridden, grade, dt });
@@ -181,6 +182,10 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     if (sensor === 'trainer') link.setGrade(grade);
     // the controller's brake and reverse still win; the gas adds to the legs
     if (braking) return manual;
+    // NOS on top of the legs: while a burst fires the car runs flat out and nothing brakes it back to the legs' speed;
+    // afterwards the speed it gained fades at the legs' coast (effortTarget), so a burst is a clear, lasting push.
+    if (nos && !bike) { target = Math.max(target, carSpeed); nosFloor = carSpeed; }
+    else nosFloor = Math.max(0, nosFloor - EFFORT.coast * dt); // (the legacy gears' target is set anew each tick: this floor fades the burst there too)
     // In a race with nobody steering (no controller, or hands off it for a moment), the race driver steers and plans the
     // bends; the legs' top speed is its cruise. The player's own steering takes the wheel back at once.
     ownSteerFor = Math.abs(manual.steer ?? 0) > 0.12 ? 0 : ownSteerFor + dt;
@@ -192,6 +197,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         return { ...manual, throttle: brake > 0 ? 0 : auto.throttle, brake, steer: auto.steer, drift: Boolean(auto.drift), boost: Boolean(auto.boost || manual.boost) };
       }
     }
+    if (nos && !bike && !((manual.brake ?? 0) > 0)) return { ...manual, throttle: 1, brake: 0, boost: manual.boost }; // (the rider's brake still wins and ends the burst)
     const c = chase(carSpeed, target, dt, chaseHeld);
     chaseHeld = c.held;
     const throttle = c.brake > 0 && carSpeed > 1 ? -c.brake : Math.max(c.throttle, src && !bike ? Math.max(0, manual.throttle ?? 0) : 0);
@@ -219,6 +225,13 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ the HUD and the menu
   const hud = createTrainerHud({ parent: document.body });
+  // The FTP is asked once on the start screen (trainer/front.js, issue 744), which stores it as ftp + ftpSet and tells a running
+  // trainer with an 'fc-trainer-ftp' event (detail: watts). The game's speed is reckoned on it from then on (ride.mjs refWatts).
+  globalThis.addEventListener?.('fc-trainer-ftp', (e) => {
+    const ftp = Math.round(Number(e?.detail));
+    if (!(ftp >= 50 && ftp <= 600)) return;
+    settings.ftp = ftp; settings.ftpSet = true; persist();
+  });
   const statusLine = () => {
     if (sim) return 'Simulated trainer: set its watts below';
     if (status.state === 'connected') return `Connected: ${status.name}${status.features?.resistance ? ' · hills on the trainer' : ''}${status.heartRateName ? ' · ' + status.heartRateName : ''}`;
@@ -347,6 +360,12 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     /** The rider has been pedalling for a second and a half. */
     pedalling: () => pedalFor > 1.5,
     watts: () => watts,
+    /** A trainer or the simulator is connected (not only the keys on the bike). */
+    connected: () => Boolean(powerSource()),
+    /** m/s the legs ask of the car outside a race (effort speed, a little over so the car reaches it), or 0: race/car-step.mjs lifts the car's top to it. */
+    legsTop: () => (!bike && racePace === null && smoothWatts > 0 && target > 0 ? target + 1 : 0),
+    /** The ride card's what-to-do line (hud.js hint). */
+    hint: (text) => hud.hint(text),
     setBike,
     toggleBike: () => setBike(!bike),
     setReflection(env) { envMap = env; view?.setReflection(env); },

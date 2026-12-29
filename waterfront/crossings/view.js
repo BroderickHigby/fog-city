@@ -28,16 +28,30 @@ export function createStreetCrossings(scene, ground, shadows) {
   // Pairs of flange plates and narrow lattice ties put daylight through the girders.
   function girder(from, to, d, size, lattice = true) {
     const [a,h] = from, [b,k] = to;
-    rail([a,d-size/2,h],[b,d-size/2,k],size*.31,steel);
-    rail([a,d+size/2,h],[b,d+size/2,k],size*.31,edge);
+    rail([a,d-size/2,h],[b,d-size/2,k],size*.42,steel);
+    rail([a,d+size/2,h],[b,d+size/2,k],size*.42,edge);
     if (!lattice) return;
     const n = Math.ceil(Math.hypot(b-a,k-h)/1.23);
     for (let j=0;j<n;j++) {
       const u=j/n,v=(j+1)/n, side=j%2 ? -.5 : .5;
-      rail([a+(b-a)*u,d+size*side,h+(k-h)*u], [a+(b-a)*v,d-size*side,h+(k-h)*v], .085, steel);
+      rail([a+(b-a)*u,d+size*side,h+(k-h)*u], [a+(b-a)*v,d-size*side,h+(k-h)*v], .11, steel);
+    }
+  }
+  // Riveted gusset plates at the truss joints, on both faces of each truss line.
+  function plate(s, h, d, r = .62) {
+    const [ax, az] = deckXZ(s, 0), [bx, bz] = deckXZ(s, 1), nx = bx - ax, nz = bz - az;
+    for (const o of [-.34, .34]) {
+      const f = Math.sign(o);
+      structure.quadFacing(p(s-r,d+o,h-r),p(s+r,d+o,h-r),p(s+r,d+o,h+r),p(s-r,d+o,h+r),joint,[nx*f,0,nz*f]);
     }
   }
   strip(roadway,0,maxS,-8.85,8.85,0,asphalt);
+  // The landmark resolution lists one set of railroad tracks: the old belt line's rails stay set in the
+  // asphalt of the inner east lane, each with its dark flangeway beside it.
+  for (const r of [-2.2 - .7175, -2.2 + .7175]) {
+    strip(roadway,0,maxS,r-.035,r+.035,.012,rgb('#9a9893'));
+    strip(roadway,0,maxS,r+.035,r+.11,.009,rgb('#2c2d2e'));
+  }
   const liftStart = 32, liftEnd = 76;
   strip(grating,liftStart,liftEnd,.25,8.83,.014,rgb('#b5a791'));
   for (const side of [-1,1]) {
@@ -55,9 +69,20 @@ export function createStreetCrossings(scene, ground, shadows) {
     const tower = [[4,16.1],[13,20.2],[25.4,20.2],[43,9.2],[32,.22],[17,.22],[17,13.9],[4,16.1]];
     for(let i=1;i<tower.length;i++) girder(tower[i-1],tower[i],d,.81);
     for(const [a,b] of [[[13,20.2],[17,13.9]],[[17,13.9],[25.4,20.2]],[[17,13.9],[32,.22]]]) girder(a,b,d,.47);
-    // The north counterweights have a sloping heel and a square nose, one per side.
+    for (const [s,h] of [[32,.22],[43,.3],[50.8,.3],[58.6,.3],[66.5,.3],[76,.22],[43,9.1],[50.8,9.1],[58.6,9.1],[66.5,9.1],
+      [4,16.1],[13,20.2],[25.4,20.2],[17,13.9],[17,.4]]) plate(s,h,d,s===13||s===25.4||s===4 ? .82 : .62);
+    // The north counterweights have a sloping heel and a square nose, one per side: board-formed
+    // concrete gone grey with ninety years of weather, darker where rain runs off the bottom.
+    const weathered = rgb('#8f8d84'), lift = rgb('#7d7b73'), stain = rgb('#66645d');
     structure.extrude([[3.8,15.8],[12.2,14.1],[10.8,12.1],[10.8,7.25],[5.2,7.25],[3.8,10.2]],
-      (s,h,t) => p(s,d+side*(t*2.65-.8),h),concrete,{capColor:rgb('#b6b09d')});
+      (s,h,t) => p(s,d+side*(t*2.65-.8),h),weathered,{capColor:rgb('#9c998f')});
+    for (const t of [-.8 - .02, 1.85 + .02]) {
+      const face = d + side * t, out = [0, 0, 0];
+      const [ax, az] = deckXZ(10, 0), [bx, bz] = deckXZ(10, 1), f = side * Math.sign(t);
+      out[0] = (bx - ax) * f; out[2] = (bz - az) * f;
+      for (let h = 7.95; h < 12.1; h += .76) structure.quadFacing(p(5.2,face,h),p(10.8,face,h),p(10.8,face,h+.05),p(5.2,face,h+.05),lift,out);
+      structure.quadFacing(p(5.2,face,7.25),p(10.8,face,7.25),p(10.8,face,7.9),p(5.2,face,7.9),stain,out);
+    }
     for (const [s,h] of [[4.2,15.8],[17,13.8],[25.4,20],[32,.5],[43,9.1]]) {
       structure.rod(p(s,d-.68,h),p(s,d+.68,h),.69,joint,12);
     }

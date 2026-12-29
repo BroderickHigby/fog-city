@@ -3,6 +3,7 @@
 import { makePath, pathPoint, projectOnPath } from '../src/sim/roads.ts';
 import { boxBlocked } from '../src/sim/collide.ts';
 import { ODOUL_EDGES, onOdoulDeck, roadGround } from './crossings/streets.mjs';
+import { FOURTH_EDGES, onFourthDeck } from './crossings/fourth-street.mjs';
 import { groundWater } from '../src/sim/world.ts';
 import { CAR } from '../src/sim/car.ts';
 import { makeRoute } from './route.mjs';
@@ -52,7 +53,7 @@ export function isDispatchStreet(edge) {
     !surfaceKinds.has(edge.kind) ||
     edge.pedestrian ||
     edge.gradeSeparated ||
-    (edge.bridge && !ODOUL_EDGES.includes(edge.id)) ||
+    (edge.bridge && !ODOUL_EDGES.includes(edge.id) && !FOURTH_EDGES.includes(edge.id)) ||
     /\b(tunl|tunnel)\b/i.test(edge.name) ||
     (!edge.oneway && edge.lanes < 2) ||
     russianHillSteps.has(edge.id) ||
@@ -75,7 +76,7 @@ function heading(a, b) {
 export function createCityDispatch(roads, world, parked, kerb = null) {
   function cabFits(p, includeParked = false) {
     if (!world) return true;
-    if (groundWater(world, p.x, p.z) && !onOdoulDeck(p.x,p.z)) return false;
+    if (groundWater(world, p.x, p.z) && !onOdoulDeck(p.x,p.z) && !onFourthDeck(p.x,p.z)) return false;
     const y = roadGround(world, p.x, p.z);
     const box = { x: p.x, z: p.z, heading: p.heading, hl: CAR.halfLength, hw: CAR.halfWidth + 0.12 };
     const obstacles = includeParked && parked ? parked.nearby({ ...p, y }) : [];
@@ -158,7 +159,7 @@ export function createCityDispatch(roads, world, parked, kerb = null) {
   // Regular and destination-specific fares need the same standing room and approach.
   function loadingAt(route, car, canStop, manual) {
     return (p) => {
-      if (onOdoulDeck(p.x,p.z) || !guidedCurb(route, p) || !canStop(p)) return false;
+      if (onOdoulDeck(p.x,p.z) || onFourthDeck(p.x,p.z) || !guidedCurb(route, p) || !canStop(p)) return false;
       if (kerb && !kerbFree(route, p, kerb.standing, kerb.settled ? (box) => kerb.settled(box, car) : null)) return false;
       // Reserve a short length of unobstructed curb for the turn in and pull-out.
       const sin = Math.sin(p.heading),
