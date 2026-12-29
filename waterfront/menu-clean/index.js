@@ -79,7 +79,7 @@ const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.crea
 // (`pass`: the keys that still reach the game: Escape closes; in the pause menu up and down move the focus)
 const quietKeys = (node, pass = ['Escape']) => { for (const t of ['keydown', 'keyup', 'keypress']) node.addEventListener(t, (e) => { if (!pass.includes(e.key)) e.stopPropagation(); }); };
 const STATIC = new Set(['load-status', 'load-bar']);
-const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry', 'trainer-start']; // (trainer-start: the smart trainer's connect row, trainer/index.js)
+const STATIC_CLASSES = ['quick-keys', 'touch-guide', 'sight-links', 'start-fields', 'entry', 'trainer-start', 'mc-start-name']; // (trainer-start: the smart trainer's connect row, trainer/index.js; mc-start-name: attachStartName)
 
 /** The items now in the start menu, keyed as model.mjs names them. */
 function collect(panel) {
@@ -290,6 +290,7 @@ export function attachMenuClean({ $ = (id) => document.getElementById(id) } = {}
   const added = (n) => n.nodeType === 1 && n.parentElement && (n.parentElement === panel || front.contains(n)
     || n.parentElement.classList.contains('entry') || n.parentElement.classList.contains('start-fields'));
   observer = new MutationObserver((records) => { if (records.some((r) => [...r.addedNodes].some(added))) arrange(); });
+  attachStartName(panel);
   const plan = arrange();
   attachPauseName($);
   attachPauseTidy($);
@@ -323,6 +324,38 @@ export function nameRow({ keeper = nameKeeper(), after = null, onSaved = () => {
   go.onclick = save;
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } });
   box.focusFirst = () => go.focus({ preventScroll: true });
+  return box;
+}
+
+// ------------------------------------------------------------ the name on the start screen
+/**
+ * "Your name", on the start screen above the trainer and keys rows: optional, the drive starts without it (owner,
+ * 2026-12-29: "we should allow them to put their names in"). The one name of the game (name.mjs): over the car and on
+ * the map online, and on the boards. Typing in it never drives the car.
+ */
+export function attachStartName(panel, keeper = nameKeeper()) {
+  if (!panel || panel.querySelector('.mc-start-name')) return null;
+  const input = el('input', { type: 'text', maxLength: 20, autocomplete: 'nickname', spellcheck: false, id: 'start-name', placeholder: 'Optional', enterKeyHint: 'done' });
+  input.value = keeper.asked() ? keeper.get() ?? '' : '';
+  const save = el('button', { type: 'button', textContent: 'Save' });
+  const note = el('p', { className: 'note', role: 'status' });
+  const box = el('div', { className: 'mc-name mc-start-name' }, el('label', { htmlFor: 'start-name' }, 'Your name · shown over your car online', el('div', { className: 'row' }, input, save)), note);
+  quietKeys(box);
+  async function go() {
+    if (!input.value.trim()) { note.textContent = ''; return; }
+    save.disabled = true;
+    const r = await keeper.set(input.value);
+    save.disabled = false;
+    note.textContent = r.ok ? r.name + ' · saved' : r.note;
+    if (r.ok) input.blur();
+  }
+  save.onclick = go;
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); void go(); } });
+  // (leaving the box keeps what was typed: nobody has to find the button)
+  input.addEventListener('change', () => { if (input.value.trim() && input.value.trim() !== keeper.get()) void go(); });
+  keeper.on((name) => { if (document.activeElement !== input) input.value = name; });
+  const before = panel.querySelector('.trainer-start') ?? panel.querySelector('.quick-keys');
+  if (before) before.before(box); else panel.append(box);
   return box;
 }
 
