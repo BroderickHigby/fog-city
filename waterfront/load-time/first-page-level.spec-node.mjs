@@ -57,3 +57,14 @@ test('another tab changed the level while somebody looked at the first page: the
   assert.equal(page.level, 'medium');
   assert.deepEqual([game.level, flag(game.search), game.state.fcAutoQuality], ['low', 'low', 'low']);
 });
+
+test('the game began to load before this part of the page came, and the offer still stands: the level is fixed at once', async () => {
+  // (a phone had the sky and the sun shadows of the best computer: nothing said its level to the game, because the word that the game loads was over)
+  for (const [gpu, level] of [[INTEL, 'low'], [M3, 'medium'], [MAX, 'high']]) {
+    const { page, ...game } = await visit({ gpu, firstPage: { begun: true } });
+    const said = level === 'high' ? null : level;
+    assert.deepEqual([flag(page.search), page.level, flag(game.search), game.state?.fcAutoQuality ?? null], [said, level, said, said], gpu);
+  }
+  const { page } = await visit({ gpu: MAX, stored: [[LEVEL, 'medium'], [TRIES_KEY, JSON.stringify({ failed: 1, smooth: 0, try: 'next' })]], firstPage: { begun: true } });
+  assert.deepEqual(tries(page.stored), { failed: 1, smooth: 0, try: 'open' }, 'the visit counts for the way back up');
+});

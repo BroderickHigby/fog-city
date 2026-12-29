@@ -52,6 +52,7 @@ export function prepareOnline($, eligible, cancel, { behind = loadsBehindMenu(ne
     if (visits) return;
     visits = true;
     if (eligible) onlineStartMs = performance.now();
+    window.__fcVisit = true; // (for a part of the page that comes later than this word: the offer stays in the page until the press)
     window.dispatchEvent(new Event('fc-play'));
   }
   /** The game's code comes into the page and runs. */

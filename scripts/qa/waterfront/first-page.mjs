@@ -1,6 +1,6 @@
 // The whole game loads behind the start menu (menu-starts/online.js, load-time/early-game.mjs), and the photo of the start stands there until the
 // city is complete. Nobody may feel that before the press, and the press gets the game that was made. Pass or fail, on a built site (issue 421,
-// tests 11, 16, 20, 23 and 24):
+// tests 11, 16, 20, 23, 24 and 26 to 28):
 //   a visitor who presses   A on a controller after LOOK_S seconds, and once more while the game loads: the loading photo comes to the front with its
 //                           bar within ANSWER_MS, the start is the one in the photo, the race begins by itself, once. The graphics stay, no error; the
 //                           game took over most of the programs that were made ahead, and the browser made (nearly) none of them twice: three.js
@@ -12,15 +12,18 @@
 //   a visitor who looks round   opens the Options, where nothing covers the menu, and takes Free drive before the city is complete: the photo stands in
 //                           front, and the drive begins when it goes
 //   a visitor who saves data    nothing of the game is loaded before the press, and the start works as it did
+//   a finger in place of a mouse   on a phone, a small phone and a tablet, held upright and sideways: the menu with the game and then the city behind it
+//                           is the menu that the page had before the game came: each part has its words and its place. The game has the
+//                           picture level of a phone, and the city is complete although the screen was turned while it loaded
 //
 //   node scripts/qa/waterfront/first-page.mjs <built site> [folder for the two pictures, when they differ]
-//   VISITOR=stays      only that visitor (presses, stays, looks round, saves)
+//   VISITOR=stays      only that visitor (presses, stays, looks round, saves, finger)
 //   START=divisadero   that start (without it: the one that a test browser gets)      ANSWER_MS=250   for a slow test computer
 //
 // It draws nothing: how long a start takes only a real graphics chip can tell. A test computer without one gets the low quality and does
 // not say when a program is linked, so nothing would be made ahead there: the page is told that the chip is a good one and that all are.
 import { writeFileSync } from 'node:fs';
-import { chromium } from '@playwright/test';
+import { chromium, devices } from '@playwright/test';
 import { serveDir } from '../../serve-waterfront.mjs';
 
 const LOOK_S = 4, PAIRS = 5, ANSWER_MS = Number(process.env.ANSWER_MS) || 100, LIMIT_S = 150;
@@ -208,6 +211,43 @@ async function nothingYet(page, broken, said) {
   said.push('nothing loaded before the press');
 }
 
+/** (?bgLoad=0: the game waits for the press, so that menu is the page's own.) */
+const SCREENS = { 'a phone held sideways': [863, 360], 'a phone': [412, 839], 'a small phone held sideways': [667, 375], 'a small phone': [375, 667], 'a tablet held sideways': [1138, 712], 'a tablet': [712, 1138] };
+async function finger(name) {
+  const { defaultBrowserType, ...phone } = devices['Pixel 7 landscape'], broken = [];
+  const context = await browser.newContext(phone), page = await context.newPage();
+  const menus = async () => {
+    const all = {};
+    for (const [screen, [width, height]] of Object.entries(SCREENS)) { await page.setViewportSize({ width, height }); await page.waitForTimeout(300); all[screen] = await menuOf(page); }
+    return all;
+  };
+  const open = async (search) => { await page.goto(`http://127.0.0.1:${server.address().port}/${search}`, { waitUntil: 'load' }); await page.locator('#early-race').waitFor({ timeout: 30000 }); await page.waitForTimeout(1000); };
+  try {
+    page.on('pageerror', (error) => broken.push('page error: ' + error.message.split('\n')[0]));
+    await page.addInitScript(watch, null);
+    await open('?bgLoad=0');
+    const own = await menus();
+    await open('');
+    const same = async (when) => {
+      for (const [screen, now] of Object.entries(await menus())) {
+        const other = [...own[screen].filter((part) => !now.includes(part)).map((part) => '- ' + part), ...now.filter((part) => !own[screen].includes(part)).map((part) => '+ ' + part)];
+        if (other.length) broken.push(`${screen}, ${when}: ${other.slice(0, 6).join('; ')}`);
+      }
+    };
+    if (!await marked(page, 'playable')) broken.push('the game does not load by itself');
+    const level = await page.evaluate(() => new URLSearchParams(location.search).get('quality')); // (load-time/quality.js: the sky and the shadows go by it)
+    if (level !== 'low') broken.push(`the picture level is ${level}, not low`);
+    await same('the game behind it');
+    if (!await page.waitForFunction(() => document.body.classList.contains('city-shown'), null, { timeout: LIMIT_S * 1000, polling: 100 }).then(() => true, () => false)) {
+      broken.push(`the city was never complete: ${await page.evaluate(() => { const { waits, log = [] } = window.__fcCurtain?.info() ?? {}; return `it waits for ${waits}, before that ${log.slice(-6).map(([what, ms]) => `${what} ${ms} ms`).join(', ')}`; })}`);
+    }
+    await page.waitForTimeout(1000);
+    await same('the city behind it');
+  } catch (error) { broken.push(String(error.message).split('\n')[0]); } finally { await context.close(); }
+  console.log(`${broken.length ? 'FAIL' : 'pass'} ${name}: ${Object.keys(SCREENS).length} screens${broken.length ? '\n     ' + broken.join('\n     ') : ''}`);
+  return broken.length === 0;
+}
+
 const VISITS = [
   ['a visitor who presses', null, null, { init: controller }],
   ['a visitor who stays', '#early-race', (page, broken, said, context) => stays(page, context, broken, said), { search: '?board=1', init: holdsOne }],
@@ -216,6 +256,8 @@ const VISITS = [
 ].filter(([name]) => name.includes(process.env.VISITOR ?? ''));
 let passed = true;
 for (const each of VISITS) passed = await visit(...each) && passed;
+const PHONE = 'a finger in place of a mouse';
+if (PHONE.includes(process.env.VISITOR ?? '')) passed = await finger(PHONE) && passed;
 await browser.close();
 server.close();
 process.exit(passed ? 0 : 1);

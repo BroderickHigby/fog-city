@@ -100,9 +100,10 @@ function aMenu(t, options) {
 test('the game loads behind the menu, and Start race then starts no second download', t => {
   let begin = null;
   const page = aMenu(t, { ahead: run => { begin = run; } }), { events, online } = page;
-  assert.deepEqual(events, [], 'nothing before the menu has painted');
+  assert.deepEqual([events, window.__fcVisit], [[], undefined], 'nothing before the menu has painted');
   page.painted();
   assert.deepEqual(events, ['visit'], 'the visit begins with the load (load-time/quality.js), and the first page works ahead');
+  assert.equal(window.__fcVisit, true, 'a part of the page that comes after this word knows it too: the picture level is fixed then');
   assert.equal(cityLoadMs(2_500), 1_000, 'the load clock starts with the background load');
   begin();
   assert.deepEqual(events, ['visit', 'packs', 'modules'], 'then the game itself');
