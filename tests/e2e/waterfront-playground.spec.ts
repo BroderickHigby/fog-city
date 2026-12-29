@@ -65,8 +65,9 @@ test("the trial hold follows GO, Retry and Stop and leaves other challenges alon
   expect(await page.evaluate(() => {
     const { __fogPlayground: pg, __stand } = window as unknown as W;
     pg.start(__stand.first);
-    return pg.holdsTrialStart();
-  })).toBe(true);
+    // (the 3 is on screen as soon as the phase says "count", not a frame later: a check read in between found nothing)
+    return [pg.holdsTrialStart(), document.querySelector<HTMLElement>("#pg-count")!.checkVisibility()];
+  })).toEqual([true, true]);
   await phase(page, "run");
   expect(await held()).toBe(false);
   // GO changes the phase. The first timed sample records the initial bump count.

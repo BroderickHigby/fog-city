@@ -1,4 +1,4 @@
-// Only the west and upper Market Street have level streets so far (road-level/keeps.mjs inLevel). Where they meet the surveyed ground there is no step,
+// Only the west, the south, the islands and upper Market Street have level streets so far (road-level/keeps.mjs inLevel). Where they meet the surveyed ground there is no step,
 // no crack and no bump: neither in the ground at the edge of a tile nor on a street, along or across.
 import assert from 'node:assert/strict';
 import test from 'node:test';

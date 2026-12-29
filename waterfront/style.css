@@ -1812,6 +1812,9 @@ body.city-shown #intro.grid-start:not(.grid-options, .choosing) #load-status[hid
 #intro.grid-start.choosing:not(.grid-options) .start-panel { position: static; width: min(350px, 100%); }
 #intro.grid-start.choosing:not(.grid-options) :is(.grid-controls,.mc-hint,.touch-guide,#load-status,#load-bar),
 #intro:not(.choosing) #platforms { display: none; }
+/* The front keeps Start race simple: the game's full trainer row (heart rate, Zwift, pedal feel) lives in Options; the front's
+   own Connect your trainer is trainer/front.js (issue 744). */
+#intro.grid-start:not(.grid-options) .trainer-start { display: none !important; } /* (its own style says display: flex) */
 #intro.grid-start.choosing:not(.grid-options) #early-race:not(.waiting)::before {
   background: currentColor; clip-path: polygon(10% 0,100% 50%,10% 100%); transform: none; width: 17px; height: 19px;
 }
@@ -1897,3 +1900,8 @@ body:has(#pg-arrow.way:not([hidden])) #district-name { top: max(244px, 32vh); }
   100% { opacity: 0; clip-path: inset(-20% -5% -20% 0); }
 }
 @media (prefers-reduced-motion: reduce) { #district-name { animation: none; } }
+/* A short window keeps the start front's trainer row to its first button (Connect smart trainer); heart rate and Zwift
+   stay in Options there, so Start race keeps its place under the title (first-race e2e at 480x300). trainer/index.js */
+@media (max-height: 460px) {
+  #intro:not(.grid-options) .trainer-start :is(#trainer-start-hr, #trainer-start-zwift) { display: none; }
+}

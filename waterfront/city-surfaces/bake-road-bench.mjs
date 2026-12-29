@@ -7,6 +7,7 @@ import { polygonDistance } from '../marine-drive/field.mjs';
 import { loadRaceCity } from '../race/field-table.mjs';
 import { benchDelta, BENCH_M } from './road-bench.mjs';
 import { FILL, STREETS } from './road-bench-streets.mjs';
+import { useStations } from '../road-level/index.mjs';
 
 const WALK = 4.9;      // level past the lanes: the 2.35 m sidewalk and one lattice cell
 const BANK = 0.9;      // steepest cut or fill behind the sidewalk
@@ -16,6 +17,7 @@ const SIGMA = 9;       // smoothing along the street, metres
 const ROUND = 4;       // rounds the corners of the centreline, metres
 const STEP = 1;
 
+useStations(''); // (the survey: the level streets of ../road-level are laid on top of this, and must not come back in here)
 const { world, roads } = await loadRaceCity();
 const base = (x, z) => meshGroundHeight(world, x, z) - benchDelta(x, z);
 const drivable = roads.edges.filter(e => !e.pedestrian && !e.tunnel && !e.bridge && !e.gradeSeparated);

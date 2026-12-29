@@ -23,6 +23,7 @@
 // A hint is never shown while the player does not drive by hand (on foot, a menu, a tram, the race's auto steering, a
 // tumble, the car in the air for HINTS.air s). Each kind waits HINTS.again s before it shows again, HINTS.afterUse s after the player did
 // what it said (they know it now; it still comes back when it is needed again).
+import { row } from '../controls/bindings.mjs';
 
 export const HINTS = Object.freeze({
   steer: .9, // share of full lock that counts as the steering at its end
@@ -40,11 +41,13 @@ export const HINTS = Object.freeze({
   teachIdle: 2.5, // s without a drift in a drift zone before its hint comes back
 });
 
-/** What the hint says on each device: the button, and the words after it. `pad` names an Xbox controller's buttons. */
+/** What the hint says on each device: the button, and the words after it. `pad` names an Xbox controller's buttons. The buttons come
+ *  from the game's one list of buttons (controls/bindings.mjs: each row's `hint`, issue 760). */
+const DRIFT = row('drift').hint, BRAKE = row('brake').hint;
 export const HINT_TEXT = Object.freeze({
-  drift: Object.freeze({ pad: 'RB', keys: 'Space', touch: 'Drift', words: 'to drift' }),
-  reverse: Object.freeze({ pad: 'LT', keys: 'S', touch: 'Brake', words: 'to back up' }),
-  'drift-how': Object.freeze({ pad: 'RB', keys: 'Space', touch: 'Drift', words: 'and steer to drift' }),
+  drift: Object.freeze({ ...DRIFT, touch: 'Drift', words: 'to drift' }),
+  reverse: Object.freeze({ ...BRAKE, touch: 'Brake', words: 'to back up' }),
+  'drift-how': Object.freeze({ ...DRIFT, touch: 'Drift', words: 'and steer to drift' }),
 });
 
 /** The hint as it reads: { verb, key, words }, "Hold RB to drift". On a touch screen the key is the name of the button there. */
