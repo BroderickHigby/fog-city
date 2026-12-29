@@ -17,8 +17,6 @@ const MAX_PIECES = 1000;
 const MAX_VERTICES = 600_000;
 /** A corner of a source triangle. */
 type V = { x: number; z: number; y: number };
-/** A source triangle's vertices. */
-type Source = { ids: [number, number, number] };
 /** Numbers per laid corner: x, y, z and its weights in the source triangle. */
 const LAID = 5;
 type BoxedField = { field: Heightfield; x1: number; z1: number };
@@ -100,6 +98,10 @@ export function drapePavement(geometry: THREE.BufferGeometry, matrixWorld: THREE
   for (;;) { const r = steps.next(); if (r.done) return r.value; }
 }
 
+/** One piece's corners as they are laid (LAID numbers each), and whether each leaves the plane of its source triangle, or has no height. */
+let piece = new Float64Array(32 * LAID), marks = new Uint8Array(32);
+const MOVED = 1, NOWHERE = 2;
+
 /** Triangles (then corners) between two yields: under a millisecond each on a fast computer. */
 const STEP_TRIANGLES = 200, STEP_CORNERS = 1500;
 
@@ -120,27 +122,34 @@ export function* drapeSteps(geometry: THREE.BufferGeometry, matrixWorld: THREE.M
   const groupBounds = geometry.groups.flatMap(g => [g.start, Math.min(count, g.start + g.count)]);
   const drawEnd = Math.min(count, geometry.drawRange.start + geometry.drawRange.count);
   if ([geometry.drawRange.start, drawEnd, ...groupBounds].some(n => !Number.isInteger(n) || n < 0 || n > count || n % 3)) return null;
-  const inverse = matrixWorld.clone().invert(), world = new THREE.Vector3(), sources: Source[] = [], offsets = [0], laid: number[] = [];
+  const inverse = matrixWorld.clone().invert(), world = new THREE.Vector3();
+  // Source triangles (their three vertices), where the corners of each begin in what is laid, and the laid corners themselves, in a list that grows.
+  const sources = new Uint32Array(count), offsets = new Uint32Array(count / 3 + 1);
+  let laid = new Float64Array(2 * count * LAID), length = 0;
+  const room = (more: number): void => { if (length + more > laid.length) { const old = laid; laid = new Float64Array(Math.max(2 * old.length, length + more)); laid.set(old); } };
+  const at = (id: number): V => { world.fromBufferAttribute(position, id).applyMatrix4(matrixWorld); return { x: world.x, y: world.y, z: world.z }; };
+  /** How far a corner stands above the ground, NaN where no field holds it. */
+  const liftOf = (p: V): number => {
+    for (const { field, x1, z1 } of boxed) if (p.x >= field.x0 - EPS && p.z >= field.z0 - EPS && p.x <= x1 + EPS && p.z <= z1 + EPS) {
+      return p.y - heightOnField(field, Math.max(field.x0, Math.min(x1, p.x)), Math.max(field.z0, Math.min(z1, p.z)));
+    }
+    return NaN;
+  };
+  const low = (lift: number): boolean => lift >= -.2 && lift <= 1; // (and it is a number)
   let changed = false, outputCount = 0;
   for (let start = 0; start < count; start += 3) {
     if (start && start % (3 * STEP_TRIANGLES) === 0) yield;
-    const ids = [0, 1, 2].map(k => index ? index.getX(start + k) : start + k) as [number, number, number];
-    if (ids.some(i => !Number.isInteger(i) || i < 0 || i >= position.count)) return null;
-    const original: V[] = ids.map((id) => {
-      world.fromBufferAttribute(position, id).applyMatrix4(matrixWorld);
-      return { x: world.x, y: world.y, z: world.z };
-    });
-    if (original.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z))) return null;
-    const signedArea = area(original[0]!, original[1]!, original[2]!);
-    const first = laid.length;
+    const ia = index ? index.getX(start) : start, ib = index ? index.getX(start + 1) : start + 1, ic = index ? index.getX(start + 2) : start + 2;
+    for (const i of [ia, ib, ic]) if (!Number.isInteger(i) || i < 0 || i >= position.count) return null;
+    const A = at(ia), B = at(ib), C = at(ic);
+    for (const p of [A, B, C]) if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return null;
+    const signedArea = area(A, B, C);
+    const first = length;
     let repaired = false;
     if (Math.abs(signedArea) > EPS) {
-      const lifts = original.map(p => {
-        const f = boxed.find(({ field, x1, z1 }) => p.x >= field.x0 - EPS && p.z >= field.z0 - EPS && p.x <= x1 + EPS && p.z <= z1 + EPS);
-        return f ? p.y - heightOnField(f.field, Math.max(f.field.x0, Math.min(f.x1, p.x)), Math.max(f.field.z0, Math.min(f.z1, p.z))) : NaN;
-      });
-      if (lifts.every(lift => Number.isFinite(lift) && lift >= -.2 && lift <= 1)) {
-        const [A, B, C] = original as [V, V, V], [la, lb, lc] = lifts.map(h => Math.max(MIN_LIFT, h)) as [number, number, number];
+      const ha = liftOf(A), hb = low(ha) ? liftOf(B) : NaN, hc = low(hb) ? liftOf(C) : NaN;
+      if (low(hc)) {
+        const la = Math.max(MIN_LIFT, ha), lb = Math.max(MIN_LIFT, hb), lc = Math.max(MIN_LIFT, hc);
         const x0 = Math.min(A.x, B.x, C.x), z0 = Math.min(A.z, B.z, C.z), x1 = Math.max(A.x, B.x, C.x), z1 = Math.max(A.z, B.z, C.z);
         const whole = [A.x, A.z, B.x, B.z, C.x, C.z];
         let covered = 0, modified = false, overflow = false;
@@ -149,23 +158,31 @@ export function* drapeSteps(geometry: THREE.BufferGeometry, matrixWorld: THREE.M
           const s = f.cellSizeM, ix0 = Math.max(0, Math.floor((x0 - f.x0) / s)), iz0 = Math.max(0, Math.floor((z0 - f.z0) / s));
           const ix1 = Math.min(f.nx - 2, Math.floor((x1 - f.x0) / s)), iz1 = Math.min(f.nz - 2, Math.floor((z1 - f.z0) / s));
           if ((ix1 - ix0 + 1) * (iz1 - iz0 + 1) > MAX_PIECES) { overflow = true; break; }
-          const corner = (x: number, z: number): void => {
-            const a = ((B.x - x) * (C.z - z) - (B.z - z) * (C.x - x)) / signedArea, b = ((C.x - x) * (A.z - z) - (C.z - z) * (A.x - x)) / signedArea, c = 1 - a - b;
-            const y = heightOnField(f, Math.max(f.x0, Math.min(fx1, x)), Math.max(f.z0, Math.min(fz1, z))) + a * la + b * lb + c * lc;
-            if (!Number.isFinite(y)) overflow = true;
-            if (Math.abs(y - a * A.y - b * B.y - c * C.y) > HEIGHT_EPS) modified = true;
-            laid.push(x, y, z, a, b);
-          };
-          const lay = (piece: number[]): void => {
-            const px = piece[0]!, pz = piece[1]!;
-            for (let i = 2; i + 3 < piece.length; i += 2) {
-              const qx = piece[i]!, qz = piece[i + 1]!, rx = piece[i + 2]!, rz = piece[i + 3]!;
-              const size = Math.abs((qx - px) * (rz - pz) - (qz - pz) * (rx - px));
+          const lay = (poly: number[]): void => {
+            const corners = poly.length / 2;
+            if (corners > marks.length) { piece = new Float64Array(2 * corners * LAID); marks = new Uint8Array(2 * corners); }
+            // Every corner of the piece once: its place on the ground, and its weights in the source triangle.
+            for (let k = 0, to = 0; k < corners; k++, to += LAID) {
+              const x = poly[2 * k]!, z = poly[2 * k + 1]!;
+              const a = ((B.x - x) * (C.z - z) - (B.z - z) * (C.x - x)) / signedArea, b = ((C.x - x) * (A.z - z) - (C.z - z) * (A.x - x)) / signedArea, c = 1 - a - b;
+              const y = heightOnField(f, Math.max(f.x0, Math.min(fx1, x)), Math.max(f.z0, Math.min(fz1, z))) + a * la + b * lb + c * lc;
+              marks[k] = !Number.isFinite(y) ? NOWHERE : Math.abs(y - a * A.y - b * B.y - c * C.y) > HEIGHT_EPS ? MOVED : 0;
+              piece[to] = x; piece[to + 1] = y; piece[to + 2] = z; piece[to + 3] = a; piece[to + 4] = b;
+            }
+            room(3 * (corners - 2) * LAID);
+            const px = poly[0]!, pz = poly[1]!;
+            for (let k = 1; k + 1 < corners; k++) {
+              const size = Math.abs((poly[2 * k]! - px) * (poly[2 * k + 3]! - pz) - (poly[2 * k + 1]! - pz) * (poly[2 * k + 2]! - px));
               if (size < EPS) continue;
               covered += size;
-              corner(px, pz); corner(qx, qz); corner(rx, rz);
+              const seen = marks[0]! | marks[k]! | marks[k + 1]!;
+              if (seen & MOVED) modified = true;
+              if (seen & NOWHERE) overflow = true;
+              for (let n = 0; n < LAID; n++) laid[length + n] = piece[n]!;
+              for (let n = 0, from = k * LAID; n < 2 * LAID; n++) laid[length + LAID + n] = piece[from + n]!; // (this corner and the next)
+              length += 3 * LAID;
             }
-            if (laid.length - first > MAX_PIECES * 3 * LAID) overflow = true;
+            if (length - first > MAX_PIECES * 3 * LAID) overflow = true;
           };
           const inside = clip(clip(clip(clip(whole, 1, 0, f.x0), 0, 1, f.z0), -1, 0, -fx1), 0, -1, -fz1);
           for (let ix = ix0 - ix0 % LARGEST; ix <= ix1 && !overflow; ix += LARGEST) for (let iz = iz0 - iz0 % LARGEST; iz <= iz1 && !overflow; iz += LARGEST) cut(f, inside, ix, iz, LARGEST, lay);
@@ -176,12 +193,12 @@ export function* drapeSteps(geometry: THREE.BufferGeometry, matrixWorld: THREE.M
     }
     if (repaired) changed = true;
     else {
-      laid.length = first;
-      original.forEach((p, k) => laid.push(p.x, p.y, p.z, k === 0 ? 1 : 0, k === 1 ? 1 : 0));
+      length = first; room(3 * LAID);
+      for (const [p, a, b] of [[A, 1, 0], [B, 0, 1], [C, 0, 0]] as const) { laid[length] = p.x; laid[length + 1] = p.y; laid[length + 2] = p.z; laid[length + 3] = a; laid[length + 4] = b; length += LAID; }
     }
-    outputCount = laid.length / LAID;
+    outputCount = length / LAID;
     if (outputCount > MAX_VERTICES) return null;
-    sources.push({ ids }); offsets.push(outputCount);
+    sources[start] = ia; sources[start + 1] = ib; sources[start + 2] = ic; offsets[start / 3 + 1] = outputCount;
   }
   if (!changed) return null;
   const out = new THREE.BufferGeometry(); out.name = geometry.name; out.userData = { ...geometry.userData };
@@ -192,15 +209,26 @@ export function* drapeSteps(geometry: THREE.BufferGeometry, matrixWorld: THREE.M
     result.name = attr.name;
     if (attr instanceof THREE.BufferAttribute) { result.setUsage(attr.usage); result.gpuType = attr.gpuType; }
     else result.setUsage(attr.data.usage);
-    const size = attr.itemSize, plain = attr instanceof THREE.BufferAttribute && !attr.normalized && !(attr instanceof THREE.Float16BufferAttribute) ? attr.array : null;
-    for (let n = 0, vertex = 0; n < sources.length; n++) {
-      const { ids: [ia, ib, ic] } = sources[n]!, end = offsets[n + 1]!;
+    const size = attr.itemSize, own = attr instanceof THREE.BufferAttribute && !(attr instanceof THREE.Float16BufferAttribute) ? attr.array : null;
+    const plain = own && !attr.normalized ? own : null, bytes = own && attr.normalized && own instanceof Uint8Array ? own : null, to = result.array;
+    const e = inverse.elements;
+    for (let n = 0, vertex = 0; n < count; n += 3) {
+      const ia = sources[n]!, ib = sources[n + 1]!, ic = sources[n + 2]!, end = offsets[n / 3 + 1]!;
+      // (paint: mostly one color for all three corners, and so for all that is laid between them)
+      let one = bytes !== null;
+      for (let k = 0; one && k < size; k++) one = bytes![ia * size + k] === bytes![ib * size + k] && bytes![ia * size + k] === bytes![ic * size + k];
       for (; vertex < end; vertex++) {
         const at = vertex * LAID;
-        if (name === "position") { world.set(laid[at]!, laid[at + 1]!, laid[at + 2]!).applyMatrix4(inverse); result.setXYZ(vertex, world.x, world.y, world.z); }
+        if (name === "position") {
+          const x = laid[at]!, y = laid[at + 1]!, z = laid[at + 2]!, w = 1 / (e[3]! * x + e[7]! * y + e[11]! * z + e[15]!);
+          to[vertex * 3] = (e[0]! * x + e[4]! * y + e[8]! * z + e[12]!) * w;
+          to[vertex * 3 + 1] = (e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) * w;
+          to[vertex * 3 + 2] = (e[2]! * x + e[6]! * y + e[10]! * z + e[14]!) * w;
+        } else if (one) for (let k = 0; k < size; k++) to[vertex * size + k] = bytes![ia * size + k]!;
         else {
           const a = laid[at + 3]!, b = laid[at + 4]!, c = 1 - a - b;
-          if (plain) for (let k = 0; k < size; k++) result.array[vertex * size + k] = a * plain[ia * size + k]! + b * plain[ib * size + k]! + c * plain[ic * size + k]!;
+          if (plain) for (let k = 0; k < size; k++) to[vertex * size + k] = a * plain[ia * size + k]! + b * plain[ib * size + k]! + c * plain[ic * size + k]!;
+          else if (bytes) for (let k = 0; k < size; k++) to[vertex * size + k] = Math.round((a * (bytes[ia * size + k]! / 255) + b * (bytes[ib * size + k]! / 255) + c * (bytes[ic * size + k]! / 255)) * 255);
           else for (let k = 0; k < size; k++) result.setComponent(vertex, k, a * attr.getComponent(ia, k) + b * attr.getComponent(ib, k) + c * attr.getComponent(ic, k));
           if (name === "normal") { world.fromBufferAttribute(result, vertex).normalize(); result.setXYZ(vertex, world.x, world.y, world.z); }
         }
