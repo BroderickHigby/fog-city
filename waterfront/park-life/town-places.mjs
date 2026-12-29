@@ -9,7 +9,7 @@ export const TOWN = [
   ['Washington Square', 37.8008, -122.41, ['busker-duo', 'balloon-seller']],
   ['Portsmouth Square', 37.7948, -122.4053, ['busker', 'tour-group']],
   ['Japantown', 37.7852, -122.4297, ['street-dancers', 'cart-line']],
-  ['Castro', 37.7626, -122.435, ['street-dancers', 'balloon-seller']],
+  ['Castro', 37.7643, -122.4332, ['street-dancers', 'balloon-seller']],
   ['Dolores Park', 37.7597, -122.427, ['steel-pan', 'juggler']],
   ['24th Street, Mission', 37.7522, -122.4184, ['brass-band', 'cart-line']],
   ['16th Street, Mission', 37.765, -122.4196, ['bucket-drummers', 'street-dancers']],
