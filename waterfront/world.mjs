@@ -79,7 +79,8 @@ import { inOneCopy } from './foot-building.mjs';
 import { adopt, adoptSteps, mergeTiles, mergeTables } from './load-time/start-area.mjs';
 import { CITY_ASSET_ROOT } from './asset-root.mjs';
 import { decodeColliderPack, decodeColliderPackSteps } from '../src/sim/pack.ts';
-import { buildWalls } from '../src/sim/boundary.ts';
+import { buildWalls, CORRIDOR_MARGIN_M } from '../src/sim/boundary.ts';
+import { FOURTH_EDGES, FOURTH_HALF_WIDTH } from './crossings/fourth-street.mjs';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
 import { buildWorldSteps, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
@@ -207,7 +208,9 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   world.level = highwayLevel; // US 101 and Highway 1 pass over and under the streets
   yield;
   if (shore) {
-    const edges = roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id));
+    // (the two drawbridges cut the shore: Third Street's deck, and Fourth Street's widened to its walks, crossings/fourth-street.mjs)
+    const edges = [...roads.edges.filter(edge => ODOUL_EDGES.includes(edge.id)),
+      ...roads.edges.filter(edge => FOURTH_EDGES.includes(edge.id)).map(edge => ({ ...edge, widthM: 2 * (FOURTH_HALF_WIDTH - CORRIDOR_MARGIN_M) }))];
     world.walls = buildWalls(shore, { ...roads, edges }, { water: (x, z) => groundWater(world, x, z) });
   }
   gradeHarborWorld(world, roads);
