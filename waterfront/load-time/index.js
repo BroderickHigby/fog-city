@@ -406,6 +406,9 @@ export function deferStartAssets(kind) {
 }
 /** Do the walls begin with their small strips (city.js)? */
 export const smallWallsFirst = () => small.has(SMALL_WAITS.facades);
+/** main.js, before the first program: the built copy does not read every shader's compile log on its first use (three's debug check: it makes each
+ *  program's compile synchronous, and three takes none of those that the page has made ahead). ?shaderErrors=1 turns the check back on. */
+export function withoutShaderLogs(renderer) { if (ON && !params.has('shaderErrors')) renderer.debug.checkShaderErrors = false; }
 /** The one call from main.js: the viewer for district loading, the quality level's settings. */
 export function trackLoads({ scene, camera, renderer }) {
   tracked = { scene, camera, renderer };
@@ -416,9 +419,6 @@ export function trackLoads({ scene, camera, renderer }) {
     return { x, y, z, dx: -e[8] / over, dz: -e[10] / over, side: over > .5 ? 1 / p[0] : Infinity };
   };
   if (ON && playable) setWarmTarget(tracked);
-  // The built copy does not read every shader's compile log on its first use (three's debug check: it
-  // makes each program's compile synchronous). ?shaderErrors=1 turns the check back on.
-  if (ON && renderer?.debug && !params.has('shaderErrors')) renderer.debug.checkShaderErrors = false;
   applyQuality({ scene, camera, renderer });
 }
 

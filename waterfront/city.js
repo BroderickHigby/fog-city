@@ -145,7 +145,8 @@ import { addJapantown } from './district-landmarks/japantown.js';
 import { addPeacePlaza } from './real-halls/peace-plaza.js';
 import { addBazaars, addDragonGateTablet } from './district-landmarks/chinatown.js';
 import { attachFortPoint } from './fort-point/render.js';
-import { finishGoldenGateSet } from './golden-gate-set/index.js';
+import { finishGoldenGateSet, hillForest } from './golden-gate-set/index.js';
+import { growPlantings } from './golden-gate-set/planting.js';
 import { airStreamLead, hillLead } from './gg-air/stream-lead.js';
 import { createHillView, onePlace } from './gg-air/hill-view.mjs';
 import { correctMarineDriveCollider } from './marine-drive/index.mjs';
@@ -194,8 +195,8 @@ const TILE_HYSTERESIS_M = 180;
 export { farBudgetFor };
 /** createCity waits at most this long for the spawn tiles and spawn landmarks. */
 const STARTUP_TIMEOUT_MS = 20000;
-/** Per-frame build budgets once driving: the tiles, and the street detail (signs, junction paint, mast arms, trees). */
-const BUILD_BUDGET_MS = 3, DETAIL_BUDGET_MS = 2;
+/** Per-frame build budgets once driving: the tiles, the street detail (signs, junction paint, mast arms, trees), and the forests on the hills. */
+const BUILD_BUDGET_MS = 3, DETAIL_BUDGET_MS = 2, TREES_BUDGET_MS = 3;
 const SETTLE_BUILD_BUDGET_MS = 40;
 /** The same while a place is chosen on the open map: its streets are built ahead (expect). */
 const EXPECT_BUILD_BUDGET_MS = 10;
@@ -546,6 +547,9 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   const audiffred = addAudiffred(root);
   const hillstone = addHillstone(root);
   let bayBridge = null;
+  // The forest of Mount Sutro and Twin Peaks: at a start among its trees the first picture waits for them.
+  const hillTrees = hillForest(root);
+  hillTrees.look(spawn);
   const landmarkSets = [];
   const hide = (ids) => streamer.hideBuildings(ids);
   // What the first picture of a start shows of them (options.landmarksInView; ./city/first-landmarks.js).
@@ -608,13 +612,13 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       dressBasilica(model);
       dressCathedral(model, terrain.height);
       correctMarineDriveLandmark(model);
-      finishGoldenGateSet(model);
+      const finished = finishGoldenGateSet(model, hillTrees);
       if (model.name==='landmark:dragon-gate') addDragonGateTablet(model);
       if (model.name === 'landmark:bay-bridge-west') bayBridge = correctBayBridge(model);
       setShadows(model);
       lights.track(model);
       lights.setNight(look.night);
-      void takeOver(model, () => { if (disposed) return; if (preview) ferry.detail(model); fallbacks.retire(id); firstLandmarks.done(id); });
+      void takeOver(model, () => { if (disposed) return; if (preview) ferry.detail(model); fallbacks.retire(id); if (finished) void finished.ready.then(() => firstLandmarks.done(id)); else firstLandmarks.done(id); }); // (`ready`: the bridge has its lanes, the tower its trees)
     });
     layer.update(minuteOfDay());
     root.add(layer.group);
@@ -748,7 +752,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
   };
   const nearNow = () => streamer.radius === TILE_RADIUS_M && streamer.settledWithin(focus.lastX, focus.lastZ, READY_RADIUS_M) && (far?.settledWithin(focus.lastX, focus.lastZ, FAR_READY_M) ?? false);
   /** What stands on the near tiles: the details of the houses, what stands on the streets, the landmarks in view. */
-  const nearParts = () => ({ houses: streamer.detailsSettled(), street: detail?.settled() ?? true, landmarks: !firstLandmarks.missing });
+  const nearParts = () => ({ houses: streamer.detailsSettled(), street: detail?.settled() ?? true, landmarks: !firstLandmarks.missing, trees: hillTrees.stands(viewer) });
   const marked = { tiles: false, far: false, near: false }; // (load-time/timings.js: when the wider tiles and the skyline were in)
   return {
     frontageFootObstacles: angler.footObstacles,
@@ -799,6 +803,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       far?.endFrame();
       updatePalace(x,z);
       if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,!detail.building()?0:buildMs('street detail',DETAIL_BUDGET_MS));globalThis.__fcAirPhase?.spend?.(detail.builtMs);foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
+      globalThis.__fcAirPhase?.spend?.(growPlantings(camera, () => buildMs('trees', TREES_BUDGET_MS) ?? 0));
       time += step;
       // Streaming can take many display frames between two captured frames. Only the film clock moves the wind.
       fcUniforms.fcTime.value = filmTime ?? time;
@@ -860,6 +865,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       if (globalThis.__fcAirPhase) globalThis.__fcAirPhase.expecting = expected !== null;
       streamer.expect(expected && { ...expected, radius: READY_RADIUS_M });
       far?.expect(expected && { ...expected, radius: FAR_READY_M });
+      hillTrees.look(expected);
       if (!expected || !streamLandmarks) return;
       const batch = takeNearbyLandmarks(laterLandmarks, at.x, at.z);
       if (batch.length) void placeLandmarks(batch).catch(err => console.warn('[city] landmarks ahead', err));
@@ -886,7 +892,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
      */
     settledNear() {
       this.settled(); // (keeps the load marks)
-      if (globalThis.__fcAirPhase?.settling) lookFrom(viewer); // (at a start and after a jump, behind the loading picture)
+      if (globalThis.__fcAirPhase?.settling) { lookFrom(viewer); hillTrees.look(viewer?.position); } // (at a start and after a jump, behind the loading picture)
       // (its light version stands there: ferry-arrival.js; a file that cannot be had is not waited for)
       for (const id of firstLandmarks.wanted) if ((id === 'ferry-building' && ferry.stage !== 'pending') || registry.status(`landmark:${id}`) === 'fallback') firstLandmarks.done(id);
       const near = nearNow();
@@ -956,6 +962,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       batteryRestaurant.userData.dispose();
       disposeObject(neighborhoodLandmarks);
       disposeObject(oneMarket);
+      hillTrees.dispose();
       streamer.dispose();
       air.dispose();
       life.dispose();
