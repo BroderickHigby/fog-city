@@ -10,6 +10,7 @@
 import table from './road-bench.json' with { type: 'json' };
 import { heightOnField } from '../../src/sim/world.ts';
 import { refineStreetField } from '../marine-drive/field.mjs';
+import { flatten } from '../road-level/surface.mjs';
 
 export const BENCH_M = 2.5;
 const NODES = 201; // 500 m / 2.5 m + 1
@@ -44,6 +45,13 @@ export function gradeBenchTile(tile) {
   // (on the correction's own lattice each node has its number in the table)
   const { field, changed } = refineStreetField(ground, spacing === BENCH_M ? (x, z, base, i, k) => ({ y: base + delta.heights[k * NODES + i] })
     : (x, z, base) => ({ y: base + heightOnField(delta, x, z) }), spacing);
+  // (as the level streets do, road-level/surface.mjs: what is flat enough lies on larger triangles, and what hardly
+  // moved goes back to the survey, so the drawn ground has a third of the triangles)
+  if (field.cellSizeM === BENCH_M && field.nx === NODES) {
+    const base = new Float32Array(field.heights.length);
+    for (let j = 0; j < base.length; j++) base[j] = heightOnField(ground, field.x0 + j % NODES * BENCH_M, field.z0 + Math.floor(j / NODES) * BENCH_M);
+    field.sizes = flatten(field.heights, base);
+  }
   sources.set(field, { original: ground, changed });
   return { ...tile, ground: field };
 }
