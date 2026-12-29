@@ -40,7 +40,7 @@ import { paceDelivery } from '../air-perf/deliveries.js';
 import { countBody } from './signals.mjs';
 import { NEAR_ALONE_MS, createNearFirst } from './near-first.mjs';
 import { plainGet, shareFetch, shareLoad } from './shared-fetch.mjs';
-import { createSmallPictures } from './small-pictures.mjs';
+import { createSmallPictures, wearsCopy } from './small-pictures.mjs';
 import { fetchAgain } from './second-try.mjs';
 import { createBeforehand, roomFor } from './beforehand.mjs';
 import { watchLine } from './line-seen.mjs';
@@ -90,17 +90,16 @@ const assetKey = (url) => assetKeyOf(url, typeof location === 'undefined' ? unde
 const held = []; // { key, kind, place, address: where its bytes may come from before its turn, release }
 let playable = false, ahead = false, inflight = 0, lastMove = 0, viewer = null;
 const stalled = [], log = { started: 0, held: 0, released: 0, done: 0 };
-// The pictures of the start view come as small copies first (./small-pictures.mjs; not on a phone, whose pictures are small
-// anyway, nor where the texture gate cannot change a picture later).
+// The pictures of the start view come as small copies first (./small-pictures.mjs; on a phone only those of the trees, wearsCopy; and nowhere
+// where the texture gate cannot change a picture later). The loading picture waits for the file that has them.
 const SMALL = typeof __SMALL_PICTURES__ === 'undefined' ? null : __SMALL_PICTURES__; // { file, keys } (waterfront/build.mjs)
 const small = createSmallPictures({
   keys: SMALL?.keys,
-  load: async () => {
-    const answer = await fetch(SMALL.file, { priority: 'low' });
+  load: () => street.track(fetch(SMALL.file, { priority: 'low' }).then((answer) => {
     if (!answer.ok) throw Error('Small pictures: ' + answer.status);
     return answer.arrayBuffer();
-  },
-  on: () => ON && !pageQuality.handheld && Boolean(globalThis.__fcFullLater),
+  })),
+  on: (key) => ON && wearsCopy(key, pageQuality) && Boolean(globalThis.__fcFullLater),
 });
 /** A small copy of a picture (a Blob), or null when there is none or its full picture is in. `full()` gets the file's bytes. */
 export const smallPicture = (key, full) => (small.has(key)

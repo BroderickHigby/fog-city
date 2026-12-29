@@ -13,7 +13,7 @@ import { attachLoadingPhoto, coverGame, inLoadingPhoto, photoGone, startLoadingP
 const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
 const cut = (from, to) => { const a = main.indexOf(from), b = main.indexOf(to, a); assert.ok(a > 0 && b > a, `${from} is no longer in main.js`); return main.slice(a, b); };
 const code = cut('  function showGame() {', '  window.__fcCurtain = ') + cut('  function chooseMode(next, startNow = false, waited = false) {', '  function changeLeg(next) {')
-  + cut('  function startFromMenu(start) {', '  const startSelectedMode = ') + cut('  const cityStood = ', '  // (2026-12-04) A start waits');
+  + cut('  function startFromMenu(start) {', "  $('fly-start').onclick = ") + cut("  $('drive').onclick = ", "  $('tour').onclick = ") + cut('  const cityStood = ', '  // (2026-12-04) A start waits');
 
 /** The start menu. Behind it: the photo of the start, or, `open`, the city (a slow computer shows it unfinished after its limit). `waits`: what
  *  the city still waits for, null when it is complete. */
@@ -37,11 +37,14 @@ function menu({ waits, open = true }) {
     coverGame, photoForStart, photoGone: () => photoGone(doc), performance: { now: () => t }, afterCurtain: null, airPhase: { place: 0, way: null }, $: (id) => byId.get(id) ?? element(id),
     startHold: { ask: () => true, cancel() {} }, earlyGrid: { ask() { if (doc.body.classList.contains('city-shown')) return; startLoadingPhoto(); } }, atBaths: false, cliffVisit: false, bank: false, riding: null, autopilot: null, pickedView: null, sight: null, race: { locked: () => false, movesPlayer: () => false } };
   const scope = new Proxy(now, { has: (own, name) => name in own || !(name in globalThis), get: (own, name) => (typeof name === 'symbol' ? undefined : name in own ? own[name] : none) });
-  const game = new Function('scope', `with (scope) { ${code}; return { showGame, closeCurtain, gameSeen, chooseMode, startFromMenu }; }`)(scope);
+  const game = new Function('scope', `with (scope) { ${code}; return { showGame, closeCurtain, gameSeen, chooseMode, startFromMenu, startSelectedMode }; }`)(scope);
   if (open) { game.showGame(); photo.finish(true); } else now.curtain.close();
   return { ...game, now, photoUp: () => inLoadingPhoto(doc),
     /** Start race (sticky/index.js startGrid): the driver sits in the car, and the race asks whether the player sees the game. */
     startGrid() { now.earlyGrid.ask(); game.chooseMode('driver', true); return startNow(createRaceState(), null, true, true, game.gameSeen()).state.phase; },
+    clock: () => t, press: (id) => byId.get(id).onclick(),
+    /** One file never comes: frames until the photo goes at its limit. */
+    limit() { for (let i = 0; i < 2000 && now.curtain.closed; i++) { t += 100; if (now.curtain.step('files', 16, null, 1)) { game.showGame(); photo.finish(true); } } for (const run of timers.splice(0)) run(); },
     /** The city is complete: frames until the photo is gone. */
     complete() { for (let i = 0; i < 200 && now.curtain.closed; i++) { t += 16; if (now.curtain.step(null, 16)) { game.showGame(); photo.finish(true); } } for (const run of timers.splice(0)) run(); } };
 }
@@ -72,6 +75,17 @@ test('Free drive, Ride along and the flight before the city is complete: the pho
   const stands = menu({ waits: null });
   stands.startFromMenu(() => starts.push('at once'));
   assert.deepEqual(starts, [true, 'at once']);
+});
+
+test('the photo went at its limit, before the city was complete: Ride along and Free drive have waited then, and wait no second time', () => {
+  for (const gridReady of [true, false]) for (const [press, mode] of [['tour', 'tour'], ['drive', 'driver']]) {
+    const page = menu({ waits: 'files', open: false }), hold = createStartHold({ ready: () => page.now.cityReady, now: page.clock });
+    Object.assign(page.now, { startHold: hold, introMenu: { ready: true, enter: (next, start) => start(next) }, canDriveFromGrid: () => gridReady, openingStart: {}, startRide: null });
+    if (press === 'tour') page.startSelectedMode('tour'); else page.press('drive');
+    assert.deepEqual([page.now.mode, page.photoUp()], ['intro', true]);
+    page.limit();
+    assert.deepEqual([page.now.mode, page.photoUp(), hold.waiting], [mode, false, null], `${press}${gridReady ? '' : ', without the race grid'}`);
+  }
 });
 
 test('Start race in a complete city: no photo, and the countdown begins with the press', () => {

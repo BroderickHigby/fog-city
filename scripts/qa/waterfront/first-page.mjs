@@ -174,6 +174,7 @@ async function visit(name, press, extra = null, { search = '', init = null } = {
     await page.waitForTimeout(LOOK_S * 1000);
     if (extra) await extra(page, broken, said, context);
     const before = await page.evaluate(() => ({ start: window.__fcStart, complete: document.body.classList.contains('city-shown'), begun: window.__firstPage.linked.length }));
+    if (!before.begun && extra !== nothingYet) broken.push('the first page made no program');
     if (press) await page.locator(press).click();
     else { await pressA(page); await page.waitForTimeout(1000); await pressA(page); }
     // (as a player's page has it, without ?perf: the driver sits in the car, and the count or the place in the race stands on the screen)

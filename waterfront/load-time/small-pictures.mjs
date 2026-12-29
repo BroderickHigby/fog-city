@@ -31,16 +31,19 @@ export function readPictures(buffer) {
     [key, { blob: new Blob([new Uint8Array(buffer, start + at, length)], { type: whole && key.endsWith('.png') ? 'image/png' : 'image/webp' }), whole }]));
 }
 
+/** May this page wear the copy of this picture? (A phone's own pictures are small, but for the leaves and the bark of its street trees: 3 MB in all.) */
+export const wearsCopy = (key, { handheld = false } = {}) => !handheld || key.startsWith('textures/vegetation/');
+
 /**
  * `keys`: what the file holds (policy.mjs assetKey). `load()`: the file's bytes, asked for with the first picture.
- * `on()`: may copies be used now?
+ * `on(key)`: may its copy be used now?
  */
 export function createSmallPictures({ keys = [], load, on = () => true }) {
   const known = new Set(keys);
   let pack = null, failed = false;
   return {
     /** Is there a copy, and is its full picture still to come? */
-    has: (key) => known.has(key) && !failed && on(),
+    has: (key) => known.has(key) && !failed && on(key),
     /** The copy. `full()` gets the whole file's Blob; it is called once at most, when something wears the copy. */
     async get(key, full) {
       pack ??= load().then(readPictures).catch((error) => { failed = true; throw error; });

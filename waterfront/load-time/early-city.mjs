@@ -89,7 +89,7 @@ export function createEarlyCity() {
         mine.near = Boolean(nearFirst?.(extras, params));
         return openWorld({ openingPack, extras, params, run: (steps) => mine.run(steps), pace: pace({ pressed, spent }) });
       });
-      const goOn = () => { if (its === mine && !pressed()) next(); };
+      const goOn = () => { if (!over && !pressed()) next(); }; // (also in a page that was left and is back, which let this map go: the game makes its own)
       mine.world.then(() => { mine.ready = true; goOn(); }, () => { delete globalThis.__fcMap; goOn(); }); // (the game makes its own then: main.js)
       globalThis.__fcMap = tells(mine);
       return true;

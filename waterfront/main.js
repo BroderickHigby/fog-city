@@ -321,7 +321,7 @@ import { arrowMovesMenuFocus, menuItems, stepMenuFocus } from './menu-nav.mjs';
 import { track, startAnalytics } from './analytics.mjs';
 import { emitGameEvent } from './game-events.mjs';
 import { failureReport, MAX_ERROR_REPORTS, startFailureMessage, NO_WEBGL } from './failure-report.mjs';
-import { findContext } from './graphics-check/check.mjs';
+import { browserFamily, findContext } from './graphics-check/check.mjs';
 import { showGraphicsHelp } from './graphics-check/screen.js';
 import { CRASH_REPORT, takeLastRun, restartReport, createRunRecord } from './crash-report.mjs';
 import { keepDrivingKeys } from './input-hold/held-keys.mjs';
@@ -378,19 +378,17 @@ function browserFacts() {
   return env;
 }
 let failureReported = false, errorsReported = 0, startDone = false;
+/** The player reads it at the press (showRecovery). The report goes out at once: who only looks at the start menu met it too, and may leave. */
 function failGame(error, message) {
   needsReload = true;
   console.error('[waterfront]', error);
-  whenAsked(() => tellFailure(error, message));
-}
-function tellFailure(error, message) {
   showRecovery(message);
-  let graphicsHelp = null;
-  if (message === NO_WEBGL) { try { graphicsHelp = showGraphicsHelp(recovery, error?.reason); } catch { /* the one-line message stays */ } }
+  const noGraphics = message === NO_WEBGL;
+  if (noGraphics) whenAsked(() => { try { showGraphicsHelp(recovery, error?.reason); } catch { /* the one-line message stays */ } });
   try {
     const stage = lastLoadMark();
-    const report = failureReport(startDone ? 'game_failed' : 'load_failed', error, { stage, env: browserFacts() });
-    if (graphicsHelp) Object.assign(report, { graphics: error?.reason ?? 'no-webgl', browser_family: graphicsHelp.family });
+    const report = { ...failureReport(startDone ? 'game_failed' : 'load_failed', error, { stage, env: browserFacts() }), pressed: isAsked() };
+    if (noGraphics) Object.assign(report, { graphics: error?.reason ?? 'no-webgl', browser_family: browserFamily(navigator.userAgent, navigator.userAgentData?.brands ?? []) });
     window.__waterfrontFailure = { message, ...report };
     if (!failureReported) { failureReported = true; track(report.kind, report); startAnalytics({ soon: true }); }
   } catch { /* the report never hides the recovery dialog */ }
@@ -676,7 +674,7 @@ async function start() {
     const bx = car.x - Math.sin(car.heading) * 8, bz = car.z + Math.cos(car.heading) * 8;
     car = makeCar(bx, bz, car.heading, ground(bx, bz));
   }
-  const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params), pieces }); // (air-perf/start-queue.js; `await startQueue.here()`: the parts round the start, a piece at a time)
+  const startQueue = createStartQueue({ at: car, enabled: deferStartAllowed(params), pieces, failed: (name, error) => reportError(`city part ${name}`, error) }); // (air-perf/start-queue.js; `await startQueue.here()`: the parts round the start, a piece at a time)
   // (load-time T2: the far districts' code is not in the start's script; a district built at the start loads it now)
   const lateCode = startQueue.code({
     'marina-restaurants': [LATE_SITES.chestnut, () => import('./marina-restaurants/index.js')],
@@ -2817,22 +2815,23 @@ async function start() {
     next.searchParams.set('weather',weather);
     location.assign(next);
   };
-  /** A start from the menu. Before the city is complete the loading photo comes in front of the menu, and the start waits until it goes. */
+  /** A start from the menu. Before the city is complete the loading photo comes in front of the menu, and the start waits until it goes.
+   *  start(waited): it has. The photo may go at its limit, with something still on its way: that holds the start no second time. */
   function startFromMenu(start) {
-    if (mode !== 'intro' || !curtain.closed) { start(); return; }
+    if (mode !== 'intro' || !curtain.closed) { start(false); return; }
     earlyGrid?.ask();
-    afterCurtain = start;
+    afterCurtain = () => start(true);
   }
-  const startSelectedMode = (next) => startFromMenu(() => { if (next === 'flight') startFlight(); else chooseMode(next); });
+  const startSelectedMode = (next) => startFromMenu((waited) => { if (next === 'flight') startFlight(); else chooseMode(next, waited, waited); });
   $('fly-start').onclick = () => introMenu.enter('flight', startSelectedMode);
   $('fly-drive').onclick = () => startFlight();
   // Directions to the sights (issue 716): the city map, open on its "Where to?" list; the controller's way in.
   $('where-to').onclick = () => { menu(false); globalThis.__fogPlayground?.whereTo?.(); };
   $('flight-return').onclick = leaveFlight;
   if (atBaths && !startRide) $('drive').textContent = cliffVisit ? 'Walk to Cliff House' : 'Walk inside';
-  $('drive').onclick = () => introMenu.enter('driver', () => startFromMenu(() => {
+  $('drive').onclick = () => introMenu.enter('driver', () => startFromMenu((waited) => {
     const gridReady = introMenu.ready && earlyGrid && openingStart && !startRide && canDriveFromGrid(params, city, car);
-    chooseMode('driver', gridReady);
+    chooseMode('driver', waited || gridReady, waited);
   }));
   $('tour').onclick = () => introMenu.enter('tour', startSelectedMode);
   $('ride').onclick = () => chooseMode(mode === 'tour' ? 'driver' : 'tour');
@@ -4063,7 +4062,7 @@ async function start() {
         for (const key of held) keys.add(key);
         return true;
       });
-      if (walkIn && mode==='intro') startFromMenu(() => chooseMode('driver', true));
+      if (walkIn && mode==='intro') startFromMenu((waited) => chooseMode('driver', true, waited));
       if (!curtain.closed) showGame();
     }
     // A player can leave the menu before distant districts have had a frame.

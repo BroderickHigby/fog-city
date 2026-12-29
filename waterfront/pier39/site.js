@@ -6,7 +6,6 @@ import grounds from './grounds.json' with {type:'json'};
 import trimmedBeds from './beds.json' with {type:'json'};
 import { TRIM_BEDS_TO_LANES, ISLAND_KERB } from './beds.mjs';
 import {createShopDoors} from './shop-entrance.mjs';
-import {runSteps} from '../air-perf/steps.mjs';
 
 const ramp = [[-1470.42,-1427.55],[-1461.47,-1426.04],[-1461.10,-1428.90],[-1470.10,-1430.06]];
 const [landing,lowEnd] = ramp;
@@ -178,8 +177,7 @@ export const platformTop=(ground)=>(x,z)=>{
   return null;
 };
 
-export const createPier39=(...given)=>runSteps(pier39Steps(...given));
-/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+/** Pier 39, in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
 export function* pier39Steps(scene,world,ground,groundCover){
   const architecture=yield* entranceBuildingsSteps(scene,world);
   const shopDoors=createShopDoors(architecture.setShopDoor);

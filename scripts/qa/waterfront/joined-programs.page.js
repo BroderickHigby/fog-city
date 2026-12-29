@@ -138,9 +138,10 @@
     }));
     return { most, drawn: drawn / (a.length * SIZE * SIZE * 4) };
   }
-  /** One program, own and joined, in two rounds. turn: each of its switches is turned, too: does the picture change? (So a wrong one would be seen.) */
-  window.__comparePrograms = ({ vertex, pixel, first, made, turn }) => {
-    const own = link({ vertex, pixel }, first), joined = link(made, first), out = { why: null, most: 0, drawn: 0, turned: 0, noticed: 0 };
+  /** One program, own and joined, in two rounds. met: the switches of its text that another program of it has shown already. Each other one is turned, too:
+   *  does the picture change? (So a wrong one would be seen.) */
+  window.__comparePrograms = ({ vertex, pixel, first, made, met }) => {
+    const own = link({ vertex, pixel }, first), joined = link(made, first), out = { why: null, most: 0, drawn: 0, turned: [], noticed: [] };
     if (own.why || joined.why) out.why = own.why ? `its own text: ${own.why}` : `the joined text: ${joined.why}`;
     else {
       const names = new Set(uniformsOf(own.program).map(({ name }) => name)), switches = uniformsOf(joined.program).map(({ name }) => name).filter((name) => name.startsWith(SWITCH)).map((name) => Number(name.slice(SWITCH.length)));
@@ -148,7 +149,7 @@
       for (const seed of ['one', 'two']) {
         const a = draw(own.program, { seed, outputs }), b = draw(joined.program, { on: made.on, seed, outputs, own: names }), { most, drawn } = compare(a, b);
         out.most = Math.max(out.most, most); out.drawn = Math.max(out.drawn, drawn);
-        if (turn && seed === 'one') for (const n of switches) { out.turned++; if (compare(b, draw(joined.program, { on: made.on ^ 1 << n, seed, outputs, own: names })).most > 1e-3) out.noticed++; }
+        if (seed === 'one') for (const n of switches) { out.turned.push(n); if (!met.includes(n) && compare(b, draw(joined.program, { on: made.on ^ 1 << n, seed, outputs, own: names })).most > 1e-3) out.noticed.push(n); }
       }
       const error = gl.getError();
       if (error) out.why = `the chip says error ${error}`;

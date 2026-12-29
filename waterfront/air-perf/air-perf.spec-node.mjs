@@ -1,6 +1,7 @@
 // air-perf: the GPU class and the frame-rate watch.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mayJudge, nextStep, median, shadowEveryFor, fastInARow, fastWindow, shouldRaise } from './governor.js';
 import { gpuClassLevel, qualityLevel } from '../load-time/quality.js';
 
@@ -99,8 +100,8 @@ test('start queue: near parts are built at once, far ones later, nearest first, 
 
 test('start queue: the parts round the start in pieces, in their order, for whoever waits for them; what fails does not stop the others', async (t) => {
   const { createStartQueue } = await import('./start-queue.js'), { inPieces } = await import('../load-time/early-game.mjs');
-  const log = [], warned = t.mock.method(console, 'warn', () => {});
-  const q = createStartQueue({ at: { x: 0, z: 0 }, pieces: (steps) => inPieces(steps, async () => { log.push('rest'); }) });
+  const log = [], told = [];
+  const q = createStartQueue({ at: { x: 0, z: 0 }, pieces: (steps) => inPieces(steps, async () => { log.push('rest'); }), failed: (name, error) => told.push([name, error.message]) });
   await q.code({ first: [[100, 0], () => Promise.resolve({ steps: function* () { log.push('first:1'); yield; log.push('first:2'); return 'one'; } })] });
   let one = null, two = null, inner = null;
   q.later('first', [100, 0], (m) => m.steps(), (r) => { one = r; q.later('inner', [200, 0], () => 'three', (r) => { inner = r; }); }, () => log.push('late'));
@@ -110,7 +111,7 @@ test('start queue: the parts round the start in pieces, in their order, for whoe
   assert.deepEqual([log, one, two], [[], null, null], 'nothing is built before somebody waits for it');
   await q.here();
   assert.deepEqual(log, ['first:1', 'rest', 'first:2', 'second']);
-  assert.deepEqual([one, two, inner, q.info().atStart, q.info().failed, warned.mock.callCount()], ['one', 'two', 'three', 4, 1, 1]);
+  assert.deepEqual([one, two, inner, q.info().atStart, q.info().failed, told], ['one', 'two', 'three', 4, 1, [['bad', 'no such part']]]);
   await q.here();
   q.started();
   assert.equal(q.pending(), 1, 'the far one waits for its turn as before');
@@ -372,13 +373,15 @@ test('a queued part in steps runs a little after each frame, and all at once at 
 
 test('a part that fails in the middle of its steps is dropped and the next one is built', async (t) => {
   const { createStartQueue } = await import('./start-queue.js');
-  t.mock.method(console, 'warn', () => {});
-  const q = createStartQueue({ at: { x: 0, z: 0 } }), got = [];
+  const told = [], q = createStartQueue({ at: { x: 0, z: 0 }, failed: (name, error) => told.push([name, error.message]) }), got = [];
   q.later('broken', [-1600, 0], function* () { yield; throw Error('no'); }, () => got.push('broken'));
+  q.later('at once', [-1650, 0], () => { throw Error('nor this'); }, () => got.push('at once'));
   q.later('fine', [-1700, 0], function* () { yield; return 1; }, () => got.push('fine'));
   q.started();
   for (let i = 0; i < 20 && q.pending(); i++) { q.pump({ x: 0, z: 0 }, false); await new Promise((ok) => setTimeout(ok, 2)); }
-  assert.deepEqual([got, q.info().failed, q.pending()], [['fine'], 1, 0]);
+  assert.deepEqual([got, q.info().failed, q.pending(), told], [['fine'], 2, 0, [['broken', 'no'], ['at once', 'nor this']]]);
+  // (the game reports it, as each other fault it carries on through: main.js)
+  assert.match(readFileSync(new URL('../main.js', import.meta.url), 'utf8'), /createStartQueue\(\{[^}]*failed: \(name, error\) => reportError\(/);
 });
 
 test('the rest of the city comes in a minute too on a computer that draws a picture in three seconds', async () => {

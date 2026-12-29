@@ -50,9 +50,9 @@ export const SMALL_PICTURES = Object.freeze({
   // far away: clouds, hills, the shore
   'waterfront/cloud-strip/cumulus.webp': [1024, 50], 'waterfront/art/land-rock.webp': [256, 50],
   'waterfront/art/marin-cover.webp': [512, 45], 'waterfront/bay-water/shore-distance.png': [1024, 60],
-  // street trees: the nearest stands 67 m from the start
-  [plant('leaf-atlas-broadleaf')]: [512, 45], [plant('leaf-atlas-broadleaf-normal')]: [512, 45],
-  ...Object.fromEntries(['smooth', 'furrow', 'plane', 'lenticel'].flatMap((bark) => ['', '-normal'].map((kind) => [plant('bark-' + bark + kind), [256, 45]]))),
+  // street trees: the nearest stands 67 m from the start at the Ferry Building. (A phone wears these copies too, and no others: load-time/index.js)
+  ...Object.fromEntries(['broadleaf', 'conifer'].flatMap((leaf) => ['', '-normal'].map((kind) => [plant('leaf-atlas-' + leaf + kind), [512, 45]]))),
+  ...Object.fromEntries(['smooth', 'furrow', 'plane', 'lenticel', 'fibrous', 'plated'].flatMap((bark) => ['', '-normal'].map((kind) => [plant('bark-' + bark + kind), [256, 45]]))),
 });
 /** Files that wear another file's copy: at Low the windows read sheets of 1,024 pixels (src/render/window-atlas.ts). */
 export const SAME_COPY = Object.freeze(Object.fromEntries(['day', 'night'].map((time) => [facade(`window-atlas-${time}-1k`), facade('window-atlas-' + time)])));

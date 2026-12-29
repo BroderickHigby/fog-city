@@ -83,10 +83,12 @@ export function jobBudget(small, drawMs = 0) {
 /** A step longer than this is named in info().slow: it needs another yield. */
 export const SLOW_STEP_MS = 8;
 
-export function createStartQueue({ at, enabled = true, now = () => performance.now(), pieces = null } = {}) {
+export function createStartQueue({ at, enabled = true, now = () => performance.now(), pieces = null, failed = (name, error) => console.warn(`[start-queue] ${name}`, error) } = {}) {
   const queue = [];
   const stats = { enabled, atStart: 0, deferred: 0, built: 0, failed: 0, buildMs: 0, longestMs: 0, order: [], steps: 0, slow: [], jobs: [] };
   let starting = true, gap = 0, busy = false, fetched = 0; // (fetched: the code of the parts this near is asked for, metres)
+  /** The game goes on without a part that fails, and says so (`failed`; the game reports it, main.js). */
+  const drop = (job, error, where = '') => { stats.failed++; failed(job.name + where, error); };
   const near = (site) => !site || !at || Math.hypot(site[0] - at.x, site[1] - at.z) < NEAR_M;
   /** Does a part there stand less than `m` metres from `position`? (One without a site stands everywhere.) */
   const within = (site, position, m) => !site || !position || m === Infinity || Math.hypot(site[0] - position.x, site[1] - position.z) < m;
@@ -108,7 +110,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       result = code ? job.build(code.mod) : job.build();
       if (late && isSteps(result) && !phase.whole) { running = { job, steps: result, ms: 0, n: 0 }; work(); return; }
       result = runSteps(result);
-    } catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); return; }
+    } catch (error) { drop(job, error); return; }
     finish(job, result, now() - t0, late);
   }
   /** Steps of the running part (or job) until this frame's time is up (one at least). */
@@ -131,8 +133,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       } while (!r.done && t - t0 < budget);
     } catch (error) {
       running = null;
-      if (job.reject) { job.reject(error); return; }
-      stats.failed++; console.warn(`[start-queue] ${job.name}`, error);
+      if (job.reject) job.reject(error); else drop(job, error);
       return;
     }
     running.ms += t - t0;
@@ -148,7 +149,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
     stats.built++; stats.buildMs += ms; stats.longestMs = Math.max(stats.longestMs, ms);
     if (late) stats.order.push([job.name, Math.round(ms)]);
     job.assign?.(result);
-    if (late) try { job.afterLate?.(result); } catch (error) { console.warn(`[start-queue] ${job.name} (after)`, error); }
+    if (late) try { job.afterLate?.(result); } catch (error) { failed(`${job.name} (after)`, error); }
   }
   // A queued part runs in its own task after the frame (a MessageChannel message), not inside it.
   const channel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
@@ -169,7 +170,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       if (code?.failed) {
         const [job] = queue.splice(i, 1);
         if (best > i) best--;
-        stats.failed++; console.warn(`[start-queue] ${job.name} (code)`, code.failed);
+        drop(job, code.failed, ' (code)');
         continue;
       }
       const s = queue[i].site, d = s && focus ? Math.hypot(s[0] - focus.x, s[1] - focus.z) : 0;
@@ -198,7 +199,7 @@ export function createStartQueue({ at, enabled = true, now = () => performance.n
       while (first.length) {
         const job = first.shift(), code = codes.get(job.name), t0 = now();
         try { finish(job, await pieces(stepsOf(code ? job.build(code.mod) : job.build())), now() - t0, false); }
-        catch (error) { stats.failed++; console.warn(`[start-queue] ${job.name}`, error); }
+        catch (error) { drop(job, error); }
       }
     },
     later(name, site, build, assign, afterLate) {

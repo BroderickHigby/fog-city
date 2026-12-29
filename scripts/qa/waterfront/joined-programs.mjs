@@ -1,7 +1,8 @@
 // The joined pixel texts of the starts (waterfront/load-time/joined-pixels.mjs) give the same pictures. Pass or fail (issue 421, test 21):
 // each program of the lists that has its pixel text together with others is drawn beside its own one, with the same random shapes, numbers and
 // pictures, in a real browser. Every pixel has to be the same (at most 0.001 apart), nobody may complain, and the texts have to be as few as promised.
-// Each switch of a joined text is turned once as well: that has to be seen in most cases, or this test would not see a wrong one.
+// Each switch of a joined text is turned as well, in its programs one after the other until one shows it: most of them have to be seen, or this test
+// would not see a wrong one.
 //
 //   node scripts/qa/waterfront/joined-programs.mjs [ferry,market]     without names all starts (some 7 minutes on 4 cores; ferry alone 2)
 //   JOBS=3   pages at once
@@ -15,7 +16,7 @@ import { readPrograms, SWITCH } from '../../../waterfront/load-time/program-list
 
 /** Different pixel texts among the programs that the loading photo waits for, at most. */
 const MOST = { ferry: 110 }, MOST_ELSEWHERE = 95;
-const APART = 1e-3, NOTICED = 0.75, DRAWN = 0.05, JOBS = Number(process.env.JOBS) || 3;
+const APART = 1e-3, NOTICED = 0.9, DRAWN = 0.05, JOBS = Number(process.env.JOBS) || 3;
 
 const all = JSON.parse(readFileSync(new URL('../../../waterfront/load-time/programs.json', import.meta.url), 'utf8')), starts = process.argv[2]?.split(',') ?? Object.keys(all.starts);
 const page = readFileSync(new URL('./joined-programs.page.js', import.meta.url), 'utf8').replace(/^(\/\/.*\n)+/, '');
@@ -29,21 +30,25 @@ try {
     return tab;
   }));
   for (const start of starts) {
-    const from = Date.now(), list = listOf(all, start), programs = joinPrograms(readPrograms(list), { photo: list.photo }), its = programs.filter((p) => p.made), met = new Set(), results = [];
+    const from = Date.now(), list = listOf(all, start), programs = joinPrograms(readPrograms(list), { photo: list.photo }), its = programs.filter((p) => p.made), results = [];
+    const met = new Map(); // (joined pixel text -> the switches it has, and those that were seen)
     const texts = new Set(programs.slice(0, list.photo).map((p) => (p.made ?? p).pixel)).size, most = MOST[start] ?? MOST_ELSEWHERE;
     let next = 0;
     await Promise.all(pages.map(async (tab) => {
       while (next < its.length) {
-        const i = next++, { vertex, pixel, first, made } = its[i], turn = !met.has(made.pixel);
-        met.add(made.pixel);
-        results[i] = await tab.evaluate((pair) => window.__comparePrograms(pair), { vertex, pixel, first, made, turn });
+        const i = next++, { vertex, pixel, first, made } = its[i];
+        if (!met.has(made.pixel)) met.set(made.pixel, { has: new Set(), seen: new Set() });
+        const switches = met.get(made.pixel);
+        results[i] = await tab.evaluate((pair) => window.__comparePrograms(pair), { vertex, pixel, first, made, met: [...switches.seen] });
+        for (const n of results[i].turned) switches.has.add(n);
+        for (const n of results[i].noticed) switches.seen.add(n);
       }
     }));
-    const wrong = results.map((r, i) => [i, r]).filter(([, r]) => r.why || r.most > APART), sum = (what) => results.reduce((n, r) => n + r[what], 0), empty = results.filter((r) => !r.why && r.drawn < DRAWN).length;
+    const wrong = results.map((r, i) => [i, r]).filter(([, r]) => r.why || r.most > APART), sum = (what) => [...met.values()].reduce((n, switches) => n + switches[what].size, 0), empty = results.filter((r) => !r.why && r.drawn < DRAWN).length;
     const bad = [...wrong.slice(0, 5).map(([i, r]) => `program ${programs.indexOf(its[i])} of the list: ${r.why ?? `${r.most} apart`}`), ...(texts > most ? [`${texts} pixel texts for the loading photo, ${most} at most`] : []),
-      ...(sum('noticed') < NOTICED * sum('turned') ? ['a turned switch is seen too seldom'] : []), ...(empty > its.length / 10 ? [`${empty} programs drew nothing`] : []), ...said.splice(0).slice(0, 5)];
+      ...(sum('seen') < NOTICED * sum('has') ? ['a turned switch is seen too seldom'] : []), ...(empty > its.length / 10 ? [`${empty} programs drew nothing`] : []), ...said.splice(0).slice(0, 5)];
     failed ||= bad.length > 0;
-    console.log(`${bad.length ? 'FAIL' : 'pass'} ${start}: ${its.length} of ${programs.length} programs in ${met.size} joined texts, ${wrong.length} differ from their own ones (at most ${Math.max(0, ...results.filter((r) => !r.why).map((r) => r.most))} apart); the photo waits for ${texts} pixel texts; ${sum('noticed')} of ${sum('turned')} turned switches were seen; ${Math.round((Date.now() - from) / 1000)} s`);
+    console.log(`${bad.length ? 'FAIL' : 'pass'} ${start}: ${its.length} of ${programs.length} programs in ${met.size} joined texts, ${wrong.length} differ from their own ones (at most ${Math.max(0, ...results.filter((r) => !r.why).map((r) => r.most))} apart); the photo waits for ${texts} pixel texts; ${sum('seen')} of ${sum('has')} turned switches were seen; ${Math.round((Date.now() - from) / 1000)} s`);
     for (const line of bad) console.log(`     ${line}`);
   }
 } finally { await browser.close(); }

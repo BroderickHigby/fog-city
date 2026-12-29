@@ -3,7 +3,6 @@
 // The four pole positions and heights are estimates from the curb line and June 2022 street view.
 import * as T from 'three';
 import { Builder, rgb } from '../marina-landmarks/geometry.js';
-import { runSteps } from '../air-perf/steps.mjs';
 
 const CRAB = [-1453.43, -1443.81];
 // x, z, shaft height, finial-to-upper-flag gap, spacing between flag hoists.
@@ -317,9 +316,8 @@ function addMasts(b, ground) {
   return cloth;
 }
 
-/** Add both batches to a shared, distance-culled site group. Ground must be the finished plaza height. */
-export const addEntranceSign = (...given) => runSteps(entranceSignSteps(...given));
-/** The same in steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
+/** Add both batches to a shared, distance-culled site group. Ground must be the finished plaza height.
+ *  In steps (air-perf/steps.mjs): the wharf is built after the loading photo (wharf/index.js). */
 export function* entranceSignSteps(group, ground) {
   const solid = new Builder(),
     proxy = new Builder(),

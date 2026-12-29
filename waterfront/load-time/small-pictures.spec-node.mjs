@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createSmallPictures, packPictures, readPictures } from './small-pictures.mjs';
+import { readFileSync } from 'node:fs';
+import { createSmallPictures, packPictures, readPictures, wearsCopy } from './small-pictures.mjs';
 import { imageSizeFromBytes } from '../air-perf/texture-gate.js';
 import { SMALL_PICTURES, pictureKey, smallPictures } from '../../scripts/assets/small-pictures.mjs';
 
@@ -37,6 +38,20 @@ test('without the file the whole pictures are used, as before', async () => {
   assert.equal(small.has('road.webp'), false);
   assert.equal(createSmallPictures({ keys: ['road.webp'], load: pack, on: () => false }).has('road.webp'), false);
   assert.equal(createSmallPictures({ load: pack }).has('road.webp'), false, 'a build without the file');
+});
+
+// (its pictures are small as they are. But its street trees wear leaves and bark of 3 MB: they stood bare when the photo went, 2026-12-29)
+test('a phone wears the copies of leaves and bark, all of them, and no others', () => {
+  const keys = Object.keys(SMALL_PICTURES).map(pictureKey), of = (handheld) => keys.filter((key) => createSmallPictures({ keys, load: pack, on: (its) => wearsCopy(its, { handheld }) }).has(key));
+  assert.deepEqual(of(false), keys);
+  const crowns = readFileSync(new URL('../street-canopy/tree-crowns.js', import.meta.url), 'utf8');
+  const worn = [...crowns.match(/const WORN = Object\.freeze\(\{([^}]*)\}/)[1].matchAll(/'([\w-]+)'/g)].flatMap(([, name]) => [name, name + '-normal']);
+  assert.ok(worn.length >= 14);
+  assert.deepEqual(of(true).sort(), worn.map((name) => `textures/vegetation/${name}.webp`).sort());
+  // (the photo waits for the file that has them)
+  const gate = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  assert.match(gate, /on: \(key\) => ON && wearsCopy\(key, pageQuality\)/);
+  assert.match(gate, /load: \(\) => street\.track\(/);
 });
 
 test('every copy fits its picture as it is now, and all of them together are small', async () => {

@@ -113,6 +113,15 @@ test('who goes on to another page leaves no map behind in this one, and back on 
   assert.equal(globalThis.__fcMap, undefined, 'the loading bar counts no map');
   assert.equal(early.take(), null);
   assert.deepEqual([page.__fcOpeningPack, page.__fcOpeningExtras().tables], ['pack', 'tables']);
+  // (left while the map was made, and back: the game still loads behind the start menu, once)
+  const back = createEarlyCity(), same = packs();
+  let made, ran = 0;
+  back.begin(parts(same, { next: () => { ran++; }, load: async () => ({ openWorld: () => new Promise((resolve) => { made = resolve; }) }) }));
+  await settle();
+  same.dispatchEvent(new Event('pagehide'));
+  made('the map');
+  await settle();
+  assert.deepEqual([ran, back.take()], [1, null]);
   // (in the game the map is the game's)
   const played = createEarlyCity(), its = packs();
   played.begin(parts(its, { load: async () => ({ openWorld: () => Promise.resolve('the map') }) }));

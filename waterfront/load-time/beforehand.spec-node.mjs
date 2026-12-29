@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AT_ONCE, SLOW, createBeforehand, keepLine, roomFor } from './beforehand.mjs';
+import { AT_ONCE, SLOW, createBeforehand, roomFor } from './beforehand.mjs';
 
 const BASE = 'https://game.test/play/', at = (name) => `https://game.test/${name}`;
 const settle = () => new Promise((r) => setTimeout(r, 5));

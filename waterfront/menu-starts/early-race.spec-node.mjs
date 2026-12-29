@@ -69,6 +69,22 @@ test('a completed touch carries through as a tap for the race controls', t => {
   assert.deepEqual(events, ['play', [true]]);
 });
 
+// (Safari and Firefox leave the focus on a button that cannot be seen any more: the second press of somebody in a hurry met "Cancel start" there)
+test('a second press while the loading photo stands in front cancels nothing', t => {
+  const { key, button, events, finish } = setup(t), photo = new Set(['loading-photo']);
+  document.documentElement = { classList: { contains: (name) => photo.has(name) } };
+  key('Enter');
+  document.activeElement = button;
+  key('Enter'); key(' ');
+  button.dispatchEvent(Object.assign(new Event('click'), { detail: 0 })); // (A on a controller: menu-clean/index.js)
+  finish();
+  assert.deepEqual(events, ['play', [false]]);
+  // (the photo is not there: the button says "Cancel start")
+  const seen = setup(t);
+  seen.key('Enter'); document.activeElement = seen.button; seen.key('Enter');
+  assert.deepEqual(seen.events, ['play', 'pause']);
+});
+
 // Issue 744: the city loads behind the menu, so it is often ready before anybody presses.
 test('a press after the city is ready starts the race at once, and only once', t => {
   const { key, events, finish, button } = setup(t);

@@ -13,7 +13,7 @@ export function createGate(each = (run) => { Promise.resolve().then(run); }) {
     isOpen: () => open,
     whenOpen(run) { if (open) run(); else waiting.push(run); },
     shut() { open = false; },
-    /** -> the promise that all that waited has run. */
+    /** -> a promise. With an `each` of microtasks (the usual one) all that waited has run when it is kept; with one task a part it has only been told to. */
     open() {
       open = true;
       const due = waiting;

@@ -8,7 +8,6 @@ import {addCrowd} from './crowd.js';
 import {createPieceView} from '../knockables/piece-view.js';
 import {drawRuns} from '../knockables/runs.js';
 import {footprint, weightOf} from '../knockables/weights.mjs';
-import {runSteps} from '../air-perf/steps.mjs';
 
 const C = {};
 for (const [k, v] of Object.entries({
@@ -109,8 +108,7 @@ function banner(kit, labels, s, ground) {
   return {x: px, z: pz, r: .12};
 }
 
-export const addJefferson = (parent, ground) => runSteps(jeffersonSteps(parent, ground));
-/** The same in steps (air-perf/steps.mjs). */
+/** In steps (air-perf/steps.mjs). */
 export function* jeffersonSteps(parent, ground) {
   const group = new T.Group();
   group.name = 'Jefferson Street props';

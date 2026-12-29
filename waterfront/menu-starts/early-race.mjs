@@ -6,6 +6,7 @@
 // city, or behind the loading photo until it is complete.
 import { bindRaceClick } from '../touch-driving.mjs';
 import { openingHintNow } from '../race/opening-prize.mjs';
+import { inLoadingPhoto } from './loading-photo.mjs';
 
 export function earlyRace({ $, play, pause, online }) {
   const intro = $('intro');
@@ -55,7 +56,10 @@ export function earlyRace({ $, play, pause, online }) {
     play();
   }
 
-  bindRaceClick(button, tapped => pending ? cancel() : arm(tapped));
+  /** A press on the button while the start is on its way. Behind the loading photo nobody sees "Cancel start" on it: that press is haste.
+   *  (Safari and Firefox leave the focus on a button that cannot be seen any more.) */
+  const again = () => { if (!inLoadingPhoto()) cancel(); };
+  bindRaceClick(button, tapped => pending ? again() : arm(tapped));
   window.addEventListener('keydown', e => {
     if (e.metaKey || e.key === 'Meta') held.clear();
     if (!active() || e.defaultPrevented || e.metaKey || e.altKey || e.ctrlKey || e.isComposing) return;
@@ -68,7 +72,7 @@ export function earlyRace({ $, play, pause, online }) {
     e.stopPropagation(); // ArrowUp normally moves focus through the intro menu.
     if (e.repeat) return;
     if (gas) held.add(key);
-    if (!gas && pending && e.target === button) cancel();
+    if (!gas && pending && e.target === button) again();
     else arm(false);
   }, { capture: true, signal });
   window.addEventListener('keyup', e => held.delete(e.key.toLowerCase()), { capture: true, signal });

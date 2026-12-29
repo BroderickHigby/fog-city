@@ -22,17 +22,22 @@ function page({ list = listOf('a', 'b', 'c', 'd', 'e'), quality = HIGH, params =
 }
 
 test('the first page begins with the programs of its start, a few at a time, so that its own pictures come in between', async () => {
-  const names = Array.from({ length: 40 }, (_, i) => `p${i} RE_IndirectSpecular`), p = page({ list: listOf(...names) }); // (lit surfaces: they take longest)
-  assert.equal(await p.begin(), true);
-  assert.deepEqual(of(p.log, 'link'), names.slice(0, LOOKING.most));
-  p.link(...names); p.done(); p.next();
-  assert.equal(of(p.log, 'draw').length, 2);
-  p.done(); p.next(70);
-  assert.ok(of(p.log, 'draw').length <= 5, 'few in one go');
-  for (let i = 0; i < 100 && p.turns.length; i++) { p.done(); p.next(70); }
-  assert.deepEqual(of(p.log, 'draw'), names, 'all of them in the end, in their order');
-  assert.equal(p.turns.length, 0, 'and then nobody comes by any more');
-  assert.deepEqual(p.problems, []);
+  // (a few: what keeps the graphics process at work for LOOKING.ahead ms. A lit surface with a pixel text of its own takes it 28 ms, a plain one 7)
+  for (const [kind, ms] of [[' RE_IndirectSpecular', 28], ['', 7]]) {
+    const names = Array.from({ length: 40 }, (_, i) => `p${i}${kind}`), p = page({ list: listOf(...names) }), drawn = () => of(p.log, 'draw').length, most = Math.ceil(LOOKING.ahead / ms);
+    assert.equal(await p.begin(), true);
+    assert.deepEqual(of(p.log, 'link'), names.slice(0, LOOKING.most));
+    p.link(...names); p.done();
+    for (let i = 0; i < 100 && p.turns.length; i++) {
+      const before = drawn();
+      p.next(70);
+      assert.ok(drawn() - before <= most, `${drawn() - before} in one go, ${most} at most`);
+      p.done();
+    }
+    assert.deepEqual(of(p.log, 'draw'), names, 'all of them in the end, in their order');
+    assert.equal(p.turns.length, 0, 'and then nobody comes by any more');
+    assert.deepEqual(p.problems, []);
+  }
 });
 
 test('after the press more goes out at once: nobody looks at the first page any more', async () => {

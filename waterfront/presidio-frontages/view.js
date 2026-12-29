@@ -6,12 +6,11 @@ import { LOT_NORTH_V, forEachParkingQuad, westDrive } from '../presidio/old-maso
 // Trail and East Crissy Trail, and the welcome sign. Every texture is painted here on a canvas:
 // no image, logo or text is copied from a source. Original, stylised architecture.
 //
-// createPresidioFrontagesView(scene, presidio, { ground, renderer, quality })
+// presidioFrontagesSteps(scene, presidio, { ground, renderer, quality })
 //   presidio: createPresidioSite(...) from site.mjs; ground(x, z): the drawn ground height
 //   (meshGroundHeight on the waterfront world). Returns { group, update(car), setWeather(id),
 //   info(), dispose() }. Road furniture hides past 1.1 km. Building shells stay visible along the approach.
 import * as T from 'three';
-import { runSteps } from '../air-perf/steps.mjs';
 import { curbGeometry, CURB_HEIGHT } from '../curbs.mjs';
 import { spendLists } from '../spent-lists.mjs';
 import { toUV, fromUV, rectRing, CRISSY_CAMPUS, STORE, LOT, AXIS } from './site.mjs';
@@ -284,10 +283,9 @@ class Builder {
 
 // ---------------------------------------------------------------------------
 
-export const createPresidioFrontagesView = (...given) => runSteps(presidioFrontagesSteps(...given));
-/** The same in steps (air-perf/steps.mjs): a picture, or a block of the frontage, each step. Only the start at the Golden Gate Bridge stands near it. */
+/** In steps (air-perf/steps.mjs): a picture, or a block of the frontage, each step. Only the start at the Golden Gate Bridge stands near it. */
 export function* presidioFrontagesSteps(scene, presidio, { ground, renderer, quality = 'high' } = {}) {
-  if (typeof ground !== 'function') throw new TypeError('createPresidioFrontagesView: ground(x, z) is required');
+  if (typeof ground !== 'function') throw new TypeError('presidioFrontagesSteps: ground(x, z) is required');
   const { site } = presidio;
   const group = new T.Group();
   group.name = 'presidio-frontages';
