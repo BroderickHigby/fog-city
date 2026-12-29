@@ -1,4 +1,5 @@
 // node --test waterfront/trainer/trainer.spec-node.mjs
+import { START_SECONDS, START_WATTS, legsGoing, startHint, focusAfterConnect } from './start.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseIndoorBikeData, parsePowerMeasurement, parseCscMeasurement, parseHeartRate, simulation, targetPower,
@@ -417,4 +418,23 @@ test('a strap chosen after Disconnect was pressed is dropped', async () => {
   await asking;
   assert.equal(link.info().heartRateName, '');
   assert.equal(fake.devices[0].disconnected, 1);
+});
+
+test('start screen: an easy spin starts the drive, a stop or a twitch does not', () => {
+  let held = 0;
+  for (let i = 0; i < 100; i++) held = legsGoing(held, 45, 1 / 60);
+  assert.ok(held > START_SECONDS);
+  assert.equal(legsGoing(held, 0, 1 / 60), 0);
+  assert.equal(legsGoing(1.4, START_WATTS - 1, 1 / 60), 0);
+  assert.equal(startHint(0), '');
+  assert.equal(startHint(44.6), '45 W');
+});
+
+test('start screen: after pairing the focus goes to Free drive, so A on the controller starts it', () => {
+  const button = {}, body = {}, other = {}, drive = { disabled: false, getClientRects: () => [{}] };
+  assert.equal(focusAfterConnect({ active: button, button, body, drive }), drive);
+  assert.equal(focusAfterConnect({ active: body, button, body, drive }), drive);
+  assert.equal(focusAfterConnect({ active: other, button, body, drive }), null);
+  assert.equal(focusAfterConnect({ active: button, button, body, drive: { ...drive, disabled: true } }), null);
+  assert.equal(focusAfterConnect({ active: button, button, body, drive: { ...drive, getClientRects: () => [] } }), null);
 });

@@ -17,6 +17,7 @@ import { createSimTrainer } from './sim-trainer.mjs';
 import { RIDER, GRADE, CAR_GEARS, DEFAULT_GEAR, DEFAULT_HILLS, stepSpeed, chase, holdBack, emptyLog, logRide, kcal, miles, averageWatts, zone, ZONE_COLORS } from './ride.mjs';
 import { PAINTS, DEFAULT_PAINT } from './bike-model.js';
 import { createTrainerHud } from './hud.js';
+import { START_SECONDS, legsGoing, startHint, focusAfterConnect } from './start.mjs';
 
 const STORE_KEY = 'fogcity.trainer.v1';
 const STALE_MS = 3000;          // no reading for this long: the legs have stopped (or the trainer went to sleep)
@@ -155,7 +156,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   function frame(dt, car, chassis, { visible = true, hud: hudOn = true } = {}) {
     sim?.tick(dt);
     // (the legs are going: a trainer's watts for a second and a half, e.g. to start the drive from the start screen)
-    pedalFor = powerSource() && now() - reading.powerAt < STALE_MS && reading.power > 60 ? pedalFor + dt : 0;
+    const legs = powerSource() && now() - reading.powerAt < STALE_MS ? reading.power : 0;
+    pedalFor = legsGoing(pedalFor, legs, dt);
+    showStartWatts(legs);
     hud.update({ watts, cadence, heartRate: now() - reading.hrAt < STALE_MS ? reading.heartRate : 0, speed: ridden, grade, log, ftp: settings.ftp,
       units: settings.units, active: hudOn && (Boolean(source()) || bike), source: source(), carSpeed: Math.max(0, car?.speed ?? 0), gear: bike ? 1 : CAR_GEARS[settings.gear] });
     if (!bike || !view || !car) return;
@@ -206,7 +209,11 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
       });
     }).catch((e) => console.warn('Trainer menu unavailable', e));
   }
-  async function connectTrainer() { stopSim(); hud.status('Choose your trainer in the Bluetooth list…'); await link.connect(); menuView?.refresh(); showStart(); }
+  async function connectTrainer() {
+    stopSim(); hud.status('Choose your trainer in the Bluetooth list…'); await link.connect(); menuView?.refresh(); showStart();
+    // (on the start screen the controller's A then starts the drive)
+    if (startRow && status.state === 'connected') focusAfterConnect({ active: document.activeElement, button: startRow.querySelector('button'), body: document.body, drive: document.getElementById('drive') })?.focus({ preventScroll: true });
+  }
 
   // The start screen gets its own "Connect trainer": the Trainer menu opens only once driving, and pedalling on this
   // screen starts the drive (main.js).
@@ -231,6 +238,15 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine();
   }
 
+  // (the watts stand outside the live region: a screen reader does not read each new number)
+  let startWatts = null;
+  function showStartWatts(legs) {
+    if (!startRow) return;
+    if (!startWatts) startRow.append(startWatts = document.createElement('b'));
+    const text = source() === 'trainer' ? startHint(legs) : '';
+    if (startWatts.textContent !== text) startWatts.textContent = text;
+  }
+
   function startSim() {
     if (sim) return;
     // (the simulated trainer stands in for a real one: a connected trainer is let go, and its last readings with it)
@@ -252,7 +268,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     frame,
     onBike: () => bike,
     /** The rider has been pedalling for a second and a half. */
-    pedalling: () => pedalFor > 1.5,
+    pedalling: () => pedalFor > START_SECONDS,
     watts: () => watts,
     setBike,
     toggleBike: () => setBike(!bike),
