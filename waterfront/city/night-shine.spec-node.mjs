@@ -1,22 +1,22 @@
 // Slick night streets (issue 722): node --test waterfront/city/night-shine.spec-node.mjs
-// Night's street is damp enough for the wet pavement's pools and its reflection of the lamps, still short of the
-// soaked look of wet dusk, and the car's grip at night is as it was. N turns night on and back.
+// Night's street is as wet as wet dusk's, so the wet pavement's film and pools mirror the lamps, and the car's grip at
+// night is as it was. N turns night on and back.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { weatherLook, WEATHER_LOOKS } from './surface.js';
-import { AGED } from './asphalt-wear.mjs';
 import { DEFAULTS } from '../wet-pavement/wet-pavement.js';
-import { POOL_WETNESS, WATER_SKIP_BELOW, smoothstep } from '../../src/render/road-water.ts';
+import { FILM_WETNESS, POOL_WETNESS, WATER_SKIP_BELOW, smoothstep } from '../../src/render/road-water.ts';
 import { WEATHER_CHOICES } from '../art/presets.js';
 
-test('night streets are wet enough for the reflection pass and pools (tests 1 and 2)', () => {
+test('night streets are wet enough for the reflection pass, its film and pools (tests 1 and 2)', () => {
   const night = weatherLook('night');
   const masks = night.wet * DEFAULTS.wetnessScale; // (what the wet pavement's masks read)
   assert.ok(masks > WATER_SKIP_BELOW, `night ${masks} is over the pass's threshold ${WATER_SKIP_BELOW}`);
   assert.ok(smoothstep(POOL_WETNESS[0], POOL_WETNESS[1], masks) > 0.5, 'pools show at night');
-  assert.ok(night.wet < AGED.soak[0], 'night is damp, not the soaked road of wet dusk: old asphalt keeps its cracks');
-  assert.ok(night.wet < WEATHER_LOOKS.dusk.wet, 'wet dusk stays the wettest look');
+  // (a damp road, the film under a third, only darkened the asphalt: the lamps showed in no reflection)
+  assert.ok(smoothstep(FILM_WETNESS[0], FILM_WETNESS[1], masks) > 0.4, 'the film over the whole road mirrors the street');
+  assert.equal(night.wet, WEATHER_LOOKS.dusk.wet, "wet dusk's road, a look the game already has, at night");
   assert.equal(night.night, 1);
 });
 
