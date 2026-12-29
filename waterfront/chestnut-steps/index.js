@@ -8,6 +8,9 @@
 import * as T from 'three';
 import { Mesher, rgb, tone, hash } from '../lombard/mesher.js';
 import { createMaterials, PAT } from '../lombard/materials.js';
+import { buildHouse, buildHouseFar } from '../lombard/houses.js';
+import { buildingRecordMap } from '../city/building-records.mjs';
+import { COTTAGE_IDS, cottageSpec } from './cottages.mjs';
 import { runSteps } from '../air-perf/steps.mjs';
 import { CHESTNUT, CULEBRA, CULEBRA_STEPS, FLIGHTS, RAILS, GUARD, BEDS, treads, treadHeightAt, LENGTH } from './site.mjs';
 
@@ -81,7 +84,21 @@ function beds(m, ground) {
 export function* chestnutStepsSteps(scene, world, { quality = 'high', ground } = {}) {
   const shadows = quality !== 'low';
   const materials = createMaterials();
-  const m = { stone: new Mesher(), planting: new Mesher(), metal: new Mesher(), blobs: [] };
+  const m = { stone: new Mesher(), planting: new Mesher(), metal: new Mesher(), wall: new Mesher(), roof: new Mesher(), glass: new Mesher(), blobs: [] };
+  const far = new Mesher();
+  // Culebra Terrace's houses as cottages, on the city's footprints (cottages.mjs)
+  const records = buildingRecordMap(world.tiles, COTTAGE_IDS);
+  const built = [];
+  COTTAGE_IDS.forEach((id, i) => {
+    const rec = records.get(id);
+    if (!rec) return;
+    const spec = { ...cottageSpec(id, rec.footprint, i) };
+    spec.pat = PAT[spec.pat];
+    buildHouse(m, spec, rec, ground, [...records.values()].filter((o) => o !== rec));
+    buildHouseFar(far, spec, rec, ground);
+    built.push(id);
+  });
+  yield;
   const plan = stairPlan(ground);
   for (const name of Object.keys(plan)) { flight(m, ground, plan[name]); yield; }
   // the rails: the wide flight's on its two edges and down the middle, the side flights' on both edges
@@ -106,11 +123,11 @@ export function* chestnutStepsSteps(scene, world, { quality = 'high', ground } =
 
   const near = new T.Group(); near.name = 'chestnut-steps:near';
   const count = {};
-  for (const key of ['stone', 'planting', 'metal']) {
+  for (const key of ['stone', 'planting', 'metal', 'wall', 'roof', 'glass']) {
     if (!m[key].triangles) continue;
     const mesh = new T.Mesh(m[key].geometry(), materials[key]);
     mesh.name = 'chestnut-steps:' + key;
-    mesh.castShadow = shadows && key !== 'planting';
+    mesh.castShadow = shadows && key !== 'planting' && key !== 'glass';
     mesh.receiveShadow = true;
     count[key] = m[key].triangles;
     near.add(mesh);
@@ -136,14 +153,19 @@ export function* chestnutStepsSteps(scene, world, { quality = 'high', ground } =
   lod.position.set(cx, cy, cz);
   near.position.set(-cx, -cy, -cz);
   lod.addLevel(near, 0);
-  lod.addLevel(new T.Group(), FAR_M);
+  // beyond FAR_M the cottages' plain far shapes (the city's blocks are hidden near and far)
+  const farMaterial = new T.MeshStandardMaterial({ name: 'chestnut-steps:far', vertexColors: true, roughness: 0.9, metalness: 0 });
+  const farMesh = new T.Mesh(far.geometry(), farMaterial);
+  farMesh.name = 'chestnut-steps:far';
+  farMesh.position.set(-cx, -cy, -cz);
+  lod.addLevel(farMesh, FAR_M);
   scene.add(lod);
   const triangles = Object.values(count).reduce((a, b) => a + b, 0);
-  const info = () => ({ treads: Object.fromEntries(Object.entries(plan).map(([k, f]) => [k, f.treads.length])), posts, shrubs: m.blobs.length, count, triangles });
+  const info = () => ({ treads: Object.fromEntries(Object.entries(plan).map(([k, f]) => [k, f.treads.length])), posts, shrubs: m.blobs.length, cottages: built.length, count, triangles, farTriangles: far.triangles });
   if (typeof window !== 'undefined') window.__chestnutSteps = { info };
   return {
-    object: lod, info, replacedIds: [],
-    dispose() { lod.removeFromParent(); lod.traverse((o) => o.geometry?.dispose()); for (const mat of Object.values(materials)) mat.dispose?.(); },
+    object: lod, info, replacedIds: built,
+    dispose() { lod.removeFromParent(); lod.traverse((o) => o.geometry?.dispose()); for (const mat of Object.values(materials)) mat.dispose?.(); farMaterial.dispose(); },
   };
 }
 /** All the steps at once. */

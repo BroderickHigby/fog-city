@@ -121,7 +121,7 @@ jobs:
         run: pnpm e2e:extra
 
 
-  # The browser suite, split by spec file over six runners that work at the same time (tests/e2e/shards.ts
+  # The browser suite, split by spec file over six runners, three at a time (tests/e2e/shards.ts
   # deals the files out by the minutes they take), one browser per runner: with two workers sharing a
   # 4-core runner, two software-GL cities ran at a third of a frame a second and real-time waits that
   # pass alone timed out (2026-12-04). As one job it outgrew every limit set for it: 34 then 53 minutes
@@ -138,6 +138,9 @@ jobs:
     strategy:
       # One shard's failure never hides another's.
       fail-fast: false
+      # Three shards at a time (2026-12-29). GitHub gives a free machine to any waiting job, not to the oldest: with 78 shards
+      # waiting, a release of the site waited over two hours behind them. All six still run, and "CI gate" waits for all six.
+      max-parallel: 3
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     env:
