@@ -53,57 +53,74 @@ export function characterizeBuildings(geo:THREE.BufferGeometry,matrix:THREE.Matr
 /** Corners read between two steps of characterizeSteps: a few milliseconds of work where the ground is looked up. */
 const CHARACTER_STEP=1000;
 
+/** A wall's place in whole centimetres: its triangles come with rounding errors. */
+const cents=(n:number):number=>n<0?-Math.round(-n*100):Math.round(n*100);
+/** How many ground heights are kept: the corners of a wall panel stand above one another, those of its neighbour beside it. */
+const KEPT=8;
+
 /** characterizeBuildings a few buildings at a time: a dense tile in one go was 50 to 230 ms between two frames. */
 export function* characterizeSteps(geo:THREE.BufferGeometry,matrix:THREE.Matrix4,colliders:ReadonlyMap<string,BuildingCollider>,ground?:GroundFn):Generator<void,BuildingCharacter[],void> {
   const ranges=geo.userData.fcBuildings as Array<[string,number,number]>|undefined;
   const index=geo.getIndex(),pos=geo.getAttribute("position"),uv=geo.getAttribute("uv"),facade=geo.getAttribute("_facade"),color=geo.getAttribute("color");
   if(!ranges||!index||!pos||!uv||!facade)return [];
-  const values=new Float32Array(pos.count*4);
-  const finishes=new Uint8Array(pos.count*4);
+  const size=pos.count,values=new Float32Array(size*4);
+  const finishes=new Uint8Array(size*4);
   // Four bytes a vertex: Metal wants vertex strides in fours, and a lone byte would be re-packed.
-  const rise=ground?new Uint8Array(pos.count*4):null;
-  for(let i=0;i<pos.count;i++){values[i*4]=-1;values[i*4+3]=-1;}
+  const rise=ground?new Uint8Array(size*4):null;
+  // Every vertex once: where it stands in the world, and its place along and up the wall. (Each is asked for up to six times below.)
+  const at3=new Float64Array(size*3),along=new Float64Array(size),up=new Float64Array(size);
+  for(let i=0;i<size;i++){
+    values[i*4]=-1;values[i*4+3]=-1;
+    position.fromBufferAttribute(pos,i).applyMatrix4(matrix);
+    at3[i*3]=position.x;at3[i*3+1]=position.y;at3[i*3+2]=position.z;
+    along[i]=uv.getX(i);up[i]=uv.getY(i);
+  }
+  yield;
   const out:BuildingCharacter[]=[];
   // The range that wrote each corner last.
-  const done=new Uint32Array(pos.count);
-  let read=0,mark=0;
+  const done=new Uint32Array(size);
+  const keptX=new Float64Array(KEPT).fill(NaN),keptZ=new Float64Array(KEPT),keptY=new Float64Array(KEPT);
+  let read=0,mark=0,kept=0;
   for(const [id,first,count]of ranges){
     mark++;
     if(read>=CHARACTER_STEP){read=0;yield;}
     if(typeof id!=="string"||!Number.isInteger(first)||!Number.isInteger(count)||first<0||count<=0)continue;
     const end=Math.min(first+count,index.count),collider=colliders.get(id);read+=count;
-    const walls=new Map<string,CharacterWall>();
-    let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,minY=Infinity,maxY=-Infinity;
+    const walls:CharacterWall[]=[],places:number[]=[]; // (places: five numbers a wall)
+    let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,maxY=-Infinity;
     let baseY=collider?.baseY??0,code:FacadeCode|undefined,wall:RGB=[.55,.52,.47];
-    const worldVertex=(i:number):[number,number,number]=>{position.fromBufferAttribute(pos,i).applyMatrix4(matrix);return[position.x,position.y,position.z];};
     for(let at=first;at+2<end;at+=3){
-      const ids=[index.getX(at),index.getX(at+1),index.getX(at+2)];
-      if(ids.some(i=>i<0||i>=pos.count))continue;
-      const points=ids.map(worldVertex);
-      for(const p of points){minX=Math.min(minX,p[0]);maxX=Math.max(maxX,p[0]);minZ=Math.min(minZ,p[2]);maxZ=Math.max(maxZ,p[2]);minY=Math.min(minY,p[1]);maxY=Math.max(maxY,p[1]);}
-      const i0=ids[0]!;
+      const i0=index.getX(at),i1=index.getX(at+1),i2=index.getX(at+2);
+      if(i0>=size||i1>=size||i2>=size)continue;
+      const px=at3[i0*3]!,py=at3[i0*3+1]!,pz=at3[i0*3+2]!,qx=at3[i1*3]!,qy=at3[i1*3+1]!,qz=at3[i1*3+2]!,rx=at3[i2*3]!,ry=at3[i2*3+1]!,rz=at3[i2*3+2]!;
+      if(px<minX)minX=px;if(qx<minX)minX=qx;if(rx<minX)minX=rx;
+      if(px>maxX)maxX=px;if(qx>maxX)maxX=qx;if(rx>maxX)maxX=rx;
+      if(pz<minZ)minZ=pz;if(qz<minZ)minZ=qz;if(rz<minZ)minZ=rz;
+      if(pz>maxZ)maxZ=pz;if(qz>maxZ)maxZ=qz;if(rz>maxZ)maxZ=rz;
+      const top=Math.max(py,qy,ry);
+      if(top>maxY)maxY=top;
       if(facade.getW(i0)>=.5)continue;
       if(!code){
         const date=facade.getZ(i0);code={storeyM:facade.getX(i0)*8,glazing:facade.getY(i0),year:date>.01?1840+date*190:null};
-        baseY=points[0]![1]-uv.getY(i0);
+        baseY=py-up[i0]!;
         if(color)wall=[color.getX(i0),color.getY(i0),color.getZ(i0)];
       }
-      const p=points[0]!,q=points[1]!,r=points[2]!;
-      const ex=q[0]-p[0],ey=q[1]-p[1],ez=q[2]-p[2],fx=r[0]-p[0],fy=r[1]-p[1],fz=r[2]-p[2];
+      const ex=qx-px,ey=qy-py,ez=qz-pz,fx=rx-px,fy=ry-py,fz=rz-pz;
       let nx=ey*fz-ez*fy,nz=ex*fy-ey*fx;
-      const ny=ez*fx-ex*fz,nl=Math.hypot(nx,ny,nz);
+      const ny=ez*fx-ex*fz,nl=Math.sqrt(nx*nx+ny*ny+nz*nz);
       if(nl<1e-8||Math.abs(ny)/nl>.02)continue;
-      const order=[0,1,2].sort((a,b)=>uv.getX(ids[a]!)-uv.getX(ids[b]!));
-      const lo=order[0]!,hi=order[2]!,a=points[lo]!,b=points[hi]!;
-      const u0=uv.getX(ids[lo]!),u1=uv.getX(ids[hi]!);
-      if(u1-u0<.25||Math.hypot(b[0]-a[0],b[2]-a[2])<.25)continue;
+      // The ends of the wall: the corners with the least and the greatest place along it.
+      const s0=along[i0]!,s1=along[i1]!,s2=along[i2]!;
+      const lo=s0<=s1?(s0<=s2?i0:i2):s1<=s2?i1:i2,hi=s2>=s1?(s2>=s0?i2:i0):s1>=s0?i1:i0;
+      const u0=along[lo]!,u1=along[hi]!,ax=at3[lo*3]!,az=at3[lo*3+2]!,bx=at3[hi*3]!,bz=at3[hi*3+2]!;
+      if(u1-u0<.25||Math.sqrt((bx-ax)*(bx-ax)+(bz-az)*(bz-az))<.25)continue;
+      const floor=Math.min(py,qy,ry),wallBase=py-up[i0]!;
+      const k0=cents(ax),k1=cents(az),k2=cents(bx),k3=cents(bz),k4=cents(wallBase);
+      let same=walls.length-1; // (its other triangle is mostly the last one)
+      while(same>=0&&(places[same*5]!==k0||places[same*5+1]!==k1||places[same*5+2]!==k2||places[same*5+3]!==k3||places[same*5+4]!==k4))same--;
+      if(same>=0){const old=walls[same]!;old.bottom=Math.min(old.bottom,floor);old.top=Math.max(old.top,top);continue;}
       const len=Math.hypot(nx,nz);nx/=len;nz/=len;
-      const floor=Math.min(...points.map(v=>v[1])),top=Math.max(...points.map(v=>v[1]));
-      const wallBase=p[1]-uv.getY(i0);
-      const key=[a[0],a[2],b[0],b[2],wallBase].map(n=>n.toFixed(2)).join(":");
-      const old=walls.get(key);
-      if(old){old.bottom=Math.min(old.bottom,floor);old.top=Math.max(old.top,top);}
-      else walls.set(key,{ax:a[0],az:a[2],bx:b[0],bz:b[2],nx,nz,u0,u1,bottom:floor,top,baseY:wallBase});
+      places.push(k0,k1,k2,k3,k4);walls.push({ax,az,bx,bz,nx,nz,u0,u1,bottom:floor,top,baseY:wallBase});
     }
     if(!code||!Number.isFinite(baseY)||!Number.isFinite(maxY)||maxY-baseY<=.5)continue;
     const height=collider?collider.topY-baseY:maxY-baseY;
@@ -111,17 +128,20 @@ export function* characterizeSteps(geo:THREE.BufferGeometry,matrix:THREE.Matrix4
     const finish=army?armyFinish(id,wall):parcelFinish(id,family,wall);
     const channels=finish.wall.map(v=>Math.round(Math.min(1,Math.max(0,v))*255));
     for(let at=first;at<end;at++){
-      const i=index.getX(at);if(i>=pos.count||done[i]===mark)continue; // (triangles share corners)
+      const i=index.getX(at);if(i>=size||done[i]===mark)continue; // (triangles share corners)
       done[i]=mark;
       if(rise&&++read>=CHARACTER_STEP){read=0;yield;}
       values[i*4]=seed;values[i*4+1]=baseY;values[i*4+2]=height;values[i*4+3]=family;
       finishes[i*4]=channels[0]!;finishes[i*4+1]=channels[1]!;finishes[i*4+2]=channels[2]!;finishes[i*4+3]=finish.sash;
       if(rise&&facade.getW(i)<.5){
-        const p=worldVertex(i),up=ground!(p[0],p[2])-(p[1]-uv.getY(i));
-        rise[i*4]=Number.isFinite(up)?Math.min(255,Math.max(0,Math.round(up/WALL_GROUND_STEP_M))):0;
+        const x=at3[i*3]!,z=at3[i*3+2]!;
+        let k=0;while(k<KEPT&&(keptX[k]!==x||keptZ[k]!==z))k++;
+        if(k===KEPT){k=kept;kept=(kept+1)%KEPT;keptX[k]=x;keptZ[k]=z;keptY[k]=ground!(x,z);}
+        const above=keptY[k]!-(at3[i*3+1]!-up[i]!);
+        rise[i*4]=Number.isFinite(above)?Math.min(255,Math.max(0,Math.round(above/WALL_GROUND_STEP_M))):0;
       }
     }
-    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls:[...walls.values()],footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{}),...(army?{army}:{})});
+    out.push({id,seed,family,baseY,height,facade:code,wall:finish.wall,walls,footprint:collider?.footprint??[],minX,maxX,minZ,maxZ,...(collider?.underY!==undefined?{underY:collider.underY}:{}),...(army?{army}:{})});
   }
   geo.setAttribute("_building",new THREE.BufferAttribute(values,4));
   geo.setAttribute("_frontage",new THREE.Uint8BufferAttribute(finishes,4,true));
