@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { afterBrake, brief, lostToBrake, press, stopWrong, weak } from './boost-bottles.mjs';
+import { afterBrake, brief, kept, lostToBrake, press, spoilt, stopWrong, weak } from './boost-bottles.mjs';
 
 const MPH = 2.236936;
 /** Notes of straight.page.js, one a step: 40 steps at `v` m/s, the button down for 5, and `add(k)` m/s on top in the k-th step after the
@@ -51,4 +51,13 @@ test('a bottle that burnt too short is one on a free road: a wreck puts the flam
   assert.deepEqual(brief([good, short]), ['1 s']);
   // (seen on 2026-12-29: a litter bin on the road before the press, 104 mph at the press, and a flame of 1.4 s)
   assert.deepEqual(brief([good, { from: 104.3, gain: 44.9, flame: true, seconds: 1.4, disturbed: true }, { ...short, hit: { key: 'traffic-43', wreck: true } }]), []);
+});
+
+test('a press is kept with what the car hit, so that a crash under a burning bottle is no fault of the bottle', () => {
+  const car = { key: 'traffic-43', wreck: false }, full = { from: 148.2, gain: 26.1, flame: true, seconds: 2 }, poor = { ...full, gain: 4, seconds: 1 };
+  const crashed = kept({ p: poor, hit: car }), touched = kept({ p: full, hit: car }), free = kept({ p: poor }), slow = kept({ p: { ...full, from: 104.3 } });
+  assert.deepEqual([crashed, touched, free, slow].map(spoilt), [true, false, false, true], 'who touched something and did all the same is as good as any');
+  assert.deepEqual(brief([crashed, touched, slow]), []); assert.deepEqual(weak([crashed, touched, slow]), []);
+  assert.deepEqual(brief([free]), ['1 s'], 'on a free road it is the bottle'); assert.deepEqual(weak([free]), ['4 mph from 148.2']);
+  assert.deepEqual(kept({ before: 3, p: full }), { before: 3, ...full }, 'nothing more to say of a good press');
 });

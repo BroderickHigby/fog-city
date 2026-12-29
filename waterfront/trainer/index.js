@@ -220,7 +220,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ resistance (resistance.mjs): the hill, gears or ERG
   const resistance = createResistance({ settings, link, bikeKg: RIDER.bikeKg, now,
-    changed: (label) => { hud.status(label); persist(); menuView?.refresh(); },
+    changed: (label) => { say(label); persist(); menuView?.refresh(); },
     onErg: (w) => sim?.set({ watts: w }) });
   let felt = 0;
   // (the ride HUD is hidden on the start screen: what a connect button has to say shows beside it too)
@@ -292,7 +292,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
         },
         resetRide: () => { log = emptyLog(); strava?.finish(); },
         zwift: () => connectZwift(),
-        setResist: (m) => resistance.setResist(m), shift: (n) => resistance.shift(n), resistLabel: () => resistance.label(),
+        setResist: (m) => resistance.setResist(m), setStyle: (st) => { resistance.setStyle(st); showStart(); }, shift: (n) => resistance.shift(n), resistLabel: () => resistance.label(),
         strava: strava && {
           view: () => ({ ...strava.view(settings.units), current: strava.current() }),
           connect: () => connectStrava(),
@@ -361,7 +361,9 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0 4px;font-size:13px;color:#cfd8d4';
     startRow.innerHTML = '<button type="button" class="quiet" id="trainer-start-connect">Connect smart trainer</button>'
       + '<button type="button" class="quiet" id="trainer-start-hr">Connect heart rate</button>'
-      + '<button type="button" class="quiet" id="trainer-start-zwift">Connect Zwift controller</button><span id="trainer-start-status" aria-live="polite"></span>';
+      + '<button type="button" class="quiet" id="trainer-start-zwift">Connect Zwift controller</button>'
+      + '<label style="display:flex;gap:6px;align-items:center">Pedal feel <select id="trainer-start-style" aria-label="Pedal feel" style="height:40px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;padding:0 8px">'
+      + '<option value="spin">Spin: easy, fast cadence</option><option value="mixed">Mixed</option><option value="climb">Hill training</option></select></label><span id="trainer-start-status" aria-live="polite"></span>';
     // (the look of the start card's Garage and album buttons)
     for (const b of startRow.querySelectorAll('button')) b.style.cssText = 'height:40px;padding:0 16px;color:#f8f1df;background:#233337;border:1px solid #85928c77;border-radius:4px;font:inherit;font-size:14px;font-weight:600;cursor:pointer';
     // (above the keys row; menu-clean leaves a .trainer-start where it stands)
@@ -370,6 +372,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow.querySelector('#trainer-start-connect').addEventListener('click', () => connectTrainer());
     startRow.querySelector('#trainer-start-hr').addEventListener('click', () => connectHeartRate());
     startRow.querySelector('#trainer-start-zwift').addEventListener('click', () => connectZwift());
+    startRow.querySelector('#trainer-start-style').addEventListener('change', (e) => { resistance.setStyle(e.target.value); menuView?.refresh(); });
+    showStart();
   }
   // a heart rate strap (Chrome lists the straps it hears); kept apart from the trainer, which need not be connected
   async function connectHeartRate() {
@@ -387,6 +391,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     startRow.querySelector('#trainer-start-connect').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
     startRow.querySelector('#trainer-start-hr').textContent = status.heartRateName ? 'Heart rate: ' + status.heartRateName : 'Connect heart rate';
     const z = zwift.info();
+    startRow.querySelector('#trainer-start-style').value = settings.style;
     startRow.querySelector('#trainer-start-zwift').textContent = z.connected ? 'Zwift: ' + z.names.join(' + ') : 'Connect Zwift controller';
     startRow.querySelector('span').textContent = startNote || (on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine()); // (a connect's own note first, e.g. a cancelled strap while the trainer rides)
     // (the start screen's own trainer row, front.js, says the same)
