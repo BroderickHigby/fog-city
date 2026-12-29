@@ -1,3 +1,4 @@
+import { createStreetCapture } from './car-finish/street-capture.js';
 import { createAirTaxis } from './air-taxis/index.js';
 import { bathhouse, touringBaths } from './sutro-baths/entry.js';
 import { sutroWorld, sutroFloor, cliffFloor, SUTRO_VIEW, CLIFF_VIEW, CLIFF, X as bathsX, Y as bathsY, Z as bathsZ } from './sutro-baths/site.mjs';
@@ -563,6 +564,7 @@ async function start() {
   const terrainGround = (x, z) => meshGroundHeight(world, x, z);
   airPhase.inSight = createSight(world); // (what a start waits for: air-perf/look-around.js isMissed)
   sceneLook.attach(scene, sky, { ground: terrainGround });
+  const carMirror = createStreetCapture(scene, renderer);
   markLoad('world');
   programsTurn();
   introMenu.status('Preparing streets and traffic…');
@@ -3857,6 +3859,11 @@ async function start() {
       lastSettleDraw = settleNow;
       photoFades = false;
       if (frameOnce) frameOnce.onceAFrame(() => sceneLook.render(scene, camera)); else sceneLook.render(scene, camera);
+      // (what the player's car mirrors, from this frame's place: the paint shows it in the next picture)
+      // (only a car with the paint that shows it: not a bike, a streetcar or a family car)
+      const mirrorCar = rendered?.car ?? car, mirrorBody = (riding ? riding.view : cab).body;
+      const mirrors = mirrorBody?.userData.scuffs && !trainer.onBike() && mode !== 'intro' && mode !== 'flight' && camera.position.distanceToSquared(mirrorCar) < 1600;
+      carMirror.update(mirrors ? mirrorCar : null, { seconds, light: weather, own: mirrorBody });
       airPhase.leftOut?.picture();
     }
     if (!introMenu.ready) {
@@ -4033,6 +4040,7 @@ async function start() {
         mode,
         race: { ...race.info(), tune: tuneSwitch, raceTune: Boolean(tuneNow()) },
         ghost: ghosts?.info() ?? null,
+        carMirror: carMirror.info(),
         multiplayer: multiplayer?.info() ?? null,
         walkingBody: walking.ready,
         onFoot: walking.player && {...walking.player, eyeLevel, avatarVisible:walking.visible && !eyeLevel, move:walking.move, movePrompt:movePromptLabel, movePromptShown:!movePromptView.hidden},
