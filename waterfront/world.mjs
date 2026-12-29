@@ -83,6 +83,7 @@ import { buildWalls } from '../src/sim/boundary.ts';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
 import { buildWorldSteps, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
+import { addPresidioTerraceGate } from './presidio-heights/site.mjs';
 import { PLAZA_TREES, plazaRecords } from './real-halls/peace-plaza.mjs';
 import { replaceLandmarkWorldSteps } from '../src/io/landmark-world.ts';
 import { buildItinerary, makeRoute } from './route.mjs';
@@ -193,7 +194,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings));
   yield;
   for (const change of [replacePier39EntranceTile, replaceFerryArchTile, replacePier41BuildingTile, surveyPier41WaterTile, replaceFranciscanTile, replacePier45ShedsTile, replaceHydePierTile, replaceHydeClubsTile,
-    replaceHaslettTile, replaceTurnaroundTile, addMunicipalGate, tile => replaceHutTile(tile, replacedPortBuildings), tile => removeTreeTowers(tile, replacedPortBuildings)]) tiles = yield* eachTile(tiles, tile => change(tile));
+    replaceHaslettTile, replaceTurnaroundTile, addMunicipalGate, tile => addPresidioTerraceGate(tile, heightOnField), tile => replaceHutTile(tile, replacedPortBuildings), tile => removeTreeTowers(tile, replacedPortBuildings)]) tiles = yield* eachTile(tiles, tile => change(tile));
   const fields = new Map(tiles.map(tile=>[tile.tileId,tile.ground]));
   const gates = bridgeGates(roads,(x,z)=>{
     const field=fields.get('t'+Math.floor(x/500)+'_'+Math.floor(z/500));
