@@ -20,6 +20,7 @@ import sillyActs from './silly-acts.json' with { type: 'json' }; // (place-silly
 import { SILLY_RUNS, SILLY_SPOTS } from './silly.mjs';
 import streetActs from './street-acts.json' with { type: 'json' }; // (place-street-acts.mjs)
 import { QUEUE_AT, QUEUE_HEADING } from '../ice-cream-truck/site.mjs';
+import { ARSICAULT_LINE } from '../arguello/site.mjs';
 
 // The coast's lawns are the photographed meadows of the ground (landscape/surfaces.json).
 const meadow = (site, at) => coast.find((s) => s.id === site).areas.filter((a) => a.kind === 'meadow')[at].ring;
@@ -104,6 +105,8 @@ export const PLAN = [
   { venue: 'alamo', activity: 'picnic', at: [-3664, 2122] },
   // park-polish: the queue at the ice cream truck on Hayes Street, on the park sidewalk (waterfront/ice-cream-truck/)
   { venue: 'street', activity: 'icecream-queue', fixed: true, at: QUEUE_AT, heading: QUEUE_HEADING },
+  // arguello: the line out the door of Arsicault Bakery, 397 Arguello Blvd at Clement (waterfront/arguello/site.mjs)
+  { venue: 'street', activity: 'bakery-queue', fixed: true, at: ARSICAULT_LINE.at, heading: ARSICAULT_LINE.heading, lift: ARSICAULT_LINE.lift },
   // Marina Green, east of the lawn the Marina visitors already use
   { venue: 'marina', activity: 'standup', at: [-4100, -1215] },
   { venue: 'marina', activity: 'frisbee', at: [-4020, -1231] },
@@ -294,7 +297,7 @@ export function placeGroups(plan = PLAN, { low = false } = {}) {
     } else if (p.fixed) {
       // placed exactly (the ice cream queue stands on a sidewalk, outside every lawn venue)
       const away = p.backdrop && Math.atan2(p.backdrop[0] - p.at[0], -(p.backdrop[1] - p.at[1]));
-      g = { x: p.at[0], z: p.at[1], heading: p.heading ?? away ?? (hash32(seed, 9) % 628) / 100, fixed: true };
+      g = { x: p.at[0], z: p.at[1], heading: p.heading ?? away ?? (hash32(seed, 9) % 628) / 100, fixed: true, ...(p.lift != null ? { lift: p.lift } : {}) };
     } else if (p.court) {
       g = { x: COURT.x, z: COURT.z, heading: COURT.heading, length: COURT.length, width: COURT.width };
     } else if (p.path) {
