@@ -43,7 +43,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     hills: Number.isFinite(kept.hills) ? kept.hills : DEFAULT_HILLS,
     massKg: Number.isFinite(kept.massKg) ? kept.massKg : RIDER.massKg,
     ftp: Number.isFinite(kept.ftp) ? kept.ftp : 250,
-    // (false until the rider sets an FTP: until then the game's speed is reckoned on EFFORT.defaultRef watts, and it asks once)
+    // (false until the rider gives an FTP: the start screen's question, front.js, or Menu → Trainer. Until then the speed is
+    // reckoned on EFFORT.defaultRef watts; once set it is not asked again)
     ftpSet: kept.ftpSet === true,
     autoSteer: kept.autoSteer !== false,
     paint: PAINTS[kept.paint] ? kept.paint : DEFAULT_PAINT,
@@ -86,6 +87,17 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   });
   link.setWeight(settings.massKg + RIDER.bikeKg);
   let sim = null;
+  // The start screen's trainer row (front.js) works before the game has loaded: a trainer chosen there connects now,
+  // and its button uses connectTrainer() from here on. Its FTP question lands in the settings.
+  const adopt = (device) => { if (!device) return; stopSim(); globalThis.__fcTrainerChosen = null; link.connect(device).then(() => { menuView?.refresh(); showStart(); }); };
+  globalThis.__fcTrainer = { connect: () => connectTrainer(), adopt };
+  globalThis.addEventListener?.('fc-trainer-chosen', () => adopt(globalThis.__fcTrainerChosen));
+  globalThis.addEventListener?.('fc-trainer-ftp', (e) => {
+    const watts = Math.round(Number(e.detail?.watts ?? e.detail)); // ({ watts } from front.js; a bare number works too)
+    if (!(watts >= 50 && watts <= 600)) return;
+    settings.ftp = watts; settings.ftpSet = true;
+    persist(); menuView?.refresh();
+  });
   const source = () => (sim ? 'sim' : status.state === 'connected' || status.state === 'reconnecting' ? 'trainer' : null);
   // (a cadence-only sensor gives no watts: the keys and the trigger still pedal then)
   const powerSource = () => { const src = source(); return src === 'trainer' && !link.info().features.power ? null : src; };
@@ -225,13 +237,6 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
 
   // ------------------------------------------------------------ the HUD and the menu
   const hud = createTrainerHud({ parent: document.body });
-  // The FTP is asked once on the start screen (trainer/front.js, issue 744), which stores it as ftp + ftpSet and tells a running
-  // trainer with an 'fc-trainer-ftp' event (detail: watts). The game's speed is reckoned on it from then on (ride.mjs refWatts).
-  globalThis.addEventListener?.('fc-trainer-ftp', (e) => {
-    const ftp = Math.round(Number(e?.detail));
-    if (!(ftp >= 50 && ftp <= 600)) return;
-    settings.ftp = ftp; settings.ftpSet = true; persist();
-  });
   const statusLine = () => {
     if (sim) return 'Simulated trainer: set its watts below';
     if (status.state === 'connected') return `Connected: ${status.name}${status.features?.resistance ? ' · hills on the trainer' : ''}${status.heartRateName ? ' · ' + status.heartRateName : ''}`;
@@ -335,6 +340,8 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
     const on = source() === 'trainer';
     startRow.querySelector('button').textContent = on ? 'Connect another trainer' : 'Connect smart trainer';
     startRow.querySelector('span').textContent = on ? statusLine() + ' · pedal to start' : status.state === 'idle' ? '' : statusLine();
+    // (the start screen's own trainer row, front.js, says the same)
+    globalThis.dispatchEvent?.(new CustomEvent('fc-trainer-status', { detail: { connected: on, name: status.name, text: startRow.querySelector('span').textContent } }));
   }
 
   function startSim() {
@@ -351,6 +358,7 @@ export function createTrainer({ scene, onBikeChange = () => {}, params = new URL
   globalThis.addEventListener?.('pagehide', () => { persist(); strava?.saveCurrent(); });
   globalThis.document?.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') { persist(); strava?.saveCurrent(); } });
   if (params.get('trainer') === 'sim') startSim();
+  if (globalThis.__fcTrainerChosen) adopt(globalThis.__fcTrainerChosen); // (chosen on the start screen while the game loaded)
   if (params.get('bike') === '1') queueMicrotask(() => setBike(true));
 
   return {

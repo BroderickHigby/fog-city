@@ -148,7 +148,12 @@ test("a new player races the first race from the menu to the finish with the key
   await expect(page.locator("#intro-location")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#intro-location")).toBeHidden();
-  await expect(race).toBeFocused();
+  // Back from Options the focus is on the Start race button the player sees: the grid's own button, which stays once the
+  // city is ready (issue 744, menu-starts/early-race.mjs), or the menu's when there is no grid box.
+  const shown = page.locator("#intro :is(#early-race, #sticky-intro-race):visible");
+  await expect(shown).toHaveCount(1);
+  await expect(shown).toHaveText("Start race");
+  await expect(shown).toBeFocused();
   // Sample the switch to driving itself. A locator retry would miss a blank
   // first frame on slow devices. Muted players get the same visual start.
   await page.evaluate(() => {
