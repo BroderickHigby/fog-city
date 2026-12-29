@@ -15,6 +15,8 @@ import { createParked } from '../parked.mjs';
 import { buildingRecords } from '../city/building-records.mjs';
 import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, PIERS } from '../south-waterfront/sites.mjs';
 import { steinerParkedCars } from '../alamo-square/steiner-parked.mjs';
+import { pier17FootWorld } from '../embarcadero/pier-seventeen-site.mjs';
+import { walkingWorld } from '../walking-world.mjs';
 import { Scene } from 'three';
 import { createMissionBay } from '../mission-bay/view.js';
 
@@ -104,6 +106,8 @@ test('the start world answers like the full world inside the start area, and bec
   function world0() { return staged.world; }
   assert.ok(staged.world.startArea);
   const { world } = staged, cells = world.cells, tiles = world.tiles;
+  const walk = walkingWorld(world, [pier17FootWorld]); // (the world people walk in: a copy, made at the start and again when the city is in)
+  assert.notEqual(walk, world);
 
   // (b) Ground and water match today everywhere; buildings and props inside the
   // start area (60 m from its edge: a building on the edge belongs to one tile).
@@ -175,7 +179,9 @@ test('the start world answers like the full world inside the start area, and bec
     assert.equal(digest(heldTables[f]), digest(await today.streetJson(f)), f);
   }
   assert.equal(propIndex(world), heldIndex);
-  assert.equal(world.props, heldIndex.rows, 'the city holds the rows of its 118,000 props once');
+  walkingWorld(world, [pier17FootWorld], walk);
+  for (const held of [world, walk]) assert.equal(held.props.names, heldIndex.rows.names, 'the names of the 118,000 props are there once');
+  assert.equal(world.props.names.length, today.world.props.names.length);
   assert.equal(digest(heldIndex), digest(propIndex(today.world)));
   assert.equal(digest(staged.lawns), digest(today.lawns));
   assert.equal(digest(staged.intersections.forRoute(staged.route)), digest(today.intersections.forRoute(today.route)));

@@ -404,7 +404,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
       rawFurniture: all['street-furniture.json'], rawSigns: all['street-signs.json'], rawLawns: all['street-grass.json'], signals }, result.roads, (x, z) => meshGroundHeight(grounds, x, z), params));
     // The props index is kept per world object: build the citywide one and move it into the kept one.
     const index = next && (yield* propIndexSteps(Object.assign(whole.world, { props: next.props })));
-    if (next) result.world.props = next.props; // (as it is: nobody holds the list itself, and a copy would stand beside the index's)
+    if (next) whole.world.props = result.world.props; // (not copied name by name: the held list is filled below, with its index)
     yield* adoptSteps(result.world, whole.world);
     grounds = result.world;
     adopt(result.gates, whole.gates);
@@ -412,6 +412,7 @@ export async function loadWorld(fetchAsset = fetch, openingPack = null, openingT
     if (next) {
       for (const key of ['lawns', 'trees', 'markings', 'furniture', 'signs']) adopt(tables[key], next[key]);
       propIndex(result.world).become(index);
+      Object.assign(result.world.props, next.props); // (in place: the world people walk in holds this list too, and would get the 118,000 names once more)
       tables.intersections.forRoute = next.intersections.forRoute;
       trees.clearSite = next.clearTreeSite;
       wholeShops(all);

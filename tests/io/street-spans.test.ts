@@ -148,7 +148,7 @@ describe("street spans in the real SF world", () => {
   });
 
   it("the tiles' own files name the parcel that each cut was made for", () => {
-    // (the game draws from the street packs, which do not say a house's parcel: splitRecord can ask for it only here)
+    // (the street packs, from which the game draws, do not say a house's parcel. A tile that comes from its own file does)
     for (const { building, parcel } of STREET_SPANS) {
       const { tileId } = raw.find((t) => t.buildings.some((b) => b.id === building))!;
       const own = JSON.parse(readFileSync(join(ROOT, `public/tiles/sf/${tileId}.collider.json`), "utf8")) as { buildings: Array<{ id: string; meta: { parcel: string } }> };

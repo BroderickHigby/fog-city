@@ -10,8 +10,7 @@ const STEP = 1000;
 
 /** The records of street n (its place in the city's list) are rows[items[k]], k from starts[n] to starts[n + 1]. */
 function* read(markings, streets) {
-  // (the table fills its own list again when the whole city is in, so the index holds the rows it was made of. What is set after a
-  // wait is a field of the index, not a variable: functions in here would see its old value in Safari, scripts/qa/waterfront/late-values.mjs)
+  // (the table fills its own list again when the whole city is in, so the index holds the rows it was made of)
   const rows = [...markings.junctions ?? NONE], starts = new Uint32Array(streets.edges.length + 2), index = { rows, starts, items: null };
   function* each(visit) {
     for (let r = 0; r < rows.length; r++) {
