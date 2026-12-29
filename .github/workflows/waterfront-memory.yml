@@ -1,6 +1,6 @@
 name: Memory in Safari's engine
 # How much memory a change needs in Safari's engine, against main: three visits each to the built game, one after
-# the other on machines of their own. The rule is in docs/quality.md .
+# the other on machines of their own. The rule is in docs/quality.md.
 # Start it by hand for a change that adds things to the city:
 #   gh api -X POST repos/BroderickHigby/fog-city/actions/workflows/waterfront-memory.yml/dispatches \
 #     -f ref=main -f 'inputs[change]=<branch or commit>'
