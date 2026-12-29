@@ -10,6 +10,7 @@
 // Fails when the recovery dialog opens ("could not load", "could not draw"), on an uncaught page error, on a
 // failed or 4xx/5xx request from the site itself, or when the start menu or the drive does not come in time.
 // It presses "Play Online" (or "Take the wheel" on an older build) and checks that the taxi is driven and nothing fails for a few seconds.
+// The start menu must come first and be usable, and the city must then load behind it with no press (menu-first.mjs, #744).
 // While the game loads, the start's picture must stand on the screen, and it must be gone once the game shows (menu-starts/loading-photo.mjs).
 // SMOKE_PLAYERS=2 (the default for Playwright browsers) opens two visitors at once, each in its own browser, so
 // they meet in the online lobby: the "Take the wheel" crash of 2026-12-05 came only when a second driver joined.
@@ -17,6 +18,7 @@
 // on a machine somebody is using: it opens a Safari window.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { loadsBehindMenu, menuFault } from './menu-first.mjs';
 import { restTiming, visibleCity } from './rest-timing.mjs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,6 +31,7 @@ const url = new URL(site);
 await fs.mkdir(out, { recursive: true });
 const software = process.env.WATERFRONT_PROFILE === 'ci-swiftshader';
 const MENU_MS = Number(process.env.SMOKE_MENU_MS ?? (software ? 300000 : 180000));
+const BEHIND_MS = 15000;
 const DRIVE_MS = 60000, WATCH_MS = Number(process.env.SMOKE_WATCH_MS ?? 20000);
 const REST_MS = Number(process.env.SMOKE_REST_MS || (software ? 240000 : 120000));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,6 +55,7 @@ const save = () => fs.writeFile(path.join(out, `smoke-${browserName}.json`), JSO
 
 // The page's state, read the same way in every browser. A failure the game showed is on window.__waterfrontFailure.
 const STATE = String.raw`(() => {
+  const GAME_FILE = /\/assets\/(game-[^/]+\.js|three\.|streets-|street-tables-)|\.(glb|mp3)$/;
   const dialog = document.getElementById('game-recovery');
   // (a build before 2026-12-05 has no __waterfrontStatus: then body.city-ready stands for the start menu and
   // body.playing for driving, which main.js sets as the mode leaves the intro)
@@ -63,7 +67,14 @@ const STATE = String.raw`(() => {
     failure: window.__waterfrontFailure ?? null, mode: info?.mode ?? null,
     online, elapsedMs: Math.round(performance.now()),
     eagerGame: online && (Boolean(document.querySelector('#world canvas')) ||
-      performance.getEntriesByType('resource').some(r => /\/assets\/(game-[^/]+\.js|three\.|streets-|street-tables-)|\.(glb|mp3)$/.test(r.name))),
+      performance.getEntriesByType('resource').some(r => GAME_FILE.test(r.name))),
+    ...(() => {
+      const button = document.querySelector('#intro.choosing #early-race'), box = button?.getBoundingClientRect();
+      const top = box && box.width > 0 && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      const asked = performance.getEntriesByType('resource').filter(r => GAME_FILE.test(r.name)).map(r => r.startTime);
+      return { menuUsable: Boolean(top && button.contains(top) && !button.disabled), gameAskedMs: asked.length ? Math.min(...asked) : null,
+        pageLoadedMs: performance.getEntriesByType('navigation')[0]?.loadEventStart ?? 0 };
+    })(),
     // (a staged start, load-time/start-area.mjs: true until the rest of the city is in the running game)
     restPending: (() => { try { return Boolean(window.__fcStartArea?.info().pending); } catch { return false; } })(),
     // (how far the rest has come: tries > 0 means its download failed and is being asked for again)
@@ -201,10 +212,13 @@ async function safari(report) {
 
 async function play(report, read, drive, online) {
   const menu = await until(report, read, (s) => s?.online || (s?.mode === 'intro' && s.driveReady), MENU_MS, 'The start menu');
-  assert.equal(menu.eagerGame, false, 'The renderer loaded before choosing Play Online');
+  const behind = loadsBehindMenu(url.href);
+  assert.equal(menuFault(menu, behind), null);
   report.menuSeconds = menu.elapsedMs / 1000;
   report.revision = menu.revision;
   log(report.player, `start menu in ${report.menuSeconds} s; ${menu.online ? 'choosing Play Online' : 'taking the wheel'}`);
+  // The city has to load by itself, with no press (#744, test 2: within 3 s on a player's computer; a machine of GitHub gets more).
+  if (menu.online && behind) await until(report, read, (s) => s?.eagerGame, BEHIND_MS, 'The city behind the start menu');
   if (menu.online) await within(STEP_MS, 'Choosing Play Online', online());
   else await within(STEP_MS, 'Pressing Take the wheel', drive());
   let photo = null; // [first, last] time the loading photo was seen, ms
