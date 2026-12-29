@@ -102,8 +102,9 @@ async function boost(s, course) {
 export const weak = (tries) => tries.filter((t) => !t.disturbed && !t.hit && t.gain < WANTED.gain).map((t) => `${t.gain} mph from ${t.from}`);
 /** The presses that made no flame, without a crash that explains it: what the game says of each, first in the report. */
 const dark = (tries) => tries.filter((t) => !t.flame && !t.hit).map(({ why, notes }) => ({ why, notes }));
-/** The bottles that burnt for less than two seconds, as text. */
-const brief = (tries) => tries.filter((t) => t.flame && t.seconds < WANTED.seconds).map((t) => `${t.seconds} s`);
+/** The bottles that burnt for less than two seconds, as text. A press that was disturbed (the car had lost speed before it) or that ended
+ *  in a crash says nothing here either: a wreck puts the flame out. */
+export const brief = (tries) => tries.filter((t) => t.flame && !t.disturbed && !t.hit && t.seconds < WANTED.seconds).map((t) => `${t.seconds} s`);
 /** A boost that the brake stops after half a second: { seconds: flame before the brake, after: flame after it, lost: mph that a quarter
  *  second of the brake took, spent: of a bottle }. The gas comes back after the brake, and the boost does not. */
 async function stopped(s, course) {
