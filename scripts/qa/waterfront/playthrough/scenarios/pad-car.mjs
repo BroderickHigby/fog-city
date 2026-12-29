@@ -143,6 +143,21 @@ export const scenario = {
       return detail;
     });
 
+    // (up on the D-pad goes one line up in the list. It also put the car back, seen by a reader of the code on 2026-12-29)
+    await s.step('The list "Where to?" on the city map: the D-pad moves in the list and does not put the car back', async () => {
+      if (!await s.eval(() => Boolean(globalThis.__fogPlayground?.whereTo?.()))) return { list: 'this game has none' };
+      await s.pass(.5);
+      const row = () => s.eval(() => ({ at: document.querySelector('#pg-map .item.place.at')?.dataset.place ?? null, open: Boolean(globalThis.__fogPlayground.mapOpen()), resets: window.__waterfront.info().resetHint?.padResets ?? 0 }));
+      const rows = [await row()];
+      for (const button of [HAND.gunAway, HAND.gunAway, HAND.route, HAND.route]) { await s.tap(button, 8); await s.pass(.4); rows.push(await row()); }
+      await s.tap(HAND.close, 8); await s.pass(.5);
+      const [first, , low, , back] = rows, detail = { rows: rows.map((r) => r.at), resets: back.resets - first.resets, closed: !(await row()).open };
+      if (!first.at || low.at === first.at || back.at !== first.at) throw new StepFailed('Two presses down and two up on the D-pad did not go through the list', detail);
+      if (detail.resets) throw new StepFailed(`Up on the D-pad in the list put the car back ${detail.resets} times`, detail);
+      if (!detail.closed) throw new StepFailed('B did not close the list', detail);
+      return detail;
+    });
+
     await s.step('The card at the end of a shift: the gas drives off and it goes, B closes it, A starts the next shift, and nobody gets out', async () => {
       const show = () => s.eval(() => (globalThis.__sticky?.endShiftForTest ? globalThis.__sticky.endShiftForTest() ?? 'does not fit here' : null));
       const card = () => s.eval(() => document.querySelector('.sticky-card')?.dataset.kind ?? null), foot = async () => Boolean((await s.view()).onFoot);
