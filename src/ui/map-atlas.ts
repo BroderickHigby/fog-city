@@ -50,14 +50,14 @@ export class MapAtlas {
     const atlas=new MapAtlas(undefined);yield* atlas.fill(geography,[],[]);return atlas;
   }
   private *fill(geography:MapGeography|undefined,nodes:readonly MapNode[],edges:readonly MapEdge[]):Generator<void,void,void> {
-    let count=0,ground=false,n=0;
+    let count=0,homes=0,ground=false,n=0; // (`add` counts for itself: a value that is set here after a wait can stay old in it, in Safari's engine)
     const add=(feature:MapFeature):void=>{count++;const b=feature.bounds,x0=Math.floor(b[0]/CELL),z0=Math.floor(b[1]/CELL),x1=Math.floor(b[2]/CELL),z1=Math.floor(b[3]/CELL);if((x1-x0+1)*(z1-z0+1)>MAX_CELLS){this.large.push(feature);return;}for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const key=cellKey(x,z),list=this.cells.get(key);if(list)list.push(feature);else this.cells.set(key,[feature]);}};
     const seen=new Set<string>();
     for(const tile of geography?.tiles??[]){
       const field=tile.ground;if(field&&field.nx>1&&field.nz>1){ground=true;add({kind:"ground",field,bounds:[field.x0,field.z0,field.x0+(field.nx-1)*field.cellSizeM,field.z0+(field.nz-1)*field.cellSizeM]});}
       const packed=housesPacked(tile),houses:(MapPolygon|null)[]=packed?new Array(housesCount(tile)).fill(null):[];
       if(!packed)for(const building of tile.buildings){if(seen.has(building.id))continue;seen.add(building.id);const shape=house(building);if(shape)houses.push(shape);}
-      count+=houses.length;
+      homes+=houses.length;
       const reach=houses.length?housesReach(tile):null;if(reach)this.blocks.push({tile,reach,boxes:packed?housesBoxes(tile):null,houses});
       if(++n%STEP_TILES===0)yield;
     }
@@ -69,7 +69,7 @@ export class MapAtlas {
     for(const district of Array.isArray(districts)?districts:[]){if(!PARK_NAMES.has(district.name??"")||!Array.isArray(district.polygons))continue;for(const rings of district.polygons){const b=rings[0]&&bounds(rings[0]);if(b&&rings[0]!.length>=3)add({kind:"park",rings,bounds:b,shade:0});}}
     for(const ring of geography?.inlandWater??[]){const b=bounds(ring);if(b&&ring.length>=3)add({kind:"water",rings:[ring],bounds:b,shade:0});}
     for(const shore of geography?.boundary?.shore??[]){const b=bounds(shore.points);if(b)add({kind:"shore",points:shore.points as Ring,bounds:b});}
-    this.hasGround=ground;this.features=count;
+    this.hasGround=ground;this.features=count+homes;
   }
   /** The shapes that touch the box. `houses`: false for a caller that draws none of them, so that none is made for it. */
   query(box:MapBounds,houses=true):readonly MapFeature[]{
