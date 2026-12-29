@@ -103,6 +103,7 @@ export function createPlaygroundView(scene, ground) {
    * 2026-12-03: "a large light comes up in front of me but doesn't direct where i need to go"); the rings and badges stay. */
   function update(dt, eye, { active = null, hidden = false, targetAt = null, quiet = false } = {}) {
     clock += dt;
+    let drew = false;
     for (const [id, m] of markers) {
       const d = Math.hypot(m.g.position.x - eye.x, m.g.position.z - eye.z), air = eye.y - m.y;
       m.g.visible = !hidden && !active && d < 2600;
@@ -115,7 +116,11 @@ export function createPlaygroundView(scene, ground) {
       // (owner, 2026-12-24: the name badges piled up over the buildings. On the street a badge shows only near
       // its marker, none while a fare is on; from the air every badge shows, as a map)
       m.badge.visible = !quiet && (air > 40 || d < 300);
-      if (m.badge.visible && m.badge.material.map === NO_BADGE) m.badge.material.map = m.picture();
+      // (from the air many are first seen at once: one name is drawn in a frame, the others come in the next ones)
+      if (m.badge.visible && m.badge.material.map === NO_BADGE) {
+        if (drew) m.badge.visible = false;
+        else { m.badge.material.map = m.picture(); drew = true; }
+      }
       m.ring.material.opacity = 0.55 + 0.3 * Math.sin(clock * 3 + id.length);
       void id;
     }
