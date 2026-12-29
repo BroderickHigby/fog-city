@@ -388,9 +388,8 @@ export class StreetDetailLayer {
       this.treeClasses = Array.isArray(doc.classes) ? (doc.classes as string[]) : [];
       for (const t of (doc.trees as TreeRecord[] | undefined) ?? []) if (Array.isArray(t) && t.length >= 5) this.cellAt(t[1], t[2]).trees.push(t);
     });
-    let names: Record<string, { name: string }> = {};
-    await layer("storefrontNames", (doc) => { names = (doc.names ?? {}) as typeof names; });
-    if (this.opts.extraNames) names = { ...names, ...this.opts.extraNames };
+    let names: Record<string, { name: string }> = { ...this.opts.extraNames };
+    await layer("storefrontNames", (doc) => { names = { ...(doc.names ?? {}) as typeof names, ...this.opts.extraNames }; });
     await layer("storefronts", (doc) => {
       for (const r of (doc.storefronts as unknown[] | undefined) ?? []) {
         if (!isPlaced(r) || typeof (r as StorefrontRecord).heading !== "number" || this.opts.customShopIds?.has(r.id)) continue;
