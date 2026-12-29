@@ -6,7 +6,7 @@ import { cutColliderPack, mergeTiles, inStartArea, inStartPack, START_AREA, STAR
 import { STREET_TABLES, encodeTables } from './street-tables.mjs';
 import { propIndex } from '../../src/sim/props.ts';
 import { encodeStreetPack } from './street-pack.mjs';
-import { decodeColliderPack } from '../../src/sim/pack.ts';
+import { decodeColliderPack, housesCount, housesMade } from '../../src/sim/pack.ts';
 import { loadWorld } from '../world.mjs';
 import { groundHeight, groundWater, circleBlocked } from '../../src/sim/world.ts';
 import { propsNear } from '../../src/sim/props.ts';
@@ -246,4 +246,21 @@ test('a start away from the Ferry Building gets the full world before it begins'
   assert.equal(staged.world.startArea, undefined);
   assert.equal(staged.world.tiles.length, decodeColliderPack(pack).tiles.length);
   assert.equal(await staged.full(), staged.world);
+});
+
+test('the houses of the city stay packed: a load makes only those that a repair of the map changes', { timeout: 600_000 }, async () => {
+  const [start, rest] = cutColliderPack(pack, inStartPack);
+  const staged = await loadWorld(fakeFetch, Promise.resolve(buffer(encodeStreetPack(start))), Promise.resolve(tableBytes(tableParts.start)),
+    { rest: async () => buffer(encodeStreetPack(rest)), restTables: async () => tableBytes(tableParts.rest) });
+  const { tiles, cells } = staged.world, made = () => tiles.reduce((n, t) => n + housesMade(t), 0);
+  assert.ok(made() < 10_000, `${made()} of the start area`);
+  await staged.full();
+  assert.ok(tiles.reduce((n, t) => n + housesCount(t), 0) > 170_000);
+  const loaded = made();
+  assert.ok(loaded < 12_000, `${loaded} of the city`);
+  // A look at the Sunset makes the houses there, and no others.
+  const far = decodeColliderPack(pack).tiles.find(t => t.tileId === 't-20_10').buildings[0];
+  assert.ok(circleBlocked(staged.world, ...far.footprint[0], 1));
+  assert.ok(made() > loaded && made() < loaded + 60, `${made() - loaded} more`);
+  assert.equal(staged.world.cells, cells);
 });

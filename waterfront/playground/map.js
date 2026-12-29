@@ -257,7 +257,7 @@ export function createCityMap(opts) {
     c.setTransform(dpr * k, 0, 0, dpr * k, dpr * (W / 2 - view.x * k), dpr * (H / 2 - view.z * k));
     const half = { x: W / 2 / k, z: H / 2 / k }, box = [view.x - half.x, view.z - half.z, view.x + half.x, view.z + half.z];
     const seen = (f) => f.x1 >= box[0] && f.x0 <= box[2] && f.z1 >= box[1] && f.z0 <= box[3];
-    const features = atlas.query(box);
+    const features = atlas.query(box, k >= 0.3); // (the blocks below)
     c.lineJoin = c.lineCap = 'round';
     // land: the ground cells that are not water (a hair wider than a cell, so no seams show)
     c.fillStyle = MAP_INK.land;

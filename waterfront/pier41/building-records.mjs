@@ -1,8 +1,10 @@
 // Axes follow the long face of DataSF 201006.0002603. The inset below the
 // upper floor is visible both from West Park and through to the ferry gates.
 import outline from './terminal-outline.json' with {type:'json'};
+import {housesIn} from '../../src/sim/pack.ts';
 export {outline};
 export const TERMINAL='201006.0002603',SERVICE='201006.0162005';
+export const PIER41_SOURCES=new Set([TERMINAL,SERVICE]);
 export const boothFloor=3.66, arcadeSoffit=6.91, terminalEave=10.52,roofDeck=13.22,serviceCap=7.03,towerCap=12.89;
 export function terminalPoint(x,h,z){
   return [-1638.37+.825141135*x+.564926639*z,h,-1484.46-.564926639*x+.825141135*z];
@@ -16,8 +18,9 @@ const worldRing=(ring,transform)=>ring.map(([x,z])=>{
   const [px,,pz]=transform(x,0,z);return [px,pz];
 });
 export function replacePier41BuildingTile(tile){
-  const source=tile.buildings.find(b=>b.id===TERMINAL);
-  const kiosk=tile.buildings.find(b=>b.id===SERVICE);
+  const records=housesIn(tile,PIER41_SOURCES);
+  const source=records.find(b=>b.id===TERMINAL);
+  const kiosk=records.find(b=>b.id===SERVICE);
   if(!source&&!kiosk)return tile;
   const collider=(name,ring,roof,bottom)=>({
     ...source,id:'pier41:'+name,footprint:worldRing(ring,terminalPoint),topY:roof,
