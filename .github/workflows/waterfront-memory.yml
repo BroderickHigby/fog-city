@@ -1,0 +1,101 @@
+name: Memory in Safari's engine
+# How much memory a change needs in Safari's engine, against main: three visits each to the built game, one after
+# the other on machines of their own. The rule is in docs/quality.md .
+# Start it by hand for a change that adds things to the city:
+#   gh api -X POST repos/BroderickHigby/fog-city/actions/workflows/waterfront-memory.yml/dispatches \
+#     -f ref=main -f 'inputs[change]=<branch or commit>'
+# The result is the table on the run's page and in the log of "The change against main".
+on:
+  workflow_dispatch:
+    inputs:
+      change:
+        description: Branch or commit to measure
+        required: true
+      against:
+        description: Commit to compare with (empty = where the change left main)
+        default: ''
+  # (a change to this measurement tries itself, with one visit each)
+  pull_request:
+    paths:
+      - .github/workflows/waterfront-memory.yml
+      - scripts/qa/waterfront/webkit-memory.mjs
+
+concurrency:
+  group: waterfront-memory-${{ github.event.pull_request.number || inputs.change }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  visit:
+    name: ${{ matrix.build }} (visit ${{ matrix.n }})
+    strategy:
+      fail-fast: false
+      # (GitHub gives the project few machines at a time: leave some for releases)
+      max-parallel: 3
+      matrix:
+        build: [change, main]
+        n: ${{ fromJSON(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WATERFRONT_PROFILE: ci-swiftshader
+      BUILD: ${{ matrix.build }}
+      VISIT: ${{ matrix.n }}
+      CHANGE: ${{ github.event.pull_request.head.sha || inputs.change }}
+      AGAINST: ${{ inputs.against }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Find the commit
+        run: |
+          find_commit() { git rev-parse --verify --quiet --end-of-options "origin/$1^{commit}" || git rev-parse --verify --end-of-options "$1^{commit}"; }
+          commit=$(find_commit "$CHANGE")
+          if [ "$BUILD" = main ]; then
+            if [ -n "$AGAINST" ]; then commit=$(find_commit "$AGAINST"); else commit=$(git merge-base origin/main "$commit"); fi
+          fi
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+          git log -1 --format='%h %s' "$commit"
+      - name: Build the game at that commit
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/source" "$COMMIT"
+          cd "$RUNNER_TEMP/source"
+          pnpm install --frozen-lockfile
+          pnpm build:waterfront "$RUNNER_TEMP/site"
+      - env:
+          PLAYWRIGHT_TRY_SECONDS: "300"
+        run: bash .github/scripts/playwright-install.sh install --with-deps webkit
+      - name: Visit the game and watch its memory
+        run: |
+          mkdir -p "$RUNNER_TEMP/memory"
+          xvfb-run -a -s '-screen 0 1280x1024x24' node scripts/qa/waterfront/webkit-memory.mjs visit \
+            "$RUNNER_TEMP/site" "$RUNNER_TEMP/memory/$BUILD-$VISIT.json" "$BUILD:$VISIT:${COMMIT:0:9}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: memory-${{ matrix.build }}-${{ matrix.n }}
+          path: ${{ runner.temp }}/memory/*.json
+
+  verdict:
+    name: The change against main
+    needs: visit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: memory-*
+          path: memory
+      - run: node scripts/qa/waterfront/webkit-memory.mjs verdict memory
