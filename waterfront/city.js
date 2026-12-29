@@ -752,7 +752,7 @@ export async function createCity(scene, initialPosition, groundHeight, options =
     /** Reads the street detail layers again (main.js, once the citywide street tables are in). */
     reloadStreetDetail: () => detail?.reload(),
     /** Once per frame with the car's position ({x, z}, optional y, speed, heading, leadMax) and dt in seconds. */
-    update(position, dt, camera, tick=0, walker = null) {
+    update(position, dt, camera, tick=0, walker = null, filmTime = null) {
       if (disposed || !position) return;
       viewer = camera ?? viewer;
       ferry.updateMarket(walker, camera?.position);
@@ -790,7 +790,8 @@ export async function createCity(scene, initialPosition, groundHeight, options =
       updatePalace(x,z);
       if(detail){detail.stepFallen(step,x,z); detail.setView(camera);detail.update(x,z,tick,!detail.building()?0:buildMs('street detail',DETAIL_BUDGET_MS));globalThis.__fcAirPhase?.spend?.(detail.builtMs);foliage.update(camera?.position.x??x,camera?.position.z??z,camera?.position.y);}
       time += step;
-      fcUniforms.fcTime.value = time;
+      // Streaming can take many display frames between two captured frames. Only the film clock moves the wind.
+      fcUniforms.fcTime.value = filmTime ?? time;
       const k = 1 - Math.exp(-step / 1.2);
       const wet = look.wet + (target.wet - look.wet) * k, night = look.night + (target.night - look.night) * k;
       if (Math.abs(wet - look.wet) > 1e-4 || Math.abs(night - look.night) > 1e-4) {

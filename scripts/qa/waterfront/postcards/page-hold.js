@@ -11,12 +11,13 @@
 // - The GPU timer extension is hidden (the wet-road governor's other input is GPU time).
 // - Game time: window.__waterfront.film({ clock: true }) from the first frame (the game's own ?perf
 //   hook), so every frame gets 0 s: people, traffic, boats, clouds and the sky hold still.
-// - Shader time (fcUniforms.fcTime: water, tree wind, grass) reads a fixed value.
+// - Shader time stays fixed for stills. A postcardFilm page advances wind and traffic with the film clock.
 //
 // window.__postcard: { scene, renderer, frames, hold(), release(), move(pose), cull(), hide(patterns), show(names), names(), wait(n), steady(n) }.
 (() => {
   const params = new URLSearchParams(location.search);
   if (params.get('postcard') !== '1') return;
+  const film = params.get('postcardFilm') === '1';
   let state = 614239;
   Math.random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
 
@@ -80,7 +81,7 @@
     if (!o?.isWebGLRenderer || seen.renderer) return;
     seen.renderer = o;
     marks.renderer = RealDate.now() - marks.start;
-    holdShaderTime();
+    if (!film) holdShaderTime();
     const render = o.render;
     o.render = function (scene, camera) {
       if (!this.getRenderTarget() && camera?.isPerspectiveCamera && scene?.isScene) {
@@ -96,7 +97,7 @@
   Object.defineProperty(window, '__waterfront', {
     configurable: true,
     get: () => api,
-    set(value) { api = value; marks.world = RealDate.now() - marks.start; try { value?.film?.({ clock: true }); } catch {} },
+    set(value) { api = value; marks.world = RealDate.now() - marks.start; try { value?.film?.({ clock: true, scenery: film }); } catch {} },
   });
 
   window.__postcard = {
@@ -109,7 +110,7 @@
     /** Stop the frame clock at a fixed time (call once the city has settled): (k + 1) x 600 s for the page's shot k. */
     async hold() {
       heldAt = HELD_MS * ++shots;
-      if (!timeHeld) await holdShaderTime();
+      if (!film && !timeHeld) await holdShaderTime();
       return timeHeld ? 'held' : 'clock held; shader time not held';
     },
     /** Let the frame clock run on from the held time (before the page moves to its next view). */
