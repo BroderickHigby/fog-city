@@ -68,6 +68,7 @@ import { createTaximeter, priceFare, scoreRide, chargeWaterCrash, controlSeconds
 import { createRockets } from './race/rockets/index.js';
 import { createRace, carLimits, stepCarBody, standStill as restingCar, wholeCar, activeTune, tuneParam, TUNE_START_METRE, raceKeys, createRaceKeysState, RACE_KEYS } from './race/index.js';
 import { attachProfile } from './profile/index.js';
+import { attachMenuLayers } from './menu-layers/index.js';
 import { attachGhosts } from './ghost/index.js';
 import { startMultiplayer } from './multiplayer/setup.mjs';
 import { createKnocks } from './knockables/knocks.mjs';
@@ -2025,6 +2026,7 @@ async function start() {
   // left and right change a list. Buttons pressed for the menu act in the game only after release.
   const menuPadHeld = new Map();
   let menuPadLatched = false;
+  let menuLayers = null; // (the menu's tabs and Quit: menu-layers/index.js, attached once the leaderboard client is in hand)
   function menuPad(pad) {
     rightStick.here(Boolean(pad)); // (its setting is in this menu)
     if (!pad) return false;
@@ -2034,6 +2036,8 @@ async function start() {
     if (start && mode !== 'intro' && mode !== 'flight') { menu(!open); menuPadLatched = true; return true; }
     if (open) {
       menuPadLatched = true;
+      // (LB and RB change tab, X quits, B leaves the quit step: issue 724)
+      if (menuLayers?.pad({ lb: edge(PAD.lb), rb: edge(PAD.rb), x, a, b })) return true;
       const focused = document.activeElement;
       const inMenu = focused instanceof HTMLElement && $('options').contains(focused);
       if (up || down) stepMenuFocus($('options'), down ? 1 : -1);
@@ -2345,6 +2349,7 @@ async function start() {
     rumble: () => { if (gamepadDriving || currentPad()) currentPad()?.vibrationActuator?.playEffect?.('dual-rumble', { duration: 160, strongMagnitude: .8, weakMagnitude: .4 })?.catch?.(() => {}); },
     sound: () => (audioContext ? { ctx: audioContext, bus, audible: () => !muted } : null) });
   const profile = attachProfile({ race, ghosts }); // (its board client also takes the Presidio run's loop time: sticky/presidio-run.mjs)
+  menuLayers = attachMenuLayers({ $, trainer, board: profile?.client ?? null });
   /** Why no race can start now, or null. */
   const streetBlocked = () => fareTarget(fare) || lettingRiderOut() ? 'fare'
     : walking.player || doorWalk || doorBusy() || staged || rideLoading ? 'foot'
