@@ -2876,6 +2876,7 @@ async function start() {
   function driveOuting() {
     const pad = currentPad();
     padInMenu = menuPad(pad); // (the menu, the cards and "X held ends it" have the controller's buttons here as on the street)
+    if (!outing?.drive) return; // (that press has ended the mission: the next step is the street's)
     const input = manualInput(pad);
     simTick++;
     car = outing.drive(car, input, DT);
