@@ -398,26 +398,33 @@ const STEPS = {
   /** Hard crashes into the rail of the bridge: the driver stays at the wheel, and the car that is put back stands on the deck and drives on. */
   async 'heist-rail'() {
     const begin = () => page.evaluate(async () => { const { MISSIONS } = await import('/waterfront/missions/table.mjs'); window.__fogMissions.stop(); window.__fogMissions.test.run.begin(MISSIONS.find((r) => r.id === 'heist'), 0, { stage: 3, retry: true }); });
-    const now = () => page.evaluate(() => { const i = window.__waterfront.info(); return { mph: i.car.speed * 2.237, y: i.car.y, z: i.car.z, out: Boolean(i.onFoot) }; });
-    const fast = '(m, i) => m.phase !== "live" || (i.car.y > 62 && i.car.x < -7400 && i.car.speed > 39)', crashes = [];
-    for (let n = 0; n < 6 && crashes.filter((c) => c.lost > 45).length < 2; n++) {
+    // (`c`: metres right of the middle of the bridge's road; the car's lane, where it is put back, is at 4.7)
+    const now = () => page.evaluate(async () => { const { toBridge } = await import('/waterfront/heist/deck.mjs'), i = window.__waterfront.info(); return { mph: i.car.speed * 2.237, y: i.car.y, z: i.car.z, c: toBridge(i.car.x, i.car.z).c, out: Boolean(i.onFoot), body: i.walkingBody }; });
+    const LANE = 4.7, DECK = 60, fast = '(m, i) => m.phase !== "live" || (i.car.y > 62 && i.car.x < -7400 && i.car.speed > 39)', crashes = [];
+    // (the game throws nobody out before the body that walks is there)
+    for (let n = 0; n < 40 && !(await now()).body; n++) await go(1, 'stand');
+    check('the driver could be thrown out: the body that walks is loaded', (await now()).body, '');
+    for (let n = 0; n < 6 && crashes.filter((c) => c.lost > 60).length < 2; n++) {
       if (n === 0 || (await st()).phase !== 'live' || (await now()).z < -2300) { await begin(); await go(12, 'stand', {}, LIVE); }
       await go(110, 'heist', { mph: 110 }, fast);
       if ((await st()).phase !== 'live') continue;
       const c = { from: 0, to: 999, y: 99, out: false }, look = (v) => { c.y = Math.min(c.y, v.y); c.out ||= v.out; };
       for (let i = 0; i < 25; i++) { await go(0.1, 'rail'); const v = await now(); c.from = Math.max(c.from, v.mph); c.to = Math.min(c.to, v.mph); look(v); }
       if (!crashes.length) await picture('heist-rail');
-      // (it rolls out, is put back and drives on)
-      let on = 0; for (let i = 0; i < 20; i++) { await go(0.5, 'heist', { mph: 60 }); const v = await now(); on = Math.max(on, i > 8 ? v.mph : 0); look(v); }
+      // (it rolls out, is put back and drives on, up there)
+      let on = 0; for (let i = 0; i < 20; i++) { await go(0.5, 'heist', { mph: 60 }); const v = await now(); on = Math.max(on, i > 8 && v.y > DECK ? v.mph : 0); look(v); }
       if (!crashes.length) await picture('heist-rail-after');
       crashes.push({ from: Math.round(c.from), lost: Math.round(c.from - c.to), y: Math.round(c.y), out: c.out, on: Math.round(on), phase: (await st()).phase });
     }
-    check('hard crashes into the rail (over 45 mph lost at once)', crashes.some((c) => c.lost > 45), JSON.stringify(crashes));
-    check('the driver sits at the wheel and the car stays on the bridge, also when it is put back', crashes.length > 0 && crashes.every((c) => !c.out && c.y > 60), JSON.stringify(crashes));
-    check('and it drives on', crashes.some((c) => c.on > 25), JSON.stringify(crashes));
-    // (R puts it back too, in a lane of the deck)
-    if ((await st()).phase !== 'live' || (await now()).y < 60) { await begin(); await go(12, 'stand', {}, LIVE); await go(110, 'heist', { mph: 60 }, '(m, i) => m.phase !== "live" || (i.car.y > 66 && i.car.x < -7400)'); }
-    await page.keyboard.press('r'); await go(3, 'stand'); const r = await now(); check('R on the bridge leaves it on the deck', r.y > 60, JSON.stringify(r)); await picture('heist-rail-r');
+    // (in the street a hit that takes 45 mph at once throws the driver out: 60 and more in these two seconds and a half is always such a hit)
+    check('two hard crashes into the far rail (over 60 mph lost)', crashes.filter((c) => c.lost > 60).length >= 2, JSON.stringify(crashes));
+    check('the driver sits at the wheel and the car stays on the bridge, also when it is put back', crashes.length > 0 && crashes.every((c) => !c.out && c.y > DECK), JSON.stringify(crashes));
+    check('and it drives on', crashes.length > 0 && crashes.every((c) => c.on > 25), JSON.stringify(crashes));
+    // (R puts it back too: out of the lane first, so that a dead key shows)
+    if ((await st()).phase !== 'live' || (await now()).y < DECK) { await begin(); await go(12, 'stand', {}, LIVE); }
+    await go(110, 'heist', { mph: 60 }, '(m, i) => m.phase !== "live" || (i.car.y > 66 && i.car.x < -7400 && i.car.speed > 20)');
+    await go(0.6, 'rail'); const off = await now(); await page.keyboard.press('r'); await go(1, 'stand'); const r = await now();
+    check('R on the bridge puts it back into its lane, on the deck', Math.abs(off.c - LANE) > 1.5 && Math.abs(r.c - LANE) < 1 && r.y > DECK && !r.out, JSON.stringify({ off, r })); await picture('heist-rail-r');
   },
   /** Who stops on the bridge road is caught, and "Retry" begins there. */
   async 'heist-caught'() {
