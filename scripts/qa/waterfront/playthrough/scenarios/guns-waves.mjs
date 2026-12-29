@@ -8,12 +8,14 @@ const FEET = 3.28084;
 /** What the tasks ask for, in seconds, feet and robots. */
 export const WANT = Object.freeze({ waves: 5, warning: 3, pause: [5, 10], feet: 60, announced: 2, packs: 3, fill: .5, hands: 1, words: 8 });
 
-const [T, WAVE, PHASE, STARE, HEALTH, DOWN, BROKEN, NEAR, RUSH, SAYS, PACKS] = Array.from({ length: 11 }, (_, k) => k);
+const [T, WAVE, PHASE, STARE, HEALTH, DOWN, BROKEN, NEAR, RUSH, SAYS, PACKS, SHOWS] = Array.from({ length: 12 }, (_, k) => k);
+/** How many robots of the waves are beaten: people on the street who meet a shot blow up as robots too, but they are of no wave. */
+const ofWaves = (look) => look[BROKEN] - (look[SHOWS] ?? 0);
 const round = (v, n = 1) => (v === null || !Number.isFinite(v) ? null : +v.toFixed(n));
 
 /**
- * The waves in the notes of robots.page.js: [{ wave, robots, warning, hit, pause, feet, announced, packs }, ...]. robots: how many were beaten
- * in it. warning: seconds from the moment they stand and stare to the first one that runs (0: one ran before any had stared; null: none
+ * The waves in the notes of robots.page.js: [{ wave, robots, warning, hit, pause, feet, announced, packs }, ...]. robots: how many of its robots
+ * were beaten. warning: seconds from the moment they stand and stare to the first one that runs (0: one ran before any had stared; null: none
  * ran, he beat them all where they stood). hit: to the first hit on the player (0: before
  * they had stared at all). pause: from the last one beaten to the next number. feet: how near to him scrap came together. announced: how long the screen said its number. packs: the fewest within
  * 300 feet from five seconds after the first wave began on. What did not happen is null.
@@ -24,7 +26,7 @@ export function wavesOf({ looks, seen }) {
   for (const l of looks) {
     if (['change', 'fight'].includes(l[PHASE]) && l[WAVE] !== w?.wave) { // (its number comes first, while people near him change; then the fight)
       if (w) w.pause = rested === null ? null : l[T] - rested;
-      out.push(w = { wave: l[WAVE], from: l[BROKEN], robots: null, stare: null, warning: null, hit: null, pause: null, announced: null, packs: null });
+      out.push(w = { wave: l[WAVE], from: ofWaves(l), robots: null, stare: null, warning: null, hit: null, pause: null, announced: null, packs: null });
       rested = null;
     }
     if (!w) { last = l; continue; }
@@ -33,7 +35,7 @@ export function wavesOf({ looks, seen }) {
       if (w.warning === null && l[RUSH] > 1.5) w.warning = w.stare === null ? 0 : l[T] - w.stare;
     }
     if (l[PHASE] !== 'rest' && w.hit === null && last && l[HEALTH] < last[HEALTH]) w.hit = w.stare === null ? 0 : l[T] - w.stare;
-    if (l[PHASE] === 'rest' && rested === null) { rested = l[T]; w.robots = l[BROKEN] - w.from; }
+    if (l[PHASE] === 'rest' && rested === null) { rested = l[T]; w.robots = ofWaves(l) - w.from; }
     if (l[PHASE] !== 'off' && l[T] > start + 5) w.packs = Math.min(w.packs ?? Infinity, l[PACKS]);
     if (l[SAYS]) { w.said ??= l[T]; w.announced = l[T] - w.said; }
     last = l;
@@ -120,6 +122,7 @@ export const scenario = {
         const w = window.__waterfront, i = w.info(), g = w.guns.info(), me = i.onFoot, pack = g.packs.map((p) => ({ ...p, metres: Math.hypot(p.x - me.x, p.z - me.z) })).sort((a, b) => a.metres - b.metres)[0];
         if (!pack) return null;
         const h = Math.atan2(pack.x - me.x, -(pack.z - me.z));
+        w.guns.aim(h, 0); // (with a gun in his hands he walks where the sight points)
         return { charge: g.charge, packs: g.packs.length, pack, placed: w.placeWalker(pack.x - Math.sin(h) * 2.5, pack.z + Math.cos(h) * 2.5, h, true), t: i.simTick / 60 };
       });
       if (!a) throw new StepFailed('No pack is there', await gunLook(s));
