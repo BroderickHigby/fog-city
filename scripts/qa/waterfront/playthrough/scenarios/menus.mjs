@@ -316,6 +316,8 @@ function pauseScenario(kind) {
         try { await s.pass(2); } finally { await s.page.keyboard.up('w'); }
         const c = await look(s);
         if (Math.abs(c.car.speed) < 2) bad.push(`W after it left the taxi at ${c.car.speed} m/s`);
+        // (it stands before the next step: at the Marina it rolled on into the bay, and a car that is fished out closes the menu)
+        await s.goal({ kind: 'brake' }); await s.until('the taxi to stand', (v) => Math.abs(v.car.speed) < .3, { sim: 20 }); await s.goal({ kind: 'idle' });
         if (bad.length) throw new StepFailed(`"Restart drive": ${bad.join('; ')}`, { v0, a, b, c });
         return { cents: [v0.cents, a.cents], menuAfter: b.menuOpen, moved: Math.hypot(a.car.x - v0.car.x, a.car.z - v0.car.z).toFixed(0), speed: c.car.speed };
       });
@@ -406,7 +408,13 @@ function startScenario(kind) {
       await s.step('With nothing in focus, as after a click on the picture, the arrow comes back to the menu', async () => {
         await s.eval(() => { document.activeElement?.blur?.(); });
         const seen = [(await look(s)).focus];
-        for (let n = 0; n < 2; n++) { await input.down(s); await wait(); seen.push((await look(s)).focus); }
+        // (a slow machine shows a press a moment later: up to two seconds for each)
+        for (let n = 0; n < 2; n++) {
+          await input.down(s);
+          let now = seen.at(-1);
+          for (const t0 = Date.now(); now === seen.at(-1) && Date.now() - t0 < 2000;) { await wait(); now = (await look(s)).focus; }
+          seen.push(now);
+        }
         if (!seen[1] || /^BODY/.test(seen[1]) || seen[2] === seen[1]) throw new StepFailed('The arrow does not come back to the menu', { seen });
         return { seen };
       });

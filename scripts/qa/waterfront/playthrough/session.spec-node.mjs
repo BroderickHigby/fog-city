@@ -72,6 +72,22 @@ test('a picture that takes too long is noted, and the run plays on; any other fa
   assert.equal(page.pt.held, 0);
 });
 
+test('two pictures asked for at one moment are taken one after the other, and the game draws nothing any more when both are done', async () => {
+  // (the thumbs of a touch player look at the page beside the step, and either may find something. Two at once left the drawing on: each
+  // night four or five touch races took ten times as long as they should, and ran out of their 45 minutes)
+  const page = fakePage(() => false), s = session(page);
+  page.screenshot = () => { page.calls.push('screenshot'); return new Promise((done) => setTimeout(done, 5)); };
+  assert.deepEqual(await Promise.all([s.picture('a'), s.picture('b')]), ['t-a.jpg', 't-b.jpg']);
+  assert.equal(page.pt.drawn, false, 'drawing is back as it was');
+  assert.equal(page.pt.held, 0, 'the game is no longer held');
+  assert.deepEqual(page.calls, ['evaluate', 'screenshot', 'evaluate', 'evaluate', 'screenshot', 'evaluate']);
+  let n = 0;
+  page.screenshot = () => (++n === 1 ? Promise.reject(new Error('page.screenshot: Target page, context or browser has been closed')) : Promise.resolve());
+  const both = await Promise.allSettled([s.picture('c'), s.picture('d')]);
+  assert.deepEqual(both.map((p) => p.status), ['rejected', 'fulfilled'], 'a fault of one is its own');
+  assert.equal(page.pt.drawn, false);
+});
+
 test('--film: a picture every so many seconds of game time while the bot waits, and none without it', async () => {
   const film = async (seconds) => {
     const page = fakePage(() => false), s = session(page);

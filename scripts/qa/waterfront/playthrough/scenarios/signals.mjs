@@ -40,16 +40,20 @@ export function lightFaults(list) {
 
 /**
  * The cars that come from a light's street into the middle of the junction: [{ id, t, lit, since }], `since`: seconds that the light
- * has had that color. `looks`: [{ t, cars: [[id, x, z, heading, speed], ...] }, ...], `dir`: the way its drivers go.
+ * has had that color. `looks`: [{ t, cars: [[id, x, z, heading, speed], ...], laid?: the traffic is new since the look before }, ...], `dir`: the way its drivers go.
  */
 export function comesIn(looks, { x, z }, dir, list) {
   const near = new Set(), out = [];
-  for (const { t, cars } of looks) for (const [id, cx, cz, heading] of cars) {
-    const left = (x - cx) * dir[0] + (z - cz) * dir[1], side = Math.abs((x - cx) * dir[1] - (z - cz) * dir[0]);
-    if (left > 14 && left < 70 && side < 20 && Math.sin(heading) * dir[0] - Math.cos(heading) * dir[1] > .8) near.add(id);
-    else if (left <= 4 && near.delete(id)) {
-      const p = list.findLast((q) => q.from <= t) ?? list[0];
-      out.push({ id, t: +t.toFixed(1), lit: p.lit, since: +(t - p.from).toFixed(1) });
+  for (const { t, cars, laid } of looks) {
+    // (the robot has just gone to the other side of the junction: the traffic was laid again, and nobody drove from there to here)
+    if (laid) near.clear();
+    for (const [id, cx, cz, heading] of cars) {
+      const left = (x - cx) * dir[0] + (z - cz) * dir[1], side = Math.abs((x - cx) * dir[1] - (z - cz) * dir[0]);
+      if (left > 14 && left < 70 && side < 20 && Math.sin(heading) * dir[0] - Math.cos(heading) * dir[1] > .8) near.add(id);
+      else if (left <= 4 && near.delete(id)) {
+        const p = list.findLast((q) => q.from <= t) ?? list[0];
+        out.push({ id, t: +t.toFixed(1), lit: p.lit, since: +(t - p.from).toFixed(1) });
+      }
     }
   }
   return out;
@@ -127,14 +131,16 @@ export const scenario = {
       let arms = [];
       for (let n = 0; n < 40 && !arms.length; n++) { await s.pass(.5); arms = (await heads() ?? []).filter((h) => overLanes(edges, node, h) < 0); }
       if (!arms.length) throw new StepFailed('No light hangs over the lanes');
-      const seat = arms.map((h) => curbBefore(edges, node, h.dir)).find(Boolean);
+      const seats = arms.map((h) => curbBefore(edges, node, h.dir)).filter(Boolean), seat = seats[0];
       if (seat) await jump(seat);
       await s.pass(3);
       // One look every half second until each light had every color and is back at the first one.
       const looks = [], lights = new Map(), start = (await s.view()).t;
+      let other = null, until = Infinity, laid = false;
       for (;;) {
         const now = await s.eval(({ x, z }) => ({ t: window.__pt.view().t, heads: window.__pt.armLights(x, z, 45), cars: window.__pt.carsRound(x, z, 90) }), at);
-        looks.push({ t: now.t, cars: now.cars });
+        looks.push({ t: now.t, cars: now.cars, laid });
+        laid = false;
         for (const h of now.heads) if (overLanes(edges, node, h) < 0) {
           const key = h.x + ' ' + h.z, light = lights.get(key) ?? lights.set(key, { ...h, looks: [] }).get(key);
           light.looks.push([now.t, h.lit]);
@@ -142,11 +148,19 @@ export const scenario = {
         const lists = [...lights.values()].map((l) => ({ list: phases(l.looks), dir: l.dir }));
         const done = lists.every((l) => l.list.length > 4), driven = lists.some((l) => comesIn(looks, at, l.dir, l.list).some((c) => c.lit !== 'red'));
         if (looks.length === 30) await s.picture(node);
-        if ((done && driven) || now.t - start > 150) break;
+        if ((done && driven) || now.t - start > 240) break;
+        // (all lights were seen and no car came on green: some streets are empty for minutes. The traffic is laid round the player's car, so the
+        // rest is looked at from the other side of the junction)
+        if (done && !other && now.t - start > 80) {
+          other = seats.find((p) => Math.hypot(p.x - seat.x, p.z - seat.z) > 40) ?? null;
+          if (other) { until = now.t; laid = true; await jump(other); await s.pass(3); }
+          other ??= seat;
+        }
         await s.pass(.5);
       }
       const all = [...lights.values()].map((l) => {
-        const list = phases(l.looks), cars = comesIn(looks, at, l.dir, list);
+        // (the colors and their times from the looks before that jump: a yellow light can come and go in it)
+        const list = phases(l.looks.filter(([t]) => t <= until)), cars = comesIn(looks, at, l.dir, phases(l.looks));
         waits.push(...reds(list).map((seconds) => ({ seconds, name })));
         return { over: +(-overLanes(edges, node, l)).toFixed(1), high: l.y, way: Math.round((Math.atan2(l.dir[0], -l.dir[1]) * 180 / Math.PI + 360) % 360), colors: list.map((p) => `${p.lit} ${Math.round(p.to - p.from)} s`), faults: lightFaults(list),
           few: list.length < 4, onGreen: cars.filter((c) => c.lit !== 'red').length, onRed: cars.filter((c) => c.lit === 'red' && c.since > CLEAR) };
@@ -154,7 +168,7 @@ export const scenario = {
       const wrong = all.filter((l) => l.faults.length), still = all.filter((l) => l.few), ran = all.flatMap((l) => l.onRed);
       const seen = new Map();
       for (const { cars } of looks) for (const [id, cx, cz] of cars) { const c = seen.get(id) ?? seen.set(id, { x: cx, z: cz, metres: 0 }).get(id); c.metres = Math.max(c.metres, Math.hypot(cx - c.x, cz - c.z)); }
-      const detail = { lights: all, seconds: Math.round(looks.at(-1).t - start), from: seat?.name, cars: seen.size, moved: [...seen.values()].filter((c) => c.metres > 5).length };
+      const detail = { seconds: Math.round(looks.at(-1).t - start), from: seat?.name, ...(other && { then: other.name }), cars: seen.size, moved: [...seen.values()].filter((c) => c.metres > 5).length, lights: all };
       if (wrong.length) throw new StepFailed(`A light is wrong: ${wrong[0].faults.join('; ')}`, detail);
       if (still.length) throw new StepFailed(`${still.length} of ${all.length} lights did not go through their colors`, detail);
       if (ran.length) throw new StepFailed(`${ran.length} cars drove into the junction on red`, detail);

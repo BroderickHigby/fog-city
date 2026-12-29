@@ -382,8 +382,16 @@ export class Session {
     await this.picture(`film-${String(this.films).padStart(3, '0')}-${Math.round(v.t)}s`);
   }
 
-  /** A picture of the game now: drawing on for three frames (the game stands still meanwhile), then off again. Null when the machine is too slow for one. */
-  async picture(name) {
+  /** A picture of the game now, or null when the machine is too slow for one. One at a time: the thumbs of a touch player look at the page
+   *  beside the step, and the second of two pictures at once took the first one's drawing for the page's own and left it on. */
+  picture(name) {
+    const mine = (this.taking ?? Promise.resolve()).then(() => this.take(name));
+    this.taking = mine.catch(() => {});
+    return mine;
+  }
+
+  /** Drawing on for three frames (the game stands still meanwhile), then off again. */
+  async take(name) {
     if (!this.o.out || !this.page || this.crashed || this.stopped) return null;
     mkdirSync(this.o.out, { recursive: true });
     const type = this.page.pictureType ?? 'jpeg'; // (Safari gives a PNG and nothing else)

@@ -5,6 +5,8 @@
 // drive that goes on after it.
 import { StepFailed } from '../session.mjs';
 import { SKILLS } from '../bot-core.mjs';
+import { askRider } from './fares.mjs';
+import { BOARD_KEY } from '../../../../../waterfront/sticky/board.mjs';
 import { densify, loadRoads, streetGraph, wayOn } from './street-plan.mjs';
 
 /** The game's own list. A game without it has no such starts, and then there are no such plays. */
@@ -117,6 +119,17 @@ const whole = (id) => ({
         stood: await s.eval(() => window.__pt.rivals.take()) };
     });
     if (!race.ok) return;
+    // (at every second start the player goes on at once. At the others the getaway that follows the first race begins)
+    if (STARTS.indexOf(id) % 2 === 1) await s.step('X calls a rider in the first three seconds after the line, and the time of the race still goes to the leaderboard', async () => {
+      const times = () => s.eval((key) => Object.values(JSON.parse(localStorage.getItem(key) ?? '{}')).flat().length, BOARD_KEY), t0 = s.last.t, had = await times();
+      if (!(await askRider(s))) throw new StepFailed('Another offer stands on the screen right after the line, and it has X');
+      const v = await s.until('a rider', (v) => v.fare.phase === 'pickup', { sim: 3 });
+      await s.until('three seconds and a half after the line', (v) => v.t - t0 > 3.5 + 1, { sim: 8 });
+      for (let n = 0; n < 12 && await times() <= had; n++) await s.pass(.5);
+      const now = await times();
+      if (had !== 0 || now !== 1) throw new StepFailed(`The board had ${had} times before and has ${now} now`, { fare: s.last.fare.phase });
+      return { calledAfter: +(v.t - t0).toFixed(1), times: now };
+    }, { task: '#411' });
     await s.step('Get $1,000 for the first race', async () => {
       const v = await s.until('the purse on the meter', (v) => v.earnings.cents !== 0, { sim: 15 });
       if (v.earnings.cents !== 100000) throw new StepFailed('The meter shows $' + (v.earnings.cents / 100).toFixed(2) + ' after the first race, not $1,000.00', { earnings: v.earnings });

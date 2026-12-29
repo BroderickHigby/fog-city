@@ -132,9 +132,10 @@ export async function raceOnce(s, label, { north = false, again = false } = {}) 
     const over = (v) => !RACING.includes(v.race.phase), progress = (v) => v.race.s;
     let ghost;
     if (again) {
-      const seen = await s.drive('the time against the last run, with the sign of a turn', { kind: 'race' }, (v) => v.extra.raceUi?.ghost?.turn || over(v), { sim: 300, progress, stall: 75 });
-      ghost = seen.extra.raceUi?.ghost ?? null;
-      if (ghost) await s.picture('ghost');
+      // (California Street has no turn, and so no sign of one: there the time alone counts)
+      ghost = null;
+      const seen = await s.drive('the time against the last run, with the sign of a turn', { kind: 'race' }, (v) => { ghost = v.extra.raceUi?.ghost ?? ghost; return ghost?.turn || over(v); }, { sim: 300, progress, stall: 75 });
+      if (ghost && !over(seen)) await s.picture('ghost');
     }
     const v = await s.drive('the finish line', { kind: 'race' }, over, { sim: 900, progress, stall: 75 });
     if (ghost === null) throw new StepFailed('No time against the last run shows in the rematch');

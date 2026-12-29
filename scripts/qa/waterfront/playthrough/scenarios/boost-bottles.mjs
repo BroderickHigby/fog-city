@@ -85,7 +85,9 @@ async function boost(s, course) {
   if (!p) throw new StepFailed('The boost button was never down', { notes: notes.length });
   // (a rival's push, or the race that puts the car back on its course, can take speed before the press: such a try spends its bottle,
   // but its gain says nothing about the boost)
-  return { before, ...p, ...(p.from < FAST && { disturbed: true }) };
+  // (a press without a flame: what the game says of its meter, and of the race)
+  const why = p.flame ? null : await s.eval(() => { const r = window.__waterfront.info().race; return { phase: r?.phase ?? null, boost: r?.m3?.boost ?? null, spun: r?.m3?.spun ?? null }; });
+  return { before, ...p, ...(p.from < FAST && { disturbed: true }), ...(why && { why, notes: notes.slice(14, 30).map((q) => q.map((x) => +Number(x).toFixed(2))) }) };
 }
 const weak = (tries) => tries.filter((t) => !t.disturbed && t.gain < WANTED.gain).map((t) => `${t.gain} mph from ${t.from}`);
 /** The bottles that burnt for less than two seconds, as text. */
@@ -208,8 +210,8 @@ export const scenario = {
           return { tries };
         });
         if (full.ok) await s.step('An empty meter gives no speed and no flame', async () => {
-          // (a race pays bottles for a jump or a near miss, also between two boosts: those go first)
-          for (let n = 0; n < WANTED.bottles && await shown(s) > 0; n++) tries.push(await boost(s, course));
+          // (a race pays bottles for a jump or a near miss, also between two boosts: those go first. Eight more were not enough one night)
+          for (let n = 0; n < 2 * WANTED.bottles && await shown(s) > 0; n++) tries.push(await boost(s, course));
           const left = await shown(s);
           if (left) throw new StepFailed(`${left} bottles are left after ${tries.length} boosts`);
           const t = await emptyPress(s, course);

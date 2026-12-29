@@ -59,7 +59,13 @@ export async function jumpThere(s, id) {
 }
 
 /** The marker's line stands on the screen (in the game of today it can wait up to a voice line's length): now its keys are its own. */
-const lineUp = (s) => s.until('the line at the marker', (v) => pg(v).phase === 'intro' && pg(v).offered, { sim: 25, wall: 90 });
+const lineUp = async (s) => {
+  try { return await s.until('the line at the marker', (v) => pg(v).phase === 'intro' && pg(v).offered, { sim: 25, wall: 90 }); } catch (error) {
+    // (what it waits for: somebody who talks, another card)
+    if (error instanceof StepFailed && pg(s.last).phase === 'intro') throw new StepFailed('The marker\'s line waits for more than 25 s', { front: await s.eval(() => ({ ...globalThis.__fogLoops?.info?.().hud, caption: document.getElementById('race-caption')?.hidden === false ? document.getElementById('race-caption').innerText : null, race: document.getElementById('race-card')?.hidden === false })) });
+    throw error;
+  }
+};
 
 /** Whoever stands at a marker and wants a rider puts its line away first (X on the keys): while it stands, the controller's X is its own. */
 const putAway = async (s) => {
@@ -347,6 +353,16 @@ const fare = {
       return { jumped: round(far(w)), fare: w.fare.phase ?? null };
     }, { task: '#493' });
     if (!booked.ok) return;
+    await s.step('Key Y at the marker of a jump, with the rider booked: no chapter of the story begins, and the rider stays booked', async () => {
+      const story = () => s.eval(() => { const m = globalThis.__fogMissions, line = document.getElementById('sticky-next'); return { next: m?.nextChapter?.() ?? null, live: m?.live?.() ?? null, line: line?.checkVisibility() ? line.innerText : null }; });
+      const a = await story(), before = await s.view();
+      if (!a.next) return { skipped: 'the story has no next chapter here' };
+      await s.key('y'); await s.pass(3);
+      const b = await story(), v = await s.view(), moved = Math.hypot(v.car.x - before.car.x, v.car.z - before.car.z);
+      if (b.live) throw new StepFailed(`Key Y began "${b.live}", with a rider booked and nothing on the screen that names it`, { a, b });
+      if (v.fare.phase !== 'pickup' || v.fare.tripId !== before.fare.tripId || moved > 5) throw new StepFailed(`After key Y the fare is "${v.fare.phase}", and the car is ${round(moved)} m away`, { a, b });
+      return { next: a.next, line: a.line };
+    }, { task: '#573' });
     // (the booked fare, driven as the fares scenarios drive it: the pickup, the drop-off, the receipt)
     const paid = await (async () => {
       const t = s.last.fare.target;
@@ -412,9 +428,7 @@ function stuntScenario(site, name) {
         await s.step(`After ${label}: the car drives on`, () => driveOn(s, 10));
         await s.step('Back to the ramp: L, the truck, "Jump there", Not now (X)', async () => {
           await jumpThere(s, id);
-          await lineUp(s).catch(() => null);
-          if (pg(s.last).phase === 'intro') await s.key('x');
-          await s.until('the card to close', (v) => pg(v).phase === 'free', { sim: 5, wall: 20 });
+          await putAway(s);
         });
       }
     },

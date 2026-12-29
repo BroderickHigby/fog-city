@@ -21,6 +21,12 @@ const activity = (s) => s.eval(() => globalThis.__fogPlayground?.phase?.() ?? nu
 /** Does the activity stand on the screen as one line with its button, not as a card? */
 const offerLine = (s) => s.eval(() => { const b = document.querySelector('#pg-offer'); return Boolean(b && !b.hidden && b.getClientRects().length); });
 
+/** As if somebody talked: the race's caption stands there with words in it, whatever the game writes (`on`), or it is the game's own again. */
+const talk = (s, on) => s.eval((on) => {
+  const n = document.getElementById('race-caption');
+  if (on) { n.classList.remove('name-only'); Object.defineProperty(n, 'hidden', { configurable: true, get: () => false, set() {} }); } else delete n.hidden;
+}, on);
+
 /** What `presses` presses of the boost gave: `before` and `after` each one's count of boosts. Every press must give one, no more. */
 export function boostsWrong(before, after) {
   const got = after.map((b, n) => b - (n ? after[n - 1] : before)), bad = got.findIndex((n) => n !== 1);
@@ -221,6 +227,14 @@ export const scenario = {
       await still();
       await jumpThere(s, 'jump-green');
       if (!await wait(s, activity, (p) => p === 'intro', 6)) throw new StepFailed('Nothing came up at the start of the second activity', { phase: await activity(s) });
+      // (while somebody talks the line waits unseen. X is its own then, too: it calls no rider away from a marker that the player stands at)
+      await talk(s, true); await s.pass(.4);
+      const hiddenLine = !await offerLine(s);
+      await s.tap(HAND.fare, 8); await s.pass(1.2);
+      const early = { fare: (await s.view()).fare?.phase ?? null, phase: await activity(s) };
+      await talk(s, false); await s.pass(.4);
+      if (!hiddenLine) throw new StepFailed('Somebody talks, and the line of the activity stands on the screen');
+      if (early.fare === 'pickup' || early.phase !== 'intro') throw new StepFailed(`X at a marker whose line waited for a voice: the fare is "${early.fare}", the activity "${early.phase}"`, early);
       if (await offerLine(s)) {
         for (const [name, button] of [['A', HAND.choose], ['B', HAND.close]]) {
           await s.tap(button, 8); await s.pass(.5);
