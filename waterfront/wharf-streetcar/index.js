@@ -14,7 +14,9 @@ import { initialState, stepService, carPose, HALF, HW } from './service.mjs';
 import { SPEC } from '../streetcar/layout.mjs';
 import { buildCarParts, signTexture, DOORS } from '../streetcar/model.js';
 
-const GAUGE = SPEC.gauge / 2, RAIL_LIFT = SPEC.railLift;
+// The drawn asphalt sits 0.15-0.2 m over the ground function: rails go just under the lane paint, as on Market St.
+export const RAIL_LIFT = 0.272;
+const GAUGE = SPEC.gauge / 2;
 
 export function boxDistance(x, z) {
   const [x0, z0, x1, z1] = BOX;
@@ -31,7 +33,7 @@ export function railGeometry(path, ground) {
       const a = pathAt(path, path.s[k]), b = pathAt(path, path.s[k] + path.step * 4);
       const P = (p, u) => { const x = p.x - p.tz * u, z = p.z + p.tx * u; return [x, ground(x, z) + RAIL_LIFT + lift, z]; };
       const q = [P(a, u0), P(a, u1), P(b, u1), P(b, u0)];
-      for (const i of [0, 2, 1, 0, 3, 2]) { pos.push(...q[i]); col.push(...c); }
+      for (const i of [0, 1, 2, 0, 2, 3]) /* wound to face up, so it is not culled from above */ { pos.push(...q[i]); col.push(...c); }
     }
   };
   strip(-1.05, 1.05, -0.003, band);

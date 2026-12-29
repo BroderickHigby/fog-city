@@ -114,3 +114,16 @@ test('the rails run clear of every building, pier shed and street sign along the
   }
   for (const o of Object.values(file('street-furniture')).flat()) if (o && typeof o.x === 'number') assert.ok(nearest(path, o.x, o.z).dist > 1.6, `${o.id} on the rails`);
 });
+
+test('every rail and trackway face looks up, over the drawn asphalt', async () => {
+  const { railGeometry, RAIL_LIFT } = await import('./index.js');
+  const p = railGeometry(buildLoop(), () => 0).attributes.position.array;
+  let down = 0, low = Infinity;
+  for (let i = 0; i < p.length; i += 9) {
+    const ax = p[i + 3] - p[i], az = p[i + 5] - p[i + 2], bx = p[i + 6] - p[i], bz = p[i + 8] - p[i + 2];
+    if (az * bx - ax * bz <= 0) down++;
+    low = Math.min(low, p[i + 1], p[i + 4], p[i + 7]);
+  }
+  assert.equal(down, 0, 'a face turned down is culled from above and the rails vanish');
+  assert.ok(RAIL_LIFT >= 0.25 && low >= 0.25, `the trackway sits over the asphalt, which is drawn 0.15-0.2 m above the ground (lowest ${low.toFixed(3)} m)`);
+});
