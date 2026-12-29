@@ -395,4 +395,7 @@ test('the name above another player\'s car shows beside it too, never larger on 
   for (let d = CAR_VIEW.tagFrom; d < CAR_VIEW.tagTo; d += .5) assert.ok(onScreen(d) <= onScreen(CAR_VIEW.tagNear) + 1e-9, `${d} m`);
   assert.deepEqual([7, 20, 30].map(tagScale), [1, 1, 1]);
   assert.ok(onScreen(200) > .03);
+  // (a player across the city still has a readable tag: owner, 2026-12-29 "be able to see other players")
+  assert.ok(CAR_VIEW.tagTo >= 5000);
+  assert.ok(onScreen(3000) > .03);
 });

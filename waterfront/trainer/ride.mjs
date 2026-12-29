@@ -34,7 +34,9 @@ export const DEFAULT_GEAR = 'effort';
 export const EFFORT = Object.freeze({
   atRef: 44.7,     // m/s at the hard watts on the flat (100 mph)
   power: 0.585,    // twice the watts is 1.5 × the speed (100 to 150 mph)
-  most: 67,        // m/s (150 mph: the car's own top on the gas outside a race, race/tune.mjs QUICK_ROAD)
+  most: 89,        // m/s (200 mph): the ceiling the curve bends toward and never reaches (owner, 2026-12-29: "a nice log or
+                   // exponential ... when they're going 600, 700 watts, they're going like 150 or 180 or 200")
+  knee: 55,        // m/s (123 mph): below it speed follows the power law; above it, it bends toward `most`
   defaultRef: 175, // W: the hard watts before the rider sets an FTP (200 W is 108 mph, 150 W 91 mph)
   ftpShare: 0.8,   // the hard watts as a share of the FTP
   smooth: 1.5,     // s: the watts are smoothed over about this (a pedal stroke's wobble must not shake the car)
@@ -57,7 +59,11 @@ export function hillShare(grade, watts = 250, rider = RIDER) {
 /** The game's speed (m/s) for steady `watts` against the rider's hard watts `ref` on `grade` (fraction, after the hills setting). */
 export function effortSpeed(watts, ref = EFFORT.defaultRef, grade = 0, rider = RIDER) {
   if (!(watts > 0)) return 0;
-  return Math.min(EFFORT.most, EFFORT.atRef * (watts / Math.max(50, ref)) ** EFFORT.power * hillShare(grade, watts, rider));
+  const v = EFFORT.atRef * (watts / Math.max(50, ref)) ** EFFORT.power * hillShare(grade, watts, rider);
+  if (v <= EFFORT.knee) return v;
+  // (past the knee each extra watt buys a little less: 400 W ≈ 153 mph, 600 W ≈ 174, 700 W ≈ 179, 1000 W ≈ 189, at 175 W hard watts)
+  const span = EFFORT.most - EFFORT.knee;
+  return EFFORT.knee + span * (1 - Math.exp(-(v - EFFORT.knee) / span));
 }
 /** One tick of the speed asked for: up at once, down no faster than a coast. */
 export const effortTarget = (prev, want, dt) => Math.max(want, prev - EFFORT.coast * dt, 0);

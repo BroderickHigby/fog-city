@@ -16,6 +16,7 @@
 // (swap.mjs, through main.js's body.taxi); the money settles at the line as the stake card says.
 import * as T from 'three';
 import cues from './start-cues.json' with { type: 'json' };
+import { createDaxIntro } from './dax-intro.mjs';
 import { lineAtTheEnd, createRaceState, stepRace, requestRace, startNow, stopRace, restartCountdown, leaveLabel, locked, brakesHeld, racing, resetKind, noticeOpen, STAKE_CARD, STAKE_CENTS, LINES, TIMING, HZ, wasLeft } from './state.mjs';
 import { START, startButton, startWhere, arrivalPlan, arrivalAt } from './start.mjs';
 import { createWaypoints } from './waypoints-view.js';
@@ -26,11 +27,11 @@ import { mayBeSeen, staying, LOOK_TICKS } from './after-race.mjs';
 import { createSwap, stepSwap, resultLine } from './swap.mjs';
 import { buildCourses, courseCells } from './courses.mjs';
 import { coursesWith, openingDef } from './opening-race.mjs';
-import { prizeLine, prizeResult, prizeFor, dollars, raceLevel } from './ladder.mjs';
+import { prizeLine, prizeResult, prizeFor, dollars, raceLevel, ladderOf } from './ladder.mjs';
 import { createRaceRecords, bestRows, nextUp } from './records.mjs';
 import { launchBurnAt } from './tyre-smoke.mjs';
 import { FIELD, PACK, FIELD_SIZE, askedSize, fieldOf, fieldSizeFor, rivalDrive, spreadOn, leaderGone, orderFor, createField, gridSlots, stepRivals, standings as fieldStandings, carView, purseFor, PURSE, CHASE } from './field.mjs';
-import { nextCourseId } from './next-course.mjs';
+import { nextCourseId, followOnId } from './next-course.mjs';
 import { padBackCloses } from './menu-pad.mjs';
 import { whenDrawn } from '../air-perf/hand-over.js';
 import { cardPad, drivesOn } from '../pad-buttons.mjs';
@@ -270,6 +271,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   const standingsHud = createStandingsHud();
   const records = createRaceRecords(storage); // (the player's best time and place per course: records.mjs)
   const openingPrize = createOpeningPrize(storage); // (the opening race's $1,000, once per player: opening-prize.mjs)
+  const daxIntro = createDaxIntro(storage); // (who Dax is, under his name the first times, and his word at Go of the first opening race: dax-intro.mjs)
   const menu = createCourseMenu({ onPick: (id) => pickCourse(id), records });
   let pendingPick = null, lastCar = null;
   // Presentation only. No clock, stake, achievements or traffic changes before the player commits.
@@ -357,6 +359,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
   let help = createHelp();
   const stats = { bursts: 0, kicks: 0, best: 0, driftSeconds: 0, gained: {}, launch: null, daxCells: 0, daxBursts: 0, daxHits: 0, daxSpins: 0, daxResets: 0, steals: 0, rivalResets: [] };
   // The race moves (moves.mjs): what the player's car did since the last step, the push this tick, the last stretch's word.
+  // (the last tick a trainer rider asked for his race (trainerRace): the field races him honestly, field.mjs rivalDrive)
+  let honestUntil = -1;
   let moves = createMoves(), moveKick = 0, spunNow = [], touchedRival = false, boostFired = null, lastStretch = false;
   function resetM3() {
     moves = createMoves(); moveKick = 0; spunNow = []; touchedRival = false; boostFired = null; lastStretch = false;
@@ -529,6 +533,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
           break;
         case 'go':
           signalStart(cues.go, HZ);
+          // (a new player hears who Dax is and what is at stake, once: issue 717)
+          if (state.openingRun && !rematch) {
+            const t = daxIntro.intro(openingPays && !openingPrize.paid());
+            // (the race's own lines wait their gap after it, so it can be read to the end: state.mjs raceLine)
+            if (t) { say('Dax', t); state = { ...state, lineAt: state.tick }; }
+          }
           track('race_start', { course: course.id, rematch: Boolean(rematch) }); break;
         case 'restart': count = null; launch = createLaunch(); break;
         case 'finish': {
@@ -666,7 +676,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     const around = (point, old = 0) => { if (old) return roundFar(point, old); const k = point.x.toFixed(2) + ',' + point.z.toFixed(2); if (!cache.has(k)) cache.set(k, split(point)); return cache.get(k); };
     // (gates: the course's own, so a rival counts its laps and its finish on every course)
     const spread = spreadOn(you.best - course.start, leaderGone(course, list));
-    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, (state.tick - state.startTick) / HZ), base: paceBase, spread });
+    const drive = (it) => rivalDrive(course, it, { leadM: it.d.progress.best - you.best, speed: Math.hypot(it.d.car.speed, it.d.car.lateral ?? 0), left: finish - it.d.progress.best, mean: (you.best - course.start) / Math.max(1, (state.tick - state.startTick) / HZ), base: paceBase, spread, honest: state.tick <= honestUntil });
     const r = stepRivals(list, { ...(afterField ? { pack: afterField >= CHASE.cars } : null), route, world, dt, racing: phase === 'racing', hold: phase === 'grid' || phase === 'countdown', finish, gates: course.gates, targetOffset,
       done: (it) => crossedAt.has(it.key), viewer: { x: car.x, z: car.z },
       boostSpots: course.north ? DAX_BOOST.at : course.boostSpots ?? [], feel: body?.feel ?? null, tireHeight: body?.tireHeight ?? (() => 0), ground, player: playerOn, finished: phase === 'banner' || phase === 'result' || afterField ? carView('player', car, route.nearest(car.x, car.z, you?.s)) : null,
@@ -1226,7 +1236,11 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
         box.dataset.key = key;
         box.classList.toggle('narrator', caption.who !== 'Dax');
         box.classList.toggle('name-only', !caption.text); // (nothing to read: what waits for words does not wait for this, loops/hud.js)
-        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }), caption.text);
+        // (Dax's first lines: who he is and what to do about him under his name, also when only the name shows: dax-intro.mjs)
+        const role = caption.who === 'Dax' ? daxIntro.role(key + '|' + caption.until, state.phase) : '';
+        box.classList.toggle('role', Boolean(role));
+        box.replaceChildren(Object.assign(document.createElement('small'), { textContent: caption.who.toUpperCase() }),
+          ...(role ? [Object.assign(document.createElement('span'), { className: 'dax-role', textContent: role })] : []), caption.text);
       }
     }
     story.hud();
@@ -1277,6 +1291,8 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     openingOn: () => Boolean(course.opening) && locked(state),
     brakesHeld: () => brakesHeld(state) || story.brakesHeld(),
     racing: () => racing(state),
+    /** The race's phase now (state.mjs: idle, offered, grid, countdown, racing, banner, result). */
+    phase: () => state.phase,
     /** The words of the opening race that is on (sticky/opening-starts.mjs), or null. */
     openingActive: () => (course.opening && locked(state) ? OPENING_STARTS[course.openingAt ?? FERRY_START] : null),
     launching: () => Boolean(course.opening) && ((state.phase === 'grid' && state.staged) || state.phase === 'countdown' || (state.phase === 'racing' && state.tick - state.startTick < HZ * 7)),
@@ -1317,6 +1333,18 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     /** The result card's Next button: this race ends and the next level's grid is set (records.mjs nextUp). True when it is. */
     nextRace(car = null) {
       const id = state.phase === 'result' ? fieldResult?.next?.id : null;
+      if (!id) return false;
+      this.stop(car);
+      if (car) lastCar = car;
+      return pickCourse(id);
+    },
+    /**
+     * Race to race for a trainer rider (main.js, on the result card while the legs keep going): this race ends and the
+     * next one's grid is set (next-course.mjs followOnId). True when it is.
+     */
+    continueRace(car = null) {
+      if (state.phase !== 'result' || wasLeft(state)) return false;
+      const id = followOnId({ next: fieldResult?.next?.id ?? null, current: course?.id ?? null, ladder: ladderOf(listed) });
       if (!id) return false;
       this.stop(car);
       if (car) lastCar = car;
@@ -1496,12 +1524,12 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * A trainer rider's race (waterfront/trainer, race-pace.mjs), past Go only: { pace (the course's), steer(car, cruise, { boost })
      * (the race driver's input toward `cruise` m/s on this course's line: autopilot.mjs, as the test driver races) }, or null.
      */
-    trainerRace: () => (state.phase === 'racing' && route ? {
+    trainerRace: () => (state.phase === 'racing' && route ? (honestUntil = state.tick + 2, {
       pace: course.pace ?? 1,
       steer: (car, cruise, { boost = false } = {}) => raceAutopilot(route, car, route.nearest(car.x, car.z, you.s), {
         ...PLAYER_DRIVE, cruise, drift: true, boost, pips: pipsReady(car3.boost), firing: firing(car3.boost), drifting: car3.drift.phase === 'drift',
       }),
-    } : null),
+    }) : null),
     /** Per sim tick: the player's four tire patches (tire-feedback.mjs), for the dust off soft ground. */
     setTires(patches) { tires = patches; },
     /** Test hooks (?perf): Dax's base pace, and the game's own route driving for the player. */

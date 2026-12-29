@@ -31,7 +31,23 @@ export function createTrainerMenu(options, api) {
     <label class="opt-field"><span>Units</span><select id="trainer-units" aria-label="Units"><option value="mi">Miles</option><option value="km">Kilometres</option></select></label>
     <p class="opt-note" id="trainer-totals"></p>
     <button id="trainer-reset" type="button">New ride (zero the counters)</button>
-    <button id="trainer-off" type="button" hidden>Disconnect</button>`;
+    <button id="trainer-off" type="button" hidden>Disconnect</button>
+    <div id="strava" hidden>
+      <h3 id="strava-title" style="margin:14px 0 4px;font-size:15px">Strava</h3>
+      <p class="opt-note" id="strava-status" aria-live="polite"></p>
+      <button id="strava-connect" type="button">Connect Strava</button>
+      <button id="strava-finish" type="button" hidden>Finish this ride and send it</button>
+      <button id="strava-earlier" type="button" hidden></button>
+      <button id="strava-skip-earlier" type="button" hidden>Don't send the earlier riding</button>
+      <ul id="strava-rides" style="list-style:none;margin:6px 0;padding:0;font-size:13px"></ul>
+      <details id="strava-own" style="margin:6px 0;font-size:13px"><summary>Use my own Strava app</summary>
+        <p class="opt-note">From strava.com/settings/api (Authorization Callback Domain: fogcity.fun). Kept in this browser only.</p>
+        <label class="opt-field"><span>Client ID</span><input id="strava-id" inputmode="numeric" autocomplete="off"></label>
+        <label class="opt-field"><span>Client Secret</span><input id="strava-secret" type="password" autocomplete="off"></label>
+        <button id="strava-save" type="button">Save</button>
+      </details>
+      <button id="strava-off" type="button" hidden>Disconnect Strava on this computer</button>
+    </div>`;
   const settingsGroup = options.querySelector('[aria-labelledby="opt-settings"]');
   options.insertBefore(section, settingsGroup ?? null);
   const $ = (id) => section.querySelector('#' + id);
@@ -66,6 +82,55 @@ export function createTrainerMenu(options, api) {
   $('trainer-easier').addEventListener('click', () => api.shift(-1));
   $('trainer-harder').addEventListener('click', () => api.shift(1));
 
+  const strava = api.strava;
+  if (strava) {
+    $('strava').hidden = false;
+    $('strava-connect').addEventListener('click', () => strava.connect());
+    $('strava-off').addEventListener('click', () => strava.disconnect());
+    $('strava-finish').addEventListener('click', () => { strava.finish(); refresh(); });
+    $('strava-earlier').addEventListener('click', () => strava.sendEarlier());
+    $('strava-skip-earlier').addEventListener('click', () => strava.skipEarlier());
+    $('strava-save').addEventListener('click', () => { strava.setCredentials($('strava-id').value, $('strava-secret').value); $('strava-secret').value = ''; refresh(); });
+  }
+  const STATUS = { waiting: 'waiting to send', sending: 'sending…', sent: 'on Strava', failed: 'not taken' };
+  function refreshStrava(dist) {
+    if (!strava) return;
+    const v = strava.view();
+    $('strava-status').textContent = v.message || (v.connected ? `Connected${v.athlete ? ' as ' + v.athlete : ''}. Each ride goes to Strava five minutes after you stop pedalling.` : 'Connect once on each computer. Rides wait here until then.');
+    $('strava-connect').hidden = v.connected;
+    $('strava-off').hidden = !v.connected;
+    $('strava-finish').hidden = !v.current;
+    const e = v.earlier, open = e && (e.status === 'waiting' || e.status === 'failed' || e.status === 'sending');
+    $('strava-earlier').hidden = !open;
+    $('strava-skip-earlier').hidden = !open || e.status === 'sending';
+    if (open) {
+      $('strava-earlier').disabled = !v.connected || e.status === 'sending';
+      $('strava-earlier').textContent = e.status === 'sending' ? 'Sending the earlier riding…'
+        : `Send ${dist(e.meters)} ridden before ${new Date(e.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} as one Strava entry` + (e.status === 'failed' ? ' (try again)' : '') + (v.connected ? '' : ' (connect first)');
+    }
+    const list = $('strava-rides');
+    list.replaceChildren();
+    const rows = v.rides.slice(0, 8);
+    if (e?.status === 'sent') rows.push({ id: 'earlier', label: 'Earlier riding (one entry) · ' + dist(e.meters), status: 'sent', activityId: e.activityId });
+    for (const r of rows) {
+      const li = document.createElement('li');
+      li.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0';
+      const text = document.createElement('span');
+      text.textContent = `${r.label} · ${STATUS[r.status] ?? r.status}` + (r.error && r.status !== 'sent' ? ` (${r.error})` : '');
+      li.append(text);
+      const link = (label, fn, href) => {
+        const b = document.createElement(href ? 'a' : 'button');
+        b.textContent = label;
+        if (href) { b.href = href; b.target = '_blank'; b.rel = 'noopener'; b.style.color = '#f2c230'; } else { b.type = 'button'; b.className = 'quiet'; b.addEventListener('click', fn); }
+        li.append(b);
+      };
+      if (r.status === 'sent' && r.activityId) link('Open', null, 'https://www.strava.com/activities/' + encodeURIComponent(r.activityId));
+      if (r.status === 'failed') link('Retry', () => strava.retry(r.id));
+      if (r.id !== 'earlier') link('Save file', () => strava.download(r.id));
+      list.append(li);
+    }
+  }
+
   function refresh() {
     const s = api.settings, connected = api.connected(), simulated = api.simulated();
     $('trainer-status').textContent = api.status();
@@ -88,6 +153,7 @@ export function createTrainerMenu(options, api) {
     $('trainer-resist-now').textContent = s.resist === 'erg' ? `The trainer holds ${s.ergWatts} W.` : `Gear ${s.shift > 0 ? '+' : ''}${s.shift}: ${s.shift === 0 ? 'the street as it is' : s.shift > 0 ? s.shift + ' % steeper than the street' : -s.shift + ' % flatter than the street'}.`;
     const { ride, lifetime } = api.totals(), km = s.units === 'km';
     const dist = (m) => (km ? (m / 1000).toFixed(1) + ' km' : miles(m).toFixed(1) + ' mi');
+    refreshStrava(dist);
     $('trainer-totals').textContent = `This ride ${dist(ride.meters)}, ${clock(ride.seconds)}, ${Math.round(kcal(ride))} kcal. All rides ${dist(lifetime.meters)}, ${clock(lifetime.seconds)}.`;
   }
   refresh();

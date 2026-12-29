@@ -44,7 +44,8 @@ export function along(points, s) {
 /** roads: the city's street graph. seed: the page's own number. */
 export function createSpots(roads, seed = 1) {
   const cells = new Map(), key = (x, z) => Math.floor(x / CELL) + ',' + Math.floor(z / CELL);
-  let edges = 0, deals = 0;
+  let edges = 0, deals = 0, counted = 0, census = 0;
+  const all = []; // every stretch of street, in the order built
   const lengths = new Map(), again = new Map(); // id -> how many times this place was dealt
   /** Sorts the next `n` streets into cells; true when all are in. */
   function build(n = Infinity) {
@@ -61,14 +62,15 @@ export function createSpots(roads, seed = 1) {
       for (let k = 0; k < parts; k++) {
         const m = along(e.points, (l * (k + 0.5)) / parts), at = key(m.x, m.z);
         if (!cells.has(at)) cells.set(at, []);
-        cells.get(at).push({ id: e.id + ':' + k, e, k, parts, l });
+        const part = { id: e.id + ':' + k, e, k, parts, l };
+        cells.get(at).push(part); all.push(part);
       }
     }
     return edges >= roads.edges.length;
   }
   /** What stands on this stretch in this deal: { id, kind, x, z, dx, dz, side, width, h } or null. */
-  function deal(part) {
-    const n = again.get(part.id) ?? 0, s = Math.imul(seed ^ (n * 7919), 2654435761) >>> 0, { e, l, parts, k } = part;
+  function deal(part, n = again.get(part.id) ?? 0) {
+    const s = Math.imul(seed ^ (n * 7919), 2654435761) >>> 0, { e, l, parts, k } = part;
     if (hash(part.id, s) > (l / parts) / EVERY) return null;
     // (clear of the corners: 18 m from each end)
     const from = Math.max(18, (l * k) / parts), to = Math.min(l - 18, (l * (k + 1)) / parts);
@@ -78,7 +80,6 @@ export function createSpots(roads, seed = 1) {
     if (!can.length) return null;
     let sum = can.reduce((a, id) => a + KIND[id].share, 0) * pick, kind = can[can.length - 1];
     for (const id of can) { sum -= KIND[id].share; if (sum <= 0) { kind = id; break; } }
-    deals++;
     return { id: part.id, serial: n, kind, x: p.x, z: p.z, dx: p.dx, dz: p.dz, side: hash(part.id, s + 3) < 0.5 ? -1 : 1, width: e.widthM, h: hash(part.id, s + 4), name: e.name };
   }
   return {
@@ -88,13 +89,23 @@ export function createSpots(roads, seed = 1) {
       const out = [], n = Math.ceil(r / CELL) + 1, cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
       for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (const part of cells.get(cx + i + ',' + (cz + j)) ?? []) {
         const n2 = again.get(part.id) ?? 0;
-        if (part.at !== n2) { part.at = n2; part.it = deal(part); }
+        if (part.at !== n2) { part.at = n2; part.it = deal(part); if (part.it) deals++; }
         if (part.it && Math.hypot(part.it.x - x, part.it.z - z) < r) out.push(part.it);
       }
       return out;
     },
     /** The player has left this place: something else, or nothing, stands there the next time. */
     left(id) { again.set(id, (again.get(id) ?? 0) + 1); },
+    /**
+     * The city's census: weigh(kind) summed over every place of the first deal of every stretch, `n` stretches a call,
+     * once all streets are in. The sum when it is done, else null.
+     */
+    census(weigh, n = 400) {
+      if (edges < roads.edges.length) return null;
+      const end = Math.min(all.length, counted + n);
+      for (; counted < end; counted++) { const it = deal(all[counted], 0); if (it) census += weigh(it.kind); }
+      return counted >= all.length ? census : null;
+    },
     info: () => ({ streets: lengths.size, deals }),
   };
 }

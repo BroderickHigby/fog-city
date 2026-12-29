@@ -62,3 +62,14 @@ export const onlineCount = () => total;
 
 /** The colour a driver is drawn in on the maps. */
 export const ONLINE_INK = '#58c7ff';
+
+/**
+ * Where the small map draws a driver dx, dz metres away (east, south) when it reaches `lim` metres: inside, where they
+ * are; beyond, held at the edge on the line to them. { x, z, d (m), held, bearing (compass radians, the way to them) }.
+ */
+export function edgeHold(dx, dz, lim) {
+  const d = Math.hypot(dx, dz), held = d > lim, k = held ? lim / d : 1;
+  return { x: dx * k, z: dz * k, d, held, bearing: Math.atan2(dx, -dz) };
+}
+/** "80 m", "1.4 km": how far a driver held at the small map's edge is. */
+export const farLabel = (m) => (m < 950 ? Math.round(m / 10) * 10 + ' m' : (m / 1000).toFixed(m < 9500 ? 1 : 0) + ' km');
