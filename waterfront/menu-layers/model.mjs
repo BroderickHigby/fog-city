@@ -14,10 +14,43 @@ export const TAB_IDS = Object.freeze(TABS.map(([id]) => id));
  */
 export function tabFor({ id = '', labelledBy = '', classes = [] } = {}) {
   const has = (c) => classes.includes(c);
-  if (labelledBy === 'opt-drive' || labelledBy === 'opt-explore' || has('mc-pause-more') || has('mc-time')) return 'drive';
+  if (labelledBy === 'opt-drive' || labelledBy === 'opt-explore' || has('mc-pause-more')) return 'drive';
   if (labelledBy === 'opt-radio' || has('mc-pause-host')) return 'radio';
   if (labelledBy === 'opt-trainer' || id === 'trainer-menu') return 'trainer';
   return 'settings';
+}
+
+/**
+ * The Drive tab's front (UI review, 2026-12-29: "a AAA pause menu opens on Resume and the three or four things you would do
+ * right now"; owner: "too much scrolling", "hard to read what to do"). In a race: leave it, or find the way. Driving free: a
+ * race, the story, a sight, the garage, a fare. At most five; every other button the Drive section has moves under More,
+ * in its own order, and a button that cannot be pressed now (Get out in a race) is not shown at all.
+ */
+export const DRIVE_FRONT = Object.freeze({ race: Object.freeze(['fare', 'where-to']), free: Object.freeze(['menu-race', 'menu-story', 'where-to', 'progress-garage', 'fare']) });
+export const DRIVE_MAX = 5;
+
+/**
+ * Where each Drive button goes now. buttons: [{ id, shown, disabled }] in the section's order; racing: a race is on.
+ * Returns { front: ids in DRIVE_FRONT's order, more: ids in the section's order, off: ids not shown at all }.
+ */
+export function driveFront(buttons, { racing = false } = {}) {
+  const usable = buttons.filter((b) => b.shown && !b.disabled);
+  const ids = new Set(usable.map((b) => b.id));
+  const front = (racing ? DRIVE_FRONT.race : DRIVE_FRONT.free).filter((id) => ids.has(id)).slice(0, DRIVE_MAX);
+  const more = usable.map((b) => b.id).filter((id) => !front.includes(id));
+  const off = buttons.filter((b) => b.shown && b.disabled).map((b) => b.id);
+  return { front, more, off };
+}
+
+/** The driver name in the menu's header: a plain label, the editing is in Settings (owner: the name "at the top"). */
+export function nameLabel(name) {
+  const n = typeof name === 'string' ? name.trim() : '';
+  return n ? n : 'Driver';
+}
+
+/** Resume's label: the button that closes the menu (Esc at a keyboard, B with a controller). */
+export function resumeLabel(device) {
+  return device === 'pad' ? 'Resume · B' : device === 'keys' ? 'Resume · Esc' : 'Resume';
 }
 
 /** The next tab for LB (-1) and RB (+1), wrapping. */
