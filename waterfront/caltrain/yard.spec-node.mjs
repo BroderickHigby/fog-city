@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { prepareWorld } from '../world.mjs';
 import { caltrainTracks, caltrainPlatforms, caltrainBuffers } from './yard.mjs';
-import { createCaltrainYard } from './view.js';
+import { buildCaltrainYard, createCaltrainYard } from './view.js';
 import { meshGroundHeight, pointInPolygon } from '../../src/sim/world.ts';
 
 const file = name => readFileSync(new URL('../../public/tiles/sf/' + name, import.meta.url));
@@ -41,7 +41,9 @@ test('the platforms are low colliders the cab and feet meet, the tracks are open
 
 test('the yard is drawn: ballast with sleepers, rails and platforms', () => {
   const scene = new THREE.Scene();
-  const { ballast, rails, platforms } = createCaltrainYard(scene, { ground: () => 3, roads: roadsJson });
+  const lazy = createCaltrainYard(scene, { ground: () => 3, roads: roadsJson });
+  assert.equal(lazy.update({ x: -150, z: 2200 }), false, 'waits for the drawn tile under the station');
+  const { ballast, rails, platforms } = buildCaltrainYard(scene, { ground: () => 3, roads: roadsJson });
   for (const mesh of [ballast, rails, platforms]) assert.ok(mesh.geometry.attributes.position.count > 1000, mesh.name);
   assert.ok(ballast.material.map, 'sleeper texture');
   assert.ok(scene.getObjectByName('Caltrain · 4th and King'));

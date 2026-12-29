@@ -933,6 +933,7 @@ async function start() {
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
   // Chase Center and the blocks built since the 2010 survey, once the citywide world holds them (mission-bay/site.mjs).
   const missionBay = createMissionBay(scene, { world, material: city?.buildingMaterial, shadows: !low });
+  const caltrain = createCaltrainYard(scene, { ground: (x, z) => roadGround(world, x, z), drawnHeight: (x, z) => city?.heightAt?.(x, z) ?? 0, roads, shadows: !low }); // (4th and King: caltrain/view.js)
   markLoad('city');
   // The square of soil around each street tree (not on phones).
   const treeWells = low ? null : createTreeWells(scene, { trunks: (x, z, reach) => city?.trunksNear(x, z, reach) ?? [], paving: pavement.pavingAt, version: () => pavement.strips + ':' + city?.treesPlaced() });
@@ -955,7 +956,6 @@ async function start() {
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   createFourthStreetBridge(scene, ground, !low);
-  createCaltrainYard(scene, { ground, roads, shadows: !low }); // (4th and King: caltrain/view.js)
   cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
   startQueue.later('highway', LATE_SITES.highway, (m) => m.highwaySteps(scene, world, { asphalt: city.freewayAsphalt, shadows: !low }), r => { highway = r; }); // US 101 and Highway 1 in the Presidio
   let ballpark = null;
@@ -3596,6 +3596,7 @@ async function start() {
     ferries.update(sceneryViewer, seconds);
     chinaBasin.update(camera.position,seconds);
     missionBay.update(camera.position);
+    caltrain.update(camera.position);
     rincon.update(camera.position);
     publicArt.update(camera.position,seconds);
     metro.view(camera.position);

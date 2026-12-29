@@ -41,11 +41,12 @@ function sleeperTexture() {
   return tex;
 }
 
-export function createCaltrainYard(scene, { ground, roads, shadows = false }) {
+/** The yard's meshes, on `ground` (the drawn surface: the city's tiles, where they sit above the colliders). */
+export function buildCaltrainYard(scene, { ground, roads, shadows = false }) {
   const onRoad = roadIndex(roads);
   const bed = { xyz: [], uv: [] }, steel = new Builder(), stone = new Builder();
   const up = [0, 1, 0];
-  const railColor = rgb('#8c8a86'), railSide = rgb('#5e5148');
+  const railColor = rgb('#c9c7c2'), railSide = rgb('#6e5a4c');
   for (const track of caltrainTracks) {
     let along = 0;
     for (const [ax, az, bx, bz] of trackPieces(track.points, 4)) {
@@ -56,7 +57,7 @@ export function createCaltrainYard(scene, { ground, roads, shadows = false }) {
         const p = (x, z, d, y) => [x + nx * d, y + .07, z + nz * d];
         const q = [p(ax, az, -BED / 2, ya), p(ax, az, BED / 2, ya), p(bx, bz, BED / 2, yb), p(bx, bz, -BED / 2, yb)];
         const v0 = along / SLEEPER, v1 = (along + len) / SLEEPER;
-        for (const i of [0, 2, 1, 0, 3, 2]) { bed.xyz.push(...q[i]); bed.uv.push(i === 0 || i === 3 ? 0 : 1, i < 2 ? v0 : v1); }
+        for (const i of [0, 1, 2, 0, 2, 3]) { bed.xyz.push(...q[i]); bed.uv.push(i === 0 || i === 3 ? 0 : 1, i < 2 ? v0 : v1); }
       }
       // The rails: a head on a web, proud of the sleepers (or of the asphalt they are set in).
       const lift = street ? .015 : .26; // (set in a street: flush with the asphalt, head only)
@@ -79,11 +80,19 @@ export function createCaltrainYard(scene, { ground, roads, shadows = false }) {
     for (const p of ring) for (const q of ring) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d > far) { far = d; a = p; b = q; } }
     if (a[0] < b[0]) [a, b] = [b, a];
     const ux = (b[0] - a[0]) / far, uz = (b[1] - a[1]) / far, wx = -uz, wz = ux;
-    const half = Math.max(...ring.map(([x, z]) => Math.abs((x - a[0]) * wx + (z - a[1]) * wz)));
-    const mid = ring.reduce((s, [x, z]) => s + (x - a[0]) * wx + (z - a[1]) * wz, 0) / ring.length;
+    const across = ring.map(([x, z]) => (x - a[0]) * wx + (z - a[1]) * wz);
+    const lo = Math.min(...across), hi = Math.max(...across), mid = (lo + hi) / 2, width = (hi - lo) / 2;
     const at = (s, d, y) => [a[0] + ux * s + wx * (mid + d), y, a[1] + uz * s + wz * (mid + d)];
-    const width = Math.min(half, 5);
-    for (const s of [-1, 1]) stone.quadFacing(at(3, s * (width - .9), top + .01), at(3, s * (width - .3), top + .01), at(far - 3, s * (width - .3), top + .01), at(far - 3, s * (width - .9), top + .01), yellow, up);
+    // The yellow tactile strips run along each long edge of the ring, 0.3 to 0.9 m in from it.
+    const cx = ring.reduce((t, p) => t + p[0], 0) / ring.length, cz = ring.reduce((t, p) => t + p[1], 0) / ring.length;
+    for (let i = 0; i < ring.length; i++) {
+      const [px, pz] = ring[i], [qx, qz] = ring[(i + 1) % ring.length], len = Math.hypot(qx - px, qz - pz);
+      if (len < 8) continue;
+      let nx = -(qz - pz) / len, nz = (qx - px) / len;
+      if ((cx - px) * nx + (cz - pz) * nz < 0) { nx = -nx; nz = -nz; }
+      const e = (x, z, d) => [x + nx * d, top + .012, z + nz * d];
+      stone.quadFacing(e(px, pz, .3), e(qx, qz, .3), e(qx, qz, .9), e(px, pz, .9), yellow, up);
+    }
     const canopy = Math.min(far - 4, 95);
     for (let s = 6; s <= canopy; s += 9.5) stone.rod(at(s, 0, top), at(s, 0, top + HEAD), .13, post, 6);
     stone.prism([at(3, -width + .6, 0), at(canopy + 2, -width + .6, 0), at(canopy + 2, width - .6, 0), at(3, width - .6, 0)].map(([x, , z]) => [x, z]), top + HEAD, top + HEAD + .28, roof, { bottom: rgb('#8b9194') });
@@ -99,7 +108,7 @@ export function createCaltrainYard(scene, { ground, roads, shadows = false }) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(bed.xyz, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(bed.uv, 2));
   geo.computeVertexNormals();
-  const ballast = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: sleeperTexture(), roughness: .95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
+  const ballast = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: sleeperTexture(), roughness: .95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
   ballast.name = 'Caltrain · ballast and sleepers'; ballast.receiveShadow = true;
   const rails = new THREE.Mesh(steel.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, metalness: .7 }));
   rails.name = 'Caltrain · rails'; rails.receiveShadow = true;
@@ -109,4 +118,24 @@ export function createCaltrainYard(scene, { ground, roads, shadows = false }) {
   group.add(ballast, rails, platforms);
   scene.add(group);
   return { group, ballast, rails, platforms };
+}
+
+const CENTRE = [-330, 2420], NEAR_M = 1500, PROBE = [-160, 2190];
+/**
+ * The yard, built once the camera is near and the city's tile under the station has been drawn, so the
+ * ballast lies on the drawn ground rather than under it. `drawnHeight` is the city's surface height (0
+ * where no tile is cached); `ground` the colliders' road ground.
+ */
+export function createCaltrainYard(scene, { ground, drawnHeight = () => 0, roads, shadows = false }) {
+  let yard = null;
+  const surface = (x, z) => Math.max(ground(x, z), drawnHeight(x, z) || -Infinity);
+  return {
+    update(position) {
+      if (yard || !position || Math.hypot(position.x - CENTRE[0], position.z - CENTRE[1]) > NEAR_M) return false;
+      if (!(drawnHeight(...PROBE) > 0)) return false;
+      yard = buildCaltrainYard(scene, { ground: surface, roads, shadows });
+      return true;
+    },
+    yard: () => yard,
+  };
 }
