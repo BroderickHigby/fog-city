@@ -317,6 +317,8 @@ function pauseScenario(kind) {
             // CodeRabbit on PR 249)
             for (const t = Date.now(); opened.length === before && Date.now() - t < 10000;) await new Promise((r) => setTimeout(r, 250));
             if (opened.length === before) dead.push(l.text);
+            // (the player comes back to the game's tab. Behind the new one the page draws nothing, and reads no controller)
+            else await s.page.bringToFront();
           }
           await s.pass(1);
           const tabs = opened.map((p) => { try { return new URL(p.url()).host || p.url(); } catch { return p.url(); } });
