@@ -149,3 +149,15 @@ test('CI gate runs the check before it posts tests-passed, and the Mac script ru
   assert.doesNotMatch(gate, /continue-on-error|--warn|always\(\)/);
   assert.match(read('.github/scripts/mac-checks.sh'), /tests-kept\.mjs --base origin\/main/);
 });
+
+test('the browser tests run in six parts, a few at a time, and CI gate waits for all of them', () => {
+  const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const e2e = ci.split('\n  e2e:\n')[1].split('\n  gate:\n')[0], gate = ci.split('\n  gate:\n')[1];
+  assert.match(e2e, /\n      max-parallel: 3\n/);
+  assert.match(e2e, /\n      fail-fast: false\n/);
+  assert.match(e2e, /\n        shard: \[1, 2, 3, 4, 5, 6\]\n/);
+  assert.match(e2e, /shards\.ts \$\{\{ matrix\.shard \}\}\/6\)/);
+  assert.doesNotMatch(e2e.split('\n    steps:\n')[0], /\n    (if|continue-on-error):/);
+  assert.match(gate, /\n    needs: \[verify, e2e\]\n/);
+  assert.doesNotMatch(gate.split('\n    steps:\n')[0], /\n    (if|continue-on-error):/);
+});
