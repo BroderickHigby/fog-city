@@ -212,23 +212,31 @@ export const scenario = {
       return detail;
     });
 
-    // (issue 518: with a gun out "Cancel pickup · X" stood there, and X was the gun's)
+    // (issue 518: with a gun out "Cancel pickup · X" stood there, and X was the gun's. While robots are about X pulls the gun, also when
+    // none is out. Somebody who stood by in the step before may be one now, seen on 2026-12-29: so the car goes on down the road first)
+    const robotsOut = () => s.eval(() => Boolean(window.__waterfront.guns?.info?.()?.on));
     if ((await gunLook(s)).there) await s.step('A rider is called, and a gun comes out: the button on the screen no longer names X, and X leaves the rider alone', async () => {
       await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await INPUTS.pad.close(s);
       await still();
-      const words = async () => { await s.pass(.6); return s.eval(() => { const b = document.getElementById('hail'); return b && !b.hidden && b.getClientRects().length ? b.textContent.trim() : null; }); };
+      for (const along of [1400, 700, 2000]) { if (!await robotsOut()) break; await place(s, along); await s.eval(() => window.__pt.straight.end()); await still(); await s.pass(1.5); }
+      const button = async () => {
+        await s.pass(.6);
+        return s.eval(() => { const b = document.getElementById('hail'); return { says: b && !b.hidden && b.getClientRects().length ? b.textContent.trim() : null, robots: Boolean(window.__waterfront.guns?.info?.()?.on) }; });
+      };
       await s.tap(HAND.fare, 8);
-      if (!await wait(s, look, (v) => v.fare === 'pickup', 3)) throw new StepFailed(`X called no rider: the fare is "${(await look(s)).fare}"`);
-      const before = await words();
-      await s.tap(HAND.gun, 8); const armed = await words(), gun = (await gunLook(s)).gun;
+      if (!await wait(s, look, (v) => v.fare === 'pickup', 3)) throw new StepFailed(`X called no rider: the fare is "${(await look(s)).fare}"`, { robots: await robotsOut() });
+      const before = await button();
+      await s.tap(HAND.gun, 8); const armed = await button(), gun = (await gunLook(s)).gun;
       await s.tap(HAND.fare, 8); await s.pass(.6);
       const fare = (await look(s)).fare;
-      await s.tap(HAND.gunAway, 8); const after = await words(), detail = { before, armed, after, gun, fare };
+      await s.tap(HAND.gunAway, 8); const after = await button(), detail = { before, armed, after, gun, fare }, named = (b) => / · X$/.test(b.says ?? '');
       await dropFare(s, INPUTS.pad);
       if ((await look(s)).menuOpen) await INPUTS.pad.close(s);
       if (!gun || fare !== 'pickup') throw new StepFailed(`With the gun "${gun}" out X left the fare at "${fare}"`, detail);
-      if (!/ · X$/.test(before ?? '') || after !== before || !armed || / · /.test(armed)) throw new StepFailed(`The button said "${before}", with a gun out "${armed}", and then "${after}"`, detail);
+      if (!named(before) || !armed.says || / · /.test(armed.says) || (after.robots ? named(after) : after.says !== before.says)) {
+        throw new StepFailed(`The button said "${before.says}", with a gun out "${armed.says}", and then "${after.says}"${after.robots ? ' with robots about' : ''}`, detail);
+      }
       return detail;
     });
 
