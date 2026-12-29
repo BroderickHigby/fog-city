@@ -7,6 +7,7 @@ import { Builder } from '../south-waterfront/models.js';
 import { streetXZ, thirdSurface, folsomSurface } from './grade.mjs';
 import { museumShopSigns, museumRoomMaterial, thirdRetail } from './museum-retail.js';
 import { museumUV, museumVolumes, westRoofY } from './museum-site.mjs';
+import { runSteps } from '../air-perf/steps.mjs';
 
 // 300 Third Street. C-2 establishes the rounded corner and stepped Folsom
 // wing. C-6 resolves the window sashes, fluted piers and open upper balconies.
@@ -106,7 +107,7 @@ function windowMaterial() {
   return material;
 }
 
-function model(volumes, detail, materials) {
+function* model(volumes, detail, materials) {
   const masonry=new Builder(), windows=new Builder(), shops=new Builder(), uv=[];
   function pane(a,b,c,d,cell,recessed=false) {
     // An open balcony shades the glazing behind it even without shadow maps.
@@ -117,7 +118,7 @@ function model(volumes, detail, materials) {
   }
   // d is measured out from the surveyed parcel face. A bowed bay has a
   // glazed outer face on lower storeys and a recessed door behind rails above.
-  function frontage(path,length,sections,top,floors,ground,seed) {
+  function* frontage(path,length,sections,top,floors,ground,seed) {
     const lobby=12.0, head=top-(floors===12?4.15:1.50), pitch=(head-lobby)/floors;
     const at=(t,d,y)=>point(...path(t,d),y);
     const face=(left,right,outL,outR,lo,hi,color)=>masonry.quad(at(left,outL,lo),at(right,outR,lo),at(right,outR,hi),at(left,outL,hi),color);
@@ -227,6 +228,7 @@ function model(volumes, detail, materials) {
         face(l+.09,l+.125,.145,.145,lobby,top+.42,reveal);
         for(let y=lobby+.13;y<top-.5;y+=pitch)face(l,r,.141,.141,y,y+.035,reveal);
       }
+      yield;
     }
   }
 
@@ -259,60 +261,70 @@ function model(volumes, detail, materials) {
     }
   }
 
-  function straight(a,b,normal,layout,top,floors,grade,seed) {
+  yield;
+
+  function* straight(a,b,normal,layout,top,floors,grade,seed) {
     const length=Math.hypot(b[0]-a[0],b[1]-a[1]);
     const path=(t,d)=>[a[0]+(b[0]-a[0])*t/length+normal[0]*d,a[1]+(b[1]-a[1])*t/length+normal[1]*d];
     const sections=layout.map(([start,end,kind])=>[start*length,end*length,kind]);
-    frontage(path,length,sections,top,floors,t=>grade(...path(t,0)),seed);
+    yield* frontage(path,length,sections,top,floors,t=>grade(...path(t,0)),seed);
   }
-  function corner(cu,cv,radius,start,end,top,seed) {
+  function* corner(cu,cv,radius,start,end,top,seed) {
     const arc=Math.abs(end-start)*radius;
     const path=(t,d)=>{const a=start+(end-start)*t/arc;return [cu+(radius+d)*Math.cos(a),cv+(radius+d)*Math.sin(a)];};
-    frontage(path,arc,[[0,arc/2,'corner'],[arc/2,arc,'corner']],top,12,()=>8.05,seed);
+    yield* frontage(path,arc,[[0,arc/2,'corner'],[arc/2,arc,'corner']],top,12,()=>8.05,seed);
   }
   const bays=[[0,.15,'flat'],[.15,.28,'bay'],[.28,.5,'flat'],[.5,.63,'bay'],[.63,.84,'flat'],[.84,1,'bay']];
   const west=[[0,.16,'flat'],[.16,.30,'bay'],[.30,.52,'flat'],[.52,.66,'bay'],[.66,.86,'flat'],[.86,1,'bay']];
   const top=volumes[0].topY;
-  corner(17.4,-17.6,5.65,Math.PI,Math.PI/2,top,4);
-  straight([17.4,-11.95],[54.3,-11.94],[0,1],bays,top,12,thirdSurface,17);
-  corner(54.3,-20.53,8.59,Math.PI/2,0,top,8);
-  straight([11.75,-17.6],[12.76,-55.1],[-1,0],bays,top,12,folsomSurface,41);
-  straight([12.76,-55.1],[14.5,-58.2],[-.87,-.49],[[0,1,'flat']],westRoofY,7,folsomSurface,16);
-  straight([14.5,-58.2],[14.8,-90],[-1,0],west,westRoofY,7,folsomSurface,70);
-  straight([14.8,-90],[12.4,-100.8],[-.98,.21],[[0,.42,'bay'],[.42,1,'flat']],westRoofY,7,folsomSurface,25);
+  yield* corner(17.4,-17.6,5.65,Math.PI,Math.PI/2,top,4);
+  yield* straight([17.4,-11.95],[54.3,-11.94],[0,1],bays,top,12,thirdSurface,17);
+  yield* corner(54.3,-20.53,8.59,Math.PI/2,0,top,8);
+  yield* straight([11.75,-17.6],[12.76,-55.1],[-1,0],bays,top,12,folsomSurface,41);
+  yield* straight([12.76,-55.1],[14.5,-58.2],[-.87,-.49],[[0,1,'flat']],westRoofY,7,folsomSurface,16);
+  yield* straight([14.5,-58.2],[14.8,-90],[-1,0],west,westRoofY,7,folsomSurface,70);
+  yield* straight([14.8,-90],[12.4,-100.8],[-.98,.21],[[0,.42,'bay'],[.42,1,'flat']],westRoofY,7,folsomSurface,25);
 
   const group=new T.Group(),center=streetXZ(36,-50);
   const room=new Builder();
   const retail=thirdRetail(masonry,shops,detail,room).translate(-center[0],-30,-center[1]);
   const signs=new T.Mesh(retail,materials.signs);signs.name='Third Street gym and restaurant signs';
+  yield;
   for(const [b,mat,name] of [[masonry,materials.stone,'precast piers and bowed balconies'],[windows,materials.glass,'recessed and curved apartment windows'],[shops,materials.shops,'arcade display glass'],[room,materials.room,'sheltered shop interiors'],[room,materials.room,'illuminated shop interiors']]) {
     if(!b.triangles)continue;
-    const geometry=b.geometry().translate(-center[0],-30,-center[1]);
+    const geometry=b.geometry();
+    yield;
+    geometry.translate(-center[0],-30,-center[1]);
     if(b===masonry) {
-      const coords=[], pos=geometry.attributes.position, normal=geometry.attributes.normal;
-      for(let i=0;i<pos.count;i++) {
-        const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
-        const nx=normal.getX(i),nz=normal.getZ(i);
-        const horizontal=Math.abs(normal.getY(i))>.7;
-        coords.push((horizontal?x:nz*x-nx*z)/2.0,(horizontal?z:y)/2.0);
+      const {position:{array:pos,count},normal:{array:normal}}=geometry.attributes, coords=new Float32Array(2*count);
+      for(let i=0;i<count;i++) {
+        const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2];
+        const nx=normal[3*i],nz=normal[3*i+2];
+        const horizontal=Math.abs(normal[3*i+1])>.7;
+        coords[2*i]=(horizontal?x:nz*x-nx*z)/2.0;coords[2*i+1]=(horizontal?z:y)/2.0;
       }
-      geometry.setAttribute('uv',new T.Float32BufferAttribute(coords,2));
+      geometry.setAttribute('uv',new T.BufferAttribute(coords,2));
     }
     if(b===windows)geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
     const mesh=new T.Mesh(geometry,mat);mesh.name='Museum Parc '+name;mesh.castShadow=b!==shops;mesh.receiveShadow=true;group.add(mesh);
+    yield;
   }
   group.add(signs);
   return group;
 }
 
-export function addMuseumParc(parent,world,initialFocus,load=loadShell) {
+/** Returns the records of the buildings that it stands in for. */
+export const addMuseumParc=(...given)=>runSteps(museumParcSteps(...given));
+/** The same in steps (air-perf/steps.mjs): most starts are more than a mile away and build it later (air-perf/start-queue.js). */
+export function* museumParcSteps(parent,world,initialFocus,load=loadShell) {
   const source=world.tiles.find(tile=>tile.museumSource)?.museumSource;
   if(!source)return [];
   const volumes=museumVolumes(source),center=streetXZ(36,-50);
   const materials={stone:stoneMaterial(),glass:windowMaterial(),signs:museumShopSigns(),room:museumRoomMaterial(),room:museumRoomMaterial(),
     shops:new T.MeshStandardMaterial({color:0x9aafb4,roughness:.22,metalness:.16,transparent:true,opacity:.205,depthWrite:false,side:T.DoubleSide,forceSinglePass:true})};
+  yield;
   const lod=new T.LOD();lod.name='Museum Parc · 300 Third';lod.position.set(center[0],30,center[1]);
-  lod.addLevel(model(volumes,true,materials),0);lod.addLevel(model(volumes,false,materials),245,.12);
+  lod.addLevel(yield* model(volumes,true,materials),0);lod.addLevel(yield* model(volumes,false,materials),245,.12);
   parent.add(lod);
   // Nearby starts preload the textured shell. For distant starts, somebody who comes near sees the
   // procedural LOD first and fetches it (11.6 MB); a look over the city from a hilltop does not.

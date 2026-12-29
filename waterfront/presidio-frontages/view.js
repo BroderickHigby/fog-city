@@ -11,6 +11,7 @@ import { LOT_NORTH_V, forEachParkingQuad, westDrive } from '../presidio/old-maso
 //   (meshGroundHeight on the waterfront world). Returns { group, update(car), setWeather(id),
 //   info(), dispose() }. Road furniture hides past 1.1 km. Building shells stay visible along the approach.
 import * as T from 'three';
+import { runSteps } from '../air-perf/steps.mjs';
 import { curbGeometry, CURB_HEIGHT } from '../curbs.mjs';
 import { spendLists } from '../spent-lists.mjs';
 import { toUV, fromUV, rectRing, CRISSY_CAMPUS, STORE, LOT, AXIS } from './site.mjs';
@@ -283,23 +284,26 @@ class Builder {
 
 // ---------------------------------------------------------------------------
 
-export function createPresidioFrontagesView(scene, presidio, { ground, renderer, quality = 'high' } = {}) {
+export const createPresidioFrontagesView = (...given) => runSteps(presidioFrontagesSteps(...given));
+/** The same in steps (air-perf/steps.mjs): a picture, or a block of the frontage, each step. Only the start at the Golden Gate Bridge stands near it. */
+export function* presidioFrontagesSteps(scene, presidio, { ground, renderer, quality = 'high' } = {}) {
   if (typeof ground !== 'function') throw new TypeError('createPresidioFrontagesView: ground(x, z) is required');
   const { site } = presidio;
   const group = new T.Group();
   group.name = 'presidio-frontages';
   scene.add(group);
-  const textures = {
-    facade: facadeTexture(renderer), timber: facadeTexture(renderer, 'timber'), stucco: facadeTexture(renderer, 'stucco'),
-    gable: gableTexture(renderer), stuccoGable: gableTexture(renderer, true),
-    slate: roofTexture(renderer, '#d7d9d6', 11), red: roofTexture(renderer, '#a15446', 12),
-    campusRoof: roofTexture(renderer, '#a55e4c', 27, false),
-    campusWall: noiseTexture(renderer, [214,207,187], 25, 31),
-    asphalt: noiseTexture(renderer, [62, 64, 66], 22, 5), trail: noiseTexture(renderer, [181, 175, 162], 26, 6),
-    stone: noiseTexture(renderer, [158, 153, 144], 30, 8), planks: plankTexture(renderer),
-    sign: paintedSign(renderer, 2048, 186, STORE.name, STORE.tagline), gableSign: paintedSign(renderer, 1024, 200, STORE.name, null),
-    plaque: plaqueTexture(renderer, STORE.number), welcome: welcomeTexture(renderer), storefront: storefrontTexture(renderer),
+  const textures = {}, paint = {
+    facade: () => facadeTexture(renderer), timber: () => facadeTexture(renderer, 'timber'), stucco: () => facadeTexture(renderer, 'stucco'),
+    gable: () => gableTexture(renderer), stuccoGable: () => gableTexture(renderer, true),
+    slate: () => roofTexture(renderer, '#d7d9d6', 11), red: () => roofTexture(renderer, '#a15446', 12),
+    campusRoof: () => roofTexture(renderer, '#a55e4c', 27, false),
+    campusWall: () => noiseTexture(renderer, [214,207,187], 25, 31),
+    asphalt: () => noiseTexture(renderer, [62, 64, 66], 22, 5), trail: () => noiseTexture(renderer, [181, 175, 162], 26, 6),
+    stone: () => noiseTexture(renderer, [158, 153, 144], 30, 8), planks: () => plankTexture(renderer),
+    sign: () => paintedSign(renderer, 2048, 186, STORE.name, STORE.tagline), gableSign: () => paintedSign(renderer, 1024, 200, STORE.name, null),
+    plaque: () => plaqueTexture(renderer, STORE.number), welcome: () => welcomeTexture(renderer), storefront: () => storefrontTexture(renderer),
   };
+  for (const [name, painted] of Object.entries(paint)) { textures[name] = painted(); yield; }
   const std = (o) => new T.MeshStandardMaterial({ roughness: 0.85, metalness: 0, ...o });
   const offset = (m, f) => { m.polygonOffset = true; m.polygonOffsetFactor = f; m.polygonOffsetUnits = f * 2; return m; };
   const materials = {
@@ -463,6 +467,7 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
   }
   // The historic commissary faces Mason Street. The two lower education wings
   // run north–south, with classroom glazing and verandas overlooking the court.
+  yield;
   for (const b of CRISSY_CAMPUS) {
     const base = groundMin(rectRing(b.u, b.v));
     const axis = b.across ? [-U[1], U[0]] : U;
@@ -546,6 +551,7 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
   }
 
   // --- Links: flat-roofed boxes; the store entry is glazed toward Mason St ---------------
+  yield;
   for (const l of site.links) {
     const base = groundMin(l.ring), top = base + l.top;
     const [cx, cz] = fromUV((l.u[0] + l.u[1]) / 2, (l.v[0] + l.v[1]) / 2);
@@ -564,6 +570,7 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
     }
   }
   // --- Store: deck, timber posts, canopy, painted signs, number plaque --------------------
+  yield;
   const w4 = site.buildings.find((b) => b.id === STORE.building), w4Base = buildingBase.get(w4.id);
   {
     const d = STORE.deck, base = groundMin(site.deck), top = base + d.top;
@@ -628,8 +635,11 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
       B.quad(key, a.p, d.p, c.p, b.p, [a.u * uvScale, a.v * uvScale], [d.u * uvScale, d.v * uvScale], [c.u * uvScale, c.v * uvScale], [b.u * uvScale, b.v * uvScale]);
     }
   };
+  yield;
   drape('asphalt', LOT.strip.u[0], LOT.strip.u[1], LOT.strip.v[0], LOT.strip.v[1], LOT_LIFT);
+  yield;
   drape('asphalt', LOT.central.u[0], LOT.central.u[1], LOT.central.v[0], LOT.central.v[1], LOT_LIFT);
+  yield;
   const island = LOT.island;
   drape('asphalt', LOT.west.u[0], LOT.west.u[1], LOT.west.v[0], LOT.west.v[1], LOT_LIFT, (u, v) => u > island.u[0] && u < island.u[1] && v > island.v[0] && v < island.v[1], 1);
   // The route-end drive into the lot south of Old Mason St (Crissy Field).
@@ -639,6 +649,7 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
   }
   drape('asphalt',westDrive.u-westDrive.half,westDrive.u+westDrive.half,westDrive.kerbV-.3,LOT_NORTH_V,LOT_LIFT,null,1.5);
   // Continue the photographed Mason Street drive into the south parking lot.
+  yield;
   const parkingPoint=([x,z],lift)=>[x,ground(x,z)+lift,z];
   forEachParkingQuad(fromUV,quad=>{
     B.quad('asphalt',...quad.map(p=>parkingPoint(p,LOT_LIFT)),...quad.map(([x,z])=>[x/6,z/6]));
@@ -668,6 +679,7 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
     }
   }
   // Stall lines.
+  yield;
   for (const [[ax, az], [bx, bz]] of [...site.stripes,...site.terminusLot.stripes]) {
     const l = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / l, dz = (bz - az) / l, steps = Math.max(1, Math.ceil(l / 2));
     for (let k = 0; k < steps; k++) {
@@ -687,6 +699,7 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
       B.box('concrete', x, z, g, g + LOT_LIFT + c.height, (ub - ua) / 2 + 0.01, c.width / 2, U[0], U[1], 1 / 2);
     }
   }
+  yield;
   for (const o of presidio.obstacles) if (o.id === 'bollard') { const g = ground(o.x, o.z); B.box('bollard', o.x, o.z, g, g + 1.0, o.r * 0.75, o.r * 0.75, U[0], U[1]); }
   // --- Trails -------------------------------------------------------------
   const band = (key, sides, lift, uvW) => {
@@ -704,7 +717,9 @@ export function createPresidioFrontagesView(scene, presidio, { ground, renderer,
   };
   // The Bay Trail behind Mason Street is the shore path that marina-trail/ paves the whole way.
   band('trail', site.crissySides, CRISSY_LIFT, 0.4);
+  yield;
   const built = B.meshes(materials, group);
+  yield;
   // --- Curb cut slabs and flares, drawn as the route curbs are drawn --------------------
   if (presidio.curbFill.length) {
     const { positions, colors, indices } = curbGeometry(presidio.curbFill);

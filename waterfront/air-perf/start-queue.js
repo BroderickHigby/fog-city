@@ -45,6 +45,10 @@ export const LATE_SITES = {
   crissy: [-6330, -900], pier70: [800, 3930], japantown: [-3180, 1140],
   arguello: [-5790, 900], // the Presidio's Arguello Gate and Temple Emanu-El's dome (waterfront/arguello)
   wharf: [-1800, -1480], // Pier 35 to the Hyde Street Pier (waterfront/wharf)
+  bluff: [-6900, -1500], // the Warming Hut, Torpedo Wharf and Fort Point's shore (waterfront/marine-drive/west-bluff.js)
+  parc: [-476, 1361], // Museum Parc at Third and Folsom (waterfront/soma-streets/museum-parc.js)
+  mason: [-5000, -1080], // the warehouses on Old Mason Street and the East Beach lot (waterfront/presidio-frontages)
+  herbCaen: [-140, -170], // the ribbon and the two sculptures on Herb Caen Way (waterfront/public-art)
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */
 export function deferStartAllowed(params) {

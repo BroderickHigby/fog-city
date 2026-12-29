@@ -99,7 +99,9 @@ const ONLY_FROM_FRAMES = ['city', 'cityReady', 'crossings', 'curbDwell', 'curbs'
   'worldRefreshing', 'worldUpgrade'];
 test('while the start pauses, nothing that is there already asks for what is not made yet', () => {
   const main = openAtPauses(MAIN, 'start', 'await pause();'), city = openAtPauses(fileURLToPath(new URL('./city.js', import.meta.url)), 'createCity', 'await rest();');
-  assert.ok(main.pauses > 90 && city.pauses > 5, `${main.pauses} and ${city.pauses} pauses`);
+  // (the reader above sees every pause of start() that stands in the file)
+  assert.equal(main.pauses, ts.sys.readFile(MAIN).split('\nasync function start(')[1].split('\n}\n')[0].match(/^  await pause\(\);$/gm).length);
+  assert.ok(main.pauses > 60 && city.pauses > 5, `${main.pauses} and ${city.pauses} pauses`);
   assert.deepEqual(main.open.filter((name) => !ONLY_FROM_FRAMES.includes(name)), []);
   assert.deepEqual(city.open, []);
 });
