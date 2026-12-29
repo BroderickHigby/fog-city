@@ -17,20 +17,21 @@ test('one press is one bang, the jet burns while the burst lasts, and the purge 
   nos.frame(idle);
   assert.equal(live.size, 0);
   for (let i = 0; i < 60; i++) nos.frame({ firing: true, t: i / 60, fresh: true, bursts: 1, empties: 0 });
-  assert.deepEqual(nos.info(), { bangs: 1, surges: 0, clicks: 0, purges: 0, burning: true });
+  assert.deepEqual(nos.info(), { bangs: 1, surges: 0, purges: 0, burning: true });
   nos.frame({ firing: true, t: 0, fresh: false, bursts: 2, empties: 0 }); // (a queued second burst: no new push)
   nos.frame({ ...idle, bursts: 2 });
-  assert.deepEqual(nos.info(), { bangs: 1, surges: 1, clicks: 0, purges: 1, burning: false });
+  assert.deepEqual(nos.info(), { bangs: 1, surges: 1, purges: 1, burning: false });
   assert.deepEqual(dips, [1, .5]);
   assert.ok([...live].every((n) => n.stopped), 'every source has an end');
 });
 
-test('an empty bottle clicks, and a muted or paused game makes no sound', () => {
+test('an empty bottle makes no sound, and neither does a muted or paused game', () => {
   let on = true;
   const { ctx, live } = fake(), nos = createNosSound({ ctx, bus: {}, audible: () => on });
   nos.frame(idle);
   nos.frame({ ...idle, empties: 1 });
-  assert.equal(nos.info().clicks, 1);
+  nos.frame({ ...idle, empties: 1 });
+  assert.equal(live.size, 0, 'no source starts for a press with no full bottle (issue 476, test 3)');
   on = false;
   const before = live.size;
   nos.frame({ firing: true, t: 0, fresh: true, bursts: 1, empties: 2 });
@@ -47,5 +48,5 @@ test('after a pause the jet of a burst that was heard burns on, without a second
   nos.frame(idle); nos.frame(burst); nos.frame(null);
   assert.equal(nos.info().burning, false);
   nos.frame(burst);
-  assert.deepEqual(nos.info(), { bangs: 1, surges: 0, clicks: 0, purges: 0, burning: true });
+  assert.deepEqual(nos.info(), { bangs: 1, surges: 0, purges: 0, burning: true });
 });
