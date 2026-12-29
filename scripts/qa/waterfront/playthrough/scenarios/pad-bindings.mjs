@@ -6,7 +6,7 @@ import { StepFailed } from '../session.mjs';
 import { INPUTS, dropFare, look, mark } from './menus.mjs';
 import { MPH, measure, place } from './car-numbers.mjs';
 import { drift, slip } from './car-turns.mjs';
-import { gunButtons } from './guns.mjs';
+import { gunButtons, gunLook } from './guns.mjs';
 import { nearestStreet } from './on-foot.mjs';
 import { facing, push, turn } from './right-stick.mjs';
 
@@ -23,8 +23,9 @@ export function handOf(words) {
 
 /** The rows that this robot presses: with the car (in the street, and again in a race: only the words of a row may change), and in the menu. */
 const CAR = Object.freeze(['Steer', 'Gas', 'Brake, then reverse', 'Boost', 'Drift', 'Get out, or in', 'Find a fare', 'Sound horn', 'Return to route', 'Start a race', 'Next chapter',
-  'Fire a rocket in a race', 'Jump on foot', 'Run on foot', 'Look around', 'Look back', 'Pull or change a gun', 'Put it away', 'Aim', 'Shoot', 'Change the shot', 'Reload']);
-export const KNOWN = Object.freeze({ street: CAR, race: CAR, menu: Object.freeze(['Open menu', 'Move focus', 'Choose', 'Close']) });
+  'Fire a rocket in a race', 'Jump on foot', 'Run on foot', 'Look around', 'Look back', 'Robot night: pull the ray gun', 'Robot night: fire',
+  'Pull or change a gun', 'Put it away', 'Aim', 'Shoot', 'Change the shot', 'Reload']);
+export const KNOWN = Object.freeze({ street: CAR, race: CAR, menu: Object.freeze(['Open menu', 'Move focus', 'Choose', 'Close', 'Change tab', 'Quit']) });
 /** What is wrong between the rows of a screen and the rows that the robot knows; '' when nothing is. */
 export function rowsWrong(rows, known) {
   const wrong = [];
@@ -215,6 +216,20 @@ export const scenario = {
       return { focus: [a.focus, b.focus, c.focus], sound: [before.mute, d.mute, e.mute] };
     });
 
+    await s.step(`The menu: change tab (${menu.get('Change tab')}), quit (${menu.get('Quit')}) and keep driving (${menu.get('Close')})`, async () => {
+      const [left, right] = hand(menu, 'Change tab'), at = () => s.eval(() => globalThis.__fogMenu?.info?.() ?? null);
+      await press(s, start);
+      const a = await at(); await press(s, right); const b = await at(); await press(s, left); const c = await at();
+      if (!a || b.tab === a.tab || c.tab !== a.tab) throw new StepFailed(`The bumpers went from the tab "${a?.tab}" to "${b?.tab}" and back to "${c?.tab}"`, { a, b, c });
+      await press(s, one(menu, 'Quit')); const d = await at();
+      if (!d.confirming) throw new StepFailed(`${menu.get('Quit')} did not ask to quit`, { d });
+      await press(s, close); const e = await at();
+      if (e.confirming) throw new StepFailed(`${menu.get('Close')} did not leave the quit question`, { e });
+      await press(s, close); const f = await look(s);
+      if (f.menuOpen) throw new StepFailed(`${menu.get('Close')} left the menu open`, { f });
+      return { tabs: [a.tab, b.tab, c.tab], quit: d.quit };
+    });
+
     await s.step(`Look around (${street.get('Look around')}), look back (${street.get('Look back')})`, async () => {
       if (hand(street, 'Look around') !== 'right stick') throw new StepFailed(`"Look around" names ${street.get('Look around')}, not the right stick`);
       await s.goal({ kind: 'idle' }); await s.pass(1);
@@ -296,6 +311,25 @@ export const scenario = {
         return { rounds: [before.rounds, fired.rounds], phase: v.race.phase };
       });
     }
+
+    if (street.has('Robot night: pull the ray gun')) await s.step(`Robot night: pull (${street.get('Robot night: pull the ray gun')}), fire (${street.get('Robot night: fire')}), put away (${street.get('Put it away')})`, async () => {
+      // (night comes by the game's own hook, as the map's "Robot night now" brings it; in the car the gun fires from the seat)
+      await s.goal({ kind: 'idle' });
+      if (!await s.eval(() => window.__waterfront.guns?.night?.() ?? false)) throw new StepFailed('Robot night did not begin');
+      await s.pass(1);
+      await s.tap(one(street, 'Robot night: pull the ray gun'), 8); await s.pass(.3);
+      const a = await gunLook(s);
+      if (!a.gun) throw new StepFailed(`${street.get('Robot night: pull the ray gun')} by Robot night pulled no gun`, a);
+      const fire = handOf(street.get('Robot night: fire').split('/')[0].trim())[0];
+      await s.goal({ kind: 'pad', buttons: { [fire]: 1 } });
+      const b = await wait(s, gunLook, (v) => v.shots > a.shots, 2);
+      await s.goal({ kind: 'idle' });
+      if (!b) throw new StepFailed(`${street.get('Robot night: fire')} fired no shot in 2 s from the car`, { a, b: await gunLook(s) });
+      await s.tap(one(street, 'Put it away'), 8); await s.pass(.3);
+      const c = await gunLook(s);
+      if (c.gun) throw new StepFailed(`${street.get('Put it away')} left "${c.gun}" in hand`, c);
+      return { gun: a.gun, shots: b.shots - a.shots };
+    });
 
     if (street.has('Pull or change a gun')) {
       const hold = (b) => (on) => s.goal(on ? { kind: 'pad', buttons: { [b]: 1 } } : { kind: 'idle' }), away = one(street, 'Put it away');
