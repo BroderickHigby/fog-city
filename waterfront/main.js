@@ -2436,6 +2436,8 @@ async function start() {
   function trainerRaceHints(dt) {
     if (!trainer.connected() || mode !== 'driver' || walking.player) { trainerNextIn = 0; trainer.hint(''); return; }
     const phase = race.phase?.() ?? 'idle';
+    // (with Menu open, nothing starts by itself: the countdown waits until the rider is back)
+    if (phase === 'result' && race.resultUp() && !$('options').hidden) { trainerNextIn = 0; trainer.hint(''); return; }
     if (phase === 'result' && race.resultUp()) {
       if (!trainer.pedalling()) { trainerNextIn = 0; trainer.hint('Keep pedalling for the next race'); return; }
       trainerNextIn += dt;
@@ -2445,7 +2447,7 @@ async function start() {
       return;
     }
     trainerNextIn = 0;
-    if (phase === 'grid' || phase === 'countdown') trainer.hint(gamepadDriving ? 'Pedal hard at GO · you steer' : 'Pedal hard at GO · the race steers for you');
+    if (phase === 'grid' || phase === 'countdown') trainer.hint(!gamepadDriving && trainer.info().settings.autoSteer && !trainer.onBike() ? 'Pedal hard at GO · the race steers for you' : 'Pedal hard at GO · you steer');
     else if (phase === 'racing') trainer.hint(trainer.info().steering === 'auto' ? 'Auto steering · steer any time to take over' : '');
     else if (phase === 'idle' && !race.locked()) trainer.hint(withName('Start a race', 'T', 'View ⧉ (two squares)', gamepadDriving ? 'pad' : 'keys'));
     else trainer.hint('');
