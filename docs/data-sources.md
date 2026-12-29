@@ -55,6 +55,9 @@ that hold OpenStreetMap data (credits audit, 2026-11-30):
 - the Mission Bay and China Basin blocks built since the 2010 survey, Chase Center among them: footprints,
   heights and storeys (`waterfront/mission-bay/buildings.json`, written by `scripts/data/mission-bay-osm.mjs`
   from an Overpass API answer of 2026-12-28; heights marked `guess` are not mapped);
+- the Caltrain tracks, platforms and buffer stops at 4th and King and its yard
+  (`waterfront/caltrain/yard.json`, written by `scripts/data/caltrain-yard-osm.mjs` from an Overpass API answer of
+  2026-12-29);
 - the Pier 39 entry sculpture position (`waterfront/pier39/entrance-sign.js`, artwork node 5455625122);
 - the storefront names (`public/tiles/sf/storefront-names.json`, written by
   `pipeline/build-storefront-names.py`, joined with DataSF Registered Business Locations).

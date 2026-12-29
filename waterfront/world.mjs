@@ -82,6 +82,7 @@ import { decodeColliderPack, decodeColliderPackSteps } from '../src/sim/pack.ts'
 import { buildWalls, CORRIDOR_MARGIN_M } from '../src/sim/boundary.ts';
 import { FOURTH_EDGES, FOURTH_HALF_WIDTH } from './crossings/fourth-street.mjs';
 import { addMissionBayTile, correctMissionBayRoads } from './mission-bay/site.mjs';
+import { addCaltrainTile } from './caltrain/yard.mjs';
 import { correctStreetBoundary, correctStreetTiles, ODOUL_EDGES } from './crossings/streets.mjs';
 import { buildWorldSteps, groundWater, heightOnField, meshGroundHeight } from '../src/sim/world.ts';
 import { districtLandmarkTile } from './district-landmarks/sites.mjs';
@@ -192,7 +193,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
   tiles = gradeNorthWaterfrontTiles(restoreMarinaHouseTiles(tiles));
   yield;
   for (const change of [tile => LATER.has(tile.tileId) ? tile : levelTile(tile), splitPowerhouse, replaceMiraSite, correctBryantCollider, correctSomaCollider, tile => LATER.has(tile.tileId) ? levelTile(tile) : tile]) tiles = yield* eachTile(tiles, tile => change(tile));
-  tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings)).map(addMissionBayTile); // (the blocks built since the survey: mission-bay/site.mjs)
+  tiles = dryWharfDecks(correctStreetTiles(tiles, replacedPortBuildings)).map(addMissionBayTile).map(tile => addCaltrainTile(tile, (t, x, z) => heightOnField(t.ground, x, z))); // (the blocks built since the survey: mission-bay/site.mjs)
   yield;
   for (const change of [replacePier39EntranceTile, replaceFerryArchTile, replacePier41BuildingTile, surveyPier41WaterTile, replaceFranciscanTile, replacePier45ShedsTile, replaceHydePierTile, replaceHydeClubsTile,
     replaceHaslettTile, replaceTurnaroundTile, addMunicipalGate, tile => replaceHutTile(tile, replacedPortBuildings), tile => removeTreeTowers(tile, replacedPortBuildings)]) tiles = yield* eachTile(tiles, tile => change(tile));

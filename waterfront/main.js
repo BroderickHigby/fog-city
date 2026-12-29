@@ -190,6 +190,7 @@ import { createStreetCrossings } from './crossings/view.js';
 import { fourthDeckHeight } from './crossings/fourth-street.mjs';
 import { createFourthStreetBridge } from './crossings/fourth-view.js';
 import { createMissionBay } from './mission-bay/view.js';
+import { createCaltrainYard } from './caltrain/view.js';
 import { trimBallparkQuay } from './ballpark/quay.mjs';
 import { createChinaBasin } from './sights/china-basin.js';
 import { createFerries } from './ferries/index.js';
@@ -954,6 +955,7 @@ async function start() {
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
   createFourthStreetBridge(scene, ground, !low);
+  createCaltrainYard(scene, { ground, roads, shadows: !low }); // (4th and King: caltrain/view.js)
   cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
   startQueue.later('highway', LATE_SITES.highway, (m) => m.highwaySteps(scene, world, { asphalt: city.freewayAsphalt, shadows: !low }), r => { highway = r; }); // US 101 and Highway 1 in the Presidio
   let ballpark = null;
