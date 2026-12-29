@@ -38,12 +38,14 @@ export const WEBKIT = Object.freeze({ first: 1, streets: 1.3, city: 1.4, built: 
 export const FIRST_VISIT = Object.freeze({ bytes: 4e6, programs: 180, programS: 0.1, tail: 1.2 });
 /**
  * The browser makes the programs of the start while the page builds the street, where that has a list of them (./program-list.mjs, making()).
- * The stages up to the first frame are then shorter. After it the picture stays for the page's own work, `least` to `most` times the
- * device's speed: what stands along the way of the first half mile is made behind it too, until `by`, in seconds since the city was asked
- * for (air-perf/first-stretch.mjs MADE_BY_MS). When the near city is there, the hand-over and the last frames take `last` seconds more.
- * (Played starts at Market Street and by the Ferry Building, 2026-12-29, with the speeds of an M5 Max.)
+ * The stages up to the first frame are then shorter. After it the picture stays for the page's own work: `frames` seconds on every device,
+ * and `work` times the device's speed. When the near city is there, the hand-over and the last frames take `last` seconds more.
+ * The graphics process may be behind. A program is asked for by the page, which has more to do: the list takes `slower` times the seconds
+ * of its programs, and `after` seconds later the picture goes. What stands along the way of the first half mile is made behind it too,
+ * until `by`, in seconds since the city was asked for (air-perf/first-stretch.mjs MADE_BY_MS).
+ * (Fourteen played starts at Market Street and by the Ferry Building, 2026-12-29, with the speeds of an M5 Max.)
  */
-export const LISTED = Object.freeze({ streets: 1, city: 0.9, built: 0.4, playable: 0.2, least: 2, most: 2.8, by: 9, last: 1.4, tail: 0.1 });
+export const LISTED = Object.freeze({ streets: 1, city: 0.9, built: 0.4, playable: 0.3, frames: 1.4, work: 1, last: 1.2, slower: 1.3, after: 1.1, by: 9, tail: 0.1 });
 /**
  * The first page may have made the map of the city ready before the press (./early-city.mjs). This is then left of `first`, on the
  * reference Mac. (2026-12-29: the 'world' mark 0.3 s after the press instead of 1.6.)
@@ -110,12 +112,13 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   let rest = null; // what the picture still waits for: { files, programs }, counted once and now ({ from, now }), and since when that is all of it (whole)
   let seen = 0; // bytes a second that the connection gives at least, as the files show that are in
   let list = null; // the programs that are made ahead: { awaited, all, at }: seconds that those still take which the picture waits for in any case, and all of them
+  let made = null; // when the last program of that list was made
   let knots = [[0, 0], [0, 0]]; // the bar's path: [time, share], straight between
-  /** Seconds a stage takes on this device. For the last one, `shown`: readyAt, when the first frame is drawn. */
-  const takes = (stage, readyAt = 0, programS = FIRST_VISIT.programS) => (stage === 'first' ? 1 - mapDone * (1 - MAP_READY_FIRST_S / REFERENCE.first) : 1) * (learned?.[stage] > 0 ? learned[stage]
+  /** Seconds a stage takes on this device. For the last one, `shown`: programS, the seconds of one program. */
+  const takes = (stage, programS = FIRST_VISIT.programS) => (stage === 'first' ? 1 - mapDone * (1 - MAP_READY_FIRST_S / REFERENCE.first) : 1) * (learned?.[stage] > 0 ? learned[stage]
     : list && LISTED[stage] ? k * LISTED[stage]
       : stage !== 'shown' || !firstVisit ? k * ref[stage]
-        : list ? Math.max(clamp(LISTED.by - readyAt, k * LISTED.least, k * LISTED.most), FIRST_VISIT.bytes / speed()) + LISTED.tail
+        : list ? Math.max(LISTED.frames + k * LISTED.work, FIRST_VISIT.bytes / speed()) + LISTED.tail
           : Math.max(k * ref.shown, FIRST_VISIT.bytes / speed(), FIRST_VISIT.programs * programS) + FIRST_VISIT.tail);
 
   /** Bytes a second since the first report, or null while that is too short to tell. */
@@ -130,10 +133,12 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
   const speed = (t) => Math.max(measured(t) ?? rate, seen);
   /** Seconds until all of a count is here, at the pace of those that came since the first frame. */
   const paced = (key, seconds) => { const came = rest.now.done[key] - rest.from.done[key]; return rest.now[key] > 0 ? rest.now[key] * (came >= 5 ? seconds / came : FIRST_VISIT.programS * 2) : 0; };
-  /** Seconds until the programs of the list are made that the picture waits for: those of the first drive, and until LISTED.by all of them. */
+  /** Seconds until the picture goes, by the programs of the list that it waits for: those of the first drive, and until LISTED.by all of them. */
   const madeIn = (t) => {
-    const left = list ? Math.max(list.awaited - (t - list.at), Math.min(list.all - (t - list.at), LISTED.by - t)) : 0;
-    return left > 0 ? left + LISTED.tail : 0;
+    if (!list) return 0;
+    if (!(list.all > 0)) return made === null ? 0 : Math.max(0, LISTED.after - (t - made));
+    const still = (seconds) => (seconds > 0 ? Math.max(0, seconds * LISTED.slower - (t - list.at)) + LISTED.after : 0);
+    return Math.max(0, still(list.awaited), Math.min(still(list.all), LISTED.by - t + LISTED.tail));
   };
   /** Seconds from t to the moment the game shows: the page's own work, or the graphics process if that is behind. */
   const eta = (t) => (done !== null ? 0 : Math.max(pageEta(t), madeIn(t)));
@@ -145,7 +150,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
       const device = Math.max(0, takes('first') - t);
       const build = takes('streets') + takes('city') + takes('built') + takes('playable');
       const ready = Math.max(network, device, 0.1) + Math.max(build, late / r + tail);
-      return ready + takes('shown', t + ready);
+      return ready + takes('shown');
     }
     let build = 0, current = null, from = reached.get('world');
     for (const stage of STAGES.slice(1)) {
@@ -160,15 +165,15 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
       // (more is found while it comes: until that is over, the wait that is left is taken as a share of the one so far)
       const came = rest.now.done.programs - rest.from.done.programs;
       const each = came >= 20 ? Math.min(FIRST_VISIT.programS, seconds / came) : FIRST_VISIT.programS; // (a quicker graphics chip)
-      const usual = rest.whole === null ? Math.max(takes('shown', from, each) - (t - from), MORE * (t - from)) : list ? LISTED.last - (t - rest.whole) : 0;
+      const usual = rest.whole === null ? Math.max(takes('shown', each) - (t - from), MORE * (t - from)) : list ? LISTED.last - (t - rest.whole) : 0;
       return Math.max(known + (list ? LISTED : FIRST_VISIT).tail / 2, usual) - Math.min(t - rest.now.at, known);
     }
-    const over = (stage, readyAt) => Math.min(Math.max(0, t - from), takes(stage, readyAt) * (1 - STAGE_FLOOR));
-    if (current === 'shown') return Math.max(takes('shown', from) - over('shown', from), 0.05);
+    const over = (stage) => Math.min(Math.max(0, t - from), takes(stage) * (1 - STAGE_FLOOR));
+    if (current === 'shown') return Math.max(takes('shown') - over('shown'), 0.05);
     // On a slow connection the city stage waits for the street's own files (tiles, cars, people).
     const network = reached.has('city') ? 0 : Math.max(0, first + late - got) / r + tail;
     const ready = Math.max(build - over(current), network, 0.05);
-    return ready + takes('shown', t + ready);
+    return ready + takes('shown');
   }
   /** Seconds from t to the next mark (STAGES), as eta() takes it. */
   function due(t) {
@@ -181,7 +186,7 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     let from = reached.get('world');
     for (const stage of STAGES.slice(1)) {
       if (reached.has(stage)) { from = reached.get(stage); continue; }
-      const own = Math.max(from + takes(stage, from) - t, takes(stage, from) * STAGE_FLOOR);
+      const own = Math.max(from + takes(stage) - t, takes(stage) * STAGE_FLOOR);
       const files = reached.has('city') ? 0 : Math.max(0, first + late - got) / r;
       return Math.max(own, files, DUE_MIN_S);
     }
@@ -232,7 +237,10 @@ export function createLoadProgress({ first = 0, late = 0 } = {}, { cpu = 1.8, ra
     /** The connection gives this much at least (bytes a second), as the files show that are in (bar.js lineSeen). */
     line(least) { seen = Math.max(seen, least); },
     /** The start has a list of its programs, and they are made ahead: [seconds that those take which the picture waits for in any case, seconds for all]. null: no such list here. */
-    making(seconds, t) { list = seconds === null ? null : { awaited: seconds[0], all: seconds[1], at: t }; },
+    making(seconds, t) {
+      if (list?.all > 0 && seconds?.[1] === 0) made = t;
+      list = seconds === null ? null : { awaited: seconds[0], all: seconds[1], at: t };
+    },
     mark(name, t) { if (STAGES.includes(name) && !reached.has(name)) reached.set(name, t); },
     /** The device took `seconds` for the task that builds the world (REFERENCE_PREPARE_S on the reference Mac), or for the map beside the first page (mapReference). */
     prepared(seconds, reference = REFERENCE_PREPARE_S) { if (seconds > 0) { k = clamp(seconds / reference, 0.6, 8); timed = true; } },

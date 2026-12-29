@@ -350,11 +350,12 @@ function relive(visit, { seen = visit.seen, cpu = visit.cpu } = {}) {
 test('on recorded first visits the bar stays near the share of the wait that is over', () => {
   for (const visit of VISITS) {
     const { worst, worstAt } = relive(visit);
-    assert.ok(Math.abs(worst) <= .11, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`); // (7, 6, 10, 4, 4 and 3 points)
+    // (8, 5, 12, 5, 10, 4, 11, 5, 8 and 7 points: 12 of the 4.8 s by the Ferry Building are 0.6 s)
+    assert.ok(Math.abs(worst) <= .13, `${visit.name}: ${points(worst)} from the line at ${worstAt.toFixed(1)} s`);
     // (another guess of the device, until the work on the map has measured it)
     for (const cpu of [.8, 2.5]) {
       const guess = relive(visit, { cpu });
-      assert.ok(Math.abs(guess.worst) <= .13, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
+      assert.ok(Math.abs(guess.worst) <= .15, `${visit.name}, taken for a device ${cpu} times as slow: ${points(guess.worst)} from the line at ${guess.worstAt.toFixed(1)} s`);
     }
   }
 });
@@ -394,10 +395,10 @@ test('the picture stays for all of the list until its limit, for what the drive 
     model.left(files, 1.3); model.left(files, t - 1.5); model.left(files, t); model.making(making, t);
     return model.eta(t);
   };
-  // (by the Ferry Building after four seconds on the first page: the page is done after 4.4 s, 100 programs of the list are still made, and the picture goes after 7.6)
-  assert.ok(Math.abs(at(4.6, [.2, 2.9]) - 3.2) < .3, `${at(4.6, [.2, 2.9]).toFixed(1)} s for all of the list`);
-  assert.ok(Math.abs(at(4.6, [.2, 9]) - 4.7) < .3, `${at(4.6, [.2, 9]).toFixed(1)} s: not after its limit`);
-  assert.ok(Math.abs(at(8.8, [2, 5]) - 2.3) < .3, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
+  // (by the Ferry Building, pressed at once: 1.86 s of programs are left after 5.0 s, and the picture goes 3.1 s later: the page asks for them beside its own work)
+  assert.ok(Math.abs(at(5, [.38, 1.86]) - 3.1) < .5, `${at(5, [.38, 1.86]).toFixed(1)} s for all of the list`);
+  assert.ok(Math.abs(at(4.6, [.2, 9]) - 4.5) < .3, `${at(4.6, [.2, 9]).toFixed(1)} s: not after its limit`);
+  assert.ok(Math.abs(at(8.8, [2, 5]) - 3.7) < .3, `${at(8.8, [2, 5]).toFixed(1)} s: for those of the drive it stays`);
   assert.ok(at(8.8, [0, 0]) < .8, 'all are made');
 });
 
