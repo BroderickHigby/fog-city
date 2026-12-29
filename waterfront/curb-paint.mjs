@@ -2,6 +2,7 @@
 // zones by the shops of the busy streets. Drawn by the sidewalk material (city/street-age.mjs) from one
 // attribute per curb vertex, so there is no extra mesh or draw.
 import { decodeJunction } from '../src/render/street-markings.ts';
+import { junctionLegs } from './junction-legs.mjs';
 
 /** Red runs this far back from the crosswalk (the 20 ft of the daylighting law), meters. */
 export const RED_M = 6.1;
@@ -17,23 +18,21 @@ const hash = (text) => {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 };
 
-/** zone(edgeId, x, z, side) -> [meters back from the nearest crosswalk, 1 where a loading zone may lie]. */
+/**
+ * zone(edgeId, x, z, side) -> [meters back from the nearest crosswalk, 1 where a loading zone may lie].
+ * zone.refresh(): the table has more records now (the whole city is in).
+ */
 export function createCurbPaint(roads, markings) {
-  const edges = new Map(roads.edges.map((e) => [e.id, e])), ends = new Map();
-  for (const raw of markings?.junctions ?? []) for (const leg of raw.legs ?? []) {
-    if (!ends.has(leg[0])) ends.set(leg[0], []);
-    ends.get(leg[0]).push(raw);
-  }
-  const decoded = new Map();
+  const edges = new Map(roads.edges.map((e) => [e.id, e])), records = junctionLegs(markings), decoded = new Map();
   const legsOf = (id) => {
-    if (!decoded.has(id)) decoded.set(id, (ends.get(id) ?? []).flatMap((raw) => {
+    if (!decoded.has(id)) decoded.set(id, records.of(id).flatMap((raw) => {
       const j = decodeJunction(raw);
       return (j?.legs ?? []).filter((leg) => leg.edge === id && leg.to > leg.from)
         .map((leg) => ({ x: j.x + leg.ox, z: j.z + leg.oz, ux: leg.ux, uz: leg.uz, to: leg.to, key: `${j.id}:${id}` }));
     }));
     return decoded.get(id);
   };
-  return (edgeId, x, z, side = 0) => {
+  const zone = (edgeId, x, z, side = 0) => {
     const edge = edges.get(edgeId);
     if (!edge) return [NO_ZONE, 0];
     let best = NO_ZONE, yellow = 0;
@@ -48,4 +47,6 @@ export function createCurbPaint(roads, markings) {
     }
     return [best, yellow];
   };
+  zone.refresh = () => { records.refresh(); decoded.clear(); };
+  return zone;
 }

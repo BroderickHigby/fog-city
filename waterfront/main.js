@@ -4235,7 +4235,12 @@ async function start() {
     race?.worldChanged();
     yield;
     // The citywide street tables (when they came after the start-area ones): the layers that read them read again.
-    curbs.stream.refreshMarkings?.();
+    pavement.refreshMarkings();
+    yield;
+    updateNeighborhoodPaint.refresh(junctionPaint.refresh());
+    yield;
+    junctionTop.refresh();
+    paving.refresh();
     furniture?.refresh();
     street.hydrants.refresh();
   }

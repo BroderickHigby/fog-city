@@ -114,7 +114,7 @@ export function createNeighborhoodMarkings(scene,route,roads,ground,junctions = 
     }
   }
   let previous;
-  return function update(car) {
+  function update(car) {
     const x=Math.floor(car.x/size),z=Math.floor(car.z/size),key=x+','+z;
     if (key===previous) return;
     previous=key;
@@ -133,8 +133,13 @@ export function createNeighborhoodMarkings(scene,route,roads,ground,junctions = 
       const mesh=new T.Mesh(geometry(buffer),material);
       mesh.name='Neighborhood lane markings';scene.add(mesh);active.set(id,mesh);
     }
-    for(const [id,mesh] of active) if(!keep.has(id)){
-      mesh.removeFromParent();mesh.geometry.dispose();active.delete(id);
-    }
+    for(const [id,mesh] of active) if(!keep.has(id)) drop(id,mesh);
+  }
+  function drop(id,mesh){mesh.removeFromParent();mesh.geometry.dispose();active.delete(id);}
+  /** These streets (a set of ids) have other junction paint now: what is drawn of them is made again at the next update. */
+  update.refresh=(streets)=>{
+    for(const [id,mesh] of active) if(cells.get(id).some(({edge})=>streets.has(edge.id))) drop(id,mesh);
+    previous=undefined;
   };
+  return update;
 }
