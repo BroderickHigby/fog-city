@@ -38,9 +38,10 @@ export const cardPad = ({ a = false, b = false, driving = false }) => ({ start: 
 
 /**
  * What the D-pad's up does now: 'shot' (the next kind of shot of the gun in hand) or 'reset' (the car goes back on the route).
- * kinds: the gun in hand has more than one kind of shot; asked: the screen says "Press D-pad ↑ to reset", and means it.
+ * kinds: the gun in hand has more than one kind of shot; asked: the screen says "Press D-pad ↑ to reset", and means it;
+ * gears: a smart trainer rides, so up is a harder gear ('gear', trainer/resistance.mjs) unless the prompt asks.
  */
-export const padUp = ({ kinds = false, asked = false } = {}) => kinds && !asked ? 'shot' : 'reset';
+export const padUp = ({ kinds = false, asked = false, gears = false } = {}) => asked ? 'reset' : kinds ? 'shot' : gears ? 'gear' : 'reset';
 
 /** Under this speed (m/s, 3 mph) a race lets the player out beside a car that can be taken; faster than that Y is the rocket. */
 export const RACE_DOOR = 1.35;

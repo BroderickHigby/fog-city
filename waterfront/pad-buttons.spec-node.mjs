@@ -95,3 +95,11 @@ test('on the street the brake wins over a gas that is still down, as in a race',
   assert.deepEqual([pedals(0, 1), pedals(1, 1), pedals(1, .6)], [-1, -1, -.6], 'one foot each: he slows down');
   assert.equal(padPedals(null), 0);
 });
+
+test('padUp: a riding trainer has D-pad up as a harder gear, unless the reset prompt asks for it', () => {
+  assert.equal(padUp({ gears: true }), 'gear');
+  assert.equal(padUp({ gears: true, asked: true }), 'reset');
+  assert.equal(padUp({ gears: true, kinds: true }), 'shot');
+  assert.equal(padUp({ kinds: true, asked: true }), 'reset');
+  assert.equal(padUp(), 'reset');
+});
