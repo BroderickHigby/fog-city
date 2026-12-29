@@ -20,6 +20,7 @@ import sillyActs from './silly-acts.json' with { type: 'json' }; // (place-silly
 import { SILLY_RUNS, SILLY_SPOTS } from './silly.mjs';
 import streetActs from './street-acts.json' with { type: 'json' }; // (place-street-acts.mjs)
 import { QUEUE_AT, QUEUE_HEADING } from '../ice-cream-truck/site.mjs';
+import { SALSA, TACO_CARTS } from '../mission/site.mjs';
 import { ARSICAULT_LINE } from '../arguello/site.mjs';
 
 // The coast's lawns are the photographed meadows of the ground (landscape/surfaces.json).
@@ -164,6 +165,10 @@ export const PLAN = [
   ...townActs.map(({ activity, x, z, heading }) => ({ venue: 'street', activity, at: [x, z], heading, fixed: true, route: true, act: true, town: true, liveM: 150 })),
   // People who fool around, all over the city and along the drive (silly.mjs; not on phones)
   ...sillyActs.map(([kind, x, z, heading]) => ({ venue: 'street', activity: [...SILLY_RUNS, ...SILLY_SPOTS][kind], at: [x, z], heading, fixed: true, route: true, act: true, town: true, silly: true, liveM: 140 })),
+  // The Mission (issue #725, waterfront/mission/site.mjs): salsa on the BART plazas and taco carts on the sidewalks.
+  // Placed exactly, like the ice cream queue; appended last so the groups above keep their seeds.
+  ...SALSA.map((p) => ({ venue: 'street', activity: 'salsa', fixed: true, at: p.at, heading: p.heading })),
+  ...TACO_CARTS.map((p) => ({ venue: 'street', activity: 'taco-cart', fixed: true, at: p.at, heading: p.heading })),
 ];
 
 export const CONCOURSE = toLocal(37.7706, -122.4676);

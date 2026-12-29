@@ -224,6 +224,21 @@ function parkLife(...args) {
   parkLifeLoad ??= import('./park-life/index.js').then((m) => { parkLifeCode = m; }, (error) => console.warn('Park life unavailable', error));
   return null;
 }
+// The Mission's awnings, taco signs and papel picado (mission/, issue #725): code loads at the first frame like park
+// life's, and nothing is built until the camera comes within 700 m of the Mission.
+let missionCode = null, missionLoad = null;
+function missionLife(...args) {
+  if (missionCode) return missionCode.missionLife(...args);
+  missionLoad ??= import('./mission/index.js').then((m) => { missionCode = m; }, (error) => console.warn('Mission colour unavailable', error));
+  return null;
+}
+// The Presidio's Lombard Gate (presidio-gate/, issue #725): built when the camera comes within 650 m of it.
+let gateCode = null, gateLoad = null;
+function presidioGate(...args) {
+  if (gateCode) return gateCode.presidioGate(...args);
+  gateLoad ??= import('./presidio-gate/index.js').then((m) => { gateCode = m; }, (error) => console.warn('Presidio gate unavailable', error));
+  return null;
+}
 import {pierFloor,pierCut} from './harbor-grade/scott-pier.mjs';
 import { createCoastalGround } from './landscape/ground.js';
 import {
@@ -905,7 +920,7 @@ async function start() {
   clipStripes(addRoadMarkings(scene, route, roads, ground, junctionPaint));
   const updateNeighborhoodPaint = createNeighborhoodMarkings(scene,route,roads,ground,junctionPaint);
   // (far from the start: built after the first frame, air-perf/start-queue.js; `null` until then)
-  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, arguello = null, haightStreet = null;
+  let marinaRestaurants = null, marinaHouses = null, pradoFrontages = null, alamoSquare = null, lombard = null, chestnutSteps = null, greatHighway = null, highway = null, crissyBuildings = null, pier70 = null, japanCenter = null, arguello = null, haightStreet = null;
   const hideLate = (r) => { const ids = new Set(r.replacedIds ?? []); city.hideBuildings(ids, buildingRecords(world.tiles, ids)); };
   await lateCode;
   startQueue.later('marina-restaurants', LATE_SITES.chestnut, (m) => m.marinaRestaurantsSteps(scene, world, { quality }), r => { marinaRestaurants = r; }, r => { hideLate(r); r.setWeather(weather); });
@@ -917,10 +932,10 @@ async function start() {
   startQueue.later('alamo-square', LATE_SITES.alamo, (m) => m.alamoSquareSteps(scene, world, { quality, ground, terrain: terrainGround, clearTreeSite, knocks }), r => { alamoSquare = r; }, hideLate);
   startQueue.later('lombard', LATE_SITES.lombard, (m) => m.lombardSteps(scene, world, { quality, ground }), r => { lombard = r; }, hideLate); // Lombard Street's crooked block (waterfront/lombard)
   startQueue.later('haight-street', LATE_SITES.haight, (m) => m.haightStreetSteps(scene, world, { quality, ground, roads }), r => { haightStreet = r; r.update(startupFocus); }, r => r.setWeather(weather)); // Haight-Ashbury's shops, murals and flags (waterfront/haight-street)
-  startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), () => {}); // the Chestnut Street stairway and Culebra Terrace's steps (waterfront/chestnut-steps)
+  startQueue.later('chestnut-steps', LATE_SITES.chestnutSteps, (m) => m.chestnutStepsSteps(scene, world, { quality, ground }), r => { chestnutSteps = r; }, hideLate); // the Chestnut Street stairway, Culebra Terrace's steps and cottages (waterfront/chestnut-steps)
   startQueue.later('arguello', LATE_SITES.arguello, (m) => m.createArguello(scene, ground), r => { arguello = r; }, hideLate); // the Presidio gate on Arguello and Temple Emanu-El's dome
   startQueue.later('great-highway', LATE_SITES.greatHighway, (m) => m.greatHighwaySteps(scene, world, { quality }), r => { greatHighway = r; }); // its planted median (street-fixes)
-  const replacedIds = new Set([...highwayReplacements, ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? []), ...(arguello?.replacedIds ?? [])]);
+  const replacedIds = new Set([...highwayReplacements, ...marinaReplacements, ...presidioReplacements, ...(marinaHouses?.replacedIds ?? []), ...(marinaRestaurants?.replacedIds ?? []), ...(pradoFrontages?.replacedIds ?? []), ...(crissyBuildings?.replacedIds ?? []), ...(pier70?.replacedIds ?? []), ...(japanCenter?.replacedIds ?? []), ...(alamoSquare?.replacedIds ?? []), ...(lombard?.replacedIds ?? []), ...(arguello?.replacedIds ?? []), ...(chestnutSteps?.replacedIds ?? [])]);
   const replacedBuildings = buildingRecords(world.tiles, replacedIds);
   programsTurn();
   const museumParc=addMuseumParc(scene,world,startupFocus);
@@ -2066,7 +2081,8 @@ async function start() {
       return true;
     }
     // (the city map covers the road: B closes it, and no button drives under it)
-    if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); menuPadLatched = true; return true; }
+    // (its "Where to?" list: the d-pad moves and A asks for directions there, issue 716)
+    if (globalThis.__fogPlayground?.mapOpen?.()) { if (b) globalThis.__fogPlayground.closeMap(); else globalThis.__fogPlayground.padMap?.({ up, down, a }); menuPadLatched = true; return true; }
     // (a card that has the focus reads the pad itself: the run's results, the shift's total, the day's sheet. cardTakes says which
     // buttons are the card's and not the car's)
     const sheet = mode !== 'intro' && document.activeElement?.closest?.('.sticky-card, .daily-sheet');
@@ -2662,6 +2678,8 @@ async function start() {
   }
   $('fly-start').onclick = () => introMenu.enter('flight', startSelectedMode);
   $('fly-drive').onclick = () => startFlight();
+  // Directions to the sights (issue 716): the city map, open on its "Where to?" list; the controller's way in.
+  $('where-to').onclick = () => { menu(false); globalThis.__fogPlayground?.whereTo?.(); };
   $('flight-return').onclick = leaveFlight;
   if (atBaths && !startRide) $('drive').textContent = cliffVisit ? 'Walk to Cliff House' : 'Walk inside';
   $('drive').onclick = () => introMenu.enter('driver', () => {
@@ -3610,6 +3628,8 @@ async function start() {
     goldenGatePark.update(camera.position);
     presidioForest.update(camera.position);
     parkLife(scene, terrainGround, dt, camera, { player: walking.player, car: rendered.car, onFoot: Boolean(walking.player), ride: riding?.record?.model, weather, knocks, promenade, sidewalk });
+    missionLife(scene, camera);
+    presidioGate(scene, camera);
     alamoSquare?.update();
     spill.update();
     wrecks.frame();

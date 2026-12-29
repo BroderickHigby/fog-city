@@ -3,6 +3,7 @@ import { sutroExterior } from './sutro-baths/site.mjs';
 import { canneryWorld } from './embarcadero/cannery-north-site.mjs';
 import { jeffersonDisplayWorld } from './embarcadero/jefferson-display-site.mjs';
 import { addBatteryRestaurant } from './embarcadero/battery-restaurant-site.mjs';
+import { addPresidioGate } from './presidio-gate/colliders.mjs';
 import { fitHarborOfficeCollider } from './embarcadero/harbor-office-site.mjs';
 import {correctHillstoneTile} from './businesses/hillstone/site.mjs';
 import {splitPowerhouse} from './businesses/pier-70/powerhouse-site.mjs';
@@ -204,7 +205,7 @@ function* prepareWorldSteps(bytes, sourceRoads, boundary, again = null) {
     return field ? heightOnField(field,x,z) : 0;
   });
   yield;
-  for (const change of [fitHarborOfficeCollider, addBatteryRestaurant]) tiles = yield* eachTile(tiles, tile => change(tile));
+  for (const change of [fitHarborOfficeCollider, addBatteryRestaurant, addPresidioGate]) tiles = yield* eachTile(tiles, tile => change(tile));
   const built = yield* buildWorldSteps(addHighwayWalls(addGateColliders(tiles, gates)));
   // (nobody else holds the new world yet: the sites may change its cells themselves)
   const world = inOneCopy(new WeakSet([built.cells, built.cellBoxes]), () => sutroExterior(canneryWorld(jeffersonDisplayWorld(built))));

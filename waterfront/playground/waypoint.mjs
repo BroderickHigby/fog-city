@@ -90,22 +90,27 @@ export function createNavigator(roads) {
   }
 
   /**
-   * The way from `from` {x, z} to `to` {x, z}: { points: [[x, z], ...], length, cum, streets: [names], end: {x, z},
-   * street } or null when no street is near either point or they are not joined.
+   * The way from `from` {x, z} to `to` {x, z}: { points: [[x, z], ...], length, cum, streets: [names], legs, end: {x, z},
+   * street } or null when no street is near either point or they are not joined. `legs` [{ name, s }]: where along the way
+   * (metres) each named street begins, the first at 0; an unnamed stretch goes on the street before it (directions.mjs).
    */
   function route(from, to) {
     const A = snap(from.x, from.z, 600), B = snap(to.x, to.z, 600);
     if (!A || !B) return null;
     let points = null;
-    const done = (pts, names) => {
+    const done = (pts, names, marks) => {
+      // (the metres at which each street begins, counted on the raw points: the points dropped below add nothing)
+      const raw = [0];
+      for (let i = 1; i < pts.length; i++) raw.push(raw[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const legs = marks.map((m) => ({ name: m.name, s: raw[Math.min(m.i, raw.length - 1)] }));
       const clean = [pts[0]];
       for (const p of pts) { const q = clean[clean.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.05) clean.push(p); }
       if (clean.length < 2) clean.push([clean[0][0], clean[0][1]]);
       const cum = [0];
       for (let i = 1; i < clean.length; i++) cum.push(cum[i - 1] + Math.hypot(clean[i][0] - clean[i - 1][0], clean[i][1] - clean[i - 1][1]));
-      return { points: clean, cum, length: cum[cum.length - 1], streets: names, end: { x: B.x, z: B.z }, street: B.edge.name };
+      return { points: clean, cum, length: cum[cum.length - 1], streets: names, legs, end: { x: B.x, z: B.z }, street: B.edge.name };
     };
-    if (A.edge === B.edge && (B.s >= A.s || !A.edge.oneway)) return done(slice(A.edge, A.s, B.s), A.edge.name ? [A.edge.name] : []);
+    if (A.edge === B.edge && (B.s >= A.s || !A.edge.oneway)) return done(slice(A.edge, A.s, B.s), A.edge.name ? [A.edge.name] : [], [{ name: A.edge.name, i: 0 }]);
     // Dijkstra with a straight-line estimate (A*), from the two ends of the car's block.
     const goalX = B.x, goalZ = B.z, h = (id) => { const n = nodes.get(id); return Math.hypot(n.x - goalX, n.z - goalZ); };
     const best = new Map(), prev = new Map(), heap = new Heap();
@@ -131,12 +136,15 @@ export function createNavigator(roads) {
     for (let id = goal; prev.get(id); id = prev.get(id).from) steps.unshift(prev.get(id).step);
     const first = steps.length ? (steps[0].reverse ? steps[0].edge.b : steps[0].edge.a) : goal;
     points = first === A.edge.b ? slice(A.edge, A.s, A.edge.length) : slice(A.edge, A.s, 0);
-    const names = A.edge.name ? [A.edge.name] : [];
+    const names = A.edge.name ? [A.edge.name] : [], marks = [{ name: A.edge.name, i: 0 }];
     const say = (n) => { if (n && names[names.length - 1] !== n) names.push(n); };
-    for (const { edge, reverse } of steps) { points.push(...(reverse ? edge.points.slice().reverse() : edge.points)); say(edge.name); }
+    // (a new street begins at the first point of its edge, which is the corner where the last one ended)
+    const mark = (n) => { if (n && marks[marks.length - 1].name !== n) marks.push({ name: n, i: points.length }); };
+    for (const { edge, reverse } of steps) { mark(edge.name); points.push(...(reverse ? edge.points.slice().reverse() : edge.points)); say(edge.name); }
+    mark(B.edge.name);
     points.push(...(endCost(goal) <= endCostBack(goal) ? slice(B.edge, 0, B.s) : slice(B.edge, B.edge.length, B.s)));
     say(B.edge.name);
-    return done(points, names);
+    return done(points, names, marks);
   }
 
   return { snap, route, info: () => ({ edges: edges.length, nodes: nodes.size }) };
