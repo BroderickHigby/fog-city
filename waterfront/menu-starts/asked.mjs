@@ -1,30 +1,37 @@
-// Does the visitor want the game yet?
+// Does the visitor want the game yet, and is its start through?
 //
-// A page that asks for the city as it opens (an app, an invitation, a link with a start of its own): from the first moment. A web visit that
-// stops at "Play Online" (./online.js): from the press on. Until then the first page may have begun the game (../load-time/early-game.mjs).
-// Nobody sees it or hears it, it answers no key, and what went wrong is said at the press.
+// A page that asks for the city as it opens (an app, an invitation, a link with a start of its own) wants it from the first moment. A web visit
+// that stops at "Play Online" (./online.js) wants it from the press on. Until then the first page may have begun the game
+// (../load-time/early-game.mjs). Nobody sees it or hears it, it answers no key, and what went wrong is said at the press.
+// While the game begins like that it pauses between its parts. What runs by itself (a part's own loop of frames) begins when the start is
+// through: before that a part may ask for one that is not made yet.
 
-/** One for the page (below); the tests make their own. */
-export function createAsked() {
-  let asked = true, waiting = [];
+/** A gate, open at first. What waits for it runs when it opens, one after the other: one that fails does not stop the next. */
+export function createGate() {
+  let open = true, waiting = [];
   return {
-    isAsked: () => asked,
-    /** run(), once the visitor wants the game: now, if that is so already, else right after the press. */
-    whenAsked(run) { if (asked) run(); else waiting.push(run); },
-    /** The page offers the game first. */
-    offerGame() { asked = false; },
-    /** The press. (What waited runs when the press is through, one after the other: one that fails does not stop the next.) */
-    askForGame() {
-      if (asked) return;
-      asked = true;
-      for (const run of waiting) Promise.resolve().then(run);
+    isOpen: () => open,
+    whenOpen(run) { if (open) run(); else waiting.push(run); },
+    shut() { open = false; },
+    /** -> the promise that all that waited has run. */
+    open() {
+      open = true;
+      const due = waiting;
       waiting = [];
-    },
-    /** The game's keys (page-wide listeners that come after this one) are silent until the press. Those of the first page itself come before it. */
-    holdKeys(page = window) {
-      const hold = (e) => { if (!asked) e.stopImmediatePropagation(); };
-      for (const name of ['keydown', 'keyup']) page.addEventListener(name, hold);
+      for (const run of due) Promise.resolve().then(run);
+      return Promise.resolve();
     },
   };
 }
-export const { isAsked, whenAsked, offerGame, askForGame, holdKeys } = createAsked();
+
+const asked = createGate(), through = createGate();
+/** The page offers the game first (offerGame), and the visitor presses (askForGame). whenAsked(run): at once where the game is wanted already. */
+export const { isOpen: isAsked, whenOpen: whenAsked, shut: offerGame, open: askForGame } = asked;
+/** main.js: the start of the game begins, and it is through. whenThrough(run): at once where no start is on its way. */
+export const { whenOpen: whenThrough, shut: startBegins, open: startIsThrough } = through;
+
+/** The game's keys (page-wide listeners that come after this one) are silent until both gates are open. Those of the first page come before it. */
+export function holdKeys(page = window, gates = [asked, through]) {
+  const hold = (e) => { if (!gates.every((gate) => gate.isOpen())) e.stopImmediatePropagation(); };
+  for (const name of ['keydown', 'keyup']) page.addEventListener(name, hold);
+}

@@ -39,6 +39,7 @@ import { createStall, stepStall } from './ride-stall.mjs';
 import { fareTip, riderNear, tipHidden } from './next-tip.mjs';
 import { distanceText } from '../units.mjs';
 import { SHOW_S } from '../finish/look.mjs';
+import { whenThrough } from '../menu-starts/asked.mjs';
 
 /** Sights named on a ride along (S6) when the taxi passes within `near` m: the opening's and the north shore's. */
 const RIDE_SIGHTS = Object.freeze([
@@ -746,7 +747,7 @@ export function attachSticky(ctx) {
   }
   // (the first frame after main.js has asked for its own: each frame this one then runs after the game's,
   // so it reads that frame's state and draws its marker over the map the game has painted)
-  setTimeout(() => requestAnimationFrame(frame), 0);
+  whenThrough(() => setTimeout(() => requestAnimationFrame(frame), 0)); // (menu-starts/asked.mjs)
 
   const api = {
     startGrid,
