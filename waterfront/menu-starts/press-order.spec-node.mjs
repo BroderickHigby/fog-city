@@ -104,4 +104,9 @@ test('the first picture after the press has little to do: the small map is paint
   const frame = cut('  function frame(ms) {', '  document.addEventListener(\'visibilitychange\'');
   assert.match(frame, /\} else if \(mode === 'intro'\) instruments\.prepare\(car\);/);
   assert.match(frame, /if \(!sticky\.startGrid\(\)\) return false;\n\s+previous = performance\.now\(\);/);
+  // (the car stands on the grid behind the menu already, with the curbs round it and what belongs to the course)
+  const put = cut('  function recoverCab(', '  function reset(s, ');
+  assert.match(put, /if \(moved > 1\) curbs\.stream\.reset\(car\); else curbs\.stream\.prime\(car\);/);
+  const race = readFileSync(new URL('../race/index.js', import.meta.url), 'utf8'), preview = race.slice(race.indexOf('  function previewOpening() {'), race.indexOf('  function previewAll() {'));
+  assert.match(preview, /\n    kitOf\(c\);/);
 });

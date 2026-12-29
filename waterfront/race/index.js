@@ -284,6 +284,7 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
     preview = { leader: field[0].d, others: field.slice(1), field, seed };
     ensureView();
     fieldViews.prepare(preview.others, true);
+    kitOf(c); // (its markers, its gate and what lies on its street, out of sight: not in the moment of the press)
   }
   /** Behind the loading photo all of its cars get their own bodies, as the race will have them (it takes the same field: the seed says so). */
   function previewAll() { if (preview) fieldViews.prepare(preview.others); }

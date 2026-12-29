@@ -2311,7 +2311,8 @@ async function start() {
   function recoverCab(safePose, { rescue = false, cover = true, keepDriving = false } = {}) {
     const p = safePose ?? recoveryPose(car, roads, world, (x, z) => highwayLevel(x, z, car.y, ground(x, z)), nearbyObjects);
     if (!p) { menu(false); return false; }
-    if (Math.hypot(p.x - car.x, p.z - car.z) > FAR_MOVE_M) { if (cover) closeCurtain(); worldReady.reset(); }
+    const moved = Math.hypot(p.x - car.x, p.z - car.z);
+    if (moved > FAR_MOVE_M) { if (cover) closeCurtain(); worldReady.reset(); }
     if (autopilot && !rescue) chooseMode('driver');
     cancelDriverDoor();
     if (walking.player) { walking.enter(); syncWalkingControls(); }
@@ -2321,7 +2322,8 @@ async function start() {
     // the city under it the car would fall off the Golden Gate Bridge into the sea, heist/deck.mjs)
     const put = makeCar(p.x,p.z,p.heading,p.y), road = outing?.deck?.(put), under = road ? levelRoad : tireHeight;
     ({ car, suspension } = restingCar({ world: road?.world ?? world, car: put, suspension: restingSuspension(wheelSupports(put,under)), tireHeight: under, rideSurface: road?.rideSurface, dt: DT }));
-    curbs.stream.reset(car);
+    // (put down where it stood, as on the grid at the press on Start race: the curbs round it are there already)
+    if (moved > 1) curbs.stream.reset(car); else curbs.stream.prime(car);
     pos = navigation.nearest(car.x, car.z);
     bodyFilter.reset(); touchdown.clear();
     previousCar = car;
