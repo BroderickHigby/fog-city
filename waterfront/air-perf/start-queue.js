@@ -43,6 +43,7 @@ export const LATE_SITES = {
   greatHighway: [-10180, 4600], highway: [-6000, -700],
   crissy: [-6330, -900], pier70: [800, 3930], japantown: [-3180, 1140],
   haight: [-4880, 2860],
+  presidioTerrace: [-5808, 800],
   arguello: [-5790, 900], // the Presidio's Arguello Gate and Temple Emanu-El's dome (waterfront/arguello)
 };
 /** The queue is on for a played start; off for trailers, the cinematic level, review cameras and fly starts. */
