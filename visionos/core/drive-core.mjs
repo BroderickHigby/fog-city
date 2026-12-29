@@ -112,6 +112,7 @@ import { LINES, STAKE_CENTS } from '../../waterfront/race/state.mjs';
 import { restoreFans, createFanStand, FAN_CARD, FAN_PARTS, FAN_HEAD, FAN_BODY, FAN_JOINTS, FAN_ROW } from './fans.mjs';
 import { createFareSession, FARE_PHASES, RIDER_STATES, FARES } from './fare-session.mjs';
 import { createFareRun, runMs, FARE_RUN_STATES } from './fare-run.mjs';
+import { createBumpMeter } from './bump-meter.mjs';
 import { createPlayground, heldChallenges, PLAYGROUND_PHASES, PLAYGROUND_VIEW, TRIAL_REACH_SHARE } from './playground.mjs';
 import { createProgressSession, GARAGE_MARKER, GARAGE_WORDS, HORN_RATE } from './progress-session.mjs';
 import { createTaximeter } from '../../waterfront/taximeter.mjs';
@@ -1971,6 +1972,8 @@ export function createDriveCore(source, options = {}) {
   let shift = null, fareNow = null;
   /** The game's fare run round the shift (fare-run.mjs), or null. */
   let run = null;
+  /** The bump meter of a taxi ride (core/bump-meter.mjs, waterfront/bumps), made with a shift, or null. */
+  let bumps = null;
   /**
    * The race's own effects (core/race-fx.mjs: race/fx.js's smoke, rubber, sparks and flames), made
    * with each race and stepped after its ticks; null in a free drive, the headless harness or with
@@ -2109,6 +2112,7 @@ export function createDriveCore(source, options = {}) {
     shift = null;
     fareNow = null;
     run = null;
+    bumps = null;
     playground?.reset();
     navigation = route;
     if (guide) guide.rules = courseRules;
@@ -2145,7 +2149,9 @@ export function createDriveCore(source, options = {}) {
     // (and the cable cars stand round the line as the game loaded them: main.js restart, cablecars.reset)
     cable?.reset();
     // (and the people stand where they stood when the game loaded: the crowd's state made anew)
-    crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+    // (main.js createPromenade's `standing`: the parked cars and street-life's kerb cars near a point, circles that carry
+    // their body, for a fare's rider to walk round; the cars a crash knocked loose are the README's gap list)
+    crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? [], (at) => [...(fleet ? fleet.nearby(at) : []), ...kerbNearby(at)]) : null;
     // (and its animals: the dogs beside their walkers and the pigeons at home, as the view first has them)
     animals = crowd ? createAnimals(crowd) : null;
     // (and the near bodies, none drawn yet: the view's are kept across a restart, a new drive's start afresh here)
@@ -2333,9 +2339,11 @@ export function createDriveCore(source, options = {}) {
     reset(false);
     adoptKept(shiftOptions.kept, shiftOptions.kept !== undefined);
     shift = createFareSession(fareHost(), { kept: shiftOptions.kept, tick, storage: hintStore });
+    bumps = createRideBumps();
     // (main.js attachSticky and attachLivelyFares: the fare run and its show, on the shift's own
     // record and wallet; `wall`: the app's clock as the shift starts, for the record's stamp)
-    run = createFareRun({ storage: shift.storage, request: () => shift.request(car, true), adjust: shift.adjust }, { ms: runMs(tick, DT), wall: finite(shiftOptions.wall) });
+    run = createFareRun({ storage: shift.storage, request: () => shift.request(car, true), next: () => shift.next(car), adjust: shift.adjust, bumps },
+      { ms: runMs(tick, DT), wall: finite(shiftOptions.wall) });
     parkedView(true);
     kerbView();
     kerbWholeView(true);
@@ -2351,7 +2359,20 @@ export function createDriveCore(source, options = {}) {
       curbs: people?.curbs ?? curbs,
       parked: fleet, standing: standingKerbCars, settled: settledKerb, holdStops,
       crowd: () => crowd, navigation: () => navigation, rules: () => guide.rules, changeLeg: quickLeg,
+      // (main.js acceptHail: `row=globalThis.__sticky?.row?.() ?? 0`; letRiderOut: `globalThis.__sticky?.stopShift?.()`)
+      row: () => run?.row() ?? 0, stopShift: () => run?.stopShift(),
+      // (instruments.js paint: the street map's street here and the next across it, the district, and main.js `signalWait`)
+      streets: (at, look) => streetMap?.streets(at, look) ?? null, place: (at) => streetMap?.placeAt(at) ?? null,
+      signalWait: () => guide?.signalWait ?? null,
     };
+  }
+  /**
+   * main.js `bumps = attachBumps({ get: () => ({ mode, fare, walking: walking.player }), ... })`: the
+   * ride's bump meter over the shift's fare, the passenger's mood by the fare run (the park ride has
+   * none: the trip's own then, after its wait).
+   */
+  function createRideBumps() {
+    return createBumpMeter({ get: () => ({ mode: fareNow?.guided ? 'tour' : 'driver', fare: shift?.fare ?? null, walking: null }), mood: (trip) => run?.moodOf(trip) ?? null });
   }
 
   // ---- The park ride (waterfront/marina-fare.mjs): the ride the game offers after the opening race.
@@ -2406,6 +2427,7 @@ export function createDriveCore(source, options = {}) {
     railHeld = null;
     // (the race's kerbs stay clear after it, race/index.js: "they stay away after it, so none pops back in beside the finish")
     shift = createFareSession(fareHost(), { kept: store, tick, storage: hintStore });
+    bumps = createRideBumps();
     parkBooked = shift.book(trip, true);
     legBest = navigation.nearest(car.x, car.z).s;
     const near = route.nearest(car.x, car.z);
@@ -2437,7 +2459,7 @@ export function createDriveCore(source, options = {}) {
   }
 
   function shiftBefore(guided) {
-    shift.pullOver(car, guided, guide.waitingFor);
+    shift.pullOver(car, guided, guide.waitingFor, tick);
     const rule = drivingRule(guide.rules, guide.state, guide.controls, navigation.nearest(car.x, car.z).s, car.speed, tick + 1);
     // (the app's own: once the fare run's card is up the guided cab asks for no more rides; with its
     // last rider out it takes up the course as a cab that asked and found none. The app's loop
@@ -2740,6 +2762,8 @@ export function createDriveCore(source, options = {}) {
     stepCones();
     // (main.js step: `southWaterfront.impact(DT,contacts)` after the roadside's update, its props' and cones')
     south?.impact(contacts);
+    // (main.js step: `bumps?.step(contacts, before, simTick);` the ride's bump meter, after the south waterfront's impact)
+    if (bumps) { bumps.step(contacts, before, tick + 1); for (const e of bumps.takeEvents()) events.push(e); }
     shoveParked(contacts);
     shoveKerb(contacts);
     race?.impacts(contacts);
@@ -2786,7 +2810,7 @@ export function createDriveCore(source, options = {}) {
       stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, undefined, cableGuests, null);
     }
     // (main.js step, after the crowd's: a stop for traffic is given its time, a blow is charged, and the ride moves on)
-    if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);
+    if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided, Boolean(bumps?.tipped(contacts)));
     // (main.js step: streetAudio.contact, heard from inside the cab)
     const heard = impacts.update({ before, car, prevSusp: previousSuspension, susp: suspension, contacts, obstacles, viewer: null, inCar: true });
     for (const event of heard.events) events.push(contactSound(event));
@@ -3719,16 +3743,31 @@ export function createDriveCore(source, options = {}) {
     fareRunInfo: () => (run ? { shift: run.info(), show: run.show(), asked: run.asked() } : null),
     /** What the fare run is handed each frame (main.js's `get()` for the two pages), or null outside a shift: for the tests' stand-in page. */
     fareRunLook: () => (run ? runLook() : null),
-    /** The player asks for a ride (main.js requestRider; `manual` false while the assisted driver has the wheel). True when one was booked. */
-    requestFare: (manual = true) => Boolean(shift?.request(car, manual)),
     /**
-     * The fare's stop and the chevrons to it as the game marks them (fare-session.mjs marks: a row
-     * of MARK_STOP, then MARK_CHEVRON rows), pulsing on the drive's own clock; empty with no stop
-     * to make for.
+     * The player asks for a ride (main.js requestRider, E or the controller's X; `manual` false while
+     * the assisted driver has the wheel). With a ride in hand the same press lets the rider out.
+     * True when one was booked.
+     */
+    requestFare: (manual = true) => Boolean(shift?.request(car, manual)),
+    /** The fare button (main.js toggleFare): with a ride in hand it lets the rider out, else it asks for one. True when something changed. */
+    toggleFare: () => Boolean(shift?.toggle(car)),
+    /** The bump meter's box (core/bump-meter.mjs info: face, colour, bumps, tip, deal words, label), or null while hidden. */
+    bumpText: () => bumps?.info() ?? null,
+    /** The bump meter as bumps/index.js info() gives it (for the tests), or null outside a shift. */
+    bumpInfo: () => bumps?.state() ?? null,
+    /** The bump meter as the sticky loop reads it at a pay (bumps/index.js `globalThis.__fogBumps`: count(trip), tip(trip)), or null outside a shift. */
+    bumpMeter: () => (bumps ? { count: (trip) => bumps.count(trip), tip: (trip) => bumps.tip(trip) } : null),
+    /** The shift card's "Again" (sticky beginShift(true)): a new shift that asks for its rider at once. */
+    fareAgain: () => { if (run) { run.again(runLook); for (const e of run.takeEvents()) events.push(e); } },
+    /** The shift card's "Drive free": the card goes and the drive goes on. */
+    fareDismiss: () => { if (run) { run.dismiss(); for (const e of run.takeEvents()) events.push(e); } },
+    /**
+     * The fare's stop as the game marks it (fare-session.mjs marks: a row of MARK_STOP), pulsing
+     * on the drive's own clock; empty with no stop to make for.
      */
     fareMarks: () => (shift ? shift.marks(car, tick * DT, ground).map((n) => finite(n)) : []),
-    /** The player gives the ride in hand up (main.js toggleFare). True when there was one to give up. */
-    cancelFare: () => Boolean(shift?.cancel()),
+    /** The player lets the rider out (main.js letRiderOut): no pay, no card, the shift ends. True when there was a ride to give up. */
+    cancelFare: () => Boolean(shift?.letRiderOut('menu')),
     /**
      * The horn pressed (main.js step: `if(horn&&!hornHeld)promenade?.horn(car);`): a few of the
      * people near the cab stop what they were doing and turn to look at it (promenade/crowd.mjs

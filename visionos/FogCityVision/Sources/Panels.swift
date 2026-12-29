@@ -172,7 +172,7 @@ struct HUDView: View {
             if let race = model.hud.race {
                 RaceStatus(race: race, ghostLook: model.ghostLine)
             } else if let fare = model.hud.fare {
-                FareStatus(fare: fare, run: model.hud.fareRun?.panel)
+                FareStatus(fare: fare, run: model.hud.fareRun?.panel, bumps: model.hud.bumps, drawings: model.bumpDrawings, fly: model.hud.bumpFly)
             }
             if let run = model.hud.playground?.run {
                 // (the game's playground run: its clock, lines, bar and Stop)
@@ -269,30 +269,37 @@ struct RaceStatus: View {
 struct FareStatus: View {
     let fare: FareHUD
     var run: FareRunText.Panel? = nil
+    var bumps: BumpText? = nil
+    var drawings: BumpDrawings? = nil
+    var fly: BumpAnswer? = nil
 
     var body: some View {
         VStack(spacing: 6) {
-            if let park = fare.park {
-                // the park ride's arrow (sticky/index.js hud: turned by the stop's bearing along the
-                // ride's streets, hidden within 8 m, its words beside it)
+            if let goal = fare.goal {
+                // the arrow to the goal (sticky/index.js hud, goal-arrow.mjs: turned by the goal's
+                // bearing in a straight line, hidden within 8 m, its words beside it)
                 HStack(spacing: 10) {
                     Image(systemName: "location.north.fill")
                         .font(.title2)
-                        .rotationEffect(.radians(park.bearing))
-                        .opacity(park.hidden ? 0 : 1)
-                    Text(park.words).font(.title3.bold()).monospacedDigit()
+                        .rotationEffect(.radians(goal.bearing))
+                        .opacity(goal.hidden ? 0 : 1)
+                    Text(goal.words).font(.title3.bold()).monospacedDigit()
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(DriveLoop.speech(park.words))
+                .accessibilityLabel(DriveLoop.speech(goal.words))
+            }
+            // (instruments.js: the street the cab is on, large, and under it the street ahead or the
+            // way to the stop with the map card's sign)
+            if let street = fare.street {
+                Text(street).font(.title.bold()).lineLimit(1).accessibilityLabel(DriveLoop.speech(street))
             }
             if let direction = fare.direction {
                 HStack(spacing: 10) {
-                    if let arrow = fare.arrow { Text(arrow).font(.title.bold()) }
-                    Text(direction).font(.title2.bold()).monospacedDigit()
-                    if let street = fare.street { Text(street).font(.title3).foregroundStyle(.secondary).lineLimit(1) }
+                    if let arrow = fare.arrow { Text(arrow).font(.title2.bold()) }
+                    Text(direction).font(.title3.bold()).monospacedDigit().foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(DriveLoop.speech([direction, fare.street].compactMap { $0 }.joined(separator: " · ")))
+                .accessibilityLabel(DriveLoop.speech(direction))
             }
             if let note = fare.note {
                 Text(note).font(.title3.bold()).foregroundStyle(.cyan).multilineTextAlignment(.center).lineLimit(2)
@@ -319,37 +326,62 @@ struct FareStatus: View {
                     Text(fare.shift.label).font(.callout).foregroundStyle(.secondary)
                     Text(fare.shift.total).font(.title2.bold()).monospacedDigit().foregroundStyle(fare.shift.debt ? Color.orange : Color.primary)
                     Text(fare.shift.rides).font(.callout).foregroundStyle(.secondary)
+                    // (bumps/index.js: the bump meter in a row with the shift's money, while a rider rides)
+                    if let bumps { BumpBox(box: bumps, drawings: drawings, fly: fly).padding(.top, 5) }
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
             }
         }
     }
 }
 
-/// The game's fare run panel (sticky/index.js hud, its #sticky-fare): the fare of five and the
-/// shift's clock with the run's money, the fare clock (red under 12 s) or its word with the combo
-/// beside it, the move just made or what the tips are for, and the passenger's mood and line.
+/// The game's fare panel (sticky/index.js hud, its #sticky-fare): with a rider in the car its ride
+/// box (ride-box.mjs: the money this ride pays now, the combo with the rides in a row, the fare clock,
+/// the bar running down with the clock, the move just made) and the kind of rider for the first
+/// seconds; with none, only a move just made and its combo.
 struct FareRunPanel: View {
     let panel: FareRunText.Panel
-    // (the game's colours: the panel rgba(15, 26, 29, .88), #a9b6b3 its small type, #ff7a62 urgent,
-    // #f7c774 the combo, #8b9a9a at ×1, #96f3d1 the moves, #e9dcc0 the mood)
+    // (the game's colours: the panel rgba(15, 26, 29, .88); the money #ffd35c; the clock #f4efe0, #ff8a78
+    // in the last seconds; the bar #ffffff24 under #5fe3a1, #ffc53d under half, #ff5a47 at the end; the
+    // combo #f7c774, #8b9a9a at ×1; the moves #96f3d1; the mood #e9dcc0; a red ring in the last seconds)
+    private var hot: Bool { panel.level == .hot || panel.level == .late }
+    private var barColour: Color {
+        switch panel.level {
+        case .warm: return Color(hex: "#ffc53d")
+        case .hot, .late: return Color(hex: "#ff5a47")
+        default: return Color(hex: "#5fe3a1")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(panel.fare).monospacedDigit()
-                Spacer(minLength: 8)
-                Text(panel.total).monospacedDigit()
+            if panel.ride {
+                HStack(alignment: .center, spacing: 10) {
+                    Text(panel.cash ?? "")
+                        .font(.system(size: 40, weight: .heavy)).monospacedDigit()
+                        .foregroundStyle(Color(hex: "#ffd35c"))
+                        .shadow(color: Color(hex: "#ffb52e").opacity(0.6), radius: 9)
+                    if panel.showsCombo, let combo = panel.combo {
+                        Text(combo).font(.system(size: 26, weight: .heavy)).foregroundStyle(Color(hex: panel.comboClass > 1 ? "#f7c774" : "#8b9a9a"))
+                    }
+                    Spacer(minLength: 8)
+                    Text(panel.clock ?? "").font(.system(size: 24, weight: .heavy)).monospacedDigit()
+                        .foregroundStyle(hot ? Color(hex: "#ff8a78") : Color(hex: "#f4efe0"))
+                }
+                GeometryReader { box in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0x24 / 255.0))
+                        Capsule().fill(barColour).frame(width: box.size.width * max(0, min(1, panel.share ?? 0)))
+                    }
+                }
+                .frame(height: 8)
+                .padding(.top, 5)
+            } else if panel.showsCombo, let combo = panel.combo {
+                Text(combo).font(.system(size: 26, weight: .heavy)).foregroundStyle(Color(hex: panel.comboClass > 1 ? "#f7c774" : "#8b9a9a"))
             }
-            .font(.caption.weight(.semibold)).textCase(.uppercase).foregroundStyle(Color(hex: "#a9b6b3"))
-            HStack(alignment: .firstTextBaseline) {
-                Text(panel.clock)
-                    .font(panel.word ? Font.title2.bold() : Font.system(size: 40, weight: .bold, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(panel.urgent ? Color(hex: "#ff7a62") : Color.primary)
-                Spacer(minLength: 8)
-                Text(panel.combo).font(.system(size: 30, weight: .heavy)).foregroundStyle(Color(hex: panel.multiplier > 1 ? "#f7c774" : "#8b9a9a"))
+            if !panel.move.isEmpty {
+                Text(panel.move).font(.callout).foregroundStyle(Color(hex: "#96f3d1")).lineLimit(1).minimumScaleFactor(0.7)
             }
-            Text(panel.moves).font(.callout).foregroundStyle(Color(hex: "#96f3d1")).lineLimit(1).minimumScaleFactor(0.7)
             if let mood = panel.mood {
                 Text(mood).font(.callout).italic().foregroundStyle(Color(hex: "#e9dcc0")).lineLimit(2)
             }
@@ -357,6 +389,135 @@ struct FareRunPanel: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(width: 300)
         .background(Color(red: 15 / 255, green: 26 / 255, blue: 29 / 255).opacity(0.88), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color(hex: "#ff5a47"), lineWidth: panel.ride && panel.level == .hot ? 2 : 0))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One of the game's small drawings (bumps/faces.mjs: a face or the bump's sign), 24 by 24 units,
+/// drawn shape by shape as its SVG text has them; `current` stands for `currentColor`.
+struct SVGIcon: View {
+    let shapes: [SVGShape]
+    var current: Color = .white
+
+    var body: some View {
+        Canvas { context, size in
+            let k = min(size.width, size.height) / 24
+            for shape in shapes {
+                var path = Path()
+                switch shape.kind {
+                case let .circle(cx, cy, r):
+                    path.addEllipse(in: CGRect(x: (cx - r) * k, y: (cy - r) * k, width: 2 * r * k, height: 2 * r * k))
+                case let .path(ops):
+                    for op in ops {
+                        switch op {
+                        case let .move(x, y): path.move(to: CGPoint(x: x * k, y: y * k))
+                        case let .line(x, y): path.addLine(to: CGPoint(x: x * k, y: y * k))
+                        case let .cubic(a, b, c, d, x, y):
+                            path.addCurve(to: CGPoint(x: x * k, y: y * k), control1: CGPoint(x: a * k, y: b * k), control2: CGPoint(x: c * k, y: d * k))
+                        case .close: path.closeSubpath()
+                        }
+                    }
+                }
+                if let fill = shape.fill { context.fill(path, with: .color(fill == "currentColor" ? current : Color(hex: fill))) }
+                if let stroke = shape.stroke {
+                    let style = StrokeStyle(lineWidth: shape.lineWidth * k, lineCap: shape.round ? .round : .butt, lineJoin: shape.round ? .round : .miter)
+                    context.stroke(path, with: .color(stroke == "currentColor" ? current : Color(hex: stroke)), style: style)
+                }
+            }
+        }
+    }
+}
+
+/// The game's bump meter beside the shift's money (bumps/index.js, its #bump-meter): the bump's sign
+/// and the cars bumped, the rider's face in its feeling's colour, and the tip left; while the rider
+/// gets settled, the deal ("Bumps −$2"). At a bump the change flies up from it.
+struct BumpBox: View {
+    let box: BumpText
+    let drawings: BumpDrawings?
+    var fly: BumpAnswer? = nil
+    // (the game's colours: the box #142721ed edged #8fb3a55c, its type #f4efe0, the tip #ffd35c, the
+    // deal's change #ff9b8c (#8df0a4 for a wild rider), a rising change #8df0a4, a falling one #ff9b8c)
+    var body: some View {
+        HStack(spacing: 7) {
+            if !box.deal {
+                HStack(spacing: 3) {
+                    if let drawings { SVGIcon(shapes: drawings.signShapes).frame(width: 22, height: 22) }
+                    Text("\(box.bumps)")
+                }
+            }
+            if let drawings { SVGIcon(shapes: drawings.face(box.face), current: Color(hex: box.colour)).frame(width: 24, height: 24) }
+            if box.deal {
+                (Text("Bumps ") + Text(box.what).foregroundStyle(Color(hex: box.wild == true ? "#8df0a4" : "#ff9b8c")))
+            } else {
+                (Text("Tip ") + Text(box.tip).foregroundStyle(Color(hex: "#ffd35c")))
+            }
+        }
+        .font(.system(size: 17, weight: .semibold)).monospacedDigit()
+        .foregroundStyle(Color(hex: "#f4efe0"))
+        .padding(.leading, 5).padding(.trailing, 9)
+        .frame(height: 30)
+        .background(Color(red: 0x14 / 255, green: 0x27 / 255, blue: 0x21 / 255).opacity(0xed / 255.0), in: RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(hex: "#8fb3a5").opacity(0x5c / 255.0), lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            if let fly, let words = fly.fly {
+                Text(words).font(.system(size: 20, weight: .black))
+                    .foregroundStyle(Color(hex: fly.up ? "#8df0a4" : "#ff9b8c"))
+                    .shadow(color: .black.opacity(0.8), radius: 3, y: 2)
+                    .offset(x: -9, y: 30)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(box.label)
+    }
+}
+
+/// The shift's card when it ends with the cab standing (sticky/index.js endShift, its
+/// .sticky-shift-card): "3 fares · 5:00", "Shift total $41" with "New best!" or the best kept, each
+/// fare's pay, and Again, Race, Drive free. Driving off puts it away, as the game's does.
+struct ShiftCardView: View {
+    let card: FareRunCard
+    let again: () -> Void
+    let race: () -> Void
+    let done: () -> Void
+    // (the game's colours: the card rgba(15, 26, 29, .95), its small line #f7c774, the best #96f3d1)
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(card.line).font(.callout.weight(.semibold)).textCase(.uppercase).tracking(2).foregroundStyle(Color(hex: "#f7c774"))
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(card.title).font(.system(size: 34, weight: .heavy))
+                Text(card.best).font(.title3.weight(.semibold)).foregroundStyle(Color(hex: "#96f3d1"))
+            }
+            if let fares = card.fares, !fares.isEmpty { Text(fares).font(.title3).foregroundStyle(.secondary) }
+            HStack(spacing: 8) {
+                Button("Again", action: again).buttonStyle(.borderedProminent)
+                Button("Race", action: race)
+                Button("Drive free", action: done)
+            }
+            .padding(.top, 6)
+        }
+        .padding(22)
+        .frame(width: 440)
+        .background(Color(red: 15 / 255, green: 26 / 255, blue: 29 / 255).opacity(0.95), in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// The note at the top a shift ends with while the cab is on the move (sticky/index.js
+/// showFinishNote, its #sticky-finish-note): "Shift" small, "Shift total $41" bold, "3 fares · New
+/// best!" under it, edged below in gold. It asks nothing and goes by itself.
+struct ShiftNoteView: View {
+    let note: FareRunText.Note
+
+    var body: some View {
+        VStack(spacing: 2) {
+            if let kicker = note.kicker { Text(kicker).font(.caption.weight(.semibold)).textCase(.uppercase).tracking(2).foregroundStyle(Color(hex: "#f7c774")) }
+            Text(note.title).font(.system(size: 30, weight: .heavy))
+            Text(note.line).foregroundStyle(Color(hex: "#e9dcc0"))
+        }
+        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
+        .background(Color(red: 15 / 255, green: 26 / 255, blue: 29 / 255).opacity(0.88), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .bottom) { Rectangle().fill(Color(hex: "#f7c774")).frame(height: 3).padding(.horizontal, 8) }
         .accessibilityElement(children: .combine)
     }
 }
@@ -371,6 +532,9 @@ struct LivelyFare: View {
     // small type, the rating's pill rgba(8, 12, 14, .8) edged #f7c774, the next tag #f7c774 on #16272b)
     var body: some View {
         VStack(spacing: 10) {
+            if let note = run.note {
+                ShiftNoteView(note: note)
+            }
             if let tip = run.tip {
                 VStack(spacing: 2) {
                     Text(tip.text).font(.system(size: 54, weight: .black)).foregroundStyle(Color(hex: "#ffd769"))
@@ -630,6 +794,11 @@ struct RaceOverlay: View {
             } else if race == nil, let ground = model.hud.playground, ground.card != nil || ground.count != nil || ground.toast != nil || ground.run?.target != nil {
                 // the game's playground: a thing to do's card or a run's result, the 3, 2, 1, a passing line, the arrow to the target
                 PlaygroundOverlay(text: ground, turn: model.hud.playgroundTurn, colour: Color(hex: model.playgroundColours[ground.card?.kind ?? ground.run?.kind ?? ""] ?? "#f7c774")) { model.send(.playground($0)) }
+            } else if race == nil, let card = model.hud.shiftCard {
+                // a shift over with the cab standing: the game's card, its Again, Race and Drive free
+                ShiftCardView(card: card, again: { model.send(.shiftAgain) },
+                              race: { model.choice = .race; model.send(.start(model.nextPlan())) },
+                              done: { model.send(.shiftDone) })
             } else if race == nil, let run = model.hud.fareRun {
                 // a shift's fare: the passenger's line, the tip, the rating, the next fare's tag
                 LivelyFare(run: run)
@@ -697,7 +866,7 @@ struct PauseMenu: View {
                         Text(card.title).font(.extraLargeTitle2)
                         Text(card.best).font(.title3.weight(.semibold)).foregroundStyle(Color(hex: "#96f3d1"))
                     }
-                    if !card.fares.isEmpty { Text(card.fares).font(.title3).foregroundStyle(.secondary) }
+                    if let fares = card.fares, !fares.isEmpty { Text(fares).font(.title3).foregroundStyle(.secondary) }
                 } else {
                     Text(model.drive.finishName).font(.extraLargeTitle2)
                 }

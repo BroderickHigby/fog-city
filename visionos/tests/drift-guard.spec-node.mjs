@@ -1409,7 +1409,7 @@ test('the people on the pavements are still made, stepped, given way to and told
   assert.ok(core.includes('const crossing = () => (!crowd ? NO_ONE : crossings ? crossings.crossing.concat(crowd.crossing) : crowd.crossing);'));
   assert.ok(core.includes('const movingNow = moving();'));
   // -- a new drive: the state made anew, with the drive's own traffic for the crowd to watch
-  assert.ok(core.includes('crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;'));
+  assert.ok(core.includes('crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? [], (at) => [...(fleet ? fleet.nearby(at) : []), ...kerbNearby(at)]) : null;'));
   assert.ok(squash(main).includes('roadside: street, traffic: traffic.vehicles,'));
   // -- the car is never stopped by a walker: only the player on foot meets them (main.js createOnFoot's lookup)
   const near = main.slice(main.indexOf('function nearbyObjects(point, onFoot = false) {'), main.indexOf('/** False for a person who is a robot now'));

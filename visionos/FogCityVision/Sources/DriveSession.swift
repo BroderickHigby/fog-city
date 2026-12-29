@@ -961,6 +961,8 @@ final class DriveSession {
                     say("could not load the fare marks \(scene.file): \(error)")
                 }
             }
+            // The bump meter's faces and sign, as the game draws them (bumps/faces.mjs).
+            if let drawings = runner.sync({ $0.core.bumpDrawings() }) { model.bumpDrawings = drawings }
             // The playground's markers: the game's own columns, rings and badges; the drive says where each stands and how it shows.
             if let scene = manifest.playground, let listed = runner.sync({ $0.core.playgroundInfo() }), let info = listed {
                 do {
@@ -1609,7 +1611,7 @@ final class DriveSession {
         grassBlades?.update(x: out.frame[.x], z: out.frame[.z], heading: out.frame[.heading], groundY: out.frame[.y], eye: e)
         // (coastal-shader.mjs amongBlades about the blade field's focus, the car)
         thatchShade?.update(x: out.frame[.x], z: out.frame[.z], groundY: out.frame[.y])
-        fareMarks?.update(out.fareMark, style: runner.shift?.mark)
+        fareMarks?.update(out.fareMark, style: runner.shift?.mark, eye: e)
         playgroundMarkers?.update(dt: dt, eye: e, shown: (out.hud ?? model.hud).playground?.view)
         // (the garage's marker within its 260 m, as the core shows it; the taxi's paint and horn; the turntable)
         let garageD = simd_distance(SIMD2(out.frame[.x], out.frame[.z]), garageAt)

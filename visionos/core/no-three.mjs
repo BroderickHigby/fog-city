@@ -33,8 +33,8 @@ export class Sphere extends Inert {}
 export class Frustum extends Inert {}
 export class Box3 extends Inert {}
 export class TextureLoader extends Inert {}
-// The one piece of three.js the drive core runs: waterfront/fare-arrows.mjs takes `smoothstep` at
-// load, to size a fare's chevrons along the street. These are three's own lines
+// The one piece of three.js the drive core runs: `smoothstep`, which markers.js's fare mark (mirrored
+// in fare-session.mjs marks) and others take. These are three's own lines
 // (src/math/MathUtils.js), compared with three's over a sweep of values by
 // visionos/tests/fares.spec-node.mjs.
 export const MathUtils = Object.freeze({

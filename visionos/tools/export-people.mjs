@@ -175,7 +175,7 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
   });
   // The record's text gives the same state back.
   {
-    const held = new Map([[state.surface, 'surface'], [state.route, 'route'], [state.world, 'world'], [state.curbs, 'curbs'], [state.traffic, 'traffic']]);
+    const held = new Map(ATTACHED.map((key) => [state[key], key]));
     for (const track of state.tracks) { held.set(track.frame, 'frame:' + track.area + ':' + track.side); held.set(track.band, 'band:' + track.id); }
     const back = decodeGraph(JSON.parse(JSON.stringify(encoded)), (name, argument) => (name === '$attach' ? argument : name === '$frame' ? 'frame:' + argument[0] + ':' + argument[1] : 'band:' + argument));
     const at = sameData(state, back, held);
@@ -288,7 +288,7 @@ export async function gamePeople(id = 'embarcadero', loaded = null) {
         [FIGURE_SOURCES.meta]: sha256(readFileSync(new URL(FIGURE_SOURCES.meta, root))),
       },
       // (the crowd as waterfront/main.js makes it: promenade/index.js createPromenade's own defaults, no fare)
-      made: { density: game.options.density, lively: game.options.lively, convertible: game.options.convertible, vaultExit: game.options.vaultExit, areas: AREAS.map((a) => a.id), roadsideCircles: game.obstacles.length },
+      made: { density: game.options.density, lively: game.options.lively, doorMove: Boolean(game.options.doorMove), areas: AREAS.map((a) => a.id), roadsideCircles: game.obstacles.length },
     },
     dt: DT,
     simRadius: SIM_RADIUS,

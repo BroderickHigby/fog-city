@@ -3,13 +3,14 @@ import RealityKit
 import simd
 import FogCityDriveKit
 
-/// A taxi shift's stop and the chevrons along the streets to it, as the web game's markers.js and
-/// fare-arrows.mjs draw them: a bright band on the road round the stop over a faint disc, a column
-/// of light that reads from blocks away, a turning beacon, and the chevrons, in the pickup's green
-/// or the drop's amber; at a pickup on empty pavements the game's stand-in rider on its halo. The
-/// shapes are the game's own (fare-marks.fcm: export-scene.mjs exportFareMarks); where each piece
-/// is and how strongly it shows is the drive's (FareMark after each tick), posed as markers.js
-/// poses it (FareMarkPose). This only draws. The game's column glows additively; RealityKit blends it.
+/// A taxi shift's stop, as the web game's markers.js draws it: a bright band on the road round the
+/// stop over a pool of light, a low curtain of light rising from the band, one soft beam that reads
+/// from blocks away, and a turning beacon, in the pickup's green or the drop's warm gold; at a
+/// pickup on empty pavements the game's stand-in rider on its halo. The shapes and the pictures of
+/// the game's shaders are the game's own (fare-marks.fcm: export-scene.mjs exportFareMarks); where
+/// each piece is and how strongly it shows is the drive's (FareMark after each tick), posed as
+/// markers.js poses it (FareMarkPose), the beam turned to the eye. This only draws. The game's pool
+/// and curtain add light; RealityKit blends them.
 @MainActor
 final class FareMarks {
     /// Everything of the marks is under this.
@@ -17,14 +18,11 @@ final class FareMarks {
     /// The stop's pieces, in both colours.
     private var pieces: [(piece: String, kind: String, entity: Entity)] = []
     private var standIn: Entity?
-    /// A chevron to copy in each colour, and the copies made so far (the game draws nine at most).
-    private var chevronModels: [String: Entity] = [:]
-    private var chevrons: [String: [Entity]] = [:]
     /// Whether anything shows now.
     private var showing = false
 
     /// How many pieces the file gave (for the log).
-    var count: Int { pieces.count + (standIn == nil ? 0 : 1) + chevronModels.count }
+    var count: Int { pieces.count + (standIn == nil ? 0 : 1) }
 
     /// `scene`: the file scene.json names, in `dir`. `light`: lights a new entity as the rest of the
     /// world is lit (the stand-in rider; the rest is unlit, as the game's is).
@@ -39,13 +37,9 @@ final class FareMarks {
                 }
                 node.removeFromParent()
                 node.isEnabled = false
-                if piece == "chevron" {
-                    chevronModels[kind] = node
-                } else {
-                    node.components.set(OpacityComponent(opacity: 1))
-                    root.addChild(node)
-                    pieces.append((piece, kind, node))
-                }
+                node.components.set(OpacityComponent(opacity: 1))
+                root.addChild(node)
+                pieces.append((piece, kind, node))
             }
         }
         if let rider = tree.findEntity(named: scene.rider) {
@@ -58,14 +52,14 @@ final class FareMarks {
     }
 
     /// A drawn frame: the mark of the fare the drive has now (nil: none to make for), with the
-    /// shift's mark style (ShiftInfo.mark).
-    func update(_ mark: FareMark?, style: FareMarkStyle?) {
+    /// shift's mark style (ShiftInfo.mark), and the eye in the game's metres (the beam faces it).
+    func update(_ mark: FareMark?, style: FareMarkStyle?, eye: SIMD3<Double>) {
         guard let mark, let style else {
             if showing { hideAll() }
             return
         }
         showing = true
-        let pose = FareMarkPose(mark, style: style)
+        let pose = FareMarkPose(mark, style: style, eye: eye)
         for (piece, kind, entity) in pieces {
             guard kind == pose.kind, let placed = pose.pieces[piece] else {
                 if entity.isEnabled { entity.isEnabled = false }
@@ -79,31 +73,11 @@ final class FareMarks {
             if let m = pose.standIn { standIn.transform = Transform(matrix: m) }
             if standIn.isEnabled != (pose.standIn != nil) { standIn.isEnabled = pose.standIn != nil }
         }
-        for (kind, model) in chevronModels {
-            var copies = chevrons[kind] ?? []
-            let wanted = kind == pose.kind ? pose.chevrons : []
-            while copies.count < wanted.count {
-                let copy = model.clone(recursive: true)
-                copy.name = "chevron-\(kind)-\(copies.count)"
-                root.addChild(copy)
-                copies.append(copy)
-            }
-            for (i, copy) in copies.enumerated() {
-                if i < wanted.count {
-                    copy.transform = Transform(matrix: wanted[i])
-                    if !copy.isEnabled { copy.isEnabled = true }
-                } else if copy.isEnabled {
-                    copy.isEnabled = false
-                }
-            }
-            chevrons[kind] = copies
-        }
     }
 
     private func hideAll() {
         showing = false
         for (_, _, entity) in pieces { entity.isEnabled = false }
         standIn?.isEnabled = false
-        for copies in chevrons.values { for copy in copies { copy.isEnabled = false } }
     }
 }

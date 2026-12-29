@@ -98,7 +98,7 @@ import { KITE_KINDS, KITE_PART, STAKES_ORIGIN, kiteTints } from '../core/kites.m
 import { EV_BASES, FLEET_TIER_FILES } from '../../waterfront/fleet-tiers.mjs';
 import { bakeFigures, FIGURES_FILE, FIGURE_MATERIAL } from './game-figures.mjs';
 import { CAB_MODEL, cabDoorNode } from './cab-model.mjs';
-import { gameMarkers, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
+import { gameMarkers, markPictures, FARE_PIECES, FARE_KINDS } from './game-markers.mjs';
 import { gamePlaygroundView } from './game-playground-view.mjs';
 import { readBadges } from './capture-playground-badges.mjs';
 import { FARE_MARK } from '../core/fare-session.mjs';
@@ -2407,49 +2407,44 @@ function exportTags(def, art, FIELD_VIEW) {
 }
 
 /**
- * A taxi shift's stop and the chevrons to it, as the game draws them (waterfront/markers.js, a
- * page file that needs only three.js, made here as main.js makes it, with its stand-in rider): the
- * band, the disc, the light column's two shells, the beacon, the stand-in rider's halo and the
- * chevron (fare-arrows.mjs), each in the pickup's colour and in the drop's, and the stand-in rider.
- * Each piece is its own shape at its origin as markers.js builds it (the band, the disc and the halo
- * laid flat, the column standing on its foot, the rider's parts where they stand in it); where each
- * one is and how strong is the drive's (fareMarks: the app poses each as markers.js does). The
- * game's paint is unlit and see-through and changes its strength each frame: here its alpha is
- * whole and the app sets each piece's opacity. (The column glows additively in the game;
- * RealityKit blends it.) The chevron is one opaque draw in the game, its colour a shade a vertex
- * times the stop's colour (fare-arrows.mjs chevron(): the dark sides, the back, the lit face): here
- * a part for each shade, coloured with the shade times the colour, clipped at 1 as the game's
- * untone-mapped output clips it.
+ * A taxi shift's stop, as the game draws it (waterfront/markers.js, a page file that needs only
+ * three.js, made here as main.js makes it, with its stand-in rider): the band, the pool of light,
+ * the curtain, the beam, the beacon and the stand-in rider's halo, each in the pickup's colour and
+ * in the drop's, and the stand-in rider. Each piece is its own shape at its origin as markers.js
+ * builds it (the band, the disc and the halo laid flat, the curtain standing on its foot, the
+ * rider's parts where they stand in it); where each one is and how strong is the drive's
+ * (fareMarks: the app poses each as markers.js does). The game's paint is unlit and see-through
+ * and changes its strength each frame: here its alpha is whole and the app sets each piece's
+ * opacity. The pool of light, the curtain and the beam are drawn by small shaders in the game: here
+ * each carries a picture of its shader's light in its alpha (game-markers.mjs markPictures), the
+ * curtain's shimmer at time 0 (the app turns the curtain as the shimmer moves), and the beam is a
+ * strip as wide as the game's column that the app turns to the eye (the game's column lit along
+ * its middle as seen). (The pool and the curtain add light in the game; RealityKit blends them.)
  */
 export function exportFareMarks() {
   // (game-markers.mjs: markers.js as main.js makes it, here with its stand-in rider)
   const { pieces } = gameMarkers(() => 0, true), rider = pieces.rider;
   /** A mesh's own shape as it stands in its parent (its turn and place as made baked in; game-markers.mjs drawn() takes the turn out again). */
   const shaped = (mesh) => { mesh.updateMatrix(); return mesh.geometry.clone().applyMatrix4(mesh.matrix); };
-  // (the chevron's triangles by their shade: each quad has one, and so each triangle)
-  const chevron = pieces.chevron.geometry, shadeOf = chevron.attributes.color, at = chevron.attributes.position;
-  // (kept in 32-bit floats, as the GPU reads them)
-  const shades = [...new Set(Array.from({ length: shadeOf.count }, (_, i) => shadeOf.getX(i)))];
-  const chevronParts = shades.map((shade) => {
-    const positions = [];
-    for (let i = 0; i < at.count; i += 3) if (shadeOf.getX(i) === shade) for (let k = i; k < i + 3; k++) positions.push(at.getX(k), at.getY(k), at.getZ(k));
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
-    geo.computeVertexNormals();
-    return { shade, geo };
-  });
+  // (the beam: a strip as wide as the game's column, standing on its foot, facing +z; the app turns it to the eye)
+  const B = FARE_MARK.beam, beam = new PlaneGeometry(B.radius * 2, B.height).translate(0, B.height / 2, 0);
+  const shapes = { band: shaped(pieces.band), disc: shaped(pieces.disc), curtain: shaped(pieces.curtain), beam, beacon: shaped(pieces.beacon), halo: shaped(pieces.halo) };
+  // (the three shaders' pictures, white with the shader's light in their alpha: each kind's colour tints them)
+  const drawn = markPictures(), images = [], pictureOf = {};
+  for (const name of ['disc', 'curtain', 'beam']) {
+    const { width, height, alpha } = drawn[name], rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) { rgba.fill(255, i * 4, i * 4 + 3); rgba[i * 4 + 3] = alpha[i]; }
+    pictureOf[name] = images.push({ name: `fare-${name}`, bytes: encodePNG(width, height, 4, rgba), mime: 'image/png' }) - 1;
+  }
   const materials = [], nodes = [];
   const flat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   const triangles = (parts) => parts.reduce((t, q) => t + q.indices.length / 3, 0);
   for (const kind of FARE_KINDS) {
     const colour = linear(FARE_MARK[kind]);
     const paint = materials.push(plainMaterial(`fare-${kind}`, colour, { unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true })) - 1;
-    for (const name of FARE_PIECES.filter((n) => n !== 'chevron')) nodes.push({ name: `${name}-${kind}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(shaped(pieces[name]), paint)] });
-    const parts = chevronParts.map(({ shade, geo }) => {
-      const m = materials.push(plainMaterial(`fare-${kind}-chevron-${round(shade, 4)}`, colour.map((c) => round(Math.min(1, c * shade), 5)), { unlit: true, doubleSided: true })) - 1;
-      return geometryPart(geo, m);
-    });
-    nodes.push({ name: `chevron-${kind}`, parent: -1, matrix: flat, extras: null, parts });
+    const shaded = Object.fromEntries(Object.entries(pictureOf).map(([name, image]) => [name,
+      materials.push(plainMaterial(`fare-${kind}-${name}`, colour, { baseTex: image, unlit: true, alpha: 'blend', depthWrite: false, doubleSided: true, wrap: 'clamp' })) - 1]));
+    for (const name of FARE_PIECES) nodes.push({ name: `${name}-${kind}`, parent: -1, matrix: flat, extras: null, parts: [geometryPart(shapes[name], shaded[name] ?? paint)] });
   }
   // (the stand-in rider: three.js's own shapes in their standard finish, lit)
   const riderParts = rider.children.map((mesh) => {
@@ -2460,10 +2455,12 @@ export function exportFareMarks() {
   });
   nodes.push({ name: 'stand-in-rider', parent: -1, matrix: flat, extras: null, parts: riderParts });
   return {
-    file: writeFCMesh({ materials, images: [], nodes, meta: { kind: 'fare-marks' } }),
+    file: writeFCMesh({ materials, images, nodes, meta: { kind: 'fare-marks' } }),
     view: {
       file: 'fare-marks.fcm', source: 'waterfront/markers.js', kinds: FARE_KINDS, pieces: FARE_PIECES, rider: 'stand-in-rider',
-      chevronShades: shades.map((v) => round(v, 4)),
+      // (the pieces the app turns to the eye about the vertical, and their pictures' sizes)
+      facing: ['beam'],
+      pictures: Object.fromEntries(Object.keys(pictureOf).map((name) => [name, { width: drawn[name].width, height: drawn[name].height }])),
       triangles: Object.fromEntries(nodes.filter((n) => n.name.endsWith('-pickup') || n.name === 'stand-in-rider').map((n) => [n.name.replace(/-pickup$/, ''), triangles(n.parts)])),
     },
   };

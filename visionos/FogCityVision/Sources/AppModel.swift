@@ -57,6 +57,8 @@ final class AppModel {
     var ghostLine: SceneManifest.Race.Ghost.Line?
     /// The playground's kinds' colours (challenges.mjs KINDS, through the drive core's markers): its cards and run box wear them.
     var playgroundColours: [String: String] = [:]
+    /// The bump meter's faces and sign, from the game's own drawings (DriveCore.bumpDrawings).
+    var bumpDrawings: BumpDrawings?
     /// The race's key map is on (from the count to the line): the panel shows Drift and NOS.
     var racing = false
     /// How the race ended, for the finish card.

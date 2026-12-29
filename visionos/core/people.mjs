@@ -31,8 +31,11 @@ import { createStreetWalkers } from './walkers.mjs';
 export const PEOPLE_FORMAT = 'fog-city-vision-people';
 export const PEOPLE_FORMAT_VERSION = 1;
 
-/** What the crowd's state holds by reference (crowd.mjs createCrowd's `state`). */
-export const ATTACHED = Object.freeze(['surface', 'route', 'world', 'curbs', 'traffic']);
+/**
+ * What the crowd's state holds by reference (crowd.mjs createCrowd's `state`). `standing(car)`: the
+ * cars at the kerb a rider walks round (main.js createPromenade's `standing`), which the drive gives.
+ */
+export const ATTACHED = Object.freeze(['surface', 'route', 'world', 'curbs', 'traffic', 'standing']);
 /** And what each of its tracks does (crowd.mjs buildTracks). */
 export const TRACK_ATTACHED = Object.freeze(['frame', 'band']);
 
@@ -326,14 +329,17 @@ export function restorePeople(source, { slice, world, route, curbs, whole = fals
     return frames.get(key);
   };
   const bands = record.bands.map(bandOf);
-  function fresh(traffic = []) {
-    const held = { surface, route, world: crowdWorld, curbs: composite, traffic };
-    return decodeGraph(record.state, (name, argument) => {
+  function fresh(traffic = [], standing = () => []) {
+    const held = { surface, route, world: crowdWorld, curbs: composite, traffic, standing };
+    const state = decodeGraph(record.state, (name, argument) => {
       if (name === '$attach') return held[argument];
       if (name === '$frame') return frameOf(argument);
       if (name === '$band') return bands[argument];
       throw Error('the people record has a marker this core does not know: ' + name);
     });
+    // (a record from before the crowd looked for the cars at the kerb: crowd.mjs's own default was none)
+    if (typeof state.standing !== 'function') state.standing = standing;
+    return state;
   }
   // (the people at the crosswalks, made once on the drive's signals: none in a record from before them)
   const crosswalks = (intersections) => restoreCrosswalks(record.crosswalks, intersections);

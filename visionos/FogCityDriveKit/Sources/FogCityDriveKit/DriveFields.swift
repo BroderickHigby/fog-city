@@ -439,12 +439,15 @@ public struct DriveEvent: Decodable, Equatable {
     public var strongMagnitude: Double?
     public var weakMagnitude: Double?
     /// A "run" event (the game's fare run round a shift, visionos/core/fare-run.mjs, and its lively
-    /// show): its `cue`. begin (a fare offered started the run), ask (the next passenger asked for:
-    /// `found` whether one was booked), move (a combo move, `move`: drift, near, jump, crash, scare or
-    /// stop), pay (sticky/fare-run.mjs payFor for `trip`: the meter's `fare`, the `multiplier`, the
-    /// `extra` the tips and the combo add to the wallet, the `total`, whether it was `late`, the
-    /// passenger's `mood` and parting `line`), and card (the run over: its `line`, `title`, `best`
-    /// and `fares` words, the `cents` and `count` of fares it took, its `seconds`, `isBest`). The
+    /// show): its `cue`. begin (the first rider asked for started the run), ask (a rider asked for:
+    /// `found` whether one was booked), offer (the next rider offered just ahead after a pay, `found`),
+    /// move (a combo move, `move`: drift, near, jump, crash, scare or stop), pay (sticky/fare-run.mjs
+    /// payFor for `trip`: the meter's `fare`, the `multiplier`, the `extra` the tips, the combo and
+    /// the rides in a row add to the wallet, the `total`, whether it was `late`, the rider's `mood`
+    /// and parting `line`), stop (the rider let out: the shift ends with no card), card (the run
+    /// over with the cab standing: its `line`, `title`, `best` and `fares` words, the `cents` and
+    /// `count` of fares it took, its `seconds`, `isBest`), note (over while driving: the note at
+    /// the top, `title` and `line`) and card-gone. The
     /// show's cues: hail, run, hop-in, caption (`who`, `text`, `seconds`), flourish, hop-out, tip
     /// (`cents` of tip, the pay's `total`), sound (`id` "cash": the game plays nothing for it),
     /// rating (`stars`, `word`, `text`), parting (`who`, `text`), next and end.
@@ -480,6 +483,23 @@ public struct DriveEvent: Decodable, Equatable {
     public var stakeCents: Double?
     public var purseCents: Double?
     public var lost: Int?
+    /// A "bump" event (core/bump-meter.mjs answer: the player's cab bumped a car with a rider
+    /// aboard): the ride's `bumps` so far, whether the rider is `wild` about it, the tip's `change`
+    /// (cents) and what is left of it (`tip`), the number that flies up from the box (`fly`, `up`),
+    /// the rider's `face`, the game's voice `rider` and their `shout` (the words, not recorded yet),
+    /// and the short answer's `score` that stands for them (bumps/sounds.mjs), played `after` s later
+    /// at `gain`.
+    public var bumps: Int?
+    public var wild: Bool?
+    public var change: Double?
+    public var tip: Double?
+    public var fly: String?
+    public var up: Bool?
+    public var face: String?
+    public var rider: String?
+    public var shout: String?
+    public var score: String?
+    public var after: Double?
 
     public init(type: String) { self.type = type }
 
@@ -498,6 +518,7 @@ public struct DriveEvent: Decodable, Equatable {
         case instruction, booked, park, name
         case won, stakeCents, purseCents, lost
         case what
+        case bumps, wild, change, tip, fly, up, face, rider, shout, score, after
     }
 
     /// Lenient: a field of another type than expected reads as absent, so one odd event never loses a tick's events.
@@ -542,6 +563,9 @@ public struct DriveEvent: Decodable, Equatable {
         won = flag(.won); stakeCents = number(.stakeCents); purseCents = number(.purseCents); lost = whole(.lost)
         // (a "garage" event's what happened: open, close, horn, bought, chose, story, fares, race)
         what = string(.what)
+        bumps = whole(.bumps); wild = flag(.wild); change = number(.change); tip = number(.tip)
+        fly = string(.fly); up = flag(.up); face = string(.face); rider = string(.rider); shout = string(.shout)
+        score = string(.score); after = number(.after)
     }
 }
 

@@ -2,6 +2,7 @@
 // text out, so a tick costs one call and no object conversion. It only routes to drive-core.mjs.
 import { createDriveCore, FRAME_FIELDS } from './drive-core.mjs';
 import { COURSE_MENU } from './race-session.mjs';
+import { BUMP_DRAWINGS } from './bump-meter.mjs';
 import { crowdDigest } from '../../waterfront/promenade/crowd.mjs';
 import { startChime } from '../../waterfront/race/start-chime.mjs';
 import cues from '../../waterfront/race/start-cues.json' with { type: 'json' };
@@ -409,9 +410,10 @@ export function createBridge(sliceText, options = {}) {
      */
     shiftInfo: () => JSON.stringify(core.shiftInfo()),
     /**
-     * The shift's dashboard lines as the game words them, as JSON text ({ arrow, direction, street,
-     * note, meter: { label, price, time, loss, urgent } or null, shift: { total, label, rides, debt },
-     * button, prompt, park: the park ride's arrow { words, bearing, metres, hidden } or null };
+     * The shift's dashboard lines as the game words them, as JSON text ({ arrow, direction ("Next:
+     * Bay St", "Drop-off · 450 ft"), street (the street the cab is on, else the district), note,
+     * meter: { label, price, time, loss, urgent } or null, shift: { total, label, rides, debt },
+     * button, prompt, goal: the goal arrow { words, bearing, metres, hidden } or null };
      * fare-session.mjs text), or "null" outside a shift.
      */
     fareText: () => JSON.stringify(core.fareText()),
@@ -421,18 +423,33 @@ export function createBridge(sliceText, options = {}) {
      * signs it stops at). Returns 1 when a ride was booked.
      */
     requestFare: (assisted) => (core.requestFare(!(assisted > 0.5)) ? 1 : 0),
+    /** The fare button (main.js toggleFare): with a ride in hand it lets the rider out, else it asks for one. Returns 1 when something changed. */
+    toggleFare: () => (core.toggleFare() ? 1 : 0),
+    /**
+     * The bump meter's box after the last tick, as JSON text (core/bump-meter.mjs info: { trip, wild,
+     * deal, face, colour, bumps, many, tip, cents, what, label }), or "null" while it is hidden.
+     */
+    bumpText: () => JSON.stringify(core.bumpText()),
+    /** The bump meter's drawings (core/bump-meter.mjs BUMP_DRAWINGS: { faces: { face: SVG text }, colours: { face: '#rrggbb' }, sign: SVG text }), as JSON text. */
+    bumpDrawings: () => JSON.stringify(BUMP_DRAWINGS),
+    /** The shift card's "Again": a new shift that asks for its rider at once. */
+    fareAgain: () => { core.fareAgain(); },
+    /** The shift card's "Drive free": the card goes, the drive goes on. */
+    fareDismiss: () => { core.fareDismiss(); },
     /** The horn pressed (drive-core.mjs horn): how many of the people near the cab turn to look. */
     horn: () => core.horn(),
-    /** The player gives the ride in hand up (main.js toggleFare); a rider aboard gets out where the cab next stands. Returns 1 when there was one. */
+    /** The player lets the rider out (main.js letRiderOut: no pay, no card, the shift ends); a rider aboard gets out where the cab next stands. Returns 1 when there was one. */
     cancelFare: () => (core.cancelFare() ? 1 : 0),
     /**
-     * The fare's stop and the chevrons to it after the last tick (fare-session.mjs marks: MARK_STOP,
-     * then a MARK_CHEVRON row for each chevron); empty with no stop to make for.
+     * The fare's stop after the last tick (fare-session.mjs marks: a row of MARK_STOP); empty with
+     * no stop to make for.
      */
     fareMarks: () => core.fareMarks(),
     /**
-     * The game's fare run as its pages show it, as JSON text (drive-core.mjs fareRunText: { panel,
-     * caption, tip, rating, next, flourish }), or "null" outside a shift.
+     * The game's fare run as its pages show it, as JSON text (drive-core.mjs fareRunText: { panel
+     * (the ride box: { ride, cash, cents, clock, combo, times, level, share, pop, move, mood }, or
+     * { ride: false, combo, times, move } for a move with no rider, or null), caption, tip, rating,
+     * next, flourish, note (the shift's total at the top where no card fitted) }), or "null" outside a shift.
      */
     fareRunText: () => JSON.stringify(core.fareRunText()),
     /** The fare run's end card as JSON text ({ line, title, best, fares, cents, count, seconds, isBest }), or "null" while it is not over. */

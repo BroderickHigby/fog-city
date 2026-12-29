@@ -3,7 +3,7 @@ export { createDriveCore, CORE_VERSION, FRAME_FIELDS, POSE_FIELDS, HUM_CHORD, MA
 export { createBridge, MODES, KEYS } from './bridge.mjs';
 export { BOARDING_ROW, BOARDING_JOINT, BOARDING_MODES, BOARDING_WALKER } from './boarding.mjs';
 export { RACE_PHASES } from './race-session.mjs';
-export { FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP, MARK_CHEVRON } from './fare-session.mjs';
+export { FARE_PHASES, RIDER_STATES, FARE_MARK, MARK_STOP } from './fare-session.mjs';
 export { FARE_RUN_STATES, FARE_RUN, FARE_RUN_WORDS } from './fare-run.mjs';
 export { PLAYGROUND_PHASES, PLAYGROUND_VIEW, PLAYGROUND_WORDS } from './playground.mjs';
 export { FX_HEAD, SMOKE_ROW, SKID_ROW, SPARK_ROW, FLAME_ROW } from './race-fx.mjs';

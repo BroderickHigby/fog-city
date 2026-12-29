@@ -1845,7 +1845,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region src/sim/world.ts
-	var CELL$3 = 50;
+	var CELL$4 = 50;
 	var GROUND_CELL = 250;
 	/** Integer cell coordinates (|c| < 2^20) packed into one number, for allocation-free Map keys. */
 	function cellKey$3(cx, cz) {
@@ -1896,7 +1896,7 @@ var FogCityDriveCore = (function(exports) {
 				if (z < minZ) minZ = z;
 				if (z > maxZ) maxZ = z;
 			}
-			for (let cx = Math.floor(minX / CELL$3); cx <= Math.floor(maxX / CELL$3); cx++) for (let cz = Math.floor(minZ / CELL$3); cz <= Math.floor(maxZ / CELL$3); cz++) {
+			for (let cx = Math.floor(minX / CELL$4); cx <= Math.floor(maxX / CELL$4); cx++) for (let cz = Math.floor(minZ / CELL$4); cz <= Math.floor(maxZ / CELL$4); cz++) {
 				const key = cellKey$3(cx, cz);
 				let list = cells.get(key);
 				let boxes = boxLists.get(key);
@@ -1994,10 +1994,10 @@ var FogCityDriveCore = (function(exports) {
 	/** Buildings whose bounding cells overlap the square of half-size r around (x, z). Deterministic order. */
 	function nearbyBuildings(world, x, z, r) {
 		const out = [];
-		const cx0 = Math.floor((x - r) / CELL$3);
-		const cx1 = Math.floor((x + r) / CELL$3);
-		const cz0 = Math.floor((z - r) / CELL$3);
-		const cz1 = Math.floor((z + r) / CELL$3);
+		const cx0 = Math.floor((x - r) / CELL$4);
+		const cx1 = Math.floor((x + r) / CELL$4);
+		const cz0 = Math.floor((z - r) / CELL$4);
+		const cz1 = Math.floor((z + r) / CELL$4);
 		if (cx0 === cx1 && cz0 === cz1) {
 			const list = world.cells.get(cellKey$3(cx0, cz0));
 			if (!list) return out;
@@ -2106,7 +2106,7 @@ var FogCityDriveCore = (function(exports) {
 		if (world.level) h = world.level(x, z, feet, h);
 		const lim = feet + ROOF_STEP_M;
 		if (lim <= h) return h;
-		const key = cellKey$3(Math.floor(x / CELL$3), Math.floor(z / CELL$3));
+		const key = cellKey$3(Math.floor(x / CELL$4), Math.floor(z / CELL$4));
 		const list = world.cells.get(key);
 		if (!list) return h;
 		const bb = world.cellBoxes.get(key);
@@ -2197,7 +2197,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function circleBlocked(world, x, z, r) {
 		const r2 = r * r;
-		for (let cx = Math.floor((x - r) / CELL$3); cx <= Math.floor((x + r) / CELL$3); cx++) for (let cz = Math.floor((z - r) / CELL$3); cz <= Math.floor((z + r) / CELL$3); cz++) {
+		for (let cx = Math.floor((x - r) / CELL$4); cx <= Math.floor((x + r) / CELL$4); cx++) for (let cz = Math.floor((z - r) / CELL$4); cz <= Math.floor((z + r) / CELL$4); cz++) {
 			const key = cellKey$3(cx, cz);
 			const list = world.cells.get(key);
 			if (!list) continue;
@@ -2222,7 +2222,7 @@ var FogCityDriveCore = (function(exports) {
 	*/
 	function circleBlockedBand(world, x, z, r, bottom, top) {
 		const r2 = r * r;
-		for (let cx = Math.floor((x - r) / CELL$3); cx <= Math.floor((x + r) / CELL$3); cx++) for (let cz = Math.floor((z - r) / CELL$3); cz <= Math.floor((z + r) / CELL$3); cz++) {
+		for (let cx = Math.floor((x - r) / CELL$4); cx <= Math.floor((x + r) / CELL$4); cx++) for (let cz = Math.floor((z - r) / CELL$4); cz <= Math.floor((z + r) / CELL$4); cz++) {
 			const key = cellKey$3(cx, cz);
 			const list = world.cells.get(key);
 			if (!list) continue;
@@ -5023,11 +5023,11 @@ var FogCityDriveCore = (function(exports) {
 	var bins = /* @__PURE__ */ new Map();
 	var stride = 64;
 	var cell = (x) => Math.floor(x / 50);
-	var key$6 = (i, j) => i + j * stride;
+	var key$8 = (i, j) => i + j * stride;
 	for (const deck of indexed) {
 		const [left, top, right, bottom] = deck.bounds;
 		for (let i = cell(left); i <= cell(right); i++) for (let j = cell(top); j <= cell(bottom); j++) {
-			const k = key$6(i, j);
+			const k = key$8(i, j);
 			if (!bins.has(k)) bins.set(k, []);
 			bins.get(k).push(deck);
 		}
@@ -5036,7 +5036,7 @@ var FogCityDriveCore = (function(exports) {
 		if (x < west$2 || x > east$2 || z < north$8 || z > south$8) return null;
 		const boarding = boardingHeight(x, z) ?? hydeRampHeight(x, z) ?? seawalkHeight(x, z);
 		if (boarding !== null) return boarding;
-		const nearby = bins.get(key$6(cell(x), cell(z)));
+		const nearby = bins.get(key$8(cell(x), cell(z)));
 		if (!nearby) return null;
 		let surface = null;
 		for (const deck of nearby) {
@@ -5180,7 +5180,7 @@ var FogCityDriveCore = (function(exports) {
 		rides: 0,
 		recent: {}
 	});
-	var dollars$2 = (cents) => "$" + (cents / 100).toFixed(2);
+	var dollars$3 = (cents) => "$" + (cents / 100).toFixed(2);
 	var grouped = (whole) => String(whole).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 	/** The balance for the meter: "$1,234.50" at zero or more, "$1,000 down" below zero. */
 	function signedDollars(cents) {
@@ -5233,6 +5233,15 @@ var FogCityDriveCore = (function(exports) {
 	/** What one hit at `speed` m/s (the impact speed) costs, cents. */
 	var hitCents = (speed) => speed < 4 ? 100 : Math.min(800, 200 + Math.round(speed * 35));
 	var priceFare = (fare) => Math.max(0, fare.quoteCents - (fare.damageCents ?? 0) - Math.floor((fare.overdue ?? 0) * 25 + 1e-7));
+	/** The fare after a crash into the water: the fee, when the rider is aboard. */
+	function chargeWaterCrash(fare) {
+		if (fare?.phase !== "drop") return fare;
+		return {
+			...fare,
+			damageCents: Math.min(fare.quoteCents, (fare.damageCents ?? 0) + 500),
+			lastFault: "Water crash"
+		};
+	}
 	/** `tipped`: what was hit is a car and the passenger's tip answers for it (the bump meter, waterfront/bumps): the fare stays. */
 	function scoreRide(fare, before, after, tipped = false) {
 		if (fare?.phase !== "drop") return fare;
@@ -5982,7 +5991,7 @@ var FogCityDriveCore = (function(exports) {
 		"residential"
 	]);
 	var russianHillSteps = /* @__PURE__ */ new Set(["c8591000", "c6459000"]);
-	var key$5 = (x, z) => Math.floor(x / 200) + "," + Math.floor(z / 200);
+	var key$7 = (x, z) => Math.floor(x / 200) + "," + Math.floor(z / 200);
 	var angle$2 = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 	function lottery(id, sequence) {
 		let n = Math.imul(sequence + 1, 2654435761);
@@ -6051,7 +6060,7 @@ var FogCityDriveCore = (function(exports) {
 			const slots = /* @__PURE__ */ new Set();
 			for (let m = 0; m < path.len + 70; m += 70) {
 				const p = pathPoint(path, Math.min(path.len, m));
-				slots.add(key$5(p.x, p.z));
+				slots.add(key$7(p.x, p.z));
 			}
 			for (const slot of slots) {
 				if (!cells.has(slot)) cells.set(slot, []);
@@ -6069,7 +6078,7 @@ var FogCityDriveCore = (function(exports) {
 				-200,
 				0,
 				200
-			]) for (const street of cells.get(key$5(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
+			]) for (const street of cells.get(key$7(car.x + dx, car.z + dz)) ?? []) candidates.add(street);
 			for (const street of candidates) {
 				const p = projectOnPath(street.path, car.x, car.z);
 				if (p.dist > 46) continue;
@@ -6289,7 +6298,7 @@ var FogCityDriveCore = (function(exports) {
 				-200,
 				0,
 				200
-			]) for (const street of cells.get(key$5(target.x + dx, target.z + dz)) ?? []) {
+			]) for (const street of cells.get(key$7(target.x + dx, target.z + dz)) ?? []) {
 				const p = projectOnPath(street.path, target.x, target.z);
 				if (p.dist > 60) continue;
 				for (const dir of [street.forward, street.reverse]) if (dir) goals.set(dir, {
@@ -6610,11 +6619,11 @@ var FogCityDriveCore = (function(exports) {
 	var sidewalkWidth = (street, nz) => street === "Marina Blvd" && nz < -.45 ? MARINA_WALK_WIDTH : CURB_WIDTH;
 	var STEP$3 = CURB_STEP;
 	var WIDTH$1 = CURB_WIDTH;
-	var CELL$2 = 16;
-	var curbCellKey = (x, z) => Math.floor(x / CELL$2) + "," + Math.floor(z / CELL$2);
-	var key$4 = curbCellKey;
+	var CELL$3 = 16;
+	var curbCellKey = (x, z) => Math.floor(x / CELL$3) + "," + Math.floor(z / CELL$3);
+	var key$6 = curbCellKey;
 	function insertCurbCell(grid, box, item) {
-		for (let x = Math.floor(box[0] / CELL$2); x <= Math.floor(box[2] / CELL$2); x++) for (let z = Math.floor(box[1] / CELL$2); z <= Math.floor(box[3] / CELL$2); z++) {
+		for (let x = Math.floor(box[0] / CELL$3); x <= Math.floor(box[2] / CELL$3); x++) for (let z = Math.floor(box[1] / CELL$3); z <= Math.floor(box[3] / CELL$3); z++) {
 			const k = x + "," + z, bin = grid.get(k);
 			if (bin) bin.push(item);
 			else grid.set(k, [item]);
@@ -6852,7 +6861,7 @@ var FogCityDriveCore = (function(exports) {
 		return grid;
 	}
 	function otherPavement(grid, id, x, z) {
-		return (grid.get(key$4(x, z)) ?? []).some((r) => {
+		return (grid.get(key$6(x, z)) ?? []).some((r) => {
 			if (r.id === id) return false;
 			const t = Math.max(0, Math.min(1, ((x - r.ax) * r.dx + (z - r.az) * r.dz) / r.l2));
 			return (x - r.ax - r.dx * t) ** 2 + (z - r.az - r.dz * t) ** 2 < (r.hw + .3) ** 2;
@@ -6889,7 +6898,7 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return {
 			segments,
-			contact: (x, z) => binHeight(grid.get(key$4(x, z)), x, z)
+			contact: (x, z) => binHeight(grid.get(key$6(x, z)), x, z)
 		};
 	}
 	Object.freeze({
@@ -8791,7 +8800,7 @@ var FogCityDriveCore = (function(exports) {
 	//#endregion
 	//#region waterfront/wet-pavement/road-distance.js
 	var CELL_M$1 = 48;
-	var key$3 = (i, j) => i * 73856093 ^ j * 19349663;
+	var key$5 = (i, j) => i * 73856093 ^ j * 19349663;
 	var kept = /* @__PURE__ */ new WeakMap();
 	function segmentsOf(edges) {
 		let all = kept.get(edges);
@@ -8832,13 +8841,13 @@ var FogCityDriveCore = (function(exports) {
 			const i1 = Math.floor((Math.max(ax[id], bx[id]) + pad) / CELL_M$1);
 			const j0 = Math.floor((Math.min(az[id], bz[id]) - pad) / CELL_M$1), j1 = Math.floor((Math.max(az[id], bz[id]) + pad) / CELL_M$1);
 			for (let i = Math.floor((Math.min(ax[id], bx[id]) - pad) / CELL_M$1); i <= i1; i++) for (let j = j0; j <= j1; j++) {
-				const c = key$3(i, j), list = grid.get(c);
+				const c = key$5(i, j), list = grid.get(c);
 				if (list) list.push(id);
 				else grid.set(c, [id]);
 			}
 		}
 		const distance = (x, z) => {
-			const list = grid.get(key$3(Math.floor(x / CELL_M$1), Math.floor(z / CELL_M$1)));
+			const list = grid.get(key$5(Math.floor(x / CELL_M$1), Math.floor(z / CELL_M$1)));
 			if (!list) return Infinity;
 			let best = Infinity;
 			for (const id of list) {
@@ -11352,7 +11361,7 @@ var FogCityDriveCore = (function(exports) {
 		...bank.aisles.flatMap((s) => [s - halfAisle, s + halfAisle]),
 		1
 	])].sort((a, b) => a - b);
-	var cells = [];
+	var cells$1 = [];
 	var standTreads = /* @__PURE__ */ new Map();
 	for (const bank of seatingBanks) {
 		const list = [], slices = cuts(bank);
@@ -11374,22 +11383,22 @@ var FogCityDriveCore = (function(exports) {
 					row
 				};
 				list.push(cell);
-				cells.push(cell);
+				cells$1.push(cell);
 			}
 		}
 		standTreads.set(bank, list);
 	}
-	cells.push({
+	cells$1.push({
 		ring: serviceDrive,
 		y: courtFloor
 	});
-	cells.push(...coveredSkylights);
-	cells.push(...standGardens.map(({ ring, y }) => ({
+	cells$1.push(...coveredSkylights);
+	cells$1.push(...standGardens.map(({ ring, y }) => ({
 		ring,
 		y,
 		kind: "meadow"
 	})));
-	for (const cell of cells) {
+	for (const cell of cells$1) {
 		const xs = cell.ring.map((p) => p[0]), zs = cell.ring.map((p) => p[1]);
 		cell.bounds = [
 			Math.min(...xs),
@@ -11398,10 +11407,10 @@ var FogCityDriveCore = (function(exports) {
 			Math.max(...zs)
 		];
 	}
-	var minX = Math.min(...cells.map((c) => c.bounds[0]));
-	var minZ = Math.min(...cells.map((c) => c.bounds[1]));
-	var maxX = Math.max(...cells.map((c) => c.bounds[2]));
-	var maxZ = Math.max(...cells.map((c) => c.bounds[3]));
+	var minX = Math.min(...cells$1.map((c) => c.bounds[0]));
+	var minZ = Math.min(...cells$1.map((c) => c.bounds[1]));
+	var maxX = Math.max(...cells$1.map((c) => c.bounds[2]));
+	var maxZ = Math.max(...cells$1.map((c) => c.bounds[3]));
 	function inside(x, z, ring) {
 		let hit = false;
 		for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -11412,7 +11421,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function standSurface(x, z) {
 		if (x < minX || x > maxX || z < minZ || z > maxZ) return null;
-		for (const { ring, y, kind = "pavement", bounds: [x0, z0, x1, z1] } of cells) if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && inside(x, z, ring)) return {
+		for (const { ring, y, kind = "pavement", bounds: [x0, z0, x1, z1] } of cells$1) if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && inside(x, z, ring)) return {
 			y,
 			kind
 		};
@@ -11576,7 +11585,7 @@ var FogCityDriveCore = (function(exports) {
 			8
 		]
 	];
-	var STEPS$2 = {
+	var STEPS$3 = {
 		count: 5,
 		run: .79,
 		rise: .21
@@ -11597,6 +11606,7 @@ var FogCityDriveCore = (function(exports) {
 		rampEast: -2470,
 		east: -2468
 	};
+	var WEST_SAND_START = -2860;
 	[...Object.freeze([
 		"201006.0000879",
 		"201006.0000879-tower",
@@ -11652,21 +11662,21 @@ var FogCityDriveCore = (function(exports) {
 	var rampRise = (x) => Math.max(0, Math.min(1, (x - LOWER_WALK.rampWest) / (LOWER_WALK.rampEast - LOWER_WALK.rampWest)));
 	/** The height of the stair band at offset d (0 > d >= -STEPS.count*STEPS.run) from the promenade edge. */
 	function stairY(x, section, d) {
-		const steps = section.y - Math.ceil(-d / STEPS$2.run) * STEPS$2.rise;
+		const steps = section.y - Math.ceil(-d / STEPS$3.run) * STEPS$3.rise;
 		if (x < LOWER_WALK.rampWest) return steps;
 		const u = rampRise(x);
-		const foot = section.y - STEPS$2.count * STEPS$2.rise;
+		const foot = section.y - STEPS$3.count * STEPS$3.rise;
 		return foot + (section.y - foot) * u;
 	}
 	/** The lower promenade's height: the foot of the steps. */
-	var lowerWalkY = (section) => section.y - STEPS$2.count * STEPS$2.rise;
+	var lowerWalkY = (section) => section.y - STEPS$3.count * STEPS$3.rise;
 	function shoreAt(x) {
 		return x >= firstX && x <= lastX ? shoreSection(x) : null;
 	}
 	function beachY(section, offset) {
-		const stairWidth = STEPS$2.count * STEPS$2.run, lower = section.lower ?? 0;
+		const stairWidth = STEPS$3.count * STEPS$3.run, lower = section.lower ?? 0;
 		const t = Math.max(0, Math.min(1, (-offset - stairWidth - lower) / (section.sand - lower)));
-		return lerp$2(section.y - STEPS$2.count * STEPS$2.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
+		return lerp$2(section.y - STEPS$3.count * STEPS$3.rise - (lower > 0 ? LOWER_WALK.kerb : .06), -.14, t ** .76);
 	}
 	function shoreSurface(x, z) {
 		const apron = municipalSurface(x, z);
@@ -11675,7 +11685,7 @@ var FogCityDriveCore = (function(exports) {
 		if (seating) return seating;
 		const s = shoreAt(x);
 		if (!s) return clubSandSurface(x, z);
-		const d = z - s.z, stair = STEPS$2.run * STEPS$2.count;
+		const d = z - s.z, stair = STEPS$3.run * STEPS$3.count;
 		if (d >= 0 && d <= s.walk) return {
 			y: s.y,
 			kind: "pavement"
@@ -13790,7 +13800,7 @@ var FogCityDriveCore = (function(exports) {
 			height: -.17
 		}
 	};
-	var key$2 = (x, z) => Math.floor(x / 100) + "," + Math.floor(z / 100);
+	var key$4 = (x, z) => Math.floor(x / 100) + "," + Math.floor(z / 100);
 	function createDrivingSurface(roads, lawns) {
 		const cells = /* @__PURE__ */ new Map(), distanceToRoad = roadDistance(roads, 6);
 		function add(kind, bbox, rings) {
@@ -13828,7 +13838,7 @@ var FogCityDriveCore = (function(exports) {
 			const authoredShore = shoreSurface(x, z);
 			if (authoredShore && distanceToRoad(x, z) >= .35) return authoredShore.kind;
 			if (x > -3231 && x < -3185 && z > -1220 && z < -1190 && onLowerMeadowPath(x, z)) return "pavement";
-			for (const patch of cells.get(key$2(x, z)) ?? []) {
+			for (const patch of cells.get(key$4(x, z)) ?? []) {
 				const [x0, z0, x1, z1] = patch.bbox;
 				if (x < x0 || z < z0 || x > x1 || z > z1) continue;
 				if (!pointInPolygon(x, z, patch.rings[0]) || patch.rings.some((r, i) => i > 0 && pointInPolygon(x, z, r))) continue;
@@ -14820,7 +14830,7 @@ var FogCityDriveCore = (function(exports) {
 		most: 1
 	});
 	var HUB$1 = .34;
-	var EDGE = Object.freeze({
+	var EDGE$1 = Object.freeze({
 		out: .11,
 		up: [
 			0,
@@ -14845,7 +14855,7 @@ var FogCityDriveCore = (function(exports) {
 		for (const [x, z, y] of FLOOR$2) at(x, y, z);
 		if (springs.turn) wheelOffsets.forEach(([x, z], i) => {
 			const hung = wheelTravel(HUB$1 + (springs.wheels?.[i] ?? 0), b[1] * x + b[5] * HUB$1 + b[9] * z + b[13], b[5]);
-			for (const y of EDGE.up) for (const r of EDGE.round) at(x + Math.sign(x) * EDGE.out, y + hung, z + r);
+			for (const y of EDGE$1.up) for (const r of EDGE$1.round) at(x + Math.sign(x) * EDGE$1.out, y + hung, z + r);
 		});
 		return deep > ABOVE_ROAD.most ? 0 : Math.max(0, deep - ABOVE_ROAD.give);
 	}
@@ -17195,235 +17205,235 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region waterfront/knockables/weights.mjs
-	var row$1 = (kg, size, low = .45) => Object.freeze({
+	var row$2 = (kg, size, low = .45) => Object.freeze({
 		kg,
 		size: Object.freeze(size),
 		low
 	});
 	var WEIGHTS = Object.freeze({
-		"litter-bin": row$1(45, [
+		"litter-bin": row$2(45, [
 			.62,
 			1.02,
 			.62
 		], .42),
-		"spill-bag": row$1(1.6, [
+		"spill-bag": row$2(1.6, [
 			.34,
 			.26,
 			.3
 		], .4),
-		"spill-cup": row$1(.02, [
+		"spill-cup": row$2(.02, [
 			.09,
 			.13,
 			.09
 		], .5),
-		"spill-box": row$1(.12, [
+		"spill-box": row$2(.12, [
 			.3,
 			.06,
 			.3
 		], .5),
-		"spill-paper": row$1(.03, [
+		"spill-paper": row$2(.03, [
 			.14,
 			.11,
 			.12
 		], .5),
-		bench: row$1(70, [
+		bench: row$2(70, [
 			1.83,
 			.84,
 			.66
 		], .45),
-		"bench-city": row$1(65, [
+		"bench-city": row$2(65, [
 			1.6,
 			.84,
 			.66
 		], .45),
-		"bench-promenade": row$1(90, [
+		"bench-promenade": row$2(90, [
 			2.2,
 			.84,
 			.7
 		], .45),
-		"news-rack": row$1(35, [
+		"news-rack": row$2(35, [
 			.52,
 			1.12,
 			.46
 		], .5),
-		"news-rack-row": row$1(120, [
+		"news-rack-row": row$2(120, [
 			2,
 			1.12,
 			.46
 		], .5),
-		"bike-rack": row$1(25, [
+		"bike-rack": row$2(25, [
 			.76,
 			.92,
 			.1
 		], .5),
-		"bike-rack-u": row$1(30, [
+		"bike-rack-u": row$2(30, [
 			.8,
 			.92,
 			.1
 		], .5),
-		"bike-rack-ring": row$1(15, [
+		"bike-rack-ring": row$2(15, [
 			.45,
 			.92,
 			.1
 		], .5),
-		"share-bike": row$1(24, [
+		"share-bike": row$2(24, [
 			.6,
 			1.08,
 			1.75
 		], .45),
-		"bike-dock-row": row$1(340, [
+		"bike-dock-row": row$2(340, [
 			7.5,
 			1.05,
 			.5
 		], .3),
-		"planter-concrete": row$1(300, [
+		"planter-concrete": row$2(300, [
 			1.22,
 			.9,
 			1.22
 		], .4),
-		"utility-cabinet": row$1(160, [
+		"utility-cabinet": row$2(160, [
 			1.1,
 			1.3,
 			.6
 		], .45),
-		"signal-cabinet": row$1(180, [
+		"signal-cabinet": row$2(180, [
 			.8,
 			1.6,
 			.7
 		], .45),
-		"bus-shelter": row$1(420, [
+		"bus-shelter": row$2(420, [
 			4.3,
 			2.6,
 			1.6
 		], .45),
-		hydrant: row$1(90, [
+		hydrant: row$2(90, [
 			.42,
 			.79,
 			.42
 		], .4),
-		cone: row$1(3.6, [
+		cone: row$2(3.6, [
 			.36,
 			.72,
 			.36
 		], .25),
-		"street-robot": row$1(14, [
+		"street-robot": row$2(14, [
 			.62,
 			.78,
 			.72
 		], .38),
-		"street-pin": row$1(16, [
+		"street-pin": row$2(16, [
 			.8,
 			2.13,
 			.8
 		], .42),
-		"bistro-set": row$1(45, [
+		"bistro-set": row$2(45, [
 			1.7,
 			.87,
 			.61
 		], .5),
-		"cafe-set": row$1(55, [
+		"cafe-set": row$2(55, [
 			1.65,
 			.84,
 			1.65
 		], .5),
-		"chess-table": row$1(80, [
+		"chess-table": row$2(80, [
 			.8,
 			.85,
 			1.8
 		], .45),
-		"sandwich-board": row$1(9, [
+		"sandwich-board": row$2(9, [
 			.62,
 			.94,
 			.47
 		], .4),
-		"flamingo-shades": row$1(3, [
+		"flamingo-shades": row$2(3, [
 			.11,
 			.87,
 			.51
 		], .5),
-		"patio-heater": row$1(40, [
+		"patio-heater": row$2(40, [
 			.81,
 			2.28,
 			.81
 		], .35),
-		"ai-barista-kiosk": row$1(260, [
+		"ai-barista-kiosk": row$2(260, [
 			1.4,
 			2.16,
 			.88
 		], .42),
-		"kombucha-cart": row$1(180, [
+		"kombucha-cart": row$2(180, [
 			1.72,
 			1.35,
 			.68
 		], .45),
-		"group-cafe-pair": row$1(90, [
+		"group-cafe-pair": row$2(90, [
 			3.94,
 			.94,
 			.76
 		], .5),
-		"group-restaurant-row": row$1(150, [
+		"group-restaurant-row": row$2(150, [
 			6.43,
 			.84,
 			.7
 		], .5),
-		"group-bar-corner": row$1(130, [
+		"group-bar-corner": row$2(130, [
 			3.83,
 			2.24,
 			.82
 		], .3),
-		"group-parklet-umbrellas": row$1(900, [
+		"group-parklet-umbrellas": row$2(900, [
 			5.06,
 			2.83,
 			2.74
 		], .25),
-		"group-picnic-yard": row$1(260, [
+		"group-picnic-yard": row$2(260, [
 			5.29,
 			3.2,
 			1.95
 		], .2),
-		"group-tech-cafe": row$1(330, [
+		"group-tech-cafe": row$2(330, [
 			5.99,
 			2.16,
 			1.5
 		], .35),
-		patio: row$1(45, [
+		patio: row$2(45, [
 			1.6,
 			.87,
 			.8
 		], .5),
-		"coffee-truck": row$1(4e3, [
+		"coffee-truck": row$2(4e3, [
 			2.24,
 			3.3,
 			6.57
 		], .33),
-		"crab-stand": row$1(320, [
+		"crab-stand": row$2(320, [
 			3.6,
 			2.95,
 			1.05
 		], .3),
-		"stall-canopy": row$1(42, [
+		"stall-canopy": row$2(42, [
 			2.9,
 			3.1,
 			2.9
 		], .68),
-		"stall-table": row$1(75, [
+		"stall-table": row$2(75, [
 			2.54,
 			.79,
 			.8
 		], .55),
-		"stall-tray": row$1(14, [
+		"stall-tray": row$2(14, [
 			.47,
 			.24,
 			.69
 		], .4),
-		"stall-crate": row$1(18, [
+		"stall-crate": row$2(18, [
 			.65,
 			.28,
 			.49
 		], .45)
 	});
 	/** An object with no row: a 40 kg box of about a news rack's size. */
-	var UNKNOWN = row$1(40, [
+	var UNKNOWN = row$2(40, [
 		.7,
 		.9,
 		.7
@@ -31459,7 +31469,7 @@ var FogCityDriveCore = (function(exports) {
 		["knR", "anR"]
 	]) rod(a, b);
 	/** Joints that never come nearer than this (m): no folding flat, no legs through each other. */
-	var APART = [
+	var APART$1 = [
 		[
 			"crown",
 			"shL",
@@ -31596,7 +31606,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 			for (let pass = 0; pass < 6; pass++) {
 				for (const [a, b, want] of rods) hold(p, a, b, want, false);
-				for (const [a, b, want] of APART) hold(p, a, b, want, true);
+				for (const [a, b, want] of APART$1) hold(p, a, b, want, true);
 			}
 			for (let i = 0; i < 14; i++) touch(fall, i, env, dt);
 		}
@@ -32434,6 +32444,27 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return P;
 	}
+	/**
+	* People whom another module makes anew each tick (streetcar riders): keep(list) gives lasting ones in their place, and
+	* those who are in a tumble stay where it has them.
+	*/
+	function createStandIns() {
+		const kept = /* @__PURE__ */ new Map();
+		return (list) => list.map((p) => {
+			let w = kept.get(p.id);
+			if (!w) kept.set(p.id, w = { knockable: true });
+			if (w.fall && p.visible !== false) {
+				Object.assign(w.fall.home, {
+					x: p.x,
+					z: p.z,
+					heading: p.heading
+				});
+				return w;
+			}
+			w.fall = null;
+			return Object.assign(w, p);
+		});
+	}
 	var clearOfCar = (w, car) => boxDistance$1(w.x, w.z, car.x, car.z, Math.sin(car.heading), -Math.cos(car.heading), CAR.halfLength, CAR.halfWidth);
 	/** The hips of a person who stands (m over the ground). */
 	var STANDS = BODY.ankle + (BODY.thigh + BODY.calf) * .985;
@@ -32946,12 +32977,18 @@ var FogCityDriveCore = (function(exports) {
 		turnToward(w, Math.atan2(at.x - w.x, w.z - at.z), 6);
 		return true;
 	}
+	/** How high the feet of a person who cheers are at tick `tick` (m): small hops. */
+	function cheerHop(w, tick) {
+		const h = w.thrill;
+		if (h?.kind !== "cheer" || tick < h.start + 18 || tick > h.end - 12) return 0;
+		return .13 * Math.max(0, Math.sin((tick - h.start - 18) * DT * Math.PI * 2.4 + w.id % 5));
+	}
 	/** The car is put somewhere else (the grid may be only 25 m away), not driven there, when it goes this far in one tick (m). */
 	var PUT_M = 4;
 	var FAR_PUT_M = 30;
 	var AWAY$1 = 1e6;
 	var EVERY$1 = 15;
-	var near$1 = (w, car) => Math.abs(w.x - car.x) < 190 && Math.abs(w.z - car.z) < 190;
+	var near$2 = (w, car) => Math.abs(w.x - car.x) < 190 && Math.abs(w.z - car.z) < 190;
 	/** One tick, before the crowd's own. state.closed: a race has the street; state.fans: fans stand along it. */
 	function raceQuiet(state, car) {
 		if (!state.busy) return;
@@ -32985,7 +33022,7 @@ var FogCityDriveCore = (function(exports) {
 			const amongFans = state.fans && put && Math.hypot(place.x - car.x, place.z - car.z) < 60;
 			if (!w.busy && !amongFans) continue;
 			if (w.onFare || w.fall || w.dodge || head.fall || head.dodge || state.hail?.id === w.id) continue;
-			if (put || !near$1(place, car) && !near$1(w, car)) {
+			if (put || !near$2(place, car) && !near$2(w, car)) {
 				w.away = {
 					x: w.x,
 					z: w.z
@@ -32996,7 +33033,7 @@ var FogCityDriveCore = (function(exports) {
 			}
 		}
 		else q.out = q.out.filter((w) => {
-			if (near$1(w.away, car) || near$1(placeOf(headOf(w)), car)) return true;
+			if (near$2(w.away, car) || near$2(placeOf(headOf(w)), car)) return true;
 			w.x = w.away.x;
 			w.z = w.away.z;
 			w.away = null;
@@ -33025,7 +33062,7 @@ var FogCityDriveCore = (function(exports) {
 		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
 		return ((t ^ t >>> 14) >>> 0) / 4294967296;
 	}
-	var range = (w, a, b) => a + (b - a) * next$2(w);
+	var range$1 = (w, a, b) => a + (b - a) * next$2(w);
 	function hash$9(n) {
 		let h = n >>> 0;
 		h = Math.imul(h ^ h >>> 16, 2246822507);
@@ -33040,7 +33077,7 @@ var FogCityDriveCore = (function(exports) {
 	}
 	function prefU(w, track) {
 		const [a, b] = track.band(w.s);
-		const t = keepRight(track, w.dir) ? range(w, .55, .9) : range(w, .1, .45);
+		const t = keepRight(track, w.dir) ? range$1(w, .55, .9) : range$1(w, .1, .45);
 		return a + (b - a) * t;
 	}
 	var tmp$1 = {};
@@ -33115,7 +33152,7 @@ var FogCityDriveCore = (function(exports) {
 		return cells;
 	}
 	var cellKey$2 = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
-	function near(cells, x, z, fn) {
+	function near$1(cells, x, z, fn) {
 		const cx = Math.floor(x / 3), cz = Math.floor(z / 3);
 		for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
 			const c = cells.get(cellKey$2(cx + i, cz + j));
@@ -33125,7 +33162,7 @@ var FogCityDriveCore = (function(exports) {
 	/** People in the corridor ahead: the nearest along-distance at lateral offset u, or Infinity. */
 	function peopleBlock(cells, w, track, u, ahead, tx, tz, nx, nz) {
 		let best = Infinity;
-		near(cells, w.x, w.z, (o) => {
+		near$1(cells, w.x, w.z, (o) => {
 			if (o === w || o.id === w.leader && Math.abs(o.u - w.u) > .5 && o.track === w.track) return;
 			const dx = o.x - w.x, dz = o.z - w.z, along = dx * tx + dz * tz, lat = dx * nx + dz * nz;
 			if (along <= .05 || along > ahead) return;
@@ -33434,7 +33471,7 @@ var FogCityDriveCore = (function(exports) {
 		if (w.stuck > 3) {
 			w.stuck = 0;
 			w.mode = "turn";
-			w.timer = range(w, .6, 1.4);
+			w.timer = range$1(w, .6, 1.4);
 			w.v = 0;
 		}
 	}
@@ -33451,7 +33488,7 @@ var FogCityDriveCore = (function(exports) {
 			if (!(lead && lead.track === w.track && (lead.run === w.run + w.dir || lead.mode === "wait" || lead.mode === "cross") && track.kind === "strip" && gap <= MAX_CROSSING)) {
 				w.mode = "turn";
 				w.v = 0;
-				w.timer = range(w, .3, .9);
+				w.timer = range$1(w, .3, .9);
 				return;
 			}
 		}
@@ -33463,7 +33500,7 @@ var FogCityDriveCore = (function(exports) {
 				if (solidAt(state.world, x, z, .65)) {
 					w.mode = "turn";
 					w.v = 0;
-					w.timer = range(w, .8, 3.2);
+					w.timer = range$1(w, .8, 3.2);
 					return;
 				}
 			}
@@ -33482,11 +33519,11 @@ var FogCityDriveCore = (function(exports) {
 			w.crossing.need = len < 4 ? .1 : .5;
 			w.mode = "wait";
 			w.v = len < 4 || w.jog ? w.v : 0;
-			w.timer = len < 4 ? 0 : range(w, .4, 1.6);
+			w.timer = len < 4 ? 0 : range$1(w, .4, 1.6);
 		} else {
 			w.mode = "turn";
 			w.v = 0;
-			w.timer = range(w, .8, 3.2);
+			w.timer = range$1(w, .8, 3.2);
 		}
 	}
 	/** Back to the walkway from wherever a dodge or a tumble left them. */
@@ -33736,9 +33773,9 @@ var FogCityDriveCore = (function(exports) {
 				if (w.leader < 0 && !w.jog) {
 					w.nextPause -= w.v * stepS;
 					if (w.nextPause <= 0) {
-						w.nextPause = range(w, 70, 260);
+						w.nextPause = range$1(w, 70, 260);
 						w.mode = "pause";
-						w.timer = range(w, 2, 8);
+						w.timer = range$1(w, 2, 8);
 						w.v = 0;
 						if (next$2(w) < .5) w.lookOut = true;
 						else w.lookOut = false;
@@ -33940,7 +33977,7 @@ var FogCityDriveCore = (function(exports) {
 		if (bodies.length < 2) return boardingPath(car, p, stance);
 		return wayAround(p, curbsideDoorPoint(car, stance), bodies, (x, z) => solidAt(state.world, x, z, BODY_R));
 	}
-	var STEP_UP = 1.2;
+	var STEP_UP$1 = 1.2;
 	/** The height the fare is drawn at: the ground, reached over a stride where it steps (a curb). */
 	function stepUp({ passenger: p, surface }) {
 		if (!p || p.fall) return;
@@ -33949,7 +33986,7 @@ var FogCityDriveCore = (function(exports) {
 			return;
 		}
 		const ground = surface(p.x, p.z, p.base);
-		p.y = p.y === void 0 || Math.hypot(p.x - p.yx, p.z - p.yz) > .5 ? ground : p.y + Math.max(-1.2 * DT, Math.min(STEP_UP * DT, ground - p.y));
+		p.y = p.y === void 0 || Math.hypot(p.x - p.yx, p.z - p.yz) > .5 ? ground : p.y + Math.max(-1.2 * DT, Math.min(STEP_UP$1 * DT, ground - p.y));
 		p.yx = p.x;
 		p.yz = p.z;
 	}
@@ -34506,6 +34543,29 @@ var FogCityDriveCore = (function(exports) {
 				return true;
 			}
 		};
+	}
+	function createStandoffMonitor(limit = 20) {
+		let elapsed = 0;
+		return {
+			reset() {
+				elapsed = 0;
+			},
+			/** `waiting`: what the cab waits for (null when it does not, or is not the game's driver); `faced`: a car near it waits for it. */
+			step(car, waiting, faced, dt) {
+				if (waiting !== "traffic" || !faced || Math.abs(car.speed) > .3) {
+					elapsed = 0;
+					return false;
+				}
+				elapsed += dt;
+				if (elapsed < limit) return false;
+				elapsed = 0;
+				return true;
+			}
+		};
+	}
+	/** Is a traffic car within `reach` metres of the cab waiting for it (traffic.mjs: wait 'player')? */
+	function facedByTraffic(car, vehicles, reach = 12) {
+		return vehicles.some((v) => v.active && !v.taken && v.wait === "player" && Math.hypot(v.state.x - car.x, v.state.z - car.z) < reach);
 	}
 	function clearTourLane(route, station, stop, world, height, nearby) {
 		const end = Math.min(stop?.s ?? route.length, route.length);
@@ -35678,6 +35738,14 @@ var FogCityDriveCore = (function(exports) {
 		}
 		return null;
 	}
+	/**
+	* Where the cab comes back after a crash into the water: the first clear pose inland (respawnNearWater), or with a
+	* fare on a street lane (`street()`: recovery.mjs recoveryPose), so the fare goes on from the street and not from a
+	* shore lawn behind a row of parked cars (taximeter.mjs chargeWaterCrash). Either way the other is the fallback.
+	*/
+	function crashSpawn(hit, clearPose, street, onFare) {
+		return (onFare ? street() : null) ?? respawnNearWater(hit, clearPose) ?? (onFare ? null : street());
+	}
 	function dryCabPose(world, ground, levelAt, nearby, x, z, heading) {
 		const y = ground(x, z), f = Math.sin(heading), g = -Math.cos(heading);
 		for (const along of [
@@ -35746,6 +35814,112 @@ var FogCityDriveCore = (function(exports) {
 				returned = false;
 			}
 		};
+	}
+	//#endregion
+	//#region waterfront/aquatic-park/beach-access.mjs
+	var stairRun = STEPS$3.count * STEPS$3.run;
+	var lastSandX = -2480;
+	function beachSection(x, z) {
+		if (x < -2860 || x > lastSandX || z > -1210 || z < -1400) return null;
+		const section = shoreAt(x), offset = z - section.z;
+		return offset <= section.walk && offset >= -stairRun - section.sand ? {
+			section,
+			offset
+		} : null;
+	}
+	var STAND_POST = {
+		r: .25,
+		step: .5,
+		reach: 9
+	};
+	var standOutlines = seatingBanks.map((bank) => {
+		const ring = [];
+		for (let i = 0; i <= 24; i++) ring.push(standPoint(bank, i / 24, 0));
+		for (let i = 1; i <= 8; i++) ring.push(standPoint(bank, 1, i / 8));
+		for (let i = 23; i >= 0; i--) ring.push(standPoint(bank, i / 24, 1));
+		for (let i = 7; i >= 1; i--) ring.push(standPoint(bank, 0, i / 8));
+		const posts = [];
+		for (let i = 0; i < ring.length; i++) {
+			const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], len = Math.hypot(bx - ax, bz - az);
+			for (let d = 0; d < len; d += STAND_POST.step) posts.push({
+				x: ax + (bx - ax) * d / len,
+				z: az + (bz - az) * d / len,
+				r: STAND_POST.r
+			});
+		}
+		const xs = ring.map((p) => p[0]), zs = ring.map((p) => p[1]);
+		return {
+			bank: bank.name,
+			ring,
+			posts,
+			box: [
+				Math.min(...xs),
+				Math.min(...zs),
+				Math.max(...xs),
+				Math.max(...zs)
+			]
+		};
+	});
+	function standCarBarrier(car) {
+		const out = [], R = STAND_POST.reach;
+		for (const { posts, box: [x0, z0, x1, z1] } of standOutlines) {
+			if (car.x < x0 - R || car.x > x1 + R || car.z < z0 - R || car.z > z1 + R) continue;
+			for (const p of posts) if (Math.abs(p.x - car.x) < R && Math.abs(p.z - car.z) < R) out.push(p);
+		}
+		return out;
+	}
+	function beachCarBarrier(car) {
+		const stands = standCarBarrier(car);
+		if (car.x < -2866 || car.x > -2474 || car.z > -1225 || car.z < -1370) return stands;
+		const stops = stands;
+		const section = shoreAt(car.x);
+		if (section && (car.z > section.z + 6 || car.z < section.z - 2)) return stops;
+		const first = Math.max(WEST_SAND_START, Math.floor((car.x - 5) * 2) * .5), last = Math.min(lastSandX, car.x + 5);
+		for (let x = first; x <= last; x += .5) {
+			const z = shoreAt(x).z + .24;
+			if (Math.abs(z - car.z) < 6) stops.push({
+				x,
+				z,
+				r: .22
+			});
+		}
+		return stops;
+	}
+	function beachRescuePose(car, roads, height, world, nearby) {
+		const beach = beachSection(car.x, car.z);
+		if (!beach || beach.offset > -stairRun + .1) return null;
+		const candidates = [];
+		for (const edge of roads.edges) {
+			if (![
+				"c15101000",
+				"c2846000",
+				"c2847000",
+				"c2848000"
+			].includes(edge.id)) continue;
+			for (let i = 1; i < edge.points.length; i++) {
+				const [ax, az] = edge.points[i - 1], [bx, bz] = edge.points[i], dx = bx - ax, dz = bz - az;
+				const len = Math.hypot(dx, dz), heading = Math.atan2(dx, -dz);
+				for (let s = 5; s < len - 4; s += 7) {
+					const x = ax + (s * dx - 1.65 * dz) / len, z = az + (s * dz + 1.65 * dx) / len;
+					candidates.push({
+						x,
+						z,
+						heading
+					});
+				}
+			}
+		}
+		candidates.sort((a, b) => Math.hypot(a.x - car.x, a.z - car.z) - Math.hypot(b.x - car.x, b.z - car.z));
+		for (const p of candidates) {
+			const y = height(p.x, p.z);
+			if (groundWater(world, p.x, p.z) || circleBlockedBand(world, p.x, p.z, 2.5, y + .3, y + 1.8)) continue;
+			if (nearby(p).some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 2.8 + o.r)) continue;
+			return {
+				...p,
+				y
+			};
+		}
+		return null;
 	}
 	globalThis.matchMedia?.("(pointer: coarse)");
 	var used = {
@@ -36270,6 +36444,29979 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/highway/lines.mjs
+	var LINES$2 = [
+		{
+			"id": "south",
+			"name": "US 101 south",
+			"main": 1,
+			"at": [
+				[
+					-7281.95,
+					-1376.31,
+					55,
+					4.6,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7278.86,
+					-1372.37,
+					55,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7275.8,
+					-1368.41,
+					55,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7272.8,
+					-1364.41,
+					55,
+					5,
+					7.3,
+					5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7269.83,
+					-1360.39,
+					55,
+					5.3,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7266.91,
+					-1356.33,
+					55,
+					5.6,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7264.03,
+					-1352.24,
+					55,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7261.19,
+					-1348.12,
+					55,
+					6.5,
+					7.3,
+					6.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7258.4,
+					-1343.96,
+					55,
+					7,
+					7.3,
+					7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7255.64,
+					-1339.79,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7252.88,
+					-1335.62,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7250.13,
+					-1331.44,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7247.37,
+					-1327.27,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7244.61,
+					-1323.09,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7241.86,
+					-1318.92,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7239.1,
+					-1314.75,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7236.34,
+					-1310.57,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7233.59,
+					-1306.4,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7230.78,
+					-1302.26,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7227.83,
+					-1298.22,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7224.73,
+					-1294.29,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7221.49,
+					-1290.48,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7218.11,
+					-1286.79,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7214.6,
+					-1283.23,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7210.97,
+					-1279.79,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7207.21,
+					-1276.49,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7203.37,
+					-1273.29,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7199.51,
+					-1270.1,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7195.66,
+					-1266.9,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7191.81,
+					-1263.71,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7187.96,
+					-1260.52,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-7184.11,
+					-1257.32,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7180.26,
+					-1254.13,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7176.41,
+					-1250.94,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7172.6,
+					-1247.69,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7168.87,
+					-1244.37,
+					55,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7165.2,
+					-1240.96,
+					55,
+					6.7,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7161.62,
+					-1237.47,
+					55,
+					6.4,
+					7.3,
+					6.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7158.12,
+					-1233.9,
+					55,
+					6.2,
+					7.3,
+					6.2,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7154.7,
+					-1230.25,
+					55,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7151.36,
+					-1226.52,
+					55,
+					5.9,
+					7.3,
+					5.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7148.11,
+					-1222.72,
+					55,
+					5.9,
+					7.3,
+					5.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7144.91,
+					-1218.88,
+					55,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7141.71,
+					-1215.03,
+					55,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7138.51,
+					-1211.19,
+					55,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-7135.31,
+					-1207.34,
+					55,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-7132.11,
+					-1203.5,
+					55,
+					6.1,
+					7.3,
+					6.1,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-7128.91,
+					-1199.65,
+					55,
+					6.2,
+					7.3,
+					6.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7125.71,
+					-1195.81,
+					55,
+					6.2,
+					7.3,
+					6.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7122.51,
+					-1191.96,
+					55,
+					6.3,
+					7.3,
+					6.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7119.3,
+					-1188.12,
+					55.01,
+					6.4,
+					7.3,
+					6.4,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7116.1,
+					-1184.27,
+					55.01,
+					6.6,
+					7.3,
+					6.5,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7112.9,
+					-1180.43,
+					55.02,
+					6.7,
+					7.3,
+					6.7,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7109.7,
+					-1176.59,
+					55.03,
+					6.8,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7106.5,
+					-1172.74,
+					55.04,
+					7,
+					7.3,
+					7,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7103.3,
+					-1168.9,
+					55.06,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7100.1,
+					-1165.05,
+					55.08,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7096.9,
+					-1161.21,
+					55.11,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7093.7,
+					-1157.36,
+					55.14,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7090.5,
+					-1153.52,
+					55.18,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7087.3,
+					-1149.67,
+					55.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7084.1,
+					-1145.83,
+					55.26,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7080.9,
+					-1141.98,
+					55.31,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7077.7,
+					-1138.14,
+					55.37,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7074.5,
+					-1134.29,
+					55.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7071.3,
+					-1130.45,
+					55.48,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7068.1,
+					-1126.6,
+					55.55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7064.9,
+					-1122.76,
+					55.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7061.7,
+					-1118.91,
+					55.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7058.5,
+					-1115.07,
+					55.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7055.3,
+					-1111.22,
+					55.81,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7052.1,
+					-1107.38,
+					55.87,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7048.9,
+					-1103.54,
+					55.94,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7045.7,
+					-1099.69,
+					56.01,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7042.48,
+					-1095.86,
+					56.07,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7039.24,
+					-1092.05,
+					56.14,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7035.97,
+					-1088.26,
+					56.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7032.68,
+					-1084.5,
+					56.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7029.37,
+					-1080.75,
+					56.34,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7026.03,
+					-1077.02,
+					56.4,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7022.67,
+					-1073.31,
+					56.45,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7019.29,
+					-1069.63,
+					56.5,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7015.9,
+					-1065.95,
+					56.55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7012.51,
+					-1062.27,
+					56.58,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7009.12,
+					-1058.59,
+					56.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7005.73,
+					-1054.91,
+					56.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7002.34,
+					-1051.23,
+					56.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6998.95,
+					-1047.56,
+					56.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6995.53,
+					-1043.91,
+					56.58,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6992.08,
+					-1040.28,
+					56.53,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6988.61,
+					-1036.68,
+					56.47,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6985.11,
+					-1033.11,
+					56.4,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6981.58,
+					-1029.56,
+					56.31,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6978.03,
+					-1026.04,
+					56.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6974.44,
+					-1022.55,
+					56.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6970.84,
+					-1019.08,
+					55.99,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6967.23,
+					-1015.62,
+					55.86,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6963.61,
+					-1012.16,
+					55.73,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6959.99,
+					-1008.71,
+					55.6,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6956.36,
+					-1005.27,
+					55.47,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6952.7,
+					-1001.86,
+					55.33,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6949.03,
+					-998.46,
+					55.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6945.34,
+					-995.09,
+					55.06,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6941.63,
+					-991.73,
+					54.92,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6937.9,
+					-988.4,
+					54.78,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6934.15,
+					-985.08,
+					54.64,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6930.39,
+					-981.78,
+					54.51,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6926.63,
+					-978.49,
+					54.37,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6922.86,
+					-975.2,
+					54.23,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6919.1,
+					-971.9,
+					54.09,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6915.33,
+					-968.61,
+					53.95,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6911.57,
+					-965.31,
+					53.81,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6907.8,
+					-962.02,
+					53.67,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6904.03,
+					-958.74,
+					53.53,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6900.23,
+					-955.49,
+					53.38,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6896.4,
+					-952.27,
+					53.23,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6892.55,
+					-949.07,
+					53.08,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6888.68,
+					-945.9,
+					52.93,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6884.79,
+					-942.76,
+					52.77,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6880.87,
+					-939.65,
+					52.6,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6876.93,
+					-936.56,
+					52.43,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6872.98,
+					-933.49,
+					52.25,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6869.03,
+					-930.43,
+					52.07,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6865.08,
+					-927.36,
+					51.89,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6861.13,
+					-924.29,
+					51.7,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6857.18,
+					-921.23,
+					51.5,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6853.22,
+					-918.16,
+					51.3,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6849.27,
+					-915.1,
+					51.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6845.26,
+					-912.11,
+					50.9,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6841.19,
+					-909.2,
+					50.7,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6837.06,
+					-906.37,
+					50.49,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6832.88,
+					-903.63,
+					50.28,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6828.63,
+					-900.98,
+					50.08,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6824.34,
+					-898.42,
+					49.87,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6819.99,
+					-895.94,
+					49.66,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6815.6,
+					-893.55,
+					49.46,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6811.19,
+					-891.19,
+					49.25,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6806.78,
+					-888.83,
+					49.04,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6802.37,
+					-886.46,
+					48.83,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6797.96,
+					-884.1,
+					48.63,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6793.55,
+					-881.74,
+					48.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6789.14,
+					-879.37,
+					48.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6784.73,
+					-877.01,
+					48,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6780.32,
+					-874.65,
+					47.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6775.92,
+					-872.28,
+					47.59,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6771.51,
+					-869.92,
+					47.38,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6767.1,
+					-867.56,
+					47.17,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6762.69,
+					-865.2,
+					46.97,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6758.27,
+					-862.85,
+					46.76,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6753.83,
+					-860.55,
+					46.55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6749.36,
+					-858.3,
+					46.34,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6744.87,
+					-856.1,
+					46.14,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6740.35,
+					-853.95,
+					45.93,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6735.81,
+					-851.86,
+					45.72,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6731.24,
+					-849.82,
+					45.51,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6726.65,
+					-847.83,
+					45.31,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6722.04,
+					-845.88,
+					45.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6717.43,
+					-843.95,
+					44.89,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6712.82,
+					-842.01,
+					44.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6708.21,
+					-840.07,
+					44.48,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6703.59,
+					-838.13,
+					44.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6698.98,
+					-836.19,
+					44.06,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6694.37,
+					-834.25,
+					43.85,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6689.76,
+					-832.32,
+					43.65,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6685.15,
+					-830.38,
+					43.44,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6680.53,
+					-828.46,
+					43.23,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6675.89,
+					-826.6,
+					43.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6671.23,
+					-824.77,
+					42.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6666.55,
+					-823,
+					42.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6661.86,
+					-821.26,
+					42.4,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6657.15,
+					-819.58,
+					42.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6652.42,
+					-817.94,
+					41.99,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6647.68,
+					-816.35,
+					41.78,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6642.93,
+					-814.79,
+					41.57,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6638.17,
+					-813.23,
+					41.36,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6633.42,
+					-811.67,
+					41.16,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6628.67,
+					-810.11,
+					40.95,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6623.92,
+					-808.55,
+					40.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6619.16,
+					-806.99,
+					40.54,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6614.41,
+					-805.43,
+					40.33,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6609.66,
+					-803.86,
+					40.12,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6604.91,
+					-802.3,
+					39.91,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6600.15,
+					-800.74,
+					39.71,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6595.4,
+					-799.18,
+					39.5,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6590.64,
+					-797.64,
+					39.29,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6585.87,
+					-796.13,
+					39.08,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6581.09,
+					-794.66,
+					38.88,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6576.3,
+					-793.23,
+					38.67,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6571.49,
+					-791.84,
+					38.46,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6566.68,
+					-790.48,
+					38.25,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6561.85,
+					-789.17,
+					38.05,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6557.01,
+					-787.9,
+					37.84,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6552.17,
+					-786.65,
+					37.63,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6547.32,
+					-785.41,
+					37.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6542.48,
+					-784.17,
+					37.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6537.63,
+					-782.93,
+					37.01,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6532.78,
+					-781.69,
+					36.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6527.94,
+					-780.45,
+					36.59,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6523.09,
+					-779.21,
+					36.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6518.24,
+					-777.97,
+					36.18,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6513.4,
+					-776.73,
+					35.97,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6508.55,
+					-775.49,
+					35.76,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6503.71,
+					-774.25,
+					35.56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6498.86,
+					-773.01,
+					35.35,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6494.01,
+					-771.77,
+					35.14,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6489.17,
+					-770.53,
+					34.93,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6484.32,
+					-769.29,
+					34.73,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6479.47,
+					-768.05,
+					34.52,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6474.63,
+					-766.82,
+					34.31,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6469.78,
+					-765.59,
+					34.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6464.92,
+					-764.38,
+					33.9,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6460.07,
+					-763.16,
+					33.69,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6455.22,
+					-761.96,
+					33.48,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6450.36,
+					-760.76,
+					33.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6445.5,
+					-759.57,
+					33.07,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6440.64,
+					-758.38,
+					32.86,
+					7.3,
+					7.4,
+					7.3,
+					7.4,
+					3,
+					1,
+					3
+				],
+				[
+					-6435.78,
+					-757.2,
+					32.65,
+					7.3,
+					7.6,
+					7.3,
+					7.6,
+					3,
+					1,
+					3
+				],
+				[
+					-6430.92,
+					-756.01,
+					32.44,
+					7.3,
+					8,
+					7.3,
+					8,
+					3,
+					1,
+					3
+				],
+				[
+					-6426.06,
+					-754.83,
+					32.24,
+					7.3,
+					8.3,
+					7.3,
+					8.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6421.2,
+					-753.64,
+					32.03,
+					7.3,
+					8.8,
+					7.3,
+					8.8,
+					3,
+					1,
+					3
+				],
+				[
+					-6416.34,
+					-752.46,
+					31.82,
+					7.3,
+					9.2,
+					7.3,
+					9.2,
+					3,
+					1,
+					3
+				],
+				[
+					-6411.48,
+					-751.27,
+					31.61,
+					7.3,
+					9.7,
+					7.3,
+					9.7,
+					3,
+					1,
+					3
+				],
+				[
+					-6406.62,
+					-750.08,
+					31.41,
+					7.3,
+					10.1,
+					7.3,
+					10.1,
+					3,
+					1,
+					3
+				],
+				[
+					-6401.76,
+					-748.9,
+					31.2,
+					7.3,
+					10.4,
+					7.3,
+					10.4,
+					3,
+					1,
+					3
+				],
+				[
+					-6396.9,
+					-747.71,
+					30.99,
+					7.3,
+					10.7,
+					7.3,
+					10.7,
+					3,
+					1,
+					3
+				],
+				[
+					-6392.04,
+					-746.53,
+					30.78,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6387.18,
+					-745.35,
+					30.58,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6382.32,
+					-744.18,
+					30.37,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6377.46,
+					-743,
+					30.16,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6372.59,
+					-741.83,
+					29.96,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6367.73,
+					-740.67,
+					29.75,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6362.86,
+					-739.5,
+					29.54,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6358,
+					-738.34,
+					29.33,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6353.13,
+					-737.18,
+					29.13,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6348.26,
+					-736.02,
+					28.92,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6343.4,
+					-734.86,
+					28.71,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6338.53,
+					-733.7,
+					28.5,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6333.67,
+					-732.54,
+					28.3,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6328.8,
+					-731.38,
+					28.09,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6323.94,
+					-730.22,
+					27.88,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6319.07,
+					-729.06,
+					27.67,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6314.2,
+					-727.9,
+					27.47,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6309.34,
+					-726.74,
+					27.26,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6304.47,
+					-725.57,
+					27.05,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					1,
+					3
+				],
+				[
+					-6299.61,
+					-724.41,
+					26.84,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6294.74,
+					-723.25,
+					26.64,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6289.87,
+					-722.09,
+					26.43,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6285.01,
+					-720.93,
+					26.22,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6280.14,
+					-719.77,
+					26.02,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6275.28,
+					-718.61,
+					25.81,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6270.41,
+					-717.45,
+					25.61,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6265.55,
+					-716.29,
+					25.4,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6260.68,
+					-715.13,
+					25.2,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6255.81,
+					-713.97,
+					25,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6250.95,
+					-712.81,
+					24.81,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-6246.08,
+					-711.65,
+					24.62,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6241.22,
+					-710.49,
+					24.43,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6236.35,
+					-709.32,
+					24.25,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6231.49,
+					-708.16,
+					24.07,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6226.62,
+					-707,
+					23.89,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6221.75,
+					-705.84,
+					23.72,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6216.89,
+					-704.68,
+					23.56,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6212.02,
+					-703.52,
+					23.4,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6207.16,
+					-702.36,
+					23.24,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6202.29,
+					-701.2,
+					23.08,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6197.42,
+					-700.04,
+					22.93,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6192.56,
+					-698.88,
+					22.78,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6187.69,
+					-697.72,
+					22.62,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6182.83,
+					-696.56,
+					22.47,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6177.96,
+					-695.4,
+					22.33,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6173.1,
+					-694.23,
+					22.18,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6168.23,
+					-693.07,
+					22.03,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6163.36,
+					-691.91,
+					21.88,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6158.5,
+					-690.75,
+					21.73,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6153.63,
+					-689.59,
+					21.58,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6148.77,
+					-688.43,
+					21.44,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6143.9,
+					-687.27,
+					21.29,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6139.03,
+					-686.11,
+					21.14,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6134.17,
+					-684.95,
+					20.99,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6129.3,
+					-683.79,
+					20.84,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6124.44,
+					-682.63,
+					20.69,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6119.57,
+					-681.47,
+					20.55,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6114.71,
+					-680.31,
+					20.4,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6109.84,
+					-679.15,
+					20.25,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6104.97,
+					-678,
+					20.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6100.1,
+					-676.86,
+					19.95,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6095.22,
+					-675.75,
+					19.8,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6090.34,
+					-674.66,
+					19.66,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6085.45,
+					-673.61,
+					19.51,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6080.55,
+					-672.61,
+					19.36,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6075.64,
+					-671.65,
+					19.21,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6070.72,
+					-670.75,
+					19.06,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6065.79,
+					-669.91,
+					18.91,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6060.85,
+					-669.12,
+					18.77,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6055.9,
+					-668.4,
+					18.62,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6050.94,
+					-667.73,
+					18.47,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6045.97,
+					-667.11,
+					18.32,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6041,
+					-666.56,
+					18.17,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6036.03,
+					-666.06,
+					18.02,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6031.04,
+					-665.63,
+					17.88,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6026.05,
+					-665.25,
+					17.73,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6021.06,
+					-664.92,
+					17.58,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6016.07,
+					-664.66,
+					17.43,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6011.07,
+					-664.45,
+					17.28,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6006.07,
+					-664.31,
+					17.13,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-6001.07,
+					-664.22,
+					16.98,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5996.06,
+					-664.18,
+					16.82,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5991.06,
+					-664.21,
+					16.66,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5986.06,
+					-664.3,
+					16.5,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5981.06,
+					-664.44,
+					16.34,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5976.06,
+					-664.64,
+					16.17,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5971.07,
+					-664.9,
+					16,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5966.07,
+					-665.22,
+					15.82,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5961.09,
+					-665.59,
+					15.64,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5956.1,
+					-666.03,
+					15.46,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5951.12,
+					-666.52,
+					15.27,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5946.15,
+					-667.07,
+					15.08,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5941.19,
+					-667.68,
+					14.89,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5936.23,
+					-668.34,
+					14.69,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5931.28,
+					-669.07,
+					14.49,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5926.34,
+					-669.85,
+					14.29,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5921.41,
+					-670.68,
+					14.09,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5916.49,
+					-671.58,
+					13.88,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5911.57,
+					-672.53,
+					13.68,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5906.68,
+					-673.54,
+					13.47,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5901.79,
+					-674.61,
+					13.27,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5896.91,
+					-675.73,
+					13.07,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5892.05,
+					-676.91,
+					12.86,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5887.21,
+					-678.15,
+					12.66,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5882.37,
+					-679.44,
+					12.45,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5877.56,
+					-680.79,
+					12.25,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5872.76,
+					-682.2,
+					12.04,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5867.97,
+					-683.66,
+					11.84,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5863.2,
+					-685.17,
+					11.63,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5858.45,
+					-686.74,
+					11.43,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5853.72,
+					-688.37,
+					11.22,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5849.01,
+					-690.05,
+					11.02,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5844.32,
+					-691.79,
+					10.82,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5839.65,
+					-693.57,
+					10.61,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5834.99,
+					-695.39,
+					10.41,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5830.34,
+					-697.25,
+					10.2,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5825.71,
+					-699.13,
+					10,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5821.08,
+					-701.03,
+					9.79,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5816.46,
+					-702.95,
+					9.59,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5811.84,
+					-704.87,
+					9.38,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5807.23,
+					-706.8,
+					9.18,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5802.61,
+					-708.72,
+					8.97,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5797.99,
+					-710.64,
+					8.77,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5793.37,
+					-712.57,
+					8.57,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5788.75,
+					-714.49,
+					8.36,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5784.14,
+					-716.41,
+					8.16,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5779.52,
+					-718.34,
+					7.95,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5774.9,
+					-720.26,
+					7.75,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5770.28,
+					-722.19,
+					7.55,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5765.67,
+					-724.11,
+					7.35,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5761.05,
+					-726.03,
+					7.15,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5756.43,
+					-727.96,
+					6.95,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5751.81,
+					-729.88,
+					6.75,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5747.2,
+					-731.8,
+					6.55,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5742.58,
+					-733.73,
+					6.36,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5737.96,
+					-735.65,
+					6.16,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5733.34,
+					-737.58,
+					5.97,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5728.73,
+					-739.5,
+					5.78,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5724.11,
+					-741.42,
+					5.59,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5719.49,
+					-743.35,
+					5.39,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5714.87,
+					-745.27,
+					5.2,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5710.25,
+					-747.19,
+					5.01,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5705.64,
+					-749.12,
+					4.82,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5701.02,
+					-751.04,
+					4.63,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5696.4,
+					-752.97,
+					4.45,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5691.78,
+					-754.89,
+					4.26,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5687.17,
+					-756.81,
+					4.07,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5682.55,
+					-758.74,
+					3.88,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5677.93,
+					-760.66,
+					3.69,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5673.31,
+					-762.58,
+					3.5,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5668.68,
+					-764.47,
+					3.31,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5664.04,
+					-766.33,
+					3.12,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5659.38,
+					-768.17,
+					2.93,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5654.72,
+					-769.98,
+					2.74,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5650.05,
+					-771.77,
+					2.55,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5645.37,
+					-773.53,
+					2.37,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5640.67,
+					-775.26,
+					2.18,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5635.98,
+					-776.98,
+					1.99,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5631.28,
+					-778.69,
+					1.81,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5626.58,
+					-780.4,
+					1.63,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5621.88,
+					-782.11,
+					1.45,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5617.18,
+					-783.83,
+					1.28,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5612.48,
+					-785.54,
+					1.12,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5607.78,
+					-787.25,
+					.97,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5603.08,
+					-788.97,
+					.83,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5598.37,
+					-790.68,
+					.7,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5593.67,
+					-792.39,
+					.59,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5588.97,
+					-794.1,
+					.49,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5584.26,
+					-795.77,
+					.4,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5579.53,
+					-797.4,
+					.32,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5574.78,
+					-798.97,
+					.26,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5570.02,
+					-800.5,
+					.22,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5565.24,
+					-801.97,
+					.18,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5560.44,
+					-803.4,
+					.15,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5555.63,
+					-804.77,
+					.13,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5550.81,
+					-806.1,
+					.12,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5545.98,
+					-807.4,
+					.11,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5541.14,
+					-808.69,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5536.3,
+					-809.94,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5531.45,
+					-811.17,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5526.59,
+					-812.36,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5521.73,
+					-813.53,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5516.86,
+					-814.66,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5511.98,
+					-815.77,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5507.09,
+					-816.84,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5502.2,
+					-817.9,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5497.31,
+					-818.95,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5492.42,
+					-819.97,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5487.51,
+					-820.95,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5482.6,
+					-821.89,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5477.68,
+					-822.79,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5472.75,
+					-823.65,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5467.82,
+					-824.48,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5462.88,
+					-825.27,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5457.93,
+					-826.03,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5452.99,
+					-826.78,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5448.04,
+					-827.53,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5443.09,
+					-828.28,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5438.15,
+					-829.03,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5433.2,
+					-829.78,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5428.26,
+					-830.53,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5423.31,
+					-831.28,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5418.37,
+					-832.03,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5413.42,
+					-832.78,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5408.47,
+					-833.53,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5403.53,
+					-834.26,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5398.57,
+					-834.94,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5393.61,
+					-835.58,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5388.64,
+					-836.16,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5383.67,
+					-836.69,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5378.69,
+					-837.17,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5373.7,
+					-837.6,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5368.71,
+					-837.99,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5363.72,
+					-838.33,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5358.73,
+					-838.68,
+					.1,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5353.74,
+					-839.02,
+					.11,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5348.75,
+					-839.37,
+					.12,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5343.76,
+					-839.71,
+					.13,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5338.77,
+					-840.05,
+					.15,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5333.78,
+					-840.4,
+					.18,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5328.79,
+					-840.74,
+					.23,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5323.8,
+					-841.07,
+					.28,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5318.8,
+					-841.35,
+					.35,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5313.81,
+					-841.61,
+					.44,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5308.81,
+					-841.86,
+					.54,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5303.82,
+					-842.1,
+					.66,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					2,
+					3
+				],
+				[
+					-5298.82,
+					-842.34,
+					.8,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5293.82,
+					-842.59,
+					.96,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5288.83,
+					-842.87,
+					1.14,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5283.84,
+					-843.19,
+					1.33,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					1
+				],
+				[
+					-5278.85,
+					-843.6,
+					1.53,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					1
+				],
+				[
+					-5273.87,
+					-844.08,
+					1.74,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					1
+				],
+				[
+					-5268.9,
+					-844.65,
+					1.97,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					1
+				],
+				[
+					-5263.94,
+					-845.3,
+					2.2,
+					7.3,
+					10.9,
+					7.3,
+					10.9,
+					3,
+					0,
+					1
+				],
+				[
+					-5258.99,
+					-846.03,
+					2.43,
+					7.3,
+					10.7,
+					7.3,
+					10.8,
+					3,
+					0,
+					1
+				],
+				[
+					-5254.06,
+					-846.83,
+					2.67,
+					7.3,
+					10.5,
+					7.3,
+					10.5,
+					3,
+					0,
+					3
+				],
+				[
+					-5249.13,
+					-847.69,
+					2.91,
+					7.3,
+					10.2,
+					7.3,
+					10.2,
+					3,
+					0,
+					3
+				],
+				[
+					-5244.21,
+					-848.61,
+					3.16,
+					7.3,
+					9.8,
+					7.3,
+					9.8,
+					3,
+					0,
+					3
+				],
+				[
+					-5239.3,
+					-849.57,
+					3.4,
+					7.3,
+					9.3,
+					7.3,
+					9.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5234.4,
+					-850.57,
+					3.65,
+					7.3,
+					8.9,
+					7.3,
+					8.9,
+					3,
+					0,
+					3
+				],
+				[
+					-5229.5,
+					-851.59,
+					3.89,
+					7.3,
+					8.4,
+					7.3,
+					8.4,
+					3,
+					0,
+					3
+				],
+				[
+					-5224.61,
+					-852.62,
+					4.14,
+					7.3,
+					8,
+					7.3,
+					8,
+					3,
+					0,
+					3
+				],
+				[
+					-5219.72,
+					-853.66,
+					4.38,
+					7.3,
+					7.7,
+					7.3,
+					7.7,
+					3,
+					0,
+					3
+				],
+				[
+					-5214.82,
+					-854.7,
+					4.63,
+					7.3,
+					7.5,
+					7.3,
+					7.5,
+					3,
+					0,
+					3
+				],
+				[
+					-5209.93,
+					-855.74,
+					4.87,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5205.04,
+					-856.78,
+					5.12,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5200.14,
+					-857.79,
+					5.36,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5195.23,
+					-858.75,
+					5.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5190.31,
+					-859.66,
+					5.85,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5185.38,
+					-860.53,
+					6.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5180.45,
+					-861.36,
+					6.34,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5175.51,
+					-862.15,
+					6.59,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5170.56,
+					-862.88,
+					6.83,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5165.6,
+					-863.56,
+					7.07,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5160.64,
+					-864.14,
+					7.31,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5155.66,
+					-864.64,
+					7.54,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5150.68,
+					-865.07,
+					7.77,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5145.68,
+					-865.38,
+					7.99,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5140.68,
+					-865.53,
+					8.2,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5135.68,
+					-865.52,
+					8.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5130.68,
+					-865.34,
+					8.57,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5125.69,
+					-865.01,
+					8.73,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5120.71,
+					-864.56,
+					8.87,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5115.75,
+					-863.94,
+					8.99,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5110.81,
+					-863.15,
+					9.08,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5105.89,
+					-862.22,
+					9.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5100.99,
+					-861.2,
+					9.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5096.11,
+					-860.1,
+					9.2,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5091.25,
+					-858.92,
+					9.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5086.42,
+					-857.64,
+					9.14,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5081.61,
+					-856.25,
+					9.08,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5076.83,
+					-854.79,
+					8.98,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5072.06,
+					-853.27,
+					8.86,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5067.32,
+					-851.67,
+					8.73,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5062.63,
+					-849.95,
+					8.57,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5057.98,
+					-848.1,
+					8.39,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5053.38,
+					-846.13,
+					8.2,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5048.84,
+					-844.03,
+					8,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5044.37,
+					-841.78,
+					7.79,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5039.97,
+					-839.39,
+					7.57,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5035.65,
+					-836.88,
+					7.35,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5031.4,
+					-834.24,
+					7.12,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5027.2,
+					-831.52,
+					6.89,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5023.05,
+					-828.74,
+					6.65,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5018.94,
+					-825.88,
+					6.42,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5014.9,
+					-822.94,
+					6.19,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5010.91,
+					-819.91,
+					5.96,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5006.99,
+					-816.81,
+					5.73,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5003.13,
+					-813.62,
+					5.5,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4999.34,
+					-810.36,
+					5.28,
+					7,
+					7.3,
+					7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4995.61,
+					-807.03,
+					5.07,
+					6.9,
+					7.3,
+					6.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4991.95,
+					-803.62,
+					4.87,
+					6.9,
+					7.3,
+					6.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4988.36,
+					-800.14,
+					4.68,
+					6.8,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4984.83,
+					-796.59,
+					4.5,
+					6.8,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4981.33,
+					-793.01,
+					4.34,
+					6.7,
+					7.3,
+					6.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4977.85,
+					-789.42,
+					4.2,
+					6.6,
+					7.3,
+					6.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4974.39,
+					-785.81,
+					4.07,
+					6.6,
+					7.3,
+					6.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4970.95,
+					-782.18,
+					3.97,
+					6.5,
+					7.3,
+					6.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4967.53,
+					-778.53,
+					3.88,
+					6.4,
+					7.3,
+					6.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4964.12,
+					-774.87,
+					3.81,
+					6.3,
+					7.3,
+					6.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4960.74,
+					-771.18,
+					3.76,
+					6.2,
+					7.3,
+					6.2,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4957.37,
+					-767.48,
+					3.72,
+					6.1,
+					7.3,
+					6.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4954.01,
+					-763.77,
+					3.7,
+					6.1,
+					7.3,
+					6.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4950.66,
+					-760.06,
+					3.69,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4947.31,
+					-756.35,
+					3.69,
+					5.9,
+					7.3,
+					5.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4943.96,
+					-752.63,
+					3.69,
+					5.8,
+					7.3,
+					5.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4940.62,
+					-748.91,
+					3.71,
+					5.8,
+					7.3,
+					5.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4937.29,
+					-745.18,
+					3.72,
+					5.7,
+					7.3,
+					5.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4933.95,
+					-741.45,
+					3.74,
+					5.6,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4930.58,
+					-737.75,
+					3.76,
+					5.5,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4927.18,
+					-734.09,
+					3.78,
+					5.4,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4923.75,
+					-730.45,
+					3.8,
+					5.3,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4920.28,
+					-726.84,
+					3.82,
+					5.2,
+					7.3,
+					5.2,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4916.79,
+					-723.26,
+					3.84,
+					5,
+					7.3,
+					5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4913.26,
+					-719.71,
+					3.86,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4909.7,
+					-716.19,
+					3.88,
+					4.9,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4906.12,
+					-712.7,
+					3.9,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4902.53,
+					-709.22,
+					3.92,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4898.95,
+					-705.73,
+					3.94,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4895.36,
+					-702.24,
+					3.97,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4891.77,
+					-698.76,
+					3.99,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4888.18,
+					-695.27,
+					4.01,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4884.57,
+					-691.81,
+					4.03,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4880.94,
+					-688.37,
+					4.05,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4877.29,
+					-684.95,
+					4.08,
+					5,
+					7.3,
+					5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4873.62,
+					-681.55,
+					4.11,
+					5,
+					7.3,
+					5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4869.93,
+					-678.18,
+					4.14,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4866.22,
+					-674.82,
+					4.17,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4862.49,
+					-671.48,
+					4.2,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4858.74,
+					-668.17,
+					4.24,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4855,
+					-664.85,
+					4.28,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4851.25,
+					-661.54,
+					4.33,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4847.5,
+					-658.23,
+					4.38,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4843.76,
+					-654.91,
+					4.43,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4840.01,
+					-651.6,
+					4.49,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4836.26,
+					-648.29,
+					4.55,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4832.51,
+					-644.97,
+					4.61,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4828.77,
+					-641.66,
+					4.68,
+					4.7,
+					7.3,
+					4.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4825.02,
+					-638.34,
+					4.74,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4821.27,
+					-635.03,
+					4.81,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4817.52,
+					-631.72,
+					4.88,
+					4.8,
+					7.3,
+					4.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4813.78,
+					-628.4,
+					4.95,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4810.03,
+					-625.09,
+					5.02,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4806.28,
+					-621.78,
+					5.09,
+					4.9,
+					7.3,
+					4.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4802.53,
+					-618.46,
+					5.16,
+					5,
+					7.3,
+					5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4798.79,
+					-615.15,
+					5.23,
+					5,
+					7.3,
+					5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4795.04,
+					-611.83,
+					5.3,
+					5,
+					7.3,
+					5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4791.29,
+					-608.52,
+					5.37,
+					5.1,
+					7.3,
+					5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4787.54,
+					-605.21,
+					5.44,
+					5.1,
+					7.3,
+					5.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4783.8,
+					-601.89,
+					5.51,
+					5.1,
+					7.3,
+					5.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4780.05,
+					-598.58,
+					5.59,
+					5.1,
+					7.3,
+					5.2,
+					7.3,
+					3,
+					0,
+					3
+				]
+			]
+		},
+		{
+			"id": "north",
+			"name": "US 101 north",
+			"main": 1,
+			"at": [
+				[
+					-4755.66,
+					-591.8,
+					5.7,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4759.45,
+					-595.06,
+					5.66,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4763.23,
+					-598.33,
+					5.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4767.02,
+					-601.59,
+					5.57,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4770.81,
+					-604.86,
+					5.53,
+					5.3,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4774.59,
+					-608.12,
+					5.49,
+					5.1,
+					7.3,
+					5.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4778.38,
+					-611.39,
+					5.44,
+					5.1,
+					7.3,
+					5.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4782.17,
+					-614.65,
+					5.4,
+					5.1,
+					7.3,
+					5.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4785.95,
+					-617.92,
+					5.35,
+					5,
+					7.3,
+					5.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4789.74,
+					-621.18,
+					5.31,
+					5,
+					7.3,
+					5.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4793.53,
+					-624.45,
+					5.26,
+					5,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4797.31,
+					-627.71,
+					5.21,
+					4.9,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4801.1,
+					-630.98,
+					5.16,
+					4.9,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4804.89,
+					-634.24,
+					5.1,
+					4.9,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4808.67,
+					-637.5,
+					5.05,
+					4.8,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4812.46,
+					-640.77,
+					4.99,
+					4.8,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4816.25,
+					-644.03,
+					4.93,
+					4.8,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4820.03,
+					-647.3,
+					4.88,
+					4.8,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4823.82,
+					-650.56,
+					4.82,
+					4.7,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4827.6,
+					-653.84,
+					4.76,
+					4.7,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4831.36,
+					-657.13,
+					4.69,
+					4.7,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4835.11,
+					-660.44,
+					4.63,
+					4.7,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4838.84,
+					-663.77,
+					4.57,
+					4.7,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4842.56,
+					-667.11,
+					4.51,
+					4.7,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4846.26,
+					-670.47,
+					4.44,
+					4.7,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4849.95,
+					-673.84,
+					4.38,
+					4.8,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4853.63,
+					-677.23,
+					4.32,
+					4.8,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4857.3,
+					-680.63,
+					4.26,
+					4.9,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4860.97,
+					-684.02,
+					4.19,
+					4.9,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4864.63,
+					-687.42,
+					4.13,
+					4.9,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4868.3,
+					-690.82,
+					4.08,
+					5,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4871.97,
+					-694.21,
+					4.02,
+					4.9,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4875.64,
+					-697.61,
+					3.97,
+					4.9,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4879.31,
+					-701.01,
+					3.93,
+					4.9,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4882.98,
+					-704.4,
+					3.9,
+					4.8,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4886.65,
+					-707.8,
+					3.88,
+					4.8,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4890.3,
+					-711.22,
+					3.86,
+					4.7,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4893.9,
+					-714.69,
+					3.87,
+					4.7,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4897.45,
+					-718.21,
+					3.88,
+					4.7,
+					7.3,
+					5.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4900.94,
+					-721.78,
+					3.91,
+					4.8,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4904.39,
+					-725.41,
+					3.95,
+					4.9,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4907.78,
+					-729.08,
+					4.01,
+					5,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4911.11,
+					-732.81,
+					4.09,
+					5.1,
+					7.3,
+					5.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4914.39,
+					-736.58,
+					4.17,
+					5.2,
+					7.3,
+					5.9,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4917.63,
+					-740.39,
+					4.27,
+					5.4,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4920.86,
+					-744.2,
+					4.38,
+					5.5,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4924.1,
+					-748.02,
+					4.5,
+					5.6,
+					7.3,
+					5.6,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4927.33,
+					-751.83,
+					4.62,
+					5.7,
+					7.3,
+					5.7,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4930.56,
+					-755.64,
+					4.75,
+					5.7,
+					7.3,
+					5.7,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4933.8,
+					-759.45,
+					4.88,
+					5.8,
+					7.3,
+					5.8,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4937.03,
+					-763.27,
+					5.01,
+					5.9,
+					7.3,
+					5.9,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4940.26,
+					-767.08,
+					5.15,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4943.5,
+					-770.89,
+					5.28,
+					6,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4946.73,
+					-774.71,
+					5.42,
+					6.1,
+					7.3,
+					6.1,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4949.96,
+					-778.52,
+					5.56,
+					6.2,
+					7.3,
+					6.2,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4953.2,
+					-782.33,
+					5.69,
+					6.3,
+					7.3,
+					6.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4956.45,
+					-786.13,
+					5.83,
+					6.4,
+					7.3,
+					6.4,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4959.74,
+					-789.9,
+					5.97,
+					6.5,
+					7.3,
+					6.5,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4963.06,
+					-793.64,
+					6.11,
+					6.6,
+					7.3,
+					6.6,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4966.41,
+					-797.35,
+					6.24,
+					6.6,
+					7.3,
+					6.6,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-4969.79,
+					-801.03,
+					6.38,
+					6.7,
+					7.3,
+					6.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4973.2,
+					-804.69,
+					6.52,
+					6.7,
+					7.3,
+					6.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-4976.64,
+					-808.31,
+					6.65,
+					6.8,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-4980.11,
+					-811.91,
+					6.79,
+					6.8,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-4983.64,
+					-815.46,
+					6.93,
+					6.9,
+					7.3,
+					6.9,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-4987.24,
+					-818.93,
+					7.06,
+					7,
+					7.3,
+					7,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-4990.91,
+					-822.32,
+					7.2,
+					7,
+					7.3,
+					7,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-4994.65,
+					-825.64,
+					7.34,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-4998.46,
+					-828.87,
+					7.48,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5002.34,
+					-832.02,
+					7.61,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5006.29,
+					-835.09,
+					7.75,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5010.3,
+					-838.07,
+					7.89,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5014.4,
+					-840.94,
+					8.02,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5018.56,
+					-843.71,
+					8.16,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5022.78,
+					-846.39,
+					8.29,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5027.06,
+					-848.98,
+					8.42,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5031.39,
+					-851.48,
+					8.55,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5035.77,
+					-853.88,
+					8.67,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5040.21,
+					-856.18,
+					8.78,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5044.7,
+					-858.39,
+					8.89,
+					7.1,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5049.23,
+					-860.5,
+					8.99,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5053.81,
+					-862.51,
+					9.08,
+					7.2,
+					7.3,
+					7.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5058.43,
+					-864.43,
+					9.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5063.09,
+					-866.24,
+					9.22,
+					7.3,
+					7.3,
+					8,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5067.78,
+					-867.95,
+					9.26,
+					7.3,
+					7.3,
+					8.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5072.52,
+					-869.56,
+					9.29,
+					7.3,
+					7.3,
+					8.2,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5077.29,
+					-871.06,
+					9.31,
+					7.3,
+					7.3,
+					8.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5082.08,
+					-872.46,
+					9.3,
+					7.3,
+					7.3,
+					8.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5086.91,
+					-873.78,
+					9.27,
+					7.3,
+					7.3,
+					8.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5091.75,
+					-875.01,
+					9.23,
+					7.3,
+					7.3,
+					8.4,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5096.62,
+					-876.17,
+					9.16,
+					7.3,
+					7.3,
+					8.4,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5101.5,
+					-877.24,
+					9.08,
+					7.3,
+					7.3,
+					8.4,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5106.4,
+					-878.23,
+					8.97,
+					7.3,
+					7.3,
+					8.5,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5111.32,
+					-879.14,
+					8.85,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5116.25,
+					-879.96,
+					8.71,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5121.19,
+					-880.7,
+					8.56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5126.15,
+					-881.32,
+					8.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5131.12,
+					-881.88,
+					8.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5136.1,
+					-882.39,
+					8.03,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5141.07,
+					-882.85,
+					7.83,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5146.06,
+					-883.25,
+					7.63,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5151.04,
+					-883.61,
+					7.43,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5156.04,
+					-883.91,
+					7.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5161.03,
+					-884.15,
+					7.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5166.02,
+					-884.35,
+					6.81,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5171.02,
+					-884.53,
+					6.6,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5176.02,
+					-884.69,
+					6.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5181.02,
+					-884.83,
+					6.18,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5186.01,
+					-884.95,
+					5.97,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5191.01,
+					-885.05,
+					5.76,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5196.01,
+					-885.13,
+					5.55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5201.01,
+					-885.2,
+					5.34,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5206.01,
+					-885.22,
+					5.13,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5211.01,
+					-885.14,
+					4.92,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5216.01,
+					-884.96,
+					4.71,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5221,
+					-884.69,
+					4.5,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5225.98,
+					-884.33,
+					4.29,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5230.96,
+					-883.87,
+					4.08,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5235.93,
+					-883.31,
+					3.87,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5240.89,
+					-882.66,
+					3.66,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5245.84,
+					-881.95,
+					3.45,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5250.78,
+					-881.23,
+					3.24,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5255.73,
+					-880.49,
+					3.03,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5260.67,
+					-879.74,
+					2.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5265.61,
+					-878.97,
+					2.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5270.55,
+					-878.19,
+					2.4,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5275.49,
+					-877.39,
+					2.2,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-5280.42,
+					-876.58,
+					1.99,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5285.35,
+					-875.76,
+					1.79,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5290.28,
+					-874.94,
+					1.6,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5295.22,
+					-874.12,
+					1.41,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5300.15,
+					-873.29,
+					1.23,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5305.08,
+					-872.47,
+					1.06,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5310.01,
+					-871.64,
+					.91,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5314.94,
+					-870.81,
+					.76,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5319.87,
+					-869.97,
+					.64,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5324.79,
+					-869.12,
+					.53,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5329.72,
+					-868.27,
+					.43,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5334.65,
+					-867.42,
+					.35,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5339.57,
+					-866.56,
+					.28,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5344.5,
+					-865.7,
+					.23,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5349.42,
+					-864.83,
+					.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5354.35,
+					-863.97,
+					.16,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5359.27,
+					-863.11,
+					.14,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5364.2,
+					-862.24,
+					.12,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5369.12,
+					-861.38,
+					.11,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5374.05,
+					-860.52,
+					.11,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5378.97,
+					-859.65,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5383.89,
+					-858.79,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5388.82,
+					-857.93,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5393.74,
+					-857.07,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5398.67,
+					-856.2,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5403.59,
+					-855.34,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5408.52,
+					-854.48,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5413.44,
+					-853.61,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5418.37,
+					-852.75,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5423.29,
+					-851.89,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5428.22,
+					-851.02,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5433.14,
+					-850.16,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5438.07,
+					-849.3,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5442.99,
+					-848.43,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5447.91,
+					-847.57,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5452.84,
+					-846.71,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5457.76,
+					-845.84,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5462.68,
+					-844.95,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5467.6,
+					-844.03,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5472.51,
+					-843.08,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5477.41,
+					-842.1,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5482.3,
+					-841.09,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5487.19,
+					-840.04,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5492.08,
+					-838.97,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5496.95,
+					-837.87,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5501.83,
+					-836.76,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5506.7,
+					-835.65,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5511.58,
+					-834.53,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5516.45,
+					-833.42,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5521.33,
+					-832.31,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5526.2,
+					-831.2,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5531.08,
+					-830.09,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5535.95,
+					-828.97,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5540.81,
+					-827.81,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5545.66,
+					-826.61,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5550.51,
+					-825.36,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5555.33,
+					-824.06,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5560.15,
+					-822.72,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5564.95,
+					-821.33,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5569.74,
+					-819.9,
+					.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5574.52,
+					-818.42,
+					.11,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5579.29,
+					-816.93,
+					.11,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5584.06,
+					-815.44,
+					.12,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5588.84,
+					-813.95,
+					.14,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5593.61,
+					-812.46,
+					.16,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5598.38,
+					-810.97,
+					.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5603.15,
+					-809.48,
+					.24,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5607.93,
+					-807.99,
+					.29,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5612.7,
+					-806.49,
+					.36,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5617.46,
+					-804.96,
+					.45,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5622.21,
+					-803.41,
+					.55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5626.95,
+					-801.82,
+					.67,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5631.68,
+					-800.21,
+					.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5636.41,
+					-798.57,
+					.95,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5641.12,
+					-796.89,
+					1.11,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5645.82,
+					-795.19,
+					1.28,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5650.51,
+					-793.46,
+					1.47,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5655.2,
+					-791.73,
+					1.66,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5659.89,
+					-790,
+					1.86,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5664.58,
+					-788.26,
+					2.07,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5669.27,
+					-786.53,
+					2.28,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5673.96,
+					-784.8,
+					2.49,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5678.65,
+					-783.07,
+					2.7,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5683.34,
+					-781.34,
+					2.92,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5688.03,
+					-779.6,
+					3.13,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5692.72,
+					-777.87,
+					3.34,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5697.41,
+					-776.14,
+					3.55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5702.1,
+					-774.41,
+					3.76,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5706.79,
+					-772.67,
+					3.97,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5711.48,
+					-770.94,
+					4.18,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5716.17,
+					-769.21,
+					4.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5720.86,
+					-767.48,
+					4.6,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5725.55,
+					-765.74,
+					4.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5730.24,
+					-764.01,
+					5.01,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5734.93,
+					-762.28,
+					5.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5739.62,
+					-760.55,
+					5.41,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5744.31,
+					-758.81,
+					5.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5749,
+					-757.08,
+					5.81,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5753.69,
+					-755.35,
+					6.01,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5758.38,
+					-753.62,
+					6.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5763.07,
+					-751.89,
+					6.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5767.76,
+					-750.15,
+					6.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5772.45,
+					-748.42,
+					6.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5777.14,
+					-746.69,
+					7.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5781.83,
+					-744.96,
+					7.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5786.52,
+					-743.22,
+					7.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5791.21,
+					-741.49,
+					7.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5795.9,
+					-739.76,
+					7.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5800.59,
+					-738.03,
+					8.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5805.28,
+					-736.29,
+					8.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5809.97,
+					-734.56,
+					8.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5814.66,
+					-732.83,
+					8.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5819.35,
+					-731.1,
+					8.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5824.04,
+					-729.36,
+					9.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5828.73,
+					-727.63,
+					9.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5833.42,
+					-725.91,
+					9.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5838.12,
+					-724.21,
+					9.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5842.83,
+					-722.53,
+					9.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5847.55,
+					-720.87,
+					10.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5852.27,
+					-719.23,
+					10.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5857,
+					-717.61,
+					10.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5861.74,
+					-716.02,
+					10.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5866.5,
+					-714.49,
+					10.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5871.27,
+					-713,
+					11.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5876.06,
+					-711.56,
+					11.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5880.86,
+					-710.14,
+					11.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5885.66,
+					-708.77,
+					11.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5890.48,
+					-707.44,
+					11.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5895.32,
+					-706.17,
+					12.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5900.16,
+					-704.93,
+					12.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5905.01,
+					-703.71,
+					12.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5909.86,
+					-702.51,
+					12.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5914.72,
+					-701.32,
+					12.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5919.59,
+					-700.18,
+					13.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-5924.47,
+					-699.11,
+					13.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5929.37,
+					-698.09,
+					13.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5934.27,
+					-697.13,
+					13.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5939.19,
+					-696.21,
+					13.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5944.11,
+					-695.35,
+					14.02,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5949.05,
+					-694.57,
+					14.22,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-5954,
+					-693.9,
+					14.42,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5958.97,
+					-693.29,
+					14.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5963.93,
+					-692.73,
+					14.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5968.91,
+					-692.21,
+					15.01,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5973.89,
+					-691.74,
+					15.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5978.87,
+					-691.32,
+					15.4,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5983.85,
+					-690.94,
+					15.59,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5988.84,
+					-690.61,
+					15.78,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5993.83,
+					-690.32,
+					15.96,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-5998.83,
+					-690.09,
+					16.13,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6003.82,
+					-689.91,
+					16.3,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6008.82,
+					-689.77,
+					16.46,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6013.82,
+					-689.69,
+					16.6,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6018.82,
+					-689.66,
+					16.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6023.82,
+					-689.67,
+					16.87,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6028.82,
+					-689.74,
+					16.99,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6033.82,
+					-689.87,
+					17.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6038.81,
+					-690.07,
+					17.2,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6043.81,
+					-690.32,
+					17.29,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6048.79,
+					-690.64,
+					17.38,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6053.78,
+					-691.02,
+					17.46,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6058.76,
+					-691.47,
+					17.54,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6063.73,
+					-691.98,
+					17.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6068.7,
+					-692.57,
+					17.69,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6073.66,
+					-693.21,
+					17.76,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6078.61,
+					-693.9,
+					17.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6083.55,
+					-694.63,
+					17.89,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6088.49,
+					-695.41,
+					17.96,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6093.42,
+					-696.23,
+					18.03,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6098.35,
+					-697.1,
+					18.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6103.26,
+					-698.03,
+					18.17,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6108.17,
+					-699,
+					18.23,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6113.06,
+					-700,
+					18.3,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6117.95,
+					-701.04,
+					18.37,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6122.84,
+					-702.12,
+					18.44,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6127.71,
+					-703.23,
+					18.51,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6132.58,
+					-704.38,
+					18.58,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6137.43,
+					-705.57,
+					18.64,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6142.28,
+					-706.8,
+					18.71,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6147.12,
+					-708.03,
+					18.78,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6151.97,
+					-709.27,
+					18.85,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6156.81,
+					-710.52,
+					18.92,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6161.65,
+					-711.78,
+					18.98,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6166.48,
+					-713.04,
+					19.05,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6171.32,
+					-714.3,
+					19.12,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6176.16,
+					-715.56,
+					19.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6181,
+					-716.83,
+					19.26,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6185.84,
+					-718.09,
+					19.33,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6190.67,
+					-719.35,
+					19.4,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6195.51,
+					-720.61,
+					19.48,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6200.35,
+					-721.87,
+					19.56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6205.19,
+					-723.13,
+					19.65,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6210.03,
+					-724.39,
+					19.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6214.86,
+					-725.66,
+					19.84,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6219.7,
+					-726.92,
+					19.95,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6224.54,
+					-728.18,
+					20.08,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					2,
+					3
+				],
+				[
+					-6229.38,
+					-729.44,
+					20.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6234.22,
+					-730.7,
+					20.36,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6239.05,
+					-731.96,
+					20.52,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6243.89,
+					-733.22,
+					20.69,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6248.73,
+					-734.48,
+					20.87,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6253.57,
+					-735.75,
+					21.07,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6258.41,
+					-737.01,
+					21.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6263.24,
+					-738.27,
+					21.48,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6268.08,
+					-739.53,
+					21.7,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6272.92,
+					-740.79,
+					21.92,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6277.76,
+					-742.05,
+					22.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6282.6,
+					-743.31,
+					22.38,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6287.43,
+					-744.58,
+					22.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6292.27,
+					-745.84,
+					22.85,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6297.11,
+					-747.1,
+					23.09,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6301.95,
+					-748.36,
+					23.32,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6306.78,
+					-749.62,
+					23.56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6311.62,
+					-750.88,
+					23.79,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6316.46,
+					-752.14,
+					24.03,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6321.3,
+					-753.4,
+					24.26,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6326.14,
+					-754.67,
+					24.5,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6330.97,
+					-755.93,
+					24.73,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6335.81,
+					-757.19,
+					24.97,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6340.65,
+					-758.45,
+					25.2,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6345.49,
+					-759.71,
+					25.44,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6350.33,
+					-760.97,
+					25.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6355.16,
+					-762.23,
+					25.91,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6360,
+					-763.5,
+					26.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6364.84,
+					-764.76,
+					26.38,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6369.68,
+					-766.02,
+					26.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6374.52,
+					-767.28,
+					26.85,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6379.35,
+					-768.54,
+					27.09,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6384.19,
+					-769.8,
+					27.32,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6389.03,
+					-771.06,
+					27.56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6393.87,
+					-772.33,
+					27.79,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6398.71,
+					-773.59,
+					28.03,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6403.54,
+					-774.85,
+					28.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6408.38,
+					-776.11,
+					28.5,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6413.22,
+					-777.37,
+					28.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6418.06,
+					-778.63,
+					28.97,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6422.9,
+					-779.89,
+					29.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6427.73,
+					-781.15,
+					29.44,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6432.57,
+					-782.42,
+					29.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6437.41,
+					-783.68,
+					29.91,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6442.25,
+					-784.94,
+					30.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6447.09,
+					-786.2,
+					30.38,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6451.93,
+					-787.45,
+					30.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6456.77,
+					-788.7,
+					30.86,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6461.61,
+					-789.94,
+					31.09,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6466.45,
+					-791.18,
+					31.33,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6471.3,
+					-792.42,
+					31.56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6476.14,
+					-793.65,
+					31.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6480.99,
+					-794.88,
+					32.03,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6485.84,
+					-796.1,
+					32.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6490.69,
+					-797.32,
+					32.5,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6495.53,
+					-798.55,
+					32.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6500.38,
+					-799.77,
+					32.97,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6505.23,
+					-800.99,
+					33.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6510.08,
+					-802.22,
+					33.44,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6514.92,
+					-803.44,
+					33.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6519.77,
+					-804.66,
+					33.92,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6524.62,
+					-805.9,
+					34.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6529.46,
+					-807.14,
+					34.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6534.3,
+					-808.4,
+					34.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6539.13,
+					-809.67,
+					34.86,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6543.97,
+					-810.96,
+					35.09,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6548.79,
+					-812.27,
+					35.33,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6553.61,
+					-813.6,
+					35.56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6558.42,
+					-814.96,
+					35.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6563.22,
+					-816.35,
+					36.03,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6568.02,
+					-817.76,
+					36.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6572.81,
+					-819.19,
+					36.51,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6577.59,
+					-820.65,
+					36.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6582.37,
+					-822.12,
+					36.98,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6587.14,
+					-823.63,
+					37.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6591.9,
+					-825.15,
+					37.45,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6596.65,
+					-826.7,
+					37.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6601.4,
+					-828.27,
+					37.92,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6606.14,
+					-829.86,
+					38.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-6610.87,
+					-831.48,
+					38.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6615.59,
+					-833.12,
+					38.62,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6620.31,
+					-834.78,
+					38.86,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6625.01,
+					-836.47,
+					39.09,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6629.71,
+					-838.18,
+					39.33,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6634.4,
+					-839.91,
+					39.57,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6639.08,
+					-841.67,
+					39.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6643.76,
+					-843.44,
+					40.04,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6648.42,
+					-845.24,
+					40.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6653.08,
+					-847.07,
+					40.51,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6657.72,
+					-848.91,
+					40.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6662.36,
+					-850.78,
+					40.98,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6666.99,
+					-852.67,
+					41.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6671.61,
+					-854.58,
+					41.45,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6676.22,
+					-856.52,
+					41.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6680.82,
+					-858.48,
+					41.92,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6685.41,
+					-860.46,
+					42.16,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6689.99,
+					-862.46,
+					42.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6694.56,
+					-864.49,
+					42.63,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6699.12,
+					-866.53,
+					42.86,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6703.68,
+					-868.6,
+					43.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6708.22,
+					-870.69,
+					43.33,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6712.75,
+					-872.81,
+					43.57,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6717.27,
+					-874.94,
+					43.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6721.78,
+					-877.1,
+					44.04,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6726.28,
+					-879.28,
+					44.27,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6730.77,
+					-881.48,
+					44.51,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6735.25,
+					-883.7,
+					44.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6739.71,
+					-885.95,
+					44.98,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6744.17,
+					-888.21,
+					45.21,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6748.61,
+					-890.5,
+					45.45,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6753.05,
+					-892.81,
+					45.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6757.47,
+					-895.14,
+					45.91,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6761.88,
+					-897.5,
+					46.14,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6766.28,
+					-899.87,
+					46.37,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6770.67,
+					-902.26,
+					46.6,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6775.05,
+					-904.68,
+					46.82,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6779.41,
+					-907.12,
+					47.04,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6783.77,
+					-909.58,
+					47.26,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6788.11,
+					-912.06,
+					47.48,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-6792.44,
+					-914.56,
+					47.7,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6796.75,
+					-917.08,
+					47.91,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6801.06,
+					-919.63,
+					48.12,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6805.35,
+					-922.19,
+					48.33,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6809.63,
+					-924.78,
+					48.53,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6813.89,
+					-927.38,
+					48.74,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6818.15,
+					-930.01,
+					48.94,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6822.39,
+					-932.66,
+					49.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6826.62,
+					-935.33,
+					49.35,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6830.83,
+					-938.01,
+					49.55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6835.04,
+					-940.72,
+					49.76,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6839.22,
+					-943.45,
+					49.96,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6843.4,
+					-946.2,
+					50.16,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6847.56,
+					-948.97,
+					50.36,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6851.71,
+					-951.76,
+					50.56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6855.85,
+					-954.57,
+					50.77,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6859.97,
+					-957.4,
+					50.97,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6864.07,
+					-960.26,
+					51.17,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6868.17,
+					-963.13,
+					51.37,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6872.25,
+					-966.02,
+					51.58,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6876.31,
+					-968.93,
+					51.78,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6880.36,
+					-971.86,
+					51.98,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6884.4,
+					-974.8,
+					52.18,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6888.44,
+					-977.75,
+					52.38,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6892.47,
+					-980.72,
+					52.59,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6896.48,
+					-983.69,
+					52.79,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6900.49,
+					-986.68,
+					52.99,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6904.49,
+					-989.68,
+					53.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6908.47,
+					-992.7,
+					53.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6912.44,
+					-995.75,
+					53.6,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6916.39,
+					-998.81,
+					53.8,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6920.31,
+					-1001.91,
+					54,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6924.21,
+					-1005.05,
+					54.2,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6928.08,
+					-1008.22,
+					54.41,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6931.91,
+					-1011.42,
+					54.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6935.73,
+					-1014.65,
+					54.81,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6939.51,
+					-1017.93,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6943.26,
+					-1021.23,
+					55.2,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6946.98,
+					-1024.57,
+					55.39,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6950.68,
+					-1027.94,
+					55.57,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6954.34,
+					-1031.34,
+					55.75,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6957.97,
+					-1034.77,
+					55.91,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6961.58,
+					-1038.24,
+					56.06,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6965.15,
+					-1041.74,
+					56.2,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6968.69,
+					-1045.26,
+					56.32,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6972.2,
+					-1048.82,
+					56.43,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6975.68,
+					-1052.42,
+					56.51,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6979.13,
+					-1056.04,
+					56.58,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-6982.55,
+					-1059.68,
+					56.63,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6985.95,
+					-1063.35,
+					56.67,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6989.33,
+					-1067.03,
+					56.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6992.7,
+					-1070.72,
+					56.69,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6996.07,
+					-1074.42,
+					56.68,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-6999.43,
+					-1078.12,
+					56.66,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7002.79,
+					-1081.82,
+					56.64,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7006.15,
+					-1085.52,
+					56.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7009.52,
+					-1089.22,
+					56.57,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7012.89,
+					-1092.91,
+					56.53,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7016.25,
+					-1096.61,
+					56.49,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7019.62,
+					-1100.3,
+					56.45,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7022.99,
+					-1104,
+					56.41,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7026.36,
+					-1107.69,
+					56.37,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7029.73,
+					-1111.39,
+					56.32,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7033.09,
+					-1115.08,
+					56.28,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7036.46,
+					-1118.78,
+					56.24,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7039.83,
+					-1122.47,
+					56.19,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7043.21,
+					-1126.16,
+					56.15,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7046.59,
+					-1129.84,
+					56.1,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7049.98,
+					-1133.52,
+					56.05,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7053.37,
+					-1137.19,
+					56,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7056.77,
+					-1140.85,
+					55.95,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7060.18,
+					-1144.51,
+					55.9,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7063.6,
+					-1148.16,
+					55.84,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7067.02,
+					-1151.81,
+					55.78,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7070.44,
+					-1155.45,
+					55.73,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7073.86,
+					-1159.1,
+					55.67,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7077.28,
+					-1162.74,
+					55.61,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7080.71,
+					-1166.39,
+					55.55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7084.13,
+					-1170.04,
+					55.49,
+					7.3,
+					7.3,
+					8.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7087.55,
+					-1173.68,
+					55.44,
+					7.3,
+					7.3,
+					8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7090.97,
+					-1177.33,
+					55.38,
+					7.2,
+					7.3,
+					7.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7094.39,
+					-1180.97,
+					55.33,
+					7,
+					7.3,
+					7.7,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7097.82,
+					-1184.62,
+					55.28,
+					6.9,
+					7.3,
+					7.5,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7101.24,
+					-1188.26,
+					55.23,
+					6.7,
+					7.3,
+					7.4,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7104.65,
+					-1191.92,
+					55.19,
+					6.6,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7108.04,
+					-1195.59,
+					55.16,
+					6.5,
+					7.3,
+					7.1,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7111.41,
+					-1199.29,
+					55.12,
+					6.4,
+					7.3,
+					7,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7114.75,
+					-1203,
+					55.09,
+					6.3,
+					7.3,
+					6.9,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7118.08,
+					-1206.73,
+					55.07,
+					6.2,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7121.38,
+					-1210.49,
+					55.05,
+					6.1,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					1,
+					3
+				],
+				[
+					-7124.66,
+					-1214.26,
+					55.04,
+					6.1,
+					7.3,
+					6.7,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-7127.92,
+					-1218.06,
+					55.02,
+					6,
+					7.3,
+					6.7,
+					7.3,
+					3,
+					1,
+					1
+				],
+				[
+					-7131.16,
+					-1221.86,
+					55.02,
+					6,
+					7.3,
+					6.6,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-7134.4,
+					-1225.67,
+					55.01,
+					6,
+					7.3,
+					6.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7137.64,
+					-1229.48,
+					55.01,
+					5.9,
+					7.3,
+					6.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7140.88,
+					-1233.29,
+					55,
+					5.9,
+					7.3,
+					6.6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7144.09,
+					-1237.12,
+					55,
+					6,
+					7.3,
+					6.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7147.27,
+					-1240.98,
+					55,
+					6.1,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7150.42,
+					-1244.86,
+					55,
+					6.3,
+					7.3,
+					7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7153.54,
+					-1248.77,
+					55,
+					6.6,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7156.63,
+					-1252.7,
+					55,
+					7,
+					7.3,
+					7.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7159.69,
+					-1256.65,
+					55,
+					7.3,
+					7.3,
+					8.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7162.72,
+					-1260.63,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7165.71,
+					-1264.63,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-7168.7,
+					-1268.64,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-7171.69,
+					-1272.64,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					1
+				],
+				[
+					-7174.69,
+					-1276.65,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7177.68,
+					-1280.66,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7180.67,
+					-1284.66,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7183.66,
+					-1288.67,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7186.65,
+					-1292.68,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7189.68,
+					-1296.66,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7192.8,
+					-1300.56,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7196.01,
+					-1304.39,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7199.3,
+					-1308.15,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7202.69,
+					-1311.83,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7206.16,
+					-1315.43,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7209.71,
+					-1318.95,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7213.34,
+					-1322.39,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7217.02,
+					-1325.77,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7220.71,
+					-1329.15,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7224.39,
+					-1332.53,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7228.08,
+					-1335.9,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7231.77,
+					-1339.28,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7235.45,
+					-1342.66,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7239.14,
+					-1346.04,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7242.83,
+					-1349.41,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7246.51,
+					-1352.79,
+					55,
+					7.1,
+					7.3,
+					8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7250.18,
+					-1356.19,
+					55,
+					6.6,
+					7.3,
+					7.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7253.77,
+					-1359.66,
+					55,
+					6.1,
+					7.3,
+					6.8,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7257.3,
+					-1363.21,
+					55,
+					5.7,
+					7.3,
+					6.4,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7260.76,
+					-1366.81,
+					55,
+					5.3,
+					7.3,
+					6,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7264.15,
+					-1370.49,
+					55,
+					5,
+					7.3,
+					5.7,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7267.47,
+					-1374.23,
+					55,
+					4.8,
+					7.3,
+					5.5,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7270.71,
+					-1378.03,
+					55,
+					4.7,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7273.88,
+					-1381.9,
+					55,
+					4.6,
+					7.3,
+					5.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7276.99,
+					-1385.82,
+					55,
+					5.1,
+					7.3,
+					5.1,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7280.1,
+					-1389.73,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7283.21,
+					-1393.65,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				],
+				[
+					-7286.31,
+					-1397.57,
+					55,
+					7.3,
+					7.3,
+					7.3,
+					7.3,
+					3,
+					0,
+					3
+				]
+			]
+		},
+		{
+			"id": "one-south",
+			"name": "Highway 1 south",
+			"main": 0,
+			"at": [
+				[
+					-6892.7,
+					-948.8,
+					53.11,
+					3.7,
+					3.7,
+					-6.8,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6888.99,
+					-945.45,
+					52.96,
+					3.7,
+					3.7,
+					-6.6,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6885.29,
+					-942.1,
+					52.79,
+					3.7,
+					3.7,
+					-6.3,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6881.58,
+					-938.76,
+					52.62,
+					3.7,
+					3.7,
+					-6,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6877.87,
+					-935.41,
+					52.44,
+					3.7,
+					3.7,
+					-5.7,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6874.16,
+					-932.06,
+					52.26,
+					3.7,
+					3.7,
+					-5.3,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6870.46,
+					-928.71,
+					52.08,
+					3.7,
+					3.7,
+					-4.9,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6866.75,
+					-925.37,
+					51.89,
+					3.7,
+					3.7,
+					-4.5,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6863.01,
+					-922.05,
+					51.7,
+					3.7,
+					3.7,
+					-4.2,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6859.25,
+					-918.76,
+					51.51,
+					3.7,
+					3.7,
+					-3.9,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6855.47,
+					-915.5,
+					51.31,
+					3.7,
+					3.7,
+					-3.7,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6851.66,
+					-912.27,
+					51.12,
+					3.7,
+					3.7,
+					-3.5,
+					3.7,
+					1,
+					0,
+					0
+				],
+				[
+					-6847.82,
+					-909.08,
+					50.92,
+					3.7,
+					3.7,
+					-3.2,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6843.95,
+					-905.91,
+					50.72,
+					3.7,
+					3.7,
+					-2.9,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6840.06,
+					-902.78,
+					50.51,
+					3.7,
+					3.7,
+					-2.5,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6836.15,
+					-899.67,
+					50.31,
+					3.7,
+					3.7,
+					-2,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6832.23,
+					-896.58,
+					50.11,
+					3.7,
+					3.7,
+					-1.5,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6828.3,
+					-893.49,
+					49.91,
+					3.7,
+					3.7,
+					-.9,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6824.38,
+					-890.39,
+					49.7,
+					3.7,
+					3.7,
+					-.2,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6820.42,
+					-887.35,
+					49.5,
+					3.7,
+					3.7,
+					.6,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6816.42,
+					-884.36,
+					49.3,
+					3.7,
+					3.7,
+					1.3,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6812.37,
+					-881.44,
+					49.09,
+					3.7,
+					3.7,
+					2,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6808.27,
+					-878.58,
+					48.89,
+					3.7,
+					3.7,
+					2.6,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6804.14,
+					-875.78,
+					48.68,
+					3.7,
+					3.7,
+					3.1,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6799.96,
+					-873.04,
+					48.48,
+					3.7,
+					3.7,
+					3.5,
+					3.7,
+					1,
+					1,
+					2
+				],
+				[
+					-6795.73,
+					-870.37,
+					48.27,
+					3.7,
+					3.7,
+					3.9,
+					3.7,
+					1,
+					1,
+					2
+				],
+				[
+					-6791.47,
+					-867.77,
+					48.07,
+					3.7,
+					3.7,
+					4.2,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6787.2,
+					-865.19,
+					47.86,
+					3.7,
+					3.7,
+					4.4,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6782.92,
+					-862.61,
+					47.66,
+					3.7,
+					3.7,
+					4.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6778.64,
+					-860.02,
+					47.46,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6774.38,
+					-857.41,
+					47.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6770.15,
+					-854.76,
+					47.07,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6765.94,
+					-852.08,
+					46.88,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6761.75,
+					-849.36,
+					46.7,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6757.58,
+					-846.6,
+					46.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6753.44,
+					-843.81,
+					46.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6749.32,
+					-840.98,
+					46.18,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6745.23,
+					-838.11,
+					46.01,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6741.18,
+					-835.19,
+					45.85,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6737.17,
+					-832.21,
+					45.68,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6733.2,
+					-829.18,
+					45.51,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6729.27,
+					-826.09,
+					45.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6725.38,
+					-822.96,
+					45.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					1,
+					3
+				],
+				[
+					-6721.55,
+					-819.76,
+					44.97,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					3
+				],
+				[
+					-6717.88,
+					-816.37,
+					44.78,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					3
+				],
+				[
+					-6714.42,
+					-812.77,
+					44.59,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					3
+				],
+				[
+					-6711.15,
+					-808.99,
+					44.39,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					3
+				],
+				[
+					-6708.06,
+					-805.06,
+					44.19,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					3
+				],
+				[
+					-6705.17,
+					-800.99,
+					43.98,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					3
+				],
+				[
+					-6702.47,
+					-796.79,
+					43.78,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					3
+				],
+				[
+					-6699.99,
+					-792.45,
+					43.58,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					3
+				],
+				[
+					-6697.77,
+					-787.98,
+					43.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6695.67,
+					-783.45,
+					43.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6693.64,
+					-778.89,
+					42.96,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6691.68,
+					-774.29,
+					42.76,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6689.79,
+					-769.67,
+					42.55,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6687.98,
+					-765.01,
+					42.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6686.24,
+					-760.33,
+					42.15,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6684.61,
+					-755.61,
+					41.96,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6683.07,
+					-750.85,
+					41.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6681.62,
+					-746.08,
+					41.58,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6680.24,
+					-741.27,
+					41.41,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6678.95,
+					-736.45,
+					41.25,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6677.79,
+					-731.59,
+					41.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					1
+				],
+				[
+					-6676.82,
+					-726.69,
+					40.96,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					0
+				],
+				[
+					-6676.05,
+					-721.75,
+					40.85,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					1,
+					0,
+					2
+				],
+				[
+					-6675.46,
+					-716.79,
+					40.75,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					2
+				],
+				[
+					-6674.99,
+					-711.82,
+					40.68,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.63,
+					-706.84,
+					40.63,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.4,
+					-701.85,
+					40.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.28,
+					-696.86,
+					40.62,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.26,
+					-691.86,
+					40.65,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.24,
+					-686.87,
+					40.72,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.22,
+					-681.87,
+					40.82,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.21,
+					-676.88,
+					40.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.19,
+					-671.88,
+					41.09,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.17,
+					-666.88,
+					41.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.16,
+					-661.89,
+					41.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.14,
+					-656.89,
+					41.7,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.12,
+					-651.9,
+					41.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6674.11,
+					-646.9,
+					42.2,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.09,
+					-641.91,
+					42.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.07,
+					-636.91,
+					42.76,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.05,
+					-631.92,
+					43.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.04,
+					-626.92,
+					43.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.02,
+					-621.93,
+					43.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674,
+					-616.93,
+					43.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6673.99,
+					-611.94,
+					44.25,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6673.97,
+					-606.94,
+					44.55,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6673.95,
+					-601.95,
+					44.86,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6673.94,
+					-596.95,
+					45.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6673.92,
+					-591.96,
+					45.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6673.9,
+					-586.96,
+					45.78,
+					3.6,
+					3.7,
+					3.6,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6673.88,
+					-581.97,
+					46.09,
+					3.4,
+					3.7,
+					3.4,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6673.87,
+					-576.97,
+					46.4,
+					3.3,
+					3.7,
+					3.3,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6673.85,
+					-571.98,
+					46.71,
+					3.3,
+					3.7,
+					3.3,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6673.84,
+					-566.98,
+					47.01,
+					3.2,
+					3.7,
+					3.2,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6673.84,
+					-561.99,
+					47.32,
+					3.2,
+					3.7,
+					3.2,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6673.87,
+					-556.99,
+					47.62,
+					3.2,
+					3.7,
+					3.2,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6673.92,
+					-551.99,
+					47.92,
+					3.2,
+					3.7,
+					3.2,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674,
+					-547,
+					48.22,
+					3.2,
+					3.7,
+					3.2,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.11,
+					-542.01,
+					48.52,
+					3.3,
+					3.7,
+					3.3,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.23,
+					-537.01,
+					48.82,
+					3.3,
+					3.7,
+					3.3,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.39,
+					-532.02,
+					49.11,
+					3.4,
+					3.7,
+					3.4,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.56,
+					-527.03,
+					49.4,
+					3.4,
+					3.7,
+					3.4,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.75,
+					-522.04,
+					49.69,
+					3.5,
+					3.7,
+					3.5,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6674.94,
+					-517.04,
+					49.98,
+					3.6,
+					3.7,
+					3.6,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6675.12,
+					-512.05,
+					50.26,
+					3.6,
+					3.7,
+					3.6,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6675.31,
+					-507.06,
+					50.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6675.49,
+					-502.07,
+					50.83,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6675.68,
+					-497.08,
+					51.11,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6675.86,
+					-492.08,
+					51.39,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6676.05,
+					-487.09,
+					51.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6676.23,
+					-482.1,
+					51.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6676.42,
+					-477.11,
+					52.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6676.6,
+					-472.12,
+					52.5,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6676.79,
+					-467.13,
+					52.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6676.97,
+					-462.13,
+					53.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6677.16,
+					-457.14,
+					53.33,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6677.34,
+					-452.15,
+					53.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6677.52,
+					-447.16,
+					53.88,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6677.71,
+					-442.17,
+					54.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6677.89,
+					-437.17,
+					54.44,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.07,
+					-432.18,
+					54.72,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.24,
+					-427.19,
+					54.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.39,
+					-422.2,
+					55.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.52,
+					-417.2,
+					55.55,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.64,
+					-412.21,
+					55.83,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.74,
+					-407.22,
+					56.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.83,
+					-402.22,
+					56.38,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.9,
+					-397.23,
+					56.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6678.96,
+					-392.23,
+					56.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.01,
+					-387.24,
+					57.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.07,
+					-382.24,
+					57.49,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.12,
+					-377.25,
+					57.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.18,
+					-372.25,
+					58.04,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.23,
+					-367.26,
+					58.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.29,
+					-362.26,
+					58.6,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.35,
+					-357.27,
+					58.88,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.42,
+					-352.27,
+					59.15,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.49,
+					-347.28,
+					59.43,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.57,
+					-342.28,
+					59.71,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.65,
+					-337.29,
+					59.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.73,
+					-332.29,
+					60.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.82,
+					-327.3,
+					60.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6679.91,
+					-322.3,
+					60.82,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.01,
+					-317.31,
+					61.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.1,
+					-312.32,
+					61.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.19,
+					-307.32,
+					61.65,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.28,
+					-302.33,
+					61.93,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.36,
+					-297.33,
+					62.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.44,
+					-292.34,
+					62.49,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.51,
+					-287.34,
+					62.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.57,
+					-282.35,
+					63.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.62,
+					-277.35,
+					63.33,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.67,
+					-272.36,
+					63.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.71,
+					-267.36,
+					63.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.74,
+					-262.37,
+					64.18,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.76,
+					-257.37,
+					64.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.79,
+					-252.38,
+					64.76,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.82,
+					-247.38,
+					65.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.84,
+					-242.39,
+					65.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.87,
+					-237.39,
+					65.63,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.9,
+					-232.4,
+					65.93,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.92,
+					-227.4,
+					66.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.95,
+					-222.41,
+					66.51,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6680.98,
+					-217.41,
+					66.81,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6681,
+					-212.42,
+					67.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.03,
+					-207.42,
+					67.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.06,
+					-202.43,
+					67.7,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.09,
+					-197.43,
+					67.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.11,
+					-192.43,
+					68.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.14,
+					-187.44,
+					68.58,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.17,
+					-182.44,
+					68.88,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.2,
+					-177.45,
+					69.18,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.23,
+					-172.45,
+					69.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.26,
+					-167.46,
+					69.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.29,
+					-162.46,
+					70.06,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.32,
+					-157.47,
+					70.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.35,
+					-152.47,
+					70.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.39,
+					-147.48,
+					70.95,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.42,
+					-142.48,
+					71.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.45,
+					-137.49,
+					71.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.48,
+					-132.49,
+					71.82,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.51,
+					-127.5,
+					72.11,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.54,
+					-122.5,
+					72.38,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.57,
+					-117.51,
+					72.65,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.59,
+					-112.51,
+					72.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.6,
+					-107.52,
+					73.13,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.61,
+					-102.52,
+					73.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.6,
+					-97.53,
+					73.55,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.6,
+					-92.53,
+					73.73,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.58,
+					-87.54,
+					73.88,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.57,
+					-82.54,
+					74.01,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.57,
+					-77.55,
+					74.11,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.57,
+					-72.55,
+					74.19,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.59,
+					-67.55,
+					74.23,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6681.62,
+					-62.56,
+					74.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6681.67,
+					-57.56,
+					74.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6681.72,
+					-52.57,
+					74.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6681.79,
+					-47.57,
+					74.2,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6681.85,
+					-42.58,
+					74.14,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6681.92,
+					-37.59,
+					74.07,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6681.99,
+					-32.59,
+					73.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.05,
+					-27.6,
+					73.89,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.12,
+					-22.6,
+					73.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.19,
+					-17.61,
+					73.67,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.25,
+					-12.61,
+					73.56,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.32,
+					-7.62,
+					73.43,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.39,
+					-2.62,
+					73.31,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.46,
+					2.37,
+					73.18,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.52,
+					7.37,
+					73.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.59,
+					12.36,
+					72.92,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.66,
+					17.36,
+					72.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.72,
+					22.35,
+					72.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.79,
+					27.35,
+					72.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.86,
+					32.34,
+					72.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.92,
+					37.34,
+					72.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6682.99,
+					42.33,
+					72.14,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.06,
+					47.33,
+					72,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.12,
+					52.32,
+					71.87,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.19,
+					57.32,
+					71.74,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.26,
+					62.31,
+					71.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.33,
+					67.31,
+					71.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.39,
+					72.3,
+					71.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.46,
+					77.3,
+					71.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.53,
+					82.29,
+					71.09,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.59,
+					87.29,
+					70.95,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.66,
+					92.28,
+					70.82,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.73,
+					97.27,
+					70.69,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.79,
+					102.27,
+					70.56,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.86,
+					107.26,
+					70.43,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.93,
+					112.26,
+					70.3,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6683.99,
+					117.25,
+					70.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.06,
+					122.25,
+					70.04,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.13,
+					127.24,
+					69.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.2,
+					132.24,
+					69.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.26,
+					137.23,
+					69.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.33,
+					142.23,
+					69.51,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.4,
+					147.22,
+					69.38,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.46,
+					152.22,
+					69.25,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.53,
+					157.21,
+					69.12,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.6,
+					162.21,
+					68.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.66,
+					167.2,
+					68.85,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.73,
+					172.2,
+					68.72,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.8,
+					177.19,
+					68.59,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.87,
+					182.19,
+					68.46,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6684.93,
+					187.18,
+					68.33,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685,
+					192.18,
+					68.2,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.07,
+					197.17,
+					68.07,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.13,
+					202.17,
+					67.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.2,
+					207.16,
+					67.8,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.27,
+					212.16,
+					67.67,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.33,
+					217.15,
+					67.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.4,
+					222.15,
+					67.41,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.47,
+					227.14,
+					67.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.53,
+					232.13,
+					67.15,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.6,
+					237.13,
+					67.02,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.67,
+					242.12,
+					66.89,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.74,
+					247.12,
+					66.75,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.8,
+					252.11,
+					66.62,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.87,
+					257.11,
+					66.49,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6685.94,
+					262.1,
+					66.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686,
+					267.1,
+					66.23,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.07,
+					272.09,
+					66.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.14,
+					277.09,
+					65.97,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.2,
+					282.08,
+					65.83,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.27,
+					287.08,
+					65.7,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.34,
+					292.07,
+					65.57,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.4,
+					297.07,
+					65.44,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.47,
+					302.06,
+					65.31,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.54,
+					307.06,
+					65.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.61,
+					312.05,
+					65.04,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.69,
+					317.05,
+					64.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.8,
+					322.04,
+					64.76,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6686.92,
+					327.03,
+					64.62,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6687.06,
+					332.03,
+					64.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6687.21,
+					337.02,
+					64.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6687.38,
+					342.01,
+					64.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6687.57,
+					347,
+					64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6687.79,
+					351.99,
+					63.82,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6688.06,
+					356.98,
+					63.65,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6688.38,
+					361.97,
+					63.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6688.74,
+					366.95,
+					63.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6689.15,
+					371.93,
+					63.08,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6689.61,
+					376.9,
+					62.89,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6690.12,
+					381.87,
+					62.68,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6690.74,
+					386.83,
+					62.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6691.44,
+					391.77,
+					62.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6692.21,
+					396.71,
+					62.06,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6693.04,
+					401.64,
+					61.84,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6693.92,
+					406.55,
+					61.63,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6694.86,
+					411.46,
+					61.42,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6695.85,
+					416.35,
+					61.2,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6696.9,
+					421.24,
+					60.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6697.96,
+					426.12,
+					60.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6699.02,
+					431,
+					60.56,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6700.1,
+					435.88,
+					60.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6701.25,
+					440.74,
+					60.13,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6702.45,
+					445.59,
+					59.91,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6703.73,
+					450.42,
+					59.7,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6705.06,
+					455.23,
+					59.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6706.45,
+					460.03,
+					59.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6707.91,
+					464.81,
+					59.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6709.42,
+					469.57,
+					58.84,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6710.99,
+					474.31,
+					58.62,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6712.56,
+					479.05,
+					58.41,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6714.17,
+					483.78,
+					58.19,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6715.83,
+					488.49,
+					57.98,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6717.53,
+					493.19,
+					57.76,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6719.28,
+					497.87,
+					57.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6721.08,
+					502.53,
+					57.33,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6722.93,
+					507.17,
+					57.11,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6724.85,
+					511.78,
+					56.89,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6726.88,
+					516.35,
+					56.67,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6728.97,
+					520.88,
+					56.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6731.12,
+					525.39,
+					56.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6733.32,
+					529.87,
+					55.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6735.58,
+					534.33,
+					55.76,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6737.89,
+					538.76,
+					55.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6740.25,
+					543.16,
+					55.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6742.65,
+					547.54,
+					55.04,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6745.04,
+					551.92,
+					54.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6747.45,
+					556.3,
+					54.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6749.87,
+					560.67,
+					54.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6752.3,
+					565.04,
+					54.02,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6754.74,
+					569.4,
+					53.76,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6757.19,
+					573.75,
+					53.49,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6759.65,
+					578.1,
+					53.23,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6762.13,
+					582.43,
+					52.96,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6764.61,
+					586.77,
+					52.69,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6767.1,
+					591.1,
+					52.42,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6769.59,
+					595.43,
+					52.15,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6772.08,
+					599.76,
+					51.88,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6774.57,
+					604.09,
+					51.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6777.05,
+					608.42,
+					51.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6779.54,
+					612.76,
+					51.07,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6782.03,
+					617.09,
+					50.8,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6784.52,
+					621.42,
+					50.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6787.01,
+					625.75,
+					50.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6789.5,
+					630.08,
+					49.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6791.99,
+					634.41,
+					49.72,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6794.48,
+					638.74,
+					49.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6796.97,
+					643.07,
+					49.18,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6799.46,
+					647.4,
+					48.91,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6801.96,
+					651.73,
+					48.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6804.45,
+					656.05,
+					48.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6806.96,
+					660.38,
+					48.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6809.47,
+					664.69,
+					47.83,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6811.99,
+					669.01,
+					47.57,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6814.51,
+					673.32,
+					47.3,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6817.04,
+					677.63,
+					47.04,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6819.57,
+					681.93,
+					46.78,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6822.12,
+					686.23,
+					46.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6824.66,
+					690.53,
+					46.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6827.21,
+					694.82,
+					46.06,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6829.76,
+					699.12,
+					45.84,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6832.31,
+					703.41,
+					45.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6834.86,
+					707.71,
+					45.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6837.41,
+					712.01,
+					45.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6839.96,
+					716.3,
+					45.14,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6842.51,
+					720.6,
+					45.01,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6845.08,
+					724.88,
+					44.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6847.66,
+					729.16,
+					44.81,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6850.26,
+					733.42,
+					44.74,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6852.88,
+					737.68,
+					44.68,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6855.51,
+					741.93,
+					44.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6858.16,
+					746.16,
+					44.6,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6860.82,
+					750.39,
+					44.58,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6863.5,
+					754.6,
+					44.56,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6866.19,
+					758.81,
+					44.55,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6868.86,
+					763.03,
+					44.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6871.49,
+					767.28,
+					44.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6874.1,
+					771.54,
+					44.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6876.68,
+					775.82,
+					44.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6879.23,
+					780.11,
+					44.51,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6881.74,
+					784.43,
+					44.5,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6884.23,
+					788.76,
+					44.5,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6886.68,
+					793.11,
+					44.49,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6889.09,
+					797.49,
+					44.49,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6891.45,
+					801.89,
+					44.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6893.77,
+					806.32,
+					44.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6896.04,
+					810.76,
+					44.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6898.27,
+					815.23,
+					44.46,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6900.46,
+					819.72,
+					44.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6902.58,
+					824.25,
+					44.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6904.62,
+					828.81,
+					44.44,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6906.62,
+					833.39,
+					44.44,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6908.58,
+					837.98,
+					44.43,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6910.52,
+					842.58,
+					44.42,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6912.42,
+					847.2,
+					44.42,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6914.27,
+					851.84,
+					44.41,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6916.06,
+					856.51,
+					44.41,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6917.82,
+					861.18,
+					44.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6919.54,
+					865.87,
+					44.39,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6921.24,
+					870.57,
+					44.39,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6922.92,
+					875.27,
+					44.38,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6924.57,
+					879.99,
+					44.38,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6926.2,
+					884.71,
+					44.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6927.83,
+					889.43,
+					44.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6929.47,
+					894.15,
+					44.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6931.11,
+					898.87,
+					44.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6932.77,
+					903.58,
+					44.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6934.43,
+					908.29,
+					44.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6936.06,
+					913.01,
+					44.33,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6937.63,
+					917.75,
+					44.33,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6939.14,
+					922.51,
+					44.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6940.59,
+					927.3,
+					44.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6941.98,
+					932.09,
+					44.31,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6943.3,
+					936.91,
+					44.3,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6944.56,
+					941.75,
+					44.3,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6945.75,
+					946.6,
+					44.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6946.9,
+					951.46,
+					44.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6948.01,
+					956.33,
+					44.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6949.08,
+					961.21,
+					44.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6950.1,
+					966.1,
+					44.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6951.09,
+					970.99,
+					44.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6952.04,
+					975.9,
+					44.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6952.95,
+					980.81,
+					44.25,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6953.81,
+					985.73,
+					44.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6954.64,
+					990.66,
+					44.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6955.15,
+					995.62,
+					44.23,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6955.2,
+					1000.62,
+					44.23,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6955.56,
+					1005.59,
+					44.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6955.61,
+					1010.59,
+					44.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6954.15,
+					1015.29,
+					44.21,
+					3.2,
+					3.7,
+					3.2,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6951.45,
+					1019.49,
+					44.2,
+					3.2,
+					3.7,
+					3.2,
+					3.7,
+					2,
+					0,
+					0
+				]
+			]
+		},
+		{
+			"id": "one-north",
+			"name": "Highway 1 north",
+			"main": 0,
+			"at": [
+				[
+					-6951.45,
+					1019.49,
+					44.2,
+					3.2,
+					3.7,
+					-20,
+					-3.5,
+					2,
+					0,
+					0
+				],
+				[
+					-6948.63,
+					1015.35,
+					44.21,
+					3.2,
+					3.7,
+					1.6,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6946.44,
+					1010.89,
+					44.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6945.23,
+					1006.04,
+					44.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6944.29,
+					1001.12,
+					44.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6943.11,
+					996.26,
+					44.23,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6942.21,
+					991.34,
+					44.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6941.55,
+					986.38,
+					44.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6940.89,
+					981.42,
+					44.25,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					0
+				],
+				[
+					-6940.18,
+					976.47,
+					44.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6939.4,
+					971.53,
+					44.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6938.57,
+					966.6,
+					44.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6937.69,
+					961.67,
+					44.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6936.74,
+					956.76,
+					44.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6935.74,
+					951.86,
+					44.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6934.69,
+					946.97,
+					44.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6933.58,
+					942.09,
+					44.3,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6932.44,
+					937.22,
+					44.31,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6931.25,
+					932.36,
+					44.31,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6930.01,
+					927.51,
+					44.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6928.73,
+					922.67,
+					44.33,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6927.4,
+					917.85,
+					44.33,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6926,
+					913.05,
+					44.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6924.54,
+					908.26,
+					44.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6923.04,
+					903.49,
+					44.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6921.51,
+					898.73,
+					44.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6919.96,
+					893.97,
+					44.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6918.38,
+					889.22,
+					44.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6916.79,
+					884.48,
+					44.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6915.15,
+					879.75,
+					44.38,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6913.48,
+					875.04,
+					44.39,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6911.78,
+					870.33,
+					44.39,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6910.06,
+					865.63,
+					44.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6908.31,
+					860.94,
+					44.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6906.53,
+					856.27,
+					44.41,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6904.69,
+					851.62,
+					44.42,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6902.79,
+					846.99,
+					44.42,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6900.86,
+					842.37,
+					44.43,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6898.9,
+					837.77,
+					44.44,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6896.91,
+					833.18,
+					44.44,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6894.87,
+					828.61,
+					44.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6892.76,
+					824.08,
+					44.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6890.57,
+					819.57,
+					44.46,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6888.34,
+					815.1,
+					44.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6886.07,
+					810.64,
+					44.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6883.75,
+					806.21,
+					44.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6881.39,
+					801.8,
+					44.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6878.98,
+					797.41,
+					44.49,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6876.52,
+					793.05,
+					44.5,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6874.03,
+					788.72,
+					44.5,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6871.51,
+					784.39,
+					44.51,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6868.95,
+					780.09,
+					44.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6866.37,
+					775.81,
+					44.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6863.76,
+					771.54,
+					44.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6861.12,
+					767.29,
+					44.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6858.44,
+					763.06,
+					44.55,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6855.75,
+					758.84,
+					44.56,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6853.07,
+					754.62,
+					44.58,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6850.4,
+					750.39,
+					44.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6847.75,
+					746.15,
+					44.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6845.11,
+					741.9,
+					44.69,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6842.5,
+					737.63,
+					44.74,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6839.9,
+					733.36,
+					44.82,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6837.31,
+					729.07,
+					44.91,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6834.74,
+					724.78,
+					45.02,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6832.19,
+					720.48,
+					45.15,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6829.63,
+					716.18,
+					45.3,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6827.08,
+					711.87,
+					45.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6824.53,
+					707.57,
+					45.65,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6821.97,
+					703.27,
+					45.86,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6819.42,
+					698.97,
+					46.07,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6816.87,
+					694.67,
+					46.31,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6814.31,
+					690.36,
+					46.55,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6811.77,
+					686.06,
+					46.8,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6809.23,
+					681.75,
+					47.06,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6806.69,
+					677.43,
+					47.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6804.17,
+					673.11,
+					47.59,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6801.65,
+					668.79,
+					47.86,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6799.13,
+					664.47,
+					48.12,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6796.62,
+					660.14,
+					48.39,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6794.12,
+					655.8,
+					48.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6791.63,
+					651.47,
+					48.93,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6789.13,
+					647.13,
+					49.2,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6786.63,
+					642.8,
+					49.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6784.14,
+					638.46,
+					49.75,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6781.64,
+					634.12,
+					50.02,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6779.15,
+					629.79,
+					50.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6776.66,
+					625.45,
+					50.56,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6774.17,
+					621.11,
+					50.83,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6771.67,
+					616.77,
+					51.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6769.18,
+					612.43,
+					51.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6766.69,
+					608.1,
+					51.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6764.2,
+					603.76,
+					51.91,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6761.71,
+					599.42,
+					52.18,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6759.21,
+					595.08,
+					52.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6756.72,
+					590.74,
+					52.72,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6754.23,
+					586.4,
+					52.98,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6751.76,
+					582.06,
+					53.25,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6749.29,
+					577.7,
+					53.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6746.84,
+					573.34,
+					53.78,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6744.39,
+					568.98,
+					54.04,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6741.96,
+					564.61,
+					54.3,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6739.54,
+					560.23,
+					54.55,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6737.13,
+					555.84,
+					54.8,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6734.73,
+					551.45,
+					55.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6732.33,
+					547.06,
+					55.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6729.96,
+					542.66,
+					55.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6727.65,
+					538.22,
+					55.76,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6725.39,
+					533.76,
+					55.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6723.18,
+					529.27,
+					56.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6721.03,
+					524.75,
+					56.44,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6718.93,
+					520.21,
+					56.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6716.9,
+					515.64,
+					56.88,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6714.96,
+					511.02,
+					57.09,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6713.1,
+					506.38,
+					57.3,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6711.3,
+					501.71,
+					57.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6709.53,
+					497.03,
+					57.73,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6707.82,
+					492.33,
+					57.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6706.15,
+					487.61,
+					58.15,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6704.53,
+					482.88,
+					58.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6702.96,
+					478.13,
+					58.57,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6701.39,
+					473.38,
+					58.78,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6699.85,
+					468.62,
+					59,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6698.37,
+					463.84,
+					59.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6696.96,
+					459.04,
+					59.42,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6695.61,
+					454.23,
+					59.63,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6694.31,
+					449.39,
+					59.84,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6693.08,
+					444.54,
+					60.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6691.92,
+					439.68,
+					60.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6690.81,
+					434.8,
+					60.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6689.75,
+					429.91,
+					60.69,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6688.69,
+					425.02,
+					60.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6687.63,
+					420.13,
+					61.11,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6686.61,
+					415.23,
+					61.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6685.64,
+					410.32,
+					61.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6684.73,
+					405.4,
+					61.75,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6683.88,
+					400.47,
+					61.95,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6683.08,
+					395.54,
+					62.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6682.34,
+					390.59,
+					62.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.68,
+					385.63,
+					62.57,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6681.11,
+					380.66,
+					62.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6680.62,
+					375.68,
+					62.97,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6680.18,
+					370.7,
+					63.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6679.79,
+					365.71,
+					63.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6679.44,
+					360.72,
+					63.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6679.15,
+					355.72,
+					63.71,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.9,
+					350.73,
+					63.88,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.7,
+					345.73,
+					64.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.51,
+					340.73,
+					64.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.34,
+					335.73,
+					64.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.19,
+					330.73,
+					64.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6678.06,
+					325.72,
+					64.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6677.94,
+					320.72,
+					64.8,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.85,
+					315.72,
+					64.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.77,
+					310.72,
+					65.08,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.7,
+					305.72,
+					65.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.63,
+					300.71,
+					65.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.56,
+					295.71,
+					65.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.5,
+					290.71,
+					65.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.43,
+					285.71,
+					65.74,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.36,
+					280.7,
+					65.87,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.29,
+					275.7,
+					66.01,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.23,
+					270.7,
+					66.14,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.16,
+					265.7,
+					66.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.09,
+					260.69,
+					66.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6677.03,
+					255.69,
+					66.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.96,
+					250.69,
+					66.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.89,
+					245.68,
+					66.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.82,
+					240.68,
+					66.93,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.76,
+					235.68,
+					67.06,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.69,
+					230.68,
+					67.19,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.62,
+					225.67,
+					67.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.56,
+					220.67,
+					67.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.49,
+					215.67,
+					67.58,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.42,
+					210.67,
+					67.71,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.35,
+					205.66,
+					67.85,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.29,
+					200.66,
+					67.98,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.22,
+					195.66,
+					68.11,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.15,
+					190.66,
+					68.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.09,
+					185.65,
+					68.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6676.02,
+					180.65,
+					68.5,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.95,
+					175.65,
+					68.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.88,
+					170.65,
+					68.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.82,
+					165.64,
+					68.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.75,
+					160.64,
+					69.03,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.68,
+					155.64,
+					69.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.62,
+					150.64,
+					69.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.55,
+					145.63,
+					69.42,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.48,
+					140.63,
+					69.56,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.41,
+					135.63,
+					69.69,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.35,
+					130.63,
+					69.82,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.28,
+					125.62,
+					69.95,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.21,
+					120.62,
+					70.08,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.15,
+					115.62,
+					70.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.08,
+					110.62,
+					70.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6675.01,
+					105.61,
+					70.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.94,
+					100.61,
+					70.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.88,
+					95.61,
+					70.74,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.81,
+					90.6,
+					70.87,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.74,
+					85.6,
+					71,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.68,
+					80.6,
+					71.13,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.61,
+					75.6,
+					71.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.54,
+					70.59,
+					71.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.47,
+					65.59,
+					71.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.41,
+					60.59,
+					71.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.34,
+					55.59,
+					71.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.27,
+					50.58,
+					71.92,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.21,
+					45.58,
+					72.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.14,
+					40.58,
+					72.18,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674.07,
+					35.58,
+					72.32,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6674,
+					30.57,
+					72.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.94,
+					25.57,
+					72.58,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.87,
+					20.57,
+					72.71,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.8,
+					15.57,
+					72.84,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.74,
+					10.56,
+					72.97,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.67,
+					5.56,
+					73.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.6,
+					.56,
+					73.23,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.53,
+					-4.44,
+					73.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.47,
+					-9.45,
+					73.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.4,
+					-14.45,
+					73.6,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.33,
+					-19.45,
+					73.72,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.27,
+					-24.45,
+					73.83,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.2,
+					-29.46,
+					73.93,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.13,
+					-34.46,
+					74.02,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673.06,
+					-39.46,
+					74.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6673,
+					-44.47,
+					74.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6672.93,
+					-49.47,
+					74.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6672.87,
+					-54.47,
+					74.25,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6672.82,
+					-59.47,
+					74.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6672.78,
+					-64.48,
+					74.25,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6672.75,
+					-69.48,
+					74.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					2,
+					3
+				],
+				[
+					-6672.74,
+					-74.48,
+					74.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.74,
+					-79.49,
+					74.07,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.74,
+					-84.49,
+					73.96,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.76,
+					-89.49,
+					73.82,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.77,
+					-94.49,
+					73.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.78,
+					-99.5,
+					73.47,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.78,
+					-104.5,
+					73.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.77,
+					-109.5,
+					73.04,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.75,
+					-114.51,
+					72.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.73,
+					-119.51,
+					72.54,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.7,
+					-124.51,
+					72.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.67,
+					-129.52,
+					71.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.64,
+					-134.52,
+					71.7,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.61,
+					-139.52,
+					71.41,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.58,
+					-144.52,
+					71.12,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.55,
+					-149.53,
+					70.83,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.52,
+					-154.53,
+					70.53,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.49,
+					-159.53,
+					70.23,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.46,
+					-164.54,
+					69.94,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.43,
+					-169.54,
+					69.64,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.4,
+					-174.54,
+					69.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.37,
+					-179.54,
+					69.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.34,
+					-184.55,
+					68.75,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.31,
+					-189.55,
+					68.46,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.28,
+					-194.55,
+					68.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.25,
+					-199.56,
+					67.86,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.23,
+					-204.56,
+					67.57,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.2,
+					-209.56,
+					67.27,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.17,
+					-214.57,
+					66.97,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6672.14,
+					-219.57,
+					66.68,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6672.12,
+					-224.57,
+					66.38,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6672.09,
+					-229.57,
+					66.09,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6672.06,
+					-234.58,
+					65.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6672.04,
+					-239.58,
+					65.5,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6672.01,
+					-244.58,
+					65.21,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.98,
+					-249.59,
+					64.92,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.96,
+					-254.59,
+					64.63,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.93,
+					-259.59,
+					64.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.9,
+					-264.6,
+					64.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.87,
+					-269.6,
+					63.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.83,
+					-274.6,
+					63.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.78,
+					-279.6,
+					63.2,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.72,
+					-284.61,
+					62.92,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.66,
+					-289.61,
+					62.63,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.58,
+					-294.61,
+					62.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.5,
+					-299.61,
+					62.07,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.41,
+					-304.62,
+					61.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.32,
+					-309.62,
+					61.52,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.23,
+					-314.62,
+					61.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.14,
+					-319.62,
+					60.96,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6671.04,
+					-324.62,
+					60.68,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.95,
+					-329.63,
+					60.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.86,
+					-334.63,
+					60.13,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.78,
+					-339.63,
+					59.85,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.7,
+					-344.63,
+					59.57,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.62,
+					-349.64,
+					59.29,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.56,
+					-354.64,
+					59.02,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.49,
+					-359.64,
+					58.74,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.43,
+					-364.64,
+					58.46,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.38,
+					-369.65,
+					58.18,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.32,
+					-374.65,
+					57.91,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.27,
+					-379.65,
+					57.63,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.22,
+					-384.66,
+					57.35,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.16,
+					-389.66,
+					57.07,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.11,
+					-394.66,
+					56.79,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6670.05,
+					-399.66,
+					56.51,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6669.97,
+					-404.67,
+					56.24,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6669.87,
+					-409.67,
+					55.96,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6669.76,
+					-414.67,
+					55.68,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6669.63,
+					-419.67,
+					55.4,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6669.49,
+					-424.67,
+					55.12,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6669.33,
+					-429.67,
+					54.84,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6669.15,
+					-434.67,
+					54.56,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6668.97,
+					-439.67,
+					54.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6668.79,
+					-444.67,
+					54.01,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6668.6,
+					-449.67,
+					53.73,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6668.42,
+					-454.67,
+					53.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6668.25,
+					-459.67,
+					53.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6668.09,
+					-464.67,
+					52.89,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.95,
+					-469.67,
+					52.61,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.83,
+					-474.67,
+					52.34,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.72,
+					-479.68,
+					52.06,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.63,
+					-484.68,
+					51.78,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.56,
+					-489.68,
+					51.5,
+					3.7,
+					3.7,
+					4.8,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.51,
+					-494.68,
+					51.22,
+					3.7,
+					3.7,
+					4.7,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.46,
+					-499.69,
+					50.94,
+					3.7,
+					3.7,
+					4.6,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.42,
+					-504.69,
+					50.66,
+					3.7,
+					3.7,
+					4.4,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.37,
+					-509.69,
+					50.38,
+					3.7,
+					3.7,
+					4.3,
+					3.7,
+					2,
+					0,
+					3
+				],
+				[
+					-6667.33,
+					-514.7,
+					50.1,
+					3.6,
+					3.7,
+					4.3,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6667.29,
+					-519.7,
+					49.81,
+					3.5,
+					3.7,
+					4.2,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6667.24,
+					-524.7,
+					49.52,
+					3.5,
+					3.7,
+					4.1,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6667.2,
+					-529.7,
+					49.23,
+					3.4,
+					3.7,
+					4,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6667.16,
+					-534.71,
+					48.94,
+					3.3,
+					3.7,
+					4,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6667.11,
+					-539.71,
+					48.65,
+					3.3,
+					3.7,
+					3.9,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6667.07,
+					-544.71,
+					48.35,
+					3.2,
+					3.7,
+					3.9,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6667.03,
+					-549.72,
+					48.05,
+					3.2,
+					3.7,
+					3.9,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6666.99,
+					-554.72,
+					47.75,
+					3.2,
+					3.7,
+					3.9,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6666.95,
+					-559.72,
+					47.45,
+					3.2,
+					3.7,
+					3.9,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6666.92,
+					-564.72,
+					47.15,
+					3.2,
+					3.7,
+					3.9,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6666.88,
+					-569.73,
+					46.84,
+					3.2,
+					3.7,
+					3.9,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6666.79,
+					-574.73,
+					46.54,
+					3.3,
+					3.7,
+					3.9,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6666.63,
+					-579.73,
+					46.23,
+					3.4,
+					3.7,
+					4,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6666.39,
+					-584.73,
+					45.92,
+					3.5,
+					3.7,
+					4.2,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6666.07,
+					-589.72,
+					45.62,
+					3.7,
+					3.7,
+					4.3,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6665.67,
+					-594.71,
+					45.32,
+					3.7,
+					3.7,
+					4.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6665.19,
+					-599.69,
+					45.03,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6664.64,
+					-604.66,
+					44.74,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6664.01,
+					-609.62,
+					44.45,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6663.34,
+					-614.58,
+					44.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6662.66,
+					-619.54,
+					43.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6661.99,
+					-624.5,
+					43.63,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6661.32,
+					-629.45,
+					43.37,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6660.65,
+					-634.41,
+					43.11,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6659.97,
+					-639.37,
+					42.84,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6659.29,
+					-644.32,
+					42.58,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6658.6,
+					-649.28,
+					42.31,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6657.9,
+					-654.23,
+					42.04,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6657.18,
+					-659.18,
+					41.77,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6656.46,
+					-664.14,
+					41.5,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6655.73,
+					-669.08,
+					41.22,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6654.99,
+					-674.03,
+					40.95,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6654.23,
+					-678.98,
+					40.68,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6653.46,
+					-683.92,
+					40.41,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6652.56,
+					-688.84,
+					40.15,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6651.53,
+					-693.74,
+					39.9,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6650.35,
+					-698.6,
+					39.66,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6649.04,
+					-703.43,
+					39.43,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6647.58,
+					-708.21,
+					39.2,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6645.99,
+					-712.96,
+					39,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6644.27,
+					-717.65,
+					38.8,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6642.29,
+					-722.25,
+					38.62,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6640.05,
+					-726.72,
+					38.44,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6637.59,
+					-731.08,
+					38.28,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6634.92,
+					-735.3,
+					38.13,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6632.02,
+					-739.39,
+					37.99,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6628.93,
+					-743.32,
+					37.86,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6625.64,
+					-747.09,
+					37.73,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6622.12,
+					-750.64,
+					37.6,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6618.35,
+					-753.93,
+					37.48,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6614.42,
+					-757.03,
+					37.36,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6610.34,
+					-759.92,
+					37.26,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6606.12,
+					-762.61,
+					37.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6601.77,
+					-765.07,
+					37.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6597.3,
+					-767.32,
+					37.05,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6592.71,
+					-769.31,
+					37.03,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6587.97,
+					-770.9,
+					37.02,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6583.14,
+					-772.2,
+					37.03,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6578.24,
+					-773.2,
+					37.06,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6573.28,
+					-773.89,
+					37.1,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6568.3,
+					-774.28,
+					37.14,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6563.29,
+					-774.36,
+					37.17,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6558.3,
+					-774.15,
+					37.16,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6553.32,
+					-773.67,
+					37.12,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6548.34,
+					-773.13,
+					37.06,
+					3.7,
+					3.7,
+					3.7,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6543.37,
+					-772.6,
+					36.96,
+					3.7,
+					3.7,
+					4.3,
+					3.7,
+					2,
+					1,
+					3
+				],
+				[
+					-6538.39,
+					-772.06,
+					36.83,
+					3.7,
+					3.7,
+					3.6,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6533.42,
+					-771.53,
+					36.68,
+					3.7,
+					3.7,
+					2.9,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6528.45,
+					-770.99,
+					36.5,
+					3.7,
+					3.7,
+					2.1,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6523.47,
+					-770.45,
+					36.31,
+					3.7,
+					3.7,
+					1.4,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6518.5,
+					-769.92,
+					36.11,
+					3.7,
+					3.7,
+					.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6513.52,
+					-769.38,
+					35.9,
+					3.7,
+					3.7,
+					0,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6508.55,
+					-768.85,
+					35.7,
+					3.7,
+					3.7,
+					-.7,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6503.57,
+					-768.31,
+					35.49,
+					3.7,
+					3.7,
+					-1.4,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6498.6,
+					-767.78,
+					35.28,
+					3.7,
+					3.7,
+					-2.1,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6493.63,
+					-767.24,
+					35.08,
+					3.7,
+					3.7,
+					-2.9,
+					3.7,
+					2,
+					1,
+					2
+				],
+				[
+					-6488.65,
+					-766.71,
+					34.87,
+					3.7,
+					3.7,
+					-3.6,
+					-20,
+					2,
+					1,
+					0
+				],
+				[
+					-6483.68,
+					-766.17,
+					34.67,
+					3.7,
+					3.7,
+					-4.3,
+					-20,
+					2,
+					1,
+					0
+				],
+				[
+					-6478.7,
+					-765.64,
+					34.46,
+					3.7,
+					3.7,
+					-5,
+					-20,
+					2,
+					1,
+					0
+				],
+				[
+					-6473.73,
+					-765.1,
+					34.26,
+					3.7,
+					3.7,
+					-5.7,
+					-20,
+					2,
+					1,
+					0
+				],
+				[
+					-6468.75,
+					-764.57,
+					34.05,
+					3.7,
+					3.7,
+					-6.4,
+					-20,
+					2,
+					1,
+					0
+				],
+				[
+					-6463.78,
+					-764.03,
+					33.85,
+					3.7,
+					3.7,
+					-7.1,
+					-20,
+					2,
+					1,
+					0
+				]
+			]
+		},
+		{
+			"id": "one-to-north",
+			"name": "Highway 1 to US 101 north",
+			"main": 0,
+			"at": [
+				[
+					-6666.74,
+					-589.47,
+					45.63,
+					3.6,
+					3.6,
+					3.7,
+					-2.9,
+					1,
+					1,
+					0
+				],
+				[
+					-6666.69,
+					-594.47,
+					45.33,
+					3.6,
+					3.6,
+					3.7,
+					-2.5,
+					1,
+					1,
+					0
+				],
+				[
+					-6666.64,
+					-599.48,
+					45.03,
+					3.6,
+					3.6,
+					3.8,
+					-2.1,
+					1,
+					1,
+					0
+				],
+				[
+					-6666.59,
+					-604.48,
+					44.75,
+					3.6,
+					3.6,
+					3.8,
+					-1.6,
+					1,
+					1,
+					0
+				],
+				[
+					-6666.54,
+					-609.49,
+					44.48,
+					3.6,
+					3.6,
+					3.9,
+					-1.1,
+					1,
+					1,
+					0
+				],
+				[
+					-6666.49,
+					-614.49,
+					44.2,
+					3.6,
+					3.6,
+					4,
+					-.4,
+					1,
+					1,
+					0
+				],
+				[
+					-6666.44,
+					-619.49,
+					43.93,
+					3.6,
+					3.6,
+					4,
+					.2,
+					1,
+					1,
+					0
+				],
+				[
+					-6666.39,
+					-624.5,
+					43.66,
+					3.6,
+					3.6,
+					4.1,
+					.8,
+					1,
+					1,
+					1
+				],
+				[
+					-6666.34,
+					-629.5,
+					43.4,
+					3.6,
+					3.6,
+					4.2,
+					1.4,
+					1,
+					1,
+					1
+				],
+				[
+					-6666.29,
+					-634.51,
+					43.14,
+					3.6,
+					3.6,
+					4.2,
+					2.1,
+					1,
+					1,
+					1
+				],
+				[
+					-6666.24,
+					-639.51,
+					42.88,
+					3.6,
+					3.6,
+					4.3,
+					2.7,
+					1,
+					1,
+					1
+				],
+				[
+					-6666.19,
+					-644.51,
+					42.62,
+					3.6,
+					3.6,
+					4.3,
+					3.3,
+					1,
+					1,
+					1
+				],
+				[
+					-6666.14,
+					-649.52,
+					42.35,
+					3.6,
+					3.6,
+					4.4,
+					4,
+					1,
+					1,
+					1
+				],
+				[
+					-6666.09,
+					-654.52,
+					42.09,
+					3.6,
+					3.6,
+					4.5,
+					4.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6666.04,
+					-659.52,
+					41.82,
+					3.6,
+					3.6,
+					4.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.99,
+					-664.53,
+					41.55,
+					3.6,
+					3.6,
+					4.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.94,
+					-669.53,
+					41.28,
+					3.6,
+					3.6,
+					4.7,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.89,
+					-674.54,
+					41,
+					3.6,
+					3.6,
+					4.8,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.84,
+					-679.54,
+					40.73,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.79,
+					-684.54,
+					40.45,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.74,
+					-689.55,
+					40.18,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.69,
+					-694.55,
+					39.91,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.65,
+					-699.56,
+					39.65,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.6,
+					-704.56,
+					39.38,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.55,
+					-709.56,
+					39.12,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.5,
+					-714.57,
+					38.85,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.45,
+					-719.57,
+					38.59,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.4,
+					-724.58,
+					38.33,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6665.35,
+					-729.58,
+					38.07,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.3,
+					-734.58,
+					37.82,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.25,
+					-739.59,
+					37.56,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.2,
+					-744.59,
+					37.31,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.15,
+					-749.6,
+					37.06,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.1,
+					-754.6,
+					36.82,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.05,
+					-759.6,
+					36.59,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665,
+					-764.61,
+					36.37,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.95,
+					-769.61,
+					36.16,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.9,
+					-774.62,
+					35.97,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.85,
+					-779.62,
+					35.79,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.8,
+					-784.62,
+					35.62,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.75,
+					-789.63,
+					35.48,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.7,
+					-794.63,
+					35.36,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.65,
+					-799.63,
+					35.25,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.6,
+					-804.64,
+					35.16,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.58,
+					-809.64,
+					35.09,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.63,
+					-814.65,
+					35.04,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.73,
+					-819.65,
+					35.01,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6664.88,
+					-824.65,
+					34.99,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.1,
+					-829.65,
+					34.99,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.38,
+					-834.65,
+					35.01,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6665.74,
+					-839.64,
+					35.04,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6666.36,
+					-844.6,
+					35.09,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6667.24,
+					-849.53,
+					35.16,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6668.36,
+					-854.41,
+					35.25,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6669.71,
+					-859.22,
+					35.35,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6671.29,
+					-863.97,
+					35.48,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6673.09,
+					-868.64,
+					35.63,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6675.11,
+					-873.22,
+					35.79,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6677.32,
+					-877.71,
+					35.98,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6679.56,
+					-882.18,
+					36.19,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6681.85,
+					-886.63,
+					36.42,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6684.24,
+					-891.03,
+					36.67,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6686.71,
+					-895.38,
+					36.93,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6689.28,
+					-899.67,
+					37.21,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6691.93,
+					-903.91,
+					37.5,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6694.68,
+					-908.1,
+					37.8,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6697.56,
+					-912.19,
+					38.11,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6700.61,
+					-916.15,
+					38.42,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6703.81,
+					-920.01,
+					38.75,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6707.09,
+					-923.78,
+					39.07,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6710.45,
+					-927.49,
+					39.4,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6713.95,
+					-931.06,
+					39.73,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6717.64,
+					-934.45,
+					40.07,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6721.51,
+					-937.62,
+					40.4,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6725.51,
+					-940.62,
+					40.73,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6729.61,
+					-943.49,
+					41.07,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6733.8,
+					-946.23,
+					41.4,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6738.08,
+					-948.83,
+					41.74,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6742.47,
+					-951.22,
+					42.07,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6746.96,
+					-953.42,
+					42.41,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6751.51,
+					-955.52,
+					42.74,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6756.1,
+					-957.5,
+					43.07,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6760.75,
+					-959.37,
+					43.41,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6765.43,
+					-961.13,
+					43.74,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6770.16,
+					-962.75,
+					44.08,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6774.95,
+					-964.21,
+					44.41,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6779.77,
+					-965.56,
+					44.75,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6784.6,
+					-966.86,
+					45.08,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6789.45,
+					-968.1,
+					45.41,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6794.31,
+					-969.29,
+					45.75,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6799.18,
+					-970.43,
+					46.08,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6804.07,
+					-971.5,
+					46.42,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6808.96,
+					-972.56,
+					46.75,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6813.84,
+					-973.68,
+					47.09,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6818.7,
+					-974.86,
+					47.42,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6823.55,
+					-976.1,
+					47.75,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6828.38,
+					-977.4,
+					48.09,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6833.2,
+					-978.77,
+					48.42,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6837.99,
+					-980.19,
+					48.76,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6842.77,
+					-981.68,
+					49.09,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6847.52,
+					-983.25,
+					49.43,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6852.25,
+					-984.89,
+					49.76,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6856.95,
+					-986.61,
+					50.1,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6861.63,
+					-988.39,
+					50.44,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6866.28,
+					-990.24,
+					50.79,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6870.89,
+					-992.18,
+					51.13,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6875.46,
+					-994.22,
+					51.47,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6879.98,
+					-996.35,
+					51.81,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6884.47,
+					-998.57,
+					52.14,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6888.94,
+					-1000.82,
+					52.46,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6893.39,
+					-1003.1,
+					52.78,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6897.83,
+					-1005.41,
+					53.07,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6902.25,
+					-1007.76,
+					53.36,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6906.63,
+					-1010.19,
+					53.63,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6910.96,
+					-1012.68,
+					53.88,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6915.26,
+					-1015.25,
+					54.12,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6919.52,
+					-1017.88,
+					54.35,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6923.73,
+					-1020.58,
+					54.57,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6927.89,
+					-1023.35,
+					54.79,
+					3.6,
+					3.6,
+					4.5,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6932.02,
+					-1026.19,
+					54.99,
+					3.6,
+					3.6,
+					4,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6936.09,
+					-1029.1,
+					55.19,
+					3.6,
+					3.6,
+					3.5,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6940.14,
+					-1032.04,
+					55.38,
+					3.6,
+					3.6,
+					3,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6944.19,
+					-1034.98,
+					55.57,
+					3.6,
+					3.6,
+					2.4,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6948.23,
+					-1037.93,
+					55.75,
+					3.6,
+					3.6,
+					1.8,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6952.27,
+					-1040.89,
+					55.91,
+					3.6,
+					3.6,
+					1.2,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6956.3,
+					-1043.85,
+					56.06,
+					3.6,
+					3.6,
+					.6,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6960.33,
+					-1046.81,
+					56.2,
+					3.6,
+					3.6,
+					-.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6964.36,
+					-1049.78,
+					56.33,
+					3.6,
+					3.6,
+					-.9,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6968.38,
+					-1052.76,
+					56.44,
+					3.6,
+					3.6,
+					-1.7,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6972.41,
+					-1055.73,
+					56.53,
+					3.6,
+					3.6,
+					-2.5,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6976.44,
+					-1058.7,
+					56.6,
+					3.6,
+					3.6,
+					-3.4,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-6980.46,
+					-1061.67,
+					56.68,
+					3.6,
+					3.6,
+					-4.3,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6984.49,
+					-1064.65,
+					56.74,
+					3.6,
+					3.6,
+					-5.2,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6988.51,
+					-1067.62,
+					56.78,
+					3.6,
+					3.6,
+					-6.2,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-6992.54,
+					-1070.59,
+					56.78,
+					3.6,
+					3.6,
+					-7.1,
+					-20,
+					1,
+					0,
+					0
+				]
+			]
+		},
+		{
+			"id": "to-one",
+			"name": "US 101 to Highway 1",
+			"main": 0,
+			"at": [
+				[
+					-6535.73,
+					-808.69,
+					34.69,
+					3.6,
+					3.6,
+					-20,
+					-7.1,
+					1,
+					1,
+					0
+				],
+				[
+					-6540.21,
+					-810.93,
+					34.92,
+					3.6,
+					3.6,
+					-6.2,
+					-20,
+					1,
+					1,
+					0
+				],
+				[
+					-6544.69,
+					-813.15,
+					35.15,
+					3.6,
+					3.6,
+					-5.2,
+					-20,
+					1,
+					1,
+					0
+				],
+				[
+					-6549.19,
+					-815.35,
+					35.39,
+					3.6,
+					3.6,
+					-4.3,
+					-20,
+					1,
+					1,
+					0
+				],
+				[
+					-6553.69,
+					-817.53,
+					35.62,
+					3.6,
+					3.6,
+					-3.4,
+					3.6,
+					1,
+					1,
+					0
+				],
+				[
+					-6558.2,
+					-819.72,
+					35.85,
+					3.6,
+					3.6,
+					-2.5,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6562.71,
+					-821.89,
+					36.09,
+					3.6,
+					3.6,
+					-1.7,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6567.22,
+					-824.04,
+					36.32,
+					3.6,
+					3.6,
+					-.9,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6571.75,
+					-826.18,
+					36.56,
+					3.6,
+					3.6,
+					-.1,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6576.28,
+					-828.31,
+					36.79,
+					3.6,
+					3.6,
+					.6,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6580.82,
+					-830.42,
+					37.03,
+					3.6,
+					3.6,
+					1.2,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6585.37,
+					-832.51,
+					37.26,
+					3.6,
+					3.6,
+					1.9,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6589.92,
+					-834.59,
+					37.5,
+					3.6,
+					3.6,
+					2.4,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6594.48,
+					-836.66,
+					37.73,
+					3.6,
+					3.6,
+					3,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6599.04,
+					-838.71,
+					37.97,
+					3.6,
+					3.6,
+					3.5,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6603.62,
+					-840.74,
+					38.21,
+					3.6,
+					3.6,
+					4,
+					3.6,
+					1,
+					1,
+					2
+				],
+				[
+					-6608.19,
+					-842.77,
+					38.45,
+					3.6,
+					3.6,
+					4.4,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6612.78,
+					-844.77,
+					38.68,
+					3.6,
+					3.6,
+					4.8,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6617.37,
+					-846.76,
+					38.92,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6621.97,
+					-848.74,
+					39.16,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6626.58,
+					-850.7,
+					39.39,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6631.19,
+					-852.65,
+					39.63,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6635.8,
+					-854.58,
+					39.86,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6640.42,
+					-856.52,
+					40.09,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6645.02,
+					-858.49,
+					40.31,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6649.59,
+					-860.53,
+					40.52,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6654.13,
+					-862.65,
+					40.71,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6658.61,
+					-864.87,
+					40.89,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6663.04,
+					-867.21,
+					41.04,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6667.38,
+					-869.69,
+					41.18,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6671.64,
+					-872.32,
+					41.29,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6675.79,
+					-875.11,
+					41.38,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6679.85,
+					-878.05,
+					41.44,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6683.8,
+					-881.11,
+					41.49,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6687.65,
+					-884.31,
+					41.52,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6691.39,
+					-887.64,
+					41.54,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6695.02,
+					-891.09,
+					41.55,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					1,
+					3
+				],
+				[
+					-6698.53,
+					-894.65,
+					41.55,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6701.98,
+					-898.29,
+					41.55,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6705.4,
+					-901.93,
+					41.55,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6708.87,
+					-905.54,
+					41.54,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6712.44,
+					-909.05,
+					41.54,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6716.15,
+					-912.41,
+					41.53,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6720.06,
+					-915.54,
+					41.53,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6724.19,
+					-918.36,
+					41.52,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6728.57,
+					-920.79,
+					41.52,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6733.16,
+					-922.77,
+					41.51,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6737.93,
+					-924.29,
+					41.51,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6742.83,
+					-925.3,
+					41.5,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6747.8,
+					-925.78,
+					41.5,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6752.81,
+					-925.72,
+					41.49,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6757.77,
+					-925.08,
+					41.49,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6762.62,
+					-923.87,
+					41.48,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6767.29,
+					-922.08,
+					41.47,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6771.71,
+					-919.74,
+					41.47,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6775.81,
+					-916.87,
+					41.46,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6779.52,
+					-913.52,
+					41.46,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6782.81,
+					-909.75,
+					41.45,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6785.64,
+					-905.62,
+					41.44,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6787.98,
+					-901.2,
+					41.44,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6789.8,
+					-896.54,
+					41.43,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6791.08,
+					-891.7,
+					41.42,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6791.79,
+					-886.75,
+					41.41,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6791.93,
+					-881.75,
+					41.4,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6791.48,
+					-876.77,
+					41.39,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6790.45,
+					-871.87,
+					41.37,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6788.88,
+					-867.13,
+					41.36,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6786.79,
+					-862.58,
+					41.34,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6784.24,
+					-858.27,
+					41.32,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6781.28,
+					-854.24,
+					41.3,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6777.98,
+					-850.48,
+					41.28,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6774.4,
+					-846.99,
+					41.25,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6770.61,
+					-843.72,
+					41.23,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6766.65,
+					-840.66,
+					41.2,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6762.56,
+					-837.77,
+					41.18,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6758.41,
+					-834.97,
+					41.15,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6754.24,
+					-832.2,
+					41.17,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6750.08,
+					-829.42,
+					41.23,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6745.96,
+					-826.57,
+					41.33,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6741.9,
+					-823.64,
+					41.47,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6737.92,
+					-820.61,
+					41.65,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6734.04,
+					-817.45,
+					41.87,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6730.27,
+					-814.16,
+					42.11,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6726.6,
+					-810.76,
+					42.39,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6723.02,
+					-807.26,
+					42.69,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6719.54,
+					-803.66,
+					42.93,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6716.17,
+					-799.96,
+					43.1,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6712.9,
+					-796.17,
+					43.22,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6709.75,
+					-792.28,
+					43.27,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6706.7,
+					-788.31,
+					43.26,
+					3.6,
+					3.6,
+					4.3,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-6703.76,
+					-784.26,
+					43.2,
+					3.6,
+					3.6,
+					3.5,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6700.95,
+					-780.12,
+					43.09,
+					3.6,
+					3.6,
+					2.6,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6698.24,
+					-775.91,
+					42.93,
+					3.6,
+					3.6,
+					1.9,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6695.66,
+					-771.62,
+					42.72,
+					3.6,
+					3.6,
+					1.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6693.21,
+					-767.26,
+					42.52,
+					3.6,
+					3.6,
+					.5,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6690.87,
+					-762.83,
+					42.31,
+					3.6,
+					3.6,
+					-.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6688.66,
+					-758.34,
+					42.11,
+					3.6,
+					3.6,
+					-.6,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6686.58,
+					-753.79,
+					41.92,
+					3.6,
+					3.6,
+					-1.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6684.63,
+					-749.18,
+					41.72,
+					3.6,
+					3.6,
+					-1.6,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6682.81,
+					-744.52,
+					41.54,
+					3.6,
+					3.6,
+					-2,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6681.13,
+					-739.8,
+					41.36,
+					3.6,
+					3.6,
+					-2.3,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6679.57,
+					-735.05,
+					41.19,
+					3.6,
+					3.6,
+					-2.6,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6678,
+					-730.3,
+					41.02,
+					3.6,
+					3.6,
+					-3.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-6676.6,
+					-725.49,
+					40.85,
+					3.6,
+					3.6,
+					-20,
+					-3.5,
+					1,
+					0,
+					0
+				],
+				[
+					-6675.38,
+					-720.64,
+					40.7,
+					3.6,
+					3.6,
+					3.6,
+					-3,
+					1,
+					0,
+					1
+				],
+				[
+					-6674.34,
+					-715.74,
+					40.59,
+					3.6,
+					3.6,
+					3.6,
+					-2.5,
+					1,
+					0,
+					1
+				]
+			]
+		},
+		{
+			"id": "girard",
+			"name": "Girard Road exit",
+			"main": 0,
+			"at": [
+				[
+					-5486.47,
+					-821.15,
+					.1,
+					3.6,
+					3.6,
+					-20,
+					-7.2,
+					1,
+					2,
+					0
+				],
+				[
+					-5481.52,
+					-822.08,
+					.1,
+					3.6,
+					3.6,
+					-10.8,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5476.57,
+					-822.96,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5471.6,
+					-823.79,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5466.63,
+					-824.58,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5461.66,
+					-825.39,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5456.69,
+					-826.19,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5451.71,
+					-826.96,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5446.74,
+					-827.72,
+					.1,
+					3.6,
+					3.6,
+					-10.8,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5441.76,
+					-828.48,
+					.1,
+					3.6,
+					3.6,
+					-10.8,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5436.78,
+					-829.24,
+					.1,
+					3.6,
+					3.6,
+					-20,
+					-7.2,
+					1,
+					2,
+					0
+				],
+				[
+					-5431.8,
+					-829.99,
+					.1,
+					3.6,
+					3.6,
+					-20,
+					-7.2,
+					1,
+					2,
+					0
+				],
+				[
+					-5426.82,
+					-830.75,
+					.1,
+					3.6,
+					3.6,
+					-10.8,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5421.85,
+					-831.5,
+					.1,
+					3.6,
+					3.6,
+					-10.8,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5416.87,
+					-832.25,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5411.89,
+					-832.98,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5406.9,
+					-833.69,
+					.1,
+					3.6,
+					3.6,
+					-10.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5401.91,
+					-834.37,
+					.1,
+					3.6,
+					3.6,
+					-10.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5396.92,
+					-835.03,
+					.1,
+					3.6,
+					3.6,
+					-10.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5391.92,
+					-835.64,
+					.1,
+					3.6,
+					3.6,
+					-10.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5386.92,
+					-836.21,
+					.1,
+					3.6,
+					3.6,
+					-10.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5381.91,
+					-836.73,
+					.1,
+					3.6,
+					3.6,
+					-10.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5376.9,
+					-837.2,
+					.1,
+					3.6,
+					3.6,
+					-10.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5371.88,
+					-837.62,
+					.1,
+					3.6,
+					3.6,
+					-10.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5366.86,
+					-837.95,
+					.1,
+					3.6,
+					3.6,
+					-10.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5361.83,
+					-838.2,
+					.1,
+					3.6,
+					3.6,
+					-10.5,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5356.8,
+					-838.37,
+					.11,
+					3.6,
+					3.6,
+					-10.3,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5351.76,
+					-838.47,
+					.11,
+					3.6,
+					3.6,
+					-10.1,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5346.73,
+					-838.5,
+					.12,
+					3.6,
+					3.6,
+					-9.8,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5341.69,
+					-838.48,
+					.14,
+					3.6,
+					3.6,
+					-9.4,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5336.66,
+					-838.4,
+					.17,
+					3.6,
+					3.6,
+					-8.9,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5331.63,
+					-838.27,
+					.2,
+					3.6,
+					3.6,
+					-8.5,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5326.59,
+					-838.14,
+					.25,
+					3.6,
+					3.6,
+					-8,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5321.56,
+					-838.02,
+					.31,
+					3.6,
+					3.6,
+					-7.6,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5316.53,
+					-837.87,
+					.39,
+					3.6,
+					3.6,
+					-7.2,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5311.5,
+					-837.67,
+					.48,
+					3.6,
+					3.6,
+					-6.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5306.47,
+					-837.43,
+					.59,
+					3.6,
+					3.6,
+					-6.2,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5301.44,
+					-837.14,
+					.72,
+					3.6,
+					3.6,
+					-5.7,
+					-20,
+					1,
+					2,
+					0
+				],
+				[
+					-5296.42,
+					-836.81,
+					.86,
+					3.6,
+					3.6,
+					-5.1,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5291.4,
+					-836.43,
+					1.02,
+					3.6,
+					3.6,
+					-4.5,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5286.38,
+					-836.01,
+					1.2,
+					3.6,
+					3.6,
+					-3.7,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5281.37,
+					-835.54,
+					1.38,
+					3.6,
+					3.6,
+					-2.9,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5276.36,
+					-835.04,
+					1.58,
+					3.6,
+					3.6,
+					-2,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5271.35,
+					-834.51,
+					1.78,
+					3.6,
+					3.6,
+					-.9,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5266.35,
+					-833.93,
+					1.98,
+					3.6,
+					3.6,
+					.2,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5261.35,
+					-833.3,
+					2.18,
+					3.6,
+					3.6,
+					1.5,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5256.37,
+					-832.61,
+					2.37,
+					3.6,
+					3.6,
+					3.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5251.38,
+					-831.88,
+					2.56,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5246.41,
+					-831.09,
+					2.73,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5241.45,
+					-830.25,
+					2.9,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5236.49,
+					-829.37,
+					3.05,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5231.54,
+					-828.44,
+					3.18,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5226.59,
+					-827.52,
+					3.31,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5221.65,
+					-826.58,
+					3.42,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5216.72,
+					-825.55,
+					3.53,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5211.81,
+					-824.43,
+					3.62,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5206.92,
+					-823.22,
+					3.7,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5202.06,
+					-821.92,
+					3.78,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5197.22,
+					-820.53,
+					3.84,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5192.4,
+					-819.05,
+					3.9,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5187.62,
+					-817.49,
+					3.96,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5182.86,
+					-815.86,
+					4.01,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5178.1,
+					-814.21,
+					4.06,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5173.34,
+					-812.57,
+					4.12,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5168.58,
+					-810.93,
+					4.16,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5163.82,
+					-809.29,
+					4.21,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5159.06,
+					-807.64,
+					4.27,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5154.3,
+					-806,
+					4.35,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				]
+			]
+		},
+		{
+			"id": "marina-exit",
+			"name": "Marina Boulevard exit",
+			"main": 0,
+			"at": [
+				[
+					-4902.23,
+					-722.23,
+					3.81,
+					3.6,
+					3.6,
+					-20,
+					-4,
+					1,
+					0,
+					0
+				],
+				[
+					-4904.95,
+					-726.43,
+					3.87,
+					3.6,
+					3.6,
+					-6.9,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-4907.67,
+					-730.62,
+					3.96,
+					3.6,
+					3.6,
+					-6,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-4910.4,
+					-734.82,
+					4.06,
+					3.6,
+					3.6,
+					-5.3,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-4913.12,
+					-739.01,
+					4.17,
+					3.6,
+					3.6,
+					-4.6,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-4915.84,
+					-743.21,
+					4.28,
+					3.6,
+					3.6,
+					-4,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-4918.56,
+					-747.4,
+					4.39,
+					3.6,
+					3.6,
+					-3.3,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-4921.29,
+					-751.59,
+					4.52,
+					3.6,
+					3.6,
+					-2.7,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4924.04,
+					-755.77,
+					4.64,
+					3.6,
+					3.6,
+					-2.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4926.79,
+					-759.94,
+					4.77,
+					3.6,
+					3.6,
+					-1.5,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4929.57,
+					-764.1,
+					4.9,
+					3.6,
+					3.6,
+					-.9,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4932.35,
+					-768.26,
+					5.03,
+					3.6,
+					3.6,
+					-.3,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4935.16,
+					-772.39,
+					5.17,
+					3.6,
+					3.6,
+					.2,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4938,
+					-776.51,
+					5.3,
+					3.6,
+					3.6,
+					.7,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4940.88,
+					-780.6,
+					5.44,
+					3.6,
+					3.6,
+					1.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4943.79,
+					-784.66,
+					5.57,
+					3.6,
+					3.6,
+					1.5,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4946.72,
+					-788.72,
+					5.71,
+					3.6,
+					3.6,
+					1.9,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4949.67,
+					-792.75,
+					5.84,
+					3.6,
+					3.6,
+					2.3,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4952.63,
+					-796.79,
+					5.98,
+					3.6,
+					3.6,
+					2.7,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4955.6,
+					-800.81,
+					6.11,
+					3.6,
+					3.6,
+					3.2,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4958.57,
+					-804.83,
+					6.21,
+					3.6,
+					3.6,
+					3.7,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-4961.55,
+					-808.85,
+					6.26,
+					3.6,
+					3.6,
+					4.2,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4964.58,
+					-812.82,
+					6.28,
+					3.6,
+					3.6,
+					4.7,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4967.7,
+					-816.74,
+					6.25,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4970.89,
+					-820.59,
+					6.18,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4974.15,
+					-824.38,
+					6.06,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4977.53,
+					-828.06,
+					5.88,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4981.03,
+					-831.63,
+					5.66,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4984.66,
+					-835.08,
+					5.39,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4988.39,
+					-838.4,
+					5.13,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4992.21,
+					-841.62,
+					4.89,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-4996.11,
+					-844.76,
+					4.67,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5000.08,
+					-847.81,
+					4.48,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5004.11,
+					-850.76,
+					4.32,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5008.21,
+					-853.62,
+					4.18,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5012.36,
+					-856.41,
+					4.08,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5016.56,
+					-859.13,
+					4.01,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5020.81,
+					-861.77,
+					3.99,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5025.09,
+					-864.34,
+					3.97,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5029.41,
+					-866.87,
+					3.96,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5033.76,
+					-869.33,
+					3.96,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5038.18,
+					-871.66,
+					3.96,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5042.72,
+					-873.78,
+					3.98,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5047.34,
+					-875.68,
+					4.01,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5052.05,
+					-877.37,
+					4.05,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5056.71,
+					-879.18,
+					4.08,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5061.52,
+					-880.53,
+					4.13,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5066.46,
+					-881.27,
+					4.18,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5071.41,
+					-881.99,
+					4.25,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				]
+			]
+		},
+		{
+			"id": "marina-entry",
+			"name": "Marina Boulevard to US 101 north",
+			"main": 0,
+			"at": [
+				[
+					-5071.41,
+					-881.99,
+					4.25,
+					3.6,
+					3.6,
+					3.6,
+					-3.5,
+					1,
+					0,
+					0
+				],
+				[
+					-5075.29,
+					-885.07,
+					4.2,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5079.21,
+					-888.1,
+					4.15,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5083.59,
+					-890.4,
+					4.09,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5088.22,
+					-892.17,
+					4.03,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5092.77,
+					-894.12,
+					3.97,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5097.44,
+					-895.79,
+					3.92,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5102.19,
+					-897.19,
+					3.86,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5107.02,
+					-898.28,
+					3.8,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5111.89,
+					-899.22,
+					3.75,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5116.77,
+					-900.07,
+					3.7,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5121.67,
+					-900.82,
+					3.66,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5126.58,
+					-901.48,
+					3.62,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5131.5,
+					-902.04,
+					3.59,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5136.44,
+					-902.5,
+					3.58,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5141.38,
+					-902.85,
+					3.58,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5146.33,
+					-903.1,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5151.28,
+					-903.25,
+					3.64,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5156.23,
+					-903.31,
+					3.71,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5161.19,
+					-903.26,
+					3.79,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5166.14,
+					-903.1,
+					3.9,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5171.09,
+					-902.83,
+					4.03,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5176.03,
+					-902.46,
+					4.16,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5180.96,
+					-902,
+					4.29,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5185.89,
+					-901.43,
+					4.42,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5190.79,
+					-900.76,
+					4.53,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5195.69,
+					-899.99,
+					4.61,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5200.57,
+					-899.11,
+					4.66,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5205.43,
+					-898.16,
+					4.66,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5210.28,
+					-897.15,
+					4.63,
+					3.6,
+					3.6,
+					3.6,
+					3.6,
+					1,
+					0,
+					3
+				],
+				[
+					-5215.12,
+					-896.09,
+					4.55,
+					3.6,
+					3.6,
+					3.9,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5219.94,
+					-894.96,
+					4.44,
+					3.6,
+					3.6,
+					3,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5224.76,
+					-893.8,
+					4.3,
+					3.6,
+					3.6,
+					2.2,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5229.57,
+					-892.62,
+					4.13,
+					3.6,
+					3.6,
+					1.4,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5234.39,
+					-891.44,
+					3.95,
+					3.6,
+					3.6,
+					.8,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5239.2,
+					-890.25,
+					3.76,
+					3.6,
+					3.6,
+					.1,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5244,
+					-889.05,
+					3.56,
+					3.6,
+					3.6,
+					-.4,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5248.81,
+					-887.85,
+					3.35,
+					3.6,
+					3.6,
+					-.9,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5253.62,
+					-886.65,
+					3.15,
+					3.6,
+					3.6,
+					-1.4,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5258.43,
+					-885.45,
+					2.95,
+					3.6,
+					3.6,
+					-1.8,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5263.23,
+					-884.25,
+					2.74,
+					3.6,
+					3.6,
+					-2.3,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5268.04,
+					-883.05,
+					2.54,
+					3.6,
+					3.6,
+					-2.7,
+					3.6,
+					1,
+					0,
+					2
+				],
+				[
+					-5272.85,
+					-881.85,
+					2.33,
+					3.6,
+					3.6,
+					-3.2,
+					3.6,
+					1,
+					0,
+					0
+				],
+				[
+					-5277.66,
+					-880.64,
+					2.13,
+					3.6,
+					3.6,
+					-3.6,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5282.46,
+					-879.44,
+					1.93,
+					3.6,
+					3.6,
+					-4,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5287.27,
+					-878.24,
+					1.73,
+					3.6,
+					3.6,
+					-4.4,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5292.08,
+					-877.04,
+					1.54,
+					3.6,
+					3.6,
+					-4.8,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5296.88,
+					-875.84,
+					1.35,
+					3.6,
+					3.6,
+					-5.2,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5301.69,
+					-874.64,
+					1.17,
+					3.6,
+					3.6,
+					-5.6,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5306.5,
+					-873.43,
+					.98,
+					3.6,
+					3.6,
+					-6,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5311.31,
+					-872.23,
+					.8,
+					3.6,
+					3.6,
+					-6.3,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5316.11,
+					-871.03,
+					.64,
+					3.6,
+					3.6,
+					-6.7,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-5320.92,
+					-869.83,
+					.5,
+					3.6,
+					3.6,
+					-7.1,
+					-20,
+					1,
+					0,
+					0
+				]
+			]
+		},
+		{
+			"id": "plaza-exit",
+			"name": "Toll plaza exit",
+			"main": 0,
+			"at": [
+				[
+					-7115.43,
+					-1203.38,
+					55.06,
+					2.9,
+					2.9,
+					-20,
+					-5.8,
+					1,
+					1,
+					0
+				],
+				[
+					-7116.95,
+					-1208.05,
+					55.04,
+					2.9,
+					2.9,
+					-5.4,
+					-20,
+					1,
+					1,
+					0
+				],
+				[
+					-7118.48,
+					-1212.72,
+					55.02,
+					2.9,
+					2.9,
+					-3.5,
+					-20,
+					1,
+					1,
+					0
+				],
+				[
+					-7120,
+					-1217.39,
+					54.95,
+					2.9,
+					2.9,
+					-1.6,
+					2.9,
+					1,
+					1,
+					2
+				],
+				[
+					-7121.46,
+					-1222.08,
+					54.83,
+					2.9,
+					2.9,
+					.4,
+					2.9,
+					1,
+					1,
+					2
+				],
+				[
+					-7122.51,
+					-1226.87,
+					54.72,
+					2.9,
+					2.9,
+					2.7,
+					2.9,
+					1,
+					0,
+					2
+				],
+				[
+					-7123.09,
+					-1231.75,
+					54.56,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7123.38,
+					-1236.65,
+					54.37,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7123.65,
+					-1241.55,
+					54.13,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7123,
+					-1246.4,
+					53.84,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7120.9,
+					-1250.82,
+					53.49,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7117.83,
+					-1254.65,
+					53.17,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7114.69,
+					-1258.43,
+					52.78,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7111.55,
+					-1262.2,
+					52.31,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7108.41,
+					-1265.98,
+					51.71,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				]
+			]
+		},
+		{
+			"id": "plaza-entry",
+			"name": "Toll plaza entry",
+			"main": 0,
+			"at": [
+				[
+					-7108.41,
+					-1265.98,
+					51.71,
+					2.9,
+					2.9,
+					-2.8,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7113.03,
+					-1263.94,
+					52.28,
+					2.9,
+					2.9,
+					-.5,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7117.66,
+					-1261.91,
+					52.72,
+					2.9,
+					2.9,
+					1.8,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7122.33,
+					-1260,
+					53.12,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7127.27,
+					-1259,
+					53.44,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7132.31,
+					-1259.08,
+					53.78,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7137.31,
+					-1259.8,
+					54.06,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7142.16,
+					-1261.2,
+					54.3,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7146.73,
+					-1263.33,
+					54.5,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7151.14,
+					-1265.8,
+					54.66,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7155.56,
+					-1268.26,
+					54.78,
+					2.9,
+					2.9,
+					3.2,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7159.97,
+					-1270.72,
+					54.86,
+					2.9,
+					2.9,
+					1.1,
+					2.9,
+					1,
+					0,
+					2
+				],
+				[
+					-7164.38,
+					-1273.18,
+					54.95,
+					2.9,
+					2.9,
+					-1,
+					2.9,
+					1,
+					0,
+					2
+				],
+				[
+					-7168.79,
+					-1275.65,
+					54.99,
+					2.9,
+					2.9,
+					-3,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-7173.2,
+					-1278.11,
+					55,
+					2.9,
+					2.9,
+					-5.1,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-7177.61,
+					-1280.57,
+					55,
+					2.9,
+					2.9,
+					-20,
+					-7.2,
+					1,
+					0,
+					0
+				]
+			]
+		},
+		{
+			"id": "merchant-exit",
+			"name": "Merchant Road exit",
+			"main": 0,
+			"at": [
+				[
+					-7193.55,
+					-1265.15,
+					55,
+					2.9,
+					2.9,
+					-20,
+					-7.2,
+					1,
+					0,
+					0
+				],
+				[
+					-7193.04,
+					-1260.21,
+					55,
+					2.9,
+					2.9,
+					-3.7,
+					-20,
+					1,
+					0,
+					0
+				],
+				[
+					-7192.53,
+					-1255.26,
+					55,
+					2.9,
+					2.9,
+					-.2,
+					2.9,
+					1,
+					0,
+					2
+				],
+				[
+					-7192.01,
+					-1250.32,
+					55.01,
+					2.9,
+					2.9,
+					3.3,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7191.26,
+					-1245.41,
+					55.02,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7190.23,
+					-1240.55,
+					55.04,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7189,
+					-1235.73,
+					55.07,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7187.76,
+					-1230.92,
+					55.1,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7186.82,
+					-1226.05,
+					55.14,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7187.14,
+					-1221.11,
+					55.19,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7188.76,
+					-1216.42,
+					55.23,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7190.78,
+					-1211.88,
+					55.29,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7192.8,
+					-1207.34,
+					55.36,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7194.82,
+					-1202.8,
+					55.46,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				]
+			]
+		},
+		{
+			"id": "merchant-entry",
+			"name": "Merchant Road entry",
+			"main": 0,
+			"at": [
+				[
+					-7194.82,
+					-1202.8,
+					55.46,
+					2.9,
+					2.9,
+					-2.8,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7190.21,
+					-1204.42,
+					55.38,
+					2.9,
+					2.9,
+					.8,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7185.59,
+					-1206.04,
+					55.28,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7180.98,
+					-1207.66,
+					55.21,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7176.25,
+					-1208.91,
+					55.15,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					0
+				],
+				[
+					-7171.41,
+					-1209.56,
+					55.09,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7166.52,
+					-1209.66,
+					55.04,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7161.64,
+					-1209.48,
+					55.01,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7156.84,
+					-1208.57,
+					54.99,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7152.24,
+					-1206.91,
+					54.98,
+					2.9,
+					2.9,
+					2.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7147.75,
+					-1204.98,
+					54.97,
+					2.9,
+					2.9,
+					3.9,
+					2.9,
+					1,
+					0,
+					3
+				],
+				[
+					-7143.26,
+					-1203.05,
+					54.97,
+					2.9,
+					2.9,
+					1.7,
+					2.9,
+					1,
+					1,
+					2
+				],
+				[
+					-7138.77,
+					-1201.11,
+					54.98,
+					2.9,
+					2.9,
+					-.5,
+					2.9,
+					1,
+					1,
+					2
+				],
+				[
+					-7134.27,
+					-1199.18,
+					54.99,
+					2.9,
+					2.9,
+					-2.7,
+					2.9,
+					1,
+					1,
+					0
+				],
+				[
+					-7129.78,
+					-1197.24,
+					55,
+					2.9,
+					2.9,
+					-4.9,
+					-20,
+					1,
+					1,
+					0
+				],
+				[
+					-7125.29,
+					-1195.31,
+					55,
+					2.9,
+					2.9,
+					-20,
+					-6.1,
+					1,
+					1,
+					0
+				]
+			]
+		}
+	];
+	new Set([
+		{
+			id: "south",
+			name: "US 101 south",
+			main: true,
+			lanes: 3,
+			left: 7.3,
+			right: 7.3,
+			from: 400,
+			edges: [
+				"c19256000",
+				"c19259000",
+				"c19260000",
+				"c15178000",
+				"c15226000",
+				"c15221000"
+			],
+			pvi: [
+				[400, 55],
+				[690, 55],
+				[840, 57],
+				[1e3, 52.6],
+				[1690, 24],
+				[1960, 16],
+				[2190, 6.6],
+				[2362, .1],
+				[2650, .1],
+				[2842, 9.5],
+				[2882, 9.5],
+				[3010, 3.5],
+				[3180, 4.2],
+				[3272, 5.5]
+			],
+			tunnels: [[1672, 1975], [2205, 2655]],
+			aux: {
+				from: 1470,
+				to: 2690,
+				width: 3.6
+			}
+		},
+		{
+			id: "north",
+			name: "US 101 north",
+			main: true,
+			lanes: 3,
+			left: 7.3,
+			right: 7.3,
+			to: 2905,
+			edges: [
+				"c15217000",
+				"c15220000",
+				"c15223000",
+				"c15225000",
+				"c19210000",
+				"c19209000",
+				"c19205000"
+			],
+			pvi: [
+				[0, 5.7],
+				[60, 5.2],
+				[195, 3.5],
+				[414, 9.5],
+				[456, 9.5],
+				[680, .1],
+				[985, .1],
+				[1080, 4.2],
+				[1400, 17],
+				[1620, 20],
+				[2200, 47.3],
+				[2440, 57],
+				[2560, 56],
+				[2640, 55],
+				[2905, 55]
+			],
+			tunnels: [[682, 985], [1335, 1615]]
+		},
+		{
+			id: "one-south",
+			name: "Highway 1 south",
+			join: "end",
+			lanes: 1,
+			wide: {
+				from: 330,
+				lanes: 2
+			},
+			left: 3.7,
+			right: 3.7,
+			edges: ["c19277000", "c19186000"],
+			pvi: [
+				[0, 53.9],
+				[120, 48.9],
+				[330, 40.3],
+				[370, 40.3],
+				[441, 44.6],
+				[512, 49],
+				[786, 64.2],
+				[960, 74.5],
+				[1e3, 74.5],
+				[1400, 64],
+				[1600, 55.4],
+				[1800, 44.6],
+				[2131, 44.2]
+			],
+			tunnels: [[978, 1370]],
+			follow: [["south", "start"]]
+		},
+		{
+			id: "one-north",
+			name: "Highway 1 north",
+			join: "start",
+			lanes: 2,
+			left: 3.7,
+			right: 3.7,
+			edges: ["c19185000", "c15179000"],
+			pvi: [
+				[0, 44.2],
+				[335, 44.6],
+				[530, 55.4],
+				[728, 64],
+				[1129, 74],
+				[1171, 74],
+				[1345, 63],
+				[1618, 49],
+				[1690, 44.8],
+				[1800, 38.6],
+				[2008, 33.8]
+			],
+			tunnels: [[759, 1151]],
+			follow: [["one-south", "beside"], ["south", "end"]]
+		},
+		{
+			id: "one-to-north",
+			name: "Highway 1 to US 101 north",
+			lanes: 1,
+			left: 3.6,
+			right: 3.6,
+			edges: ["c19187000"],
+			pvi: [
+				[0, 45.3],
+				[200, 35],
+				[262, 34.8],
+				[300, 36],
+				[600, 56],
+				[671, 57]
+			],
+			follow: [["one-north", "start"], ["north", "end"]]
+		},
+		{
+			id: "to-one",
+			name: "US 101 to Highway 1",
+			lanes: 1,
+			left: 3.6,
+			right: 3.6,
+			edges: ["c15224000"],
+			pvi: [
+				[0, 34.7],
+				[101, 39.2],
+				[154, 41.6],
+				[335, 41.4],
+				[530, 40.3]
+			],
+			follow: [["north", "start"], [
+				"one-south",
+				"end",
+				110
+			]]
+		},
+		{
+			id: "girard",
+			name: "Girard Road exit",
+			lanes: 1,
+			left: 3.6,
+			right: 3.6,
+			edges: ["c15222000"],
+			street: "end",
+			points: {
+				with: "south",
+				from: 2467,
+				to: 2600,
+				then: [
+					[-5301, -837.5],
+					[-5256, -833],
+					[-5205, -823.5],
+					[-5154.3, -806]
+				]
+			},
+			pvi: [
+				[0, .1],
+				[183, .1],
+				[240, 2.9],
+				[320, 4.6]
+			],
+			follow: [["south", "start"]]
+		},
+		{
+			id: "marina-exit",
+			name: "Marina Boulevard exit",
+			lanes: 1,
+			left: 3.6,
+			right: 3.6,
+			edges: ["c15218000"],
+			street: "end",
+			pvi: [
+				[0, 3.6],
+				[150, 4.4],
+				[205, 3.6],
+				[241, 4]
+			],
+			follow: [[
+				"north",
+				"start",
+				140
+			]]
+		},
+		{
+			id: "marina-entry",
+			name: "Marina Boulevard to US 101 north",
+			lanes: 1,
+			left: 3.6,
+			right: 3.6,
+			edges: ["c15219000"],
+			street: "start",
+			pvi: [
+				[0, 4],
+				[60, 3.6],
+				[259, .3]
+			],
+			follow: [["north", "end"]]
+		},
+		{
+			id: "plaza-exit",
+			name: "Toll plaza exit",
+			lanes: 1,
+			left: 2.9,
+			right: 2.9,
+			edges: ["c19184000"],
+			street: "end",
+			ground: true,
+			follow: [["north", "start"]]
+		},
+		{
+			id: "plaza-entry",
+			name: "Toll plaza entry",
+			lanes: 1,
+			left: 2.9,
+			right: 2.9,
+			edges: ["c19196000"],
+			street: "start",
+			ground: true,
+			follow: [["north", "end"]]
+		},
+		{
+			id: "merchant-exit",
+			name: "Merchant Road exit",
+			lanes: 1,
+			left: 2.9,
+			right: 2.9,
+			edges: ["c19227000"],
+			street: "end",
+			ground: true,
+			follow: [["south", "start"]]
+		},
+		{
+			id: "merchant-entry",
+			name: "Merchant Road entry",
+			lanes: 1,
+			left: 2.9,
+			right: 2.9,
+			edges: ["c19241000"],
+			street: "start",
+			ground: true,
+			follow: [["south", "end"]]
+		}
+	].flatMap((l) => l.edges));
+	//#endregion
+	//#region waterfront/highway/index.mjs
+	var lines = LINES$2;
+	var cells = null;
+	var CELL$2 = 20;
+	var EDGE = .6;
+	/** Pieces between two stations. */
+	function pieces() {
+		const out = [];
+		for (const { id, at } of lines) for (let i = 1; i < at.length; i++) {
+			const a = at[i - 1], b = at[i], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+			out.push({
+				id,
+				x: a[0],
+				z: a[1],
+				dx: dx / l,
+				dz: dz / l,
+				l,
+				y: a[2],
+				rise: (b[2] - a[2]) / l,
+				left: Math.max(a[3], b[3]),
+				right: Math.max(a[4], b[4]),
+				kind: a[8] === b[8] ? a[8] : a[8] === 2 || b[8] === 2 ? 0 : Math.max(a[8], b[8]),
+				mouthA: at[i - 2]?.[8] === 2 || a[8] === 2,
+				mouthB: at[i + 1]?.[8] === 2 || b[8] === 2
+			});
+		}
+		return out;
+	}
+	var key$3 = (cx, cz) => cx * 4096 + cz;
+	function near(x, z) {
+		if (!cells) {
+			cells = /* @__PURE__ */ new Map();
+			for (const p of pieces()) {
+				const w = Math.max(p.left, p.right) + 1, x1 = p.x + p.dx * p.l, z1 = p.z + p.dz * p.l;
+				for (let cx = Math.floor((Math.min(p.x, x1) - w) / CELL$2); cx <= Math.floor((Math.max(p.x, x1) + w) / CELL$2); cx++) for (let cz = Math.floor((Math.min(p.z, z1) - w) / CELL$2); cz <= Math.floor((Math.max(p.z, z1) + w) / CELL$2); cz++) {
+					let list = cells.get(key$3(cx, cz));
+					if (!list) cells.set(key$3(cx, cz), list = []);
+					list.push(p);
+				}
+			}
+		}
+		return cells.get(key$3(Math.floor(x / CELL$2), Math.floor(z / CELL$2)));
+	}
+	/** How far above its feet a body can step up, as on a roof (src/sim/world.ts ROOF_STEP_M). */
+	var STEP_UP = .5;
+	/**
+	* The height a body with its feet at `feet` stands on at (x, z), where the ground is `ground`: the highest of
+	* the ground and the highways there that it can reach; when it can reach none, the lowest.
+	*/
+	function highwayLevel(x, z, feet, ground) {
+		if (x > -4700 || x < -7400 || z < -1500 || z > 1050) return ground;
+		const list = near(x, z);
+		if (!list) return ground;
+		const reach = feet + STEP_UP;
+		let best = -Infinity, low = Infinity, road = -Infinity;
+		for (const p of list) {
+			const px = x - p.x, pz = z - p.z, s = px * p.dx + pz * p.dz;
+			if (s < -.6 || s > p.l + .6) continue;
+			const side = pz * p.dx - px * p.dz;
+			if (side < -p.left - EDGE || side > p.right + EDGE) continue;
+			const y = p.y + p.rise * s;
+			if (y > road) road = y;
+			if (y <= reach) {
+				if (y > best) best = y;
+			} else if (y < low) low = y;
+		}
+		if (road === -Infinity) return ground;
+		if (best === -Infinity) return Math.min(ground, low);
+		return ground > best + STEP_UP && ground <= reach && feet - best > Math.abs(ground - feet) ? ground : best;
+	}
+	/**
+	* Which things near `point` ({ x, y, z }, y at its feet) can touch it there: on a deck or in a tunnel not the
+	* parked cars, traffic, lamps and trees of the street below or above. `null`: all of them, as on any street.
+	*/
+	function onLevel(point, ground) {
+		if (point.y == null || !near(point.x, point.z) || !highwaysAt(point.x, point.z, 1).length || Math.abs(ground(point.x, point.z) - point.y) < APART) return null;
+		const by = (y) => y != null && Math.abs(y - point.y) < APART;
+		return (o) => by(o.y) || by(ground(o.x, o.z));
+	}
+	var APART = 2.5;
+	/** Heights of the highway at (x, z), lowest first: [{ y, id, kind }]. */
+	function highwaysAt(x, z, margin = 0) {
+		const out = /* @__PURE__ */ new Map();
+		for (const p of near(x, z) ?? []) {
+			const px = x - p.x, pz = z - p.z, s = px * p.dx + pz * p.dz, side = pz * p.dx - px * p.dz;
+			if (s < 0 || s > p.l || side < -p.left - margin || side > p.right + margin) continue;
+			if (!out.has(p.id)) out.set(p.id, {
+				y: p.y + p.rise * s,
+				id: p.id,
+				kind: p.kind,
+				side
+			});
+		}
+		return [...out.values()].sort((a, b) => a.y - b.y);
+	}
+	//#endregion
 	//#region visionos/core/slice-world.mjs
 	var SLICE_FORMAT = "fog-city-vision-slice";
 	var SLICE_FORMAT_VERSION = 1;
@@ -36398,6 +66545,7 @@ var FogCityDriveCore = (function(exports) {
 		};
 		world.props = slice.props;
 		propIndex(world);
+		world.level = highwayLevel;
 		return world;
 	}
 	Object.freeze({
@@ -40274,7 +70422,7 @@ var FogCityDriveCore = (function(exports) {
 	var ISLAND_TOP = LAYOUT.island.height - (SPEC.railLift - SPEC.slabLift);
 	/** Stone top above the collider ground (curbs.mjs CURB_BASE_LIFT + CURB_HEIGHT). */
 	var STRIP_TOP = .225 + CURB_HEIGHT;
-	var row = (a0, step, count, d) => Array.from({ length: count }, (_, i) => [+(a0 + i * step).toFixed(3), d]);
+	var row$1 = (a0, step, count, d) => Array.from({ length: count }, (_, i) => [+(a0 + i * step).toFixed(3), d]);
 	/**
 	* Each platform. Lanes and slots are (a, d). `band` is the lateral range a body centre keeps
 	* while it is on the platform: 0.45 m from a traffic face, 0.40 m from the track edge. Only a
@@ -40314,8 +70462,8 @@ var FogCityDriveCore = (function(exports) {
 				[2.3, -9.2],
 				[3.05, -9.2]
 			]),
-			slots: Object.freeze([...row(159.2, .8, 10, -8.9), ...row(159.6, .8, 10, -9.28)].sort((p, q) => p[0] - q[0])),
-			cluster: Object.freeze([...row(89, .8, 4, -8.55), ...row(89.4, .8, 4, -9.1)]),
+			slots: Object.freeze([...row$1(159.2, .8, 10, -8.9), ...row$1(159.6, .8, 10, -9.28)].sort((p, q) => p[0] - q[0])),
+			cluster: Object.freeze([...row$1(89, .8, 4, -8.55), ...row$1(89.4, .8, 4, -9.1)]),
 			target: 11
 		}),
 		north: Object.freeze({
@@ -40346,8 +70494,8 @@ var FogCityDriveCore = (function(exports) {
 				[2.4, -16.85],
 				[3.1, -16.85]
 			]),
-			slots: Object.freeze([...row(375.9, .8, 4, -16.75), ...row(376.3, .8, 4, -17.15)].sort((p, q) => p[0] - q[0])),
-			cluster: Object.freeze([...row(379.8, .75, 3, -16.8), ...row(380.15, .75, 3, -17.3)]),
+			slots: Object.freeze([...row$1(375.9, .8, 4, -16.75), ...row$1(376.3, .8, 4, -17.15)].sort((p, q) => p[0] - q[0])),
+			cluster: Object.freeze([...row$1(379.8, .75, 3, -16.8), ...row$1(380.15, .75, 3, -17.3)]),
 			target: 6
 		})
 	});
@@ -41129,6 +71277,62 @@ var FogCityDriveCore = (function(exports) {
 		const along = (.475 * dx + .88 * dz) / 32;
 		const dome = Math.max(0, 1 - across * across - along * along);
 		return bed.top + 2.1 * dome * dome;
+	}
+	//#endregion
+	//#region waterfront/south-waterfront/deck-bins.mjs
+	var COARSE = 32;
+	var FINE = 8;
+	var key$2 = (cx, cz) => cx * 73856093 ^ cz * 19349663;
+	var inPoly = (x, z, poly) => {
+		let inside = false;
+		for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+			const [xi, zi] = poly[i], [xj, zj] = poly[j];
+			if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+		}
+		return inside;
+	};
+	/**
+	* `surfaces`: { poly, top } or, with a height of their own, { poly, heightAt(x, z) } (a number or null);
+	* `bed` surfaces take their height from `lawnHeight(bed, x, z)`. Returns the top at (x, z), or null.
+	*/
+	function deckTops(surfaces, lawnHeight) {
+		const plain = /* @__PURE__ */ new Map(), own = /* @__PURE__ */ new Map();
+		for (const s of surfaces) {
+			let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+			for (const [x, z] of s.poly) {
+				x0 = Math.min(x0, x);
+				z0 = Math.min(z0, z);
+				x1 = Math.max(x1, x);
+				z1 = Math.max(z1, z);
+			}
+			const bins = s.heightAt ? own : plain, cell = s.heightAt ? COARSE : FINE, entry = {
+				s,
+				x0,
+				z0,
+				x1,
+				z1
+			};
+			for (let cx = Math.floor(x0 / cell); cx <= Math.floor(x1 / cell); cx++) for (let cz = Math.floor(z0 / cell); cz <= Math.floor(z1 / cell); cz++) {
+				const k = key$2(cx, cz), list = bins.get(k);
+				if (list) list.push(entry);
+				else bins.set(k, [entry]);
+			}
+		}
+		return (x, z) => {
+			let best = null;
+			const near = plain.get(key$2(Math.floor(x / FINE), Math.floor(z / FINE)));
+			if (near) for (const e of near) {
+				if (x < e.x0 || x > e.x1 || z < e.z0 || z > e.z1 || !inPoly(x, z, e.s.poly)) continue;
+				const top = e.s.bed ? lawnHeight(e.s.bed, x, z) : e.s.top;
+				if (top != null && (best === null || top > best)) best = top;
+			}
+			const analytic = own.get(key$2(Math.floor(x / COARSE), Math.floor(z / COARSE)));
+			if (analytic) for (const e of analytic) {
+				const top = e.s.heightAt(x, z);
+				if (top != null && (best === null || top > best)) best = top;
+			}
+			return best;
+		};
 	}
 	var grounds_default = {
 		grass: [
@@ -42795,48 +72999,15 @@ var FogCityDriveCore = (function(exports) {
 		});
 		return surfaces;
 	}
-	/** index.js deckHeight over those surfaces: "Top of the walkable deck at (x, z) (promenade strips, the Ferry decks, Pier 14, pier decks), or null." */
+	/**
+	* index.js deckHeight over those surfaces: "Top of the walkable deck at (x, z) (promenade strips, the Ferry decks, Pier 14,
+	* pier decks), or null." Its bins are the game's own: deck-bins.mjs deckTops, with the lawns' height for a bed.
+	*/
 	function southDeckHeight(surfaces) {
-		const key = (cx, cz) => cx * 73856093 ^ cz * 19349663;
-		const sbins = /* @__PURE__ */ new Map(), scell = 32;
-		for (const s of surfaces) {
-			let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-			for (const [x, z] of s.poly) {
-				x0 = Math.min(x0, x);
-				z0 = Math.min(z0, z);
-				x1 = Math.max(x1, x);
-				z1 = Math.max(z1, z);
-			}
-			Object.assign(s, {
-				minX: x0,
-				maxX: x1,
-				minZ: z0,
-				maxZ: z1
-			});
-			for (let cx = Math.floor(x0 / scell); cx <= Math.floor(x1 / scell); cx++) for (let cz = Math.floor(z0 / scell); cz <= Math.floor(z1 / scell); cz++) {
-				const k = key(cx, cz);
-				if (!sbins.has(k)) sbins.set(k, []);
-				sbins.get(k).push(s);
-			}
-		}
-		const inPoly = (x, z, poly) => {
-			let inside = false;
-			for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-				const [xi, zi] = poly[i], [xj, zj] = poly[j];
-				if (zi > z !== zj > z && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
-			}
-			return inside;
-		};
+		const deckTop = deckTops(surfaces, lawnHeight);
 		return function deckHeight(x, z) {
 			if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-			let best = null;
-			for (const s of sbins.get(key(Math.floor(x / scell), Math.floor(z / scell))) ?? []) {
-				let top;
-				if (s.heightAt) top = s.heightAt(x, z);
-				else if (x >= s.minX && x <= s.maxX && z >= s.minZ && z <= s.maxZ && inPoly(x, z, s.poly)) top = s.bed ? lawnHeight(s.bed, x, z) : s.top;
-				if (top != null) best = best === null ? top : Math.max(best, top);
-			}
-			return best;
+			return deckTop(x, z);
 		};
 	}
 	/** The slice's south waterfront decks (`decks`), as index.js answers deckHeight over them; null without them. */
@@ -42885,6 +73056,8 @@ var FogCityDriveCore = (function(exports) {
 	* { traffic (createTraffic's: vehicles, reset, nearby, update), intersections (controls, forRoute) }.
 	* Null for a slice without the record.
 	*/
+	/** What main.js makes its traffic with: `createTraffic(world, route, roads, intersections, { ambientCars: 8 })`, eight cars kept round the player. */
+	var TRAFFIC_OPTIONS = Object.freeze({ ambientCars: 8 });
 	function restoreTraffic(slice, world, route) {
 		const record = slice.traffic;
 		if (!record) return null;
@@ -42894,7 +73067,7 @@ var FogCityDriveCore = (function(exports) {
 			edges: record.roads.edges
 		};
 		const intersections = makeIntersections(streets, { signals: record.signals }, { junctions: [...slice.markings?.junctions ?? [], ...record.junctions] }, { stopSigns: record.stopSigns.map((id) => ({ id })) });
-		const traffic = createTraffic(world, route, streets, intersections);
+		const traffic = createTraffic(world, route, streets, intersections, TRAFFIC_OPTIONS);
 		if (traffic.vehicles.length !== record.cars) throw Error(`the slice's streets give ${traffic.vehicles.length} traffic cars, its record says ${record.cars}`);
 		return {
 			traffic,
@@ -43683,19 +73856,22 @@ var FogCityDriveCore = (function(exports) {
 	//#region visionos/core/walkers.mjs
 	/**
 	* The walkers a side-street chunk lays out (neighborhood-walks.mjs localRoutes: two ids a chunk,
-	* `10_000_000 + 2 * ((cx + 512) * 1024 + cz + 512) + n`); the market's and the resident blocks'
+	* `10_000_000 + 2 * ((cx + 512) * 1024 + cz + 512) + n`, and on a main street up to MAIN_WALKERS more,
+	* `20_000_000 + MAIN_WALKERS * ((cx + 512) * 1024 + cz + 512) + n`); the market's and the resident blocks'
 	* people have ids below them.
 	*/
 	var LOCAL_WALKER_IDS = Object.freeze({
 		from: 1e7,
 		perChunk: 2,
 		span: 1024,
-		shift: 512
+		shift: 512,
+		mainFrom: 2e7,
+		mainPerChunk: 4
 	});
 	/** The chunk key ("cx,cz", the stream's) of a side-street walker's id, or null for anyone else. */
 	function walkerChunk(id) {
 		if (!(id >= LOCAL_WALKER_IDS.from)) return null;
-		const k = Math.floor((id - LOCAL_WALKER_IDS.from) / LOCAL_WALKER_IDS.perChunk);
+		const k = id >= LOCAL_WALKER_IDS.mainFrom ? Math.floor((id - LOCAL_WALKER_IDS.mainFrom) / LOCAL_WALKER_IDS.mainPerChunk) : Math.floor((id - LOCAL_WALKER_IDS.from) / LOCAL_WALKER_IDS.perChunk);
 		return `${Math.floor(k / LOCAL_WALKER_IDS.span) - LOCAL_WALKER_IDS.shift},${k % LOCAL_WALKER_IDS.span - LOCAL_WALKER_IDS.shift}`;
 	}
 	/**
@@ -43756,13 +73932,14 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/**
 	* The café patios as patio-layer.js places them (its write's probe checks and footprints, without
-	* the models): `plan` (the game's planPatios on storefronts.json with the Hillstone terrace's
-	* tables, as the layer makes it), `sidewalk(x, z)` (the stone top or null: the route's kerbs, then
-	* the stream's), `blocked(x, z, r)` (a building there), `moving()` (main.js `knocks.moving()`: a
-	* knocked thing still in motion, which has the layer write again each frame).
+	* the models): `plan` (the game's patio-plan.json: patio-placements.mjs on storefronts.json with the
+	* Hillstone terrace's tables, made ahead by patio-plan.mjs), `sidewalk(x, z)` (the stone top or null: the
+	* route's kerbs, then the stream's), `blocked(x, z, r)` (a building there), `moving()` (main.js
+	* `knocks.moving()`: a knocked thing still in motion, which has the layer write again each frame),
+	* `changes()` (the knockables' count of strikes and resets, knocks.changes: a change dirties the layer).
 	*/
-	function createPatios(plan = [], { sidewalk, blocked, moving } = {}) {
-		let dirty = true, frame = 0, walled = 0;
+	function createPatios(plan = [], { sidewalk, blocked, moving, changes } = {}) {
+		let dirty = true, frame = 0, walled = 0, seen = 0;
 		const placed = /* @__PURE__ */ new Map();
 		const last = {
 			x: Infinity,
@@ -43806,6 +73983,10 @@ var FogCityDriveCore = (function(exports) {
 			/** Once a drawn frame, with the camera (here the cab). */
 			update(position) {
 				if (!plan.length) return;
+				if (changes && seen !== changes()) {
+					seen = changes();
+					dirty = true;
+				}
 				if (frame++ % 60 === 0) dirty = true;
 				if (dirty || moving?.() || (position.x - last.x) ** 2 + (position.z - last.z) ** 2 > 16) write(position);
 			},
@@ -43837,12 +74018,12 @@ var FogCityDriveCore = (function(exports) {
 	* patios' plan, the docks' stations), `stream` (the side streets' kerbs), `world` (the slice's),
 	* `routeSegments` (the route's kerbs, `curbs.segments`), `apronHeight` (the Ferry Building
 	* forecourt's, forecourt.height), `sidewalk(x, z)` (main.js: `curbTop(x, z) ?? curbs.stream.stoneTop(x, z)`),
-	* `moving()` (the knockables', as main.js hands the patio layer its `knocks`).
+	* `moving()` and `changes()` (the knockables', as main.js hands the patio layer its `knocks`).
 	* Returns { step(car, dt): those in sight now (main.js `residents`), nearby(point): main.js's
 	* neighborhoodWalkers.nearby, frame(position): the patios' and docks' frame, reset(),
 	* fixtures(): what they step round now, docks, patios, walkers: the game's module }.
 	*/
-	function createStreetWalkers(record, { stream, world, routeSegments, apronHeight, sidewalk, moving }) {
+	function createStreetWalkers(record, { stream, world, routeSegments, apronHeight, sidewalk, moving, changes }) {
 		const docks = createBikeDocks(record.bike ?? {}, {
 			routeSegments,
 			stream
@@ -43850,12 +74031,14 @@ var FogCityDriveCore = (function(exports) {
 		const patios = createPatios(record.patios ?? [], {
 			sidewalk,
 			blocked: (x, z, r) => circleBlocked(world, x, z, r),
-			moving
+			moving,
+			changes
 		});
 		const fixtures = () => [...docks.footprints(), ...patios.footprints()];
 		const walkers = createNeighborhoodWalkers(stream, world, {
 			apronHeight,
-			fixtures
+			fixtures,
+			main: record.main ? new Set(record.main) : null
 		});
 		const kept = new Set(record.chunks ?? []);
 		const held = (id) => {
@@ -43895,7 +74078,8 @@ var FogCityDriveCore = (function(exports) {
 		"route",
 		"world",
 		"curbs",
-		"traffic"
+		"traffic",
+		"standing"
 	]);
 	Object.freeze(["frame", "band"]);
 	var SPECIAL = Object.freeze({
@@ -44150,20 +74334,23 @@ var FogCityDriveCore = (function(exports) {
 			return frames.get(key);
 		};
 		const bands = record.bands.map(bandOf);
-		function fresh(traffic = []) {
+		function fresh(traffic = [], standing = () => []) {
 			const held = {
 				surface,
 				route,
 				world: crowdWorld,
 				curbs: composite,
-				traffic
+				traffic,
+				standing
 			};
-			return decodeGraph(record.state, (name, argument) => {
+			const state = decodeGraph(record.state, (name, argument) => {
 				if (name === "$attach") return held[argument];
 				if (name === "$frame") return frameOf(argument);
 				if (name === "$band") return bands[argument];
 				throw Error("the people record has a marker this core does not know: " + name);
 			});
+			if (typeof state.standing !== "function") state.standing = standing;
+			return state;
 		}
 		const crosswalks = (intersections) => restoreCrosswalks(record.crosswalks, intersections);
 		return {
@@ -44196,7 +74383,6 @@ var FogCityDriveCore = (function(exports) {
 			curbs: null,
 			markings: { junctions: [] },
 			roadside: null,
-			low: Boolean(entry.low),
 			intersections: {
 				forRoute: () => [],
 				controls: intersections.controls
@@ -45994,7 +76180,11 @@ var FogCityDriveCore = (function(exports) {
 		]),
 		r: .39
 	});
-	/** ferry-stalls.js ferryStallContacts over `tents` ({ x, z, heading }). */
+	/**
+	* ferry-stalls.js ferryStallContacts over `tents` ({ x, z, heading }), as it answers with no knockables (`knocks` null): the
+	* game's stalls come apart when the car strikes them (stallSource among its knocks, view.js `ferryStalls(tents,surface,knocks)`);
+	* the headset draws its market whole, so its tables stay solid (the README's gap list).
+	*/
 	function stallContacts(tents, point) {
 		const hits = [];
 		for (const t of tents ?? []) {
@@ -71201,15 +101391,31 @@ var FogCityDriveCore = (function(exports) {
 	/**
 	* view.js: `export const NEAR_CAP=14;`, `export const NEAR_M=64,NEAR_KEEP_M=70;`, the frame's
 	* `w===pas&&d<nearKeep+10` and `const step=wasNear?dt:dt+lookOf(w).phase*.3;` (a body shown for
-	* the first time starts its clips that far into them).
+	* the first time starts its clips that far into them). A busy sidewalk's (the headset's crowd is busy:
+	* `const BUSY_CAP=8,BUSY_M=32,BUSY_KEEP_M=36;`) fewer and closer; at the wheel from PASS_FROM m/s fewer
+	* still, the reach eased to PASS_REACH (`const PASS_FROM=7,PASS_CAP=5,PASS_REACH=.72;`); one tumbling
+	* kept out to `nearKeep+40` (`fallM`).
 	*/
 	var NEAR_VIEW = Object.freeze({
 		cap: 14,
 		nearM: 64,
 		keepM: 70,
 		fareM: 10,
-		phaseStep: .3
+		phaseStep: .3,
+		busy: Object.freeze({
+			cap: 8,
+			nearM: 32,
+			keepM: 36
+		}),
+		passFrom: 7,
+		passCap: 5,
+		passReach: .72,
+		fallM: 40
 	});
+	/** How far from the eye the view may give someone a body: the tumbling's reach, or the fare's rider's. */
+	var nearReach = (busy) => {
+		return (busy ? NEAR_VIEW.busy.keepM : NEAR_VIEW.keepM) + Math.max(NEAR_VIEW.fallM, NEAR_VIEW.fareM);
+	};
 	/**
 	* A body in nearPacked(): the person's id; their body (RIDER_FILES, then RUNNERS: a jogger's is
 	* RIDER_FILES.length + its runner's place, as the near clips file lists them); where its root stands and the
@@ -71242,7 +101448,8 @@ var FogCityDriveCore = (function(exports) {
 	* activity clips, or null for its plain motion.
 	*/
 	function activityFor(w, tick, speed, look) {
-		if (w.dodge || w.jog || speed >= 2.4) return null;
+		if (w.dodge || w.fall || w.jog || speed >= 2.4) return null;
+		if (w.thrill && speed < .2) return { activity: "wait" };
 		if (w.hailSince !== void 0 && !w.onFare && !w.dodge && speed < .2 && w.hailActive) return {
 			activity: "hail",
 			t: (tick - w.hailSince) * DT
@@ -71369,7 +101576,7 @@ var FogCityDriveCore = (function(exports) {
 			z: 0
 		};
 		const before = new Quaternion(), turn = new Quaternion(), parentTurn = new Quaternion(), up = new Vector3();
-		let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [];
+		let time = 0, hornAt = -Infinity, lastSweep = 0, rows = [], reach = 1;
 		/** view.js lookOf, the part the near bodies use: the phase, and the gait walkingGait keeps on it. */
 		const lookOf = (w, phase) => {
 			let l = looks.get(w.id);
@@ -71384,17 +101591,22 @@ var FogCityDriveCore = (function(exports) {
 			/**
 			* The view's frame for its near tier. `dt` the frame's seconds, `tick` the crowd's, `car` the
 			* cab (x, y, z, speed), `pas` the fare's rider (or null), `lively` the crowd's `state.lively`,
-			* `keep(id)` whether a person's look is kept (a resident, or one of the view's other people now).
+			* `keep(id)` whether a person's look is kept (a resident, or one of the view's other people now),
+			* `busy` view.js's `busy` (`state.people.some(w=>w.busy)`, the quality not low).
 			*/
-			step(list, dt, tick, car, pas, lively = false, keep = null) {
+			step(list, dt, tick, car, pas, lively = false, keep = null, busy = false) {
 				glances.begin();
 				time += dt;
+				const tier = busy ? NEAR_VIEW.busy : NEAR_VIEW, nearCap = tier.cap, nearM = tier.nearM, nearKeep = tier.keepM;
+				const passing = busy && Math.abs(car.speed ?? 0) > NEAR_VIEW.passFrom;
+				reach += Math.max(-dt, Math.min(dt, (passing ? NEAR_VIEW.passReach : 1) - reach));
+				const zoom = reach, bodyCap = passing ? NEAR_VIEW.passCap : nearCap;
 				if (keep && time - lastSweep > 8) {
 					for (const id of looks.keys()) if (!keep(id)) looks.delete(id);
 					lastSweep = time;
 				}
-				humans.begin(dt, NEAR_VIEW.cap);
-				runners.begin(dt, NEAR_VIEW.cap);
+				humans.begin(dt, nearCap);
+				runners.begin(dt, nearCap);
 				nearNow.clear();
 				rows = [];
 				for (const item of list) {
@@ -71404,12 +101616,12 @@ var FogCityDriveCore = (function(exports) {
 					const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
 					const pose = w.dodge?.phase === "dive" && !w.dodge.leap ? null : w.dodge;
 					const wasNear = seen.has(w.id);
-					if (nearNow.size < NEAR_VIEW.cap && (d < NEAR_VIEW.nearM || wasNear && d < NEAR_VIEW.keepM || w === pas && d < NEAR_VIEW.keepM + NEAR_VIEW.fareM)) {
+					if ((nearNow.size < bodyCap || wasNear && nearNow.size < nearCap) && (w.fall?.points && d < nearKeep + NEAR_VIEW.fallM || d < nearM * zoom || wasNear && d < nearKeep * zoom || w === pas && d < nearKeep + NEAR_VIEW.fareM)) {
 						const look = lookOf(w, item.phase);
 						const step = wasNear ? dt : dt + look.phase * NEAR_VIEW.phaseStep;
 						let activity = activityFor(w, tick, speed, look);
 						if (lively && w === pas) activity = eagerHail(activity);
-						floor = y - (w.dodge?.hop ?? 0);
+						floor = y - (w.dodge?.hop ?? 0) - (w.thrill ? cheerHop(w, tick) : 0);
 						if (w.jog) {
 							if (runners.add(w.id, x, y, z, w.heading, runners.drawSpeed(w, speed), step, pose)) {
 								nearNow.add(w.id);
@@ -75367,10 +105579,10 @@ var FogCityDriveCore = (function(exports) {
 		return PRIZE.back[Math.min(Math.floor((position - 4) * PRIZE.back.length / Math.max(PRIZE.back.length, cars - 3)), PRIZE.back.length - 1)];
 	}
 	/** "$1,250" for 125000 cents (whole dollars; the sign is the caller's). */
-	var dollars$1 = (cents) => "$" + Math.round(Math.abs(cents) / 100).toLocaleString("en-US");
+	var dollars$2 = (cents) => "$" + Math.round(Math.abs(cents) / 100).toLocaleString("en-US");
 	/** What the line says the player got: "You win $500." or "You pay $250." (nothing at 0). */
 	function prizeResult(cents) {
-		return cents > 0 ? "You win " + dollars$1(cents) + "." : cents < 0 ? "You pay " + dollars$1(cents) + "." : "";
+		return cents > 0 ? "You win " + dollars$2(cents) + "." : cents < 0 ? "You pay " + dollars$2(cents) + "." : "";
 	}
 	/** The level a race on `course` is run for: 0 off the ladder, or when it is run for Dax's stake (the daily shift). */
 	var raceLevel = (course, daxStake = false) => daxStake ? 0 : course?.level ?? 0;
@@ -77678,7 +107890,7 @@ var FogCityDriveCore = (function(exports) {
 		near: 1.2
 	});
 	/** The line on the result banner: who won, in which car, and the money (as the stake card says). */
-	function resultLine({ won, how = "line", playerInDaxCar = false, daxInTaxi = false }) {
+	function resultLine$1({ won, how = "line", playerInDaxCar = false, daxInTaxi = false }) {
 		if (won) return playerInDaxCar ? "You won in Dax's car. Dax pays $1,000." : "You won. Dax pays $1,000.";
 		if (how === "forfeit") return "You left the race.";
 		return daxInTaxi ? "Dax won in your car. You lose $1,000." : "Dax won. You lose $1,000.";
@@ -79084,19 +109296,20 @@ var FogCityDriveCore = (function(exports) {
 	* fans-view.js createFans: how many fans are drawn and how far (`const budget = light ? 32 : 60,
 	* reach = light ? 83 : 132;`, light on a low setting or a coarse pointer), the height of the sphere
 	* it tests round each one (`sphere.center.set(f.x, f.y + 1.25, f.z)`), and the skinned bodies'
-	* distance (`visible.filter(f => f.distance < 25)`, not carried).
+	* distance (`visible.filter(f => f.distance < (light ? 25 : 32))`, not carried).
 	*/
 	var FAN_VIEW = Object.freeze({
 		full: Object.freeze({
 			budget: 60,
-			reach: 132
+			reach: 132,
+			skinned: 32
 		}),
 		light: Object.freeze({
 			budget: 32,
-			reach: 83
+			reach: 83,
+			skinned: 25
 		}),
-		centre: 1.25,
-		skinned: 25
+		centre: 1.25
 	});
 	/**
 	* race/index.js drawFans: the fans cheer in the race's phases (ACTIVE) on the opening course, and
@@ -80898,7 +111111,7 @@ var FogCityDriveCore = (function(exports) {
 		title: "Race · choose a course",
 		where: (i, dist) => i === 0 && dist < 300 ? "Race here" : i === 0 ? "Go to the start · " + distanceText(dist) + " away" : distanceText(dist) + " away",
 		line: (c) => miles(c.length) + " mi" + (c.laps > 1 ? " · " + c.laps + " laps" : ""),
-		level: (level) => level ? "Level " + level + " · 1st pays " + dollars$1(prizeFor(1, level)) : "",
+		level: (level) => level ? "Level " + level + " · 1st pays " + dollars$2(prizeFor(1, level)) : "",
 		wins: ({ won, of }) => won ? "Levels won: " + won + " of " + of : ""
 	});
 	/**
@@ -80959,8 +111172,8 @@ var FogCityDriveCore = (function(exports) {
 		leading: "Leading",
 		caption: [2.6, .045],
 		atFinish: " · $1,000 at the finish",
-		firstPays: (cents) => " · 1st pays " + dollars$1(cents),
-		level: (level, cents) => " · Level " + level + " · 1st pays " + dollars$1(cents),
+		firstPays: (cents) => " · 1st pays " + dollars$2(cents),
+		level: (level, cents) => " · Level " + level + " · 1st pays " + dollars$2(cents),
 		onDax: " · $1,000 on Dax",
 		purse: (cents) => " Purse +$" + (cents / 100).toFixed(0) + ".",
 		photo: (by) => " Photo finish: " + Math.abs(by).toFixed(2) + " s.",
@@ -81030,8 +111243,8 @@ var FogCityDriveCore = (function(exports) {
 		const progress = () => env.progress ?? null;
 		const course = courseOf(def, env.route, env.course ?? null), route = course.route, finish = course.finish, gates = course.gates;
 		const cells = def.cells ?? [];
-		const marina = course.opening ? route.at(finish) : null;
-		let paid = 0, finishSeen = null;
+		const openingLine = course.opening ? route.at(finish) : null;
+		let paid = 0, openingFinish = false, finishSeen = null;
 		const asked = Math.round(Number.isFinite(options.rivals) ? options.rivals : FIELD_SIZE.slowest - 1);
 		const count = Math.max(course.opening ? 0 : 4, Math.min(FIELD_SIZE.full - 1, asked));
 		const entries = count ? fieldOf(count + 1) : [];
@@ -81368,6 +111581,7 @@ var FogCityDriveCore = (function(exports) {
 				if (award) meter.adjust(award.id, award.cents);
 				if (settled.reward) openingPrize.pay();
 				paid = settled.rewardCents;
+				openingFinish = Boolean(state.openingRun) && e.how === "line";
 				const ladder = settled.prizeCents !== void 0;
 				const atLine = standingRows(lastCar), seconds = crossedAt.get("player") ?? null;
 				const best = records.finished(course.id, {
@@ -81409,7 +111623,7 @@ var FogCityDriveCore = (function(exports) {
 				const lineAt = crossedAt.get("player"), v = Math.max(8, Math.hypot(lastCar?.speed ?? 20, lastCar?.lateral ?? 0));
 				const photo = e.how === "forfeit" || lineAt === void 0 ? null : photoFinish(cars().map((c) => [c.key, { at: c.at ?? lineAt + Math.max(0, finish - c.best) / v }]));
 				const purse = settled.purseCents;
-				const banner = state.openingRun ? settled.rewardCents ? HUD_WORDS.earned : e.how !== "line" ? HUD_WORDS.unfinished : !openingPays ? HUD_WORDS.finished : ordinal(place) + " of " + keys.length + "." + (purse ? HUD_WORDS.purse(purse) : "") : ordinal(place) + " of " + keys.length + ". " + (ladder ? prizeResult(settled.prizeCents) : resultLine({
+				const banner = state.openingRun ? settled.rewardCents ? HUD_WORDS.earned : e.how !== "line" ? HUD_WORDS.unfinished : !openingPays ? HUD_WORDS.finished : ordinal(place) + " of " + keys.length + "." + (purse ? HUD_WORDS.purse(purse) : "") : ordinal(place) + " of " + keys.length + ". " + (ladder ? prizeResult(settled.prizeCents) : resultLine$1({
 					won: settled.won,
 					how: e.how
 				})) + (purse ? HUD_WORDS.purse(purse) : "") + (photo ? HUD_WORDS.photo(photo.by) : "");
@@ -81946,7 +112160,7 @@ var FogCityDriveCore = (function(exports) {
 			if (state.openingRun || !outcome) return null;
 			const won = state.winner === "player", cents = meter.read().cents, ladder = outcome.prize !== null;
 			const rows = resultCardRows({
-				money: ladder ? [["Prize", (outcome.prize >= 0 ? "+" : "−") + dollars$1(outcome.prize)]] : [["Race", (won ? "+" : "−") + "$1,000"], ...outcome.purseCents ? [["Purse", "+$" + (outcome.purseCents / 100).toFixed(0)]] : []],
+				money: ladder ? [["Prize", (outcome.prize >= 0 ? "+" : "−") + dollars$2(outcome.prize)]] : [["Race", (won ? "+" : "−") + "$1,000"], ...outcome.purseCents ? [["Purse", "+$" + (outcome.purseCents / 100).toFixed(0)]] : []],
 				balance: signedDollars(cents),
 				time: raceClock(state.raceTicks / 60),
 				best: bestRows(outcome.best, raceClock),
@@ -82088,12 +112302,12 @@ var FogCityDriveCore = (function(exports) {
 			launching: () => Boolean(course.opening) && (state.phase === "countdown" || state.phase === "racing" && state.tick - state.startTick < 420),
 			/**
 			* Do the opening race's fans cheer, with the viewer here (race/index.js drawFans `cheering`: in
-			* the race's phases on the opening course, or after a paid finish within FAN_CHEER.finishM of
-			* the line; the game's `preview`, the field shown before the player commits, has no part in the
+			* the race's phases on the opening course, or after the opening run's finish at its line within
+			* FAN_CHEER.finishM of it (the $1,000 or, once that is paid, the purse); the game's `preview`, the field shown before the player commits, has no part in the
 			* drive, whose race starts at its grid)?
 			*/
 			cheering(viewer) {
-				const atFinish = paid && marina && Math.hypot(viewer.x - marina.x, viewer.z - marina.z) < FAN_CHEER.finishM;
+				const atFinish = openingFinish && openingLine && Math.hypot(viewer.x - openingLine.x, viewer.z - openingLine.z) < FAN_CHEER.finishM;
 				return Boolean(atFinish || course.opening && FAN_CHEER.phases.includes(state.phase));
 			},
 			/** The cars the street's traffic gives way to besides the player's (race/index.js yieldToRacers: the field, from the grid to the result). */
@@ -82242,6 +112456,79 @@ var FogCityDriveCore = (function(exports) {
 		};
 	}
 	//#endregion
+	//#region waterfront/hail-dwell.mjs
+	/** Seconds the cab stands by a waving rider before the rider is booked. */
+	var HAIL_DWELL = .85;
+	/**
+	* The time the cab has stood by the rider after one step of `dt` s. `dwell`: the time before the step;
+	* at: { armed, close, speed (m/s), waitingFor (a wait that holds the cab), menuOpen }.
+	*/
+	function hailDwell(dwell, { armed, close, speed, waitingFor, menuOpen }, dt) {
+		return armed && close && Math.abs(speed) < .45 && !waitingFor && !menuOpen ? dwell + dt : 0;
+	}
+	//#endregion
+	//#region waterfront/pickup-left.mjs
+	var PICKUP_LEFT = {
+		/** A car that came this near (m) was at the stop ... */
+		at: 45,
+		/** ... and has passed it by when it is this much farther again: room to brake late and back up. */
+		passed: 70,
+		/** A car that goes on at this pace (m/s: 20 mph) for this long (s) after the stop did not brake for it, and is past it too.
+		*  (From 97 mph a car stands within 1.5 s: late brakers keep their rider.) */
+		fast: 9,
+		fastS: 1.6,
+		/** A car off the way to the rider has driven off when it is this much farther than it was: room for a turn around the block. */
+		away: 150
+	};
+	/**
+	* One look. near: what the last look gave (null at the start); trip: the booking's id; metres: car to rider, straight;
+	* onWay: the car follows the drawn route toward the rider (a road may bend away from them first); speed: the car's (m/s);
+	* dt: the time since the last look (s). Gives { near, left }.
+	*/
+	function stepPickup(near, { trip, metres, onWay = false, speed = 0, dt = 0 }) {
+		const known = near?.trip === trip ? near : {
+			least: metres,
+			from: metres,
+			past: 0
+		};
+		const least = Math.min(known.least, metres), from = onWay ? metres : Math.min(known.from, metres);
+		const passes = least <= PICKUP_LEFT.at && !onWay, past = passes && metres > known.least && speed > PICKUP_LEFT.fast ? known.past + dt : 0;
+		return {
+			near: {
+				trip,
+				least,
+				from,
+				past
+			},
+			left: past > PICKUP_LEFT.fastS || passes && metres > least + PICKUP_LEFT.passed || metres > from + PICKUP_LEFT.away
+		};
+	}
+	/** "Fare paid · $58.10 of $64.06" when damage or lateness took some of it, '' when all of it was paid. */
+	function receiptText({ amount, quote, depleted }) {
+		if (depleted) return "Passenger bailed · $0.00";
+		return amount < quote ? "Fare paid · " + dollars$3(amount) + " of " + dollars$3(quote) : "";
+	}
+	/** line(receipt, now in seconds): the text of a new receipt for RECEIPT_SECONDS, '' after that and when there is none. */
+	function createReceiptLine() {
+		let shown = null, until = 0;
+		return (receipt, now) => {
+			if (receipt !== shown) {
+				shown = receipt;
+				until = now + 6;
+			}
+			return receipt && now < until ? receiptText(receipt) : "";
+		};
+	}
+	//#endregion
+	//#region waterfront/wallet-label.mjs
+	var WALLET_LABEL = "Cash";
+	var DEBT_LABEL = "In the hole";
+	var walletLabel = (cents) => cents < 0 ? DEBT_LABEL : WALLET_LABEL;
+	//#endregion
+	//#region waterfront/sticky/next-tip.mjs
+	/** A rider who waves this near the car can get in: the button says "Pick up rider" (main.js). `hail`: { distance } or null. */
+	var riderNear = (hail) => hail?.distance < 28;
+	//#endregion
 	//#region waterfront/goal-arrow.mjs
 	var wrap$3 = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 	/** From `me` { x, z } to `goal` { x, z }, in a straight line: { bearing (rad, + right of `facing`), metres }. */
@@ -82251,6 +112538,18 @@ var FogCityDriveCore = (function(exports) {
 			metres: Math.hypot(goal.x - me.x, goal.z - me.z)
 		};
 	}
+	var EIGHT = [
+		"↑",
+		"↗",
+		"→",
+		"↘",
+		"↓",
+		"↙",
+		"←",
+		"↖"
+	];
+	/** The sign of the map card for the same direction. */
+	var mapArrow = (bearing) => EIGHT[(Math.round(bearing / (Math.PI / 4)) % 8 + 8) % 8];
 	//#endregion
 	//#region visionos/core/fare-session.mjs
 	/** A fare's phase as the frame's `farePhase` (journey.mjs: fare.phase). */
@@ -82295,28 +112594,25 @@ var FogCityDriveCore = (function(exports) {
 		armSpeed: 2.2,
 		pullOverM: 5.4,
 		pullOverSpeed: .45,
-		dwellS: .85,
+		dwellS: HAIL_DWELL,
 		hailEvery: 6,
 		hailNearM: 28,
 		recent: 4,
 		onRouteM: 20,
-		edgeM: 60
+		edgeM: 60,
+		letOutAfter: 90
 	});
-	/** The dashboard's words for a fare (waterfront/instruments.js paint and main.js's trip meter; a drift guard holds them). */
+	/** The dashboard's words for a fare (waterfront/instruments.js paint and main.js's trip meter and buttons; a drift guard holds them). */
 	var FARE_WORDS = Object.freeze({
 		boarding: "Passenger boarding · stay stopped",
 		beside: "Stop beside the rider",
-		pickUp: "Pick up the waiting rider",
 		dropIn: (seconds) => "Drop off passenger · " + seconds + " s",
-		boardingDir: "PASSENGER BOARDING",
-		holdBrake: "HOLD THE BRAKE",
-		pickupDir: "PICKUP",
-		dropDir: "DROPOFF",
-		turnIn: (distance) => "TURN IN " + distance,
+		boardingDir: "Passenger boarding",
+		holdBrake: "Hold the brake",
+		pickupDir: "Pickup",
+		dropDir: "Drop-off",
+		next: "Next: ",
 		pullOver: "Pull over to let your passenger out",
-		dropOn: (street) => "Drop off on " + street,
-		bailed: "Passenger bailed · $0.00",
-		paid: (amount, quote) => "Fare paid · " + dollars$2(amount) + " of " + dollars$2(quote),
 		ranOut: "Fare ran out · passenger getting out",
 		gettingOut: "Passenger getting out",
 		complete: "Fare complete",
@@ -82325,59 +112621,97 @@ var FogCityDriveCore = (function(exports) {
 		remaining: "Fare remaining",
 		offered: "Fare offered",
 		late: "Late",
-		loss: (why, cents) => why + " · −" + dollars$2(cents) + " total",
-		hole: "In the hole",
-		total: "Shift total",
+		loss: (why, cents) => why + " · −" + dollars$3(cents) + " total",
 		rides: (n) => n + (n === 1 ? " ride" : " rides"),
 		find: "Find a fare",
 		pickUpRider: "Pick up rider",
 		exiting: "Passenger exiting",
 		cancel: "Cancel fare",
+		letOut: "Let rider out",
+		cancelPickup: "Cancel pickup",
+		noRider: "No rider here",
 		wait: "Wait for your rider",
 		marinaPickup: "Pick up on Marina Boulevard",
-		parkDrop: "Drop off in Golden Gate Park",
+		parkDrop: "Drop off at Fort Point",
 		parkArrowPickup: "Marina Blvd pickup",
-		parkArrowDrop: "Golden Gate Park",
-		urgentS: 12
+		parkArrowDrop: "Fort Point",
+		dropArrow: "Drop-off",
+		pickupArrow: "Pick-up",
+		urgentS: 12,
+		noRiderMs: 3e3
 	});
-	/** (instruments.js: the streets' names in full) */
-	var STREET_NAMES = Object.freeze({
-		"The Embarcadero": "The Embarcadero",
-		"Beach St": "Beach Street",
-		"Mason St": "Mason Street",
-		"Bay St": "Bay Street",
-		"Laguna St": "Laguna Street",
-		"Marina Blvd": "Marina Boulevard"
-	});
-	/** (instruments.js formatDistance) */
-	var formatDistance = (m) => m >= 1e3 ? (m / 1e3).toFixed(1) + " km" : Math.max(0, Math.round(m / 5) * 5) + " m";
+	/** (instruments.js formatDistance: feet, then miles, units.mjs; never broken between the number and its unit) */
+	var formatDistance = (m) => distanceText(m).replace(" ", "\xA0");
+	/** (instruments.js greenNote: "Green in 5 s", behind the note of the drive when there is one) */
+	var greenNote = (note, seconds) => [note, "Green in " + seconds + " s"].filter(Boolean).join(" · ");
 	Object.freeze({
 		formatDistance,
-		streetNames: STREET_NAMES
+		greenNote
 	});
 	/**
 	* The fare's stop as waterfront/markers.js draws it, a page file (a drift guard holds each number
-	* to its line): a bright band on the road round the stop over a faint disc, a column of light
-	* that reads from blocks away, a turning beacon over it, and the chevrons of fare-arrows.mjs
-	* along the street, all in the pickup's colour or the drop's.
-	* - band, disc: the band's inner and outer radius (the disc fills the inner), and each one's lift off the ground
-	* - column: its height, its two shells' radii and their opacity from afar
+	* to its line): a bright band on the road round the stop over a pool of light, a low curtain of
+	* light rising from the band, one soft beam that reads from blocks away, a turning beacon over it,
+	* all in the pickup's colour or the drop's (owner, 2026-12-24: "The color of the drop off should
+	* look a lot better"; no chevrons on the road since the one arrow, 39061b55).
+	* - band: the band's inner and outer radius and its lift off the ground; the pool's lift
+	* - pool: the disc's radius, and its shader: `r = length(vP) / edge`, `band = exp(-pow((r - 1.0) *
+	*   sharp, 2.0))`, `pool = smoothstep(reach, 0.0, r) * depth`, alpha `clamp((pool + band) * opacity
+	*   * gain)`; `peak` the most `pool + band` comes to (the app's picture holds it over this)
+	* - curtain: its open cylinder's radius and height, its lift, and its shader: `fade = pow(1.0 -
+	*   vU.y, fade)`, `shimmer = shimmer[0] + shimmer[1] * sin(vU.x * waves + time * rate)`
+	* - beam: its open cylinder's height and radius, and its shader: `mid = abs(dot(normalize(vN.xz),
+	*   normalize(vV.xz)))`, alpha `pow(mid, middle) * pow(1.0 - vH, fade) * opacity`, opacity `strength * far`
 	* - beacon: an octahedron's radius, its height over the ground, its bob (metres, and its rate) and its turn (rad/s)
-	* - chevron: a flat one's height over the ground, pitch and scale, then an upright one's
-	*   (`pose.rotation.set(upright ? -.08 : -.91, -heading, roll, 'YXZ')`)
 	* - rider: the stand-in rider's way out from the stop toward the kerb, its figure's lift off the
 	*   ground there (onto the pavement), and its halo's lift over the figure's origin
 	*/
+	var POOL = Object.freeze({
+		radius: 5.2,
+		edge: 3.85,
+		sharp: 9,
+		reach: 1.35,
+		depth: .45,
+		gain: 2.4
+	});
+	/** GLSL's smoothstep, edges either way round (the pool's falls: `smoothstep(1.35, 0.0, r)`; three.js's MathUtils one would not). */
+	function glslSmoothstep(e0, e1, x) {
+		const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+		return t * t * (3 - 2 * t);
+	}
+	/** `pool + band` at a radius over the band's own (markers.js's fill shader). */
+	function poolLight(r) {
+		const band = Math.exp(-(((r - 1) * POOL.sharp) ** 2));
+		return glslSmoothstep(POOL.reach, 0, r) * POOL.depth + band;
+	}
+	var CURTAIN = Object.freeze({
+		radius: 3.85,
+		height: 2.6,
+		lift: .2,
+		fade: 1.8,
+		shimmer: Object.freeze([.82, .18]),
+		waves: 75.398,
+		rate: 2.5
+	});
+	/** The curtain's turn (three.js `rotation.y`) that shows the shimmer of time 0 as the game's shader shows it at `seconds` (see MARK_STOP). */
+	var curtainTurn = (seconds) => -(seconds * CURTAIN.rate / CURTAIN.waves) * 2 * Math.PI;
 	var FARE_MARK = Object.freeze({
-		pickup: "#97f0c7",
-		drop: "#ffd58c",
+		pickup: "#5df2a8",
+		drop: "#ff9f1c",
 		band: Object.freeze([3.5, 4.2]),
 		bandLift: .224,
 		discLift: .22,
-		column: Object.freeze({
+		pool: Object.freeze({
+			...POOL,
+			peak: Array.from({ length: 4001 }, (_, i) => poolLight(i / 4e3 * (POOL.radius / POOL.edge))).reduce((a, v) => Math.max(a, v), 0)
+		}),
+		curtain: CURTAIN,
+		beam: Object.freeze({
 			height: 60,
-			radii: Object.freeze([1.3, .4]),
-			opacity: Object.freeze([.22, .6])
+			radius: 1.5,
+			middle: 2,
+			fade: 1.3,
+			strength: .95
 		}),
 		beacon: Object.freeze({
 			radius: .25,
@@ -82386,18 +112720,6 @@ var FogCityDriveCore = (function(exports) {
 			bobRate: 2.2,
 			turn: .8
 		}),
-		chevron: Object.freeze({
-			flat: Object.freeze({
-				lift: 4.15,
-				pitch: -.91,
-				scale: 1
-			}),
-			upright: Object.freeze({
-				lift: 3.35,
-				pitch: -.08,
-				scale: 1.18
-			})
-		}),
 		rider: Object.freeze({
 			out: 3.1,
 			lift: .4,
@@ -82405,10 +112727,15 @@ var FogCityDriveCore = (function(exports) {
 		})
 	});
 	/**
-	* A row of marks(): the stop. `rider`: 1 while markers.js shows its stand-in rider at the kerb (a
-	* pickup on empty pavements: main.js gives it `fallbackRider` when there is no crowd), with where it
-	* stands and its turn about the vertical as three.js sets it (`rotation.y`); its halo shares the
-	* band's paint.
+	* A row of marks(): the stop. `band`, `disc`, `curtain`, `beacon`: each one's opacity as markers.js
+	* sets it (the disc's and the curtain's in their shaders' `opacity`); `curtainTurn`: the turn about
+	* the vertical (three.js `rotation.y`) that puts the curtain's shimmer where the game's `time`
+	* puts it (`sin(vU.x * waves + time * rate)` is the shimmer of time 0 turned by `-time * rate /
+	* waves` of a whole turn: the app's curtain wears the shimmer of time 0 and turns); `column` the
+	* beam's strength from afar (`far`) and `columnWidth` its widening. `rider`: 1 while markers.js
+	* shows its stand-in rider at the kerb (a pickup on empty pavements: main.js gives it
+	* `fallbackRider` when there is no crowd), with where it stands and its turn about the vertical as
+	* three.js sets it (`rotation.y`); its halo shares the band's paint.
 	*/
 	var MARK_STOP = Object.freeze([
 		"kind",
@@ -82417,6 +112744,8 @@ var FogCityDriveCore = (function(exports) {
 		"z",
 		"band",
 		"disc",
+		"curtain",
+		"curtainTurn",
 		"beacon",
 		"beaconY",
 		"beaconTurn",
@@ -82426,18 +112755,7 @@ var FogCityDriveCore = (function(exports) {
 		"riderX",
 		"riderY",
 		"riderZ",
-		"riderTurn",
-		"chevrons"
-	]);
-	/** And a row for each chevron after it. */
-	var MARK_CHEVRON = Object.freeze([
-		"x",
-		"y",
-		"z",
-		"heading",
-		"pitch",
-		"roll",
-		"scale"
+		"riderTurn"
 	]);
 	/** Where the device keeps how many trips it has booked: each trip's id must be new to the wallet (taximeter.mjs book). */
 	var TRIPS_KEY = "fog-city-vision.trips";
@@ -82495,6 +112813,8 @@ var FogCityDriveCore = (function(exports) {
 		const door = createPassengerDoor();
 		const recentDropStreets = [];
 		let fare = null, lastReceipt = null, nextDispatchTick = (options.tick ?? 0) + FARES.firstDispatch, nearbyHail = null, pullOverArmed = false, curbDwell = 0;
+		let bookedAt = -Infinity, pickupNear = null, noRiderUntil = -Infinity, now = options.tick ?? 0;
+		const receiptLine = createReceiptLine();
 		let stats = {
 			asked: 0,
 			booked: 0,
@@ -82512,8 +112832,8 @@ var FogCityDriveCore = (function(exports) {
 				id: p.id,
 				tripId: p.tripId,
 				state: p.state,
-				entryMode: state.convertible ? "vault" : "board",
-				exitMode: state.vaultExit ? "vault-out" : "alight",
+				entryMode: state.doorMove ? "door-in" : "board",
+				exitMode: state.doorMove ? "door-out" : "alight",
 				x: p.x,
 				z: p.z,
 				visible: p.visible,
@@ -82549,6 +112869,7 @@ var FogCityDriveCore = (function(exports) {
 		function bookTrip(trip, manual) {
 			if (!trip) return false;
 			host.changeLeg(trip.route);
+			bookedAt = now;
 			const navigation = host.navigation();
 			fare = {
 				...trip.fare,
@@ -82572,6 +112893,7 @@ var FogCityDriveCore = (function(exports) {
 				manual: Boolean(manual),
 				hailed: fare.riderId !== void 0,
 				park: Boolean(fare.parkRide),
+				row: bookedRow,
 				pickup: stopOf(fare.pickup, navigation),
 				drop: stopOf(fare.drop, navigation),
 				quoteCents: fare.quoteCents,
@@ -82580,13 +112902,16 @@ var FogCityDriveCore = (function(exports) {
 			});
 			return true;
 		}
-		/** (main.js acceptHail; `manual`: its `mode==='driver'`) */
+		let bookedRow = 0;
+		/** (main.js acceptHail; `manual`: its `mode==='driver'`; the rides in a row, short-rides.mjs: the fare run's `row()`, sticky/index.js) */
 		function acceptHail(car, hail, manual) {
 			if (target() || lettingRiderOut()) return false;
 			stats.asked++;
 			const sequence = meter.read().rides + 1;
-			let trip = dispatch.booking(car, sequence, canLoad, hail, manual, recentDropStreets);
-			if (!trip && hail) trip = dispatch.booking(car, sequence, canLoad, null, manual, recentDropStreets);
+			const row = host.row?.() ?? 0;
+			bookedRow = row;
+			let trip = dispatch.booking(car, sequence, canLoad, hail, manual, recentDropStreets, row);
+			if (!trip && hail) trip = dispatch.booking(car, sequence, canLoad, null, manual, recentDropStreets, row);
 			if (!trip && host.navigation() === course) {
 				const pos = course.nearest(car.x, car.z);
 				if (pos.dist < FARES.onRouteM) {
@@ -82600,16 +112925,39 @@ var FogCityDriveCore = (function(exports) {
 			return bookTrip(trip, manual);
 		}
 		/**
-		* main.js step, before its tick is counted: with the driver's own hands on the wheel, pulling
-		* over beside someone hailing books their ride. `waitingFor`: what the cab stood for last tick.
+		* main.js step, before its tick is counted (`simTick`, the core's tick): with the driver's own
+		* hands on the wheel, pulling over beside someone hailing books their ride (hail-dwell.mjs; the
+		* app has no pause menu open while it drives), and a pickup the cab drives past ends by itself
+		* (pickup-left.mjs: its rider is let out of the booking, and the fare run's shift with it).
+		* `waitingFor`: what the cab stood for last tick.
 		*/
-		function pullOver(car, tour, waitingFor) {
-			if (tour || !canRequestRider()) return;
-			if (Math.abs(car.speed) > FARES.armSpeed) pullOverArmed = true;
-			const stop = nearbyHail?.stop;
-			const close = stop && Math.hypot(car.x - stop.x, car.z - stop.z) < FARES.pullOverM;
-			curbDwell = pullOverArmed && close && Math.abs(car.speed) < FARES.pullOverSpeed && !waitingFor ? curbDwell + DT : 0;
-			if (curbDwell > FARES.dwellS) acceptHail(car, nearbyHail, true);
+		function pullOver(car, tour, waitingFor, simTick = now) {
+			now = simTick;
+			if (!tour && canRequestRider()) {
+				if (Math.abs(car.speed) > FARES.armSpeed) pullOverArmed = true;
+				const stop = nearbyHail?.stop;
+				const close = stop && Math.hypot(car.x - stop.x, car.z - stop.z) < FARES.pullOverM;
+				curbDwell = hailDwell(curbDwell, {
+					armed: pullOverArmed,
+					close,
+					speed: car.speed,
+					waitingFor,
+					menuOpen: false
+				}, DT);
+				if (curbDwell > .85) acceptHail(car, nearbyHail, true);
+			}
+			if (!tour && fare?.phase === "pickup") {
+				const pos = host.navigation().nearest(car.x, car.z);
+				const r = stepPickup(pickupNear, {
+					trip: fare.tripId,
+					metres: Math.hypot(fare.pickup.x - car.x, fare.pickup.z - car.z),
+					onWay: pos.dist < FARES.onRouteM && pos.s < fare.pickup.s,
+					speed: Math.abs(car.speed),
+					dt: DT
+				});
+				pickupNear = r.near;
+				if (r.left) letRiderOut("passed");
+			}
 		}
 		/**
 		* main.js step, once its tick is counted (`simTick`) and the road's rule read: a finished ride is
@@ -82617,6 +112965,7 @@ var FogCityDriveCore = (function(exports) {
 		* false when it asked and found none.
 		*/
 		function dispatchTick(car, simTick, tour) {
+			now = simTick;
 			if (fare?.phase === "complete" && !fare.settled && (!crowd() || [
 				"alighting",
 				"walking-off",
@@ -82628,8 +112977,14 @@ var FogCityDriveCore = (function(exports) {
 					amount: priceFare(fare),
 					quote: fare.quoteCents,
 					metres: Math.round(fare.metres),
-					depleted: !!fare.depleted
+					depleted: !!fare.depleted,
+					damage: fare.damageCents ?? 0,
+					late: Math.floor((fare.overdue ?? 0) * 25 + 1e-7)
 				};
+				if (lastReceipt.amount > 0) events.push({
+					type: "effect",
+					id: "reward"
+				});
 				meter.settle(fare);
 				stats.paid++;
 				stats.cents += lastReceipt.amount;
@@ -82673,11 +113028,11 @@ var FogCityDriveCore = (function(exports) {
 		* (the guided cab), a blow is charged, and the ride moves on (journey.mjs updateFare).
 		* `before`, `advanced`: the car before its step and as the sim's step left it.
 		*/
-		function after(car, before, advanced, waitingFor, tour) {
+		function after(car, before, advanced, waitingFor, tour, tipped = false) {
 			const was = fare?.phase;
 			if (tour) fare = creditTrafficStop(fare, waitingFor, car.speed);
 			const aboard = rider()?.state === "boarded";
-			fare = updateFare(scoreRide(fare, before, advanced), car, DT, waitingFor !== null, !crowd() || aboard, aboard);
+			fare = updateFare(scoreRide(fare, before, advanced, tipped), car, DT, waitingFor !== null, !crowd() || aboard, aboard);
 			if (!crowd() && (was === "pickup" && fare?.phase === "drop" || was === "drop" && fare?.phase === "complete")) events.push({
 				type: "door",
 				event: "shut"
@@ -82705,24 +113060,58 @@ var FogCityDriveCore = (function(exports) {
 			if (!canHail && state) clearHail(state);
 			nearbyHail = canHail && state ? streetHail(state, car, canLoad) ?? null : null;
 		}
-		/** The player asks for a ride (main.js requestRider): the person hailing nearby, or one standing near, or the dispatch's. */
+		/** (main.js askForRider: a press that finds nobody says so for a few seconds) */
+		function askForRider(car, hail, manual) {
+			const booked = acceptHail(car, hail, manual);
+			noRiderUntil = !manual || target() ? -Infinity : now + FARE_WORDS.noRiderMs / 1e3 / DT;
+			return booked;
+		}
+		/**
+		* The player asks for a ride (main.js requestRider, E or the controller's X): the person hailing
+		* nearby, or one standing near, or the dispatch's. With a ride in hand the same press lets the
+		* rider out (owner, 2026-12-24), not in the first moment after the booking, when it is the key's
+		* second press (`simTick - bookedAt > 90`).
+		*/
 		function request(car, manual = true) {
+			if (manual && target()) {
+				if (now - bookedAt > FARES.letOutAfter) letRiderOut("asked");
+				return false;
+			}
 			if (!canRequestRider()) return false;
 			const state = crowd();
-			return acceptHail(car, nearbyHail ?? (state ? localHail(state, car, canLoad) : void 0), manual);
+			return askForRider(car, nearbyHail ?? (state ? localHail(state, car, canLoad) : void 0), manual);
 		}
-		/** The player gives the ride up (main.js toggleFare with a ride in hand). A rider aboard is let out where the cab next stands. */
-		function cancel() {
-			if (lettingRiderOut() || !target()) return false;
+		/** The fare run offers the next rider just ahead (sticky/index.js offerNext: main.js `act.nextRider`). */
+		function next(car) {
+			if (!canRequestRider()) return false;
+			return acceptHail(car, null, true);
+		}
+		/**
+		* The player is done with this fare (main.js letRiderOut; owner, 2026-12-24: "drop off the
+		* passenger if you don't want to keep doing the fare"): no pay, no card. The rider gets out as
+		* soon as the cab stands; no new rider is called (the fare run's shift ends: sticky stopShift).
+		* `why`: 'asked' (a press), 'passed' (a pickup driven past, pickup-left.mjs) or 'menu'.
+		*/
+		function letRiderOut(why = "menu") {
+			if (!target()) return false;
 			events.push({
 				type: "fare",
 				phase: "cancelled",
-				trip: fare.tripId
+				trip: fare.tripId,
+				why
 			});
 			fare = null;
 			pullOverArmed = false;
 			curbDwell = 0;
+			host.stopShift?.();
 			return true;
+		}
+		/** The fare button (main.js toggleFare): with a ride in hand it lets the rider out, else it asks for one (a forward dispatch). */
+		function toggle(car) {
+			if (lettingRiderOut()) return false;
+			if (letRiderOut("menu")) return true;
+			askForRider(car, null, true);
+			return Boolean(target());
 		}
 		/** The way to the fare's stop from the cab, straight at it (goal-arrow.mjs goalDirection: one arrow, no turn by turn), or null. */
 		function direction(car) {
@@ -82731,11 +113120,9 @@ var FogCityDriveCore = (function(exports) {
 			return goalDirection(stop, car);
 		}
 		/**
-		* The fare's stop and the chevrons to it as markers.js shows them (its `show(fare, target,
-		* seconds, car)`, mirrored under a drift guard), `seconds` on the clock that pulses the band: a
-		* row of MARK_STOP (kind 1 a pickup, 2 a drop; the opacities of the band, the disc and the
-		* beacon; the beacon's height and turn; the column's strength and width; the stand-in rider),
-		* then `chevrons` rows of MARK_CHEVRON. Empty with no stop to make for. `ground(x, z)`: main.js `ground`.
+		* The fare's stop as markers.js shows it (its `show(fare, target, seconds, car)`, mirrored under
+		* a drift guard), `seconds` on the clock that pulses the band and the curtain: a row of MARK_STOP
+		* (kind 1 a pickup, 2 a drop). Empty with no stop to make for. `ground(x, z)`: main.js `ground`.
 		*/
 		function marks(car, seconds, ground) {
 			const stop = target();
@@ -82744,16 +113131,17 @@ var FogCityDriveCore = (function(exports) {
 			const distance = Math.hypot(car.x - x, car.z - z);
 			const approach = MathUtils$1.smoothstep(distance, 7, 22);
 			const far = MathUtils$1.smoothstep(distance, 12, 40), w = Math.max(1, Math.min(5, distance / 150));
-			const arrows = [];
 			const { heading } = stop, rx = x + Math.cos(heading) * FARE_MARK.rider.out, rz = z + Math.sin(heading) * FARE_MARK.rider.out;
 			const ry = ground(rx, rz) + FARE_MARK.rider.lift;
-			const out = [
+			return [
 				fare.phase === "pickup" ? 1 : 2,
 				x,
 				y,
 				z,
 				.62 + .18 * approach + .12 * Math.sin(seconds * 4),
-				.12 + .1 * approach,
+				.16 + .12 * approach,
+				.22 + .4 * approach,
+				curtainTurn(seconds),
 				.8 * approach,
 				y + FARE_MARK.beacon.lift + Math.sin(seconds * FARE_MARK.beacon.bobRate) * FARE_MARK.beacon.bob,
 				seconds * FARE_MARK.beacon.turn,
@@ -82763,14 +113151,8 @@ var FogCityDriveCore = (function(exports) {
 				rx,
 				ry,
 				rz,
-				-heading - Math.PI / 2,
-				arrows.length
+				-heading - Math.PI / 2
 			];
-			for (const arrow of arrows) {
-				const pose = arrow.upright ? FARE_MARK.chevron.upright : FARE_MARK.chevron.flat;
-				out.push(arrow.x, ground(arrow.x, arrow.z) + pose.lift, arrow.z, arrow.heading, pose.pitch, arrow.roll, arrow.scale * pose.scale);
-			}
-			return out;
 		}
 		/** The shift's part of a frame. */
 		function frame(car) {
@@ -82792,75 +113174,79 @@ var FogCityDriveCore = (function(exports) {
 		}
 		/**
 		* The dashboard's lines for the shift as the game words them (instruments.js paint, main.js's
-		* trip meter, shift meter and buttons): { arrow, direction, street, note, meter: { label, price,
-		* time, loss, urgent } or null, shift: { total, label, rides, debt }, button, prompt }.
-		* `tour`: the guided cab drives; `finished`: the cab has pulled up at the end of its way.
+		* trip meter, cash meter and buttons): { arrow, direction, street, note, meter: { label, price,
+		* time, loss, urgent } or null, shift: { total, label, rides, debt }, button, prompt, park }.
+		* The card says where the cab is, always: the street (`street`, large: street-map.js streets'
+		* `here`, else the district), and above it what comes next: the fare's stop, straight ahead of
+		* the arrow, else the next cross street ("Next: Bay St"). No turn is told: the player finds the
+		* way (owner, 2026-12-25, goal-arrow.mjs). The street map is the app's (host.streets): without
+		* it the card has the district alone. `tour`: the guided cab drives.
 		*/
 		function text(car, { tour = false } = {}) {
-			const route = host.navigation(), stop = target(), riderState = rider()?.state;
-			const pos = route.nearest(car.x, car.z);
-			let arrow = null, dir = null, name = null, note = "";
+			const stop = target(), riderState = rider()?.state;
+			const { here = null, ahead = null } = host.streets?.(car, !stop) ?? {};
+			const place = host.place?.(car) ?? null;
+			let dir = ahead ? FARE_WORDS.next + ahead.name : place, arrow = "↑", note = "";
 			if (stop) {
 				const { metres: distance, bearing: turn } = goalDirection(stop, car);
 				const pickup = fare.phase === "pickup";
 				const boarding = pickup && ["approaching", "boarding"].includes(riderState);
 				const close = distance < (fare.manual ? 8 : 5);
-				note = pickup ? boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : fare.parkRide ? FARE_WORDS.marinaPickup : FARE_WORDS.pickUp : FARE_WORDS.dropIn(Math.ceil(fare.left));
+				note = pickup ? boarding ? FARE_WORDS.boarding : close ? FARE_WORDS.beside : fare.parkRide ? FARE_WORDS.marinaPickup : "" : FARE_WORDS.dropIn(Math.ceil(fare.left));
 				dir = boarding ? FARE_WORDS.boardingDir : close ? FARE_WORDS.holdBrake : (pickup ? FARE_WORDS.pickupDir : FARE_WORDS.dropDir) + " · " + formatDistance(distance);
-				arrow = close ? "●" : Math.abs(turn) > 2.35 ? "↶" : Math.abs(turn) < .35 ? "↑" : turn > 0 ? "↱" : "↰";
-				const next = route.streets.filter((seg, i) => i > 0 && seg.name !== route.streets[i - 1].name).find((e) => e.s > pos.s + 3), s = pos.s;
-				const detached = pos.dist > Math.max(25, route.street(s).width * .5 + 10);
-				if (!close && !boarding && !detached && next && next.s < stop.s && next.s - s < 175) {
-					const delta = route.at(next.s + 8).heading - route.at(next.s - 8).heading;
-					const corner = Math.atan2(Math.sin(delta), Math.cos(delta));
-					if (Math.abs(corner) > .3) {
-						arrow = corner > 0 ? "↱" : "↰";
-						dir = FARE_WORDS.turnIn(formatDistance(next.s - s));
-						name = STREET_NAMES[next.name] ?? next.name;
-					}
-				}
-				if (!pickup && fare.tripId) note = close ? FARE_WORDS.pullOver : fare.parkRide ? FARE_WORDS.parkDrop : FARE_WORDS.dropOn(STREET_NAMES[route.street(stop.s).name] ?? route.street(stop.s).name);
-			} else if (lastReceipt) note = lastReceipt.depleted ? FARE_WORDS.bailed : FARE_WORDS.paid(lastReceipt.amount, lastReceipt.quote);
+				arrow = close ? "●" : mapArrow(turn);
+				if (!pickup && fare.tripId) note = close ? FARE_WORDS.pullOver : fare.parkRide ? FARE_WORDS.parkDrop + " · " + Math.ceil(fare.left) + " s" : "";
+			} else if (lastReceipt) note = receiptLine(lastReceipt, now * DT);
 			else if (fare?.depleted) note = FARE_WORDS.ranOut;
 			else if (riderState === "exiting" || riderState === "alighting") note = FARE_WORDS.gettingOut;
 			else if (fare?.phase === "complete") note = FARE_WORDS.complete;
 			else if (fare?.phase === "expired") note = FARE_WORDS.expired;
 			else if (tour) note = FARE_WORDS.ridingAlong;
+			const signalWait = host.signalWait?.() ?? null;
+			if (signalWait && !(lastReceipt && note)) note = greenNote(fare?.phase === "drop" ? note : "", signalWait);
+			if (now < noRiderUntil && !target()) note = FARE_WORDS.noRider;
 			const onboard = fare?.phase === "drop", quoted = onboard || fare?.phase === "pickup";
 			let trip = null;
 			if (quoted) {
 				const left = Math.ceil(onboard ? fare.left : fare.allowance), deduction = fare.quoteCents - priceFare(fare);
 				trip = {
 					label: onboard ? FARE_WORDS.remaining : FARE_WORDS.offered,
-					price: dollars$2(priceFare(fare)),
+					price: dollars$3(priceFare(fare)),
 					time: left ? Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") : FARE_WORDS.late,
 					loss: deduction > 0 ? FARE_WORDS.loss(fare.overdue > 0 ? FARE_WORDS.late : fare.lastFault, deduction) : null,
 					urgent: left <= FARE_WORDS.urgentS
 				};
 			}
 			const shift = meter.read();
+			const letOut = !tour && Boolean(stop);
 			return {
 				arrow,
-				direction: dir,
-				street: name,
+				direction: dir || null,
+				street: here ?? place,
 				note: note || null,
 				meter: trip,
 				shift: {
 					total: signedDollars(shift.cents),
-					label: shift.cents < 0 ? FARE_WORDS.hole : FARE_WORDS.total,
+					label: walletLabel(shift.cents),
 					rides: FARE_WORDS.rides(shift.rides),
 					debt: shift.cents < 0
 				},
-				button: lettingRiderOut() ? FARE_WORDS.exiting : stop ? FARE_WORDS.cancel : !tour ? nearbyHail?.distance < FARES.hailNearM ? FARE_WORDS.pickUpRider : FARE_WORDS.find : null,
+				button: lettingRiderOut() ? FARE_WORDS.exiting : letOut ? fare.phase === "drop" ? FARE_WORDS.letOut : FARE_WORDS.cancelPickup : stop ? FARE_WORDS.cancel : !tour ? riderNear(nearbyHail) ? FARE_WORDS.pickUpRider : FARE_WORDS.find : null,
 				prompt: holdCab() || door.fraction > 0 ? FARE_WORDS.wait : null,
-				park: fare?.parkRide && stop ? parkArrow(stop, car) : null
+				goal: stop ? goalArrow(stop, car, tour) : null
 			};
 		}
-		/** sticky/index.js hud's arrow words for the park ride: `label · 120 m` or `· 3.4 km`. */
-		function parkArrow(stop, car) {
+		/**
+		* sticky/index.js hud's goal arrow (goal-arrow.mjs): with a rider in the car, the whole ride (a
+		* pickup has its light and no arrow; the park ride has it to its pickup too), for the player's
+		* own hands on the wheel: its words, `label · 450 ft` or `· 0.3 mi`, the stop's bearing (rad, +
+		* to the right of the cab's heading) and distance, the arrow itself hidden within 8 m.
+		*/
+		function goalArrow(stop, car, tour) {
+			if (tour || !(fare.phase === "drop" || fare.parkRide)) return null;
 			const { bearing, metres: d } = goalDirection(stop, car);
 			return {
-				words: (fare.phase === "drop" ? FARE_WORDS.parkArrowDrop : FARE_WORDS.parkArrowPickup) + " · " + (d < 1e3 ? Math.round(d) + " m" : (d / 1e3).toFixed(1) + " km"),
+				words: (fare.parkRide ? fare.phase === "drop" ? fare.drop?.label ?? FARE_WORDS.parkArrowDrop : FARE_WORDS.parkArrowPickup : fare.phase === "drop" ? FARE_WORDS.dropArrow : FARE_WORDS.pickupArrow) + " · " + distanceText(d),
 				bearing,
 				metres: d,
 				hidden: d < 8
@@ -82880,18 +113266,26 @@ var FogCityDriveCore = (function(exports) {
 			after,
 			lookForHail,
 			request,
-			cancel,
+			next,
+			letRiderOut,
+			toggle,
 			frame,
 			text,
 			marks,
 			takeEvents,
 			direction,
+			/** (the older name of letRiderOut, the app's give-up) */
+			cancel: () => letRiderOut("menu"),
 			target,
 			rider,
 			lettingRiderOut,
 			holdCab,
 			canLoad,
 			canRequestRider,
+			/** main.js after a water crash with a fare on: `if(onFare && !riding) fare=chargeWaterCrash(fare);`, the fee when the rider is aboard. */
+			chargeWater: () => {
+				fare = chargeWaterCrash(fare);
+			},
 			/** A trip made elsewhere booked as the game books it (main.js bookTrip: startParkRide's park ride). */
 			book: (trip, manual = true) => bookTrip(trip, manual),
 			get fare() {
@@ -82942,12 +113336,12 @@ var FogCityDriveCore = (function(exports) {
 		crash: 2.5
 	});
 	/** The multiplier for a chain of style moves: x2 from 2, x3 from 5, x4 from 9. */
-	var STEPS = Object.freeze([
+	var STEPS$1 = Object.freeze([
 		[9, 4],
 		[5, 3],
 		[2, 2]
 	]);
-	var multiplier = (chain) => STEPS.find(([n]) => chain >= n)?.[1] ?? 1;
+	var multiplier = (chain) => STEPS$1.find(([n]) => chain >= n)?.[1] ?? 1;
 	var LABELS = Object.freeze({
 		drift: "Drift",
 		near: "Near miss",
@@ -83062,8 +113456,53 @@ var FogCityDriveCore = (function(exports) {
 	/** The moods (sticky/fare-run.mjs MOODS) that love a wild ride: for them each bump pays. */
 	var WILD = Object.freeze(["hurry", "local"]);
 	var isWild = (mood) => WILD.includes(mood);
+	/**
+	* A contact with a car, by its key: the traffic, the cars at the curb, the parked cars of the main drive, a car
+	* the player left in the street, a race car. Walls have no contact, and a cone, a bin, a cart, a person or a
+	* streetcar has another key.
+	*/
+	var isCar = (key) => /^(?:traffic-|kerb-|parked:|race:)/.test(String(key));
+	/** A fresh count: `n` bumps, and when each car was touched last. */
+	var createCount = () => ({
+		n: 0,
+		touched: /* @__PURE__ */ new Map()
+	});
+	/**
+	* How fast the player's car moves toward what it touches (m/s): the contact's normal points from there to the car.
+	* `car` is the game's own car (src/sim/car.ts): its speed ahead and across, and its compass heading.
+	*/
+	function toward(car, contact) {
+		if (!car) return 0;
+		const s = Math.sin(car.heading), c = Math.cos(car.heading), across = car.lateral ?? 0;
+		return -((s * car.speed + c * across) * contact.nx + (s * across - c * car.speed) * contact.nz);
+	}
+	/**
+	* One tick of the drive. `contacts` is what the player's car touched in it, `car` the player's car before the
+	* tick, `tick` the game's own count of ticks. Changes `count` and returns how many new bumps there were. The
+	* same car counts once for as long as the touching goes on, and again after a second without.
+	*/
+	function countBumps(count, contacts, car, tick) {
+		let fresh = 0;
+		for (const k of contacts) {
+			if (!isCar(k.key)) continue;
+			let t = count.touched.get(k.key);
+			if (!t || tick - t.at > BUMPS.again) count.touched.set(k.key, t = {
+				at: tick,
+				counted: false
+			});
+			t.at = tick;
+			if (!t.counted && toward(car, k) >= BUMPS.toward) {
+				t.counted = true;
+				count.n++;
+				fresh++;
+			}
+		}
+		return fresh;
+	}
 	/** The tip after `n` bumps, in cents. */
 	var tipOf = (wild, n) => wild ? Math.min(BUMPS.most, n * BUMPS.step) : Math.max(0, BUMPS.tip - n * BUMPS.step);
+	/** What the last bump did to the tip, in cents: 0 once the tip is gone, or at its most. */
+	var changeOf = (wild, n) => n > 0 ? tipOf(wild, n) - tipOf(wild, n - 1) : 0;
 	/**
 	* The passenger's face (faces.mjs draws it). A careful one: glad, uneasy, upset, then angry with no tip left. A
 	* wild one waits for the fun, then grins, laughs, and has stars in the eyes at the full tip.
@@ -83098,6 +113537,14 @@ var FogCityDriveCore = (function(exports) {
 	/** Does the passenger leave with the good line (true) or with the other one? The good lines of the careful ones praise a smooth
 	*  ride ("Five stars."), and their other lines tell of a bump: one is enough for those. */
 	var isPleased = (wild, n) => wild ? ratingOf(wild, n).stars > 3 : n <= 0;
+	/** A sum in whole dollars: "$8". */
+	var dollars$1 = (cents) => "$" + Math.round(cents / 100);
+	/** "+$2" or "−$2". */
+	var signed = (cents) => (cents < 0 ? "−" : "+") + dollars$1(Math.abs(cents));
+	/** What the meter says while the passenger gets settled: what a bump is worth to this one ("Bumps −$2"). */
+	var dealText = (wild) => "Bumps " + signed(wild ? BUMPS.step : -BUMPS.step);
+	/** The one line of the result: "4 bumps · Tip $2". */
+	var resultLine = (n, cents) => (n ? n + (n === 1 ? " bump" : " bumps") : "No bumps") + " · Tip " + dollars$1(cents);
 	//#endregion
 	//#region waterfront/sticky/fare-run.mjs
 	var SHIFT = Object.freeze({
@@ -83253,6 +113700,43 @@ var FogCityDriveCore = (function(exports) {
 	* finished: a passenger who waits at the curb for the taxi is the last fare too).
 	*/
 	var shiftOver = (s) => s.fares.length >= SHIFT.fares || s.t >= SHIFT.seconds && !s.current && !s.booked;
+	/** The shift's card asks for a choice in the middle of the screen: only for a player at the wheel of a standing
+	* cab. In Ride along, or on the move, the total is a short note at the top and the drive goes on. */
+	var shiftCardFits = (g) => g.mode === "driver" && !g.walking && Math.abs(g.car?.speed ?? 0) < 3 && !g.target;
+	/** An open shift card makes way for the drive: a fare is booked, Ride along took over, or the player drives off
+	* or gets out. */
+	var shiftCardLeaves = (g) => g.mode === "tour" || Boolean(g.walking) || Boolean(g.target) || Math.abs(g.car?.speed ?? 0) > 6;
+	/** A passenger is booked and waits at the curb: the shift does not end before this fare does. */
+	/**
+	* Whether the shift may ask dispatch for its next rider now (index.js askRider): from the driver's seat, with
+	* nothing booked, and not while the menu is open. A booking closes the menu under the player (main.js bookTrip >
+	* menu(false)): a player who opened it between fares lost it within 6 s, and the pad's "Start taxi fare" step of
+	* the playthrough bots lost it twice (menu-pause-pad, Dec 19). The curb wait has the same rule (hail-dwell.mjs).
+	* g: the game look { mode, walking, target, menuOpen }.
+	*/
+	var mayAskRider = (g) => g.mode === "driver" && !g.walking && !g.target && !g.menuOpen;
+	function bookedFare(shift, tripId) {
+		if (!shift.on || shift.done || !tripId || shift.booked?.tripId === tripId || shift.current?.tripId === tripId) return shift;
+		return {
+			...shift,
+			booked: {
+				tripId,
+				at: shift.t
+			}
+		};
+	}
+	/** The booked passenger is gone with no ride (called off, expired, or a new trip took its place). */
+	function unbookFare(shift, tripId) {
+		if (!shift.booked || shift.booked.tripId !== tripId) return shift;
+		const s = {
+			...shift,
+			booked: null
+		};
+		return {
+			...s,
+			done: shift.on && shiftOver(s)
+		};
+	}
 	/** The passenger is aboard: the fare clock starts. trip: { tripId, metres (the drop by the street route), sequence }. */
 	function boarded(shift, trip) {
 		if (!shift.on || shift.done || shift.current?.tripId === trip.tripId) return shift;
@@ -83378,6 +113862,22 @@ var FogCityDriveCore = (function(exports) {
 		const s = Math.max(0, Math.ceil(seconds));
 		return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 	};
+	//#endregion
+	//#region waterfront/sticky/ride-box.mjs
+	var LAST$1 = 10;
+	/** The tick for a whole second of the last ten: 1 to 5, a step higher every two seconds; 0 for none. */
+	var lastTick = (seconds) => seconds >= 1 && seconds <= LAST$1 ? 1 + Math.floor((LAST$1 - seconds) / 2) : 0;
+	/** cur: the shift's ride { left, clock }; cents: the pay now; before: the cents shown before (null at the start). */
+	function rideLook({ left, clock, cents, before = null }) {
+		const share = clock > 0 ? Math.max(0, Math.min(1, left / clock)) : 0;
+		const level = left <= 0 ? "late" : left <= LAST$1 ? "hot" : share < .5 ? "warm" : "cool";
+		const change = before === null ? 0 : cents - before;
+		return {
+			share,
+			level,
+			pop: change >= 100 ? "up" : change <= -100 ? "down" : null
+		};
+	}
 	//#endregion
 	//#region waterfront/lively-fares/show.mjs
 	var SHOW = Object.freeze({
@@ -83613,13 +114113,16 @@ var FogCityDriveCore = (function(exports) {
 	//#region visionos/core/fare-run.mjs
 	/**
 	* The page modules' own numbers (a drift guard holds each to its line):
-	* - askAfter: ms after a fare is paid before the next passenger is asked for (`setTimeout(askRider, 1400)`)
-	* - askEvery: ms with no passenger and nothing asked before asking again (`performance.now() - seen.askAt > 6000`)
+	* - askEvery: ms with no passenger after "Again" before asking again (`performance.now() - seen.askAt > 6000`)
+	* - nextS, nextEveryMs: the next rider just ahead is offered for this long (s of the game) after a paid fare,
+	*   tried this often (`const NEXT_S = 10, NEXT_EVERY_MS = 300;`)
+	* - restMs: a shift ends this long after a paid fare when no other rider is asked for (`const REST_MS = 20_000;`)
+	* - moodMs: the ride box names the rider's kind so long (`moodUntil = now + 6000`)
+	* - noteMs: the shift's total stands as a note at the top so long, where no card fits (sticky FINISH_NOTE_MS)
 	* - cleanStop: s since the last knock for a stop at the kerb to count as a clean stop (`style.sinceHit > 6`)
 	* - moveNote: ms the panel names a move (`until: now + 1800`)
 	* - near: m round the taxi the traffic is looked at for a near miss (`Math.abs(c.x - g.car.x) > 30`)
 	* - car: a traffic car's half length and width when its model gives none (`?? 2.3`, `?? .95`)
-	* - urgent: s left on the fare clock from which the clock shows urgent (`cur.left < 12`)
 	* - readEvery: ms between the lively layer's reads of the sticky loop (`now - stickyAt < 250`)
 	* - frameMax: the longest frame either page steps (`Math.min(.1, ...)`)
 	* - tip, rating, parting, next: s each lively piece stays (`flash(tip, 1.9)`, `flash(rating, 2.6)`,
@@ -83628,8 +114131,12 @@ var FogCityDriveCore = (function(exports) {
 	* - unpaid: the passenger's name when the lively layer has no mood (`mood?.name ?? 'Passenger'`)
 	*/
 	var FARE_RUN = Object.freeze({
-		askAfter: 1400,
 		askEvery: 6e3,
+		nextS: 10,
+		nextEveryMs: 300,
+		restMs: 2e4,
+		moodMs: 6e3,
+		noteMs: 7e3,
 		cleanStop: 6,
 		moveNote: 1800,
 		near: 30,
@@ -83637,7 +114144,6 @@ var FogCityDriveCore = (function(exports) {
 			hl: 2.3,
 			hw: .95
 		}),
-		urgent: 12,
 		readEvery: 250,
 		frameMax: .1,
 		tip: 1.9,
@@ -83651,27 +114157,26 @@ var FogCityDriveCore = (function(exports) {
 		unpaid: "Passenger",
 		flourish: 1.2
 	});
-	/** The fare panel's words (sticky/index.js hud) and the card's (endShift): a drift guard holds them. */
+	/** The ride box's words and the shift's card and note (sticky/index.js hud and endShift): a drift guard holds them. */
 	var FARE_RUN_WORDS = Object.freeze({
-		fareOf: (n, of) => "Fare " + n + " of " + of,
-		shift: " · shift ",
-		lastFare: "last fare",
-		pickUp: "Pick-up",
-		find: "Find a fare",
-		tipFor: "Tip for speed and style",
-		moves: "Drifts · near misses · jumps · clean stops",
 		lost: " · combo lost",
 		times: " · ×",
+		fare: " fare · ",
 		fares: " fares · ",
 		total: "Shift total ",
 		newBest: "New best!",
 		best: "Best ",
 		between: "  ·  ",
-		tip: "Tip · fare ",
+		noteFare: " fare",
+		noteFares: " fares",
+		noteBest: " · New best!",
+		noteBestOf: " · best ",
+		noteKicker: "Shift",
+		tip: "Tip · total ",
 		paid: "Fare paid",
 		next: "Next fare"
 	});
-	/** Where a fare run is (the frame's `run`): none begun, on (its panel shows), over (its card is up). */
+	/** Where a fare run is (the frame's `run`): none begun (or ended with a note), on (its box shows), over (its card is up). */
 	var FARE_RUN_STATES = Object.freeze({
 		none: 0,
 		on: 1,
@@ -83681,10 +114186,11 @@ var FogCityDriveCore = (function(exports) {
 	var runMs = (tick, dt) => tick * dt * 1e3;
 	/**
 	* `host`: { storage (the shift's: what the device keeps), request() (main.js requestRider: the
-	* person hailing near, or one standing near, or the dispatch's), adjust(id, cents) (main.js
-	* `meter.adjust`, the wallet's) }. `options`: { ms (the page clock as the shift starts), wall (the
-	* time, ms since 1970, the store stamps a finished shift with: the app's clock as the shift
-	* started, plus the shift's own time) }.
+	* person hailing near, or one standing near, or the dispatch's), next() (main.js act.nextRider:
+	* a rider booked just ahead), adjust(id, cents) (main.js `meter.adjust`, the wallet's), bumps
+	* (the bump meter, core/bump-meter.mjs: its count(trip) and tip(trip), globalThis.__fogBumps) }.
+	* `options`: { ms (the page clock as the shift starts), wall (the time, ms since 1970, the store
+	* stamps a finished shift with: the app's clock as the shift started, plus the shift's own time) }.
 	*/
 	function createFareRun(host, options = {}) {
 		const store = createStore(host.storage);
@@ -83695,13 +114201,30 @@ var FogCityDriveCore = (function(exports) {
 			trip: null,
 			phase: null,
 			receipt: null,
-			askAt: 0
+			askAt: 0,
+			asked: false,
+			restAt: 0
 		};
-		let card = null, moveNote = null, ms = start, last = start, asks = [], asked = 0, panel = null, panelKey = null, panelOn = false;
+		let card = null, note = null, moveNote = null, ms = start, last = start, asked = 0, panel = null, panelKey = null, panelOn = false;
+		let nextLeft = 0, nextTry = 0, moodTrip = null, moodUntil = 0, box = {
+			trip: null,
+			before: null,
+			second: null
+		};
 		let show = createShow(), mood = null, pay = null, livelyLast = start, stickyAt = 0, log = [], sounds = 0;
 		const shown = {};
-		/** (sticky/index.js beginShift(false): a fare offered starts the shift; nothing is asked for) */
-		function beginShift() {
+		/** store.mjs stamps a shift with Date.now(): here the app's clock as the shift began, and the shift's own time. */
+		function keepShift() {
+			const clock = Date.now;
+			Date.now = () => wall + (ms - start);
+			try {
+				return store.shift(shift.cents, shift.fares.length);
+			} finally {
+				Date.now = clock;
+			}
+		}
+		/** (sticky/index.js beginShift(ask): a fare offered starts the shift, nothing asked for; "Again" asks at once) */
+		function beginShift(ask, look) {
 			card = null;
 			shift = startShift(store.read().bestShift);
 			style = createStyle();
@@ -83709,11 +114232,15 @@ var FogCityDriveCore = (function(exports) {
 				type: "run",
 				cue: "begin"
 			});
+			if (ask) {
+				seen.asked = true;
+				askRider(look);
+			}
 		}
-		/** (sticky/index.js askRider: `if (g.mode === 'driver' && !g.walking && !g.target) act.requestRider();`) */
+		/** (sticky/index.js askRider: `if (mayAskRider(get())) act.requestRider();`) */
 		function askRider(look) {
-			const g = look();
-			if (g.mode === "driver" && !g.target) {
+			seen.askAt = ms;
+			if (mayAskRider(look())) {
 				asked++;
 				events.push({
 					type: "run",
@@ -83721,27 +114248,63 @@ var FogCityDriveCore = (function(exports) {
 					found: Boolean(host.request())
 				});
 			}
-			seen.askAt = ms;
 		}
-		/** (sticky/index.js endShift: the record kept, the card) */
-		function endShift() {
-			const clock = Date.now;
-			Date.now = () => wall + (ms - start);
-			let kept;
-			try {
-				kept = store.shift(shift.cents, shift.fares.length);
-			} finally {
-				Date.now = clock;
+		/** (sticky/index.js offerNext: the next rider waits just ahead as soon as one is paid; nobody has to take them) */
+		function offerNext(g, dt) {
+			if (nextLeft <= 0) return;
+			nextLeft -= dt;
+			if (ms < nextTry) return;
+			nextTry = ms + FARE_RUN.nextEveryMs;
+			if (nextLeft <= 0 || !shift.on || shift.done || g.target) {
+				nextLeft = 0;
+				return;
 			}
-			const { best, isBest } = kept;
-			const W = FARE_RUN_WORDS;
+			if (mayAskRider(g)) events.push({
+				type: "run",
+				cue: "offer",
+				found: Boolean(host.next?.())
+			});
+		}
+		/** (sticky/index.js api.stopShift: the player let the rider out, or the shift rested: it ends without a card, nobody new is called) */
+		function stopShift() {
+			if (shift.on) {
+				shift = createShift();
+				events.push({
+					type: "run",
+					cue: "stop"
+				});
+			}
+			seen.asked = false;
+		}
+		/** (sticky/index.js endShift: the record kept; the card for a player at the wheel of a standing cab, else a note at the top) */
+		function endShift(look) {
+			const { best, isBest } = keepShift();
+			const W = FARE_RUN_WORDS, n = shift.fares.length;
+			if (!shiftCardFits(look())) {
+				note = {
+					kicker: W.noteKicker,
+					title: W.total + shiftDollars(shift.cents),
+					line: n + (n === 1 ? W.noteFare : W.noteFares) + (isBest ? W.noteBest : W.noteBestOf + shiftDollars(best)),
+					until: ms + FARE_RUN.noteMs,
+					cents: shift.cents,
+					count: n,
+					isBest
+				};
+				events.push({
+					type: "run",
+					cue: "note",
+					...note
+				});
+				shift = createShift();
+				return;
+			}
 			card = {
-				line: shift.fares.length + W.fares + clockText(shift.t),
+				line: n + (n === 1 ? W.fare : W.fares) + clockText(shift.t),
 				title: W.total + shiftDollars(shift.cents),
 				best: isBest ? W.newBest : W.best + shiftDollars(best),
-				fares: shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? " ×" + f.multiplier : "")).join(W.between),
+				fares: n > 1 ? shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? " ×" + f.multiplier : "")).join(W.between) : null,
 				cents: shift.cents,
-				count: shift.fares.length,
+				count: n,
 				seconds: shift.t,
 				isBest
 			};
@@ -83756,11 +114319,20 @@ var FogCityDriveCore = (function(exports) {
 				shown: true
 			};
 		}
-		/** (sticky/index.js fareFrame: the shift begun, the clock started, the pay with its tips, the next passenger asked for) */
+		/** (sticky/index.js fareFrame: the shift begun, the booking held, the clock started, the pay with its tips, the next rider offered, the rest) */
 		function fareFrame(g, look, dt, paused) {
 			const fare = g.fare, phase = fare?.phase ?? null, trip = fare?.tripId ?? null;
-			if (!shift.on && !card && trip && (phase === "pickup" || phase === "drop")) beginShift();
+			if (card && shiftCardLeaves(g)) {
+				card = null;
+				shift = createShift();
+				events.push({
+					type: "run",
+					cue: "card-gone"
+				});
+			}
+			if (!shift.on && !card && trip && (phase === "pickup" || phase === "drop")) beginShift(false, look);
 			const moves = [];
+			if (shift.on && phase === "pickup" && trip) shift = bookedFare(shift, trip);
 			if (shift.on && phase === "drop" && shift.current?.tripId !== trip) {
 				const metres = fare.drop && fare.pickup ? Math.abs(fare.drop.s - fare.pickup.s) : 800;
 				shift = boarded(shift, {
@@ -83776,6 +114348,15 @@ var FogCityDriveCore = (function(exports) {
 					if (g.receipt.depleted) shift = dropFare(shift, trip);
 					else {
 						if (style.sinceHit > FARE_RUN.cleanStop) shift = styleEvents(shift, [{ type: "stop" }]);
+						const bumps = host.bumps?.count(trip) ?? null;
+						if (bumps !== null) shift = {
+							...shift,
+							current: {
+								...shift.current,
+								bumps,
+								tip: host.bumps.tip(trip)
+							}
+						};
 						const r = settleFare(shift, trip, g.receipt.amount);
 						shift = r.shift;
 						if (r.pay) {
@@ -83787,19 +114368,27 @@ var FogCityDriveCore = (function(exports) {
 								...r.pay
 							});
 						}
-						if (!shift.done) asks.push(ms + FARE_RUN.askAfter);
+						seen.restAt = ms;
+						if (g.mode === "driver") nextLeft = FARE_RUN.nextS;
 					}
 				}
 			}
 			if (shift.on && shift.current && (!trip || trip !== shift.current.tripId || phase === "expired")) shift = dropFare(shift, shift.current.tripId);
+			if (shift.on && shift.booked && (trip !== shift.booked.tripId || phase !== "pickup")) shift = unbookFare(shift, shift.booked.tripId);
 			seen.trip = trip;
 			seen.phase = phase;
 			if (moves.length) shift = styleEvents(shift, moves);
-			if (!paused) shift = tickShift(shift, dt);
-			if (shift.on && !shift.done && !g.target && !trip && ms - seen.askAt > FARE_RUN.askEvery) askRider(look);
-			if (shift.on && shift.done) endShift();
+			if (!paused) shift = tickShift(shift, dt, { tour: g.mode === "tour" });
+			if (!paused) offerNext(g, dt);
+			if (g.target || trip) seen.asked = false;
+			if (!paused && seen.asked && shift.on && !shift.done && !g.target && !trip && ms - seen.askAt > FARE_RUN.askEvery) askRider(look);
+			if (shift.on && !shift.done && !seen.asked && !g.target && !shift.current && shift.fares.length && nextLeft <= 0 && ms - seen.restAt > FARE_RUN.restMs) {
+				keepShift();
+				stopShift();
+			}
+			if (shift.on && shift.done) endShift(look);
 		}
-		/** (sticky/index.js tick, its S1: the combo's moves, then fareFrame; no race runs beside a shift) */
+		/** (sticky/index.js tick, its S1: the combo's moves, then fareFrame (not on the park ride); no race runs beside a shift) */
 		function sticky(look, dt) {
 			const g = look(), paused = false;
 			const bodies = [];
@@ -83832,44 +114421,79 @@ var FogCityDriveCore = (function(exports) {
 					move: m.type
 				});
 			}
-			fareFrame(g, look, dt, paused);
+			if (!g.fare?.parkRide) fareFrame(g, look, dt, paused);
 			hud(g);
 		}
 		/**
-		* (sticky/index.js hud: the fare panel while a shift is on, worded with the frame's own `g` and
-		* written again only when its key changes: a stop marked or not is not in the key)
+		* (sticky/index.js hud: with a rider in the car the ride box, ride-box.mjs: the money they pay if
+		* they arrive now, large, the fare clock, the combo with the rides in a row, a bar that runs out
+		* from green over gold to red, the last move; the rider's kind for the first seconds. With no
+		* rider only a move just made, with its combo. Written again only when its key changes.)
 		*/
 		function hud(g) {
 			const on = shift.on && !card;
 			panelOn = on;
 			if (!on) return;
-			const W = FARE_RUN_WORDS, cur = shift.current;
-			const m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);
-			const fareNo = Math.min(SHIFT.fares, shift.fares.length + 1), left = Math.max(0, SHIFT.seconds - shift.t);
-			const note = moveNote && ms < moveNote.until ? moveNote.text : null;
+			const cur = shift.current, m = multiplier(shift.chain), mood = cur && MOODS.find((x) => x.id === cur.mood);
+			if (cur?.tripId !== moodTrip) {
+				moodTrip = cur?.tripId;
+				moodUntil = ms + FARE_RUN.moodMs;
+			}
+			const moodOn = Boolean(mood) && ms < moodUntil;
+			const move = moveNote && ms < moveNote.until ? moveNote.text : "";
 			const key = [
-				fareNo,
-				Math.ceil(left),
 				cur ? Math.ceil(cur.left) : "-",
 				m,
-				shift.cents,
-				mood?.id,
-				note ?? ""
+				cur && g.fare ? priceFare(g.fare) : shift.cents,
+				moodOn,
+				move
 			].join("|");
 			if (panelKey === key) return;
 			panelKey = key;
-			panel = {
-				fare: W.fareOf(fareNo, SHIFT.fares) + W.shift + (left > 0 ? clockText(left) : W.lastFare),
-				total: shiftDollars(shift.cents),
-				clock: cur ? clockText(cur.left) : g.target ? W.pickUp : W.find,
-				word: !cur,
-				urgent: Boolean(cur && cur.left < FARE_RUN.urgent),
-				combo: "×" + m,
-				multiplier: m,
-				moves: note ?? (cur ? W.tipFor : W.moves),
-				move: Boolean(note),
-				mood: mood ? mood.name + ": “" + mood.line + "”" : null
-			};
+			if (cur) {
+				const cents = payFor(cur, priceFare(g.fare), shift.chain, shift.row).total, times = m * rowPay(shift.row);
+				if (box.trip !== cur.tripId) box = {
+					trip: cur.tripId,
+					before: null,
+					second: null
+				};
+				const now = Math.ceil(cur.left), step = lastTick(now);
+				if (now !== box.second) {
+					box.second = now;
+					if (step) events.push({
+						type: "run",
+						cue: "tick",
+						step
+					});
+				}
+				const look = rideLook({
+					left: cur.left,
+					clock: cur.clock,
+					cents,
+					before: box.before
+				});
+				box.before = cents;
+				panel = {
+					ride: true,
+					cash: shiftDollars(cents),
+					cents,
+					clock: clockText(cur.left),
+					combo: "×" + Math.round(times * 10) / 10,
+					times,
+					level: look.level,
+					share: Number(look.share.toFixed(3)),
+					pop: look.pop,
+					move,
+					mood: moodOn ? mood.name : null
+				};
+				return;
+			}
+			panel = move ? {
+				ride: false,
+				combo: m > 1 ? "×" + m : null,
+				times: m,
+				move
+			} : null;
 		}
 		/** (lively-fares/index.js readSticky: the passenger's mood and pay as the sticky loop has them) */
 		function readSticky(force) {
@@ -83908,10 +114532,17 @@ var FogCityDriveCore = (function(exports) {
 					shown.flourish = { until: ms + FARE_RUN.flourish * 1e3 };
 					break;
 				case "tip":
-					shown.tip = {
+					shown.tip = c.bumps !== void 0 ? {
+						text: "+" + dollars(c.total),
+						small: resultLine(c.bumps, c.tip),
+						face: c.face,
+						bills: (c.tip ?? c.cents) > 0 ? FARE_RUN.bills.tip : FARE_RUN.bills.plain,
+						until: ms + FARE_RUN.tip * 1e3
+					} : {
 						text: "+" + dollars(c.cents || c.total),
 						small: c.cents ? W.tip + dollars(c.total) : W.paid,
-						bills: c.cents > 0 ? FARE_RUN.bills.tip : FARE_RUN.bills.plain,
+						face: null,
+						bills: (c.tip ?? c.cents) > 0 ? FARE_RUN.bills.tip : FARE_RUN.bills.plain,
 						until: ms + FARE_RUN.tip * 1e3
 					};
 					break;
@@ -83977,16 +114608,12 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function frame(look, tick, tickDt) {
 			ms = runMs(tick, tickDt);
-			while (asks.length && asks[0] <= ms) {
-				asks.shift();
-				askRider(look);
-			}
 			const dt = Math.min(FARE_RUN.frameMax, Math.max(0, (ms - last) / 1e3));
 			last = ms;
 			sticky(look, dt);
 			lively(look);
 		}
-		/** The fare panel as the sticky's hud last wrote it (null while hidden): its words, and the lively layer's pieces showing now. */
+		/** The ride box as the sticky's hud last wrote it (null while hidden or empty). */
 		function text() {
 			return panelOn && panel ? { ...panel } : null;
 		}
@@ -83997,7 +114624,8 @@ var FogCityDriveCore = (function(exports) {
 				tip: up("tip"),
 				rating: up("rating"),
 				next: up("next"),
-				flourish: Boolean(up("flourish"))
+				flourish: Boolean(up("flourish")),
+				note: note && ms < note.until ? (({ until, ...rest }) => rest)(note) : null
 			};
 		}
 		return {
@@ -84013,10 +114641,33 @@ var FogCityDriveCore = (function(exports) {
 				fares: shift.fares.length,
 				cents: shift.cents,
 				chain: shift.chain,
+				row: shift.row,
 				multiplier: multiplier(shift.chain),
 				current: shift.current && { ...shift.current },
-				pays: shift.fares
+				pays: shift.fares,
+				gaveUp: shift.gaveUp ?? 0
 			}),
+			/** The rides in a row behind the player: the next one's length and pay (sticky api.row, short-rides.mjs). */
+			row: () => shift.on && !shift.done ? shift.row : 0,
+			/** The player let the rider out (sticky api.stopShift): the shift ends without a card, and nobody new is called. */
+			stopShift,
+			/** The passenger's mood by the loop, for the bump meter (bumps/index.js `who`), or null while it does not say. */
+			moodOf: (trip) => shift.current?.tripId === trip ? shift.current.mood : null,
+			/** "Again" on the card (sticky beginShift(true)): a new shift that asks for its rider at once. */
+			again: (look) => {
+				beginShift(true, look);
+			},
+			/** "Drive free" on the card: it goes, and no shift is on. */
+			dismiss: () => {
+				if (card) {
+					card = null;
+					shift = createShift();
+					events.push({
+						type: "run",
+						cue: "card-gone"
+					});
+				}
+			},
 			/** The lively layer's info(). */
 			show: () => ({
 				stage: show.stage,
@@ -84028,9 +114679,31 @@ var FogCityDriveCore = (function(exports) {
 			}),
 			/** The end card's words once the shift is over: { line, title, best, fares, cents, count, seconds, isBest }, or null. */
 			result: () => card,
-			/** The app ends the drive (the cab pulled up at the drive's end): a shift still on ends here, as its own end would. */
+			/** The app ends the drive (the cab pulled up at the drive's end): a shift still on ends here with its card, as its own end would. */
 			end() {
-				if (shift.on) endShift();
+				if (shift.on && !card) {
+					const { best, isBest } = keepShift(), W = FARE_RUN_WORDS, n = shift.fares.length;
+					card = {
+						line: n + (n === 1 ? W.fare : W.fares) + clockText(shift.t),
+						title: W.total + shiftDollars(shift.cents),
+						best: isBest ? W.newBest : W.best + shiftDollars(best),
+						fares: n > 1 ? shift.fares.map((f) => shiftDollars(f.total) + (f.multiplier > 1 ? " ×" + f.multiplier : "")).join(W.between) : null,
+						cents: shift.cents,
+						count: n,
+						seconds: shift.t,
+						isBest
+					};
+					events.push({
+						type: "run",
+						cue: "card",
+						...card
+					});
+					shift = {
+						...shift,
+						on: false,
+						shown: true
+					};
+				}
 				return card;
 			},
 			/** FARE_RUN_STATES: on while a shift is on and its card not up; over once its card is up. */
@@ -84045,6 +114718,806 @@ var FogCityDriveCore = (function(exports) {
 	}
 	/** (lively-fares/index.js dollars: cents as "$12.50") */
 	var dollars = (cents) => "$" + (cents / 100).toFixed(2);
+	//#endregion
+	//#region waterfront/voices/riders.mjs
+	var RIDERS = Object.freeze([
+		"rider-1",
+		"rider-2",
+		"rider-3"
+	]);
+	var riderOf = (tripId) => {
+		let h = 7;
+		for (const c of String(tripId ?? "")) h = h * 31 + c.charCodeAt(0) >>> 0;
+		return RIDERS[h % RIDERS.length];
+	};
+	//#endregion
+	//#region waterfront/bumps/lines.mjs
+	var row = (o) => Object.freeze({
+		careful: Object.freeze(o.careful),
+		gone: o.gone,
+		wild: Object.freeze(o.wild),
+		full: o.full
+	});
+	var SHOUTS = Object.freeze({
+		"rider-1": row({
+			careful: [
+				"Watch it, dear!",
+				"That was a car, dear!",
+				"Goodness! My casserole!",
+				"Eyes on the road!"
+			],
+			gone: "No tip for you!",
+			wild: [
+				"Ooh! Do it again!",
+				"Hit another one, dear!",
+				"Faster! I am not knitting!",
+				"Just like the old days!"
+			],
+			full: "Best cab ride ever!"
+		}),
+		"rider-2": row({
+			careful: [
+				"Whoa! My oat milk!",
+				"Easy! Easy! Easy!",
+				"That was a bug, right?",
+				"Dude! Pick a lane!"
+			],
+			gone: "Zero tip. Zero stars.",
+			wild: [
+				"Woo-hoo! Ship it!",
+				"Yes! Break more things!",
+				"Again! Again! Again!",
+				"So much disruption!"
+			],
+			full: "Take all my money!"
+		}),
+		"rider-3": row({
+			careful: [
+				"Oh! Mind that car!",
+				"Blimey! Do be careful!",
+				"Is that on the tour?",
+				"Oh no! My holiday photos!"
+			],
+			gone: "Right! No tip, then!",
+			wild: [
+				"Woo! One more, please!",
+				"Smashing! Quite literally!",
+				"Better than the cable car!",
+				"Brilliant! Hit that one!"
+			],
+			full: "Best holiday ever!"
+		})
+	});
+	/** All that this rider may shout on such a ride, in the order of `shoutFor` (fetched when they get in: index.js). */
+	var shoutsOf = (rider, wild) => {
+		const own = SHOUTS[rider];
+		return wild ? [...own.wild, own.full] : [...own.careful, own.gone];
+	};
+	/** The shout after bump `n` of the ride, or null when that bump changed nothing. */
+	function shoutFor(rider, wild, n) {
+		if (!changeOf(wild, n)) return null;
+		const lines = shoutsOf(rider, wild), last = lines.length - 1;
+		return changeOf(wild, n + 1) ? lines[(n - 1) % last] : lines[last];
+	}
+	//#endregion
+	//#region waterfront/loop-sounds/score.mjs
+	/** The pitch of a note name: 'A4' is 440 Hz, 'F#5', 'C#6', 'Bb4'. */
+	function hz(name) {
+		const m = /^([A-G])([#b]?)(-?\d)$/.exec(name);
+		if (!m) throw new Error("hz: no such note " + name);
+		return +(440 * 2 ** (({
+			C: -9,
+			D: -7,
+			E: -5,
+			F: -4,
+			G: -2,
+			A: 0,
+			B: 2
+		}[m[1]] + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) + (Number(m[3]) - 4) * 12) / 12)).toFixed(2);
+	}
+	/** The flow chain's ticks: one step of the D pentatonic for each multiplier (x1 to x5). */
+	var STEPS = Object.freeze([
+		0,
+		hz("D5"),
+		hz("E5"),
+		hz("F#5"),
+		hz("A5"),
+		hz("B5")
+	]);
+	/** The relic radar's ping: a semitone higher for each warmer band (1 Faint to 5 Right here). */
+	var PINGS = Object.freeze([
+		0,
+		hz("E6"),
+		hz("F6"),
+		hz("F#6"),
+		hz("G6"),
+		hz("G#6")
+	]);
+	var part$1 = (o) => Object.freeze({
+		at: 0,
+		gain: 1,
+		attack: .004,
+		hold: 0,
+		release: .2,
+		...o,
+		...Array.isArray(o.hz) ? { hz: Object.freeze([...o.hz]) } : {}
+	});
+	var TAIL = .005;
+	/** The end of a part (s): attack, hold, release and the last few ms to silence. */
+	var partEnd = (p) => p.at + p.attack + p.hold + p.release + TAIL;
+	function score$1(id, p, level, parts) {
+		const list = Object.freeze(parts.map(part$1));
+		const seconds = +Math.max(...list.map(partEnd)).toFixed(3);
+		return Object.freeze({
+			id,
+			p,
+			level,
+			seconds,
+			parts: list
+		});
+	}
+	/** A wooden tick (the chain): a soft sine with a tine's click on top and a little body under it. */
+	var wood = (at, f, gain = 1, release = .1) => [
+		{
+			at,
+			wave: "sine",
+			hz: f,
+			gain,
+			attack: .002,
+			release
+		},
+		{
+			at,
+			wave: "sine",
+			hz: f * 3.98,
+			gain: gain * .2,
+			attack: .001,
+			release: .03
+		},
+		{
+			at,
+			wave: "triangle",
+			hz: f / 2,
+			gain: gain * .25,
+			attack: .003,
+			release: release * .6
+		}
+	];
+	/** A marimba note (the gig): a mallet's knock (the fourth partial) over a round tone. */
+	var mallet = (at, f, gain = 1, release = .35) => [{
+		at,
+		wave: "sine",
+		hz: f,
+		gain,
+		attack: .003,
+		hold: .01,
+		release
+	}, {
+		at,
+		wave: "sine",
+		hz: f * 4,
+		gain: gain * .16,
+		attack: .001,
+		release: .05
+	}];
+	/** An electric piano note (the bank): a bell-like second partial that fades first (and, on the last note, some warmth under it). */
+	var keys = (at, f, gain = 1, release = .4, warm = false) => [
+		{
+			at,
+			wave: "sine",
+			hz: f,
+			gain,
+			attack: .004,
+			hold: .02,
+			release
+		},
+		{
+			at,
+			wave: "sine",
+			hz: f * 2,
+			gain: gain * .28,
+			attack: .003,
+			release: release * .4
+		},
+		...warm ? [{
+			at,
+			wave: "triangle",
+			hz: f / 2,
+			gain: gain * .22,
+			attack: .006,
+			hold: .02,
+			release: release * .7
+		}] : []
+	];
+	/** A glass ping (the sparkles): a high sine with one inharmonic overtone, like a struck bar (`plain`: the sine alone). */
+	var glass = (at, f, gain = 1, release = .22, plain = false) => [{
+		at,
+		wave: "sine",
+		hz: f,
+		gain,
+		attack: .002,
+		release
+	}, ...plain ? [] : [{
+		at,
+		wave: "sine",
+		hz: f * 2.76,
+		gain: gain * .22,
+		attack: .001,
+		release: release * .35
+	}]];
+	/** Soft brass (the rank-up): detuned sawtooths whose filter opens as they sound; `f` a pitch or a chord. */
+	var brass = (at, f, gain, { attack = .012, hold = .05, release = .09, open = 2600, unison = 9 } = {}) => ({
+		at,
+		wave: "sawtooth",
+		hz: f,
+		gain,
+		attack,
+		hold,
+		release,
+		unison,
+		filter: {
+			type: "lowpass",
+			hz: 700,
+			to: open,
+			q: .8
+		}
+	});
+	/** A pad (the district, the set): triangles that swell in and fade, filtered soft; `f` a pitch or a chord. */
+	var pad = (at, f, gain, { attack = .03, hold = .15, release = .6, cut = 2200 } = {}) => ({
+		at,
+		wave: "triangle",
+		hz: f,
+		gain,
+		attack,
+		hold,
+		release,
+		filter: {
+			type: "lowpass",
+			hz: cut,
+			q: .5
+		}
+	});
+	/** The relics' low thunk: a sine that drops in pitch, with a short knock of filtered noise. */
+	var thunk = (at, from, to, gain = 1, release = .16) => [{
+		at,
+		wave: "sine",
+		hz: from,
+		glide: [to, .07],
+		gain,
+		attack: .002,
+		hold: .01,
+		release
+	}, {
+		at,
+		wave: "noise",
+		hz: 650,
+		gain: gain * .4,
+		attack: .001,
+		release: .045,
+		filter: {
+			type: "lowpass",
+			hz: 650,
+			q: .7
+		}
+	}];
+	/** A move joins the chain: a soft wooden tick, a step higher for each multiplier. */
+	var tick = (m) => score$1("tick", m, .064, wood(0, STEPS[m]));
+	/** The multiplier rises to m: a quick glide up from the last step, a bright ping an octave over the new one, a breath of air. */
+	function lift(m) {
+		const from = STEPS[m - 1], to = STEPS[m] * 2;
+		return score$1("lift", m, .076, [
+			{
+				wave: "triangle",
+				hz: from,
+				glide: [to, .11],
+				gain: .55,
+				attack: .012,
+				hold: .06,
+				release: .12,
+				filter: {
+					type: "lowpass",
+					hz: 2600,
+					q: .7
+				}
+			},
+			...glass(.1, to, 1, .3),
+			{
+				wave: "noise",
+				hz: 1400,
+				gain: .3,
+				attack: .04,
+				hold: .04,
+				release: .08,
+				filter: {
+					type: "bandpass",
+					hz: 1400,
+					to: 5200,
+					q: 1.4
+				}
+			}
+		]);
+	}
+	/** A chain is lost: a short, soft fall from where it stood, a fourth down and drooping. Never a buzzer: losing is common. */
+	function loss(m) {
+		const f = STEPS[m];
+		return score$1("loss", m, .058, [{
+			wave: "triangle",
+			hz: f,
+			gain: .8,
+			attack: .01,
+			hold: .04,
+			release: .16,
+			filter: {
+				type: "lowpass",
+				hz: 1500,
+				q: .5
+			}
+		}, {
+			at: .11,
+			wave: "triangle",
+			hz: f * .75,
+			glide: [f * .75 * .94, .25],
+			gain: 1,
+			attack: .012,
+			hold: .05,
+			release: .26,
+			filter: {
+				type: "lowpass",
+				hz: 1200,
+				q: .5
+			}
+		}]);
+	}
+	/**
+	* A chain is banked: warm keys rising to A (two notes up to x2, three from x3), then a coin-like sparkle
+	* that grows with the multiplier (two pings, three from x3, four at x5).
+	*/
+	function bank(m) {
+		const notes = m >= 3 ? [
+			hz("D5"),
+			hz("F#5"),
+			hz("A5")
+		] : [hz("D5"), hz("A5")];
+		const sparkle = [
+			hz("A6"),
+			hz("E7"),
+			hz("A7"),
+			hz("C#8")
+		].slice(0, m >= 5 ? 4 : m >= 3 ? 3 : 2);
+		const last = notes.length - 1;
+		const parts = notes.flatMap((f, k) => keys(k * .075, f, 1, k === last ? .55 : .3, k === last));
+		const start = last * .075 + .05;
+		sparkle.forEach((f, k) => parts.push(...glass(start + k * .04, f, .42, .22, k > 0)));
+		return score$1("bank", m, .112, parts);
+	}
+	/** A gig is done: two marimba notes, up a fourth to D, the second one held (a large gig: an octave under it too). */
+	function gig(big) {
+		const parts = [...mallet(0, hz("A4"), .85, .3), ...mallet(.15, hz("D5"), 1, .6)];
+		if (big) parts.push({
+			at: .15,
+			wave: "triangle",
+			hz: hz("D4"),
+			gain: .45,
+			attack: .004,
+			hold: .02,
+			release: .6
+		});
+		return score$1("gig", big, .12, parts);
+	}
+	/** A rank-up: two short brass stabs on A and a held D chord over a low D, the filter opening, glass on top. */
+	function rank$1() {
+		const stab = (at) => brass(at, [
+			hz("A4"),
+			hz("C#5"),
+			hz("E5")
+		], .62, {
+			unison: 0,
+			open: 3e3
+		});
+		return score$1("rank", 0, .095, [
+			stab(0),
+			stab(.13),
+			brass(.26, [
+				hz("D5"),
+				hz("F#5"),
+				hz("A5")
+			], .4, {
+				attack: .02,
+				hold: .36,
+				release: .34,
+				open: 3400
+			}),
+			{
+				at: .26,
+				wave: "triangle",
+				hz: hz("D4"),
+				gain: .42,
+				attack: .02,
+				hold: .36,
+				release: .32
+			},
+			...glass(.32, hz("D7"), .25, .3),
+			...glass(.38, hz("A7"), .2, .28, true)
+		]);
+	}
+	/** A district milestone: a soft strummed D chord with the ninth (every block of a district: a low D and a glass ping too). */
+	function district$2(full) {
+		const parts = [
+			hz("D5"),
+			hz("F#5"),
+			hz("A5"),
+			hz("E6")
+		].map((f, k) => pad(k * .02, f, .55, {
+			attack: .025,
+			hold: .15,
+			release: .62
+		}));
+		if (full) parts.push(pad(0, hz("D4"), .5, {
+			attack: .02,
+			hold: .2,
+			release: .62,
+			cut: 900
+		}), ...glass(.12, hz("A6"), .4, .35));
+		return score$1("district", full, .091, parts);
+	}
+	/** A relic found: a low thunk as it lands in the trunk and a quick glass sparkle up the pentatonic. */
+	function find() {
+		const parts = thunk(0, 180, 62);
+		[
+			hz("A6"),
+			hz("B6"),
+			hz("D7"),
+			hz("E7"),
+			hz("F#7")
+		].forEach((f, k) => parts.push(...glass(.04 + k * .038, f, .36, .25, k % 2 === 1)));
+		return score$1("find", 0, .142, parts);
+	}
+	/** A set of ten done: a deeper thunk, a sparkle up and back down, and a D chord swelling under it (all fifty: fuller). */
+	function set(all) {
+		const parts = thunk(0, 160, 48, 1, .24);
+		[
+			hz("A6"),
+			hz("B6"),
+			hz("D7"),
+			hz("E7"),
+			hz("F#7"),
+			hz("A7"),
+			hz("F#7"),
+			hz("D7")
+		].forEach((f, k) => parts.push(...glass(.04 + k * .035, f, .32, .28, k % 3 !== 0)));
+		const chord = all ? [
+			hz("D4"),
+			hz("A4"),
+			hz("D5"),
+			hz("F#5"),
+			hz("A5")
+		] : [
+			hz("D4"),
+			hz("A4"),
+			hz("D5"),
+			hz("F#5")
+		];
+		parts.push(pad(.02, chord, .34, {
+			attack: .12,
+			hold: all ? .4 : .3,
+			release: .5,
+			cut: 1800
+		}));
+		return score$1("set", all, .123, parts);
+	}
+	/** The relic radar: a soft sonar ping, a semitone higher for each warmer band; the far bands have a faint echo. */
+	function ping(b) {
+		const f = PINGS[b];
+		const parts = [{
+			wave: "sine",
+			hz: f,
+			glide: [f * .985, .25],
+			gain: 1,
+			attack: .006,
+			release: .3
+		}];
+		if (b <= 3) parts.push({
+			at: .17,
+			wave: "sine",
+			hz: f * .985,
+			gain: .3,
+			attack: .008,
+			release: .2
+		});
+		return score$1("ping", b, .045, parts);
+	}
+	var range = (from, to, make) => {
+		const out = [];
+		for (let i = 0; i <= to; i++) out[i] = i < from ? null : make(i);
+		return Object.freeze(out);
+	};
+	/** Every score, by cue and its one number (`p`): SCORES.tick[3] is the tick at x3. Built once. */
+	var SCORES = Object.freeze({
+		tick: range(1, 5, tick),
+		lift: range(2, 5, lift),
+		loss: range(1, 5, loss),
+		bank: range(1, 5, bank),
+		gig: range(0, 1, gig),
+		rank: range(0, 0, rank$1),
+		district: range(0, 1, district$2),
+		find: range(0, 0, find),
+		set: range(0, 1, set),
+		ping: range(1, 5, ping)
+	});
+	Object.freeze(Object.keys(SCORES));
+	//#endregion
+	//#region waterfront/bumps/sounds.mjs
+	var part = (o) => Object.freeze({
+		at: 0,
+		gain: 1,
+		attack: .008,
+		hold: 0,
+		release: .12,
+		...o
+	});
+	var score = (id, level, parts) => Object.freeze({
+		id,
+		p: 0,
+		level,
+		parts: Object.freeze(parts.map(part)),
+		seconds: Math.max(...parts.map((p) => partEnd(part(p))))
+	});
+	var reed = (o) => ({
+		wave: "sawtooth",
+		filter: {
+			type: "lowpass",
+			hz: 1500,
+			to: 520
+		},
+		...o
+	});
+	var whistle = (o) => ({
+		wave: "triangle",
+		...o
+	});
+	/** A careful passenger, a bump: "uh-oh", two reedy notes down. */
+	var OUCH = score("bump-ouch", .2, [reed({
+		hz: hz("G4"),
+		glide: [hz("F#4"), .09],
+		hold: .06,
+		release: .07
+	}), reed({
+		at: .16,
+		hz: hz("E4"),
+		glide: [hz("C4"), .2],
+		hold: .11,
+		release: .16
+	})]);
+	/** The tip is gone: three notes down, the last one sags. */
+	var GONE = score("bump-gone", .22, [
+		reed({
+			hz: hz("E4"),
+			hold: .08,
+			release: .07
+		}),
+		reed({
+			at: .17,
+			hz: hz("Eb4"),
+			hold: .08,
+			release: .07
+		}),
+		reed({
+			at: .34,
+			hz: hz("D4"),
+			glide: [hz("A3"), .5],
+			hold: .26,
+			release: .3
+		})
+	]);
+	/** A passenger who loves it: "woo-hoo", two slides up. */
+	var WHEE = score("bump-whee", .17, [whistle({
+		hz: hz("A4"),
+		glide: [hz("E5"), .11],
+		hold: .07,
+		release: .07
+	}), whistle({
+		at: .15,
+		hz: hz("E5"),
+		glide: [hz("B5"), .14],
+		hold: .1,
+		release: .2
+	})]);
+	/** The most a wild ride pays: the same, with a bright chord on top. */
+	var FULL = score("bump-full", .18, [
+		whistle({
+			hz: hz("A4"),
+			glide: [hz("E5"), .11],
+			hold: .07,
+			release: .07
+		}),
+		whistle({
+			at: .15,
+			hz: hz("E5"),
+			glide: [hz("B5"), .14],
+			hold: .1,
+			release: .12
+		}),
+		whistle({
+			at: .34,
+			hz: [
+				hz("D5"),
+				hz("F#5"),
+				hz("A5")
+			],
+			gain: .5,
+			hold: .12,
+			release: .45
+		})
+	]);
+	/** The answer to a bump that left the tip at `tip` and changed it by `change` cents: null when nothing changed. */
+	function answerFor(wild, tip, change) {
+		if (!change) return null;
+		if (wild) return tip >= 2e3 ? FULL : WHEE;
+		return tip <= 0 ? GONE : OUCH;
+	}
+	//#endregion
+	//#region waterfront/bumps/faces.mjs
+	/** The color of each feeling: a careful passenger goes from green to red, a wild one from violet to gold. */
+	var FACE_COLORS = Object.freeze({
+		glad: "#7fe08a",
+		uneasy: "#ffd65a",
+		upset: "#ff9d4d",
+		angry: "#ff6257",
+		wild: "#c79bff",
+		grin: "#d98bff",
+		laugh: "#ff8fe0",
+		stars: "#ffd23e"
+	});
+	var LINE = "fill=\"none\" stroke=\"#1b1420\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"";
+	var DOT = (x, y, r = 1.9) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#1b1420"/>`;
+	var EYES = DOT(8.4, 10) + DOT(15.6, 10);
+	var STAR = (x) => `<path d="M${x} 6.2l1.2 2.5 2.7.3-2 1.9.6 2.7-2.5-1.4-2.5 1.4.6-2.7-2-1.9 2.7-.3z" fill="#e0407a" stroke="#1b1420" stroke-width=".8"/>`;
+	var DRAWING = Object.freeze({
+		glad: EYES + `<path d="M7.6 14.4c1.2 1.9 2.7 2.8 4.4 2.8s3.2-.9 4.4-2.8" ${LINE}/>`,
+		uneasy: EYES + `<path d="M7.4 16c1-1.3 2-1.3 3 0s2 1.3 3 0 2-1.3 3 0" ${LINE}/>`,
+		upset: DOT(8.4, 10.6) + DOT(15.6, 10.6) + `<path d="M6.4 7.6l3-1M17.6 7.6l-3-1" ${LINE}/><path d="M8 17.4c1-1.7 2.4-2.5 4-2.5s3 .8 4 2.5" ${LINE}/>`,
+		angry: DOT(8.6, 11) + DOT(15.4, 11) + `<path d="M5.8 7l4.4 2M18.2 7l-4.4 2" ${LINE}/><path d="M7.6 17.6l1.8-2 1.8 2 1.6-2 1.8 2 1.8-2" ${LINE}/>`,
+		wild: EYES + `<path d="M5.9 7.4c1.3-1 3-1.2 4.3-.4M13.8 5.6c1.5-.8 3.2-.6 4.5.5" ${LINE}/><path d="M8.2 15.6c2.6 1.7 5.6 1.2 8-1.6" ${LINE}/>`,
+		grin: EYES + "<path d=\"M6.8 13.8h10.4c-.4 3.2-2.4 4.8-5.2 4.8s-4.8-1.6-5.2-4.8z\" fill=\"#fff\" stroke=\"#1b1420\" stroke-width=\"2\" stroke-linejoin=\"round\"/>",
+		laugh: `<path d="M6.2 10.6l2.2-2 2.2 2M13.4 10.6l2.2-2 2.2 2" ${LINE}/><path d="M6.8 13.4h10.4c0 4-2.2 6-5.2 6s-5.2-2-5.2-6z" fill="#1b1420"/><path d="M9.2 17.6c1.6-1.2 4-1.2 5.6 0-.8 1.1-1.8 1.6-2.8 1.6s-2-.5-2.8-1.6z" fill="#ff6f7d"/>`,
+		stars: STAR(8) + STAR(16) + "<path d=\"M6.8 13.4h10.4c0 4-2.2 6-5.2 6s-5.2-2-5.2-6z\" fill=\"#1b1420\"/><path d=\"M9.2 17.6c1.6-1.2 4-1.2 5.6 0-.8 1.1-1.8 1.6-2.8 1.6s-2-.5-2.8-1.6z\" fill=\"#ff6f7d\"/>"
+	});
+	/** Every feeling there is a face for. */
+	var FACES = Object.freeze(Object.keys(DRAWING));
+	/** The face as SVG text, 24 by 24 units. */
+	var faceSvg = (face) => "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"11\" fill=\"currentColor\" stroke=\"#1b1420\" stroke-width=\"1.4\"/>" + (DRAWING[face] ?? DRAWING.glad) + "</svg>";
+	/** The sign of a bump: a car's nose and a burst. */
+	var BUMP_SVG = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M1.5 16.5v-3.6c0-1 .7-1.7 1.6-1.9l1.7-.3 1.6-3c.4-.7 1-1 1.8-1h4.3v9.8z\" fill=\"#f4efe0\"/><circle cx=\"6.4\" cy=\"16.8\" r=\"2.3\" fill=\"#1b1420\" stroke=\"#f4efe0\" stroke-width=\"1.3\"/><path d=\"M18 3.6l1 4 3.6-1.4-1.8 3.4 3 1.9-3.4 1 1.2 3.7-3.2-2-2 3.2-.6-3.8-2.4-.4 1.9-2.4-2.6-3 3.7.6z\" fill=\"#ffb52e\"/></svg>";
+	//#endregion
+	//#region visionos/core/bump-meter.mjs
+	/** bumps/index.js METER: s the deal stands, the answer's wait and level, s the box stays after the ride, ticks to wait for the mood. */
+	var BUMP_METER = Object.freeze({
+		deal: 3.5,
+		after: .22,
+		gain: .85,
+		stay: 1.6,
+		ask: 30,
+		hz: 60
+	});
+	/** The box's drawings as the game writes them (bumps/faces.mjs): each face's SVG text, 24 by 24, in `currentColor`, and the bump's sign. */
+	var BUMP_DRAWINGS = Object.freeze({
+		faces: Object.freeze(Object.fromEntries(FACES.map((f) => [f, faceSvg(f)]))),
+		colours: FACE_COLORS,
+		sign: BUMP_SVG
+	});
+	/**
+	* `get()`: main.js's look as attachBumps is handed it, { mode, fare, walking }; `mood(trip)`: the
+	* passenger's mood by the taxi's own loop, or null while it does not say (bumps/index.js `who`:
+	* globalThis.__sticky's shift.current).
+	*/
+	function createBumpMeter({ get, mood = () => null }) {
+		let ride = null;
+		let last = null;
+		let gone = 0, hidden = true, events = [];
+		const wildOf = (r) => r.wild ?? isWild(moodFor(r.trip).id);
+		const isDeal = (tick) => ride.count.n === 0 && tick - ride.at < BUMP_METER.deal * BUMP_METER.hz;
+		let shown = null;
+		/** (bumps/index.js paint: the face, the count, the tip, the deal while the passenger gets settled) */
+		function paint(tick) {
+			const { wild, count } = ride, cents = tipOf(wild, count.n), deal = isDeal(tick);
+			shown = {
+				trip: ride.trip,
+				wild,
+				deal,
+				face: faceOf(wild, count.n),
+				colour: FACE_COLORS[faceOf(wild, count.n)],
+				bumps: count.n,
+				many: count.n > 9,
+				tip: dollars$1(cents),
+				cents,
+				what: signed(wild ? BUMPS.step : -BUMPS.step),
+				label: deal ? dealText(wild) : count.n + (count.n === 1 ? " bump, tip " : " bumps, tip ") + dollars$1(cents)
+			};
+			hidden = false;
+		}
+		/** (bumps/index.js answer: the number that flies up, and the passenger's words or their short sound) */
+		function answer({ trip, wild, count }) {
+			const change = changeOf(wild, count.n);
+			const score = answerFor(wild, tipOf(wild, count.n), change);
+			const rider = riderOf(trip);
+			events.push({
+				type: "bump",
+				trip,
+				bumps: count.n,
+				wild,
+				change,
+				fly: change ? signed(change) : null,
+				up: change > 0,
+				face: faceOf(wild, count.n),
+				tip: tipOf(wild, count.n),
+				rider,
+				shout: shoutFor(rider, wild, count.n),
+				score: score?.id ?? null,
+				after: BUMP_METER.after,
+				gain: BUMP_METER.gain
+			});
+		}
+		const api = {
+			/** The tip of this trip, in cents: null when the player did not drive this passenger. */
+			tip: (trip) => {
+				const r = [ride, last].find((x) => x?.trip === trip);
+				return r ? tipOf(wildOf(r), r.count.n) : null;
+			},
+			/** Does the tip answer for what the player's car touched in this tick? Then the fare stays (taximeter.mjs scoreRide). */
+			tipped: (contacts) => Boolean(ride) && contacts.some((k) => isCar(k.key)),
+			/** The bumps of this trip, or null. */
+			count: (trip) => [ride, last].find((x) => x?.trip === trip)?.count.n ?? null,
+			/** What the box shows now (null: hidden), as bumps/index.js writes it. */
+			info: () => hidden || !shown ? null : { ...shown },
+			/** bumps/index.js info(). */
+			state: () => ({
+				on: Boolean(ride),
+				trip: ride?.trip ?? null,
+				wild: ride?.wild ?? null,
+				bumps: ride?.count.n ?? null,
+				tip: ride ? tipOf(wildOf(ride), ride.count.n) : null,
+				face: shown?.face ?? null,
+				shown: !hidden
+			}),
+			takeEvents() {
+				const out = events;
+				events = [];
+				return out;
+			}
+		};
+		/** One tick: what the player's car touched, the car before the tick, the game's count of ticks (bumps/index.js step). */
+		api.step = (contacts, car, tick) => {
+			const g = get(), trip = g.fare?.phase === "drop" ? g.fare.tripId ?? null : null;
+			if (trip === null || g.mode !== "driver" || g.walking) {
+				if (ride && trip !== ride.trip) {
+					const paid = g.fare?.phase === "complete" && !g.fare.depleted;
+					last = ride;
+					ride = null;
+					gone = paid ? tick : -Infinity;
+				}
+				if (!ride ? tick - gone > BUMP_METER.stay * BUMP_METER.hz : true) hidden = true;
+				return;
+			}
+			if (ride?.trip !== trip) {
+				if (ride) last = ride;
+				ride = {
+					trip,
+					wild: null,
+					count: createCount(),
+					at: tick
+				};
+			}
+			const fresh = countBumps(ride.count, contacts, car, tick);
+			if (ride.wild === null) {
+				const m = mood(trip);
+				if (!m && tick - ride.at < BUMP_METER.ask) return;
+				ride.wild = m ? isWild(m) : wildOf(ride);
+			}
+			if (fresh || hidden || shown?.trip !== trip || shown.deal !== isDeal(tick)) paint(tick);
+			if (fresh) answer(ride);
+		};
+		return api;
+	}
 	//#endregion
 	//#region waterfront/playground/kinds/shared.mjs
 	var MEDALS = Object.freeze([
@@ -113165,6 +144638,10 @@ var FogCityDriveCore = (function(exports) {
 					ops: drawn.ops
 				};
 			},
+			/** street-map.js streets: the street the car is on (the last one while it is off the road, a block at most) and the next across it. */
+			streets: (car, look = true) => map.streets(car, look),
+			/** street-map.js placeAt: the district here in the words people use, else 'San Francisco'. */
+			placeAt: (car) => map.placeAt(car),
 			info: () => map.info()
 		};
 	}
@@ -114891,7 +146368,9 @@ var FogCityDriveCore = (function(exports) {
 	}
 	//#endregion
 	//#region visionos/core/drive-core.mjs
-	var CORE_VERSION = 59;
+	var CORE_VERSION = 60;
+	/** The fastest the game's guided cab drives, m/s (main.js step, tour mode: `pedestrianSpeedLimit(car, movingPeople, 26.8)`). */
+	var GUIDE_TOP = 26.8;
 	/**
 	* The game's own controller and keyboard mapping (waterfront/main.js manualInput), for the
 	* standard gamepad layout and the keyboard's digital pedals and steering. Mirrored here because
@@ -115071,9 +146550,10 @@ var FogCityDriveCore = (function(exports) {
 		])
 	});
 	/**
-	* The work zone by the kerb just past the start: three loose traffic cones, each a body with real
-	* mass that the car sends skidding (waterfront/roadside.js createRoadside `cones`, in its scene
-	* code: where they stand, what a strike does to one and how it is drawn tipped). Mirrored here
+	* The work zone by the kerb just past the start: three loose traffic cones, knockables like the
+	* rest of the street's light things (waterfront/roadside.js createRoadside `cones`, added to the
+	* game's knockables/knocks.mjs: a rigid box of the weights table's cone, 3.6 kg, that slides, tips
+	* and tumbles). Where they stand and how they are drawn are the roadside's lines, mirrored here
 	* number for number; visionos/tests/drift-guard.spec-node.mjs fails when those lines change.
 	*/
 	var CONES = Object.freeze({
@@ -115084,20 +146564,9 @@ var FogCityDriveCore = (function(exports) {
 			69
 		]),
 		inset: .65,
-		/** A cone's circle and its mass (kg). */
+		/** A standing cone's circle, as the cars meet it within `reachM` (roadside.js nearby; the player's car leaves it to the knocks). */
 		r: .2,
-		mass: 3.6,
-		/** A car meets the cones within this of it (roadside.js nearby). */
 		reachM: 12,
-		/** A sliding cone slows by this much a second (m/s²). */
-		drag: 3.6,
-		/** A struck cone tips: its spin (rad/s) is `spinPerSpeed` of its speed, `spinMost` at most, and fades by `spinFade` a second; it lies at `tiltMost`. */
-		spinPerSpeed: 1.1,
-		spinMost: 9,
-		spinFade: 3,
-		tiltMost: 1.24,
-		/** It turns to the way it slides above this speed (m/s). */
-		turnAbove: .5,
 		/** Its root stands this far over the ground mesh, and its model this far over the root, each turned 2.4 rad on from the last. */
 		lift: .22,
 		modelLift: .0075,
@@ -115786,23 +147255,14 @@ var FogCityDriveCore = (function(exports) {
 		const cones = harness || CONES.at.some((s) => s < slice.drive.from || s > slice.drive.to) ? [] : CONES.at.map((s, i) => {
 			const p = coneHome(s);
 			return {
+				key: "cone-" + i,
+				kind: "cone",
 				x: p.x,
+				y: 0,
 				z: p.z,
-				r: CONES.r,
-				person: false,
-				body: {
-					key: "cone-" + i,
-					x: p.x,
-					z: p.z,
-					vx: 0,
-					vz: 0,
-					mass: CONES.mass
-				},
-				tilt: 0,
-				spin: 0,
-				turn: 0,
-				home: p,
-				stirred: false
+				yaw: 0,
+				drawn: null,
+				settled: true
 			};
 		});
 		let fixtures = /* @__PURE__ */ new Map(), light = [];
@@ -115829,6 +147289,7 @@ var FogCityDriveCore = (function(exports) {
 			return out;
 		} });
 		const kit = harness ? null : context?.kit !== void 0 ? context.kit ? createStreetKit(kitItems(context.kit), { knocks }) : null : context?.roads ? null : slice.kit ? createStreetKit(kitItems(slice.kit), { knocks }) : null;
+		if (cones.length) knocks.add({ near: (point, reach) => cones.filter((c) => Math.abs(c.x - point.x) < reach + 1 && Math.abs(c.z - point.z) < reach + 1) });
 		const fleet = harness ? null : context ? context.parked ?? null : slice.parked ? parkedFleet(slice.parked) : null;
 		const art = harness ? null : context?.publicArt !== void 0 ? context.publicArt : context?.roads ? null : slice.publicArt ? createSliceArt(slice.publicArt) : null;
 		let southDrawn = /* @__PURE__ */ new Map();
@@ -115978,8 +147439,9 @@ var FogCityDriveCore = (function(exports) {
 			controls: streets.intersections.controls,
 			rules: streets.intersections.forRoute(route),
 			state: {},
-			passing: createTourPassing(),
+			passing: createTourPassing((slice.parked?.level ?? 0) > 0 ? (point, r) => kerbNear(point.x, point.z, r) : null),
 			stall: createTourStallMonitor(),
+			standoff: createStandoffMonitor(),
 			waitingFor: null,
 			signalWait: null
 		} : null;
@@ -116392,7 +147854,7 @@ var FogCityDriveCore = (function(exports) {
 					index
 				});
 			}
-			list.sort((a, b) => a.d - b.d || a.w.id - b.w.id);
+			list.sort((a, b) => (b.w.fall?.points ? 1 : 0) - (a.w.fall?.points ? 1 : 0) || a.d - b.d || a.w.id - b.w.id);
 			const pas = crowd.passenger;
 			if (pas?.visible && Math.hypot(pas.x - cx, pas.z - cz) <= far) list.unshift({
 				w: pas,
@@ -116402,6 +147864,8 @@ var FogCityDriveCore = (function(exports) {
 			});
 			return list;
 		}
+		/** A cheering person's small hops (view.js consider: `+(w.thrill?cheerHop(w,state.tick):0)`, promenade/thrills.mjs), m. */
+		const cheered = (w) => w.thrill ? cheerHop(w, crowd.tick) : 0;
 		/** Where the view stands a person: their own height, else the surface under them (view.js `w.y??surface(w.x,w.z,w.base)`). */
 		function standY(w, index, rider) {
 			let y = w.y;
@@ -116426,10 +147890,11 @@ var FogCityDriveCore = (function(exports) {
 		* (a dodge's hop on top) with their look's phase.
 		*/
 		function stepNear() {
-			const list = peopleInSight(NEAR_VIEW.keepM + NEAR_VIEW.fareM).map(({ w, d, index, rider }) => ({
+			const busy = crowd.people.some((w) => w.busy);
+			const list = peopleInSight(nearReach(busy)).map(({ w, d, index, rider }) => ({
 				w,
 				d,
-				y: standY(w, index, rider) + (w.dodge?.hop ?? 0),
+				y: standY(w, index, rider) + (w.dodge?.hop ?? 0) + cheered(w),
 				phase: lookPhase(index)
 			}));
 			let others = null;
@@ -116438,7 +147903,7 @@ var FogCityDriveCore = (function(exports) {
 				others ??= new Set(guests().map((w) => w.id));
 				return others.has(id);
 			};
-			nearBodies.step(list, DT, crowd.tick, car, crowd.passenger ?? null, Boolean(crowd.lively), keep);
+			nearBodies.step(list, DT, crowd.tick, car, crowd.passenger ?? null, Boolean(crowd.lively), keep, busy);
 		}
 		/** The phase of a look (peopleInfo().looks[index][3]) without making the list. */
 		function lookPhase(index) {
@@ -116585,7 +148050,7 @@ var FogCityDriveCore = (function(exports) {
 				leapDrawOffset(w.dodge, 0, leap);
 				const speed = w.dodge ? Math.hypot(w.dodge.vx, w.dodge.vz) : w.groundSpeed ?? w.v ?? 0;
 				const moving = speed > PEOPLE_MOVING;
-				out.push(index, tier, moving ? PEOPLE_CLIPS.walk : w.chat ? PEOPLE_CLIPS.talk : PEOPLE_CLIPS.idle, moving ? w.jog && speed >= PEOPLE_JOG.from ? speed * PEOPLE_JOG.share : speed : 0, w.x + leap.x, y + (w.dodge?.hop ?? 0), w.z + leap.z, w.heading);
+				out.push(index, tier, moving ? PEOPLE_CLIPS.walk : w.chat ? PEOPLE_CLIPS.talk : PEOPLE_CLIPS.idle, moving ? w.jog && speed >= PEOPLE_JOG.from ? speed * PEOPLE_JOG.share : speed : 0, w.x + leap.x, y + (w.dodge?.hop ?? 0) + cheered(w), w.z + leap.z, w.heading);
 			}
 			return out.map((n) => finite(n));
 		}
@@ -116743,7 +148208,7 @@ var FogCityDriveCore = (function(exports) {
 		function kerbPose(c) {
 			return {
 				x: c.x,
-				y: c.y + fleetDrawLift(c.x, c.z),
+				y: c.y + fleetDrawLift(c.x, c.z) + rockLift(c.rock),
 				z: c.z,
 				heading: kerbHeading(c.angle),
 				pitch: (c.rock?.pitch ?? 0) - (c.pitch ?? 0),
@@ -116885,7 +148350,13 @@ var FogCityDriveCore = (function(exports) {
 				const obstacle = breakables.obstacle(prop, car);
 				if (obstacle) out.push(obstacle);
 			}
-			for (const c of cones) if (Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push(c);
+			for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(car.x - c.x, car.z - c.z) < CONES.reachM) out.push({
+				x: c.x,
+				z: c.z,
+				r: CONES.r,
+				person: false,
+				knock: c.key
+			});
 			if (harbor) out.push(...harbor.nearby(car));
 			return out;
 		}
@@ -116916,66 +148387,68 @@ var FogCityDriveCore = (function(exports) {
 				const obstacle = breakables.obstacle(prop, STANDING);
 				if (obstacle) out.push(obstacle);
 			}
-			for (const c of cones) if (Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push(c);
+			for (const c of cones) if (!knocks.knocked(c.key) && Math.hypot(point.x - c.x, point.z - c.z) < CONES.reachM) out.push({
+				x: c.x,
+				z: c.z,
+				r: CONES.r,
+				person: false,
+				knock: c.key
+			});
 			if (harbor) out.push(...harbor.nearby(point));
 			return out;
 		}
 		/**
-		* A cone as the game draws it (roadside.js update: its root on the ground mesh, lifted, on a
-		* kerb where it lies on one; turned about the vertical, then tipped about the level x axis; its
-		* model a little over the root and turned its own way): where the model's foot is, its compass
-		* `heading` (the model turned by `-heading` about the vertical) and its `tilt` about +x after that.
+		* A cone as the game draws it (roadside.js drawCone): standing, its root at its place, the model
+		* a little over the root and turned its own way; struck, the root at the knocks' pose (knockables/
+		* pose.js knockedMatrix: from the body's centre of mass down to its base, turned by q). Where the
+		* model's foot is; standing, its compass `heading` (the model turned by `-heading` about the
+		* vertical); struck, `q`, its whole turn (x, y, z, w) with its own; and `tilt`, how far it leans
+		* from upright (body.mjs tiltOf, as roadside.js tells its cones).
 		*/
 		function conePose(c, i) {
-			const y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);
-			return {
+			const pose = knocks.pose(c.key);
+			if (!pose) return {
 				x: c.x,
-				y: y + CONES.modelLift * Math.cos(c.tilt),
-				z: c.z + CONES.modelLift * Math.sin(c.tilt),
-				heading: -(c.turn + i * CONES.modelTurn) || 0,
-				tilt: c.tilt
+				y: c.y + CONES.modelLift,
+				z: c.z,
+				heading: -(i * CONES.modelTurn) || 0,
+				tilt: 0
+			};
+			const { at, turn } = knockDrawn({
+				...pose,
+				cy: pose.cy - CONES.modelLift
+			}, -i * CONES.modelTurn);
+			return {
+				x: at[0],
+				y: at[1],
+				z: at[2],
+				heading: 0,
+				q: turn,
+				tilt: tiltOf(pose)
 			};
 		}
-		/** After the car's tick (roadside.js update): a struck cone takes its share of the blow, slides, slows and tips over; each one moving is told to the app, tick by tick until it lies still. */
-		function stepCones(contacts) {
+		/** After the car's tick (roadside.js update): each cone the knocks moved is told to the app, tick by tick until it lies still, and again if it is struck where it lies. */
+		function stepCones() {
 			cones.forEach((c, i) => {
-				const hit = contacts.find((h) => h.key === c.body.key);
-				if (hit) {
-					Object.assign(c.body, bodyAfter(c.body, hit));
-					c.spin = Math.min(CONES.spinMost, Math.hypot(c.body.vx, c.body.vz) * CONES.spinPerSpeed);
-					c.stirred = true;
-				}
-				const speed = Math.hypot(c.body.vx, c.body.vz), drag = speed > 0 ? Math.max(0, 1 - CONES.drag * DT / speed) : 0;
-				if (speed > .01) {
-					c.x += c.body.vx * DT;
-					c.z += c.body.vz * DT;
-					c.body.x = c.x;
-					c.body.z = c.z;
-					c.body.vx *= drag;
-					c.body.vz *= drag;
-				}
-				c.tilt = Math.min(CONES.tiltMost, c.tilt + c.spin * DT);
-				c.spin *= Math.exp(-DT * CONES.spinFade);
-				if (speed > CONES.turnAbove) c.turn = Math.atan2(c.body.vx, c.body.vz);
-				if (!c.stirred) return;
-				const rest = speed <= .01 && c.spin * .016666666666666666 < .001;
+				const pose = knocks.pose(c.key);
+				if (pose === c.drawn && (!pose || c.settled)) return;
+				c.drawn = pose;
+				c.settled = !pose || Boolean(pose.rest);
 				events.push({
 					type: "cone",
 					index: i,
-					id: c.body.key,
+					id: c.key,
 					...conePose(c, i),
-					rest
+					rest: c.settled
 				});
-				if (rest) c.stirred = false;
 			});
 		}
-		/** A new drive (roadside.js reset): every cone stands at its place again. */
+		/** A new drive (roadside.js reset; the knocks are reset with the drive): every cone stands at its place again, its root on the road. */
 		function standCones() {
 			for (const c of cones) {
-				c.body.x = c.x = c.home.x;
-				c.body.z = c.z = c.home.z;
-				c.body.vx = c.body.vz = c.tilt = c.spin = c.turn = 0;
-				c.stirred = false;
+				c.y = meshGroundHeight(world, c.x, c.z) + CONES.lift + kerbContact(c.x, c.z);
+				c.drawn = null;
+				c.settled = true;
 			}
 		}
 		/** Where every cone is, told to the app (a new drive, or the race at its grid). */
@@ -116983,7 +148456,7 @@ var FogCityDriveCore = (function(exports) {
 			cones.forEach((c, i) => events.push({
 				type: "cone",
 				index: i,
-				id: c.body.key,
+				id: c.key,
 				...conePose(c, i),
 				rest: true
 			}));
@@ -117104,7 +148577,7 @@ var FogCityDriveCore = (function(exports) {
 		* its drawn model), tick by tick until it lies still, and again if the car strikes it where it lies.
 		*/
 		function knockLight(contacts) {
-			if (!light.length && !kit?.knockable.size) return;
+			if (!light.length && !kit?.knockable.size && !cones.length) return;
 			options.knockTap?.(car);
 			car = knocks.step(car, DT, contacts);
 			for (const item of [...light, ...kit ? kit.items : []]) {
@@ -117165,6 +148638,8 @@ var FogCityDriveCore = (function(exports) {
 		let shift = null, fareNow = null;
 		/** The game's fare run round the shift (fare-run.mjs), or null. */
 		let run = null;
+		/** The bump meter of a taxi ride (core/bump-meter.mjs, waterfront/bumps), made with a shift, or null. */
+		let bumps = null;
 		/**
 		* The race's own effects (core/race-fx.mjs: race/fx.js's smoke, rubber, sparks and flames), made
 		* with each race and stepped after its ticks; null in a free drive, the headless harness or with
@@ -117183,7 +148658,7 @@ var FogCityDriveCore = (function(exports) {
 		let impacts = createImpactTracker(), strikes = 0, scrapeLoop = null;
 		let grind = null, panelKnocks = 0, heardScrape = null;
 		const bodyFilter = createBodyFilter();
-		const trails = harness || options.tyreMarks === false ? null : createSliceTrails(ground, kerbContact);
+		const trails = harness || options.tyreMarks === false ? null : createSliceTrails((x, z) => highwayLevel(x, z, car?.y ?? 0, ground(x, z)), kerbContact);
 		let padDriving = false, nextPulse = 0;
 		const deviceKept = {};
 		const hintStore = {
@@ -117240,6 +148715,16 @@ var FogCityDriveCore = (function(exports) {
 			}
 		});
 		let playgroundEye = null, playgroundSeen = null, playgroundWall = 0;
+		/** The eye's place and look in the game's frame: the headset's, where the app gave it (playgroundLook), else the bonnet camera's. */
+		const eyeView = () => {
+			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
+			return playgroundEye ?? {
+				x: car.x + fx * .53,
+				z: car.z + fz * .53,
+				fx,
+				fz
+			};
+		};
 		const ownMeter = harness || options.garage === false ? null : createTaximeter(hintStore);
 		const garage = ownMeter ? createProgressSession({
 			storage: hintStore,
@@ -117263,14 +148748,28 @@ var FogCityDriveCore = (function(exports) {
 				hide: reset ? [] : changed.removed.map(chunkCode)
 			});
 		}
-		function place(pose, speed = 0) {
+		function place(pose, speed = 0, start = false) {
 			car = {
 				...makeCar(pose.x, pose.z, pose.heading, ground(pose.x, pose.z)),
 				speed
 			};
-			if (sides) curbView(sides.reset(car), true);
-			previousCar = car;
+			if (start && sides) curbView(sides.reset(car), true);
 			suspension = restingSuspension(wheelSupports(car, tyre));
+			if (!harness) {
+				({car, suspension} = standStill({
+					world,
+					car,
+					suspension,
+					tireHeight: tyre,
+					dt: DT
+				}));
+				car = {
+					...car,
+					speed
+				};
+			}
+			if (!start && sides) curbView(sides.reset(car), true);
+			previousCar = car;
 			previousSuspension = suspension;
 			bodyFilter.reset();
 			trails?.reset();
@@ -117296,6 +148795,7 @@ var FogCityDriveCore = (function(exports) {
 			shift = null;
 			fareNow = null;
 			run = null;
+			bumps = null;
 			playground?.reset();
 			navigation = route;
 			if (guide) guide.rules = courseRules;
@@ -117323,7 +148823,7 @@ var FogCityDriveCore = (function(exports) {
 			railBodies = {};
 			railHeld = null;
 			cable?.reset();
-			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? []) : null;
+			crowd = people && (peopleRace || !racing) ? people.fresh(traffic?.vehicles ?? [], (at) => [...fleet ? fleet.nearby(at) : [], ...kerbNearby(at)]) : null;
 			animals = crowd ? createAnimals(crowd) : null;
 			nearBodies = crowd && nearRecord ? createNearBodies(nearRecord, options.nearGame, crowd.people) : null;
 			boarding?.step(null, car, suspension);
@@ -117342,14 +148842,15 @@ var FogCityDriveCore = (function(exports) {
 					routeSegments: curbs.segments,
 					apronHeight: forecourt?.height,
 					sidewalk: (x, z) => routeStoneTop(x, z) ?? sides.stoneTop(x, z),
-					moving: () => knocks.moving()
+					moving: () => knocks.moving(),
+					changes: () => knocks.changes()
 				}) : null;
 			}
 			streetWalkers = crowd ? walkersMade : null;
 			streetWalkers?.reset();
 			residents = NO_ONE;
 			transit?.reset();
-			transitPeople = crowd && transit ? transit.people() : NO_ONE;
+			transitPeople = crowd && transit ? keepRiders(transit.people()) : NO_ONE;
 			inside?.reset();
 			insideBodies = [];
 			stood = [];
@@ -117360,7 +148861,7 @@ var FogCityDriveCore = (function(exports) {
 			help = createHelp();
 			engine = null;
 			hum = driveMix(0, 0);
-			place(startPose());
+			place(startPose(), 0, true);
 			poseBoats();
 			hitSpeed = 0;
 			impacts = createImpactTracker();
@@ -117503,7 +149004,7 @@ var FogCityDriveCore = (function(exports) {
 				tireHeight: tyre,
 				harness,
 				feel: harness ? null : (c, springs) => surface.sample(c, springs, kerbContact),
-				street: harness ? null : around,
+				street: harness ? null : (point) => around(point).concat(beachCarBarrier(point)),
 				traffic,
 				progress: garage,
 				onEnd: () => {
@@ -117548,10 +149049,13 @@ var FogCityDriveCore = (function(exports) {
 				tick,
 				storage: hintStore
 			});
+			bumps = createRideBumps();
 			run = createFareRun({
 				storage: shift.storage,
 				request: () => shift.request(car, true),
-				adjust: shift.adjust
+				next: () => shift.next(car),
+				adjust: shift.adjust,
+				bumps
 			}, {
 				ms: runMs(tick, DT),
 				wall: finite(shiftOptions.wall)
@@ -117577,8 +149081,28 @@ var FogCityDriveCore = (function(exports) {
 				crowd: () => crowd,
 				navigation: () => navigation,
 				rules: () => guide.rules,
-				changeLeg: quickLeg
+				changeLeg: quickLeg,
+				row: () => run?.row() ?? 0,
+				stopShift: () => run?.stopShift(),
+				streets: (at, look) => streetMap?.streets(at, look) ?? null,
+				place: (at) => streetMap?.placeAt(at) ?? null,
+				signalWait: () => guide?.signalWait ?? null
 			};
+		}
+		/**
+		* main.js `bumps = attachBumps({ get: () => ({ mode, fare, walking: walking.player }), ... })`: the
+		* ride's bump meter over the shift's fare, the passenger's mood by the fare run (the park ride has
+		* none: the trip's own then, after its wait).
+		*/
+		function createRideBumps() {
+			return createBumpMeter({
+				get: () => ({
+					mode: fareNow?.guided ? "tour" : "driver",
+					fare: shift?.fare ?? null,
+					walking: null
+				}),
+				mood: (trip) => run?.moodOf(trip) ?? null
+			});
 		}
 		let parkTrip = null, rideDispatch = null, parkBooked = false, parkTried = false, leftRace = null, legBest = 0;
 		/** The cab is on the park ride's own streets now (its fare booked: main.js navigation, the ride's route). */
@@ -117635,6 +149159,7 @@ var FogCityDriveCore = (function(exports) {
 				tick,
 				storage: hintStore
 			});
+			bumps = createRideBumps();
 			parkBooked = shift.book(trip, true);
 			legBest = navigation.nearest(car.x, car.z).s;
 			const near = route.nearest(car.x, car.z);
@@ -117682,7 +149207,7 @@ var FogCityDriveCore = (function(exports) {
 			for (const e of run.takeEvents()) events.push(e);
 		}
 		function shiftBefore(guided) {
-			shift.pullOver(car, guided, guide.waitingFor);
+			shift.pullOver(car, guided, guide.waitingFor, tick);
 			const rule = drivingRule(guide.rules, guide.state, guide.controls, navigation.nearest(car.x, car.z).s, car.speed, tick + 1);
 			const ask = guided && !parkBooked && run?.state() !== FARE_RUN_STATES.over;
 			let found = shift.dispatchTick(car, tick + 1, ask);
@@ -117778,13 +149303,7 @@ var FogCityDriveCore = (function(exports) {
 		*/
 		function stepPlayground(guided) {
 			if (!playground) return;
-			const fx = Math.sin(car.heading), fz = -Math.cos(car.heading);
-			const view = playgroundEye ?? {
-				x: car.x + fx * .53,
-				z: car.z + fz * .53,
-				fx,
-				fz
-			};
+			const view = eyeView();
 			playgroundSeen = {
 				look: {
 					mode: guided ? "tour" : "driver",
@@ -117828,9 +149347,15 @@ var FogCityDriveCore = (function(exports) {
 			if (phase === "burst") return true;
 			if (phase !== "driving") return false;
 			const entry = waterEntry(car, DT, levelAt);
-			if (!entry) return false;
-			const spawn = respawnNearWater(entry, clearSpawn) ?? recoveryPose(car, roads, world, ground, around);
+			if (!entry) {
+				const rescue = harness ? null : beachRescuePose(car, roads, ground, world, around);
+				if (rescue) putAshore(rescue, false);
+				return false;
+			}
+			const onFare = Boolean(shift?.target());
+			const spawn = crashSpawn(entry, clearSpawn, () => recoveryPose(car, roads, world, ground, around), onFare);
 			if (!waterCrash.begin(entry, spawn)) return false;
+			if (onFare) shift.chargeWater();
 			previousCar = car;
 			previousSuspension = suspension;
 			events.push({
@@ -117859,8 +149384,8 @@ var FogCityDriveCore = (function(exports) {
 			});
 			return true;
 		}
-		/** main.js recoverCab with the water crash's dry place: the cab stands there, the guide and the controls start over. */
-		function putAshore(pose) {
+		/** main.js recoverCab with the water crash's dry place (or the beach's rescue, `water` false): the cab stands there, the guide and the controls start over. */
+		function putAshore(pose, water = true) {
 			place(pose, 0);
 			keySteer = 0;
 			keyPedal = 0;
@@ -117872,7 +149397,7 @@ var FogCityDriveCore = (function(exports) {
 				z: car.z,
 				heading: car.heading,
 				s: navigation.nearest(car.x, car.z).s,
-				water: true
+				...water ? { water: true } : { beach: true }
 			});
 		}
 		/**
@@ -117997,7 +149522,12 @@ var FogCityDriveCore = (function(exports) {
 				tune
 			});
 			const contacts = [];
-			let obstacles = harness ? [] : [...kit ? kit.nearby(car).filter((c) => !c.knock) : [], ...obstaclesNear(car)];
+			const beach = harness ? [] : beachCarBarrier(car);
+			let obstacles = harness ? [] : [
+				...kit ? kit.nearby(car) : [],
+				...obstaclesNear(car),
+				...beach
+			].filter((c) => !c.knock);
 			if (south) obstacles.push(...south.nearby(car));
 			if (!harness) obstacles.push(...stallContacts(tents, car));
 			if (art) obstacles.push(...art.nearby(car));
@@ -118006,6 +149536,8 @@ var FogCityDriveCore = (function(exports) {
 			obstacles.push(...railsNear(car, true));
 			if (cable) obstacles.push(...cable.nearby(car));
 			if ((kerbCars.length || life) && !harness) obstacles.push(...kerbNearby(car));
+			const level = harness ? null : onLevel(car, ground);
+			if (level) obstacles = obstacles.filter((o) => beach.includes(o) || level(o));
 			if (race) obstacles = [...race.filter(obstacles), ...race.obstacles(car)];
 			const result = stepCarBody({
 				world,
@@ -118050,13 +149582,18 @@ var FogCityDriveCore = (function(exports) {
 				}
 			}
 			breakables.update(contacts);
-			stepCones(contacts);
+			stepCones();
 			south?.impact(contacts);
+			if (bumps) {
+				bumps.step(contacts, before, tick + 1);
+				for (const e of bumps.takeEvents()) events.push(e);
+			}
 			shoveParked(contacts);
 			shoveKerb(contacts);
 			race?.impacts(contacts);
-			traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear);
-			if (crossings) crossings.step(car, traffic.vehicles, tick + 1);
+			traffic?.update(contacts, car, tick + 1, moving(), race ? race.racers() : [], peopleNear, eyeView());
+			const streetClosed = Boolean(race?.active());
+			if (crossings) crossings.step(car, traffic.vehicles, tick + 1, streetClosed);
 			stepRails(contacts);
 			stepCable();
 			stepLamps();
@@ -118066,9 +149603,11 @@ var FogCityDriveCore = (function(exports) {
 			cableGuests = guests();
 			if (crowd) {
 				people.before?.(before);
+				crowd.closed = streetClosed;
+				crowd.fans = streetClosed && Boolean(stand && race?.openingRun());
 				stepCrowd(crowd, car, shift ? shift.fare : null, shift ? shift.door : 0, void 0, cableGuests, null);
 			}
-			if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided);
+			if (shift) shift.after(car, before, result.advanced, guide.waitingFor, guided, Boolean(bumps?.tipped(contacts)));
 			const heard = impacts.update({
 				before,
 				car,
@@ -118263,9 +149802,10 @@ var FogCityDriveCore = (function(exports) {
 			};
 		}
 		/**
-		* A controller in the standard gamepad layout (main.js manualInput): stickX is axes[0], rt and lt
-		* buttons[7] and [6], rb buttons[5] (the hand brake), rs buttons[11] (kickdown). In a race the
-		* race key map (race/input.mjs): rb holds a drift, lb (buttons[4]) or rs fires a burst.
+		* A controller in the standard gamepad layout (main.js manualInput, waterfront/pad-buttons.mjs): stickX
+		* is axes[0], rt and lt buttons[7] and [6] (gas, brake), rb buttons[5] and B buttons[1] the drift (B
+		* also brakes off the gas), A buttons[0] the boost; rs buttons[11] is the horn, which the app reads
+		* itself. In a race the race key map (race/input.mjs) reads the same pad, lb (buttons[4]) a boost too.
 		*/
 		function stepPad(pad = {}) {
 			if (waterTick()) return frame();
@@ -118314,7 +149854,7 @@ var FogCityDriveCore = (function(exports) {
 			const way = navigation;
 			const near = way.nearest(car.x, car.z);
 			const width = way.street(near.s).width;
-			const pace = finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1);
+			const pace = Math.min(GUIDE_TOP, finite(cruise) > 0 ? finite(cruise) : 17 * clamp(finite(gas), 0, 1));
 			const slow = clamp(finite(brake), 0, 1);
 			const within = (d) => clamp(d + finite(lane), -width / 2 + 1.4, width / 2 - 1.4);
 			let stop = finishStop, offset = within(way.lane(near.s)), speed = pace;
@@ -118344,13 +149884,18 @@ var FogCityDriveCore = (function(exports) {
 			const drive = tourInput(way, car, near, stop, speed, offset);
 			if (guide) {
 				const tryingToDrive = slow === 0 && !atDoor && !standStill && !guide.waitingFor && speed > 1.5 && Math.abs(drive.throttle) > .3 && drive.brake < .05;
-				if (guide.stall.step(car, tryingToDrive, .016666666666666666)) {
+				const standingOff = guide.standoff.step(car, !atDoor && !standStill ? guide.waitingFor : null, guide.waitingFor === "traffic" && facedByTraffic(car, traffic.vehicles), DT);
+				if (guide.stall.step(car, tryingToDrive, .016666666666666666) || standingOff) {
 					const everyone = [...crossings?.crossing ?? NO_ONE, ...crowd?.people ?? NO_ONE].map((person) => ({
 						x: person.x,
 						z: person.z,
 						r: .35
 					}));
-					const open = clearTourLane(way, near.s, stop, world, ground, (point) => [...around(point), ...everyone]);
+					const open = clearTourLane(way, near.s, stop, world, ground, (point) => [
+						...around(point),
+						...beachCarBarrier(point),
+						...everyone
+					]);
 					if (open) return {
 						tour: true,
 						throttle: 0,
@@ -118616,6 +150161,7 @@ var FogCityDriveCore = (function(exports) {
 			ground,
 			stripTop: stoneTop(curbs.segments)
 		}) : null;
+		const keepRiders = createStandIns();
 		let transitPeople = NO_ONE;
 		const inside = transit ? createAboard() : null;
 		let insideBodies = [];
@@ -118626,7 +150172,7 @@ var FogCityDriveCore = (function(exports) {
 				return;
 			}
 			transit.step(car);
-			transitPeople = transit.people();
+			transitPeople = keepRiders(transit.people());
 			insideBodies = inside.update(transitPeople, rail.cars, rail.cars.map((c) => carPose(rails, c)), DT);
 		}
 		/**
@@ -118958,7 +150504,7 @@ var FogCityDriveCore = (function(exports) {
 			/** The parked fleet (the game's parked.mjs record), for tests; null when the street has none. */
 			fleet,
 			info: () => ({
-				coreVersion: 59,
+				coreVersion: 60,
 				simVersion: 28,
 				dt: DT,
 				slice: slice.sliceId,
@@ -119232,6 +150778,10 @@ var FogCityDriveCore = (function(exports) {
 			cableCarCrew,
 			cableCarSounds,
 			/** The streetcars' service state (service.mjs) and their track (alignment.mjs), for tests; null without the line. */
+			/** The game's knockables as the drive runs them (knockables/knocks.mjs: pose(key), knocked(key), info()), for the tests. */
+			get knocks() {
+				return knocks;
+			},
 			get streetcars() {
 				return rail;
 			},
@@ -119438,16 +150988,44 @@ var FogCityDriveCore = (function(exports) {
 			} : null,
 			/** What the fare run is handed each frame (main.js's `get()` for the two pages), or null outside a shift: for the tests' stand-in page. */
 			fareRunLook: () => run ? runLook() : null,
-			/** The player asks for a ride (main.js requestRider; `manual` false while the assisted driver has the wheel). True when one was booked. */
-			requestFare: (manual = true) => Boolean(shift?.request(car, manual)),
 			/**
-			* The fare's stop and the chevrons to it as the game marks them (fare-session.mjs marks: a row
-			* of MARK_STOP, then MARK_CHEVRON rows), pulsing on the drive's own clock; empty with no stop
-			* to make for.
+			* The player asks for a ride (main.js requestRider, E or the controller's X; `manual` false while
+			* the assisted driver has the wheel). With a ride in hand the same press lets the rider out.
+			* True when one was booked.
+			*/
+			requestFare: (manual = true) => Boolean(shift?.request(car, manual)),
+			/** The fare button (main.js toggleFare): with a ride in hand it lets the rider out, else it asks for one. True when something changed. */
+			toggleFare: () => Boolean(shift?.toggle(car)),
+			/** The bump meter's box (core/bump-meter.mjs info: face, colour, bumps, tip, deal words, label), or null while hidden. */
+			bumpText: () => bumps?.info() ?? null,
+			/** The bump meter as bumps/index.js info() gives it (for the tests), or null outside a shift. */
+			bumpInfo: () => bumps?.state() ?? null,
+			/** The bump meter as the sticky loop reads it at a pay (bumps/index.js `globalThis.__fogBumps`: count(trip), tip(trip)), or null outside a shift. */
+			bumpMeter: () => bumps ? {
+				count: (trip) => bumps.count(trip),
+				tip: (trip) => bumps.tip(trip)
+			} : null,
+			/** The shift card's "Again" (sticky beginShift(true)): a new shift that asks for its rider at once. */
+			fareAgain: () => {
+				if (run) {
+					run.again(runLook);
+					for (const e of run.takeEvents()) events.push(e);
+				}
+			},
+			/** The shift card's "Drive free": the card goes and the drive goes on. */
+			fareDismiss: () => {
+				if (run) {
+					run.dismiss();
+					for (const e of run.takeEvents()) events.push(e);
+				}
+			},
+			/**
+			* The fare's stop as the game marks it (fare-session.mjs marks: a row of MARK_STOP), pulsing
+			* on the drive's own clock; empty with no stop to make for.
 			*/
 			fareMarks: () => shift ? shift.marks(car, tick * DT, ground).map((n) => finite(n)) : [],
-			/** The player gives the ride in hand up (main.js toggleFare). True when there was one to give up. */
-			cancelFare: () => Boolean(shift?.cancel()),
+			/** The player lets the rider out (main.js letRiderOut): no pay, no card, the shift ends. True when there was a ride to give up. */
+			cancelFare: () => Boolean(shift?.letRiderOut("menu")),
 			/**
 			* The horn pressed (main.js step: `if(horn&&!hornHeld)promenade?.horn(car);`): a few of the
 			* people near the cab stop what they were doing and turn to look at it (promenade/crowd.mjs
@@ -119560,19 +151138,25 @@ var FogCityDriveCore = (function(exports) {
 			core,
 			info: () => JSON.stringify(core.info()),
 			/**
-			* One 60 Hz tick. pad: (stickX, rt, lt, rb, rs, lb); digital: (key bits); assist: (cruise m/s, gas,
+			* One 60 Hz tick. pad: (stickX, rt, lt, rb, buttons, lb), buttons the bits rs 1, A 2, B 4 (pad-buttons.mjs: A the boost,
+			* B the drift that brakes off the gas, a click of the right stick the horn); digital: (key bits); assist: (cruise m/s, gas,
 			* brake, lane m, boost); raw: (throttle, steer, handbrake, kickdown, brake); driver: (boost: 0 to
 			* keep the NOS). Returns the frame in FRAME_FIELDS order.
 			*/
 			tick(mode, a = 0, b = 0, c = 0, d = 0, e = 0, f = 0) {
-				if (mode === MODES.pad) return pack(core.stepPad({
-					stickX: a,
-					rt: b,
-					lt: c,
-					rb: d,
-					rs: e > .5,
-					lb: f > .5
-				}));
+				if (mode === MODES.pad) {
+					const bits = e | 0;
+					return pack(core.stepPad({
+						stickX: a,
+						rt: b,
+						lt: c,
+						rb: d,
+						rs: Boolean(bits & 1),
+						a: Boolean(bits & 2),
+						b: Boolean(bits & 4),
+						lb: f > .5
+					}));
+				}
 				if (mode === MODES.digital) {
 					const k = a | 0;
 					return pack(core.stepDigital({
@@ -120016,9 +151600,10 @@ var FogCityDriveCore = (function(exports) {
 			*/
 			shiftInfo: () => JSON.stringify(core.shiftInfo()),
 			/**
-			* The shift's dashboard lines as the game words them, as JSON text ({ arrow, direction, street,
-			* note, meter: { label, price, time, loss, urgent } or null, shift: { total, label, rides, debt },
-			* button, prompt, park: the park ride's arrow { words, bearing, metres, hidden } or null };
+			* The shift's dashboard lines as the game words them, as JSON text ({ arrow, direction ("Next:
+			* Bay St", "Drop-off · 450 ft"), street (the street the cab is on, else the district), note,
+			* meter: { label, price, time, loss, urgent } or null, shift: { total, label, rides, debt },
+			* button, prompt, goal: the goal arrow { words, bearing, metres, hidden } or null };
 			* fare-session.mjs text), or "null" outside a shift.
 			*/
 			fareText: () => JSON.stringify(core.fareText()),
@@ -120028,18 +151613,37 @@ var FogCityDriveCore = (function(exports) {
 			* signs it stops at). Returns 1 when a ride was booked.
 			*/
 			requestFare: (assisted) => core.requestFare(!(assisted > .5)) ? 1 : 0,
+			/** The fare button (main.js toggleFare): with a ride in hand it lets the rider out, else it asks for one. Returns 1 when something changed. */
+			toggleFare: () => core.toggleFare() ? 1 : 0,
+			/**
+			* The bump meter's box after the last tick, as JSON text (core/bump-meter.mjs info: { trip, wild,
+			* deal, face, colour, bumps, many, tip, cents, what, label }), or "null" while it is hidden.
+			*/
+			bumpText: () => JSON.stringify(core.bumpText()),
+			/** The bump meter's drawings (core/bump-meter.mjs BUMP_DRAWINGS: { faces: { face: SVG text }, colours: { face: '#rrggbb' }, sign: SVG text }), as JSON text. */
+			bumpDrawings: () => JSON.stringify(BUMP_DRAWINGS),
+			/** The shift card's "Again": a new shift that asks for its rider at once. */
+			fareAgain: () => {
+				core.fareAgain();
+			},
+			/** The shift card's "Drive free": the card goes, the drive goes on. */
+			fareDismiss: () => {
+				core.fareDismiss();
+			},
 			/** The horn pressed (drive-core.mjs horn): how many of the people near the cab turn to look. */
 			horn: () => core.horn(),
-			/** The player gives the ride in hand up (main.js toggleFare); a rider aboard gets out where the cab next stands. Returns 1 when there was one. */
+			/** The player lets the rider out (main.js letRiderOut: no pay, no card, the shift ends); a rider aboard gets out where the cab next stands. Returns 1 when there was one. */
 			cancelFare: () => core.cancelFare() ? 1 : 0,
 			/**
-			* The fare's stop and the chevrons to it after the last tick (fare-session.mjs marks: MARK_STOP,
-			* then a MARK_CHEVRON row for each chevron); empty with no stop to make for.
+			* The fare's stop after the last tick (fare-session.mjs marks: a row of MARK_STOP); empty with
+			* no stop to make for.
 			*/
 			fareMarks: () => core.fareMarks(),
 			/**
-			* The game's fare run as its pages show it, as JSON text (drive-core.mjs fareRunText: { panel,
-			* caption, tip, rating, next, flourish }), or "null" outside a shift.
+			* The game's fare run as its pages show it, as JSON text (drive-core.mjs fareRunText: { panel
+			* (the ride box: { ride, cash, cents, clock, combo, times, level, share, pop, move, mood }, or
+			* { ride: false, combo, times, move } for a move with no rider, or null), caption, tip, rating,
+			* next, flourish, note (the shift's total at the top where no card fitted) }), or "null" outside a shift.
 			*/
 			fareRunText: () => JSON.stringify(core.fareRunText()),
 			/** The fare run's end card as JSON text ({ line, title, best, fares, cents, count, seconds, isBest }), or "null" while it is not over. */
@@ -120124,7 +151728,6 @@ var FogCityDriveCore = (function(exports) {
 	exports.HUM_CHORD = HUM_CHORD;
 	exports.KEYS = KEYS;
 	exports.MANUAL = MANUAL;
-	exports.MARK_CHEVRON = MARK_CHEVRON;
 	exports.MARK_STOP = MARK_STOP;
 	exports.MODES = MODES;
 	exports.NEAR_PLAY = NEAR_PLAY;

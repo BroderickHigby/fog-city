@@ -899,19 +899,27 @@ public struct SceneManifest: Decodable {
         public var count: Int
         public var triangles: Int
     }
-    /// A taxi shift's stop and chevrons (export-scene.mjs exportFareMarks): the shapes of the web
-    /// game's own fare markers (waterfront/markers.js and fare-arrows.mjs), each piece a node
-    /// `<piece>-<kind>` in the pickup's colour and in the drop's, and the stand-in rider; each with
-    /// its own first turn in it, so FareMarkPose places it. Unlit and see-through but the chevron
-    /// (one part for each of its shades) and the stand-in rider.
+    /// A taxi shift's stop (export-scene.mjs exportFareMarks): the shapes of the web game's own fare
+    /// marker (waterfront/markers.js), each piece a node `<piece>-<kind>` in the pickup's colour and
+    /// in the drop's, and the stand-in rider; each with its own first turn in it, so FareMarkPose
+    /// places it. Unlit and see-through but the stand-in rider. The pool of light, the curtain and
+    /// the beam carry a picture of the game's shader in their alpha; the beam is a strip the app
+    /// turns to the eye (`facing`).
     public struct Fare: Decodable {
+        public struct Picture: Decodable, Equatable {
+            public var width: Int
+            public var height: Int
+        }
         public var file: String
         public var source: String
         public var kinds: [String]
         public var pieces: [String]
         /// The stand-in rider's node.
         public var rider: String
-        public var chevronShades: [Double]
+        /// The pieces turned to the eye about the vertical (FareMarkPose's `eye`).
+        public var facing: [String]?
+        /// The shaded pieces' pictures, by piece.
+        public var pictures: [String: Picture]?
         /// By piece (one kind's), and the stand-in rider's.
         public var triangles: [String: Int]
     }

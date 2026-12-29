@@ -184,6 +184,10 @@ export function createCoreStreetMap(record, { labels = true, whole = false } = {
       delivered = `${sheets.indexOf(drawn)}:${drawn.generation}`;
       return { id: delivered, words: drawn.words.slice(), ops: drawn.ops };
     },
+    /** street-map.js streets: the street the car is on (the last one while it is off the road, a block at most) and the next across it. */
+    streets: (car, look = true) => map.streets(car, look),
+    /** street-map.js placeAt: the district here in the words people use, else 'San Francisco'. */
+    placeAt: (car) => map.placeAt(car),
     info: () => map.info(),
   };
 }

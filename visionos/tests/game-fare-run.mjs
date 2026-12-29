@@ -6,6 +6,10 @@
 // The stand-in page has just what the two modules touch: elements made, appended, found by id, tag
 // and class, their words, classes, style and data; a clock (performance.now), timers and animation
 // frames that run only when the test moves the clock on; and storage. Nothing else of a browser.
+// What main.js puts on the page beside them stands in too: the bump meter the sticky reads a ride's
+// bumps and tip from at its pay (`globalThis.__fogBumps`, waterfront/bumps: here the drive core's
+// own, held to the page's by its own test), and main.js's calls into the sticky (`stopShift` when
+// the player lets a rider out: `page.run`).
 import { attachSticky } from '../../waterfront/sticky/index.js';
 import { attachLivelyFares } from '../../waterfront/lively-fares/index.js';
 
@@ -33,6 +37,8 @@ export class Element {
     };
   }
   get children() { return this.childNodes.filter((n) => n instanceof Element); }
+  get firstElementChild() { return this.children[0] ?? null; }
+  get lastElementChild() { return this.children.at(-1) ?? null; }
   get offsetWidth() { return 0; }
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.page.root; }
   get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
@@ -75,13 +81,16 @@ export class Element {
 /**
  * A stand-in page with the two fare run modules attached. `look()` gives what main.js's `get()`
  * would ({ mode, car, fare, target, receipt, hail, waiting, rider, vehicles }); `ms` the page clock
- * as they attach. Returns { frame(ms) (timers due, then the animation frames, at that time),
- * sticky, lively (their APIs), panel() (the fare panel's words, null while hidden), shown() (the
- * lively layer's caption, tip, rating and next fare's tag while each shows), card() (the shift's
- * card's words), asks (the frames' ms when act.requestRider was called), adjusts (meter.adjust's
- * calls), nudges, warnings (anything either module caught), storage }.
+ * as they attach; `bumps` the bump meter main.js attaches ({ count(trip), tip(trip) }, or null).
+ * Returns { frame(ms) (timers due, then the animation frames, at that time), run(fn) (main.js's
+ * own call into the page, at the page's clock), sticky, lively (their APIs), panel() (the fare
+ * panel's words, null while hidden), shown() (the lively layer's caption, tip, rating and next
+ * fare's tag while each shows), card() (the shift's card's words), note() (the note at the top a
+ * shift ends with when no card fits), asks and nexts (the frames' ms when act.requestRider and
+ * act.nextRider were called), adjusts (meter.adjust's calls), nudges, warnings (anything either
+ * module caught), storage }.
  */
-export function gameFareRun(look, ms = 0) {
+export function gameFareRun(look, ms = 0, bumps = null) {
   const page = {};
   const make = (tag) => new Element(tag, page);
   page.root = make('html');
@@ -99,7 +108,7 @@ export function gameFareRun(look, ms = 0) {
   };
   let now = ms, seq = 0, frames = [];
   const timers = new Map();
-  const warnings = [], asks = [], adjusts = [], nudges = [];
+  const warnings = [], asks = [], nexts = [], adjusts = [], nudges = [];
   const kept = new Map();
   const storage = { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: (k) => { kept.delete(k); } };
   const stand = {
@@ -107,6 +116,9 @@ export function gameFareRun(look, ms = 0) {
     requestAnimationFrame: (cb) => { frames.push(cb); return frames.length; },
     setTimeout: (fn, wait = 0) => { const id = ++seq; timers.set(id, { fn, due: now + (Number(wait) || 0), seq: id }); return id; },
     clearTimeout: (id) => { timers.delete(id); },
+    __fogBumps: bumps ?? undefined,
+    // (a headset is no phone: the shift's note shows, sticky/index.js showFinishNote)
+    matchMedia: () => ({ matches: false }),
   };
   const within = (fn) => {
     const saved = {}, warn = console.warn;
@@ -124,6 +136,7 @@ export function gameFareRun(look, ms = 0) {
   const act = {
     chooseMode() {}, closeMenu() {}, launchByTouch() {}, reserveParkRide() {}, startParkRide: () => false,
     requestRider: () => { asks.push(now); },
+    nextRider: () => { nexts.push(now); },
     place: (p) => { nudges.push({ ms: now, p }); return false; },
     along: (d) => { nudges.push({ ms: now, d }); return null; },
   };
@@ -133,7 +146,9 @@ export function gameFareRun(look, ms = 0) {
   }));
   const words = (el) => (el ? el.textContent : null);
   return {
-    sticky, lively, asks, adjusts, nudges, warnings, storage, kept,
+    sticky, lively, asks, nexts, adjusts, nudges, warnings, storage, kept,
+    /** main.js's own call into the page at the page's clock (its letRiderOut: `globalThis.__sticky?.stopShift?.()`). */
+    run: (fn) => within(fn),
     /** One drawn frame at `ms`: the timers due by then, in order, then the animation frames asked for. */
     frame(at) {
       within(() => {
@@ -149,21 +164,32 @@ export function gameFareRun(look, ms = 0) {
         for (const cb of run) cb(now);
       });
     },
-    /** The fare panel's pieces as the sticky's hud last wrote them, or null while it is hidden. */
+    /**
+     * The fare panel as the sticky's hud last wrote it, or null while it is hidden: with a rider in
+     * the car its ride box (ride-box.mjs: the money, the combo and its times, the clock, the bar's
+     * level and share, the move just made) and the rider's mood under it; with none, the move just
+     * made and its combo.
+     */
     panel() {
       const p = $('sticky-fare');
       if (!p || p.hidden) return null;
-      const [top, mid, moves, mood] = p.children;
-      return { fare: words(top?.children[0]), total: words(top?.children[1]), clock: words(mid?.children[0]), word: mid?.children[0]?.classList.contains('word'),
-        urgent: mid?.children[0]?.classList.contains('urgent'), combo: words(mid?.children[1]), moves: words(moves), mood: words(mood) };
+      const box = p.querySelector('.ride');
+      if (box && box.parentNode === p) {
+        const [row, bar, moves] = box.children, [cash, combo, clock] = row.children;
+        const scale = /^scaleX\(([0-9.]+)\)$/.exec(bar.children[0].style.transform ?? '');
+        return { ride: true, cash: words(cash), combo: words(combo), times: Number(combo.dataset.times), clock: words(clock), level: box.dataset.level,
+          share: scale ? Number(scale[1]) : null, move: words(moves), mood: words(p.querySelector('.mood')) };
+      }
+      return { ride: false, combo: words(p.querySelector('.combo')), move: words(p.querySelector('.moves')) ?? '' };
     },
     /** What the lively layer shows: the caption (who, words), the tip pop, the rating and the next fare's tag, each while it is up. */
     shown() {
       const tip = $('lively-tip'), rating = $('lively-rating'), next = $('lively-next');
       const [who, said] = caption.children;
+      const face = tip.children[0]?.querySelector('i');
       return {
         caption: who ? { who: words(who), text: words(said) } : null,
-        tip: tip.classList.contains('on') ? { text: tip.childNodes[0]?.textContent ?? '', small: words(tip.children[0]) } : null,
+        tip: tip.classList.contains('on') ? { text: tip.childNodes[0]?.textContent ?? '', small: words(tip.children[0]), colour: face?.style.color ?? null } : null,
         rating: rating.classList.contains('on') ? { stars: words(rating.children[0]), word: rating.childNodes[1]?.textContent.trim() } : null,
         next: next.classList.contains('on') ? words(next) : null,
         bills: [...body._all()].filter((e) => e.classList.contains('lively-bill')).length,
@@ -173,8 +199,15 @@ export function gameFareRun(look, ms = 0) {
     card() {
       const c = document.querySelector('.sticky-card');
       if (!c) return null;
-      const [line, title, fares] = c.children;
-      return { line: words(line), title: words(title?.childNodes[0]) ?? title?.childNodes[0]?.textContent, best: words(title?.children[0]), fares: words(fares) };
+      const [line, title] = c.children;
+      return { line: words(line), title: title?.childNodes[0]?.textContent ?? null, best: words(title?.children[0]), fares: words(c.querySelector('.fares')) };
+    },
+    /** The note at the top a shift ends with when its card does not fit (sticky/index.js showFinishNote), or null. */
+    note() {
+      const n = $('sticky-finish-note');
+      if (!n || !n.isConnected) return null;
+      const [kicker, title, line] = n.children;
+      return { kicker: kicker.hidden ? null : words(kicker), title: words(title), line: words(line) };
     },
   };
 }

@@ -43,7 +43,6 @@ final class FareTests: XCTestCase {
             var kind: String
             var pieces: [String: Placed?]
             var standIn: [Double]?
-            var chevrons: [[Double]]
         }
         struct Marks: Decodable {
             var tick: Int
@@ -95,18 +94,17 @@ final class FareTests: XCTestCase {
         return core
     }
 
-    /// Two marks are the same stop and chevrons, each number within a millionth (the pulse and the
-    /// bob are sines of the drive's clock: the two engines may differ in the last bit).
+    /// Two marks are the same stop, each number within a millionth (the pulse and the bob are sines
+    /// of the drive's clock: the two engines may differ in the last bit).
     static func alike(_ a: FareMark?, _ b: FareMark?) -> Bool {
         guard let a, let b else { return a == nil && b == nil }
         func near(_ x: Double, _ y: Double) -> Bool { abs(x - y) <= 1e-6 * max(1, abs(y)) }
         let s = a.stop, t = b.stop
-        guard s.pickup == t.pickup, a.chevrons.count == b.chevrons.count else { return false }
-        let stops = [(s.x, t.x), (s.y, t.y), (s.z, t.z), (s.band, t.band), (s.disc, t.disc), (s.beacon, t.beacon), (s.beaconY, t.beaconY), (s.beaconTurn, t.beaconTurn), (s.column, t.column), (s.columnWidth, t.columnWidth)]
-        guard stops.allSatisfy({ near($0.0, $0.1) }) else { return false }
-        return zip(a.chevrons, b.chevrons).allSatisfy { c, d in
-            near(c.x, d.x) && near(c.y, d.y) && near(c.z, d.z) && near(c.heading, d.heading) && near(c.pitch, d.pitch) && near(c.roll, d.roll) && near(c.scale, d.scale)
-        }
+        guard s.pickup == t.pickup, s.standIn == t.standIn else { return false }
+        let stops: [(Double, Double)] = [(s.x, t.x), (s.y, t.y), (s.z, t.z), (s.band, t.band), (s.disc, t.disc), (s.curtain, t.curtain), (s.curtainTurn, t.curtainTurn),
+                                         (s.beacon, t.beacon), (s.beaconY, t.beaconY), (s.beaconTurn, t.beaconTurn), (s.column, t.column), (s.columnWidth, t.columnWidth)]
+        for pair in stops where !near(pair.0, pair.1) { return false }
+        return true
     }
 
     /// Two events are the same: the same kind, phase, ride, words and whole numbers, and every
@@ -144,7 +142,6 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(riders.count, RiderState.allCases.count)
         for state in RiderState.allCases { XCTAssertEqual(riders[state.name]?.intValue, state.rawValue, state.name) }
         XCTAssertEqual(api.objectForKeyedSubscript("MARK_STOP")?.toArray() as? [String], FareMark.stopFields)
-        XCTAssertEqual(api.objectForKeyedSubscript("MARK_CHEVRON")?.toArray() as? [String], FareMark.chevronFields)
         let runStates = try XCTUnwrap(api.objectForKeyedSubscript("FARE_RUN_STATES")?.toDictionary() as? [String: NSNumber])
         XCTAssertEqual(runStates.count, FareRunState.allCases.count)
         for state in FareRunState.allCases { XCTAssertEqual(runStates["\(state)"]?.intValue, state.rawValue, "\(state)") }
@@ -171,14 +168,18 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(info.riders, riders.mapValues(\.intValue))
         XCTAssertEqual(info.wallet, ShiftInfo.Wallet(cents: 0, rides: 0), "a new device's wallet")
         XCTAssertEqual(info.streets, 31, "the course's streets the dispatch books rides over")
-        // (markers.js: a ring 3.5 to 4.2 m round the stop, a 60 m column of light, the pickup's green and the drop's amber)
-        XCTAssertEqual(info.mark.pickup, "#97f0c7")
-        XCTAssertEqual(info.mark.drop, "#ffd58c")
+        // (markers.js: a ring 3.5 to 4.2 m round the stop over a pool of light 5.2 m across, a curtain
+        // 2.6 m high, a 60 m beam, the pickup's green and the drop's warm gold)
+        XCTAssertEqual(info.mark.pickup, "#5df2a8")
+        XCTAssertEqual(info.mark.drop, "#ff9f1c")
         XCTAssertEqual(info.mark.band, [3.5, 4.2])
-        XCTAssertEqual(info.mark.column.height, 60)
-        XCTAssertEqual(info.mark.column.radii, [1.3, 0.4])
+        XCTAssertEqual(info.mark.pool.radius, 5.2)
+        XCTAssertEqual(info.mark.pool.peak, 1.0755, accuracy: 1e-4)
+        XCTAssertEqual(info.mark.curtain.height, 2.6)
+        XCTAssertEqual(info.mark.beam.height, 60)
+        XCTAssertEqual(info.mark.beam.radius, 1.5)
+        XCTAssertEqual(info.mark.beam.strength, 0.95)
         XCTAssertEqual(info.mark.beacon.radius, 0.25)
-        XCTAssertEqual(info.mark.chevron.upright.scale, 1.18)
         XCTAssertEqual(info.mark.rider, FareMarkStyle.StandIn(out: 3.1, lift: 0.4, haloLift: 0.02))
 
         // a shift needs the street's traffic
@@ -370,24 +371,21 @@ final class FareTests: XCTestCase {
         // (the dashboard at once: the way to the rider, the trip meter's quote, the button to give it
         // up; and VoiceOver hears the fare's line)
         let fare = try XCTUnwrap(step.hud?.fare, "the dashboard has the fare")
-        // (the fare offered began the game's fare run: its panel stands where the trip meter was)
+        // (the ride asked for began the game's fare run; its ride box waits for the rider in the car,
+        // and with none and no move made the panel is hidden: sticky/index.js hud, issue 488)
         XCTAssertEqual(step.frame.fareRun, FareRunState.on)
         XCTAssertNil(fare.meter, "the game hides its trip meter while the fare run is on")
-        let panel = try XCTUnwrap(step.hud?.fareRun?.panel, "the fare run's panel")
-        XCTAssertEqual(panel.fare, "Fare 1 of 5 · shift 5:00")
-        XCTAssertEqual(panel.clock, "Pick-up")
-        XCTAssertTrue(panel.word)
-        XCTAssertEqual(panel.total, "$0")
-        XCTAssertEqual(panel.combo, "×1")
-        XCTAssertEqual(panel.moves, "Drifts · near misses · jumps · clean stops")
-        XCTAssertNil(panel.mood, "no passenger aboard yet")
+        XCTAssertNil(step.hud?.fareRun?.panel, "no ride box before the rider is aboard")
+        XCTAssertNil(step.hud?.bumps, "no bump meter before the rider is aboard")
+        XCTAssertNil(step.hud?.shiftCard)
         XCTAssertTrue(step.events.contains { $0.type == "run" && $0.cue == "begin" })
         XCTAssertEqual(fare.button, "Cancel fare")
         XCTAssertTrue(fare.buttonActs)
         XCTAssertTrue(fare.cancels)
-        XCTAssertNotNil(fare.direction)
-        XCTAssertEqual(fare.note, "Pick up the waiting rider")
-        XCTAssertTrue(step.spoken.contains("Pick up the waiting rider"), "\(step.spoken)")
+        // (instruments.js: the way to the rider in a straight line, and no line for a pickup on its way)
+        XCTAssertTrue(fare.direction?.hasPrefix("Pickup · ") == true, fare.direction ?? "no direction")
+        XCTAssertNil(fare.note)
+        XCTAssertNil(fare.goal, "the assisted driver's ride has no arrow over the road")
         // (and the stop is marked in the pickup's colour, with the people on the pavements: no stand-in rider)
         let mark = try XCTUnwrap(step.fareMark, "the stop is marked")
         XCTAssertTrue(mark.stop.pickup)
@@ -402,16 +400,21 @@ final class FareTests: XCTestCase {
         XCTAssertNotNil(step.hud?.fare)
         XCTAssertNil(step.hud?.fare?.meter, "no trip meter without a ride")
         XCTAssertNil(step.fareMark, "no stop to mark")
-        // (the page writes its panel again only when its key changes, and the key leaves the stop out:
-        // "Pick-up" stands until the shift's clock next turns a second, as in the game)
-        XCTAssertNotNil(step.hud?.fareRun?.panel, "the run goes on, with no fare in hand")
-        XCTAssertEqual(step.frame.fareRun, FareRunState.on)
+        // (letting the rider go ends the shift with no card and no note: main.js letRiderOut calls the
+        // sticky's stopShift)
+        XCTAssertTrue(step.events.contains { $0.type == "run" && $0.cue == "stop" })
+        XCTAssertEqual(step.frame.fareRun, FareRunState.none)
+        XCTAssertNil(step.hud?.shiftCard)
+        XCTAssertNil(step.hud?.fareRun?.note)
 
         // the E key and the controller's X ask (the assisted driver's own ask comes a second later)
         inputs.assist.moving = false
         step = loop.advance(dt: dt, inputs: inputs, commands: [.askFare], pace: .tick(away: false))
         XCTAssertTrue(step.events.contains { $0.type == "fare" && $0.phase == "booked" && $0.trip == "vision-2" }, "asked for by the key")
         XCTAssertEqual(loop.kept[Self.tripsKey], "2")
+        // (and a new shift begins with that rider, in the tick after the press)
+        XCTAssertTrue(step.events.contains { $0.type == "run" && $0.cue == "begin" }, "\(step.events.map { $0.cue ?? $0.type })")
+        XCTAssertEqual(step.frame.fareRun, FareRunState.on)
 
         // a new plan ends the shift
         step = loop.advance(dt: dt, inputs: inputs, commands: [.start(.cruise)], pace: .tick(away: false))
@@ -445,16 +448,17 @@ final class FareTests: XCTestCase {
         return true
     }
 
-    /// The stop's band, disc, light column, beacon and chevrons, and on empty pavements the game's
+    /// The stop's band, pool of light, curtain, beam and beacon, and on empty pavements the game's
     /// stand-in rider and its halo, are placed and shown as the game's own markers.js places and
-    /// shows them, beside the same drive in Node, from the same mark rows.
+    /// shows them, beside the same drive in Node, from the same mark rows (the beam unturned, as the
+    /// game places its column; turned to an eye it faces that eye about its foot).
     func testTheMarkIsPosedAsMarkersJSPosesIt() throws {
         let ref = try reference()
         let style = ref.info.mark
         let samples = ref.marks.filter { $0.drawn != nil } + ref.bare
         XCTAssertGreaterThan(ref.marks.filter { $0.drawn != nil }.count, 20)
         XCTAssertEqual(ref.bare.count, 12)
-        var pieces = 0, chevrons = 0, standIns = 0
+        var pieces = 0, standIns = 0, beams = 0
         for sample in samples {
             let drawn = try XCTUnwrap(sample.drawn)
             let mark = try XCTUnwrap(FareMark.parse(sample.marks), "tick \(sample.tick)")
@@ -476,14 +480,18 @@ final class FareTests: XCTestCase {
                 XCTAssertTrue(Self.near(got, want), "tick \(sample.tick): the stand-in rider at \(got), the game's \(want)")
                 standIns += 1
             }
-            XCTAssertEqual(pose.chevrons.count, drawn.chevrons.count, "tick \(sample.tick): chevrons")
-            for (i, (got, want)) in zip(pose.chevrons, drawn.chevrons).enumerated() {
-                XCTAssertTrue(Self.near(got, want), "tick \(sample.tick): chevron \(i) at \(got), the game's \(want)")
-                chevrons += 1
+            // (turned to an eye 50 m east of the stop, the strip faces east: its +z toward the eye, its foot where it was)
+            let eye = SIMD3<Double>(mark.stop.x + 50, mark.stop.y + 1.2, mark.stop.z)
+            if let turned = FareMarkPose(mark, style: style, eye: eye).pieces["beam"] {
+                let facing = turned.matrix.columns.2, foot = turned.matrix.columns.3
+                XCTAssertEqual(Double(facing.x / simd_length(SIMD3(facing.x, facing.y, facing.z))), 1, accuracy: 1e-5)
+                XCTAssertEqual(Double(foot.x), mark.stop.x, accuracy: 2e-3)
+                XCTAssertEqual(Double(foot.z), mark.stop.z, accuracy: 2e-3)
+                beams += 1
             }
         }
-        print("fare marks posed as markers.js poses them: \(samples.count) samples, \(pieces) pieces, \(chevrons) chevrons, \(standIns) stand-in riders")
-        XCTAssertGreaterThan(chevrons, 40)
+        print("fare marks posed as markers.js poses them: \(samples.count) samples, \(pieces) pieces, \(beams) beams, \(standIns) stand-in riders")
+        XCTAssertGreaterThan(beams, 10)
         XCTAssertEqual(standIns, ref.bare.count)
     }
 
@@ -494,21 +502,28 @@ final class FareTests: XCTestCase {
         XCTAssertEqual(fare.file, "fare-marks.fcm")
         XCTAssertEqual(fare.source, "waterfront/markers.js")
         XCTAssertEqual(fare.kinds, ["pickup", "drop"])
-        XCTAssertEqual(fare.pieces, FareMarkPose.pieceNames + ["chevron"])
+        XCTAssertEqual(fare.pieces, FareMarkPose.pieceNames)
         XCTAssertEqual(fare.triangles["band"], 160, "markers.js's ring of 80 segments")
-        XCTAssertEqual(fare.triangles["chevron"], 32)
+        XCTAssertEqual(fare.triangles["curtain"], 128, "an open cylinder of 64 segments")
+        XCTAssertEqual(fare.triangles["beam"], 2, "a strip turned to the eye")
+        XCTAssertEqual(fare.facing, ["beam"])
+        XCTAssertEqual(fare.pictures?["curtain"], SceneManifest.Fare.Picture(width: 768, height: 64))
         let file = try FCMeshFile(contentsOf: Paths.scene.appendingPathComponent(fare.file))
         let names = Set(file.header.nodes.map(\.name))
         for kind in fare.kinds { for piece in fare.pieces { XCTAssertTrue(names.contains("\(piece)-\(kind)"), "\(piece)-\(kind)") } }
         XCTAssertTrue(names.contains(fare.rider))
-        // (the chevron: one part for each of its shades)
-        XCTAssertEqual(file.header.nodes.first { $0.name == "chevron-pickup" }?.parts.count, fare.chevronShades.count)
+        // (the pool, the curtain and the beam carry their shader's picture)
+        for piece in ["disc", "curtain", "beam"] {
+            let part = try XCTUnwrap(file.header.nodes.first { $0.name == "\(piece)-pickup" }?.parts.first)
+            XCTAssertNotNil(file.header.materials[part.material].baseTex, piece)
+        }
     }
 
-    /// The rider gets in by the taxi's rear right door, which swings as the game's vehicle.js swings
-    /// it: the frame's door fraction times the door's open angle, about its upright hinge (three.js's
-    /// rotation.y), open only while the rider gets in, unlatched and shut once for each rider.
-    func testTheRearDoorSwingsWhileTheRiderGetsIn() throws {
+    /// The rider gets in by the taxi's rear right door and out by it again, which swings as the game's
+    /// vehicle.js swings it: the frame's door fraction times the door's open angle, about its upright
+    /// hinge (three.js's rotation.y), open only while the rider gets in or out, unlatched and shut
+    /// once each way for each rider (passenger-door.mjs, door-times.mjs).
+    func testTheRearDoorSwingsWhileTheRiderGetsInAndOut() throws {
         let manifest = try SceneManifest.load(Paths.scene.appendingPathComponent("scene.json"))
         let door = try XCTUnwrap(manifest.cab.door)
         XCTAssertEqual(door.node, "door_RR")
@@ -521,7 +536,7 @@ final class FareTests: XCTestCase {
             if fraction > 0 {
                 open += 1
                 most = max(most, fraction)
-                XCTAssertEqual(frame.riderState, .boarding, "the door is open only while the rider gets in")
+                XCTAssertTrue(frame.riderState == .boarding || frame.riderState == .exiting, "the door is open only while the rider gets in or out (\(frame.riderState))")
             }
             // three.js rotation.y of the door's node: (x, z) -> (x cos a + z sin a, -x sin a + z cos a)
             let a = door.openAngle * fraction
@@ -535,8 +550,9 @@ final class FareTests: XCTestCase {
         XCTAssertGreaterThan(most, 0.99, "and all the way open")
         let doors = ref.events.filter { $0.event.type == "door" }.map { $0.event.event ?? "" }
         let aboard = ref.events.filter { $0.event.type == "fare" && $0.event.phase == "aboard" }.count
+        let out = ref.events.filter { $0.event.type == "fare" && $0.event.phase == "arrived" }.count
         XCTAssertGreaterThan(aboard, 0)
-        XCTAssertEqual(doors, Array(repeating: ["unlatch", "shut"], count: aboard).flatMap { $0 })
+        XCTAssertEqual(doors, Array(repeating: ["unlatch", "shut"], count: aboard + out).flatMap { $0 })
     }
 
     /// The rider sits in the cab while aboard, in the body the game seats for their id: the
@@ -553,9 +569,9 @@ final class FareTests: XCTestCase {
         // (the looks of the residents and of the riders the dispatch sends: the F line's riders, the
         // people at the crosswalks, the walkers of the side streets and the market and the Marina
         // trail's two kite fliers, listed after them, never take a taxi)
-        let looks = try XCTUnwrap(core.figures()).looks.count - 1000 - 24 - 1842 - 2
+        let looks = try XCTUnwrap(core.figures()).looks.count - 1000 - 24 - 1033 - 2
         XCTAssertEqual(rider.byLook.count, looks, "a body for every look, the residents' and the dispatched riders'")
-        XCTAssertEqual(looks, 606 + 997)
+        XCTAssertEqual(looks, 1656 + 997)
         XCTAssertTrue(rider.byLook.allSatisfy { rider.bodies.indices.contains($0) })
         XCTAssertEqual(Set(rider.byLook).count, rider.bodies.count, "every body is someone's")
         // each body sits in the curbside seat: right of the cab's middle, feet on the floor, head under the roof line, between the footwell and the seat's back
@@ -596,11 +612,11 @@ final class FareTests: XCTestCase {
     /// The marks and the money as the kit reads and writes them.
     func testTheMarksAndTheDollarsReadAsTheGameWritesThem() throws {
         let ref = try reference()
-        let sample = try XCTUnwrap(ref.marks.first { $0.marks.count > FareMark.stopFields.count }, "a mark with chevrons")
+        let sample = try XCTUnwrap(ref.marks.first, "a mark")
         let mark = try XCTUnwrap(FareMark.parse(sample.marks))
-        XCTAssertEqual(mark.chevrons.count, Int(sample.marks[FareMark.stopFields.count - 1]))
+        XCTAssertEqual(sample.marks.count, FareMark.stopFields.count)
         XCTAssertEqual(mark.stop.x, sample.marks[1])
-        XCTAssertEqual(mark.chevrons.last?.scale, sample.marks.last)
+        XCTAssertEqual(mark.stop.riderTurn, sample.marks.last)
         XCTAssertNil(FareMark.parse([]), "no stop to make for")
         XCTAssertNil(FareMark.parse(Array(sample.marks.dropLast())), "a row cut short")
         XCTAssertEqual(FareHUD.dollars(1853), "$18.53")

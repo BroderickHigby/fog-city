@@ -5,7 +5,7 @@
  "weather": "clear",
  "lookLevel": "high",
  "three": "186",
- "material": "fc:ground:v2|wf:pier-half-paving|fort-point-naip-1|rincon-path-false|pier27-survey-paving|fishermans-wharf|torpedo-wharf-water|wf:ground-cover:v1|point-lobos:v1|fc:surface:concrete:v2",
+ "material": "fc:ground:v3|wf:pier-half-paving|fort-point-naip-1|rincon-path-false|pier27-survey-paving|fishermans-wharf|torpedo-wharf-water|wf:lot-age-v1|wf:ground-cover:v4|point-lobos:v1|wf:steep-ground:v1|fc:surface:concrete:v2",
  "supersample": 2,
  "paintFloor": 0.02,
  "areas": [
@@ -110,7 +110,7 @@
    "pictures": {
     "colour": {
      "file": "pier-half-colour.jpg",
-     "sha256": "990da79a4a29f2fb9c3b6aedbe2605af656435f1daabe5a28af9e5070df56e39",
+     "sha256": "ece7c09571a83586aab8aa580e8c9cb36632c543ed66b460b7a2a6cf7aedf7a6",
      "quality": 0.92
     },
     "alpha": {
@@ -155,7 +155,7 @@
  ],
  "errors": [],
  "inputs": {
-  "waterfront/city/surface.js": "280348767ec96ede18dc9e89afb37ea03acb58ee47b134c88b6f94f6a5580166",
+  "waterfront/city/surface.js": "bfa36ff794e775ea12d4bd3bb874b0b20b933b34d778e8232d0ae05cb44dd6fc",
   "waterfront/fishermans-wharf/shore.js": "b059ef9940d58b650298c4b2b122d511f17ad6cdeb9b820900f979fe72bdda9a",
   "waterfront/fishermans-wharf/shore-mask.png": "d76cf25f7fc09377b4f8229058c4e9116d45c359dd229bf8adf3f19988f7b2b1",
   "waterfront/city/rincon-paving.js": "79b8909d78edd65ab5b0a362877cd7d533196ccdf0f01ce58ab115816498c09d",
@@ -165,9 +165,9 @@
   "waterfront/embarcadero/terminal-plaza.mjs": "4d52365807c2b408bd2448f8fc6cdf20ef01072709ad9454426eccb87862c3ff",
   "waterfront/marine-drive/wharf-water.js": "0f2abe34b2dbeda9899d39853fcbd0179e641d0e0c45d87939119962e36cdb9f",
   "waterfront/landscape/fort-point-cover.js": "d3f4250f635eb12f46711ab6f41dd85ebad261053cdec8424e32c035edd93a22",
-  "waterfront/city/ground-cover.js": "7565d7293407a125ac428134f8b91f776a4c7cd631bf72895940bf14fd5a13ea",
-  "src/render/materials.ts": "383b0748c3843ed83737a467eb3d0af4b60e826fab02c43c0a556660c15c315d",
-  "src/render/surface-textures.ts": "b5f6a2449df41d7ced105fec28b682ce371d80f754b29cb19ec52e37afb3f460",
+  "waterfront/city/ground-cover.js": "573e71e15e0e23ba9d2b49c065dc37be87ff566c2ed8addda2629173ff5c8372",
+  "src/render/materials.ts": "08284dec39e5b55fe8658fb09d3df179d647f951af1255548f514b14597c26e9",
+  "src/render/surface-textures.ts": "4bc311d49c3f8778ff42a1da0719fa3b65dbd599be786f09080ed59119d0ae99",
   "visionos/tools/capture-ground-edits.mjs": "5af40acc068ae695318d037568c8d4b196207174971ee5ba8bc2d0dae6373810",
   "areas": "ddafef6b40b931b0ca4618c59ecd27bd8b03ef7ae4c4764e0f36ca1cfd81d8f6",
   "weather": "clear"

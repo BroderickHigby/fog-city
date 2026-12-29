@@ -7,15 +7,15 @@
 // nodes and seat contract, the same maps as JPEG and PNG rather than WebP (a test holds the two
 // copies to each other).
 //
-// vehicle.js createCab reads the model's own cabin contract (its `cab` node's `cabin`): a model
-// with a front right seat has its rider vault in over the side to sit beside the driver, an open
-// one has them vault out, and the curbside door it swings for the rider is the front one beside a
-// front right seat, else the rear one. main.js hands the seats to the crowd (`convertible:
-// cab.vaultEntry, vaultExit: cab.vaultExit`). Those lines of vehicle.js are kept here as text,
-// looked for in their source by the drift guard, and run on the model the drive draws: the people
-// export makes its crowd for this cab, and the scene names its door. The crossover's rider walks
-// to the rear right door, which swings open and shut for them, sits behind the empty front
-// passenger seat, and vaults out over the side at the drop.
+// vehicle.js createCab reads the model's own cabin contract (its `cab` node's `cabin`): the curbside
+// door it swings for the rider is the front one beside a front right seat, else the rear one, and
+// an open car's rider gets in and out through that door with the game's own move (boarding/index.js
+// readDoorMove: 'door-in' and 'door-out'; a roofed car's rider boards and alights as before).
+// main.js hands the move to the crowd (`doorMove: cab.doorMove`). Those lines are kept here as
+// text, looked for in their source by the tests, and run on the model the drive draws: the people
+// export makes its crowd for this cab, and the scene names its door. The crossover's rider walks to
+// the rear right door, which swings open for them, steps in through it, sits behind the empty front
+// passenger seat, and steps out through it at the drop.
 import { readFileSync } from 'node:fs';
 
 const root = new URL('../../', import.meta.url);
@@ -26,10 +26,11 @@ export const CAB_MODEL = 'waterfront/assets/cab/cab-cross-open.glb';
 export const GAME_CAB_MODEL = 'waterfront/assets/cab/cab-cross-open-web.glb';
 export const GAME_CAB_LINE = "import openCabUrl from './assets/cab/cab-cross-open-web.glb?url';";
 
-/** waterfront/vehicle.js: what createCab returns of the cabin's seats. */
-export const CAB_SEAT_LINES = [
-  'vaultEntry: Boolean(cabin.frontRight),',
-  "vaultExit: cabin.bodyStyle === 'convertible' || Boolean(cabin.frontRight),",
+/** waterfront/boarding/index.js readDoorMove: the move through an open car's own door, from the cabin's seats. */
+export const CAB_DOOR_MOVE_LINES = [
+  "if (cabin?.bodyStyle !== 'convertible') return null;",
+  'const seat = cabin.frontRight ?? cabin.rearRight;',
+  "return doorMove(readDoors(model, { R: cabin.frontRight ? 'door_FR' : 'door_RR' }).R, seat?.hip);",
 ];
 
 /** waterfront/vehicle.js createCab: the door the rider's boarding swings (`door.rotation.y = door.userData.openAngle * doorFraction` in its update). */
@@ -47,11 +48,6 @@ export function cabCabin(model = CAB_MODEL) {
   const cabin = cabJSON(model).nodes.find((n) => n.name === 'cab')?.extras?.cabin;
   if (!cabin) throw Error(model + ' has no cab node with a cabin');
   return cabin;
-}
-
-/** CAB_SEAT_LINES, run on a cabin. */
-export function cabSeats(cabin = cabCabin()) {
-  return new Function('cabin', `return { ${CAB_SEAT_LINES.join(' ')} };`)(cabin);
 }
 
 /** The name of the node CAB_DOOR_LINE swings for the rider, for a cabin. */

@@ -19,7 +19,7 @@ final class ParkRideTests: XCTestCase {
         var inputs = DriveLoop.Inputs()
         inputs.assist.moving = true
         var park: DriveEvent?, booked: DriveEvent?, note: FinishNote?, noteAt: Double?
-        var hiddenUnderNote = true, arrow: FareText.ParkArrow?, arrowAt: Double?
+        var hiddenUnderNote = true, arrow: FareText.GoalArrow?, arrowAt: Double?
         for _ in 0..<Int(220.0 / Self.display) {
             let out = loop.update(dt: Self.display, inputs: inputs)
             XCTAssertNotEqual(out.phase, .finished, "no end card while the ride is on")
@@ -31,8 +31,8 @@ final class ParkRideTests: XCTestCase {
             XCTAssertTrue(out.rivals.isEmpty, "the race's cars go with it")
             if let n = hud.finishNote {
                 if note == nil { note = n; noteAt = loop.time }
-                if hud.fare?.park != nil { hiddenUnderNote = false }
-            } else if note != nil, let a = hud.fare?.park {
+                if hud.fare?.goal != nil { hiddenUnderNote = false }
+            } else if note != nil, let a = hud.fare?.goal {
                 arrow = a; arrowAt = loop.time
                 break
             }
@@ -46,7 +46,7 @@ final class ParkRideTests: XCTestCase {
                                         line: "\(result.title) · \(result.clock)", instruction: "Brake · Marina Blvd pickup"))
         XCTAssertTrue(hiddenUnderNote, "no arrow under the note (sticky/index.js hud)")
         let shown = try XCTUnwrap(arrow, "the arrow to the stop comes in once the note has gone")
-        XCTAssertTrue(shown.words.hasPrefix("Marina Blvd pickup · ") || shown.words.hasPrefix("Golden Gate Park · "), shown.words)
+        XCTAssertTrue(shown.words.hasPrefix("Marina Blvd pickup · ") || shown.words.hasPrefix("Fort Point · "), shown.words)
         // (the note goes after its 7 s, or sooner once the rider is aboard)
         let lasted = try XCTUnwrap(arrowAt) - XCTUnwrap(noteAt)
         XCTAssertLessThanOrEqual(lasted, 7.2)

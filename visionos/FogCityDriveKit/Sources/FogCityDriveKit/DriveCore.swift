@@ -661,13 +661,29 @@ public final class DriveCore {
         return decoded(FareText.self, "fareText")
     }
 
-    /// The game's fare run round the shift as its pages show it after the last tick: its fare panel
-    /// while the run is on, and the lively layer's caption, tip, rating and next fare's tag while
-    /// each shows; nil outside a shift.
+    /// The game's fare run round the shift as its pages show it after the last tick: its ride box
+    /// while a rider rides, the lively layer's caption, tip, rating and next fare's tag while each
+    /// shows, and the shift's note at the top; nil outside a shift.
     public func fareRunText() -> FareRunText? {
         guard shift != nil else { return nil }
         return decoded(FareRunText.self, "fareRunText")
     }
+
+    /// The bump meter's box after the last tick (the web game's waterfront/bumps): the rider's face,
+    /// the cars bumped and the tip left, or the deal at the ride's start; nil while it is hidden.
+    public func bumpText() -> BumpText? {
+        guard shift != nil else { return nil }
+        return decoded(BumpText.self, "bumpText")
+    }
+
+    /// The bump meter's drawings as the game writes them (bumps/faces.mjs): the faces and their
+    /// colours, and the bump's sign.
+    public func bumpDrawings() -> BumpDrawings? { decoded(BumpDrawings.self, "bumpDrawings") }
+
+    /// The shift card's "Again" (sticky/index.js beginShift(true)): a new shift that asks for its rider at once.
+    public func fareAgain() { call("fareAgain") { _ in () } }
+    /// The shift card's "Drive free": the card goes and the drive goes on.
+    public func fareDismiss() { call("fareDismiss") { _ in () } }
 
     /// The fare run's end card once it is over (the frame's `run` is FareRunState.over); nil before.
     public func fareRunResult() -> FareRunCard? {
@@ -683,22 +699,33 @@ public final class DriveCore {
         return decoded(FareRunCard.self, "endFareRun")
     }
 
-    /// The player asks for a ride (the web game's E, or its Find a fare button): the person hailing
-    /// nearby, or one standing near, or the dispatch's. `assisted` while the assisted driver has
-    /// the wheel (the ride's deadline then has the time for the signs it stops at). True when a
-    /// ride was booked; false with one in hand, while a rider gets out, or with none to be had.
+    /// The player asks for a ride (the web game's E, or its Find a fare button: main.js
+    /// requestRider): the person hailing nearby, or one standing near, or the dispatch's short ride
+    /// (a press that finds nobody puts up "No rider here"). With a ride in hand the same key lets the
+    /// rider out, but not in the first moment after the booking. `assisted` while the assisted
+    /// driver has the wheel (the ride's deadline then has the time for the signs it stops at). True
+    /// when a ride was booked.
     @discardableResult
     public func requestFare(assisted: Bool) -> Bool {
         guard shift != nil else { return false }
         return number("requestFare", [assisted ? 1 : 0]) > 0.5
     }
 
-    /// The player gives the ride in hand up (the web game's Cancel fare): it pays nothing, and a
-    /// rider aboard gets out where the cab next stands. True when there was one to give up.
+    /// The player lets the rider out (the web game's Let rider out: main.js letRiderOut): it pays
+    /// nothing, a rider aboard gets out where the cab next stands, and the shift ends. True when
+    /// there was a ride to give up.
     @discardableResult
     public func cancelFare() -> Bool {
         guard shift != nil else { return false }
         return number("cancelFare") > 0.5
+    }
+
+    /// The fare button (main.js toggleFare): with a ride in hand it lets the rider out, else it asks
+    /// for one; nothing while a rider gets out. True when something changed.
+    @discardableResult
+    public func toggleFare() -> Bool {
+        guard shift != nil else { return false }
+        return number("toggleFare") > 0.5
     }
 
     /// The horn pressed (drive-core.mjs horn): a few of the people near the cab turn to look at it.

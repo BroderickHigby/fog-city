@@ -36,6 +36,9 @@ public enum DrivePlan: Equatable {
 /// `playground` is a key of the game's playground (its Y, X and K, and its card's buttons).
 public enum DriveCommand: Equatable {
     case recenter, recover, restart, togglePause, resume, pause, fare, askFare, horn
+    /// The shift's card (sticky/index.js endShift): "Again" begins a new shift that asks for its
+    /// rider at once; "Drive free" puts the card away and the drive goes on.
+    case shiftAgain, shiftDone
     case start(DrivePlan)
     case playground(PlaygroundKey)
     /// The game's garage and shop (core/progress-session.mjs): a key on its screen, a button pressed
@@ -120,9 +123,16 @@ public struct DriveHUD: Equatable {
     public var race: RaceHUD?
     /// A taxi shift's fare, trip meter, shift meter and fare button; nil outside a shift.
     public var fare: FareHUD?
-    /// The game's fare run round a shift: its fare panel while the run is on, and the passenger's
-    /// line, the tip, the rating and the next fare's tag while each shows; nil with none of them.
+    /// The game's fare run round a shift: its ride box while a rider rides, the rider's line, the
+    /// tip, the rating and the next fare's tag while each shows, and the shift's note; nil with none.
     public var fareRun: FareRunText?
+    /// The shift's card while it is up (the cab standing as the shift ended: sticky/index.js
+    /// endShift), with its Again and Drive free; driving off puts it away.
+    public var shiftCard: FareRunCard?
+    /// The bump meter's box (waterfront/bumps) while a rider rides and a moment after; nil otherwise.
+    public var bumps: BumpText?
+    /// The number that flew up from the bump meter at the last bump, while it flies (1.1 s, bumps/index.js `bump-fly`).
+    public var bumpFly: BumpAnswer?
     /// The game's playground: its card, the 3, 2, 1, the run box, a passing line and how its markers
     /// show; nil from a core without one.
     public var playground: PlaygroundText?
@@ -537,6 +547,9 @@ public final class DriveLoop {
     private var saidFare: String?
     /// The fare run's pieces VoiceOver has heard (each is said when it first shows).
     private var saidRun: (caption: FareRunText.Caption?, tip: FareRunText.Tip?, rating: FareRunText.Rating?) = (nil, nil, nil)
+    private var saidNote: FareRunText.Note?
+    /// The last bump's flying number and when it lands (bumps/index.js `bump-fly`, 1.1 s).
+    private var bumpFly: (answer: BumpAnswer, until: Double)?
     /// The time now, ms since 1970, as a shift starts: the game's fare run stamps its record with it
     /// (the device's clock; a test may set its own).
     public var wallClock: () -> Double = { Date().timeIntervalSince1970 * 1000 }
@@ -628,6 +641,8 @@ public final class DriveLoop {
         awaitingPay = false
         saidFare = nil
         saidRun = (nil, nil, nil)
+        saidNote = nil
+        bumpFly = nil
         saidPlayground = (nil, nil, nil)
         // (what was written since the last frame stands even so: a stake race found left on an
         // earlier launch is booked as lost in the device's record, and the notice says so; one this
@@ -853,9 +868,14 @@ public final class DriveLoop {
                 core.horn()
             case .fare, .askFare:
                 // (main.js toggleFare: the ride in hand is given up, else one is asked for, and nothing
-                // while a rider gets out; requestRider, its E and the pad's button 2: only asks)
+                // while a rider gets out; requestRider, its E and the pad's button 2: asks, or with a
+                // ride in hand past its first moment lets the rider out)
                 guard phase == .driving, core.shift != nil else { break }
-                if command == .fare, core.frame.fareInHand { core.cancelFare() } else { core.requestFare(assisted: inputs.mode == .assisted) }
+                if command == .fare { core.toggleFare() } else { core.requestFare(assisted: inputs.mode == .assisted) }
+                fareAsked = true
+            case .shiftAgain, .shiftDone:
+                guard phase == .driving, core.shift != nil, core.frame.fareRun == .over else { break }
+                if command == .shiftAgain { core.fareAgain() } else { core.fareDismiss() }
                 fareAsked = true
             case let .playground(key):
                 // (index.js's keydown: Y, X and K, whatever the card; a jump, a trial or a trap put the
@@ -981,9 +1001,9 @@ public final class DriveLoop {
                 for event in events where event.type == "fare" {
                     if event.phase == "arrived" { awaitingPay = true } else if event.phase == "paid" || event.phase == "cancelled" || event.phase == "booked" { awaitingPay = false }
                 }
-                // (a shift's drive ends at the course's end, or once the game's fare run is over: its
-                // card up, the cab brought to a stop when no ride is left in hand)
-                if (frame.finished || runOver(frame)) && abs(frame.speed) < 0.5 && !shiftBusy(frame) {
+                // (a shift's drive ends at the course's end with no ride left in hand; a shift that ends
+                // on the way leaves its card or its note and the drive goes on, as the game's does)
+                if frame.finished && abs(frame.speed) < 0.5 && !shiftBusy(frame) {
                     phase = .finished
                     finishedAt = time
                     if core.shift != nil {
@@ -1022,6 +1042,11 @@ public final class DriveLoop {
                 spoken.append([event.title, time, event.banner].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", "))
             case "race-result":
                 banner = nil
+            case "bump":
+                // (bumps/index.js answer: the number flies up from the box for 1.1 s; the rider's words
+                // are not recorded yet, so VoiceOver says what the box now shows)
+                bumpFly = (BumpAnswer(fly: event.fly, up: event.up ?? false, score: event.score), time + 1.1)
+                if let box = core.bumpText() { spoken.append(box.label) }
             case "park":
                 // (the game's note at the top, which asks nothing: the cab drives on to the pickup)
                 if let title = event.title {
@@ -1091,6 +1116,9 @@ public final class DriveLoop {
             if let tip = run?.tip, tip != saidRun.tip { spoken.append(DriveLoop.speech(FareRunText.speech(tip: tip))) }
             if let rating = run?.rating, rating != saidRun.rating { spoken.append(DriveLoop.speech(FareRunText.speech(rating: rating))) }
             saidRun = (run?.caption, run?.tip, run?.rating)
+            // (the shift's note at the top when it ends on the way, and its card when the cab stands)
+            if let shown = run?.note, shown != saidNote { spoken.append(DriveLoop.speech(FareRunText.speech(note: shown))) }
+            saidNote = run?.note
             // (the playground's card when it shows, the count's 3, 2, 1 and GO!, and a passing line)
             let ground = fresh.playground
             let card = ground?.card.map { "\(ground?.phase ?? 0):\(ground?.id ?? ""):\($0.kick)" }
@@ -1151,11 +1179,6 @@ public final class DriveLoop {
         }
     }
 
-    /// The game's fare run round a shift is over: its card is up.
-    private func runOver(_ frame: DriveFrame) -> Bool {
-        core.shift != nil && frame.fareRun == .over
-    }
-
     /// The shift as it ended: the wallet's words (fare-session.mjs text), what this shift added, and
     /// the fare run's card.
     private func summary(_ frame: DriveFrame, run: FareRunCard?) -> FareHUD.Summary {
@@ -1166,13 +1189,11 @@ public final class DriveLoop {
 
     /// This tick's controls. In a race: the game's race test driver when unattended, and after the
     /// line the game's driver brings the car to a stop whatever the controls (the slice ends just past it).
-    /// In a shift whose fare run is over, the cab is brought to a stop once no ride is left in hand.
     private func input(_ inputs: Inputs, after frame: DriveFrame) -> DriveInput {
         if core.race != nil {
             if frame.finished { return .assist(cruise: 0, gas: 0, brake: 1, lane: 0) }
             if autodrive { return .driver(boost: true) }
         }
-        if runOver(frame), !shiftBusy(frame) { return .assist(cruise: 0, gas: 0, brake: 1, lane: 0) }
         return controls.input(mode: inputs.mode, pad: inputs.pad, touch: inputs.touch, assist: inputs.assist, keys: inputs.keys, racing: raceKeys(frame))
     }
 
@@ -1230,9 +1251,14 @@ public final class DriveLoop {
         // (the paid finish's note while it shows, and no arrow to the ride's stop under it: sticky/index.js hud)
         if let shown = finishNote, time < shown.until {
             hud.finishNote = shown.note
-            hud.fare?.park = nil
+            hud.fare?.goal = nil
         }
         if core.shift != nil, let run = core.fareRunText(), !run.isEmpty { hud.fareRun = run }
+        if core.shift != nil {
+            if frame.fareRun == .over { hud.shiftCard = core.fareRunResult() }
+            hud.bumps = core.bumpText()
+            if let fly = bumpFly, time < fly.until { hud.bumpFly = fly.answer }
+        }
         if hasGarage {
             // (the garage's screen and the loadout, read again only when the frame's garageVersion moves)
             let version = Int(frame[.garageVersion])
