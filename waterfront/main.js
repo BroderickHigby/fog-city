@@ -191,6 +191,10 @@ import { createSouthWaterfront } from './south-waterfront/index.js';
 import { landingParkedCars } from './south-waterfront/landing-parking.mjs';
 import { crossingStart, roadGround } from './crossings/streets.mjs';
 import { createStreetCrossings } from './crossings/view.js';
+import { fourthDeckHeight } from './crossings/fourth-street.mjs';
+import { createFourthStreetBridge } from './crossings/fourth-view.js';
+import { createMissionBay } from './mission-bay/view.js';
+import { createCaltrainYard } from './caltrain/view.js';
 import { trimBallparkQuay } from './ballpark/quay.mjs';
 import { createChinaBasin } from './sights/china-basin.js';
 import { createFerries } from './ferries/index.js';
@@ -936,6 +940,9 @@ async function start() {
     },
   });
   const [city, [trafficView, showParked, promenade]] = await Promise.all([cityLoad, transportViews]);
+  // Chase Center and the blocks built since the 2010 survey, once the citywide world holds them (mission-bay/site.mjs).
+  const missionBay = createMissionBay(scene, { world, material: city?.buildingMaterial, shadows: !low });
+  const caltrain = createCaltrainYard(scene, { ground: (x, z) => roadGround(world, x, z), drawnHeight: (x, z) => city?.heightAt?.(x, z) ?? 0, roads, shadows: !low }); // (4th and King: caltrain/view.js)
   markLoad('city');
   // The square of soil around each street tree (not on phones).
   const treeWells = low ? null : createTreeWells(scene, { trunks: (x, z, reach) => city?.trunksNear(x, z, reach) ?? [], paving: pavement.pavingAt, version: () => pavement.strips + ':' + city?.treesPlaced() });
@@ -958,6 +965,7 @@ async function start() {
   else if (!params.has('warmPrograms')) warmPrograms(renderer, scene, camera, 'view');
   warmPrograms(renderer, scene, camera, params.get('warmPrograms') ?? 'all'); // (air-perf 3: the GPU links the start's programs while the start goes on)
   createStreetCrossings(scene, ground, !low);
+  createFourthStreetBridge(scene, ground, !low);
   cityLamps?.lights(attachNightLights(scene, { roads, ground, roadLight: city.roadLight, standing: cityLamps?.standing }));
   startQueue.later('highway', LATE_SITES.highway, (m) => m.highwaySteps(scene, world, { asphalt: city.freewayAsphalt, shadows: !low, low }), r => { highway = r; }, r => r.setWeather(weather)); // US 101 and Highway 1 in the Presidio
   let ballpark = null;
@@ -1006,7 +1014,7 @@ async function start() {
   const waterCrash=createWaterCrash(), drawWaterCrash=createWaterCrashView(scene);
   function deckAt(x,z) {
     return northPierHeight(x,z) ?? pierFloor(x,z) ?? westBluff.deckAt(x,z) ?? southWaterfront.deckHeight(x,z) ?? chinaBasin.deckHeight(x,z)
-      ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z);
+      ?? pier39.platformHeight(x,z) ?? wharfHeight(x,z) ?? harborGrade.model.deckAt(x,z) ?? fourthDeckHeight(x,z);
   }
   const levelAt=(x,z)=>waterLevel(world,x,z,deckAt);
   const clearSpawn=(x,z,heading)=>dryCabPose(world,ground,levelAt,nearbyObjects,x,z,heading);
@@ -3676,6 +3684,8 @@ async function start() {
     southWaterfront.update(sceneryViewer, seconds, camera);
     ferries.update(sceneryViewer, seconds);
     chinaBasin.update(camera.position,seconds);
+    missionBay.update(camera.position);
+    caltrain.update(camera.position);
     rincon.update(camera.position);
     publicArt.update(camera.position,seconds);
     metro.view(camera.position);
@@ -4193,6 +4203,9 @@ async function start() {
       shot(at) { const was = sceneShot; sceneShot = at; if (was?.to && !at?.to) { chase.high = at?.high ?? 0; chase.near = at?.near ?? 0; chase(car, 0, true); } }, door: () => curbsideDoorPoint(car, promenade?.state.doorMove?.stance ?? BOARD.stance), riderReady: id => cab.boarding.ready(id),
       // (missions/bomb: a gate that makes the car faster, up to `most` m/s, with a boost's fire: only for a car on its wheels, with the player at its wheel)
       boost(dv, most) { if (mode !== 'driver' || walking.player || riding?.tram || !car.grounded || car.speed >= most) return false; car = { ...car, speed: Math.min(most, car.speed + dv) }; race.flare(.12); return true; },
+      // (missions/getaway: flat tires after a spike strip. The car is held under `most` m/s, losing at most `dv` of it a tick, its nose
+      // wanders by `wobble` rad/s and the view shakes by `shake`)
+      drag(most, dv, wobble = 0, shake = 0) { if (mode !== 'driver' || walking.player || riding?.tram) return false; car = { ...car, speed: car.speed > most ? Math.max(most, car.speed - dv) : car.speed, yawRate: (car.yawRate ?? 0) + (car.grounded ? wobble : 0) }; if (shake) chase.jolt = Math.max(chase.jolt ?? 0, shake); return true; },
       // (waterfront/wild: an animal throws the car, and its steps shake the view)
       kick: k => { wildKick = k; }, push: p => { if (wildPushes.length < 8) wildPushes.push(p); }, near: p => nearbyObjects(p), jolt: a => { chase.jolt = Math.max(chase.jolt ?? 0, a); },
       travel(x, z) { const pose = recoveryPose({ x, z }, roads, world, ground, nearbyObjects); if (!pose) return false; waterCrash.reset(); return recoverCab(pose); },

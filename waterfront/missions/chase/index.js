@@ -21,7 +21,7 @@ const AMBER = Object.freeze([4.2, 2.1, 0.15]), DARK = Object.freeze([0.35, 0.2, 
  *  its way flies off. */
 const HUNTER_KG = 900, WRECK_KG = 350;
 
-export function createChase(env, { tell = () => {}, models = MODELS, paint = PAINT, rules = {}, unseen = null } = {}) {
+export function createChase(env, { tell = () => {}, models = MODELS, paint = PAINT, rules = {}, unseen = null, mass = HUNTER_KG } = {}) {
   const { traffic, actors, sound } = env, cars = createCars(env, { unseen }), { sparks } = cars, track = createTrack(), rand = env.rand ?? Math.random;
   let begun = false, last = -1, fresh = false, ended = false, clock = 0;
 
@@ -39,7 +39,7 @@ export function createChase(env, { tell = () => {}, models = MODELS, paint = PAI
       }
       return best;
     },
-    take: (pose, h) => cars.take(h, { models, paint, mass: HUNTER_KG, drive: ride }),
+    take: (pose, h) => cars.take(h, { models, paint, mass, drive: ride }),
   };
 
   // ---------------------------------------------------------------- the sim's tick (traffic.update calls it for each of them)
@@ -63,6 +63,8 @@ export function createChase(env, { tell = () => {}, models = MODELS, paint = PAI
       else if (event.type === 'knock') { sparks(event.x, h.y + 0.7, event.z, event.hard || event.gone ? 26 : 14); sound.play(BUMP, h, { gain: 1.4 }); sound.play(SCREECH, h, { after: 0.05 }); }
       else if (event.type === 'ram') sparks(event.x ?? h.x, h.y + 0.7, event.z ?? h.z, 8);
       else if (event.type === 'shove') { sparks(event.x, h.y + 0.6, event.z, 14); sound.play(BUMP, h, { gain: 1.3 }); }
+      else if (event.type === 'pass') sound.play(SCREECH, h, { gain: 0.9 });
+      else if (event.type === 'spikes') sound.play(HONK, h);
       else if (event.type === 'crash') { sparks(h.x, h.y + 0.5, h.z, 26); sound.play(BUMP, h, { gain: 1.6 }); }
       tell(event);
     },

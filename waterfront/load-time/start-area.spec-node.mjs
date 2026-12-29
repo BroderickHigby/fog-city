@@ -14,6 +14,8 @@ import { createParked } from '../parked.mjs';
 import { buildingRecords } from '../city/building-records.mjs';
 import { CENTRAL_BULKHEADS, PIER_ONE, PIER_SEVEN, PIERS } from '../south-waterfront/sites.mjs';
 import { steinerParkedCars } from '../alamo-square/steiner-parked.mjs';
+import { Scene } from 'three';
+import { createMissionBay } from '../mission-bay/view.js';
 
 const dir = new URL('../../public/tiles/sf/', import.meta.url);
 const pack = readFileSync(new URL('world.colliders.bin', dir));
@@ -249,4 +251,8 @@ test('the houses of the city stay packed: a load makes only those that a repair 
   assert.ok(circleBlocked(staged.world, ...far.footprint[0], 1));
   assert.ok(made() > loaded && made() < loaded + 60, `${made() - loaded} more`);
   assert.equal(staged.world.cells, cells);
+  // The view of the blocks built since the survey finds its own houses by id (their tiles were made at the load).
+  const before = made(), blocks = createMissionBay(new Scene(), { world: () => staged.world });
+  assert.equal(blocks.update({ x: 450, z: 2960 }), true);
+  assert.equal(made() - before, 0, `${made() - before} more for Mission Bay`);
 });

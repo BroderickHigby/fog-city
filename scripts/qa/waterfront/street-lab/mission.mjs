@@ -58,7 +58,8 @@ export async function beginMission(lab, row, { spot = 0, pose = null, driver = (
     hud: screen, done: (r, out) => { log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: 'done', text: out.title }); return {}; },
     street: {
       env: (me) => ({ ...hands.of(me), place: () => true, shot(p) { shot = p; }, later: (fn) => { later.add(fn); }, cast: cast ?? { people() {}, rider() {}, door: () => null, ready: () => true },
-        push(dv, most) { if (!lab.car.grounded || lab.car.speed >= most) return false; lab.car = { ...lab.car, speed: Math.min(most, lab.car.speed + dv) }; lab.pushed = true; return true; } }),
+        push(dv, most) { if (!lab.car.grounded || lab.car.speed >= most) return false; lab.car = { ...lab.car, speed: Math.min(most, lab.car.speed + dv) }; lab.pushed = true; return true; },
+        drag(most, dv, wobble = 0) { lab.car = { ...lab.car, speed: lab.car.speed > most ? Math.max(most, lab.car.speed - dv) : lab.car.speed, yawRate: (lab.car.yawRate ?? 0) + wobble }; lab.dragged = (lab.dragged ?? 0) + 1; return true; } }),
       along: hands.along, drop: (me) => { shot = null; hands.drop(me); }, say: (id, moment) => speaker.say(id, moment),
       chase: (options, env) => { const c = createChase(env, { ...options, tell(e) { log.push({ t: +(run.on()?.t ?? 0).toFixed(2), type: '.' + e.type, text: (e.hunter ? e.hunter.n + ' ' : '') + (e.how ?? '') + (e.power ? ' ' + e.power.toFixed(1) : '') }); options.tell?.(e); } }); chases.push(c); return c; },
     },
