@@ -3032,7 +3032,7 @@ async function start() {
     const farePad = !!pad?.buttons[PAD.x]?.pressed;
     // (with a gun out, or by Robot night, X is the gun's; beside somebody to talk to it is the talk's; at an offer that waits for somebody
     // who talks it is the offer's already, and calls no rider)
-    if (farePad && !farePadHeld && padXCallsRider({ gun: gunplay?.armed || gunplay?.wantsX, offer: canRequestRider() && globalThis.__fogLoops?.here?.() }) && !requestTalk()) requestRider();
+    if (farePad && !farePadHeld && padXCallsRider({ gun: gunplay?.armed || gunplay?.wantsX }) && !requestTalk() && !(canRequestRider() && globalThis.__fogLoops?.here?.())) requestRider();
     farePadHeld = farePad;
     if (mode === 'driver' && canRequestRider()) {
       if (Math.abs(car.speed) > 2.2) pullOverArmed = true;
