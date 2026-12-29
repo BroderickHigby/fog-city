@@ -21,7 +21,7 @@ export function createRocketSound({ ctx, bus, audible = () => true }) {
     const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'sine'; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(32, t + .45);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(.0002, gain), t + .01); g.gain.exponentialRampToValueAtTime(0.0001, t + .6);
-    o.connect(g).connect(out); o.start(t); o.stop(t + .65);
+    o.connect(g).connect(out); o.start(t); o.stop(t + .65); sounding.add(o); o.onended = () => sounding.delete(o);
   }
   return {
     launch(level = 1) { if (ok()) burst({ gain: .32 * level, from: 900, to: 4200, q: 1.4, attack: .01, hold: .05, release: .55, type: 'bandpass' }); },
