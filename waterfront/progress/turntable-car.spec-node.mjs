@@ -1,0 +1,139 @@
+// The car on the garage's turntable: its pictures are its own, and the car chosen last is the one that stands there (turntable-car.mjs, issue 793).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { BufferGeometry, Group, Mesh, MeshStandardMaterial, Texture } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createTurntableCar, forTurntable, ownCar, texturesOf } from './turntable-car.mjs';
+
+const picture = () => ({ width: 8, height: 4, closed: 0, close() { this.closed++; } });
+function model() {
+  const map = new Texture(picture()), orm = new Texture(picture()), glow = map.clone(), shape = new BufferGeometry(), root = new Group(); // (glow: the same picture as map, worn in another way)
+  root.add(new Mesh(shape, new MeshStandardMaterial({ map, roughnessMap: orm, metalnessMap: orm })), new Mesh(shape, [new MeshStandardMaterial({ map }), new MeshStandardMaterial({ emissiveMap: glow })]), new Group());
+  return { root, map, orm, glow, shape };
+}
+
+test('the loader asks for pictures of its own, before the city’s', () => {
+  let options = { premultiplyAlpha: 'none' };
+  const textureLoader = { isImageBitmapLoader: true, get options() { return options; }, setOptions(next) { options = next; } };
+  forTurntable({ textureLoader }).beforeRoot();
+  assert.deepEqual(options, { premultiplyAlpha: 'none', fcUrgent: true, fcElsewhere: true });
+  forTurntable({ textureLoader: { setOptions() { assert.fail('an old browser: its pictures are no bitmaps'); } } }).beforeRoot();
+});
+
+test('the page’s copy of a picture goes when the chip has it in every way the car wears it, and the rest when the car leaves', () => {
+  const { root, map, orm, glow, shape } = model(), shared = map.image, other = orm.image, gone = [];
+  assert.deepEqual(new Set(texturesOf(root)), new Set([map, orm, glow]));
+  for (const thing of [map, orm, glow, shape]) thing.addEventListener('dispose', () => gone.push(thing));
+  const car = ownCar(root);
+  assert.equal(car.root, root);
+  map.onUpdate(map);
+  assert.equal(shared.closed, 0, 'the lamps wear it too, and are not sent yet');
+  glow.onUpdate(glow);
+  assert.equal(shared.closed, 1);
+  assert.deepEqual([map.image.width, map.image.height, map.source.dataReady, other.closed], [8, 4, false, 0], 'three still reads the size');
+  assert.deepEqual(gone, []);
+  car.free();
+  assert.deepEqual([shared.closed, other.closed], [1, 1], 'also one that was never drawn');
+  assert.deepEqual(new Set(gone), new Set([map, orm, glow, shape]));
+});
+
+/** The turntable with files that come when the test says so. */
+function turntable() {
+  const files = {}, seen = { stands: null, freed: [], painted: [], busy: false };
+  let coat = 'red';
+  const car = createTurntableCar({
+    load: (id) => new Promise((come, fail) => { (files[id] ??= []).push({ come: () => come({ root: id, free: () => seen.freed.push(id) }), fail }); }),
+    put: (root) => { seen.stands = root; },
+    coatOf: () => coat,
+    paint: (root, id, next) => { seen.painted.push(`${root} ${next}`); },
+    busy: (on) => { seen.busy = on; },
+  });
+  const settle = () => new Promise((done) => setImmediate(done));
+  return { car, files, seen, choose: (id) => car.show(id), coat: (next) => { coat = next; }, async comes(id, n = 0) { files[id][n].come(); await settle(); }, async fails(id) { files[id][0].fail(Error('no line')); await settle(); } };
+}
+
+test('a car stands there when its file has come, in the paint on view', async () => {
+  const { car, files, seen, choose, coat, comes } = turntable();
+  choose('taxi');
+  assert.deepEqual([seen.stands, seen.busy, car.shown()], [null, true, null]);
+  coat('blue'); choose('taxi'); // (another paint while the car is on its way)
+  assert.equal(files.taxi.length, 1, 'its file is read once');
+  await comes('taxi');
+  assert.deepEqual([seen.stands, seen.busy, car.shown(), seen.painted], ['taxi', false, 'taxi|blue', ['taxi blue']]);
+  choose('taxi');
+  assert.deepEqual(seen.painted, ['taxi blue'], 'nothing new');
+  coat('green'); choose('taxi');
+  assert.deepEqual([seen.painted.at(-1), car.shown()], ['taxi green', 'taxi|green']);
+});
+
+test('taxi, sedan and back to the taxi: the sedan does not come after that', async () => {
+  const { car, seen, choose, comes } = turntable();
+  choose('taxi'); await comes('taxi');
+  choose('sedan'); choose('taxi');
+  assert.equal(seen.busy, false);
+  await comes('sedan');
+  assert.deepEqual([seen.stands, car.shown(), seen.freed], ['taxi', 'taxi|red', ['sedan']]);
+});
+
+test('the car chosen last stands there, in whatever order the files come, and the others are given back', async () => {
+  const { car, files, seen, choose, comes } = turntable();
+  choose('taxi'); choose('sedan'); choose('van');
+  await comes('van'); await comes('taxi'); await comes('sedan');
+  assert.deepEqual([seen.stands, car.shown(), seen.busy, seen.freed], ['van', 'van|red', false, ['taxi', 'sedan']]);
+  choose('sedan');
+  assert.deepEqual([seen.stands, seen.busy, files.sedan.length], ['van', true, 2], 'the old car stays until the new one is there');
+  await comes('sedan', 1);
+  assert.deepEqual([seen.stands, seen.freed], ['sedan', ['taxi', 'sedan', 'van']]);
+});
+
+test('a garage that closes gives its car back, and the one on its way', async () => {
+  const { car, files, seen, choose, comes } = turntable();
+  choose('taxi'); await comes('taxi');
+  choose('sedan');
+  car.empty();
+  assert.deepEqual([seen.freed, car.shown(), seen.busy], [['taxi'], null, false]);
+  await comes('sedan');
+  assert.deepEqual([seen.freed, car.shown(), seen.stands], [['taxi', 'sedan'], null, 'taxi'], 'nothing is put into a closed garage');
+  choose('van'); car.empty(); choose('van'); // (closed, and open again at once)
+  await comes('van');
+  assert.deepEqual([seen.freed.at(-1), seen.busy, car.shown()], ['van', true, null]);
+  await comes('van', 1);
+  assert.deepEqual([car.shown(), files.van.length, seen.busy], ['van|red', 2, false]);
+});
+
+test('a file that does not come leaves the garage as it was', async (t) => {
+  const { car, seen, choose, comes, fails } = turntable();
+  t.mock.method(console, 'warn', () => {});
+  choose('taxi'); await comes('taxi');
+  choose('sedan'); await fails('sedan');
+  assert.deepEqual([seen.stands, car.shown(), seen.busy, console.warn.mock.callCount()], ['taxi', 'taxi|red', false, 1]);
+  choose('sedan');
+  assert.equal(seen.busy, true, 'it can be tried again');
+});
+
+test('the garage reads a copy of its own of a car that is also in the streets', async (t) => {
+  const read = [];
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', async function (url) {
+    const scene = new Group(), body = new Group(), paint = new MeshStandardMaterial({ map: new Texture(picture()) });
+    paint.name = 'paint'; body.name = 'sedan'; body.add(new Mesh(new BufferGeometry(), paint)); scene.add(body);
+    read.push([url.split('/').at(-1), this.pluginCallbacks.includes(forTurntable)]);
+    return { scene };
+  });
+  const { vehicleFamilyTiers } = await import('../family-models.js'), { loadCarModel } = await import('./garage-view.js');
+  const { near } = await vehicleFamilyTiers('sedan'), before = read.length;
+  assert.ok(read.every(([, own]) => !own), 'the streets’ loader is an ordinary one');
+  const one = await loadCarModel('sedan', undefined), two = await loadCarModel('sedan', undefined);
+  assert.deepEqual(read.slice(before), [['sedan.lod0.glb', true], ['sedan.lod0.glb', true]]);
+  const [streets, first, second] = [near, one.root, two.root].map((root) => texturesOf(root)[0].source);
+  assert.equal(new Set([streets, first, second]).size, 3, 'no picture belongs to two of them');
+  one.free();
+  assert.deepEqual([streets.data.closed, second.data.closed], [0, 0]);
+});
+
+test('the garage asks for the car on view each time something is chosen, and empties the turntable when it closes', () => {
+  const code = readFileSync(new URL('./garage-view.js', import.meta.url), 'utf8');
+  assert.match(code, /function showCar\(\) \{ if \(table\) standing\.show\(viewCar\); \}/);
+  const close = code.slice(code.indexOf('  function close() {'));
+  assert.ok(close.indexOf('standing.empty();') > 0 && close.indexOf('standing.empty();') < close.indexOf('table?.dispose();'));
+});

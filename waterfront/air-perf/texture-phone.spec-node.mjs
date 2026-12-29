@@ -8,8 +8,10 @@ import { afterAwake, installTextureGate, uploadKey, PHONE_BUSY_LANES, PHONE_EVIC
 /** The first bytes of a PNG of this size: all the gate reads before it asks for a decode. */
 const png = (w, h) => { const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]); new DataView(b.buffer).setUint32(16, w); new DataView(b.buffer).setUint32(20, h); return new Blob([b], { type: 'image/png' }); };
 
-/** hold: a decode waits until release() lets it end. */
-function openPhone(t, { hold = false } = {}) {
+const PHONE = { evict: true, far: true, farM: 120, capPx: 512, dataPx: 256 };
+
+/** hold: a decode waits until release() lets it end. settings: the gate's, a phone's unless the test says otherwise. */
+function openPhone(t, { hold = false, settings = PHONE } = {}) {
   for (const [obj, names] of [
     [globalThis, ['window', 'document', 'ImageBitmap', 'createImageBitmap', 'requestAnimationFrame', '__fcBlobImages', '__fcTexSmall']],
     [Texture.prototype, ['needsUpdate', '__fcTextureGate']],
@@ -45,7 +47,7 @@ function openPhone(t, { hold = false } = {}) {
   const scene = new Scene(), camera = new PerspectiveCamera(60, 2, 0.1, 5000);
   phase.view = { scene, camera };
   t.after(() => { delete phase.view; });
-  const stats = installTextureGate({ renderer, evict: true, far: true, farM: 120, capPx: 512, dataPx: 256 });
+  const stats = installTextureGate({ renderer, ...settings });
   for (const callback of frames.splice(0)) callback(clock); // (the menu is playable: from here every picture waits for its turn)
   return {
     scene, camera, uploads, stats, held,
@@ -135,6 +137,41 @@ test("the pictures of a body the player waits for (the rider at the cab's door) 
   await release(held.length); // (the walls under way: the next pictures start)
   await release(1);
   assert.equal(ready, true, 'first of the next ones, before nine walls that asked earlier');
+});
+
+// The car in the garage is drawn by a renderer of its own (progress/turntable-car.mjs, issue 793): no draw of the city ever asks for its pictures.
+for (const [device, settings] of Object.entries({ 'a computer': { evict: true, far: true }, 'a computer at Low': { evict: true, far: true, halve: true }, 'a phone': PHONE })) {
+  test(`a picture for a renderer of its own is left alone on ${device}, however late the rest of its model comes`, async (t) => {
+    const { map, run, scene, uploads, stats } = openPhone(t, { settings });
+    const own = async () => { const texture = new Texture(await window.createImageBitmap(png(2048, 2048), { premultiplyAlpha: 'none', fcElsewhere: true })); texture.needsUpdate = true; return texture; };
+    const paint = await own(), again = paint.clone();
+    assert.deepEqual([paint.version, again.version, stats.held], [1, 1, 0], 'it can be drawn at once');
+    scene.add(boxAt(await map('wall', 2048), 5));
+    await run(12);
+    const last = await own();
+    await run(12);
+    assert.deepEqual([...new Set(uploads.map(([name]) => name))], ['wall'], 'the city’s renderer gets its own pictures only');
+    for (const texture of [paint, again, last]) assert.ok(texture.version === 1 && texture.image.width > 0 && texture.source.dataReady, 'and the page does not close it');
+    if (settings.capPx) assert.equal(stats.open, 2, 'it counts as open');
+    paint.image.close(); last.image.close();
+    assert.equal(stats.open, 0, 'until its own renderer has it');
+  });
+}
+
+test('pictures for a renderer of its own are decoded before the city’s, and at Low at half their size, as those are', async (t) => {
+  for (const [settings, side] of [[{ evict: true }, 512], [{ evict: true, halve: true }, 1024], [PHONE, 512]]) await t.test(JSON.stringify(settings), async (t) => {
+    const { map, held, release } = openPhone(t, { hold: true, settings }); // (a decode of the full size gives 512 px here)
+    const walls = Array.from({ length: 60 }, (_, i) => map(`wall ${i}`, 2048));
+    await soon();
+    let paint = null;
+    window.createImageBitmap(png(2048, 2048), { premultiplyAlpha: 'none', fcUrgent: true, fcElsewhere: true }).then((picture) => { paint = picture; });
+    await soon();
+    await release(held.length); // (the walls under way)
+    await release(1);
+    assert.equal(paint?.width, side);
+    while (held.length) await release(held.length);
+    await Promise.all(walls);
+  });
 });
 
 test('small files are decoded side by side', async (t) => {
