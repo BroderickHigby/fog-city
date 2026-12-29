@@ -1,0 +1,19 @@
+// Player requests: one Worker, one D1 database and Workers AI for speech to text. See README.md here.
+// The "Player requests on Cloudflare" workflow fills in database_id (it finds or creates the database by name).
+{
+  "$schema": "https://unpkg.com/wrangler@4.165.0/config-schema.json",
+  "name": "fog-city-requests",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    { "binding": "DB", "database_name": "fog-city-requests", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "ai": { "binding": "AI" },
+  "triggers": { "crons": ["41 * * * *"] },
+  "vars": {
+    // Loopback pages (local development) are always allowed. The apps are not here: they show no button.
+    "ALLOWED_ORIGINS": "https://fogcity.fun,https://fog-city-preview.broderickhigby.workers.dev"
+  }
+}

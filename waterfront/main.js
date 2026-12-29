@@ -197,6 +197,7 @@ import { menuPan } from './menu-postcards/pan.js';
 import { startPick, startPicture } from './menu-starts/index.js';
 import { WATERFRONT_STARTS, DEFAULT_START } from './menu-starts/pick.mjs';
 import { attachAlbum } from './album/index.js';
+import { attachVoiceRequests } from './voice-requests/index.js';
 import { addNorthBeachFronts } from './north-beach/fronts.js';
 import { addCastroTheatre } from './landmark-studies/castro-sign.js';
 import { panoLink } from './landmark-studies/street-view/links.mjs';
@@ -4058,6 +4059,13 @@ async function start() {
   if (flightStart) startFlight(flightStart);
   // The postcard album and photo mode (waterfront/album): globalThis.__album.open() opens it.
   attachAlbum({ $, renderer, scene, camera, meter, ground, menu, get: () => ({ mode, car, walker: walking.player, flight: mode === 'flight' ? flight.pose : null, weather, weatherLabel: WEATHER_CHOICES[weather]?.label }) });
+  // The microphone button (waterfront/voice-requests): what players want becomes an issue. The game is quiet while it records.
+  attachVoiceRequests({
+    // (on the start screen nobody is anywhere yet, and #place still has the page's own words)
+    get: () => ({ ...(mode === 'intro' ? {} : { place: $('place').textContent, x: (walking.player ?? car).x, z: (walking.player ?? car).z }), mode, device: touchScreen.matches ? 'touch' : 'computer', revision: document.querySelector('meta[name="fogcity-revision"]')?.content }),
+    hush: (on) => { if (bus) bus.gain.setTargetAtTime(on || muted || mode === 'flight' ? 0 : BUS_LEVEL, audioContext.currentTime, .05); },
+    letGo: () => { releaseDrivingKeys(); touch.clear(); }, closeMenu: () => { if (!$('options').hidden) menu(false); },
+  });
   // Playground (waterfront/playground): jumps, trials, deliveries, drift zones, traps, photo hunts.
   programsTurn();
   attachPlayground({
