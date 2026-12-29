@@ -228,11 +228,11 @@ export function createStreetcars(scene, options) {
       stepMs = performance.now() - t0;
       peakStepMs = Math.max(peakStepMs, stepMs);
     },
-    /** The bells since the last call, for the cable car's bell sound: [{ kind, id, x, y, z, count }]. */
+    /** The bells since the last call, for the cable car's bell sound: [{ kind, streetcar, id, x, y, z, count }]. */
     events() {
       const out = bells.map(({ id, why }) => {
         const p = carPose(alignment, state.cars.find((c) => c.id === id));
-        return { kind: 'bell', id, why, x: p.x, y: p.y, z: p.z, count: why === 'rails' ? 3 : 2 };
+        return { kind: 'bell', streetcar: true, id, why, x: p.x, y: p.y, z: p.z, count: why === 'rails' ? 3 : 2 };
       });
       bells = [];
       return out;

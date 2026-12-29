@@ -345,7 +345,7 @@ def('frisbee', {
 
 def('juggler', {
   label: 'A juggler who drops everything', radius: 4, stare: 'look',
-  cast: () => [adult('juggler'), child('fan', { slot: 0 }), child('fan', { slot: 1 }), child('fan', { slot: 2 })],
+  cast: () => [adult('juggler', { plays: true }), child('fan', { slot: 0 }), child('fan', { slot: 1 }), child('fan', { slot: 2 })],
   frame(g, t, ms) {
     const per = 21, u = cyc(t, per), d = ms[0].d, out = [], props = [];
     const handY = d.hipY + 0.2, jz = -1.1;

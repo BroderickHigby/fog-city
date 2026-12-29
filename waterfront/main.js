@@ -40,7 +40,7 @@ import {BAY_FM_HOSTS, savedBayFmHost} from './radio.js';
 import { createStreetAudio } from './street-audio.js';
 import { createStreetMusic } from './street-music/index.js';
 import { createNosSound } from './nos-sound.mjs';
-import { BUS_LEVEL } from './mix.mjs';
+import { busLevel } from './mix.mjs';
 import { ROOF_STEP_M, circleBlocked, circleBlockedBand, groundWater, meshGroundHeight, segmentBlocked, surfaceHeight } from '../src/sim/world.ts';
 import { carCircles, makeCar, sampleGround, CAR } from '../src/sim/car.ts';
 import { createWaterCrash, crashSpawn, dryCabPose, waterEntry, waterLevel } from './water-crash.mjs';
@@ -1159,7 +1159,7 @@ async function start() {
     flightPanel.hidden = false;
     $('flight-return').textContent = returnMode === 'intro' ? 'Back to start' : walking.player ? 'Return to walking' : returnMode === 'tour' ? 'Resume ride along' : 'Return to car';
     document.body.classList.add('playing');
-    if (bus) bus.gain.setTargetAtTime(0, audioContext.currentTime, .05);
+    setLevel();
     $('world').focus({ preventScroll:true });
     lastHud = -1;
   }
@@ -1175,7 +1175,7 @@ async function start() {
     if (walking.player) footChase(walking.player, 0, true);
     else chase(car, 0, true);
     curbs.stream.update(mode==='intro' && surveyViewer ? surveyViewer : worldHold.focus(walking.player ?? car));
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, .05);
+    setLevel();
     (mode === 'intro' ? ($('fly-start').hidden ? $('drive') : $('fly-start')) : $('world')).focus({ preventScroll:true });
     lastHud = -1;
   }
@@ -1211,11 +1211,11 @@ async function start() {
   let race = null; // Race Dax (waterfront/race), made once the taximeter is there
   let ghosts = null; // Ghost races (waterfront/ghost), made with the race
   let smallTalk = null, residents = []; // People to talk to (waterfront/small-talk), and the walkers of the other streets in the last step
-  /** Only on foot with free hands: never in a race or its grid, a mission, a run of the menu, on the skateboard or with a gun up. */
-  const mayTalk = () => Boolean(walking.player) && !offerHasX() && mode === 'driver' && $('options').hidden && !walking.busy && !walking.riding && !doorWalk && !doorBusy() && !staged && !race.locked() && !race.racing()
+  /** Only on foot with free hands: never in a race or its grid, a mission, a run of the menu, on the skateboard, with a gun up or in a look through a coin viewer. */
+  const mayTalk = () => Boolean(walking.player) && !offerHasX() && !globalThis.__fogLoops?.handsOn?.() && mode === 'driver' && $('options').hidden && !walking.busy && !walking.riding && !doorWalk && !doorBusy() && !staged && !race.locked() && !race.racing()
     && !multiplayer?.racing() && !gunplay?.armed && !['mission-live', 'pg-live', 'mixer-held'].some((c) => document.body.classList.contains(c));
-  /** With a controller X is the offer's that stands on the screen or waits for its turn (loops/hud.js): nobody is talked to then. */
-  const offerHasX = () => { const loops = globalThis.__fogLoops; return holding() === 'pad' && Boolean(loops?.offering() || loops?.waiting?.() || loops?.here?.()); };
+  /** With a controller X is the offer's that stands on the screen or waits for its turn (loops/hud.js), and by Robot night it pulls the gun: nobody is talked to then. */
+  const offerHasX = () => { const loops = globalThis.__fogLoops; return holding() === 'pad' && Boolean(loops?.offering() || loops?.waiting?.() || loops?.here?.() || gunplay?.wantsX); };
   /** Does the controller's X do what the rider's button says? A gun that is out, the gun of Robot night, and an offer on the screen or at
    *  the car have X first: then the button names no key. (The press asks the same, in the loop.) */
   const xForRider = () => { const loops = globalThis.__fogLoops; return padXCallsRider({ gun: gunplay?.armed || gunplay?.wantsX, offer: loops?.offering?.() || canRequestRider() && loops?.here?.() }); };
@@ -2059,10 +2059,12 @@ async function start() {
       /* Keyboard driving remains available on devices without a sound context. */
     }
   }
+  /** How loud the whole game is now (mix.mjs). */
+  function setLevel() { if (bus) bus.gain.setTargetAtTime(busLevel({ muted, air: mode === 'flight', hidden: document.hidden }), audioContext.currentTime, .05); }
   function changeMute() {
     muted = !muted;
     if (muted) { radio?.cancelBreak(); streetAudio?.silenceSpeech(); }
-    if (bus) bus.gain.setTargetAtTime(muted ? 0 : BUS_LEVEL, audioContext.currentTime, 0.05);
+    setLevel();
     $('mute').textContent = withKey(muted ? 'Sound off' : 'Sound on', '0');
     $('mute').setAttribute('aria-pressed', String(!muted));
   }
@@ -3712,7 +3714,7 @@ async function start() {
     missionLife(scene, camera);
     presidioGate(scene, camera);
     // (live music from the street acts as the player passes, and Bay FM steps back for it: street-music/)
-    streetMusic?.frame({ listener: streetViewer, mover: walking.player ? null : car, life, on: mode !== 'intro' && mode !== 'flight' && !racePaused, line: lineOnAir, dt });
+    streetMusic?.frame({ listener: streetViewer, mover: walking.player ? null : car, life, on: mode !== 'intro' && mode !== 'flight' && !racePaused, line: lineOnAir || Boolean(radio?.onAir()), dt });
     alamoSquare?.update();
     spill.update();
     wrecks.frame();
@@ -3782,7 +3784,8 @@ async function start() {
     promenade?.draw(rendered.car,dt,camera,guests,readyPeople && mode==='intro' && cityReady);
     // Street conversations belong to the walk. Never load clips for the grid or the race.
     const listen = onFootNow && mode === 'driver' && !muted && !document.hidden && $('options').hidden
-      && audioContext?.state === 'running' && promenade && !race.locked() && !multiplayer?.racing() && !doorBusy();
+      && audioContext?.state === 'running' && promenade && !race.locked() && !multiplayer?.racing() && !doorBusy()
+      && !smallTalk?.busy; // (somebody answers the player: the same person must not say a second thing aloud)
     if (listen && !requestedVoices) {
       requestedVoices = true;
       import('./street-voices/entry.js').then(({ streetVoices }) => {
@@ -4006,6 +4009,7 @@ async function start() {
     }
   }
   document.addEventListener('visibilitychange', () => {
+    setLevel();
     if (document.hidden) overheard?.stop();
     parkedTapAt = null;
 

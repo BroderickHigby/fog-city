@@ -1,8 +1,10 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { cameraSide, createTalk, inReach, pickPerson, TALK } from './talk.mjs';
+import { cameraSide, canAnswer, createTalk, inReach, pickPerson, TALK } from './talk.mjs';
 import { makeHold, standHeld, turned } from './hold.mjs';
+import { ACTIVITIES } from '../park-life/activities.mjs';
+import { STYLES } from '../street-music/bands.mjs';
 
 const DT = 1 / 60, me = (o = {}) => ({ x: 0, y: 0, z: 0, heading: 0, speed: 0, ...o });
 const her = (o = {}) => ({ id: 1, x: 0, y: 0, z: -2, kind: 'street', ...o });
@@ -111,4 +113,22 @@ test('with a controller an offer on the screen comes before a talk, and the game
   assert.match(line, /holding\(\) === 'pad' && Boolean\(loops\?\.offering\(\)/);
   assert.match(read('main.js'), /const mayTalk = .*!offerHasX\(\)/);
   assert.match(read('loops/index.js'), /^ {4}offering: hud\.offering,$/m);
+  assert.match(line, /gunplay\?\.wantsX/, 'by Robot night X pulls the gun, so the prompt must not say "X \u00b7 Talk"');
+});
+
+test('nobody is talked to in a look through a coin viewer: the controller\'s X, held, ends the look', () => {
+  const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  assert.match(read('main.js'), /const mayTalk = .*!globalThis\.__fogLoops\?\.handsOn\?\.\(\)/);
+  assert.match(read('loops/index.js'), /^ {4}handsOn: hud\.handsOn,$/m);
+  assert.match(read('loops/hud.js'), /return \{ [^}]*handsOn: busyHands,/);
+});
+
+test('who plays an instrument or juggles is not talked to, the people who listen are', () => {
+  assert.ok(canAnswer({ still: true, member: { role: 'listener' } }));
+  for (const no of [{ still: false, member: {} }, { still: true, member: { fall: {} } }, { still: true, member: { plays: true } }]) assert.equal(canAnswer(no), false);
+  for (const act of [...Object.keys(STYLES).filter((a) => a !== 'street-dancers'), 'town-player', 'juggler']) {
+    const cast = ACTIVITIES[act].cast({ seed: 3 }), players = cast.filter((m) => m.plays);
+    assert.ok(players.length > 0 && players.length < cast.length, `${act}: ${players.length} of ${cast.length} play`);
+    assert.ok(cast.every((m) => !/listener|fan/.test(m.role) || !m.plays), act);
+  }
 });

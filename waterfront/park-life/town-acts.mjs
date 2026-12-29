@@ -20,7 +20,7 @@ export function addTownActs({ def, ACTIVITIES, adult, cyc, pulse, face }) {
   const phone = (i) => ({ type: 'phone', attach: { m: i, joint: 'wrR', offset: [-0.05, -0.015, 0] } });
   const inHand = (i) => ({ type: 'cup', attach: { m: i, joint: 'wrR', offset: [0, 0.03, -0.05] } });
 
-  act('town-player', 'A singer with a guitar and four people who stop to listen', () => [adult('singer'), ...many('listener', 4)], (g, t, ms) => {
+  act('town-player', 'A singer with a guitar and four people who stop to listen', () => [adult('singer', { plays: true }), ...many('listener', 4)], (g, t, ms) => {
     // (the bandshell's singer, who faces +z there, turned to the street)
     const band = ACTIVITIES.band.frame(g, t, ms.slice(0, 1)), at = [-1.35, 0.35], props = [];
     const out = [{ ...band.members[0], x: at[0], z: at[1], heading: band.members[0].heading + Math.PI + 0.35 }];

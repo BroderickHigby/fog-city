@@ -51,6 +51,10 @@ export const cameraSide = (player, p) => wrap(Math.atan2(p.x - player.x, player.
 
 export const speakTime = (text) => Math.min(TALK.most, TALK.base + text.length * TALK.letter);
 
+/** Who of the people in the park and sidewalk groups can answer (park-life/index.js membersNear): one who stands, does not fall, and has no
+ *  instrument or juggling ball in the hands (`plays`): the tune and the balls would go on without them. */
+export const canAnswer = (p) => Boolean(p.still && !p.member?.fall && !p.member?.plays);
+
 export function createTalk({ random = Math.random } = {}) {
   const hold = makeHold();
   let target = null, time = 0, since = 0, says = null, left = 0, talks = 0, calm = 0;

@@ -57,6 +57,8 @@ export const ROWS = Object.freeze([
   { id: 'grab', modes: ['foot'], action: 'Grab or release', keys: 'G', pad: 'LB', padSection: null, section: 'On foot' },
   { id: 'get-in', modes: ['foot'], action: 'Get in a car', keys: 'F', pad: null, section: 'On foot' },
   { id: 'take-car', modes: ['foot'], action: 'Drive a nearby car', keys: 'E', pad: null, section: 'On foot' },
+  // (small-talk/: beside a person who stands; an offer on the screen, a gun that is out and Robot night have the button first)
+  { id: 'talk', modes: ['foot'], action: 'Talk to somebody near', keys: 'E', pad: 'X', padSection: null, section: 'On foot' },
   // Robot night: the ray gun (owner, 2026-12-28: "press X to pull out a gun and left bumper to shoot")
   { id: 'night-pull', modes: ['robot-night'], action: 'Robot night: pull the ray gun', keys: '3', pad: 'X', guns: true, section: 'Guns' },
   { id: 'night-fire', modes: ['robot-night'], action: 'Robot night: fire', keys: 'Click', pad: 'LB in the car / RT on foot', guns: true, section: 'Guns' },
@@ -74,6 +76,8 @@ export const ROWS = Object.freeze([
   { id: 'challenge-take', modes: ['challenge'], action: 'Take the challenge, or try again', keys: 'Y', pad: 'A', padSection: null, section: 'Fares & races' },
   { id: 'challenge-close', modes: ['challenge'], action: 'Not now, or close the result', keys: 'X', pad: 'B', padSection: null, section: 'Fares & races' },
   { id: 'challenge-snap', modes: ['challenge'], action: 'Take the photo in a photo run', keys: 'K', pad: null, section: 'Fares & races' },
+  // the card at the end of a mission (missions/hud.js): A or Enter is its big button
+  { id: 'card-other', modes: ['drive'], action: 'The other button of a mission\'s result', keys: null, pad: 'Y', padSection: null, section: null },
   // camera and sound
   { id: 'look', modes: ['look'], action: 'Look around', keys: 'Drag', pad: 'Right stick', section: 'Camera & sound' },
   { id: 'look-back', modes: ['drive', 'race', 'look'], action: 'Look back', keys: 'Hold Q', pad: 'Hold L3', section: 'Camera & sound' },

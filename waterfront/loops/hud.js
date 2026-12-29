@@ -218,7 +218,7 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
   const onScreen = (node) => !node.hidden && shows(node) && !node.hasAttribute('data-behind');
   /** Is the notes' place taken now: by a card that the player's hands are on, or that says what has just happened, or by somebody
    *  who talks? A note there would run out unseen. Cheap: no layout is read. */
-  const notesCovered = () => Boolean(front && handsOn(front.id, front.has)) || talking() || coveredByCaption();
+  const notesCovered = () => busyHands() || talking() || coveredByCaption();
   /** Does an offer stand on the screen that key Y takes (a mission, a challenge, a delivery, a viewer, the mixer)? Then the key is
    *  that button's, and the story's next chapter waits (missions/index.js). Cheap: no layout is read. */
   const offering = () => Boolean(front && offersHere(front.id, front.has) && onScreen(front.node));
@@ -226,8 +226,10 @@ export function createHud({ $ = (id) => document.getElementById(id), perf = fals
    *  (missions/index.js). `here`: one that stands where the player is; the controller's X calls no rider then (main.js). Cheap: no
    *  layout is read. */
   const waiting = () => hidden === false && offerDue(placed), here = () => hidden === false && standsHere(placed);
+  /** Are the player's hands on the card in front (the grip, a look through a viewer, the mixer)? Then nobody is talked to (main.js). */
+  const busyHands = () => Boolean(front && handsOn(front.id, front.has));
   /** Is the card in front something the player took up (a delivery, a look, a slow zone), going on or just over? */
   const playing = () => Boolean(front && goesOn(front.id, front.has));
 
-  return { slot, shows, onScreen, offering, waiting, here, update, arrange: arrangeCards, notesCovered, playing, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, calm, rest, rolling, front: front?.id ?? null, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
+  return { slot, shows, onScreen, offering, waiting, here, handsOn: busyHands, update, arrange: arrangeCards, notesCovered, playing, layer, info: () => ({ hidden: layer.hidden, hold: Boolean(hold), card: Boolean(card), quiet, calm, rest, rolling, front: front?.id ?? null, short: Boolean(short?.matches), left: cols.left.children.length, right: cols.right.children.length, chips: chips.children.length }) };
 }

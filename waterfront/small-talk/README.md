@@ -10,8 +10,9 @@ The key again sends them on. `?talk=0` turns it off.
 | `hold.mjs` | The one `hold` record. Each crowd asks it whether its person must stand and turn. |
 | `index.js` | Collects the people near the player, draws the bubble, gives the words of the prompt and the button. |
 
-- Talking is possible only on foot with free hands: not in a race, a mission or a run, on the skateboard, or with a gun up (`mayTalk` in `main.js`).
-- People who are robots now, who fall, jump aside, jog, cross a street or go to the cab do not talk.
+- Talking is possible only on foot with free hands: not in a race, a mission or a run, on the skateboard, with a gun up, or in a look through a coin viewer (`mayTalk` in `main.js`).
+- With a controller X belongs first to an offer on the screen, then to a gun, which it also pulls by Robot night. Then no prompt says "X · Talk".
+- People who are robots now, who fall, jump aside, jog, cross a street or go to the cab do not talk. Musicians and jugglers do not either (`plays` in the casts of `park-life/`): the tune and the balls would go on without their hands.
 - The camera goes a little to the side for the answer, or the player's own back hides the speaker (`look` in `index.js`).
 - The ray gun he carries on foot goes away while somebody stands with him (`friendly`), or it would point at them. A click still raises it and ends the talk.
 - With nobody in reach every key does what it did before.

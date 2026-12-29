@@ -24,7 +24,7 @@ export function addMusicActs({ def, adult, child, cyc, pulse, face, fans, listen
   /** An act of players and a ring of people: play(g, t, beat, d, role, i) gives { x, z, heading, pose, props }. */
   const band = (key, label, bps, roles, crowd, radius, play, extra = () => []) => def(key, {
     label, radius, stare: 'look', fixed: true,
-    cast: () => [...roles.map((role) => adult(role)), ...fans(crowd)],
+    cast: () => [...roles.map((role) => adult(role, { plays: true })), ...fans(crowd)],
     frame(g, t, ms) {
       const out = [], props = [...extra(g, t)], beat = t * bps, n = roles.length, stop = startled(g, t);
       roles.forEach((role, i) => {

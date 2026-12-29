@@ -1,7 +1,7 @@
 // People the player on foot can talk to: E (X on a controller, Talk on a phone) near a person. See README.md.
 import { Vector3 } from 'three';
 import { onTouch } from '../key-names.mjs';
-import { cameraSide, createTalk, TALK } from './talk.mjs';
+import { cameraSide, canAnswer, createTalk, TALK } from './talk.mjs';
 import './small-talk.css';
 
 /** How far the camera goes round for an answer (rad; 32 degrees). */
@@ -34,7 +34,7 @@ export function createSmallTalk({ parent, camera, sources, taken = () => false, 
     records = new Map();
     const add = (w, kind) => { records.set(w.id, w); if (!taken(w.id)) out.push({ id: w.id, x: w.x, z: w.z, y: w.y ?? heightOf(w), kind }); };
     for (const list of sources.walkers()) for (const w of list) if (close(w) && free(w)) add(w, kindOf(w));
-    for (const p of sources.standing(player.x, player.z, r)) if (p.still && !p.member?.fall) add(p, 'park');
+    for (const p of sources.standing(player.x, player.z, r)) if (canAnswer(p)) add(p, 'park');
     for (const p of sources.visitors()) if (close(p)) add(p, p.kind);
     return out;
   }

@@ -53,7 +53,7 @@ export function addStreetActs({ def, ACTIVITIES, adult, child, cyc, pulse, face 
   const SONG = 33, BAND = 40; // (the clock of the bandshell band, whose players these are)
   const musicians = (key, label, roles, crowd) => def(key, {
     label, radius: 4.4, stare: 'look', fixed: true,
-    cast: () => [...roles.map((role) => adult(role)), ...fans(crowd)],
+    cast: () => [...roles.map((role) => adult(role, { plays: true })), ...fans(crowd)], // (plays: the hands are on an instrument, small-talk/ leaves them)
     frame(g, t, ms) {
       const n = roles.length, u = cyc(t, BAND), players = ms.slice(0, n), fr = ACTIVITIES.band.frame(g, t, players);
       // (the band's own frame has its singer 1.2 m in front of the drums and faces +z, as here)
