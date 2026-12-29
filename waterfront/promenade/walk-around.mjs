@@ -78,6 +78,20 @@ export function wayAround(from, to, boxes, blocked = () => false) {
 /** Middle of a walker to the middle of the player who stands on their line (m); they swing out over this much of the way (m). */
 export const BODIES = .72, SWING = 1.7;
 /**
+ * For a walker who goes straight at a goal, after a step from (x0, z0): one that came closer to the player than BODIES is taken
+ * back, and they slide past to their own side. With the player on the goal itself they wait. True when the step was changed.
+ */
+export function slidePast(w, player, x0, z0, goal, dt) {
+  if (!player || Math.abs(player.speed ?? 0) >= 2) return false;
+  const dx = player.x - x0, dz = player.z - z0, after = Math.hypot(player.x - w.x, player.z - w.z);
+  if (after >= BODIES || after >= Math.hypot(dx, dz)) return false;
+  w.x = x0; w.z = z0;
+  if (Math.hypot(goal.x - player.x, goal.z - player.z) < BODIES + .1) { w.v = 0; return true; }
+  const gx = goal.x - x0, gz = goal.z - z0, d = Math.hypot(gx, gz) || 1, tx = gx / d, tz = gz / d, side = dz * tx - dx * tz > 0 ? -1 : 1;
+  w.x -= tz * side * .8 * dt; w.z += tx * side * .8 * dt;
+  return true;
+}
+/**
  * The last word on a walker's place: (w.x, w.z) is a point of their own path along (tx, tz), and it moves to the
  * side while that line runs through the player on foot. For a crossing: on a sidewalk the crowd's own steering does it
  * (crowd.mjs giveRoom). `w.aside` (m) eases, so nobody jumps.

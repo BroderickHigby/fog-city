@@ -8,7 +8,7 @@ import './small-talk.css';
 const ASIDE = .56;
 
 /** Who of the walkers can stop and answer: nobody in a fall, in a hurry, on a crossing or on the way to the cab. */
-const free = (w) => w.visible !== false && !w.onFare && !w.dodge && !w.fall && !w.jog && !w.thrill && w.mode !== 'cross' && w.mode !== 'wait' && w.mode !== 'depart';
+const free = (w) => w.visible !== false && !w.onFare && !w.dodge && !w.fall && !w.jog && !w.thrill && w.phase !== 'crossing' && !w.evasion && w.mode !== 'cross' && w.mode !== 'wait' && w.mode !== 'depart';
 const kindOf = (w) => w.role === 'market vendor' ? 'vendor' : w.role === 'market shopper' || w.customer !== undefined ? 'shopper' : w.dog ? 'dog' : 'street';
 
 /**

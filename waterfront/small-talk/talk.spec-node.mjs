@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { cameraSide, createTalk, inReach, pickPerson, TALK } from './talk.mjs';
 import { makeHold, standHeld, turned } from './hold.mjs';
@@ -103,4 +104,11 @@ test('the ray gun is out of the way while somebody stops for the player and a mo
   run(talk, TALK.calm, me(), []); assert.equal(talk.friendly, false);
   run(talk, 1, me(), [her({ id: 2 })]); assert.equal(talk.friendly, true);
   talk.step(DT, null); assert.equal(talk.friendly, false, 'at once when he raises it');
+});
+
+test('with a controller an offer on the screen comes before a talk, and the game asks for something that is there', () => {
+  const read = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8'), line = read('main.js').match(/const offerHasX = .*/)?.[0] ?? '';
+  assert.match(line, /holding\(\) === 'pad' && Boolean\(loops\?\.offering\(\)/);
+  assert.match(read('main.js'), /const mayTalk = .*!offerHasX\(\)/);
+  assert.match(read('loops/index.js'), /^ {4}offering: hud\.offering,$/m);
 });

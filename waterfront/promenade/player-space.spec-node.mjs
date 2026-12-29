@@ -5,7 +5,7 @@ import { makeFoot } from '../../src/sim/foot.ts';
 import { makePath } from '../../src/sim/roads.ts';
 import { DT, stepCrowd } from './crowd.mjs';
 import { makeFrame, STRIP_BAND } from './places.mjs';
-import { aroundPlayer, BODIES } from './walk-around.mjs';
+import { aroundPlayer, BODIES, slidePast } from './walk-around.mjs';
 
 // Straight sidewalk facing north. The player left the cab several blocks back.
 function walk({ speed = 0, y = 0, width = STRIP_BAND, cabX = 500 } = {}) {
@@ -92,4 +92,21 @@ test('somebody who stood a step in front of the player walks on round them, not 
     assert(nearest > .65, `closest ${nearest.toFixed(2)} (dir ${dir}, ${across} m across, ${gap} m ahead)`);
     assert(Math.abs(w.s - 40) > 4, `stands there for good (dir ${dir}, ${across}, ${gap}): ${w.s}, ${w.mode}`); // (past the player, or back the way they came)
   }
+});
+
+test('somebody who walks straight at a goal slides past the player, and waits while the player stands on the goal', () => {
+  for (const across of [-.5, 0, .3]) {
+    const w = { x: 0, z: 0, v: 1.3 }, goal = { x: 0, z: 8 }, player = { x: across, z: 3, speed: 0 };
+    let nearest = 9, t = 0;
+    for (; t < 20 && Math.hypot(goal.x - w.x, goal.z - w.z) > .05; t += DT) {
+      const x0 = w.x, z0 = w.z, d = Math.hypot(goal.x - x0, goal.z - z0);
+      w.x += (goal.x - x0) / d * 1.3 * DT; w.z += (goal.z - z0) / d * 1.3 * DT;
+      slidePast(w, player, x0, z0, goal, DT);
+      nearest = Math.min(nearest, Math.hypot(w.x - player.x, w.z - player.z));
+    }
+    assert(t < 12, 'gets there'); assert(nearest > .65, 'closest ' + nearest);
+  }
+  const w = { x: 0, z: 2.29, v: 1.3 };
+  assert.equal(slidePast(w, { x: 0, z: 3, speed: 0 }, 0, 2.27, { x: 0, z: 3.2 }, DT), true);
+  assert.deepEqual([w.x, w.z, w.v], [0, 2.27, 0]);
 });

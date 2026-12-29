@@ -22,6 +22,7 @@ import { ACTIVITIES, castGroup } from './activities.mjs';
 import { PLAN, placeGroups, liveCaps, BANDSHELL, STAGE } from './places.mjs';
 import { backOff, playerSpot, reactTo, reactionPose, LOUD_S, LOUD_M } from './react.mjs';
 import { isHeld } from '../small-talk/hold.mjs';
+import { aroundPlayer } from '../promenade/walk-around.mjs';
 import { Figures } from './figures.js';
 import { Props } from './props.js';
 import { figureHeadphones } from './headphones.js';
@@ -212,6 +213,12 @@ export function createParkLife(scene, ground) {
         if (m.kind === 'adult' && !st.creature && (intruder || m.back)) {
           const w = backOff(m, wx, wz, intruder ? state.car : null, dt, pose);
           wx = w.x; wz = w.z; pose = w.pose;
+        }
+        // Who runs, rides or walks along a path goes round a player who stands on it.
+        if (spec.path && (m.pass?.aside || onFoot && player && Math.abs(wx - player.x) < 3 && Math.abs(wz - player.z) < 3)) {
+          const w = Object.assign(m.pass ??= {}, { x: wx, z: wz, v: 2.6 }), h = g.heading + st.heading;
+          aroundPlayer(w, onFoot ? player : null, Math.sin(h), -Math.cos(h), support(g, wx, wz), dt);
+          wx = w.x; wz = w.z;
         }
         // The grown-ups step aside, leap or tumble (promenade/tumble.mjs). A car never touches a child or an animal: they step clear of it.
         const grown = m.kind === 'adult' && !m.stroller && !st.creature && !g.stage;

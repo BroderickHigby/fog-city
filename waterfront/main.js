@@ -1187,7 +1187,7 @@ async function start() {
   const mayTalk = () => Boolean(walking.player) && !offerHasX() && mode === 'driver' && $('options').hidden && !walking.busy && !walking.riding && !doorWalk && !doorBusy() && !staged && !race.locked() && !race.racing()
     && !multiplayer?.racing() && !gunplay?.armed && !['mission-live', 'pg-live', 'mixer-held'].some((c) => document.body.classList.contains(c));
   /** With a controller X is the offer's that stands on the screen or waits for its turn (loops/hud.js): nobody is talked to then. */
-  const offerHasX = () => { const loops = globalThis.__fogLoops; return holding() === 'pad' && Boolean(loops?.waiting?.() || loops?.here?.()); };
+  const offerHasX = () => { const loops = globalThis.__fogLoops; return holding() === 'pad' && Boolean(loops?.offering() || loops?.waiting?.() || loops?.here?.()); };
   /** The talk key: true when it was used for a person (otherwise the key does what it always did). */
   const requestTalk = () => mayTalk() && Boolean(smallTalk?.press());
   let gunplay = null; // Guns and robots (waterfront/robot-uprising), made with the race
@@ -2359,7 +2359,7 @@ async function start() {
   // People the player on foot can talk to (waterfront/small-talk): E, X on a controller, Talk on a phone; ?talk=0 turns it off.
   if (promenade && params.get('talk') !== '0') {
     smallTalk = createSmallTalk({ parent: $('hud'), camera, taken: (id) => gunplay?.taken(id) ?? false,
-      sources: { walkers: () => [promenade.state.people, residents], standing: (x, z, r) => parkLifeCode ? window.__parkLife?.membersNear(x, z, r) ?? [] : [], visitors: () => bathsCompany.people },
+      sources: { walkers: () => [promenade.state.people, residents, crossings?.people ?? []], standing: (x, z, r) => parkLifeCode ? window.__parkLife?.membersNear(x, z, r) ?? [] : [], visitors: () => bathsCompany.people },
       heightOf: (w) => promenade.state.surface(w.x, w.z, w.base),
       clear: (a, b) => { const y = Math.min(a.y, b.y ?? a.y); return !segmentBlocked(footWorld, a.x, a.z, b.x, b.z, { bottom: y + .9, top: y + 1.5 }); } });
     promenade.state.talk = bathsCompany.hold = smallTalk.hold;
@@ -3159,7 +3159,7 @@ async function start() {
     race.impacts(contacts);
     traffic.update(contacts, car, simTick, movingPeople, [], peopleNear, streetViewer);
     const streetClosed = Boolean(race.active() || multiplayer?.racing()); // (a race has the street: nobody steps off the curb)
-    crossings?.step(car, traffic.vehicles, simTick, streetClosed);
+    crossings?.step(car, traffic.vehicles, simTick, streetClosed, walking.player, smallTalk?.hold);
     // On a streetcar W and S set its speed along its own track; the service keeps the spacing.
     let driven = null, cableDriven = null;
     const onCable = riding?.tram?.system === 'cable';
@@ -3196,6 +3196,7 @@ async function start() {
     pier39.shopDoors.step(DT,doorwayUsers);
     restaurant.step(DT,doorwayUsers);
     smallTalk?.step(DT, mayTalk() ? walking.player : null);
+    bathsCompany.player = walking.player; // (its visitors do not walk through somebody who stands there)
     residents=neighborhoodWalkers?.step(walking.player ?? car,car,walking.player,DT,smallTalk?.hold) ?? [];
     guests=(crossings?.people ?? []).concat(transitPeople,trailLife.fliers,lagoonVisitors,shopVisitors,residents,walkOffs.people(),missions()?.people?.() ?? []);
     // While the player drives a sports car the fare's rider holds still and the fare is frozen;

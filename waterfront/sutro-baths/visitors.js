@@ -57,6 +57,13 @@ export function stroll(t,length,speed,pause) {
   return {distance:n%2?length-d:d, metres:n*length+d, k, turn:(n%2+f*f*(3-2*f))*Math.PI};
 }
 
+/** How fast somebody at (x, z) who walks along `heading` may go on: 1, or less and at last 0 in front of a player who stands in their way. */
+export function roomAhead(player,x,z,heading) {
+  if(!player) return 1;
+  const dx=player.x-x,dz=player.z-z,s=Math.sin(heading),c=-Math.cos(heading),along=dx*s+dz*c;
+  return along<=0||Math.abs(dz*s-dx*c)>=.75?1:Math.max(0,Math.min(1,(along-.8)/.8));
+}
+
 const angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 
 export function visitors(root,ground,low, startEye) {
@@ -106,9 +113,13 @@ export function visitors(root,ground,low, startEye) {
       if(held) p.late=(p.late??0)+dt;
       const time=t+i*23.7-(p.late??0), d=p.d;
       if(p.length){
-        const {distance,k,metres,turn}=stroll(time,p.length,.91+(i%5)*.107,2.3+(i%4)*.55);
+        const {distance,k:pace,metres,turn}=stroll(time,p.length,.91+(i%5)*.107,2.3+(i%4)*.55);
         x+=p.dx*distance/p.length;z+=p.dz*distance/p.length;
         heading+=turn;
+        // (their own time slows down in front of the player, so they stop there and go on when the way is free)
+        const level=company.player&&Math.abs((cliffFloor(X+x,Z+z)??sutroFloor(X+x,Z+z)??ground(X+x,Z+z))-company.player.y)<1.8;
+        const go=held||!level?1:roomAhead(company.player,X+x,Z+z,heading), k=pace*go;
+        if(go<1&&pace>0) p.late=(p.late??0)+dt*(1-go);
         const stride=.62*d.H/1.72;
         pose=walk(d,metres/(stride*2),{stride:stride*k,lift:.09*k,lean:.04*k});
       }else{
