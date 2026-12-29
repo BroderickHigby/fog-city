@@ -111,6 +111,22 @@ function atlas(images: readonly AvatarPixels[], colorSpace: THREE.ColorSpace, na
   if (saving.releaseBytes) releaseAfterUpload(texture);
   return { texture, rects };
 }
+/**
+ * Black cloth and hair in daylight send back 2 to 4 % of the light. In the bodies' pictures they are pure black, and in
+ * the shade or the evening whole people were black shapes. Done once in the atlas, so a frame costs nothing more.
+ */
+const BLACK_CLOTH = 0.03;
+const LIFTED = Uint8Array.from({ length: 256 }, (_, i) => {
+  const s = i / 255, l = (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+  const v = l + BLACK_CLOTH * (1 - l) ** 8; // (light cloth and skin stay as they are)
+  return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+});
+/** What a color byte of a body's picture becomes. */
+export const liftedByte = (byte: number): number => LIFTED[byte]!;
+function liftBlacks(texture: THREE.DataTexture): void {
+  const data = texture.image.data as Uint8Array;
+  for (let i = 0; i < data.length; i += 4) { data[i] = LIFTED[data[i]!]!; data[i + 1] = LIFTED[data[i + 1]!]!; data[i + 2] = LIFTED[data[i + 2]!]!; }
+}
 function uv(source: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, rect: Rect, width: number, height: number, constant = false): THREE.BufferAttribute {
   const array = new Float32Array(source.count * 2);
   for (let i = 0; i < source.count; i++) {
@@ -157,6 +173,17 @@ function interleavePrototype(geometry: THREE.BufferGeometry): void {
   }
 }
 
+// All bodies keep the primary RGBA channel used by the shared fabric shader. Some also
+// carry a second, all-white RGBA16 channel (8 bytes per vertex). Keep any authored tint.
+function dropWhiteSecondary(geometry: THREE.BufferGeometry): void {
+  const color = geometry.getAttribute("color_1");
+  if (!color) return;
+  for (let i = 0; i < color.count; i++) {
+    for (let k = 0; k < color.itemSize; k++) if (color.getComponent(i, k) !== 1) return;
+  }
+  geometry.deleteAttribute("color_1");
+}
+
 /** Mutates only this owned prototype, atomically after every image and new resource is ready. */
 export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly<CompactAvatarOptions> = {}): Promise<THREE.SkinnedMesh> {
   const meshes: THREE.SkinnedMesh[] = [];
@@ -191,6 +218,7 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
   try {
     const maxSide = Math.max(MAX_IMAGE_SIDE, options.maxImageSide ?? MAX_IMAGE_SIDE);
     colorAtlas = atlas(colors, THREE.SRGBColorSpace, "crowd:color-atlas", maxSide);
+    liftBlacks(colorAtlas.texture);
     normalAtlas = atlas(normals, THREE.NoColorSpace, "crowd:normal-atlas", maxSide);
     const rough = new Float32Array(materials.length * 4);
     materials.forEach((m, i) => rough.set([1, m.roughness, 1, 1], i * 4));
@@ -211,6 +239,7 @@ export async function compactCrowdAvatar(root: THREE.Object3D, options: Readonly
     }
     merged = mergeGeometries(copies, false);
     if (!merged) throw new Error("Crowd primitive vertex layouts cannot be merged");
+    dropWhiteSecondary(merged);
     interleavePrototype(merged);
     merged.computeBoundingBox(); merged.computeBoundingSphere();
     material = new THREE.MeshStandardMaterial({ name: "crowd:compact", map: colorAtlas.texture, normalMap: normalAtlas.texture,

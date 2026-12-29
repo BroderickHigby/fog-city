@@ -1492,6 +1492,16 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
      * boost on long straights (autopilot.mjs). main.js calls autopilot().drive(car, pos) for it.
      */
     autopilot: () => (auto && state.phase === 'racing' ? autoView : story.chasing() ? story.autopilot(auto, car3) : null),
+    /**
+     * A trainer rider's race (waterfront/trainer, race-pace.mjs), past Go only: { pace (the course's), steer(car, cruise, { boost })
+     * (the race driver's input toward `cruise` m/s on this course's line: autopilot.mjs, as the test driver races) }, or null.
+     */
+    trainerRace: () => (state.phase === 'racing' && route ? {
+      pace: course.pace ?? 1,
+      steer: (car, cruise, { boost = false } = {}) => raceAutopilot(route, car, route.nearest(car.x, car.z, you.s), {
+        ...PLAYER_DRIVE, cruise, drift: true, boost, pips: pipsReady(car3.boost), firing: firing(car3.boost), drifting: car3.drift.phase === 'drift',
+      }),
+    } : null),
     /** Per sim tick: the player's four tire patches (tire-feedback.mjs), for the dust off soft ground. */
     setTires(patches) { tires = patches; },
     /** Test hooks (?perf): Dax's base pace, and the game's own route driving for the player. */
@@ -1630,6 +1640,10 @@ export function createRace({ scene, route, ground, puddleAt, springs, createView
       clockOut.crossed = crossedAt.get('player') ?? null;
       return clockOut;
     },
+    /** The fans at the curb, for promenade/tumble.mjs. */
+    fans: () => fans?.people() ?? [],
+    /** Fans line the curb of this race (promenade/race-quiet.mjs). */
+    lined: () => Boolean(spectators && camera && course.opening),
     info: () => ({
       rematch: rematch && { ...rematch },
       phase: state.phase, t: state.t, tick: state.tick, raceId: state.raceId, openingRun: state.openingRun, races: state.races, wins: state.wins, losses: state.losses,
