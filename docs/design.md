@@ -1069,7 +1069,7 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
   them.
 - **Sim CPU.** See Simulation scale: step p95 ≤ 0.7 ms per tick for 4 anchors, measured in CI.
 
-## Legal and taste (also in CLAUDE.md)
+## Legal and taste (also in AGENTS.md)
 - Owner update, 26 October 2026: use recognizable real SF landmark names and accurate marks
   where supported by source and asset rights. This supersedes blanket name substitution.
   Original fictional companies remain fictional; do not invent affiliations or scatter unrelated
@@ -1280,13 +1280,11 @@ minute). Starting budgets *(tune)*: 60 fps at 1080p on a mid-range 2022 laptop; 
 - 2026-10-21 · **Hosting and the live-AI budget are written up** (relay rooms and per-feature model spend at three
   audience sizes). The write-up lands as its own doc later; until the user decides, the defaults in the roadmap's
   "Decisions the user makes" hold.
-- 2026-10-21 · **The player looks like the owner** (user request, with the owner's own reference photos and
-  consent). `founder-default` in `player.glb` is a stylised likeness of the project owner in the house art style:
-  the swept-up dark-brown quiff, colouring and build, black bomber jacket, black tee, jeans and black sneakers. It is
-  the one consented exception to "never real private people" in `CLAUDE.md`, and it covers the owner only. The photos
-  never enter the repository (`tests/assets/privacy.test.ts`). It is the single-player default and the owner's own
-  profile look; when online play lands (wave 4), other players start from a neutral look in the customizer, so no one
-  else appears as the owner by default.
+- 2026-10-21 · **Owner likeness (superseded on 2026-10-23).** The owner withdrew the request for
+  the `founder-default` avatar in [the handoff](FOG_CITY_HANDOFF.md#1-goal-and-current-truth).
+  Use the [licensed generic human](../assets/imports/rocketbox/README.md) selected by the
+  [player renderer](../src/render/player-body.ts). Keep the earlier likeness out of runtime builds
+  and private reference photos out of the repository. See the [privacy tests](../tests/assets/privacy.test.ts).
 - 2026-10-21 · **Sky and air traffic in the final wave** (user request). Wave 8 gives the sky its final look: a warmer
   blue, clouds, and blimps and banner-towing planes trailing ads for invented startups (never real companies; the
   content lint applies). The aircraft are ambient scenery on a seeded schedule, not sim entities, so they cost no
