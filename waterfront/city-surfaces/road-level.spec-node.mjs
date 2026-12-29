@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makePath, pathPoint } from '../../src/sim/roads.ts';
 import { loadRaceCity } from '../race/field-table.mjs';
-import { inWest, racedStreets } from '../road-level/keeps.mjs';
+import { inSouth, inWest, racedStreets } from '../road-level/keeps.mjs';
 import { useStations } from '../road-level/index.mjs';
 import { driveStreet } from './road-drive.mjs';
 import { findSteeper, findUneven, isRaised, notChecked, raisedPlaces } from './road-level.mjs';
@@ -19,10 +19,12 @@ test('every street is level from curb to curb, but for the listed places, and th
   }
   assert.deepEqual(worse, []);
   assert.ok(found.places > 357000, 'places checked ' + found.places);
-  // (level so far: the west, road-level/bake.mjs; the rest of the city has the ground of the survey)
+  // (level so far: the west, the south and the islands, road-level/keeps.mjs; the rest of the city has the ground of the survey)
   const west = findUneven(roads, ground, { only: new Set(roads.edges.filter(inWest).map(e => e.id)) });
   assert.ok(west.places > 100000 && west.faulty <= 250, `uneven places in the west ${west.faulty} of ${west.places}`);
-  assert.ok(found.faulty <= 58300, 'uneven places ' + found.faulty);
+  const south = findUneven(roads, ground, { only: new Set(roads.edges.filter(inSouth).map(e => e.id)) });
+  assert.ok(south.places > 100000 && south.faulty <= 650, `uneven places in the south ${south.faulty} of ${south.places}`);
+  assert.ok(found.faulty <= 9200, 'uneven places ' + found.faulty);
 });
 
 test('the check leaves out only the jumps that a race adds, and at 40 mph a car passes them as it passes any street', () => {
