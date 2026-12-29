@@ -7,6 +7,7 @@ import test from 'node:test';
 import { FILES, readPhoneRace } from './data/read.mjs';
 import { createPhoneRace, DT, HZ, RULES, stronger } from './race.mjs';
 import { createRails } from './rails.mjs';
+import { answerAt, LEVELS } from './results.mjs';
 import { createRockets, ROCKET } from './rockets.mjs';
 import { seeded } from '../race/rival-driver.mjs';
 
@@ -156,23 +157,49 @@ function stage(seed = 1) {
   return { it, route, who, put, at: (metre) => { while (it.progress.best < metre) it.step(it.autopilot()); }, alone: (keys) => it.rivals.filter((r) => !keys.includes(r.key)).forEach((r, i) => put(r.key, it.progress.s - 60 - 12 * i, 0, 40)) };
 }
 
-test('however far ahead a car is hit, he drives on under it: it never comes down on him or right in front of his wheels', () => {
-  // (a car that was hit 45 to 95 m ahead came down just before he was there and still rolled: it was solid at once, and threw him over at up to 100 mph)
+test('however far ahead a car is hit, he drives on under it: it never comes down on him, right in front of his wheels, or stands up in his way', () => {
+  // (a car that was hit 45 to 95 m ahead came down just before he was there and still rolled: it was solid at once, and threw him over at up to 100 mph.
+  // One that was hit 84 to 113 m ahead had just stood up when he came: who drove at it was thrown over one time in six)
   const { it, route, who, put, at, alone } = stage(), { key } = it.rivals[0], met = []; let metre = it.course.start + 340, hits = 0, under = 0, least = 9;
-  for (let far = 14; far <= 98; far += 6, metre += 260) {
+  for (let far = 14; far <= 110; far += 8, metre += 260) {
     at(metre); const me = route.nearest(it.car.x, it.car.z, it.progress.s); alone([key]); put(key, me.s + far, me.d, 38); it.rocket.ready();
-    let hit = null, stood = false, passes = false;
-    for (let i = 0; i < HZ * 6 && !stood; i++) {
-      // (he drives right at the car that was hit)
+    let hit = null, stood = null, passes = false;
+    for (let i = 0; i < HZ * 8 && !(stood && it.seconds > stood + 2.5); i++) {
+      // (he drives right at the car that was hit, also when it stands again)
       const c = who(key).d.car; it.step({ ...it.autopilot({ lane: hit ? route.nearest(c.x, c.z, who(key).d.progress.s).d : me.d }), rocket: i === 0 });
-      for (const e of it.events) { if (e.type === 'blast' && e.key === key) { hit ??= it.seconds; hits++; } if (hit && e.type === 'hit' && e.key === key) met.push(`shot ${far} m ahead: ${Math.round(e.speed / MPH)} mph, ${(it.seconds - hit).toFixed(2)} s after the hit`); }
-      if (!hit) continue; const { car: h, susp } = who(key).d, dx = h.x - it.car.x, dz = h.z - it.car.z, sin = Math.sin(it.car.heading), cos = Math.cos(it.car.heading);
-      if (Math.abs(dx * sin - dz * cos) < 4.2 && Math.abs(dx * cos + dz * sin) < 1.8) { passes = true; least = Math.min(least, h.y - it.ground(h.x, h.z)); }
-      stood = it.seconds > hit + .3 && !susp.tumble && h.grounded !== false;
+      for (const e of it.events) { if (e.type === 'blast' && e.key === key) { hit ??= it.seconds; hits++; } if (hit && e.type === 'hit' && e.key === key && (!stood || e.speed > RULES.crash.from)) met.push(`shot ${far} m ahead: ${Math.round(e.speed / MPH)} mph, ${(it.seconds - hit).toFixed(2)} s after the hit`); }
+      if (!hit) continue; assert.ok(!it.springs.tumble, `shot ${far} m ahead: he rolls`);
+      const { car: h, susp } = who(key).d, dx = h.x - it.car.x, dz = h.z - it.car.z, sin = Math.sin(it.car.heading), cos = Math.cos(it.car.heading);
+      if (!stood && Math.abs(dx * sin - dz * cos) < 4.2 && Math.abs(dx * cos + dz * sin) < 1.8) { passes = true; least = Math.min(least, h.y - it.ground(h.x, h.z)); }
+      if (it.seconds > hit + .3 && !susp.tumble && h.grounded !== false) stood ??= it.seconds;
     }
     under += passes;
   }
-  assert.ok(hits >= 12, `${hits} of 15 shots`); assert.ok(under >= 6, `${under} times under it`); assert.deepEqual(met, []); assert.ok(least > .9, `he drives through it: it was only ${least.toFixed(2)} m up`);
+  assert.ok(hits >= 11, `${hits} of 13 shots`); assert.ok(under >= 5, `${under} times under it`); assert.deepEqual(met, []); assert.ok(least > .9, `he drives through it: it was only ${least.toFixed(2)} m up`);
+});
+
+test('it never hangs in the air: he stops, or drives as slowly as the car that he hit, and it comes down, stands up and drives on', () => {
+  // (the help to stay above him had no end: over a player who stood still a car hung 2.4 m up for good, and it could rise to 4.7 m)
+  const { it, route, who, put, at, alone } = stage(), { key } = it.rivals[0], hand = (v) => ({ throttle: Math.max(0, Math.min(1, v)), brake: Math.max(0, Math.min(1, -v)), boost: false, drift: false }); let metre = it.course.start + 340;
+  /** From the hit on until the two can touch again: { flight (s, the longest one), high (m), after (s) }. */
+  const watch = (drive, most) => {
+    let flight = 0, run = 0, high = 0, after = 0;
+    for (; after < most && who(key).over; after += DT) {
+      const c = who(key).d.car, dx = c.x - it.car.x, dz = c.z - it.car.z; it.step({ ...it.autopilot({ lane: route.nearest(c.x, c.z, who(key).d.progress.s).d }), ...hand(drive(dx * Math.sin(it.car.heading) - dz * Math.cos(it.car.heading), it.car.speed - c.speed)) });
+      const h = who(key).d.car; high = Math.max(high, h.y - it.ground(h.x, h.z)); run = h.grounded === false ? run + DT : 0; flight = Math.max(flight, run);
+    }
+    return { flight, high, after };
+  };
+  const right = ({ flight, high, after }, most, words) => assert.ok(flight < 2.5 && high < 3.5 && after < most, `${words}: ${flight.toFixed(1)} s in the air in one go, up to ${high.toFixed(1)} m, solid again after ${after.toFixed(1)} s`);
+  const hands = { 'he brakes': () => -1, 'he keeps under it': (ahead, more) => ahead * .5 - more * .25, 'he keeps 5 m behind it': (ahead, more) => (ahead - 5) * .5 - more * .25, 'he lets it roll': () => 0 };
+  for (const [name, drive] of Object.entries(hands)) for (const far of [10, 26, 40]) {
+    at(metre); metre += 280; const me = route.nearest(it.car.x, it.car.z, it.progress.s); alone([key]); put(key, me.s + far, me.d, 38); it.rocket.ready();
+    for (let i = 0; i < HZ * 2 && !who(key).over; i++) it.step({ ...it.autopilot({ lane: me.d }), rocket: i === 0 });
+    assert.ok(who(key).over, `${name}, ${far} m: hit`); right(watch(drive, 12), 12, `${name}, hit ${far} m ahead`);
+  }
+  // (and he stands: it lies right before him)
+  for (let i = 0; i < HZ * 9 && it.car.speed > .3; i++) it.step({ ...it.autopilot(), ...hand(-1) });
+  const me = route.nearest(it.car.x, it.car.z, it.progress.s); alone([key]); put(key, me.s + 3, me.d, 0); who(key).over = true; right(watch(() => -1, 6), 6, 'he stands');
 });
 
 test('another rival drives on under a car that flies, too: he is neither stopped nor thrown over', () => {
@@ -204,9 +231,9 @@ test('a rocket in the launcher changes nothing, only a shot does: nobody drives 
   assert.ok(ROCKET.first > RULES.launch, 'nobody is hit in the first metres');
 });
 
-test('after a hit the others come closer, up to the line: the player has somebody to fight again', () => {
-  // (the same race with one shot, with the others' answer and without it: how far behind the player all the others are, 15 s later. One
-  // of them alone says little: whom he meets on the way changes with everything)
+test('after a hit the others come closer at the higher levels, so that the player has somebody to fight again; a new player is left alone', () => {
+  // (the same race with one shot, with the others' answer at the highest level and without it: how far behind the player all the others
+  // are, 15 s after the hit. One of them alone says little: whom he meets on the way changes with everything)
   const behind = (seed, back, answer) => {
     const it = createPhoneRace(data, { seed, parked, hard: 0, answer }); if (back) it.grid(seed, true); it.start(); let hit = null, fired = false;
     for (let t = 0; t < 45 * HZ; t++) {
@@ -218,8 +245,9 @@ test('after a hit the others come closer, up to the line: the player has somebod
     const gaps = it.rivals.filter((r) => r.key !== hit.key).map((r) => it.progress.best - r.d.progress.best);
     return gaps.reduce((a, b) => a + b, 0) / gaps.length;
   };
+  assert.equal(answerAt(LEVELS.first), 0, 'a new player'); assert.ok(answerAt(LEVELS.most) > answerAt(5) && answerAt(5) > 0, 'more at every level');
   const closer = [];
-  for (const [seed, back] of RACES) { const without = behind(seed, back, 0); if (without !== null) closer.push(without - behind(seed, back, .2)); }
+  for (const [seed, back] of RACES) { const without = behind(seed, back, 0); if (without !== null) closer.push(without - behind(seed, back, answerAt(LEVELS.most))); }
   assert.ok(closer.length >= 5, `in ${closer.length} of eight races one rocket is enough for a hit`);
   const words = `closer by ${closer.map((m) => m.toFixed(0)).join(' ')} m`, sorted = [...closer].sort((a, b) => a - b), mean = closer.reduce((a, b) => a + b, 0) / closer.length;
   assert.ok(mean > 10, words); assert.ok(sorted[Math.floor((sorted.length - 1) / 2)] > 5, `${words}: not only in one race`);

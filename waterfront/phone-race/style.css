@@ -55,7 +55,7 @@ body[data-gas="auto"] #hands .gas, body[data-gas="auto"] #hands .shift path, bod
 body[data-gas="auto"] #hands .shift .label { transform: scale(1.35); }
 body[data-hand="pad"] :is(#hands, #steer), body[data-hand="keys"] :is(#hands, #steer) { visibility: hidden; }
 /* Who plays with keys or a controller sees Rocket's part alone, and only while one is loaded: it is new on the way, and nothing else says what fires it. */
-body:is([data-hand="keys"], [data-hand="pad"]) #hands .rocket.there { visibility: visible; } body:is([data-hand="keys"], [data-hand="pad"]) #hands .cap { display: inline; } body[data-hand="keys"] .cap .pad, body[data-hand="pad"] .cap .keys { display: none; }
+body:is([data-hand="keys"], [data-hand="pad"]):not(.held) #hands .rocket.there { visibility: visible; } body:is([data-hand="keys"], [data-hand="pad"]) #hands .cap { display: inline; } body[data-hand="keys"] .cap .pad, body[data-hand="pad"] .cap .keys { display: none; }
 #hands .cap rect { fill: #fff; } #hands .cap text { fill: #14191c; stroke: none; font-size: 38px; font-weight: 800; font-style: normal; }
 /* A computer: each pedal names its key, until the first key is pressed. (The bar on the left has the two arrows.) */
 @media (hover: hover) and (pointer: fine) { body:not([data-hand="keys"], [data-hand="pad"]) #hands .key { display: inline; } #hands .brake .word { transform: translateY(-9px); } #hands .shift .word { transform: translateY(-14px); } #hands .shift :is(#pips, .key) { transform: translateY(-6px); } body:not([data-hand="keys"], [data-hand="pad"]) #hands .icon { transform: translateY(-10px) rotate(32deg) scale(.8); } }
